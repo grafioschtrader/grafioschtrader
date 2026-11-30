@@ -11,8 +11,8 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 
-import grafiosch.test.gtnet.GTNetPeerTestSupport;
-import grafiosch.test.gtnet.SyntheticPeer;
+import grafiosch.test.gnet.GNetPeerTestSupport;
+import grafiosch.test.gnet.SyntheticPeer;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.m2m.model.InstrumentPriceDTO;
 import grafioschtrader.gtnet.model.msg.LastpriceExchangeMsg;
@@ -48,9 +48,9 @@ class GTNetAppGrantEnforcementTest {
   @BeforeAll
   static void connect() throws Exception {
     fixture = GTNetAppPeerFixture.load();
-    jwtB = GTNetAppPeerFixture.loginAdmin(GTNetPeerTestSupport.PEER_B);
+    jwtB = GTNetAppPeerFixture.loginAdmin(GNetPeerTestSupport.PEER_B);
     // Connected but never granted anything: exactly the state the gate is about.
-    synthetic = SyntheticPeer.connect(GTNetPeerTestSupport.PEER_B, SYNTHETIC_DOMAIN);
+    synthetic = SyntheticPeer.connect(GNetPeerTestSupport.PEER_B, SYNTHETIC_DOMAIN);
   }
 
   @AfterAll

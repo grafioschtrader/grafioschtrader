@@ -19,7 +19,7 @@ export interface GTNetSecurityImpGap {
   /**
    * Reference to the GTNet peer from which the security lookup result came.
    */
-  idGtNet: number;
+  idGNet: number;
 
   /**
    * Code indicating what type of gap/mismatch occurred.

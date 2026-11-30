@@ -1,5 +1,4 @@
 import { GlobalSessionNames } from '../lib/global.session.names';
-import { GTNetMessage } from '../lib/gnet/model/gtnet.message';
 import { GlobalGTSessionNames } from './global.gt.session.names';
 import { BaseSettings } from '../lib/base.settings';
 
@@ -15,7 +14,7 @@ export class AppSettings {
   public static readonly CURRENCYPAIR = 'Currencypair';
   public static readonly DIVIDEND = 'Dividend';
 
-  public static readonly GT_NET_MESSAGE = 'GTNetMessage';
+  public static readonly GT_NET_MESSAGE = 'GNetMessage';
   public static readonly HISTORYQUOTE = 'Historyquote';
   public static readonly HISTORYQUOTE_LEGACY = 'HistoryquoteLegacy';
   public static readonly HISTORYQUOTE_PERIOD = 'HistoryquotePeriod';
@@ -91,7 +90,7 @@ export class AppSettings {
   public static readonly USER_CHART_SHAPE_KEY = 'userchartshape';
 
   public static readonly GT_NET_TAB_MENU_KEY = 'gtnettabmenu';
-  public static readonly GT_NET_CONFIG_ENTITY = 'GTNetConfigEntity';
+  public static readonly GT_NET_CONFIG_ENTITY = 'GNetConfigEntity';
   public static readonly GT_NET_EXCHANGE_KEY = 'gtnetexchange';
   public static readonly GT_NET_EXCHANGE_SECURITIES_KEY = 'securities';
   public static readonly GT_NET_EXCHANGE_CURRENCYPAIRS_KEY = 'currencypairs';

@@ -10,14 +10,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetEntity;
-import grafiosch.entities.GTNetMessage;
-import grafiosch.gtnet.MessageCategory;
-import grafiosch.gtnet.handler.AbstractGTNetMessageHandler;
-import grafiosch.gtnet.handler.GTNetMessageContext;
-import grafiosch.gtnet.handler.HandlerResult;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetEntity;
+import grafiosch.entities.GNetMessage;
+import grafiosch.gnet.MessageCategory;
+import grafiosch.gnet.handler.AbstractGNetMessageHandler;
+import grafiosch.gnet.handler.GNetMessageContext;
+import grafiosch.gnet.handler.HandlerResult;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
@@ -37,7 +37,7 @@ import grafioschtrader.service.GTNetExchangeLogService;
  * @see SecurityLookupHandler for single security lookup
  */
 @Component
-public class SecurityBatchLookupHandler extends AbstractGTNetMessageHandler {
+public class SecurityBatchLookupHandler extends AbstractGNetMessageHandler {
 
   private static final Logger log = LoggerFactory.getLogger(SecurityBatchLookupHandler.class);
 
@@ -58,22 +58,22 @@ public class SecurityBatchLookupHandler extends AbstractGTNetMessageHandler {
   }
 
   @Override
-  public HandlerResult<GTNetMessage, MessageEnvelope> handle(GTNetMessageContext context) throws Exception {
+  public HandlerResult<GNetMessage, MessageEnvelope> handle(GNetMessageContext context) throws Exception {
     // Validate local GTNet configuration
-    GTNet myGTNet = context.getMyGTNet();
+    GNet myGTNet = context.getMyGNet();
     if (myGTNet == null) {
       return new HandlerResult.ProcessingError<>("NO_LOCAL_GTNET", "Local GTNet configuration not found");
     }
 
     // Check if this server accepts security metadata requests
-    Optional<GTNetEntity> metadataEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.SECURITY_METADATA.getValue());
+    Optional<GNetEntity> metadataEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.SECURITY_METADATA.getValue());
     if (metadataEntity.isEmpty() || !metadataEntity.get().isAccepting()) {
       log.debug("Server not accepting security metadata requests");
       return createRejectedResponse("NOT_ACCEPTING", "This server is not accepting security metadata requests");
     }
 
     // Store incoming message for logging
-    GTNetMessage storedRequest = storeIncomingMessage(context);
+    GNetMessage storedRequest = storeIncomingMessage(context);
 
     // Parse request payload
     if (!context.hasPayload()) {
@@ -90,7 +90,7 @@ public class SecurityBatchLookupHandler extends AbstractGTNetMessageHandler {
     Short maxLimit = metadataEntity.get().getMaxLimit();
     if (maxLimit != null && request.size() > maxLimit) {
       log.warn("Batch lookup from {} exceeded max_limit: {} queries requested, limit is {}",
-          context.getRemoteGTNet() != null ? context.getRemoteGTNet().getIdGtNet() : null, request.size(), maxLimit);
+          context.getRemoteGNet() != null ? context.getRemoteGNet().getIdGNet() : null, request.size(), maxLimit);
       recordLimitViolation(context);
       return createRejectedResponse("BATCH_LIMIT_EXCEEDED",
           String.format("Batch exceeded max_limit: %d queries requested, limit is %d", request.size(), maxLimit));
@@ -106,7 +106,7 @@ public class SecurityBatchLookupHandler extends AbstractGTNetMessageHandler {
       SecurityLookupMsg query = queries.get(i);
       if (securityLookupHandler.isValidRequest(query)) {
         List<SecurityGtnetLookupDTO> queryResults = securityLookupHandler.findLocalSecurities(query,
-            context.getRemoteGTNet());
+            context.getRemoteGNet());
         if (!queryResults.isEmpty()) {
           results.put(i, queryResults);
         }
@@ -118,16 +118,16 @@ public class SecurityBatchLookupHandler extends AbstractGTNetMessageHandler {
         results.size(), totalSecurities);
 
     // Log exchange statistics as supplier
-    gtNetExchangeLogService.logAsSupplier(context.getRemoteGTNet(), GTNetExchangeKindType.SECURITY_METADATA,
+    gtNetExchangeLogService.logAsSupplier(context.getRemoteGNet(), GTNetExchangeKindType.SECURITY_METADATA,
         queries.size(), results.size(), totalSecurities);
 
     // Build and return response
     return createSuccessResponse(context, storedRequest, results);
   }
 
-  private HandlerResult<GTNetMessage, MessageEnvelope> createSuccessResponse(GTNetMessageContext context,
-      GTNetMessage storedRequest, Map<Integer, List<SecurityGtnetLookupDTO>> results) {
-    GTNetMessage responseMsg = storeResponseMessage(context,
+  private HandlerResult<GNetMessage, MessageEnvelope> createSuccessResponse(GNetMessageContext context,
+      GNetMessage storedRequest, Map<Integer, List<SecurityGtnetLookupDTO>> results) {
+    GNetMessage responseMsg = storeResponseMessage(context,
         GTNetMessageCodeType.GT_NET_SECURITY_BATCH_LOOKUP_RESPONSE_S, null, null, storedRequest);
 
     SecurityBatchLookupResponseMsg responsePayload = new SecurityBatchLookupResponseMsg(results);
@@ -136,12 +136,12 @@ public class SecurityBatchLookupHandler extends AbstractGTNetMessageHandler {
     return new HandlerResult.ImmediateResponse<>(envelope);
   }
 
-  private HandlerResult<GTNetMessage, MessageEnvelope> createEmptyBatchResponse(GTNetMessageContext context,
-      GTNetMessage storedRequest) {
+  private HandlerResult<GNetMessage, MessageEnvelope> createEmptyBatchResponse(GNetMessageContext context,
+      GNetMessage storedRequest) {
     return createSuccessResponse(context, storedRequest, new HashMap<>());
   }
 
-  private HandlerResult<GTNetMessage, MessageEnvelope> createRejectedResponse(String errorCode, String message) {
+  private HandlerResult<GNetMessage, MessageEnvelope> createRejectedResponse(String errorCode, String message) {
     return new HandlerResult.ProcessingError<>(errorCode, message);
   }
 }

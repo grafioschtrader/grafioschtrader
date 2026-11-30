@@ -17,27 +17,13 @@ export interface ConfigurationWithLogin {
   /**
    * Whether GTNet exchange logging is globally enabled via the g.gnet.use.log parameter.
    */
-  gtNetLogEnabled: boolean;
+  gnetLogEnabled: boolean;
 
   /**
    * Whether this instance shows the nickname of other users to every user (g.user.nickname.visible).
    * When false only the user id is shown and no nickname is requested.
    */
   userNicknameVisible: boolean;
-
-  /**
-   * True when at least one GTNet peer is configured to exchange historical price data.
-   * Used to pre-check the historical send/receive checkboxes on the Security/Currencypair create form.
-   * False when GTNet is globally disabled.
-   */
-  gtNetHasHistoricalExchangePeer: boolean;
-
-  /**
-   * True when at least one GTNet peer is configured to exchange intraday (last price) data.
-   * Used to pre-check the lastprice send/receive checkboxes on the Security/Currencypair create form.
-   * False when GTNet is globally disabled.
-   */
-  gtNetHasLastpriceExchangePeer: boolean;
 
   /**
    * List of entity names and their primary key field names.

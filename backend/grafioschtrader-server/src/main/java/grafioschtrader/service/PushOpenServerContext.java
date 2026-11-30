@@ -6,7 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import grafiosch.entities.GTNet;
+import grafiosch.entities.GNet;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Security;
 import grafioschtrader.gtnet.m2m.model.InstrumentPriceDTO;
@@ -29,7 +29,7 @@ public class PushOpenServerContext {
   private final Map<Integer, Map<String, LocalDateTime>> serverReceivedTimestamps = new HashMap<>();
 
   /** List of PUSH_OPEN servers that were contacted during the exchange. */
-  private final List<GTNet> contactedServers = new ArrayList<>();
+  private final List<GNet> contactedServers = new ArrayList<>();
 
   /**
    * Records the response from a PUSH_OPEN server, storing the timestamps of prices received.
@@ -38,19 +38,19 @@ public class PushOpenServerContext {
    * @param securities    list of security prices received (may be null)
    * @param currencypairs list of currency pair prices received (may be null)
    */
-  public void recordServerResponse(GTNet server, List<InstrumentPriceDTO> securities,
+  public void recordServerResponse(GNet server, List<InstrumentPriceDTO> securities,
       List<InstrumentPriceDTO> currencypairs) {
     if (server == null) {
       return;
     }
 
     // Add to contacted servers if not already present
-    if (contactedServers.stream().noneMatch(s -> s.getIdGtNet().equals(server.getIdGtNet()))) {
+    if (contactedServers.stream().noneMatch(s -> s.getIdGNet().equals(server.getIdGNet()))) {
       contactedServers.add(server);
     }
 
     // Initialize or get the timestamp map for this server
-    Map<String, LocalDateTime> timestamps = serverReceivedTimestamps.computeIfAbsent(server.getIdGtNet(),
+    Map<String, LocalDateTime> timestamps = serverReceivedTimestamps.computeIfAbsent(server.getIdGNet(),
         _ -> new HashMap<>());
 
     // Record security timestamps
@@ -81,10 +81,10 @@ public class PushOpenServerContext {
    * @param allCurrencypairs all currency pairs with final prices after the exchange
    * @return a message with prices to push, or an empty message if nothing is newer
    */
-  public LastpriceExchangeMsg getPricesToPushForServer(GTNet server, List<Security> allSecurities,
+  public LastpriceExchangeMsg getPricesToPushForServer(GNet server, List<Security> allSecurities,
       List<Currencypair> allCurrencypairs) {
 
-    Map<String, LocalDateTime> serverBaseline = serverReceivedTimestamps.get(server.getIdGtNet());
+    Map<String, LocalDateTime> serverBaseline = serverReceivedTimestamps.get(server.getIdGNet());
 
     List<InstrumentPriceDTO> securitiesToPush = new ArrayList<>();
     List<InstrumentPriceDTO> currencypairsToPush = new ArrayList<>();
@@ -157,7 +157,7 @@ public class PushOpenServerContext {
    *
    * @return list of contacted GTNet servers
    */
-  public List<GTNet> getContactedServers() {
+  public List<GNet> getContactedServers() {
     return contactedServers;
   }
 }

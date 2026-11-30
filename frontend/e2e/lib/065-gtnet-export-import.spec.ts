@@ -23,14 +23,14 @@ import { clickShowMenuItem, GTNET_RX, openGTNetSetup, readGTNet, visibleDialog }
  *  - **The export is a real browser download** (`saveAs`), so it is captured through `page.waitForEvent`.
  *  - **The import replaces the GTNet tables wholesale** — `DELETE` for every table, then the `INSERT`s — and the
  *    uploaded file never carries `globalparameters`. `g.gnet.my.entry.id` is therefore re-resolved by
- *    `importGTNetConfig` itself: it remembers the own `domainRemoteName` before the first `DELETE` and points the
+ *    `importGNetConfig` itself: it remembers the own `domainRemoteName` before the first `DELETE` and points the
  *    parameter back at whichever imported row carries that domain, falling back to matching an imported domain
  *    against this machine's interfaces. On this round trip the ids are unchanged, so the value stays the same —
  *    what the assertions below check is that the identity still resolves. That is why the captured baseline has to
  *    contain a valid own entry, and why this spec runs after `040`.
  *
- * The negative case is the header check in `importGTNetConfig`: a file that does not begin with this host's
- * marker is refused with `gt.gtnet.import.invalid.header`, so an application export can never be dropped into
+ * The negative case is the header check in `importGNetConfig`: a file that does not begin with this host's
+ * marker is refused with `g.gtnet.import.invalid.header`, so an application export can never be dropped into
  * a library instance whose tables it does not match.
  *
  * Re-runnable: it writes only into the OS temp directory and re-imports what this very database exported, so
@@ -48,9 +48,9 @@ test.describe.serial('GTNet data export and import', () => {
     await libHelpers.loginAsFixtureUser(page, 'admin');
 
     const before = await readGTNet(page);
-    expect(before.gtNetMyEntryId, 'own entry — 040 has to run first').not.toBeNull();
+    expect(before.gnetMyEntryId, 'own entry — 040 has to run first').not.toBeNull();
     expect(
-      before.gtNetList.length,
+      before.gnetList.length,
       'at least the own entry and the peer of 045, so the round trip covers more than one row'
     ).toBeGreaterThan(1);
 
@@ -62,10 +62,10 @@ test.describe.serial('GTNet data export and import', () => {
 
     const sql = fs.readFileSync(exportFile, 'utf-8');
     expect(
-      sql.startsWith('-- GTNET_EXPORT_V1_BASE'),
+      sql.startsWith('-- GTNET_EXPORT_V2_BASE'),
       `a library host must produce the base marker, got: ${sql.slice(0, 40)}`
     ).toBe(true);
-    for (const gtNet of before.gtNetList) {
+    for (const gtNet of before.gnetList) {
       expect(sql, `export contains ${gtNet.domainRemoteName}`).toContain(gtNet.domainRemoteName);
     }
 
@@ -84,12 +84,12 @@ test.describe.serial('GTNet data export and import', () => {
     await dialog.waitFor({ state: 'hidden', timeout: 15_000 });
 
     const after = await readGTNet(page);
-    expect(after.gtNetMyEntryId).toBe(before.gtNetMyEntryId);
-    expect(after.gtNetList.map((gtNet) => gtNet.idGtNet).sort()).toEqual(
-      before.gtNetList.map((gtNet) => gtNet.idGtNet).sort()
+    expect(after.gnetMyEntryId).toBe(before.gnetMyEntryId);
+    expect(after.gnetList.map((gtNet) => gtNet.idGNet).sort()).toEqual(
+      before.gnetList.map((gtNet) => gtNet.idGNet).sort()
     );
-    expect(after.gtNetList.map((gtNet) => gtNet.domainRemoteName).sort()).toEqual(
-      before.gtNetList.map((gtNet) => gtNet.domainRemoteName).sort()
+    expect(after.gnetList.map((gtNet) => gtNet.domainRemoteName).sort()).toEqual(
+      before.gnetList.map((gtNet) => gtNet.domainRemoteName).sort()
     );
   });
 
@@ -98,7 +98,7 @@ test.describe.serial('GTNet data export and import', () => {
     const before = await readGTNet(page);
 
     // The statements are valid and would run; only the missing marker stops them. Asserted at REST level, so
-    // the check is on importGTNetConfig itself rather than on whatever the upload dialog reports.
+    // the check is on importGNetConfig itself rather than on whatever the upload dialog reports.
     const token = await page.evaluate(() => sessionStorage.getItem('jwt'));
     const response = await page.request.post('/api/gtnetdataexport/import', {
       headers: { 'x-auth-token': token! },
@@ -106,7 +106,7 @@ test.describe.serial('GTNet data export and import', () => {
         file: {
           name: 'not-a-gtnet-export.sql',
           mimeType: 'application/sql',
-          buffer: Buffer.from('DELETE FROM `gt_net_message_attempt`;\n', 'utf-8')
+          buffer: Buffer.from('DELETE FROM `g_net_message_attempt`;\n', 'utf-8')
         }
       },
       failOnStatusCode: false
@@ -114,6 +114,32 @@ test.describe.serial('GTNet data export and import', () => {
     expect(response.ok(), 'an import without the header marker must be refused').toBeFalsy();
 
     const after = await readGTNet(page);
-    expect(after.gtNetList).toHaveLength(before.gtNetList.length);
+    expect(after.gnetList).toHaveLength(before.gnetList.length);
+  });
+
+  test('an import file with an outdated V1 marker is refused with the outdated-format message', async ({ page }) => {
+    await libHelpers.loginAsFixtureUser(page, 'admin');
+    const before = await readGTNet(page);
+
+    const token = await page.evaluate(() => sessionStorage.getItem('jwt'));
+    const response = await page.request.post('/api/gtnetdataexport/import', {
+      headers: { 'x-auth-token': token! },
+      multipart: {
+        file: {
+          name: 'v1-gtnet-export.sql',
+          mimeType: 'application/sql',
+          buffer: Buffer.from('-- GTNET_EXPORT_V1_BASE\nDELETE FROM `g_net_message_attempt`;\n', 'utf-8')
+        }
+      },
+      failOnStatusCode: false
+    });
+    expect(response.ok(), 'an import with a V1 header marker must be refused').toBeFalsy();
+    const body = await response.text();
+    expect(body).toMatch(
+      /exported by an earlier version|von einer älteren Version exportiert|g\.gtnet\.import\.outdated\.format/
+    );
+
+    const after = await readGTNet(page);
+    expect(after.gnetList).toHaveLength(before.gnetList.length);
   });
 });

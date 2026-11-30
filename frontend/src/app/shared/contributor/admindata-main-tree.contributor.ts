@@ -155,7 +155,7 @@ export class AdminDataMainTreeContributor extends MainTreeContributor {
       data: new TypeNodeData(TreeNodeType.NO_MENU, this.addMainRoute(AppSettings.GT_NET_EXCHANGE_KEY), null, null, null)
     });
 
-    const logEnabled = this.globalParamService.isGtNetLogEnabled();
+    const logEnabled = this.globalParamService.isGNetLogEnabled();
     (gtNetNode.children ??= []).push({
       label: 'GT_NET_EXCHANGE_LOG',
       icon: 'pi pi-list',

@@ -21,11 +21,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import grafiosch.BaseConstants;
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetSupplierDetail;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetSupplierDetail;
 import grafiosch.entities.User;
-import grafiosch.repository.GTNetJpaRepository;
-import grafiosch.repository.GTNetSupplierDetailJpaRepository;
+import grafiosch.repository.GNetJpaRepository;
+import grafiosch.repository.GNetSupplierDetailJpaRepository;
 import grafiosch.rest.UpdateCreateJpaRepository;
 import grafiosch.rest.UpdateCreateResource;
 import grafiosch.service.DailyLimitService;
@@ -71,7 +71,7 @@ public class CurrencypairResource extends UpdateCreateResource<Currencypair> {
   private TransactionJpaRepository transactionJpaRepository;
 
   @Autowired
-  private GTNetSupplierDetailJpaRepository gtNetSupplierDetailJpaRepository;
+  private GNetSupplierDetailJpaRepository gnetSupplierDetailJpaRepository;
 
   @Autowired
   private GTNetSupplierDetailHistJpaRepository gtNetSupplierDetailHistJpaRepository;
@@ -80,7 +80,7 @@ public class CurrencypairResource extends UpdateCreateResource<Currencypair> {
   private GTNetSupplierDetailLastJpaRepository gtNetSupplierDetailLastJpaRepository;
 
   @Autowired
-  private GTNetJpaRepository gtNetJpaRepository;
+  private GNetJpaRepository gnetJpaRepository;
 
   @Autowired
   private DailyLimitService dailyLimitService;
@@ -259,7 +259,7 @@ public class CurrencypairResource extends UpdateCreateResource<Currencypair> {
 
     // Get IDs of currency pairs that have supplier details
     List<Integer> allIds = currencypairs.stream().map(Currencypair::getIdSecuritycurrency).collect(Collectors.toList());
-    result.idSecuritycurrenies = gtNetSupplierDetailJpaRepository.findIdEntityWithDetails(allIds);
+    result.idSecuritycurrenies = gnetSupplierDetailJpaRepository.findIdEntityWithDetails(allIds);
 
     return new ResponseEntity<>(result, HttpStatus.OK);
   }
@@ -280,32 +280,32 @@ public class CurrencypairResource extends UpdateCreateResource<Currencypair> {
   @GetMapping(value = "/{idSecuritycurrency}/gtnetexchange/supplierdetails", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<GTNetSupplierWithDetails>> getCurrencypairSupplierDetails(
       @PathVariable Integer idSecuritycurrency) {
-    List<GTNetSupplierDetail> details = gtNetSupplierDetailJpaRepository.findAll().stream()
+    List<GNetSupplierDetail> details = gnetSupplierDetailJpaRepository.findAll().stream()
         .filter(d -> idSecuritycurrency.equals(d.getIdEntity())).collect(Collectors.toList());
 
     // Batch-load child settings
-    List<Integer> detailIds = details.stream().map(GTNetSupplierDetail::getIdGtNetSupplierDetail)
+    List<Integer> detailIds = details.stream().map(GNetSupplierDetail::getIdGNetSupplierDetail)
         .collect(Collectors.toList());
     Map<Integer, GTNetSupplierDetailHist> histMap = detailIds.isEmpty() ? Map.of()
-        : gtNetSupplierDetailHistJpaRepository.findByIdGtNetSupplierDetailIn(detailIds).stream()
-            .collect(Collectors.toMap(GTNetSupplierDetailHist::getIdGtNetSupplierDetail, h -> h));
+        : gtNetSupplierDetailHistJpaRepository.findByIdGNetSupplierDetailIn(detailIds).stream()
+            .collect(Collectors.toMap(GTNetSupplierDetailHist::getIdGNetSupplierDetail, h -> h));
     Map<Integer, GTNetSupplierDetailLast> lastMap = detailIds.isEmpty() ? Map.of()
-        : gtNetSupplierDetailLastJpaRepository.findByIdGtNetSupplierDetailIn(detailIds).stream()
-            .collect(Collectors.toMap(GTNetSupplierDetailLast::getIdGtNetSupplierDetail, l -> l));
+        : gtNetSupplierDetailLastJpaRepository.findByIdGNetSupplierDetailIn(detailIds).stream()
+            .collect(Collectors.toMap(GTNetSupplierDetailLast::getIdGNetSupplierDetail, l -> l));
 
     // Group by GTNet (supplier)
-    Map<Integer, List<GTNetSupplierDetail>> byGtNet = details.stream().filter(d -> d.getGtNetConfig() != null)
-        .collect(Collectors.groupingBy(d -> d.getGtNetConfig().getIdGtNet()));
+    Map<Integer, List<GNetSupplierDetail>> byGtNet = details.stream().filter(d -> d.getGnetConfig() != null)
+        .collect(Collectors.groupingBy(d -> d.getGnetConfig().getIdGNet()));
 
     List<GTNetSupplierWithDetails> result = new ArrayList<>();
-    for (Map.Entry<Integer, List<GTNetSupplierDetail>> entry : byGtNet.entrySet()) {
-      GTNet gtNet = gtNetJpaRepository.findById(entry.getKey()).orElse(null);
-      if (gtNet != null) {
+    for (Map.Entry<Integer, List<GNetSupplierDetail>> entry : byGtNet.entrySet()) {
+      GNet gnet = gnetJpaRepository.findById(entry.getKey()).orElse(null);
+      if (gnet != null) {
         List<GTNetSupplierDetailWithSettings> detailsWithSettings = entry
             .getValue().stream().map(d -> new GTNetSupplierDetailWithSettings(d,
-                histMap.get(d.getIdGtNetSupplierDetail()), lastMap.get(d.getIdGtNetSupplierDetail())))
+                histMap.get(d.getIdGNetSupplierDetail()), lastMap.get(d.getIdGNetSupplierDetail())))
             .collect(Collectors.toList());
-        result.add(new GTNetSupplierWithDetails(gtNet, detailsWithSettings));
+        result.add(new GTNetSupplierWithDetails(gnet, detailsWithSettings));
       }
     }
 

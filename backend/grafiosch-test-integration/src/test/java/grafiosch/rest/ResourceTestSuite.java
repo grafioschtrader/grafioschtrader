@@ -24,10 +24,11 @@ import grafiosch.dashboard.DashboardPersistenceTest;
  * below {@code frontend/e2e/lib} expects the users it creates.
  */
 @Suite
-@SelectClasses({ UserResourceTest.class, EntityLimitResourceTest.class, GTNetAuthorizationTest.class,
-    GTNetDeleteResourceTest.class, MailSendRecvResourceTest.class, MailSettingForwardResourceTest.class,
-    UserAccessTokenResourceTest.class, PasswordResetResourceTest.class, SecondFactorLoginTest.class, PasskeyResourceTest.class,
-    TaskDataChangeResourceTest.class, DashboardPersistenceTest.class, TenantContextAuthorizationTest.class })
+@SelectClasses({ UserResourceTest.class, EntityLimitResourceTest.class, GNetAuthorizationTest.class,
+    GNetDeleteResourceTest.class, MailSendRecvResourceTest.class, MailSettingForwardResourceTest.class,
+    UserAccessTokenResourceTest.class, PasswordResetResourceTest.class, SecondFactorLoginTest.class,
+    PasskeyResourceTest.class, TaskDataChangeResourceTest.class, DashboardPersistenceTest.class,
+    TenantContextAuthorizationTest.class })
 public class ResourceTestSuite {
 
 }

@@ -2,7 +2,7 @@ package grafioschtrader.gtnet.model;
 
 import java.util.List;
 
-import grafiosch.entities.GTNet;
+import grafiosch.entities.GNet;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
@@ -18,7 +18,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public class GTNetSupplierWithDetails {
 
   @Schema(description = "GTNet domain information including the domain name and configuration.")
-  private GTNet gtNet;
+  private GNet gnet;
 
   @Schema(description = "List of detail entries with settings showing which price types this supplier offers.")
   private List<GTNetSupplierDetailWithSettings> details;
@@ -26,17 +26,17 @@ public class GTNetSupplierWithDetails {
   public GTNetSupplierWithDetails() {
   }
 
-  public GTNetSupplierWithDetails(GTNet gtNet, List<GTNetSupplierDetailWithSettings> details) {
-    this.gtNet = gtNet;
+  public GTNetSupplierWithDetails(GNet gnet, List<GTNetSupplierDetailWithSettings> details) {
+    this.gnet = gnet;
     this.details = details;
   }
 
-  public GTNet getGtNet() {
-    return gtNet;
+  public GNet getGnet() {
+    return gnet;
   }
 
-  public void setGtNet(GTNet gtNet) {
-    this.gtNet = gtNet;
+  public void setGnet(GNet gnet) {
+    this.gnet = gnet;
   }
 
   public List<GTNetSupplierDetailWithSettings> getDetails() {

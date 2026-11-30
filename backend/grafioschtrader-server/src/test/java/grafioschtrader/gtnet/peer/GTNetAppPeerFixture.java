@@ -7,7 +7,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
-import grafiosch.test.gtnet.GTNetPeerTestSupport;
+import grafiosch.test.gnet.GNetPeerTestSupport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -42,7 +42,7 @@ final class GTNetAppPeerFixture {
    * @return the JWT for the x-auth-token header
    */
   static String loginAdmin(URI peer) throws IOException, InterruptedException {
-    return GTNetPeerTestSupport.login(peer, ADMIN_EMAIL);
+    return GNetPeerTestSupport.login(peer, ADMIN_EMAIL);
   }
 
   /**
@@ -56,7 +56,7 @@ final class GTNetAppPeerFixture {
    * @param acceptRequest the accept mode, for example AC_OPEN, AC_PUSH_OPEN or AC_CLOSED
    */
   static void setOwnAcceptRequest(URI peer, String jwt, String kindName, String acceptRequest) throws Exception {
-    JsonNode state = GTNetPeerTestSupport.readGTNet(peer, jwt);
+    JsonNode state = GNetPeerTestSupport.readGNet(peer, jwt);
     int kindValue = -1;
     for (JsonNode type : state.path("exchangeKindTypes")) {
       if (kindName.equals(type.path("name").asString())) {
@@ -66,12 +66,12 @@ final class GTNetAppPeerFixture {
     if (kindValue < 0) {
       throw new IllegalStateException("Exchange kind " + kindName + " is not registered at " + peer);
     }
-    int ownId = state.path("gtNetMyEntryId").asInt();
-    for (JsonNode entry : state.path("gtNetList")) {
-      if (entry.path("idGtNet").asInt() == ownId) {
+    int ownId = state.path("gnetMyEntryId").asInt();
+    for (JsonNode entry : state.path("gnetList")) {
+      if (entry.path("idGNet").asInt() == ownId) {
         ObjectNode ownEntry = ((ObjectNode) entry).deepCopy();
         boolean found = false;
-        for (JsonNode entity : ownEntry.path("gtNetEntities")) {
+        for (JsonNode entity : ownEntry.path("gnetEntities")) {
           if (entity.path("entityKind").asInt() == kindValue) {
             ((ObjectNode) entity).put("acceptRequest", acceptRequest);
             found = true;
@@ -80,7 +80,7 @@ final class GTNetAppPeerFixture {
         if (!found) {
           throw new IllegalStateException("Own entry of " + peer + " has no " + kindName + " entity");
         }
-        var response = GTNetPeerTestSupport.putApi(peer, "/api/gtnet", jwt, ownEntry.toString());
+        var response = GNetPeerTestSupport.putApi(peer, "/api/gtnet", jwt, ownEntry.toString());
         if (response.statusCode() < 200 || response.statusCode() > 299) {
           throw new IllegalStateException("Saving the own entry of " + peer + " failed: " + response.body());
         }
@@ -95,7 +95,7 @@ final class GTNetAppPeerFixture {
       if (in == null) {
         throw new IllegalStateException("Fixture " + RESOURCE + " is missing");
       }
-      return new GTNetAppPeerFixture(GTNetPeerTestSupport.JSON.readTree(in));
+      return new GTNetAppPeerFixture(GNetPeerTestSupport.JSON.readTree(in));
     } catch (Exception e) {
       throw new IllegalStateException("Fixture " + RESOURCE + " could not be read", e);
     }

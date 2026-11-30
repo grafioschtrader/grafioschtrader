@@ -7,14 +7,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import grafiosch.entities.GTNetEntity;
-import grafiosch.entities.GTNetMessage;
-import grafiosch.gtnet.AcceptRequestTypes;
-import grafiosch.gtnet.MessageCategory;
-import grafiosch.gtnet.handler.AbstractGTNetMessageHandler;
-import grafiosch.gtnet.handler.GTNetMessageContext;
-import grafiosch.gtnet.handler.HandlerResult;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
+import grafiosch.entities.GNetEntity;
+import grafiosch.entities.GNetMessage;
+import grafiosch.gnet.AcceptRequestTypes;
+import grafiosch.gnet.MessageCategory;
+import grafiosch.gnet.handler.AbstractGNetMessageHandler;
+import grafiosch.gnet.handler.GNetMessageContext;
+import grafiosch.gnet.handler.HandlerResult;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.model.msg.LastpriceExchangeMsg;
@@ -39,7 +39,7 @@ import grafioschtrader.service.GTNetLastpricePoolService;
  * @see GTNetMessageCodeType#GT_NET_LASTPRICE_PUSH_ACK_S
  */
 @Component
-public class LastpricePushHandler extends AbstractGTNetMessageHandler {
+public class LastpricePushHandler extends AbstractGNetMessageHandler {
 
   private static final Logger log = LoggerFactory.getLogger(LastpricePushHandler.class);
 
@@ -60,14 +60,14 @@ public class LastpricePushHandler extends AbstractGTNetMessageHandler {
   }
 
   @Override
-  public HandlerResult<GTNetMessage, MessageEnvelope> handle(GTNetMessageContext context) throws Exception {
+  public HandlerResult<GNetMessage, MessageEnvelope> handle(GNetMessageContext context) throws Exception {
     // Validate local GTNet configuration
-    if (context.getMyGTNet() == null) {
+    if (context.getMyGNet() == null) {
       return new HandlerResult.ProcessingError<>("NO_LOCAL_GTNET", "Local GTNet configuration not found");
     }
 
     // Check if this server is AC_PUSH_OPEN for lastprice (only PUSH_OPEN accepts pushes)
-    Optional<GTNetEntity> lastpriceEntity = context.getMyGTNet()
+    Optional<GNetEntity> lastpriceEntity = context.getMyGNet()
         .getEntityByKind(GTNetExchangeKindType.LAST_PRICE.getValue());
     if (lastpriceEntity.isEmpty()) {
       log.debug("Server has no lastprice entity configured");
@@ -90,7 +90,7 @@ public class LastpricePushHandler extends AbstractGTNetMessageHandler {
     }
 
     // Store incoming message for logging
-    GTNetMessage storedRequest = storeIncomingMessage(context);
+    GNetMessage storedRequest = storeIncomingMessage(context);
 
     // Parse push payload
     if (!context.hasPayload()) {
@@ -106,7 +106,7 @@ public class LastpricePushHandler extends AbstractGTNetMessageHandler {
     log.info("Received lastprice push with {} securities, {} currencypairs from {}",
         pushPayload.securities != null ? pushPayload.securities.size() : 0,
         pushPayload.currencypairs != null ? pushPayload.currencypairs.size() : 0,
-        context.getRemoteGTNet() != null ? context.getRemoteGTNet().getDomainRemoteName() : "unknown");
+        context.getRemoteGNet() != null ? context.getRemoteGNet().getDomainRemoteName() : "unknown");
 
     // Store received data using the pool service
     int acceptedCount = 0;
@@ -122,11 +122,11 @@ public class LastpricePushHandler extends AbstractGTNetMessageHandler {
     }
 
     log.info("Accepted {} of {} pushed lastprice updates from {}", acceptedCount, totalCount,
-        context.getRemoteGTNet() != null ? context.getRemoteGTNet().getDomainRemoteName() : "unknown");
+        context.getRemoteGNet() != null ? context.getRemoteGNet().getDomainRemoteName() : "unknown");
 
     // Log exchange statistics as supplier (we're receiving data)
-    if (context.getRemoteGTNet() != null) {
-      gtNetExchangeLogService.logAsSupplier(context.getRemoteGTNet(), GTNetExchangeKindType.LAST_PRICE, totalCount,
+    if (context.getRemoteGNet() != null) {
+      gtNetExchangeLogService.logAsSupplier(context.getRemoteGNet(), GTNetExchangeKindType.LAST_PRICE, totalCount,
           totalCount, acceptedCount);
     }
 
@@ -136,11 +136,11 @@ public class LastpricePushHandler extends AbstractGTNetMessageHandler {
   /**
    * Creates an ACK response with the count of accepted updates.
    */
-  private HandlerResult<GTNetMessage, MessageEnvelope> createAckResponse(GTNetMessageContext context,
-      GTNetMessage storedRequest, int acceptedCount) {
+  private HandlerResult<GNetMessage, MessageEnvelope> createAckResponse(GNetMessageContext context,
+      GNetMessage storedRequest, int acceptedCount) {
     LastpriceExchangeMsg ackPayload = LastpriceExchangeMsg.forPushAck(acceptedCount);
 
-    GTNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_LASTPRICE_PUSH_ACK_S, null,
+    GNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_LASTPRICE_PUSH_ACK_S, null,
         null, storedRequest);
 
     return new HandlerResult.ImmediateResponse<>(createResponseEnvelopeWithPayload(context, responseMsg, ackPayload));

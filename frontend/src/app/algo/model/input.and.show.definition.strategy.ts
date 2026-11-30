@@ -11,5 +11,6 @@ export interface InputAndShowDefinitionStrategy {
   assetclassFormDefinition: ClassDescriptorInputAndShow;
   securityFormDefinition: ClassDescriptorInputAndShow;
   isComplexStrategy: boolean;
-  defaultValues?: Record<string, number>;
+  defaultValues?: Record<string, string | number>;
+  presets?: Record<string, Record<string, string | number>>;
 }

@@ -8,5 +8,5 @@ import grafioschtrader.entities.GTNetSupplierDetailLast;
 
 public interface GTNetSupplierDetailLastJpaRepository extends JpaRepository<GTNetSupplierDetailLast, Integer> {
 
-  List<GTNetSupplierDetailLast> findByIdGtNetSupplierDetailIn(List<Integer> ids);
+  List<GTNetSupplierDetailLast> findByIdGNetSupplierDetailIn(List<Integer> ids);
 }

@@ -5,7 +5,7 @@ import { ConfigurableTableComponent } from '../../../lib/datashowbase/configurab
 import { DataType } from '../../../lib/dynamic-form/models/data.type';
 import { TranslateValue } from '../../../lib/datashowbase/column.config';
 import type { GTNetSecurityImpGap } from '../model/gtnet-security-imp-gap';
-import { GTNet } from '../../../lib/gnet/model/gtnet';
+import { GNet } from '../../../lib/gnet/model/gnet';
 import { GapCodeType } from '../model/gap-code.type';
 
 /** Maps numeric gap codes to translation keys */
@@ -44,14 +44,14 @@ export class GTNetSecurityImpGapTableComponent extends ShowRecordConfigBase {
     return this.gaps().map((gap) => ({
       ...gap,
       gapCode: GAP_CODE_TRANSLATION_KEYS[gap.gapCode] || 'GAP_CODE_ASSET_CLASS',
-      gtNetDomain: peers.get(gap.idGtNet)?.domainRemoteName || '?'
+      gtNetDomain: peers.get(gap.idGNet)?.domainRemoteName || '?'
     }));
   });
 
   /**
    * Map of GTNet IDs to GTNet entities for displaying domain names.
    */
-  readonly gtNetsMap = input<Map<number, GTNet>>(new Map());
+  readonly gtNetsMap = input<Map<number, GNet>>(new Map());
 
   constructor() {
     super();

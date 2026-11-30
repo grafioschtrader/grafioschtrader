@@ -14,7 +14,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 
 import grafiosch.BaseConstants;
 import grafiosch.dto.ConfigurationWithLogin;
-import grafiosch.repository.GTNetJpaRepository;
+import grafiosch.repository.GNetJpaRepository;
 import grafiosch.security.TokenAuthentication;
 import grafiosch.security.UserAuthentication;
 import grafioschtrader.GlobalConstants;
@@ -61,7 +61,7 @@ public class TokenAuthenticationService extends TokenAuthentication {
   private TenantJpaRepository tenantJpaRepository;
 
   @Autowired
-  private GTNetJpaRepository gtNetJpaRepository;
+  private GNetJpaRepository gnetJpaRepository;
 
   /**
    * Generates authentication from STOMP WebSocket connection headers.
@@ -109,15 +109,15 @@ public class TokenAuthenticationService extends TokenAuthentication {
         mostPrivilegedRole, passwordRegexOk, globalparametersService.getCurrencyPrecision(),
         getGlobalConstantsFieldsByFieldPrefix(GlobalConstants.class, "FID"), featureConfig.getEnabledFeatures(),
         tenantClosedUntil, globalparametersService.getGtImportPlatformId(), useGtImportTemplates);
-    // gtNetLogEnabled is set by TokenAuthentication.addJwtTokenToHeader, together with the GTNET feature flag.
+    // gnetLogEnabled is set by TokenAuthentication.addJwtTokenToHeader, together with the GTNET feature flag.
     configurationWithLogin.forceConnectorMatch = globalparametersService.getForceConnectorMatch();
     configurationWithLogin.disposalCostEstimate = globalparametersService.isDisposalCostEstimate();
     configurationWithLogin.tenantDisposalCostEstimate = (tenant != null) && tenant.isDisposalCostEstimate();
     boolean gtNetEnabled = featureConfig.isGtnet();
     configurationWithLogin.gtNetHasHistoricalExchangePeer = gtNetEnabled
-        && gtNetJpaRepository.existsExchangePeerByEntityKind(GTNetExchangeKindType.HISTORICAL_PRICES.getValue());
+        && gnetJpaRepository.existsExchangePeerByEntityKind(GTNetExchangeKindType.HISTORICAL_PRICES.getValue());
     configurationWithLogin.gtNetHasLastpriceExchangePeer = gtNetEnabled
-        && gtNetJpaRepository.existsExchangePeerByEntityKind(GTNetExchangeKindType.LAST_PRICE.getValue());
+        && gnetJpaRepository.existsExchangePeerByEntityKind(GTNetExchangeKindType.LAST_PRICE.getValue());
     return configurationWithLogin;
   }
 
@@ -206,8 +206,8 @@ public class TokenAuthenticationService extends TokenAuthentication {
 
     /**
      * Whether this tenant keeps the disposal cost estimate switched on. Together with {@link #disposalCostEstimate} it
-     * decides whether the estimate is effective for the tenant, and with it whether the frontend shows the disposal cost
-     * columns and the exempt investor input of a security account.
+     * decides whether the estimate is effective for the tenant, and with it whether the frontend shows the disposal
+     * cost columns and the exempt investor input of a security account.
      */
     public boolean tenantDisposalCostEstimate;
 

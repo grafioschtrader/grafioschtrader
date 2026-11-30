@@ -3,8 +3,8 @@ package grafioschtrader.service;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import grafiosch.entities.GTNet;
-import grafiosch.repository.GTNetExchangeLogJpaRepository;
+import grafiosch.entities.GNet;
+import grafiosch.repository.GNetExchangeLogJpaRepository;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
 
 /**
@@ -14,7 +14,7 @@ import grafioschtrader.gtnet.GTNetExchangeKindType;
 public class GTNetExchangeLogService {
 
   @Autowired
-  private GTNetExchangeLogJpaRepository gtNetExchangeLogJpaRepository;
+  private GNetExchangeLogJpaRepository gnetExchangeLogJpaRepository;
 
   /**
    * Logs an exchange operation from the supplier (receiver) perspective.
@@ -25,9 +25,9 @@ public class GTNetExchangeLogService {
    * @param entitiesWithNewerData number of entities we had newer data for
    * @param entitiesSent          number of entities sent in the response
    */
-  public void logAsSupplier(GTNet remoteGTNet, GTNetExchangeKindType entityKind, int entitiesReceived,
+  public void logAsSupplier(GNet remoteGTNet, GTNetExchangeKindType entityKind, int entitiesReceived,
       int entitiesWithNewerData, int entitiesSent) {
-    gtNetExchangeLogJpaRepository.logExchange(remoteGTNet, entityKind, true, entitiesReceived, entitiesWithNewerData,
+    gnetExchangeLogJpaRepository.logExchange(remoteGTNet, entityKind, true, entitiesReceived, entitiesWithNewerData,
         entitiesSent);
   }
 
@@ -40,9 +40,9 @@ public class GTNetExchangeLogService {
    * @param entitiesUpdated  number of entities successfully updated from the response
    * @param entitiesReceived number of entities received in the response
    */
-  public void logAsConsumer(GTNet remoteGTNet, GTNetExchangeKindType entityKind, int entitiesSent, int entitiesUpdated,
+  public void logAsConsumer(GNet remoteGTNet, GTNetExchangeKindType entityKind, int entitiesSent, int entitiesUpdated,
       int entitiesReceived) {
-    gtNetExchangeLogJpaRepository.logExchange(remoteGTNet, entityKind, false, entitiesSent, entitiesUpdated,
+    gnetExchangeLogJpaRepository.logExchange(remoteGTNet, entityKind, false, entitiesSent, entitiesUpdated,
         entitiesReceived);
   }
 }

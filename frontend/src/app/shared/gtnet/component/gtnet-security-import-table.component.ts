@@ -37,8 +37,8 @@ import { AppHelpIds } from '../../help/help.ids';
 import { IGlobalMenuAttach } from '../../../lib/mainmenubar/component/iglobal.menu.attach';
 import { ActivePanelService } from '../../../lib/mainmenubar/service/active.panel.service';
 import { GTNetSecurityImpGapTableComponent } from './gtnet-security-imp-gap-table.component';
-import { GTNetService } from '../../../lib/gnet/service/gtnet.service';
-import { GTNet } from '../../../lib/gnet/model/gtnet';
+import { GNetService } from '../../../lib/gnet/service/gnet.service';
+import { GNet } from '../../../lib/gnet/model/gnet';
 
 /**
  * Table component for displaying and editing GTNet security import positions.
@@ -117,7 +117,7 @@ import { GTNet } from '../../../lib/gnet/model/gtnet';
 export class GTNetSecurityImportTableComponent extends TableEditConfigBase implements OnInit, IGlobalMenuAttach {
   private activePanelService: ActivePanelService = inject(ActivePanelService);
   private gtNetSecurityImpPosService: GTNetSecurityImpPosService = inject(GTNetSecurityImpPosService);
-  private gtNetService: GTNetService = inject(GTNetService);
+  private gnetService: GNetService = inject(GNetService);
   private globalparameterGTService: GlobalparameterGTService = inject(GlobalparameterGTService);
   private messageToastService: MessageToastService = inject(MessageToastService);
   private confirmationService: ConfirmationService = inject(ConfirmationService);
@@ -173,7 +173,7 @@ export class GTNetSecurityImportTableComponent extends TableEditConfigBase imple
   feedConnectorsKV: { [id: string]: string } = {};
 
   /** Map of GTNet IDs to GTNet entities for displaying domain names in gap table */
-  readonly gtNetsMap = signal<Map<number, GTNet>>(new Map());
+  readonly gtNetsMap = signal<Map<number, GNet>>(new Map());
 
   private readonly destroyRef = inject(DestroyRef);
   /** Positions of the latest head; a newer head replaces a request still outstanding */
@@ -243,12 +243,12 @@ export class GTNetSecurityImportTableComponent extends TableEditConfigBase imple
     this.destroyRef.onDestroy(() => this.menuSubscription?.unsubscribe());
 
     // Load GTNets for displaying domain names in gap table
-    this.gtNetService
-      .getAllGTNetsWithMessages()
+    this.gnetService
+      .getAllGNetsWithMessages()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((result) =>
         this.gtNetsMap.set(
-          new Map(result.gtNetList.flatMap((gtNet) => (gtNet.idGtNet == null ? [] : [[gtNet.idGtNet, gtNet] as const])))
+          new Map(result.gnetList.flatMap((gnet) => (gnet.idGNet == null ? [] : [[gnet.idGNet, gnet] as const])))
         )
       );
 

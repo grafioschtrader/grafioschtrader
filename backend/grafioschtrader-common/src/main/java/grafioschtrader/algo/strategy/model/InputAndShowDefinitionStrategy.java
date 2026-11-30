@@ -17,6 +17,7 @@ public class InputAndShowDefinitionStrategy implements Serializable {
   public ClassDescriptorInputAndShow securityFormDefinition;
   public boolean isComplexStrategy;
   public java.util.Map<String, Object> defaultValues = java.util.Map.of();
+  public java.util.Map<String, java.util.Map<String, Object>> presets = java.util.Map.of();
 
   public InputAndShowDefinitionStrategy(ClassDescriptorInputAndShow topFormDefinition,
       ClassDescriptorInputAndShow assetclassFormDefinition, ClassDescriptorInputAndShow securityFormDefinition,

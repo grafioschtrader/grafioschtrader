@@ -47,13 +47,12 @@ public class SecurityIntegrationConfig {
       IntegrationTokenAuthenticationService tokenAuthentication, UserService userService,
       AuthenticationManager authenticationManager, ProposeUserTaskJpaRepository proposeUserTaskJpaRepository,
       MessageSource messages, LoginAttemptServiceIpAddress loginAttemptServiceIpAddress,
-      SecondFactorService secondFactorService,
-      @Value("${gt.limit.request}") boolean limitRequest) throws Exception {
+      SecondFactorService secondFactorService, @Value("${gt.limit.request}") boolean limitRequest) throws Exception {
     http.csrf(csrf -> csrf.disable());
     http.authorizeHttpRequests(authz -> authz
         .requestMatchers(HttpMethod.GET, "/api/integration-info", "/api/actuator/**", "/swagger-ui/**", "/api-docs/**")
         .permitAll()
-        // GTNet M2M traffic authenticates itself with the handshake token inside GTNetM2MResource, so the endpoint
+        // GTNet M2M traffic authenticates itself with the handshake token inside GNetM2MResource, so the endpoint
         // has to be reachable unauthenticated. Registered here and not after configureGlobalParameters: the broad
         // /api/** rule that call adds wins over anything registered later, so a narrower rule added afterwards would
         // be dead code - the same constraint SecurityGTConfig documents.

@@ -196,8 +196,14 @@ public class AlgoRebalancingService {
   @Transactional(readOnly = true)
   public RebalancingPlan plan(Integer idTenant, AlgoTop algoTop, LocalDate valuationDate, Locale locale,
       LocalDate lastRebalancedOn, AlgoHistoricalValuationService.ClosingPrices market) {
+    return plan(idTenant, algoTop, valuationDate, locale, lastRebalancedOn, market, ExposureScales.NONE);
+  }
+
+  @Transactional(readOnly = true)
+  public RebalancingPlan plan(Integer idTenant, AlgoTop algoTop, LocalDate valuationDate, Locale locale,
+      LocalDate lastRebalancedOn, AlgoHistoricalValuationService.ClosingPrices market, ExposureScales scales) {
     return evaluate(idTenant, algoTop, valuationDate, locale, lastRebalancedOn, market, Construction.CHECKPOINT,
-        Set.of());
+        Set.of(), scales);
   }
 
   /**
@@ -218,8 +224,15 @@ public class AlgoRebalancingService {
   @Transactional(readOnly = true)
   public RebalancingPlan followUpPlan(Integer idTenant, AlgoTop algoTop, LocalDate valuationDate, Locale locale,
       LocalDate lastRebalancedOn, AlgoHistoricalValuationService.ClosingPrices market, Set<Integer> committed) {
+    return followUpPlan(idTenant, algoTop, valuationDate, locale, lastRebalancedOn, market, committed, ExposureScales.NONE);
+  }
+
+  @Transactional(readOnly = true)
+  public RebalancingPlan followUpPlan(Integer idTenant, AlgoTop algoTop, LocalDate valuationDate, Locale locale,
+      LocalDate lastRebalancedOn, AlgoHistoricalValuationService.ClosingPrices market, Set<Integer> committed,
+      ExposureScales scales) {
     return evaluate(idTenant, algoTop, valuationDate, locale, lastRebalancedOn, market, Construction.CHECKPOINT,
-        committed);
+        committed, scales);
   }
 
   /**
@@ -239,8 +252,14 @@ public class AlgoRebalancingService {
   @Transactional(readOnly = true)
   public RebalancingPlan initialPlan(Integer idTenant, AlgoTop algoTop, LocalDate date, Locale locale,
       AlgoHistoricalValuationService.ClosingPrices market, boolean followUp) {
+    return initialPlan(idTenant, algoTop, date, locale, market, followUp, ExposureScales.NONE);
+  }
+
+  @Transactional(readOnly = true)
+  public RebalancingPlan initialPlan(Integer idTenant, AlgoTop algoTop, LocalDate date, Locale locale,
+      AlgoHistoricalValuationService.ClosingPrices market, boolean followUp, ExposureScales scales) {
     return evaluate(idTenant, algoTop, date, locale, date, market,
-        followUp ? Construction.INITIAL_BANDED : Construction.INITIAL_EXACT, Set.of());
+        followUp ? Construction.INITIAL_BANDED : Construction.INITIAL_EXACT, Set.of(), scales);
   }
 
   /** How the security lines of a plan are sized. */
@@ -255,7 +274,7 @@ public class AlgoRebalancingService {
 
   private RebalancingPlan evaluate(Integer idTenant, AlgoTop algoTop, LocalDate valuationDate, Locale locale,
       LocalDate lastRebalancedOn, AlgoHistoricalValuationService.ClosingPrices market, Construction construction,
-      Set<Integer> committed) {
+      Set<Integer> committed, ExposureScales scales) {
     if (market.allocation() != null)
       algoTop = market.allocation().top(algoTop);
     AlgoStrategy strategy = requireRebalancingStrategy(algoTop);
@@ -263,7 +282,7 @@ public class AlgoRebalancingService {
     Snapshot snapshot = valuation.value(idTenant, valuationDate, market, targetCurrencies(algoTop, market));
     snapshot.requireAvailable();
     return build(idTenant, algoTop, strategy, config, snapshot, valuationDate, locale, lastRebalancedOn, market,
-        construction, committed);
+        construction, committed, scales);
   }
 
   /**
@@ -433,7 +452,8 @@ public class AlgoRebalancingService {
 
   private RebalancingPlan build(Integer idTenant, AlgoTop algoTop, AlgoStrategy strategy, RebalancingTop config,
       Snapshot snapshot, LocalDate valuationDate, Locale locale, LocalDate lastRebalancedOn,
-      AlgoHistoricalValuationService.ClosingPrices market, Construction construction, Set<Integer> committed) {
+      AlgoHistoricalValuationService.ClosingPrices market, Construction construction, Set<Integer> committed,
+      ExposureScales scales) {
     boolean initial = construction != Construction.CHECKPOINT;
     double equity = snapshot.equity();
     double gross = snapshot.grossExposure();
@@ -454,7 +474,9 @@ public class AlgoRebalancingService {
     List<RebalancingPlan.ClassAdjustment> adjustments = new ArrayList<>();
     lines.add(topLine(algoTop, topPercentage, equity, gross, breach));
     double cash = equity - snapshot.positions().stream().mapToDouble(p -> p.closingValue() * fx(snapshot, p)).sum();
-    List<BucketInput> inputs = bucketInputs(algoTop, buckets, topPercentage, exposure, locale, market);
+    List<RebalancingPlan.Line> frozenLines = new ArrayList<>();
+    List<BucketInput> inputs = bucketInputs(algoTop, buckets, topPercentage, exposure, locale, market, scales,
+        frozenLines, equity);
     Map<Integer, Double> funding = initial || breach ? Map.of()
         : fundingSales(inputs, equity, budget, config, committed, cash);
     double unusedTactical = 0;
@@ -484,6 +506,7 @@ public class AlgoRebalancingService {
             exposure, signed, unitValue, valuationDate, locale, market, lines, adjustments);
       }
     }
+    lines.addAll(frozenLines);
     boolean driftDue = lines.stream().anyMatch(RebalancingPlan.Line::actionable);
     LocalDate lastCheckpoint = lastCheckpoint(idTenant, algoTop, lastRebalancedOn);
     LocalDate nextCheckpoint = lastCheckpoint == null ? null : lastCheckpoint.plusDays(checkpointInterval(config));
@@ -499,18 +522,86 @@ public class AlgoRebalancingService {
   }
 
   private List<BucketInput> bucketInputs(AlgoTop algoTop, List<AlgoAssetclass> buckets, double topPercentage,
-      Map<Integer, Double> exposure, Locale locale, AlgoHistoricalValuationService.ClosingPrices market) {
+      Map<Integer, Double> exposure, Locale locale, AlgoHistoricalValuationService.ClosingPrices market,
+      ExposureScales scales, List<RebalancingPlan.Line> frozenLines, double equity) {
     List<BucketInput> inputs = new ArrayList<>();
     for (AlgoAssetclass bucket : buckets) {
       List<AlgoSecurity> members = algoSecurityJpaRepository
           .findByIdAlgoSecurityParentAndIdTenant(bucket.getIdAlgoAssetclassSecurity(), algoTop.getIdTenant());
       if (market.allocation() != null)
         members = market.allocation().securities(members);
-      inputs.add(new BucketInput(bucket, members, isTactical(bucket, members, algoTop.getIdTenant()),
-          topPercentage * requiredWeight(bucket.getPercentage(), label(bucket, locale)) / 100.0,
-          classExposure(members, exposure)));
+      requireWeightsComplete(members.stream().map(AlgoSecurity::getPercentage).toList(), label(bucket, locale));
+      boolean tactical = isTactical(bucket, members, algoTop.getIdTenant());
+      double classTarget = topPercentage * requiredWeight(bucket.getPercentage(), label(bucket, locale)) / 100;
+      for (AlgoSecurity member : members) {
+        if (member.getSecurity() != null && scales.frozen().contains(member.getSecurity().getId())) {
+          double actual = actualOf(member, exposure);
+          frozenLines.add(new RebalancingPlan.Line(StrategyHelper.SECURITY_LEVEL_LETTER, member.getId(), bucket.getId(),
+              member.getSecurity().getId(), member.getSecurity().getName(), false, null,
+              equity > 0 ? actual / equity * 100 : null, null, null, actual,
+              AlgoRecommendationAction.REBALANCE_HOLD, null, null, "REBALANCE_EXPOSURE_FROZEN"));
+        }
+      }
+      var scaled = scaleMembers(members, scales);
+      inputs.add(new BucketInput(bucket, scaled.members(), tactical, classTarget * scaled.fraction(),
+          classExposure(scaled.members(), exposure)));
     }
     return inputs;
+  }
+
+  record ScaledMembers(List<AlgoSecurity> members, double fraction) { }
+
+  /** Detached weights preserve the raw hierarchy while leaving every uninvested share in cash. */
+  static ScaledMembers scaleMembers(List<AlgoSecurity> members, ExposureScales scales) {
+    List<AlgoSecurity> active = members.stream().filter(m -> m.getSecurity() == null
+        || !scales.frozen().contains(m.getSecurity().getId())).toList();
+    double total = active.stream().mapToDouble(m -> m.getPercentage()
+        * (m.getSecurity() == null ? 1 : scales.scale().getOrDefault(m.getSecurity().getId(), 1.0))).sum();
+    double raw = active.stream().mapToDouble(m -> m.getPercentage()).sum();
+    List<AlgoSecurity> result = new ArrayList<>();
+    for (AlgoSecurity member : active) {
+      AlgoSecurity copy = new AlgoSecurity();
+      org.springframework.beans.BeanUtils.copyProperties(member, copy);
+      double scale = member.getSecurity() == null ? 1 : scales.scale().getOrDefault(member.getSecurity().getId(), 1.0);
+      copy.setPercentage((float) (total > 0 ? member.getPercentage() * scale / total * 100
+          : raw > 0 ? member.getPercentage() / raw * 100 : 100.0 / active.size()));
+      result.add(copy);
+    }
+    return new ScaledMembers(result, total / 100);
+  }
+
+  public record ExposureTarget(Security security, double strategicTarget, double exposure, Double unitValue) { }
+  public record ExposureTargets(Map<Integer, ExposureTarget> securities, double cash) { }
+
+  /** Unscaled strategic amounts from the same closing valuation and allocation as the rebalancing plan. */
+  @Transactional(readOnly = true)
+  public ExposureTargets exposureTargets(Integer idTenant, AlgoTop algoTop, LocalDate date,
+      AlgoHistoricalValuationService.ClosingPrices market, Set<Integer> securities) {
+    if (market.allocation() != null) algoTop = market.allocation().top(algoTop);
+    Snapshot snapshot = valuation.value(idTenant, date, market, targetCurrencies(algoTop, market));
+    snapshot.requireAvailable();
+    Map<Integer, Double> exposure = exposureBySecurity(snapshot);
+    UnitValues units = new UnitValues(snapshot, unitValueBySecurity(snapshot), market);
+    Map<Integer, ExposureTarget> result = new LinkedHashMap<>();
+    List<AlgoAssetclass> buckets = algoAssetclassJpaRepository.findByIdTenantAndIdAlgoAssetclassParent(algoTop.getIdTenant(), algoTop.getId());
+    if (market.allocation() != null) buckets = market.allocation().buckets(buckets);
+    for (var bucket : buckets) {
+      var members = algoSecurityJpaRepository.findByIdAlgoSecurityParentAndIdTenant(bucket.getId(), algoTop.getIdTenant());
+      if (market.allocation() != null) members = market.allocation().securities(members);
+      for (var member : members) {
+        Security security = member.getSecurity();
+        if (security == null || !securities.contains(security.getId())) continue;
+        double target = Math.max(0, snapshot.equity()) * algoTop.getPercentage() * bucket.getPercentage()
+            * member.getPercentage() / 1_000_000;
+        var prior = result.get(security.getId());
+        result.put(security.getId(), new ExposureTarget(security, target + (prior == null ? 0 : prior.strategicTarget()),
+            exposure.getOrDefault(security.getId(), 0.0), units.of(security, date)));
+      }
+    }
+    double cash = snapshot.equity() - snapshot.positions().stream().mapToDouble(p -> p.closingValue() * fx(snapshot, p)).sum();
+    cash -= market.receivables(date).entrySet().stream()
+        .mapToDouble(e -> e.getValue() * snapshot.fx().getOrDefault(e.getKey(), 0.0)).sum();
+    return new ExposureTargets(result, Math.max(0, cash));
   }
 
   /** Whether a class gap is large enough to be traded: beyond the tolerance, or committed by an earlier checkpoint. */
@@ -867,6 +958,7 @@ public class AlgoRebalancingService {
   private boolean carriesEntryStrategy(Integer idNode, Integer idOwnerTenant) {
     return algoStrategyJpaRepository.findByIdAlgoAssetclassSecurityAndIdTenant(idNode, idOwnerTenant).stream()
         .anyMatch(s -> s.getAlgoStrategyImplementations() != AlgoStrategyImplementationType.AS_HOLDING_TOP_REBALANCING
+            && s.getAlgoStrategyImplementations() != AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL
             && !AlgoAlertEvaluationCoordinator.isAlertType(s.getAlgoStrategyImplementations()));
   }
 

@@ -101,7 +101,7 @@ What the script does:
    an `@Entity` that declares no `@Table` (`MailSendRecvReadDel` → `mail_send_recv_read_del`).
    This replaces the hand-maintained `SHARED_TABLES` list of the old generator, which had drifted in both
    directions: it still dumped the four tax/chart tables whose entities had moved to
-   `grafioschtrader-common`, and it never dumped `gt_net_message_param`.
+   `grafioschtrader-common`, and it never dumped `g_net_message_param`.
 2. Dumps **structure only** (`mysqldump --no-data --skip-add-drop-table …`) for those tables, and strips
    the master's `AUTO_INCREMENT=` counters so a regeneration without a schema change produces an empty
    diff.
@@ -165,12 +165,12 @@ administrator touched a limit on the dumping machine.
 
 ### Instance-specific values
 
-The `gt_net*` tables are dumped **structure-only**. The global parameter `g.gnet.my.entry.id` holds the id
+The `g_net*` tables are dumped **structure-only**. The global parameter `g.gnet.my.entry.id` holds the id
 of the dumping machine's own GTNet entry, so without step 4 it would point at a row that does not exist in
 `grafiosch_t`. The GTNet background tasks then warn on every boot.
 
 `NULL` — not a deleted row — is the correct state: the key stays visible in the global settings UI,
-`getGTNetMyEntryID()` returns `null`, and `isGTNetOperational()` keeps every GTNet task from being queued or
+`getGNetMyEntryID()` returns `null`, and `isGNetOperational()` keeps every GTNet task from being queued or
 executed until an own entry is created through the GTNet setup UI.
 
 After the `g.` filter this is the only such value left. When adding another `g.`-prefixed parameter that

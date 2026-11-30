@@ -17,14 +17,14 @@ import org.springframework.context.annotation.ClassPathScanningCandidateComponen
 import org.springframework.context.support.ReloadableResourceBundleMessageSource;
 import org.springframework.core.type.filter.AssignableTypeFilter;
 
-import grafiosch.gtnet.CoreProtocolDescriptors;
-import grafiosch.gtnet.GNetCoreMessageCode;
-import grafiosch.gtnet.GTNetMessageCodeRegistry;
-import grafiosch.gtnet.GTNetProtocolDescriptor;
-import grafiosch.gtnet.GTNetProtocolStartupValidator;
-import grafiosch.gtnet.handler.GTNetMessageHandler;
-import grafiosch.gtnet.handler.GTNetMessageHandlerRegistry;
-import grafiosch.gtnet.model.msg.DataRequestMsg;
+import grafiosch.gnet.CoreProtocolDescriptors;
+import grafiosch.gnet.GNetCoreMessageCode;
+import grafiosch.gnet.GNetMessageCodeRegistry;
+import grafiosch.gnet.GNetProtocolDescriptor;
+import grafiosch.gnet.GNetProtocolStartupValidator;
+import grafiosch.gnet.handler.GNetMessageHandler;
+import grafiosch.gnet.handler.GNetMessageHandlerRegistry;
+import grafiosch.gnet.model.msg.DataRequestMsg;
 
 /**
  * Sweeps the whole protocol the way the start-up guard does, but without a Spring context.
@@ -40,7 +40,7 @@ import grafiosch.gtnet.model.msg.DataRequestMsg;
 class GTNetProtocolRegistryGuardTest {
 
   /** The two packages that hold {@code @Component} message handlers, library first. */
-  private static final List<String> HANDLER_PACKAGES = List.of("grafiosch.gtnet.handler.impl",
+  private static final List<String> HANDLER_PACKAGES = List.of("grafiosch.gnet.handler.impl",
       "grafioschtrader.gtnet.handler.impl");
 
   @Test
@@ -52,7 +52,7 @@ class GTNetProtocolRegistryGuardTest {
   @Test
   @DisplayName("Every code carries the payload model its category needs")
   void formEligibleCodesCarryAModel() {
-    for (GTNetProtocolDescriptor descriptor : fullRegistry().getAllDescriptors()) {
+    for (GNetProtocolDescriptor descriptor : fullRegistry().getAllDescriptors()) {
       if (descriptor.formEligible()) {
         assertThat(descriptor.model()).as("%s is offered as a form", descriptor.name()).isNotNull();
       }
@@ -75,8 +75,8 @@ class GTNetProtocolRegistryGuardTest {
   @Test
   @DisplayName("A form without a model is reported")
   void reportsAFormEligibleCodeWithoutAModel() {
-    GTNetMessageCodeRegistry registry = fullRegistry();
-    registry.register(GTNetProtocolDescriptor.request(TestCode.NO_MODEL).noInboundDispatch().formModel(null).build());
+    GNetMessageCodeRegistry registry = fullRegistry();
+    registry.register(GNetProtocolDescriptor.request(TestCode.NO_MODEL).noInboundDispatch().formModel(null).build());
 
     assertThatThrownBy(() -> validatorFor(registry).validate(handlerRegistry()))
         .isInstanceOf(IllegalStateException.class).hasMessageContaining("NO_MODEL")
@@ -86,9 +86,9 @@ class GTNetProtocolRegistryGuardTest {
   @Test
   @DisplayName("An open request without answers is reported")
   void reportsARequestThatWaitsForAnAnswerItNeverDeclared() {
-    GTNetMessageCodeRegistry registry = fullRegistry();
+    GNetMessageCodeRegistry registry = fullRegistry();
     registry
-        .register(GTNetProtocolDescriptor.request(TestCode.NO_ANSWERS).noInboundDispatch().requiresResponse().build());
+        .register(GNetProtocolDescriptor.request(TestCode.NO_ANSWERS).noInboundDispatch().requiresResponse().build());
 
     assertThatThrownBy(() -> validatorFor(registry).validate(handlerRegistry()))
         .isInstanceOf(IllegalStateException.class).hasMessageContaining("NO_ANSWERS")
@@ -98,8 +98,8 @@ class GTNetProtocolRegistryGuardTest {
   @Test
   @DisplayName("A dispatched code without a handler is reported")
   void reportsADispatchedCodeWithoutAHandler() {
-    GTNetMessageCodeRegistry registry = fullRegistry();
-    registry.register(GTNetProtocolDescriptor.announcement(TestCode.NO_HANDLER).userInitiable().build());
+    GNetMessageCodeRegistry registry = fullRegistry();
+    registry.register(GNetProtocolDescriptor.announcement(TestCode.NO_HANDLER).userInitiable().build());
 
     assertThatThrownBy(() -> validatorFor(registry).validate(handlerRegistry()))
         .isInstanceOf(IllegalStateException.class).hasMessageContaining("NO_HANDLER")
@@ -109,8 +109,8 @@ class GTNetProtocolRegistryGuardTest {
   @Test
   @DisplayName("A code that can reach a message row without a label is reported")
   void reportsAUserVisibleCodeWithoutAnNlsKey() {
-    GTNetMessageCodeRegistry registry = fullRegistry();
-    registry.register(GTNetProtocolDescriptor.response(TestCode.NO_LABEL).userInitiable().build());
+    GNetMessageCodeRegistry registry = fullRegistry();
+    registry.register(GNetProtocolDescriptor.response(TestCode.NO_LABEL).userInitiable().build());
 
     assertThatThrownBy(() -> validatorFor(registry).validate(handlerRegistry()))
         .isInstanceOf(IllegalStateException.class).hasMessageContaining("NO_LABEL").hasMessageContaining("no NLS key");
@@ -125,28 +125,28 @@ class GTNetProtocolRegistryGuardTest {
   }
 
   /** The registry an application start builds: the core protocol plus the Grafioschtrader payload codes. */
-  private static GTNetMessageCodeRegistry fullRegistry() {
-    GTNetMessageCodeRegistry registry = new GTNetMessageCodeRegistry();
+  private static GNetMessageCodeRegistry fullRegistry() {
+    GNetMessageCodeRegistry registry = new GNetMessageCodeRegistry();
     GTProtocolDescriptors.all().forEach(registry::register);
     assertThat(registry.getAllDescriptors())
         .hasSize(CoreProtocolDescriptors.all().size() + GTProtocolDescriptors.all().size());
     return registry;
   }
 
-  private static GTNetProtocolStartupValidator validatorFor(GTNetMessageCodeRegistry registry) {
-    return new GTNetProtocolStartupValidator(registry, messageSource());
+  private static GNetProtocolStartupValidator validatorFor(GNetMessageCodeRegistry registry) {
+    return new GNetProtocolStartupValidator(registry, messageSource());
   }
 
   /** The handler registry a running context would hold. */
-  private static GTNetMessageHandlerRegistry handlerRegistry() {
-    return new GTNetMessageHandlerRegistry(discoverHandlers());
+  private static GNetMessageHandlerRegistry handlerRegistry() {
+    return new GNetMessageHandlerRegistry(discoverHandlers());
   }
 
   /** Instantiates every handler component of both modules, the way the component scan would. */
-  private static List<GTNetMessageHandler> discoverHandlers() {
+  private static List<GNetMessageHandler> discoverHandlers() {
     ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
-    scanner.addIncludeFilter(new AssignableTypeFilter(GTNetMessageHandler.class));
-    List<GTNetMessageHandler> handlers = new ArrayList<>();
+    scanner.addIncludeFilter(new AssignableTypeFilter(GNetMessageHandler.class));
+    List<GNetMessageHandler> handlers = new ArrayList<>();
     for (String basePackage : HANDLER_PACKAGES) {
       for (BeanDefinition definition : scanner.findCandidateComponents(basePackage)) {
         handlers.add(instantiate(definition.getBeanClassName()));
@@ -161,12 +161,12 @@ class GTNetProtocolRegistryGuardTest {
    * asks a handler which codes it claims and which category it is, and no handler computes either from a collaborator,
    * so an instance whose dependencies are null answers exactly as the wired bean does.
    */
-  private static GTNetMessageHandler instantiate(String className) {
+  private static GNetMessageHandler instantiate(String className) {
     try {
       Constructor<?> constructor = Arrays.stream(Class.forName(className).getDeclaredConstructors())
           .min(Comparator.comparingInt(Constructor::getParameterCount)).orElseThrow();
       constructor.setAccessible(true);
-      return (GTNetMessageHandler) constructor.newInstance(new Object[constructor.getParameterCount()]);
+      return (GNetMessageHandler) constructor.newInstance(new Object[constructor.getParameterCount()]);
     } catch (ReflectiveOperationException e) {
       throw new AssertionError("Cannot instantiate handler " + className, e);
     }
@@ -182,7 +182,7 @@ class GTNetProtocolRegistryGuardTest {
   }
 
   /** Codes that exist only to make the guard report something; none of them is part of the protocol. */
-  private enum TestCode implements grafiosch.gtnet.GTNetMessageCode {
+  private enum TestCode implements grafiosch.gnet.GNetMessageCode {
 
     NO_MODEL((byte) 120), NO_ANSWERS((byte) 121), NO_HANDLER((byte) 122), NO_LABEL((byte) 123);
 

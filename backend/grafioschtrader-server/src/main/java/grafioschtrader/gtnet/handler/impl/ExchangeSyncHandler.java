@@ -9,14 +9,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetEntity;
-import grafiosch.entities.GTNetMessage;
-import grafiosch.gtnet.MessageCategory;
-import grafiosch.gtnet.handler.AbstractGTNetMessageHandler;
-import grafiosch.gtnet.handler.GTNetMessageContext;
-import grafiosch.gtnet.handler.HandlerResult;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetEntity;
+import grafiosch.entities.GNetMessage;
+import grafiosch.gnet.MessageCategory;
+import grafiosch.gnet.handler.AbstractGNetMessageHandler;
+import grafiosch.gnet.handler.GNetMessageContext;
+import grafiosch.gnet.handler.HandlerResult;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.model.msg.ExchangeSyncMsg;
@@ -29,7 +29,7 @@ import grafioschtrader.service.GTNetExchangeSyncService;
  * Processes exchange configuration sync requests for bidirectional sharing of GTNetExchange settings. When a remote
  * server sends its changed GTNetExchange configurations, this handler:
  * <ol>
- * <li>Updates local GTNetSupplierDetail entries based on received items</li>
+ * <li>Updates local GNetSupplierDetail entries based on received items</li>
  * <li>Returns this server's changed items for bidirectional sync</li>
  * </ol>
  *
@@ -37,7 +37,7 @@ import grafioschtrader.service.GTNetExchangeSyncService;
  * @see GTNetExchangeSyncService for the core sync logic
  */
 @Component
-public class ExchangeSyncHandler extends AbstractGTNetMessageHandler {
+public class ExchangeSyncHandler extends AbstractGNetMessageHandler {
 
   private static final Logger log = LoggerFactory.getLogger(ExchangeSyncHandler.class);
 
@@ -55,9 +55,9 @@ public class ExchangeSyncHandler extends AbstractGTNetMessageHandler {
   }
 
   @Override
-  public HandlerResult<GTNetMessage, MessageEnvelope> handle(GTNetMessageContext context) throws Exception {
+  public HandlerResult<GNetMessage, MessageEnvelope> handle(GNetMessageContext context) throws Exception {
     // Validate request
-    GTNet myGTNet = context.getMyGTNet();
+    GNet myGTNet = context.getMyGNet();
     if (myGTNet == null) {
       return new HandlerResult.ProcessingError<>("NO_LOCAL_GTNET", "Local GTNet configuration not found");
     }
@@ -72,7 +72,7 @@ public class ExchangeSyncHandler extends AbstractGTNetMessageHandler {
     }
 
     // Store incoming message for logging/audit trail
-    GTNetMessage storedRequest = storeIncomingMessage(context);
+    GNetMessage storedRequest = storeIncomingMessage(context);
 
     // Parse request payload
     if (!context.hasPayload()) {
@@ -86,17 +86,17 @@ public class ExchangeSyncHandler extends AbstractGTNetMessageHandler {
     Short maxLimit = smallestSyncableMaxLimit(myGTNet);
     if (maxLimit != null && request.getItemCount() > maxLimit) {
       log.warn("Exchange sync from {} exceeded max_limit: {} items sent, limit is {}",
-          context.getRemoteGTNet() != null ? context.getRemoteGTNet().getIdGtNet() : null, request.getItemCount(),
+          context.getRemoteGNet() != null ? context.getRemoteGNet().getIdGNet() : null, request.getItemCount(),
           maxLimit);
       recordLimitViolation(context);
       return new HandlerResult.ProcessingError<>("BATCH_LIMIT_EXCEEDED", String
           .format("Exchange sync exceeded max_limit: %d items sent, limit is %d", request.getItemCount(), maxLimit));
     }
 
-    // Process received items - update local GTNetSupplierDetail
-    if (!request.isEmpty() && context.getRemoteGTNet() != null) {
-      exchangeSyncService.updateSupplierDetails(context.getRemoteGTNet(), request.items);
-      log.info("Updated supplier details from {}: {} items", context.getRemoteGTNet().getDomainRemoteName(),
+    // Process received items - update local GNetSupplierDetail
+    if (!request.isEmpty() && context.getRemoteGNet() != null) {
+      exchangeSyncService.updateSupplierDetails(context.getRemoteGNet(), request.items);
+      log.info("Updated supplier details from {}: {} items", context.getRemoteGNet().getDomainRemoteName(),
           request.getItemCount());
     }
 
@@ -107,10 +107,10 @@ public class ExchangeSyncHandler extends AbstractGTNetMessageHandler {
     ExchangeSyncMsg response = ExchangeSyncMsg.forRequest(sinceTimestamp, ourItems);
 
     log.debug("Responding with {} exchange items to {}", ourItems.size(),
-        context.getRemoteGTNet() != null ? context.getRemoteGTNet().getDomainRemoteName() : "unknown");
+        context.getRemoteGNet() != null ? context.getRemoteGNet().getDomainRemoteName() : "unknown");
 
     // Store and return response
-    GTNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_EXCHANGE_SYNC_RESPONSE_S, null,
+    GNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_EXCHANGE_SYNC_RESPONSE_S, null,
         null, storedRequest);
     MessageEnvelope envelope = createResponseEnvelopeWithPayload(context, responseMsg, response);
     return new HandlerResult.ImmediateResponse<>(envelope);
@@ -127,18 +127,18 @@ public class ExchangeSyncHandler extends AbstractGTNetMessageHandler {
    * @param myGTNet the local GTNet entry
    * @return the smallest configured maxLimit, or null when no syncable entity is configured
    */
-  private Short smallestSyncableMaxLimit(GTNet myGTNet) {
+  private Short smallestSyncableMaxLimit(GNet myGTNet) {
     return Arrays.stream(GTNetExchangeKindType.values()).filter(GTNetExchangeKindType::isSyncable)
-        .map(kind -> myGTNet.getEntityByKind(kind.getValue()).map(GTNetEntity::getMaxLimit).orElse(null))
+        .map(kind -> myGTNet.getEntityByKind(kind.getValue()).map(GNetEntity::getMaxLimit).orElse(null))
         .filter(limit -> limit != null).min(Short::compareTo).orElse(null);
   }
 
   /**
    * Creates an empty response when the request has no payload.
    */
-  private HandlerResult<GTNetMessage, MessageEnvelope> createEmptyResponse(GTNetMessageContext context,
-      GTNetMessage storedRequest) {
-    GTNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_EXCHANGE_SYNC_RESPONSE_S, null,
+  private HandlerResult<GNetMessage, MessageEnvelope> createEmptyResponse(GNetMessageContext context,
+      GNetMessage storedRequest) {
+    GNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_EXCHANGE_SYNC_RESPONSE_S, null,
         null, storedRequest);
     MessageEnvelope envelope = createResponseEnvelopeWithPayload(context, responseMsg, new ExchangeSyncMsg());
     return new HandlerResult.ImmediateResponse<>(envelope);

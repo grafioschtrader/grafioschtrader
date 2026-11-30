@@ -170,7 +170,7 @@ inline column creation returns `EditableColumnConfig` with its edit configuratio
 Required dialog configurations use required inputs; a new entity still has no existing DTO. UDF fields access their
 flattened controls after initialization, and missing session configuration or unsupported descriptors raise named
 initialization/configuration errors. Optional percentage suffixes stay nullable. GTNet reply trees use
-`buildGTNetMessageTree`, preserving orphaned/self-referencing messages at root level and ignoring unsaved messages.
+`buildGNetMessageTree`, preserving orphaned/self-referencing messages at root level and ignoring unsaved messages.
 The shared CRUD table's `getId` returns a number/string key or null/undefined for unsaved rows. Numeric reference-count
 tables narrow that key before indexing; `TwoKeyMap.get` declares null for a missing key.
 `initializeChartTrace` guarantees initialized coordinate arrays; its optional Plotly properties stay optional.
@@ -216,10 +216,10 @@ The host enables `g.use.accesstoken` and contributes Settings → Personal acces
 introduction or MCP endpoint. `e2e/lib/043-access-token-notification.spec.ts` exercises this dialog in the zoneless host;
 its token/OAuth traffic is isolated in the browser, while authentication and form definitions use the test backend.
 
-GTNet is the largest library area the host reaches: the components in `src/app/lib/gnet` and the six `GTNet*Resource`
+GTNet is the largest library area the host reaches: the components in `src/app/lib/gnet` and the six `GNet*Resource`
 classes of `grafiosch-server-base` are library code end to end. The parent node targets the setup table, which is where
 this instance's own GTNet entry is created — which is why the feature flag is raised from
-`GlobalparametersJpaRepository.isGTNetEnabled()` and not from `isGTNetOperational()`: requiring the entry would be a
+`GlobalparametersJpaRepository.isGNetEnabled()` and not from `isGNetOperational()`: requiring the entry would be a
 deadlock, no entry means no menu and no menu means no entry.
 
 ## Two traps

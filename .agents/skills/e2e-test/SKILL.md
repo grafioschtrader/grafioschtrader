@@ -203,8 +203,8 @@ claim port 8082 they never overlap:
 
 Three things bite when a spec is run by hand:
 
-- **The identity address must be reachable from the instance itself.** `GTNetJpaRepositoryImpl.saveOnlyAttributes`
-  writes `g.gnet.my.entry.id` only when the URL answers the challenge of `GTNetInstanceIdentity`, which the
+- **The identity address must be reachable from the instance itself.** `GNetJpaRepositoryImpl.saveOnlyAttributes`
+  writes `g.gnet.my.entry.id` only when the URL answers the challenge of `GNetInstanceIdentity`, which the
   instance sends to that URL; an address the host cannot reach itself leaves it non-operational however the form
   is filled in. Resolve it with `node scripts/gtnet-peer-address.mjs` and export it as `GTNET_PEER_A_OWN_URL` /
   `GTNET_PEER_B_OWN_URL`. Use the literal IPv4 it prints, not a hostname: `BaseDataClient` builds its `WebClient`
@@ -228,7 +228,7 @@ disables the AJP connector, without which a second application JVM cannot bind 9
 therefore executed on request, through the e2e-only trigger of each stack, never by waiting on the 15 second
 poll. `frontend/e2e/README.md` carries the per-spec rerun commands.
 
-Cleanup has one rule of its own: `deleteGTNet` refuses a peer that still has an unanswered request-response
+Cleanup has one rule of its own: `deleteGNet` refuses a peer that still has an unanswered request-response
 message, so a spec or test that leaves one behind blocks the next run's bootstrap. Answer or delete those rows,
 and preserve the own entry.
 

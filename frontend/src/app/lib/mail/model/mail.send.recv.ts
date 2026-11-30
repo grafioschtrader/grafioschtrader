@@ -14,7 +14,7 @@ export class MailSendRecv implements BaseID {
   idUserFrom?: number;
   idUserTo?: number | null;
   idRoleTo?: number | null;
-  idGtNet?: number | null;
+  idGNet?: number | null;
   subject?: string | null;
   message?: string;
   idReplyToLocal?: number | null;

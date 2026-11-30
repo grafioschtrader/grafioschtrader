@@ -13,22 +13,22 @@ import {
 } from './gtnet.helpers';
 
 /**
- * The GTNet own entry: `gtnet-edit.component` in its `isMyEntry` shape, driven on a single instance.
+ * The GTNet own entry: `gnet-edit.component` in its `isMyEntry` shape, driven on a single instance.
  *
  * This is the entry that turns a GTNet-enabled instance into an operational one. `grafiosch_t` starts with
- * `g.gnet.use = 1` but `g.gnet.my.entry.id` NULL and every `gt_net*` table empty, so the setup table opens on
+ * `g.gnet.use = 1` but `g.gnet.my.entry.id` NULL and every `g_net*` table empty, so the setup table opens on
  * the red `GT_NET_COMM_REQUIREMENT` hint and this spec is what clears it.
  *
  * Three things about this form are not obvious from looking at it:
  *
  *  - **The address must lead back to this instance.** `saveOnlyAttributes` writes `g.gnet.my.entry.id` only
- *    when `domainRemoteName` answers the challenge of `GTNetInstanceIdentity`, which the instance sends to that
- *    URL. On the very first `gt_net` insert it additionally probes the URL through
+ *    when `domainRemoteName` answers the challenge of `GNetInstanceIdentity`, which the instance sends to that
+ *    URL. On the very first `g_net` insert it additionally probes the URL through
  *    `BaseDataClient.getActuatorInfo`, so the host has to hairpin to its own address and the local firewall has
  *    to allow it. The runner resolves the address; see {@link ownPeerUrl}.
  *  - **The own entry has no dynamic-form submit button.** `ngOnInit` appends `createSubmitButton()` only when
  *    the entry is *not* the own one; here the save sits below the batch entity table and calls `submitAll()`.
- *  - **The batch table rows come from the host registry.** `GTNetWithMessages.exchangeKindTypes` is filled from
+ *  - **The batch table rows come from the host registry.** `GNetWithMessages.exchangeKindTypes` is filled from
  *    `ExchangeKindTypeRegistry`, which `grafiosch-test-integration` fills with its own
  *    `IntegrationExchangeKindType`. A kind whose `supportsPush()` is false must not offer `AC_PUSH_OPEN`.
  *
@@ -64,7 +64,7 @@ async function openOwnEntryDialog(page: Page, hasOwnEntry: boolean, ownDomain: s
 }
 
 /**
- * Returns the batch-table row of the exchange kind at `index` of `GTNetWithMessages.exchangeKindTypes`.
+ * Returns the batch-table row of the exchange kind at `index` of `GNetWithMessages.exchangeKindTypes`.
  *
  * The rows are `kindTypes.map(...)` over exactly that array, so its position is the row position — the kind's
  * *value* is not, because `ExchangeKindTypeRegistry.getAllKinds()` streams a `ConcurrentHashMap` and promises
@@ -84,11 +84,11 @@ test.describe.serial('GTNet own entry', () => {
     const before = await readGTNet(page);
     expect(
       before.exchangeKindTypes.length,
-      'the host registered no exchange kind — GTNetWithMessages.exchangeKindTypes is empty, so the batch entity ' +
+      'the host registered no exchange kind — GNetWithMessages.exchangeKindTypes is empty, so the batch entity ' +
         'table cannot render. IntegrationExchangeKindConfig must run.'
     ).toBeGreaterThan(0);
 
-    const existingOwn = before.gtNetList.find((gtNet) => gtNet.idGtNet === before.gtNetMyEntryId);
+    const existingOwn = before.gnetList.find((gtNet) => gtNet.idGNet === before.gnetMyEntryId);
     if (existingOwn && existingOwn.domainRemoteName !== ownDomain) {
       throw new Error(
         `The own GTNet entry is registered as '${existingOwn.domainRemoteName}' but this host now resolves to ` +
@@ -102,7 +102,7 @@ test.describe.serial('GTNet own entry', () => {
 
     // Nothing may be typed before the dialog has finished initialising. `initialize()` subscribes to
     // `gps.getTimezones()` and only inside that callback calls `transferBusinessObjectToForm(gtNet)` — with a
-    // fresh `new GTNet()` on create. That call resets every control, so a value filled while the request is
+    // fresh `new GNet()` on create. That call resets every control, so a value filled while the request is
     // still in flight is silently wiped and the save fails with "domain.remote.name must not be null".
     // The populated timeZone select is the observable signal that the callback has run.
     const timeZone = dialog.locator('select#timeZone');
@@ -167,21 +167,21 @@ test.describe.serial('GTNet own entry', () => {
 
     const after = await readGTNet(page);
     expect(
-      after.gtNetMyEntryId,
+      after.gnetMyEntryId,
       'g.gnet.my.entry.id is still NULL — saveOnlyAttributes only writes it when the URL answers the identity ' +
         `challenge, so this host could not reach itself there. Registered address: ${ownDomain}`
     ).not.toBeNull();
 
-    const own = after.gtNetList.find((gtNet) => gtNet.idGtNet === after.gtNetMyEntryId);
+    const own = after.gnetList.find((gtNet) => gtNet.idGNet === after.gnetMyEntryId);
     expect(own?.domainRemoteName).toBe(ownDomain);
     expect(own?.dailyRequestLimit).toBe(Number(OWN_SETTINGS.dailyRequestLimit));
     expect(own?.spreadCapability).toBe(true);
     expect(own?.allowServerCreation).toBe(true);
     expect(own?.serverBusy).toBe(false);
-    expect(own?.gtNetEntities.map((entity) => entity.entityKind).sort()).toEqual(
+    expect(own?.gnetEntities.map((entity) => entity.entityKind).sort()).toEqual(
       after.exchangeKindTypes.map((kind) => kind.value).sort()
     );
-    for (const entity of own!.gtNetEntities) {
+    for (const entity of own!.gnetEntities) {
       expect(entity.maxLimit).toBe(Number(OWN_SETTINGS.maxLimit));
     }
   });
@@ -189,11 +189,11 @@ test.describe.serial('GTNet own entry', () => {
   test('the own entry cannot be deleted', async ({ page }) => {
     await libHelpers.loginAsFixtureUser(page, 'admin');
     const data = await readGTNet(page);
-    expect(data.gtNetMyEntryId, 'own entry created by the previous test').not.toBeNull();
+    expect(data.gnetMyEntryId, 'own entry created by the previous test').not.toBeNull();
 
-    // deleteGTNet refuses this with gt.gtnet.cannot.delete.own.entry. Asserted at REST level because the setup
+    // deleteGTNet refuses this with g.gtnet.cannot.delete.own.entry. Asserted at REST level because the setup
     // table already disables the entry: hasRightsForDeleteEntity() returns false for the own row.
-    const response = await page.request.delete(`/api/gtnet/${data.gtNetMyEntryId}`, {
+    const response = await page.request.delete(`/api/gtnet/${data.gnetMyEntryId}`, {
       headers: await authHeaders(page),
       failOnStatusCode: false
     });

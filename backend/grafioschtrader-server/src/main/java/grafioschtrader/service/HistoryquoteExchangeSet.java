@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import grafiosch.entities.GTNet;
+import grafiosch.entities.GNet;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitycurrency;
@@ -37,7 +37,7 @@ public class HistoryquoteExchangeSet<S extends Securitycurrency<S>> {
   private final Map<String, LocalDate> fromDates = new HashMap<>();
   private final Map<String, LocalDate> toDates = new HashMap<>();
   private final Set<String> filledKeys = new HashSet<>();
-  private final Map<GTNet, List<InstrumentHistoryquoteDTO>> wantToReceiveBySupplier = new HashMap<>();
+  private final Map<GNet, List<InstrumentHistoryquoteDTO>> wantToReceiveBySupplier = new HashMap<>();
   private final Map<String, InstrumentHistoryquoteDTO> receivedData = new HashMap<>();
 
   /**
@@ -89,7 +89,7 @@ public class HistoryquoteExchangeSet<S extends Securitycurrency<S>> {
    * @param supplier the GTNet supplier that sent this response
    * @return the number of instruments that were marked as filled
    */
-  public int processResponse(HistoryquoteExchangeMsg response, GTNet supplier) {
+  public int processResponse(HistoryquoteExchangeMsg response, GNet supplier) {
     int filledCount = 0;
 
     if (response == null) {
@@ -200,7 +200,7 @@ public class HistoryquoteExchangeSet<S extends Securitycurrency<S>> {
   /**
    * Returns the "want to receive" map for push-back to interested suppliers.
    */
-  public Map<GTNet, List<InstrumentHistoryquoteDTO>> getWantToReceiveMap() {
+  public Map<GNet, List<InstrumentHistoryquoteDTO>> getWantToReceiveMap() {
     return new HashMap<>(wantToReceiveBySupplier);
   }
 
@@ -252,7 +252,7 @@ public class HistoryquoteExchangeSet<S extends Securitycurrency<S>> {
   }
 
   /**
-   * Returns all instrument IDs in this set. Used for batch loading GTNetSupplierDetail entries.
+   * Returns all instrument IDs in this set. Used for batch loading GNetSupplierDetail entries.
    *
    * @return list of all securitycurrency IDs in this set
    */

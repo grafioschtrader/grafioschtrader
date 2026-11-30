@@ -19,7 +19,8 @@ public enum AlgoStrategyImplementationType {
   // RSI threshold breach
   AS_OBSERVED_SECURITY_RSI_THRESHOLD((byte) 70),
   // Custom EvalEx expression
-  AS_OBSERVED_SECURITY_EXPRESSION((byte) 71);
+  AS_OBSERVED_SECURITY_EXPRESSION((byte) 71),
+  AS_EXPOSURE_SIGNAL((byte) 72);
 
   private final Byte value;
 

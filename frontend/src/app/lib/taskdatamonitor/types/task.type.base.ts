@@ -22,7 +22,7 @@ export enum TaskTypeBase {
   /** Aggregates GTNet exchange log entries from shorter to longer periods. */
   GTNET_EXCHANGE_LOG_AGGREGATION = 22,
 
-  /** Synchronizes GTNetExchange configurations with GTNet peers to update GTNetSupplierDetail entries. */
+  /** Synchronizes exchange configurations with GTNet peers to update GNetSupplierDetail entries. */
   GTNET_EXCHANGE_SYNC = 23,
 
   /** Broadcasts settings changes (maxLimit, acceptRequest, serverState, dailyRequestLimit) to all GTNet peers. */

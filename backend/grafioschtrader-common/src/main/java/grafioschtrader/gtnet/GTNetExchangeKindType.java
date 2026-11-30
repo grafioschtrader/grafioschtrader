@@ -1,6 +1,6 @@
 package grafioschtrader.gtnet;
 
-import grafiosch.gtnet.IExchangeKindType;
+import grafiosch.gnet.IExchangeKindType;
 
 /**
  * Exchange kind types specific to Grafioschtrader.

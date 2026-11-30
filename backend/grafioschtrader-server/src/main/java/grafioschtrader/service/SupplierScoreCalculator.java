@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import grafiosch.entities.GTNet;
+import grafiosch.entities.GNet;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
 
 /**
@@ -16,7 +16,7 @@ import grafioschtrader.gtnet.GTNetExchangeKindType;
  * selection.
  *
  * The scoring formula is: score = coverageCount x successRate x ohlFactor - coverageCount: number of requested
- * instruments this supplier supports (from GTNetSupplierDetail) - successRate: entitiesUpdated / entitiesSent from
+ * instruments this supplier supports (from GNetSupplierDetail) - successRate: entitiesUpdated / entitiesSent from
  * recent exchange logs (default 1.0 if no history) - ohlFactor: 1 + ohlWeight x avgOhl/100, where avgOhl is the average
  * OHL percentage the supplier reported for the requested instruments; exactly 1.0 when the weight is zero or nothing is
  * known
@@ -47,7 +47,7 @@ public class SupplierScoreCalculator {
   /**
    * Creates a new score calculator with preloaded success rates and no OHL preference.
    *
-   * @param successRateData list of [idGtNet, successRate] from database query
+   * @param successRateData list of [idGNet, successRate] from database query
    */
   public SupplierScoreCalculator(List<Object[]> successRateData) {
     this(successRateData, 0.0);
@@ -56,7 +56,7 @@ public class SupplierScoreCalculator {
   /**
    * Creates a new score calculator with preloaded success rates and an OHL preference weight.
    *
-   * @param successRateData list of [idGtNet, successRate] from database query
+   * @param successRateData list of [idGNet, successRate] from database query
    * @param ohlWeight       weight of the OHL richness preference; 0.0 disables it. A supplier reporting 100% OHL is
    *                        scored (1 + ohlWeight) times a supplier reporting 0%.
    */
@@ -66,9 +66,9 @@ public class SupplierScoreCalculator {
 
     if (successRateData != null) {
       for (Object[] row : successRateData) {
-        Integer idGtNet = ((Number) row[0]).intValue();
+        Integer idGNet = ((Number) row[0]).intValue();
         Double rate = row[1] != null ? ((Number) row[1]).doubleValue() : DEFAULT_SUCCESS_RATE;
-        successRates.put(idGtNet, rate);
+        successRates.put(idGNet, rate);
       }
     }
   }
@@ -76,37 +76,37 @@ public class SupplierScoreCalculator {
   /**
    * Calculates the score for a supplier without an OHL contribution.
    *
-   * @param idGtNet       the supplier ID
+   * @param idGNet        the supplier ID
    * @param coverageCount the number of requested instruments this supplier supports
    * @return the score (coverageCount x successRate)
    */
-  public double calculateScore(Integer idGtNet, int coverageCount) {
-    return calculateScore(idGtNet, coverageCount, null);
+  public double calculateScore(Integer idGNet, int coverageCount) {
+    return calculateScore(idGNet, coverageCount, null);
   }
 
   /**
    * Calculates the score for a supplier.
    *
-   * @param idGtNet       the supplier ID
+   * @param idGNet        the supplier ID
    * @param coverageCount the number of requested instruments this supplier supports
    * @param avgOhl        the average OHL percentage (0..100) the supplier reported for the requested instruments, or
    *                      null when unknown. Unknown is neutral, never a penalty - a peer that has not been synchronised
    *                      yet, an intraday peer, and a currency pair all arrive here as null.
    * @return the score (coverageCount x successRate x ohlFactor)
    */
-  public double calculateScore(Integer idGtNet, int coverageCount, Double avgOhl) {
-    double successRate = successRates.getOrDefault(idGtNet, DEFAULT_SUCCESS_RATE);
+  public double calculateScore(Integer idGNet, int coverageCount, Double avgOhl) {
+    double successRate = successRates.getOrDefault(idGNet, DEFAULT_SUCCESS_RATE);
     return coverageCount * successRate * getOhlFactor(avgOhl);
   }
 
   /**
    * Gets the success rate for a supplier.
    *
-   * @param idGtNet the supplier ID
+   * @param idGNet the supplier ID
    * @return the success rate (0.0 to 1.0), or DEFAULT_SUCCESS_RATE if no data
    */
-  public double getSuccessRate(Integer idGtNet) {
-    return successRates.getOrDefault(idGtNet, DEFAULT_SUCCESS_RATE);
+  public double getSuccessRate(Integer idGNet) {
+    return successRates.getOrDefault(idGNet, DEFAULT_SUCCESS_RATE);
   }
 
   /**
@@ -132,7 +132,7 @@ public class SupplierScoreCalculator {
    * @param requestedInstrumentIds the set of instruments being requested
    * @return sorted list of suppliers
    */
-  public List<GTNet> sortSuppliersByScore(List<GTNet> suppliers, GTNetExchangeKindType exchangeKind,
+  public List<GNet> sortSuppliersByScore(List<GNet> suppliers, GTNetExchangeKindType exchangeKind,
       SupplierInstrumentFilter filter, Set<Integer> requestedInstrumentIds) {
 
     if (suppliers == null || suppliers.size() <= 1) {
@@ -141,10 +141,10 @@ public class SupplierScoreCalculator {
 
     // Calculate scores for each supplier
     List<ScoredSupplier> scored = new ArrayList<>();
-    for (GTNet supplier : suppliers) {
+    for (GNet supplier : suppliers) {
       Set<Integer> supported = getSupportedInstruments(supplier, filter, requestedInstrumentIds);
-      Double avgOhl = filter == null ? null : filter.getAverageOhl(supplier.getIdGtNet(), supported);
-      double score = calculateScore(supplier.getIdGtNet(), supported.size(), avgOhl);
+      Double avgOhl = filter == null ? null : filter.getAverageOhl(supplier.getIdGNet(), supported);
+      double score = calculateScore(supplier.getIdGNet(), supported.size(), avgOhl);
       byte priority = getConsumerUsage(supplier, exchangeKind);
       scored.add(new ScoredSupplier(supplier, score, priority));
     }
@@ -167,7 +167,7 @@ public class SupplierScoreCalculator {
     }
 
     // Shuffle within each group and flatten
-    List<GTNet> result = new ArrayList<>();
+    List<GNet> result = new ArrayList<>();
     for (List<ScoredSupplier> group : groups.values()) {
       Collections.shuffle(group);
       for (ScoredSupplier ss : group) {
@@ -181,32 +181,32 @@ public class SupplierScoreCalculator {
   /**
    * Determines which of the requested instruments a supplier supports.
    */
-  private Set<Integer> getSupportedInstruments(GTNet supplier, SupplierInstrumentFilter filter,
+  private Set<Integer> getSupportedInstruments(GNet supplier, SupplierInstrumentFilter filter,
       Set<Integer> requestedInstrumentIds) {
     if (filter == null || requestedInstrumentIds == null || requestedInstrumentIds.isEmpty()) {
       return Set.of();
     }
     // AC_OPEN: filter to only supported instruments (isPushOpen = false)
-    return filter.getInstrumentsForSupplier(supplier.getIdGtNet(), requestedInstrumentIds, false);
+    return filter.getInstrumentsForSupplier(supplier.getIdGNet(), requestedInstrumentIds, false);
   }
 
   /**
    * Gets the consumerUsage priority value for a supplier and exchange kind.
    */
-  private byte getConsumerUsage(GTNet supplier, GTNetExchangeKindType exchangeKind) {
-    return supplier.getGtNetEntities().stream().filter(e -> e.getEntityKindValue() == exchangeKind.getValue())
-        .findFirst().map(e -> e.getGtNetConfigEntity().getConsumerUsage()).orElse((byte) 0);
+  private byte getConsumerUsage(GNet supplier, GTNetExchangeKindType exchangeKind) {
+    return supplier.getGnetEntities().stream().filter(e -> e.getEntityKindValue() == exchangeKind.getValue())
+        .findFirst().map(e -> e.getGnetConfigEntity().getConsumerUsage()).orElse((byte) 0);
   }
 
   /**
    * Internal class for holding scored supplier data during sorting.
    */
   private static class ScoredSupplier {
-    final GTNet supplier;
+    final GNet supplier;
     final double score;
     final byte priority;
 
-    ScoredSupplier(GTNet supplier, double score, byte priority) {
+    ScoredSupplier(GNet supplier, double score, byte priority) {
       this.supplier = supplier;
       this.score = score;
       this.priority = priority;

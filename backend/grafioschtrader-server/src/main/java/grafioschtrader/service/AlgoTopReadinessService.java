@@ -86,6 +86,10 @@ public class AlgoTopReadinessService {
   private final AlgoStrategyJpaRepository strategies;
   private final WatchlistJpaRepository watchlists;
   private final MessageSource messageSource;
+  @org.springframework.beans.factory.annotation.Autowired
+  private grafioschtrader.repository.SecurityJpaRepository exposureSecurities;
+  @org.springframework.beans.factory.annotation.Autowired
+  private AlgoReplayCalendar exposureCalendar;
 
   public AlgoTopReadinessService(AlgoAssetclassJpaRepository assetclasses, AlgoStrategyJpaRepository strategies,
       WatchlistJpaRepository watchlists, MessageSource messageSource) {
@@ -167,6 +171,7 @@ public class AlgoTopReadinessService {
         .collect(Collectors.groupingBy(AlgoStrategy::getIdAlgoAssetclassSecurity));
     boolean rebalancing = checkRebalancing(issues, top, strategiesByNode.getOrDefault(idTop, List.of()), locale);
     checkMeanReversion(issues, top, buckets, membersByBucket, strategiesByNode, locale);
+    checkExposureSignal(issues, top, buckets, membersByBucket, strategiesByNode, locale);
 
     issues.sort(Comparator.comparing(Issue::blocking).reversed());
     boolean readyForReplay = issues.stream().noneMatch(Issue::blocking);
@@ -307,6 +312,57 @@ public class AlgoTopReadinessService {
         || Math.abs(sum - GlobalConstants.EXPECTED_ADDED_PERCENTAGE) >= GlobalConstants.ADDED_PERCENTAGE_TOLERANCE) {
       issues.add(issue(WEIGHTS_INCOMPLETE, idNode, FIELD_ADDED_PERCENTAGE, blocking, locale, label,
           String.valueOf(DataBusinessHelper.roundPercentage(sum))));
+    }
+  }
+
+  private void checkExposureSignal(List<Issue> issues, AlgoTop top, List<AlgoAssetclass> buckets,
+      Map<Integer, List<AlgoSecurity>> membersByBucket, Map<Integer, List<AlgoStrategy>> strategiesByNode, Locale locale) {
+    Map<Integer, List<AlgoSecurity>> controlled = new HashMap<>();
+    Map<Integer, Set<Integer>> owners = new HashMap<>();
+    Map<Integer, Set<Integer>> classes = new HashMap<>();
+    for (var bucket : buckets) for (var leaf : membersByBucket.get(bucket.getId())) {
+      if (leaf.getSecurity() == null) continue;
+      int id = leaf.getSecurity().getId();
+      classes.computeIfAbsent(id, _ -> new HashSet<>()).add(bucket.getId());
+      for (Integer node : List.of(top.getId(), bucket.getId(), leaf.getId())) {
+        for (var strategy : strategiesByNode.getOrDefault(node, List.of())) {
+          if (!strategy.isActivatable() || strategy.getAlgoStrategyImplementations() != AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL) continue;
+          controlled.computeIfAbsent(strategy.getId(), _ -> new ArrayList<>()).add(leaf);
+          owners.computeIfAbsent(id, _ -> new HashSet<>()).add(strategy.getId());
+        }
+      }
+    }
+    for (var entries : strategiesByNode.values()) for (var strategy : entries) {
+      if (!strategy.isActivatable() || strategy.getAlgoStrategyImplementations() != AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL) continue;
+      try {
+        var config = AlertConfigAdapter.read(strategy, grafioschtrader.algo.strategy.model.exposure.ExposureSignalConfig.class);
+        ExposureSignalConfigValidator.executable(config);
+        if (config.getIdReferenceSecurity() != null) {
+          var reference = exposureSecurities.findByIdTenantPrivateIsNullOrIdTenantPrivateAndIdSecuritycurrency(
+              config.getIdReferenceSecurity(), top.getIdTenant());
+          if (reference == null || exposureCalendar.lastSession(reference, LocalDate.now().minusDays(31), LocalDate.now()).isEmpty())
+            issues.add(issue("algo.readiness.exposure.reference", strategy.getIdAlgoAssetclassSecurity(), null, true, locale,
+                reference == null ? String.valueOf(config.getIdReferenceSecurity()) : reference.getName(), ""));
+        }
+      } catch (RuntimeException e) {
+        issues.add(issue("algo.readiness.exposure.config", strategy.getIdAlgoAssetclassSecurity(), null, true, locale,
+            top.getName(), e.getMessage() == null ? "" : e.getMessage()));
+      }
+    }
+    Set<Integer> seen = new HashSet<>();
+    for (var leaves : controlled.values()) for (var leaf : leaves) {
+      int id = leaf.getSecurity().getId();
+      if (!seen.add(id)) continue;
+      boolean meanReversion = membersByBucket.values().stream().flatMap(List::stream)
+          .filter(m -> m.getSecurity() != null && m.getSecurity().getId().equals(id))
+          .flatMap(m -> strategiesByNode.getOrDefault(m.getId(), List.of()).stream())
+          .anyMatch(s -> s.isActivatable() && s.getAlgoStrategyImplementations() == AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_MEAN_REVERSION_DIP);
+      if (owners.get(id).size() > 1 || meanReversion)
+        issues.add(issue("algo.readiness.exposure.overlap", leaf.getId(), FIELD_NAME, true, locale, leaf.getSecurity().getName(), ""));
+      if (classes.get(id).size() > 1)
+        issues.add(issue(SECURITY_AMBIGUOUS, leaf.getId(), FIELD_NAME, true, locale, leaf.getSecurity().getName(), ""));
+      if (weight(leaf.getPercentage()) == 0)
+        issues.add(issue("algo.readiness.exposure.weight", leaf.getId(), FIELD_PERCENTAGE, false, locale, leaf.getSecurity().getName(), ""));
     }
   }
 

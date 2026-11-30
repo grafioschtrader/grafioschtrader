@@ -1,3 +1,4 @@
+import { GlobalGTSessionNames } from '../global.gt.session.names';
 import { requireFormControl } from '../../lib/dynamic-form/models/form-control-access';
 import { signal } from '@angular/core';
 import { FieldConfig } from '../../lib/dynamic-form/models/field.config';
@@ -241,7 +242,7 @@ export class SecurityEditSupport {
         'gtNetHistoricalSend',
         'gtNetHistoricalRecv',
         this.HISTORY_SETTINGS,
-        gps.hasGtNetHistoricalExchangePeer()
+        sessionStorage.getItem(GlobalGTSessionNames.GT_NET_HAS_HISTORICAL_PEER) === 'true'
       );
       fc.push(
         DynamicFieldHelper.createFieldSelectString('idConnectorHistory', 'HISTORY_DATA_PROVIDER', false, {
@@ -268,7 +269,7 @@ export class SecurityEditSupport {
         'gtNetLastpriceSend',
         'gtNetLastpriceRecv',
         this.INTRA_SETTINGS,
-        gps.hasGtNetLastpriceExchangePeer()
+        sessionStorage.getItem(GlobalGTSessionNames.GT_NET_HAS_LASTPRICE_PEER) === 'true'
       );
       fc.push(
         DynamicFieldHelper.createFieldSelectString('idConnectorIntra', 'INTRA_DATA_PROVIDER', false, {

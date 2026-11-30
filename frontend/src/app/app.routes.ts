@@ -652,20 +652,19 @@ export const APP_ROUTES: Routes = [
       },
       {
         path: AppSettings.GT_NET_TAB_MENU_KEY,
-        loadComponent: () =>
-          import('./lib/gnet/component/gtnet-tabmenu.component').then((m) => m.GTNetTabMenuComponent),
+        loadComponent: () => import('./lib/gnet/component/gnet-tabmenu.component').then((m) => m.GNetTabMenuComponent),
         canActivate: [authGuard],
         children: [
           {
             path: BaseSettings.GT_NET_SETUP_KEY,
             loadComponent: () =>
-              import('./lib/gnet/component/gtnet.setup.table.component').then((m) => m.GTNetSetupTableComponent),
+              import('./lib/gnet/component/gnet.setup.table.component').then((m) => m.GNetSetupTableComponent),
             canActivate: [authGuard]
           },
           {
             path: BaseSettings.GT_NET_ADMIN_MESSAGES_KEY,
             loadComponent: () =>
-              import('./lib/gnet/component/gtnet-admin-messages.component').then((m) => m.GTNetAdminMessagesComponent),
+              import('./lib/gnet/component/gnet-admin-messages.component').then((m) => m.GNetAdminMessagesComponent),
             canActivate: [authGuard]
           }
         ]
@@ -675,23 +674,23 @@ export const APP_ROUTES: Routes = [
         // to administrators on the backend as well; without adminGuard a normal user would reach a screen that 403s.
         path: BaseSettings.GT_NET_MESSAGE_ANSWER_KEY,
         loadComponent: () =>
-          import('./lib/gnet/component/gtnet-message-answer-table.component').then(
-            (m) => m.GTNetMessageAnswerTableComponent
+          import('./lib/gnet/component/gnet-message-answer-table.component').then(
+            (m) => m.GNetMessageAnswerTableComponent
           ),
         canActivate: [adminGuard]
       },
       {
         path: BaseSettings.GT_NET_EXCHANGE_LOG_KEY,
         loadComponent: () =>
-          import('./lib/gnet/component/gtnet-exchange-log-tabmenu.component').then(
-            (m) => m.GTNetExchangeLogTabMenuComponent
+          import('./lib/gnet/component/gnet-exchange-log-tabmenu.component').then(
+            (m) => m.GNetExchangeLogTabMenuComponent
           ),
         canActivate: [authGuard],
         children: [
           {
             path: ':entityKind',
             loadComponent: () =>
-              import('./lib/gnet/component/gtnet-exchange-log.component').then((m) => m.GTNetExchangeLogComponent),
+              import('./lib/gnet/component/gnet-exchange-log.component').then((m) => m.GNetExchangeLogComponent),
             canActivate: [authGuard]
           }
         ]

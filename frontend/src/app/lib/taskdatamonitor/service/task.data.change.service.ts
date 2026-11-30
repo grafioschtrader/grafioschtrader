@@ -60,4 +60,14 @@ export class TaskDataChangeService
       )
       .pipe(catchError(this.handleError.bind(this)));
   }
+
+  /** Deletes cleaned zombie tasks across all queues, independently of the monitor filters. */
+  deleteCleanedZombieTasks(): Observable<number> {
+    return this.httpClient
+      .delete<number>(
+        `${BaseSettings.API_ENDPOINT}${BaseSettings.TASK_DATA_CHANGE_KEY}/zombiecleaned`,
+        this.getHeaders()
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
 }

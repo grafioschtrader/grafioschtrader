@@ -83,6 +83,16 @@ public class AlgoStrategyJpaRepositoryImpl extends BaseRepositoryImpl<AlgoStrate
                     org.springframework.context.i18n.LocaleContextHolder.getLocale())
                 : e.getMessage() });
       }
+    } else if (algoStrategy.getAlgoStrategyImplementations() == AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL) {
+      algoStrategy.setAlertEnabled(false);
+      try {
+        var config = AlertConfigAdapter.read(algoStrategy,
+            grafioschtrader.algo.strategy.model.exposure.ExposureSignalConfig.class);
+        if (algoStrategy.isActivatable())
+          grafioschtrader.service.ExposureSignalConfigValidator.executable(config);
+      } catch (RuntimeException e) {
+        throw new DataViolationException("strategy.config", "algo.strategy.config.invalid", new Object[] { e.getMessage() });
+      }
     } else if (scbd != null && scbd.complexConfigClass != null) {
       if (algoStrategy.getStrategyConfig() != null || algoStrategy.isActivatable()) {
         try {

@@ -60,7 +60,7 @@ export class GrafioschMainTreeContributor extends GrafioschTreeContributorBase {
 
   /**
    * Adds the GTNet branch, the largest area of the library this host reaches. The whole peer-to-peer implementation is
-   * library code — the Angular components in {@code src/app/lib/gnet} and the {@code GTNet*Resource} classes of
+   * library code — the Angular components in {@code src/app/lib/gnet} and the {@code GNet*Resource} classes of
    * {@code grafiosch-server-base} — so a standalone Grafiosch server offers it in full.
    *
    * <p>The exchange log is shown but not selectable while {@code g.gnet.use.log} is off, so the branch does not change
@@ -71,7 +71,7 @@ export class GrafioschMainTreeContributor extends GrafioschTreeContributorBase {
     if (!this.gps.useGtnet()) {
       return;
     }
-    const logEnabled = this.gps.isGtNetLogEnabled();
+    const logEnabled = this.gps.isGNetLogEnabled();
     const children: TreeNode[] = [
       {
         ...this.navigationNode('GT_NET_EXCHANGE_LOG', BaseSettings.GT_NET_EXCHANGE_LOG_KEY),

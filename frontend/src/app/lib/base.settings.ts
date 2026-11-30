@@ -5,7 +5,7 @@ export class BaseSettings {
 
   public static readonly ACTUATOR = 'actuator';
 
-  public static readonly GT_NET = 'GTNet';
+  public static readonly G_NET = 'GNet';
 
   /** Fallback value for the oldest trading day when sessionStorage is not yet populated (before login). */
   public static readonly OLDEST_TRADING_DAY_FALLBACK = '2000-01-03';
@@ -73,7 +73,7 @@ export class BaseSettings {
   public static readonly TASK_DATA_CHANGE_MONITOR_KEY = 'taskdatachangemonitor';
 
   public static readonly GT_NET_KEY = 'gtnet';
-  public static readonly GT_NET_MESSAGE_ANSWER = 'GTNetMessageAnswer';
+  public static readonly G_NET_MESSAGE_ANSWER = 'GNetMessageAnswer';
   public static readonly GT_NET_MESSAGE_ANSWER_KEY = 'gtnetmessageanswer';
   public static readonly GT_NET_SETUP_KEY = 'gtnetsetup';
   public static readonly GT_NET_ADMIN_MESSAGES_KEY = 'gtnetadminmessages';
@@ -132,7 +132,7 @@ export class BaseSettings {
    * - FID_STANDARD_FRACTION_DIGITS (2) - Default decimal places
    * - FID_MAX_CURRENCY_EX_RATE_PRECISION (20) - Currency exchange rate precision
    * - FID_MAX_CURRENCY_EX_RATE_FRACTION (10) - Currency exchange rate decimals
-   * These constants are sent to frontend in the standardPrecision map of ConfigurationWithLoginGT.
+   * These constants are sent to frontend in the standardPrecision map of ConfigurationWithLogin.
    *
    * Frontend Flow:
    * LoginService.afterSuccessfulLogin() stores the map in sessionStorage under

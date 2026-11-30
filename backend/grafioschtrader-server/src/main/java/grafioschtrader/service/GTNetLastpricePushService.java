@@ -9,17 +9,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetConfig;
-import grafiosch.gtnet.GTNetRequestBudgetService;
-import grafiosch.gtnet.GTNetResponseResult;
-import grafiosch.gtnet.GTNetResponseValidator;
-import grafiosch.gtnet.GTNetTimeoutHelper;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
-import grafiosch.m2m.GTNetMessageHelper;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetConfig;
+import grafiosch.gnet.GNetRequestBudgetService;
+import grafiosch.gnet.GNetResponseResult;
+import grafiosch.gnet.GNetResponseValidator;
+import grafiosch.gnet.GNetTimeoutHelper;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
+import grafiosch.m2m.GNetMessageHelper;
 import grafiosch.m2m.client.BaseDataClient;
 import grafiosch.m2m.client.BaseDataClient.SendResult;
-import grafiosch.repository.GTNetJpaRepository;
+import grafiosch.repository.GNetJpaRepository;
 import grafiosch.repository.GlobalparametersJpaRepository;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Security;
@@ -44,10 +44,10 @@ public class GTNetLastpricePushService {
   private static final Logger log = LoggerFactory.getLogger(GTNetLastpricePushService.class);
 
   @Autowired
-  private GTNetJpaRepository gtNetJpaRepository;
+  private GNetJpaRepository gnetJpaRepository;
 
   @Autowired
-  private GTNetResponseValidator responseValidator;
+  private GNetResponseValidator responseValidator;
 
   @Autowired
   private GlobalparametersJpaRepository globalparametersJpaRepository;
@@ -56,7 +56,7 @@ public class GTNetLastpricePushService {
   private BaseDataClient baseDataClient;
 
   @Autowired
-  private GTNetRequestBudgetService gtNetRequestBudgetService;
+  private GNetRequestBudgetService gnetRequestBudgetService;
 
   @Autowired
   private GTNetExchangeLogService gtNetExchangeLogService;
@@ -83,18 +83,18 @@ public class GTNetLastpricePushService {
       return;
     }
 
-    List<GTNet> serversToUpdate = pushContext.getContactedServers();
+    List<GNet> serversToUpdate = pushContext.getContactedServers();
     log.info("Starting async push to {} PUSH_OPEN server(s)", serversToUpdate.size());
 
     // Get local GTNet entry for source identification
-    Integer myGTNetId = GTNetMessageHelper.getGTNetMyEntryIDOrThrow(globalparametersJpaRepository);
-    GTNet myGTNet = gtNetJpaRepository.findById(myGTNetId)
+    Integer myGTNetId = GNetMessageHelper.getGNetMyEntryIDOrThrow(globalparametersJpaRepository);
+    GNet myGTNet = gnetJpaRepository.findById(myGTNetId)
         .orElseThrow(() -> new IllegalStateException("Local GTNet entry not found: " + myGTNetId));
 
     int totalPushed = 0;
     int serversContacted = 0;
 
-    for (GTNet server : serversToUpdate) {
+    for (GNet server : serversToUpdate) {
       try {
         LastpriceExchangeMsg pricesToPush = pushContext.getPricesToPushForServer(server, allSecurities,
             allCurrencypairs);
@@ -124,8 +124,8 @@ public class GTNetLastpricePushService {
    * @param pricesToPush the prices to push
    * @return true if push was successful
    */
-  private boolean pushToServer(GTNet myGTNet, GTNet server, LastpriceExchangeMsg pricesToPush) {
-    GTNetConfig config = server.getGtNetConfig();
+  private boolean pushToServer(GNet myGTNet, GNet server, LastpriceExchangeMsg pricesToPush) {
+    GNetConfig config = server.getGnetConfig();
     if (config == null || !config.isAuthorizedRemoteEntry()) {
       log.debug("Skipping unauthorized server for push: {}", server.getDomainRemoteName());
       return false;
@@ -140,12 +140,12 @@ public class GTNetLastpricePushService {
         pricesToPush.currencypairs != null ? pricesToPush.currencypairs.size() : 0, server.getDomainRemoteName());
 
     // Send push message
-    if (!gtNetRequestBudgetService.chargeOutgoing(server, pushEnvelope.messageCode)) {
+    if (!gnetRequestBudgetService.chargeOutgoing(server, pushEnvelope.messageCode)) {
       return false;
     }
 
     SendResult result = baseDataClient.sendToMsgWithStatus(config.getTokenRemote(), server.getDomainRemoteName(),
-        pushEnvelope, GTNetTimeoutHelper.resolveTimeout(server, globalparametersJpaRepository));
+        pushEnvelope, GNetTimeoutHelper.resolveTimeout(server, globalparametersJpaRepository));
 
     if (result.isFailed()) {
       if (result.httpError()) {
@@ -163,7 +163,7 @@ public class GTNetLastpricePushService {
     // Only the push acknowledgement counts as acceptance. Anything else - a refusal, a deferred acknowledgement, an
     // error - means the peer did not take the prices, and logging it as a successful push would overstate what the
     // exchange achieved.
-    GTNetResponseResult<LastpriceExchangeMsg> outcome = responseValidator.validate(result.response(),
+    GNetResponseResult<LastpriceExchangeMsg> outcome = responseValidator.validate(result.response(),
         Set.of(GTNetMessageCodeType.GT_NET_LASTPRICE_PUSH_ACK_S.getValue()), LastpriceExchangeMsg.class,
         "Intraday price push to " + server.getDomainRemoteName());
     if (!outcome.isSuccess()) {

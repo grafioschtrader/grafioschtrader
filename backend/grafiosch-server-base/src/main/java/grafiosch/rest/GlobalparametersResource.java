@@ -108,8 +108,9 @@ public class GlobalparametersResource {
       Delivers the translated texts as a JSON document. Keys are mapped from their storage form in the
       messages*.properties files to the form the client addresses them by; see grafiosch.nls.NlsKeyMapper for the rules.
       The endpoint is reachable without authentication because the login screen already needs its texts.
-      The document changes only when the application is redeployed, so it is served with an ETag and revalidated
-      rather than re-transferred.""", tags = { Globalparameters.TABNAME })
+      A region is ignored (de-CH delivers de), and a language the application does not offer delivers the English
+      texts. The document changes only when the application is redeployed, so it is served with an ETag and
+      revalidated rather than re-transferred.""", tags = { Globalparameters.TABNAME })
   @GetMapping(value = "/properties/{language}", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<String> getLanguageProperties(@PathVariable final String language, WebRequest request) {
     NlsPayload payload = nlsPayloadService.getPayload(language);

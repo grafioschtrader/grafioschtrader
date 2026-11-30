@@ -64,9 +64,9 @@ export class SelectOptionsHelper {
    * The key derivation inserts an underscore at every lowerCase→UpperCase boundary before uppercasing
    * (e.g. {@code TradingCalendarRuleSet → TRADING_CALENDAR_RULE_SET}), so PascalCase entity/class names
    * map onto the application's existing UPPER_SNAKE NLS keys. It deliberately does NOT split
-   * acronym+word runs the way {@link AppHelper.toUpperCaseWithUnderscore} does — {@code GTNet} stays
-   * {@code GTNET} (matching keys such as {@code GTNET_SECURITY_IMP_HEAD}) rather than becoming
-   * {@code GT_NET}. Single-word names are simply uppercased ({@code Currencypair → CURRENCYPAIR}).
+   * acronym+word runs the way {@link AppHelper.toUpperCaseWithUnderscore} does — {@code GNet} becomes
+   * {@code GNET} rather than {@code G_NET}. Single-word names are simply uppercased
+   * ({@code Currencypair → CURRENCYPAIR}).
    *
    * @param keysAndValues Array of strings to convert to options
    * @param deriveNlsKey Whether to derive an UPPER_SNAKE_CASE translation key as the value (default: false)

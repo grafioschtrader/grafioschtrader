@@ -4,21 +4,21 @@ import { libHelpers } from './helpers';
 import { authHeaders, GTNET_RX, GTNET_ROUTES, openCrudMenu, visibleDialog } from './gtnet.helpers';
 
 /**
- * The auto-answer rules: `gtnet-message-answer-edit.component`, including the variable picker behind
+ * The auto-answer rules: `gnet-message-answer-edit.component`, including the variable picker behind
  * `responseMsgConditional`.
  *
- * A `GTNetMessageAnswer` row is what turns an incoming request-response message into an automatic reply, and
+ * A `GNetMessageAnswer` row is what turns an incoming request-response message into an automatic reply, and
  * with an empty table `FirstHandshakeRequestHandler.getDefaultResponseCode()` accepts everything — so every
  * rejection path in GTNet begins with a row created by this form.
  *
  * The form has more behaviour behind it than any other GTNet dialog, and three parts of it need care:
  *
  *  - **`responseMsgCode` is empty until `requestMsgCode` changes.** Its options are recomputed from
- *    `GTNetProtocolService.getAutoAnswerResponseCodes()` in the subscription, so the request code must be
+ *    `GNetProtocolService.getAutoAnswerResponseCodes()` in the subscription, so the request code must be
  *    selected first.
  *  - **The variable picker is the point of the spec.** The condition is composed through the context menu of
  *    the textarea rather than typed, because the menu is built from the variable names
- *    `DefaultGTNetResponseResolverConfig` and `GTNetResponseResolver` put into the EvalEx context. Typing the
+ *    `DefaultGNetResponseResolverConfig` and `GNetResponseResolver` put into the EvalEx context. Typing the
  *    string would still pass after a variable was renamed on the server; picking it from the menu would not.
  *    The menu is a `p-contextMenu` appended to `body`, opened with a right click on `#responseMsgConditional`.
  *  - **The unique key is `(response_msg_code, priority, request_msg_code)`**, so the same triple twice has to be
@@ -66,7 +66,7 @@ const PICKER_GROUPS: { label: RegExp; variables: string[] }[] = [
 ];
 
 interface ApiMessageAnswer {
-  idGtNetMessageAnswer: number;
+  idGNetMessageAnswer: number;
   requestMsgCode: string | number;
   responseMsgCode: string | number;
   priority: number;
@@ -86,8 +86,8 @@ async function deleteOwnAnswers(page: Page): Promise<void> {
   const headers = await authHeaders(page);
   for (const answer of await readAnswers(page)) {
     if (answer.priority === Number(RULE.priority)) {
-      const response = await page.request.delete(`/api/gtnetmessageanswer/${answer.idGtNetMessageAnswer}`, { headers });
-      expect(response.ok(), `deleting auto-answer rule ${answer.idGtNetMessageAnswer}`).toBeTruthy();
+      const response = await page.request.delete(`/api/gtnetmessageanswer/${answer.idGNetMessageAnswer}`, { headers });
+      expect(response.ok(), `deleting auto-answer rule ${answer.idGNetMessageAnswer}`).toBeTruthy();
     }
   }
 }
@@ -205,7 +205,7 @@ test.describe.serial('GTNet auto-answer rules', () => {
     const before = await readAnswers(page);
     expect(before.some((answer) => answer.priority === Number(RULE.priority))).toBe(true);
 
-    // Unique key Unique_GtNetMessageAnswer (response_msg_code, priority, request_msg_code). The status is not
+    // Unique key Unique_GNetMessageAnswer (response_msg_code, priority, request_msg_code). The status is not
     // pinned: what matters is that the write is rejected and no second row appears.
     const response = await page.request.post('/api/gtnetmessageanswer', {
       headers: await authHeaders(page),

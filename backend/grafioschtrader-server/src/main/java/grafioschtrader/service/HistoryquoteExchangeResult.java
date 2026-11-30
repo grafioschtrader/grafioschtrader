@@ -3,7 +3,7 @@ package grafioschtrader.service;
 import java.util.List;
 import java.util.Map;
 
-import grafiosch.entities.GTNet;
+import grafiosch.entities.GNet;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitycurrency;
@@ -23,7 +23,7 @@ public class HistoryquoteExchangeResult<S extends Securitycurrency<S>> {
 
   private final List<SecurityCurrencyMaxHistoryquoteData<S>> remainingForConnector;
   private final List<SecurityCurrencyMaxHistoryquoteData<S>> filledByGTNet;
-  private final Map<GTNet, List<InstrumentHistoryquoteDTO>> wantToReceiveMap;
+  private final Map<GNet, List<InstrumentHistoryquoteDTO>> wantToReceiveMap;
   private final Map<String, InstrumentHistoryquoteDTO> receivedHistoryquotes;
 
   /**
@@ -36,7 +36,7 @@ public class HistoryquoteExchangeResult<S extends Securitycurrency<S>> {
    */
   public HistoryquoteExchangeResult(List<SecurityCurrencyMaxHistoryquoteData<S>> remainingForConnector,
       List<SecurityCurrencyMaxHistoryquoteData<S>> filledByGTNet,
-      Map<GTNet, List<InstrumentHistoryquoteDTO>> wantToReceiveMap,
+      Map<GNet, List<InstrumentHistoryquoteDTO>> wantToReceiveMap,
       Map<String, InstrumentHistoryquoteDTO> receivedHistoryquotes) {
     this.remainingForConnector = remainingForConnector;
     this.filledByGTNet = filledByGTNet;
@@ -62,7 +62,7 @@ public class HistoryquoteExchangeResult<S extends Securitycurrency<S>> {
    * Returns the map of suppliers that expressed interest in receiving data. Key is the GTNet supplier, value is the
    * list of instruments they want data for.
    */
-  public Map<GTNet, List<InstrumentHistoryquoteDTO>> getWantToReceiveMap() {
+  public Map<GNet, List<InstrumentHistoryquoteDTO>> getWantToReceiveMap() {
     return wantToReceiveMap;
   }
 

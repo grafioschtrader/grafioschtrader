@@ -434,7 +434,7 @@ data corrections, …).
 | `TenantLimitsHelper`, `GlobalParamKeyDefault.GLOB_KEY_MAX_*` | Limit checks (problem G); counting units per §4.3. |
 | `MailSendRecv` (`idRoleTo`) | UA↔UB notifications. |
 | `TaskDataChange` / `ITask` / `BackgroundWorker` | Background execution of the real import; the `startJob`/`finishedJob`-outside-`doWork` pattern is mirrored for `TenantTransferRequest` status writes (§2). |
-| `GTNetDataExportResource` versioned-file pattern | Manifest versioning precedent (extended per §3). |
+| `GNetDataExportResource` versioned-file pattern | Manifest versioning precedent (extended per §3). |
 
 ## 8. Frontend
 

@@ -338,8 +338,8 @@ public abstract class LimitKeyConfig {
    * Some shared tables have a daily budget but deliberately no lifetime cap, because nothing counts them per user:
    * </p>
    * <ul>
-   * <li>The GTNet tables ({@code GTNet}, {@code GTNetConfig}, {@code GTNetConfigEntity}, {@code GTNetMessage},
-   * {@code GTNetMessageAnswer}) carry no {@code created_by}, are written over REST by an administrator only, and grow
+   * <li>The GTNet tables ({@code GTNet}, {@code GNetConfig}, {@code GNetConfigEntity}, {@code GTNetMessage},
+   * {@code GNetMessageAnswer}) carry no {@code created_by}, are written over REST by an administrator only, and grow
    * mostly through the machine-to-machine traffic of remote peers. Bounding a peer is a matter of GTNet, not of a
    * user's limit.</li>
    * <li>{@code Historyquote}, {@code HistoryquoteLegacy} and the trading calendar ({@code TradingDaysMinusYear}) have

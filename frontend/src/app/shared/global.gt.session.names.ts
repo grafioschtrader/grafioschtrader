@@ -69,5 +69,11 @@ export enum GlobalGTSessionNames {
    * Per-instrument editing limits (max splits / max history-quote periods) as a JSON-serialized
    * {@link MaxInstrumentLimits} object.
    */
-  MAX_INSTRUMENT_LIMITS = 'maxInstrumentLimits'
+  MAX_INSTRUMENT_LIMITS = 'maxInstrumentLimits',
+
+  /** Whether at least one GTNet peer is configured to exchange historical price data. */
+  GT_NET_HAS_HISTORICAL_PEER = 'gtNetHasHistoricalExchangePeer',
+
+  /** Whether at least one GTNet peer is configured to exchange intraday (last price) data. */
+  GT_NET_HAS_LASTPRICE_PEER = 'gtNetHasLastpriceExchangePeer'
 }

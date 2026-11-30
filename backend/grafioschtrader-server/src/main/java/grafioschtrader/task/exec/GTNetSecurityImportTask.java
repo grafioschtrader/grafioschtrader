@@ -14,13 +14,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import grafiosch.entities.GTNet;
+import grafiosch.entities.GNet;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.entities.User;
 import grafiosch.entities.UserEntityChangeCount;
 import grafiosch.entities.UserEntityChangeCount.UserEntityChangeCountId;
 import grafiosch.exceptions.TaskBackgroundException;
-import grafiosch.repository.GTNetJpaRepository;
+import grafiosch.repository.GNetJpaRepository;
 import grafiosch.repository.UserEntityChangeCountJpaRepository;
 import grafiosch.repository.UserJpaRepository;
 import grafiosch.service.EntityLimitService;
@@ -59,20 +59,20 @@ import grafioschtrader.types.TaskTypeExtended;
  *
  * For each position without a linked security, this task:
  * <ol>
- *   <li>Queries GTNet peers using batch lookup</li>
- *   <li>Selects the best match from results using a scoring algorithm</li>
- *   <li>Either links an existing local security or creates a new one</li>
- *   <li>Updates the GTNetSecurityImpPos with the security reference</li>
- *   <li>When triggered from transaction import context, also assigns the security to matching
- *       ImportTransactionPos entries (identified by ISIN or ticker symbol)</li>
+ * <li>Queries GTNet peers using batch lookup</li>
+ * <li>Selects the best match from results using a scoring algorithm</li>
+ * <li>Either links an existing local security or creates a new one</li>
+ * <li>Updates the GTNetSecurityImpPos with the security reference</li>
+ * <li>When triggered from transaction import context, also assigns the security to matching ImportTransactionPos
+ * entries (identified by ISIN or ticker symbol)</li>
  * </ol>
  *
  * After security creation, this task immediately imports historical price data:
  * <ol>
- *   <li>Queries GTNet peers for coverage metadata (message code 85) to find peer with longest history</li>
- *   <li>Fetches historical prices from the selected peer (message code 80)</li>
- *   <li>Falls back to connector if no GTNet peer has data</li>
- *   <li>Updates GTNetSecurityImpPos with import status and source peer information</li>
+ * <li>Queries GTNet peers for coverage metadata (message code 85) to find peer with longest history</li>
+ * <li>Fetches historical prices from the selected peer (message code 80)</li>
+ * <li>Falls back to connector if no GTNet peer has data</li>
+ * <li>Updates GTNetSecurityImpPos with import status and source peer information</li>
  * </ol>
  *
  * @see TaskTypeExtended#GTNET_SECURITY_IMPORT_POSITIONS
@@ -96,7 +96,7 @@ public class GTNetSecurityImportTask implements ITask {
   private GTNetSecurityImpGapJpaRepository gtNetSecurityImpGapJpaRepository;
 
   @Autowired
-  private GTNetJpaRepository gtNetJpaRepository;
+  private GNetJpaRepository gnetJpaRepository;
 
   @Autowired
   private GTNetSecurityLookupService gtNetSecurityLookupService;
@@ -116,7 +116,6 @@ public class GTNetSecurityImportTask implements ITask {
   @Autowired
   private UserEntityChangeCountJpaRepository userEntityChangeCountJpaRepository;
 
- 
   @Autowired
   private ImportTransactionPosJpaRepository importTransactionPosJpaRepository;
 
@@ -162,10 +161,10 @@ public class GTNetSecurityImportTask implements ITask {
 
     log.info("Processing {} unmatched positions", positions.size());
 
-    Map<Integer, List<SecurityGtnetLookupDTO>> lookupResults =
-        gtNetSecurityLookupService.lookupSecuritiesBatch(positions);
+    Map<Integer, List<SecurityGtnetLookupDTO>> lookupResults = gtNetSecurityLookupService
+        .lookupSecuritiesBatch(positions);
 
-    int[] counters = {0, 0, 0, 0}; // created, linked, failed, processed
+    int[] counters = { 0, 0, 0, 0 }; // created, linked, failed, processed
     List<GTNetSecurityImpPos> pendingHistoricalImports = new ArrayList<>();
 
     for (GTNetSecurityImpPos pos : positions) {
@@ -173,8 +172,8 @@ public class GTNetSecurityImportTask implements ITask {
       processPosition(pos, lookupResults, head, ctx, counters, positions.size(), pendingHistoricalImports);
     }
 
-    log.info("GTNet security import completed for head {}: {} created, {} linked, {} failed",
-        idHead, counters[0], counters[1], counters[2]);
+    log.info("GTNet security import completed for head {}: {} created, {} linked, {} failed", idHead, counters[0],
+        counters[1], counters[2]);
 
     // Process historical imports for newly created securities
     if (!pendingHistoricalImports.isEmpty()) {
@@ -207,12 +206,12 @@ public class GTNetSecurityImportTask implements ITask {
   /**
    * Processes a single position: finds matches, links or creates security.
    *
-   * @param pos the position to process
-   * @param lookupResults batch lookup results keyed by position ID
-   * @param head the import head containing tenant info
-   * @param ctx the import context with user and flags
-   * @param counters array of [created, linked, failed, processed]
-   * @param totalPositions total number of positions for limit calculation
+   * @param pos                      the position to process
+   * @param lookupResults            batch lookup results keyed by position ID
+   * @param head                     the import head containing tenant info
+   * @param ctx                      the import context with user and flags
+   * @param counters                 array of [created, linked, failed, processed]
+   * @param totalPositions           total number of positions for limit calculation
    * @param pendingHistoricalImports list to track positions that need historical import
    */
   private void processPosition(GTNetSecurityImpPos pos, Map<Integer, List<SecurityGtnetLookupDTO>> lookupResults,
@@ -224,8 +223,8 @@ public class GTNetSecurityImportTask implements ITask {
       List<SecurityGtnetLookupDTO> matches = lookupResults.get(pos.getIdGtNetSecurityImpPos());
 
       if (matches == null || matches.isEmpty()) {
-        log.debug("No matches found for position ID={}, ISIN={}, ticker={}",
-            pos.getIdGtNetSecurityImpPos(), pos.getIsin(), pos.getTickerSymbol());
+        log.debug("No matches found for position ID={}, ISIN={}, ticker={}", pos.getIdGtNetSecurityImpPos(),
+            pos.getIsin(), pos.getTickerSymbol());
         counters[2]++;
         return;
       }
@@ -265,7 +264,8 @@ public class GTNetSecurityImportTask implements ITask {
     // Left false on purpose: the security already existed, so it keeps counting against the ordinary Security cap.
     pos.setSecurityCreatedByImport(false);
     gtNetSecurityImpPosJpaRepository.save(pos);
-    log.debug("Linked existing security {} to position {}", security.getIdSecuritycurrency(), pos.getIdGtNetSecurityImpPos());
+    log.debug("Linked existing security {} to position {}", security.getIdSecuritycurrency(),
+        pos.getIdGtNetSecurityImpPos());
 
     if (ctx.fromImport) {
       int updated = importTransactionPosJpaRepository.assignSecurityToMatchingImportPositions(security);
@@ -280,9 +280,9 @@ public class GTNetSecurityImportTask implements ITask {
    * Enforces both budgets that bound securities created by an import, before the next one is written.
    *
    * <p>
-   * There is deliberately no role test here. Which users a budget applies to is a matter of configuration: the
-   * resolver picks a row written for the user, then one for the user's most privileged role, then the default row of
-   * the key, and no row at all means unlimited. The former {@code isLimitedEditingUser} gate contradicted that - an
+   * There is deliberately no role test here. Which users a budget applies to is a matter of configuration: the resolver
+   * picks a row written for the user, then one for the user's most privileged role, then the default row of the key,
+   * and no row at all means unlimited. The former {@code isLimitedEditingUser} gate contradicted that - an
    * administrator could not bound an {@code ALLEDIT} or {@code ADMIN} account here even by writing a row.
    * </p>
    */
@@ -290,8 +290,8 @@ public class GTNetSecurityImportTask implements ITask {
       throws TaskBackgroundException {
     if (isLimitExceeded(ctx.user)) {
       int remaining = totalPositions - counters[3];
-      log.warn("Daily limit exceeded for user {}. Created: {}, Linked: {}, Remaining: {}",
-          ctx.idCreatedByUser, counters[0], counters[1], remaining);
+      log.warn("Daily limit exceeded for user {}. Created: {}, Linked: {}, Remaining: {}", ctx.idCreatedByUser,
+          counters[0], counters[1], remaining);
       throw new TaskBackgroundException("GTNET_IMPORT_LIMIT_EXCEEDED", false);
     }
     // The lifetime cap on import created securities was registered, seeded and reported but never enforced.
@@ -315,8 +315,8 @@ public class GTNetSecurityImportTask implements ITask {
       // GTNetSecurityImport lifetime cap from the ordinary Security cap.
       pos.setSecurityCreatedByImport(true);
       gtNetSecurityImpPosJpaRepository.save(pos);
-      log.debug("Created and linked new security {} to position {}",
-          newSecurity.getIdSecuritycurrency(), pos.getIdGtNetSecurityImpPos());
+      log.debug("Created and linked new security {} to position {}", newSecurity.getIdSecuritycurrency(),
+          pos.getIdGtNetSecurityImpPos());
       counters[0]++;
 
       // Track for historical import
@@ -353,18 +353,16 @@ public class GTNetSecurityImportTask implements ITask {
    *
    * Scoring criteria (highest score wins):
    * <ul>
-   *   <li>Connector match score: 0-4 points (one for each matched connector type)</li>
-   *   <li>Asset class match type: EXACT=3, SCHEME_MATCH=2, PARTIAL=1</li>
-   *   <li>Stock exchange MIC presence: +1 point if MIC is available</li>
+   * <li>Connector match score: 0-4 points (one for each matched connector type)</li>
+   * <li>Asset class match type: EXACT=3, SCHEME_MATCH=2, PARTIAL=1</li>
+   * <li>Stock exchange MIC presence: +1 point if MIC is available</li>
    * </ul>
    *
    * @param results list of matching DTOs from peer lookup
    * @return the best matching DTO, or null if list is empty
    */
   private SecurityGtnetLookupDTO selectBestMatch(List<SecurityGtnetLookupDTO> results) {
-    return results.stream()
-        .max(Comparator.comparingInt(this::calculateMatchScore))
-        .orElse(null);
+    return results.stream().max(Comparator.comparingInt(this::calculateMatchScore)).orElse(null);
   }
 
   /**
@@ -397,8 +395,7 @@ public class GTNetSecurityImportTask implements ITask {
   }
 
   /**
-   * Checks if a matching security already exists locally.
-   * First tries ISIN + currency, then ticker + currency.
+   * Checks if a matching security already exists locally. First tries ISIN + currency, then ticker + currency.
    */
   private Security findExistingSecurity(SecurityGtnetLookupDTO dto) {
     // Try ISIN + currency first
@@ -423,8 +420,8 @@ public class GTNetSecurityImportTask implements ITask {
   /**
    * Creates a new Security entity from the GTNet lookup DTO.
    *
-   * @param dto the lookup result DTO containing security metadata
-   * @param idTenant the tenant ID for the security (null for public securities)
+   * @param dto             the lookup result DTO containing security metadata
+   * @param idTenant        the tenant ID for the security (null for public securities)
    * @param idCreatedByUser the user ID to set as created_by (Spring audit doesn't work in background tasks)
    * @return the created and persisted Security, or null if required data is missing
    */
@@ -489,17 +486,15 @@ public class GTNetSecurityImportTask implements ITask {
     security.setProductLink(dto.getProductLink());
     security.setStockexchangeLink(dto.getStockexchangeLink());
     security.setLeverageFactor(dto.getLeverageFactor() != null ? dto.getLeverageFactor() : 1.0f);
-    security.setDistributionFrequency(dto.getDistributionFrequency() != null
-        ? dto.getDistributionFrequency() : DistributionFrequency.DF_NONE);
-    security.setActiveFromDate(dto.getActiveFromDate() != null
-        ? dto.getActiveFromDate() : LocalDate.now());
-    security.setActiveToDate(dto.getActiveToDate() != null
-        ? dto.getActiveToDate() : LocalDate.of(2099, 12, 31));
+    security.setDistributionFrequency(
+        dto.getDistributionFrequency() != null ? dto.getDistributionFrequency() : DistributionFrequency.DF_NONE);
+    security.setActiveFromDate(dto.getActiveFromDate() != null ? dto.getActiveFromDate() : LocalDate.now());
+    security.setActiveToDate(dto.getActiveToDate() != null ? dto.getActiveToDate() : LocalDate.of(2099, 12, 31));
   }
 
   /**
-   * Finds a matching local asset class using the matched ID from the DTO,
-   * or falls back to finding by category type and special investment instrument.
+   * Finds a matching local asset class using the matched ID from the DTO, or falls back to finding by category type and
+   * special investment instrument.
    */
   private Assetclass findOrCreateAssetclass(SecurityGtnetLookupDTO dto) {
     // Use matched asset class ID if available
@@ -520,8 +515,8 @@ public class GTNetSecurityImportTask implements ITask {
   }
 
   /**
-   * Finds a matching stock exchange by MIC code, then by name.
-   * Falls back to the first available stock exchange if no match found.
+   * Finds a matching stock exchange by MIC code, then by name. Falls back to the first available stock exchange if no
+   * match found.
    */
   private Stockexchange findStockexchange(SecurityGtnetLookupDTO dto) {
     // Try MIC code first
@@ -570,27 +565,29 @@ public class GTNetSecurityImportTask implements ITask {
   private void logSecurityCreation(Integer idUser) {
     UserEntityChangeCount userEntityChangeCount = userEntityChangeCountJpaRepository
         .findById(new UserEntityChangeCountId(idUser, LocalDate.now(), ENTITY_NAME_GTNET_SECURITY_IMPORT))
-        .orElse(new UserEntityChangeCount(new UserEntityChangeCountId(idUser, LocalDate.now(), ENTITY_NAME_GTNET_SECURITY_IMPORT)));
+        .orElse(new UserEntityChangeCount(
+            new UserEntityChangeCountId(idUser, LocalDate.now(), ENTITY_NAME_GTNET_SECURITY_IMPORT)));
     userEntityChangeCount.incrementCounter(OperationType.ADD);
     userEntityChangeCountJpaRepository.save(userEntityChangeCount);
   }
 
   /**
-   * Records gaps (mismatches) for a lookup result. Gap records document what didn't match between
-   * the remote peer's data and local configuration.
+   * Records gaps (mismatches) for a lookup result. Gap records document what didn't match between the remote peer's
+   * data and local configuration.
    *
-   * <p>Gaps are recorded for:
+   * <p>
+   * Gaps are recorded for:
    * <ul>
-   *   <li>Asset class mismatch: when the asset class match type is not EXACT</li>
-   *   <li>Connector gaps: when the remote peer has a connector hint but no local connector was matched</li>
+   * <li>Asset class mismatch: when the asset class match type is not EXACT</li>
+   * <li>Connector gaps: when the remote peer has a connector hint but no local connector was matched</li>
    * </ul>
    *
    * @param idGtNetSecurityImpPos the position ID to record gaps for
-   * @param dto the lookup result DTO containing match information
+   * @param dto                   the lookup result DTO containing match information
    */
   private void recordGapsForMatch(Integer idGtNetSecurityImpPos, SecurityGtnetLookupDTO dto) {
-    Integer idGtNet = resolveGtNetId(dto.getSourceDomain());
-    if (idGtNet == null) {
+    Integer idGNet = resolveGtNetId(dto.getSourceDomain());
+    if (idGNet == null) {
       log.warn("Could not resolve GTNet ID for domain: {}", dto.getSourceDomain());
       return;
     }
@@ -599,11 +596,11 @@ public class GTNetSecurityImportTask implements ITask {
 
     if (dto.getMatchedAssetClassId() == null || !"EXACT".equals(dto.getAssetClassMatchType())) {
       String assetClassMessage = buildAssetClassMessage(dto);
-      gaps.add(new GTNetSecurityImpGap(idGtNetSecurityImpPos, idGtNet, GapCodeType.ASSET_CLASS, assetClassMessage));
+      gaps.add(new GTNetSecurityImpGap(idGtNetSecurityImpPos, idGNet, GapCodeType.ASSET_CLASS, assetClassMessage));
       log.debug("Asset class gap for position {}: {}", idGtNetSecurityImpPos, assetClassMessage);
     }
 
-    collectConnectorGaps(gaps, idGtNetSecurityImpPos, idGtNet, dto);
+    collectConnectorGaps(gaps, idGtNetSecurityImpPos, idGNet, dto);
 
     if (!gaps.isEmpty()) {
       gtNetSecurityImpGapJpaRepository.saveAll(gaps);
@@ -614,7 +611,7 @@ public class GTNetSecurityImportTask implements ITask {
   /**
    * Checks connector hints and adds gaps for unmatched connectors.
    */
-  private void collectConnectorGaps(List<GTNetSecurityImpGap> gaps, Integer idPos, Integer idGtNet,
+  private void collectConnectorGaps(List<GTNetSecurityImpGap> gaps, Integer idPos, Integer idGNet,
       SecurityGtnetLookupDTO dto) {
     if (dto.getConnectorHints() == null) {
       return;
@@ -623,24 +620,24 @@ public class GTNetSecurityImportTask implements ITask {
       if (hint.getCapabilities() == null) {
         continue;
       }
-      checkConnectorGap(gaps, idPos, idGtNet, hint, ConnectorCapability.INTRADAY,
-          dto.getMatchedIntraConnector(), GapCodeType.INTRADAY_CONNECTOR);
-      checkConnectorGap(gaps, idPos, idGtNet, hint, ConnectorCapability.HISTORY,
-          dto.getMatchedHistoryConnector(), GapCodeType.HISTORY_CONNECTOR);
-      checkConnectorGap(gaps, idPos, idGtNet, hint, ConnectorCapability.DIVIDEND,
-          dto.getMatchedDividendConnector(), GapCodeType.DIVIDEND_CONNECTOR);
-      checkConnectorGap(gaps, idPos, idGtNet, hint, ConnectorCapability.SPLIT,
-          dto.getMatchedSplitConnector(), GapCodeType.SPLIT_CONNECTOR);
+      checkConnectorGap(gaps, idPos, idGNet, hint, ConnectorCapability.INTRADAY, dto.getMatchedIntraConnector(),
+          GapCodeType.INTRADAY_CONNECTOR);
+      checkConnectorGap(gaps, idPos, idGNet, hint, ConnectorCapability.HISTORY, dto.getMatchedHistoryConnector(),
+          GapCodeType.HISTORY_CONNECTOR);
+      checkConnectorGap(gaps, idPos, idGNet, hint, ConnectorCapability.DIVIDEND, dto.getMatchedDividendConnector(),
+          GapCodeType.DIVIDEND_CONNECTOR);
+      checkConnectorGap(gaps, idPos, idGNet, hint, ConnectorCapability.SPLIT, dto.getMatchedSplitConnector(),
+          GapCodeType.SPLIT_CONNECTOR);
     }
   }
 
   /**
    * Adds a gap if the hint has the capability but no connector was matched.
    */
-  private void checkConnectorGap(List<GTNetSecurityImpGap> gaps, Integer idPos, Integer idGtNet,
-      ConnectorHint hint, ConnectorCapability capability, String matchedConnector, GapCodeType gapCode) {
+  private void checkConnectorGap(List<GTNetSecurityImpGap> gaps, Integer idPos, Integer idGNet, ConnectorHint hint,
+      ConnectorCapability capability, String matchedConnector, GapCodeType gapCode) {
     if (hint.getCapabilities().contains(capability) && matchedConnector == null) {
-      gaps.add(new GTNetSecurityImpGap(idPos, idGtNet, gapCode, hint.getConnectorFamily()));
+      gaps.add(new GTNetSecurityImpGap(idPos, idGNet, gapCode, hint.getConnectorFamily()));
       log.debug("{} gap for position {}: {}", gapCode, idPos, hint.getConnectorFamily());
     }
   }
@@ -655,8 +652,8 @@ public class GTNetSecurityImportTask implements ITask {
     if (domainRemoteName == null || domainRemoteName.isBlank()) {
       return null;
     }
-    GTNet gtNet = gtNetJpaRepository.findByDomainRemoteName(domainRemoteName);
-    return gtNet != null ? gtNet.getIdGtNet() : null;
+    GNet gnet = gnetJpaRepository.findByDomainRemoteName(domainRemoteName);
+    return gnet != null ? gnet.getIdGNet() : null;
   }
 
   /**
@@ -703,10 +700,10 @@ public class GTNetSecurityImportTask implements ITask {
    *
    * For each position with a newly created security:
    * <ol>
-   *   <li>Queries all eligible GTNet peers for coverage metadata (message code 85)</li>
-   *   <li>Selects the peer with the longest historical coverage</li>
-   *   <li>Fetches historical data from the selected peer (message code 80)</li>
-   *   <li>Falls back to connector if no GTNet peer has data</li>
+   * <li>Queries all eligible GTNet peers for coverage metadata (message code 85)</li>
+   * <li>Selects the peer with the longest historical coverage</li>
+   * <li>Fetches historical data from the selected peer (message code 80)</li>
+   * <li>Falls back to connector if no GTNet peer has data</li>
    * </ol>
    *
    * @param pendingPositions list of positions with newly created securities needing historical data
@@ -719,18 +716,16 @@ public class GTNetSecurityImportTask implements ITask {
     log.info("Starting historical import for {} newly created securities", pendingPositions.size());
 
     // Collect all securities needing historical data
-    List<Security> securities = pendingPositions.stream()
-        .filter(p -> p.getSecurity() != null)
-        .map(GTNetSecurityImpPos::getSecurity)
-        .toList();
+    List<Security> securities = pendingPositions.stream().filter(p -> p.getSecurity() != null)
+        .map(GTNetSecurityImpPos::getSecurity).toList();
 
     if (securities.isEmpty()) {
       return;
     }
 
     // Query all eligible peers for coverage metadata
-    Map<GTNet, HistoryquoteCoverageResponseMsg> coverageByPeer =
-        gtNetHistoricalImportService.queryCoverageFromPeers(securities);
+    Map<GNet, HistoryquoteCoverageResponseMsg> coverageByPeer = gtNetHistoricalImportService
+        .queryCoverageFromPeers(securities);
 
     int gtnetLoaded = 0;
     int connectorLoaded = 0;
@@ -745,19 +740,19 @@ public class GTNetSecurityImportTask implements ITask {
 
       try {
         // Select best peer for this security
-        PeerSelection bestPeer = gtNetHistoricalImportService.selectBestPeer(
-            coverageByPeer, security.getIsin(), security.getCurrency());
+        PeerSelection bestPeer = gtNetHistoricalImportService.selectBestPeer(coverageByPeer, security.getIsin(),
+            security.getCurrency());
 
         if (bestPeer != null) {
           // Fetch historical data from selected GTNet peer
-          List<Historyquote> quotes = gtNetHistoricalImportService.fetchFromPeer(
-              bestPeer.peer, security, bestPeer.minDate, bestPeer.maxDate);
+          List<Historyquote> quotes = gtNetHistoricalImportService.fetchFromPeer(bestPeer.peer, security,
+              bestPeer.minDate, bestPeer.maxDate);
 
           if (!quotes.isEmpty()) {
             historyquoteJpaRepository.saveAll(quotes);
             gtnetLoaded++;
-            log.debug("Loaded {} historyquotes from GTNet for security {}",
-                quotes.size(), security.getIdSecuritycurrency());
+            log.debug("Loaded {} historyquotes from GTNet for security {}", quotes.size(),
+                security.getIdSecuritycurrency());
             continue;
           }
         }
@@ -765,21 +760,20 @@ public class GTNetSecurityImportTask implements ITask {
         // Fallback to connector
         if (gtNetHistoricalImportService.fallbackToConnector(security)) {
           connectorLoaded++;
-          log.debug("Loaded historyquotes via connector fallback for security {}",
-              security.getIdSecuritycurrency());
+          log.debug("Loaded historyquotes via connector fallback for security {}", security.getIdSecuritycurrency());
         } else {
           failed++;
           log.debug("Failed to load historyquotes for security {}", security.getIdSecuritycurrency());
         }
 
       } catch (Exception e) {
-        log.warn("Error importing historical data for security {}: {}",
-            security.getIdSecuritycurrency(), e.getMessage());
+        log.warn("Error importing historical data for security {}: {}", security.getIdSecuritycurrency(),
+            e.getMessage());
         failed++;
       }
     }
 
-    log.info("Historical import completed: {} from GTNet, {} from connector, {} failed",
-        gtnetLoaded, connectorLoaded, failed);
+    log.info("Historical import completed: {} from GTNet, {} from connector, {} failed", gtnetLoaded, connectorLoaded,
+        failed);
   }
 }

@@ -16,15 +16,15 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetEntity;
-import grafiosch.entities.GTNetMessage;
-import grafiosch.gtnet.AcceptRequestTypes;
-import grafiosch.gtnet.MessageCategory;
-import grafiosch.gtnet.handler.AbstractGTNetMessageHandler;
-import grafiosch.gtnet.handler.GTNetMessageContext;
-import grafiosch.gtnet.handler.HandlerResult;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetEntity;
+import grafiosch.entities.GNetMessage;
+import grafiosch.gnet.AcceptRequestTypes;
+import grafiosch.gnet.MessageCategory;
+import grafiosch.gnet.handler.AbstractGNetMessageHandler;
+import grafiosch.gnet.handler.GNetMessageContext;
+import grafiosch.gnet.handler.HandlerResult;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.GTNetInstrumentCurrencypair;
 import grafioschtrader.entities.GTNetInstrumentSecurity;
@@ -44,7 +44,7 @@ import grafioschtrader.repository.SecurityJpaRepository;
 
 /** Answers lightweight historical-price coverage queries. */
 @Component
-public class HistoryquoteCoverageHandler extends AbstractGTNetMessageHandler {
+public class HistoryquoteCoverageHandler extends AbstractGNetMessageHandler {
 
   private static final Logger log = LoggerFactory.getLogger(HistoryquoteCoverageHandler.class);
 
@@ -81,12 +81,12 @@ public class HistoryquoteCoverageHandler extends AbstractGTNetMessageHandler {
 
   @Override
   @Transactional
-  public HandlerResult<GTNetMessage, MessageEnvelope> handle(GTNetMessageContext context) {
-    GTNet myGTNet = context.getMyGTNet();
+  public HandlerResult<GNetMessage, MessageEnvelope> handle(GNetMessageContext context) {
+    GNet myGTNet = context.getMyGNet();
     if (myGTNet == null) {
       return new HandlerResult.ProcessingError<>("NO_LOCAL_GTNET", "Local GTNet configuration not found");
     }
-    Optional<GTNetEntity> historyEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.HISTORICAL_PRICES.getValue());
+    Optional<GNetEntity> historyEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.HISTORICAL_PRICES.getValue());
     if (historyEntity.isEmpty() || !historyEntity.get().isAccepting()) {
       return new HandlerResult.ProcessingError<>("NOT_ACCEPTING", "This server is not accepting historyquote requests");
     }
@@ -96,12 +96,11 @@ public class HistoryquoteCoverageHandler extends AbstractGTNetMessageHandler {
       return noGrantResult(GTNetExchangeKindType.HISTORICAL_PRICES);
     }
 
-    GTNetMessage storedRequest = storeIncomingMessage(context);
+    GNetMessage storedRequest = storeIncomingMessage(context);
     if (isBlockedByRequestViolations(context)) {
       log.warn("Refusing historyquote coverage query from {}: request violation budget exhausted",
-          context.getRemoteGTNet() != null ? context.getRemoteGTNet().getDomainRemoteName() : "unknown");
-      GTNetMessage blocked = storeResponseMessage(context,
-          GTNetMessageCodeType.GT_NET_HISTORYQUOTE_MAX_LIMIT_EXCEEDED_S,
+          context.getRemoteGNet() != null ? context.getRemoteGNet().getDomainRemoteName() : "unknown");
+      GNetMessage blocked = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_HISTORYQUOTE_MAX_LIMIT_EXCEEDED_S,
           "Requests are refused because too many max_limit violations were recorded", null, storedRequest);
       return new HandlerResult.ImmediateResponse<>(createResponseEnvelope(context, blocked));
     }
@@ -114,7 +113,7 @@ public class HistoryquoteCoverageHandler extends AbstractGTNetMessageHandler {
       incrementViolationCount(context);
       String message = String.format("Request exceeded max_limit: %d instruments requested, limit is %d",
           requestedCount, maxLimit);
-      GTNetMessage response = storeResponseMessage(context,
+      GNetMessage response = storeResponseMessage(context,
           GTNetMessageCodeType.GT_NET_HISTORYQUOTE_MAX_LIMIT_EXCEEDED_S, message, null, storedRequest);
       return new HandlerResult.ImmediateResponse<>(createResponseEnvelope(context, response));
     }
@@ -122,16 +121,16 @@ public class HistoryquoteCoverageHandler extends AbstractGTNetMessageHandler {
     HistoryquoteCoverageResponseMsg coverage = historyEntity.get().getAcceptRequest() == AcceptRequestTypes.AC_PUSH_OPEN
         ? queryPushOpenCoverage(request)
         : queryOpenCoverage(request);
-    GTNetMessage response = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_HISTORYQUOTE_COVERAGE_RESPONSE_S,
+    GNetMessage response = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_HISTORYQUOTE_COVERAGE_RESPONSE_S,
         null, null, storedRequest);
     log.debug("Returning historyquote coverage for {} instruments to {}", requestedCount, context.getSourceDomain());
     return new HandlerResult.ImmediateResponse<>(createResponseEnvelopeWithPayload(context, response, coverage));
   }
 
-  private void incrementViolationCount(GTNetMessageContext context) {
-    if (context.getRemoteGTNet() != null && context.getRemoteGTNet().getGtNetConfig() != null) {
-      context.getRemoteGTNet().getGtNetConfig().incrementRequestViolationCount();
-      saveGTNetConfig(context.getRemoteGTNet().getGtNetConfig());
+  private void incrementViolationCount(GNetMessageContext context) {
+    if (context.getRemoteGNet() != null && context.getRemoteGNet().getGnetConfig() != null) {
+      context.getRemoteGNet().getGnetConfig().incrementRequestViolationCount();
+      saveGNetConfig(context.getRemoteGNet().getGnetConfig());
     }
   }
 

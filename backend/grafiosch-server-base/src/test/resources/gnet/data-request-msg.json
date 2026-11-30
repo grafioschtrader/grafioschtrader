@@ -1,0 +1,6 @@
+{
+  "entityKinds": [
+    "STREAM_A",
+    "LOOKUP_B"
+  ]
+}

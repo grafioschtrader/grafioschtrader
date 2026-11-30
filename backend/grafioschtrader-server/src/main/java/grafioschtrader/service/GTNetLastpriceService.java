@@ -15,23 +15,23 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetConfig;
-import grafiosch.entities.GTNetEntity;
-import grafiosch.entities.GTNetSupplierDetail;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetConfig;
+import grafiosch.entities.GNetEntity;
+import grafiosch.entities.GNetSupplierDetail;
 import grafiosch.entities.TaskDataChange;
-import grafiosch.gtnet.AcceptRequestTypes;
-import grafiosch.gtnet.GTNetRequestBudgetService;
-import grafiosch.gtnet.GTNetResponseResult;
-import grafiosch.gtnet.GTNetResponseValidator;
-import grafiosch.gtnet.GTNetTimeoutHelper;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
-import grafiosch.m2m.GTNetMessageHelper;
+import grafiosch.gnet.AcceptRequestTypes;
+import grafiosch.gnet.GNetRequestBudgetService;
+import grafiosch.gnet.GNetResponseResult;
+import grafiosch.gnet.GNetResponseValidator;
+import grafiosch.gnet.GNetTimeoutHelper;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
+import grafiosch.m2m.GNetMessageHelper;
 import grafiosch.m2m.client.BaseDataClient;
 import grafiosch.m2m.client.BaseDataClient.SendResult;
-import grafiosch.repository.GTNetExchangeLogJpaRepository;
-import grafiosch.repository.GTNetJpaRepository;
-import grafiosch.repository.GTNetSupplierDetailJpaRepository;
+import grafiosch.repository.GNetExchangeLogJpaRepository;
+import grafiosch.repository.GNetJpaRepository;
+import grafiosch.repository.GNetSupplierDetailJpaRepository;
 import grafiosch.repository.GlobalparametersJpaRepository;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.types.TaskDataExecPriority;
@@ -71,16 +71,16 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
   private static final Logger log = LoggerFactory.getLogger(GTNetLastpriceService.class);
 
   @Autowired
-  private GTNetJpaRepository gtNetJpaRepository;
+  private GNetJpaRepository gnetJpaRepository;
 
   @Autowired
-  private GTNetResponseValidator responseValidator;
+  private GNetResponseValidator responseValidator;
 
   @Autowired
   private TaskDataChangeJpaRepository taskDataChangeJpaRepository;
 
   @Autowired
-  private GTNetSupplierDetailJpaRepository gtNetSupplierDetailJpaRepository;
+  private GNetSupplierDetailJpaRepository gnetSupplierDetailJpaRepository;
 
   @Autowired
   private SecurityJpaRepository securityJpaRepository;
@@ -101,7 +101,7 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
   private BaseDataClient baseDataClient;
 
   @Autowired
-  private GTNetRequestBudgetService gtNetRequestBudgetService;
+  private GNetRequestBudgetService gnetRequestBudgetService;
 
   @Autowired
   private GlobalparametersService globalparametersService;
@@ -113,7 +113,7 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
   private GTNetExchangeLogService gtNetExchangeLogService;
 
   @Autowired
-  private GTNetExchangeLogJpaRepository gtNetExchangeLogJpaRepository;
+  private GNetExchangeLogJpaRepository gnetExchangeLogJpaRepository;
 
   @Autowired
   private GTNetLastpricePushService gtNetLastpricePushService;
@@ -136,8 +136,8 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
     // Check that GTNet is enabled, set up with an own entry, and has a peer to exchange last prices with.
     // Without a peer nothing can ever be filled, and running the exchange anyway would let step 5b count
     // every instrument as a failed GTNet request and raise its retry_intra_load.
-    if (!globalparametersJpaRepository.isGTNetOperational()
-        || !gtNetJpaRepository.existsExchangePeerByEntityKind(GTNetExchangeKindType.LAST_PRICE.getValue())) {
+    if (!globalparametersJpaRepository.isGNetOperational()
+        || !gnetJpaRepository.existsExchangePeerByEntityKind(GTNetExchangeKindType.LAST_PRICE.getValue())) {
       // GTNet unusable - fall back to connectors only
       return updateThroughConnectors(securities, currencypairs, currenciesNotInList);
     }
@@ -151,8 +151,8 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
   }
 
   /**
-   * Updates all instruments through their connectors. The currency pairs come first, because derived securities may
-   * be calculated from them.
+   * Updates all instruments through their connectors. The currency pairs come first, because derived securities may be
+   * calculated from them.
    */
   private SecurityCurrency updateThroughConnectors(List<Security> securities, List<Currencypair> currencypairs,
       List<Currencypair> currenciesNotInList) {
@@ -207,7 +207,7 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
     SupplierInstrumentFilter filter = null;
     List<Integer> allInstrumentIds = gtNetInstruments.getAllInstrumentIds();
     if (!allInstrumentIds.isEmpty()) {
-      List<GTNetSupplierDetail> supplierDetails = gtNetSupplierDetailJpaRepository
+      List<GNetSupplierDetail> supplierDetails = gnetSupplierDetailJpaRepository
           .findByEntityKindAndInstrumentIds(GTNetExchangeKindType.LAST_PRICE.getValue(), allInstrumentIds);
       filter = new SupplierInstrumentFilter(supplierDetails);
     }
@@ -215,7 +215,7 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
 
     // 2c. Load success rates for AC_OPEN supplier scoring (past 30 days)
     LocalDate fromDate = LocalDate.now().minusDays(30);
-    List<Object[]> successRateData = gtNetExchangeLogJpaRepository
+    List<Object[]> successRateData = gnetExchangeLogJpaRepository
         .getSupplierSuccessRates(GTNetExchangeKindType.LAST_PRICE.getValue(), fromDate);
     SupplierScoreCalculator scoreCalculator = new SupplierScoreCalculator(successRateData);
     Set<Integer> requestedInstrumentIds = new HashSet<>(allInstrumentIds);
@@ -233,8 +233,8 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
     PushOpenServerContext pushContext = new PushOpenServerContext();
     if (needsFilling(gtNetInstruments)) {
       stepStart = System.nanoTime();
-      List<GTNet> pushOpenSuppliers = getSuppliersByPriorityWithRandomization(
-          excludeOwnEntry(gtNetJpaRepository.findPushOpenSuppliers()), GTNetExchangeKindType.LAST_PRICE);
+      List<GNet> pushOpenSuppliers = getSuppliersByPriorityWithRandomization(
+          excludeOwnEntry(gnetJpaRepository.findPushOpenSuppliers()), GTNetExchangeKindType.LAST_PRICE);
       queryRemoteServersWithTracking(pushOpenSuppliers, gtNetInstruments, pushContext);
       log.debug("Step 4 - Query push-open servers: {} ms", (System.nanoTime() - stepStart) / 1_000_000);
     }
@@ -243,8 +243,8 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
     // AC_OPEN uses score-based selection: coverage x success_rate, then priority, then random
     if (needsFilling(gtNetInstruments)) {
       stepStart = System.nanoTime();
-      List<GTNet> openSuppliers = getSuppliersByScoreWithRandomization(
-          excludeOwnEntry(gtNetJpaRepository.findOpenSuppliers()), GTNetExchangeKindType.LAST_PRICE, scoreCalculator,
+      List<GNet> openSuppliers = getSuppliersByScoreWithRandomization(
+          excludeOwnEntry(gnetJpaRepository.findOpenSuppliers()), GTNetExchangeKindType.LAST_PRICE, scoreCalculator,
           filter, requestedInstrumentIds);
       queryRemoteServersFiltered(openSuppliers, gtNetInstruments, filter);
       log.debug("Step 5 - Query open servers: {} ms", (System.nanoTime() - stepStart) / 1_000_000);
@@ -371,9 +371,9 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
    * @param instruments the instrument exchange set
    * @param pushContext optional context to track server responses (null to disable tracking)
    */
-  private void queryRemoteServersWithTracking(List<GTNet> suppliers, InstrumentExchangeSet instruments,
+  private void queryRemoteServersWithTracking(List<GNet> suppliers, InstrumentExchangeSet instruments,
       PushOpenServerContext pushContext) {
-    for (GTNet supplier : suppliers) {
+    for (GNet supplier : suppliers) {
       if (instruments.allFilled()) {
         break;
       }
@@ -388,12 +388,12 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
 
   /**
    * Queries remote servers with instrument filtering (for AC_OPEN suppliers). Only sends instruments that the supplier
-   * is known to support based on GTNetSupplierDetail. No tracking is performed for AC_OPEN suppliers (they don't
-   * receive push-backs).
+   * is known to support based on GNetSupplierDetail. No tracking is performed for AC_OPEN suppliers (they don't receive
+   * push-backs).
    */
-  private void queryRemoteServersFiltered(List<GTNet> suppliers, InstrumentExchangeSet instruments,
+  private void queryRemoteServersFiltered(List<GNet> suppliers, InstrumentExchangeSet instruments,
       SupplierInstrumentFilter filter) {
-    for (GTNet supplier : suppliers) {
+    for (GNet supplier : suppliers) {
       if (instruments.allFilled()) {
         break;
       }
@@ -414,9 +414,9 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
    * @param filter      optional filter for AC_OPEN suppliers (null for AC_PUSH_OPEN)
    * @param pushContext optional context to track server responses for later push-back (null to skip)
    */
-  private void queryRemoteServerWithTracking(GTNet supplier, InstrumentExchangeSet instruments,
+  private void queryRemoteServerWithTracking(GNet supplier, InstrumentExchangeSet instruments,
       SupplierInstrumentFilter filter, PushOpenServerContext pushContext) {
-    GTNetConfig config = supplier.getGtNetConfig();
+    GNetConfig config = supplier.getGnetConfig();
     if (config == null || !config.isAuthorizedRemoteEntry()) {
       log.debug("Skipping unauthorized server: {}", supplier.getDomainRemoteName());
       return;
@@ -429,7 +429,7 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
     if (filter != null) {
       // AC_OPEN supplier: filter instruments to only those this supplier is known to support
       Set<Integer> allUnfilledIds = new HashSet<>(instruments.getAllInstrumentIds());
-      Set<Integer> allowedIds = filter.getInstrumentsForSupplier(supplier.getIdGtNet(), allUnfilledIds, false);
+      Set<Integer> allowedIds = filter.getInstrumentsForSupplier(supplier.getIdGNet(), allUnfilledIds, false);
 
       if (allowedIds.isEmpty()) {
         log.debug("No supported instruments for AC_OPEN supplier {}, skipping", supplier.getDomainRemoteName());
@@ -455,8 +455,8 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
         minAcceptableTimestamp);
 
     // Get local GTNet entry for source identification (use findById to eagerly load - async context has no session)
-    Integer myGTNetId = GTNetMessageHelper.getGTNetMyEntryIDOrThrow(globalparametersJpaRepository);
-    GTNet myGTNet = gtNetJpaRepository.findById(myGTNetId)
+    Integer myGTNetId = GNetMessageHelper.getGNetMyEntryIDOrThrow(globalparametersJpaRepository);
+    GNet myGTNet = gnetJpaRepository.findById(myGTNetId)
         .orElseThrow(() -> new IllegalStateException("Local GTNet entry not found: " + myGTNetId));
 
     // Build MessageEnvelope with source identification
@@ -467,12 +467,12 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
         securityDTOs.size(), currencypairDTOs.size());
 
     // Send request
-    if (!gtNetRequestBudgetService.chargeOutgoing(supplier, requestEnvelope.messageCode)) {
+    if (!gnetRequestBudgetService.chargeOutgoing(supplier, requestEnvelope.messageCode)) {
       return;
     }
 
     SendResult result = baseDataClient.sendToMsgWithStatus(config.getTokenRemote(), supplier.getDomainRemoteName(),
-        requestEnvelope, GTNetTimeoutHelper.resolveTimeout(supplier, globalparametersJpaRepository));
+        requestEnvelope, GNetTimeoutHelper.resolveTimeout(supplier, globalparametersJpaRepository));
 
     if (result.isFailed()) {
       if (result.httpError()) {
@@ -490,7 +490,7 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
     // GT_NET_LASTPRICE_MAX_LIMIT_EXCEEDED_S or GT_NET_DAILY_REQUEST_LIMIT_EXCEEDED_S sends the correct code and no
     // payload, which is exactly what a peer with nothing to offer sends - reading only the payload makes the two
     // indistinguishable and hides a misconfigured request behind "no data".
-    GTNetResponseResult<LastpriceExchangeMsg> outcome = responseValidator.validate(result.response(),
+    GNetResponseResult<LastpriceExchangeMsg> outcome = responseValidator.validate(result.response(),
         Set.of(GTNetMessageCodeType.GT_NET_LASTPRICE_EXCHANGE_RESPONSE_S.getValue()), LastpriceExchangeMsg.class,
         "Intraday price exchange with " + supplier.getDomainRemoteName());
     if (!outcome.isSuccess()) {
@@ -542,20 +542,20 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
    */
   private void queryLocalPushPoolIfPushOpen(InstrumentExchangeSet instruments) {
     // Get local GTNet entry
-    Integer myGTNetId = globalparametersJpaRepository.getGTNetMyEntryID();
+    Integer myGTNetId = globalparametersJpaRepository.getGNetMyEntryID();
     if (myGTNetId == null) {
       return;
     }
 
-    Optional<GTNet> myGTNetOpt = gtNetJpaRepository.findById(myGTNetId);
+    Optional<GNet> myGTNetOpt = gnetJpaRepository.findById(myGTNetId);
     if (myGTNetOpt.isEmpty()) {
       return;
     }
 
-    GTNet myGTNet = myGTNetOpt.get();
+    GNet myGTNet = myGTNetOpt.get();
 
     // Check if we have an AC_PUSH_OPEN LAST_PRICE entity
-    Optional<GTNetEntity> lastpriceEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.LAST_PRICE.getValue());
+    Optional<GNetEntity> lastpriceEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.LAST_PRICE.getValue());
     if (lastpriceEntity.isEmpty()) {
       return;
     }
@@ -602,20 +602,20 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
    */
   private void updatePushPoolIfPushOpen(List<Security> securities, List<Currencypair> currencypairs) {
     // Get local GTNet entry
-    Integer myGTNetId = globalparametersJpaRepository.getGTNetMyEntryID();
+    Integer myGTNetId = globalparametersJpaRepository.getGNetMyEntryID();
     if (myGTNetId == null) {
       return;
     }
 
-    Optional<GTNet> myGTNetOpt = gtNetJpaRepository.findById(myGTNetId);
+    Optional<GNet> myGTNetOpt = gnetJpaRepository.findById(myGTNetId);
     if (myGTNetOpt.isEmpty()) {
       return;
     }
 
-    GTNet myGTNet = myGTNetOpt.get();
+    GNet myGTNet = myGTNetOpt.get();
 
     // Check if we have an AC_PUSH_OPEN LAST_PRICE entity
-    Optional<GTNetEntity> lastpriceEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.LAST_PRICE.getValue());
+    Optional<GNetEntity> lastpriceEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.LAST_PRICE.getValue());
     if (lastpriceEntity.isEmpty()) {
       return;
     }
@@ -665,20 +665,20 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
     }
 
     // Get local GTNet entry
-    Integer myGTNetId = globalparametersJpaRepository.getGTNetMyEntryID();
+    Integer myGTNetId = globalparametersJpaRepository.getGNetMyEntryID();
     if (myGTNetId == null) {
       return;
     }
 
-    Optional<GTNet> myGTNetOpt = gtNetJpaRepository.findById(myGTNetId);
+    Optional<GNet> myGTNetOpt = gnetJpaRepository.findById(myGTNetId);
     if (myGTNetOpt.isEmpty()) {
       return;
     }
 
-    GTNet myGTNet = myGTNetOpt.get();
+    GNet myGTNet = myGTNetOpt.get();
 
     // Check if we have a LAST_PRICE entity with AC_OPEN mode
-    Optional<GTNetEntity> lastpriceEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.LAST_PRICE.getValue());
+    Optional<GNetEntity> lastpriceEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.LAST_PRICE.getValue());
     if (lastpriceEntity.isEmpty()) {
       return;
     }
@@ -714,12 +714,12 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
    * @param suppliers list of GTNet supplier entries
    * @return filtered list excluding the local server's entry
    */
-  private List<GTNet> excludeOwnEntry(List<GTNet> suppliers) {
-    Integer myEntryId = globalparametersJpaRepository.getGTNetMyEntryID();
+  private List<GNet> excludeOwnEntry(List<GNet> suppliers) {
+    Integer myEntryId = globalparametersJpaRepository.getGNetMyEntryID();
     if (myEntryId == null) {
       return suppliers;
     }
-    return suppliers.stream().filter(supplier -> !supplier.getIdGtNet().equals(myEntryId)).collect(Collectors.toList());
+    return suppliers.stream().filter(supplier -> !supplier.getIdGNet().equals(myEntryId)).collect(Collectors.toList());
   }
 
   /**

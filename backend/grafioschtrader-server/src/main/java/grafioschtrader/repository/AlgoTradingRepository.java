@@ -30,6 +30,10 @@ public interface AlgoTradingRepository extends Repository<Tenant, Integer> {
   @Query("SELECT h FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date <= ?2 ORDER BY h.date DESC")
   List<Historyquote> history(Integer security, LocalDate through, Limit limit);
 
+  /** Genuine observations only; filtering before the limit preserves the full signal warm-up window. */
+  @Query("SELECT h FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date <= ?2 AND h.createType NOT IN (1, 6) ORDER BY h.date DESC")
+  List<Historyquote> signalHistory(Integer security, LocalDate through, Limit limit);
+
   @Query("SELECT t FROM Transaction t WHERE t.idTenant = ?1 AND t.algoFillId = ?2")
   java.util.Optional<Transaction> fill(Integer tenant, String fillId);
 

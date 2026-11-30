@@ -7,9 +7,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import grafiosch.entities.GTNet;
+import grafiosch.entities.GNet;
 import grafiosch.entities.TaskDataChange;
-import grafiosch.gtnet.IExchangeSyncTrigger;
+import grafiosch.gnet.IExchangeSyncTrigger;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.types.ProgressStateType;
 import grafiosch.types.TaskDataExecPriority;
@@ -44,7 +44,7 @@ public class GTExchangeSyncTrigger implements IExchangeSyncTrigger {
   private TaskDataChangeJpaRepository taskDataChangeJpaRepository;
 
   @Override
-  public void scheduleExchangeSync(GTNet remoteGTNet) {
+  public void scheduleExchangeSync(GNet remoteGTNet) {
     if (taskDataChangeJpaRepository.existsByIdTaskAndProgressStateType(TaskTypeBase.GTNET_EXCHANGE_SYNC.getValue(),
         ProgressStateType.PROG_WAITING.getValue())) {
       log.debug("Exchange sync already queued, not enqueuing another one for {}",

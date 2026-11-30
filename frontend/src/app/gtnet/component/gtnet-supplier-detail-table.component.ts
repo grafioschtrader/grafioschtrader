@@ -1,7 +1,8 @@
 import { Component, DestroyRef, inject, OnInit, signal, input } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { GTNetExchangeService } from '../service/gtnet-exchange.service';
-import { GTNetExchangeKindType, GTNetSupplierWithDetails } from '../../lib/gnet/model/gtnet';
+import { GNetExchangeKindType } from '../../lib/gnet/model/gnet';
+import { GTNetSupplierWithDetails } from '../model/gtnet-supplier';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { TranslateValue } from '../../lib/datashowbase/column.config';
 import { TreeTableConfigBase } from '../../lib/datashowbase/tree.table.config.base';
@@ -82,24 +83,24 @@ export class GTNetSupplierDetailTableComponent extends TreeTableConfigBase imple
       for (const dws of dto.details) {
         const detail = dws.detail;
         const childData: any = {
-          uniqueKey: `${dto.gtNet.idGtNet}-${detail.idGtNetSupplierDetail}`,
-          name: dto.gtNet.domainRemoteName,
-          supplierLastUpdate: dto.gtNet.gtNetConfig?.supplierLastUpdate
+          uniqueKey: `${dto.gnet.idGNet}-${detail.idGNetSupplierDetail}`,
+          name: dto.gnet.domainRemoteName,
+          supplierLastUpdate: dto.gnet.gnetConfig?.supplierLastUpdate
         };
 
-        if (detail.entityKind === GTNetExchangeKindType.HISTORICAL_PRICES && dws.histSettings) {
+        if (detail.entityKind === GNetExchangeKindType.HISTORICAL_PRICES && dws.histSettings) {
           childData.retryHistoryLoad = dws.histSettings.retryHistoryLoad;
           childData.historyMinDate = dws.histSettings.historyMinDate;
           childData.historyMaxDate = dws.histSettings.historyMaxDate;
           childData.ohlPercentage = dws.histSettings.ohlPercentage;
           histChildren.push({ data: childData, leaf: true });
-        } else if (detail.entityKind === GTNetExchangeKindType.LAST_PRICE && dws.lastSettings) {
+        } else if (detail.entityKind === GNetExchangeKindType.LAST_PRICE && dws.lastSettings) {
           childData.retryIntraLoad = dws.lastSettings.retryIntraLoad;
           childData.sTimestamp = dws.lastSettings.sTimestamp;
           lastChildren.push({ data: childData, leaf: true });
         } else {
           // No settings yet, still show the peer
-          if (detail.entityKind === GTNetExchangeKindType.HISTORICAL_PRICES) {
+          if (detail.entityKind === GNetExchangeKindType.HISTORICAL_PRICES) {
             histChildren.push({ data: childData, leaf: true });
           } else {
             lastChildren.push({ data: childData, leaf: true });
@@ -113,7 +114,7 @@ export class GTNetSupplierDetailTableComponent extends TreeTableConfigBase imple
       roots.push({
         data: {
           uniqueKey: 'root-hist',
-          name: GTNetExchangeKindType[GTNetExchangeKindType.HISTORICAL_PRICES]
+          name: GNetExchangeKindType[GNetExchangeKindType.HISTORICAL_PRICES]
         },
         children: histChildren,
         expanded: true,
@@ -124,7 +125,7 @@ export class GTNetSupplierDetailTableComponent extends TreeTableConfigBase imple
       roots.push({
         data: {
           uniqueKey: 'root-last',
-          name: GTNetExchangeKindType[GTNetExchangeKindType.LAST_PRICE]
+          name: GNetExchangeKindType[GNetExchangeKindType.LAST_PRICE]
         },
         children: lastChildren,
         expanded: true,

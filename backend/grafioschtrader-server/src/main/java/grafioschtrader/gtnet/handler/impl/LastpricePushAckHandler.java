@@ -4,9 +4,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import grafiosch.entities.GTNetMessage;
-import grafiosch.gtnet.handler.AbstractResponseHandler;
-import grafiosch.gtnet.handler.GTNetMessageContext;
+import grafiosch.entities.GNetMessage;
+import grafiosch.gnet.handler.AbstractResponseHandler;
+import grafiosch.gnet.handler.GNetMessageContext;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.model.msg.LastpriceExchangeMsg;
 
@@ -37,9 +37,9 @@ public class LastpricePushAckHandler extends AbstractResponseHandler {
   }
 
   @Override
-  protected void processResponseSideEffects(GTNetMessageContext context, GTNetMessage storedMessage) {
+  protected void processResponseSideEffects(GNetMessageContext context, GNetMessage storedMessage) {
     Integer acceptedCount = null;
-    String remoteDomain = context.getRemoteGTNet() != null ? context.getRemoteGTNet().getDomainRemoteName() : "unknown";
+    String remoteDomain = context.getRemoteGNet() != null ? context.getRemoteGNet().getDomainRemoteName() : "unknown";
 
     if (context.hasPayload()) {
       try {

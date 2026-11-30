@@ -120,6 +120,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Service
 public class AlgoHistoricalReplayService {
+  @org.springframework.beans.factory.annotation.Autowired
+  private AlgoExposureSignalService exposureSignals;
 
   private static final Logger log = LoggerFactory.getLogger(AlgoHistoricalReplayService.class);
   /** Shortest wall-clock distance between two progress writes of a running replay. */
@@ -482,6 +484,7 @@ public class AlgoHistoricalReplayService {
         .filter(StandingOrderSecurity.class::isInstance).map(StandingOrderSecurity.class::cast).toList();
     Map<Integer, Security> securities = replaySecurities(tenant, algoTop, securityOrders);
     requireCouponRates(tenant, algoTop, securities.values(), openingDate, securityOrders);
+    exposureSignals.requireNoStandingOrders(algoTop, openingDate, securityOrders);
     AlgoSimulationResult run = results.findByIdTenant(idSimTenant).map(this::reconcile)
         .orElseGet(AlgoSimulationResult::new);
     if (run.getStatus() == AlgoSimulationRunStatus.RUNNING) {
@@ -668,6 +671,7 @@ public class AlgoHistoricalReplayService {
     AlgoReplayState state = openState(run, tenant, algoTop, market, opening.positions().isEmpty());
     state.meanReversionConfigured = Boolean.TRUE.equals(transactionTemplate
         .execute(_ -> evaluator.hasActiveMeanReversion(tenant.getIdParentTenant(), algoTop.getId(), market)));
+    exposureSignals.initialize(state);
     state.custody = custodyService.open(state, source.securityaccounts(idTenant), source.cashaccounts(idTenant));
     state.costs.setCustody(state.custody);
     market.setCustodyLiabilities(state.custody::liabilities);
@@ -845,6 +849,7 @@ public class AlgoHistoricalReplayService {
     processDividends(state, date);
     processTerminalEvents(state, date);
     state.observeEquity(date, () -> valuation.value(state.idTenant(), date, state.market));
+    exposureSignals.applyExposureSignals(state, date);
     if (state.initialPurchaseRequired && !state.initialPurchaseSettled) {
       purchaseInitial(state, date);
     } else {
@@ -901,7 +906,7 @@ public class AlgoHistoricalReplayService {
     try {
       // The purchase is not a checkpoint, so the plan is asked to treat this very day as the last redeployment.
       plan = rebalancing.initialPlan(state.idTenant(), state.algoTop, date, state.locale, state.market,
-          state.initialPurchaseAttempts > 0);
+          state.initialPurchaseAttempts > 0, state.exposureScales);
     } catch (DataViolationException e) {
       state.write(AlgoEventType.UNAVAILABLE, date, null, null, null, null, null, null, RATIONALE_REBALANCE_UNAVAILABLE,
           booking.describe(e, state.locale));
@@ -958,7 +963,7 @@ public class AlgoHistoricalReplayService {
         return;
       }
       plan = rebalancing.plan(state.idTenant(), state.algoTop, date, state.locale, state.lastRebalancedOn,
-          state.market);
+          state.market, state.exposureScales);
     } catch (DataViolationException e) {
       // A configuration that cannot be compared is named once per interval rather than once per day, which is why the
       // interval advances here too.
@@ -1004,7 +1009,7 @@ public class AlgoHistoricalReplayService {
     RebalancingPlan plan;
     try {
       plan = rebalancing.followUpPlan(state.idTenant(), state.algoTop, date, state.locale, state.lastRebalancedOn,
-          state.market, Set.copyOf(state.rebalanceFollowUpClasses));
+          state.market, Set.copyOf(state.rebalanceFollowUpClasses), state.exposureScales);
     } catch (DataViolationException e) {
       state.rebalanceFollowUpClasses.clear();
       return;
@@ -1315,6 +1320,10 @@ public class AlgoHistoricalReplayService {
    * {@code tradingEndDate} of a failed issuer on, no order is placed at all.
    */
   private boolean tradableOn(AlgoReplayState state, Security security, LocalDate date) {
+    return tradableOn(state, security, date, calendar);
+  }
+
+  static boolean tradableOn(AlgoReplayState state, Security security, LocalDate date, AlgoReplayCalendar calendar) {
     var instrument = state.inputs.instruments().get(security.getId());
     if (instrument != null && (instrument.activeToDate() != null && !date.isBefore(instrument.activeToDate())
         || instrument.tradingStopped(date))) {
@@ -1325,6 +1334,7 @@ public class AlgoHistoricalReplayService {
   }
 
   private void finish(AlgoReplayState state, AlgoSimulationRunStatus status, String failure) {
+    if (status == AlgoSimulationRunStatus.COMPLETED) exposureSignals.finish(state);
     var terminal = status == AlgoSimulationRunStatus.COMPLETED ? finishValuations(state) : null;
     boolean terminalPriced = terminal != null && terminal.errors().isEmpty();
     double terminalExternalFlow = terminalPriced ? state.consumeExternalCashFlow(state.run.getEndDate(), terminal.fx())

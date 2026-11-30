@@ -14,29 +14,29 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import grafiosch.BaseConstants;
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetConfig;
-import grafiosch.entities.GTNetMessage;
-import grafiosch.entities.GTNetMessageAttempt;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetConfig;
+import grafiosch.entities.GNetMessage;
+import grafiosch.entities.GNetMessageAttempt;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.exceptions.TaskBackgroundException;
-import grafiosch.gtnet.AcceptRequestTypes;
-import grafiosch.gtnet.GNetCoreMessageCode;
-import grafiosch.gtnet.GTNetMessageAttemptService;
-import grafiosch.gtnet.GTNetMessageCodeRegistry;
-import grafiosch.gtnet.GTNetProtocolDescriptor;
-import grafiosch.gtnet.GTNetServerOnlineStatusTypes;
-import grafiosch.gtnet.GTNetServerStateTypes;
-import grafiosch.gtnet.GTNetTimeoutHelper;
-import grafiosch.gtnet.MessageParamDateParser;
-import grafiosch.gtnet.SendReceivedType;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
+import grafiosch.gnet.AcceptRequestTypes;
+import grafiosch.gnet.GNetCoreMessageCode;
+import grafiosch.gnet.GNetMessageAttemptService;
+import grafiosch.gnet.GNetMessageCodeRegistry;
+import grafiosch.gnet.GNetProtocolDescriptor;
+import grafiosch.gnet.GNetServerOnlineStatusTypes;
+import grafiosch.gnet.GNetServerStateTypes;
+import grafiosch.gnet.GNetTimeoutHelper;
+import grafiosch.gnet.MessageParamDateParser;
+import grafiosch.gnet.SendReceivedType;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
 import grafiosch.m2m.client.BaseDataClient;
 import grafiosch.m2m.client.BaseDataClient.SendResult;
-import grafiosch.repository.GTNetConfigJpaRepository;
-import grafiosch.repository.GTNetJpaRepository;
-import grafiosch.repository.GTNetMessageAttemptJpaRepository;
-import grafiosch.repository.GTNetMessageJpaRepository;
+import grafiosch.repository.GNetConfigJpaRepository;
+import grafiosch.repository.GNetJpaRepository;
+import grafiosch.repository.GNetMessageAttemptJpaRepository;
+import grafiosch.repository.GNetMessageJpaRepository;
 import grafiosch.repository.GlobalparametersJpaRepository;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.task.ITask;
@@ -64,7 +64,7 @@ import tools.jackson.databind.ObjectMapper;
  * <ul>
  * <li>Scheduled execution every 5 hours (configurable via g.gnet.future.message.cron)</li>
  * <li>Immediate execution when any of the four message types is sent</li>
- * <li>Creates GTNetMessageAttempt entries for remotes whose handshake completed after the message</li>
+ * <li>Creates GNetMessageAttempt entries for remotes whose handshake completed after the message</li>
  * <li>Delivers pending messages (hasSend = false) to their targets</li>
  * <li>Handles cancellation logic - deletes pending attempts if original not yet delivered</li>
  * <li>Cleans up entries when message dates are in the past</li>
@@ -89,16 +89,16 @@ public class GNetFutureMessageDeliveryTask implements ITask {
       GNetCoreMessageCode.GT_NET_OPERATION_DISCONTINUED_ALL_C.getValue());
 
   @Autowired
-  private GTNetMessageAttemptJpaRepository gtNetMessageAttemptJpaRepository;
+  private GNetMessageAttemptJpaRepository gnetMessageAttemptJpaRepository;
 
   @Autowired
-  private GTNetMessageJpaRepository gtNetMessageJpaRepository;
+  private GNetMessageJpaRepository gnetMessageJpaRepository;
 
   @Autowired
-  private GTNetJpaRepository gtNetJpaRepository;
+  private GNetJpaRepository gnetJpaRepository;
 
   @Autowired
-  private GTNetConfigJpaRepository gtNetConfigJpaRepository;
+  private GNetConfigJpaRepository gnetConfigJpaRepository;
 
   @Autowired
   private GlobalparametersJpaRepository globalparametersJpaRepository;
@@ -113,10 +113,10 @@ public class GNetFutureMessageDeliveryTask implements ITask {
   private ObjectMapper objectMapper;
 
   @Autowired
-  private GTNetMessageCodeRegistry messageCodeRegistry;
+  private GNetMessageCodeRegistry messageCodeRegistry;
 
   @Autowired
-  private GTNetMessageAttemptService messageAttemptService;
+  private GNetMessageAttemptService messageAttemptService;
 
   @Override
   public ITaskType getTaskType() {
@@ -128,7 +128,7 @@ public class GNetFutureMessageDeliveryTask implements ITask {
    */
   @Scheduled(cron = "${g.gnet.future.message.cron:0 0 */5 * * ?}", zone = BaseConstants.TIME_ZONE)
   public void createDeliveryTask() {
-    if (!globalparametersJpaRepository.isGTNetOperational()) {
+    if (!globalparametersJpaRepository.isGNetOperational()) {
       log.debug("GTNet is disabled or has no own entry configured, skipping future message delivery");
       return;
     }
@@ -139,20 +139,20 @@ public class GNetFutureMessageDeliveryTask implements ITask {
 
   @Override
   public void doWork(TaskDataChange taskDataChange) throws TaskBackgroundException {
-    if (!globalparametersJpaRepository.isGTNetOperational()) {
+    if (!globalparametersJpaRepository.isGNetOperational()) {
       log.debug("GTNet is disabled or has no own entry configured, skipping future message delivery");
       return;
     }
 
-    Integer myEntryId = globalparametersJpaRepository.getGTNetMyEntryID();
-    GTNet myGTNet = gtNetJpaRepository.findById(myEntryId).orElse(null);
-    if (myGTNet == null) {
+    Integer myEntryId = globalparametersJpaRepository.getGNetMyEntryID();
+    GNet myGNet = gnetJpaRepository.findById(myEntryId).orElse(null);
+    if (myGNet == null) {
       log.warn("GTNet entry {} not found", myEntryId);
       return;
     }
 
-    // Step 1: Create GTNetMessageAttempt entries for new partners
-    createAttemptsForNewPartners(myGTNet);
+    // Step 1: Create GNetMessageAttempt entries for new partners
+    createAttemptsForNewPartners(myGNet);
 
     // Step 2: Process cancellation messages
     processCancellationMessages();
@@ -161,7 +161,7 @@ public class GNetFutureMessageDeliveryTask implements ITask {
     int retired = applyAnnouncedShutdowns();
 
     // Step 4: Deliver pending messages
-    int delivered = deliverPendingMessages(myGTNet);
+    int delivered = deliverPendingMessages(myGNet);
 
     // Step 5: Terminally classify attempts whose announcement is no longer effective
     int expired = expireAttemptsForExpiredMessages();
@@ -183,34 +183,34 @@ public class GNetFutureMessageDeliveryTask implements ITask {
    * @return the number of peers taken out of service in this run
    */
   private int applyAnnouncedShutdowns() {
-    List<GTNet> due = gtNetJpaRepository.findByCloseStartDateLessThanEqual(LocalDate.now());
+    List<GNet> due = gnetJpaRepository.findByCloseStartDateLessThanEqual(LocalDate.now());
     int retired = 0;
-    for (GTNet peer : due) {
+    for (GNet peer : due) {
       peer.setCloseStartDate(null);
       if (!peer.isOutOfService()) {
-        peer.setServerOnline(GTNetServerOnlineStatusTypes.SOS_OUT_OF_SERVICE);
-        peer.getGtNetEntities().forEach(entity -> {
-          entity.setServerState(GTNetServerStateTypes.SS_CLOSED);
+        peer.setServerOnline(GNetServerOnlineStatusTypes.SOS_OUT_OF_SERVICE);
+        peer.getGnetEntities().forEach(entity -> {
+          entity.setServerState(GNetServerStateTypes.SS_CLOSED);
           entity.setAcceptRequest(AcceptRequestTypes.AC_CLOSED);
         });
         retired++;
         log.info("Peer {} reached its announced shutdown date and is now out of service", peer.getDomainRemoteName());
       }
-      gtNetJpaRepository.save(peer);
+      gnetJpaRepository.save(peer);
     }
     return retired;
   }
 
   /**
-   * Creates GTNetMessageAttempt entries for remote instances whose handshake completed after a pending future-oriented
+   * Creates GNetMessageAttempt entries for remote instances whose handshake completed after a pending future-oriented
    * message was created.
    */
-  private void createAttemptsForNewPartners(GTNet myGTNet) {
+  private void createAttemptsForNewPartners(GNet myGNet) {
     // Get all future-oriented messages we sent that are still valid
-    List<GTNetMessage> futureMessages = gtNetMessageJpaRepository
+    List<GNetMessage> futureMessages = gnetMessageJpaRepository
         .findBySendRecvAndMessageCodeIn(SendReceivedType.SEND.getValue(), ANNOUNCEMENT_MESSAGE_CODES);
 
-    for (GTNetMessage message : futureMessages) {
+    for (GNetMessage message : futureMessages) {
       // Skip if message dates are in the past
       if (isMessageExpired(message)) {
         continue;
@@ -218,24 +218,24 @@ public class GNetFutureMessageDeliveryTask implements ITask {
 
       LocalDateTime messageTimestamp = message.getTimestamp();
 
-      // Find all GTNetConfigs (completed handshakes) that occurred after this message
-      List<GTNetConfig> newPartners = gtNetConfigJpaRepository.findByHandshakeTimestampAfter(messageTimestamp);
+      // Find all GNetConfig entries (completed handshakes) that occurred after this message
+      List<GNetConfig> newPartners = gnetConfigJpaRepository.findByHandshakeTimestampAfter(messageTimestamp);
 
-      for (GTNetConfig config : newPartners) {
+      for (GNetConfig config : newPartners) {
         // Skip our own entry
-        if (config.getIdGtNet().equals(myGTNet.getIdGtNet())) {
+        if (config.getIdGNet().equals(myGNet.getIdGNet())) {
           continue;
         }
 
         // Check if attempt already exists
-        Optional<GTNetMessageAttempt> existing = gtNetMessageAttemptJpaRepository
-            .findByIdGtNetMessageAndIdGtNet(message.getIdGtNetMessage(), config.getIdGtNet());
+        Optional<GNetMessageAttempt> existing = gnetMessageAttemptJpaRepository
+            .findByIdGNetMessageAndIdGNet(message.getIdGNetMessage(), config.getIdGNet());
 
         if (existing.isEmpty()) {
-          GTNetMessageAttempt attempt = new GTNetMessageAttempt(config.getIdGtNet(), message.getIdGtNetMessage());
-          gtNetMessageAttemptJpaRepository.save(attempt);
-          log.info("Created GTNetMessageAttempt for new partner {} for message {}", config.getIdGtNet(),
-              message.getIdGtNetMessage());
+          GNetMessageAttempt attempt = new GNetMessageAttempt(config.getIdGNet(), message.getIdGNetMessage());
+          gnetMessageAttemptJpaRepository.save(attempt);
+          log.info("Created GNetMessageAttempt for new partner {} for message {}", config.getIdGNet(),
+              message.getIdGNetMessage());
         }
       }
     }
@@ -246,33 +246,33 @@ public class GNetFutureMessageDeliveryTask implements ITask {
    * deleted. For recipients who received the original, the cancellation is queued for delivery.
    */
   private void processCancellationMessages() {
-    List<GTNetMessage> cancellationMessages = gtNetMessageJpaRepository.findBySendRecvAndMessageCodeIn(
+    List<GNetMessage> cancellationMessages = gnetMessageJpaRepository.findBySendRecvAndMessageCodeIn(
         SendReceivedType.SEND.getValue(), List.of(GNetCoreMessageCode.GT_NET_MAINTENANCE_CANCEL_ALL_C.getValue(),
             GNetCoreMessageCode.GT_NET_OPERATION_DISCONTINUED_CANCEL_ALL_C.getValue()));
 
-    for (GTNetMessage cancellation : cancellationMessages) {
+    for (GNetMessage cancellation : cancellationMessages) {
       Integer originalMessageId = cancellation.getIdOriginalMessage();
       if (originalMessageId == null) {
         continue;
       }
 
-      List<GTNetMessageAttempt> cancellationAttempts = gtNetMessageAttemptJpaRepository
-          .findByIdGtNetMessageAndHasSendFalse(cancellation.getIdGtNetMessage());
+      List<GNetMessageAttempt> cancellationAttempts = gnetMessageAttemptJpaRepository
+          .findByIdGNetMessageAndHasSendFalse(cancellation.getIdGNetMessage());
 
-      for (GTNetMessageAttempt cancellationAttempt : cancellationAttempts) {
+      for (GNetMessageAttempt cancellationAttempt : cancellationAttempts) {
         // Check if the original message was delivered to this target
-        Optional<GTNetMessageAttempt> originalAttempt = gtNetMessageAttemptJpaRepository
-            .findByIdGtNetMessageAndIdGtNet(originalMessageId, cancellationAttempt.getIdGtNet());
+        Optional<GNetMessageAttempt> originalAttempt = gnetMessageAttemptJpaRepository
+            .findByIdGNetMessageAndIdGNet(originalMessageId, cancellationAttempt.getIdGNet());
 
         if (originalAttempt.isPresent()) {
           if (!originalAttempt.get().isHasSend()) {
             // Original not yet delivered - delete both attempts, send neither
-            gtNetMessageAttemptJpaRepository.deleteByIdGtNetMessageAndIdGtNet(originalMessageId,
-                cancellationAttempt.getIdGtNet());
-            gtNetMessageAttemptJpaRepository.deleteByIdGtNetMessageAndIdGtNet(cancellation.getIdGtNetMessage(),
-                cancellationAttempt.getIdGtNet());
+            gnetMessageAttemptJpaRepository.deleteByIdGNetMessageAndIdGNet(originalMessageId,
+                cancellationAttempt.getIdGNet());
+            gnetMessageAttemptJpaRepository.deleteByIdGNetMessageAndIdGNet(cancellation.getIdGNetMessage(),
+                cancellationAttempt.getIdGNet());
             log.info("Deleted pending original {} and cancellation {} for target {} (neither sent)", originalMessageId,
-                cancellation.getIdGtNetMessage(), cancellationAttempt.getIdGtNet());
+                cancellation.getIdGNetMessage(), cancellationAttempt.getIdGNet());
           }
           // If original was delivered (hasSend = true), keep cancellation for delivery
         }
@@ -285,26 +285,26 @@ public class GNetFutureMessageDeliveryTask implements ITask {
    *
    * @return number of messages successfully delivered
    */
-  private int deliverPendingMessages(GTNet myGTNet) {
-    List<GTNetMessageAttempt> pendingAttempts = gtNetMessageAttemptJpaRepository
+  private int deliverPendingMessages(GNet myGNet) {
+    List<GNetMessageAttempt> pendingAttempts = gnetMessageAttemptJpaRepository
         .findPendingFutureMessages(FUTURE_MESSAGE_CODES);
 
     int delivered = 0;
 
     // Group attempts by message for efficient processing
-    Map<Integer, List<GTNetMessageAttempt>> attemptsByMessage = pendingAttempts.stream()
-        .collect(Collectors.groupingBy(GTNetMessageAttempt::getIdGtNetMessage));
+    Map<Integer, List<GNetMessageAttempt>> attemptsByMessage = pendingAttempts.stream()
+        .collect(Collectors.groupingBy(GNetMessageAttempt::getIdGNetMessage));
 
-    for (Map.Entry<Integer, List<GTNetMessageAttempt>> entry : attemptsByMessage.entrySet()) {
+    for (Map.Entry<Integer, List<GNetMessageAttempt>> entry : attemptsByMessage.entrySet()) {
       Integer messageId = entry.getKey();
-      List<GTNetMessageAttempt> attempts = entry.getValue();
+      List<GNetMessageAttempt> attempts = entry.getValue();
 
-      Optional<GTNetMessage> messageOpt = gtNetMessageJpaRepository.findById(messageId);
+      Optional<GNetMessage> messageOpt = gnetMessageJpaRepository.findById(messageId);
       if (messageOpt.isEmpty()) {
         continue;
       }
 
-      GTNetMessage message = messageOpt.get();
+      GNetMessage message = messageOpt.get();
 
       // Skip if message is expired (only for non-cancellation messages)
       if (isAnnouncementMessage(message) && isMessageExpired(message)) {
@@ -314,37 +314,37 @@ public class GNetFutureMessageDeliveryTask implements ITask {
       // Build the payload model for the message
       Object payloadModel = buildPayloadModel(message);
 
-      for (GTNetMessageAttempt attempt : attempts) {
-        Optional<GTNet> targetOpt = gtNetJpaRepository.findById(attempt.getIdGtNet());
+      for (GNetMessageAttempt attempt : attempts) {
+        Optional<GNet> targetOpt = gnetJpaRepository.findById(attempt.getIdGNet());
         if (targetOpt.isEmpty()) {
           continue;
         }
 
-        GTNet targetGTNet = targetOpt.get();
+        GNet targetGNet = targetOpt.get();
 
         // A peer that has gone out of service is never contacted again.
-        if (targetGTNet.isOutOfService()) {
+        if (targetGNet.isOutOfService()) {
           attempt.markPeerOutOfService();
-          gtNetMessageAttemptJpaRepository.save(attempt);
+          gnetMessageAttemptJpaRepository.save(attempt);
           continue;
         }
 
         // Check if handshake is complete (tokenRemote exists)
-        if (targetGTNet.getGtNetConfig() == null || targetGTNet.getGtNetConfig().getTokenRemote() == null) {
+        if (targetGNet.getGnetConfig() == null || targetGNet.getGnetConfig().getTokenRemote() == null) {
           attempt.markWaitingForHandshake();
-          gtNetMessageAttemptJpaRepository.save(attempt);
+          gnetMessageAttemptJpaRepository.save(attempt);
           continue;
         }
 
-        String failure = sendMessageToTarget(myGTNet, targetGTNet, message, payloadModel);
+        String failure = sendMessageToTarget(myGNet, targetGNet, message, payloadModel);
         if (failure == null) {
           attempt.recordSuccessfulTry();
           delivered++;
-          log.info("Delivered message {} to target {}", messageId, targetGTNet.getDomainRemoteName());
+          log.info("Delivered message {} to target {}", messageId, targetGNet.getDomainRemoteName());
         } else {
           attempt.recordFailedTry(failure);
         }
-        gtNetMessageAttemptJpaRepository.save(attempt);
+        gnetMessageAttemptJpaRepository.save(attempt);
       }
 
       messageAttemptService.refreshDeliveryStatus(message);
@@ -358,38 +358,38 @@ public class GNetFutureMessageDeliveryTask implements ITask {
    *
    * @return null on success, otherwise a bounded diagnostic for the persisted attempt
    */
-  private String sendMessageToTarget(GTNet myGTNet, GTNet targetGTNet, GTNetMessage message, Object payloadModel) {
+  private String sendMessageToTarget(GNet myGNet, GNet targetGNet, GNetMessage message, Object payloadModel) {
     try {
-      MessageEnvelope envelope = new MessageEnvelope(myGTNet, message);
+      MessageEnvelope envelope = new MessageEnvelope(myGNet, message);
       if (payloadModel != null) {
         envelope.payload = objectMapper.convertValue(payloadModel, JsonNode.class);
       }
 
-      String tokenRemote = targetGTNet.getGtNetConfig().getTokenRemote();
-      SendResult result = baseDataClient.sendToMsgWithStatus(tokenRemote, targetGTNet.getDomainRemoteName(), envelope,
-          GTNetTimeoutHelper.resolveTimeout(targetGTNet, globalparametersJpaRepository));
+      String tokenRemote = targetGNet.getGnetConfig().getTokenRemote();
+      SendResult result = baseDataClient.sendToMsgWithStatus(tokenRemote, targetGNet.getDomainRemoteName(), envelope,
+          GNetTimeoutHelper.resolveTimeout(targetGNet, globalparametersJpaRepository));
 
       if (result.isFailed()) {
         log.warn("Failed to deliver message {} to {}: httpError={}, statusCode={}, reachable={}, errorMsg={}",
-            message.getIdGtNetMessage(), targetGTNet.getDomainRemoteName(), result.httpError(), result.httpStatusCode(),
+            message.getIdGNetMessage(), targetGNet.getDomainRemoteName(), result.httpError(), result.httpStatusCode(),
             result.serverReachable(), result.errorMessage());
-        return GTNetMessageAttemptService.describeFailure(result);
+        return GNetMessageAttemptService.describeFailure(result);
       }
 
       if (!result.isAccepted()) {
         // The bytes may well have arrived: the HTTP status is 200 for every protocol outcome, so a refusal shows only
         // in the answering code. Counting one as sent would retire an attempt the peer never processed.
         log.warn("Message {} to {} not accepted: response was null, invalid, or an error ({})",
-            message.getIdGtNetMessage(), targetGTNet.getDomainRemoteName(),
+            message.getIdGNetMessage(), targetGNet.getDomainRemoteName(),
             result.response() != null ? result.response().errorMsgCode : null);
-        return GTNetMessageAttemptService.describeFailure(result);
+        return GNetMessageAttemptService.describeFailure(result);
       }
 
       return null;
     } catch (Exception e) {
-      log.warn("Failed to send message {} to {}: {}", message.getIdGtNetMessage(), targetGTNet.getDomainRemoteName(),
+      log.warn("Failed to send message {} to {}: {}", message.getIdGNetMessage(), targetGNet.getDomainRemoteName(),
           e.getMessage());
-      return GTNetMessageAttemptService.describeFailure(e);
+      return GNetMessageAttemptService.describeFailure(e);
     }
   }
 
@@ -397,22 +397,22 @@ public class GNetFutureMessageDeliveryTask implements ITask {
    * Builds the payload model for a message based on its parameters. Converts message parameters to a Map that can be
    * serialized as JSON payload.
    */
-  private Object buildPayloadModel(GTNetMessage message) {
-    GTNetProtocolDescriptor descriptor = messageCodeRegistry.getDescriptor(message.getMessageCodeValue());
+  private Object buildPayloadModel(GNetMessage message) {
+    GNetProtocolDescriptor descriptor = messageCodeRegistry.getDescriptor(message.getMessageCodeValue());
 
     if (descriptor == null || descriptor.model() == null) {
       return null;
     }
 
     try {
-      // Convert GTNetMessageParam map to simple String map for JSON serialization
-      Map<String, String> paramValues = message.getGtNetMessageParamMap().entrySet().stream()
+      // Convert GNetMessageParam map to simple String map for JSON serialization
+      Map<String, String> paramValues = message.getGnetMessageParamMap().entrySet().stream()
           .collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().getParamValue()));
 
       // Convert the map to the typed model class using ObjectMapper
       return objectMapper.convertValue(paramValues, descriptor.model());
     } catch (Exception e) {
-      log.warn("Failed to build payload model for message {}: {}", message.getIdGtNetMessage(), e.getMessage());
+      log.warn("Failed to build payload model for message {}: {}", message.getIdGNetMessage(), e.getMessage());
       return null;
     }
   }
@@ -427,17 +427,17 @@ public class GNetFutureMessageDeliveryTask implements ITask {
     int expired = 0;
 
     // Find all announcement messages we sent
-    List<GTNetMessage> announcementMessages = gtNetMessageJpaRepository
+    List<GNetMessage> announcementMessages = gnetMessageJpaRepository
         .findBySendRecvAndMessageCodeIn(SendReceivedType.SEND.getValue(), ANNOUNCEMENT_MESSAGE_CODES);
 
-    for (GTNetMessage message : announcementMessages) {
+    for (GNetMessage message : announcementMessages) {
       if (isMessageExpired(message)) {
-        List<GTNetMessageAttempt> attempts = gtNetMessageAttemptJpaRepository
-            .findByIdGtNetMessage(message.getIdGtNetMessage());
-        for (GTNetMessageAttempt attempt : attempts) {
+        List<GNetMessageAttempt> attempts = gnetMessageAttemptJpaRepository
+            .findByIdGNetMessage(message.getIdGNetMessage());
+        for (GNetMessageAttempt attempt : attempts) {
           if (!attempt.getAttemptStatus().isTerminal()) {
             attempt.markExpired();
-            gtNetMessageAttemptJpaRepository.save(attempt);
+            gnetMessageAttemptJpaRepository.save(attempt);
             expired++;
           }
         }
@@ -454,14 +454,14 @@ public class GNetFutureMessageDeliveryTask implements ITask {
    * @param message the sent announcement to test
    * @return true when the window has ended or the shutdown date has passed
    */
-  private boolean isMessageExpired(GTNetMessage message) {
+  private boolean isMessageExpired(GNetMessage message) {
     return MessageParamDateParser.isAnnouncementExpired(message);
   }
 
   /**
    * Checks if a message is an announcement (not a cancellation).
    */
-  private boolean isAnnouncementMessage(GTNetMessage message) {
+  private boolean isAnnouncementMessage(GNetMessage message) {
     byte code = message.getMessageCodeValue();
     return ANNOUNCEMENT_MESSAGE_CODES.contains(code);
   }

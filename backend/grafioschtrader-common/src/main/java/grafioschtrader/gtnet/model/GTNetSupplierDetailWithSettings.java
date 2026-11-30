@@ -1,12 +1,12 @@
 package grafioschtrader.gtnet.model;
 
-import grafiosch.entities.GTNetSupplierDetail;
+import grafiosch.entities.GNetSupplierDetail;
 import grafioschtrader.entities.GTNetSupplierDetailHist;
 import grafioschtrader.entities.GTNetSupplierDetailLast;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * Wraps a {@link GTNetSupplierDetail} with its optional child settings. Since the parent entity (in grafiosch-base)
+ * Wraps a {@link GNetSupplierDetail} with its optional child settings. Since the parent entity (in grafiosch-base)
  * cannot hold direct references to these grafioschtrader-common entities, this DTO combines them for the REST response.
  */
 @Schema(description = """
@@ -15,7 +15,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public class GTNetSupplierDetailWithSettings {
 
   @Schema(description = "The supplier detail entry (entity kind, entity ID, etc.)")
-  private GTNetSupplierDetail detail;
+  private GNetSupplierDetail detail;
 
   @Schema(description = "Historical price data quality settings. Null for LAST_PRICE entries.")
   private GTNetSupplierDetailHist histSettings;
@@ -26,18 +26,18 @@ public class GTNetSupplierDetailWithSettings {
   public GTNetSupplierDetailWithSettings() {
   }
 
-  public GTNetSupplierDetailWithSettings(GTNetSupplierDetail detail, GTNetSupplierDetailHist histSettings,
+  public GTNetSupplierDetailWithSettings(GNetSupplierDetail detail, GTNetSupplierDetailHist histSettings,
       GTNetSupplierDetailLast lastSettings) {
     this.detail = detail;
     this.histSettings = histSettings;
     this.lastSettings = lastSettings;
   }
 
-  public GTNetSupplierDetail getDetail() {
+  public GNetSupplierDetail getDetail() {
     return detail;
   }
 
-  public void setDetail(GTNetSupplierDetail detail) {
+  public void setDetail(GNetSupplierDetail detail) {
     this.detail = detail;
   }
 

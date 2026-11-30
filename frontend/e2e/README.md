@@ -1713,30 +1713,30 @@ is extended per application — so `registerAndSetupTenant` takes it as a callba
 The complete library GTNet UI is routed by `grafiosch-host`, and since the M2M endpoint and the GTNet
 data export moved into `grafiosch-server-base` the standalone backend serves all of it. Five specs drive
 the forms that need no second instance; the two-sided approval flows and the two forms whose row only a
-handshake or a data-request accept can create (`gtnet-config-edit`, `gtnet-config-entity-edit`) belong to
+handshake or a data-request accept can create (`gnet-config-edit`, `gnet-config-entity-edit`) belong to
 the two-peer suite.
 
-**`050` and `055` are deliberately unused.** They were meant for `gtnet-config-edit` and
-`gtnet-config-entity-edit`, and neither form can be opened on a single instance. A `gt_net_config` row is
+**`050` and `055` are deliberately unused.** They were meant for `gnet-config-edit` and
+`gnet-config-entity-edit`, and neither form can be opened on a single instance. A `g_net_config` row is
 written only by a handshake — `FirstHandshakeRequestHandler`, and the two handshake-accept branches of
-`GTNetJpaRepositoryImpl` — and the setup table disables that menu entry with
-`disabled: !selectedEntity?.gtNetConfig`. A `gt_net_config_entity` row is written only by a data-request
+`GNetJpaRepositoryImpl` — and the setup table disables that menu entry with
+`disabled: !selectedEntity?.gnetConfig`. A `g_net_config_entity` row is written only by a data-request
 accept — `AbstractDataRequestHandler` and `updateEntityForReceive` — and the nested entity table renders
 only when `hasConfigEntity(row)`. Both forms therefore belong to the two-peer suite, where a real
 handshake and a real data-request accept produce the rows they edit. The two numbers are **not reserved**:
 a future library spec may take them.
 
-| Spec                       | Form under test                                                                                       |
-| -------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `040-gtnet-own-entry`      | `gtnet-edit`, own entry: the base settings and the batch table over the registered exchange kinds     |
-| `045-gtnet-remote-entry`   | `gtnet-edit`, remote entry (only `domainRemoteName`), and the edit/delete rights of the two row kinds |
-| `060-gtnet-message-answer` | `gtnet-message-answer-edit`, including a condition composed through the variable picker               |
-| `065-gtnet-export-import`  | `GT_NET_EXPORT` / `GT_NET_IMPORT` of the setup table's _View_ menu, as a round trip                   |
-| `070-gtnet-teardown`       | deletes the peers and auto-answer rules of the four above; the own entry is preserved                 |
+| Spec                       | Form under test                                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `040-gtnet-own-entry`      | `gnet-edit`, own entry: the base settings and the batch table over the registered exchange kinds     |
+| `045-gtnet-remote-entry`   | `gnet-edit`, remote entry (only `domainRemoteName`), and the edit/delete rights of the two row kinds |
+| `060-gtnet-message-answer` | `gnet-message-answer-edit`, including a condition composed through the variable picker               |
+| `065-gtnet-export-import`  | `GT_NET_EXPORT` / `GT_NET_IMPORT` of the setup table's _View_ menu, as a round trip                  |
+| `070-gtnet-teardown`       | deletes the peers and auto-answer rules of the four above; the own entry is preserved                |
 
 **`GTNET_OWN_URL` is mandatory.** An own entry is recognised as this instance only when its URL answers the
-challenge of `GTNetInstanceIdentity`, which the instance sends to that very URL; otherwise
-`g.gnet.my.entry.id` is never written. The very first `gt_net` insert additionally probes the URL through
+challenge of `GNetInstanceIdentity`, which the instance sends to that very URL; otherwise
+`g.gnet.my.entry.id` is never written. The very first `g_net` insert additionally probes the URL through
 `BaseDataClient.getActuatorInfo`, so the host has to hairpin to its own address. `scripts/e2e-test.mjs` resolves the first private IPv4 that accepts a TCP connection on the backend
 port and exports the variable; the specs throw when it is missing. **The local firewall has to allow the host
 to connect to its own LAN address on port 8081.**
@@ -1747,11 +1747,11 @@ Two consequences of that address being permanent:
   database reset. But `domainRemoteName` is `@PropertyOnlyCreation` and disabled on update: if the host's
   address changes, the entry can be repaired through neither the UI nor REST and `040` fails saying so. The
   escalation is dropping and recreating `grafiosch_t` — the only reset that also clears `g.gnet.my.entry.id`.
-- `070` never deletes the own entry; `deleteGTNet` refuses it with `gt.gtnet.cannot.delete.own.entry`.
+- `070` never deletes the own entry; `deleteGNet` refuses it with `g.gtnet.cannot.delete.own.entry`.
 
 `045` registers its peer as `http://192.0.2.10:8082` — RFC 5737 TEST-NET-1, which can never be a local
 interface, so the identity cannot be stolen by it. No reachability probe fires for it, because
-`saveOnlyAttributes` only probes while `gtNetJpaRepository.count() == 0`.
+`saveOnlyAttributes` only probes while `gnetJpaRepository.count() == 0`.
 
 All five log in as `admin`, which is tagged `e2e: "i"` and therefore created by the backend `ResourceTestSuite`
 — run that against `grafiosch_t` first, as `e2eTest --lib` does. `020-nickname-lang-edit` switches that user to
@@ -1793,7 +1793,7 @@ administration. The specs then use separate browser contexts and login sessions:
 | `080-handshake-rejection`   | explicit first-handshake rejection                                          |
 | `085-handshake-token`       | accepted handshake, bidirectional authorization, public token secrecy       |
 | `086-data-request-approval` | two-sided data-request approval from the message tree of the answering peer |
-| `087-config-ui`             | handshake-created `GTNetConfig.connectionTimeout`                           |
+| `087-config-ui`             | handshake-created `GNetConfig.connectionTimeout`                            |
 | `089-config-entity-ui`      | backend-provided kind names and data-request-created config entity          |
 | `090-admin-message-ui`      | multi-target, admin-only message send                                       |
 | `095-exchange-log-ui`       | registry-driven tabs and exchange-log table                                 |
@@ -1818,7 +1818,7 @@ The client-only JUnit suite runs against those same processes and starts no Spri
 
 ```bash
 # backend/
-mvn test -pl grafiosch-test-integration -Dtest=GTNetLibraryPeerTestSuite
+mvn test -pl grafiosch-test-integration -Dtest=GNetLibraryPeerTestSuite
 ```
 
 Every focused test must reconcile only the remote rows, answer or delete pending request-response messages,

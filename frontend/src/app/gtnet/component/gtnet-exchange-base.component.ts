@@ -3,7 +3,7 @@ import { computed, Directive, OnDestroy, OnInit, signal, viewChild, inject } fro
 import { MenuItem, SortEvent } from '@openng/optimus-ui/api';
 
 import { TableCrudSupportMenu } from '../../lib/datashowbase/table.crud.support.menu';
-import { GTNetExchangeFields } from '../../lib/gnet/model/gtnet';
+import { GTNetExchangeFields } from '../model/gtnet-supplier';
 import { GTNetExchangeService } from '../service/gtnet-exchange.service';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { HelpIds } from '../../lib/help/help.ids';

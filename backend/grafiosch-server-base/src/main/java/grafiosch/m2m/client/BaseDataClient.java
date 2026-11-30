@@ -12,9 +12,9 @@ import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientRequestException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
-import grafiosch.gtnet.GNetCoreMessageCode;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
-import grafiosch.gtnet.model.msg.ApplicationInfo;
+import grafiosch.gnet.GNetCoreMessageCode;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
+import grafiosch.gnet.model.msg.ApplicationInfo;
 import grafiosch.rest.RequestMappings;
 import io.netty.channel.ChannelOption;
 import io.netty.resolver.ResolvedAddressTypes;
@@ -174,10 +174,10 @@ public class BaseDataClient {
 
   /**
    * Sends an identity challenge to a URL and returns what answers it. Whether the answer proves that the URL leads back
-   * to this instance is decided by {@code GTNetInstanceIdentity}, not here.
+   * to this instance is decided by {@code GNetInstanceIdentity}, not here.
    *
    * @param domainName               the base URL to ask (e.g., "https://example.com")
-   * @param challenge                the challenge drawn by {@code GTNetInstanceIdentity}
+   * @param challenge                the challenge drawn by {@code GNetInstanceIdentity}
    * @param connectionTimeoutSeconds TCP connection and response timeout in seconds (0 = use Netty default)
    * @return the answer body, or null when the URL returned none
    * @throws WebClientResponseException if the URL returns an error status, e.g. 404 from an older instance

@@ -6,7 +6,7 @@ import java.util.List;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import grafiosch.gtnet.IMessageRetentionProvider;
+import grafiosch.gnet.IMessageRetentionProvider;
 
 /**
  * Configuration for GTNet message retention providers. Registers message code groups with their retention defaults for

@@ -4,15 +4,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestInstance.Lifecycle;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import grafiosch.entities.TaskDataChange;
+import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.types.ProgressStateType;
 import grafiosch.types.TaskDataExecPriority;
 import grafiosch.types.TaskTypeBase;
@@ -29,6 +33,38 @@ import grafiosch.types.TaskTypeBase;
 class TaskDataChangeResourceTest extends BaseIntegrationTest {
 
   private static final TaskTypeBase TASK_TYPE = TaskTypeBase.TOKEN_USER_REGISTRATION_PURGE;
+
+  @Autowired
+  private TaskDataChangeJpaRepository taskRepository;
+
+  @Test
+  @DisplayName("Bulk deletion removes only cleaned zombies and can be repeated")
+  void deleteCleanedZombiesPreservesOtherStates() {
+    List<Integer> createdIds = new ArrayList<>();
+    List<Integer> retainedIds = new ArrayList<>();
+    try {
+      for (ProgressStateType state : ProgressStateType.values()) {
+        TaskDataChange task = new TaskDataChange(TASK_TYPE, TaskDataExecPriority.PRIO_NORMAL,
+            LocalDateTime.now().plusHours(1));
+        task.setProgressStateType(state);
+        Integer id = taskRepository.saveAndFlush(task).getIdTaskDataChange();
+        createdIds.add(id);
+        if (state != ProgressStateType.PROG_ZOMBIE_CLEANED) {
+          retainedIds.add(id);
+        }
+      }
+      Integer deleted = authenticatedClient(RestTestHelper.ADMIN).delete()
+          .uri(RequestMappings.TASK_DATA_CHANGE_MAP + "/zombiecleaned").exchange().expectStatus().isOk()
+          .expectBody(Integer.class).returnResult().getResponseBody();
+      assertThat(deleted).isNotNull().isGreaterThanOrEqualTo(1);
+      assertThat(taskRepository.findAllById(createdIds)).extracting(TaskDataChange::getIdTaskDataChange)
+          .containsExactlyInAnyOrderElementsOf(retainedIds);
+      authenticatedClient(RestTestHelper.ADMIN).delete().uri(RequestMappings.TASK_DATA_CHANGE_MAP + "/zombiecleaned")
+          .exchange().expectStatus().isOk().expectBody(Integer.class).isEqualTo(0);
+    } finally {
+      taskRepository.deleteAllById(createdIds);
+    }
+  }
 
   @BeforeAll
   void setUpUserToken() {

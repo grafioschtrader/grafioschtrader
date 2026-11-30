@@ -7,14 +7,14 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import grafiosch.entities.GTNet;
-import grafiosch.gtnet.GTNetEnvelopeValidator;
-import grafiosch.gtnet.GTNetMessageCodeRegistry;
-import grafiosch.gtnet.GTNetProtocolDescriptor;
-import grafiosch.gtnet.GTNetProtocolLimits;
-import grafiosch.gtnet.MessageCategory;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
-import grafiosch.repository.GTNetMessageJpaRepository;
+import grafiosch.entities.GNet;
+import grafiosch.gnet.GNetEnvelopeValidator;
+import grafiosch.gnet.GNetMessageCodeRegistry;
+import grafiosch.gnet.GNetProtocolDescriptor;
+import grafiosch.gnet.GNetProtocolLimits;
+import grafiosch.gnet.MessageCategory;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
+import grafiosch.repository.GNetMessageJpaRepository;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -30,17 +30,17 @@ import tools.jackson.databind.ObjectMapper;
  */
 class GTNetExchangeEnvelopeTest {
 
-  private final GTNetMessageCodeRegistry registry = fullRegistry();
+  private final GNetMessageCodeRegistry registry = fullRegistry();
 
-  private final GTNetEnvelopeValidator validator = new GTNetEnvelopeValidator(
-      new GTNetProtocolLimits(4194304, 32, 2097152, 5, 7), registry, new ObjectMapper(),
-      mock(GTNetMessageJpaRepository.class));
+  private final GNetEnvelopeValidator validator = new GNetEnvelopeValidator(
+      new GNetProtocolLimits(4194304, 32, 2097152, 5, 7), registry, new ObjectMapper(),
+      mock(GNetMessageJpaRepository.class));
 
   @Test
   void everyRequestASenderBuildsItselfIsAcceptedByThePeer() {
     ObjectMapper mapper = new ObjectMapper();
     int checked = 0;
-    for (GTNetProtocolDescriptor descriptor : registry.getAllDescriptors()) {
+    for (GNetProtocolDescriptor descriptor : registry.getAllDescriptors()) {
       if (descriptor.category() != MessageCategory.REQUEST || descriptor.senderPersists()) {
         continue;
       }
@@ -61,22 +61,22 @@ class GTNetExchangeEnvelopeTest {
         .allSatisfy(descriptor -> assertThat(descriptor.senderPersists()).as("%s", descriptor.name()).isFalse());
   }
 
-  private static GTNetMessageCodeRegistry fullRegistry() {
-    GTNetMessageCodeRegistry codeRegistry = new GTNetMessageCodeRegistry();
+  private static GNetMessageCodeRegistry fullRegistry() {
+    GNetMessageCodeRegistry codeRegistry = new GNetMessageCodeRegistry();
     GTProtocolDescriptors.all().forEach(codeRegistry::register);
     return codeRegistry;
   }
 
-  private static GTNet sender() {
-    GTNet sender = new GTNet();
-    sender.setIdGtNet(1);
+  private static GNet sender() {
+    GNet sender = new GNet();
+    sender.setIdGNet(1);
     sender.setDomainRemoteName("http://192.0.2.10:8080");
     return sender;
   }
 
-  private static GTNet peer() {
-    GTNet peer = new GTNet();
-    peer.setIdGtNet(2);
+  private static GNet peer() {
+    GNet peer = new GNet();
+    peer.setIdGNet(2);
     return peer;
   }
 }

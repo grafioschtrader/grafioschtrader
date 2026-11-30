@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 
-import grafiosch.test.gtnet.GTNetPeerTestSupport;
-import grafiosch.test.gtnet.SyntheticPeer;
+import grafiosch.test.gnet.GNetPeerTestSupport;
+import grafiosch.test.gnet.SyntheticPeer;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.model.msg.SecurityBatchLookupMsg;
 import grafioschtrader.gtnet.model.msg.SecurityLookupMsg;
@@ -40,9 +40,9 @@ class GTNetAppSecurityLookupTest {
   @BeforeAll
   static void connect() throws Exception {
     fixture = GTNetAppPeerFixture.load();
-    jwtA = GTNetAppPeerFixture.loginAdmin(GTNetPeerTestSupport.PEER_A);
-    jwtB = GTNetAppPeerFixture.loginAdmin(GTNetPeerTestSupport.PEER_B);
-    synthetic = SyntheticPeer.connect(GTNetPeerTestSupport.PEER_B, SYNTHETIC_DOMAIN);
+    jwtA = GTNetAppPeerFixture.loginAdmin(GNetPeerTestSupport.PEER_A);
+    jwtB = GTNetAppPeerFixture.loginAdmin(GNetPeerTestSupport.PEER_B);
+    synthetic = SyntheticPeer.connect(GNetPeerTestSupport.PEER_B, SYNTHETIC_DOMAIN);
   }
 
   @AfterAll
@@ -115,12 +115,12 @@ class GTNetAppSecurityLookupTest {
   @Test
   @Order(5)
   void theRequesterSideFindsTheInstrumentThroughTheProductionLookupEndpoint() throws Exception {
-    var haspeers = GTNetPeerTestSupport.getApi(GTNetPeerTestSupport.PEER_A, "/api/gtnetsecuritylookup/haspeers", jwtA);
+    var haspeers = GNetPeerTestSupport.getApi(GNetPeerTestSupport.PEER_A, "/api/gtnetsecuritylookup/haspeers", jwtA);
     assertThat(haspeers.statusCode()).as(haspeers.body()).isBetween(200, 299);
 
     var security = fixture.securities().get(0);
     String request = "{\"isin\":\"" + security.isin() + "\",\"currency\":\"" + security.currency() + "\"}";
-    var response = GTNetPeerTestSupport.postApi(GTNetPeerTestSupport.PEER_A, "/api/gtnetsecuritylookup/lookup", jwtA,
+    var response = GNetPeerTestSupport.postApi(GNetPeerTestSupport.PEER_A, "/api/gtnetsecuritylookup/lookup", jwtA,
         request);
 
     assertThat(response.statusCode()).as(response.body()).isBetween(200, 299);
@@ -129,6 +129,6 @@ class GTNetAppSecurityLookupTest {
 
   /** Switches the security-metadata entity kind of peer B, which is what decides between an answer and a refusal. */
   private static void setMetadataAcceptRequest(String acceptRequest) throws Exception {
-    GTNetAppPeerFixture.setOwnAcceptRequest(GTNetPeerTestSupport.PEER_B, jwtB, "SECURITY_METADATA", acceptRequest);
+    GTNetAppPeerFixture.setOwnAcceptRequest(GNetPeerTestSupport.PEER_B, jwtB, "SECURITY_METADATA", acceptRequest);
   }
 }

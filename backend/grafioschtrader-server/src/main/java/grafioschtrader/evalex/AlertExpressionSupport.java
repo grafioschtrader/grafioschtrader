@@ -213,4 +213,35 @@ public final class AlertExpressionSupport {
       throw new AlertExpressionException("ALERT_EXPRESSION_ARGUMENT_RANGE", "period", 1, 999);
     return value;
   }
+
+  /** Minimum sample count required by every indicator call, including calls in short-circuited branches. */
+  public static int maxObservations(String text) {
+    int needed = 2;
+    for (var call : indicatorCalls(text).entrySet()) {
+      String name = call.getKey().substring(0, call.getKey().indexOf('('));
+      needed = Math.max(needed, call.getValue() + (Set.of("HIGHEST", "LOWEST", "ZSCORE").contains(name) ? 0 : 1));
+    }
+    return needed;
+  }
+
+  /** Canonical indicator calls in expression order, for warm-up validation and reproducible decision details. */
+  public static Map<String, Integer> indicatorCalls(String text) {
+    Map<String, Integer> calls = new LinkedHashMap<>();
+    try {
+      for (var node : parsed(text).getAllASTNodes()) {
+        if (node.getToken().getType() != TokenType.FUNCTION) continue;
+        String name = node.getToken().getValue().toUpperCase(Locale.ROOT);
+        Descriptor descriptor = INDICATORS.get(name);
+        if (descriptor != null) {
+          int n = argument(node, descriptor);
+          calls.put(name + "(" + (descriptor.arguments() == 0 ? "" : n) + ")", n);
+        }
+      }
+      return calls;
+    } catch (AlertExpressionException e) {
+      throw e;
+    } catch (Exception e) {
+      throw new AlertExpressionException("ALERT_EXPRESSION_SYNTAX");
+    }
+  }
 }

@@ -50,7 +50,7 @@ export const GTNET_ROUTES = {
  * The URL under which this instance reaches itself, exported by `scripts/e2e-test.mjs`.
  *
  * A GTNet own entry is only recognised as *this* instance when its `domainRemoteName` answers the challenge
- * of `GTNetInstanceIdentity`, which the instance sends to that URL itself, and the very first `gt_net` insert
+ * of `GNetInstanceIdentity`, which the instance sends to that URL itself, and the very first `g_net` insert
  * additionally probes that URL. The address therefore has to be one the host reaches itself under, which a
  * hard-coded value cannot guarantee, so it comes from the runner.
  *
@@ -79,9 +79,9 @@ export async function authHeaders(page: Page): Promise<{ [key: string]: string }
   return { 'x-auth-token': token! };
 }
 
-/** One `gt_net_entity` row of `GET /api/gtnet/gtnetwithmessage`, reduced to what the specs assert on. */
+/** One `g_net_entity` row of `GET /api/gtnet/gtnetwithmessage`, reduced to what the specs assert on. */
 export interface ApiGTNetEntity {
-  idGtNetEntity: number;
+  idGNetEntity: number;
   entityKind: number;
   acceptRequest: number | string;
   serverState: number | string;
@@ -89,15 +89,15 @@ export interface ApiGTNetEntity {
 }
 
 export interface ApiGTNet {
-  idGtNet: number;
+  idGNet: number;
   domainRemoteName: string;
   timeZone: string;
   spreadCapability: boolean;
   dailyRequestLimit: number;
   serverBusy: boolean;
   allowServerCreation: boolean;
-  gtNetEntities: ApiGTNetEntity[];
-  gtNetConfig: { connectionTimeout: number | null; authorizedRemoteEntry: boolean } | null;
+  gnetEntities: ApiGTNetEntity[];
+  gnetConfig: { connectionTimeout: number | null; authorizedRemoteEntry: boolean } | null;
 }
 
 /** `ExchangeKindTypeInfo` — what the host has registered, which decides the batch table rows. */
@@ -109,8 +109,8 @@ export interface ApiExchangeKind {
 }
 
 export interface ApiGTNetWithMessages {
-  gtNetList: ApiGTNet[];
-  gtNetMyEntryId: number | null;
+  gnetList: ApiGTNet[];
+  gnetMyEntryId: number | null;
   exchangeKindTypes: ApiExchangeKind[];
 }
 
@@ -121,23 +121,23 @@ export async function readGTNet(page: Page): Promise<ApiGTNetWithMessages> {
 }
 
 /** Deletes one GTNet entry through the same endpoint the setup table uses. */
-export async function deleteGTNet(page: Page, idGtNet: number): Promise<void> {
-  const response = await page.request.delete(`/api/gtnet/${idGtNet}`, { headers: await authHeaders(page) });
-  expect(response.ok(), `deleting GTNet ${idGtNet}: ${response.status()} ${await response.text()}`).toBeTruthy();
+export async function deleteGTNet(page: Page, idGNet: number): Promise<void> {
+  const response = await page.request.delete(`/api/gtnet/${idGNet}`, { headers: await authHeaders(page) });
+  expect(response.ok(), `deleting GTNet ${idGNet}: ${response.status()} ${await response.text()}`).toBeTruthy();
 }
 
 /**
  * Removes every GTNet entry except the own one, so a spec that creates peers can be rerun.
  *
- * The own entry is deliberately kept: `deleteGTNet` refuses it with `gt.gtnet.cannot.delete.own.entry`, and
+ * The own entry is deliberately kept: `deleteGTNet` refuses it with `g.gtnet.cannot.delete.own.entry`, and
  * `domainRemoteName` is `@PropertyOnlyCreation`, so an entry deleted here could only be recreated, never
  * repaired — the reset level that also clears `g.gnet.my.entry.id` is recreating the database.
  */
 export async function deleteRemoteGTNets(page: Page): Promise<void> {
   const data = await readGTNet(page);
-  for (const gtNet of data.gtNetList) {
-    if (gtNet.idGtNet !== data.gtNetMyEntryId) {
-      await deleteGTNet(page, gtNet.idGtNet);
+  for (const gtNet of data.gnetList) {
+    if (gtNet.idGNet !== data.gnetMyEntryId) {
+      await deleteGTNet(page, gtNet.idGNet);
     }
   }
 }

@@ -14,6 +14,7 @@ import { DataType } from '../../dynamic-form/models/data.type';
 import { GlobalSessionNames } from '../../global.session.names';
 import { HelpIds } from '../../help/help.ids';
 import { TranslateHelper } from '../../helper/translate.helper';
+import { AppHelper } from '../../helper/app.helper';
 import { reportResourceErrors } from '../../login/service/resource.error.report';
 import { InfoLevelType } from '../../message/info.leve.type';
 import { GlobalparameterService } from '../../services/globalparameter.service';
@@ -402,6 +403,36 @@ export class TaskDataChangeTableComponent extends TableCrudSupportMenu<TaskDataC
         )
       });
     }
+  }
+
+  /** The bulk action is available without a row selection, including when filters hide all cleaned zombies. */
+  protected override getEditMenuItems(entity: TaskDataChange | null): MenuItem[] {
+    const menuItems = super.getEditMenuItems(entity);
+    if (this.gps.hasRole(BaseSettings.ROLE_ADMIN) && !this.gps.isReadOnlyUser()) {
+      menuItems.push({
+        label: 'TASK_DELETE_ZOMBIE_CLEANED' + BaseSettings.DIALOG_MENU_SUFFIX,
+        command: () => this.deleteCleanedZombieTasks()
+      });
+    }
+    return menuItems;
+  }
+
+  private deleteCleanedZombieTasks(): void {
+    AppHelper.confirmationDialog(
+      this.translateService,
+      this.confirmationService,
+      'TASK_CONFIRM_DELETE_ZOMBIE_CLEANED',
+      () =>
+        this.taskDataChangeService.deleteCleanedZombieTasks().subscribe({
+          next: (count) => {
+            this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'TASK_ZOMBIE_CLEANED_DELETED', { count });
+            this.selectedEntity.set(null);
+            this.resetMenu(null);
+            this.readData();
+          },
+          error: () => this.resetMenu(null)
+        })
+    );
   }
 
   getTooltipValueByPath(dataobject: any, field: ColumnConfig) {

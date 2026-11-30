@@ -4,18 +4,18 @@ import { libHelpers } from './helpers';
 import { deleteRemoteGTNets, GTNET_RX, openCrudMenu, openGTNetSetup, readGTNet, visibleDialog } from './gtnet.helpers';
 
 /**
- * A remote GTNet peer entry: `gtnet-edit.component` in its plain shape, and the rights the setup table applies
+ * A remote GTNet peer entry: `gnet-edit.component` in its plain shape, and the rights the setup table applies
  * to a row that is not the own entry.
  *
  * The remote dialog is the same component as `040` drives, reduced to one control. `editOwnInstance()` returns
  * an empty field list unless `callParam.isMyEntry`, so everything except `domainRemoteName` disappears — the
- * remaining values are set by the remote instance through `GTNetMessage`, not by us. In exchange the ordinary
+ * remaining values are set by the remote instance through `GNetMessage`, not by us. In exchange the ordinary
  * dynamic-form submit button reappears, because `ngOnInit` only omits it for the own entry.
  *
  * Two things this spec depends on:
  *
  *  - **The reachability probe does not run here.** `saveOnlyAttributes` calls `BaseDataClient.getActuatorInfo`
- *    only while `gtNetJpaRepository.count() == 0`, i.e. for the very first row, which `040` created. A remote
+ *    only while `gnetJpaRepository.count() == 0`, i.e. for the very first row, which `040` created. A remote
  *    entry may therefore point at an address nothing answers on, and this spec uses `192.0.2.10` — RFC 5737
  *    TEST-NET-1, where nothing answers. The identity challenge does not run either, because `040` already set
  *    `g.gnet.my.entry.id`, so the remote entry cannot take over the instance's identity.
@@ -35,7 +35,7 @@ test.describe.serial('GTNet remote entry', () => {
 
     const before = await readGTNet(page);
     expect(
-      before.gtNetMyEntryId,
+      before.gnetMyEntryId,
       'no own GTNet entry — 040-gtnet-own-entry has to run first, otherwise the reachability probe of the first ' +
         'insert fires against the unroutable remote address'
     ).not.toBeNull();
@@ -60,19 +60,19 @@ test.describe.serial('GTNet remote entry', () => {
     await dialog.waitFor({ state: 'hidden', timeout: 15_000 });
 
     const after = await readGTNet(page);
-    const remote = after.gtNetList.find((gtNet) => gtNet.domainRemoteName === REMOTE_DOMAIN);
+    const remote = after.gnetList.find((gtNet) => gtNet.domainRemoteName === REMOTE_DOMAIN);
     expect(remote, `remote peer ${REMOTE_DOMAIN} in the setup table`).toBeTruthy();
     expect(
-      after.gtNetMyEntryId,
+      after.gnetMyEntryId,
       'the own entry must still be the one 040 created — a remote address may never claim the identity'
-    ).toBe(before.gtNetMyEntryId);
+    ).toBe(before.gnetMyEntryId);
   });
 
   test('a remote row offers no edit, and the own row no delete', async ({ page }) => {
     await libHelpers.loginAsFixtureUser(page, 'admin');
     const data = await readGTNet(page);
-    const remote = data.gtNetList.find((gtNet) => gtNet.domainRemoteName === REMOTE_DOMAIN);
-    const own = data.gtNetList.find((gtNet) => gtNet.idGtNet === data.gtNetMyEntryId);
+    const remote = data.gnetList.find((gtNet) => gtNet.domainRemoteName === REMOTE_DOMAIN);
+    const own = data.gnetList.find((gtNet) => gtNet.idGNet === data.gnetMyEntryId);
     expect(remote, 'the remote peer created by the previous test').toBeTruthy();
     expect(own, 'the own entry created by 040').toBeTruthy();
 
@@ -107,6 +107,6 @@ test.describe.serial('GTNet remote entry', () => {
 
     // The peer stays: 065 needs a two-row table to make the export round trip meaningful, and 070 removes it.
     const after = await readGTNet(page);
-    expect(after.gtNetList).toHaveLength(data.gtNetList.length);
+    expect(after.gnetList).toHaveLength(data.gnetList.length);
   });
 });

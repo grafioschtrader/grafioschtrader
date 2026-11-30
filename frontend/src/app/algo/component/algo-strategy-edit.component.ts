@@ -125,6 +125,16 @@ risk_controls:
     (onShow)="onShow($event)"
     (onHide)="onHide($event)"
     [modal]="true">
+    @if (isExposureSignal()) {
+      <p>{{ 'EXPOSURE_SIMULATION_ONLY' | translate }}</p>
+      <label for="exposure-preset">{{ 'EXPOSURE_PRESET' | translate }}</label>
+      <select id="exposure-preset" class="form-select mb-2" (change)="applyExposurePreset($event)">
+        <option value="">{{ 'EXPOSURE_PRESET_SELECT' | translate }}</option>
+        @for (key of exposurePresetKeys(); track key) {
+          <option [value]="key">{{ key | translate }}</option>
+        }
+      </select>
+    }
     <dynamic-form
       [config]="config"
       [formConfig]="formConfig"
@@ -185,6 +195,24 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
   algoStrategyImplementationsChangedSub?: Subscription;
   ignoreValueChanged = false;
   readonly isComplexStrategy = signal(false);
+  readonly isExposureSignal = signal(false);
+  readonly exposurePresetKeys = signal<string[]>([]);
+  private exposurePresets: Record<string, Record<string, string | number>> = {};
+
+  /** A template changes only the expression and sizing fields supplied by the backend. */
+  applyExposurePreset(event: Event): void {
+    const key = (event.target as HTMLSelectElement).value;
+    const values = this.exposurePresets[key];
+    if (!values) return;
+    Object.entries(values).forEach(([field, value]) => {
+      const config = this.configObject[field];
+      if (config) {
+        const control = requireFormControl(config);
+        control.setValue(value);
+        control.markAsDirty();
+      }
+    });
+  }
 
   get fieldDescriptorInputAndShows(): FieldDescriptorInputAndShow[] {
     return this.formDefinition.fieldDescriptorInputAndShows;
@@ -330,6 +358,9 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
   }
 
   private createViewFromSelectedEnum(asi: string | AlgoStrategyImplementationType | null): void {
+    this.isExposureSignal.set(asi === 'AS_EXPOSURE_SIGNAL' || asi === AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL);
+    this.exposurePresets = {};
+    this.exposurePresetKeys.set([]);
     const request = this.replaceAlgoRequest('strategy');
     this.formRender?.destroy();
     if (asi == null) {
@@ -362,6 +393,8 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
                 AlgoStrategyHelper.getFormDefinitionByLevel(this.algoCallParam().parentObject, iasd)
               );
               this.strategyDefaults = iasd.defaultValues ?? {};
+              this.exposurePresets = iasd.presets ?? {};
+              this.exposurePresetKeys.set(Object.keys(this.exposurePresets));
               this.createDynamicInputFields();
             }
           })
@@ -376,6 +409,8 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
           AlgoStrategyHelper.getFormDefinitionByLevel(this.algoCallParam().parentObject, inputAndShowDefinition)
         );
         this.strategyDefaults = inputAndShowDefinition.defaultValues ?? {};
+        this.exposurePresets = inputAndShowDefinition.presets ?? {};
+        this.exposurePresetKeys.set(Object.keys(this.exposurePresets));
         this.createDynamicInputFields();
       }
     }
@@ -427,7 +462,7 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
     this.ignoreValueChanged = false;
   }
 
-  private strategyDefaults: Record<string, number> = {};
+  private strategyDefaults: Record<string, string | number> = {};
 
   /**
    * Keeps the form definition of the selected strategy for the level the strategy is attached to.
@@ -459,7 +494,9 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
       const name = field.field;
       if (name != null && this.strategyDefaults[name] != null) field.defaultValue = this.strategyDefaults[name];
     });
-    this.config = [this.config[0], ...fieldConfig, submitButton];
+    this.config = [this.config[0],
+      ...(this.isExposureSignal() ? [DynamicFieldHelper.createFieldCheckboxHeqF('activatable', { defaultValue: true })] : []),
+      ...fieldConfig, submitButton];
     this.configObject = TranslateHelper.prepareFieldsAndErrors(this.translateService, this.config);
     this.viewChanged();
 
@@ -481,6 +518,9 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
       if (dynamicModel[field] == null) dynamicModel[field] = value;
     });
     this.form().transferBusinessObjectToForm(dynamicModel);
+    if (this.isExposureSignal()) {
+      requireFormControl(this.configObject.activatable).setValue((<AlgoStrategy>this.algoCallParam().thisObject).activatable);
+    }
     requireFormControl(this.configObject[AlgoStrategyHelper.FIELD_STRATEGY_IMPL]).disable();
     this.ignoreValueChanged = false;
   }

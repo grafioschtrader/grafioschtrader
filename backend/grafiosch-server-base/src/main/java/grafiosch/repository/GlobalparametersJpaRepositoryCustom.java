@@ -106,9 +106,9 @@ public interface GlobalparametersJpaRepositoryCustom {
    */
   List<ValueKeyHtmlSelectOptions> getSupportedLocales();
 
-  Globalparameters saveGTNetMyEntryID(Integer idGtNet);
+  Globalparameters saveGNetMyEntryID(Integer idGNet);
 
-  Integer getGTNetMyEntryID();
+  Integer getGNetMyEntryID();
 
   /**
    * Checks whether GTNet functionality is enabled.
@@ -120,19 +120,19 @@ public interface GlobalparametersJpaRepositoryCustom {
    *
    * @return true if GTNet is enabled, false otherwise
    */
-  boolean isGTNetEnabled();
+  boolean isGNetEnabled();
 
   /**
    * Checks whether GTNet is not only enabled but also operable on this instance.
    *
-   * In addition to {@link #isGTNetEnabled()} the global parameter 'g.gnet.my.entry.id' must name this instance's own
+   * In addition to {@link #isGNetEnabled()} the global parameter 'g.gnet.my.entry.id' must name this instance's own
    * GTNet entry. Without it no message can be sent, addressed or attributed, so every GTNet background task would have
-   * nothing to do. Prefer this over {@link #isGTNetEnabled()} wherever a GTNet background task is queued or executed,
-   * so that no task data change is written for an instance that has not completed its GTNet setup.
+   * nothing to do. Prefer this over {@link #isGNetEnabled()} wherever a GTNet background task is queued or executed, so
+   * that no task data change is written for an instance that has not completed its GTNet setup.
    *
    * @return true if GTNet is enabled and this instance has its own GTNet entry configured
    */
-  boolean isGTNetOperational();
+  boolean isGNetOperational();
 
   /**
    * Gets the global GTNet connection timeout in seconds. Uses GLOB_KEY_GTNET_CONNECTION_TIMEOUT with default fallback
@@ -140,14 +140,14 @@ public interface GlobalparametersJpaRepositoryCustom {
    *
    * @return the connection timeout in seconds
    */
-  int getGTNetConnectionTimeout();
+  int getGNetConnectionTimeout();
 
   /**
    * Checks whether GTNet exchange logging is enabled.
    *
    * @return true if GTNet logging is enabled, false otherwise
    */
-  boolean isGTNetLogEnabled();
+  boolean isGNetLogEnabled();
 
   /**
    * Checks whether users of this instance may see the nickname of other users. Uses GLOB_KEY_USER_NICKNAME_VISIBLE with
@@ -162,14 +162,14 @@ public interface GlobalparametersJpaRepositoryCustom {
    *
    * @return PropertyStringParser with D, W, M, Y aggregation threshold values
    */
-  PropertyStringParser getGTNetLogAggregationConfig();
+  PropertyStringParser getGNetLogAggregationConfig();
 
   /**
    * Gets the GTNet message deletion retention configuration.
    *
    * @return PropertyStringParser with retention day values per message group key
    */
-  PropertyStringParser getGTNetMessageDeletionConfig();
+  PropertyStringParser getGNetMessageDeletionConfig();
 
   Globalparameters saveOnlyAttributes(Globalparameters globalparameters) throws Exception;
 

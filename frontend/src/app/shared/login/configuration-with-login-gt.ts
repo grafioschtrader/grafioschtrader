@@ -69,4 +69,18 @@ export interface ConfigurationWithLoginGT extends ConfigurationWithLogin {
    * transaction import entry points offer the "use GT platform" choice.
    */
   useGtImportTemplates: boolean;
+
+  /**
+   * True when at least one GTNet peer is configured to exchange historical price data.
+   * Used to pre-check the historical send/receive checkboxes on the Security/Currencypair create form.
+   * False when GTNet is globally disabled.
+   */
+  gtNetHasHistoricalExchangePeer: boolean;
+
+  /**
+   * True when at least one GTNet peer is configured to exchange intraday (last price) data.
+   * Used to pre-check the lastprice send/receive checkboxes on the Security/Currencypair create form.
+   * False when GTNet is globally disabled.
+   */
+  gtNetHasLastpriceExchangePeer: boolean;
 }

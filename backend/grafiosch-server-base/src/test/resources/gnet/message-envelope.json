@@ -1,0 +1,54 @@
+{
+  "sourceDomain": "https://peer-a.example.org:8080",
+  "idSourceGtNetMessage": 101,
+  "idOriginalMessage": 77,
+  "timestamp": "2026-06-15T14:30:45",
+  "messageCode": 50,
+  "gtNetMessageParamMap": {
+    "entityKinds": {
+      "paramValue": "STREAM_A,LOOKUP_B"
+    },
+    "tokenThis": {
+      "paramValue": "tok-abc-123"
+    }
+  },
+  "serverBusy": true,
+  "message": "Requesting stream exchange",
+  "payload": {
+    "entityKinds": [
+      "STREAM_A",
+      "LOOKUP_B"
+    ]
+  },
+  "sourceGtNet": {
+    "idGtNet": 11,
+    "domainRemoteName": "https://peer-a.example.org:8080",
+    "timeZone": "Europe/Zurich",
+    "spreadCapability": true,
+    "dailyRequestLimit": 500,
+    "serverBusy": true,
+    "serverOnline": "SOS_ONLINE",
+    "allowServerCreation": true,
+    "gtNetEntities": [
+      {
+        "entityKind": 0,
+        "acceptRequest": "AC_PUSH_OPEN",
+        "serverState": "SS_OPEN",
+        "maxLimit": 300,
+        "accepting": true
+      },
+      {
+        "entityKind": 1,
+        "acceptRequest": "AC_CLOSED",
+        "serverState": "SS_CLOSED",
+        "maxLimit": 150,
+        "accepting": false
+      }
+    ],
+    "lastModifiedTime": "2026-06-15T12:00:00"
+  },
+  "replyToSourceId": 88,
+  "waitDaysApply": 7,
+  "visibility": 1,
+  "errorMsgCode": "DAILY_REQUEST_LIMIT_EXCEEDED"
+}

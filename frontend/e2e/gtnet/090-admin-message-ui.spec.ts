@@ -8,12 +8,12 @@ test('sends an admin-only message from the multi-target UI', async ({ page }) =>
   const headers = await authHeaders(page);
   const initial = await readGTNet(page);
   const ownedMessageIds: number[] = [];
-  for (const peer of initial.gtNetList) {
-    const response = await page.request.get(`/api/gtnet/messages/${peer.idGtNet}`, { headers });
+  for (const peer of initial.gnetList) {
+    const response = await page.request.get(`/api/gtnet/messages/${peer.idGNet}`, { headers });
     if (response.ok()) {
       const messages = (await response.json()) as any[];
       ownedMessageIds.push(
-        ...messages.filter((message) => message.message === MESSAGE).map((message) => message.idGtNetMessage)
+        ...messages.filter((message) => message.message === MESSAGE).map((message) => message.idGNetMessage)
       );
     }
   }

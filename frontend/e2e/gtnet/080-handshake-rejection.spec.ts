@@ -34,11 +34,11 @@ test('a peer can reject the first handshake and the connection remains unauthori
   expect(rule.ok(), await rule.text()).toBeTruthy();
   try {
     await sendMessageFromRow(page, PEER_A_FRONTEND, PEER_B_OWN!, 'GT_NET_FIRST_HANDSHAKE_SEL_RR_S');
-    const remote = (await readGTNet(page)).gtNetList.find((entry: any) => entry.domainRemoteName === PEER_B_OWN);
-    expect(remote.gtNetConfig?.authorizedRemoteEntry ?? false).toBe(false);
+    const remote = (await readGTNet(page)).gnetList.find((entry: any) => entry.domainRemoteName === PEER_B_OWN);
+    expect(remote.gnetConfig?.authorizedRemoteEntry ?? false).toBe(false);
   } finally {
     const created = await rule.json();
-    await peerB.request.delete(`/api/gtnetmessageanswer/${created.idGtNetMessageAnswer}`, {
+    await peerB.request.delete(`/api/gtnetmessageanswer/${created.idGNetMessageAnswer}`, {
       headers: await authHeaders(peerB)
     });
     await peerBContext.close();

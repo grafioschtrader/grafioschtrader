@@ -54,7 +54,7 @@ public class GlobalParamKeyBaseDefault {
   /** Default: the nickname stays hidden, only the user id is shown. */
   public static final int DEFAULT_USER_NICKNAME_VISIBLE = 0;
 
-  /** The idGTNet for this Server in GTNet */
+  /** The idGNet for this Server in GTNet */
   public static final String GNET = BaseConstants.G_PREFIX + "gnet.";
   public static final String GLOB_KEY_GTNET_MY_ENTRY_ID = GNET + "my.entry.id";
 

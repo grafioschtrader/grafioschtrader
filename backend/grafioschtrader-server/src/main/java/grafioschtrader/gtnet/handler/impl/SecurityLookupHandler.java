@@ -13,15 +13,15 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetEntity;
-import grafiosch.entities.GTNetMessage;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetEntity;
+import grafiosch.entities.GNetMessage;
 import grafiosch.entities.MultilanguageString;
-import grafiosch.gtnet.MessageCategory;
-import grafiosch.gtnet.handler.AbstractGTNetMessageHandler;
-import grafiosch.gtnet.handler.GTNetMessageContext;
-import grafiosch.gtnet.handler.HandlerResult;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
+import grafiosch.gnet.MessageCategory;
+import grafiosch.gnet.handler.AbstractGNetMessageHandler;
+import grafiosch.gnet.handler.GNetMessageContext;
+import grafiosch.gnet.handler.HandlerResult;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
 import grafioschtrader.connector.instrument.BaseFeedApiKeyConnector;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector;
@@ -52,7 +52,7 @@ import grafioschtrader.service.GTNetExchangeLogService;
  * @see GTNetMessageCodeType#GT_NET_SECURITY_LOOKUP_SEL_C
  */
 @Component
-public class SecurityLookupHandler extends AbstractGTNetMessageHandler {
+public class SecurityLookupHandler extends AbstractGNetMessageHandler {
 
   private static final Logger log = LoggerFactory.getLogger(SecurityLookupHandler.class);
 
@@ -82,19 +82,19 @@ public class SecurityLookupHandler extends AbstractGTNetMessageHandler {
   }
 
   @Override
-  public HandlerResult<GTNetMessage, MessageEnvelope> handle(GTNetMessageContext context) throws Exception {
+  public HandlerResult<GNetMessage, MessageEnvelope> handle(GNetMessageContext context) throws Exception {
     // Validate local GTNet configuration
-    GTNet myGTNet = context.getMyGTNet();
+    GNet myGTNet = context.getMyGNet();
     if (myGTNet == null) {
       return new HandlerResult.ProcessingError<>("NO_LOCAL_GTNET", "Local GTNet configuration not found");
     }
 
     // Store the incoming message before the accept check, because a refusal is answered with
     // GT_NET_SECURITY_LOOKUP_REJECTED_S and that response has to reference the stored request.
-    GTNetMessage storedRequest = storeIncomingMessage(context);
+    GNetMessage storedRequest = storeIncomingMessage(context);
 
     // Check if this server accepts security metadata requests
-    Optional<GTNetEntity> metadataEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.SECURITY_METADATA.getValue());
+    Optional<GNetEntity> metadataEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.SECURITY_METADATA.getValue());
     if (metadataEntity.isEmpty() || !metadataEntity.get().isAccepting()) {
       log.debug("Server not accepting security metadata requests");
       return createRejectedResponse(context, storedRequest, "This server is not accepting security metadata requests");
@@ -114,11 +114,11 @@ public class SecurityLookupHandler extends AbstractGTNetMessageHandler {
         request.tickerSymbol);
 
     // Search local database
-    List<SecurityGtnetLookupDTO> results = findLocalSecurities(request, context.getRemoteGTNet());
+    List<SecurityGtnetLookupDTO> results = findLocalSecurities(request, context.getRemoteGNet());
 
     // Log exchange statistics as supplier
-    if (context.getRemoteGTNet() != null) {
-      gtNetExchangeLogService.logAsSupplier(context.getRemoteGTNet(), GTNetExchangeKindType.SECURITY_METADATA, 1,
+    if (context.getRemoteGNet() != null) {
+      gtNetExchangeLogService.logAsSupplier(context.getRemoteGNet(), GTNetExchangeKindType.SECURITY_METADATA, 1,
           results.size(), results.size());
     }
 
@@ -136,7 +136,7 @@ public class SecurityLookupHandler extends AbstractGTNetMessageHandler {
     return hasIdentifier;
   }
 
-  protected List<SecurityGtnetLookupDTO> findLocalSecurities(SecurityLookupMsg request, GTNet remoteGTNet) {
+  protected List<SecurityGtnetLookupDTO> findLocalSecurities(SecurityLookupMsg request, GNet remoteGTNet) {
     List<Security> securities = new ArrayList<>();
 
     // Search by ISIN and currency (primary)
@@ -337,9 +337,9 @@ public class SecurityLookupHandler extends AbstractGTNetMessageHandler {
         .orElse(null);
   }
 
-  private HandlerResult<GTNetMessage, MessageEnvelope> createSuccessResponse(GTNetMessageContext context,
-      GTNetMessage storedRequest, List<SecurityGtnetLookupDTO> results) {
-    GTNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_SECURITY_LOOKUP_RESPONSE_S,
+  private HandlerResult<GNetMessage, MessageEnvelope> createSuccessResponse(GNetMessageContext context,
+      GNetMessage storedRequest, List<SecurityGtnetLookupDTO> results) {
+    GNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_SECURITY_LOOKUP_RESPONSE_S,
         null, null, storedRequest);
 
     SecurityLookupResponseMsg responsePayload = new SecurityLookupResponseMsg(results);
@@ -348,9 +348,9 @@ public class SecurityLookupHandler extends AbstractGTNetMessageHandler {
     return new HandlerResult.ImmediateResponse<>(envelope);
   }
 
-  private HandlerResult<GTNetMessage, MessageEnvelope> createNotFoundResponse(GTNetMessageContext context,
-      GTNetMessage storedRequest) {
-    GTNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_SECURITY_LOOKUP_NOT_FOUND_S,
+  private HandlerResult<GNetMessage, MessageEnvelope> createNotFoundResponse(GNetMessageContext context,
+      GNetMessage storedRequest) {
+    GNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_SECURITY_LOOKUP_NOT_FOUND_S,
         null, null, storedRequest);
 
     MessageEnvelope envelope = createResponseEnvelope(context, responseMsg);
@@ -366,9 +366,9 @@ public class SecurityLookupHandler extends AbstractGTNetMessageHandler {
    * @param message       human readable reason, carried in the response envelope
    * @return an immediate response carrying the rejection code
    */
-  private HandlerResult<GTNetMessage, MessageEnvelope> createRejectedResponse(GTNetMessageContext context,
-      GTNetMessage storedRequest, String message) {
-    GTNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_SECURITY_LOOKUP_REJECTED_S,
+  private HandlerResult<GNetMessage, MessageEnvelope> createRejectedResponse(GNetMessageContext context,
+      GNetMessage storedRequest, String message) {
+    GNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_SECURITY_LOOKUP_REJECTED_S,
         message, null, storedRequest);
 
     MessageEnvelope envelope = createResponseEnvelope(context, responseMsg);

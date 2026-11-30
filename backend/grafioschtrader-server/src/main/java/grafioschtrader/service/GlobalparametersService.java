@@ -401,8 +401,8 @@ public class GlobalparametersService {
    *
    * @return true if GTNet logging is enabled, false otherwise
    */
-  public boolean isGTNetLogEnabled() {
-    return globalparametersJpaRepository.isGTNetLogEnabled();
+  public boolean isGNetLogEnabled() {
+    return globalparametersJpaRepository.isGNetLogEnabled();
   }
 
   /**
@@ -721,8 +721,8 @@ public class GlobalparametersService {
    *
    * @return the own GTNet ID, or null if not configured
    */
-  public Integer getGTNetMyEntryID() {
-    return globalparametersJpaRepository.getGTNetMyEntryID();
+  public Integer getGNetMyEntryID() {
+    return globalparametersJpaRepository.getGNetMyEntryID();
   }
 
   public List<ValueKeyHtmlSelectOptions> getCurrencies() {

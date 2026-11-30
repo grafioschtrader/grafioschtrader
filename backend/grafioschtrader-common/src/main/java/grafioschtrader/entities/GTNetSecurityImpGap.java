@@ -42,8 +42,8 @@ public class GTNetSecurityImpGap extends BaseID<Integer> {
 
   @Schema(description = "Reference to the GTNet peer from which the security lookup result came.")
   @NotNull
-  @Column(name = "id_gt_net")
-  private Integer idGtNet;
+  @Column(name = "id_g_net")
+  private Integer idGNet;
 
   @Schema(description = """
       Code indicating what type of gap/mismatch occurred:
@@ -72,11 +72,11 @@ public class GTNetSecurityImpGap extends BaseID<Integer> {
     super();
   }
 
-  public GTNetSecurityImpGap(Integer idGtNetSecurityImpPos, Integer idGtNet, GapCodeType gapCodeType,
+  public GTNetSecurityImpGap(Integer idGtNetSecurityImpPos, Integer idGNet, GapCodeType gapCodeType,
       String gapMessage) {
     super();
     this.idGtNetSecurityImpPos = idGtNetSecurityImpPos;
-    this.idGtNet = idGtNet;
+    this.idGNet = idGNet;
     this.gapCode = gapCodeType.getValue();
     this.gapMessage = gapMessage;
   }
@@ -97,12 +97,12 @@ public class GTNetSecurityImpGap extends BaseID<Integer> {
     this.idGtNetSecurityImpPos = idGtNetSecurityImpPos;
   }
 
-  public Integer getIdGtNet() {
-    return idGtNet;
+  public Integer getIdGNet() {
+    return idGNet;
   }
 
-  public void setIdGtNet(Integer idGtNet) {
-    this.idGtNet = idGtNet;
+  public void setIdGNet(Integer idGNet) {
+    this.idGNet = idGNet;
   }
 
   public byte getGapCode() {
@@ -137,6 +137,6 @@ public class GTNetSecurityImpGap extends BaseID<Integer> {
   @Override
   public String toString() {
     return "GTNetSecurityImpGap [idGtNetSecurityImpGap=" + idGtNetSecurityImpGap + ", idGtNetSecurityImpPos="
-        + idGtNetSecurityImpPos + ", idGtNet=" + idGtNet + ", gapCode=" + gapCode + ", gapMessage=" + gapMessage + "]";
+        + idGtNetSecurityImpPos + ", idGNet=" + idGNet + ", gapCode=" + gapCode + ", gapMessage=" + gapMessage + "]";
   }
 }

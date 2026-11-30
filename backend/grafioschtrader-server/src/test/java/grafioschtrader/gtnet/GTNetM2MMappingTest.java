@@ -19,7 +19,7 @@ import grafioschtrader.rest.GTIntegrationTestContext;
  * Guards the single GTNet M2M endpoint of this host.
  *
  * <p>
- * {@code GTNetM2MResource} lives in {@code grafiosch-server-base} so that every application on the libraries has it by
+ * {@code GNetM2MResource} lives in {@code grafiosch-server-base} so that every application on the libraries has it by
  * component scan alone. Two things can silently go wrong and neither is a compile error: an application re-introduces
  * its own copy, which makes Spring fail late with an ambiguous mapping or - worse - shadows the library behaviour; or
  * the endpoint is missing altogether, which turns every inbound peer message into a 404 that only shows up on the
@@ -39,7 +39,7 @@ class GTNetM2MMappingTest {
         .filter(entry -> matchesM2MGtNet(entry.getKey())).map(Map.Entry::getValue).toList();
 
     assertThat(handlers).as("handler methods mapped to %s", RequestMappings.GTNET_M2M_MAP).hasSize(1);
-    assertThat(handlers.getFirst().getBeanType().getName()).isEqualTo("grafiosch.m2m.rest.GTNetM2MResource");
+    assertThat(handlers.getFirst().getBeanType().getName()).isEqualTo("grafiosch.m2m.rest.GNetM2MResource");
   }
 
   private boolean matchesM2MGtNet(RequestMappingInfo info) {

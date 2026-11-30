@@ -57,7 +57,7 @@ export async function openCreate(page: Page): Promise<void> {
 export async function ensureOwnPeer(page: Page, baseURL: string, ownURL: string | undefined): Promise<void> {
   expect(ownURL, 'runner-resolved non-loopback peer URL').toBeTruthy();
   const before = await readGTNet(page);
-  if (before.gtNetMyEntryId) return;
+  if (before.gnetMyEntryId) return;
   await openSetup(page, baseURL);
   await openCreate(page);
   const dialog = page.locator('.p-dialog:visible');
@@ -80,13 +80,13 @@ export async function ensureOwnPeer(page: Page, baseURL: string, ownURL: string 
     .filter({ hasText: /Save|Speichern|SAVE/ })
     .click();
   await dialog.waitFor({ state: 'hidden' });
-  expect((await readGTNet(page)).gtNetMyEntryId).toBeTruthy();
+  expect((await readGTNet(page)).gnetMyEntryId).toBeTruthy();
 }
 
 export async function ensureRemotePeer(page: Page, baseURL: string, remoteURL: string | undefined): Promise<any> {
   expect(remoteURL).toBeTruthy();
   let data = await readGTNet(page);
-  let remote = data.gtNetList.find((entry: any) => entry.domainRemoteName === remoteURL);
+  let remote = data.gnetList.find((entry: any) => entry.domainRemoteName === remoteURL);
   if (remote) return remote;
   await openSetup(page, baseURL);
   await openCreate(page);
@@ -95,7 +95,7 @@ export async function ensureRemotePeer(page: Page, baseURL: string, remoteURL: s
   await dialog.locator('button[type="submit"]').click();
   await dialog.waitFor({ state: 'hidden' });
   data = await readGTNet(page);
-  remote = data.gtNetList.find((entry: any) => entry.domainRemoteName === remoteURL);
+  remote = data.gnetList.find((entry: any) => entry.domainRemoteName === remoteURL);
   expect(remote).toBeTruthy();
   return remote;
 }
@@ -103,9 +103,9 @@ export async function ensureRemotePeer(page: Page, baseURL: string, remoteURL: s
 export async function resetRemotePeer(page: Page, remoteURL: string | undefined): Promise<void> {
   expect(remoteURL).toBeTruthy();
   const data = await readGTNet(page);
-  const remote = data.gtNetList.find((entry: any) => entry.domainRemoteName === remoteURL);
+  const remote = data.gnetList.find((entry: any) => entry.domainRemoteName === remoteURL);
   if (!remote) return;
-  const response = await page.request.delete(`/api/gtnet/${remote.idGtNet}`, { headers: await authHeaders(page) });
+  const response = await page.request.delete(`/api/gtnet/${remote.idGNet}`, { headers: await authHeaders(page) });
   expect(response.ok(), `resetting remote peer ${remoteURL}: ${await response.text()}`).toBeTruthy();
 }
 

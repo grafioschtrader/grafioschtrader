@@ -9,11 +9,11 @@ test('renders backend kind names and edits the data-request-created entity confi
   await peerRow.locator('a[href="#"]').first().click();
   // The expanded row is an accordion that renders the entity table only while its panel is open.
   await page
-    .locator('gtnet-expanded p-accordion-header')
+    .locator('gnet-expanded p-accordion-header')
     .filter({ hasText: /Entity Configuration|Entity-Konfiguration|GT_NET_CONFIG_ENTITY_TABLE/ })
     .first()
     .click();
-  const nested = page.locator('gtnet-config-entity-table configurable-table').first();
+  const nested = page.locator('gnet-config-entity-table configurable-table').first();
   await nested.waitFor({ state: 'visible' });
   // The kind of the data request accepted in 086 is rendered with its translated name, not as a number or a constant
   await expect(nested).toContainText(/Integration stream|Integrations-Datenstrom/);

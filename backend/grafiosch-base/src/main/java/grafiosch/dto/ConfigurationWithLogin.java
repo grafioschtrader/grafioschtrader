@@ -82,11 +82,11 @@ public class ConfigurationWithLogin {
    * Whether GTNet exchange logging is globally enabled via the g.gnet.use.log parameter. Used by the frontend to
    * conditionally enable/disable the exchange log navigation node.
    */
-  public boolean gtNetLogEnabled;
+  public boolean gnetLogEnabled;
 
   /**
-   * Whether this instance shows the nickname of other users to every user (global parameter
-   * g.user.nickname.visible). When false the frontend shows only the user id and does not request nicknames.
+   * Whether this instance shows the nickname of other users to every user (global parameter g.user.nickname.visible).
+   * When false the frontend shows only the user id and does not request nicknames.
    */
   public boolean userNicknameVisible;
 

@@ -19,12 +19,12 @@ import grafiosch.BaseConstants;
 import grafiosch.common.NetworkHelper;
 import grafiosch.common.UserAccessHelper;
 import grafiosch.dto.MailSendForwardDefaultBase;
-import grafiosch.entities.GTNet;
+import grafiosch.entities.GNet;
 import grafiosch.entities.MailSendRecv;
 import grafiosch.entities.MailSettingForward;
 import grafiosch.entities.Role;
 import grafiosch.entities.User;
-import grafiosch.repository.GTNetJpaRepository;
+import grafiosch.repository.GNetJpaRepository;
 import grafiosch.repository.GlobalparametersJpaRepository;
 import grafiosch.repository.MailSendRecvJpaRepository;
 import grafiosch.repository.MailSendRecvReadDelJpaRepository;
@@ -86,7 +86,7 @@ public class SendMailInternalExternalService {
   private GlobalparametersJpaRepository globalparametersJpaRepository;
 
   @Autowired
-  private GTNetJpaRepository gtNetJpaRepository;
+  private GNetJpaRepository gnetJpaRepository;
 
   @Value("${g.main.user.admin.mail}")
   private String mainUserAdminMail;
@@ -554,15 +554,15 @@ public class SendMailInternalExternalService {
   /**
    * Resolves a human-readable identifier for this GT instance, used to label outgoing external notification emails so
    * recipients can tell which instance sent a message. Prefers the instance's own GTNet domain
-   * ({@link GTNet#getDomainRemoteName()} of the "my entry" referenced by the {@code g.gnet.my.entry.id} global
+   * ({@link GNet#getDomainRemoteName()} of the "my entry" referenced by the {@code g.gnet.my.entry.id} global
    * parameter) and falls back to the outbound IP address when GTNet is not configured.
    *
    * @return the local instance's GTNet domain, or its outbound IP address as a fallback
    */
   private String getLocalInstanceIdentifier() {
-    Integer myEntryId = globalparametersJpaRepository.getGTNetMyEntryID();
+    Integer myEntryId = globalparametersJpaRepository.getGNetMyEntryID();
     if (myEntryId != null) {
-      String domain = gtNetJpaRepository.findById(myEntryId).map(GTNet::getDomainRemoteName).orElse(null);
+      String domain = gnetJpaRepository.findById(myEntryId).map(GNet::getDomainRemoteName).orElse(null);
       if (StringUtils.hasText(domain)) {
         return domain;
       }

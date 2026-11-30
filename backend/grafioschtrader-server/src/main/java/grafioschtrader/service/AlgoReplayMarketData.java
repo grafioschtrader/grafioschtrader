@@ -43,11 +43,13 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
    * live.
    */
   public static final int OBSERVATION_WINDOW = 1200;
+  public static final int SIGNAL_WINDOW = 2600;
 
   private final AlgoTradingRepository data;
   private final LocalDate horizonEnd;
   private final int loadLimit;
   private final Map<Integer, List<Historyquote>> cache = new HashMap<>();
+  private final Map<Integer, List<Historyquote>> signalCache = new HashMap<>();
   private java.util.function.Function<LocalDate, Map<String, Double>> receivables = _ -> Map.of();
   private java.util.function.Function<LocalDate, Map<String, Double>> custodyLiabilities = _ -> Map.of();
 
@@ -158,6 +160,20 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
   public Double close(Integer idSecuritycurrency, LocalDate asOf) {
     List<Historyquote> observations = history(idSecuritycurrency, asOf);
     return observations.isEmpty() ? null : observations.getLast().getClose();
+  }
+
+  /** Bounded, unfilled observations visible through this decision day, independently of the alert window. */
+  public List<Historyquote> signalHistory(Integer security, LocalDate through) {
+    if (through == null || through.isAfter(horizonEnd))
+      throw new IllegalArgumentException("Signal observation beyond replay horizon: " + through);
+    List<Historyquote> all = signalCache.computeIfAbsent(security, id -> {
+      var rows = new ArrayList<>(data.signalHistory(id, horizonEnd,
+          Limit.of(loadLimit - OBSERVATION_WINDOW + SIGNAL_WINDOW)));
+      Collections.reverse(rows);
+      return rows;
+    });
+    int end = upperBound(all, through);
+    return all.subList(Math.max(0, end - SIGNAL_WINDOW), end);
   }
 
   @Override

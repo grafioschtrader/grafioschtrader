@@ -84,9 +84,9 @@ async function runTask(page: Page, idTaskDataChange: number): Promise<void> {
 /** Whether peer A currently exchanges ENTITY_KIND with peer B, read from the grant on its entry of peer B. */
 async function exchangeActive(page: Page): Promise<boolean> {
   const state = await readGTNet(page);
-  const remote = state.gtNetList.find((entry: any) => entry.domainRemoteName === PEER_B_OWN);
-  return (remote?.gtNetEntities ?? []).some(
-    (entity: any) => kindName(state, entity) === ENTITY_KIND && entity.gtNetConfigEntity?.exchange === true
+  const remote = state.gnetList.find((entry: any) => entry.domainRemoteName === PEER_B_OWN);
+  return (remote?.gnetEntities ?? []).some(
+    (entity: any) => kindName(state, entity) === ENTITY_KIND && entity.gnetConfigEntity?.exchange === true
   );
 }
 
@@ -109,7 +109,7 @@ async function removeAcceptRule(peerB: Page): Promise<void> {
   }
   for (const rule of (await response.json()) as any[]) {
     if (rule.priority === 51) {
-      await peerB.request.delete(`/api/gtnetmessageanswer/${rule.idGtNetMessageAnswer}`, { headers });
+      await peerB.request.delete(`/api/gtnetmessageanswer/${rule.idGNetMessageAnswer}`, { headers });
     }
   }
 }

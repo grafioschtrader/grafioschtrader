@@ -31,9 +31,9 @@ public class MySqlInsertStatementGenerator {
   /**
    * Reads the rows of an export query. MariaDB maps a {@code TINYINT(1)} column to {@code java.lang.Boolean}
    * ({@code tinyInt1isBit}), which is wrong for every column that stores an enum ordinal in a {@code tinyint(1)} -
-   * {@code gt_net_entity.entity_kind}, {@code historyquote.create_type}, {@code correlation_set.sampling_period} and
+   * {@code g_net_entity.entity_kind}, {@code historyquote.create_type}, {@code correlation_set.sampling_period} and
    * others. {@code ResultSet#getObject} collapses 2, 3 and 5 all to {@code true}, so the export writes back 1 and the
-   * value is lost; on {@code gt_net_entity} the collapse additionally violates {@code UQ_gt_net_entity_kind} at import
+   * value is lost; on {@code g_net_entity} the collapse additionally violates {@code UQ_g_net_entity_kind} at import
    * time. {@code getInt} bypasses the mapping and yields the stored number. A genuine boolean column comes out as 0 or
    * 1, which MariaDB accepts unchanged.
    *

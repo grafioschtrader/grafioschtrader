@@ -154,16 +154,16 @@ public abstract class TokenAuthentication {
       }
       mergedFeatures.addAll(baseFeatureConfig.getEnabledFeatures());
       // GTNet is library functionality end to end, so the flag is raised here rather than in an application's feature
-      // configuration. Deliberately isGTNetEnabled() and not isGTNetOperational(): this drives the whole GTNet section
+      // configuration. Deliberately isGNetEnabled() and not isGNetOperational(): this drives the whole GTNet section
       // of the admin menu, which contains the setup table where the own GTNet entry is created in the first place.
       // Requiring an own entry would be a deadlock — no entry means no menu, and no menu means no entry can be created.
       // The GTNet feature is not evaluated in BaseFeatureConfig because that bean is itself injected into
-      // GlobalparametersJpaRepositoryImpl.isGTNetEnabled() and reading the repository from there would close a cycle.
-      if (globalparametersJpaRepository.isGTNetEnabled()) {
+      // GlobalparametersJpaRepositoryImpl.isGNetEnabled() and reading the repository from there would close a cycle.
+      if (globalparametersJpaRepository.isGNetEnabled()) {
         mergedFeatures.add(FeatureTypeBase.GTNET);
       }
       configuration.useFeatures = mergedFeatures;
-      configuration.gtNetLogEnabled = globalparametersJpaRepository.isGTNetLogEnabled();
+      configuration.gnetLogEnabled = globalparametersJpaRepository.isGNetLogEnabled();
       configuration.userNicknameVisible = globalparametersJpaRepository.isUserNicknameVisible();
       jacksonObjectMapper.writeValue(out, configuration);
     } catch (Exception e) {

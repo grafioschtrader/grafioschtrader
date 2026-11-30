@@ -105,6 +105,19 @@ public class AlgoReplayBooking {
    */
   Transaction book(AlgoReplayState state, Security security, Integer idAlgoStrategy, double units, TransactionType type,
       LocalDate decisionDate) throws Exception {
+    return book(state, security, idAlgoStrategy, null, null, units, type, decisionDate);
+  }
+
+  /** Signal orders are persisted here, sharing funding, tax, fee and FX handling with rebalancing orders. */
+  Transaction bookExposure(AlgoReplayState state, Security security, Integer idAlgoStrategy, String signalId,
+      AlgoHistoricalReplayService.PositionHolding holding, double units, TransactionType type, LocalDate decisionDate)
+      throws Exception {
+    return book(state, security, idAlgoStrategy, signalId, holding, units, type, decisionDate);
+  }
+
+  private Transaction book(AlgoReplayState state, Security security, Integer idAlgoStrategy, String signalId,
+      AlgoHistoricalReplayService.PositionHolding holding, double units, TransactionType type, LocalDate decisionDate)
+      throws Exception {
     if (state.market.tradingExcluded(security))
       throw new IllegalArgumentException("REPLAY_INSTRUMENT_EXCLUDED");
     if (security.isMarginInstrument()) {
@@ -132,8 +145,9 @@ public class AlgoReplayBooking {
     // The account is chosen on the naked order value. The fee of an account can only be asked once the account is
     // known, so letting it steer the choice would be circular, and the choice ranks accounts by what they can pay,
     // where a commission is a small delta.
-    AlgoReplayAccounts.Booking booking = state.accounts.resolve(security, fillDate, requiredAmount,
-        funds(state, security));
+    AlgoReplayAccounts.Booking booking = holding == null
+        ? state.accounts.resolve(security, fillDate, requiredAmount, funds(state, security))
+        : new AlgoReplayAccounts.Booking(holding.idSecurityaccount(), holding.cashaccount());
     if (state.accounts.takePriorityFallback(security)) {
       state.write(AlgoEventType.UNAVAILABLE, decisionDate, idAlgoStrategy, security.getId(), null, null, null, null,
           RATIONALE_PRIORITY_NOT_ELIGIBLE);
@@ -144,7 +158,7 @@ public class AlgoReplayBooking {
     // A strategy order is handed back unsaved and the fill adapter may still refuse it on its signal identity or its
     // remaining budget. Money moved for an order that is then never booked could not be taken back - the run has no
     // compensating step - so only an order this method books itself is funded.
-    if (idAlgoStrategy == null && type == TransactionType.ACCUMULATE) {
+    if ((idAlgoStrategy == null || signalId != null) && type == TransactionType.ACCUMULATE) {
       booking = fund(state, security, booking, requiredAmount + cost.total(), decisionDate, fillDate, bookedUnits, lot,
           price, order);
       // Funding may move the purchase onto the settlement account of the environment, which can belong to another
@@ -175,8 +189,13 @@ public class AlgoReplayBooking {
     state.pendingTax = cost.diagnostics();
     state.pendingCustodyCredit = cost.custodyCredit();
     fill.setCashaccountAmount(fill.validateSecurityGeneralCashaccountAmount(0));
-    if (idAlgoStrategy == null) {
-      fill.setAlgoFillId(state.run.getIdSimulationResult() + ":R:" + security.getId() + ":" + fillDate + ":" + type);
+    if (idAlgoStrategy == null || signalId != null) {
+      fill.setIdAlgoStrategy(idAlgoStrategy);
+      fill.setAlgoSignalId(signalId);
+      fill.setAlgoFillId(signalId == null
+          ? state.run.getIdSimulationResult() + ":R:" + security.getId() + ":" + fillDate + ":" + type
+          : state.run.getIdSimulationResult() + ":E:" + idAlgoStrategy + ":" + security.getId() + ":"
+              + booking.idSecurityaccount() + ":" + fillDate + ":" + type);
       transactions.throwWhenTransactionLimitReached(state.idTenant(), 1);
       Transaction saved = transactions.saveOnlyAttributes(fill, null, Set.of());
       state.fx.committed(saved.getAlgoFillId(), state.pendingFx);
@@ -188,7 +207,7 @@ public class AlgoReplayBooking {
       // Only an accepted order establishes where the instrument lives. Pinning the choice before that would make one
       // underfunded day the permanent home of the instrument.
       state.accounts.remember(security, booking);
-      state.roundTrips.add(null, security.getId(), type, saved.getUnits(), saved.getQuotation(),
+      state.roundTrips.add(idAlgoStrategy, security.getId(), type, saved.getUnits(), saved.getQuotation(),
           saved.getTransactionCost(), saved.getTaxCost(), saved.getAssetInvestmentValue1(), saved.getTransactionDate());
       return saved;
     }

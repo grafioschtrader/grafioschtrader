@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 
-import grafiosch.test.gtnet.GTNetPeerTestSupport;
-import grafiosch.test.gtnet.SyntheticPeer;
+import grafiosch.test.gnet.GNetPeerTestSupport;
+import grafiosch.test.gnet.SyntheticPeer;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.model.msg.ExchangeSyncMsg;
 import tools.jackson.databind.JsonNode;
@@ -38,9 +38,9 @@ class GTNetAppExchangeSyncTest {
   @BeforeAll
   static void connect() throws Exception {
     fixture = GTNetAppPeerFixture.load();
-    jwtA = GTNetAppPeerFixture.loginAdmin(GTNetPeerTestSupport.PEER_A);
-    jwtB = GTNetAppPeerFixture.loginAdmin(GTNetPeerTestSupport.PEER_B);
-    synthetic = SyntheticPeer.connect(GTNetPeerTestSupport.PEER_B, SYNTHETIC_DOMAIN);
+    jwtA = GTNetAppPeerFixture.loginAdmin(GNetPeerTestSupport.PEER_A);
+    jwtB = GTNetAppPeerFixture.loginAdmin(GNetPeerTestSupport.PEER_B);
+    synthetic = SyntheticPeer.connect(GNetPeerTestSupport.PEER_B, SYNTHETIC_DOMAIN);
     // A completed handshake no longer entitles a peer to price data: serving it needs an accepted,
     // unrevoked grant for this peer and this kind. The synthetic peer asks for one the way a real peer does.
     synthetic.grantDataExchange(jwtB, "LAST_PRICE", "HISTORICAL_PRICES");
@@ -80,7 +80,7 @@ class GTNetAppExchangeSyncTest {
     String before = supplierLastUpdateForPeerB();
 
     int idTaskDataChange = enqueueExchangeSync();
-    var run = GTNetPeerTestSupport.postApi(GTNetPeerTestSupport.PEER_A,
+    var run = GNetPeerTestSupport.postApi(GNetPeerTestSupport.PEER_A,
         "/api/gtnet-peer-test/tasks/" + idTaskDataChange + "/run", jwtA, "null");
 
     assertThat(run.statusCode()).as(run.body()).isBetween(200, 299);
@@ -96,11 +96,11 @@ class GTNetAppExchangeSyncTest {
    * @return the serialized timestamp, null while no answer has ever been processed
    */
   private static String supplierLastUpdateForPeerB() throws Exception {
-    JsonNode state = GTNetPeerTestSupport.readGTNet(GTNetPeerTestSupport.PEER_A, jwtA);
-    int ownId = state.path("gtNetMyEntryId").asInt();
-    for (JsonNode entry : state.path("gtNetList")) {
-      if (entry.path("idGtNet").asInt() != ownId) {
-        JsonNode lastUpdate = entry.path("gtNetConfig").path("supplierLastUpdate");
+    JsonNode state = GNetPeerTestSupport.readGNet(GNetPeerTestSupport.PEER_A, jwtA);
+    int ownId = state.path("gnetMyEntryId").asInt();
+    for (JsonNode entry : state.path("gnetList")) {
+      if (entry.path("idGNet").asInt() != ownId) {
+        JsonNode lastUpdate = entry.path("gnetConfig").path("supplierLastUpdate");
         return lastUpdate.isMissingNode() || lastUpdate.isNull() ? null : lastUpdate.toString();
       }
     }
@@ -114,14 +114,14 @@ class GTNetAppExchangeSyncTest {
    * @return the id of the queued task row
    */
   private static int enqueueExchangeSync() throws Exception {
-    var trigger = GTNetPeerTestSupport.postApi(GTNetPeerTestSupport.PEER_A, "/api/security/gtnetexchange/triggersync",
+    var trigger = GNetPeerTestSupport.postApi(GNetPeerTestSupport.PEER_A, "/api/security/gtnetexchange/triggersync",
         jwtA, "null");
     assertThat(trigger.statusCode()).as(trigger.body()).isBetween(200, 299);
 
-    var response = GTNetPeerTestSupport.getApi(GTNetPeerTestSupport.PEER_A, "/api/taskdatachange", jwtA);
+    var response = GNetPeerTestSupport.getApi(GNetPeerTestSupport.PEER_A, "/api/taskdatachange", jwtA);
     assertThat(response.statusCode()).as(response.body()).isBetween(200, 299);
     int id = 0;
-    for (JsonNode task : GTNetPeerTestSupport.JSON.readTree(response.body())) {
+    for (JsonNode task : GNetPeerTestSupport.JSON.readTree(response.body())) {
       if ("GTNET_EXCHANGE_SYNC".equals(task.path("idTask").asString())) {
         id = Math.max(id, task.path("idTaskDataChange").asInt());
       }

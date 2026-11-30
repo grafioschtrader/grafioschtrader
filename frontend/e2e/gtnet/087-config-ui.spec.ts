@@ -21,6 +21,6 @@ test('edits the handshake-created peer configuration through the setup table', a
   await dialog.locator('button[type="submit"]').click();
   expect((await saved).ok()).toBeTruthy();
   await dialog.waitFor({ state: 'hidden' });
-  const remote = (await readGTNet(page)).gtNetList.find((entry: any) => entry.domainRemoteName === PEER_B_OWN);
-  expect(remote.gtNetConfig.connectionTimeout).toBe(12);
+  const remote = (await readGTNet(page)).gnetList.find((entry: any) => entry.domainRemoteName === PEER_B_OWN);
+  expect(remote.gnetConfig.connectionTimeout).toBe(12);
 });

@@ -11,20 +11,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetConfig;
-import grafiosch.entities.GTNetSupplierDetail;
-import grafiosch.gtnet.GTNetRequestBudgetService;
-import grafiosch.gtnet.GTNetResponseResult;
-import grafiosch.gtnet.GTNetResponseValidator;
-import grafiosch.gtnet.GTNetTimeoutHelper;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
-import grafiosch.m2m.GTNetMessageHelper;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetConfig;
+import grafiosch.entities.GNetSupplierDetail;
+import grafiosch.gnet.GNetRequestBudgetService;
+import grafiosch.gnet.GNetResponseResult;
+import grafiosch.gnet.GNetResponseValidator;
+import grafiosch.gnet.GNetTimeoutHelper;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
+import grafiosch.m2m.GNetMessageHelper;
 import grafiosch.m2m.client.BaseDataClient;
 import grafiosch.m2m.client.BaseDataClient.SendResult;
-import grafiosch.repository.GTNetConfigJpaRepository;
-import grafiosch.repository.GTNetJpaRepository;
-import grafiosch.repository.GTNetSupplierDetailJpaRepository;
+import grafiosch.repository.GNetConfigJpaRepository;
+import grafiosch.repository.GNetJpaRepository;
+import grafiosch.repository.GNetSupplierDetailJpaRepository;
 import grafiosch.repository.GlobalparametersJpaRepository;
 import grafioschtrader.dto.IHistoryquoteQuality;
 import grafioschtrader.entities.Currencypair;
@@ -47,14 +47,14 @@ import tools.jackson.databind.ObjectMapper;
  * Service for synchronizing GTNetExchange configurations between GTNet peers.
  *
  * Handles the bidirectional exchange of which instruments each server is willing to share price data for, and updates
- * GTNetSupplierDetail accordingly.
+ * GNetSupplierDetail accordingly.
  *
  * <h3>Flow for AC_OPEN Bidirectional Exchange</h3>
  * <ol>
  * <li>Local server sends GT_NET_EXCHANGE_SYNC_SEL_RR_C with changed GTNetExchange items since last sync</li>
- * <li>Remote server updates its GTNetSupplierDetail based on received items</li>
+ * <li>Remote server updates its GNetSupplierDetail based on received items</li>
  * <li>Remote server responds GT_NET_EXCHANGE_SYNC_RESPONSE_S with its own changed items</li>
- * <li>Local server updates its GTNetSupplierDetail based on response</li>
+ * <li>Local server updates its GNetSupplierDetail based on response</li>
  * </ol>
  */
 @Service
@@ -63,13 +63,13 @@ public class GTNetExchangeSyncService {
   private static final Logger log = LoggerFactory.getLogger(GTNetExchangeSyncService.class);
 
   @Autowired
-  private GTNetJpaRepository gtNetJpaRepository;
+  private GNetJpaRepository gnetJpaRepository;
 
   @Autowired
-  private GTNetResponseValidator responseValidator;
+  private GNetResponseValidator responseValidator;
 
   @Autowired
-  private GTNetSupplierDetailJpaRepository gtNetSupplierDetailJpaRepository;
+  private GNetSupplierDetailJpaRepository gnetSupplierDetailJpaRepository;
 
   @Autowired
   private GTNetSupplierDetailHistJpaRepository gtNetSupplierDetailHistJpaRepository;
@@ -78,7 +78,7 @@ public class GTNetExchangeSyncService {
   private GTNetSupplierDetailLastJpaRepository gtNetSupplierDetailLastJpaRepository;
 
   @Autowired
-  private GTNetConfigJpaRepository gtNetConfigJpaRepository;
+  private GNetConfigJpaRepository gnetConfigJpaRepository;
 
   @Autowired
   private SecurityJpaRepository securityJpaRepository;
@@ -96,7 +96,7 @@ public class GTNetExchangeSyncService {
   private BaseDataClient baseDataClient;
 
   @Autowired
-  private GTNetRequestBudgetService gtNetRequestBudgetService;
+  private GNetRequestBudgetService gnetRequestBudgetService;
 
   @Autowired
   private ObjectMapper objectMapper;
@@ -108,7 +108,7 @@ public class GTNetExchangeSyncService {
    * @param sinceTimestamp only include changes after this timestamp
    * @return true if sync was successful
    */
-  public boolean syncWithPeer(GTNet peer, LocalDateTime sinceTimestamp) {
+  public boolean syncWithPeer(GNet peer, LocalDateTime sinceTimestamp) {
     return syncWithPeer(peer, sinceTimestamp, false);
   }
 
@@ -117,12 +117,12 @@ public class GTNetExchangeSyncService {
    *
    * @param peer           the remote GTNet server
    * @param sinceTimestamp only include changes after this timestamp (ignored in full recreation mode)
-   * @param fullRecreation if true, ignores timestamp and recreates all GTNetSupplierDetail entries for this peer
+   * @param fullRecreation if true, ignores timestamp and recreates all GNetSupplierDetail entries for this peer
    * @return true if sync was successful
    */
   @Transactional
-  public boolean syncWithPeer(GTNet peer, LocalDateTime sinceTimestamp, boolean fullRecreation) {
-    GTNetConfig config = peer.getGtNetConfig();
+  public boolean syncWithPeer(GNet peer, LocalDateTime sinceTimestamp, boolean fullRecreation) {
+    GNetConfig config = peer.getGnetConfig();
     if (config == null) {
       log.debug("Skipping peer without config: {}", peer.getDomainRemoteName());
       return false;
@@ -134,8 +134,8 @@ public class GTNetExchangeSyncService {
     ExchangeSyncMsg requestPayload = ExchangeSyncMsg.forRequest(fullRecreation ? null : sinceTimestamp, itemsToSend);
 
     // Get local GTNet entry
-    Integer myGTNetId = GTNetMessageHelper.getGTNetMyEntryIDOrThrow(globalparametersJpaRepository);
-    GTNet myGTNet = gtNetJpaRepository.findById(myGTNetId)
+    Integer myGTNetId = GNetMessageHelper.getGNetMyEntryIDOrThrow(globalparametersJpaRepository);
+    GNet myGTNet = gnetJpaRepository.findById(myGTNetId)
         .orElseThrow(() -> new IllegalStateException("Local GTNet entry not found"));
 
     // Build and send request
@@ -145,12 +145,12 @@ public class GTNetExchangeSyncService {
     log.debug("Sending exchange sync to {} with {} items (fullRecreation={})", peer.getDomainRemoteName(),
         itemsToSend.size(), fullRecreation);
 
-    if (!gtNetRequestBudgetService.chargeOutgoing(peer, requestEnvelope.messageCode)) {
+    if (!gnetRequestBudgetService.chargeOutgoing(peer, requestEnvelope.messageCode)) {
       return false;
     }
 
     SendResult result = baseDataClient.sendToMsgWithStatus(config.getTokenRemote(), peer.getDomainRemoteName(),
-        requestEnvelope, GTNetTimeoutHelper.resolveTimeout(peer, globalparametersJpaRepository));
+        requestEnvelope, GNetTimeoutHelper.resolveTimeout(peer, globalparametersJpaRepository));
 
     if (result.isFailed()) {
       if (result.httpError()) {
@@ -165,7 +165,7 @@ public class GTNetExchangeSyncService {
     // An empty body is only an empty result set when the peer actually answered the exchange sync. Treating any empty
     // body as "successful but no data" reported a refused sync as a completed one, and the window it covered was then
     // never offered again.
-    GTNetResponseResult<ExchangeSyncMsg> outcome = responseValidator.validate(result.response(),
+    GNetResponseResult<ExchangeSyncMsg> outcome = responseValidator.validate(result.response(),
         Set.of(GTNetMessageCodeType.GT_NET_EXCHANGE_SYNC_RESPONSE_S.getValue()), ExchangeSyncMsg.class,
         "Exchange sync with " + peer.getDomainRemoteName());
     if (!outcome.isSuccess()) {
@@ -292,23 +292,23 @@ public class GTNetExchangeSyncService {
   }
 
   /**
-   * Recreates ALL GTNetSupplierDetail entries for a peer. Deletes all existing entries first, then creates new ones
-   * from response items. Used for full recreation mode to ensure complete synchronization.
+   * Recreates ALL GNetSupplierDetail entries for a peer. Deletes all existing entries first, then creates new ones from
+   * response items. Used for full recreation mode to ensure complete synchronization.
    *
    * @param supplier the remote GTNet server that sent the items
    * @param items    the list of exchange sync items from the remote server
    */
   @Transactional
-  public void recreateSupplierDetails(GTNet supplier, List<ExchangeSyncItem> items) {
-    GTNetConfig config = supplier.getGtNetConfig();
+  public void recreateSupplierDetails(GNet supplier, List<ExchangeSyncItem> items) {
+    GNetConfig config = supplier.getGnetConfig();
     if (config == null) {
       log.warn("No config found for supplier {}", supplier.getDomainRemoteName());
       return;
     }
 
     // Delete all existing supplier details for this peer (ON DELETE CASCADE cleans up child tables)
-    gtNetSupplierDetailJpaRepository.deleteByIdGtNet(config.getIdGtNet());
-    gtNetSupplierDetailJpaRepository.flush();
+    gnetSupplierDetailJpaRepository.deleteByIdGNet(config.getIdGNet());
+    gnetSupplierDetailJpaRepository.flush();
     log.debug("Deleted existing supplier details for {}", supplier.getDomainRemoteName());
 
     int created = 0;
@@ -342,26 +342,26 @@ public class GTNetExchangeSyncService {
 
     // Update supplier's last update timestamp
     config.setSupplierLastUpdate(java.time.LocalDateTime.now());
-    gtNetConfigJpaRepository.save(config);
+    gnetConfigJpaRepository.save(config);
 
     log.debug("Recreated supplier details for {}: {} entries created", supplier.getDomainRemoteName(), created);
   }
 
   /**
-   * Creates a new GTNetSupplierDetail entry with its child settings entity.
+   * Creates a new GNetSupplierDetail entry with its child settings entity.
    *
    * @param config     the GTNet config for the supplier
    * @param sc         the security or currency pair
    * @param entityKind the entity kind (LAST_PRICE or HISTORICAL_PRICES)
    * @param item       the sync item containing settings data
    */
-  private void createSupplierDetailWithSettings(GTNetConfig config, Securitycurrency<?> sc,
+  private void createSupplierDetailWithSettings(GNetConfig config, Securitycurrency<?> sc,
       GTNetExchangeKindType entityKind, ExchangeSyncItem item) {
-    GTNetSupplierDetail detail = new GTNetSupplierDetail();
-    detail.setGtNetConfig(config);
+    GNetSupplierDetail detail = new GNetSupplierDetail();
+    detail.setGnetConfig(config);
     detail.setIdEntity(sc.getIdSecuritycurrency());
     detail.setEntityKind(entityKind.getValue());
-    detail = gtNetSupplierDetailJpaRepository.save(detail);
+    detail = gnetSupplierDetailJpaRepository.save(detail);
 
     saveChildSettings(detail, entityKind, item);
   }
@@ -373,9 +373,9 @@ public class GTNetExchangeSyncService {
    * @param entityKind the entity kind determining which child table to use
    * @param item       the sync item containing the settings values
    */
-  private void saveChildSettings(GTNetSupplierDetail detail, GTNetExchangeKindType entityKind, ExchangeSyncItem item) {
+  private void saveChildSettings(GNetSupplierDetail detail, GTNetExchangeKindType entityKind, ExchangeSyncItem item) {
     if (entityKind == GTNetExchangeKindType.HISTORICAL_PRICES) {
-      GTNetSupplierDetailHist hist = new GTNetSupplierDetailHist(detail.getIdGtNetSupplierDetail());
+      GTNetSupplierDetailHist hist = new GTNetSupplierDetailHist(detail.getIdGNetSupplierDetail());
       hist.setRetryHistoryLoad(item.retryHistoryLoad != null ? item.retryHistoryLoad : 0);
       if (item.historyMinDate != null) {
         hist.setHistoryMinDate(java.time.LocalDate.parse(item.historyMinDate));
@@ -386,7 +386,7 @@ public class GTNetExchangeSyncService {
       hist.setOhlPercentage(item.ohlPercentage);
       gtNetSupplierDetailHistJpaRepository.save(hist);
     } else if (entityKind == GTNetExchangeKindType.LAST_PRICE) {
-      GTNetSupplierDetailLast last = new GTNetSupplierDetailLast(detail.getIdGtNetSupplierDetail());
+      GTNetSupplierDetailLast last = new GTNetSupplierDetailLast(detail.getIdGNetSupplierDetail());
       last.setRetryIntraLoad(item.retryIntraLoad != null ? item.retryIntraLoad : 0);
       last.setSTimestamp(item.sTimestamp);
       gtNetSupplierDetailLastJpaRepository.save(last);
@@ -394,7 +394,7 @@ public class GTNetExchangeSyncService {
   }
 
   /**
-   * Updates GTNetSupplierDetail entries based on received sync items from a remote peer.
+   * Updates GNetSupplierDetail entries based on received sync items from a remote peer.
    *
    * For each item:
    * <ul>
@@ -408,12 +408,12 @@ public class GTNetExchangeSyncService {
    * @param items    the list of exchange sync items from the remote server
    */
   @Transactional
-  public void updateSupplierDetails(GTNet supplier, List<ExchangeSyncItem> items) {
+  public void updateSupplierDetails(GNet supplier, List<ExchangeSyncItem> items) {
     if (items == null || items.isEmpty()) {
       return;
     }
 
-    GTNetConfig config = supplier.getGtNetConfig();
+    GNetConfig config = supplier.getGnetConfig();
     if (config == null) {
       log.warn("No config found for supplier {}", supplier.getDomainRemoteName());
       return;
@@ -458,7 +458,7 @@ public class GTNetExchangeSyncService {
 
     // Update supplier's last update timestamp
     config.setSupplierLastUpdate(java.time.LocalDateTime.now());
-    gtNetConfigJpaRepository.save(config);
+    gnetConfigJpaRepository.save(config);
 
     log.debug("Updated supplier details for {}: {} created/updated, {} deleted", supplier.getDomainRemoteName(),
         created, deleted);
@@ -477,13 +477,13 @@ public class GTNetExchangeSyncService {
   }
 
   /**
-   * Creates or updates a GTNetSupplierDetail entry with its child settings.
+   * Creates or updates a GNetSupplierDetail entry with its child settings.
    *
    * @return true if a new entry was created, false if updated
    */
-  private boolean upsertSupplierDetail(GTNetConfig config, Securitycurrency<?> sc, GTNetExchangeKindType entityKind,
+  private boolean upsertSupplierDetail(GNetConfig config, Securitycurrency<?> sc, GTNetExchangeKindType entityKind,
       ExchangeSyncItem item) {
-    Optional<GTNetSupplierDetail> existing = findSupplierDetail(config, sc, entityKind);
+    Optional<GNetSupplierDetail> existing = findSupplierDetail(config, sc, entityKind);
     if (existing.isPresent()) {
       // Update existing child settings
       updateChildSettings(existing.get(), entityKind, item);
@@ -497,9 +497,8 @@ public class GTNetExchangeSyncService {
   /**
    * Updates child settings for an existing supplier detail.
    */
-  private void updateChildSettings(GTNetSupplierDetail detail, GTNetExchangeKindType entityKind,
-      ExchangeSyncItem item) {
-    Integer detailId = detail.getIdGtNetSupplierDetail();
+  private void updateChildSettings(GNetSupplierDetail detail, GTNetExchangeKindType entityKind, ExchangeSyncItem item) {
+    Integer detailId = detail.getIdGNetSupplierDetail();
     if (entityKind == GTNetExchangeKindType.HISTORICAL_PRICES) {
       GTNetSupplierDetailHist hist = gtNetSupplierDetailHistJpaRepository.findById(detailId)
           .orElse(new GTNetSupplierDetailHist(detailId));
@@ -522,14 +521,14 @@ public class GTNetExchangeSyncService {
   }
 
   /**
-   * Deletes a GTNetSupplierDetail entry if it exists. ON DELETE CASCADE handles child cleanup.
+   * Deletes a GNetSupplierDetail entry if it exists. ON DELETE CASCADE handles child cleanup.
    *
    * @return true if an entry was deleted
    */
-  private boolean deleteSupplierDetail(GTNetConfig config, Securitycurrency<?> sc, GTNetExchangeKindType entityKind) {
-    Optional<GTNetSupplierDetail> existing = findSupplierDetail(config, sc, entityKind);
+  private boolean deleteSupplierDetail(GNetConfig config, Securitycurrency<?> sc, GTNetExchangeKindType entityKind) {
+    Optional<GNetSupplierDetail> existing = findSupplierDetail(config, sc, entityKind);
     if (existing.isPresent()) {
-      gtNetSupplierDetailJpaRepository.delete(existing.get());
+      gnetSupplierDetailJpaRepository.delete(existing.get());
       return true;
     }
     return false;
@@ -538,10 +537,10 @@ public class GTNetExchangeSyncService {
   /**
    * Finds a supplier detail by config, securitycurrency, and entity kind.
    */
-  private Optional<GTNetSupplierDetail> findSupplierDetail(GTNetConfig config, Securitycurrency<?> sc,
+  private Optional<GNetSupplierDetail> findSupplierDetail(GNetConfig config, Securitycurrency<?> sc,
       GTNetExchangeKindType entityKind) {
-    return gtNetSupplierDetailJpaRepository.findAll().stream()
-        .filter(d -> d.getGtNetConfig() != null && d.getGtNetConfig().getIdGtNet().equals(config.getIdGtNet())
+    return gnetSupplierDetailJpaRepository.findAll().stream()
+        .filter(d -> d.getGnetConfig() != null && d.getGnetConfig().getIdGNet().equals(config.getIdGNet())
             && sc.getIdSecuritycurrency().equals(d.getIdEntity()) && d.getEntityKind() == entityKind.getValue())
         .findFirst();
   }

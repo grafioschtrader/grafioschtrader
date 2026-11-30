@@ -32,18 +32,18 @@ public interface TaskDataChangeJpaRepository extends JpaRepository<TaskDataChang
    * The next tasks a worker of a queue may start: in the given state, due, of one of the task types of the queue and
    * not already taken by another worker of the same queue, by priority and then by creation time.
    *
-   * @param progressState    the state, normally waiting
-   * @param now              tasks whose earliest start time is not after this are due
-   * @param idTasks          the task type values of the queue; must not be empty
-   * @param claimed          the tasks other workers of the queue hold; must not be empty, pass a non-existing ID
-   * @param pageable         normally the first entry only
+   * @param progressState the state, normally waiting
+   * @param now           tasks whose earliest start time is not after this are due
+   * @param idTasks       the task type values of the queue; must not be empty
+   * @param claimed       the tasks other workers of the queue hold; must not be empty, pass a non-existing ID
+   * @param pageable      normally the first entry only
    * @return the candidates in order
    */
   @Query("""
       SELECT t FROM TaskDataChange t WHERE t.progressStateType = ?1 AND t.earliestStartTime <= ?2 AND t.idTask IN ?3
       AND t.idTaskDataChange NOT IN ?4 ORDER BY t.executionPriority ASC, t.creationTime ASC""")
-  List<TaskDataChange> findNextInQueue(byte progressState, LocalDateTime now, List<Byte> idTasks,
-      List<Integer> claimed, Pageable pageable);
+  List<TaskDataChange> findNextInQueue(byte progressState, LocalDateTime now, List<Byte> idTasks, List<Integer> claimed,
+      Pageable pageable);
 
   Optional<TaskDataChange> findByIdTaskAndIdEntityAndProgressStateType(byte idTask, Integer idEntity,
       byte progressStateType);
@@ -78,6 +78,12 @@ public interface TaskDataChangeJpaRepository extends JpaRepository<TaskDataChang
 
   @Transactional
   void removeByIdTaskAndProgressStateType(byte idTask, byte progressStateType);
+
+  /** Deletes all tasks in exactly the given state, across task types and queues. */
+  @Modifying
+  @Transactional
+  @Query("DELETE FROM TaskDataChange t WHERE t.progressStateType = ?1")
+  int deleteByProgressState(byte progressStateType);
 
   boolean existsByIdTaskAndProgressStateType(byte idTask, byte progressStateType);
 

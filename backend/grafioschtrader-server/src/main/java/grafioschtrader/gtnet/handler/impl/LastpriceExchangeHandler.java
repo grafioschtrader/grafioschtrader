@@ -9,15 +9,15 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetEntity;
-import grafiosch.entities.GTNetMessage;
-import grafiosch.gtnet.AcceptRequestTypes;
-import grafiosch.gtnet.MessageCategory;
-import grafiosch.gtnet.handler.AbstractGTNetMessageHandler;
-import grafiosch.gtnet.handler.GTNetMessageContext;
-import grafiosch.gtnet.handler.HandlerResult;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetEntity;
+import grafiosch.entities.GNetMessage;
+import grafiosch.gnet.AcceptRequestTypes;
+import grafiosch.gnet.MessageCategory;
+import grafiosch.gnet.handler.AbstractGNetMessageHandler;
+import grafiosch.gnet.handler.GNetMessageContext;
+import grafiosch.gnet.handler.HandlerResult;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.handler.impl.lastprice.LastpriceQueryStrategy;
@@ -41,7 +41,7 @@ import grafioschtrader.service.GTNetExchangeLogService;
  * @see GTNetMessageCodeType#GT_NET_LASTPRICE_EXCHANGE_SEL_C
  */
 @Component
-public class LastpriceExchangeHandler extends AbstractGTNetMessageHandler {
+public class LastpriceExchangeHandler extends AbstractGNetMessageHandler {
 
   private static final Logger log = LoggerFactory.getLogger(LastpriceExchangeHandler.class);
 
@@ -71,15 +71,15 @@ public class LastpriceExchangeHandler extends AbstractGTNetMessageHandler {
   }
 
   @Override
-  public HandlerResult<GTNetMessage, MessageEnvelope> handle(GTNetMessageContext context) throws Exception {
+  public HandlerResult<GNetMessage, MessageEnvelope> handle(GNetMessageContext context) throws Exception {
     // Validate request
-    GTNet myGTNet = context.getMyGTNet();
+    GNet myGTNet = context.getMyGNet();
     if (myGTNet == null) {
       return new HandlerResult.ProcessingError<>("NO_LOCAL_GTNET", "Local GTNet configuration not found");
     }
 
     // Check if this server accepts lastprice requests
-    Optional<GTNetEntity> lastpriceEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.LAST_PRICE.getValue());
+    Optional<GNetEntity> lastpriceEntity = myGTNet.getEntityByKind(GTNetExchangeKindType.LAST_PRICE.getValue());
     if (lastpriceEntity.isEmpty() || !lastpriceEntity.get().isAccepting()) {
       log.debug("Server not accepting lastprice requests");
       return new HandlerResult.ProcessingError<>("NOT_ACCEPTING", "This server is not accepting lastprice requests");
@@ -93,7 +93,7 @@ public class LastpriceExchangeHandler extends AbstractGTNetMessageHandler {
     }
 
     // Store incoming message for logging
-    GTNetMessage storedRequest = storeIncomingMessage(context);
+    GNetMessage storedRequest = storeIncomingMessage(context);
 
     // Refuse a remote that has run past its request-violation budget
     if (isBlockedByRequestViolations(context)) {
@@ -140,16 +140,16 @@ public class LastpriceExchangeHandler extends AbstractGTNetMessageHandler {
     int responseCount = response.securities.size() + response.currencypairs.size();
     log.info("Responding with {} securities and {} currencypairs to {} (mode: {})", response.securities.size(),
         response.currencypairs.size(),
-        context.getRemoteGTNet() != null ? context.getRemoteGTNet().getDomainRemoteName() : "unknown", acceptMode);
+        context.getRemoteGNet() != null ? context.getRemoteGNet().getDomainRemoteName() : "unknown", acceptMode);
 
     // Log exchange statistics as supplier
-    if (context.getRemoteGTNet() != null) {
-      gtNetExchangeLogService.logAsSupplier(context.getRemoteGTNet(), GTNetExchangeKindType.LAST_PRICE,
-          totalInstruments, responseCount, responseCount);
+    if (context.getRemoteGNet() != null) {
+      gtNetExchangeLogService.logAsSupplier(context.getRemoteGNet(), GTNetExchangeKindType.LAST_PRICE, totalInstruments,
+          responseCount, responseCount);
     }
 
     // Store response message
-    GTNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_LASTPRICE_EXCHANGE_RESPONSE_S,
+    GNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_LASTPRICE_EXCHANGE_RESPONSE_S,
         null, null, storedRequest);
 
     // Create response envelope with payload
@@ -171,9 +171,9 @@ public class LastpriceExchangeHandler extends AbstractGTNetMessageHandler {
   /**
    * Creates an empty response when no instruments were requested.
    */
-  private HandlerResult<GTNetMessage, MessageEnvelope> createEmptyResponse(GTNetMessageContext context,
-      GTNetMessage storedRequest) {
-    GTNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_LASTPRICE_EXCHANGE_RESPONSE_S,
+  private HandlerResult<GNetMessage, MessageEnvelope> createEmptyResponse(GNetMessageContext context,
+      GNetMessage storedRequest) {
+    GNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_LASTPRICE_EXCHANGE_RESPONSE_S,
         null, null, storedRequest);
     MessageEnvelope envelope = createResponseEnvelopeWithPayload(context, responseMsg, new LastpriceExchangeMsg());
     return new HandlerResult.ImmediateResponse<>(envelope);
@@ -187,11 +187,11 @@ public class LastpriceExchangeHandler extends AbstractGTNetMessageHandler {
    * @param storedRequest the persisted request this response refers to
    * @return an immediate response carrying the limit-exceeded code
    */
-  private HandlerResult<GTNetMessage, MessageEnvelope> handleViolationBlocked(GTNetMessageContext context,
-      GTNetMessage storedRequest) {
+  private HandlerResult<GNetMessage, MessageEnvelope> handleViolationBlocked(GNetMessageContext context,
+      GNetMessage storedRequest) {
     log.warn("Refusing lastprice request from {}: request violation budget exhausted",
-        context.getRemoteGTNet() != null ? context.getRemoteGTNet().getDomainRemoteName() : "unknown");
-    GTNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_LASTPRICE_MAX_LIMIT_EXCEEDED_S,
+        context.getRemoteGNet() != null ? context.getRemoteGNet().getDomainRemoteName() : "unknown");
+    GNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_LASTPRICE_MAX_LIMIT_EXCEEDED_S,
         "Requests are refused because too many max_limit violations were recorded", null, storedRequest);
     return new HandlerResult.ImmediateResponse<>(createResponseEnvelope(context, responseMsg));
   }
@@ -200,22 +200,22 @@ public class LastpriceExchangeHandler extends AbstractGTNetMessageHandler {
    * Handles requests that exceed the configured max_limit. Increments the violation counter for the remote domain and
    * returns an error response.
    */
-  private HandlerResult<GTNetMessage, MessageEnvelope> handleMaxLimitExceeded(GTNetMessageContext context,
-      GTNetMessage storedRequest, int requestedCount, short maxLimit) {
+  private HandlerResult<GNetMessage, MessageEnvelope> handleMaxLimitExceeded(GNetMessageContext context,
+      GNetMessage storedRequest, int requestedCount, short maxLimit) {
     log.warn("Request from {} exceeded max_limit: {} instruments requested, limit is {}",
-        context.getRemoteGTNet() != null ? context.getRemoteGTNet().getDomainRemoteName() : "unknown", requestedCount,
+        context.getRemoteGNet() != null ? context.getRemoteGNet().getDomainRemoteName() : "unknown", requestedCount,
         maxLimit);
 
     // Increment violation counter for the remote domain
-    if (context.getRemoteGTNet() != null && context.getRemoteGTNet().getGtNetConfig() != null) {
-      context.getRemoteGTNet().getGtNetConfig().incrementRequestViolationCount();
-      saveGTNetConfig(context.getRemoteGTNet().getGtNetConfig());
+    if (context.getRemoteGNet() != null && context.getRemoteGNet().getGnetConfig() != null) {
+      context.getRemoteGNet().getGnetConfig().incrementRequestViolationCount();
+      saveGNetConfig(context.getRemoteGNet().getGnetConfig());
     }
 
     // Store violation response message
     String message = String.format("Request exceeded max_limit: %d instruments requested, limit is %d", requestedCount,
         maxLimit);
-    GTNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_LASTPRICE_MAX_LIMIT_EXCEEDED_S,
+    GNetMessage responseMsg = storeResponseMessage(context, GTNetMessageCodeType.GT_NET_LASTPRICE_MAX_LIMIT_EXCEEDED_S,
         message, null, storedRequest);
 
     MessageEnvelope envelope = createResponseEnvelope(context, responseMsg);

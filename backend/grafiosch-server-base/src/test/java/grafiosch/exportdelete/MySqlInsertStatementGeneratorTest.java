@@ -25,8 +25,8 @@ import org.mockito.quality.Strictness;
  * <p>
  * MariaDB reports such a column as {@link Types#BOOLEAN} and its driver hands {@code getObject} a
  * {@code java.lang.Boolean}, so 1 and 2 both arrive as {@code true} and the generated INSERT wrote the literal
- * {@code true} for both. On {@code gt_net_entity} that made two rows of the same peer collide on
- * {@code UQ_gt_net_entity_kind}; on {@code historyquote.create_type} it silently rewrote the origin of every quote.
+ * {@code true} for both. On {@code g_net_entity} that made two rows of the same peer collide on
+ * {@code UQ_g_net_entity_kind}; on {@code historyquote.create_type} it silently rewrote the origin of every quote.
  * </p>
  */
 @ExtendWith(MockitoExtension.class)
@@ -34,8 +34,8 @@ import org.mockito.quality.Strictness;
 @DisplayName("Export of tinyint(1) columns holding enum ordinals")
 class MySqlInsertStatementGeneratorTest {
 
-  private static final String TABLE = "gt_net_entity";
-  private static final String[] COLUMNS = { "id_gt_net_entity", "id_gt_net", "entity_kind" };
+  private static final String TABLE = "g_net_entity";
+  private static final String[] COLUMNS = { "id_g_net_entity", "id_g_net", "entity_kind" };
 
   @Mock
   private ResultSet resultSet;
@@ -46,7 +46,7 @@ class MySqlInsertStatementGeneratorTest {
   @Test
   @DisplayName("Reads entity_kind 2 as the number 2, not as true")
   void readsEnumOrdinalAsNumber() throws SQLException {
-    givenGtNetEntityMetaData();
+    givenGNetEntityMetaData();
     when(resultSet.getObject(1)).thenReturn(17);
     when(resultSet.getObject(2)).thenReturn(9);
     when(resultSet.getInt(3)).thenReturn(2);
@@ -60,7 +60,7 @@ class MySqlInsertStatementGeneratorTest {
   @Test
   @DisplayName("A NULL in a tinyint(1) column stays NULL")
   void keepsNullOfBooleanColumn() throws SQLException {
-    givenGtNetEntityMetaData();
+    givenGNetEntityMetaData();
     when(resultSet.getObject(1)).thenReturn(17);
     when(resultSet.getObject(2)).thenReturn(9);
     when(resultSet.getInt(3)).thenReturn(0);
@@ -74,7 +74,7 @@ class MySqlInsertStatementGeneratorTest {
   @Test
   @DisplayName("The three exchange kinds of one peer produce three distinct INSERT values")
   void writesDistinctEntityKindsPerPeer() throws SQLException {
-    givenGtNetEntityMetaData();
+    givenGNetEntityMetaData();
     List<Map<String, Object>> rows = List.of(rowOf(15, 9, 0), rowOf(16, 9, 1), rowOf(17, 9, 2));
 
     String sql = MySqlInsertStatementGenerator.createInsertStatements(TABLE, metaData, rows).toString();
@@ -83,12 +83,12 @@ class MySqlInsertStatementGeneratorTest {
     assertThat(sql).doesNotContain("true").doesNotContain("false");
   }
 
-  private Map<String, Object> rowOf(int idGtNetEntity, int idGtNet, int entityKind) {
-    return Map.of(COLUMNS[0], idGtNetEntity, COLUMNS[1], idGtNet, COLUMNS[2], entityKind);
+  private Map<String, Object> rowOf(int idGNetEntity, int idGNet, int entityKind) {
+    return Map.of(COLUMNS[0], idGNetEntity, COLUMNS[1], idGNet, COLUMNS[2], entityKind);
   }
 
   /** {@code entity_kind} is the {@code tinyint(1)} the driver reports as {@link Types#BOOLEAN}. */
-  private void givenGtNetEntityMetaData() throws SQLException {
+  private void givenGNetEntityMetaData() throws SQLException {
     when(metaData.getColumnCount()).thenReturn(COLUMNS.length);
     for (int index = 1; index <= COLUMNS.length; index++) {
       when(metaData.getColumnName(index)).thenReturn(COLUMNS[index - 1]);

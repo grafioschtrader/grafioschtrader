@@ -60,6 +60,15 @@ export class GtAfterLoginHandler extends AfterLoginHandler {
       String(!!configurationWithLogin.tenantDisposalCostEstimate)
     );
 
+    sessionStorage.setItem(
+      GlobalGTSessionNames.GT_NET_HAS_HISTORICAL_PEER,
+      JSON.stringify(configurationWithLogin.gtNetHasHistoricalExchangePeer)
+    );
+    sessionStorage.setItem(
+      GlobalGTSessionNames.GT_NET_HAS_LASTPRICE_PEER,
+      JSON.stringify(configurationWithLogin.gtNetHasLastpriceExchangePeer)
+    );
+
     BaseSettings.resetInterFractionLimit(AppSettings, GlobalSessionNames.STANDARD_CURRENCY_PRECISIONS_AND_LIMITS);
   }
 }

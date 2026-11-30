@@ -8,19 +8,19 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import grafiosch.entities.GTNetSupplierDetail;
+import grafiosch.entities.GNetSupplierDetail;
 
 /**
- * Filters instruments based on GTNetSupplierDetail configuration.
+ * Filters instruments based on GNetSupplierDetail configuration.
  *
  * This class provides instrument filtering for GTNet exchange services, implementing the following rules:
  * <ul>
  * <li>AC_PUSH_OPEN suppliers: receive ALL instruments (no filtering needed)</li>
- * <li>AC_OPEN suppliers: receive ONLY instruments with matching GTNetSupplierDetail entries</li>
+ * <li>AC_OPEN suppliers: receive ONLY instruments with matching GNetSupplierDetail entries</li>
  * </ul>
  *
- * The filter is built once from a list of GTNetSupplierDetail entries and then used for O(1) lookups during the
- * exchange process, avoiding repeated database queries.
+ * The filter is built once from a list of GNetSupplierDetail entries and then used for O(1) lookups during the exchange
+ * process, avoiding repeated database queries.
  *
  * <p>
  * For the historical price exchange the filter optionally carries the OHL quality percentage each supplier reported per
@@ -39,29 +39,29 @@ public class SupplierInstrumentFilter {
   private final Map<Integer, Map<Integer, Double>> supplierToOhl;
 
   /**
-   * Creates a new filter from a list of GTNetSupplierDetail entries, without OHL quality data.
+   * Creates a new filter from a list of GNetSupplierDetail entries, without OHL quality data.
    *
    * @param details the list of supplier details to build the filter from
    */
-  public SupplierInstrumentFilter(List<GTNetSupplierDetail> details) {
+  public SupplierInstrumentFilter(List<GNetSupplierDetail> details) {
     this(details, null);
   }
 
   /**
-   * Creates a new filter from a list of GTNetSupplierDetail entries including the reported OHL quality per instrument.
+   * Creates a new filter from a list of GNetSupplierDetail entries including the reported OHL quality per instrument.
    *
    * @param details the list of supplier details to build the filter from
-   * @param ohlRows rows of [idGtNet, idEntity, ohlPercentage] as returned by
+   * @param ohlRows rows of [idGNet, idEntity, ohlPercentage] as returned by
    *                GTNetSupplierDetailHistJpaRepository.findOhlPercentagesByEntityKindAndInstrumentIds, or null when
    *                OHL preference is not wanted
    */
-  public SupplierInstrumentFilter(List<GTNetSupplierDetail> details, List<Object[]> ohlRows) {
+  public SupplierInstrumentFilter(List<GNetSupplierDetail> details, List<Object[]> ohlRows) {
     this.supplierToInstruments = new HashMap<>();
     this.supplierToOhl = new HashMap<>();
 
     if (details != null) {
-      for (GTNetSupplierDetail detail : details) {
-        Integer supplierId = detail.getIdGtNet();
+      for (GNetSupplierDetail detail : details) {
+        Integer supplierId = detail.getIdGNet();
         Integer instrumentId = detail.getIdEntity();
 
         if (supplierId != null && instrumentId != null) {
@@ -87,7 +87,7 @@ public class SupplierInstrumentFilter {
    * Returns the set of instrument IDs that should be sent to the given supplier.
    *
    * For AC_PUSH_OPEN suppliers (isPushOpen=true), returns all requested instruments. For AC_OPEN suppliers
-   * (isPushOpen=false), returns only instruments with matching GTNetSupplierDetail entries.
+   * (isPushOpen=false), returns only instruments with matching GNetSupplierDetail entries.
    *
    * @param supplierId             the ID of the supplier
    * @param requestedInstrumentIds the set of instrument IDs being requested
@@ -104,7 +104,7 @@ public class SupplierInstrumentFilter {
     // AC_OPEN: filter to only supported instruments
     Set<Integer> supported = supplierToInstruments.get(supplierId);
     if (supported == null || supported.isEmpty()) {
-      // No GTNetSupplierDetail entries for this supplier - skip it entirely
+      // No GNetSupplierDetail entries for this supplier - skip it entirely
       return Collections.emptySet();
     }
 
@@ -115,7 +115,7 @@ public class SupplierInstrumentFilter {
    * Checks if a supplier has any known instrument support.
    *
    * @param supplierId the ID of the supplier
-   * @return true if the supplier has at least one GTNetSupplierDetail entry
+   * @return true if the supplier has at least one GNetSupplierDetail entry
    */
   public boolean hasSupplierDetails(Integer supplierId) {
     Set<Integer> supported = supplierToInstruments.get(supplierId);

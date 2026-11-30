@@ -12,10 +12,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import grafiosch.BaseConstants;
-import grafiosch.entities.GTNet;
+import grafiosch.entities.GNet;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.exceptions.TaskBackgroundException;
-import grafiosch.repository.GTNetJpaRepository;
+import grafiosch.repository.GNetJpaRepository;
 import grafiosch.repository.GlobalparametersJpaRepository;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.task.ITask;
@@ -32,7 +32,7 @@ import grafioschtrader.service.GlobalparametersService;
  * <ul>
  * <li><b>Incremental mode</b> (idEntity = null): Only syncs changes since last sync timestamp. Used after data exchange
  * acceptance.</li>
- * <li><b>Full recreation mode</b> (idEntity = 1): Ignores timestamps and recreates all GTNetSupplierDetail entries for
+ * <li><b>Full recreation mode</b> (idEntity = 1): Ignores timestamps and recreates all GNetSupplierDetail entries for
  * each peer. Used for daily scheduled sync and frontend-triggered sync.</li>
  * </ul>
  *
@@ -69,7 +69,7 @@ public class GTNetExchangeSyncTask implements ITask {
   private GlobalparametersService globalparametersService;
 
   @Autowired
-  private GTNetJpaRepository gtNetJpaRepository;
+  private GNetJpaRepository gnetJpaRepository;
 
   @Autowired
   private GTNetExchangeSyncService exchangeSyncService;
@@ -88,7 +88,7 @@ public class GTNetExchangeSyncTask implements ITask {
    */
   @Scheduled(cron = "${gt.gtnet.exchange.sync.cron}", zone = BaseConstants.TIME_ZONE)
   public void scheduledGTNetExchangeSync() {
-    if (!globalparametersJpaRepository.isGTNetOperational()) {
+    if (!globalparametersJpaRepository.isGNetOperational()) {
       log.debug("GTNet is disabled or has no own entry configured, skipping exchange sync");
       return;
     }
@@ -99,7 +99,7 @@ public class GTNetExchangeSyncTask implements ITask {
 
   @Override
   public void doWork(TaskDataChange taskDataChange) throws TaskBackgroundException {
-    if (!globalparametersJpaRepository.isGTNetOperational()) {
+    if (!globalparametersJpaRepository.isGNetOperational()) {
       log.debug("GTNet is disabled or has no own entry configured, skipping exchange sync");
       return;
     }
@@ -111,9 +111,9 @@ public class GTNetExchangeSyncTask implements ITask {
     log.info("Starting GTNet exchange sync (fullRecreation={}, last sync: {})", fullRecreation, lastSyncTimestamp);
 
     // Get all accessible AC_OPEN suppliers, excluding own entry to prevent self-communication
-    Integer myEntryId = globalparametersJpaRepository.getGTNetMyEntryID();
-    List<GTNet> allSuppliers = gtNetJpaRepository.findAll().stream()
-        .filter(peer -> myEntryId == null || !peer.getIdGtNet().equals(myEntryId)).collect(Collectors.toList());
+    Integer myEntryId = globalparametersJpaRepository.getGNetMyEntryID();
+    List<GNet> allSuppliers = gnetJpaRepository.findAll().stream()
+        .filter(peer -> myEntryId == null || !peer.getIdGNet().equals(myEntryId)).collect(Collectors.toList());
 
     if (allSuppliers.isEmpty()) {
       log.info("No accessible peers configured for exchange sync");
@@ -126,7 +126,7 @@ public class GTNetExchangeSyncTask implements ITask {
     int successCount = 0;
     int failCount = 0;
 
-    for (GTNet peer : allSuppliers) {
+    for (GNet peer : allSuppliers) {
       try {
         boolean success = exchangeSyncService.syncWithPeer(peer, lastSyncTimestamp, fullRecreation);
         if (success) {

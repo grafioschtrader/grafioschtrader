@@ -1,0 +1,34 @@
+[
+  {
+    "idGtNet": 21,
+    "domainRemoteName": "https://peer-b.example.org:8080",
+    "timeZone": "UTC",
+    "spreadCapability": true,
+    "dailyRequestLimit": 250,
+    "serverBusy": false,
+    "serverOnline": "SOS_ONLINE",
+    "allowServerCreation": false,
+    "gtNetEntities": [
+      {
+        "entityKind": 0,
+        "acceptRequest": "AC_OPEN",
+        "serverState": "SS_OPEN",
+        "maxLimit": 200,
+        "accepting": true
+      }
+    ],
+    "lastModifiedTime": "2026-06-14T09:15:30"
+  },
+  {
+    "idGtNet": 22,
+    "domainRemoteName": "https://peer-c.example.org:8443",
+    "timeZone": "America/New_York",
+    "spreadCapability": true,
+    "dailyRequestLimit": null,
+    "serverBusy": true,
+    "serverOnline": "SOS_OFFLINE",
+    "allowServerCreation": true,
+    "gtNetEntities": [],
+    "lastModifiedTime": "2026-06-10T18:45:00"
+  }
+]

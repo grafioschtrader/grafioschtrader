@@ -7,7 +7,7 @@ import { authHeaders, GTNET_RX, openCrudMenu, openGTNetSetup, readGTNet, acceptC
  * Teardown of the GTNet specs `040`–`065`: removes the peers and the auto-answer rules they created, and leaves
  * the own entry in place.
  *
- * The asymmetry is deliberate and comes from `GTNetJpaRepositoryImpl.deleteGTNet`, which refuses exactly two
+ * The asymmetry is deliberate and comes from `GNetJpaRepositoryImpl.deleteGNet`, which refuses exactly two
  * cases: the row named by `g.gnet.my.entry.id`, and any row with an intact handshake that still carries an
  * unanswered request-response message. So a per-spec reset can remove peers but never the identity — the only reset that also clears
  * `g.gnet.my.entry.id` is recreating the database, which is a per-suite operation. Keeping the own entry is
@@ -26,8 +26,8 @@ test.describe.serial('GTNet teardown', () => {
     await libHelpers.loginAsFixtureUser(page, 'admin');
 
     const before = await readGTNet(page);
-    expect(before.gtNetMyEntryId, 'own entry — 040 has to run first').not.toBeNull();
-    const remotes = before.gtNetList.filter((gtNet) => gtNet.idGtNet !== before.gtNetMyEntryId);
+    expect(before.gnetMyEntryId, 'own entry — 040 has to run first').not.toBeNull();
+    const remotes = before.gnetList.filter((gtNet) => gtNet.idGNet !== before.gnetMyEntryId);
 
     if (remotes.length > 0) {
       const container = await openGTNetSetup(page);
@@ -37,7 +37,7 @@ test.describe.serial('GTNet teardown', () => {
 
       const deletePromise = page.waitForResponse(
         (response) =>
-          response.url().endsWith(`/api/gtnet/${remotes[0].idGtNet}`) && response.request().method() === 'DELETE'
+          response.url().endsWith(`/api/gtnet/${remotes[0].idGNet}`) && response.request().method() === 'DELETE'
       );
       await menu.getByRole('menuitem', { name: GTNET_RX.deleteRecord }).first().click();
       await acceptConfirmDialog(page);
@@ -47,13 +47,13 @@ test.describe.serial('GTNet teardown', () => {
 
     const headers = await authHeaders(page);
     for (const remote of remotes.slice(1)) {
-      const response = await page.request.delete(`/api/gtnet/${remote.idGtNet}`, { headers });
+      const response = await page.request.delete(`/api/gtnet/${remote.idGNet}`, { headers });
       expect(response.ok(), `deleting peer ${remote.domainRemoteName}`).toBeTruthy();
     }
 
     const after = await readGTNet(page);
-    expect(after.gtNetList.map((gtNet) => gtNet.idGtNet)).toEqual([before.gtNetMyEntryId]);
-    expect(after.gtNetMyEntryId, 'the own entry survives every per-spec reset').toBe(before.gtNetMyEntryId);
+    expect(after.gnetList.map((gtNet) => gtNet.idGNet)).toEqual([before.gnetMyEntryId]);
+    expect(after.gnetMyEntryId, 'the own entry survives every per-spec reset').toBe(before.gnetMyEntryId);
   });
 
   test('deletes the auto-answer rules', async ({ page }) => {
@@ -62,11 +62,11 @@ test.describe.serial('GTNet teardown', () => {
 
     const listResponse = await page.request.get('/api/gtnetmessageanswer', { headers });
     expect(listResponse.ok(), `loading auto-answer rules: ${await listResponse.text()}`).toBeTruthy();
-    const answers = (await listResponse.json()) as { idGtNetMessageAnswer: number }[];
+    const answers = (await listResponse.json()) as { idGNetMessageAnswer: number }[];
 
     for (const answer of answers) {
-      const response = await page.request.delete(`/api/gtnetmessageanswer/${answer.idGtNetMessageAnswer}`, { headers });
-      expect(response.ok(), `deleting auto-answer rule ${answer.idGtNetMessageAnswer}`).toBeTruthy();
+      const response = await page.request.delete(`/api/gtnetmessageanswer/${answer.idGNetMessageAnswer}`, { headers });
+      expect(response.ok(), `deleting auto-answer rule ${answer.idGNetMessageAnswer}`).toBeTruthy();
     }
 
     const remaining = await page.request.get('/api/gtnetmessageanswer', { headers });

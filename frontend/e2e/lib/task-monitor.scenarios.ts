@@ -29,13 +29,13 @@ const CONSTRAINTS = {
   },
   taskTypeConfig: {
     TOKEN_USER_REGISTRATION_PURGE: ['', 'User'],
-    GTNET_SERVER_STATUS_CHECK: ['GTNet'],
+    GTNET_SERVER_STATUS_CHECK: ['GNet'],
     PURGE_EXPIRED_ACCESS_TOKEN: [],
-    GTNET_EXCHANGE_LOG_AGGREGATION: ['GTNet']
+    GTNET_EXCHANGE_LOG_AGGREGATION: ['GNet']
   },
   entityIdOptions: {
-    GTNET_SERVER_STATUS_CHECK: { GTNet: [{ key: '101', value: 'Main test peer' }] },
-    GTNET_EXCHANGE_LOG_AGGREGATION: { GTNet: [{ key: '202', value: 'Secondary test peer' }] }
+    GTNET_SERVER_STATUS_CHECK: { GNet: [{ key: '101', value: 'Main test peer' }] },
+    GTNET_EXCHANGE_LOG_AGGREGATION: { GNet: [{ key: '202', value: 'Secondary test peer' }] }
   },
   canBeInterruptedList: ['GTNET_EXCHANGE_LOG_AGGREGATION']
 };
@@ -340,7 +340,7 @@ export function taskMonitorScenarios(
         await selectTask(page, dialog, 20);
         await expect(save).toBeDisabled();
         await expect(dialog.locator('#idEntityNum')).toBeHidden();
-        await dialog.locator('select#entity').selectOption('GTNet');
+        await dialog.locator('select#entity').selectOption('GNet');
         await expect(dialog.locator('select#idEntity option[value="101"]')).toHaveText('Main test peer');
         await dialog.locator('select#idEntity').selectOption('101');
         await expect(save).toBeEnabled();
@@ -349,7 +349,7 @@ export function taskMonitorScenarios(
       await page.getByRole('tab', { name: SECOND }).click();
       let dialog = await create(page, table);
       await selectTask(page, dialog, 22);
-      await dialog.locator('select#entity').selectOption('GTNet');
+      await dialog.locator('select#entity').selectOption('GNet');
       await expect(dialog.locator('select#idEntity option[value="202"]')).toHaveText('Secondary test peer');
       await expect(dialog.locator('select#idEntity option[value="101"]')).toHaveCount(0);
       await selectTask(page, dialog, 16);
@@ -370,14 +370,14 @@ export function taskMonitorScenarios(
       await expect(row(table, 91001)).toHaveCount(1);
       let dialog = await create(page, table);
       await selectTask(page, dialog, 20);
-      await dialog.locator('select#entity').selectOption('GTNet');
+      await dialog.locator('select#entity').selectOption('GNet');
       await dialog.locator('select#idEntity').selectOption('101');
       await dialog.locator('button[type="submit"]').click();
       await expect(dialog).toHaveCount(0);
       await expect(row(table, 93000)).toHaveCount(1);
       expect(jobs.state.writes[0]).toMatchObject({
         method: 'POST',
-        body: { idTask: 'GTNET_SERVER_STATUS_CHECK', entity: 'GTNet', idEntity: 101 }
+        body: { idTask: 'GTNET_SERVER_STATUS_CHECK', entity: 'GNet', idEntity: 101 }
       });
       dialog = await create(page, table, row(table, 93000), COPY);
       await expect(dialog.locator('select#idEntity')).toHaveValue('101');

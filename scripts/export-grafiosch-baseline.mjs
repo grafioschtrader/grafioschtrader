@@ -29,7 +29,7 @@
  *      dump of point 2; without them the portable host has no limit at all, because a key with no
  *      row resolves as unlimited.
  *   4. An UPDATE that nulls `g.gnet.my.entry.id`, the one instance-specific value left after the
- *      filter: `gt_net` is dumped structure-only, so the dumping machine's own GTNet entry id would
+ *      filter: `g_net` is dumped structure-only, so the dumping machine's own GTNet entry id would
  *      dangle and every GTNet background task would warn on each boot.
  *
  * Tables that have a grafiosch-base entity but no table in the master database (today
@@ -211,7 +211,7 @@ function collectEntityClassNames(entityDir) {
  *     ({@code TenantBase.TABNAME = "tenant"}) and the join table {@code User.TABNAME_USER_ROLE}.</li>
  * <li>the {@code name} attribute of {@code @Table} / {@code @SecondaryTable} / {@code @CollectionTable}
  *     / {@code @JoinTable}, resolved through those constants — this is what catches collection tables
- *     named by a differently spelled constant ({@code GTNetMessage.GT_NET_MESSAGE_PARAM},
+ *     named by a differently spelled constant ({@code GNetMessage.GT_NET_MESSAGE_PARAM},
  *     {@code MultilanguageString.MULTILINGUESTRINGS}) and plain literals
  *     ({@code @Table(name = "verificationtoken")}).</li>
  * <li>the derived name of an {@code @Entity} class that declares no {@code @Table}
@@ -431,9 +431,9 @@ function main() {
   // 4. Neutralize the one instance-specific value that survives the filter.
   const neutralize = Buffer.from([
     '',
-    `-- ${GNET_MY_ENTRY_ID} points at the dumping machine's own GTNet entry, but gt_net is dumped`,
+    `-- ${GNET_MY_ENTRY_ID} points at the dumping machine's own GTNet entry, but g_net is dumped`,
     '-- structure-only. NULL - not a deleted row - is the fresh-install state: the key stays visible in',
-    '-- the global settings UI and isGTNetOperational() keeps every GTNet task from running.',
+    '-- the global settings UI and isGNetOperational() keeps every GTNet task from running.',
     `UPDATE globalparameters SET property_int = NULL WHERE property_name = '${GNET_MY_ENTRY_ID}';`,
     '',
   ].join('\n'), 'utf8');

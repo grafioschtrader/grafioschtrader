@@ -142,19 +142,11 @@ export class LoginService extends BaseAuthService<User> {
     sessionStorage.setItem(GlobalSessionNames.USE_FEATURES, JSON.stringify(configurationWithLogin.useFeatures));
     sessionStorage.setItem(
       GlobalSessionNames.GT_NET_LOG_ENABLED,
-      JSON.stringify(configurationWithLogin.gtNetLogEnabled)
+      JSON.stringify(configurationWithLogin.gnetLogEnabled)
     );
     sessionStorage.setItem(
       GlobalSessionNames.USER_NICKNAME_VISIBLE,
       JSON.stringify(configurationWithLogin.userNicknameVisible)
-    );
-    sessionStorage.setItem(
-      GlobalSessionNames.GT_NET_HAS_HISTORICAL_PEER,
-      JSON.stringify(configurationWithLogin.gtNetHasHistoricalExchangePeer)
-    );
-    sessionStorage.setItem(
-      GlobalSessionNames.GT_NET_HAS_LASTPRICE_PEER,
-      JSON.stringify(configurationWithLogin.gtNetHasLastpriceExchangePeer)
     );
     sessionStorage.setItem(
       GlobalSessionNames.STANDARD_CURRENCY_PRECISIONS_AND_LIMITS,

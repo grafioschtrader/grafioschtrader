@@ -84,6 +84,10 @@ class AlgoReplayState {
    * AlgoTop the daily strategy evaluation has nothing to decide on and is skipped.
    */
   boolean meanReversionConfigured = true;
+  boolean exposureConfigured;
+  final List<AlgoExposureSignalService.SeriesState> exposure = new ArrayList<>();
+  final Map<Integer, LocalDate> exposureFills = new HashMap<>();
+  ExposureScales exposureScales = ExposureScales.NONE;
   /**
    * The environment held no position on its opening date, so its instruments have to be bought before the rebalancing
    * has anything to compare. Read from the opening valuation rather than from the initialization mode, because a copy

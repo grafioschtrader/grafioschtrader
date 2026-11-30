@@ -568,7 +568,7 @@ docker compose exec -T mariadb mariadb -uroot -p"$DB_ROOT_PASSWORD" \
 **The export carries the whole `globalparameters` table**, including values that
 described the *source* instance. Most of them are harmless, but
 `g.gnet.my.entry.id` is not: it names the source instance's own GTNet entry,
-while the `gt_net` tables are not exported at all, so after the import it points
+while the `g_net` tables are not exported at all, so after the import it points
 at a row that does not exist. GTNet then reports itself as configured and every
 access to the own entry fails with `My GTNet entry not found with ID: …`. `NULL`
 is the fresh-install state — GTNet simply waits until an own entry is created —
@@ -836,7 +836,7 @@ services:
 
   ```bash
   docker compose exec -T mariadb mariadb -uroot -p"$DB_ROOT_PASSWORD" "$DB_NAME" \
-    -e "SELECT id_gt_net, domain_remote_name FROM gt_net"
+    -e "SELECT id_g_net, domain_remote_name FROM g_net"
   ```
 
   Two things follow from this that are easy to run into. The address of an entry

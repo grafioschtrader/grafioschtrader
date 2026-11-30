@@ -7,9 +7,9 @@
 -- others were deleted once nv.bat regenerated V1/V2 from a fully migrated development database, and this
 -- one stays because a full globalparameters dump keeps producing these rows.
 
--- gt_net is dumped structure-only, so 'g.gnet.my.entry.id' points at a GTNet entry that does not exist
--- here and GTNetServerStatusCheckTask / GTNetFutureMessageDeliveryTask warn on every boot. With NULL,
--- getGTNetMyEntryID() returns null and no GTNet task is queued or executed until an own entry is
+-- g_net is dumped structure-only, so 'g.gnet.my.entry.id' points at a GTNet entry that does not exist
+-- here and GNetServerStatusCheckTask / GNetFutureMessageDeliveryTask warn on every boot. With NULL,
+-- getGNetMyEntryID() returns null and no GTNet task is queued or executed until an own entry is
 -- created through the GTNet setup UI. nv.bat writes the same statement into V2__testdata.sql, so this
 -- one is a no-op on a freshly generated dump and repairs databases bootstrapped from an older V2.
 UPDATE globalparameters SET property_int = NULL WHERE property_name = 'g.gnet.my.entry.id';

@@ -13,24 +13,23 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetConfig;
-import grafiosch.gtnet.GTNetRequestBudgetService;
-import grafiosch.gtnet.GTNetResponseResult;
-import grafiosch.gtnet.GTNetResponseValidator;
-import grafiosch.gtnet.GTNetTimeoutHelper;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
-import grafiosch.m2m.GTNetMessageHelper;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetConfig;
+import grafiosch.gnet.GNetRequestBudgetService;
+import grafiosch.gnet.GNetResponseResult;
+import grafiosch.gnet.GNetResponseValidator;
+import grafiosch.gnet.GNetTimeoutHelper;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
+import grafiosch.m2m.GNetMessageHelper;
 import grafiosch.m2m.client.BaseDataClient;
 import grafiosch.m2m.client.BaseDataClient.SendResult;
-import grafiosch.repository.GTNetJpaRepository;
+import grafiosch.repository.GNetJpaRepository;
 import grafiosch.repository.GlobalparametersJpaRepository;
 import grafioschtrader.connector.ConnectorHelper;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
-import grafioschtrader.instrument.SpinOffProviderAdjustment;
 import grafioschtrader.gtnet.m2m.model.HistoryquoteRecordDTO;
 import grafioschtrader.gtnet.m2m.model.InstrumentHistoryquoteDTO;
 import grafioschtrader.gtnet.model.msg.HistoryquoteCoverageQueryMsg;
@@ -38,6 +37,7 @@ import grafioschtrader.gtnet.model.msg.HistoryquoteCoverageQueryMsg.InstrumentId
 import grafioschtrader.gtnet.model.msg.HistoryquoteCoverageResponseMsg;
 import grafioschtrader.gtnet.model.msg.HistoryquoteCoverageResponseMsg.InstrumentCoverageDTO;
 import grafioschtrader.gtnet.model.msg.HistoryquoteExchangeMsg;
+import grafioschtrader.instrument.SpinOffProviderAdjustment;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
 import tools.jackson.databind.ObjectMapper;
 
@@ -60,10 +60,10 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
   private static final Logger log = LoggerFactory.getLogger(GTNetHistoricalImportService.class);
 
   @Autowired
-  private GTNetJpaRepository gtNetJpaRepository;
+  private GNetJpaRepository gnetJpaRepository;
 
   @Autowired
-  private GTNetResponseValidator responseValidator;
+  private GNetResponseValidator responseValidator;
 
   @Autowired
   private GlobalparametersJpaRepository globalparametersJpaRepository;
@@ -75,7 +75,7 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
   private BaseDataClient baseDataClient;
 
   @Autowired
-  private GTNetRequestBudgetService gtNetRequestBudgetService;
+  private GNetRequestBudgetService gnetRequestBudgetService;
 
   @Autowired
   private GlobalparametersService globalparametersService;
@@ -95,8 +95,8 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
    * @param securities list of securities to query coverage for
    * @return map of peer to coverage response, only containing peers that responded successfully
    */
-  public Map<GTNet, HistoryquoteCoverageResponseMsg> queryCoverageFromPeers(List<Security> securities) {
-    if (!globalparametersJpaRepository.isGTNetOperational() || securities == null || securities.isEmpty()) {
+  public Map<GNet, HistoryquoteCoverageResponseMsg> queryCoverageFromPeers(List<Security> securities) {
+    if (!globalparametersJpaRepository.isGNetOperational() || securities == null || securities.isEmpty()) {
       return Collections.emptyMap();
     }
 
@@ -112,16 +112,16 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
     HistoryquoteCoverageQueryMsg query = HistoryquoteCoverageQueryMsg.forQuery(securityIdentifiers, null);
 
     // Get eligible peers (PUSH_OPEN and OPEN)
-    List<GTNet> peers = getEligiblePeers();
+    List<GNet> peers = getEligiblePeers();
     if (peers.isEmpty()) {
       return Collections.emptyMap();
     }
 
     log.info("Querying {} GTNet peers for coverage of {} securities", peers.size(), securityIdentifiers.size());
 
-    Map<GTNet, HistoryquoteCoverageResponseMsg> results = new HashMap<>();
+    Map<GNet, HistoryquoteCoverageResponseMsg> results = new HashMap<>();
 
-    for (GTNet peer : peers) {
+    for (GNet peer : peers) {
       try {
         HistoryquoteCoverageResponseMsg response = queryCoverageFromPeer(peer, query);
         if (response != null && !response.isEmpty()) {
@@ -151,7 +151,7 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
    * @param currency       the currency to look up
    * @return the best peer selection, or null if no peer has coverage
    */
-  public PeerSelection selectBestPeer(Map<GTNet, HistoryquoteCoverageResponseMsg> coverageByPeer, String isin,
+  public PeerSelection selectBestPeer(Map<GNet, HistoryquoteCoverageResponseMsg> coverageByPeer, String isin,
       String currency) {
     if (coverageByPeer == null || coverageByPeer.isEmpty() || isin == null || currency == null) {
       return null;
@@ -161,8 +161,8 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
     PeerSelection best = null;
     long bestCoverageDays = 0;
 
-    for (Map.Entry<GTNet, HistoryquoteCoverageResponseMsg> entry : coverageByPeer.entrySet()) {
-      GTNet peer = entry.getKey();
+    for (Map.Entry<GNet, HistoryquoteCoverageResponseMsg> entry : coverageByPeer.entrySet()) {
+      GNet peer = entry.getKey();
       Map<String, InstrumentCoverageDTO> coverageMap = entry.getValue().buildCoverageMap();
       InstrumentCoverageDTO coverage = coverageMap.get(key);
 
@@ -192,12 +192,12 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
    * @param toDate   the end date (inclusive)
    * @return list of historyquotes, or empty list if fetch failed
    */
-  public List<Historyquote> fetchFromPeer(GTNet peer, Security security, LocalDate fromDate, LocalDate toDate) {
+  public List<Historyquote> fetchFromPeer(GNet peer, Security security, LocalDate fromDate, LocalDate toDate) {
     if (peer == null || security == null || security.getIsin() == null) {
       return Collections.emptyList();
     }
 
-    GTNetConfig config = peer.getGtNetConfig();
+    GNetConfig config = peer.getGnetConfig();
     if (config == null || !config.isAuthorizedRemoteEntry()) {
       log.debug("Skipping unauthorized peer: {}", peer.getDomainRemoteName());
       return Collections.emptyList();
@@ -209,8 +209,8 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
     HistoryquoteExchangeMsg request = HistoryquoteExchangeMsg.forRequest(List.of(requestDto), null);
 
     // Get local GTNet entry for source identification
-    Integer myGTNetId = GTNetMessageHelper.getGTNetMyEntryIDOrThrow(globalparametersJpaRepository);
-    GTNet myGTNet = gtNetJpaRepository.findById(myGTNetId)
+    Integer myGTNetId = GNetMessageHelper.getGNetMyEntryIDOrThrow(globalparametersJpaRepository);
+    GNet myGTNet = gnetJpaRepository.findById(myGTNetId)
         .orElseThrow(() -> new IllegalStateException("Local GTNet entry not found: " + myGTNetId));
 
     // Build envelope
@@ -221,19 +221,19 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
         security.getIsin(), security.getCurrency(), fromDate, toDate);
 
     // Send request
-    if (!gtNetRequestBudgetService.chargeOutgoing(peer, envelope.messageCode)) {
+    if (!gnetRequestBudgetService.chargeOutgoing(peer, envelope.messageCode)) {
       return Collections.emptyList();
     }
 
     SendResult result = baseDataClient.sendToMsgWithStatus(config.getTokenRemote(), peer.getDomainRemoteName(),
-        envelope, GTNetTimeoutHelper.resolveTimeout(peer, globalparametersJpaRepository));
+        envelope, GNetTimeoutHelper.resolveTimeout(peer, globalparametersJpaRepository));
 
     if (result.isFailed()) {
       log.warn("Failed to fetch historyquotes from {}: HTTP {}", peer.getDomainRemoteName(), result.httpStatusCode());
       return Collections.emptyList();
     }
 
-    GTNetResponseResult<HistoryquoteExchangeMsg> outcome = responseValidator.validate(result.response(),
+    GNetResponseResult<HistoryquoteExchangeMsg> outcome = responseValidator.validate(result.response(),
         Set.of(GTNetMessageCodeType.GT_NET_HISTORYQUOTE_EXCHANGE_RESPONSE_S.getValue()), HistoryquoteExchangeMsg.class,
         "Historical price import from " + peer.getDomainRemoteName());
     if (!outcome.isSuccess()) {
@@ -323,26 +323,26 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
   /**
    * Queries coverage metadata from a single peer.
    */
-  private HistoryquoteCoverageResponseMsg queryCoverageFromPeer(GTNet peer, HistoryquoteCoverageQueryMsg query) {
-    GTNetConfig config = peer.getGtNetConfig();
+  private HistoryquoteCoverageResponseMsg queryCoverageFromPeer(GNet peer, HistoryquoteCoverageQueryMsg query) {
+    GNetConfig config = peer.getGnetConfig();
     if (config == null || !config.isAuthorizedRemoteEntry()) {
       log.debug("Skipping unauthorized peer: {}", peer.getDomainRemoteName());
       return null;
     }
 
-    Integer myGTNetId = GTNetMessageHelper.getGTNetMyEntryIDOrThrow(globalparametersJpaRepository);
-    GTNet myGTNet = gtNetJpaRepository.findById(myGTNetId)
+    Integer myGTNetId = GNetMessageHelper.getGNetMyEntryIDOrThrow(globalparametersJpaRepository);
+    GNet myGTNet = gnetJpaRepository.findById(myGTNetId)
         .orElseThrow(() -> new IllegalStateException("Local GTNet entry not found: " + myGTNetId));
 
     MessageEnvelope envelope = MessageEnvelope.forExchange(myGTNet,
         GTNetMessageCodeType.GT_NET_HISTORYQUOTE_COVERAGE_SEL_C.getValue(), objectMapper.valueToTree(query));
 
-    if (!gtNetRequestBudgetService.chargeOutgoing(peer, envelope.messageCode)) {
+    if (!gnetRequestBudgetService.chargeOutgoing(peer, envelope.messageCode)) {
       return null;
     }
 
     SendResult result = baseDataClient.sendToMsgWithStatus(config.getTokenRemote(), peer.getDomainRemoteName(),
-        envelope, GTNetTimeoutHelper.resolveTimeout(peer, globalparametersJpaRepository));
+        envelope, GNetTimeoutHelper.resolveTimeout(peer, globalparametersJpaRepository));
 
     if (result.isFailed()) {
       log.debug("Coverage query to {} failed: HTTP {}", peer.getDomainRemoteName(), result.httpStatusCode());
@@ -369,19 +369,19 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
   /**
    * Gets all eligible peers for historical data queries (PUSH_OPEN and OPEN).
    */
-  private List<GTNet> getEligiblePeers() {
-    Integer myEntryId = globalparametersJpaRepository.getGTNetMyEntryID();
-    List<GTNet> peers = new ArrayList<>();
+  private List<GNet> getEligiblePeers() {
+    Integer myEntryId = globalparametersJpaRepository.getGNetMyEntryID();
+    List<GNet> peers = new ArrayList<>();
 
     // Add PUSH_OPEN suppliers
-    peers.addAll(gtNetJpaRepository.findHistoryquotePushOpenSuppliers());
+    peers.addAll(gnetJpaRepository.findHistoryquotePushOpenSuppliers());
 
     // Add OPEN suppliers
-    peers.addAll(gtNetJpaRepository.findHistoryquoteOpenSuppliers());
+    peers.addAll(gnetJpaRepository.findHistoryquoteOpenSuppliers());
 
     // Exclude own entry
     if (myEntryId != null) {
-      peers.removeIf(p -> p.getIdGtNet().equals(myEntryId));
+      peers.removeIf(p -> p.getIdGNet().equals(myEntryId));
     }
 
     return peers;
@@ -391,12 +391,12 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
    * Result of peer selection for historical data fetch.
    */
   public static class PeerSelection {
-    public final GTNet peer;
+    public final GNet peer;
     public final LocalDate minDate;
     public final LocalDate maxDate;
     public final long coverageDays;
 
-    public PeerSelection(GTNet peer, LocalDate minDate, LocalDate maxDate, long coverageDays) {
+    public PeerSelection(GNet peer, LocalDate minDate, LocalDate maxDate, long coverageDays) {
       this.peer = peer;
       this.minDate = minDate;
       this.maxDate = maxDate;

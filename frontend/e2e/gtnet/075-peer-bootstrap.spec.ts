@@ -20,8 +20,8 @@ test('bootstraps two independent peers and reconciles their reciprocal entries',
     await ensureOwnPeer(peerB, PEER_B_FRONTEND, PEER_B_OWN);
     await ensureRemotePeer(page, PEER_A_FRONTEND, PEER_B_OWN);
     await ensureRemotePeer(peerB, PEER_B_FRONTEND, PEER_A_OWN);
-    expect((await readGTNet(page)).gtNetList).toHaveLength(2);
-    expect((await readGTNet(peerB)).gtNetList).toHaveLength(2);
+    expect((await readGTNet(page)).gnetList).toHaveLength(2);
+    expect((await readGTNet(peerB)).gnetList).toHaveLength(2);
   } finally {
     await peerBContext.close();
   }

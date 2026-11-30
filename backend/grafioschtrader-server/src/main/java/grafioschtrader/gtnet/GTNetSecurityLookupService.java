@@ -11,17 +11,17 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetConfig;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetConfig;
 import grafiosch.entities.MultilanguageString;
-import grafiosch.gtnet.GTNetMessageCode;
-import grafiosch.gtnet.GTNetRequestBudgetService;
-import grafiosch.gtnet.GTNetTimeoutHelper;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
-import grafiosch.m2m.GTNetMessageHelper;
+import grafiosch.gnet.GNetMessageCode;
+import grafiosch.gnet.GNetRequestBudgetService;
+import grafiosch.gnet.GNetTimeoutHelper;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
+import grafiosch.m2m.GNetMessageHelper;
 import grafiosch.m2m.client.BaseDataClient;
 import grafiosch.m2m.client.BaseDataClient.SendResult;
-import grafiosch.repository.GTNetJpaRepository;
+import grafiosch.repository.GNetJpaRepository;
 import grafiosch.repository.GlobalparametersJpaRepository;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector;
@@ -57,13 +57,13 @@ public class GTNetSecurityLookupService {
   private static final Logger log = LoggerFactory.getLogger(GTNetSecurityLookupService.class);
 
   @Autowired
-  private GTNetJpaRepository gtNetJpaRepository;
+  private GNetJpaRepository gnetJpaRepository;
 
   @Autowired
   private BaseDataClient baseDataClient;
 
   @Autowired
-  private GTNetRequestBudgetService gtNetRequestBudgetService;
+  private GNetRequestBudgetService gnetRequestBudgetService;
 
   @Autowired
   private GlobalparametersJpaRepository globalparametersJpaRepository;
@@ -99,8 +99,8 @@ public class GTNetSecurityLookupService {
     }
 
     // Check if GTNet is enabled and set up with an own entry. Without the own entry the lookup below would
-    // fail in getGTNetMyEntryIDOrThrow and report a configuration error with a stack trace.
-    if (!globalparametersJpaRepository.isGTNetOperational()) {
+    // fail in getGNetMyEntryIDOrThrow and report a configuration error with a stack trace.
+    if (!globalparametersJpaRepository.isGNetOperational()) {
       SecurityGtnetLookupResponse response = new SecurityGtnetLookupResponse(results, 0, 0);
       response.addError("GTNet is not enabled or has no own entry configured");
       return response;
@@ -108,10 +108,10 @@ public class GTNetSecurityLookupService {
 
     // Get local GTNet entry for source identification
     Integer myGTNetId;
-    GTNet myGTNet;
+    GNet myGTNet;
     try {
-      myGTNetId = GTNetMessageHelper.getGTNetMyEntryIDOrThrow(globalparametersJpaRepository);
-      myGTNet = gtNetJpaRepository.findById(myGTNetId)
+      myGTNetId = GNetMessageHelper.getGNetMyEntryIDOrThrow(globalparametersJpaRepository);
+      myGTNet = gnetJpaRepository.findById(myGTNetId)
           .orElseThrow(() -> new IllegalStateException("Local GTNet entry not found: " + myGTNetId));
     } catch (Exception e) {
       log.error("Failed to get local GTNet entry", e);
@@ -121,10 +121,10 @@ public class GTNetSecurityLookupService {
     }
 
     // Find peers that accept SECURITY_METADATA requests and are online
-    List<GTNet> suppliers = gtNetJpaRepository.findSecurityMetadataSuppliers();
+    List<GNet> suppliers = gnetJpaRepository.findSecurityMetadataSuppliers();
 
     // Exclude own entry to prevent self-communication
-    suppliers = suppliers.stream().filter(supplier -> !supplier.getIdGtNet().equals(myGTNetId)).toList();
+    suppliers = suppliers.stream().filter(supplier -> !supplier.getIdGNet().equals(myGTNetId)).toList();
 
     if (suppliers.isEmpty()) {
       SecurityGtnetLookupResponse response = new SecurityGtnetLookupResponse(results, 0, 0);
@@ -140,8 +140,8 @@ public class GTNetSecurityLookupService {
         request.getTickerSymbol());
 
     // Query each peer
-    for (GTNet supplier : suppliers) {
-      GTNetConfig config = supplier.getGtNetConfig();
+    for (GNet supplier : suppliers) {
+      GNetConfig config = supplier.getGnetConfig();
       if (config == null || !config.isAuthorizedRemoteEntry()) {
         log.debug("Skipping unauthorized server: {}", supplier.getDomainRemoteName());
         continue;
@@ -157,12 +157,12 @@ public class GTNetSecurityLookupService {
         log.debug("Sending security lookup request to {}", supplier.getDomainRemoteName());
 
         // Send request
-        if (!gtNetRequestBudgetService.chargeOutgoing(supplier, requestEnvelope.messageCode)) {
+        if (!gnetRequestBudgetService.chargeOutgoing(supplier, requestEnvelope.messageCode)) {
           continue;
         }
 
         SendResult result = baseDataClient.sendToMsgWithStatus(config.getTokenRemote(), supplier.getDomainRemoteName(),
-            requestEnvelope, GTNetTimeoutHelper.resolveTimeout(supplier, globalparametersJpaRepository));
+            requestEnvelope, GNetTimeoutHelper.resolveTimeout(supplier, globalparametersJpaRepository));
 
         if (result.isFailed()) {
           if (result.httpError()) {
@@ -182,7 +182,7 @@ public class GTNetSecurityLookupService {
         peersResponded++;
 
         // Check response message code
-        GTNetMessageCode responseCode = GTNetMessageCodeType.getMessageCodeByValue(response.messageCode);
+        GNetMessageCode responseCode = GTNetMessageCodeType.getMessageCodeByValue(response.messageCode);
         if (responseCode == GTNetMessageCodeType.GT_NET_SECURITY_LOOKUP_NOT_FOUND_S) {
           log.debug("No matching securities found on {}", supplier.getDomainRemoteName());
           continue;
@@ -247,7 +247,7 @@ public class GTNetSecurityLookupService {
    * @return true if at least one accessible peer supports security metadata exchange
    */
   public boolean hasAccessibleSecurityMetadataPeers() {
-    return gtNetJpaRepository.countBySecurityMetadataAcceptingAndOnline() > 0;
+    return gnetJpaRepository.countBySecurityMetadataAcceptingAndOnline() > 0;
   }
 
   /**
@@ -266,17 +266,17 @@ public class GTNetSecurityLookupService {
     }
 
     // Check if GTNet is enabled
-    if (!globalparametersJpaRepository.isGTNetOperational()) {
+    if (!globalparametersJpaRepository.isGNetOperational()) {
       log.warn("GTNet is not enabled or has no own entry configured, batch lookup skipped");
       return resultsByPosition;
     }
 
     // Get local GTNet entry for source identification
     Integer myGTNetId;
-    GTNet myGTNet;
+    GNet myGTNet;
     try {
-      myGTNetId = GTNetMessageHelper.getGTNetMyEntryIDOrThrow(globalparametersJpaRepository);
-      myGTNet = gtNetJpaRepository.findById(myGTNetId)
+      myGTNetId = GNetMessageHelper.getGNetMyEntryIDOrThrow(globalparametersJpaRepository);
+      myGTNet = gnetJpaRepository.findById(myGTNetId)
           .orElseThrow(() -> new IllegalStateException("Local GTNet entry not found: " + myGTNetId));
     } catch (Exception e) {
       log.error("Failed to get local GTNet entry for batch lookup", e);
@@ -284,10 +284,10 @@ public class GTNetSecurityLookupService {
     }
 
     // Find peers that accept SECURITY_METADATA requests and are online
-    List<GTNet> suppliers = gtNetJpaRepository.findSecurityMetadataSuppliers();
+    List<GNet> suppliers = gnetJpaRepository.findSecurityMetadataSuppliers();
 
     // Exclude own entry to prevent self-communication
-    suppliers = suppliers.stream().filter(supplier -> !supplier.getIdGtNet().equals(myGTNetId)).toList();
+    suppliers = suppliers.stream().filter(supplier -> !supplier.getIdGNet().equals(myGTNetId)).toList();
 
     if (suppliers.isEmpty()) {
       log.warn("No GTNet peers available for batch security lookup");
@@ -323,8 +323,8 @@ public class GTNetSecurityLookupService {
     int peersResponded = 0;
 
     // Query each peer with batch request
-    for (GTNet supplier : suppliers) {
-      GTNetConfig config = supplier.getGtNetConfig();
+    for (GNet supplier : suppliers) {
+      GNetConfig config = supplier.getGnetConfig();
       if (config == null || !config.isAuthorizedRemoteEntry()) {
         log.debug("Skipping unauthorized server: {}", supplier.getDomainRemoteName());
         continue;
@@ -341,12 +341,12 @@ public class GTNetSecurityLookupService {
             supplier.getDomainRemoteName());
 
         // Send request
-        if (!gtNetRequestBudgetService.chargeOutgoing(supplier, requestEnvelope.messageCode)) {
+        if (!gnetRequestBudgetService.chargeOutgoing(supplier, requestEnvelope.messageCode)) {
           continue;
         }
 
         SendResult result = baseDataClient.sendToMsgWithStatus(config.getTokenRemote(), supplier.getDomainRemoteName(),
-            requestEnvelope, GTNetTimeoutHelper.resolveTimeout(supplier, globalparametersJpaRepository));
+            requestEnvelope, GNetTimeoutHelper.resolveTimeout(supplier, globalparametersJpaRepository));
 
         if (result.isFailed()) {
           if (result.httpError()) {
@@ -366,7 +366,7 @@ public class GTNetSecurityLookupService {
         peersResponded++;
 
         // Check response message code
-        GTNetMessageCode responseCode = GTNetMessageCodeType.getMessageCodeByValue(response.messageCode);
+        GNetMessageCode responseCode = GTNetMessageCodeType.getMessageCodeByValue(response.messageCode);
         if (responseCode != GTNetMessageCodeType.GT_NET_SECURITY_BATCH_LOOKUP_RESPONSE_S) {
           log.warn("Unexpected response code {} from {}", response.messageCode, supplier.getDomainRemoteName());
           continue;

@@ -72,7 +72,7 @@ CREATE TABLE `algo_alert_evaluation_state` (
   CONSTRAINT `FK_AlertEvaluation_Security` FOREIGN KEY (`id_securitycurrency`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE CASCADE,
   CONSTRAINT `FK_AlertEvaluation_Strategy` FOREIGN KEY (`id_algo_strategy`) REFERENCES `algo_strategy` (`id_algo_rule_strategy`) ON DELETE CASCADE,
   CONSTRAINT `FK_AlertEvaluation_Tenant` FOREIGN KEY (`id_tenant`) REFERENCES `tenant` (`id_tenant`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=885 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=910 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -239,7 +239,7 @@ CREATE TABLE `algo_message_alert` (
   PRIMARY KEY (`id_algo_message_alert`),
   UNIQUE KEY `UK_AlarmDay` (`id_tenant`,`id_algo_strategy`,`id_security_currency`,`alarm_type`,`signal_direction`,`tranche_key`,`alert_day`),
   KEY `IX_AlarmDeliveryDue` (`delivery_status`,`next_attempt_at`,`delivery_lease_until`)
-) ENGINE=InnoDB AUTO_INCREMENT=182 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=192 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -277,7 +277,7 @@ CREATE TABLE `algo_recommendation` (
   CONSTRAINT `FK_AlgoRecommendation_AlgoTop` FOREIGN KEY (`id_algo_assetclass_security`) REFERENCES `algo_top_asset_security` (`id_algo_assetclass_security`) ON DELETE CASCADE,
   CONSTRAINT `FK_AlgoRecommendation_Securitycurrency` FOREIGN KEY (`id_securitycurrency`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE CASCADE,
   CONSTRAINT `FK_AlgoRecommendation_Tenant` FOREIGN KEY (`id_tenant`) REFERENCES `tenant` (`id_tenant`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=4875 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=5091 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -498,7 +498,7 @@ CREATE TABLE `cashaccount` (
   `borrowing_rate` double DEFAULT NULL,
   PRIMARY KEY (`id_securitycash_account`),
   CONSTRAINT `FK_CashAccount_SecurityCashAccount` FOREIGN KEY (`id_securitycash_account`) REFERENCES `securitycashaccount` (`id_securitycash_account`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=88639 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=88783 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -553,7 +553,7 @@ CREATE TABLE `correlation_set` (
   `include_dividends` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Add reinvested dividends to the prices before the returns are calculated',
   PRIMARY KEY (`id_correlation_set`),
   UNIQUE KEY `Unique_idTenant_name` (`id_tenant`,`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=9190 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=9210 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -593,7 +593,7 @@ CREATE TABLE `dividend` (
   PRIMARY KEY (`id_dividend`),
   KEY `FK_Dividend_Security` (`id_securitycurrency`),
   CONSTRAINT `FK_Dividend_Security` FOREIGN KEY (`id_securitycurrency`) REFERENCES `security` (`id_securitycurrency`)
-) ENGINE=InnoDB AUTO_INCREMENT=1150988 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=1151175 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -671,6 +671,256 @@ CREATE TABLE `flyway_schema_history` (
   PRIMARY KEY (`installed_rank`),
   KEY `flyway_schema_history_s_idx` (`success`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `g_net`
+--
+
+DROP TABLE IF EXISTS `g_net`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `g_net` (
+  `id_g_net` int(11) NOT NULL AUTO_INCREMENT,
+  `domain_remote_name` varchar(128) NOT NULL,
+  `time_zone` varchar(50) NOT NULL,
+  `spread_capability` tinyint(1) NOT NULL DEFAULT 0,
+  `daily_req_limit` int(11) DEFAULT NULL,
+  `allow_server_creation` tinyint(1) NOT NULL DEFAULT 0,
+  `server_busy` tinyint(1) NOT NULL DEFAULT 0,
+  `server_online` tinyint(1) NOT NULL DEFAULT 0,
+  `last_modified_time` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `close_start_date` date DEFAULT NULL,
+  PRIMARY KEY (`id_g_net`),
+  UNIQUE KEY `domainRemoteName` (`domain_remote_name`)
+) ENGINE=InnoDB AUTO_INCREMENT=21 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `g_net_config`
+--
+
+DROP TABLE IF EXISTS `g_net_config`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `g_net_config` (
+  `id_g_net` int(11) NOT NULL,
+  `token_this` varchar(32) DEFAULT NULL,
+  `token_remote` varchar(32) DEFAULT NULL,
+  `daily_req_limit_count` int(11) DEFAULT NULL,
+  `daily_req_limit_remote_count` int(11) DEFAULT NULL,
+  `supplier_last_update` datetime DEFAULT NULL,
+  `serverlist_access_granted` tinyint(1) NOT NULL DEFAULT 0,
+  `request_violation_count` tinyint(2) NOT NULL DEFAULT 0,
+  `handshake_timestamp` datetime DEFAULT NULL COMMENT 'UTC timestamp when first successful handshake completed',
+  `connection_timeout` tinyint(4) DEFAULT NULL,
+  `daily_req_limit_date` date DEFAULT NULL,
+  `token_this_previous` varchar(32) DEFAULT NULL COMMENT 'The token replaced by the last rotation, accepted until token_this_previous_valid_until',
+  `token_this_previous_valid_until` datetime DEFAULT NULL COMMENT 'UTC instant after which token_this_previous is no longer accepted',
+  `reconnect_requested_time` datetime DEFAULT NULL COMMENT 'UTC instant of the last first contact refused because a handshake with this peer already exists',
+  PRIMARY KEY (`id_g_net`),
+  CONSTRAINT `FK_GNetConfig_GNet` FOREIGN KEY (`id_g_net`) REFERENCES `g_net` (`id_g_net`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `g_net_config_entity`
+--
+
+DROP TABLE IF EXISTS `g_net_config_entity`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `g_net_config_entity` (
+  `id_g_net_entity` int(11) NOT NULL,
+  `exchange` tinyint(1) NOT NULL DEFAULT 0,
+  `consumer_usage` int(11) NOT NULL DEFAULT 0,
+  `supplier_log` tinyint(4) NOT NULL DEFAULT 1,
+  `consumer_log` tinyint(4) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id_g_net_entity`),
+  CONSTRAINT `FK_GNetConfigEntity_GNetEntity` FOREIGN KEY (`id_g_net_entity`) REFERENCES `g_net_entity` (`id_g_net_entity`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `g_net_entity`
+--
+
+DROP TABLE IF EXISTS `g_net_entity`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `g_net_entity` (
+  `id_g_net_entity` int(11) NOT NULL AUTO_INCREMENT,
+  `id_g_net` int(11) NOT NULL,
+  `entity_kind` tinyint(1) NOT NULL,
+  `server_state` tinyint(1) NOT NULL,
+  `accept_request` tinyint(1) NOT NULL,
+  `max_limit` smallint(5) NOT NULL,
+  PRIMARY KEY (`id_g_net_entity`),
+  UNIQUE KEY `UQ_g_net_entity_kind` (`id_g_net`,`entity_kind`),
+  KEY `FK_GNetEntity_GNet` (`id_g_net`),
+  CONSTRAINT `FK_GNetEntity_GNet` FOREIGN KEY (`id_g_net`) REFERENCES `g_net` (`id_g_net`) ON DELETE CASCADE
+) ENGINE=InnoDB AUTO_INCREMENT=37 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `g_net_exchange_log`
+--
+
+DROP TABLE IF EXISTS `g_net_exchange_log`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `g_net_exchange_log` (
+  `id_g_net_exchange_log` int(11) NOT NULL AUTO_INCREMENT,
+  `id_g_net` int(11) NOT NULL,
+  `entity_kind` tinyint(4) NOT NULL,
+  `log_as_supplier` tinyint(1) NOT NULL,
+  `period_type` tinyint(4) NOT NULL,
+  `period_start` date NOT NULL,
+  `timestamp` datetime NOT NULL DEFAULT current_timestamp(),
+  `entities_sent` int(11) NOT NULL DEFAULT 0,
+  `entities_updated` int(11) NOT NULL DEFAULT 0,
+  `entities_in_response` int(11) NOT NULL DEFAULT 0,
+  `request_count` int(11) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id_g_net_exchange_log`),
+  KEY `FK_GNetExchangeLog_GNet` (`id_g_net`),
+  CONSTRAINT `FK_GNetExchangeLog_GNet` FOREIGN KEY (`id_g_net`) REFERENCES `g_net` (`id_g_net`) ON DELETE CASCADE
+) ENGINE=InnoDB AUTO_INCREMENT=11464 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `g_net_maintenance_window`
+--
+
+DROP TABLE IF EXISTS `g_net_maintenance_window`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `g_net_maintenance_window` (
+  `id_g_net_maintenance_window` int(11) NOT NULL AUTO_INCREMENT,
+  `id_g_net` int(11) NOT NULL COMMENT 'The remote whose services are unavailable',
+  `id_g_net_message` int(11) NOT NULL COMMENT 'The received announcement this window was read from',
+  `from_date_time` datetime NOT NULL COMMENT 'UTC start of the window',
+  `to_date_time` datetime NOT NULL COMMENT 'UTC end of the window',
+  PRIMARY KEY (`id_g_net_maintenance_window`),
+  UNIQUE KEY `uk_g_net_maintenance_window` (`id_g_net`,`from_date_time`,`to_date_time`),
+  KEY `idx_g_net_maintenance_window_active` (`id_g_net`,`to_date_time`),
+  KEY `idx_g_net_maintenance_window_message` (`id_g_net_message`),
+  CONSTRAINT `fk_maintenance_window_gnet` FOREIGN KEY (`id_g_net`) REFERENCES `g_net` (`id_g_net`) ON DELETE CASCADE,
+  CONSTRAINT `fk_maintenance_window_message` FOREIGN KEY (`id_g_net_message`) REFERENCES `g_net_message` (`id_g_net_message`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Announced maintenance windows of remote GTNet instances';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `g_net_message`
+--
+
+DROP TABLE IF EXISTS `g_net_message`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `g_net_message` (
+  `id_g_net_message` int(11) NOT NULL AUTO_INCREMENT,
+  `id_g_net` int(11) NOT NULL,
+  `timestamp` datetime NOT NULL DEFAULT current_timestamp(),
+  `send_recv` tinyint(1) NOT NULL,
+  `id_source_g_net_message` int(11) DEFAULT NULL,
+  `reply_to` int(11) DEFAULT NULL,
+  `id_original_message` int(11) DEFAULT NULL COMMENT 'Reference to original announcement for cancellation messages',
+  `message_code` tinyint(3) DEFAULT NULL,
+  `message` varchar(1000) DEFAULT NULL,
+  `visibility` tinyint(1) NOT NULL DEFAULT 0,
+  `error_msg_code` varchar(50) DEFAULT NULL,
+  `has_been_read` tinyint(1) NOT NULL DEFAULT 0,
+  `wait_days_apply` smallint(4) NOT NULL DEFAULT 0,
+  `delivery_status` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id_g_net_message`),
+  UNIQUE KEY `uk_g_net_message_source` (`id_g_net`,`send_recv`,`id_source_g_net_message`),
+  KEY `FK_GNetMessage_GNet` (`id_g_net`),
+  KEY `FK_GNetMessage_GNetMessage` (`reply_to`),
+  CONSTRAINT `FK_GNetMessage_GNet` FOREIGN KEY (`id_g_net`) REFERENCES `g_net` (`id_g_net`) ON DELETE CASCADE,
+  CONSTRAINT `FK_GNetMessage_GNetMessage` FOREIGN KEY (`reply_to`) REFERENCES `g_net_message` (`id_g_net_message`) ON DELETE SET NULL
+) ENGINE=InnoDB AUTO_INCREMENT=9881 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `g_net_message_answer`
+--
+
+DROP TABLE IF EXISTS `g_net_message_answer`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `g_net_message_answer` (
+  `id_g_net_message_answer` int(11) NOT NULL AUTO_INCREMENT,
+  `request_msg_code` tinyint(3) NOT NULL,
+  `response_msg_code` tinyint(3) NOT NULL,
+  `priority` tinyint(1) NOT NULL,
+  `response_msg_conditional` varchar(256) DEFAULT NULL,
+  `response_msg_message` varchar(1000) DEFAULT NULL,
+  `wait_days_apply` tinyint(4) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id_g_net_message_answer`),
+  UNIQUE KEY `Unique_GNetMessageAnswer` (`response_msg_code`,`priority`,`request_msg_code`)
+) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `g_net_message_attempt`
+--
+
+DROP TABLE IF EXISTS `g_net_message_attempt`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `g_net_message_attempt` (
+  `id_g_net_message_attempt` int(11) NOT NULL AUTO_INCREMENT,
+  `id_g_net` int(11) NOT NULL COMMENT 'Target GTNet instance to receive the message',
+  `id_g_net_message` int(11) NOT NULL COMMENT 'The broadcast message to deliver',
+  `has_send` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Whether delivery succeeded',
+  `send_timestamp` datetime DEFAULT NULL COMMENT 'When successfully delivered (UTC)',
+  `attempt_status` tinyint(4) NOT NULL DEFAULT 0 COMMENT '0 queued, 1 waiting handshake, 2 retryable failure, 3 delivered, 4 peer retired, 5 expired',
+  `try_count` int(11) NOT NULL DEFAULT 0 COMMENT 'Number of actual HTTP transmissions',
+  `last_attempt_timestamp` datetime DEFAULT NULL COMMENT 'UTC time of the latest actual HTTP transmission',
+  `last_error` varchar(1000) DEFAULT NULL COMMENT 'Sanitized diagnostic from the latest failed transmission',
+  PRIMARY KEY (`id_g_net_message_attempt`),
+  UNIQUE KEY `uk_message_gnet` (`id_g_net_message`,`id_g_net`),
+  KEY `idx_attempt_message` (`id_g_net_message`),
+  KEY `idx_attempt_gnet` (`id_g_net`),
+  KEY `idx_attempt_pending` (`attempt_status`,`id_g_net_message`),
+  CONSTRAINT `fk_attempt_gnet` FOREIGN KEY (`id_g_net`) REFERENCES `g_net` (`id_g_net`) ON DELETE CASCADE,
+  CONSTRAINT `fk_attempt_message` FOREIGN KEY (`id_g_net_message`) REFERENCES `g_net_message` (`id_g_net_message`) ON DELETE CASCADE
+) ENGINE=InnoDB AUTO_INCREMENT=42 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Tracks per-target delivery status for future-oriented GTNet broadcast messages';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `g_net_message_param`
+--
+
+DROP TABLE IF EXISTS `g_net_message_param`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `g_net_message_param` (
+  `id_g_net_message` int(11) NOT NULL,
+  `param_name` varchar(32) NOT NULL,
+  `param_value` varchar(255) NOT NULL,
+  PRIMARY KEY (`id_g_net_message`,`param_name`),
+  CONSTRAINT `FK_GNetMessageParam_GNetMessage` FOREIGN KEY (`id_g_net_message`) REFERENCES `g_net_message` (`id_g_net_message`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `g_net_supplier_detail`
+--
+
+DROP TABLE IF EXISTS `g_net_supplier_detail`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `g_net_supplier_detail` (
+  `id_g_net_supplier_detail` int(11) NOT NULL AUTO_INCREMENT,
+  `id_g_net` int(11) NOT NULL,
+  `id_entity` int(11) DEFAULT NULL,
+  `entity_kind` tinyint(1) NOT NULL,
+  PRIMARY KEY (`id_g_net_supplier_detail`),
+  KEY `FK_GNetSupplierDetail_SecurityCurrency` (`id_entity`),
+  KEY `FK_GNetSupplierDetail` (`id_g_net`),
+  CONSTRAINT `FK_GNetSupplierDetail_GNet` FOREIGN KEY (`id_g_net`) REFERENCES `g_net` (`id_g_net`) ON DELETE CASCADE,
+  CONSTRAINT `FK_GNetSupplierDetail_SecurityCurrency` FOREIGN KEY (`id_entity`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE CASCADE
+) ENGINE=InnoDB AUTO_INCREMENT=170573 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -817,120 +1067,6 @@ CREATE TABLE `globalparameters` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
--- Table structure for table `gt_net`
---
-
-DROP TABLE IF EXISTS `gt_net`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `gt_net` (
-  `id_gt_net` int(11) NOT NULL AUTO_INCREMENT,
-  `domain_remote_name` varchar(128) NOT NULL,
-  `time_zone` varchar(50) NOT NULL,
-  `spread_capability` tinyint(1) NOT NULL DEFAULT 0,
-  `daily_req_limit` int(11) DEFAULT NULL,
-  `allow_server_creation` tinyint(1) NOT NULL DEFAULT 0,
-  `server_busy` tinyint(1) NOT NULL DEFAULT 0,
-  `server_online` tinyint(1) NOT NULL DEFAULT 0,
-  `last_modified_time` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),
-  `close_start_date` date DEFAULT NULL,
-  PRIMARY KEY (`id_gt_net`),
-  UNIQUE KEY `domainRemoteName` (`domain_remote_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=21 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Table structure for table `gt_net_config`
---
-
-DROP TABLE IF EXISTS `gt_net_config`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `gt_net_config` (
-  `id_gt_net` int(11) NOT NULL,
-  `token_this` varchar(32) DEFAULT NULL,
-  `token_remote` varchar(32) DEFAULT NULL,
-  `daily_req_limit_count` int(11) DEFAULT NULL,
-  `daily_req_limit_remote_count` int(11) DEFAULT NULL,
-  `supplier_last_update` datetime DEFAULT NULL,
-  `serverlist_access_granted` tinyint(1) NOT NULL DEFAULT 0,
-  `request_violation_count` tinyint(2) NOT NULL DEFAULT 0,
-  `handshake_timestamp` datetime DEFAULT NULL COMMENT 'UTC timestamp when first successful handshake completed',
-  `connection_timeout` tinyint(4) DEFAULT NULL,
-  `daily_req_limit_date` date DEFAULT NULL,
-  `token_this_previous` varchar(32) DEFAULT NULL COMMENT 'The token replaced by the last rotation, accepted until token_this_previous_valid_until',
-  `token_this_previous_valid_until` datetime DEFAULT NULL COMMENT 'UTC instant after which token_this_previous is no longer accepted',
-  `reconnect_requested_time` datetime DEFAULT NULL COMMENT 'UTC instant of the last first contact refused because a handshake with this peer already exists',
-  PRIMARY KEY (`id_gt_net`),
-  CONSTRAINT `FK_GTNetConfig_GTNet` FOREIGN KEY (`id_gt_net`) REFERENCES `gt_net` (`id_gt_net`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Table structure for table `gt_net_config_entity`
---
-
-DROP TABLE IF EXISTS `gt_net_config_entity`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `gt_net_config_entity` (
-  `id_gt_net_entity` int(11) NOT NULL,
-  `exchange` tinyint(1) NOT NULL DEFAULT 0,
-  `consumer_usage` int(11) NOT NULL DEFAULT 0,
-  `supplier_log` tinyint(4) NOT NULL DEFAULT 1,
-  `consumer_log` tinyint(4) NOT NULL DEFAULT 1,
-  PRIMARY KEY (`id_gt_net_entity`),
-  CONSTRAINT `FK_GtNetConfigEntity_GtNetEntity` FOREIGN KEY (`id_gt_net_entity`) REFERENCES `gt_net_entity` (`id_gt_net_entity`) ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Table structure for table `gt_net_entity`
---
-
-DROP TABLE IF EXISTS `gt_net_entity`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `gt_net_entity` (
-  `id_gt_net_entity` int(11) NOT NULL AUTO_INCREMENT,
-  `id_gt_net` int(11) NOT NULL,
-  `entity_kind` tinyint(1) NOT NULL,
-  `server_state` tinyint(1) NOT NULL,
-  `accept_request` tinyint(1) NOT NULL,
-  `max_limit` smallint(5) NOT NULL,
-  PRIMARY KEY (`id_gt_net_entity`),
-  UNIQUE KEY `UQ_gt_net_entity_kind` (`id_gt_net`,`entity_kind`),
-  KEY `FK_GtNetEntity_GtNet` (`id_gt_net`),
-  CONSTRAINT `FK_GtNetEntity_GtNet` FOREIGN KEY (`id_gt_net`) REFERENCES `gt_net` (`id_gt_net`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=37 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Table structure for table `gt_net_exchange_log`
---
-
-DROP TABLE IF EXISTS `gt_net_exchange_log`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `gt_net_exchange_log` (
-  `id_gt_net_exchange_log` int(11) NOT NULL AUTO_INCREMENT,
-  `id_gt_net` int(11) NOT NULL,
-  `entity_kind` tinyint(4) NOT NULL,
-  `log_as_supplier` tinyint(1) NOT NULL,
-  `period_type` tinyint(4) NOT NULL,
-  `period_start` date NOT NULL,
-  `timestamp` datetime NOT NULL DEFAULT current_timestamp(),
-  `entities_sent` int(11) NOT NULL DEFAULT 0,
-  `entities_updated` int(11) NOT NULL DEFAULT 0,
-  `entities_in_response` int(11) NOT NULL DEFAULT 0,
-  `request_count` int(11) NOT NULL DEFAULT 1,
-  PRIMARY KEY (`id_gt_net_exchange_log`),
-  KEY `FK_GtNetExchangeLog_GtNet` (`id_gt_net`),
-  CONSTRAINT `FK_GtNetExchangeLog_GtNet` FOREIGN KEY (`id_gt_net`) REFERENCES `gt_net` (`id_gt_net`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=11447 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
 -- Table structure for table `gt_net_historyquote`
 --
 
@@ -1023,122 +1159,6 @@ CREATE TABLE `gt_net_lastprice` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
--- Table structure for table `gt_net_maintenance_window`
---
-
-DROP TABLE IF EXISTS `gt_net_maintenance_window`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `gt_net_maintenance_window` (
-  `id_gt_net_maintenance_window` int(11) NOT NULL AUTO_INCREMENT,
-  `id_gt_net` int(11) NOT NULL COMMENT 'The remote whose services are unavailable',
-  `id_gt_net_message` int(11) NOT NULL COMMENT 'The received announcement this window was read from',
-  `from_date_time` datetime NOT NULL COMMENT 'UTC start of the window',
-  `to_date_time` datetime NOT NULL COMMENT 'UTC end of the window',
-  PRIMARY KEY (`id_gt_net_maintenance_window`),
-  UNIQUE KEY `uk_gt_net_maintenance_window` (`id_gt_net`,`from_date_time`,`to_date_time`),
-  KEY `idx_gt_net_maintenance_window_active` (`id_gt_net`,`to_date_time`),
-  KEY `idx_gt_net_maintenance_window_message` (`id_gt_net_message`),
-  CONSTRAINT `fk_maintenance_window_gtnet` FOREIGN KEY (`id_gt_net`) REFERENCES `gt_net` (`id_gt_net`) ON DELETE CASCADE,
-  CONSTRAINT `fk_maintenance_window_message` FOREIGN KEY (`id_gt_net_message`) REFERENCES `gt_net_message` (`id_gt_net_message`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Announced maintenance windows of remote GTNet instances';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Table structure for table `gt_net_message`
---
-
-DROP TABLE IF EXISTS `gt_net_message`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `gt_net_message` (
-  `id_gt_net_message` int(11) NOT NULL AUTO_INCREMENT,
-  `id_gt_net` int(11) NOT NULL,
-  `timestamp` datetime NOT NULL DEFAULT current_timestamp(),
-  `send_recv` tinyint(1) NOT NULL,
-  `id_source_gt_net_message` int(11) DEFAULT NULL,
-  `reply_to` int(11) DEFAULT NULL,
-  `id_original_message` int(11) DEFAULT NULL COMMENT 'Reference to original announcement for cancellation messages',
-  `message_code` tinyint(3) DEFAULT NULL,
-  `message` varchar(1000) DEFAULT NULL,
-  `visibility` tinyint(1) NOT NULL DEFAULT 0,
-  `error_msg_code` varchar(50) DEFAULT NULL,
-  `has_been_read` tinyint(1) NOT NULL DEFAULT 0,
-  `wait_days_apply` smallint(4) NOT NULL DEFAULT 0,
-  `delivery_status` tinyint(1) NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id_gt_net_message`),
-  UNIQUE KEY `uk_gt_net_message_source` (`id_gt_net`,`send_recv`,`id_source_gt_net_message`),
-  KEY `FK_GtNetMessage_GtNet` (`id_gt_net`),
-  KEY `FK_GtNetMessage_GtNetMessage` (`reply_to`),
-  CONSTRAINT `FK_GtNetMessage_GtNet` FOREIGN KEY (`id_gt_net`) REFERENCES `gt_net` (`id_gt_net`) ON DELETE CASCADE,
-  CONSTRAINT `FK_GtNetMessage_GtNetMessage` FOREIGN KEY (`reply_to`) REFERENCES `gt_net_message` (`id_gt_net_message`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=9797 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Table structure for table `gt_net_message_answer`
---
-
-DROP TABLE IF EXISTS `gt_net_message_answer`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `gt_net_message_answer` (
-  `id_gt_net_message_answer` int(11) NOT NULL AUTO_INCREMENT,
-  `request_msg_code` tinyint(3) NOT NULL,
-  `response_msg_code` tinyint(3) NOT NULL,
-  `priority` tinyint(1) NOT NULL,
-  `response_msg_conditional` varchar(256) DEFAULT NULL,
-  `response_msg_message` varchar(1000) DEFAULT NULL,
-  `wait_days_apply` tinyint(4) NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id_gt_net_message_answer`),
-  UNIQUE KEY `Unique_GtNetMessageAnswer` (`response_msg_code`,`priority`,`request_msg_code`)
-) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Table structure for table `gt_net_message_attempt`
---
-
-DROP TABLE IF EXISTS `gt_net_message_attempt`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `gt_net_message_attempt` (
-  `id_gt_net_message_attempt` int(11) NOT NULL AUTO_INCREMENT,
-  `id_gt_net` int(11) NOT NULL COMMENT 'Target GTNet instance to receive the message',
-  `id_gt_net_message` int(11) NOT NULL COMMENT 'The broadcast message to deliver',
-  `has_send` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Whether delivery succeeded',
-  `send_timestamp` datetime DEFAULT NULL COMMENT 'When successfully delivered (UTC)',
-  `attempt_status` tinyint(4) NOT NULL DEFAULT 0 COMMENT '0 queued, 1 waiting handshake, 2 retryable failure, 3 delivered, 4 peer retired, 5 expired',
-  `try_count` int(11) NOT NULL DEFAULT 0 COMMENT 'Number of actual HTTP transmissions',
-  `last_attempt_timestamp` datetime DEFAULT NULL COMMENT 'UTC time of the latest actual HTTP transmission',
-  `last_error` varchar(1000) DEFAULT NULL COMMENT 'Sanitized diagnostic from the latest failed transmission',
-  PRIMARY KEY (`id_gt_net_message_attempt`),
-  UNIQUE KEY `uk_message_gtnet` (`id_gt_net_message`,`id_gt_net`),
-  KEY `idx_attempt_message` (`id_gt_net_message`),
-  KEY `idx_attempt_gtnet` (`id_gt_net`),
-  KEY `idx_attempt_pending` (`attempt_status`,`id_gt_net_message`),
-  CONSTRAINT `fk_attempt_gtnet` FOREIGN KEY (`id_gt_net`) REFERENCES `gt_net` (`id_gt_net`) ON DELETE CASCADE,
-  CONSTRAINT `fk_attempt_message` FOREIGN KEY (`id_gt_net_message`) REFERENCES `gt_net_message` (`id_gt_net_message`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=42 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Tracks per-target delivery status for future-oriented GTNet broadcast messages';
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
--- Table structure for table `gt_net_message_param`
---
-
-DROP TABLE IF EXISTS `gt_net_message_param`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `gt_net_message_param` (
-  `id_gt_net_message` int(11) NOT NULL,
-  `param_name` varchar(32) NOT NULL,
-  `param_value` varchar(255) NOT NULL,
-  PRIMARY KEY (`id_gt_net_message`,`param_name`),
-  CONSTRAINT `FK_GTNetMessageParam_GTNetMessage` FOREIGN KEY (`id_gt_net_message`) REFERENCES `gt_net_message` (`id_gt_net_message`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
 -- Table structure for table `gt_net_security_imp_gap`
 --
 
@@ -1148,13 +1168,13 @@ DROP TABLE IF EXISTS `gt_net_security_imp_gap`;
 CREATE TABLE `gt_net_security_imp_gap` (
   `id_gt_net_security_imp_gap` int(11) NOT NULL AUTO_INCREMENT,
   `id_gt_net_security_imp_pos` int(11) NOT NULL,
-  `id_gt_net` int(11) NOT NULL,
+  `id_g_net` int(11) NOT NULL,
   `gap_code` tinyint(2) NOT NULL,
   `gap_message` varchar(1000) NOT NULL,
   PRIMARY KEY (`id_gt_net_security_imp_gap`),
   KEY `FK_GTNetSecurityImpGap_GTNetSecurityImpPos` (`id_gt_net_security_imp_pos`),
-  KEY `FK_GTNetSecurityImpGap_GTNet` (`id_gt_net`),
-  CONSTRAINT `FK_GTNetSecurityImpGap_GTNet` FOREIGN KEY (`id_gt_net`) REFERENCES `gt_net` (`id_gt_net`) ON DELETE CASCADE,
+  KEY `FK_GTNetSecurityImpGap_GNet` (`id_g_net`),
+  CONSTRAINT `FK_GTNetSecurityImpGap_GNet` FOREIGN KEY (`id_g_net`) REFERENCES `g_net` (`id_g_net`) ON DELETE CASCADE,
   CONSTRAINT `FK_GTNetSecurityImpGap_GTNetSecurityImpPos` FOREIGN KEY (`id_gt_net_security_imp_pos`) REFERENCES `gt_net_security_imp_pos` (`id_gt_net_security_imp_pos`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1201,26 +1221,6 @@ CREATE TABLE `gt_net_security_imp_pos` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
--- Table structure for table `gt_net_supplier_detail`
---
-
-DROP TABLE IF EXISTS `gt_net_supplier_detail`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `gt_net_supplier_detail` (
-  `id_gt_net_supplier_detail` int(11) NOT NULL AUTO_INCREMENT,
-  `id_gt_net` int(11) NOT NULL,
-  `id_entity` int(11) DEFAULT NULL,
-  `entity_kind` tinyint(1) NOT NULL,
-  PRIMARY KEY (`id_gt_net_supplier_detail`),
-  KEY `FK_GtNetSupplierDetail_SecurityCurrency` (`id_entity`),
-  KEY `FK_GtNetSupplierDetail` (`id_gt_net`),
-  CONSTRAINT `FK_GtNetSupplierDetail_GTNet` FOREIGN KEY (`id_gt_net`) REFERENCES `gt_net` (`id_gt_net`) ON DELETE CASCADE,
-  CONSTRAINT `FK_GtNetSupplierDetail_SecurityCurrency` FOREIGN KEY (`id_entity`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=170573 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-
---
 -- Table structure for table `gt_net_supplier_detail_hist`
 --
 
@@ -1228,13 +1228,13 @@ DROP TABLE IF EXISTS `gt_net_supplier_detail_hist`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `gt_net_supplier_detail_hist` (
-  `id_gt_net_supplier_detail` int(11) NOT NULL,
+  `id_g_net_supplier_detail` int(11) NOT NULL,
   `retry_history_load` smallint(6) NOT NULL DEFAULT 0,
   `history_min_date` date DEFAULT NULL,
   `history_max_date` date DEFAULT NULL,
   `ohl_percentage` double DEFAULT NULL,
-  PRIMARY KEY (`id_gt_net_supplier_detail`),
-  CONSTRAINT `fk_supplier_detail_hist` FOREIGN KEY (`id_gt_net_supplier_detail`) REFERENCES `gt_net_supplier_detail` (`id_gt_net_supplier_detail`) ON DELETE CASCADE
+  PRIMARY KEY (`id_g_net_supplier_detail`),
+  CONSTRAINT `fk_supplier_detail_hist` FOREIGN KEY (`id_g_net_supplier_detail`) REFERENCES `g_net_supplier_detail` (`id_g_net_supplier_detail`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -1246,11 +1246,11 @@ DROP TABLE IF EXISTS `gt_net_supplier_detail_last`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `gt_net_supplier_detail_last` (
-  `id_gt_net_supplier_detail` int(11) NOT NULL,
+  `id_g_net_supplier_detail` int(11) NOT NULL,
   `retry_intra_load` smallint(6) NOT NULL DEFAULT 0,
   `s_timestamp` datetime DEFAULT NULL,
-  PRIMARY KEY (`id_gt_net_supplier_detail`),
-  CONSTRAINT `fk_supplier_detail_last` FOREIGN KEY (`id_gt_net_supplier_detail`) REFERENCES `gt_net_supplier_detail` (`id_gt_net_supplier_detail`) ON DELETE CASCADE
+  PRIMARY KEY (`id_g_net_supplier_detail`),
+  CONSTRAINT `fk_supplier_detail_last` FOREIGN KEY (`id_g_net_supplier_detail`) REFERENCES `g_net_supplier_detail` (`id_g_net_supplier_detail`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -1276,7 +1276,7 @@ CREATE TABLE `historyquote` (
   UNIQUE KEY `IHistoryQuote_id_Date` (`id_securitycurrency`,`date`),
   KEY `FK_HistoryQuote_SecurityCurrency` (`id_securitycurrency`) USING BTREE,
   CONSTRAINT `FK_HistoryQuote_SecurityCurrency` FOREIGN KEY (`id_securitycurrency`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=9874679 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=9875852 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1459,7 +1459,7 @@ CREATE TABLE `hold_daily_total` (
   KEY `FK_HoldDailyTotal_Portfolio` (`id_portfolio`),
   CONSTRAINT `FK_HoldDailyTotal_Portfolio` FOREIGN KEY (`id_portfolio`) REFERENCES `portfolio` (`id_portfolio`) ON DELETE CASCADE,
   CONSTRAINT `FK_HoldDailyTotal_Tenant` FOREIGN KEY (`id_tenant`) REFERENCES `tenant` (`id_tenant`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=3725836 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Derived daily total value (securities and balance) per tenant and portfolio, see HOLD_DAILY_TOTAL_UPDATE';
+) ENGINE=InnoDB AUTO_INCREMENT=3925019 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Derived daily total value (securities and balance) per tenant and portfolio, see HOLD_DAILY_TOTAL_UPDATE';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1764,7 +1764,7 @@ CREATE TABLE `mail_entity` (
   `mark_date` date NOT NULL,
   `creation_date` date NOT NULL,
   PRIMARY KEY (`id_mail_entity`)
-) ENGINE=InnoDB AUTO_INCREMENT=810 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=814 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1790,7 +1790,7 @@ CREATE TABLE `mail_send_recv` (
   KEY `FK_MailInOut_Role` (`id_role_to`),
   KEY `id_reply_to_local` (`id_reply_to_local`),
   CONSTRAINT `FK_MailSendRecv_Role` FOREIGN KEY (`id_role_to`) REFERENCES `role` (`id_role`)
-) ENGINE=InnoDB AUTO_INCREMENT=1409 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=1417 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1925,7 +1925,7 @@ CREATE TABLE `portfolio` (
   KEY `FK_Portfolio_Benchmark` (`id_benchmark`),
   CONSTRAINT `FK_Portfolio_Benchmark` FOREIGN KEY (`id_benchmark`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE SET NULL,
   CONSTRAINT `FK_Portfolio_Tentant` FOREIGN KEY (`id_tenant`) REFERENCES `tenant` (`id_tenant`)
-) ENGINE=InnoDB AUTO_INCREMENT=22184 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=22220 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2334,7 +2334,7 @@ CREATE TABLE `securityaccount_trading_period` (
   PRIMARY KEY (`id_secaccount_trading_period`),
   KEY `idx_stp_secaccount` (`id_securitycash_account`),
   CONSTRAINT `fk_stp_securitycash_account` FOREIGN KEY (`id_securitycash_account`) REFERENCES `securitycashaccount` (`id_securitycash_account`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=11672 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=11784 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2356,7 +2356,7 @@ CREATE TABLE `securitycashaccount` (
   UNIQUE KEY `idPortfolio_dType_name` (`id_portfolio`,`dtype`,`name`) USING BTREE,
   KEY `FK_SecurityAccount_Portfolio` (`id_portfolio`),
   CONSTRAINT `FK_SecurityAccount_Portfolio` FOREIGN KEY (`id_portfolio`) REFERENCES `portfolio` (`id_portfolio`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=88639 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=88783 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2601,7 +2601,7 @@ CREATE TABLE `task_data_change` (
   `failed_message_code` varchar(40) DEFAULT NULL,
   `failed_stack_trace` varchar(4096) DEFAULT NULL,
   PRIMARY KEY (`id_task_data_change`)
-) ENGINE=InnoDB AUTO_INCREMENT=25468 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=25550 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2920,7 +2920,7 @@ CREATE TABLE `transaction` (
   CONSTRAINT `c_currency_ex_rate` CHECK (`currency_ex_rate` is not null and `currency_ex_rate` > 0 and `id_currency_pair` is not null or `currency_ex_rate` is null and `id_currency_pair` is null),
   CONSTRAINT `s_units` CHECK (`units` is not null and `units` <> 0 and `id_securitycurrency` is not null or `id_securitycurrency` is null and `units` is null),
   CONSTRAINT `s_quotation` CHECK (`quotation` is not null and (`quotation` > 0 or `quotation` <> 0 and `transaction_type` between 6 and 7) and `id_securitycurrency` is not null or `quotation` is null and `id_securitycurrency` is null)
-) ENGINE=InnoDB AUTO_INCREMENT=1379937 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=1382094 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -3005,7 +3005,7 @@ CREATE TABLE `udf_metadata` (
   PRIMARY KEY (`id_udf_metadata`),
   KEY `I_UDF_Metadata_IdUser` (`id_user`),
   CONSTRAINT `FK_udfMetadata_user` FOREIGN KEY (`id_user`) REFERENCES `user` (`id_user`)
-) ENGINE=InnoDB AUTO_INCREMENT=6591 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=6615 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -3332,7 +3332,7 @@ CREATE TABLE `watchlist` (
   UNIQUE KEY `idtenant_name` (`id_tenant`,`name`) USING BTREE,
   KEY `FK_Watchlist_Tentant` (`id_tenant`),
   CONSTRAINT `FK_Watchlist_Tentant` FOREIGN KEY (`id_tenant`) REFERENCES `tenant` (`id_tenant`)
-) ENGINE=InnoDB AUTO_INCREMENT=63634 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=63742 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -3693,4 +3693,4 @@ DELIMITER ;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*M!100616 SET NOTE_VERBOSITY=@OLD_NOTE_VERBOSITY */;
 
--- Dump completed on 2026-11-26 18:13:21
+-- Dump completed on 2026-11-30 15:28:44

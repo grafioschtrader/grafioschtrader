@@ -11,10 +11,10 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetConfig;
-import grafiosch.entities.GTNetEntity;
-import grafiosch.entities.GTNetSupplierDetail;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetConfig;
+import grafiosch.entities.GNetEntity;
+import grafiosch.entities.GNetSupplierDetail;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
 
 /**
@@ -85,7 +85,7 @@ class SupplierScoreCalculatorTest {
   @DisplayName("Wide coverage still beats a richer but narrower supplier")
   void coverageDominatesOhl() {
     // Broad supplier 1 carries 40 instruments close-only, narrow supplier 2 carries a single instrument with full OHL.
-    List<GTNetSupplierDetail> details = new ArrayList<>();
+    List<GNetSupplierDetail> details = new ArrayList<>();
     Set<Integer> requested = new LinkedHashSet<>();
     for (int instrumentId = 1; instrumentId <= 40; instrumentId++) {
       details.add(supplierDetail(1, instrumentId));
@@ -97,16 +97,16 @@ class SupplierScoreCalculatorTest {
     SupplierInstrumentFilter filter = new SupplierInstrumentFilter(details, ohlRows);
     SupplierScoreCalculator calculator = new SupplierScoreCalculator(null, 0.5);
 
-    List<GTNet> sorted = calculator.sortSuppliersByScore(List.of(gtNet(1, (byte) 0), gtNet(2, (byte) 0)),
+    List<GNet> sorted = calculator.sortSuppliersByScore(List.of(gnet(1, (byte) 0), gnet(2, (byte) 0)),
         GTNetExchangeKindType.HISTORICAL_PRICES, filter, requested);
 
-    assertThat(sorted.get(0).getIdGtNet()).isEqualTo(1);
+    assertThat(sorted.get(0).getIdGNet()).isEqualTo(1);
   }
 
   @Test
   @DisplayName("At equal coverage and reliability the OHL-rich supplier ranks first")
   void ohlRichSupplierWinsAtEqualCoverage() {
-    List<GTNetSupplierDetail> details = List.of(supplierDetail(1, 10), supplierDetail(1, 11), supplierDetail(2, 10),
+    List<GNetSupplierDetail> details = List.of(supplierDetail(1, 10), supplierDetail(1, 11), supplierDetail(2, 10),
         supplierDetail(2, 11));
     Set<Integer> requested = new HashSet<>(List.of(10, 11));
 
@@ -116,29 +116,29 @@ class SupplierScoreCalculatorTest {
     SupplierInstrumentFilter filter = new SupplierInstrumentFilter(details, ohlRows);
     SupplierScoreCalculator calculator = new SupplierScoreCalculator(null, 0.5);
 
-    List<GTNet> sorted = calculator.sortSuppliersByScore(List.of(gtNet(1, (byte) 0), gtNet(2, (byte) 0)),
+    List<GNet> sorted = calculator.sortSuppliersByScore(List.of(gnet(1, (byte) 0), gnet(2, (byte) 0)),
         GTNetExchangeKindType.HISTORICAL_PRICES, filter, requested);
 
-    assertThat(sorted.get(0).getIdGtNet()).isEqualTo(2);
-    assertThat(sorted.get(1).getIdGtNet()).isEqualTo(1);
+    assertThat(sorted.get(0).getIdGNet()).isEqualTo(2);
+    assertThat(sorted.get(1).getIdGNet()).isEqualTo(1);
   }
 
   @Test
   @DisplayName("Suppliers with an equal score are still shuffled")
   void equalScoresAreStillShuffled() {
-    List<GTNetSupplierDetail> details = List.of(supplierDetail(1, 10), supplierDetail(2, 10));
+    List<GNetSupplierDetail> details = List.of(supplierDetail(1, 10), supplierDetail(2, 10));
     Set<Integer> requested = new HashSet<>(List.of(10));
     List<Object[]> ohlRows = List.<Object[]>of(new Object[] { 1, 10, 80.0 }, new Object[] { 2, 10, 80.0 });
 
     SupplierInstrumentFilter filter = new SupplierInstrumentFilter(details, ohlRows);
     SupplierScoreCalculator calculator = new SupplierScoreCalculator(null, 0.5);
-    List<GTNet> suppliers = List.of(gtNet(1, (byte) 0), gtNet(2, (byte) 0));
+    List<GNet> suppliers = List.of(gnet(1, (byte) 0), gnet(2, (byte) 0));
 
     Set<Integer> observedFirst = new HashSet<>();
     for (int run = 0; run < 200; run++) {
-      List<GTNet> sorted = calculator.sortSuppliersByScore(suppliers, GTNetExchangeKindType.HISTORICAL_PRICES, filter,
+      List<GNet> sorted = calculator.sortSuppliersByScore(suppliers, GTNetExchangeKindType.HISTORICAL_PRICES, filter,
           requested);
-      observedFirst.add(sorted.get(0).getIdGtNet());
+      observedFirst.add(sorted.get(0).getIdGNet());
     }
 
     // Both suppliers must have led at least once; a continuous OHL factor must not silently pin the order.
@@ -148,7 +148,7 @@ class SupplierScoreCalculatorTest {
   @Test
   @DisplayName("An average is taken only over instruments the supplier actually reported")
   void averageOhlIgnoresUnreportedInstruments() {
-    List<GTNetSupplierDetail> details = List.of(supplierDetail(1, 10), supplierDetail(1, 11));
+    List<GNetSupplierDetail> details = List.of(supplierDetail(1, 10), supplierDetail(1, 11));
     // Only instrument 10 has a percentage; instrument 11 stays unknown and must not drag the average down.
     List<Object[]> ohlRows = List.<Object[]>of(new Object[] { 1, 10, 90.0 });
     SupplierInstrumentFilter filter = new SupplierInstrumentFilter(details, ohlRows);
@@ -166,23 +166,23 @@ class SupplierScoreCalculatorTest {
     assertThat(filter.getInstrumentsForSupplier(1, new HashSet<>(List.of(10, 11)), false)).containsExactly(10);
   }
 
-  private GTNetSupplierDetail supplierDetail(Integer idGtNet, Integer idEntity) {
-    GTNetConfig config = new GTNetConfig();
-    config.setIdGtNet(idGtNet);
-    GTNetSupplierDetail detail = new GTNetSupplierDetail();
-    detail.setGtNetConfig(config);
+  private GNetSupplierDetail supplierDetail(Integer idGNet, Integer idEntity) {
+    GNetConfig config = new GNetConfig();
+    config.setIdGNet(idGNet);
+    GNetSupplierDetail detail = new GNetSupplierDetail();
+    detail.setGnetConfig(config);
     detail.setIdEntity(idEntity);
     detail.setEntityKind(HIST);
     return detail;
   }
 
-  private GTNet gtNet(Integer idGtNet, byte consumerUsage) {
-    GTNet gtNet = new GTNet();
-    gtNet.setIdGtNet(idGtNet);
-    GTNetEntity entity = new GTNetEntity();
+  private GNet gnet(Integer idGNet, byte consumerUsage) {
+    GNet gnet = new GNet();
+    gnet.setIdGNet(idGNet);
+    GNetEntity entity = new GNetEntity();
     entity.setEntityKindValue(HIST);
     entity.getOrCreateConfigEntity().setConsumerUsage(consumerUsage);
-    gtNet.setGtNetEntities(new ArrayList<>(List.of(entity)));
-    return gtNet;
+    gnet.setGnetEntities(new ArrayList<>(List.of(entity)));
+    return gnet;
   }
 }

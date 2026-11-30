@@ -791,7 +791,7 @@ function runGTNetSuite() {
       '--config=playwright.gtnet.config.ts'
     ]);
     await runPhase('client-protocol-suite', 'mvn', [
-      'test', '-pl', 'grafiosch-test-integration', '-Dtest=GTNetLibraryPeerTestSuite',
+      'test', '-pl', 'grafiosch-test-integration', '-Dtest=GNetLibraryPeerTestSuite',
       `-DargLine="${E2E_JVM_ARGS}"`
     ], BACKEND_DIR);
     await runPhase('two-peer-ui-playwright', 'npx', [

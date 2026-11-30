@@ -323,7 +323,7 @@ Spring context and drive the running peers over HTTP — because GTNet allows on
 per database at a time**: a second context would share `g.gnet.my.entry.id` and one `domainRemoteName`,
 which is not a two-peer topology. Two details bite: the identity URL of an instance must be **reachable from
 that instance itself** — it recognises its own entry by sending a challenge to that URL
-(`GTNetInstanceIdentity`), and a literal IPv4 avoids `BaseDataClient`'s `IPV6_PREFERRED` steering a hostname to
+(`GNetInstanceIdentity`), and a literal IPv4 avoids `BaseDataClient`'s `IPV6_PREFERRED` steering a hostname to
 IPv6 — and the two health endpoints differ in shape — `/api/integration-info` returns
 `activeProfiles` as an array while `/api/gtinfo` returns `activeProfile` as a comma-joined string.
 

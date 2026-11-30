@@ -30,12 +30,12 @@ import { RegisterComponent } from '../app/lib/login/component/register.component
 import { RegistrationTokenVerifyComponent } from '../app/lib/login/component/registration.token.verify.component';
 import { AfterLoginHandler } from '../app/lib/login/service/after-login.handler';
 import { GlobalSettingsTableComponent } from '../app/lib/globalsettings/global.settings.table.component';
-import { GTNetAdminMessagesComponent } from '../app/lib/gnet/component/gtnet-admin-messages.component';
-import { GTNetExchangeLogComponent } from '../app/lib/gnet/component/gtnet-exchange-log.component';
-import { GTNetExchangeLogTabMenuComponent } from '../app/lib/gnet/component/gtnet-exchange-log-tabmenu.component';
-import { GTNetMessageAnswerTableComponent } from '../app/lib/gnet/component/gtnet-message-answer-table.component';
-import { GTNetSetupTableComponent } from '../app/lib/gnet/component/gtnet.setup.table.component';
-import { GTNetTabMenuComponent } from '../app/lib/gnet/component/gtnet-tabmenu.component';
+import { GNetAdminMessagesComponent } from '../app/lib/gnet/component/gnet-admin-messages.component';
+import { GNetExchangeLogComponent } from '../app/lib/gnet/component/gnet-exchange-log.component';
+import { GNetExchangeLogTabMenuComponent } from '../app/lib/gnet/component/gnet-exchange-log-tabmenu.component';
+import { GNetMessageAnswerTableComponent } from '../app/lib/gnet/component/gnet-message-answer-table.component';
+import { GNetSetupTableComponent } from '../app/lib/gnet/component/gnet.setup.table.component';
+import { GNetTabMenuComponent } from '../app/lib/gnet/component/gnet-tabmenu.component';
 import { MailForwardSettingTableEditComponent } from '../app/lib/mail/component/mail.forward.setting.table.edit.component';
 import { SendRecvForwardTabMenuComponent } from '../app/lib/mail/component/send.recv.forward.tab.menu.component';
 import { SendRecvTreetableComponent } from '../app/lib/mail/component/send.recv.treetable.component';
@@ -151,34 +151,34 @@ const routes: Routes = [
       },
       {
         path: GrafioschSettings.GT_NET_TAB_MENU_KEY,
-        component: GTNetTabMenuComponent,
+        component: GNetTabMenuComponent,
         canActivate: [authGuard],
         children: [
           {
             path: BaseSettings.GT_NET_SETUP_KEY,
-            component: GTNetSetupTableComponent,
+            component: GNetSetupTableComponent,
             canActivate: [authGuard]
           },
           {
             path: BaseSettings.GT_NET_ADMIN_MESSAGES_KEY,
-            component: GTNetAdminMessagesComponent,
+            component: GNetAdminMessagesComponent,
             canActivate: [authGuard]
           }
         ]
       },
       {
         path: BaseSettings.GT_NET_MESSAGE_ANSWER_KEY,
-        component: GTNetMessageAnswerTableComponent,
+        component: GNetMessageAnswerTableComponent,
         canActivate: [adminGuard]
       },
       {
         path: BaseSettings.GT_NET_EXCHANGE_LOG_KEY,
-        component: GTNetExchangeLogTabMenuComponent,
+        component: GNetExchangeLogTabMenuComponent,
         canActivate: [authGuard],
         children: [
           {
             path: ':entityKind',
-            component: GTNetExchangeLogComponent,
+            component: GNetExchangeLogComponent,
             canActivate: [authGuard]
           }
         ]

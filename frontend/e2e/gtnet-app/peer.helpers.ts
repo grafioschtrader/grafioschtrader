@@ -66,7 +66,7 @@ async function openCreate(page: Page): Promise<void> {
  */
 export async function ensureOwnPeer(page: Page, baseURL: string, ownURL: string | undefined): Promise<void> {
   expect(ownURL, 'runner-resolved non-loopback peer URL').toBeTruthy();
-  if ((await readGTNet(page)).gtNetMyEntryId) {
+  if ((await readGTNet(page)).gnetMyEntryId) {
     return;
   }
   await openSetup(page, baseURL);
@@ -91,13 +91,13 @@ export async function ensureOwnPeer(page: Page, baseURL: string, ownURL: string 
     .filter({ hasText: /Save|Speichern|SAVE/ })
     .click();
   await dialog.waitFor({ state: 'hidden' });
-  expect((await readGTNet(page)).gtNetMyEntryId).toBeTruthy();
+  expect((await readGTNet(page)).gnetMyEntryId).toBeTruthy();
 }
 
 export async function ensureRemotePeer(page: Page, baseURL: string, remoteURL: string | undefined): Promise<any> {
   expect(remoteURL).toBeTruthy();
   let data = await readGTNet(page);
-  let remote = data.gtNetList.find((entry: any) => entry.domainRemoteName === remoteURL);
+  let remote = data.gnetList.find((entry: any) => entry.domainRemoteName === remoteURL);
   if (remote) return remote;
   await openSetup(page, baseURL);
   await openCreate(page);
@@ -106,7 +106,7 @@ export async function ensureRemotePeer(page: Page, baseURL: string, remoteURL: s
   await dialog.locator('button[type="submit"]').click();
   await dialog.waitFor({ state: 'hidden' });
   data = await readGTNet(page);
-  remote = data.gtNetList.find((entry: any) => entry.domainRemoteName === remoteURL);
+  remote = data.gnetList.find((entry: any) => entry.domainRemoteName === remoteURL);
   expect(remote).toBeTruthy();
   return remote;
 }
@@ -157,14 +157,14 @@ export async function submitMessage(
   code: string,
   params: Record<string, string> = {}
 ): Promise<void> {
-  const remote = (await readGTNet(page)).gtNetList.find((entry: any) => entry.domainRemoteName === domain);
+  const remote = (await readGTNet(page)).gnetList.find((entry: any) => entry.domainRemoteName === domain);
   expect(remote, `peer ${domain}`).toBeTruthy();
-  const gtNetMessageParamMap = Object.fromEntries(
+  const gnetMessageParamMap = Object.fromEntries(
     Object.entries(params).map(([name, value]) => [name, { paramValue: value }])
   );
   const response = await page.request.post('/api/gtnet/submitmsg', {
     headers: await authHeaders(page),
-    data: { idGTNetTargetDomain: remote.idGtNet, messageCode: code, gtNetMessageParamMap }
+    data: { idGNetTargetDomain: remote.idGNet, messageCode: code, gnetMessageParamMap }
   });
   expect(response.ok(), await response.text()).toBeTruthy();
 }

@@ -187,12 +187,12 @@ test('GTNet fieldsets enforce the FieldConfig minimum, maximum and maximum lengt
   await loginAsFixtureUser(page, 'admin');
   await page.route('**/api/gtnet/gtnetwithmessage', async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ json: { ...(await response.json()), gtNetList: [], gtNetMyEntryId: null } });
+    await route.fulfill({ json: { ...(await response.json()), gnetList: [], gnetMyEntryId: null } });
   });
   await page.goto('/mainview/gtnettabmenu/gtnetsetup');
   const table = page.locator('configurable-table').first();
   await menuAction(page, table.locator('h4').first(), /^(Create|Erstellen)\b/);
-  const dialog = page.locator('gtnet-edit .p-dialog');
+  const dialog = page.locator('gnet-edit .p-dialog');
   const fieldset = dialog.locator('signal-dynamic-form fieldset');
   await expect(fieldset.locator('legend')).not.toBeEmpty();
   const domain = fieldset.locator('#domainRemoteName');

@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import grafiosch.entities.GTNet;
+import grafiosch.entities.GNet;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
 
 /**
@@ -33,22 +33,22 @@ public abstract class BaseGTNetExchangeService {
    * @param exchangeKind the exchange kind to determine which entity's consumerUsage to use
    * @return list of suppliers randomized within priority groups
    */
-  protected List<GTNet> getSuppliersByPriorityWithRandomization(List<GTNet> suppliers,
+  protected List<GNet> getSuppliersByPriorityWithRandomization(List<GNet> suppliers,
       GTNetExchangeKindType exchangeKind) {
     if (suppliers == null || suppliers.size() <= 1) {
       return suppliers != null ? suppliers : new ArrayList<>();
     }
 
-    // Group by priority (consumerUsage value from GTNetConfigEntity)
-    Map<Byte, List<GTNet>> byPriority = suppliers.stream().collect(Collectors.groupingBy(gtNet -> {
-      return gtNet.getGtNetEntities().stream().filter(e -> e.getEntityKindValue() == exchangeKind.getValue())
-          .findFirst().map(e -> e.getGtNetConfigEntity().getConsumerUsage()).orElse((byte) 0);
+    // Group by priority (consumerUsage value from GNetConfigEntity)
+    Map<Byte, List<GNet>> byPriority = suppliers.stream().collect(Collectors.groupingBy(gnet -> {
+      return gnet.getGnetEntities().stream().filter(e -> e.getEntityKindValue() == exchangeKind.getValue()).findFirst()
+          .map(e -> e.getGnetConfigEntity().getConsumerUsage()).orElse((byte) 0);
     }));
 
     // Shuffle within each priority group and flatten
-    List<GTNet> result = new ArrayList<>();
+    List<GNet> result = new ArrayList<>();
     byPriority.keySet().stream().sorted().forEach(priority -> {
-      List<GTNet> group = byPriority.get(priority);
+      List<GNet> group = byPriority.get(priority);
       Collections.shuffle(group);
       result.addAll(group);
     });
@@ -74,7 +74,7 @@ public abstract class BaseGTNetExchangeService {
    * @param requestedInstrumentIds the set of instrument IDs being requested
    * @return list of suppliers sorted by score desc, priority asc, with random shuffle for ties
    */
-  protected List<GTNet> getSuppliersByScoreWithRandomization(List<GTNet> suppliers, GTNetExchangeKindType exchangeKind,
+  protected List<GNet> getSuppliersByScoreWithRandomization(List<GNet> suppliers, GTNetExchangeKindType exchangeKind,
       SupplierScoreCalculator scoreCalculator, SupplierInstrumentFilter filter, Set<Integer> requestedInstrumentIds) {
 
     if (scoreCalculator == null) {

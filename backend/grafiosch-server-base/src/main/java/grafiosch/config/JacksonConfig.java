@@ -28,7 +28,7 @@ import tools.jackson.databind.module.SimpleModule;
 public class JacksonConfig {
 
   @Bean
-  SimpleModule localDateTimeModule() {
+  public SimpleModule localDateTimeModule() {
     SimpleModule module = new SimpleModule("LocalDateTimeModule");
     module.addDeserializer(LocalDateTime.class, new FlexibleLocalDateTimeDeserializer());
     module.addDeserializer(LocalDate.class, new FlexibleLocalDateDeserializer());

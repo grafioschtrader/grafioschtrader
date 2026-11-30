@@ -78,4 +78,15 @@ public class TaskDataChangeResource extends UpdateCreateDeleteAuditResource<Task
     return taskDataChangeJpaRepository;
   }
 
+  @Operation(summary = "Delete all cleaned zombie tasks", description = "Deletes only tasks in the Zombie/cleaned up state across all queues, regardless of monitor filters. Requires administrator rights.", tags = {
+      RequestMappings.TASK_DATA_CHANGE })
+  @DeleteMapping(value = "/zombiecleaned", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<Integer> deleteCleanedZombieTasks() {
+    int deleted = taskDataChangeJpaRepository.deleteByProgressState(ProgressStateType.PROG_ZOMBIE_CLEANED.getValue());
+    if (deleted > 0) {
+      logAndAudit(TaskDataChange.class, null);
+    }
+    return ResponseEntity.ok(deleted);
+  }
+
 }

@@ -16,19 +16,19 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import grafiosch.entities.GTNet;
-import grafiosch.entities.GTNetConfig;
-import grafiosch.entities.GTNetConfigEntity;
-import grafiosch.entities.GTNetEntity;
-import grafiosch.entities.GTNetMessage;
-import grafiosch.gtnet.AcceptRequestTypes;
-import grafiosch.gtnet.ExchangeKindTypeRegistry;
-import grafiosch.gtnet.GTNetGrantService;
-import grafiosch.gtnet.GTNetServerStateTypes;
-import grafiosch.gtnet.handler.GTNetMessageContext;
-import grafiosch.gtnet.handler.HandlerResult;
-import grafiosch.gtnet.m2m.model.MessageEnvelope;
-import grafiosch.repository.GTNetMessageJpaRepository;
+import grafiosch.entities.GNet;
+import grafiosch.entities.GNetConfig;
+import grafiosch.entities.GNetConfigEntity;
+import grafiosch.entities.GNetEntity;
+import grafiosch.entities.GNetMessage;
+import grafiosch.gnet.AcceptRequestTypes;
+import grafiosch.gnet.ExchangeKindTypeRegistry;
+import grafiosch.gnet.GNetGrantService;
+import grafiosch.gnet.GNetServerStateTypes;
+import grafiosch.gnet.handler.GNetMessageContext;
+import grafiosch.gnet.handler.HandlerResult;
+import grafiosch.gnet.m2m.model.MessageEnvelope;
+import grafiosch.repository.GNetMessageJpaRepository;
 import grafiosch.repository.GlobalparametersJpaRepository;
 import grafioschtrader.entities.Security;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
@@ -54,7 +54,7 @@ class HistoryquoteCoverageHandlerTest {
       GTNetInstrumentCurrencypairJpaRepository.class);
   private final HistoryquoteJpaRepository historyquoteRepository = mock(HistoryquoteJpaRepository.class);
   private final GTNetHistoryquoteJpaRepository poolHistoryquoteRepository = mock(GTNetHistoryquoteJpaRepository.class);
-  private final GTNetMessageJpaRepository messageRepository = mock(GTNetMessageJpaRepository.class);
+  private final GNetMessageJpaRepository messageRepository = mock(GNetMessageJpaRepository.class);
   private final GlobalparametersJpaRepository globalparameters = mock(GlobalparametersJpaRepository.class);
   private final ObjectMapper objectMapper = new ObjectMapper();
   private HistoryquoteCoverageHandler handler;
@@ -63,15 +63,15 @@ class HistoryquoteCoverageHandlerTest {
   void setUp() {
     handler = new HistoryquoteCoverageHandler(securityRepository, currencypairRepository, poolSecurityRepository,
         poolPairRepository, historyquoteRepository, poolHistoryquoteRepository);
-    ReflectionTestUtils.setField(handler, "gtNetMessageJpaRepository", messageRepository);
+    ReflectionTestUtils.setField(handler, "gnetMessageJpaRepository", messageRepository);
     ReflectionTestUtils.setField(handler, "objectMapper", objectMapper);
     ReflectionTestUtils.setField(handler, "globalparametersJpaRepository", globalparameters);
-    ReflectionTestUtils.setField(handler, "grantService", new GTNetGrantService(exchangeKindRegistry()));
+    ReflectionTestUtils.setField(handler, "grantService", new GNetGrantService(exchangeKindRegistry()));
     when(globalparameters.getMaxLimitExceededCount()).thenReturn(20);
     AtomicInteger ids = new AtomicInteger(10);
     when(messageRepository.saveMsg(any())).thenAnswer(invocation -> {
-      GTNetMessage message = invocation.getArgument(0);
-      message.setIdGtNetMessage(ids.incrementAndGet());
+      GNetMessage message = invocation.getArgument(0);
+      message.setIdGNetMessage(ids.incrementAndGet());
       return message;
     });
     when(securityRepository.findIdsWithGtNetHistoricalSend()).thenReturn(Set.of(10));
@@ -94,7 +94,7 @@ class HistoryquoteCoverageHandlerTest {
 
     var result = handler.handle(context(query, (short) 10));
 
-    MessageEnvelope envelope = ((HandlerResult.ImmediateResponse<GTNetMessage, MessageEnvelope>) result).response();
+    MessageEnvelope envelope = ((HandlerResult.ImmediateResponse<GNetMessage, MessageEnvelope>) result).response();
     assertThat(envelope.messageCode).isEqualTo(GTNetMessageCodeType.GT_NET_HISTORYQUOTE_COVERAGE_RESPONSE_S.getValue());
     HistoryquoteCoverageResponseMsg response = objectMapper.treeToValue(envelope.payload,
         HistoryquoteCoverageResponseMsg.class);
@@ -112,7 +112,7 @@ class HistoryquoteCoverageHandlerTest {
 
     var result = handler.handle(context(query, (short) 1));
 
-    MessageEnvelope envelope = ((HandlerResult.ImmediateResponse<GTNetMessage, MessageEnvelope>) result).response();
+    MessageEnvelope envelope = ((HandlerResult.ImmediateResponse<GNetMessage, MessageEnvelope>) result).response();
     assertThat(envelope.messageCode)
         .isEqualTo(GTNetMessageCodeType.GT_NET_HISTORYQUOTE_MAX_LIMIT_EXCEEDED_S.getValue());
     assertThat(envelope.message).contains("2 instruments requested", "limit is 1");
@@ -122,14 +122,14 @@ class HistoryquoteCoverageHandlerTest {
   void refusesARemoteThatExhaustedItsRequestViolationBudget() throws Exception {
     HistoryquoteCoverageQueryMsg query = HistoryquoteCoverageQueryMsg
         .forQuery(List.of(InstrumentIdentifier.forSecurity("CH001", "CHF")), List.of());
-    GTNetMessageContext context = context(query, (short) 10);
-    GTNetConfig config = new GTNetConfig();
+    GNetMessageContext context = context(query, (short) 10);
+    GNetConfig config = new GNetConfig();
     config.setRequestViolationCount((byte) 20);
-    context.getRemoteGTNet().setGtNetConfig(config);
+    context.getRemoteGNet().setGnetConfig(config);
 
     var result = handler.handle(context);
 
-    MessageEnvelope envelope = ((HandlerResult.ImmediateResponse<GTNetMessage, MessageEnvelope>) result).response();
+    MessageEnvelope envelope = ((HandlerResult.ImmediateResponse<GNetMessage, MessageEnvelope>) result).response();
     assertThat(envelope.messageCode)
         .isEqualTo(GTNetMessageCodeType.GT_NET_HISTORYQUOTE_MAX_LIMIT_EXCEEDED_S.getValue());
     assertThat(envelope.message).contains("max_limit violations");
@@ -143,14 +143,14 @@ class HistoryquoteCoverageHandlerTest {
     // peer. Serving historical prices now needs a grant for this peer and this kind as well.
     HistoryquoteCoverageQueryMsg query = HistoryquoteCoverageQueryMsg
         .forQuery(List.of(InstrumentIdentifier.forSecurity("CH001", "CHF")), List.of());
-    GTNetMessageContext context = new GTNetMessageContext(context(query, (short) 10).getMyGTNet(), peer(false),
+    GNetMessageContext context = new GNetMessageContext(context(query, (short) 10).getMyGNet(), peer(false),
         envelopeFor(query), List.of(), objectMapper);
 
     var result = handler.handle(context);
 
     assertThat(result).isInstanceOf(HandlerResult.ProcessingError.class);
-    assertThat(((HandlerResult.ProcessingError<GTNetMessage, MessageEnvelope>) result).errorCode())
-        .isEqualTo(GTNetGrantService.NO_GRANT);
+    assertThat(((HandlerResult.ProcessingError<GNetMessage, MessageEnvelope>) result).errorCode())
+        .isEqualTo(GNetGrantService.NO_GRANT);
   }
 
   private MessageEnvelope envelopeFor(HistoryquoteCoverageQueryMsg query) {
@@ -166,14 +166,14 @@ class HistoryquoteCoverageHandlerTest {
    * A peer with an accepted data exchange for historical prices, which is what the handler now requires on top of this
    * instance's own accept flag.
    */
-  private static GTNet peer(boolean granted) {
-    GTNet remote = new GTNet();
-    remote.setIdGtNet(2);
+  private static GNet peer(boolean granted) {
+    GNet remote = new GNet();
+    remote.setIdGNet(2);
     remote.setDomainRemoteName("https://remote");
-    GTNetEntity entity = remote.getOrCreateEntityByKind(GTNetExchangeKindType.HISTORICAL_PRICES.getValue());
-    GTNetConfigEntity configEntity = new GTNetConfigEntity();
+    GNetEntity entity = remote.getOrCreateEntityByKind(GTNetExchangeKindType.HISTORICAL_PRICES.getValue());
+    GNetConfigEntity configEntity = new GNetConfigEntity();
     configEntity.setExchange(granted);
-    entity.setGtNetConfigEntity(configEntity);
+    entity.setGnetConfigEntity(configEntity);
     return remote;
   }
 
@@ -185,22 +185,22 @@ class HistoryquoteCoverageHandlerTest {
     return registry;
   }
 
-  private GTNetMessageContext context(HistoryquoteCoverageQueryMsg query, short maxLimit) {
-    GTNet myGTNet = new GTNet();
-    myGTNet.setIdGtNet(1);
+  private GNetMessageContext context(HistoryquoteCoverageQueryMsg query, short maxLimit) {
+    GNet myGTNet = new GNet();
+    myGTNet.setIdGNet(1);
     myGTNet.setDomainRemoteName("https://local");
-    GTNetEntity historyEntity = new GTNetEntity();
+    GNetEntity historyEntity = new GNetEntity();
     historyEntity.setEntityKindValue(GTNetExchangeKindType.HISTORICAL_PRICES.getValue());
     historyEntity.setAcceptRequest(AcceptRequestTypes.AC_OPEN);
-    historyEntity.setServerState(GTNetServerStateTypes.SS_OPEN);
+    historyEntity.setServerState(GNetServerStateTypes.SS_OPEN);
     historyEntity.setMaxLimit(maxLimit);
-    myGTNet.getGtNetEntities().add(historyEntity);
-    GTNet remote = peer(true);
+    myGTNet.getGnetEntities().add(historyEntity);
+    GNet remote = peer(true);
     MessageEnvelope request = new MessageEnvelope();
     request.messageCode = GTNetMessageCodeType.GT_NET_HISTORYQUOTE_COVERAGE_SEL_C.getValue();
     request.timestamp = LocalDateTime.now();
     request.sourceDomain = remote.getDomainRemoteName();
     request.payload = objectMapper.valueToTree(query);
-    return new GTNetMessageContext(myGTNet, remote, request, List.of(), objectMapper);
+    return new GNetMessageContext(myGTNet, remote, request, List.of(), objectMapper);
   }
 }

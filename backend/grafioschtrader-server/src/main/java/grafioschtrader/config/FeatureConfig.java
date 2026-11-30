@@ -46,7 +46,7 @@ public class FeatureConfig {
       features.add(FeatureTypeGT.MCP);
     }
     // GTNET is not added here: it is a library feature now and TokenAuthentication raises it from
-    // GlobalparametersJpaRepository.isGTNetEnabled() for every application built on the base modules.
+    // GlobalparametersJpaRepository.isGNetEnabled() for every application built on the base modules.
     return features;
   }
 
@@ -85,16 +85,16 @@ public class FeatureConfig {
   /**
    * Checks whether GTNet is enabled by reading from database global parameters.
    *
-   * Deliberately uses {@link grafiosch.repository.GlobalparametersJpaRepositoryCustom#isGTNetEnabled()} and not
-   * {@code isGTNetOperational()}. This flag is sent to the client at login and drives the whole GTNet section of the
+   * Deliberately uses {@link grafiosch.repository.GlobalparametersJpaRepositoryCustom#isGNetEnabled()} and not
+   * {@code isGNetOperational()}. This flag is sent to the client at login and drives the whole GTNet section of the
    * admin menu, which contains the setup table where the own GTNet entry is created in the first place. Requiring an
    * own entry here would be a deadlock: no entry means no menu, and no menu means the entry can never be created.
-   * Background tasks and the price update paths use {@code isGTNetOperational()} instead, so they stay idle until the
+   * Background tasks and the price update paths use {@code isGNetOperational()} instead, so they stay idle until the
    * setup is complete.
    *
    * @return true if GTNet is enabled in the database, false otherwise
    */
   public boolean isGtnet() {
-    return globalparametersJpaRepository.isGTNetEnabled();
+    return globalparametersJpaRepository.isGNetEnabled();
   }
 }

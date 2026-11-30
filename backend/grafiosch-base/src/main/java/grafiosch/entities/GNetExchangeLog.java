@@ -1,0 +1,205 @@
+package grafiosch.entities;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+import grafiosch.gnet.GNetExchangeLogPeriodType;
+import grafiosch.gnet.IExchangeKindType;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.validation.constraints.NotNull;
+
+@Entity
+@Table(name = GNetExchangeLog.TABNAME)
+@Schema(description = """
+    Statistics log for GTNet data exchanges. Records entity counts for both supplier and consumer roles,
+    supporting configurable aggregation periods (individual, daily, weekly, monthly, yearly).""")
+public class GNetExchangeLog {
+  public static final String TABNAME = "g_net_exchange_log";
+
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  @Column(name = "id_g_net_exchange_log")
+  private Integer idGNetExchangeLog;
+
+  @Schema(description = "Reference to the remote GTNet domain")
+  @Column(name = "id_g_net")
+  @NotNull
+  private Integer idGNet;
+
+  @Schema(description = "Type of data exchanged, interpreted by the application's IExchangeKindType enum")
+  @Column(name = "entity_kind")
+  @NotNull
+  private byte entityKind;
+
+  @Schema(description = "Role in the exchange: true = Supplier (receiver), false = Consumer (requester)")
+  @Column(name = "log_as_supplier")
+  @NotNull
+  private boolean logAsSupplier;
+
+  @Schema(description = "Aggregation period type: INDIVIDUAL (0), DAILY (1), WEEKLY (2), MONTHLY (3), YEARLY (4)")
+  @Column(name = "period_type")
+  @NotNull
+  private byte periodType;
+
+  @Schema(description = "Start date of the aggregation period. For INDIVIDUAL, equals the date of timestamp.")
+  @Column(name = "period_start")
+  @NotNull
+  private LocalDate periodStart;
+
+  @Schema(description = "Timestamp of the log entry. For aggregates, this is the last update time.")
+  @Column(name = "timestamp")
+  @NotNull
+  private LocalDateTime timestamp;
+
+  @Schema(description = "Number of entities sent (Consumer) or received (Supplier)")
+  @Column(name = "entities_sent")
+  @NotNull
+  private int entitiesSent;
+
+  @Schema(description = "Number of entities successfully updated from response (Consumer) or with newer data sent back (Supplier)")
+  @Column(name = "entities_updated")
+  @NotNull
+  private int entitiesUpdated;
+
+  @Schema(description = "Number of entities in response")
+  @Column(name = "entities_in_response")
+  @NotNull
+  private int entitiesInResponse;
+
+  @Schema(description = "Number of requests aggregated into this entry. 1 for INDIVIDUAL records.")
+  @Column(name = "request_count")
+  @NotNull
+  private int requestCount = 1;
+
+  public GNetExchangeLog() {
+  }
+
+  public GNetExchangeLog(Integer idGNet, IExchangeKindType entityKind, boolean logAsSupplier, int entitiesSent,
+      int entitiesUpdated, int entitiesInResponse) {
+    this.idGNet = idGNet;
+    this.entityKind = entityKind.getValue();
+    this.logAsSupplier = logAsSupplier;
+    this.periodType = GNetExchangeLogPeriodType.INDIVIDUAL.getValue();
+    this.periodStart = LocalDate.now();
+    this.timestamp = LocalDateTime.now();
+    this.entitiesSent = entitiesSent;
+    this.entitiesUpdated = entitiesUpdated;
+    this.entitiesInResponse = entitiesInResponse;
+    this.requestCount = 1;
+  }
+
+  public Integer getIdGNetExchangeLog() {
+    return idGNetExchangeLog;
+  }
+
+  public void setIdGNetExchangeLog(Integer idGNetExchangeLog) {
+    this.idGNetExchangeLog = idGNetExchangeLog;
+  }
+
+  public Integer getIdGNet() {
+    return idGNet;
+  }
+
+  public void setIdGNet(Integer idGNet) {
+    this.idGNet = idGNet;
+  }
+
+  public byte getEntityKindValue() {
+    return entityKind;
+  }
+
+  public void setEntityKindValue(byte entityKind) {
+    this.entityKind = entityKind;
+  }
+
+  public void setEntityKind(IExchangeKindType entityKind) {
+    this.entityKind = entityKind.getValue();
+  }
+
+  public boolean isLogAsSupplier() {
+    return logAsSupplier;
+  }
+
+  public void setLogAsSupplier(boolean logAsSupplier) {
+    this.logAsSupplier = logAsSupplier;
+  }
+
+  public GNetExchangeLogPeriodType getPeriodType() {
+    return GNetExchangeLogPeriodType.getGNetExchangeLogPeriodType(periodType);
+  }
+
+  public void setPeriodType(GNetExchangeLogPeriodType periodType) {
+    this.periodType = periodType.getValue();
+  }
+
+  public byte getPeriodTypeValue() {
+    return periodType;
+  }
+
+  public LocalDate getPeriodStart() {
+    return periodStart;
+  }
+
+  public void setPeriodStart(LocalDate periodStart) {
+    this.periodStart = periodStart;
+  }
+
+  public LocalDateTime getTimestamp() {
+    return timestamp;
+  }
+
+  public void setTimestamp(LocalDateTime timestamp) {
+    this.timestamp = timestamp;
+  }
+
+  public int getEntitiesSent() {
+    return entitiesSent;
+  }
+
+  public void setEntitiesSent(int entitiesSent) {
+    this.entitiesSent = entitiesSent;
+  }
+
+  public int getEntitiesUpdated() {
+    return entitiesUpdated;
+  }
+
+  public void setEntitiesUpdated(int entitiesUpdated) {
+    this.entitiesUpdated = entitiesUpdated;
+  }
+
+  public int getEntitiesInResponse() {
+    return entitiesInResponse;
+  }
+
+  public void setEntitiesInResponse(int entitiesInResponse) {
+    this.entitiesInResponse = entitiesInResponse;
+  }
+
+  public int getRequestCount() {
+    return requestCount;
+  }
+
+  public void setRequestCount(int requestCount) {
+    this.requestCount = requestCount;
+  }
+
+  /**
+   * Aggregates another log entry into this one by summing the counters.
+   */
+  public void aggregate(GNetExchangeLog other) {
+    this.entitiesSent += other.entitiesSent;
+    this.entitiesUpdated += other.entitiesUpdated;
+    this.entitiesInResponse += other.entitiesInResponse;
+    this.requestCount += other.requestCount;
+    if (other.timestamp.isAfter(this.timestamp)) {
+      this.timestamp = other.timestamp;
+    }
+  }
+}

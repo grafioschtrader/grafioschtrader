@@ -5,10 +5,10 @@ import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
 
-import grafiosch.entities.GTNetExchangeLog;
-import grafiosch.entities.GTNetSupplierDetail;
-import grafiosch.gtnet.GTNetExportTables;
-import grafiosch.repository.GTNetJpaRepositoryImpl;
+import grafiosch.entities.GNetExchangeLog;
+import grafiosch.entities.GNetSupplierDetail;
+import grafiosch.gnet.GNetExportTables;
+import grafiosch.repository.GNetJpaRepositoryImpl;
 import grafioschtrader.entities.GTNetHistoryquote;
 import grafioschtrader.entities.GTNetInstrument;
 import grafioschtrader.entities.GTNetInstrumentCurrencypair;
@@ -25,29 +25,28 @@ import grafioschtrader.entities.GTNetSupplierDetailLast;
  * subclasses and the security-import staging tables.
  *
  * <p>
- * The marker stays {@code -- GTNET_EXPORT_V1}, so a file exported by an earlier version still imports and a file
- * exported now is byte-for-byte what the former application-side resource produced.
+ * The marker is {@code -- GTNET_EXPORT_V2}; a file of the previous {@code V1} format addresses the pre-rename library
+ * table and column names and is refused on import.
  * </p>
  */
 @Component
-public class GTNetExportTablesGT implements GTNetExportTables {
+public class GTNetExportTablesGT implements GNetExportTables {
 
-  private static final String EXPORT_HEADER = "-- GTNET_EXPORT_V1";
+  private static final String EXPORT_HEADER = "-- GTNET_EXPORT_V2";
 
   /** Tables that are deleted during import but not exported (data is rebuilt by background jobs). */
   private static final String[] DELETE_ONLY_TABLES = { GTNetSecurityImpGap.TABNAME, GTNetSecurityImpPos.TABNAME,
       GTNetSecurityImpHead.TABNAME, GTNetHistoryquote.TABNAME, GTNetLastprice.TABNAME, GTNetInstrumentSecurity.TABNAME,
       GTNetInstrumentCurrencypair.TABNAME, GTNetInstrument.TABNAME, GTNetSupplierDetailHist.TABNAME,
-      GTNetSupplierDetailLast.TABNAME, GTNetSupplierDetail.TABNAME };
+      GTNetSupplierDetailLast.TABNAME, GNetSupplierDetail.TABNAME };
 
   /**
-   * App tables that are exported and deleted, combined with the base tables. {@code gt_net_supplier_detail} is taken
-   * out of the base list because here it is a rebuildable parent of the hist/last subclasses and therefore belongs to
+   * App tables that are exported and deleted, combined with the base tables. {@code g_net_supplier_detail} is taken out
+   * of the base list because here it is a rebuildable parent of the hist/last subclasses and therefore belongs to
    * {@link #DELETE_ONLY_TABLES}.
    */
-  private static final String[] EXPORT_AND_DELETE_TABLES = Stream
-      .concat(Stream.of(GTNetExchangeLog.TABNAME), Arrays.stream(GTNetJpaRepositoryImpl.GTNET_BASE_TABLES_DELETE_ORDER)
-          .filter(t -> !GTNetSupplierDetail.TABNAME.equals(t)))
+  private static final String[] EXPORT_AND_DELETE_TABLES = Stream.concat(Stream.of(GNetExchangeLog.TABNAME), Arrays
+      .stream(GNetJpaRepositoryImpl.GTNET_BASE_TABLES_DELETE_ORDER).filter(t -> !GNetSupplierDetail.TABNAME.equals(t)))
       .toArray(String[]::new);
 
   @Override

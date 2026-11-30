@@ -1,8 +1,7 @@
 package grafioschtrader.gtnet;
 
-import grafiosch.entities.GTNetMessage;
-import grafiosch.gtnet.GNetCoreMessageCode;
-import grafiosch.gtnet.GTNetMessageCode;
+import grafiosch.gnet.GNetCoreMessageCode;
+import grafiosch.gnet.GNetMessageCode;
 
 /**
  * Application-specific message codes for Grafioschtrader GTNet communication.
@@ -13,7 +12,7 @@ import grafiosch.gtnet.GTNetMessageCode;
  *
  * <h3>Naming Convention</h3> {@code _SEL_} marks a message aimed at one selected peer, {@code _ALL_} a broadcast.
  * Everything else a code does — its category, the answers it accepts, its payload model, whether it may appear in an
- * auto-answer rule — is declared in {@link GTProtocolDescriptors} and read from {@code GTNetMessageCodeRegistry}, never
+ * auto-answer rule — is declared in {@link GTProtocolDescriptors} and read from {@code GNetMessageCodeRegistry}, never
  * derived from the name.
  *
  * <h3>Message Code Ranges</h3>
@@ -29,7 +28,7 @@ import grafiosch.gtnet.GTNetMessageCode;
  * @see GTProtocolDescriptors for what each of these codes means
  * @see GTNetMessage for message storage and threading
  */
-public enum GTNetMessageCodeType implements GTNetMessageCode {
+public enum GTNetMessageCodeType implements GNetMessageCode {
 
   // Lastprice exchange messages (60-69)
   /** Request intraday prices from remote server, includes current local prices for bidirectional exchange */
@@ -94,9 +93,9 @@ public enum GTNetMessageCodeType implements GTNetMessageCode {
    * protocol codes (0-54).
    *
    * @param value the byte value to look up
-   * @return the corresponding GTNetMessageCode, or null if not found
+   * @return the corresponding GNetMessageCode, or null if not found
    */
-  public static GTNetMessageCode getMessageCodeByValue(byte value) {
+  public static GNetMessageCode getMessageCodeByValue(byte value) {
     for (GTNetMessageCodeType appCode : values()) {
       if (appCode.getValue() == value) {
         return appCode;

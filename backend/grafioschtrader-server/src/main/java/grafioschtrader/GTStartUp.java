@@ -7,13 +7,13 @@ import org.springframework.stereotype.Component;
 
 import grafiosch.BaseConstants;
 import grafiosch.entities.ConnectorApiKey;
-import grafiosch.entities.GTNetMessageAnswer;
+import grafiosch.entities.GNetMessageAnswer;
 import grafiosch.entities.MailEntity;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.entities.UDFMetadata;
 import grafiosch.exportdelete.ExportDeleteHelper;
-import grafiosch.gtnet.ExchangeKindTypeRegistry;
-import grafiosch.gtnet.GTNetMessageCodeRegistry;
+import grafiosch.gnet.ExchangeKindTypeRegistry;
+import grafiosch.gnet.GNetMessageCodeRegistry;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.exportdelete.MyDataExportDeleteDefinition;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
@@ -44,7 +44,7 @@ public class GTStartUp {
   private ExchangeKindTypeRegistry exchangeKindTypeRegistry;
 
   @Autowired
-  private GTNetMessageCodeRegistry messageCodeRegistry;
+  private GNetMessageCodeRegistry messageCodeRegistry;
 
   /**
    * Performs comprehensive application initialization tasks after Spring context setup. This method is automatically
@@ -121,7 +121,7 @@ public class GTStartUp {
    * <p>
    * One descriptor per code carries everything the system needs to know about it — category, valid answers, payload
    * model, form eligibility, retry policy and rule eligibility — so the code registry, the response map and the model
-   * map that used to be filled separately here are now a single statement each. {@code GTNetProtocolStartupValidator}
+   * map that used to be filled separately here are now a single statement each. {@code GNetProtocolStartupValidator}
    * verifies the result before the server serves anything.
    * </p>
    */
@@ -129,7 +129,7 @@ public class GTStartUp {
     GTProtocolDescriptors.all().forEach(messageCodeRegistry::register);
     // The auto-answer entity resolves the enum name its edit dialog sends against a static array, because an entity
     // in grafiosch-base cannot reach the registry bean. The core codes are already seeded there.
-    GTNetMessageAnswer.registerMessageCodes(GTNetMessageCodeType.values());
+    GNetMessageAnswer.registerMessageCodes(GTNetMessageCodeType.values());
   }
 
   /**

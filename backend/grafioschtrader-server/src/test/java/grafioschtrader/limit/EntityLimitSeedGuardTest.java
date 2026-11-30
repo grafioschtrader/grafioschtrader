@@ -6,8 +6,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -69,6 +71,16 @@ class EntityLimitSeedGuardTest {
   /** One complete statement writing into entity_limit, with or without back ticks around the table name. */
   private static final Pattern ENTITY_LIMIT_INSERT = Pattern.compile("INSERT\\s+IGNORE\\s+INTO\\s+`?entity_limit`?.*?;",
       Pattern.DOTALL);
+
+  /** Complete UPDATE statement renaming entity_name values in entity_limit. */
+  private static final Pattern ENTITY_LIMIT_UPDATE = Pattern
+      .compile("UPDATE\\s+`?entity_limit`?\\s+SET\\s+`?entity_name`?\\s*=.*?;", Pattern.DOTALL);
+
+  private static final Pattern CASE_WHEN_RENAME = Pattern
+      .compile("WHEN\\s+'(?<oldName>[^']+)'\\s+THEN\\s+'(?<newName>[^']+)'");
+
+  private static final Pattern DIRECT_RENAME = Pattern.compile(
+      "SET\\s+`?entity_name`?\\s*=\\s*'(?<newName>[^']+)'\\s+WHERE\\s+`?entity_name`?\\s*=\\s*'(?<oldName>[^']+)'");
 
   private static final String ROLE_LIMIT_FIXTURE_RESOURCE = "/testdata/limit_entity.csv";
 
@@ -142,6 +154,8 @@ class EntityLimitSeedGuardTest {
   private static List<String> laterDefaultStatements;
   /** Role-scoped seeds added after the migration that introduced entity limits. */
   private static List<String> laterRoleStatements;
+  /** Entity-name renames applied by later production migrations (old simple name -> new simple name). */
+  private static Map<String, String> entityLimitRenames;
 
   @BeforeAll
   static void loadMigrationAndRegistry() throws IOException {
@@ -150,6 +164,7 @@ class EntityLimitSeedGuardTest {
     List<String> laterStatements = loadLaterStatements();
     laterDefaultStatements = laterStatements.stream().filter(sql -> !sql.contains("id_role")).toList();
     laterRoleStatements = laterStatements.stream().filter(sql -> sql.contains("id_role")).toList();
+    entityLimitRenames = loadEntityLimitRenames();
     LimitKeyRegistry.clear();
     LimitKeyConfig.initialize();
   }
@@ -329,7 +344,35 @@ class EntityLimitSeedGuardTest {
     return statements;
   }
 
-  /** The block of mandatory default rows, that is everything before the role scoped statement. */
+  private static Map<String, String> loadEntityLimitRenames() throws IOException {
+    Map<String, String> renames = new LinkedHashMap<>();
+    String introducingScript = MIGRATION_RESOURCE.substring(MIGRATION_RESOURCE.lastIndexOf('/') + 1);
+    for (Resource resource : new PathMatchingResourcePatternResolver().getResources(PRODUCTION_MIGRATIONS_PATTERN)) {
+      if (introducingScript.equals(resource.getFilename())) {
+        continue;
+      }
+      try (InputStream in = resource.getInputStream()) {
+        Matcher update = ENTITY_LIMIT_UPDATE.matcher(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        while (update.find()) {
+          String stmt = update.group();
+          Matcher caseWhen = CASE_WHEN_RENAME.matcher(stmt);
+          while (caseWhen.find()) {
+            renames.put(caseWhen.group("oldName"), caseWhen.group("newName"));
+          }
+          Matcher direct = DIRECT_RENAME.matcher(stmt);
+          while (direct.find()) {
+            renames.put(direct.group("oldName"), direct.group("newName"));
+          }
+        }
+      }
+    }
+    return renames;
+  }
+
+  private static String applyRename(String entityName) {
+    return entityName == null ? null : entityLimitRenames.getOrDefault(entityName, entityName);
+  }
+
   private String defaultMaxBlockOf(String seedSql) {
     int roleBlock = seedSql.indexOf(ROLE_MAX_MARKER);
     return roleBlock < 0 ? seedSql : seedSql.substring(0, roleBlock);
@@ -395,8 +438,8 @@ class EntityLimitSeedGuardTest {
       Matcher matcher = ROLE_DAILY_SEED.matcher(source);
       while (matcher.find()) {
         LimitType limitType = "1".equals(matcher.group("type")) ? LimitType.DAY_CUD : LimitType.DAY_READ;
-        rows.add(new RoleSeedRow(new LimitKey(limitType, matcher.group("entity"), null, null, null), "ROLE_LIMITEDIT",
-            Integer.parseInt(matcher.group("value"))));
+        rows.add(new RoleSeedRow(new LimitKey(limitType, applyRename(matcher.group("entity")), null, null, null),
+            "ROLE_LIMITEDIT", Integer.parseInt(matcher.group("value"))));
       }
     }
     return rows;
@@ -441,7 +484,7 @@ class EntityLimitSeedGuardTest {
       Matcher matcher = DAILY_SEED.matcher(source);
       while (matcher.find()) {
         if ("1".equals(matcher.group("type"))) {
-          names.add(matcher.group("entity"));
+          names.add(applyRename(matcher.group("entity")));
         }
       }
     }

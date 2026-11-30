@@ -20,8 +20,8 @@ import org.springframework.context.annotation.FilterType;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
-import grafiosch.entities.GTNetMessage;
-import grafiosch.gtnet.GTNetMessageCode;
+import grafiosch.entities.GNetMessage;
+import grafiosch.gnet.GNetMessageCode;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.test.start.GTforTest;
 import jakarta.annotation.PostConstruct;
@@ -116,8 +116,8 @@ public class GrafioschtraderApplication {
    */
   @PostConstruct
   public void configureGTNetMessageCodeResolver() {
-    GTNetMessage.setMessageCodeResolver(value -> {
-      GTNetMessageCode code = GTNetMessageCodeType.getMessageCodeByValue(value);
+    GNetMessage.setMessageCodeResolver(value -> {
+      GNetMessageCode code = GTNetMessageCodeType.getMessageCodeByValue(value);
       return code != null ? code.name() : null;
     });
   }

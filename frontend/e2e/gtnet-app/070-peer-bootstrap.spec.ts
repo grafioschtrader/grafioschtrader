@@ -19,7 +19,7 @@ const SYNCABLE_KINDS = 'LAST_PRICE,HISTORICAL_PRICES';
 
 /**
  * Establishes the topology the payload suite assumes: both application peers have their own entry, know each other,
- * have completed the handshake so a GTNetConfig with tokens exists on both sides, and have an accepted data exchange
+ * have completed the handshake so a GNetConfig with tokens exists on both sides, and have an accepted data exchange
  * for both syncable kinds. Everything is created the way a user creates it, so no bootstrap component bypasses the
  * code under test.
  *
@@ -43,13 +43,13 @@ test('both application peers know each other and complete the handshake', async 
 
     await expect
       .poll(async () => {
-        const remote = (await readGTNet(page)).gtNetList.find((entry: any) => entry.domainRemoteName === PEER_B_OWN);
-        return remote?.gtNetConfig?.authorizedRemoteEntry;
+        const remote = (await readGTNet(page)).gnetList.find((entry: any) => entry.domainRemoteName === PEER_B_OWN);
+        return remote?.gnetConfig?.authorizedRemoteEntry;
       })
       .toBe(true);
     const stateB = await readGTNet(peerB);
-    const remoteA = stateB.gtNetList.find((entry: any) => entry.domainRemoteName === PEER_A_OWN);
-    expect(remoteA?.gtNetConfig?.authorizedRemoteEntry).toBe(true);
+    const remoteA = stateB.gnetList.find((entry: any) => entry.domainRemoteName === PEER_A_OWN);
+    expect(remoteA?.gnetConfig?.authorizedRemoteEntry).toBe(true);
     expect(JSON.stringify(stateB)).not.toMatch(/tokenThis|tokenRemote/);
 
     await installAcceptRule(peerB);
@@ -68,9 +68,9 @@ test('both application peers know each other and complete the handshake', async 
 /** The exchange kinds a peer has an accepted, unrevoked grant for, sorted so the assertion is order-independent. */
 async function grantedKinds(page: Page, domain: string): Promise<string[]> {
   const state = await readGTNet(page);
-  const remote = state.gtNetList.find((entry: any) => entry.domainRemoteName === domain);
-  return (remote?.gtNetEntities ?? [])
-    .filter((entity: any) => entity.gtNetConfigEntity?.exchange)
+  const remote = state.gnetList.find((entry: any) => entry.domainRemoteName === domain);
+  return (remote?.gnetEntities ?? [])
+    .filter((entity: any) => entity.gnetConfigEntity?.exchange)
     .map((entity: any) => kindName(state, entity))
     .sort();
 }
@@ -98,7 +98,7 @@ async function removeAcceptRule(peerB: Page): Promise<void> {
   }
   for (const rule of (await response.json()) as any[]) {
     if (rule.priority === ACCEPT_RULE_PRIORITY) {
-      await peerB.request.delete(`/api/gtnetmessageanswer/${rule.idGtNetMessageAnswer}`, { headers });
+      await peerB.request.delete(`/api/gtnetmessageanswer/${rule.idGNetMessageAnswer}`, { headers });
     }
   }
 }

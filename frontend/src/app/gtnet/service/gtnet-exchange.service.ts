@@ -5,7 +5,7 @@ import { catchError } from 'rxjs/operators';
 import { AuthServiceWithLogout } from '../../lib/login/service/base.auth.service.with.logout';
 import { BaseSettings } from '../../lib/base.settings';
 import { AppSettings } from '../../shared/app.settings';
-import { GTNetSupplierWithDetails, GTSecuritiyCurrencyExchange } from '../../lib/gnet/model/gtnet';
+import { GTNetSupplierWithDetails, GTSecuritiyCurrencyExchange } from '../model/gtnet-supplier';
 import { Security } from '../../entities/security';
 import { Currencypair } from '../../entities/currencypair';
 

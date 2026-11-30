@@ -5,9 +5,9 @@
  *
  *   - The own URL is also the address the other peer is given, so it is a LAN address as between two
  *     real hosts. The instance recognises its own entry by sending a challenge to that URL
- *     (`GTNetInstanceIdentity`); an address it cannot reach itself leaves `g.gnet.my.entry.id` unwritten
+ *     (`GNetInstanceIdentity`); an address it cannot reach itself leaves `g.gnet.my.entry.id` unwritten
  *     and the instance non-operational however the form is filled in.
- *   - On the very first `gt_net` insert (`gtNetJpaRepository.count() == 0`) `saveOnlyAttributes`
+ *   - On the very first `g_net` insert (`gnetJpaRepository.count() == 0`) `saveOnlyAttributes`
  *     probes the URL being saved through `BaseDataClient.getActuatorInfo`. The address has to be
  *     reachable *from the instance itself*, so the host must hairpin to its own address and the local
  *     firewall has to allow it.

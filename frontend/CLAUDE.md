@@ -184,7 +184,7 @@ Required dialog configuration inputs use `input.required`; the entity being edit
 UDF controls use their flattened field configurations with `requireFormControl` after form initialization. Missing UDF
 session configuration raises a clear initialization error. Unsupported dynamic-field descriptors report the field/type
 before control creation. Optional percentage suffixes remain nullable.
-`buildGTNetMessageTree` constructs reply branches in two passes, retaining orphaned/self-referencing messages at the
+`buildGNetMessageTree` constructs reply branches in two passes, retaining orphaned/self-referencing messages at the
 root and skipping unsaved messages. Capture optional child arrays and checked configuration objects before callbacks.
 The CRUD table's `getId` retains null/undefined for unsaved rows and number/string keys for persisted rows. Tables
 with numeric security-reference counts narrow that key before indexing. `TwoKeyMap.get` returns null for a missing key.
@@ -441,7 +441,7 @@ periodic `ApplicationRef.tick()`.
   since subclass fields are initialized only after `super()` returns. Do not pass services through intermediate
   constructors. The Angular API ratchet covers every descendant of `ShowRecordConfigBase`, including tree tables,
   transaction tables and record views. `TableConfigBase` resolves the filter service; tree-table descendants resolve
-  it only when they offer filters, as `GTNetMessageTreeTableComponent` does.
+  it only when they offer filters, as `GNetMessageTreeTableComponent` does.
 - **Transaction tables on `TransactionContextMenu`** use signals for selection, translated context menus, dialog
   visibility and paginator state. Update the selected page row through `selectPageRow()` rather than mutating
   `pageFirstRowSelectedRow()`. Their edit dialogs use `TransactionBaseOperations`: initialise through

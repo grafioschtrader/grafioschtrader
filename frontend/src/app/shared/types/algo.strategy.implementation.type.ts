@@ -1,3 +1,4 @@
+/** Corresponds to backend: grafioschtrader-common/src/main/java/grafioschtrader/algo/strategy/model/AlgoStrategyImplementationType.java */
 export enum AlgoStrategyImplementationType {
   AS_HOLDING_TOP_REBALANCING = 1,
   AS_OBSERVED_SECURITY_ABSOLUTE_PRICE = 65,
@@ -6,5 +7,6 @@ export enum AlgoStrategyImplementationType {
   AS_OBSERVED_SECURITY_MEAN_REVERSION_DIP = 68,
   AS_OBSERVED_SECURITY_MA_CROSSING = 69,
   AS_OBSERVED_SECURITY_RSI_THRESHOLD = 70,
-  AS_OBSERVED_SECURITY_EXPRESSION = 71
+  AS_OBSERVED_SECURITY_EXPRESSION = 71,
+  AS_EXPOSURE_SIGNAL = 72
 }

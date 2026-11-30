@@ -15,6 +15,8 @@ import grafioschtrader.algo.strategy.model.alerts.PeriodPriceGainLosePercentAler
 import grafioschtrader.algo.strategy.model.alerts.RsiThresholdAlert;
 import grafioschtrader.algo.strategy.model.complex.StrategyConfig;
 import grafioschtrader.algo.strategy.model.rebalacing.RebalancingTop;
+import grafioschtrader.algo.strategy.model.exposure.ExposureSignalConfig;
+import grafioschtrader.algo.strategy.model.exposure.ExposureSignalPreset;
 
 public abstract class StrategyHelper {
 
@@ -26,6 +28,9 @@ public abstract class StrategyHelper {
 
   static {
     strategyBindingMap = new HashMap<>();
+    strategyBindingMap.put(AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL,
+        new StrategyClassBindingDefinition(AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL,
+            ExposureSignalConfig.class, ExposureSignalConfig.class, ExposureSignalConfig.class, null, false));
     strategyBindingMap.put(AlgoStrategyImplementationType.AS_HOLDING_TOP_REBALANCING,
         new StrategyClassBindingDefinition(AlgoStrategyImplementationType.AS_HOLDING_TOP_REBALANCING,
             RebalancingTop.class, null, null, null, false));
@@ -91,6 +96,12 @@ public abstract class StrategyHelper {
       RebalancingTop defaults = new RebalancingTop();
       definition.defaultValues = Map.of("securityDeviationPercentage", defaults.getSecurityDeviationPercentage(),
           "maxTradedSecuritiesPerAssetclass", defaults.getMaxTradedSecuritiesPerAssetclass());
+    }
+    if (algoStrategyImplementations == AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL) {
+      definition.defaultValues = new HashMap<>(ExposureSignalPreset.SMA_200_DAILY.fieldValues());
+      definition.defaultValues.put("signalBinding", "SIGNAL_OWN");
+      definition.presets = new java.util.LinkedHashMap<>();
+      for (var preset : ExposureSignalPreset.values()) definition.presets.put(preset.name(), preset.fieldValues());
     }
     return definition;
   }

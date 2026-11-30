@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 
-import grafiosch.test.gtnet.GTNetPeerTestSupport;
-import grafiosch.test.gtnet.SyntheticPeer;
+import grafiosch.test.gnet.GNetPeerTestSupport;
+import grafiosch.test.gnet.SyntheticPeer;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.m2m.model.InstrumentPriceDTO;
 import grafioschtrader.gtnet.model.msg.LastpriceExchangeMsg;
@@ -40,8 +40,8 @@ class GTNetAppLastpriceExchangeTest {
   @BeforeAll
   static void connect() throws Exception {
     fixture = GTNetAppPeerFixture.load();
-    jwtB = GTNetAppPeerFixture.loginAdmin(GTNetPeerTestSupport.PEER_B);
-    synthetic = SyntheticPeer.connect(GTNetPeerTestSupport.PEER_B, SYNTHETIC_DOMAIN);
+    jwtB = GTNetAppPeerFixture.loginAdmin(GNetPeerTestSupport.PEER_B);
+    synthetic = SyntheticPeer.connect(GNetPeerTestSupport.PEER_B, SYNTHETIC_DOMAIN);
     // A completed handshake no longer entitles a peer to price data: serving it needs an accepted,
     // unrevoked grant for this peer and this kind. The synthetic peer asks for one the way a real peer does.
     synthetic.grantDataExchange(jwtB, "LAST_PRICE");
@@ -81,17 +81,17 @@ class GTNetAppLastpriceExchangeTest {
     }
 
     // Only a Push-Open server accepts pushes; the bootstrap leaves every kind on AC_OPEN
-    GTNetAppPeerFixture.setOwnAcceptRequest(GTNetPeerTestSupport.PEER_B, jwtB, "LAST_PRICE", "AC_PUSH_OPEN");
+    GTNetAppPeerFixture.setOwnAcceptRequest(GNetPeerTestSupport.PEER_B, jwtB, "LAST_PRICE", "AC_PUSH_OPEN");
     try {
       JsonNode reply = synthetic.send(GTNetMessageCodeType.GT_NET_LASTPRICE_PUSH_SEL_C.getValue(), push);
 
       assertThat(reply.path("messageCode").asInt())
           .isEqualTo(GTNetMessageCodeType.GT_NET_LASTPRICE_PUSH_ACK_S.getValue());
-      LastpriceExchangeMsg ack = GTNetPeerTestSupport.JSON.treeToValue(reply.path("payload"),
+      LastpriceExchangeMsg ack = GNetPeerTestSupport.JSON.treeToValue(reply.path("payload"),
           LastpriceExchangeMsg.class);
       assertThat(ack.acceptedCount).isNotNull();
     } finally {
-      GTNetAppPeerFixture.setOwnAcceptRequest(GTNetPeerTestSupport.PEER_B, jwtB, "LAST_PRICE", "AC_OPEN");
+      GTNetAppPeerFixture.setOwnAcceptRequest(GNetPeerTestSupport.PEER_B, jwtB, "LAST_PRICE", "AC_OPEN");
     }
   }
 
@@ -167,7 +167,7 @@ class GTNetAppLastpriceExchangeTest {
   }
 
   private static JsonNode syntheticEntry() throws Exception {
-    for (JsonNode entry : GTNetPeerTestSupport.readGTNet(GTNetPeerTestSupport.PEER_B, jwtB).path("gtNetList")) {
+    for (JsonNode entry : GNetPeerTestSupport.readGNet(GNetPeerTestSupport.PEER_B, jwtB).path("gnetList")) {
       if (SYNTHETIC_DOMAIN.equals(entry.path("domainRemoteName").asString())) {
         return entry;
       }
@@ -176,15 +176,14 @@ class GTNetAppLastpriceExchangeTest {
   }
 
   private static int violationCount() throws Exception {
-    return syntheticEntry().path("gtNetConfig").path("requestViolationCount").asInt();
+    return syntheticEntry().path("gnetConfig").path("requestViolationCount").asInt();
   }
 
-  /** Writes the counter the way an administrator does, through the ADMIN-only GTNetConfig endpoint. */
+  /** Writes the counter the way an administrator does, through the ADMIN-only GNetConfig endpoint. */
   private static void setViolationCount(int value) throws Exception {
-    var config = ((tools.jackson.databind.node.ObjectNode) syntheticEntry().path("gtNetConfig")).deepCopy();
+    var config = ((tools.jackson.databind.node.ObjectNode) syntheticEntry().path("gnetConfig")).deepCopy();
     config.put("requestViolationCount", value);
-    var response = GTNetPeerTestSupport.putApi(GTNetPeerTestSupport.PEER_B, "/api/gtnetconfig", jwtB,
-        config.toString());
+    var response = GNetPeerTestSupport.putApi(GNetPeerTestSupport.PEER_B, "/api/gtnetconfig", jwtB, config.toString());
     assertThat(response.statusCode()).as(response.body()).isBetween(200, 299);
     assertThat(violationCount()).isEqualTo(value);
   }

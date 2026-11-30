@@ -24,14 +24,14 @@ test('an accepted first handshake authorizes both directions without exposing to
     await sendMessageFromRow(page, PEER_A_FRONTEND, PEER_B_OWN!, 'GT_NET_FIRST_HANDSHAKE_SEL_RR_S');
     await expect
       .poll(async () => {
-        const remote = (await readGTNet(page)).gtNetList.find((entry: any) => entry.domainRemoteName === PEER_B_OWN);
-        return remote.gtNetConfig?.authorizedRemoteEntry;
+        const remote = (await readGTNet(page)).gnetList.find((entry: any) => entry.domainRemoteName === PEER_B_OWN);
+        return remote.gnetConfig?.authorizedRemoteEntry;
       })
       .toBe(true);
     const aJson = JSON.stringify(await readGTNet(page));
     const b = await readGTNet(peerB);
-    const remoteA = b.gtNetList.find((entry: any) => entry.domainRemoteName === PEER_A_OWN);
-    expect(remoteA.gtNetConfig?.authorizedRemoteEntry).toBe(true);
+    const remoteA = b.gnetList.find((entry: any) => entry.domainRemoteName === PEER_A_OWN);
+    expect(remoteA.gnetConfig?.authorizedRemoteEntry).toBe(true);
     expect(aJson).not.toMatch(/tokenThis|tokenRemote/);
     expect(JSON.stringify(b)).not.toMatch(/tokenThis|tokenRemote/);
   } finally {

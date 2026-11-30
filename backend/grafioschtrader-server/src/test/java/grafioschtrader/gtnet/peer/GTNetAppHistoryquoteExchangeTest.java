@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 
-import grafiosch.test.gtnet.GTNetPeerTestSupport;
-import grafiosch.test.gtnet.SyntheticPeer;
+import grafiosch.test.gnet.GNetPeerTestSupport;
+import grafiosch.test.gnet.SyntheticPeer;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.m2m.model.InstrumentHistoryquoteDTO;
 import grafioschtrader.gtnet.model.msg.HistoryquoteCoverageQueryMsg;
@@ -43,8 +43,8 @@ class GTNetAppHistoryquoteExchangeTest {
   @BeforeAll
   static void connect() throws Exception {
     fixture = GTNetAppPeerFixture.load();
-    jwtB = GTNetAppPeerFixture.loginAdmin(GTNetPeerTestSupport.PEER_B);
-    synthetic = SyntheticPeer.connect(GTNetPeerTestSupport.PEER_B, SYNTHETIC_DOMAIN);
+    jwtB = GTNetAppPeerFixture.loginAdmin(GNetPeerTestSupport.PEER_B);
+    synthetic = SyntheticPeer.connect(GNetPeerTestSupport.PEER_B, SYNTHETIC_DOMAIN);
     // A completed handshake no longer entitles a peer to price data: serving it needs an accepted,
     // unrevoked grant for this peer and this kind. The synthetic peer asks for one the way a real peer does.
     synthetic.grantDataExchange(jwtB, "HISTORICAL_PRICES");
@@ -72,7 +72,7 @@ class GTNetAppHistoryquoteExchangeTest {
 
     assertThat(reply.path("messageCode").asInt())
         .isEqualTo(GTNetMessageCodeType.GT_NET_HISTORYQUOTE_COVERAGE_RESPONSE_S.getValue());
-    HistoryquoteCoverageResponseMsg coverage = GTNetPeerTestSupport.JSON.treeToValue(reply.path("payload"),
+    HistoryquoteCoverageResponseMsg coverage = GNetPeerTestSupport.JSON.treeToValue(reply.path("payload"),
         HistoryquoteCoverageResponseMsg.class);
     assertThat(coverage.securities).hasSize(known.size());
     // The instrument the peer does not know is reported explicitly rather than omitted, so the requester can tell

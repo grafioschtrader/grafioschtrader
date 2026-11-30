@@ -34,8 +34,8 @@ public class InstrumentExchangeSet {
    * Adds a security to the exchange set.
    *
    * @param security the security to add
-   * @return true if the security was added; false if it has no ISIN and therefore cannot take part in the exchange.
-   *         The caller must hand such a security to the connector, otherwise nobody loads it.
+   * @return true if the security was added; false if it has no ISIN and therefore cannot take part in the exchange. The
+   *         caller must hand such a security to the connector, otherwise nobody loads it.
    */
   public boolean addSecurity(Security security) {
     if (security.getIsin() == null) {
@@ -244,7 +244,7 @@ public class InstrumentExchangeSet {
   }
 
   /**
-   * Returns all instrument IDs in this set. Used for batch loading GTNetSupplierDetail entries.
+   * Returns all instrument IDs in this set. Used for batch loading GNetSupplierDetail entries.
    *
    * @return list of all securitycurrency IDs in this set
    */

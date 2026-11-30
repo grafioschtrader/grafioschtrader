@@ -114,7 +114,7 @@ public class GlobalparametersJpaRepositoryImpl implements GlobalparametersJpaRep
   }
 
   @Override
-  public Integer getGTNetMyEntryID() {
+  public Integer getGNetMyEntryID() {
     return globalparametersJpaRepository.findById(GlobalParamKeyBaseDefault.GLOB_KEY_GTNET_MY_ENTRY_ID)
         .map(Globalparameters::getPropertyInt).orElse(null);
   }
@@ -130,7 +130,7 @@ public class GlobalparametersJpaRepositoryImpl implements GlobalparametersJpaRep
    * @return true if GTNet is enabled, false otherwise
    */
   @Override
-  public boolean isGTNetEnabled() {
+  public boolean isGNetEnabled() {
     return baseFeatureConfig.isGtnet() && globalparametersJpaRepository
         .findById(GlobalParamKeyBaseDefault.GLOB_KEY_GTNET_USE).flatMap(g -> Optional.ofNullable(g.getPropertyInt()))
         .orElse(GlobalParamKeyBaseDefault.DEFAULT_GTNET_USE) != 0;
@@ -139,26 +139,26 @@ public class GlobalparametersJpaRepositoryImpl implements GlobalparametersJpaRep
   /**
    * Checks whether GTNet is not only enabled but also operable on this instance.
    *
-   * In addition to {@link #isGTNetEnabled()} the global parameter 'g.gnet.my.entry.id' must name this instance's own
+   * In addition to {@link #isGNetEnabled()} the global parameter 'g.gnet.my.entry.id' must name this instance's own
    * GTNet entry. Without it no message can be sent, addressed or attributed, so every GTNet background task would have
-   * nothing to do. Prefer this over {@link #isGTNetEnabled()} wherever a GTNet background task is queued or executed,
-   * so that no task data change is written for an instance that has not completed its GTNet setup.
+   * nothing to do. Prefer this over {@link #isGNetEnabled()} wherever a GTNet background task is queued or executed, so
+   * that no task data change is written for an instance that has not completed its GTNet setup.
    *
    * @return true if GTNet is enabled and this instance has its own GTNet entry configured
    */
   @Override
-  public boolean isGTNetOperational() {
-    return isGTNetEnabled() && getGTNetMyEntryID() != null;
+  public boolean isGNetOperational() {
+    return isGNetEnabled() && getGNetMyEntryID() != null;
   }
 
   @Override
-  public int getGTNetConnectionTimeout() {
+  public int getGNetConnectionTimeout() {
     return globalparametersJpaRepository.findById(GlobalParamKeyBaseDefault.GLOB_KEY_GTNET_CONNECTION_TIMEOUT)
         .map(Globalparameters::getPropertyInt).orElse(GlobalParamKeyBaseDefault.DEFAULT_GTNET_CONNECTION_TIMEOUT);
   }
 
   @Override
-  public boolean isGTNetLogEnabled() {
+  public boolean isGNetLogEnabled() {
     return globalparametersJpaRepository.findById(GlobalParamKeyBaseDefault.GLOB_KEY_GTNET_USE_LOG)
         .flatMap(g -> Optional.ofNullable(g.getPropertyInt()))
         .orElse(GlobalParamKeyBaseDefault.DEFAULT_GTNET_USE_LOG) != 0;
@@ -172,14 +172,14 @@ public class GlobalparametersJpaRepositoryImpl implements GlobalparametersJpaRep
   }
 
   @Override
-  public PropertyStringParser getGTNetLogAggregationConfig() {
+  public PropertyStringParser getGNetLogAggregationConfig() {
     return PropertyStringParser.parse(globalparametersJpaRepository
         .findById(GlobalParamKeyBaseDefault.GLOB_KEY_GTNET_LOG_AGGREGATE_DAYS).map(Globalparameters::getPropertyString)
         .orElse(GlobalParamKeyBaseDefault.DEFAULT_GTNET_LOG_AGGREGATE_DAYS));
   }
 
   @Override
-  public PropertyStringParser getGTNetMessageDeletionConfig() {
+  public PropertyStringParser getGNetMessageDeletionConfig() {
     return PropertyStringParser
         .parse(globalparametersJpaRepository.findById(GlobalParamKeyBaseDefault.GLOB_KEY_GTNET_DEL_MESSAGE_RECV)
             .map(Globalparameters::getPropertyString).orElse(GlobalParamKeyBaseDefault.DEFAULT_GTNET_DEL_MESSAGE_RECV));
@@ -253,9 +253,9 @@ public class GlobalparametersJpaRepositoryImpl implements GlobalparametersJpaRep
   }
 
   @Override
-  public Globalparameters saveGTNetMyEntryID(Integer idGtNet) {
+  public Globalparameters saveGNetMyEntryID(Integer idGNet) {
     Globalparameters gp = new Globalparameters(GlobalParamKeyBaseDefault.GLOB_KEY_GTNET_MY_ENTRY_ID);
-    gp.setPropertyInt(idGtNet);
+    gp.setPropertyInt(idGNet);
     gp.setChangedBySystem(true);
     return globalparametersJpaRepository.save(gp);
   }
