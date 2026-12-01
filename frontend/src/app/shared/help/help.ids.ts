@@ -59,6 +59,8 @@ export const AppHelpIds: Record<string, string> = {
   HELP_WATCHLIST_PERFORMANCE: 'watchlistinstrument/watchlist/performance',
   HELP_WATCHLIST_INDICATOR: 'watchlistinstrument/watchlist/indicator',
   HELP_WATCHLIST_UDF: 'watchlistinstrument/watchlist/udf',
+  /** Overrides the library default: Grafioschtrader describes the values of additional fields with the watchlist. */
+  HELP_UDF_DATA_EDIT: 'watchlistinstrument/watchlist/udf',
   HELP_WATCHLIST_PRICE_FEED: 'watchlistinstrument/watchlist/pricefeed',
   HELP_WATCHLIST_DIVIDEND_SPLIT_FEED: 'watchlistinstrument/watchlist/dividendsplit',
   HELP_WATCHLIST_CURRENCYPAIR: 'watchlistinstrument/instrument/currencypair',
@@ -103,14 +105,10 @@ export const AppHelpIds: Record<string, string> = {
   HELP_TASK_DESCRIPTION_SPLIT_DIVIDEND: HelpIds.HELP_TASK_DESCRIPTION + '/splitdividend',
 
   // The GTNet landing page is the architectural overview of the network; it describes no single view. Every screen
-  // therefore points at the page that documents it, HELP_GT_NET_SETUP being the one for the server overview, its
-  // dialogs and the message history.
+  // therefore points at the page that documents it. The pages of the library GNet components (setup, admin messages,
+  // automatic answers, exchange log) are library help ids in lib/help/help.ids.ts.
   HELP_GT_NET: HelpIds.HELP_MESSAGE_SYSTEM + '/gtnet',
-  HELP_GT_NET_SETUP: HelpIds.HELP_MESSAGE_SYSTEM + '/gtnet/setup',
-  HELP_GT_NET_ADMIN_MGS: HelpIds.HELP_MESSAGE_SYSTEM + '/gtnet/setup/msgadmin',
-  HELP_GT_NET_AUTOANSWER: HelpIds.HELP_MESSAGE_SYSTEM + '/gtnet/autoanswer',
-  HELP_GT_NET_EXCHANGE: HelpIds.HELP_MESSAGE_SYSTEM + '/gtnet/exchange',
-  HELP_GT_NET_EXCHANGE_LOG: HelpIds.HELP_MESSAGE_SYSTEM + '/gtnet/exchangelog'
+  HELP_GT_NET_EXCHANGE: HelpIds.HELP_MESSAGE_SYSTEM + '/gtnet/exchange'
 };
 
 /**

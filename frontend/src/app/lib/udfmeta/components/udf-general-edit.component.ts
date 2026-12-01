@@ -25,7 +25,7 @@ export class UDFGeneralEditComponent extends BaseUDFDataEdit implements OnInit {
    *
    */
   constructor() {
-    super(HelpIds.HELP_WATCHLIST_UDF);
+    super(HelpIds.HELP_UDF_DATA_EDIT);
 
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 5, this.helpLink.bind(this));
   }
