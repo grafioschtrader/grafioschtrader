@@ -1,4 +1,8 @@
 import moment from 'moment';
+// Each imported locale makes itself the global moment locale; the French ones come first so that the last import, and
+// with it the global default before any explicit moment.locale() call, stays the same as before French was added.
+import 'moment/locale/fr.js';
+import 'moment/locale/fr-ch.js';
 import 'moment/locale/de-ch.js';
 import 'moment/locale/de.js';
 import 'moment/locale/en-gb.js';
@@ -152,10 +156,24 @@ export class LocaleFormat implements ValueFormatSettings {
     return formatYear.replace(/YYYY/g, yearReplace);
   }
 
+  /**
+   * Chooses the moment locale for the user's locale. German and English keep their established mapping (every German
+   * locale formats as 'de', every English one apart from en-gb, en-au and en-nz as 'en'). Any other language uses the
+   * full locale when moment has it loaded, otherwise its language part, otherwise English.
+   */
   private getTimeLocale(): string {
-    if (['de', 'en-gb', 'en-au', 'en-nz'].indexOf(this.getLocale().toLowerCase()) != -1) {
-      return this.getLocale().toLowerCase();
+    const locale = this.getLocale().toLowerCase().replace('_', '-');
+    if (['de', 'en-gb', 'en-au', 'en-nz'].includes(locale)) {
+      return locale;
     }
-    return this.getLocale().startsWith('de') ? 'de' : 'en';
+    if (locale.startsWith('de') || locale.startsWith('en')) {
+      return locale.startsWith('de') ? 'de' : 'en';
+    }
+    const loaded = moment.locales();
+    if (loaded.includes(locale)) {
+      return locale;
+    }
+    const language = locale.split('-')[0];
+    return loaded.includes(language) ? language : 'en';
   }
 }

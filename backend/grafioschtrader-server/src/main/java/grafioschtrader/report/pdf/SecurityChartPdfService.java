@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.BaseConstants;
+import grafiosch.common.UiLanguages;
 import grafiosch.dto.ValueKeyHtmlSelectOptions;
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.dto.PerformanceReportSettings;
@@ -91,7 +92,7 @@ public class SecurityChartPdfService {
     return new Options(
         List.of(new ValueKeyHtmlSelectOptions(ChartPdfPaper.A4.name(), "A4 (210 × 297 mm)"),
             new ValueKeyHtmlSelectOptions(ChartPdfPaper.LETTER.name(), "Letter (8.5 × 11 in)")),
-        BaseConstants.G_LANGUAGE_CODES.stream().map(l -> new ValueKeyHtmlSelectOptions(l, l)).toList(),
+        UiLanguages.codes().stream().map(l -> new ValueKeyHtmlSelectOptions(l, l)).toList(),
         PerformanceReportSettings.NUMBER_FORMATS.stream().map(l -> new ValueKeyHtmlSelectOptions(l, l)).toList());
   }
 
@@ -124,7 +125,7 @@ public class SecurityChartPdfService {
   }
 
   private void validate(SecurityChartPdfRequest request) {
-    if (!BaseConstants.G_LANGUAGE_CODES.contains(request.language)
+    if (!UiLanguages.codes().contains(request.language)
         || !PerformanceReportSettings.NUMBER_FORMATS.contains(request.numberFormat)) {
       throw PerformanceReportValidation.invalid("gt.report.settings.invalid");
     }

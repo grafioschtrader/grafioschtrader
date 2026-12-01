@@ -3,6 +3,7 @@ package grafiosch.nls;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,10 +20,11 @@ import org.junit.jupiter.api.Test;
 class NlsBaseBundleGuardTest {
 
   @Test
-  @DisplayName("grafiosch-base bundle pair satisfies parity, encoding, key and placeholder rules")
+  @DisplayName("grafiosch-base bundle and its translations satisfy parity, encoding, key and placeholder rules")
   void baseBundlePairIsSound() {
-    List<String> violations = NlsBundleGuard.checkBundlePair(NlsBundleInspector.BASE_BUNDLE,
-        NlsResourceLists.readLines(NlsResourceLists.BASE_EN_REUSE));
+    List<String> violations = NlsBundleGuard.checkBundle(NlsBundleInspector.BASE_BUNDLE,
+        Map.of("de", NlsResourceLists.readLines(NlsResourceLists.BASE_EN_REUSE), "fr",
+            NlsResourceLists.readLines(NlsResourceLists.BASE_EN_REUSE_FR)));
     assertThat(violations)
         .as("NLS guard violations in grafiosch-base:%n%s", String.join(System.lineSeparator(), violations)).isEmpty();
   }
@@ -30,7 +32,7 @@ class NlsBaseBundleGuardTest {
   @Test
   @DisplayName("grafiosch-base keys map without collision")
   void baseKeysMapUniquely() {
-    for (String language : new String[] { null, "de" }) {
+    for (String language : new String[] { null, "de", "fr" }) {
       var bundle = NlsBundleInspector.load(NlsBundleInspector.BASE_BUNDLE, language);
       assertThat(NlsPayloadBuilder.validateNesting(bundle.keys()))
           .as("nesting contract violated in %s", bundle.resource()).isEmpty();
@@ -46,7 +48,7 @@ class NlsBaseBundleGuardTest {
   @Test
   @DisplayName("No library key carries the application prefix 'gt.'")
   void baseBundleCarriesNoApplicationPrefix() {
-    for (String language : new String[] { null, "de" }) {
+    for (String language : new String[] { null, "de", "fr" }) {
       var bundle = NlsBundleInspector.load(NlsBundleInspector.BASE_BUNDLE, language);
       assertThat(bundle.keys().stream().filter(key -> key.startsWith("gt.")).toList())
           .as("%s: 'gt.' is owned by the application layer. A key read by grafiosch-base or grafiosch-server-base "

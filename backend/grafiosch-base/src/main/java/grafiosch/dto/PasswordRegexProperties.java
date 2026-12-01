@@ -7,7 +7,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-import grafiosch.BaseConstants;
+import grafiosch.common.UiLanguages;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = "Password validation configuration with regex patterns and localized error messages")
@@ -50,7 +50,7 @@ public class PasswordRegexProperties implements IPropertiesSelfCheck {
    */
   @Override
   public String checkForValid() {
-    Set<String> gtLangSet = new HashSet<>(BaseConstants.G_LANGUAGE_CODES);
+    Set<String> gtLangSet = new HashSet<>(UiLanguages.codes());
     if (this.regex == null || forceRegex == null || !languageErrorMsgMap.keySet().containsAll(gtLangSet)) {
       return "password.regex.prop.missing";
     }

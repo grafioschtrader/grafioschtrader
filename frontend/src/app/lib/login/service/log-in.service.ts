@@ -32,7 +32,9 @@ export class LoginService extends BaseAuthService<User> {
     if (language && translateService.getLangs().includes(language)) {
       translateService.use(language).subscribe((params) => console.log('loaded'));
     } else {
-      translateService.use(AppHelper.getNonUserDefinedLanguage(translateService.getBrowserLang()));
+      translateService.use(
+        AppHelper.getNonUserDefinedLanguage(translateService.getBrowserLang(), AppHelper.getStoredUiLanguages())
+      );
     }
     translateService.get('optimus').subscribe((res) => optimusConfig.setTranslation(res));
   }
@@ -179,7 +181,12 @@ export class LoginService extends BaseAuthService<User> {
   }
 
   logout(): void {
+    // The language set belongs to the application, not to the session; the login screen still needs it.
+    const uiLanguages = sessionStorage.getItem(GlobalSessionNames.UI_LANGUAGES);
     sessionStorage.clear();
+    if (uiLanguages) {
+      sessionStorage.setItem(GlobalSessionNames.UI_LANGUAGES, uiLanguages);
+    }
     this.gps.clearValues();
   }
 

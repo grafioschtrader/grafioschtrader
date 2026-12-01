@@ -78,7 +78,7 @@ export class LogoutReleaseRequestDynamicDialogComponent extends FormBase impleme
 
   helpLink(): void {
     this.gps.toExternalHelpWebpage(
-      AppHelper.getNonUserDefinedLanguage(this.translateService.currentLang),
+      AppHelper.getNonUserDefinedLanguage(this.translateService.currentLang, AppHelper.getStoredUiLanguages()),
       HelpIds.HELP_USER
     );
   }

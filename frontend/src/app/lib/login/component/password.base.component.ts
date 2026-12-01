@@ -64,7 +64,10 @@ export abstract class PasswordBaseComponent extends FormBase<FieldFormGroup> {
     this.setValidators(PasswordBaseComponent.password, Validators.pattern(this.passwordRegexProperties.regex), {
       name: 'pattern',
       keyi18n: null,
-      text: this.passwordRegexProperties.languageErrorMsgMap[this.gps.getUserLang()],
+      text:
+        this.passwordRegexProperties.languageErrorMsgMap[this.gps.getUserLang()] ??
+        this.passwordRegexProperties.languageErrorMsgMap['en'] ??
+        '',
       rules: [RuleEvent.TOUCHED, 'dirty']
     });
 

@@ -60,7 +60,7 @@ public class PerformanceReportSettings implements Serializable {
 
   @NotNull
   @DynamicFormField(uiOrder = "2", labelKey = "REPORT_LANGUAGE", helps = DynamicFormPropertyHelps.SELECT_OPTIONS)
-  @Schema(description = "Report language, validated against G_LANGUAGE_CODES")
+  @Schema(description = "Report language, validated against the user interface languages (g.languages)")
   public String language;
 
   @NotNull

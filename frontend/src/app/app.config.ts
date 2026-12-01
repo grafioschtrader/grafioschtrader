@@ -17,7 +17,6 @@ import { DataType } from './lib/dynamic-form/models/data.type';
 import { TaskType } from './shared/types/task.type';
 import { CurrencypairService } from './securitycurrency/service/currencypair.service';
 import { provideTranslateService, TranslateLoader, TranslateService } from '@ngx-translate/core';
-import { firstValueFrom } from 'rxjs';
 import { StockexchangeService } from './stockexchange/service/stockexchange.service';
 import { AssetclassService } from './assetclass/service/assetclass.service';
 import { HttpClient, provideHttpClient, withInterceptors, withInterceptorsFromDi, withXhr } from '@angular/common/http';
@@ -28,8 +27,7 @@ import { setupProposeChangeEntityHandlers } from './shared/changerequest/propose
 import { EntityPrepareRegistry } from './lib/proposechange/service/entity.prepare.registry';
 import { MultiTranslateHttpLoader } from './lib/translator/multi.translate.http.loader';
 import { showNlsBootstrapFailure } from './lib/translator/nls.bootstrap.failure';
-import { AppHelper } from './lib/helper/app.helper';
-import { GlobalSessionNames } from './lib/global.session.names';
+import { initUiLanguage } from './lib/translator/ui-language.initializer';
 import { ConfirmationService, MessageService } from '@openng/optimus-ui/api';
 import { provideAngularSvgIcon } from 'angular-svg-icon';
 import { DialogService } from '@openng/optimus-ui/dynamicdialog';
@@ -108,10 +106,8 @@ export const appConfig: ApplicationConfig = {
     // the loader is also used by the lib-e2e-host and by ngx-translate's own reloadLang().
     provideAppInitializer(() => {
       const translateService = inject(TranslateService);
-      const language = AppHelper.getNonUserDefinedLanguage(
-        sessionStorage.getItem(GlobalSessionNames.LANGUAGE) ?? translateService.getBrowserLang()
-      );
-      return firstValueFrom(translateService.use(language)).catch(() => {
+      const gps = inject(GlobalparameterService);
+      return initUiLanguage(translateService, gps).catch(() => {
         showNlsBootstrapFailure();
         // Never resolves on purpose, so Angular does not continue and render app-root behind the overlay.
         return new Promise<never>(() => {});

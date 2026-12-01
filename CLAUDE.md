@@ -1015,16 +1015,23 @@ spring.mail.properties.mail.smtp.starttls.enable=true
 
 ### Message Properties Encoding
 
-**IMPORTANT**: All four message properties files must be saved with UTF-8 encoding, without a BOM:
+**IMPORTANT**: All five message properties files must be saved with UTF-8 encoding, without a BOM:
 - `backend/grafiosch-base/src/main/resources/i18n/messages.properties` (English)
 - `backend/grafiosch-base/src/main/resources/i18n/messages_de.properties` (German)
+- `backend/grafiosch-base/src/main/resources/i18n/messages_fr.properties` (French, library only — see below)
 - `backend/grafioschtrader-common/src/main/resources/message/messages.properties` (English)
 - `backend/grafioschtrader-common/src/main/resources/message/messages_de.properties` (German)
 
 Since issue #214 these files hold **every** user interface text — around 1900 keys, of which roughly
 half are German — so the exposure to this problem is much larger than it used to be.
-`NlsBundleGuardTest` decodes all four with a strict UTF-8 decoder and fails the build on an invalid
+`NlsBundleGuardTest` decodes all five with a strict UTF-8 decoder and fails the build on an invalid
 byte, a `U+FFFD`, or a BOM, so corruption is caught at build time rather than in the UI.
+
+The library bundle is French as well, because Graflandlord, built on the same libraries, offers French.
+Grafioschtrader keeps German and English: the language set of an application is the property `g.languages`
+(default `de,en` in `grafiosch-application.properties`, read through `grafiosch.common.UiLanguages`).
+**A library key is therefore written in English, German and French in the same commit**, even though GT never
+shows the French text; the French apostrophe is the typographic `’`. An application key stays English and German.
 
 The German files contain umlauts (ä, ö, ü, Ä, Ö, Ü, ß) that can get corrupted if saved with wrong encoding. Signs of encoding corruption:
 - Characters like `�` (U+FFFD replacement character) appearing instead of umlauts

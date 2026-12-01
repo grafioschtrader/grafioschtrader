@@ -85,7 +85,8 @@ export class PasswordResetComponent extends FormBase implements OnInit {
       .subscribe(([descriptors, policy]) => {
         this.descriptors = descriptors;
         this.passwordPattern = new RegExp(policy.regex);
-        this.passwordPatternMessage = policy.languageErrorMsgMap[this.gps.getUserLang()] ?? '';
+        this.passwordPatternMessage =
+          policy.languageErrorMsgMap[this.gps.getUserLang()] ?? policy.languageErrorMsgMap['en'] ?? '';
         this.buildForm(this.consumeMailboxToken() ?? token);
         this.clearRouterFragment();
       });

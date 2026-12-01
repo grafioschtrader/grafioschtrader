@@ -1,0 +1,49 @@
+# EN-reuse allowlist of the French library bundle (i18n/messages_fr.properties).
+#
+# NlsBundleGuard.checkBundle flags every key whose French value is byte-identical to the English one, because that is
+# usually a forgotten translation. Listing a key here declares the equal value to be deliberate. It never permits a
+# missing French key. One key per line, '#' starts a comment. Stale entries (key absent, or values no longer equal)
+# fail the build, so the file cannot rot.
+
+# --- Proper nouns, abbreviations and technical terms used unchanged in French ---
+ID
+g.net
+G_NET
+GT_NET
+GT_NET_PING
+CSV
+PDF
+US
+OK
+DOMAIN_REMOTE_NAME
+PROG_ZOMBIE
+PASSKEYS
+USER_PASSKEY
+
+# --- Words spelled the same in French and English ---
+date
+UDF_DateString
+DESCRIPTION
+MESSAGE
+EVALEX_MESSAGE
+MINUTES
+INFO
+TOTAL
+g.gtnet.log.period.total
+MSG_GENERAL_HEADER
+UDF_DISABLED_USER
+TOTP_SECRET
+oauth.client
+ACCESS_TOKEN_OAUTH_CLIENT_NAME
+
+# --- "E-mail" is the usual French spelling as well ---
+EXTERNAL_MAIL
+CLIENT_EMAIL
+
+# --- "Client" is both the English and the French term for the tenant of a user ---
+MANAGE_CLIENT
+TENANT
+OWNER_SCOPE_TENANT
+
+# --- Equal to the English text, which reads "Total" for this key in every language ---
+VALUE

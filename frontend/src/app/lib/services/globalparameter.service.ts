@@ -338,6 +338,20 @@ export class GlobalparameterService
     return this.formDefinitionCache[cacheKey];
   }
 
+  /**
+   * Loads the user interface languages of the application, configured on the server with g.languages. Called by the
+   * app initializer before any text exists, so a failure is not turned into a toast here; the initializer shows its
+   * bootstrap failure overlay instead.
+   *
+   * @returns ISO 639-1 codes such as ['de', 'en']
+   */
+  public loadUiLanguages(): Observable<string[]> {
+    return this.httpClient.get<string[]>(
+      `${BaseSettings.API_ENDPOINT}${BaseSettings.GLOBALPARAMETERS_P_KEY}/${BaseSettings.UI_LANGUAGES_P_KEY}`,
+      { ...this.getHeaders(), context: new HttpContext().set(SKIP_AUTH_HEADERS, true) }
+    );
+  }
+
   public getSupportedLocales(): Observable<ValueKeyHtmlSelectOptions[]> {
     return this.httpClient
       .get<ValueKeyHtmlSelectOptions[]>(

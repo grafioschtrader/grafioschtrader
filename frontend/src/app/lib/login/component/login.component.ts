@@ -283,7 +283,7 @@ export class LoginComponent extends FormBase implements OnInit {
       labelColumns: 2,
       helpLinkFN: this.helpLink.bind(this),
       nonModal: true,
-      language: AppHelper.getNonUserDefinedLanguage(this.translateService.currentLang)
+      language: AppHelper.getNonUserDefinedLanguage(this.translateService.currentLang, AppHelper.getStoredUiLanguages())
     };
     this.config = [];
     this.config.push(DynamicFieldModelHelper.ccWithFieldsFromDescriptorHeqF(this.translateService, 'email', fdias));

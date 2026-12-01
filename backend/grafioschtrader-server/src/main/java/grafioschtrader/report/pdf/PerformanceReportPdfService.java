@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.BaseConstants;
+import grafiosch.common.UiLanguages;
 import grafiosch.dto.ValueKeyHtmlSelectOptions;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.types.ProgressStateType;
@@ -240,7 +241,7 @@ public class PerformanceReportPdfService {
         presets.stream().collect(Collectors.toMap(p -> p, PerformanceReportPreset::getSections)),
         Arrays.stream(PerformanceReportSection.values()).filter(PerformanceReportSection::isAvailable)
             .map(s -> new ValueKeyHtmlSelectOptions(s.name(), s.name())).toList(),
-        BaseConstants.G_LANGUAGE_CODES.stream().map(l -> new ValueKeyHtmlSelectOptions(l, l)).toList(),
+        UiLanguages.codes().stream().map(l -> new ValueKeyHtmlSelectOptions(l, l)).toList(),
         PerformanceReportSettings.NUMBER_FORMATS.stream().map(l -> new ValueKeyHtmlSelectOptions(l, l)).toList(),
         Arrays.stream(PerformanceReportSection.values()).filter(s -> s.isAvailable() && !s.needsPeriod()).toList());
   }

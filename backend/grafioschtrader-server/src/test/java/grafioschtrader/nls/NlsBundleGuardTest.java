@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,13 +25,14 @@ import grafiosch.nls.NlsResourceLists;
 class NlsBundleGuardTest {
 
   @Test
-  @DisplayName("Both bundle pairs satisfy parity, encoding, key and placeholder rules")
+  @DisplayName("Both bundles and their translations satisfy parity, encoding, key and placeholder rules")
   void allBundlePairsAreSound() {
     List<String> violations = new ArrayList<>();
-    violations.addAll(NlsBundleGuard.checkBundlePair(NlsBundleInspector.BASE_BUNDLE,
-        NlsResourceLists.readLines(NlsResourceLists.BASE_EN_REUSE)));
-    violations.addAll(NlsBundleGuard.checkBundlePair(NlsBundleInspector.COMMON_BUNDLE,
-        NlsResourceLists.readLines(NlsResourceLists.COMMON_EN_REUSE)));
+    violations.addAll(NlsBundleGuard.checkBundle(NlsBundleInspector.BASE_BUNDLE,
+        Map.of("de", NlsResourceLists.readLines(NlsResourceLists.BASE_EN_REUSE), "fr",
+            NlsResourceLists.readLines(NlsResourceLists.BASE_EN_REUSE_FR))));
+    violations.addAll(NlsBundleGuard.checkBundle(NlsBundleInspector.COMMON_BUNDLE,
+        Map.of("de", NlsResourceLists.readLines(NlsResourceLists.COMMON_EN_REUSE))));
     assertThat(violations).as("NLS guard violations:%n%s", String.join(System.lineSeparator(), violations)).isEmpty();
   }
 }

@@ -38,7 +38,7 @@ parameters are fine — e.g. `(_, _) -> ...`. Give any parameter you actually re
 
 1. **Match code location**: If you add code to `grafiosch-base` or `grafiosch-server-base`, add messages to `grafiosch-base/src/main/resources/i18n/messages*.properties`
 2. **Match code location**: If you add code to `grafioschtrader-common` or `grafioschtrader-server`, add messages to `grafioschtrader-common/src/main/resources/message/messages*.properties`
-3. **Always update both languages**: Update both `messages.properties` (English) and `messages_de.properties` (German)
+3. **Always update every language of the bundle**: `messages.properties` (English) and `messages_de.properties` (German); a library key in `grafiosch-base` also needs `messages_fr.properties` (French, typographic `’` as apostrophe), in the same commit
 4. **UTF-8 encoding**: Ensure files are saved with UTF-8 encoding (see main CLAUDE.md for details)
 
 ### Example
@@ -94,9 +94,10 @@ If no NLS key exists, the dot-separated field name (e.g., `readable.name`) is us
 
 ### No-Duplicate Rule
 
-Each property key must appear **exactly once** within the same `.properties` file. Before adding a key, search all four backend properties files to avoid collisions:
+Each property key must appear **exactly once** within the same `.properties` file. Before adding a key, search all five backend properties files to avoid collisions:
 - `grafiosch-base/src/main/resources/i18n/messages.properties`
 - `grafiosch-base/src/main/resources/i18n/messages_de.properties`
+- `grafiosch-base/src/main/resources/i18n/messages_fr.properties`
 - `grafioschtrader-common/src/main/resources/message/messages.properties`
 - `grafioschtrader-common/src/main/resources/message/messages_de.properties`
 
@@ -127,7 +128,7 @@ These run with `mvn test` and fail the build rather than letting a broken text r
 
 | Test | Checks |
 |------|--------|
-| `NlsBundleGuardTest` / `NlsBaseBundleGuardTest` | EN/DE key parity, duplicate keys, legal key characters, UTF-8 without BOM, placeholder dialect, and that an EN-equal German value is listed in the module's `nls-en-reuse.txt` |
+| `NlsBundleGuardTest` / `NlsBaseBundleGuardTest` | `NlsBundleGuard.checkBundle` per bundle and translation language (library: DE and FR, application: DE): key parity with English, duplicate keys, legal key characters, UTF-8 without BOM, placeholder dialect, and that an EN-equal value is listed in the allow list of that language (`nls-en-reuse.txt` for German, `nls-en-reuse-fr.txt` for French) |
 | `NlsMappingCollisionTest` | no two keys map to the same client key, in either language |
 | `NlsModuleOwnershipTest` | no key is defined in both modules unless intended |
 | `NlsModulePrecedenceTest` | the application bundle overrides the library bundle |

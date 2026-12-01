@@ -48,6 +48,8 @@ export class BaseSettings {
   public static readonly TIMESZONES_P_KEY = 'timezones';
 
   public static readonly LOCALES_P_KEY = 'locales';
+  /** Endpoint segment of the user interface languages of the application (g.languages). */
+  public static readonly UI_LANGUAGES_P_KEY = 'languages';
 
   public static readonly MAINVIEW_KEY = 'mainview';
   public static readonly REGISTER_KEY = 'register';

@@ -21,8 +21,6 @@ import { ConfirmationService, FilterService, MessageService } from '@openng/opti
 import { DialogService } from '@openng/optimus-ui/dynamicdialog';
 import { firstValueFrom } from 'rxjs';
 import { BaseSettings } from '../app/lib/base.settings';
-import { GlobalSessionNames } from '../app/lib/global.session.names';
-import { AppHelper } from '../app/lib/helper/app.helper';
 import { ConnectorApiKeyTableComponent } from '../app/lib/connectorapikey/component/connector.api.key.table.component';
 import { SplitLayoutComponent } from '../app/lib/layout/component/split.layout.component';
 import { LoginComponent } from '../app/lib/login/component/login.component';
@@ -55,6 +53,8 @@ import { TASK_TYPE_ENUM } from '../app/lib/taskdatamonitor/service/task.type.enu
 import { TaskTypeBase } from '../app/lib/taskdatamonitor/types/task.type.base';
 import { MultiTranslateHttpLoader } from '../app/lib/translator/multi.translate.http.loader';
 import { showNlsBootstrapFailure } from '../app/lib/translator/nls.bootstrap.failure';
+import { initUiLanguage } from '../app/lib/translator/ui-language.initializer';
+import { GlobalparameterService } from '../app/lib/services/globalparameter.service';
 import { UDFMetadataGeneralTableComponent } from '../app/lib/udfmeta/components/udf.metadata.general.table.component';
 import { UserTableComponent } from '../app/lib/user/component/user.table.component';
 import { EntityLimitTableComponent } from '../app/lib/entitylimit/component/entity.limit.table.component';
@@ -276,13 +276,11 @@ bootstrapApplication(GrafioschAppComponent, {
     // broken rather than disconnected.
     provideAppInitializer(() => {
       const translateService = inject(TranslateService);
-      const language = AppHelper.getNonUserDefinedLanguage(
-        sessionStorage.getItem(GlobalSessionNames.LANGUAGE) ?? translateService.getBrowserLang()
-      );
+      const gps = inject(GlobalparameterService);
       // The root configures Optimus in the session language. Resolve its fallback first as well: a fallback load
       // started after bootstrap makes translate.get asynchronous while the tree and menus are being assembled.
       return firstValueFrom(translateService.setFallbackLang(GrafioschSettings.DEFAULT_LANGUAGE))
-        .then(() => firstValueFrom(translateService.use(language)))
+        .then(() => initUiLanguage(translateService, gps))
         .catch(() => {
           showNlsBootstrapFailure();
           // Never resolves on purpose, so Angular does not continue and render the root behind the overlay.

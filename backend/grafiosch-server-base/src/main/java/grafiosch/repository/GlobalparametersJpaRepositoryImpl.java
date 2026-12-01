@@ -21,6 +21,7 @@ import grafiosch.BaseConstants;
 import grafiosch.GlobalParamKeyBaseDefault;
 import grafiosch.common.PropertyStringParser;
 import grafiosch.common.PublicBaseUrl;
+import grafiosch.common.UiLanguages;
 import grafiosch.common.UserAccessHelper;
 import grafiosch.config.BaseFeatureConfig;
 import grafiosch.dto.IPropertiesSelfCheck;
@@ -225,7 +226,7 @@ public class GlobalparametersJpaRepositoryImpl implements GlobalparametersJpaRep
   public List<ValueKeyHtmlSelectOptions> getSupportedLocales() {
     final List<ValueKeyHtmlSelectOptions> dropdownValues = new ArrayList<>();
     for (final Locale loc : Locale.getAvailableLocales()) {
-      if (BaseConstants.G_LANGUAGE_CODES.contains(loc.getLanguage())) {
+      if (UiLanguages.isSupported(loc.getLanguage())) {
         final String localeString = loc.toString().replace("_", "-");
         if (localeString.length() <= 5) {
           dropdownValues.add(new ValueKeyHtmlSelectOptions(localeString, localeString));
@@ -324,7 +325,7 @@ public class GlobalparametersJpaRepositoryImpl implements GlobalparametersJpaRep
     PasswordRegexProperties prp = new PasswordRegexProperties();
     if (globalparametersOpt.isEmpty()) {
       prp = new PasswordRegexProperties(
-          BaseConstants.STANDARD_PASSWORD_REGEX, BaseConstants.G_LANGUAGE_CODES.stream().collect(Collectors
+          BaseConstants.STANDARD_PASSWORD_REGEX, UiLanguages.codes().stream().collect(Collectors
               .toMap(lang -> lang, lang -> messages.getMessage("g.password.regex.default", null, Locale.of(lang)))),
           false);
       Globalparameters gp = new Globalparameters(GlobalParamKeyBaseDefault.GLOB_KEY_PASSWORT_REGEX);

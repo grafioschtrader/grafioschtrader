@@ -99,5 +99,72 @@ export const OPTIMUS_TRANSLATIONS: Record<string, { optimus: Record<string, stri
       emptyMessage: 'Keine Resultat gefunden',
       emptyFilterMessage: 'Keine Resultat gefunden'
     }
+  },
+  // Used only by applications whose g.languages contains fr; Grafioschtrader never requests it.
+  fr: {
+    optimus: {
+      startsWith: 'Commence par',
+      contains: 'Contient',
+      notContains: 'Ne contient pas',
+      endsWith: 'Se termine par',
+      equals: 'Égal',
+      notEquals: 'Différent',
+      noFilter: 'Aucun filtre',
+      lt: 'Inférieur à',
+      lte: 'Inférieur ou égal à',
+      gt: 'Supérieur à',
+      gte: 'Supérieur ou égal à',
+      is: 'Est',
+      isNot: 'N’est pas',
+      before: 'Avant',
+      after: 'Après',
+      clear: 'Effacer',
+      apply: 'Appliquer',
+      matchAll: 'Condition ET',
+      matchAny: 'Condition OU',
+      addRule: 'Ajouter une règle',
+      removeRule: 'Supprimer la règle',
+      accept: 'Oui',
+      reject: 'Non',
+      choose: 'Choisir',
+      upload: 'Téléverser',
+      cancel: 'Annuler',
+      dayNames: ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'],
+      dayNamesShort: ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'],
+      dayNamesMin: ['di', 'lu', 'ma', 'me', 'je', 've', 'sa'],
+      monthNames: [
+        'janvier',
+        'février',
+        'mars',
+        'avril',
+        'mai',
+        'juin',
+        'juillet',
+        'août',
+        'septembre',
+        'octobre',
+        'novembre',
+        'décembre'
+      ],
+      monthNamesShort: [
+        'janv.',
+        'févr.',
+        'mars',
+        'avr.',
+        'mai',
+        'juin',
+        'juil.',
+        'août',
+        'sept.',
+        'oct.',
+        'nov.',
+        'déc.'
+      ],
+      today: 'Aujourd’hui',
+      weekHeader: 'Sem.',
+      selectionMessage: '{0} éléments sélectionnés',
+      emptyMessage: 'Aucune option disponible',
+      emptyFilterMessage: 'Aucun résultat trouvé'
+    }
   }
 };

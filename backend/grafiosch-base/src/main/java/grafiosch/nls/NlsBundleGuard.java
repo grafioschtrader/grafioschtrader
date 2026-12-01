@@ -5,13 +5,15 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 import grafiosch.nls.NlsBundleInspector.Bundle;
 
 /**
- * Checks that one {@code messages*.properties} bundle pair satisfies the rules the delivered NLS payload depends on.
+ * Checks that one {@code messages*.properties} bundle with its translations satisfies the rules the delivered NLS
+ * payload depends on.
  *
  * <p>
  * The checks return a list of violations instead of asserting, so that the same implementation can back the guard in
@@ -35,24 +37,32 @@ public final class NlsBundleGuard {
   }
 
   /**
-   * Runs every per-bundle-pair check.
+   * Runs every per-bundle check for the English file and each of its translations.
    *
-   * @param bundleBaseName   class path base name, for example {@link NlsBundleInspector#BASE_BUNDLE}
-   * @param enReuseAllowlist keys whose German value may deliberately equal the English one
-   * @return one description per violation, empty when the pair is sound
+   * <p>
+   * The English {@code messages.properties} is the reference: every translation must hold exactly its keys. A library
+   * bundle has a German and a French translation, an application bundle as many as the application offers.
+   * </p>
+   *
+   * @param bundleBaseName    class path base name, for example {@link NlsBundleInspector#BASE_BUNDLE}
+   * @param enReuseByLanguage one entry per translation language, for example {@code de}, holding the keys whose value
+   *                          in that language may deliberately equal the English one
+   * @return one description per violation, empty when the bundle is sound
    */
-  public static List<String> checkBundlePair(String bundleBaseName, Set<String> enReuseAllowlist) {
+  public static List<String> checkBundle(String bundleBaseName, Map<String, Set<String>> enReuseByLanguage) {
     Bundle english = NlsBundleInspector.load(bundleBaseName, null);
-    Bundle german = NlsBundleInspector.load(bundleBaseName, "de");
     List<String> violations = new ArrayList<>();
     violations.addAll(checkDuplicates(english));
-    violations.addAll(checkDuplicates(german));
     violations.addAll(checkKeyCharset(english));
-    violations.addAll(checkKeyCharset(german));
-    violations.addAll(checkParity(english, german));
-    violations.addAll(checkEnReuse(english, german, enReuseAllowlist));
     violations.addAll(checkPlaceholderDialect(english));
-    violations.addAll(checkPlaceholderDialect(german));
+    for (Map.Entry<String, Set<String>> language : new TreeMap<>(enReuseByLanguage).entrySet()) {
+      Bundle translation = NlsBundleInspector.load(bundleBaseName, language.getKey());
+      violations.addAll(checkDuplicates(translation));
+      violations.addAll(checkKeyCharset(translation));
+      violations.addAll(checkParity(english, translation));
+      violations.addAll(checkEnReuse(english, translation, language.getValue()));
+      violations.addAll(checkPlaceholderDialect(translation));
+    }
     return violations;
   }
 
@@ -77,44 +87,46 @@ public final class NlsBundleGuard {
   }
 
   /**
-   * Both languages must define exactly the same keys. The English bundle stays the {@code ResourceBundle} fallback, so
-   * a gap would surface as an English text rather than as an error; strict parity at build time is what guarantees no
-   * such gap ever reaches a user.
+   * A translation must define exactly the keys of the English file. The English bundle stays the
+   * {@code ResourceBundle} fallback, so a gap would surface as an English text rather than as an error; strict parity
+   * at build time is what guarantees no such gap ever reaches a user.
    */
-  public static List<String> checkParity(Bundle english, Bundle german) {
+  public static List<String> checkParity(Bundle english, Bundle translation) {
     List<String> violations = new ArrayList<>();
     Set<String> onlyEnglish = new TreeSet<>(english.keys());
-    onlyEnglish.removeAll(german.keys());
-    Set<String> onlyGerman = new TreeSet<>(german.keys());
-    onlyGerman.removeAll(english.keys());
+    onlyEnglish.removeAll(translation.keys());
+    Set<String> onlyTranslation = new TreeSet<>(translation.keys());
+    onlyTranslation.removeAll(english.keys());
     onlyEnglish.forEach(key -> violations
-        .add(german.resource() + ": missing key '" + key + "' (present in " + english.resource() + ")"));
-    onlyGerman.forEach(key -> violations
-        .add(english.resource() + ": missing key '" + key + "' (present in " + german.resource() + ")"));
+        .add(translation.resource() + ": missing key '" + key + "' (present in " + english.resource() + ")"));
+    onlyTranslation.forEach(key -> violations
+        .add(english.resource() + ": missing key '" + key + "' (present in " + translation.resource() + ")"));
     return violations;
   }
 
   /**
-   * A German value identical to the English one is usually a forgotten translation. Where it is deliberate, such as a
-   * provider's subscription tier name, the key is listed in the module's {@code nls-en-reuse.txt}. A stale entry is a
+   * A translated value identical to the English one is usually a forgotten translation. Where it is deliberate, such
+   * as a provider's subscription tier name, the key is listed in the module's allow list of that language
+   * ({@code nls-en-reuse.txt} for German, {@code nls-en-reuse-<language>.txt} for any other). A stale entry is a
    * violation too, so the allow list cannot silently accumulate keys that have since been translated or removed.
    */
-  public static List<String> checkEnReuse(Bundle english, Bundle german, Set<String> enReuseAllowlist) {
+  public static List<String> checkEnReuse(Bundle english, Bundle translation, Set<String> enReuseAllowlist) {
     List<String> violations = new ArrayList<>();
     Set<String> unusedAllowlistEntries = new LinkedHashSet<>(enReuseAllowlist);
     for (Map.Entry<String, String> entry : english.entries().entrySet()) {
       String key = entry.getKey();
-      String germanValue = german.entries().get(key);
-      if (germanValue == null || !germanValue.equals(entry.getValue())) {
+      String translatedValue = translation.entries().get(key);
+      if (translatedValue == null || !translatedValue.equals(entry.getValue())) {
         continue;
       }
       unusedAllowlistEntries.remove(key);
       if (!enReuseAllowlist.contains(key)) {
-        violations.add(german.resource() + ": '" + key + "' has the same value as English (\"" + entry.getValue()
-            + "\"). Translate it, or list the key in the module's nls-en-reuse.txt if the equal value is intended.");
+        violations.add(translation.resource() + ": '" + key + "' has the same value as English (\"" + entry.getValue()
+            + "\"). Translate it, or list the key in the module's EN reuse allow list of this language if the equal "
+            + "value is intended.");
       }
     }
-    unusedAllowlistEntries.forEach(key -> violations.add("nls-en-reuse.txt for " + english.resource()
+    unusedAllowlistEntries.forEach(key -> violations.add("EN reuse allow list for " + translation.resource()
         + ": stale entry '" + key + "' -- the key no longer exists or the values are no longer equal."));
     return violations;
   }

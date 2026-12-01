@@ -1,10 +1,8 @@
 package grafiosch;
 
 import java.time.Duration;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -155,9 +153,6 @@ public abstract class BaseConstants {
 
   /** Windows-style line ending for cross-platform text compatibility. */
   public static final String RETURN_AND_NEW_LINE = "\r\n";
-
-  /** Supported languages in this application */
-  public static final List<String> G_LANGUAGE_CODES = Arrays.asList("de", "en");
 
   /**
    * Default regular expression for password strength validation. Requires at least 8 characters with letter and digit.

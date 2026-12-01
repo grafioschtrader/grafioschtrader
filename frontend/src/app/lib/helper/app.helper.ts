@@ -12,6 +12,7 @@ import { InfoLevelType } from '../message/info.leve.type';
 import { MessageToastService } from '../message/message.toast.service';
 import { FieldConfig } from '../dynamic-form/models/field.config';
 import { BaseSettings } from '../base.settings';
+import { GlobalSessionNames } from '../global.session.names';
 import { GlobalparameterService } from '../services/globalparameter.service';
 import { ValueFormatHelper } from './value.format.helper';
 
@@ -41,15 +42,38 @@ type CompareFunc<T, S> = (a: T, b: S) => Comparison;
 export class AppHelper {
   static readonly fieldToLabelRegex = new RegExp('^(rand|year|group)|(DiffMC|MC)$', 'g');
 
+  /** Languages assumed while the set of the application has not been loaded; the default of g.languages. */
+  static readonly DEFAULT_UI_LANGUAGES: readonly string[] = ['de', 'en'];
+
   /**
-   * Normalizes language codes to supported application languages.
-   * Ensures only supported languages ('de', 'en') are returned, defaults to 'en'.
+   * Normalizes a language code to one of the user interface languages of the application, defaulting to 'en'.
    *
-   * @param currentLang Current language code to normalize
-   * @returns Normalized language code ('de' or 'en')
+   * @param currentLang Current language code to normalize, for example the browser language
+   * @param uiLanguages Languages the application offers; see {@link AppHelper.getStoredUiLanguages}
+   * @returns currentLang when the application offers it, 'en' otherwise
    */
-  static getNonUserDefinedLanguage(currentLang: string | undefined): string {
-    return currentLang && ['de', 'en'].includes(currentLang) ? currentLang : 'en';
+  static getNonUserDefinedLanguage(
+    currentLang: string | undefined,
+    uiLanguages: readonly string[] = AppHelper.DEFAULT_UI_LANGUAGES
+  ): string {
+    return currentLang && uiLanguages.includes(currentLang) ? currentLang : 'en';
+  }
+
+  /**
+   * Returns the user interface languages the app initializer stored in the session, or the default set before that.
+   *
+   * @returns ISO 639-1 codes of the languages the application offers
+   */
+  static getStoredUiLanguages(): readonly string[] {
+    try {
+      const stored = sessionStorage.getItem(GlobalSessionNames.UI_LANGUAGES);
+      const parsed: unknown = stored ? JSON.parse(stored) : null;
+      return Array.isArray(parsed) && parsed.every((l) => typeof l === 'string')
+        ? parsed
+        : AppHelper.DEFAULT_UI_LANGUAGES;
+    } catch {
+      return AppHelper.DEFAULT_UI_LANGUAGES;
+    }
   }
 
   /**

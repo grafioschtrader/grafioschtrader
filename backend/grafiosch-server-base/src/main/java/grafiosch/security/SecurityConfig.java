@@ -66,7 +66,10 @@ public class SecurityConfig {
   public static void configureGlobalParameters(HttpSecurity http) {
     try {
       http.authorizeHttpRequests(
-          authz -> authz.requestMatchers(HttpMethod.GET, RequestMappings.GLOBALPARAMETERS_MAP + "/locales").permitAll()
+          authz -> authz
+              .requestMatchers(HttpMethod.GET, RequestMappings.GLOBALPARAMETERS_MAP + "/locales",
+                  RequestMappings.GLOBALPARAMETERS_MAP + "/languages")
+              .permitAll()
               .requestMatchers(HttpMethod.GET, RequestMappings.RELEASE_NOTE_MAP).permitAll()
               .requestMatchers(HttpMethod.GET, RequestMappings.GLOBALPARAMETERS_MAP + "/passwordrequirements")
               .permitAll().requestMatchers(HttpMethod.GET, RequestMappings.GLOBALPARAMETERS_MAP + "/userformdefinition")

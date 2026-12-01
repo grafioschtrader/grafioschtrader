@@ -1,6 +1,6 @@
 package grafioschtrader.validation;
 
-import grafiosch.BaseConstants;
+import grafiosch.common.UiLanguages;
 import grafiosch.entities.MultilanguageString;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
@@ -12,9 +12,10 @@ public class ValidMultilanguageValidator implements ConstraintValidator<ValidMul
     if (value == null || value.getMap() == null) {
       return true;
     }
-    return value.getMap().size() == 2
-        && value.getMap().entrySet().stream().filter(x -> (BaseConstants.G_LANGUAGE_CODES.contains(x.getKey()))
-            && x.getValue() != null && x.getValue().trim().length() > 0).count() == 2;
+    int languageCount = UiLanguages.codes().size();
+    return value.getMap().size() == languageCount
+        && value.getMap().entrySet().stream().filter(x -> (UiLanguages.codes().contains(x.getKey()))
+            && x.getValue() != null && x.getValue().trim().length() > 0).count() == languageCount;
   }
 
 }

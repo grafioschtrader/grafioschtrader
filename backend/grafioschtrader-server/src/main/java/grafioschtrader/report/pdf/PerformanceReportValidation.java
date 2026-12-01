@@ -5,6 +5,7 @@ import java.util.Objects;
 import org.springframework.stereotype.Component;
 
 import grafiosch.BaseConstants;
+import grafiosch.common.UiLanguages;
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.dto.PerformanceReportRequest;
 import grafioschtrader.dto.PerformanceReportSettings;
@@ -23,7 +24,7 @@ public class PerformanceReportValidation {
 
   public void settings(PerformanceReportSettings settings) {
     if (settings == null || !validator.validate(settings).isEmpty()
-        || !BaseConstants.G_LANGUAGE_CODES.contains(settings.language)
+        || !UiLanguages.codes().contains(settings.language)
         || !PerformanceReportSettings.NUMBER_FORMATS.contains(settings.numberFormat)) {
       throw invalid("gt.report.settings.invalid");
     }

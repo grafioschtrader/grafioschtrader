@@ -99,8 +99,8 @@ public interface GlobalparametersJpaRepositoryCustom {
   List<ValueKeyHtmlSelectOptions> getAllZoneIds();
 
   /**
-   * Gets all supported locales formatted for select boxes. Filters available locales to only include supported
-   * G_LANGUAGE_CODES ("de", "en"). Converts locale format from underscore to hyphen and limits to 5 characters or less.
+   * Gets all supported locales formatted for select boxes. Filters available locales to the user interface
+   * languages of the application ({@code g.languages}). Converts locale format from underscore to hyphen and limits to 5 characters or less.
    *
    * @return list of locale options sorted alphabetically (e.g., "en-US", "de-DE")
    */

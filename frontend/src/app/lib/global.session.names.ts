@@ -21,6 +21,12 @@ export enum GlobalSessionNames {
   /** Two-letter language code (e.g., "en", "de"). */
   LANGUAGE = 'language',
 
+  /**
+   * JSON array of the user interface languages the application offers (e.g. ["de","en"]), loaded from the backend
+   * before the first text is shown. It survives a logout, so the login screen keeps offering the same languages.
+   */
+  UI_LANGUAGES = 'uiLanguages',
+
   /** JSON Web Token for stateless authentication. */
   JWT = 'jwt',
 

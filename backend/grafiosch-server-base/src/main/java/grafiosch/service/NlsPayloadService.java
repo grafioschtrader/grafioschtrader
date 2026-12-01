@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import grafiosch.BaseConstants;
+import grafiosch.common.UiLanguages;
 import grafiosch.config.ExposedResourceBundleMessageSource;
 import grafiosch.nls.NlsPayloadBuilder;
 
@@ -28,7 +28,7 @@ import grafiosch.nls.NlsPayloadBuilder;
  * </p>
  *
  * <p>
- * The requested language is first reduced to one of {@link BaseConstants#G_LANGUAGE_CODES}; any other tag is answered
+ * The requested language is first reduced to one of {@link UiLanguages#codes()}; any other tag is answered
  * with English. The endpoint delivering this document is reachable without authentication, so the memo must be keyed by
  * that bounded set: keyed by the raw tag, every invented tag such as {@code xx-a1} would add a document of several
  * hundred kilobytes that is never released.
@@ -37,7 +37,7 @@ import grafiosch.nls.NlsPayloadBuilder;
 @Service
 public class NlsPayloadService {
 
-  /** Language answered for every tag outside {@link BaseConstants#G_LANGUAGE_CODES}. */
+  /** Language answered for every tag outside {@link UiLanguages#codes()}. */
   static final String FALLBACK_LANGUAGE = "en";
 
   private final Map<String, NlsPayload> payloadByLanguage = new ConcurrentHashMap<>();
@@ -79,11 +79,11 @@ public class NlsPayloadService {
    * Reduces a language tag to its language part when that language is supported.
    *
    * @param languageTag the tag sent by the client, possibly with a region or malformed
-   * @return a member of {@link BaseConstants#G_LANGUAGE_CODES}, or {@link #FALLBACK_LANGUAGE}
+   * @return a member of {@link UiLanguages#codes()}, or {@link #FALLBACK_LANGUAGE}
    */
   static String toSupportedLanguage(String languageTag) {
     String language = languageTag == null ? "" : Locale.forLanguageTag(languageTag).getLanguage();
-    return BaseConstants.G_LANGUAGE_CODES.contains(language) ? language : FALLBACK_LANGUAGE;
+    return UiLanguages.isSupported(language) ? language : FALLBACK_LANGUAGE;
   }
 
   /**

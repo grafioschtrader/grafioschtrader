@@ -21,6 +21,7 @@ import org.springframework.web.context.request.WebRequest;
 import grafiosch.common.PropertyAlwaysUpdatable;
 import grafiosch.common.PropertyChangePassword;
 import grafiosch.common.PropertyOnlyCreation;
+import grafiosch.common.UiLanguages;
 import grafiosch.dto.PasswordRegexProperties;
 import grafiosch.dto.TenantLimit;
 import grafiosch.dto.ValueKeyHtmlSelectOptions;
@@ -120,6 +121,15 @@ public class GlobalparametersResource {
     }
     return ResponseEntity.ok().eTag(payload.etag()).cacheControl(CacheControl.noCache().cachePublic())
         .body(payload.json());
+  }
+
+  @Operation(summary = "The user interface languages of the application", description = """
+      ISO 639-1 codes of the languages the application offers, configured with the property g.languages, for example
+      ["de","en"]. The client reads them before it chooses the language of the login screen, so the endpoint is
+      reachable without authentication.""", tags = { Globalparameters.TABNAME })
+  @GetMapping(value = "/languages", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<List<String>> getUiLanguages() {
+    return new ResponseEntity<>(UiLanguages.codes(), HttpStatus.OK);
   }
 
   @Operation(summary = "Returns the locales as key value properties", description = "", tags = {

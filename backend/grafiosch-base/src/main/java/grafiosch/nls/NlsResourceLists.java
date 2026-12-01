@@ -16,6 +16,10 @@ public final class NlsResourceLists {
 
   /** EN-reuse allow list belonging to the grafiosch-base bundle pair. */
   public static final String BASE_EN_REUSE = "i18n/nls-en-reuse.txt";
+
+  /** Keys whose French library value may deliberately equal the English one. */
+  public static final String BASE_EN_REUSE_FR = "i18n/nls-en-reuse-fr.txt";
+
   /** EN-reuse allow list belonging to the grafioschtrader-common bundle pair. */
   public static final String COMMON_EN_REUSE = "message/nls-en-reuse.txt";
 
