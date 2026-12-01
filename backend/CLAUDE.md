@@ -149,6 +149,11 @@ To edit texts without restarting the server, set `g.nls.cache.seconds` to a smal
 
 The library defines `g.`-prefixed **defaults**; the application may override them and adds its own `gt.` keys.
 
+**A library default that an application must be able to override does not belong in `grafiosch-application.properties`.**
+Applications import that file with `spring.config.import`, and Spring Boot gives an imported file precedence over the
+file that imports it, so the application's own `application.properties` cannot override a value defined there. Put such a
+default into the `@Value("${g.key:default}")` fallback instead (example: `g.languages` in `UiLanguagesConfiguration`).
+
 ### Applies to
 
 - `globalparameters` property names (the `property_name` primary key)

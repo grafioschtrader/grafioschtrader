@@ -1029,7 +1029,7 @@ byte, a `U+FFFD`, or a BOM, so corruption is caught at build time rather than in
 
 The library bundle is French as well, because Graflandlord, built on the same libraries, offers French.
 Grafioschtrader keeps German and English: the language set of an application is the property `g.languages`
-(default `de,en` in `grafiosch-application.properties`, read through `grafiosch.common.UiLanguages`).
+(default `de,en`, read through `grafiosch.common.UiLanguages`).
 **A library key is therefore written in English, German and French in the same commit**, even though GT never
 shows the French text; the French apostrophe is the typographic `’`. An application key stays English and German.
 

@@ -10,9 +10,8 @@ property `g.languages` and ship French texts:
 
 | Library part | What it provides |
 |---|---|
-| `grafiosch-application.properties` (`grafiosch-server-base`) | `g.languages=de,en`, the default every application inherits. |
 | `grafiosch.common.UiLanguages` (`grafiosch-base`) | The set for code without Spring: `codes()`, `isSupported(String)`. |
-| `grafiosch.config.UiLanguagesConfiguration` (`grafiosch-server-base`) | Reads `g.languages` at context start; fails without `en`, with an unknown code, or with a code whose `i18n/messages_<code>.properties` is missing. |
+| `grafiosch.config.UiLanguagesConfiguration` (`grafiosch-server-base`) | Reads `g.languages` at context start, `de,en` when the property is absent; fails without `en`, with an unknown code, or with a code whose `i18n/messages_<code>.properties` is missing. |
 | `GET /api/globalparameters/languages` | The set as a JSON array, public. |
 | `i18n/messages_fr.properties`, `i18n/nls-en-reuse-fr.txt` (`grafiosch-base`) | All library texts in French and the allowlist of values deliberately equal to English. |
 | `NlsBundleGuard.checkBundle(bundleBaseName, enReuseByLanguage)` | Parity, encoding, key and placeholder checks for any number of translations. |
