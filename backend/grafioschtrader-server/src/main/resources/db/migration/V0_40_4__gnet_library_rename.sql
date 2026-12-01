@@ -150,7 +150,7 @@ CALL RenameGNetColumnIfExists('g_net_message', 'id_gt_net', 'id_g_net', 'int(11)
 CALL RenameGNetColumnIfExists('g_net_message', 'id_source_gt_net_message', 'id_source_g_net_message', 'int(11) DEFAULT NULL');
 CALL RenameGNetColumnIfExists('g_net_message_answer', 'id_gt_net_message_answer', 'id_g_net_message_answer', 'int(11) NOT NULL AUTO_INCREMENT');
 CALL RenameGNetColumnIfExists('g_net_message_attempt', 'id_gt_net_message_attempt', 'id_g_net_message_attempt', 'int(11) NOT NULL AUTO_INCREMENT');
-CALL RenameGNetColumnIfExists('g_net_message_attempt', 'id_gt_net', 'id_g_net', 'int(11) NOT NULL COMMENT ''Target GTNet instance to receive the message''');
+CALL RenameGNetColumnIfExists('g_net_message_attempt', 'id_gt_net', 'id_g_net', 'int(11) NOT NULL COMMENT ''Target GNet instance to receive the message''');
 CALL RenameGNetColumnIfExists('g_net_message_attempt', 'id_gt_net_message', 'id_g_net_message', 'int(11) NOT NULL COMMENT ''The broadcast message to deliver''');
 CALL RenameGNetColumnIfExists('g_net_message_param', 'id_gt_net_message', 'id_g_net_message', 'int(11) NOT NULL');
 CALL RenameGNetColumnIfExists('g_net_supplier_detail', 'id_gt_net_supplier_detail', 'id_g_net_supplier_detail', 'int(11) NOT NULL AUTO_INCREMENT');
@@ -396,3 +396,7 @@ WHERE `entity` IN (
   'GTNet', 'GTNetConfig', 'GTNetConfigEntity', 'GTNetEntity', 'GTNetExchangeLog',
   'GTNetMessage', 'GTNetMessageAnswer', 'GTNetMessageAttempt', 'GTNetSupplierDetail'
 );
+
+-- 7. Name the network GNet in the comments of the library tables
+ALTER TABLE `g_net_maintenance_window` COMMENT = 'Announced maintenance windows of remote GNet instances';
+ALTER TABLE `g_net_message_attempt` COMMENT = 'Tracks per-target delivery status for future-oriented GNet broadcast messages';

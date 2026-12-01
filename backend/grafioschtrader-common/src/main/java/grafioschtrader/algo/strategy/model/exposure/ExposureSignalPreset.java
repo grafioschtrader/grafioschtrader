@@ -1,7 +1,8 @@
 package grafioschtrader.algo.strategy.model.exposure;
 
-import java.util.Map;
 import static grafioschtrader.algo.strategy.model.exposure.ExposureSampleFrequency.*;
+
+import java.util.Map;
 
 /** Form templates: only their field values, never the selected template, are persisted. */
 public enum ExposureSignalPreset {
@@ -22,5 +23,7 @@ public enum ExposureSignalPreset {
         "investedPercentage", 100.0, "reducedPercentage", reduced);
   }
 
-  public Map<String, Object> fieldValues() { return values; }
+  public Map<String, Object> fieldValues() {
+    return values;
+  }
 }

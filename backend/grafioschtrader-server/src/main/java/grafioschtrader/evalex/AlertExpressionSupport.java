@@ -18,8 +18,7 @@ public final class AlertExpressionSupport {
    * Fundamental base values of direct equities, bound only from a selected value of {@code security_fundamental} and
    * only where {@link IndicatorData#FUNDAMENTALS} is available.
    */
-  public static final Set<String> FUNDAMENTAL_VARIABLES = Set.of("EPS", "EPS_FY", "BVPS", "SPS", "SHARES",
-      "NET_DEBT");
+  public static final Set<String> FUNDAMENTAL_VARIABLES = Set.of("EPS", "EPS_FY", "BVPS", "SPS", "SHARES", "NET_DEBT");
   private static final Set<String> FUNCTIONS = Set.of("IF", "ABS", "ACOS", "ACOSH", "ASIN", "ASINH", "ATAN", "ATAN2",
       "ATANH", "CEILING", "COS", "COSH", "COT", "CSC", "DEG", "FACT", "FLOOR", "LOG", "LOG10", "MAX", "MIN", "NOT",
       "RAD", "ROUND", "SEC", "SIN", "SINH", "SQRT", "SUM", "TAN", "TANH");
@@ -229,7 +228,8 @@ public final class AlertExpressionSupport {
     Map<String, Integer> calls = new LinkedHashMap<>();
     try {
       for (var node : parsed(text).getAllASTNodes()) {
-        if (node.getToken().getType() != TokenType.FUNCTION) continue;
+        if (node.getToken().getType() != TokenType.FUNCTION)
+          continue;
         String name = node.getToken().getValue().toUpperCase(Locale.ROOT);
         Descriptor descriptor = INDICATORS.get(name);
         if (descriptor != null) {

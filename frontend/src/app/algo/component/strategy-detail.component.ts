@@ -52,14 +52,25 @@ export class StrategyDetailComponent extends SingleRecordConfigBase {
 
   readonly dynamicModel = computed(() => {
     const call = this.algoStrategyParamCall();
-    return !call?.algoStrategy || call.isComplexStrategy
-      ? {}
-      : DynamicFieldModelHelper.createAndSetValuesInDynamicModel(
-          call.algoStrategy.algoStrategyImplementations,
-          AlgoStrategyHelper.FIELD_STRATEGY_IMPL,
-          call.algoStrategy.algoRuleStrategyParamMap,
-          call.fieldDescriptorShow
+    if (!call?.algoStrategy || call.isComplexStrategy) return {};
+    // Simple signal strategies store their fields in JSON and still use the translated field presentation.
+    if (call.algoStrategy.strategyConfig && !Object.keys(call.algoStrategy.algoRuleStrategyParamMap).length) {
+      const stored: unknown = JSON.parse(call.algoStrategy.strategyConfig);
+      if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+        return Object.fromEntries(
+          call.fieldDescriptorShow.map((field) => [
+            field.fieldName,
+            (stored as Record<string, unknown>)[field.fieldName]
+          ])
         );
+      }
+    }
+    return DynamicFieldModelHelper.createAndSetValuesInDynamicModel(
+      call.algoStrategy.algoStrategyImplementations,
+      AlgoStrategyHelper.FIELD_STRATEGY_IMPL,
+      call.algoStrategy.algoRuleStrategyParamMap,
+      call.fieldDescriptorShow
+    );
   });
   readonly isComplexStrategy = computed(() => !!this.algoStrategyParamCall()?.isComplexStrategy);
   readonly yamlDisplay = computed(() => {

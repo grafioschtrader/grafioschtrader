@@ -14,9 +14,9 @@ import grafioschtrader.algo.strategy.model.alerts.MaCrossingAlert;
 import grafioschtrader.algo.strategy.model.alerts.PeriodPriceGainLosePercentAlert;
 import grafioschtrader.algo.strategy.model.alerts.RsiThresholdAlert;
 import grafioschtrader.algo.strategy.model.complex.StrategyConfig;
-import grafioschtrader.algo.strategy.model.rebalacing.RebalancingTop;
 import grafioschtrader.algo.strategy.model.exposure.ExposureSignalConfig;
 import grafioschtrader.algo.strategy.model.exposure.ExposureSignalPreset;
+import grafioschtrader.algo.strategy.model.rebalacing.RebalancingTop;
 
 public abstract class StrategyHelper {
 
@@ -101,7 +101,8 @@ public abstract class StrategyHelper {
       definition.defaultValues = new HashMap<>(ExposureSignalPreset.SMA_200_DAILY.fieldValues());
       definition.defaultValues.put("signalBinding", "SIGNAL_OWN");
       definition.presets = new java.util.LinkedHashMap<>();
-      for (var preset : ExposureSignalPreset.values()) definition.presets.put(preset.name(), preset.fieldValues());
+      for (var preset : ExposureSignalPreset.values())
+        definition.presets.put(preset.name(), preset.fieldValues());
     }
     return definition;
   }

@@ -163,10 +163,12 @@ public class AlgoReplayCalendar {
   /** Last exchange session of a whole sample period, including holidays and daily crypto sessions. */
   public Optional<LocalDate> lastSession(Security security, LocalDate periodStart, LocalDate periodEnd) {
     boolean crypto = isCrypto(security);
-    if (!crypto && security.getStockexchange() == null) return Optional.empty();
+    if (!crypto && security.getStockexchange() == null)
+      return Optional.empty();
     Set<LocalDate> closed = closedDays(security, crypto, periodStart, periodEnd);
     for (LocalDate date = periodEnd; !date.isBefore(periodStart); date = date.minusDays(1)) {
-      if (hasSession(date, crypto, closed)) return Optional.of(date);
+      if (hasSession(date, crypto, closed))
+        return Optional.of(date);
     }
     return Optional.empty();
   }

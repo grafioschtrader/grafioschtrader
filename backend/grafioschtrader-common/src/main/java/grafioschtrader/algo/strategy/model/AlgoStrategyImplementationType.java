@@ -20,6 +20,7 @@ public enum AlgoStrategyImplementationType {
   AS_OBSERVED_SECURITY_RSI_THRESHOLD((byte) 70),
   // Custom EvalEx expression
   AS_OBSERVED_SECURITY_EXPRESSION((byte) 71),
+  // Historical simulation: switch strategic exposure between invested and reduced targets
   AS_EXPOSURE_SIGNAL((byte) 72);
 
   private final Byte value;

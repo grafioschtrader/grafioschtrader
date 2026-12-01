@@ -431,9 +431,9 @@ function main() {
   // 4. Neutralize the one instance-specific value that survives the filter.
   const neutralize = Buffer.from([
     '',
-    `-- ${GNET_MY_ENTRY_ID} points at the dumping machine's own GTNet entry, but g_net is dumped`,
+    `-- ${GNET_MY_ENTRY_ID} points at the dumping machine's own GNet entry, but g_net is dumped`,
     '-- structure-only. NULL - not a deleted row - is the fresh-install state: the key stays visible in',
-    '-- the global settings UI and isGNetOperational() keeps every GTNet task from running.',
+    '-- the global settings UI and isGNetOperational() keeps every GNet task from running.',
     `UPDATE globalparameters SET property_int = NULL WHERE property_name = '${GNET_MY_ENTRY_ID}';`,
     '',
   ].join('\n'), 'utf8');

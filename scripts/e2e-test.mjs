@@ -17,7 +17,9 @@
  *                   until /api/gtinfo reports database `grafioschtrader_t`.
  *                4. Run `ResourceTestSuite_1`, which seeds the state needed through Playwright 050.
  *                5. Ensure the frontend dev server on port 4200 (reused if already running,
- *                   otherwise started via `npm start`), then run Playwright specs 005 through 050.
+ *                   otherwise started via `npm start -- --watch=false`, so edits made during the
+ *                   run cannot reload a page under a running spec), then run Playwright specs 005
+ *                   through 050. A reused dev server keeps watching.
  *                6. Run `ResourceTestSuite_25`, beginning with PortfolioResourceTest.
  *                7. Run Playwright specs 055 through 095 without repeating the setup project.
  *                8. Run `ResourceTestSuite_50`, which creates the global trading calendar through next year
@@ -91,6 +93,14 @@ const DB_PORT = 3306;
 const POLL_INTERVAL_MS = 2500;
 const BACKEND_READY_MS = 300_000;
 const FRONTEND_READY_MS = 300_000;
+
+/**
+ * Appended to every `ng serve` this script starts. A run lasts long enough for someone to keep editing the frontend
+ * meanwhile, and a watching dev server answers a saved non-component module (help.ids.ts, a service) with a full
+ * page reload that detaches whatever the running spec is clicking. Without watching, the whole run tests the
+ * sources as they were at its start, and a half-saved file cannot break the specs that follow.
+ */
+const DEV_SERVER_NO_WATCH_ARGS = ['--', '--watch=false'];
 
 /**
  * Each host owns its artifacts, so a library run cannot delete traces of an application run.
@@ -660,7 +670,8 @@ async function runSuite(suiteKey) {
         console.log(`Reusing already-running dev server on port ${suite.frontend.port}.`);
         return;
       }
-      frontend = startBackground(`ng:${suiteKey}`, 'npm', suite.frontend.npmArgs, FRONTEND_DIR);
+      frontend = startBackground(`ng:${suiteKey}`, 'npm', [...suite.frontend.npmArgs, ...DEV_SERVER_NO_WATCH_ARGS],
+        FRONTEND_DIR);
       await waitForHttp(url, {
         timeoutMs: FRONTEND_READY_MS,
         label: 'Frontend dev server',
@@ -762,7 +773,8 @@ async function runPeerTopology(suiteKey, suite, phases) {
 
     for (const frontend of suite.frontends) {
       await step(suiteKey, `start-frontend-${frontend.name}`, async () => {
-        const handle = startBackground(`ng:${suiteKey}:${frontend.name}`, 'npm', frontend.npmArgs, FRONTEND_DIR);
+        const handle = startBackground(`ng:${suiteKey}:${frontend.name}`, 'npm',
+          [...frontend.npmArgs, ...DEV_SERVER_NO_WATCH_ARGS], FRONTEND_DIR);
         frontendHandles.push(handle);
         await waitForHttp(`http://localhost:${frontend.port}/`, {
           timeoutMs: FRONTEND_READY_MS,

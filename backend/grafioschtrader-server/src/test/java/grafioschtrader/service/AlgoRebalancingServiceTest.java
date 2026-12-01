@@ -52,6 +52,35 @@ import grafioschtrader.types.AlgoRecommendationAction;
  */
 class AlgoRebalancingServiceTest {
 
+  @Test
+  void exposureReductionLeavesCashAndFreezingKeepsOtherLeafAtItsOriginalTarget() {
+    hierarchy(100f, 100f, 50f);
+    var split = List.of(memberNode(50f), otherMember(50f));
+    when(members.findByIdAlgoSecurityParentAndIdTenant(ID_BUCKET, ID_TENANT)).thenReturn(split);
+    snapshot(100_000, 0, List.of());
+    var market = new AlgoHistoricalValuationService.ClosingPrices() {
+      public Double close(Integer id, LocalDate date) {
+        return 100d;
+      }
+    };
+    int controlled = split.getFirst().getSecurity().getId();
+    var reduced = service.initialPlan(ID_TENANT, algoTop, VALUATION_DATE, Locale.ENGLISH, market, false,
+        new ExposureScales(Map.of(controlled, 0d), java.util.Set.of()));
+    assertThat(reduced.investmentBudget()).isEqualTo(100_000);
+    assertThat(lineOf(reduced, StrategyHelper.ASSET_CLASS_LEVEL_LETTER).targetAmount()).isEqualTo(50_000);
+    assertThat(reduced.executableLines()).singleElement().satisfies(line -> {
+      assertThat(line.idSecuritycurrency()).isNotEqualTo(controlled);
+      assertThat(line.targetAmount()).isEqualTo(50_000);
+    });
+    var frozen = service.initialPlan(ID_TENANT, algoTop, VALUATION_DATE, Locale.ENGLISH, market, false,
+        new ExposureScales(Map.of(), java.util.Set.of(controlled)));
+    assertThat(frozen.executableLines()).singleElement()
+        .satisfies(line -> assertThat(line.targetAmount()).isEqualTo(50_000));
+    assertThat(frozen.lines()).filteredOn(line -> "REBALANCE_EXPOSURE_FROZEN".equals(line.rationale())).singleElement()
+        .satisfies(line -> assertThat(line.action()).isEqualTo(AlgoRecommendationAction.REBALANCE_HOLD));
+    assertThat(split).extracting(AlgoSecurity::getPercentage).containsExactly(50f, 50f);
+  }
+
   private static final LocalDate VALUATION_DATE = LocalDate.of(2026, 6, 15);
   private static final int ID_TENANT = 1;
   private static final int ID_ALGO_TOP = 10;
@@ -365,7 +394,6 @@ class AlgoRebalancingServiceTest {
 
   // -----------------------------------------------------------------------------------------------------------------
 
-  
   private RebalancingPlan plan() {
     return service.plan(ID_TENANT, algoTop, VALUATION_DATE, Locale.ROOT);
   }

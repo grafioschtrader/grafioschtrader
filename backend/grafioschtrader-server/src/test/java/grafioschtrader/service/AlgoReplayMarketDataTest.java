@@ -31,6 +31,24 @@ import grafioschtrader.repository.AlgoTradingRepository;
  */
 class AlgoReplayMarketDataTest {
 
+  @Test
+  void signalHistoryKeepsItsOwnLongerWindowAndNeverExposesAFutureRow() {
+    var descending = new ArrayList<Historyquote>();
+    LocalDate start = LocalDate.of(2010, 1, 1);
+    LocalDate end = start.plusDays(2700);
+    for (int i = 2700; i >= 0; i--)
+      descending.add(new Historyquote(i + 1, start.plusDays(i), i + 1));
+    when(repository.signalHistory(eq(7), eq(end), any(Limit.class))).thenReturn(descending);
+    when(repository.history(eq(7), eq(end), any(Limit.class))).thenReturn(descending);
+    var market = new AlgoReplayMarketData(repository, start.plusDays(2500), end);
+    var early = market.signalHistory(7, start.plusDays(2500));
+    assertEquals(2501, early.size());
+    assertEquals(start.plusDays(2500), early.getLast().getDate());
+    assertEquals(2600, market.signalHistory(7, end).size());
+    assertEquals(1200, market.history(7, end).size());
+    assertThrows(IllegalArgumentException.class, () -> market.signalHistory(7, end.plusDays(1)));
+  }
+
   private static final LocalDate START = LocalDate.of(2026, 1, 1);
   private static final LocalDate END = START.plusDays(9);
 

@@ -139,6 +139,35 @@ class AlgoTopReadinessServiceTest {
     return service.check(top, List.of(buckets), Locale.ENGLISH);
   }
 
+  @Test
+  void exposureDraftDoesNotBlockButInvalidActiveConfigBlocksOnlyReplay() {
+    var exposure = strategy(top.getId(), AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL, "{}");
+    exposure.setIdAlgoRuleStrategy(20);
+    exposure.setActivatable(false);
+    strategies.add(exposure);
+    assertTrue(check(bucket).readyForReplay());
+    exposure.setActivatable(true);
+    var readiness = check(bucket);
+    assertFalse(readiness.readyForReplay());
+    assertTrue(readiness.readyForRebalancing());
+    assertTrue(codes(readiness).contains("algo.readiness.exposure.config"));
+  }
+
+  @Test
+  void exposureRejectsParentChildOverlapAndMeanReversionOnControlledLeaf() {
+    String config = "{\"signalBinding\":\"SIGNAL_OWN\",\"sampleFrequency\":\"SAMPLE_DAILY\","
+        + "\"enterExpression\":\"PRICE > 100\",\"exitExpression\":\"PRICE < 100\"}";
+    var parent = strategy(top.getId(), AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL, config);
+    parent.setIdAlgoRuleStrategy(20);
+    var leaf = strategy(3, AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL, config);
+    leaf.setIdAlgoRuleStrategy(21);
+    strategies.add(parent);
+    strategies.add(leaf);
+    assertTrue(codes(check(bucket)).contains("algo.readiness.exposure.overlap"));
+    leaf.setAlgoStrategyImplementations(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_MEAN_REVERSION_DIP);
+    assertTrue(codes(check(bucket)).contains("algo.readiness.exposure.overlap"));
+  }
+
   private static void assertBlocked(AlgoTopReadiness readiness, String code, int idNode) {
     assertFalse(readiness.readyForReplay());
     assertFalse(readiness.readyForRebalancing());

@@ -253,11 +253,12 @@ class AlgoReplayState {
    */
   private void seedRoundTrips(List<Transaction> openingLedger, AlgoReplayMarketData market, LocalDate openingDate) {
     Map<Integer, List<Securitysplit>> splitMap = new HashMap<>();
-    inputs.instruments().forEach((id, instrument) -> splitMap.put(id, instrument.splits().stream()
-        .map(split -> new Securitysplit(id, split.date(), split.from(), split.to(), CreateType.ADD_MODIFIED_USER))
-        .toList()));
-    roundTrips.useUnitBasis((security, date) -> Securitysplit.calcSplitFatorForFromDateAndToDate(security, date, null,
-        splitMap).fromToDateFactor);
+    inputs.instruments().forEach((id, instrument) -> splitMap.put(id,
+        instrument.splits().stream()
+            .map(split -> new Securitysplit(id, split.date(), split.from(), split.to(), CreateType.ADD_MODIFIED_USER))
+            .toList()));
+    roundTrips.useUnitBasis((security,
+        date) -> Securitysplit.calcSplitFatorForFromDateAndToDate(security, date, null, splitMap).fromToDateFactor);
     record Lifecycle(Integer idAlgoStrategy, Integer idSecuritycurrency) {
     }
     Map<Lifecycle, Double> held = new LinkedHashMap<>();
@@ -270,8 +271,7 @@ class AlgoReplayState {
       double toOpeningBasis = Securitysplit.calcSplitFatorForFromDateAndToDate(id, t.getTransactionDate(),
           openingDate.plusDays(1), splitMap).fromToDateFactor;
       held.merge(new Lifecycle(t.getIdAlgoStrategy(), id),
-          t.getUnits() * toOpeningBasis * (t.getTransactionType() == TransactionType.ACCUMULATE ? 1 : -1),
-          Double::sum);
+          t.getUnits() * toOpeningBasis * (t.getTransactionType() == TransactionType.ACCUMULATE ? 1 : -1), Double::sum);
     }
     held.forEach((lifecycle, units) -> {
       Double price = market.close(lifecycle.idSecuritycurrency(), openingDate);
@@ -292,8 +292,8 @@ class AlgoReplayState {
     var instrument = inputs.instruments().get(security);
     // An issuer that failed before the end of the instrument's life neither repays it at maturity nor lets it be
     // closed on the market, so the position stays held and valued at its last price.
-    if (instrument != null && (instrument.activeToDate() == null
-        || instrument.tradingEndDate() == null || instrument.tradingEndDate().isAfter(instrument.activeToDate()))) {
+    if (instrument != null && (instrument.activeToDate() == null || instrument.tradingEndDate() == null
+        || instrument.tradingEndDate().isAfter(instrument.activeToDate()))) {
       terminalSchedule.register(security, instrument.activeToDate());
     }
   }

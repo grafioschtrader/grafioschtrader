@@ -15,10 +15,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * Tracks per-target delivery status for future-oriented GTNet broadcast messages.
+ * Tracks per-target delivery status for future-oriented GNet broadcast messages.
  *
  * <p>
- * This entity records which remote GTNet instances should receive a specific broadcast message (such as maintenance
+ * This entity records which remote GNet instances should receive a specific broadcast message (such as maintenance
  * announcements or operation discontinuation notices) and whether the message has been successfully delivered to each
  * target.
  * </p>
@@ -42,7 +42,7 @@ import jakarta.persistence.Table;
 @Entity
 @Table(name = GNetMessageAttempt.TABNAME)
 @Schema(description = """
-    Tracks per-target delivery status for future-oriented GTNet broadcast messages such as
+    Tracks per-target delivery status for future-oriented GNet broadcast messages such as
     maintenance announcements and operation discontinuation notices. Each entry represents
     a specific message-to-target delivery, including retryable and terminal outcomes.""")
 public class GNetMessageAttempt extends BaseID<Integer> {

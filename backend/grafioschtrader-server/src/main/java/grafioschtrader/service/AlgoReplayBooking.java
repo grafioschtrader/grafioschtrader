@@ -136,7 +136,9 @@ public class AlgoReplayBooking {
     }
     // Only a purchase has to be paid for; a sale releases money and may settle anywhere the rules allow.
     double lot = tradableLot(instrument);
-    double requestedUnits = tradableUnits(units, lot);
+    double requestedUnits = holding != null && type == TransactionType.REDUCE && units >= holding.units() - 1e-8
+        ? holding.units()
+        : tradableUnits(units, lot);
     if (!(requestedUnits > 0)) {
       throw new IllegalArgumentException("REPLAY_NO_TRADABLE_UNITS");
     }
@@ -192,10 +194,10 @@ public class AlgoReplayBooking {
     if (idAlgoStrategy == null || signalId != null) {
       fill.setIdAlgoStrategy(idAlgoStrategy);
       fill.setAlgoSignalId(signalId);
-      fill.setAlgoFillId(signalId == null
-          ? state.run.getIdSimulationResult() + ":R:" + security.getId() + ":" + fillDate + ":" + type
-          : state.run.getIdSimulationResult() + ":E:" + idAlgoStrategy + ":" + security.getId() + ":"
-              + booking.idSecurityaccount() + ":" + fillDate + ":" + type);
+      fill.setAlgoFillId(
+          signalId == null ? state.run.getIdSimulationResult() + ":R:" + security.getId() + ":" + fillDate + ":" + type
+              : state.run.getIdSimulationResult() + ":E:" + idAlgoStrategy + ":" + security.getId() + ":"
+                  + booking.idSecurityaccount() + ":" + fillDate + ":" + type);
       transactions.throwWhenTransactionLimitReached(state.idTenant(), 1);
       Transaction saved = transactions.saveOnlyAttributes(fill, null, Set.of());
       state.fx.committed(saved.getAlgoFillId(), state.pendingFx);

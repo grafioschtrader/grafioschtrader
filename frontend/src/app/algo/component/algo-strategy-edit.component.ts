@@ -358,7 +358,9 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
   }
 
   private createViewFromSelectedEnum(asi: string | AlgoStrategyImplementationType | null): void {
-    this.isExposureSignal.set(asi === 'AS_EXPOSURE_SIGNAL' || asi === AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL);
+    this.isExposureSignal.set(
+      asi === 'AS_EXPOSURE_SIGNAL' || asi === AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL
+    );
     this.exposurePresets = {};
     this.exposurePresetKeys.set([]);
     const request = this.replaceAlgoRequest('strategy');
@@ -494,9 +496,14 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
       const name = field.field;
       if (name != null && this.strategyDefaults[name] != null) field.defaultValue = this.strategyDefaults[name];
     });
-    this.config = [this.config[0],
-      ...(this.isExposureSignal() ? [DynamicFieldHelper.createFieldCheckboxHeqF('activatable', { defaultValue: true })] : []),
-      ...fieldConfig, submitButton];
+    this.config = [
+      this.config[0],
+      ...(this.isExposureSignal()
+        ? [DynamicFieldHelper.createFieldCheckboxHeqF('activatable', { defaultValue: true })]
+        : []),
+      ...fieldConfig,
+      submitButton
+    ];
     this.configObject = TranslateHelper.prepareFieldsAndErrors(this.translateService, this.config);
     this.viewChanged();
 
@@ -517,9 +524,20 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
     Object.entries(this.strategyDefaults).forEach(([field, value]) => {
       if (dynamicModel[field] == null) dynamicModel[field] = value;
     });
+    const existing = <AlgoStrategy>this.algoCallParam().thisObject;
+    if (this.isExposureSignal() && existing.strategyConfig && !Object.keys(existing.algoRuleStrategyParamMap).length) {
+      const stored: unknown = JSON.parse(existing.strategyConfig);
+      if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+        this.fieldDescriptorInputAndShows.forEach((field) => {
+          dynamicModel[field.fieldName] = (stored as Record<string, unknown>)[field.fieldName] ?? null;
+        });
+      }
+    }
     this.form().transferBusinessObjectToForm(dynamicModel);
     if (this.isExposureSignal()) {
-      requireFormControl(this.configObject.activatable).setValue((<AlgoStrategy>this.algoCallParam().thisObject).activatable);
+      requireFormControl(this.configObject.activatable).setValue(
+        (<AlgoStrategy>this.algoCallParam().thisObject).activatable
+      );
     }
     requireFormControl(this.configObject[AlgoStrategyHelper.FIELD_STRATEGY_IMPL]).disable();
     this.ignoreValueChanged = false;
@@ -550,6 +568,16 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
           (fDIAS) =>
             (algoStrategy.algoRuleStrategyParamMap[fDIAS.fieldName] = new BaseParam(fieldValues[fDIAS.fieldName]))
         );
+      if (this.isExposureSignal()) {
+        const config: Record<string, unknown> = {};
+        this.fieldDescriptorInputAndShows.forEach((field) => {
+          const fieldValue: unknown = fieldValues[field.fieldName];
+          config[field.fieldName] = fieldValue === '' || fieldValue == null ? null : fieldValue;
+        });
+        if (config.signalBinding === 'SIGNAL_OWN') config.idReferenceSecurity = null;
+        algoStrategy.strategyConfig = JSON.stringify(config);
+        algoStrategy.algoRuleStrategyParamMap = {};
+      }
     }
     return algoStrategy;
   }

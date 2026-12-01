@@ -136,7 +136,7 @@ test.describe.serial('GTNet data export and import', () => {
     expect(response.ok(), 'an import with a V1 header marker must be refused').toBeFalsy();
     const body = await response.text();
     expect(body).toMatch(
-      /exported by an earlier version|von einer älteren Version exportiert|g\.gtnet\.import\.outdated\.format/
+      /exported by an earlier version|mit einer älteren Version exportiert|g\.gtnet\.import\.outdated\.format/
     );
 
     const after = await readGTNet(page);

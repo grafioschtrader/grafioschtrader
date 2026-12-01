@@ -224,7 +224,8 @@ public class AlgoRebalancingService {
   @Transactional(readOnly = true)
   public RebalancingPlan followUpPlan(Integer idTenant, AlgoTop algoTop, LocalDate valuationDate, Locale locale,
       LocalDate lastRebalancedOn, AlgoHistoricalValuationService.ClosingPrices market, Set<Integer> committed) {
-    return followUpPlan(idTenant, algoTop, valuationDate, locale, lastRebalancedOn, market, committed, ExposureScales.NONE);
+    return followUpPlan(idTenant, algoTop, valuationDate, locale, lastRebalancedOn, market, committed,
+        ExposureScales.NONE);
   }
 
   @Transactional(readOnly = true)
@@ -538,8 +539,8 @@ public class AlgoRebalancingService {
           double actual = actualOf(member, exposure);
           frozenLines.add(new RebalancingPlan.Line(StrategyHelper.SECURITY_LEVEL_LETTER, member.getId(), bucket.getId(),
               member.getSecurity().getId(), member.getSecurity().getName(), false, null,
-              equity > 0 ? actual / equity * 100 : null, null, null, actual,
-              AlgoRecommendationAction.REBALANCE_HOLD, null, null, "REBALANCE_EXPOSURE_FROZEN"));
+              equity > 0 ? actual / equity * 100 : null, null, null, actual, AlgoRecommendationAction.REBALANCE_HOLD,
+              null, null, "REBALANCE_EXPOSURE_FROZEN"));
         }
       }
       var scaled = scaleMembers(members, scales);
@@ -549,12 +550,16 @@ public class AlgoRebalancingService {
     return inputs;
   }
 
-  record ScaledMembers(List<AlgoSecurity> members, double fraction) { }
+  record ScaledMembers(List<AlgoSecurity> members, double fraction) {
+  }
 
   /** Detached weights preserve the raw hierarchy while leaving every uninvested share in cash. */
   static ScaledMembers scaleMembers(List<AlgoSecurity> members, ExposureScales scales) {
-    List<AlgoSecurity> active = members.stream().filter(m -> m.getSecurity() == null
-        || !scales.frozen().contains(m.getSecurity().getId())).toList();
+    if (members.stream().noneMatch(m -> m.getSecurity() != null
+        && (scales.scale().containsKey(m.getSecurity().getId()) || scales.frozen().contains(m.getSecurity().getId()))))
+      return new ScaledMembers(members, 1);
+    List<AlgoSecurity> active = members.stream()
+        .filter(m -> m.getSecurity() == null || !scales.frozen().contains(m.getSecurity().getId())).toList();
     double total = active.stream().mapToDouble(m -> m.getPercentage()
         * (m.getSecurity() == null ? 1 : scales.scale().getOrDefault(m.getSecurity().getId(), 1.0))).sum();
     double raw = active.stream().mapToDouble(m -> m.getPercentage()).sum();
@@ -570,35 +575,46 @@ public class AlgoRebalancingService {
     return new ScaledMembers(result, total / 100);
   }
 
-  public record ExposureTarget(Security security, double strategicTarget, double exposure, Double unitValue) { }
-  public record ExposureTargets(Map<Integer, ExposureTarget> securities, double cash) { }
+  public record ExposureTarget(Security security, double strategicTarget, double exposure, Double unitValue) {
+  }
+
+  public record ExposureTargets(Map<Integer, ExposureTarget> securities, double cash) {
+  }
 
   /** Unscaled strategic amounts from the same closing valuation and allocation as the rebalancing plan. */
   @Transactional(readOnly = true)
   public ExposureTargets exposureTargets(Integer idTenant, AlgoTop algoTop, LocalDate date,
       AlgoHistoricalValuationService.ClosingPrices market, Set<Integer> securities) {
-    if (market.allocation() != null) algoTop = market.allocation().top(algoTop);
+    if (market.allocation() != null)
+      algoTop = market.allocation().top(algoTop);
     Snapshot snapshot = valuation.value(idTenant, date, market, targetCurrencies(algoTop, market));
     snapshot.requireAvailable();
     Map<Integer, Double> exposure = exposureBySecurity(snapshot);
     UnitValues units = new UnitValues(snapshot, unitValueBySecurity(snapshot), market);
     Map<Integer, ExposureTarget> result = new LinkedHashMap<>();
-    List<AlgoAssetclass> buckets = algoAssetclassJpaRepository.findByIdTenantAndIdAlgoAssetclassParent(algoTop.getIdTenant(), algoTop.getId());
-    if (market.allocation() != null) buckets = market.allocation().buckets(buckets);
+    List<AlgoAssetclass> buckets = algoAssetclassJpaRepository
+        .findByIdTenantAndIdAlgoAssetclassParent(algoTop.getIdTenant(), algoTop.getId());
+    if (market.allocation() != null)
+      buckets = market.allocation().buckets(buckets);
     for (var bucket : buckets) {
-      var members = algoSecurityJpaRepository.findByIdAlgoSecurityParentAndIdTenant(bucket.getId(), algoTop.getIdTenant());
-      if (market.allocation() != null) members = market.allocation().securities(members);
+      var members = algoSecurityJpaRepository.findByIdAlgoSecurityParentAndIdTenant(bucket.getId(),
+          algoTop.getIdTenant());
+      if (market.allocation() != null)
+        members = market.allocation().securities(members);
       for (var member : members) {
         Security security = member.getSecurity();
-        if (security == null || !securities.contains(security.getId())) continue;
+        if (security == null || !securities.contains(security.getId()))
+          continue;
         double target = Math.max(0, snapshot.equity()) * algoTop.getPercentage() * bucket.getPercentage()
             * member.getPercentage() / 1_000_000;
         var prior = result.get(security.getId());
-        result.put(security.getId(), new ExposureTarget(security, target + (prior == null ? 0 : prior.strategicTarget()),
-            exposure.getOrDefault(security.getId(), 0.0), units.of(security, date)));
+        result.put(security.getId(),
+            new ExposureTarget(security, target + (prior == null ? 0 : prior.strategicTarget()),
+                exposure.getOrDefault(security.getId(), 0.0), units.of(security, date)));
       }
     }
-    double cash = snapshot.equity() - snapshot.positions().stream().mapToDouble(p -> p.closingValue() * fx(snapshot, p)).sum();
+    double cash = snapshot.equity()
+        - snapshot.positions().stream().mapToDouble(p -> p.closingValue() * fx(snapshot, p)).sum();
     cash -= market.receivables(date).entrySet().stream()
         .mapToDouble(e -> e.getValue() * snapshot.fx().getOrDefault(e.getKey(), 0.0)).sum();
     return new ExposureTargets(result, Math.max(0, cash));

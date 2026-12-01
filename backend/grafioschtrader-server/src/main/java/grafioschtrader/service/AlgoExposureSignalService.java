@@ -3,9 +3,11 @@ package grafioschtrader.service;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.algo.strategy.model.alerts.AlertConfigAdapter;
 import grafioschtrader.algo.strategy.model.exposure.*;
@@ -89,54 +91,70 @@ public class AlgoExposureSignalService {
         if (config.getSignalBinding() == ExposureSignalBinding.SIGNAL_REFERENCE) {
           Security reference = securities.findByIdTenantPrivateIsNullOrIdTenantPrivateAndIdSecuritycurrency(
               config.getIdReferenceSecurity(), state.algoTop.getIdTenant());
-          if (reference == null) throw new IllegalArgumentException("Reference security unavailable");
-          if (!leaves.isEmpty()) state.exposure.add(new SeriesState(scope.strategy().getId(), reference, leaves.keySet(), config));
-        } else leaves.forEach((id, security) -> state.exposure.add(new SeriesState(scope.strategy().getId(), security, Set.of(id), config)));
+          if (reference == null)
+            throw new IllegalArgumentException("Reference security unavailable");
+          if (!leaves.isEmpty())
+            state.exposure.add(new SeriesState(scope.strategy().getId(), reference, leaves.keySet(), config));
+        } else
+          leaves.forEach((id, security) -> state.exposure
+              .add(new SeriesState(scope.strategy().getId(), security, Set.of(id), config)));
       }
     });
     state.exposureConfigured = !state.exposure.isEmpty();
-    if (state.exposureConfigured) state.run.setConventions(state.run.getConventions() + " REPLAY_EXPOSURE_SIGNAL");
+    if (state.exposureConfigured)
+      state.run.setConventions(state.run.getConventions() + " REPLAY_EXPOSURE_SIGNAL");
   }
 
   /** A security standing order would compete for the same target, independently of strategy identity. */
-  void requireNoStandingOrders(AlgoTop top, LocalDate opening, List<StandingOrderSecurity> orders) {
-    Set<Integer> controlled = scopes.resolve(top, null).stream().flatMap(scope -> scope.leaves().stream())
+  void requireNoStandingOrders(AlgoTop top, AlgoReplayAllocation allocation, LocalDate opening,
+      List<StandingOrderSecurity> orders) {
+    Set<Integer> controlled = scopes.resolve(top, allocation).stream().flatMap(scope -> scope.leaves().stream())
         .map(leaf -> leaf.getSecurity().getId()).collect(Collectors.toSet());
     for (var order : orders) {
-      if (controlled.contains(order.getSecurity().getId()) && (order.getValidTo() == null || order.getValidTo().isAfter(opening)))
-        throw new DataViolationException("id.algo.top", "gt.simulation.exposure.standing.order", new Object[] { order.getSecurity().getName() });
+      if (controlled.contains(order.getSecurity().getId())
+          && (order.getValidTo() == null || order.getValidTo().isAfter(opening)))
+        throw new DataViolationException("id.algo.top", "gt.simulation.exposure.standing.order",
+            new Object[] { order.getSecurity().getName() });
     }
   }
 
   void applyExposureSignals(AlgoReplayState state, LocalDate date) {
-    if (!state.exposureConfigured) return;
+    if (!state.exposureConfigured)
+      return;
     complete(state, date, true);
     reads.executeWithoutResult(_ -> {
-      for (var series : state.exposure) evaluate(state, series, date);
+      for (var series : state.exposure)
+        evaluate(state, series, date);
     });
     complete(state, date, false);
     state.exposureScales = scales(state, date);
   }
 
   private void evaluate(AlgoReplayState state, SeriesState series, LocalDate date) {
-    if (series.firstRunDate == null) series.firstRunDate = date;
+    if (series.firstRunDate == null)
+      series.firstRunDate = date;
     var frequency = series.config.getSampleFrequency();
     var history = state.market.signalHistory(series.observed.getId(), date);
     LocalDate sampleDate;
     if (frequency == ExposureSampleFrequency.SAMPLE_DAILY) {
-      if (history.isEmpty() || !history.getLast().getDate().equals(date)) return;
+      if (history.isEmpty() || !history.getLast().getDate().equals(date)
+          || calendar.lastSession(series.observed, date, date).isEmpty())
+        return;
       sampleDate = date;
     } else {
       LocalDate period = ExposureSignalSampling.start(date, frequency);
-      Optional<LocalDate> last = calendar.lastSession(series.observed, period, ExposureSignalSampling.end(period, frequency));
+      Optional<LocalDate> last = calendar.lastSession(series.observed, period,
+          ExposureSignalSampling.end(period, frequency));
       if (last.isEmpty() || last.get().isAfter(date)) {
         period = ExposureSignalSampling.start(period.minusDays(1), frequency);
         last = calendar.lastSession(series.observed, period, ExposureSignalSampling.end(period, frequency));
       }
-      if (last.isEmpty()) return;
+      if (last.isEmpty())
+        return;
       sampleDate = last.get();
     }
-    if (sampleDate.isBefore(series.firstRunDate) || series.lastSample != null && !sampleDate.isAfter(series.lastSample)) return;
+    if (sampleDate.isBefore(series.firstRunDate) || series.lastSample != null && !sampleDate.isAfter(series.lastSample))
+      return;
     series.lastSample = sampleDate;
     var samples = ExposureSignalSampling.sample(history, sampleDate, frequency);
     if (samples.isEmpty() || !samples.getLast().getDate().equals(sampleDate)) {
@@ -157,59 +175,79 @@ public class AlgoExposureSignalService {
     }
     series.evaluable = true;
     boolean ambiguous = "EXPOSURE_SIGNAL_AMBIGUOUS".equals(decision.rationale());
-    if (ambiguous && !series.ambiguous) unavailable(state, series, date, series.observed.getId(), decision.rationale(), null, null);
+    if (ambiguous && !series.ambiguous)
+      unavailable(state, series, date, series.observed.getId(), decision.rationale(), null, null);
     series.ambiguous = ambiguous;
-    if (decision.regime() == series.regime) return;
+    if (decision.regime() == series.regime)
+      return;
     series.regime = decision.regime();
     series.changedOn = date;
     series.pending.clear();
-    String detail = String.format(Locale.ROOT, "%s sample=%s PRICE=%.4f %s enter=%s exit=%s leaves=%d", frequency, sampleDate,
-        samples.getLast().getClose(), decision.indicators().entrySet().stream()
+    String detail = String.format(Locale.ROOT, "%s sample=%s PRICE=%.4f %s enter=%s exit=%s leaves=%d", frequency,
+        sampleDate, samples.getLast().getClose(),
+        decision.indicators().entrySet().stream()
             .map(e -> String.format(Locale.ROOT, "%s=%.4f", e.getKey(), e.getValue())).collect(Collectors.joining(" ")),
         series.config.getEnterExpression(), series.config.getExitExpression(), series.leaves.size());
-    state.write(AlgoEventType.DECISION, date, series.strategy, series.observed.getId(), null, samples.getLast().getClose(),
-        null, null, rationale(series.regime), detail);
+    state.write(AlgoEventType.DECISION, date, series.strategy, series.observed.getId(), null,
+        samples.getLast().getClose(), null, null, rationale(series.regime), detail);
     var targets = rebalancing.exposureTargets(state.idTenant(), state.algoTop, date, state.market, series.leaves);
-    String signal = state.run.getIdSimulationResult() + ":E:" + series.strategy + ":" + series.observed.getId() + ":" + sampleDate + ":" + series.regime;
+    String signal = state.run.getIdSimulationResult() + ":E:" + series.strategy + ":" + series.observed.getId() + ":"
+        + sampleDate + ":" + series.regime;
     for (var target : targets.securities().values()) {
       double desired = target.strategicTarget() * percentage(series) / 100;
-      if (series.regime == ExposureRegime.INVESTED ? target.exposure() < desired - 1e-8 : target.exposure() > desired + 1e-8)
-        series.pending.put(target.security().getId(), new Pending(target.security().getId(), desired, signal, date, series.regime));
+      if (series.regime == ExposureRegime.INVESTED ? target.exposure() < desired - 1e-8
+          : target.exposure() > desired + 1e-8)
+        series.pending.put(target.security().getId(),
+            new Pending(target.security().getId(), desired, signal, date, series.regime));
     }
   }
 
-  private record Order(SeriesState series, Pending pending, AlgoRebalancingService.ExposureTarget value) { }
+  private record Order(SeriesState series, Pending pending, AlgoRebalancingService.ExposureTarget value) {
+  }
 
   /** Revalues frozen targets before booking; all reads finish before the first write to the transaction ledger. */
   private void complete(AlgoReplayState state, LocalDate date, boolean followUp) {
     Set<Integer> ids = state.exposure.stream().flatMap(s -> s.pending.values().stream())
         .filter(p -> followUp != p.decisionDate.equals(date)).map(p -> p.security).collect(Collectors.toSet());
-    if (ids.isEmpty()) return;
-    var targets = reads.execute(_ -> rebalancing.exposureTargets(state.idTenant(), state.algoTop, date, state.market, ids));
+    if (ids.isEmpty())
+      return;
+    var targets = reads
+        .execute(_ -> rebalancing.exposureTargets(state.idTenant(), state.algoTop, date, state.market, ids));
     List<Order> orders = new ArrayList<>();
-    for (var series : state.exposure) for (var pending : List.copyOf(series.pending.values())) {
-      if (followUp == pending.decisionDate.equals(date)) continue;
-      var value = targets.securities().get(pending.security);
-      if (value == null) continue;
-      pending.remaining = Math.max(0, pending.regime == ExposureRegime.INVESTED
-          ? pending.target - value.exposure() : value.exposure() - pending.target);
-      if (pending.remaining < 1e-8) { series.pending.remove(pending.security); continue; }
-      if (followUp) pending.attempts++;
-      LocalDate futureFill = state.exposureFills.get(pending.security);
-      if (futureFill == null || !futureFill.isAfter(date)) orders.add(new Order(series, pending, value));
-    }
+    for (var series : state.exposure)
+      for (var pending : List.copyOf(series.pending.values())) {
+        if (followUp == pending.decisionDate.equals(date))
+          continue;
+        var value = targets.securities().get(pending.security);
+        if (value == null)
+          continue;
+        pending.remaining = Math.max(0, pending.regime == ExposureRegime.INVESTED ? pending.target - value.exposure()
+            : value.exposure() - pending.target);
+        if (pending.remaining < 1e-8) {
+          series.pending.remove(pending.security);
+          continue;
+        }
+        if (followUp)
+          pending.attempts++;
+        LocalDate futureFill = state.exposureFills.get(pending.security);
+        if (futureFill == null || !futureFill.isAfter(date))
+          orders.add(new Order(series, pending, value));
+      }
     double deficits = orders.stream().filter(o -> o.pending.regime == ExposureRegime.INVESTED)
         .mapToDouble(o -> o.pending.remaining).sum();
     double share = deficits > 0 ? Math.min(1, targets.cash() / deficits) : 1;
     orders.sort(Comparator.comparing((Order o) -> o.pending.regime == ExposureRegime.INVESTED)
         .thenComparing(o -> o.pending.security));
-    for (var order : orders) execute(state, date, order, share);
-    if (followUp) for (var series : state.exposure) for (var pending : List.copyOf(series.pending.values())) {
-      if (pending.attempts >= MAX_FOLLOW_UP_DAYS) {
-        unavailable(state, series, date, pending.security, "EXPOSURE_TARGET_INCOMPLETE", pending.remaining, null);
-        series.pending.remove(pending.security);
-      }
-    }
+    for (var order : orders)
+      execute(state, date, order, share);
+    if (followUp)
+      for (var series : state.exposure)
+        for (var pending : List.copyOf(series.pending.values())) {
+          if (pending.attempts >= MAX_FOLLOW_UP_DAYS) {
+            unavailable(state, series, date, pending.security, "EXPOSURE_TARGET_INCOMPLETE", pending.remaining, null);
+            series.pending.remove(pending.security);
+          }
+        }
   }
 
   private void execute(AlgoReplayState state, LocalDate date, Order order, double share) {
@@ -224,77 +262,109 @@ public class AlgoExposureSignalService {
         throw new IllegalArgumentException("REPLAY_NO_FILL_PRICE");
       double units = pending.remaining / unitValue;
       if (buy) {
-        if (share <= 0) return;
-        var fill = booking.bookExposure(state, security, order.series.strategy, pending.signalId, null,
-            units * share, TransactionType.ACCUMULATE, date);
+        if (share <= 0)
+          return;
+        var fill = booking.bookExposure(state, security, order.series.strategy, pending.signalId, null, units * share,
+            TransactionType.ACCUMULATE, date);
         filled(state, order, fill, unitValue);
-        if (share >= 1 && !state.lastFillWasReduced) order.series.pending.remove(pending.security);
+        if (share >= 1 && !state.lastFillWasReduced)
+          order.series.pending.remove(pending.security);
       } else {
         var captured = state.inputs.instruments().get(security.getId());
-        LocalDate fillDate = calendar.nextEligibleClose(security, date, state.run.getEndDate(),
-            captured == null ? null : captured.activeFromDate(), captured == null ? null : captured.activeToDate(),
-            captured == null ? null : captured.directBond()).orElseThrow(() -> new IllegalArgumentException("REPLAY_NO_FILL_DATE"));
-        var splits = captured == null ? List.<Securitysplit>of() : captured.splits().stream()
-            .map(s -> new Securitysplit(security.getId(), s.date(), s.from(), s.to(), CreateType.ADD_MODIFIED_USER)).toList();
+        LocalDate fillDate = calendar
+            .nextEligibleClose(security, date, state.run.getEndDate(),
+                captured == null ? null : captured.activeFromDate(), captured == null ? null : captured.activeToDate(),
+                captured == null ? null : captured.directBond())
+            .orElseThrow(() -> new IllegalArgumentException("REPLAY_NO_FILL_DATE"));
+        var splits = captured == null ? List.<Securitysplit>of()
+            : captured.splits().stream()
+                .map(s -> new Securitysplit(security.getId(), s.date(), s.from(), s.to(), CreateType.ADD_MODIFIED_USER))
+                .toList();
         var ledger = source.transactions(state.idTenant(), state.run.getEndDate().plusDays(1));
         var holdings = AlgoHistoricalReplayService.terminalHoldings(ledger, security, fillDate, splits);
         boolean complete = true;
         for (var holding : holdings) {
           double amount = pending.target == 0 ? holding.units() : Math.min(units, holding.units());
-          if (amount <= 1e-8) continue;
+          if (amount <= 1e-8)
+            continue;
           try {
-            var fill = booking.bookExposure(state, security, order.series.strategy, pending.signalId, holding,
-                amount, TransactionType.REDUCE, date);
+            var fill = booking.bookExposure(state, security, order.series.strategy, pending.signalId, holding, amount,
+                TransactionType.REDUCE, date);
             filled(state, order, fill, unitValue);
             units -= fill.getUnits();
             complete &= !state.lastFillWasReduced;
-          } catch (TransactionLimitExceededException | AlgoReplayFx.Failure e) { throw e;
+          } catch (TransactionLimitExceededException | AlgoReplayFx.Failure e) {
+            throw e;
           } catch (Exception e) {
+            if (e.getMessage() != null && e.getMessage().contains("REPLAY_CUSTODY_FAILED"))
+              throw new IllegalArgumentException(e.getMessage(), e);
             complete = false;
-            unavailable(state, order.series, date, security.getId(), AlgoReplayBooking.rationaleOf(e), null, booking.detailsOf(e, state.locale));
+            unavailable(state, order.series, date, security.getId(), AlgoReplayBooking.rationaleOf(e), null,
+                booking.detailsOf(e, state.locale));
           }
         }
-        if (complete && (pending.target == 0 || units <= 1e-8)) order.series.pending.remove(pending.security);
+        if (complete && (pending.target == 0 || units <= 1e-8))
+          order.series.pending.remove(pending.security);
       }
-    } catch (TransactionLimitExceededException | AlgoReplayFx.Failure e) { throw e;
+    } catch (TransactionLimitExceededException | AlgoReplayFx.Failure e) {
+      throw e;
     } catch (Exception e) {
-      unavailable(state, order.series, date, security.getId(), AlgoReplayBooking.rationaleOf(e), null, booking.detailsOf(e, state.locale));
+      if (e.getMessage() != null && e.getMessage().contains("REPLAY_CUSTODY_FAILED"))
+        throw new IllegalArgumentException(e.getMessage(), e);
+      unavailable(state, order.series, date, security.getId(), AlgoReplayBooking.rationaleOf(e), null,
+          booking.detailsOf(e, state.locale));
     }
   }
 
   private void filled(AlgoReplayState state, Order order, Transaction fill, double unitValue) {
     state.exposureFills.merge(order.pending.security, fill.getTransactionDate(), (a, b) -> a.isAfter(b) ? a : b);
     order.pending.remaining = Math.max(0, order.pending.remaining - fill.getUnits() * unitValue);
-    state.write(AlgoEventType.FILL, fill.getTransactionDate(), order.series.strategy, order.pending.security, fill.getUnits(),
-        fill.getQuotation(), fill.getCashaccountAmount(), fill.getCashaccount().getCurrency(), rationale(order.pending.regime),
-        state.fx.details(fill.getAlgoFillId(), null));
+    state.write(AlgoEventType.FILL, fill.getTransactionDate(), order.series.strategy, order.pending.security,
+        fill.getUnits(), fill.getQuotation(), fill.getCashaccountAmount(), fill.getCashaccount().getCurrency(),
+        rationale(order.pending.regime), state.fx.details(fill.getAlgoFillId(), null));
   }
 
   static ExposureScales scales(AlgoReplayState state, LocalDate date) {
     Map<Integer, Double> scale = new HashMap<>();
     Set<Integer> frozen = new HashSet<>();
-    for (var series : state.exposure) for (int id : series.leaves) {
-      if (series.regime == ExposureRegime.UNKNOWN || date.equals(series.changedOn) || series.pending.containsKey(id)
-          || state.exposureFills.containsKey(id) && state.exposureFills.get(id).isAfter(date)) frozen.add(id);
-      else scale.put(id, percentage(series) / 100);
-    }
+    for (var series : state.exposure)
+      for (int id : series.leaves) {
+        if (series.regime == ExposureRegime.UNKNOWN || date.equals(series.changedOn) || series.pending.containsKey(id)
+            || state.exposureFills.containsKey(id) && state.exposureFills.get(id).isAfter(date))
+          frozen.add(id);
+        else
+          scale.put(id, percentage(series) / 100);
+      }
     return new ExposureScales(scale, frozen);
+  }
+
+  /** Initial construction waits for an invested signal; a later checkpoint may target a nonzero reduced share. */
+  static ExposureScales initialScales(AlgoReplayState state) {
+    Set<Integer> frozen = new HashSet<>(state.exposureScales.frozen());
+    state.exposure.stream().filter(series -> series.regime == ExposureRegime.REDUCED)
+        .forEach(series -> frozen.addAll(series.leaves));
+    return new ExposureScales(state.exposureScales.scale(), frozen);
   }
 
   void finish(AlgoReplayState state) {
     for (var series : state.exposure) {
       if (series.regime == ExposureRegime.UNKNOWN)
-        unavailable(state, series, state.run.getEndDate(), series.observed.getId(), "EXPOSURE_NEVER_DETERMINED", null, null);
+        unavailable(state, series, state.run.getEndDate(), series.observed.getId(), "EXPOSURE_NEVER_DETERMINED", null,
+            null);
       for (var pending : series.pending.values())
-        unavailable(state, series, state.run.getEndDate(), pending.security, "EXPOSURE_TARGET_INCOMPLETE", pending.remaining, null);
+        unavailable(state, series, state.run.getEndDate(), pending.security, "EXPOSURE_TARGET_INCOMPLETE",
+            pending.remaining, null);
     }
   }
 
   private static double percentage(SeriesState series) {
-    return series.regime == ExposureRegime.INVESTED ? series.config.getInvestedPercentage() : series.config.getReducedPercentage();
+    return series.regime == ExposureRegime.INVESTED ? series.config.getInvestedPercentage()
+        : series.config.getReducedPercentage();
   }
 
-  private static String rationale(ExposureRegime regime) { return "EXPOSURE_SIGNAL_" + regime; }
+  private static String rationale(ExposureRegime regime) {
+    return "EXPOSURE_SIGNAL_" + regime;
+  }
 
   private static void unavailable(AlgoReplayState state, SeriesState series, LocalDate date, Integer security,
       String rationale, Double remaining, String details) {

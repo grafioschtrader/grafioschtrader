@@ -145,7 +145,7 @@ CREATE TABLE `g_net_maintenance_window` (
   KEY `idx_g_net_maintenance_window_message` (`id_g_net_message`),
   CONSTRAINT `fk_maintenance_window_gnet` FOREIGN KEY (`id_g_net`) REFERENCES `g_net` (`id_g_net`) ON DELETE CASCADE,
   CONSTRAINT `fk_maintenance_window_message` FOREIGN KEY (`id_g_net_message`) REFERENCES `g_net_message` (`id_g_net_message`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Announced maintenance windows of remote GTNet instances';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Announced maintenance windows of remote GNet instances';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -190,7 +190,7 @@ CREATE TABLE `g_net_message_answer` (
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `g_net_message_attempt` (
   `id_g_net_message_attempt` int(11) NOT NULL AUTO_INCREMENT,
-  `id_g_net` int(11) NOT NULL COMMENT 'Target GTNet instance to receive the message',
+  `id_g_net` int(11) NOT NULL COMMENT 'Target GNet instance to receive the message',
   `id_g_net_message` int(11) NOT NULL COMMENT 'The broadcast message to deliver',
   `has_send` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Whether delivery succeeded',
   `send_timestamp` datetime DEFAULT NULL COMMENT 'When successfully delivered (UTC)',
@@ -205,7 +205,7 @@ CREATE TABLE `g_net_message_attempt` (
   KEY `idx_attempt_pending` (`attempt_status`,`id_g_net_message`),
   CONSTRAINT `fk_attempt_gnet` FOREIGN KEY (`id_g_net`) REFERENCES `g_net` (`id_g_net`) ON DELETE CASCADE,
   CONSTRAINT `fk_attempt_message` FOREIGN KEY (`id_g_net_message`) REFERENCES `g_net_message` (`id_g_net_message`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Tracks per-target delivery status for future-oriented GTNet broadcast messages';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Tracks per-target delivery status for future-oriented GNet broadcast messages';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -824,7 +824,7 @@ INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count
 INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, id_role, limit_value, valid_until, created_by, last_modified_by, version) VALUES (1, 'UserAccessToken', NULL, NULL, NULL, NULL, 10, NULL, 0, 0, 0);
 INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, id_role, limit_value, valid_until, created_by, last_modified_by, version) VALUES (1, 'UserPasskey', NULL, NULL, NULL, NULL, 10, NULL, 0, 0, 0);
 
--- g.gnet.my.entry.id points at the dumping machine's own GTNet entry, but g_net is dumped
+-- g.gnet.my.entry.id points at the dumping machine's own GNet entry, but g_net is dumped
 -- structure-only. NULL - not a deleted row - is the fresh-install state: the key stays visible in
--- the global settings UI and isGNetOperational() keeps every GTNet task from running.
+-- the global settings UI and isGNetOperational() keeps every GNet task from running.
 UPDATE globalparameters SET property_int = NULL WHERE property_name = 'g.gnet.my.entry.id';

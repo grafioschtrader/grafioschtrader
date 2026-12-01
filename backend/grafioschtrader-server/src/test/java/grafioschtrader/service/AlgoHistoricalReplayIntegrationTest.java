@@ -95,6 +95,296 @@ import jakarta.persistence.PersistenceContext;
 @Transactional
 class AlgoHistoricalReplayIntegrationTest {
 
+  @Test
+  void exposureEntersFromCashThenReducedCheckpointKeepsCashAndRerunMatches() throws Exception {
+    Security security = allocation();
+    setRebalancingFrequency(53);
+    exposurePrices(security, 100);
+    exposureQuote(security, opening.plusDays(1), 110);
+    exposureQuote(security, opening.plusDays(2), 110);
+    exposureQuote(security, opening.plusDays(3), 90);
+    AlgoStrategy signal = exposureStrategy(topId, null, "SAMPLE_DAILY", "PRICE > 100", "PRICE < 100");
+    Tenant environment = environment();
+    var first = run(environment);
+    assertThat(first.getStatus()).as(first.getFailureMessage()).isEqualTo(AlgoSimulationRunStatus.COMPLETED);
+    assertThat(first.getConventions()).contains("REPLAY_EXPOSURE_SIGNAL");
+    var trades = generatedTrades(first);
+    assertThat(trades).extracting(Transaction::getTransactionType).containsExactly(TransactionType.ACCUMULATE,
+        TransactionType.REDUCE);
+    assertThat(trades).allSatisfy(t -> assertThat(t.getIdAlgoStrategy()).isEqualTo(signal.getId()));
+    assertThat(trades.getFirst().getTransactionDate()).isEqualTo(opening.plusDays(2));
+    assertThat(trades.getLast().getTransactionDate()).isEqualTo(opening.plusDays(4));
+    assertThat(netUnits(source.transactions(environment.getId(), end.plusDays(1)), security)).isZero();
+    var signature = trades.stream()
+        .map(t -> List.of(t.getTransactionType(), t.getUnits(), t.getQuotation(), t.getTransactionDate())).toList();
+    var second = run(environment);
+    assertThat(second.getStatus()).as(second.getFailureMessage()).isEqualTo(AlgoSimulationRunStatus.COMPLETED);
+    assertThat(generatedTrades(second).stream()
+        .map(t -> List.of(t.getTransactionType(), t.getUnits(), t.getQuotation(), t.getTransactionDate())))
+            .containsExactlyElementsOf(signature);
+    assertThat(eventsOf(second).stream()
+        .filter(e -> e.getEventType() == AlgoEventType.DECISION && e.getRationale().startsWith("EXPOSURE_")))
+            .hasSize(2);
+  }
+
+  @Test
+  void exposureReferenceClosesTwoSecuritiesWithOneSignalIdentity() throws Exception {
+    Security first = allocation();
+    Security second = exposureOtherSecurity(first.getId());
+    Security reference = exposureOtherSecurity(first.getId(), second.getId());
+    exposurePrices(first, 120);
+    exposurePrices(second, 130);
+    exposurePrices(reference, 90);
+    AlgoSecurity member = em.createQuery("SELECT m FROM AlgoSecurity m WHERE m.idTenant = ?1", AlgoSecurity.class)
+        .setParameter(1, tenantId).getSingleResult();
+    member.setPercentage(50f);
+    AlgoSecurity other = new AlgoSecurity();
+    other.setIdTenant(tenantId);
+    other.setIdAlgoSecurityParent(member.getIdAlgoSecurityParent());
+    other.setPercentage(50f);
+    other.setSecurity(second);
+    em.persist(other);
+    exposureStrategy(topId, reference.getId(), "SAMPLE_DAILY", "PRICE > 100", "PRICE < 100");
+    holdInMainTenant(first, 10);
+    holdInMainTenant(second, 20);
+    var result = run(copiedEnvironment());
+    assertThat(result.getStatus()).as(result.getFailureMessage()).isEqualTo(AlgoSimulationRunStatus.COMPLETED);
+    assertThat(generatedTrades(result)).hasSize(2).allSatisfy(t -> {
+      assertThat(t.getTransactionType()).isEqualTo(TransactionType.REDUCE);
+      assertThat(t.getTransactionDate()).isAfter(opening.plusDays(1));
+    });
+    assertThat(generatedTrades(result).stream().map(Transaction::getAlgoSignalId).distinct()).hasSize(1);
+    assertThat(eventsOf(result).stream().filter(e -> e.getEventType() == AlgoEventType.DECISION)).singleElement()
+        .satisfies(e -> assertThat(e.getIdSecuritycurrency()).isEqualTo(reference.getId()));
+  }
+
+  @Test
+  void exposureClosesFractionalOpeningHoldingsOnBothCustodyAccountsWithoutStrategyAssignment() throws Exception {
+    Security security = allocation();
+    exposurePrices(security, 90);
+    exposureStrategy(topId, null, "SAMPLE_DAILY", "PRICE > 100", "PRICE < 100");
+    Securityaccount account = securityaccount();
+    Securityaccount other = new Securityaccount("Replay second custody", account.getPortfolio());
+    other.setIdTenant(tenantId);
+    other.setTradingPlatformPlan(account.getTradingPlatformPlan());
+    em.persist(other);
+    Transaction trade = new Transaction(other.getId(), em.find(Cashaccount.class, cashId), security, -275d, 2.75, 100d,
+        TransactionType.ACCUMULATE, 0d, 0d, null, opening.atTime(16, 0), null, null, null, false);
+    trade.setIdTenant(tenantId);
+    em.persist(trade);
+    holdInMainTenant(security, 3.25);
+    var environment = copiedEnvironment();
+    var result = run(environment);
+    assertThat(result.getStatus()).as(result.getFailureMessage()).isEqualTo(AlgoSimulationRunStatus.COMPLETED);
+    assertThat(generatedTrades(result)).hasSize(2).extracting(Transaction::getUnits).containsExactlyInAnyOrder(2.75,
+        3.25);
+    assertThat(generatedTrades(result).stream().map(Transaction::getIdSecurityaccount).distinct()).hasSize(2);
+    assertThat(netUnits(source.transactions(environment.getId(), end.plusDays(1)), security)).isZero();
+  }
+
+  @Test
+  void exposureMonthlySamplingIgnoresIntramonthDropAndReportsMissingFinalQuote() throws Exception {
+    Security security = allocation();
+    exposurePrices(security, 100);
+    exposureQuote(security, opening.plusDays(1), 90);
+    exposureStrategy(topId, null, "SAMPLE_MONTH_END", "PRICE > 100", "PRICE < 100");
+    var environment = environment();
+    var recovered = run(environment);
+    assertThat(recovered.getStatus()).as(recovered.getFailureMessage()).isEqualTo(AlgoSimulationRunStatus.COMPLETED);
+    assertThat(generatedTrades(recovered)).isEmpty();
+    assertThat(eventsOf(recovered)).noneMatch(e -> e.getEventType() == AlgoEventType.DECISION);
+    assertThat(eventsOf(recovered)).anyMatch(e -> "EXPOSURE_NEVER_DETERMINED".equals(e.getRationale()));
+    em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date = ?2")
+        .setParameter(1, security.getId()).setParameter(2, end).executeUpdate();
+    em.flush();
+    var missing = run(environment);
+    assertThat(eventsOf(missing)).anyMatch(e -> "EXPOSURE_QUOTE_MISSING".equals(e.getRationale()));
+    var prepared = replay.prepare(environment.getId(), end.minusDays(1), user);
+    replay.execute(environment.getId(), prepared.getId(), user);
+    login();
+    assertThat(eventsOf(prepared)).noneMatch(e -> "EXPOSURE_QUOTE_MISSING".equals(e.getRationale()));
+  }
+
+  @Test
+  void exposureAmbiguityIsReportedOnceAndStandaloneMaAlertNeverTrades() throws Exception {
+    Security security = allocation();
+    exposurePrices(security, 100);
+    var signal = exposureStrategy(topId, null, "SAMPLE_DAILY", "PRICE > 90", "PRICE < 110");
+    var environment = environment();
+    var ambiguous = run(environment);
+    assertThat(eventsOf(ambiguous).stream().filter(e -> "EXPOSURE_SIGNAL_AMBIGUOUS".equals(e.getRationale())))
+        .hasSize(1);
+    assertThat(generatedTrades(ambiguous)).isEmpty();
+    em.find(AlgoStrategy.class, signal.getId()).setActivatable(false);
+    em.createQuery("DELETE FROM AlgoStrategy s WHERE s.idTenant = ?1 AND s.algoStrategyImplementations = 1")
+        .setParameter(1, tenantId).executeUpdate();
+    AlgoSecurity leaf = em.createQuery("SELECT m FROM AlgoSecurity m WHERE m.idTenant = ?1", AlgoSecurity.class)
+        .setParameter(1, tenantId).getSingleResult();
+    AlgoStrategy alert = new AlgoStrategy();
+    alert.setIdTenant(tenantId);
+    alert.setIdAlgoAssetclassSecurity(leaf.getId());
+    alert.setAlgoStrategyImplementations(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_MA_CROSSING);
+    alert.setStrategyConfig("{\"indicatorType\":\"SMA\",\"period\":3,\"crossDirection\":\"ABOVE\"}");
+    em.persist(alert);
+    em.flush();
+    assertThat(generatedTrades(run(environment))).isEmpty();
+  }
+
+  @Test
+  void exposureOverlappingStrategiesAndStandingOrderAreRefusedBeforeReplay() throws Exception {
+    Security security = allocation();
+    exposurePrices(security, 100);
+    exposureStrategy(topId, null, "SAMPLE_DAILY", "PRICE > 100", "PRICE < 100");
+    var environment = environment();
+    AlgoSecurity leaf = em.createQuery("SELECT m FROM AlgoSecurity m WHERE m.idTenant = ?1", AlgoSecurity.class)
+        .setParameter(1, tenantId).getSingleResult();
+    var duplicate = exposureStrategy(leaf.getId(), null, "SAMPLE_DAILY", "PRICE > 100", "PRICE < 100");
+    assertViolation(() -> replay.prepare(environment.getId(), end, user), "id.algo.top",
+        "algo.readiness.exposure.overlap");
+    em.find(AlgoStrategy.class, duplicate.getId()).setActivatable(false);
+    StandingOrderSecurity order = new StandingOrderSecurity();
+    order.setIdTenant(environment.getId());
+    order.setSecurity(security);
+    order.setIdSecurityaccount(source.securityaccounts(environment.getId()).getFirst().getId());
+    order.setCashaccount(source.cashaccounts(environment.getId()).getFirst());
+    order.setUnits(1d);
+    order.setTransactionType(TransactionType.ACCUMULATE);
+    order.setRepeatUnit(RepeatUnit.DAYS);
+    order.setRepeatInterval((short) 1);
+    order.setPeriodDayPosition(PeriodDayPosition.SPECIFIC_DAY);
+    order.setWeekendAdjust(WeekendAdjustType.AFTER);
+    order.setQuoteToleranceDays((byte) -3);
+    order.setValidFrom(opening.plusDays(1));
+    order.setValidTo(end);
+    order.setNextExecutionDate(opening.plusDays(1));
+    em.persist(order);
+    em.flush();
+    assertViolation(() -> replay.prepare(environment.getId(), end, user), "id.algo.top",
+        "gt.simulation.exposure.standing.order");
+  }
+
+  private AlgoStrategy exposureStrategy(Integer node, Integer reference, String frequency, String enter, String exit) {
+    AlgoStrategy strategy = new AlgoStrategy();
+    strategy.setIdTenant(tenantId);
+    strategy.setIdAlgoAssetclassSecurity(node);
+    strategy.setAlgoStrategyImplementations(AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL);
+    strategy.setAlertEnabled(false);
+    strategy.setStrategyConfig("{\"signalBinding\":\"" + (reference == null ? "SIGNAL_OWN" : "SIGNAL_REFERENCE")
+        + "\",\"idReferenceSecurity\":" + reference + ",\"sampleFrequency\":\"" + frequency
+        + "\",\"enterExpression\":\"" + enter + "\",\"exitExpression\":\"" + exit
+        + "\",\"investedPercentage\":100,\"reducedPercentage\":0}");
+    em.persist(strategy);
+    em.flush();
+    return strategy;
+  }
+
+  @Test
+  void exposureOnOneLeafDoesNotMakeItsUncontrolledSiblingTactical() throws Exception {
+    Security controlled = allocation();
+    Security sibling = exposureOtherSecurity(controlled.getId());
+    exposurePrices(controlled, 100);
+    exposurePrices(sibling, 100);
+    AlgoSecurity first = em.createQuery("SELECT m FROM AlgoSecurity m WHERE m.idTenant = ?1", AlgoSecurity.class)
+        .setParameter(1, tenantId).getSingleResult();
+    first.setPercentage(50f);
+    AlgoSecurity second = new AlgoSecurity();
+    second.setIdTenant(tenantId);
+    second.setIdAlgoSecurityParent(first.getIdAlgoSecurityParent());
+    second.setPercentage(50f);
+    second.setSecurity(sibling);
+    em.persist(second);
+    exposureStrategy(first.getId(), null, "SAMPLE_DAILY", "PRICE > 200", "PRICE < 0");
+    var result = run(environment());
+    assertThat(result.getStatus()).as(result.getFailureMessage()).isEqualTo(AlgoSimulationRunStatus.COMPLETED);
+    assertThat(generatedTrades(result)).singleElement().satisfies(t -> {
+      assertThat(t.getSecurity().getId()).isEqualTo(sibling.getId());
+      assertThat(t.getUnits()).isEqualTo(500);
+      assertThat(t.getIdAlgoStrategy()).isNull();
+    });
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = { false, true })
+  void exposurePurchaseWaitsForSaleCashAndOppositeSignalDiscardsRemainder(boolean opposite) throws Exception {
+    Security seller = allocation();
+    Security buyer = exposureOtherSecurity(seller.getId());
+    // Only the seller's exchange is closed while the buyer can receive its opposite daily signal.
+    buyer.setStockexchange(em
+        .createQuery("SELECT e FROM Stockexchange e WHERE e.idStockexchange <> ?1 ORDER BY e.idStockexchange",
+            grafioschtrader.entities.Stockexchange.class)
+        .setParameter(1, seller.getStockexchange().getId()).setMaxResults(1).getSingleResult());
+    exposurePrices(seller, 100);
+    exposurePrices(buyer, 110);
+    if (opposite) {
+      for (LocalDate date = opening.plusDays(2); !date.isAfter(end); date = date.plusDays(1))
+        exposureQuote(buyer, date, 90);
+    }
+    AlgoSecurity first = em.createQuery("SELECT m FROM AlgoSecurity m WHERE m.idTenant = ?1", AlgoSecurity.class)
+        .setParameter(1, tenantId).getSingleResult();
+    first.setPercentage(50f);
+    AlgoSecurity second = new AlgoSecurity();
+    second.setIdTenant(tenantId);
+    second.setIdAlgoSecurityParent(first.getIdAlgoSecurityParent());
+    second.setPercentage(50f);
+    second.setSecurity(em.find(Security.class, buyer.getId()));
+    em.persist(second);
+    em.createQuery("DELETE FROM AlgoStrategy s WHERE s.idTenant = ?1").setParameter(1, tenantId).executeUpdate();
+    exposureStrategy(first.getId(), null, "SAMPLE_DAILY", "PRICE > 101", "PRICE < 101");
+    exposureStrategy(second.getId(), null, "SAMPLE_DAILY", "PRICE > 100", "PRICE < 100");
+    em.persist(new grafioschtrader.entities.TradingDaysMinus(seller.getStockexchange().getId(), opening.plusDays(2),
+        grafioschtrader.types.CreateType.ADD_MODIFIED_USER));
+    holdInMainTenant(seller, 1000);
+    var result = run(copiedEnvironment());
+    assertThat(result.getStatus()).as(result.getFailureMessage()).isEqualTo(AlgoSimulationRunStatus.COMPLETED);
+    var sales = generatedTrades(result).stream().filter(t -> t.getTransactionType() == TransactionType.REDUCE).toList();
+    assertThat(sales).singleElement().satisfies(t -> assertThat(t.getTransactionDate()).isEqualTo(opening.plusDays(3)));
+    var purchases = generatedTrades(result).stream().filter(t -> t.getTransactionType() == TransactionType.ACCUMULATE)
+        .toList();
+    if (opposite)
+      assertThat(purchases).isEmpty();
+    else
+      assertThat(purchases).singleElement().satisfies(t -> {
+        assertThat(t.getSecurity().getId()).isEqualTo(buyer.getId());
+        assertThat(t.getTransactionDate()).isEqualTo(opening.plusDays(4));
+        assertThat(t.getUnits()).isEqualTo(454);
+      });
+  }
+
+  private Security exposureOtherSecurity(Integer... excluded) {
+    return em
+        .createQuery(
+            "SELECT s FROM Security s WHERE s.currency = 'CHF' AND s.stockexchange IS NOT NULL"
+                + " AND s.idLinkSecuritycurrency IS NULL AND s.activeToDate >= ?1 ORDER BY s.idSecuritycurrency",
+            Security.class)
+        .setParameter(1, end).setMaxResults(100).getResultList().stream()
+        .filter(s -> !java.util.Set.of(excluded).contains(s.getId()) && !s.isMarginInstrument()
+            && !s.isSimulationTradingExcluded())
+        .findFirst().orElseThrow();
+  }
+
+  private void exposurePrices(Security security, double price) {
+    usdChfPair();
+    security = em.find(Security.class, security.getId());
+    security.setActiveFromDate(opening.minusYears(2));
+    security.setActiveToDate(end.plusYears(2));
+    clearDividendHistory(security);
+    em.createQuery("DELETE FROM Securitysplit s WHERE s.idSecuritycurrency = ?1").setParameter(1, security.getId())
+        .executeUpdate();
+    em.createQuery("DELETE FROM TradingDaysMinus d WHERE d.tradingDaysMinusKey.idStockexchange = ?1")
+        .setParameter(1, security.getStockexchange().getId()).executeUpdate();
+    priceEveryDay(security.getId(), price);
+    em.createQuery("UPDATE Historyquote h SET h.createType = 0 WHERE h.idSecuritycurrency = ?1 AND h.date >= ?2")
+        .setParameter(1, security.getId()).setParameter(2, opening).executeUpdate();
+    em.flush();
+  }
+
+  private void exposureQuote(Security security, LocalDate date, double price) {
+    em.createQuery("UPDATE Historyquote h SET h.close = ?3 WHERE h.idSecuritycurrency = ?1 AND h.date = ?2")
+        .setParameter(1, security.getId()).setParameter(2, date).setParameter(3, price).executeUpdate();
+    em.flush();
+    em.clear();
+  }
+
   @org.junit.jupiter.params.ParameterizedTest
   @org.junit.jupiter.params.provider.EnumSource(value = grafioschtrader.types.SpecialInvestmentInstruments.class, names = {
       "CFD", "FOREX" })
@@ -1195,8 +1485,8 @@ class AlgoHistoricalReplayIntegrationTest {
         assertThat(transaction.getCashaccountAmount()).isEqualTo(-910.0);
         assertThat(transaction.isSimulationOpening()).isFalse();
       });
-      assertThat(purchases.stream().map(Transaction::getTransactionDate).toList())
-          .containsExactly(opening.plusDays(1), opening.plusDays(8), opening.plusDays(15));
+      assertThat(purchases.stream().map(Transaction::getTransactionDate).toList()).containsExactly(opening.plusDays(1),
+          opening.plusDays(8), opening.plusDays(15));
       assertThat(ledger).filteredOn(transaction -> transaction.getTransactionType() == TransactionType.DIVIDEND)
           .singleElement().satisfies(payment -> {
             assertThat(payment.getTransactionDate()).isEqualTo(opening.plusDays(11));
@@ -1536,8 +1826,17 @@ class AlgoHistoricalReplayIntegrationTest {
     }
     Securityaccount account = new Securityaccount("Replay custody", em.find(Cashaccount.class, cashId).getPortfolio());
     account.setIdTenant(tenantId);
-    account.setTradingPlatformPlan(em.createQuery("SELECT p FROM TradingPlatformPlan p", TradingPlatformPlan.class)
-        .setMaxResults(1).getSingleResult());
+    var plans = em.createQuery("SELECT p FROM TradingPlatformPlan p", TradingPlatformPlan.class).setMaxResults(1)
+        .getResultList();
+    TradingPlatformPlan plan;
+    if (plans.isEmpty()) {
+      plan = new TradingPlatformPlan();
+      plan.setPlatformPlanNameByLanguage("Replay fixture", grafiosch.types.Language.ENGLISH);
+      plan.setPlatformPlanNameByLanguage("Replay Test", grafiosch.types.Language.GERMAN);
+      em.persist(plan);
+    } else
+      plan = plans.getFirst();
+    account.setTradingPlatformPlan(plan);
     em.persist(account);
     em.flush();
     return account;

@@ -91,7 +91,8 @@ public class AlgoStrategyJpaRepositoryImpl extends BaseRepositoryImpl<AlgoStrate
         if (algoStrategy.isActivatable())
           grafioschtrader.service.ExposureSignalConfigValidator.executable(config);
       } catch (RuntimeException e) {
-        throw new DataViolationException("strategy.config", "algo.strategy.config.invalid", new Object[] { e.getMessage() });
+        throw new DataViolationException("strategy.config", "algo.strategy.config.invalid",
+            new Object[] { e.getMessage() });
       }
     } else if (scbd != null && scbd.complexConfigClass != null) {
       if (algoStrategy.getStrategyConfig() != null || algoStrategy.isActivatable()) {

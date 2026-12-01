@@ -376,10 +376,11 @@ public class AlgoHistoricalReplayService {
    * trail is too long to be sent whole. Each side is filled independently, so near the start or the end of the run the
    * window is simply shorter rather than shifted.
    *
-   * <p>A trail that fits into one window is always returned whole, whatever the anchor. Only then does a window hold
-   * fewer entries than the run wrote exactly when the trail is too long for one, so the reader can rely on that to
-   * decide whether a choice of the period is needed at all - otherwise a window centred on the middle of a short trail
-   * would take away the means of moving it again.
+   * <p>
+   * A trail that fits into one window is always returned whole, whatever the anchor. Only then does a window hold fewer
+   * entries than the run wrote exactly when the trail is too long for one, so the reader can rely on that to decide
+   * whether a choice of the period is needed at all - otherwise a window centred on the middle of a short trail would
+   * take away the means of moving it again.
    *
    * @param idSimTenant the simulation environment
    * @param anchorDate  the day the window is centred on; null takes the end date of the run, which yields its newest
@@ -484,7 +485,6 @@ public class AlgoHistoricalReplayService {
         .filter(StandingOrderSecurity.class::isInstance).map(StandingOrderSecurity.class::cast).toList();
     Map<Integer, Security> securities = replaySecurities(tenant, algoTop, securityOrders);
     requireCouponRates(tenant, algoTop, securities.values(), openingDate, securityOrders);
-    exposureSignals.requireNoStandingOrders(algoTop, openingDate, securityOrders);
     AlgoSimulationResult run = results.findByIdTenant(idSimTenant).map(this::reconcile)
         .orElseGet(AlgoSimulationResult::new);
     if (run.getStatus() == AlgoSimulationRunStatus.RUNNING) {
@@ -509,12 +509,13 @@ public class AlgoHistoricalReplayService {
     if (request.isGenerateBondCoupons())
       run.setConventions(run.getConventions() + " REPLAY_GENERATED_COUPONS");
     var capturedInputs = replayInputs.capture(request.isApplyTaxModels(), request.isGenerateBondCoupons(),
-        run.getDividendPaymentDelayDays(), idSimTenant, securities.values(),
-        source.securityaccounts(idSimTenant), source.cashaccounts(idSimTenant), openingDate, endDate);
+        run.getDividendPaymentDelayDays(), idSimTenant, securities.values(), source.securityaccounts(idSimTenant),
+        source.cashaccounts(idSimTenant), openingDate, endDate);
     var effectiveAllocation = AlgoReplayAllocation.capture(algoTop,
         algoBuckets.findByIdTenantAndIdAlgoAssetclassParent(algoTop.getIdTenant(), algoTop.getId()),
         bucket -> algoMembers.findByIdAlgoSecurityParentAndIdTenant(bucket.getId(), algoTop.getIdTenant()),
         security -> capturedInputs.excluded(security.getId()));
+    exposureSignals.requireNoStandingOrders(algoTop, effectiveAllocation, openingDate, securityOrders);
     AlgoReplayInputs.Snapshot withFees;
     try {
       withFees = AlgoReplayCustodyService.capture(capturedInputs.withAllocation(effectiveAllocation),
@@ -564,9 +565,8 @@ public class AlgoHistoricalReplayService {
       return;
     }
     Set<Integer> members = strategyMembers(tenant, algoTop, openingDate);
-    securityOrders.stream()
-        .filter(order -> order.getTransactionType() == TransactionType.ACCUMULATE
-            && order.getValidTo().isAfter(openingDate))
+    securityOrders.stream().filter(
+        order -> order.getTransactionType() == TransactionType.ACCUMULATE && order.getValidTo().isAfter(openingDate))
         .forEach(order -> members.add(order.getSecurity().getId()));
     List<Transaction> ledger = source.transactions(tenant.getId(), openingDate.plusDays(1));
     candidates.stream()
@@ -707,8 +707,8 @@ public class AlgoHistoricalReplayService {
       var openingSnapshot = opening;
       state.observeEquity(run.getOpeningDate(), () -> openingSnapshot);
       state.decisionEquity.put(run.getOpeningDate(), opening);
-      var schedules = new TimelineSchedules(cashOrderSchedule, securityOrderSchedule, liquidations,
-          liquidationComplete, evaluationDates);
+      var schedules = new TimelineSchedules(cashOrderSchedule, securityOrderSchedule, liquidations, liquidationComplete,
+          evaluationDates);
       for (LocalDate date : timeline) {
         if (registry.isCancelled(idTenant)) {
           finish(state, AlgoSimulationRunStatus.CANCELLED, "gt.simulation.run.cancelled");
@@ -906,7 +906,7 @@ public class AlgoHistoricalReplayService {
     try {
       // The purchase is not a checkpoint, so the plan is asked to treat this very day as the last redeployment.
       plan = rebalancing.initialPlan(state.idTenant(), state.algoTop, date, state.locale, state.market,
-          state.initialPurchaseAttempts > 0, state.exposureScales);
+          state.initialPurchaseAttempts > 0, AlgoExposureSignalService.initialScales(state));
     } catch (DataViolationException e) {
       state.write(AlgoEventType.UNAVAILABLE, date, null, null, null, null, null, null, RATIONALE_REBALANCE_UNAVAILABLE,
           booking.describe(e, state.locale));
@@ -962,8 +962,8 @@ public class AlgoHistoricalReplayService {
         }
         return;
       }
-      plan = rebalancing.plan(state.idTenant(), state.algoTop, date, state.locale, state.lastRebalancedOn,
-          state.market, state.exposureScales);
+      plan = rebalancing.plan(state.idTenant(), state.algoTop, date, state.locale, state.lastRebalancedOn, state.market,
+          state.exposureScales);
     } catch (DataViolationException e) {
       // A configuration that cannot be compared is named once per interval rather than once per day, which is why the
       // interval advances here too.
@@ -1334,20 +1334,22 @@ public class AlgoHistoricalReplayService {
   }
 
   private void finish(AlgoReplayState state, AlgoSimulationRunStatus status, String failure) {
-    if (status == AlgoSimulationRunStatus.COMPLETED) exposureSignals.finish(state);
+    if (status == AlgoSimulationRunStatus.COMPLETED)
+      exposureSignals.finish(state);
     var terminal = status == AlgoSimulationRunStatus.COMPLETED ? finishValuations(state) : null;
     boolean terminalPriced = terminal != null && terminal.errors().isEmpty();
     double terminalExternalFlow = terminalPriced ? state.consumeExternalCashFlow(state.run.getEndDate(), terminal.fx())
         : 0;
     transactionTemplate.executeWithoutResult(_ -> {
       AlgoSimulationResult run = results.findById(state.run.getIdSimulationResult()).orElseThrow();
+      run.setConventions(state.run.getConventions());
       run.setStatus(status);
       run.setFinishedAt(LocalDateTime.now());
       run.setTradingDaysDone(state.done);
       run.setFailureMessage(failure);
       if (status == AlgoSimulationRunStatus.COMPLETED) {
-        var terminalPoint = new AlgoReplayMetrics.EquityPoint(state.run.getEndDate(), terminal.equity(),
-            terminalPriced, terminalExternalFlow);
+        var terminalPoint = new AlgoReplayMetrics.EquityPoint(state.run.getEndDate(), terminal.equity(), terminalPriced,
+            terminalExternalFlow);
         var metrics = AlgoReplayMetrics.of(state.equity, state.roundTrips.closedTrades(), terminalPoint);
         run.setEquitySeriesJson(
             AlgoReplayInputs.write(equityCurve(AlgoReplayMetrics.valuationSeries(state.equity, terminalPoint))));

@@ -167,8 +167,8 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
     if (through == null || through.isAfter(horizonEnd))
       throw new IllegalArgumentException("Signal observation beyond replay horizon: " + through);
     List<Historyquote> all = signalCache.computeIfAbsent(security, id -> {
-      var rows = new ArrayList<>(data.signalHistory(id, horizonEnd,
-          Limit.of(loadLimit - OBSERVATION_WINDOW + SIGNAL_WINDOW)));
+      var rows = new ArrayList<>(
+          data.signalHistory(id, horizonEnd, Limit.of(loadLimit - OBSERVATION_WINDOW + SIGNAL_WINDOW)));
       Collections.reverse(rows);
       return rows;
     });
