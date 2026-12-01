@@ -1,11 +1,11 @@
-grafiosch.gtnet
-grafiosch.gtnet.handler
-grafiosch.gtnet.model
-grafiosch.gtnet.model.msg
-grafiosch.gtnet.m2m.model
 grafiosch
 grafiosch.common
 grafiosch.validation
+grafiosch.gnet
+grafiosch.gnet.handler
+grafiosch.gnet.model
+grafiosch.gnet.model.msg
+grafiosch.gnet.m2m.model
 grafiosch.dto
 grafiosch.error
 grafiosch.entities
@@ -21,9 +21,9 @@ grafiosch.rest.helper
 grafiosch.task.exec
 grafiosch.task
 grafiosch.exportdelete
-grafiosch.gtnet.handler.impl
 grafiosch.config
 grafiosch.dashboard
+grafiosch.gnet.handler.impl
 grafiosch.security
 grafiosch.security.filter
 grafiosch.security.passkey
@@ -34,9 +34,9 @@ grafiosch.udfalluserfields
 grafiosch.installer
 grafiosch.service
 grafiosch.alert
-grafiosch.m2m
 grafiosch.m2m.rest
 grafiosch.m2m.client
+grafiosch.m2m
 grafioschtrader.reportviews
 grafioschtrader.reportviews.germantax
 grafioschtrader.reportviews.securitycurrency
@@ -60,6 +60,7 @@ grafioschtrader.gtnet
 grafioschtrader.gtnet.m2m.model
 grafioschtrader
 grafioschtrader.algo
+grafioschtrader.algo.strategy.model.exposure
 grafioschtrader.algo.strategy.model
 grafioschtrader.algo.strategy.model.rebalacing
 grafioschtrader.algo.strategy.model.alerts
@@ -167,8 +168,8 @@ grafioschtrader.mcp
 grafioschtrader.mcp.oauth
 grafiosch.schemagen
 grafiosch.integration.rest
-grafiosch.integration.gtnet
 grafiosch.integration.config
+grafiosch.integration.gnet
 grafiosch.integration.security
 grafiosch.integration.repository
 grafiosch.integration.entities
