@@ -22,9 +22,10 @@ export class SecurityaccountCurrencyGroup extends SecurityaccountGroupBase<
 
   public extendColumns(internalColumnConfigs: ColumnConfig[]) {
     // It is possible a grand total for group, because it is grouped by currency
+    const riskColumnIndex = this.getRiskColumnIndex();
     internalColumnConfigs.push(
       this.datatableConfigBase.insertColumn(
-        7,
+        riskColumnIndex,
         DataType.Numeric,
         'securityRiskMC',
         SecurityaccountGroupBaseDynamic.VALUE_SECURITY_MAIN_CURRENCY_HEADER,
@@ -39,11 +40,18 @@ export class SecurityaccountCurrencyGroup extends SecurityaccountGroupBase<
         }
       )
     );
-    this.datatableConfigBase.insertColumnFeqH(8, DataType.NumericRaw, 'security.leverageFactor', true, true, {
-      templateName: 'greenRed',
-      fieldValueFN: BusinessHelper.getDisplayLeverageFactor.bind(this),
-      width: 30
-    });
+    this.datatableConfigBase.insertColumnFeqH(
+      riskColumnIndex + 1,
+      DataType.NumericRaw,
+      'security.leverageFactor',
+      true,
+      true,
+      {
+        templateName: 'greenRed',
+        fieldValueFN: BusinessHelper.getDisplayLeverageFactor.bind(this),
+        width: 30
+      }
+    );
   }
 
   public getGroupValue(security: Security) {

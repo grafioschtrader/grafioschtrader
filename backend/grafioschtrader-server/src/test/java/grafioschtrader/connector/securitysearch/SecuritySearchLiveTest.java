@@ -26,8 +26,8 @@ import grafioschtrader.types.IdentityEvidence;
  * and the evidence of the resolved listing (I=ISIN, C=currency, M=MIC; R=returned, F=filtered, U=unknown).
  *
  * <p>
- * The coverage is reported, not asserted - a provider that does not know a market is a finding, not a failure. Only
- * the rows with an expected Yahoo symbol are asserted, as {@code YahooSymbolSearchTest} did before.
+ * The coverage is reported, not asserted - a provider that does not know a market is a finding, not a failure. Only the
+ * rows with an expected Yahoo symbol are asserted, as {@code YahooSymbolSearchTest} did before.
  * </p>
  */
 @SpringBootTest(classes = GTforTest.class)
@@ -50,13 +50,12 @@ class SecuritySearchLiveTest {
           example.ticker());
       for (SecuritySearchResult result : securitySearchService.search(query)) {
         Optional<SecuritySearchCandidateDto> unique = result.uniqueCandidateOnMic(example.mic(), example.ticker());
-        String outcome = unique.isPresent() ? "UNIQUE"
-            : switch (result.status()) {
-            case OK -> "AMBIGUOUS";
-            case NO_MATCH -> "NO_MATCH";
-            case UNSUPPORTED_QUERY -> "UNSUPPORTED";
-            default -> "FAILED";
-            };
+        String outcome = unique.isPresent() ? "UNIQUE" : switch (result.status()) {
+        case OK -> "AMBIGUOUS";
+        case NO_MATCH -> "NO_MATCH";
+        case UNSUPPORTED_QUERY -> "UNSUPPORTED";
+        default -> "FAILED";
+        };
         coverage.computeIfAbsent(result.providerId() + " " + example.mic(), _ -> new int[5])[index(outcome)]++;
         System.out.printf("%-8s %-4s %-12s %-6s %-11s %-9s %-24s %s%n", result.providerId(), example.mic(),
             example.isin(), example.currency(), outcome, unique.map(SecuritySearchLiveTest::evidence).orElse(""),

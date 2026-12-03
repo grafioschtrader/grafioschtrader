@@ -176,7 +176,8 @@ public class AlgoAlertScopeResolver {
 
   /**
    * Reads configuration afresh, batching strategy reads without caching activation state across calls or tenants. Also
-   * used by {@link AlgoHierarchyAlertOverviewService}, so that the overview shows exactly the nodes this resolver walks.
+   * used by {@link AlgoHierarchyAlertOverviewService}, so that the overview shows exactly the nodes this resolver
+   * walks.
    */
   Hierarchy readHierarchy(AlgoTop algoTop) {
     Integer idTenant = algoTop.getIdTenant();

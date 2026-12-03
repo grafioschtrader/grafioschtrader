@@ -80,7 +80,7 @@ async function fixture(page: Page) {
 }
 
 async function openView(page: Page): Promise<Locator> {
-  await page.goto(`${page.url().split('/mainview')[0]}/mainview/connectorapikey`);
+  await page.goto(`${page.url().split('/mainview')[0]}/mainview/adminonly/connectorapikey`);
   const table = page.locator('configurable-table');
   await expect(table).toBeVisible();
   return table;
@@ -263,11 +263,11 @@ export function connectorApiKeyScenarios(login: (page: Page, nickname: string) =
           expect(response.ok()).toBeTruthy();
           const texts = await response.json();
           // Client-side navigation destroys the component while keeping the browser document alive.
-          await page.locator('.p-tree-node-content').filter({ hasText: texts.ENTITY_LIMIT_INFO_CLASS }).click();
-          await expect(page).toHaveURL(/\/mainview\/entitylimit$/);
+          await page.getByRole('tab', { name: texts.ENTITY_LIMIT_INFO_CLASS, exact: true }).click();
+          await expect(page).toHaveURL(/\/mainview\/adminonly\/entitylimit$/);
           await expect.poll(() => cancelled).toContain('net::ERR_ABORTED');
           keys.state.keys = [{ idProvider: 'plain', apiKey: 'fresh-session-test-key', subscriptionType: null }];
-          await page.locator('.p-tree-node-content').filter({ hasText: texts.CONNECTOR_API_KEY }).click();
+          await page.getByRole('tab', { name: texts.CONNECTOR_API_KEY, exact: true }).click();
           const table = page.locator('configurable-table');
           await expect(row(table, 'plain')).toHaveCount(1);
           pending.release();

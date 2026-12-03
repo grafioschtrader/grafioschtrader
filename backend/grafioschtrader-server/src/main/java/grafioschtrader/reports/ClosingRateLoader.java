@@ -59,8 +59,8 @@ public class ClosingRateLoader {
   }
 
   /**
-   * Closing rates from a currency into the main currency, from a pair of either direction. The rates of the direct
-   * pair are used when it has any in the period, otherwise the inverted closes of the inverse pair.
+   * Closing rates from a currency into the main currency, from a pair of either direction. The rates of the direct pair
+   * are used when it has any in the period, otherwise the inverted closes of the inverse pair.
    *
    * @param currency     currency to convert from
    * @param mainCurrency currency to convert into

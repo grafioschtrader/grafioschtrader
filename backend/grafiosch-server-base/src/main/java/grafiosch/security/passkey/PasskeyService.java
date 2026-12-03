@@ -60,8 +60,8 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>
  * A registration needs the proof of a new sign-in method (password, and a code while an authenticator app is enabled).
- * A sign-in needs nothing but the passkey, which must have been created with user verification and must verify the
- * user again; it then completes like a password sign-in, without the second factor, which a passkey replaces.
+ * A sign-in needs nothing but the passkey, which must have been created with user verification and must verify the user
+ * again; it then completes like a password sign-in, without the second factor, which a passkey replaces.
  * </p>
  */
 @Service
@@ -123,10 +123,9 @@ public class PasskeyService {
     secondFactors.requireProofForNewMethod(idUser, password, code);
     var authentication = UsernamePasswordAuthenticationToken.authenticated(user.getUsername(), null,
         user.getAuthorities());
-    PublicKeyCredentialCreationOptions options = operations.registration()
-        .createPublicKeyCredentialCreationOptions(new ImmutablePublicKeyCredentialCreationOptionsRequest(authentication));
-    String challengeId = challenges.putRegistration(options, operations.publicBaseUrl(), idUser,
-        user.getAuthVersion());
+    PublicKeyCredentialCreationOptions options = operations.registration().createPublicKeyCredentialCreationOptions(
+        new ImmutablePublicKeyCredentialCreationOptionsRequest(authentication));
+    String challengeId = challenges.putRegistration(options, operations.publicBaseUrl(), idUser, user.getAuthVersion());
     if (challengeId == null) {
       throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
     }

@@ -78,10 +78,7 @@ public class AlgoStrategyJpaRepositoryImpl extends BaseRepositoryImpl<AlgoStrate
           throw new IllegalArgumentException("Rebalancing configuration is required and must be finite");
       } catch (RuntimeException e) {
         throw new DataViolationException("strategy.config", "algo.strategy.config.invalid",
-            new Object[] { e instanceof grafioschtrader.evalex.AlertExpressionException ae
-                ? messageSource.getMessage(ae.getKey(), ae.getArguments(),
-                    org.springframework.context.i18n.LocaleContextHolder.getLocale())
-                : e.getMessage() });
+            new Object[] { configMessage(e) });
       }
     } else if (algoStrategy.getAlgoStrategyImplementations() == AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL) {
       algoStrategy.setAlertEnabled(false);
@@ -92,7 +89,7 @@ public class AlgoStrategyJpaRepositoryImpl extends BaseRepositoryImpl<AlgoStrate
           grafioschtrader.service.ExposureSignalConfigValidator.executable(config);
       } catch (RuntimeException e) {
         throw new DataViolationException("strategy.config", "algo.strategy.config.invalid",
-            new Object[] { e.getMessage() });
+            new Object[] { configMessage(e) });
       }
     } else if (scbd != null && scbd.complexConfigClass != null) {
       if (algoStrategy.getStrategyConfig() != null || algoStrategy.isActivatable()) {
@@ -103,10 +100,7 @@ public class AlgoStrategyJpaRepositoryImpl extends BaseRepositoryImpl<AlgoStrate
             StrategyConfigValidator.parseAndValidate(algoStrategy.getStrategyConfig(), objectMapper);
         } catch (Exception e) {
           throw new DataViolationException("strategy.config", "algo.strategy.config.invalid",
-              new Object[] { e instanceof grafioschtrader.evalex.AlertExpressionException ae
-                  ? messageSource.getMessage(ae.getKey(), ae.getArguments(),
-                      org.springframework.context.i18n.LocaleContextHolder.getLocale())
-                  : e.getMessage() });
+              new Object[] { configMessage(e) });
         }
       }
     } else if (scbd != null && scbd.algoSecurityModel != null) {
@@ -118,10 +112,7 @@ public class AlgoStrategyJpaRepositoryImpl extends BaseRepositoryImpl<AlgoStrate
           grafioschtrader.evalex.AlertExpressionSupport.validate(expression.getExpression());
       } catch (RuntimeException e) {
         throw new DataViolationException("strategy.config", "algo.strategy.config.invalid",
-            new Object[] { e instanceof grafioschtrader.evalex.AlertExpressionException ae
-                ? messageSource.getMessage(ae.getKey(), ae.getArguments(),
-                    org.springframework.context.i18n.LocaleContextHolder.getLocale())
-                : e.getMessage() });
+            new Object[] { configMessage(e) });
       }
     }
 
@@ -145,6 +136,14 @@ public class AlgoStrategyJpaRepositoryImpl extends BaseRepositoryImpl<AlgoStrate
    * @param existingEntity the stored strategy on an update, null on a create
    * @param algoLevelType  the level of the node the strategy is attached to
    */
+  /** An expression error in the user's language; other configuration errors keep their technical text. */
+  private String configMessage(Exception e) {
+    return e instanceof grafioschtrader.evalex.AlertExpressionException ae
+        ? messageSource.getMessage(ae.getKey(), ae.getArguments(),
+            org.springframework.context.i18n.LocaleContextHolder.getLocale())
+        : e.getMessage();
+  }
+
   private void validatePlacement(AlgoStrategy algoStrategy, AlgoStrategy existingEntity, AlgoLevelType algoLevelType) {
     AlgoStrategyImplementationType type = algoStrategy.getAlgoStrategyImplementations();
     if (existingEntity != null && existingEntity.getAlgoStrategyImplementations() != type) {

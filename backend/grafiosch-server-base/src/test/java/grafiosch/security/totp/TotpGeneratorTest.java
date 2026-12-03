@@ -9,9 +9,9 @@ import java.time.Instant;
 import java.time.InstantSource;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.api.Test;
 
 /**
  * Checks the TOTP computation against the SHA-1 test vectors of RFC 6238 appendix B. The RFC lists eight digits; the
@@ -27,8 +27,8 @@ class TotpGeneratorTest {
   }
 
   @ParameterizedTest(name = "T = {0}s → {1}")
-  @CsvSource({ "59, 287082", "1111111109, 081804", "1111111111, 050471", "1234567890, 005924",
-      "2000000000, 279037", "20000000000, 353130" })
+  @CsvSource({ "59, 287082", "1111111109, 081804", "1111111111, 050471", "1234567890, 005924", "2000000000, 279037",
+      "20000000000, 353130" })
   @DisplayName("RFC 6238 SHA-1 vectors reduced to six digits")
   void rfcVectors(long epochSecond, String expected) {
     TotpGenerator generator = at(epochSecond);

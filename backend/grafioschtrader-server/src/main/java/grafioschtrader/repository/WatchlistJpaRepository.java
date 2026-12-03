@@ -62,14 +62,13 @@ public interface WatchlistJpaRepository extends JpaRepository<Watchlist, Integer
 
   /**
    * Adds an instrument to a watchlist by inserting its row into the join table directly, so the target watchlist and
-   * its lazy instrument collection need not be loaded. The caller must have checked tenant ownership, the entity
-   * limits and that the instrument is not yet in the target watchlist, otherwise the primary key is violated.
+   * its lazy instrument collection need not be loaded. The caller must have checked tenant ownership, the entity limits
+   * and that the instrument is not yet in the target watchlist, otherwise the primary key is violated.
    *
    * @param idWatchlistTarget  watchlist that receives the instrument
    * @param idSecuritycurrency security or currency pair to add
    */
-  @UpdateQuery(value = "INSERT INTO watchlist_sec_cur (id_watchlist, id_securitycurrency) VALUES (?1, ?2)",
-      nativeQuery = true)
+  @UpdateQuery(value = "INSERT INTO watchlist_sec_cur (id_watchlist, id_securitycurrency) VALUES (?1, ?2)", nativeQuery = true)
   void copyInsertSecuritycurrency(Integer idWatchlistTarget, Integer idSecuritycurrency);
 
   /**

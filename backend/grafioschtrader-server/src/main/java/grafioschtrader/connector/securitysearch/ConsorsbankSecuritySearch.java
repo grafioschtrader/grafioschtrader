@@ -48,10 +48,10 @@ import tools.jackson.databind.JsonNode;
  * <p>
  * The provider instrument id {@code {CONSORS_ID},{EXCHANGE_CODE}}, e.g. {@code _39471840,GER}, is the URL extension of
  * the Consorsbank connector. The German exchange symbol is the ticker on a German venue only (Apple: APC), the WKN
- * replaces it for a bond there; elsewhere the listing has no ticker and merges with the listing of the same ISIN another
- * provider found. Master data is a second {@code BasicV1} from the endpoint of the type: {@code bonds} adds coupon,
- * coupon period, issue, maturity and nominal value, {@code etfs} and {@code funds} the domicile, which {@code stocks}
- * leaves empty for a fund.
+ * replaces it for a bond there; elsewhere the listing has no ticker and merges with the listing of the same ISIN
+ * another provider found. Master data is a second {@code BasicV1} from the endpoint of the type: {@code bonds} adds
+ * coupon, coupon period, issue, maturity and nominal value, {@code etfs} and {@code funds} the domicile, which
+ * {@code stocks} leaves empty for a fund.
  * </p>
  */
 @Component
@@ -106,8 +106,10 @@ public class ConsorsbankSecuritySearch extends BaseSecuritySearchProvider {
 
   @Override
   protected List<SecuritySearchCandidateDto> fetchCandidates(SecuritySearchQuery query) throws Exception {
-    return parseSearch(sendExpectOk(HttpRequest.newBuilder(URI.create(baseUrl + "stocks?id=" + encode(query.isin())
-        + "&field=BasicV1&field=ExchangesV2"))), query.isin(), query.mic(), getMicsByCode());
+    return parseSearch(
+        sendExpectOk(HttpRequest.newBuilder(
+            URI.create(baseUrl + "stocks?id=" + encode(query.isin()) + "&field=BasicV1&field=ExchangesV2"))),
+        query.isin(), query.mic(), getMicsByCode());
   }
 
   /**
@@ -136,10 +138,9 @@ public class ConsorsbankSecuritySearch extends BaseSecuritySearchProvider {
         continue;
       }
       String currency = text(notation, "ISO_CURRENCY");
-      candidates.add(new SecuritySearchCandidateDto(PROVIDER_ID, ticker(basic, type, code), id + "," + code, code,
-          isin, IdentityEvidence.RETURNED, currency,
-          currency == null ? IdentityEvidence.UNKNOWN : IdentityEvidence.RETURNED, mic, IdentityEvidence.RETURNED,
-          text(basic, "NAME_SECURITY"), type));
+      candidates.add(new SecuritySearchCandidateDto(PROVIDER_ID, ticker(basic, type, code), id + "," + code, code, isin,
+          IdentityEvidence.RETURNED, currency, currency == null ? IdentityEvidence.UNKNOWN : IdentityEvidence.RETURNED,
+          mic, IdentityEvidence.RETURNED, text(basic, "NAME_SECURITY"), type));
     }
     return candidates;
   }
@@ -174,9 +175,11 @@ public class ConsorsbankSecuritySearch extends BaseSecuritySearchProvider {
   @Override
   protected SecurityBaseDataDto fetchBaseData(SecuritySearchCandidateDto candidate, Locale locale) throws Exception {
     String endpoint = masterDataEndpoint(candidate.providerInstrumentType());
-    return toBaseData(candidate, OBJECT_MAPPER.readTree(sendExpectOk(HttpRequest.newBuilder(
-        URI.create(baseUrl + endpoint + "?id=" + encode(candidate.isin()) + "&field=BasicV1")))).path(0)
-        .path("BasicV1"));
+    return toBaseData(candidate,
+        OBJECT_MAPPER
+            .readTree(sendExpectOk(HttpRequest
+                .newBuilder(URI.create(baseUrl + endpoint + "?id=" + encode(candidate.isin()) + "&field=BasicV1"))))
+            .path(0).path("BasicV1"));
   }
 
   /** The endpoint whose {@code BasicV1} carries the master data of the type; shares and unknown types use stocks. */

@@ -26,8 +26,8 @@ import grafiosch.types.ProgressStateType;
  * Starts the workers of every {@link TaskQueueDefinition}: as many threads per queue as it may run in parallel. Each
  * worker takes the next due task of its queue that no other worker of the queue holds, and executes it in a thread of
  * its own with the timeout of the task. A task that does not stop after its timeout becomes a zombie but does not
- * hinder the start of new tasks. The main queue has one worker, so its tasks still run strictly one after the other, while a
- * long task of another queue no longer holds them up.
+ * hinder the start of new tasks. The main queue has one worker, so its tasks still run strictly one after the other,
+ * while a long task of another queue no longer holds them up.
  */
 @Component
 @ConditionalOnProperty(name = "g.background.worker.enabled", havingValue = "true", matchIfMissing = true)

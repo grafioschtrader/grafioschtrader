@@ -7,9 +7,9 @@ import grafioschtrader.types.SpecialInvestmentInstruments;
 
 /**
  * Derives asset class type and financial instrument from the type of a Euronext listing, which
- * {@link EuronextSecuritySearch} reports as {@code Type/Sub type} of the general factsheet block, e.g. {@code Bonds/Oat},
- * {@code Stock/Ordinary Shares} or {@code ETP/Etf}. An ETF keeps the asset class type open; an ETC, ETN or any other
- * type stays open altogether.
+ * {@link EuronextSecuritySearch} reports as {@code Type/Sub type} of the general factsheet block, e.g.
+ * {@code Bonds/Oat}, {@code Stock/Ordinary Shares} or {@code ETP/Etf}. An ETF keeps the asset class type open; an ETC,
+ * ETN or any other type stays open altogether.
  */
 public final class EuronextInstrumentTypeMapper {
 

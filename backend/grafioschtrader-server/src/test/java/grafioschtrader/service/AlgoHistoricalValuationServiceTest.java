@@ -82,6 +82,7 @@ class AlgoHistoricalValuationServiceTest {
   void currencyPresentOnlyInCashRequiresHistoricalFx() {
     Cashaccount usd = cash(4, "USD");
     when(source.cashaccounts(1)).thenReturn(List.of(cash, usd));
+    when(balances.findCashBalancesAtDate(1, date)).thenReturn(List.of(balance(4, 100)));
     var result = service.value(1, date);
     assertThat(result.errors()).containsExactly("USD/CHF");
     Currencypair pair = mock(Currencypair.class);
@@ -94,9 +95,26 @@ class AlgoHistoricalValuationServiceTest {
   }
 
   @Test
+  void emptyAccountWithoutRateIsNoError() {
+    // An account opened years after the opening date holds nothing on it; its missing rate cannot falsify the value.
+    Cashaccount eur = cash(4, "EUR");
+    when(source.cashaccounts(1)).thenReturn(List.of(cash, eur));
+    when(balances.findCashBalancesAtDate(1, date)).thenReturn(List.of(balance(4, 0)));
+    var result = service.value(1, date);
+    assertThat(result.errors()).isEmpty();
+    assertThat(result.fx()).doesNotContainKey("EUR");
+    Currencypair pair = mock(Currencypair.class);
+    when(pair.getId()).thenReturn(9);
+    when(currencies.findByFromCurrencyAndToCurrency("EUR", "CHF")).thenReturn(pair);
+    price(9, 0.95);
+    assertThat(service.value(1, date).fx()).containsEntry("EUR", 0.95);
+  }
+
+  @Test
   void suppliedMarketNeverFallsBackToHistoricalQuotes() {
     Cashaccount usd = cash(4, "USD");
     when(source.cashaccounts(1)).thenReturn(List.of(cash, usd));
+    when(balances.findCashBalancesAtDate(1, date)).thenReturn(List.of(balance(4, 100)));
     Currencypair pair = mock(Currencypair.class);
     when(pair.getId()).thenReturn(9);
     when(currencies.findByFromCurrencyAndToCurrency("USD", "CHF")).thenReturn(pair);
@@ -219,6 +237,10 @@ class AlgoHistoricalValuationServiceTest {
 
   private HoldCashaccountBalance cashPeriod(LocalDate from, double balance) {
     return new HoldCashaccountBalance(1, 2, 3, from, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, balance, null, null);
+  }
+
+  private HoldCashaccountBalance balance(int idCashaccount, double balance) {
+    return new HoldCashaccountBalance(1, 2, idCashaccount, date, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, balance, null, null);
   }
 
   private Cashaccount cash(int id, String currency) {

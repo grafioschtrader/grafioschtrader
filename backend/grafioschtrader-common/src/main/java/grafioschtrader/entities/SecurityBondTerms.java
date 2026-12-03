@@ -37,9 +37,9 @@ public class SecurityBondTerms implements Serializable {
 
   /**
    * Reads the annual coupon rate from the name of a bond or convertible bond. A number marked with a percent sign wins
-   * wherever it stands, e.g. "voestalpine3.75%GreenN.24-29/1" or "0% Sonova Holding AG 19-29". Without a percent
-   * sign only a number at the start of the name counts, e.g. "2.875 CFFL 10-30", because an unmarked number further on
-   * is usually a part of the term, e.g. "Royal Bank 0.20 21-31". The frontend counterpart is
+   * wherever it stands, e.g. "voestalpine3.75%GreenN.24-29/1" or "0% Sonova Holding AG 19-29". Without a percent sign
+   * only a number at the start of the name counts, e.g. "2.875 CFFL 10-30", because an unmarked number further on is
+   * usually a part of the term, e.g. "Royal Bank 0.20 21-31". The frontend counterpart is
    * {@code extractCouponRateFromSecurityName} of the bond terms dialog, keep both in step.
    *
    * @param name the security name, may be null

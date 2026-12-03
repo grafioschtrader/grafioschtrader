@@ -18,8 +18,8 @@ import grafioschtrader.types.PerformanceReportSection;
  * Flat version of the screen treetable, including all slots, step returns and the grand total. With a benchmark every
  * window gets two further rows, as on the screen: the benchmark return and the difference in percentage points, per
  * slot and for the window in the return column. A slot or window not completely covered by the comparison keeps its
- * cells empty, and the grand total shows them only when the comparison spans the whole period. The benchmark is shown in
- * rows rather than in further columns, because further columns would narrow the amount columns until a large amount
+ * cells empty, and the grand total shows them only when the comparison spans the whole period. The benchmark is shown
+ * in rows rather than in further columns, because further columns would narrow the amount columns until a large amount
  * no longer fits.
  */
 @Component

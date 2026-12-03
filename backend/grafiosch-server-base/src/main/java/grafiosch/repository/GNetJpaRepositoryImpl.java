@@ -567,10 +567,10 @@ public class GNetJpaRepositoryImpl extends BaseRepositoryImpl<GNet> implements G
 
   /**
    * Handles future-oriented broadcast messages (maintenance, discontinuation, and their cancellations). Creates a
-   * single GNetMessage under the sender's own entry and GNetMessageAttempt entries for each target. Delivery is
-   * handled asynchronously by GNetFutureMessageDeliveryTask.
+   * single GNetMessage under the sender's own entry and GNetMessageAttempt entries for each target. Delivery is handled
+   * asynchronously by GNetFutureMessageDeliveryTask.
    *
-   * @param sourceGNet the local GTNet entry (sender)
+   * @param sourceGNet  the local GTNet entry (sender)
    * @param gnetList    list of target GTNet entries
    * @param descriptor  what the protocol says about this code, including its payload model
    * @param msgRequest  the request containing message parameters
@@ -742,15 +742,15 @@ public class GNetJpaRepositoryImpl extends BaseRepositoryImpl<GNet> implements G
   /**
    * Message is created and send to the remote servers.
    *
-   * Converts the gnetMessageParamMap to the typed model class for validation and serialization as payload. This
-   * ensures type safety and proper handling of complex types like Set&lt;Enum&gt; and LocalDateTime on both sender and
-   * receiver sides.
+   * Converts the gnetMessageParamMap to the typed model class for validation and serialization as payload. This ensures
+   * type safety and proper handling of complex types like Set&lt;Enum&gt; and LocalDateTime on both sender and receiver
+   * sides.
    *
    * @param sourceGNet     the local GTNet entry
-   * @param gnetList        list of target GTNet entries to send to
+   * @param gnetList       list of target GTNet entries to send to
    * @param gnetMsgRequest metadata about the message type including model class
-   * @param msgRequest      the request containing message parameters
-   * @param messageCode     the resolved message code enum
+   * @param msgRequest     the request containing message parameters
+   * @param messageCode    the resolved message code enum
    */
   private void sendAndSaveMsg(GNet sourceGNet, List<GNet> gnetList, GNetProtocolDescriptor descriptor,
       MsgRequest msgRequest, GNetMessageCode messageCode) {
@@ -857,7 +857,7 @@ public class GNetJpaRepositoryImpl extends BaseRepositoryImpl<GNet> implements G
    * but need special handling when received as immediate HTTP responses.
    *
    * @param myGNet      the local GTNet entry
-   * @param meResponse   the response envelope containing the payload
+   * @param meResponse  the response envelope containing the payload
    * @param targetGNet  the remote GTNet entry that sent the response
    * @param gnetMessage the original request message we sent
    */
@@ -988,7 +988,7 @@ public class GNetJpaRepositoryImpl extends BaseRepositoryImpl<GNet> implements G
    * answered with 401 from then on, so the state before the rotation is put back as it was.
    *
    * @param targetGNet the peer that rejected the refresh
-   * @param before      its inbound token state before the rotation, null when it had no configuration
+   * @param before     its inbound token state before the rotation, null when it had no configuration
    */
   private void restoreReplacedToken(GNet targetGNet, InboundTokenState before) {
     if (before == null) {
@@ -1096,7 +1096,7 @@ public class GNetJpaRepositoryImpl extends BaseRepositoryImpl<GNet> implements G
    * simple acknowledgments with an optional message text. The replyTo field links the response to the original request
    * message.
    *
-   * @param sourceGNet the local GTNet entry
+   * @param sourceGNet  the local GTNet entry
    * @param gnetList    list of target GTNet entries (typically just one - the original requester)
    * @param msgRequest  the request containing the response message code, replyTo, optional message, and waitDaysApply
    * @param messageCode the resolved message code enum
@@ -1251,9 +1251,9 @@ public class GNetJpaRepositoryImpl extends BaseRepositoryImpl<GNet> implements G
   /**
    * Sends a response message to a remote GTNet server with replyToSourceId for correlation.
    *
-   * @param sourceGNet     the local GTNet entry
-   * @param targetGNet     the remote GTNet entry
-   * @param gnetMessage    the message to send
+   * @param sourceGNet      the local GTNet entry
+   * @param targetGNet      the remote GTNet entry
+   * @param gnetMessage     the message to send
    * @param replyToSourceId the original request's source ID for correlation
    * @param payload         optional payload to include in the envelope (can be null)
    */
@@ -1511,9 +1511,9 @@ public class GNetJpaRepositoryImpl extends BaseRepositoryImpl<GNet> implements G
   /**
    * Sends a message to a remote GTNet server and returns the full SendResult.
    *
-   * @param sourceGNet   the local GTNet entry (provides serverBusy flag for outgoing envelope)
-   * @param targetGNet   the remote GTNet entry to send to (will be updated with online/busy status)
-   * @param gnetMessage  the message to send
+   * @param sourceGNet    the local GTNet entry (provides serverBusy flag for outgoing envelope)
+   * @param targetGNet    the remote GTNet entry to send to (will be updated with online/busy status)
+   * @param gnetMessage   the message to send
    * @param payLoadObject optional payload object to include
    * @return the SendResult containing delivery status, response, and error info
    */
@@ -1725,7 +1725,7 @@ public class GNetJpaRepositoryImpl extends BaseRepositoryImpl<GNet> implements G
    * was created without using the standard constructor.
    *
    * @param response the response envelope to modify
-   * @param myGNet  the local GTNet entry
+   * @param myGNet   the local GTNet entry
    * @return the modified response
    */
   private MessageEnvelope addServerBusyToResponse(MessageEnvelope response, GNet myGNet) {
@@ -1743,7 +1743,7 @@ public class GNetJpaRepositoryImpl extends BaseRepositoryImpl<GNet> implements G
    * reason. Both travel on the envelope, so the sender can tell a malformed envelope from a refusal without reading the
    * free text.
    *
-   * @param myGNet   the local entry, which becomes the envelope's source
+   * @param myGNet    the local entry, which becomes the envelope's source
    * @param errorCode the stable reason, translated through the NLS bundle on the receiving side
    * @param message   the human-readable detail
    * @return the error envelope

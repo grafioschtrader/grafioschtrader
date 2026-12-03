@@ -9,8 +9,8 @@ import grafiosch.BaseConstants;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * A sale or an income of an instrument the German tax help does not calculate. The amount is the value of the
- * booking in euro and no gain, so a gap stays visible without entering any sum.
+ * A sale or an income of an instrument the German tax help does not calculate. The amount is the value of the booking
+ * in euro and no gain, so a gap stays visible without entering any sum.
  */
 @Schema(description = "A booking of an instrument that is in no sum, with its amount in euro and the reason")
 @JsonInclude(JsonInclude.Include.NON_NULL)

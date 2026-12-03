@@ -3,30 +3,77 @@
     "createNickname": "admin",
     "parentIsin": "US3696041033",
     "parentCurrency": "USD",
-    "childIsin": "US36266G1076",
-    "childCurrency": "USD",
-    "childMode": "LOOKUP",
     "actionDate": "2023-01-04",
-    "fromFactor": 3,
-    "toFactor": 1,
-    "costAllocationPercent": 20.87,
-    "costAllocationSource": "IRS Form 8937 of General Electric",
-    "taxTreatmentDe": "UNDETERMINED",
+    "targets": [
+      {
+        "isin": "US36266G1076",
+        "currency": "USD",
+        "mode": "LOOKUP",
+        "fromFactor": 3,
+        "toFactor": 1,
+        "costAllocationPercent": 20.87,
+        "costAllocationSource": "IRS Form 8937 of General Electric",
+        "taxTreatmentDe": "UNDETERMINED"
+      }
+    ],
     "e2e": "e"
   },
   {
     "createNickname": "admin",
     "parentIsin": "US3696041033",
     "parentCurrency": "USD",
-    "childIsin": "US36828A1016",
-    "childCurrency": "USD",
-    "childMode": "EXISTING",
     "actionDate": "2024-04-02",
-    "fromFactor": 4,
-    "toFactor": 1,
-    "costAllocationPercent": 20.26,
-    "costAllocationSource": "IRS Form 8937 of General Electric",
-    "taxTreatmentDe": "UNDETERMINED",
+    "targets": [
+      {
+        "isin": "US36828A1016",
+        "currency": "USD",
+        "mode": "EXISTING",
+        "fromFactor": 4,
+        "toFactor": 1,
+        "costAllocationPercent": 20.26,
+        "costAllocationSource": "IRS Form 8937 of General Electric",
+        "taxTreatmentDe": "UNDETERMINED"
+      }
+    ],
+    "e2e": "e"
+  },
+  {
+    "createNickname": "admin",
+    "parentIsin": "FR0000127771",
+    "parentCurrency": "EUR",
+    "actionDate": "2024-12-16",
+    "targets": [
+      {
+        "isin": "FR001400T0D6",
+        "currency": "GBP",
+        "mode": "EXISTING",
+        "fromFactor": 1,
+        "toFactor": 1,
+        "costAllocationPercent": 39.26,
+        "costAllocationSource": "Vivendi notice of 2024-12-16: opening prices, Vivendi 2.40 EUR",
+        "taxTreatmentDe": "COST_SPLIT"
+      },
+      {
+        "isin": "NL0015002AH0",
+        "currency": "EUR",
+        "mode": "EXISTING",
+        "fromFactor": 1,
+        "toFactor": 1,
+        "costAllocationPercent": 20.25,
+        "costAllocationSource": "Vivendi notice of 2024-12-16: opening prices, Vivendi 2.40 EUR",
+        "taxTreatmentDe": "TAXABLE_DISTRIBUTION"
+      },
+      {
+        "isin": "FR001400TL40",
+        "currency": "EUR",
+        "mode": "EXISTING",
+        "fromFactor": 1,
+        "toFactor": 1,
+        "costAllocationPercent": 13.50,
+        "costAllocationSource": "Vivendi notice of 2024-12-16: opening prices, Vivendi 2.40 EUR",
+        "taxTreatmentDe": "COST_SPLIT"
+      }
+    ],
     "e2e": "e"
   }
 ]

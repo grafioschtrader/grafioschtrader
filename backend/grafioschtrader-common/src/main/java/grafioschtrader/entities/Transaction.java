@@ -873,8 +873,8 @@ public class Transaction extends TenantBaseID implements Serializable, Comparabl
   /**
    * The one order in which the units check and every report walk the transactions of a security: by time, then by
    * {@link #calcRank()}, then by id. The time alone leaves transactions of the same minute in whatever order the
-   * database returned them, which a calculation that consumes individual purchases cannot tolerate. A transaction
-   * that is not saved yet has no id and comes last among its equals.
+   * database returned them, which a calculation that consumes individual purchases cannot tolerate. A transaction that
+   * is not saved yet has no id and comes last among its equals.
    */
   public static final Comparator<Transaction> CALC_ORDER = Comparator.comparing(Transaction::getTransactionTime)
       .thenComparingInt(Transaction::calcRank)
@@ -888,8 +888,8 @@ public class Transaction extends TenantBaseID implements Serializable, Comparabl
    * transferred units enter the pool again.
    *
    * <p>
-   * Transactions without a security and those of margin instruments have no rank and are ordered by id alone: the
-   * close of a margin position can be a purchase on a position opened by a sale and must stay behind it.
+   * Transactions without a security and those of margin instruments have no rank and are ordered by id alone: the close
+   * of a margin position can be a purchase on a position opened by a sale and must stay behind it.
    * </p>
    *
    * @return the rank, deliberately not a getter so that it stays out of the JSON

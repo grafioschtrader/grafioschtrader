@@ -321,9 +321,8 @@ public class ImportTransactionPosJpaRepositoryImpl implements ImportTransactionP
   private List<ImportTransactionPos> saveAndCheckReady(List<ImportTransactionPos> importTransactionPosList) {
     // Only a position without a transaction can be a duplicate; the query itself skips those the user confirmed
     // as no duplicate (idTransactionMaybe == 0).
-    List<Integer> idTransactionPosList = importTransactionPosList.stream()
-        .filter(itp -> itp.getIdTransaction() == null).map(ImportTransactionPos::getIdTransactionPos)
-        .collect(Collectors.toList());
+    List<Integer> idTransactionPosList = importTransactionPosList.stream().filter(itp -> itp.getIdTransaction() == null)
+        .map(ImportTransactionPos::getIdTransactionPos).collect(Collectors.toList());
     Map<Integer, Integer> mayHasTransactionIdPosMap = idTransactionPosList.isEmpty() ? new HashMap<>()
         : Arrays
             .stream(importTransactionPosJpaRepository
@@ -562,8 +561,8 @@ public class ImportTransactionPosJpaRepositoryImpl implements ImportTransactionP
    * {@code idTransactionMaybe}, so the position shows up as a possible duplicate.
    *
    * @param itp the position about to be converted, its {@code idTransactionMaybe} is refreshed in place
-   * @return true when the position must not be converted; false when it has a transaction already (an update), the
-   *         user confirmed it as no duplicate, or no matching transaction exists
+   * @return true when the position must not be converted; false when it has a transaction already (an update), the user
+   *         confirmed it as no duplicate, or no matching transaction exists
    */
   private boolean isPossibleDuplicate(ImportTransactionPos itp) {
     if (itp.getIdTransaction() != null || Integer.valueOf(0).equals(itp.getIdTransactionMaybe())) {
@@ -730,14 +729,15 @@ public class ImportTransactionPosJpaRepositoryImpl implements ImportTransactionP
   /**
    * Represents a foreign-currency dividend entirely in the document's cash account currency. The payout currency
    * supplies the units for the amounts, while ISIN and cash currency identify the target security independently of
-   * holdings. The explicit document rate converts quotation and costs; the cash credit must reconcile after rounding.
+   * holdings. The explicit document rate converts quotation and costs; when rounding gross and taxes separately shifts
+   * their difference by a cent against a net-converted bank credit, the quotation absorbs that conversion residual.
    * Also runs on retries of positions imported before this correction.
    */
   private boolean convertDividendToCashCurrency(ImportTransactionPos itp) {
     Double rate = itp.getCurrencyExRate();
     String sourceCurrency = itp.getCurrencySecurity();
     if (itp.getIdTransaction() != null || itp.getTransactionType() != TransactionType.DIVIDEND || itp.getIsin() == null
-        || itp.getCashaccount() == null || itp.getQuotation() == null || itp.getUnits() == null
+        || itp.getCashaccount() == null || itp.getQuotation() == null || itp.getUnits() == null || itp.getUnits() <= 0
         || itp.getCashaccountAmount() == null || itp.getAccruedInterest() != null || sourceCurrency == null
         || rate == null || !Double.isFinite(rate) || rate <= 0
         || !Objects.equals(itp.getCurrencyAccount(), itp.getCashaccount().getCurrency())
@@ -753,20 +753,64 @@ public class ImportTransactionPosJpaRepositoryImpl implements ImportTransactionP
     if (target == null) {
       return false;
     }
-    return normalizeDividendToCashCurrency(itp, target, rate, costCurrency);
+    if (normalizeDividendToCashCurrency(itp, target, rate, costCurrency)) {
+      return true;
+    }
+    return itp.getKnownOtherFlags().contains(ImportKnownOtherFlags.CAN_BASE_CURRENCY_MAYBE_INVERSE)
+        && normalizeDividendToCashCurrency(itp, target, 1.0 / rate, costCurrency);
   }
 
   private boolean normalizeDividendToCashCurrency(ImportTransactionPos itp, Security target, double rate,
       String costCurrency) {
-    double quotation = DataHelper.round(itp.getQuotation() * rate, BaseConstants.FID_MAX_FRACTION_DIGITS);
-    double costRate = costCurrency == null || costCurrency.equals(itp.getCurrencySecurity()) ? rate : 1;
-    Double tax = convertDividendCost(itp.getTaxCost(), costRate);
-    Double fees = convertDividendCost(itp.getTransactionCost(), costRate);
-    double cash = DataBusinessHelper.roundStandard(DataBusinessHelper.roundStandard(itp.getUnits() * quotation)
-        - (tax == null ? 0 : tax) - (fees == null ? 0 : fees));
-    if (!Double.isFinite(cash) || Math.abs(cash - itp.getCashaccountAmount()) > ROUNDING_TOLERANCE_EPSILON) {
+    if (!Double.isFinite(rate) || rate <= 0) {
       return false;
     }
+    double bookedCash = DataBusinessHelper.roundStandard(itp.getCashaccountAmount());
+    double quotation = DataHelper.round(itp.getQuotation() * rate, BaseConstants.FID_MAX_FRACTION_DIGITS);
+    double costRate = costCurrency == null || costCurrency.equals(itp.getCurrencySecurity()) ? rate : 1.0;
+    Double tax = convertDividendCost(itp.getTaxCost(), costRate);
+    Double fees = convertDividendCost(itp.getTransactionCost(), costRate);
+    double convertedCosts = (tax == null ? 0.0 : tax) + (fees == null ? 0.0 : fees);
+    boolean matchesComponents = amountsMatch(calcConvertedDividendCash(itp.getUnits(), quotation, convertedCosts),
+        bookedCash);
+    if (!matchesComponents && !reconcilesUnroundedDividendNet(itp, rate, costRate, bookedCash)) {
+      return false;
+    }
+    if (!matchesComponents) {
+      quotation = DataHelper.round((bookedCash + convertedCosts) / itp.getUnits(),
+          BaseConstants.FID_MAX_FRACTION_DIGITS);
+      if (!amountsMatch(calcConvertedDividendCash(itp.getUnits(), quotation, convertedCosts), bookedCash)) {
+        return false;
+      }
+    }
+    applyConvertedDividend(itp, target, quotation, tax, fees, costCurrency);
+    return true;
+  }
+
+  private boolean reconcilesUnroundedDividendNet(ImportTransactionPos itp, double rate, double costRate,
+      double bookedCash) {
+    double sourceGross = DataBusinessHelper.round(itp.getUnits() * itp.getQuotation());
+    double rawCosts = (itp.getTaxCost() == null ? 0.0 : itp.getTaxCost())
+        + (itp.getTransactionCost() == null ? 0.0 : itp.getTransactionCost());
+    return amountsMatch(calcTargetNetCash(sourceGross, rawCosts, rate, costRate), bookedCash) || amountsMatch(
+        calcTargetNetCash(DataBusinessHelper.roundStandard(sourceGross), rawCosts, rate, costRate), bookedCash);
+  }
+
+  private double calcTargetNetCash(double sourceGross, double rawCosts, double rate, double costRate) {
+    return DataBusinessHelper
+        .roundStandard(costRate == rate ? (sourceGross - rawCosts) * rate : sourceGross * rate - rawCosts);
+  }
+
+  private double calcConvertedDividendCash(double units, double quotation, double convertedCosts) {
+    return DataBusinessHelper.roundStandard(DataBusinessHelper.round(units * quotation) - convertedCosts);
+  }
+
+  private boolean amountsMatch(double candidate, double expected) {
+    return Double.isFinite(candidate) && Math.abs(candidate - expected) <= ROUNDING_TOLERANCE_EPSILON;
+  }
+
+  private void applyConvertedDividend(ImportTransactionPos itp, Security target, double quotation, Double tax,
+      Double fees, String costCurrency) {
     itp.setQuotation(quotation);
     itp.setTaxCost(tax, null, false);
     itp.setTransactionCost(fees);
@@ -776,7 +820,6 @@ public class ImportTransactionPosJpaRepositoryImpl implements ImportTransactionP
     itp.setSecurityRemoveFromFlag(target);
     itp.removeKnowOtherFlags(ImportKnownOtherFlags.CAN_CASH_SECURITY_CURRENCY_MISMATCH_BUT_EXCHANGE_RATE);
     itp.calcDiffCashaccountAmountWhenPossible();
-    return true;
   }
 
   private Double convertDividendCost(Double cost, double rate) {
@@ -1021,6 +1064,7 @@ public class ImportTransactionPosJpaRepositoryImpl implements ImportTransactionP
               existingEntity);
           itp.setIdTransaction(savedTransaction.getIdTransaction());
           itp.setIdTransactionMaybe(null);
+          itp.setTransactionError(null);
           return Optional
               .of(new SavedImpPosAndTransaction(savedTransaction, importTransactionPosJpaRepository.save(itp)));
         }

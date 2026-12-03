@@ -2,6 +2,7 @@ package grafioschtrader.repository;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -387,6 +388,18 @@ public interface TransactionJpaRepository extends JpaRepository<Transaction, Int
       + " JOIN Fetch t.cashaccount WHERE p.idTenant=?1 AND a.idSecuritycashAccount IN ?2 AND s.idSecuritycurrency=?3 ORDER BY t.transactionTime")
   List<Transaction> findByIdTenantAndSecurityAccountsIdSecurity(Integer idTenant, List<Integer> idsSecurityaccount,
       Integer idSecuritycurrency);
+
+  /**
+   * All transactions of a tenant on the given securities, with security and cash account fetched, as the position
+   * calculation needs them. Loads the transactions of every security a dashboard movers card values in one statement.
+   *
+   * @param idTenant            the tenant whose transactions are read
+   * @param idsSecuritycurrency the securities, must not be empty
+   * @return the transactions in ascending transaction time
+   */
+  @Query(value = "SELECT t FROM Transaction t JOIN FETCH t.security s JOIN FETCH t.cashaccount"
+      + " WHERE t.idTenant = ?1 AND s.idSecuritycurrency IN ?2 ORDER BY t.transactionTime")
+  List<Transaction> findByIdTenantAndSecurities(Integer idTenant, Collection<Integer> idsSecuritycurrency);
 
   @Query(value = "SELECT t FROM Transaction t JOIN Fetch t.security s WHERE s.idSecuritycurrency = ?2 AND t.idSecurityaccount IN ?1 ORDER BY t.transactionTime")
   List<Transaction> findByIdPortfolioAndIdSecurity(List<Integer> idsSecurityaccounts, Integer idSecuritycurrency);

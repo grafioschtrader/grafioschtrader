@@ -29,9 +29,9 @@ import grafioschtrader.types.HoldingsTreemapNodeType;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 
 /**
- * Holdings treemap of the report "security asset classes with cash", built from hand-made positions without a
- * database. Every case also checks the structural invariants: all tiles plus all exclusions add up to the report total,
- * every parent id resolves, and no asset class node is empty.
+ * Holdings treemap of the report "security asset classes with cash", built from hand-made positions without a database.
+ * Every case also checks the structural invariants: all tiles plus all exclusions add up to the report total, every
+ * parent id resolves, and no asset class node is empty.
  */
 class HoldingsTreemapBuilderTest {
 
@@ -221,8 +221,8 @@ class HoldingsTreemapBuilderTest {
   }
 
   private SecurityPositionSummary stock(int id, double valueMC) {
-    SecurityPositionSummary position = position(security(id, "Stock " + id, MAIN_CURRENCY,
-        SpecialInvestmentInstruments.DIRECT_INVESTMENT), valueMC);
+    SecurityPositionSummary position = position(
+        security(id, "Stock " + id, MAIN_CURRENCY, SpecialInvestmentInstruments.DIRECT_INVESTMENT), valueMC);
     position.units = 10;
     position.transactionGainLossPercentage = 5.0;
     return position;

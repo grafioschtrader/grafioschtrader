@@ -7,7 +7,7 @@ import java.util.*;
 import grafioschtrader.algo.strategy.model.exposure.ExposureSampleFrequency;
 import grafioschtrader.entities.Historyquote;
 
-/** Calendar-period grouping; a period's last observed row is kept even when its final session has a missing quote. */
+/** Decision periods of an exposure signal: when a weekly or monthly signal is checked, and which rows it sees. */
 final class ExposureSignalSampling {
   private ExposureSignalSampling() {
   }
@@ -28,13 +28,15 @@ final class ExposureSignalSampling {
     };
   }
 
-  static List<ExposureSignalEvaluator.Sample> sample(List<Historyquote> history, LocalDate through,
-      ExposureSampleFrequency frequency) {
-    Map<LocalDate, ExposureSignalEvaluator.Sample> periods = new LinkedHashMap<>();
-    for (var quote : history) {
+  /**
+   * The daily rows visible on a decision day. Weekly and monthly indicators condense these rows themselves (see
+   * IndicatorUnit), so a period's last observed row counts even when its final session has a missing quote.
+   */
+  static List<ExposureSignalEvaluator.Sample> through(List<Historyquote> history, LocalDate through) {
+    List<ExposureSignalEvaluator.Sample> rows = new ArrayList<>();
+    for (var quote : history)
       if (!quote.getDate().isAfter(through))
-        periods.put(start(quote.getDate(), frequency), ExposureSignalEvaluator.Sample.of(quote));
-    }
-    return List.copyOf(periods.values());
+        rows.add(ExposureSignalEvaluator.Sample.of(quote));
+    return List.copyOf(rows);
   }
 }

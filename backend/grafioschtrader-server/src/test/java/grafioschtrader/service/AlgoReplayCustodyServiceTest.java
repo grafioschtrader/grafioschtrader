@@ -101,6 +101,38 @@ class AlgoReplayCustodyServiceTest {
     assertThat(partial).isEqualTo(new CustodyOpeningState(40, 4.5, 0.0, 0.0, AlgoReplayCustodyService.ZERO_ASSUMED));
   }
 
+  /**
+   * A manual-cash environment funded only in USD would stop at the first CHF custody charge; the CHF account of the
+   * portfolio is proposed, and the replay then accepts the environment.
+   */
+  @Test
+  void manualCashAddsForgottenSettlementAccount() {
+    var account = account();
+    var chf = cash(account, "CHF");
+    var usd = cash(account, "USD");
+    usd.setIdSecuritycashAccount(41);
+    var all = List.of(chf, usd);
+    assertThat(AlgoReplayCustodyService.missingSettlementAccount(account, all, Set.of(41), OPEN, END)).contains(40);
+    assertThatCode(() -> AlgoReplayCustodyService.capture(inputs(), List.of(account), all, null, OPEN, END))
+        .doesNotThrowAnyException();
+    assertThat(AlgoReplayCustodyService.missingSettlementAccount(account, all, Set.of(40, 41), OPEN, END)).isEmpty();
+    account
+        .setFeeModelYaml(MODEL.replace("amount: '18'", "amount: '0'").replace("creditAmount: 18", "creditAmount: 0"));
+    assertThat(AlgoReplayCustodyService.missingSettlementAccount(account, all, Set.of(41), OPEN, END)).isEmpty();
+  }
+
+  /** The creation preview applies the check of a replay start, so it reports what the first run would refuse. */
+  @Test
+  void creationPreviewReportsWhatTheFirstRunWouldRefuse() {
+    var account = account();
+    var usd = cash(account, "USD");
+    assertThat(AlgoReplayCustodyService.settlementProblem(List.of(account), List.of(usd), OPEN, END))
+        .hasValueSatisfying(
+            problem -> assertThat(problem).contains("REPLAY_CUSTODY_FAILED").contains("Depot").contains("select one"));
+    assertThat(AlgoReplayCustodyService.settlementProblem(List.of(account), List.of(cash(account, "CHF")), OPEN, END))
+        .isEmpty();
+  }
+
   @Test
   void ambiguousAndForeignPortfolioSettlementAreRejectedBeforeRun() {
     var account = account();

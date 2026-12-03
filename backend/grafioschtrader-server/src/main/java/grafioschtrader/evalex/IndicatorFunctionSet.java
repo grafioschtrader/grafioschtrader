@@ -8,6 +8,7 @@ import java.util.*;
 import java.util.function.IntToDoubleFunction;
 import java.util.stream.Collectors;
 
+import com.ezylang.evalex.EvaluationException;
 import com.ezylang.evalex.Expression;
 import com.ezylang.evalex.config.ExpressionConfiguration;
 import com.ezylang.evalex.data.EvaluationValue;
@@ -18,24 +19,56 @@ import com.ezylang.evalex.parser.Token;
 
 import grafioschtrader.dto.IDateCloseHighLow;
 
-/** Request-local functions and caches, shared by columns with the same instrument and benchmark. Not thread safe. */
+/**
+ * Request-local functions and caches, shared by columns with the same instrument and benchmark. Not thread safe. The
+ * inputs are daily rows; a call with a weekly or monthly unit, such as {@code SMA(10, "M")}, is answered by a second
+ * set built once from the same rows condensed to that unit.
+ */
 public final class IndicatorFunctionSet {
   private final IndicatorSeries data;
+  private final IndicatorUnit unit;
+  /** Calculations on the rows of {@link #unit}. */
+  private final Map<String, FunctionIfc> calculations = new LinkedHashMap<>();
+  /** The functions registered in EvalEx; those accepting a unit dispatch to the set of that unit. */
   private final Map<String, FunctionIfc> functions = new LinkedHashMap<>();
+  private final Map<IndicatorUnit, IndicatorFunctionSet> condensed = new EnumMap<>(IndicatorUnit.class);
   private List<IDateCloseHighLow> common;
   private List<IDateCloseHighLow> benchmark;
   private ExpressionConfiguration configuration;
 
   public IndicatorFunctionSet(IndicatorSeries data) {
+    this(data, IndicatorUnit.D);
+    for (var calculation : calculations.entrySet())
+      functions.put(calculation.getKey(),
+          AlertExpressionSupport.INDICATORS.get(calculation.getKey()).units() ? new UnitFunction(calculation.getKey())
+              : calculation.getValue());
+  }
+
+  private IndicatorFunctionSet(IndicatorSeries data, IndicatorUnit unit) {
     this.data = data;
-    functions.put("SMA", new SmaFunction(data.series()));
-    functions.put("EMA", new EmaFunction(data.series()));
-    functions.put("RSI", new RsiFunction(data.series()));
+    this.unit = unit;
+    calculations.put("SMA", new SmaFunction(data.series()));
+    calculations.put("EMA", new EmaFunction(data.series()));
+    calculations.put("RSI", new RsiFunction(data.series()));
     for (String name : List.of("CLOSE", "HIGHEST", "LOWEST", "ZSCORE", "VOLA", "MAXDD", "ATR", "RS", "BETA",
         "DIVGROWTH"))
-      functions.put(name, new PeriodFunction(n -> compute(name, n)));
-    functions.put("DIVYIELD", new ZeroFunction(() -> dividendYield()));
-    functions.put("DIVYEARS", new ZeroFunction(() -> dividendYears()));
+      calculations.put(name, new PeriodFunction(n -> compute(name, n)));
+    calculations.put("DIVYIELD", new ZeroFunction(() -> dividendYield()));
+    calculations.put("DIVYEARS", new ZeroFunction(() -> dividendYears()));
+  }
+
+  /** The same inputs condensed to one row per period of {@code target}; built on first use. */
+  private IndicatorFunctionSet in(IndicatorUnit target) {
+    if (target == unit)
+      return this;
+    return condensed.computeIfAbsent(target,
+        u -> new IndicatorFunctionSet(new IndicatorSeries(u.resample(data.series()), u.resample(data.benchmark()),
+            data.dividends(), data.dividendDataKnown(), data.security(), data.asOfDate(), data.price()), u));
+  }
+
+  /** Number of observations of the given unit, the running period included. */
+  public int observations(IndicatorUnit target) {
+    return in(target).data.series().size();
   }
 
   public Map<String, FunctionIfc> functions() {
@@ -48,7 +81,8 @@ public final class IndicatorFunctionSet {
    */
   public ExpressionConfiguration configuration() {
     if (configuration == null) {
-      configuration = ExpressionConfiguration.defaultConfiguration();
+      configuration = ExpressionConfiguration.defaultConfiguration().toBuilder().singleQuoteStringLiteralsAllowed(true)
+          .build();
       for (var function : functions.entrySet())
         configuration = configuration.withAdditionalFunctions(function);
     }
@@ -95,7 +129,8 @@ public final class IndicatorFunctionSet {
     for (int i = 0; i < n; i++)
       returns[i] = Math.log(rows.get(i + 1).getClose() / rows.get(i).getClose());
     double mean = Arrays.stream(returns).average().orElseThrow();
-    return Math.sqrt(Arrays.stream(returns).map(r -> (r - mean) * (r - mean)).sum() / (n - 1)) * Math.sqrt(252) * 100;
+    return Math.sqrt(Arrays.stream(returns).map(r -> (r - mean) * (r - mean)).sum() / (n - 1))
+        * Math.sqrt(unit.periodsPerYear()) * 100;
   }
 
   /** Population z-score, also used by the mean-reversion strategy. */
@@ -228,6 +263,28 @@ public final class IndicatorFunctionSet {
     if (value <= 0 || !Double.isFinite(value))
       throw new IndicatorUnavailableException(INVALID_DATA);
     return value;
+  }
+
+  /** Registered function of an indicator with an optional unit; evaluates the calculation of that unit. */
+  @FunctionParameter(name = "period")
+  @FunctionParameter(name = "unit", isVarArg = true)
+  private final class UnitFunction extends AbstractFunction {
+    private final String name;
+
+    UnitFunction(String name) {
+      this.name = name;
+    }
+
+    @Override
+    public EvaluationValue evaluate(Expression expression, Token token, EvaluationValue... parameters)
+        throws EvaluationException {
+      IndicatorUnit target = parameters.length == 1 ? IndicatorUnit.D
+          : parameters.length == 2 && parameters[1].isStringValue() ? IndicatorUnit.of(parameters[1].getStringValue())
+              : null;
+      if (target == null)
+        throw new AlertExpressionException("ALERT_EXPRESSION_UNIT", name);
+      return in(target).calculations.get(name).evaluate(expression, token, parameters[0]);
+    }
   }
 
   @FunctionParameter(name = "period")

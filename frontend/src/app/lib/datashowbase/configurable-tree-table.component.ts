@@ -25,6 +25,7 @@ import { InputNumberModule } from '@openng/optimus-ui/inputnumber';
 import { InputTextModule } from '@openng/optimus-ui/inputtext';
 import { MenuItem, TreeNode } from '@openng/optimus-ui/api';
 import { ColumnConfig, EditInputType } from './column.config';
+import { createHeaderGroups, HeaderGroupItem } from './header.groups';
 import { DataType } from '../dynamic-form/models/data.type';
 import { BaseLocale } from '../dynamic-form/models/base.locale';
 import { Helper } from '../helper/helper';
@@ -163,6 +164,7 @@ export interface TreeTableCellEditEvent {
         [rows]="rows()"
         [scrollable]="scrollable()"
         [scrollHeight]="scrollHeight()"
+        [class.p-treetable-striped]="stripedRows()"
         [showGridlines]="showGridlines()"
         (onEditInit)="onCellEditInit($event)"
         (onEditComplete)="onCellEditCompleteHandler($event)"
@@ -172,23 +174,61 @@ export interface TreeTableCellEditEvent {
           <ng-content select="[caption]" />
         </ng-template>
 
-        <!-- Header template -->
+        <!-- Column widths: a grouped header row leaves the fixed layout without widths in its first row -->
+        <ng-template pTemplate="colgroup">
+          @if (headerGroups().hasGroups) {
+            <colgroup>
+              @if (expandable()) {
+                <col [style.width.px]="expansionColumnWidth()" />
+              }
+              @for (field of renderedFields(); track field.field) {
+                @if (field.visible) {
+                  <col [style.width.px]="field.width" />
+                }
+              }
+            </colgroup>
+          }
+        </ng-template>
+
+        <!-- Header template: one row, or a group row above the member columns of the groups -->
         <ng-template pTemplate="header" let-columns>
+          @let groups = headerGroups();
+          @let headerRowSpan = groups.hasGroups ? 2 : 1;
           <tr>
             @if (expandable()) {
               <th
+                [rowSpan]="headerRowSpan"
                 [class.gt-frozen-column]="expansionFrozenSlot >= 0"
                 [style.left]="frozenLeft(expansionFrozenSlot)"
                 [style.width.px]="expansionColumnWidth()"></th>
             }
-            @for (field of columns; track field.field) {
-              @if (field.visible) {
+            @for (item of firstHeaderRow(); track $index) {
+              @if (item.type === 'single' && item.field) {
+                @let field = item.field;
                 @let slot = frozenSlot(field);
                 <th
+                  [rowSpan]="headerRowSpan"
                   [class.gt-frozen-column]="slot >= 0"
                   [class.gt-frozen-last]="slot === lastFrozenSlot"
                   [style.left]="frozenLeft(slot)"
-                  [ttSortableColumn]="enableSort() ? field.field : null"
+                  [ttSortableColumn]="enableSort() ? field.field : undefined"
+                  [pTooltip]="field.headerTooltipTranslated"
+                  [style.width.px]="field.width">
+                  {{ field.headerTranslated }}
+                  @if (enableSort()) {
+                    <p-treeTableSortIcon [field]="field.field" />
+                  }
+                </th>
+              } @else {
+                <th [attr.colspan]="item.colspan" class="text-center">{{ item.label }}</th>
+              }
+            }
+          </tr>
+          @if (groups.hasGroups) {
+            <tr>
+              @for (field of groups.columns; track field.field) {
+                <th
+                  [ttSortableColumn]="enableSort() ? field.field : undefined"
                   [pTooltip]="field.headerTooltipTranslated"
                   [style.width.px]="field.width">
                   {{ field.headerTranslated }}
@@ -197,8 +237,8 @@ export interface TreeTableCellEditEvent {
                   }
                 </th>
               }
-            }
-          </tr>
+            </tr>
+          }
         </ng-template>
 
         <!-- Body template -->
@@ -379,6 +419,22 @@ export class ConfigurableTreeTableComponent implements AfterViewChecked, OnDestr
   readonly renderedFields = computed(() => {
     this.fieldsRevision();
     return [...this.fields()];
+  });
+
+  /**
+   * Header rows of columns carrying a {@link ColumnConfig.headerGroupKey}: adjacent columns of one group share a cell
+   * in a first header row and show their own header in a second one.
+   */
+  readonly headerGroups = computed(() => createHeaderGroups(this.renderedFields()));
+
+  /** Cells of the first header row; every visible column when no column belongs to a group. */
+  readonly firstHeaderRow = computed((): HeaderGroupItem[] => {
+    const groups = this.headerGroups();
+    return groups.hasGroups
+      ? groups.rows
+      : this.renderedFields()
+          .filter((field) => field.visible)
+          .map((field) => ({ type: 'single' as const, field }));
   });
 
   /**
@@ -622,6 +678,9 @@ export class ConfigurableTreeTableComponent implements AfterViewChecked, OnDestr
   // ============================================================================
   // Visual Styling
   // ============================================================================
+
+  /** Show alternating row background colors for better readability. */
+  readonly stripedRows = input(true);
 
   /** Show grid lines between cells. */
   readonly showGridlines = input(true);

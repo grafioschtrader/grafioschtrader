@@ -31,10 +31,10 @@ import grafioschtrader.types.TransactionType;
 
 /**
  * It is a service that enables the calculation of returns for a security based on transactions. The calculation
- * distinguishes between margin instruments and other securities. A sale of another security takes its cost by the
- * cost basis method of its security account, which is average cost, FIFO or LIFO, and a specific position is closed for
- * margin instruments. The calculation here is based on existing transactions,
- * users of this service may have to perform further calculations for transactions that have not yet been closed.
+ * distinguishes between margin instruments and other securities. A sale of another security takes its cost by the cost
+ * basis method of its security account, which is average cost, FIFO or LIFO, and a specific position is closed for
+ * margin instruments. The calculation here is based on existing transactions, users of this service may have to perform
+ * further calculations for transactions that have not yet been closed.
  */
 @Service
 public class SecurityCalcService {

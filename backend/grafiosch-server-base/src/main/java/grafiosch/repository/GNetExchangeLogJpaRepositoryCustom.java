@@ -16,7 +16,7 @@ public interface GNetExchangeLogJpaRepositoryCustom {
   /**
    * Logs an exchange operation. Creates an INDIVIDUAL period log entry.
    *
-   * @param gnet              the remote GTNet domain
+   * @param gnet               the remote GTNet domain
    * @param entityKind         the type of data exchanged
    * @param asSupplier         true if logging as supplier, false if as consumer
    * @param entitiesSent       number of entities sent or received
@@ -48,8 +48,8 @@ public interface GNetExchangeLogJpaRepositoryCustom {
   GNetExchangeLogTreeDTO getExchangeLogTree(Integer idGNet, IExchangeKindType entityKind);
 
   /**
-   * Gets all log entries for all GTNet peers that support communication for the specified entity kind. Only returns GTNet peers
-   * where the corresponding GNetEntity has exchange enabled.
+   * Gets all log entries for all GTNet peers that support communication for the specified entity kind. Only returns
+   * GTNet peers where the corresponding GNetEntity has exchange enabled.
    *
    * @param entityKind the entity kind to filter by
    * @return list of tree DTOs, one per GTNet with communication enabled for this entity kind

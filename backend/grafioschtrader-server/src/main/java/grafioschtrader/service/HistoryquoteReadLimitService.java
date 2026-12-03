@@ -22,21 +22,21 @@ import grafiosch.types.UserRightLimitCounter;
 import grafioschtrader.config.LimitKeyConfig;
 
 /**
- * Guards the historyquote read endpoints against mass downloading so GT cannot be abused as a free data provider
- * (issue #53). The discriminator between a regular user and a scraper is the number of <em>distinct</em> instruments
- * whose price history is requested per day: the UI loads full history only when a chart or the historyquote table is
- * opened for a specific instrument, while a scraper must enumerate thousands of distinct ids.
+ * Guards the historyquote read endpoints against mass downloading so GT cannot be abused as a free data provider (issue
+ * #53). The discriminator between a regular user and a scraper is the number of <em>distinct</em> instruments whose
+ * price history is requested per day: the UI loads full history only when a chart or the historyquote table is opened
+ * for a specific instrument, while a scraper must enumerate thousands of distinct ids.
  * <p>
  * An instrument already requested today is always free — only the first request for a new distinct
- * {@code idSecuritycurrency} counts against the daily budget. Users with higher privileges (ADMIN, ALLEDIT) are
- * exempt. The budget comes from the globalparameter {@code gt.limit.day.HistoryquoteRead}; per-user exceptions are
- * possible through a {@code user_entity_change_limit} row with the pseudo entity name {@code HistoryquoteRead}.
+ * {@code idSecuritycurrency} counts against the daily budget. Users with higher privileges (ADMIN, ALLEDIT) are exempt.
+ * The budget comes from the globalparameter {@code gt.limit.day.HistoryquoteRead}; per-user exceptions are possible
+ * through a {@code user_entity_change_limit} row with the pseudo entity name {@code HistoryquoteRead}.
  * <p>
- * Counting is hybrid: the distinct-id set per user lives in memory with a daily rollover, while the count is
- * persisted in {@code user_entity_change_count}. A server restart therefore loses only the deduplication (re-opened
- * instruments count once more — harmless with a generous budget) but never resets a scraper's consumed budget.
- * Requests blocked over the limit additionally increment {@code User.limitRequestExceedCount}, so persistent abusers
- * are locked out by the existing mechanism in {@code UserServiceImpl.checkUserLimits}.
+ * Counting is hybrid: the distinct-id set per user lives in memory with a daily rollover, while the count is persisted
+ * in {@code user_entity_change_count}. A server restart therefore loses only the deduplication (re-opened instruments
+ * count once more — harmless with a generous budget) but never resets a scraper's consumed budget. Requests blocked
+ * over the limit additionally increment {@code User.limitRequestExceedCount}, so persistent abusers are locked out by
+ * the existing mechanism in {@code UserServiceImpl.checkUserLimits}.
  */
 @Service
 public class HistoryquoteReadLimitService {
@@ -50,7 +50,6 @@ public class HistoryquoteReadLimitService {
   @Autowired
   private UserEntityChangeCountJpaRepository userEntityChangeCountJpaRepository;
 
- 
   @Autowired
   private UserService userService;
 
@@ -83,10 +82,10 @@ public class HistoryquoteReadLimitService {
    * new instrument or escalates and rejects.
    *
    * <p>
-   * Which users are bounded is entirely a matter of configuration now; the former blanket exemption for
-   * {@code ALLEDIT} and {@code ADMIN} is gone. Out of the box only a {@code ROLE_LIMITEDIT} row is seeded, so the
-   * effective behaviour is unchanged until an administrator adds a row for another role. A key with no row at all
-   * means unlimited and nothing is counted.
+   * Which users are bounded is entirely a matter of configuration now; the former blanket exemption for {@code ALLEDIT}
+   * and {@code ADMIN} is gone. Out of the box only a {@code ROLE_LIMITEDIT} row is seeded, so the effective behaviour
+   * is unchanged until an administrator adds a row for another role. A key with no row at all means unlimited and
+   * nothing is counted.
    * </p>
    *
    * <p>

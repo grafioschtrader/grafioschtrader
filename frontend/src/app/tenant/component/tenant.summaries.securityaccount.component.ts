@@ -22,6 +22,7 @@ import { TransactionCashaccountTableComponent } from '../../transaction/componen
 import { TransactionSecurityEditComponent } from '../../transaction/component/transaction-security-edit.component';
 import { AngularSvgIconModule } from 'angular-svg-icon';
 import { NgxFileDropModule } from 'ngx-file-drop';
+import { WATCHLIST_LOGO_CELL_STYLE } from '../../shared/securitycurrency/instrument-logo.model';
 
 /**
  * It is the summary for all security accounts with its securities of a for a certain tenant.
@@ -29,6 +30,8 @@ import { NgxFileDropModule } from 'ngx-file-drop';
  */
 @Component({
   templateUrl: '../../securityaccount/view/securityaccount.table.html',
+  styleUrl: '../../securityaccount/view/securityaccount.table.css',
+  styles: [WATCHLIST_LOGO_CELL_STYLE],
   imports: [
     TranslateModule,
     TableModule,

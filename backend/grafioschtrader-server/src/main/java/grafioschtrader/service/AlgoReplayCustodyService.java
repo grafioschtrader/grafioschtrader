@@ -101,25 +101,86 @@ public class AlgoReplayCustodyService {
   }
 
   /**
+   * Runs the custody check of a replay start against the accounts an environment is about to be created with, so the
+   * user learns before creating it what would otherwise stop the first run. No opening YAML is given: the default
+   * selection of the settlement account must work, or the user has to name one in every run.
+   *
+   * @param securityaccounts the securities accounts the environment will contain
+   * @param cashaccounts     the cash accounts the environment will contain
+   * @param opening          the opening date of the environment
+   * @param end              the latest day a replay can reach
+   * @return the reason the replay start would refuse, or empty when the custody terms can be used as they are
+   */
+  public static Optional<String> settlementProblem(List<Securityaccount> securityaccounts,
+      List<Cashaccount> cashaccounts, LocalDate opening, LocalDate end) {
+    if (!end.isAfter(opening))
+      return Optional.empty();
+    var inputs = new AlgoReplayInputs.Snapshot(AlgoReplayInputs.SNAPSHOT_VERSION, false, false, 0, Map.of(), Map.of(),
+        Map.of(), List.of());
+    try {
+      capture(inputs, securityaccounts, cashaccounts, null, opening, end);
+      return Optional.empty();
+    } catch (IllegalArgumentException e) {
+      return Optional.ofNullable(e.getMessage());
+    }
+  }
+
+  /**
+   * Finds the cash account an environment opened with manual cash must also contain, so that the custody fees of a
+   * securities account can be settled. Manual cash copies only the accounts the user gave a balance; the settlement
+   * account in the fee currency is easily forgotten, and every replay would then stop at the first charge. The account
+   * is chosen by the same rule the replay applies, so the replay finds exactly this one.
+   *
+   * @param account      a securities account of the main tenant that will be copied
+   * @param cashaccounts all cash accounts of the main tenant
+   * @param chosen       the cash accounts the user gave a balance
+   * @param opening      the opening date of the environment
+   * @param end          the latest day a replay can reach, used to tell whether any fee falls due at all
+   * @return the account to add with a zero balance; empty when no fee falls due, a chosen account already settles them,
+   *         or no single account qualifies, which the replay then reports
+   */
+  public static Optional<Integer> missingSettlementAccount(Securityaccount account, List<Cashaccount> cashaccounts,
+      Set<Integer> chosen, LocalDate opening, LocalDate end) {
+    if (account.getActiveToDate() != null && !account.getActiveToDate().isAfter(opening) || !end.isAfter(opening))
+      return Optional.empty();
+    CustodyFeeEngine engine;
+    try {
+      var config = CustodyFeeEngine.parse(FeeModelResolver.resolve(account).commissionYaml());
+      if (config == null)
+        return Optional.empty();
+      engine = new CustodyFeeEngine(config, opening, end, withDefaults(null));
+    } catch (IllegalArgumentException e) {
+      // An unusable fee model is reported by the replay with its own reason; creating the environment is not the place.
+      return Optional.empty();
+    }
+    if (!engine.requiresSettlement())
+      return Optional.empty();
+    String currency = engine.currency(opening);
+    var copied = cashaccounts.stream().filter(c -> chosen.contains(c.getId())).toList();
+    if (!settlementCandidates(account, copied, null, currency, opening).isEmpty())
+      return Optional.empty();
+    var candidates = settlementCandidates(account, cashaccounts, null, currency, opening);
+    return candidates.size() == 1 ? Optional.of(candidates.getFirst().getId()) : Optional.empty();
+  }
+
+  /**
    * Determines the cash accounts that may settle the custody fees of a securities account. Only active accounts of the
    * same portfolio qualify. An account named in the opening YAML is taken as it is. Otherwise the account must carry
    * the fee currency, and the assignment of a cash account to a securities account resolves several accounts of that
    * currency in one portfolio: an account assigned to this securities account wins, else only unassigned accounts
    * remain, because an account assigned to another securities account belongs to that one.
    *
-   * @param account  the securities account whose custody fees are settled
+   * @param account      the securities account whose custody fees are settled
    * @param cashaccounts all cash accounts of the simulation tenant
-   * @param selected the cash account ID from the opening YAML, or null when none was stated
-   * @param currency the custody fee currency at the opening date
-   * @param until    the last day the account must still be active
+   * @param selected     the cash account ID from the opening YAML, or null when none was stated
+   * @param currency     the custody fee currency at the opening date
+   * @param until        the last day the account must still be active
    * @return the qualifying cash accounts; the caller requires exactly one
    */
   private static List<Cashaccount> settlementCandidates(Securityaccount account, List<Cashaccount> cashaccounts,
       Integer selected, String currency, LocalDate until) {
-    var active = cashaccounts.stream()
-        .filter(c -> c.getPortfolio().getId().equals(account.getPortfolio().getId())
-            && (c.getActiveToDate() == null || !c.getActiveToDate().isBefore(until)))
-        .toList();
+    var active = cashaccounts.stream().filter(c -> c.getPortfolio().getId().equals(account.getPortfolio().getId())
+        && (c.getActiveToDate() == null || !c.getActiveToDate().isBefore(until))).toList();
     if (selected != null)
       return active.stream().filter(c -> c.getId().equals(selected)).toList();
     var inCurrency = active.stream().filter(c -> c.getCurrency().equals(currency)).toList();

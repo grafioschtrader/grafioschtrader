@@ -47,13 +47,19 @@ export const COMMON_TYPES = [
   'ALGO_MONITORING'
 ];
 
-/** Types absent here declare no settings: their card has no Configure button and their config stays empty. */
-export const SETTINGS: Record<string, { field: string; min: number; max: number; edited: number }> = {
+/**
+ * Types absent here declare no settings: their card has no Configure button and their config stays empty. `field` is
+ * the bounded number the role test edits; `unchanged` holds the further settings the dialog saves at their default.
+ */
+export const SETTINGS: Record<
+  string,
+  { field: string; min: number; max: number; edited: number; unchanged?: Record<string, boolean> }
+> = {
   UNREAD_MAIL: { field: 'maxRows', min: 1, max: 20, edited: 3 },
   PROPOSE_CHANGE_OPEN: { field: 'maxRows', min: 1, max: 20, edited: 3 },
   USER_LIMIT_REQUESTS: { field: 'maxRows', min: 1, max: 20, edited: 3 },
-  HOLDING_WINNERS: { field: 'topN', min: 1, max: 5, edited: 5 },
-  HOLDING_LOSERS: { field: 'topN', min: 1, max: 5, edited: 5 },
+  HOLDING_WINNERS: { field: 'topN', min: 1, max: 5, edited: 5, unchanged: { groupByPortfolio: false } },
+  HOLDING_LOSERS: { field: 'topN', min: 1, max: 5, edited: 5, unchanged: { groupByPortfolio: false } },
   PERFORMANCE_LAST_SESSIONS: { field: 'days', min: 2, max: 10, edited: 7 }
 };
 
@@ -63,8 +69,8 @@ export const SELECT_SETTINGS: Record<string, { field: string; edited: string }> 
 };
 
 /** The saved configuration a type has after the edit step of the role test. */
-export function editedConfig(type: string): Record<string, number | string> {
-  if (SETTINGS[type]) return { [SETTINGS[type].field]: SETTINGS[type].edited };
+export function editedConfig(type: string): Record<string, number | string | boolean> {
+  if (SETTINGS[type]) return { [SETTINGS[type].field]: SETTINGS[type].edited, ...SETTINGS[type].unchanged };
   if (SELECT_SETTINGS[type]) return { [SELECT_SETTINGS[type].field]: SELECT_SETTINGS[type].edited };
   return {};
 }

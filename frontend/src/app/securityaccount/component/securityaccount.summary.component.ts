@@ -35,12 +35,15 @@ import { TransactionSecurityMarginTreetableComponent } from '../../transaction/c
 import { TransactionSecurityTableComponent } from '../../transaction/component/transaction-security-table.component';
 import { TransactionCallParam } from '../../transaction/component/transaction.call.parm';
 import { SecurityaccountTable } from './securityaccountTable';
+import { WATCHLIST_LOGO_CELL_STYLE } from '../../shared/securitycurrency/instrument-logo.model';
 
 /**
  * It is the summary for a single security account with its securities.
  */
 @Component({
   templateUrl: '../view/securityaccount.table.html',
+  styleUrl: '../view/securityaccount.table.css',
+  styles: [WATCHLIST_LOGO_CELL_STYLE],
   imports: [
     TranslateModule,
     TableModule,

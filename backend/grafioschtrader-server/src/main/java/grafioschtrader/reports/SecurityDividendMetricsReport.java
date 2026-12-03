@@ -25,9 +25,9 @@ import grafioschtrader.types.FundamentalMetric;
 import grafioschtrader.types.HistoryquoteCreateType;
 
 /**
- * Collects the input of the dividend key figures of one security and hands it to {@link DividendMetricsCalculator}.
- * The figures describe the instrument as the shared dividend table records it; the distributions a tenant received are
- * the subject of {@link SecurityDividendsReport}.
+ * Collects the input of the dividend key figures of one security and hands it to {@link DividendMetricsCalculator}. The
+ * figures describe the instrument as the shared dividend table records it; the distributions a tenant received are the
+ * subject of {@link SecurityDividendsReport}.
  */
 @Component
 public class SecurityDividendMetricsReport {

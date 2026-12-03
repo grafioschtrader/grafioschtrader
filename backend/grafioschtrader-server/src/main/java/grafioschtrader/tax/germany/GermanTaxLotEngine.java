@@ -13,9 +13,9 @@ import java.util.Set;
 
 import grafiosch.common.DataHelper;
 import grafioschtrader.entities.Security;
-import grafioschtrader.instrument.SpinOffCostDistribution;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.entities.Transaction;
+import grafioschtrader.instrument.SpinOffCostDistribution;
 import grafioschtrader.reportviews.germantax.GermanTaxDetail;
 import grafioschtrader.reportviews.germantax.GermanTaxDetail.LotPart;
 import grafioschtrader.reportviews.germantax.GermanTaxKeys;
@@ -28,7 +28,6 @@ import grafioschtrader.tax.germany.GermanTaxClassifier.Kind;
 import grafioschtrader.tax.germany.GermanTaxMarketData.Distribution;
 import grafioschtrader.tax.germany.GermanTaxMarketData.PricePoint;
 import grafioschtrader.types.FundTaxClass;
-import grafioschtrader.types.SecurityActionRole;
 import grafioschtrader.types.SpinOffTaxTreatmentDe;
 import grafioschtrader.types.TaxWithholding;
 import grafioschtrader.types.TransactionType;
@@ -53,8 +52,8 @@ import grafioschtrader.types.TransactionType;
  * Satz 7 EStG, BMF letter Rn. 100 ff., 115). A taxable distribution books the market value of the new shares as income
  * and opens one new lot. An undetermined treatment is calculated as a cost split and left incomplete.</li>
  * <li>A sale gains the proceeds after its costs at the rate of the day of the sale, less the cost in euro of the lots
- * it consumed (§ 20 Abs. 4 EStG). The gain of a fund is reduced by the advance lump sums of the units sold (§ 19 Abs.
- * 1 InvStG).</li>
+ * it consumed (§ 20 Abs. 4 EStG). The gain of a fund is reduced by the advance lump sums of the units sold (§ 19 Abs. 1
+ * InvStG).</li>
  * <li>The advance lump sum of a fund is calculated at each year end for the units then held and counts as income of the
  * following year (§ 18 InvStG).</li>
  * <li>Purchases before 1 January 2009 (shares and claims) and 1 January 2018 (funds) follow transition rules and appear
@@ -80,7 +79,7 @@ public class GermanTaxLotEngine {
   private final GermanTaxPortfolios portfolios;
   private final Map<Integer, List<Securitysplit>> splitMap;
   private final LocalDate today;
-  private final Map<Integer, GermanTaxSpinOff> spinOffs;
+  private final Map<Integer, GermanTaxSpinOffGroup> spinOffs;
 
   /**
    * An engine for a tenant without spin-offs.
@@ -100,10 +99,11 @@ public class GermanTaxLotEngine {
    * @param portfolios the portfolios of the tenant and their withholding
    * @param splitMap   the splits by security id, to put the units of every purchase on the basis of today
    * @param today      the current day of the client, the tax year of this day is provisional
-   * @param spinOffs   the tax treatment and allocation of each applied spin-off, by the id of its application
+   * @param spinOffs   the tax treatment and allocation of each target of each applied spin-off, by the id of its
+   *                   application
    */
   GermanTaxLotEngine(GermanTaxMarketData market, GermanTaxPortfolios portfolios,
-      Map<Integer, List<Securitysplit>> splitMap, LocalDate today, Map<Integer, GermanTaxSpinOff> spinOffs) {
+      Map<Integer, List<Securitysplit>> splitMap, LocalDate today, Map<Integer, GermanTaxSpinOffGroup> spinOffs) {
     this.market = market;
     this.portfolios = portfolios;
     this.splitMap = splitMap;
@@ -112,8 +112,8 @@ public class GermanTaxLotEngine {
   }
 
   /**
-   * The first working day of a year, on which the advance lump sum of the previous year counts as received (§ 18
-   * Abs. 3 InvStG). The 1 January is a holiday, Saturday and Sunday are no working days. For 2027 it is 4 January.
+   * The first working day of a year, on which the advance lump sum of the previous year counts as received (§ 18 Abs. 3
+   * InvStG). The 1 January is a holiday, Saturday and Sunday are no working days. For 2027 it is 4 January.
    *
    * @param year the calendar year
    * @return the day
@@ -143,18 +143,33 @@ public class GermanTaxLotEngine {
   // ---------------------------------------------------------------------------------------------------------------
 
   /**
-   * {@code SPIN_OFF} is the parent sale of a spin-off with the child purchase as partner; {@code SPIN_OFF_CHILD} is a
-   * child purchase whose parent sale is missing.
+   * {@code SPIN_OFF} is the parent sale of a spin-off, whose child purchases the run keeps beside it;
+   * {@code SPIN_OFF_CHILD} is a child purchase whose parent sale is missing.
    */
   private enum EventType {
     BUY, SELL, DIVIDEND, MOVE, SWAP, SPIN_OFF, SPIN_OFF_CHILD
   }
 
   /**
-   * What happens at a point of time. A move and an ISIN change carry their purchase as partner, a spin-off its child
-   * purchase.
+   * What happens at a point of time. A move and an ISIN change carry their purchase as partner; a spin-off carries its
+   * first child purchase, all its child purchases are kept by the run.
    */
   private record Event(EventType type, Transaction tx, Transaction partner) {
+  }
+
+  /** The legs of one spin-off in one securities account: parent sale, repurchase and one purchase per target. */
+  private static final class SpinOffGroupLegs {
+    Transaction sale;
+    Transaction repurchase;
+    final List<Transaction> children = new ArrayList<>();
+
+    void add(Transaction t) {
+      switch (t.getSecurityActionRole()) {
+      case SPIN_OFF_SALE -> sale = t;
+      case SPIN_OFF_REPURCHASE -> repurchase = t;
+      case SPIN_OFF_CHILD -> children.add(t);
+      }
+    }
   }
 
   /** Category, form line and detail kind of an income, chosen by the classification of the security. */
@@ -253,6 +268,8 @@ public class GermanTaxLotEngine {
     final List<Event> pending = new ArrayList<>();
     /** Parent sales of spin-offs whose repurchase is missing. */
     final Set<Transaction> spinOffsWithoutRepurchase = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+    /** The child purchases of the parent sale of each spin-off, in booking order. */
+    final Map<Transaction, List<Transaction>> spinOffChildren = new IdentityHashMap<>();
     int nextYearEnd = FIRST_PREPAYMENT_YEAR;
 
     Run(int taxYear) {
@@ -334,10 +351,10 @@ public class GermanTaxLotEngine {
           pairEvents.put(t, pair);
         }
       }
-      final Map<String, Transaction[]> spinOffLegs = new HashMap<>();
+      final Map<String, SpinOffGroupLegs> spinOffLegs = new HashMap<>();
       for (Transaction t : sorted) {
         if (t.getSecurityActionRole() != null) {
-          spinOffLegs.computeIfAbsent(spinOffKey(t), _ -> new Transaction[3])[t.getSecurityActionRole().ordinal()] = t;
+          spinOffLegs.computeIfAbsent(spinOffKey(t), _ -> new SpinOffGroupLegs()).add(t);
         }
       }
       final List<Event> events = new ArrayList<>();
@@ -370,20 +387,18 @@ public class GermanTaxLotEngine {
      * own; a missing repurchase marks the event incomplete. A child purchase without its parent sale stands alone.
      *
      * @param t      a leg
-     * @param legs   sale, repurchase and child purchase of the same application and account, any of them null
+     * @param legs   sale, repurchase and child purchases of the same application and account
      * @param events the events to extend
      */
-    private void spinOffEvent(Transaction t, Transaction[] legs, List<Event> events) {
-      final Transaction sale = legs[SecurityActionRole.SPIN_OFF_SALE.ordinal()];
-      final Transaction repurchase = legs[SecurityActionRole.SPIN_OFF_REPURCHASE.ordinal()];
-      final Transaction child = legs[SecurityActionRole.SPIN_OFF_CHILD.ordinal()];
-      if (t == sale) {
-        events.add(new Event(EventType.SPIN_OFF, sale, child));
-        if (repurchase == null) {
-          spinOffsWithoutRepurchase.add(sale);
+    private void spinOffEvent(Transaction t, SpinOffGroupLegs legs, List<Event> events) {
+      if (t == legs.sale) {
+        events.add(new Event(EventType.SPIN_OFF, legs.sale, legs.children.isEmpty() ? null : legs.children.getFirst()));
+        spinOffChildren.put(legs.sale, legs.children);
+        if (legs.repurchase == null) {
+          spinOffsWithoutRepurchase.add(legs.sale);
         }
-      } else if (t == child && sale == null) {
-        events.add(new Event(EventType.SPIN_OFF_CHILD, child, null));
+      } else if (legs.sale == null && legs.children.contains(t)) {
+        events.add(new Event(EventType.SPIN_OFF_CHILD, t, null));
       }
     }
 
@@ -523,100 +538,163 @@ public class GermanTaxLotEngine {
     // ------------------------------------------------------------------------------------------ spin-off
 
     /**
-     * A spin-off in one security account, by the tax treatment recorded on its action. A cost split and an
-     * undetermined treatment divide the euro cost of every parent lot by the allocation and give the child lots the
-     * parent's purchase times (§ 20 Abs. 4a Satz 7 EStG); an undetermined treatment leaves all these lots incomplete.
-     * A taxable distribution leaves the parent lots alone and books the market value of the new shares as income.
+     * A spin-off in one security account, processed for all its targets by the tax treatment recorded on each
+     * allotment. First all targets with a cost split or an undetermined treatment divide the euro cost of the parent
+     * lots together and give their lots the parent's purchase times (§ 20 Abs. 4a Satz 7 EStG); an undetermined
+     * treatment leaves these lots incomplete. Then every target taxed as a distribution books the market value of its
+     * new shares as income, and every target with a zero cost basis gets one lot of euro cost 0. A target whose child
+     * booking is missing, or a missing repurchase, marks the group incomplete.
      */
     private void spinOff(Event event) {
       final Transaction sale = event.tx();
-      final Transaction child = event.partner();
-      if (child == null) {
+      final List<Transaction> children = spinOffChildren.getOrDefault(sale, List.of());
+      if (children.isEmpty()) {
         registerInTaxYear(warn(GermanTaxKeys.WARN_SPIN_OFF_INCOMPLETE, sale, null));
         return;
       }
-      final GermanTaxSpinOff info = spinOffs.get(sale.getIdSecurityActionApp());
-      if (info == null || info.allocation() == null) {
-        spinOffChildAlone(child);
+      final GermanTaxSpinOffGroup group = spinOffs.get(sale.getIdSecurityActionApp());
+      if (group == null) {
+        children.forEach(this::spinOffChildAlone);
         return;
       }
       final Classification parentCl = classification(sale.getSecurity());
-      final Classification childCl = classification(child.getSecurity());
-      if (parentCl.kind() == Kind.UNCLASSIFIED && childCl.kind() == Kind.UNCLASSIFIED) {
-        return;
+      final boolean groupIncomplete = spinOffsWithoutRepurchase.contains(sale) || group.targets().keySet().stream()
+          .anyMatch(id -> children.stream().noneMatch(c -> id.equals(c.getSecurity().getIdSecuritycurrency())));
+      final List<Transaction> split = new ArrayList<>();
+      for (Transaction child : children) {
+        final GermanTaxSpinOff info = group.targets().get(child.getSecurity().getIdSecuritycurrency());
+        if (info == null) {
+          spinOffChildAlone(child);
+          continue;
+        }
+        if (info.treatment() != SpinOffTaxTreatmentDe.TAXABLE_DISTRIBUTION && nz(child.getTaxCost()) != 0) {
+          registerInTaxYear(warn(GermanTaxKeys.WARN_SPIN_OFF_TAX_NOT_DISTRIBUTION, child, null));
+        }
+        if (info.treatment().splitsCost()) {
+          split.add(child);
+        }
       }
-      if (info.treatment() == SpinOffTaxTreatmentDe.TAXABLE_DISTRIBUTION) {
-        spinOffDistribution(child, parentCl, childCl);
-      } else {
-        spinOffCostSplit(sale, child, info, parentCl, childCl);
+      if (!split.isEmpty()) {
+        spinOffCostSplit(sale, split, group, parentCl, groupIncomplete);
+      }
+      for (Transaction child : children) {
+        final GermanTaxSpinOff info = group.targets().get(child.getSecurity().getIdSecuritycurrency());
+        final Classification childCl = classification(child.getSecurity());
+        if (info == null || parentCl.kind() == Kind.UNCLASSIFIED && childCl.kind() == Kind.UNCLASSIFIED) {
+          continue;
+        }
+        if (info.treatment() == SpinOffTaxTreatmentDe.TAXABLE_DISTRIBUTION) {
+          spinOffDistribution(child, parentCl, childCl);
+        } else if (info.treatment() == SpinOffTaxTreatmentDe.ZERO_COST_BASIS) {
+          spinOffZeroCost(child, childCl);
+        }
       }
     }
 
     /**
-     * Divides the euro cost and the applied advance lump sums of every parent lot. The allocated share of the parent's
-     * cost is spread over the lots in cents by {@link SpinOffCostDistribution}, so the child lots add up to it exactly
-     * and no parent lot is left with a negative cost. A lot of cost 0 stays 0. Child units the parent lots do not cover
-     * become an incomplete lot.
+     * Divides the euro cost and the applied advance lump sums of every parent lot among all targets that split the
+     * cost. Each target takes {@code A_k = round(q_k * sum costEur)} in cents, with the largest remainders deciding the
+     * last cents; the targets share the capacity of the lots through {@link SpinOffCostDistribution}, so the child lots
+     * add up to their share exactly and no parent lot is left with a negative cost. A lot of cost 0 stays 0. The
+     * advance lump sums move in proportion without rounding. Child units the parent lots do not cover become an
+     * incomplete lot.
      */
-    private void spinOffCostSplit(Transaction sale, Transaction child, GermanTaxSpinOff info,
-        Classification parentCl, Classification childCl) {
-      final List<GermanTaxWarning> marks = new ArrayList<>();
-      if (info.treatment() == SpinOffTaxTreatmentDe.UNDETERMINED) {
-        marks.add(noted(warn(GermanTaxKeys.WARN_SPIN_OFF_UNDETERMINED, child, null)));
-      } else {
-        registerInTaxYear(warn(GermanTaxKeys.WARN_SPIN_OFF, child, fraction(child)));
+    private void spinOffCostSplit(Transaction sale, List<Transaction> children, GermanTaxSpinOffGroup group,
+        Classification parentCl, boolean groupIncomplete) {
+      final List<GermanTaxWarning> groupMarks = new ArrayList<>();
+      if (children.stream().anyMatch(c -> classification(c.getSecurity()).isFund()) || parentCl.isFund()) {
+        groupMarks.add(noted(warn(GermanTaxKeys.WARN_SPIN_OFF_FUND, sale, null)));
       }
-      if (parentCl.isFund() || childCl.isFund()) {
-        marks.add(noted(warn(GermanTaxKeys.WARN_SPIN_OFF_FUND, sale, null)));
+      if (groupIncomplete) {
+        groupMarks.add(noted(warn(GermanTaxKeys.WARN_SPIN_OFF_INCOMPLETE, sale, null)));
       }
-      if (spinOffsWithoutRepurchase.contains(sale)) {
-        marks.add(noted(warn(GermanTaxKeys.WARN_SPIN_OFF_INCOMPLETE, sale, null)));
+      final List<GermanTaxWarning> parentMarks = new ArrayList<>(groupMarks);
+      final List<List<GermanTaxWarning>> childMarks = new ArrayList<>();
+      final double[] allocations = new double[children.size()];
+      final Integer[] ids = new Integer[children.size()];
+      for (int k = 0; k < children.size(); k++) {
+        final Transaction child = children.get(k);
+        final GermanTaxSpinOff info = group.targets().get(child.getSecurity().getIdSecuritycurrency());
+        final List<GermanTaxWarning> marks = new ArrayList<>(groupMarks);
+        if (info.treatment() == SpinOffTaxTreatmentDe.UNDETERMINED) {
+          final GermanTaxWarning undetermined = noted(warn(GermanTaxKeys.WARN_SPIN_OFF_UNDETERMINED, child, null));
+          marks.add(undetermined);
+          parentMarks.add(undetermined);
+        } else {
+          registerInTaxYear(warn(GermanTaxKeys.WARN_SPIN_OFF, child, fraction(child)));
+        }
+        childMarks.add(marks);
+        allocations[k] = info.allocation();
+        ids[k] = child.getSecurity().getIdSecuritycurrency();
       }
-      final double q = info.allocation();
       final List<GermanTaxLot> parentLots = book(sale.getIdSecurityaccount(), sale.getSecurity()).lots;
-      final Book childBook = book(child.getIdSecurityaccount(), child.getSecurity());
       final double parentUnits = unitsOf(sale);
-      final double childUnits = unitsOf(child);
       final double[] lotCosts = parentLots.stream().mapToDouble(lot -> Math.max(lot.costEur, 0.0)).toArray();
-      final double[] childCosts = SpinOffCostDistribution.distribute(
-          money(q * parentLots.stream().mapToDouble(lot -> lot.costEur).sum()), lotCosts, lotCosts, 2);
-      double coveredUnits = 0.0;
+      final double[] shares = SpinOffCostDistribution.targetShares(allocations, ids,
+          parentLots.stream().mapToDouble(lot -> lot.costEur).sum(), 2);
+      final double[][] childCosts = SpinOffCostDistribution.distributeTargets(shares, ids, lotCosts, 2);
+      final double[] coveredUnits = new double[children.size()];
       for (int i = 0; i < parentLots.size(); i++) {
         final GermanTaxLot lot = parentLots.get(i);
-        final double childCost = childCosts[i];
-        final double childPreliminary = lot.preliminaryEur * q;
-        final double units = parentUnits > EPS ? lot.units / parentUnits * childUnits : 0.0;
-        final GermanTaxLot derived = lot.deriveSpinOff(units, childCost, childPreliminary);
-        coveredUnits += units;
-        lot.costEur -= childCost;
-        lot.preliminaryEur -= childPreliminary;
-        for (GermanTaxWarning mark : marks) {
-          lot.markIncomplete(mark);
-          derived.markIncomplete(mark);
+        double movedCost = 0.0;
+        double movedPreliminary = 0.0;
+        for (int k = 0; k < children.size(); k++) {
+          final Transaction child = children.get(k);
+          final double childPreliminary = lot.preliminaryEur * allocations[k];
+          final double units = parentUnits > EPS ? lot.units / parentUnits * unitsOf(child) : 0.0;
+          final GermanTaxLot derived = lot.deriveSpinOff(units, childCosts[k][i], childPreliminary);
+          coveredUnits[k] += units;
+          movedCost += childCosts[k][i];
+          movedPreliminary += childPreliminary;
+          childMarks.get(k).forEach(derived::markIncomplete);
+          book(child.getIdSecurityaccount(), child.getSecurity()).add(derived);
         }
-        childBook.add(derived);
+        lot.costEur -= movedCost;
+        lot.preliminaryEur -= movedPreliminary;
+        parentMarks.forEach(lot::markIncomplete);
       }
-      if (childUnits - coveredUnits > EPS) {
-        final GermanTaxLot unknown = new GermanTaxLot(child.getIdTransaction(), child.getTransactionTime(),
-            childUnits - coveredUnits);
-        unknown.markIncomplete(noted(warn(GermanTaxKeys.WARN_UNCOVERED_TRANSFER, sale, null)));
-        marks.forEach(unknown::markIncomplete);
-        childBook.add(unknown);
+      for (int k = 0; k < children.size(); k++) {
+        final Transaction child = children.get(k);
+        final double childUnits = unitsOf(child);
+        if (childUnits - coveredUnits[k] > EPS) {
+          final GermanTaxLot unknown = new GermanTaxLot(child.getIdTransaction(), child.getTransactionTime(),
+              childUnits - coveredUnits[k]);
+          unknown.markIncomplete(noted(warn(GermanTaxKeys.WARN_UNCOVERED_TRANSFER, sale, null)));
+          childMarks.get(k).forEach(unknown::markIncomplete);
+          book(child.getIdSecurityaccount(), child.getSecurity()).add(unknown);
+        }
       }
     }
 
     /**
-     * A spin-off taxed as a distribution: the parent lots keep their cost, the market value of the new shares at the
-     * rate of the action date is income like a dividend of the parent, and the new shares are one lot of that cost
-     * dated on the action date, so they carry no transition status.
+     * A spin-off target with a zero cost basis: the parent keeps its whole euro cost, the new shares are one lot of
+     * euro cost 0 dated on the action date, and no income arises. Their later sale is fully taxable.
+     */
+    private void spinOffZeroCost(Transaction child, Classification childCl) {
+      registerInTaxYear(warn(GermanTaxKeys.WARN_SPIN_OFF_ZERO_COST, child, fraction(child)));
+      if (childCl.kind() == Kind.UNCLASSIFIED) {
+        return;
+      }
+      final GermanTaxLot lot = new GermanTaxLot(child.getIdTransaction(), child.getTransactionTime(), unitsOf(child));
+      lot.costEur = 0.0;
+      if (childCl.isFund()) {
+        lot.markIncomplete(noted(warn(GermanTaxKeys.WARN_SPIN_OFF_FUND, child, null)));
+      }
+      book(child.getIdSecurityaccount(), child.getSecurity()).add(lot);
+    }
+
+    /**
+     * A spin-off target taxed as a distribution: the parent lots keep their cost, the market value of the new shares at
+     * the rate of the action date is income like a dividend of the parent, with the tax the bank withheld on the child
+     * booking, and the new shares are one lot of that cost dated on the action date, so they carry no transition
+     * status.
      */
     private void spinOffDistribution(Transaction child, Classification parentCl, Classification childCl) {
       registerInTaxYear(warn(GermanTaxKeys.WARN_SPIN_OFF_DISTRIBUTION, child, fraction(child)));
       final RateResult rate = eurRate(child);
       final double value = child.getSeucritiesNetPrice();
       if (childCl.kind() != Kind.UNCLASSIFIED) {
-        final GermanTaxLot lot = new GermanTaxLot(child.getIdTransaction(), child.getTransactionTime(),
-            unitsOf(child));
+        final GermanTaxLot lot = new GermanTaxLot(child.getIdTransaction(), child.getTransactionTime(), unitsOf(child));
         if (rate.rate() == null) {
           lot.markIncomplete(warn(GermanTaxKeys.WARN_MISSING_RATE, child, child.getSecurity().getCurrency()));
         } else {
@@ -637,8 +715,9 @@ public class GermanTaxLotEngine {
         return;
       }
       final IncomeLine incomeLine = incomeLine(parentCl);
-      income(incomeLine.kind(), child, parentCl, rate, value, 0.0, incomeLine.category(), incomeLine.line(),
-          parentCl.fundTaxClass(), portfolios.portfolioOfSecurityaccount(child.getIdSecurityaccount()), null);
+      income(incomeLine.kind(), child, parentCl, rate, value, nz(child.getTaxCost()), incomeLine.category(),
+          incomeLine.line(), parentCl.fundTaxClass(),
+          portfolios.portfolioOfSecurityaccount(child.getIdSecurityaccount()), null);
     }
 
     /** A child purchase without the rest of its spin-off: its units are known, its cost is not. */
@@ -851,8 +930,8 @@ public class GermanTaxLotEngine {
       detail.idPortfolio = idPortfolio;
       final List<GermanTaxWarning> causes = new ArrayList<>();
       if (rate.rate() == null) {
-        causes.add(warn(GermanTaxKeys.WARN_MISSING_RATE, t, currency != null ? currency
-            : t.getSecurity().getCurrency()));
+        causes
+            .add(warn(GermanTaxKeys.WARN_MISSING_RATE, t, currency != null ? currency : t.getSecurity().getCurrency()));
         postIncomplete(target, category, line, fundTaxClass, causes);
         if (tax > 0) {
           postTaxIncomplete(target, causes);
@@ -868,8 +947,7 @@ public class GermanTaxLotEngine {
           final double ceiling = Math.min(taxEur, Math.max(grossEur * (1 - exemption), 0.0) * FOREIGN_TAX_CEILING);
           post(target, GermanTaxKeys.CATEGORY_FOREIGN_TAX, GermanTaxKeys.LINE_TAX_RECORDED, null, taxEur);
           post(target, GermanTaxKeys.CATEGORY_FOREIGN_TAX, GermanTaxKeys.LINE_TAX_CEILING, null, ceiling);
-          post(target, GermanTaxKeys.CATEGORY_FOREIGN_TAX, GermanTaxKeys.LINE_TAX_NOT_CREDITED, null,
-              taxEur - ceiling);
+          post(target, GermanTaxKeys.CATEGORY_FOREIGN_TAX, GermanTaxKeys.LINE_TAX_NOT_CREDITED, null, taxEur - ceiling);
           detail.foreignTaxEur = money(taxEur);
           detail.taxCeilingEur = money(ceiling);
         }
@@ -898,8 +976,8 @@ public class GermanTaxLotEngine {
       detail.block = blockOf(target, GermanTaxKeys.CATEGORY_OTHER_INCOME);
       detail.category = target == Target.FORM ? null : GermanTaxKeys.CATEGORY_OTHER_INCOME;
       if (rate.rate() == null) {
-        final List<GermanTaxWarning> causes = List.of(
-            warn(GermanTaxKeys.WARN_MISSING_RATE, t, t.getSecurity().getCurrency()));
+        final List<GermanTaxWarning> causes = List
+            .of(warn(GermanTaxKeys.WARN_MISSING_RATE, t, t.getSecurity().getCurrency()));
         postIncomplete(target, GermanTaxKeys.CATEGORY_OTHER_INCOME, line, null, causes);
         detail.complete = false;
       } else {
@@ -915,9 +993,9 @@ public class GermanTaxLotEngine {
       final Double rate = market.rateToEur(currency, t.getTransactionDate());
       final Double amount = t.getCashaccountAmount() == null || rate == null ? null
           : money(t.getCashaccountAmount() * rate);
-      unclassified.add(new GermanTaxUnclassified("MARGIN_CLOSE", GermanTaxKeys.REASON_MARGIN_INSTRUMENT,
-          t.getIdTransaction(), t.getSecurity().getIdSecuritycurrency(), t.getSecurity().getName(),
-          t.getTransactionDate(), amount));
+      unclassified
+          .add(new GermanTaxUnclassified("MARGIN_CLOSE", GermanTaxKeys.REASON_MARGIN_INSTRUMENT, t.getIdTransaction(),
+              t.getSecurity().getIdSecuritycurrency(), t.getSecurity().getName(), t.getTransactionDate(), amount));
     }
 
     // ------------------------------------------------------------------------------------------ prepayment
@@ -1029,8 +1107,8 @@ public class GermanTaxLotEngine {
     }
 
     private Prepayment problem(String code, Security fund, int year, String detail) {
-      return new Prepayment(0.0, new GermanTaxWarning(code, year, null, fund.getIdSecuritycurrency(), fund.getName(),
-          detail));
+      return new Prepayment(0.0,
+          new GermanTaxWarning(code, year, null, fund.getIdSecuritycurrency(), fund.getName(), detail));
     }
 
     // ------------------------------------------------------------------------------------------ helpers

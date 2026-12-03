@@ -9,10 +9,10 @@ import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AccountStatusUserDetailsChecker;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.web.webauthn.api.CredentialRecord;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.security.web.webauthn.api.CredentialRecord;
 
 import grafiosch.BaseConstants;
 import grafiosch.config.LimitKeyBaseConfig;
@@ -56,11 +56,11 @@ public class CredentialChangeService {
   private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
   public CredentialChangeService(UserJpaRepository users, UserPasswordResetJpaRepository resets,
-      UserAccessTokenJpaRepository tokens, OAuthAuthorizationJpaRepository authorizations,
-      UserTotpJpaRepository totps, UserRecoveryCodeJpaRepository recoveryCodes, UserPasskeyJpaRepository passkeys,
-      DailyLimitService dailyLimits, EntityLimitService entityLimits, GlobalparametersJpaRepository parameters,
-      SecurityNoticeService notices, EntityManager entityManager,
-      @Value("${g.demo.account.pattern.de}") String demoDE, @Value("${g.demo.account.pattern.en}") String demoEN) {
+      UserAccessTokenJpaRepository tokens, OAuthAuthorizationJpaRepository authorizations, UserTotpJpaRepository totps,
+      UserRecoveryCodeJpaRepository recoveryCodes, UserPasskeyJpaRepository passkeys, DailyLimitService dailyLimits,
+      EntityLimitService entityLimits, GlobalparametersJpaRepository parameters, SecurityNoticeService notices,
+      EntityManager entityManager, @Value("${g.demo.account.pattern.de}") String demoDE,
+      @Value("${g.demo.account.pattern.en}") String demoEN) {
     this.users = users;
     this.resets = resets;
     this.tokens = tokens;
@@ -246,8 +246,8 @@ public class CredentialChangeService {
   }
 
   /**
-   * Spends a recovery code and tells the user how many are left. The authentication version stays: spending a factor
-   * is no change to the set of credentials.
+   * Spends a recovery code and tells the user how many are left. The authentication version stays: spending a factor is
+   * no change to the set of credentials.
    *
    * @param user     the user signing in or confirming an action
    * @param codeHash SHA-256 hash of the normalized code

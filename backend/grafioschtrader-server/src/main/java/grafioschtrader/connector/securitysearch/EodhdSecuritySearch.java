@@ -38,10 +38,10 @@ import tools.jackson.databind.JsonNode;
  * <p>
  * The answer holds one entry per listing with ticker ({@code Code}), exchange code ({@code Exchange}, e.g.
  * {@code XETRA}, {@code F}, {@code US}), name, type, currency and ISIN, so ISIN and currency count as delivered. The
- * {@code eodhd} rows of {@code mic_provider_map} place the exchange code on a GT stock exchange: the queried MIC when its
- * row carries the code, otherwise the one MIC of the code. The collective code {@code US} covers every US exchange and
- * is placed only on a queried US MIC. Master data is the search hit itself; the EODHD symbol {@code ticker.code} is the
- * URL extension of the EODHD connector.
+ * {@code eodhd} rows of {@code mic_provider_map} place the exchange code on a GT stock exchange: the queried MIC when
+ * its row carries the code, otherwise the one MIC of the code. The collective code {@code US} covers every US exchange
+ * and is placed only on a queried US MIC. Master data is the search hit itself; the EODHD symbol {@code ticker.code} is
+ * the URL extension of the EODHD connector.
  * </p>
  */
 @Component
@@ -65,8 +65,9 @@ public class EodhdSecuritySearch extends BaseSecuritySearchProvider {
   @Autowired
   public EodhdSecuritySearch(MicProviderMapRepository micProviderMapRepository,
       ConnectorApiKeyJpaRepository connectorApiKeyJpaRepository) {
-    this(micProviderMapRepository, () -> connectorApiKeyJpaRepository.findById(CONNECTOR_SHORT_ID)
-        .map(ConnectorApiKey::getApiKey).orElse(null), DEFAULT_BASE_URL, DEFAULT_REQUEST_TIMEOUT);
+    this(micProviderMapRepository,
+        () -> connectorApiKeyJpaRepository.findById(CONNECTOR_SHORT_ID).map(ConnectorApiKey::getApiKey).orElse(null),
+        DEFAULT_BASE_URL, DEFAULT_REQUEST_TIMEOUT);
   }
 
   /**
@@ -103,13 +104,13 @@ public class EodhdSecuritySearch extends BaseSecuritySearchProvider {
   }
 
   /**
-   * Asks the search API; when it knows nothing, the list of the EODHD indices, which the search API does not cover:
-   * OMX Helsinki 25 is neither found by its ISIN nor by its code, but {@code OMXH25.INDX} delivers prices.
+   * Asks the search API; when it knows nothing, the list of the EODHD indices, which the search API does not cover: OMX
+   * Helsinki 25 is neither found by its ISIN nor by its code, but {@code OMXH25.INDX} delivers prices.
    */
   @Override
   protected List<SecuritySearchCandidateDto> fetchCandidates(SecuritySearchQuery query) throws Exception {
-    String url = baseUrl + "search/" + URLEncoder.encode(query.isin(), StandardCharsets.UTF_8) + "?limit="
-        + MAX_RESULTS + "&fmt=json&api_token=" + URLEncoder.encode(apiKey.get(), StandardCharsets.UTF_8);
+    String url = baseUrl + "search/" + URLEncoder.encode(query.isin(), StandardCharsets.UTF_8) + "?limit=" + MAX_RESULTS
+        + "&fmt=json&api_token=" + URLEncoder.encode(apiKey.get(), StandardCharsets.UTF_8);
     List<SecuritySearchCandidateDto> candidates = parse(sendExpectOk(HttpRequest.newBuilder(URI.create(url)).GET()),
         query.mic(), getExchangeMapping());
     return candidates.isEmpty() ? findIndex(getIndexList(), query, getExchangeMapping()) : candidates;
@@ -119,9 +120,9 @@ public class EodhdSecuritySearch extends BaseSecuritySearchProvider {
    * Finds an index in the EODHD index list: by ISIN, which only some entries carry (DAX, S&P 500, SMI), otherwise by
    * the code in the query's ticker, e.g. {@code OMXH25} found by Nasdaq Nordic. The index lands on the queried MIC.
    *
-   * @param indexList  the answer of {@code exchange-symbol-list/INDX}
-   * @param query      the query; its ISIN and ticker are compared
-   * @param mapping    the EODHD exchange codes
+   * @param indexList the answer of {@code exchange-symbol-list/INDX}
+   * @param query     the query; its ISIN and ticker are compared
+   * @param mapping   the EODHD exchange codes
    * @return the matching index, or nothing
    */
   static List<SecuritySearchCandidateDto> findIndex(String indexList, SecuritySearchQuery query,
@@ -192,8 +193,8 @@ public class EodhdSecuritySearch extends BaseSecuritySearchProvider {
       String isin = text(entry, "ISIN");
       String currency = text(entry, "Currency");
       String mic = mapping.deriveMic(queriedMic, exchange);
-      candidates.add(new SecuritySearchCandidateDto(PROVIDER_ID, code + "." + exchange, code + "." + exchange,
-          exchange, isin, isin == null ? IdentityEvidence.UNKNOWN : IdentityEvidence.RETURNED, currency,
+      candidates.add(new SecuritySearchCandidateDto(PROVIDER_ID, code + "." + exchange, code + "." + exchange, exchange,
+          isin, isin == null ? IdentityEvidence.UNKNOWN : IdentityEvidence.RETURNED, currency,
           currency == null ? IdentityEvidence.UNKNOWN : IdentityEvidence.RETURNED, mic,
           mic == null ? IdentityEvidence.UNKNOWN : IdentityEvidence.RETURNED, text(entry, "Name"),
           text(entry, "Type")));
@@ -238,7 +239,9 @@ public class EodhdSecuritySearch extends BaseSecuritySearchProvider {
 
   /** The {@code eodhd} rows of {@code mic_provider_map}: exchange code by MIC and MICs by exchange code. */
   static class ExchangeMapping {
-    /** EODHD keeps every index under this collective code, e.g. {@code OMXH25.INDX}; an index is bound to no exchange. */
+    /**
+     * EODHD keeps every index under this collective code, e.g. {@code OMXH25.INDX}; an index is bound to no exchange.
+     */
     static final String CODE_INDEX = "INDX";
     private final Map<String, String> codeByMic = new HashMap<>();
     private final Map<String, Set<String>> micsByCode = new HashMap<>();

@@ -29,8 +29,8 @@ public interface ImportTransactionHeadJpaRepositoryCustom extends BaseRepository
 
   /**
    * Deletes all transactions created from the positions of an import head, newest first, so that the whole import can
-   * be carried out again. The import positions are kept and become importable again, including the pairing of
-   * connected cash-account transfers.
+   * be carried out again. The import positions are kept and become importable again, including the pairing of connected
+   * cash-account transfers.
    *
    * <p>
    * The rollback is all or nothing and is refused when another transaction of the tenant is dated on or after the day

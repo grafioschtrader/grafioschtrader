@@ -8,7 +8,7 @@
   <groupId>grafioschtrader</groupId>
   <artifactId>grafioschtrader</artifactId>
   <packaging>pom</packaging>
-  <version>0.40.4</version>
+  <version>0.40.5</version>
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
@@ -48,12 +48,12 @@
       <dependency>
         <groupId>com.bucket4j</groupId>
         <artifactId>bucket4j_jdk17-core</artifactId>
-        <version>8.20.0</version>
+        <version>8.23.0</version>
       </dependency>
       <dependency>
         <groupId>com.ezylang</groupId>
         <artifactId>EvalEx</artifactId>
-        <version>3.7.0</version>
+        <version>3.8.0</version>
       </dependency>
       <dependency>
         <groupId>org.apache.pdfbox</groupId>

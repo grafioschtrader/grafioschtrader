@@ -2,7 +2,10 @@ package grafioschtrader.rest;
 
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,11 +27,15 @@ import grafiosch.dto.ValueKeyHtmlSelectOptions;
 import grafiosch.entities.User;
 import grafioschtrader.dto.SecurityActionTreeData;
 import grafioschtrader.dto.SpinOffAllocationProposalDto;
-import grafioschtrader.dto.SpinOffDecisionDto;
+import grafioschtrader.dto.SpinOffAllocationRequestDto;
+import grafioschtrader.dto.SpinOffApplyRequestDto;
 import grafioschtrader.dto.SpinOffPreviewDto;
 import grafioschtrader.dto.SpinOffProviderSplitsDto;
+import grafioschtrader.dto.SpinOffWithholdingDto;
+import grafioschtrader.dto.SpinOffWithholdingRowDto;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
+import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.SecurityTransfer;
 import grafioschtrader.instrument.SpinOffHistoryBasisService;
@@ -71,7 +78,8 @@ public class SecurityActionResource {
   }
 
   /**
-   * Creates a system action. Instrument lookup can take several seconds, so it runs before the save transaction.
+   * Creates a system action. Instrument lookup can take several seconds, so it runs before the save transaction. The
+   * targets of a spin-off are first checked for duplicates and for the parent, so that no lookup runs needlessly.
    */
   @Operation(summary = "Admin creates an ISIN change or spin-off")
   @PreAuthorize("hasRole('ADMIN')")
@@ -79,18 +87,33 @@ public class SecurityActionResource {
   public ResponseEntity<SecurityAction> createSecurityAction(@RequestBody SecurityAction securityAction)
       throws Exception {
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
-    Optional<Security> proposal;
     if (securityAction.getActionType() == SecurityActionType.SPIN_OFF) {
-      Security child = securityAction.getSecurityNew();
-      Security parent = securityAction.getSecurityOld();
-      proposal = child != null && child.getIdSecuritycurrency() != null ? Optional.empty()
-          : Optional.of(spinOffActionService.previewChild(parent == null ? null : parent.getIdSecuritycurrency(),
-              securityAction.getIsinNew(), child == null ? null : child.getCurrency(), securityAction.getActionDate(),
-              user.createAndGetJavaLocale()));
-    } else {
-      proposal = successorSecurityProposer.propose(securityAction, user.createAndGetJavaLocale());
+      spinOffActionService.requireDistinctTargets(securityAction);
+      return ResponseEntity.ok(spinOffActionService.record(securityAction,
+          lookUpTargets(securityAction, user.createAndGetJavaLocale()), user));
     }
+    Optional<Security> proposal = successorSecurityProposer.propose(securityAction, user.createAndGetJavaLocale());
     return ResponseEntity.ok(securityActionService.createSecurityAction(securityAction, proposal));
+  }
+
+  /**
+   * Looks up every target of a spin-off that has no saved instrument yet, by its ISIN and trading currency.
+   *
+   * @return the proposed instrument of each such allotment, keyed by the index of the allotment
+   */
+  private Map<Integer, Security> lookUpTargets(SecurityAction action, Locale locale) {
+    Security parent = action.getSecurityOld();
+    Map<Integer, Security> proposals = new HashMap<>();
+    List<SecurityActionAllotment> allotments = action.getAllotments();
+    for (int i = 0; i < allotments.size(); i++) {
+      SecurityActionAllotment allotment = allotments.get(i);
+      Security child = allotment.getSecurityNew();
+      if (child == null || child.getIdSecuritycurrency() == null) {
+        proposals.put(i, spinOffActionService.previewChild(parent == null ? null : parent.getIdSecuritycurrency(),
+            allotment.getIsinNew(), child == null ? null : child.getCurrency(), action.getActionDate(), locale));
+      }
+    }
+    return proposals;
   }
 
   @Operation(summary = "Returns the system security action types")
@@ -120,14 +143,11 @@ public class SecurityActionResource {
     return spinOffActionService.previewChild(idSecurityOld, isin, currency, actionDate, user.createAndGetJavaLocale());
   }
 
-  @Operation(summary = "Admin proposes a spin-off allocation from historical prices")
+  @Operation(summary = "Admin proposes the allocation of every spin-off target from historical prices")
   @PreAuthorize("hasRole('ADMIN')")
-  @GetMapping("/spinoff/allocation")
-  public SpinOffAllocationProposalDto proposeSpinOffAllocation(@RequestParam Integer idSecurityOld,
-      @RequestParam Integer idSecurityNew,
-      @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate actionDate,
-      @RequestParam Integer fromFactor, @RequestParam Integer toFactor) {
-    return spinOffActionService.proposeAllocation(idSecurityOld, idSecurityNew, actionDate, fromFactor, toFactor);
+  @PostMapping("/spinoff/allocation")
+  public SpinOffAllocationProposalDto proposeSpinOffAllocation(@RequestBody SpinOffAllocationRequestDto request) {
+    return spinOffActionService.proposeAllocation(request);
   }
 
   @Operation(summary = "Admin reads the provider splits and the history basis of a spin-off parent around a date")
@@ -150,11 +170,17 @@ public class SecurityActionResource {
         new ValueKeyHtmlSelectOptions(SpinOffHistoryBasis.ADJUSTED.name(), SpinOffHistoryBasis.ADJUSTED.name()));
   }
 
-  @Operation(summary = "Admin corrects the recorded spin-off allocation and tax treatment")
+  /**
+   * Corrects a spin-off. Without an active application targets may be added; a new target without a saved instrument is
+   * looked up before the correction transaction, like on recording.
+   */
+  @Operation(summary = "Admin corrects the targets, allocations and tax treatments of a spin-off")
   @PreAuthorize("hasRole('ADMIN')")
   @PutMapping("/{id}")
-  public SecurityAction correctSpinOff(@PathVariable Integer id, @RequestBody SecurityAction action) {
-    return spinOffActionService.correct(id, action);
+  public SecurityAction correctSpinOff(@PathVariable Integer id, @RequestBody SecurityAction action) throws Exception {
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    spinOffActionService.requireDistinctTargets(action);
+    return spinOffActionService.correct(id, action, lookUpTargets(action, user.createAndGetJavaLocale()));
   }
 
   private List<ValueKeyHtmlSelectOptions> enumOptions(Enum<?>[] values) {
@@ -180,11 +206,33 @@ public class SecurityActionResource {
     return securityActionService.previewSpinOff(id, user.getIdTenant());
   }
 
+  /**
+   * Applies a security action. An ISIN change needs no body; a spin-off needs the plan version of the confirmed preview
+   * and one decision per securities account.
+   */
   @Operation(summary = "User applies a security action to their holdings")
   @PostMapping("/{id}/apply")
   public ResponseEntity<SecurityActionApplication> applySecurityAction(@PathVariable Integer id,
-      @RequestBody(required = false) List<SpinOffDecisionDto> decisions) {
-    return ResponseEntity.ok(securityActionService.applySecurityAction(id, decisions));
+      @RequestBody(required = false) SpinOffApplyRequestDto request) {
+    return ResponseEntity.ok(securityActionService.applySecurityAction(id, request));
+  }
+
+  @Operation(summary = "Returns the child bookings of the tenant's applied spin-off with their withheld tax")
+  @GetMapping("/{id}/spinoff/withholding")
+  public List<SpinOffWithholdingRowDto> getSpinOffWithholding(@PathVariable Integer id) {
+    return securityActionService.getSpinOffWithholding(id);
+  }
+
+  /**
+   * Corrects the tax a bank withheld on child bookings of the tenant's active application of a spin-off, for example
+   * after a refund. A positive amount requires the target to be taxed as a distribution.
+   */
+  @Operation(summary = "User corrects the withheld tax of child bookings of an applied spin-off")
+  @PutMapping("/{id}/spinoff/withholding")
+  public ResponseEntity<Void> correctSpinOffWithholding(@PathVariable Integer id,
+      @RequestBody List<SpinOffWithholdingDto> withholdings) {
+    securityActionService.correctSpinOffWithholding(id, withholdings);
+    return ResponseEntity.noContent().build();
   }
 
   public ResponseEntity<SecurityActionApplication> applySecurityAction(Integer id) {

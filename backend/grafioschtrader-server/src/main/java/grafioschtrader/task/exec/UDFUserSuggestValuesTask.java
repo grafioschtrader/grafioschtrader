@@ -16,9 +16,9 @@ import grafioschtrader.types.TaskTypeExtended;
 import grafioschtrader.udffill.ai.ValueSuggestService;
 
 /**
- * Lets a language model propose values of one user-defined security field with the fill source LLM. The task is paid.
- * A run has one payer and asks only for the securities of the tenant scope of this payer, with the language models of
- * the home tenant of this payer:
+ * Lets a language model propose values of one user-defined security field with the fill source LLM. The task is paid. A
+ * run has one payer and asks only for the securities of the tenant scope of this payer, with the language models of the
+ * home tenant of this payer:
  * <ul>
  * <li>With a field as entity the payer is the owner of the field.</li>
  * <li>With an adoption ({@code UDFMetadataSubscription}) as entity the payer is the user who adopted the shared

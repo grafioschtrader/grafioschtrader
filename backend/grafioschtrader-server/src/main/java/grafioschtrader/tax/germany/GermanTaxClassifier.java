@@ -7,8 +7,8 @@ import grafioschtrader.types.FundTaxClass;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 
 /**
- * Decides how the German tax help treats an instrument. It reads the special instrument first, so that a bond ETF
- * stays a fund and is no other capital claim. An instrument that no rule covers is unclassified: the report lists its
+ * Decides how the German tax help treats an instrument. It reads the special instrument first, so that a bond ETF stays
+ * a fund and is no other capital claim. An instrument that no rule covers is unclassified: the report lists its
  * bookings but puts them in no sum.
  */
 public final class GermanTaxClassifier {
@@ -28,9 +28,9 @@ public final class GermanTaxClassifier {
   /**
    * The result of the classification.
    *
-   * @param kind          the kind
-   * @param fundTaxClass  the fund class of a fund, otherwise null
-   * @param reason        for an unclassified instrument the REASON_ name of {@link GermanTaxKeys}, otherwise null
+   * @param kind         the kind
+   * @param fundTaxClass the fund class of a fund, otherwise null
+   * @param reason       for an unclassified instrument the REASON_ name of {@link GermanTaxKeys}, otherwise null
    */
   public record Classification(Kind kind, FundTaxClass fundTaxClass, String reason) {
     public boolean isFund() {
@@ -52,8 +52,7 @@ public final class GermanTaxClassifier {
     final AssetclassType category = security.getAssetClass().getCategoryType();
     switch (instrument) {
     case ETF, MUTUAL_FUND, PENSION_FUNDS:
-      return security.getFundTaxClass() == null
-          ? unclassified(GermanTaxKeys.REASON_FUND_WITHOUT_CLASS)
+      return security.getFundTaxClass() == null ? unclassified(GermanTaxKeys.REASON_FUND_WITHOUT_CLASS)
           : new Classification(Kind.FUND, security.getFundTaxClass(), null);
     case DIRECT_INVESTMENT:
       return classifyDirectInvestment(category);

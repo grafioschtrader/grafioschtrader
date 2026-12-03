@@ -62,10 +62,9 @@ class SpinOffUnitsTest {
     var delivery = trade(TransactionType.ACCUMULATE, 25, EX_DATE.plusDays(1), 1);
     var unrelated = trade(TransactionType.ACCUMULATE, 10, EX_DATE.plusDays(1), 2);
 
-    assertThat(SpinOffApplyService.manuallyRecorded(List.of(), List.of(delivery), 100, 25, List.of(), List.of(),
-        EX_DATE)).isTrue();
-    assertThat(SpinOffApplyService.manuallyRecorded(List.of(), List.of(unrelated), 100, 25, List.of(), List.of(),
-        EX_DATE)).isFalse();
+    assertThat(SpinOffApplyService.manuallyRecordedTarget(List.of(delivery), 25, List.of(), EX_DATE)).isTrue();
+    assertThat(SpinOffApplyService.manuallyRecordedTarget(List.of(unrelated), 25, List.of(), EX_DATE)).isFalse();
+    assertThat(SpinOffApplyService.manuallyRecordedParent(List.of(), 100, List.of(), EX_DATE)).isFalse();
   }
 
   private static Transaction trade(TransactionType type, double units, LocalDate date, int id) {

@@ -8,9 +8,9 @@ import java.util.regex.Pattern;
 
 /**
  * Classifies an entered second factor and creates recovery codes. Input is normalized first - trimmed, spaces and
- * hyphens removed, upper case. Exactly six digits are an authenticator-app code and stay text, so leading zeros survive.
- * Exactly ten characters of the Base32 alphabet {@code A-Z2-7} are a recovery code. Anything else is malformed and is
- * neither hashed nor looked up.
+ * hyphens removed, upper case. Exactly six digits are an authenticator-app code and stay text, so leading zeros
+ * survive. Exactly ten characters of the Base32 alphabet {@code A-Z2-7} are a recovery code. Anything else is malformed
+ * and is neither hashed nor looked up.
  *
  * @param kind       what the input is
  * @param normalized the normalized input, null when malformed

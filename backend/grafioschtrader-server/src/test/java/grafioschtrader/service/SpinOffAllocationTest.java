@@ -10,8 +10,13 @@ import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import grafioschtrader.dto.SpinOffAllocationProposalDto;
+import grafioschtrader.dto.SpinOffAllocationProposalDto.TargetProposal;
+import grafioschtrader.dto.SpinOffAllocationRequestDto;
+import grafioschtrader.dto.SpinOffAllocationRequestDto.Target;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Historyquote;
@@ -50,11 +55,11 @@ class SpinOffAllocationTest {
     when(quotes.findByIdSecuritycurrencyAndDateBetweenOrderByDate(2, EX_DATE, END))
         .thenReturn(List.of(new Historyquote(2, EX_DATE, 48)));
 
-    var result = service.proposeAllocation(1, 2, EX_DATE, 4, 1);
+    var result = propose(new Target(2, 4, 1));
 
     assertThat(result.priceDate()).isEqualTo(EX_DATE);
-    assertThat(result.fxChildToParent()).isEqualTo(1);
-    assertThat(result.proposedAllocation()).isCloseTo(0.1578947368, within(1e-10));
+    assertThat(first(result).fxChildToParent()).isEqualTo(1);
+    assertThat(first(result).proposedAllocation()).isCloseTo(0.1578947368, within(1e-10));
   }
 
   @Test
@@ -75,13 +80,13 @@ class SpinOffAllocationTest {
         .thenReturn(List.of(inversePair));
     when(pairs.getHistoricalClosePriceForDate(inversePair, priceDate)).thenReturn(0.80);
 
-    var result = service.proposeAllocation(1, 2, EX_DATE, 4, 1);
+    var result = propose(new Target(2, 4, 1));
 
     assertThat(result.priceDate()).isEqualTo(priceDate);
     assertThat(result.parentClose()).isEqualTo(64);
-    assertThat(result.childClose()).isEqualTo(48);
-    assertThat(result.fxChildToParent()).isEqualTo(1.25);
-    assertThat(result.proposedAllocation()).isCloseTo(0.1898734177, within(1e-10));
+    assertThat(first(result).childClose()).isEqualTo(48);
+    assertThat(first(result).fxChildToParent()).isEqualTo(1.25);
+    assertThat(first(result).proposedAllocation()).isCloseTo(0.1898734177, within(1e-10));
   }
 
   @Test
@@ -90,7 +95,7 @@ class SpinOffAllocationTest {
     when(quotes.findByIdSecuritycurrencyAndDateBetweenOrderByDate(2, EX_DATE, END))
         .thenReturn(List.of(new Historyquote(2, EX_DATE, 48)));
 
-    assertThat(service.proposeAllocation(1, 2, EX_DATE, 4, 1).proposedAllocation()).isNull();
+    assertThat(first(propose(new Target(2, 4, 1))).proposedAllocation()).isNull();
   }
 
   @Test
@@ -105,11 +110,11 @@ class SpinOffAllocationTest {
     when(pairs.findByFromCurrencyAndToCurrencyOrToCurrencyAndFromCurrency("CHF", "USD")).thenReturn(List.of(pair));
     when(pairs.getHistoricalClosePriceForDate(pair, nextDay)).thenReturn(1.25);
 
-    var result = service.proposeAllocation(1, 2, EX_DATE, 4, 1);
+    var result = propose(new Target(2, 4, 1));
 
     assertThat(result.priceDate()).isEqualTo(nextDay);
-    assertThat(result.fxChildToParent()).isEqualTo(1.25);
-    assertThat(result.proposedAllocation()).isCloseTo(15.0 / 79, within(1e-10));
+    assertThat(first(result).fxChildToParent()).isEqualTo(1.25);
+    assertThat(first(result).proposedAllocation()).isCloseTo(15.0 / 79, within(1e-10));
   }
 
   @Test
@@ -117,7 +122,37 @@ class SpinOffAllocationTest {
     when(quotes.findByIdSecuritycurrencyAndDateBetweenOrderByDate(2, EX_DATE, END))
         .thenReturn(List.of(new Historyquote(2, EX_DATE.plusDays(1), 48)));
 
-    assertThat(service.proposeAllocation(1, 2, EX_DATE, 4, 1).proposedAllocation()).isNull();
+    assertThat(first(propose(new Target(2, 4, 1))).proposedAllocation()).isNull();
+  }
+
+  @Test
+  @DisplayName("Two targets share the parent value of one common day: 12 and 20 of 96")
+  void proposesEveryTargetFromTheSameDay() {
+    Security second = equity(3, "USD", "US0231351067");
+    when(securities.findById(3)).thenReturn(Optional.of(second));
+    LocalDate nextDay = EX_DATE.plusDays(1);
+    when(quotes.findByIdSecuritycurrencyAndDateBetweenOrderByDate(1, EX_DATE, END))
+        .thenReturn(List.of(new Historyquote(1, EX_DATE, 64), new Historyquote(3, nextDay, 64)));
+    when(quotes.findByIdSecuritycurrencyAndDateBetweenOrderByDate(2, EX_DATE, END))
+        .thenReturn(List.of(new Historyquote(2, EX_DATE, 48), new Historyquote(4, nextDay, 48)));
+    // The second target trades only from the next day, so the ex-date is no common day of all three
+    when(quotes.findByIdSecuritycurrencyAndDateBetweenOrderByDate(3, EX_DATE, END))
+        .thenReturn(List.of(new Historyquote(5, nextDay, 20)));
+
+    var result = propose(new Target(2, 4, 1), new Target(3, 1, 1));
+
+    assertThat(result.priceDate()).isEqualTo(nextDay);
+    assertThat(result.targets()).extracting(TargetProposal::idSecurityNew).containsExactly(2, 3);
+    assertThat(result.targets().get(0).proposedAllocation()).isCloseTo(12.0 / 96, within(1e-12));
+    assertThat(result.targets().get(1).proposedAllocation()).isCloseTo(20.0 / 96, within(1e-12));
+  }
+
+  private SpinOffAllocationProposalDto propose(Target... targets) {
+    return service.proposeAllocation(new SpinOffAllocationRequestDto(1, EX_DATE, List.of(targets)));
+  }
+
+  private static TargetProposal first(SpinOffAllocationProposalDto proposal) {
+    return proposal.targets().getFirst();
   }
 
   private static Security equity(int id, String currency, String isin) {

@@ -21,7 +21,8 @@ import grafioschtrader.entities.Historyquote;
  *
  * The provider sends a wrong intermediate certificate. On a JDK whose truststore has no imported certificate for it,
  * the test passes only because the server's issuer is downloaded as the application does at startup. Java reads that
- * setting once, so run this class on its own: {@code mvn test -pl grafioschtrader-server -Dtest=FxUbcFeedConnectorTest}.
+ * setting once, so run this class on its own:
+ * {@code mvn test -pl grafioschtrader-server -Dtest=FxUbcFeedConnectorTest}.
  */
 class FxUbcFeedConnectorTest {
 

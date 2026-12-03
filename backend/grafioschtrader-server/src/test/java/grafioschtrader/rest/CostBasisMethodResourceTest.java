@@ -22,21 +22,19 @@ import grafioschtrader.service.CostBasisMethodService;
 import grafioschtrader.types.CostBasisMethod;
 
 /**
- * The cost basis method as a setting: what the tenant and a portfolio accept through REST, and which method the
- * reports then resolve for a security account. It needs the portfolios of {@link PortfolioResourceTest} and leaves
- * tenant and portfolio on average cost, the state the later tests calculate with.
+ * The cost basis method as a setting: what the tenant and a portfolio accept through REST, and which method the reports
+ * then resolve for a security account. It needs the portfolios of {@link PortfolioResourceTest} and leaves tenant and
+ * portfolio on average cost, the state the later tests calculate with.
  */
 @TestMethodOrder(OrderAnnotation.class)
 @TestInstance(Lifecycle.PER_CLASS)
 class CostBasisMethodResourceTest extends BaseIntegrationTest {
 
   private static final String FIELD = "costBasisMethod";
-  private static final ParameterizedTypeReference<Map<String, Object>> JSON_OBJECT =
-      new ParameterizedTypeReference<>() {
-      };
-  private static final ParameterizedTypeReference<List<Map<String, Object>>> JSON_ARRAY =
-      new ParameterizedTypeReference<>() {
-      };
+  private static final ParameterizedTypeReference<Map<String, Object>> JSON_OBJECT = new ParameterizedTypeReference<>() {
+  };
+  private static final ParameterizedTypeReference<List<Map<String, Object>>> JSON_ARRAY = new ParameterizedTypeReference<>() {
+  };
 
   @Autowired
   private CostBasisMethodService costBasisMethodService;

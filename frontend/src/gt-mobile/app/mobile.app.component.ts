@@ -1,6 +1,8 @@
 import { Component, DestroyRef, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { IonApp, IonRouterOutlet, ToastController } from '@ionic/angular';
+import { IonApp } from '@ionic/angular/ion-app';
+import { IonRouterOutlet } from '@ionic/angular/ion-router-outlet';
+import { ToastController } from '@ionic/angular/toast-controller';
 import { TranslateService } from '@ngx-translate/core';
 import { InfoLevelType } from '../../app/lib/message/info.leve.type';
 import { MessageContainer } from '../../app/lib/message/message.container';

@@ -45,10 +45,11 @@ import tools.jackson.databind.JsonNode;
  * </p>
  *
  * <p>
- * Master data: the first listing of {@code fs_tradingcharacteristics_block}. A bond adds the repayment date as maturity,
- * the first listing as first active day, the denomination, the interest frequency of {@code fs_couponinfo_block} and the
- * issuer country of {@code fs_issuerinfo_block}; its name is built from issuer, interest rate and term, since Euronext
- * offers only an abbreviation such as {@code OAT3%25MAY33}. The stock exchange hyperlink is the product page.
+ * Master data: the first listing of {@code fs_tradingcharacteristics_block}. A bond adds the repayment date as
+ * maturity, the first listing as first active day, the denomination, the interest frequency of
+ * {@code fs_couponinfo_block} and the issuer country of {@code fs_issuerinfo_block}; its name is built from issuer,
+ * interest rate and term, since Euronext offers only an abbreviation such as {@code OAT3%25MAY33}. The stock exchange
+ * hyperlink is the product page.
  * </p>
  */
 @Component
@@ -63,8 +64,7 @@ public class EuronextSecuritySearch extends BaseSecuritySearchProvider {
   private static final String DEFAULT_BASE_URL = "https://live.euronext.com/";
   private static final Pattern TABLE_ROW = Pattern
       .compile("<tr[^>]*>\\s*<t[dh][^>]*>(.*?)</t[dh]>\\s*<td[^>]*>(.*?)</td>", Pattern.DOTALL);
-  private static final Pattern PARAGRAPH_ROW = Pattern.compile("<p[^>]*>(.*?)<strong>(.*?)</strong>",
-      Pattern.DOTALL);
+  private static final Pattern PARAGRAPH_ROW = Pattern.compile("<p[^>]*>(.*?)<strong>(.*?)</strong>", Pattern.DOTALL);
   private static final Pattern HTML_TAG = Pattern.compile("<[^>]+>");
   private static final Pattern SYMBOL = Pattern.compile("class='symbol'>([^<]*)<");
   private static final DateTimeFormatter BLOCK_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -213,9 +213,9 @@ public class EuronextSecuritySearch extends BaseSecuritySearchProvider {
     attributes.putAll(remaining);
     String link = DEFAULT_BASE_URL + "en/product/" + productPath(candidate.providerInstrumentType()) + "/"
         + candidate.providerInstrumentId();
-    return new SecurityBaseDataDto(PROVIDER_ID, candidate.providerInstrumentId(), candidate.isin(), null, candidate.mic(),
-        name, candidate.providerSymbol(), issuerCountry, activeFrom, activeTo, frequency, denomination, null, link,
-        listedSince, null, attributes);
+    return new SecurityBaseDataDto(PROVIDER_ID, candidate.providerInstrumentId(), candidate.isin(), null,
+        candidate.mic(), name, candidate.providerSymbol(), issuerCountry, activeFrom, activeTo, frequency, denomination,
+        null, link, listedSince, null, attributes);
   }
 
   /**

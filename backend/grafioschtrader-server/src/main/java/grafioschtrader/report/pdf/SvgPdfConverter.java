@@ -45,8 +45,8 @@ import grafioschtrader.report.pdf.ChartSvgSanitizer.ChartSvg;
  *
  * <p>
  * The fonts come from the class path through a {@code classpath:} scheme of FOP's resource resolver, so no file has to
- * exist on disk and the converter works the same from a test and from the executable jar. FOP's font cache is off:
- * it would write a file into the home directory of the user the server runs as, to save reading two fonts.
+ * exist on disk and the converter works the same from a test and from the executable jar. FOP's font cache is off: it
+ * would write a file into the home directory of the user the server runs as, to save reading two fonts.
  * </p>
  */
 @Component

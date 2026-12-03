@@ -32,10 +32,10 @@ import grafioschtrader.repository.TransactionJpaRepository;
  * <p>
  * The calculation is not reimplemented here. It walks the tenant's transactions through {@link SecurityCalcService},
  * the same accounting the portfolio reports use, and asks the resulting position for the percentage it would show. An
- * alert and the report the user then opens therefore cannot disagree. The percentage is the open return: the
- * unrealized result relative to the remaining cost, without realized gains and income. The remaining cost depends on
- * the cost basis method, so a change of the method can move a percentage threshold. Everything is in the currency of
- * the instrument, which is also the currency of the price the alert compares, so no exchange rate enters into it.
+ * alert and the report the user then opens therefore cannot disagree. The percentage is the open return: the unrealized
+ * result relative to the remaining cost, without realized gains and income. The remaining cost depends on the cost
+ * basis method, so a change of the method can move a percentage threshold. Everything is in the currency of the
+ * instrument, which is also the currency of the price the alert compares, so no exchange rate enters into it.
  * </p>
  */
 @Service

@@ -18,7 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
+import grafiosch.service.EntityLimitService;
 import grafioschtrader.algo.*;
+import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.entities.*;
 import grafioschtrader.instrument.CostBasisMethods;
 import grafioschtrader.rest.GTIntegrationTestContext;
@@ -57,6 +59,8 @@ class SimulationTenantIntegrationTest {
   private grafioschtrader.service.SpinOffApplyService spinOffApply;
   @Autowired
   private grafioschtrader.instrument.SecurityCalcService securityCalcService;
+  @Autowired
+  private EntityLimitService entityLimitService;
   private final LocalDate date = LocalDate.of(2020, 6, 15);
   private Integer tenantId;
   private Integer topId;
@@ -142,8 +146,9 @@ class SimulationTenantIntegrationTest {
     portfolio.setCostBasisMethod(CostBasisMethod.FIFO);
     Securityaccount securityaccount = new Securityaccount("Simulation depot", portfolio);
     securityaccount.setIdTenant(tenantId);
-    securityaccount.setTradingPlatformPlan(em.createQuery("SELECT p FROM TradingPlatformPlan p", TradingPlatformPlan.class)
-        .setMaxResults(1).getSingleResult());
+    securityaccount
+        .setTradingPlatformPlan(em.createQuery("SELECT p FROM TradingPlatformPlan p", TradingPlatformPlan.class)
+            .setMaxResults(1).getSingleResult());
     em.persist(securityaccount);
     em.flush();
     em.clear();
@@ -171,6 +176,85 @@ class SimulationTenantIntegrationTest {
     changed.setSimulationStartDate(date.minusDays(1));
     assertThatThrownBy(() -> tenants.saveOnlyAttributes(changed, simulation, Set.of()))
         .isInstanceOf(grafiosch.exceptions.DataViolationException.class);
+  }
+
+  /**
+   * Changing the opening of an environment that was never replayed rebuilds it under the same ID: the definition read
+   * back for the dialog carries the entered balance, and after the change exactly the new opening deposit exists.
+   */
+  @Test
+  void changedDefinitionRebuildsTheEnvironmentUnderItsId() throws Exception {
+    SimulationTenantCreateDTO dto = request(SimulationInitializationMode.MANUAL_CASH);
+    dto.setCashBalances(Map.of(cashId, 1000.0));
+    Integer idSim = simulations.createSimulationTenant(dto).getId();
+    assertThat(simulations.getSimulationDefinition(idSim).getCashBalances()).containsExactly(Map.entry(cashId, 1000.0));
+
+    dto.setTenantName("Sim changed");
+    dto.setCashBalances(Map.of(cashId, 2500.0));
+    Tenant changed = simulations.updateSimulationTenant(idSim, dto);
+    assertThat(changed.getId()).isEqualTo(idSim);
+    assertThat(changed.getTenantName()).isEqualTo("Sim changed");
+    var opening = source.transactions(idSim, date.plusDays(1));
+    assertThat(opening).singleElement().satisfies(tx -> {
+      assertThat(tx.getTransactionType()).isEqualTo(TransactionType.DEPOSIT);
+      assertThat(tx.getCashaccountAmount()).isEqualTo(2500.0);
+    });
+    assertThat(source.cashaccounts(idSim)).hasSize(1);
+  }
+
+  /** A raised manual balance of a replayed environment is refused, not silently dropped while the name is saved. */
+  @Test
+  void replayedEnvironmentRefusesAChangedBalance() throws Exception {
+    SimulationTenantCreateDTO dto = request(SimulationInitializationMode.MANUAL_CASH);
+    dto.setCashBalances(Map.of(cashId, 2500.0));
+    Tenant simulation = simulations.createSimulationTenant(dto);
+    persistRun(simulation.getId());
+    SimulationTenantCreateDTO raised = simulations.getSimulationDefinition(simulation.getId());
+    raised.setCashBalances(Map.of(cashId, 10000.0));
+    assertThatThrownBy(() -> simulations.updateSimulationTenant(simulation.getId(), raised))
+        .isInstanceOf(DataViolationException.class);
+    assertThat(source.transactions(simulation.getId(), date.plusDays(1))).singleElement()
+        .satisfies(tx -> assertThat(tx.getCashaccountAmount()).isEqualTo(2500.0));
+  }
+
+  private void persistRun(Integer idSimTenant) {
+    AlgoSimulationResult result = new AlgoSimulationResult();
+    result.setIdTenant(idSimTenant);
+    result.setIdAlgoTop(topId);
+    result.setOpeningDate(date);
+    result.setEndDate(date.plusDays(1));
+    result.setStatus(AlgoSimulationRunStatus.RUN_FAILED);
+    result.setStartedAt(date.atStartOfDay());
+    result.setConventions("fixture");
+    em.persist(result);
+    em.flush();
+  }
+
+  /** After a replay the result describes its opening, so only the name of the environment may still change. */
+  @Test
+  void replayedEnvironmentCanOnlyBeRenamed() throws Exception {
+    Tenant simulation = simulations.createSimulationTenant(request(SimulationInitializationMode.COPY_PORTFOLIO));
+    AlgoSimulationResult result = new AlgoSimulationResult();
+    result.setIdTenant(simulation.getId());
+    result.setIdAlgoTop(topId);
+    result.setOpeningDate(date);
+    result.setEndDate(date.plusDays(1));
+    result.setStatus(AlgoSimulationRunStatus.COMPLETED);
+    result.setStartedAt(date.atStartOfDay());
+    result.setConventions("fixture");
+    em.persist(result);
+    em.flush();
+
+    SimulationTenantCreateDTO other = request(SimulationInitializationMode.COPY_PORTFOLIO);
+    other.setSimulationStartDate(date.minusDays(1));
+    assertThatThrownBy(() -> simulations.updateSimulationTenant(simulation.getId(), other))
+        .isInstanceOf(DataViolationException.class);
+
+    SimulationTenantCreateDTO renamed = simulations.getSimulationDefinition(simulation.getId());
+    renamed.setTenantName("Sim renamed");
+    assertThat(simulations.updateSimulationTenant(simulation.getId(), renamed).getTenantName())
+        .isEqualTo("Sim renamed");
+    assertThat(source.transactions(simulation.getId(), date.plusDays(1))).isNotEmpty();
   }
 
   @ParameterizedTest
@@ -333,13 +417,9 @@ class SimulationTenantIntegrationTest {
     Cashaccount cash = em.find(Cashaccount.class, cashId);
     addTrade(account, parent, cash, 100, 50, date.minusDays(40).atTime(10, 0));
     SecurityActionApplication application = spinOffApplication(parent, child, exDate.toLocalDate());
-    Transaction sale = spinOffLeg(account, parent, cash, -100, 76, exDate, application,
-        SecurityActionRole.SPIN_OFF_SALE);
+    spinOffLeg(account, parent, cash, -100, 76, exDate, application, SecurityActionRole.SPIN_OFF_SALE);
     spinOffLeg(account, parent, cash, 100, 64, exDate, application, SecurityActionRole.SPIN_OFF_REPURCHASE);
-    Transaction allotment = spinOffLeg(account, child, cash, 25, 48, exDate, application,
-        SecurityActionRole.SPIN_OFF_CHILD);
-    application.setIdTransactionSell(sale.getId());
-    application.setIdTransactionBuy(allotment.getId());
+    spinOffLeg(account, child, cash, 25, 48, exDate, application, SecurityActionRole.SPIN_OFF_CHILD);
     em.flush();
     em.clear();
     holdings.createSecurityHoldingsEntireByTenant(tenantId);
@@ -355,17 +435,16 @@ class SimulationTenantIntegrationTest {
     assertThat(copiedLegs).allMatch(t -> copiedApplication.equals(t.getIdSecurityActionApp()));
     SecurityActionApplication copy = em.find(SecurityActionApplication.class, copiedApplication);
     assertThat(copy.getIdTenant()).isEqualTo(simulationId);
-    assertThat(copy.getCostAllocation()).isEqualTo(0.20);
     assertThat(copy.getSecurityAction().getIdSecurityAction())
         .isEqualTo(application.getSecurityAction().getIdSecurityAction());
-    assertThat(copiedLegs).extracting(Transaction::getId).contains(copy.getIdTransactionSell(),
-        copy.getIdTransactionBuy());
+    assertThat(copy.getIdTransactionSell()).isNull();
+    assertThat(copy.getIdTransactionBuy()).isNull();
     // 20 % of the parent's cost of 5000 in both tenants
     assertThat(childCost(tenantId, child)).isEqualTo(1000.0, within(1e-9));
     assertThat(childCost(simulationId, child)).isEqualTo(1000.0, within(1e-9));
 
-    assertThatThrownBy(() -> spinOffApply.reverse(application.getSecurityAction().getIdSecurityAction(),
-        simulationId)).isInstanceOf(GeneralNotTranslatedWithArgumentsException.class);
+    assertThatThrownBy(() -> spinOffApply.reverse(application.getSecurityAction().getIdSecurityAction(), simulationId))
+        .isInstanceOf(GeneralNotTranslatedWithArgumentsException.class);
     replay.clearGeneratedTransactionReferences(simulationId);
     replay.deleteSecurityActionApplications(simulationId);
     em.clear();
@@ -382,23 +461,24 @@ class SimulationTenantIntegrationTest {
     SecurityAction action = new SecurityAction();
     action.setActionType(SecurityActionType.SPIN_OFF);
     action.setSecurityOld(parent);
-    action.setSecurityNew(child);
     action.setIsinOld(parent.getIsin());
-    action.setIsinNew(child.getIsin());
     action.setActionDate(actionDate);
-    action.setFromFactor(4);
-    action.setToFactor(1);
-    action.setCostAllocation(0.20);
-    action.setTaxTreatmentDe(SpinOffTaxTreatmentDe.COST_SPLIT);
-    action.setCreatedBy(em.createQuery("SELECT u.idUser FROM User u ORDER BY u.idUser", Integer.class)
-        .setMaxResults(1).getSingleResult());
+    SecurityActionAllotment allotment = new SecurityActionAllotment();
+    allotment.setSecurityNew(child);
+    allotment.setIsinNew(child.getIsin());
+    allotment.setFromFactor(4);
+    allotment.setToFactor(1);
+    allotment.setCostAllocation(0.20);
+    allotment.setTaxTreatmentDe(SpinOffTaxTreatmentDe.COST_SPLIT);
+    action.addAllotment(allotment);
+    action.setCreatedBy(em.createQuery("SELECT u.idUser FROM User u ORDER BY u.idUser", Integer.class).setMaxResults(1)
+        .getSingleResult());
     action.setCreationTime(LocalDateTime.now());
     em.persist(action);
     SecurityActionApplication application = new SecurityActionApplication();
     application.setSecurityAction(action);
     application.setIdTenant(tenantId);
     application.setAppliedTime(LocalDateTime.now());
-    application.setCostAllocation(0.20);
     em.persist(application);
     return application;
   }
@@ -539,8 +619,16 @@ class SimulationTenantIntegrationTest {
     assertThat(members.getFirst().getPercentage()).isEqualTo(100f);
   }
 
+  /**
+   * The cap is read from {@code entity_limit} rather than written into the test: the test data is dumped from a
+   * database where an administrator may have changed it, and what matters is that the configured value is enforced.
+   */
   @Test
   void sharedStrategyKeepsIndependentOpeningDatesAndEnforcesEnvironmentLimit() throws Exception {
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    int maxEnvironments = entityLimitService.resolve(user, LimitKeyConfig.KEY_SIMULATION_TENANT)
+        .orElseThrow(() -> new AssertionError("grafioschtrader_t carries no SimulationTenant limit"));
+    assertThat(maxEnvironments).as("environments the test needs before the cap").isGreaterThanOrEqualTo(2);
     SimulationTenantCreateDTO first = request(SimulationInitializationMode.COPY_PORTFOLIO);
     Tenant firstEnvironment = simulations.createSimulationTenant(first);
     SimulationTenantCreateDTO second = request(SimulationInitializationMode.COPY_PORTFOLIO);
@@ -551,11 +639,11 @@ class SimulationTenantIntegrationTest {
     assertThat(balances.findCashBalancesAtDate(secondEnvironment.getId(), date.plusDays(1)).getFirst().getBalance())
         .isEqualTo(100500);
     assertThat(tops.findById(topId).orElseThrow().getReferenceDate()).isNull();
-    for (int i = 2; i < 5; i++)
+    for (int i = 2; i < maxEnvironments; i++)
       simulations.createSimulationTenant(first);
     assertThatThrownBy(() -> simulations.createSimulationTenant(first))
         .isInstanceOf(grafiosch.exceptions.DataViolationException.class);
-    assertThat(tenants.countByIdParentTenant(tenantId)).isEqualTo(5);
+    assertThat(tenants.countByIdParentTenant(tenantId)).isEqualTo(maxEnvironments);
   }
 
   @Test

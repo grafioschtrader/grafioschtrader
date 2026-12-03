@@ -156,6 +156,56 @@ class WatchlistIndicatorFunctionsTest {
       assertThatCode(() -> AlertExpressionSupport.validate(valid)).doesNotThrowAnyException();
   }
 
+  private static List<Historyquote> daily(LocalDate first, double... values) {
+    var rows = new ArrayList<Historyquote>();
+    for (int i = 0; i < values.length; i++)
+      rows.add(new Historyquote(1, first.plusDays(i), values[i]));
+    return rows;
+  }
+
+  @Test
+  @DisplayName("Weekly and monthly units condense the daily rows, the running period included")
+  void units() throws Exception {
+    double[] values = new double[69]; // 2026-01-01 .. 2026-03-10: January 10, February 20, March so far 30
+    for (int i = 0; i < values.length; i++)
+      values[i] = LocalDate.of(2026, 1, 1).plusDays(i).getMonthValue() * 10;
+    var months = set(daily(LocalDate.of(2026, 1, 1), values));
+    assertThat(value("SMA(2, \"M\")", months)).isEqualTo(25);
+    assertThat(value("CLOSE(2, 'm')", months)).isEqualTo(10);
+    assertThat(value("CLOSE(0, \"M\")", months)).isEqualTo(30);
+    assertThat(value("SMA(2)", months)).isEqualTo(30);
+    unavailable("SMA(3, \"M\")", months, NO_HISTORY);
+    assertThat(months.observations(IndicatorUnit.M)).isEqualTo(3);
+
+    double[] weeks = new double[21]; // Monday 2026-09-07: three calendar weeks closing at 100, 120 and 90
+    Arrays.fill(weeks, 0, 7, 100);
+    Arrays.fill(weeks, 7, 14, 120);
+    Arrays.fill(weeks, 14, 21, 90);
+    double a = Math.log(1.2), b = Math.log(.75), mean = (a + b) / 2;
+    double volatility = Math.sqrt((a - mean) * (a - mean) + (b - mean) * (b - mean)) * Math.sqrt(52) * 100;
+    assertThat(value("VOLA(2, \"W\")", set(daily(LocalDate.of(2026, 9, 7), weeks)))).isCloseTo(volatility,
+        within(1e-10));
+  }
+
+  @Test
+  @DisplayName("A unit is an optional quoted D, W or M of a period function and must fit the loaded rows")
+  void unitValidation() {
+    for (var invalid : Map.of("SMA(10, \"X\")", "ALERT_EXPRESSION_UNIT", "SMA(10, 5)", "ALERT_EXPRESSION_UNIT",
+        "DIVGROWTH(3, \"M\")", "ALERT_EXPRESSION_SYNTAX", "MAX(PRICE, \"M\") > 0", "ALERT_EXPRESSION_NOT_NUMERIC",
+        "SMA(38, \"M\")", "ALERT_EXPRESSION_HISTORY_LIMIT").entrySet())
+      assertThatThrownBy(() -> AlertExpressionSupport.validate(invalid.getKey(), EnumSet.allOf(IndicatorData.class)))
+          .as(invalid.getKey()).isInstanceOfSatisfying(AlertExpressionException.class,
+              e -> assertThat(e.getKey()).isEqualTo(invalid.getValue()));
+    // Alerts load 1200 daily rows: 38 months even for a market trading on every calendar day.
+    assertThatCode(() -> AlertExpressionSupport.validate("PRICE > SMA(37, 'M')")).doesNotThrowAnyException();
+    assertThatCode(() -> AlertExpressionSupport.validate("SMA(82, \"M\") > 0", EnumSet.of(IndicatorData.SERIES), 2600))
+        .doesNotThrowAnyException();
+    assertThat(AlertExpressionSupport.indicatorCalls("SMA(10, 'm') > SMA(200) && SMA(10,\"M\") > 0").keySet())
+        .containsExactly("SMA(10,\"M\")", "SMA(200)");
+    assertThat(AlertExpressionSupport.observations("HIGHEST(83) > LOWEST(10, \"W\") && PRICE > CLOSE(12, \"M\")"))
+        .containsExactlyInAnyOrderEntriesOf(Map.of(IndicatorUnit.D, 83, IndicatorUnit.W, 10, IndicatorUnit.M, 13));
+  }
+
   private static List<String[]> csv(String name) throws Exception {
     try (var input = WatchlistIndicatorFunctionsTest.class.getResourceAsStream("/indicators/" + name);
         var reader = new java.io.BufferedReader(

@@ -24,7 +24,8 @@ const RX = {
   apply: /^(Apply ISIN change|ISIN-Änderung anwenden)$/,
   // The menu entry opens a dialog and therefore carries the dialog suffix
   applySpinOff: /^(Apply spin-off|Abspaltung anwenden)(\.\.\.|…)?$/,
-  childCloseLater: /(first closing price of the child is from a later day|erste Schlusskurs des abgespaltenen)/,
+  addTarget: /^(Add a target by ISIN and trading currency|Zielwertpapier über ISIN und Handelswährung hinzufügen)$/,
+  selectTarget: /^(Add a target from the instruments|Zielwertpapier aus den Instrumenten hinzufügen)$/,
   assignSelected: /^(Assign selected|Selektierte zuweisen)$/,
   create: /^(Create ISIN change|ISIN-Änderung erstellen)/,
   createSpinOff: /^(Record spin-off|Abspaltung erfassen)/,
@@ -46,41 +47,50 @@ export interface IsinChangeFixture {
 }
 
 /**
- * One spin-off of testdata/spin_off.json. The parent and an EXISTING child come from the JUnit suite
- * (testdata/spin-off-securities.json); a LOOKUP child is found by ISIN and trading currency in the dialog and created
- * together with the action.
+ * One target of a spin-off of testdata/spin_off.json. An EXISTING target comes from the JUnit suite
+ * (testdata/spin-off-securities.json) and is chosen in the search dialog; a LOOKUP target is given only by ISIN and
+ * trading currency and created by the server together with the action.
  */
-export interface SpinOffFixture {
-  createNickname: string;
-  parentIsin: string;
-  parentCurrency: string;
-  childIsin: string;
-  childCurrency: string;
-  childMode: 'EXISTING' | 'LOOKUP';
-  actionDate: string;
+export interface SpinOffTargetFixture {
+  isin: string;
+  currency: string;
+  mode: 'EXISTING' | 'LOOKUP';
   fromFactor: number;
   toFactor: number;
   costAllocationPercent: number;
   costAllocationSource: string;
-  taxTreatmentDe: 'UNDETERMINED' | 'COST_SPLIT' | 'TAXABLE_DISTRIBUTION';
+  taxTreatmentDe: 'UNDETERMINED' | 'COST_SPLIT' | 'TAXABLE_DISTRIBUTION' | 'ZERO_COST_BASIS';
+}
+
+/** One spin-off of testdata/spin_off.json with its targets; parent and ex-date identify it. */
+export interface SpinOffFixture {
+  createNickname: string;
+  parentIsin: string;
+  parentCurrency: string;
+  actionDate: string;
+  targets: SpinOffTargetFixture[];
   e2e: 'd' | 'i' | 'e';
 }
 
-/** The fields that identify a spin-off: parent, child and ex-date. */
-export type SpinOffKey = Pick<
-  SpinOffFixture,
-  'parentIsin' | 'parentCurrency' | 'childIsin' | 'childCurrency' | 'actionDate'
->;
+/** The fields that identify a spin-off: parent and ex-date, of which only one spin-off exists. */
+export type SpinOffKey = Pick<SpinOffFixture, 'parentIsin' | 'parentCurrency' | 'actionDate'>;
+
+/** One target of a spin-off the tenant applies, with the units the preview must show. */
+export interface SpinOffApplyTarget {
+  isin: string;
+  currency: string;
+  units: number;
+  /** Set only when the test data fixes the first available close of the target. */
+  closeLater?: boolean;
+  /** Tax the bank withheld on a target taxed as a distribution, in the currency of the cash account. */
+  taxAmount?: number;
+}
 
 /** One spin-off a tenant applies in testdata/spin_off_apply.json, with the units the preview must show. */
 export interface SpinOffApplyExpectation {
-  childIsin: string;
-  childCurrency: string;
   actionDate: string;
   parentUnits: number;
-  childUnits: number;
-  /** Set only when the test data fixes the first available child close. */
-  childCloseLater?: boolean;
+  targets: SpinOffApplyTarget[];
 }
 
 /**
@@ -92,6 +102,8 @@ export interface SpinOffApplyFixture {
   portfolio: string;
   securityAccount: string;
   cashAccount: string;
+  /** Set-up deposit before the purchase, for a cash account without money; it carries the same note. */
+  deposit?: number;
   parentIsin: string;
   parentCurrency: string;
   purchaseDate: string;
@@ -104,12 +116,13 @@ export interface SpinOffApplyFixture {
 /** The REST representation of a spin-off preview, reduced to what the spec checks. */
 export interface ApiSpinOffPreview {
   actionDate: string;
-  childPriceDate: string;
+  planVersion: string;
+  targets: { idSecuritycurrency: number; isin: string; name: string; priceDate: string }[];
   accounts: {
     idSecurityaccount: number;
     accountName: string;
     parentUnits: number;
-    childUnits: number;
+    targets: { idSecuritycurrency: number; units: number }[];
     decision: 'BOOK' | 'SKIP';
   }[];
 }
@@ -120,20 +133,30 @@ interface ApiSecurityRef {
   currency: string;
 }
 
+export interface ApiSpinOffAllotment {
+  idSecurityActionAllotment: number;
+  securityNew: ApiSecurityRef;
+  isinNew: string;
+  fromFactor: number;
+  toFactor: number;
+  costAllocation: number;
+  costAllocationSource: string | null;
+  taxTreatmentDe: string;
+  costAllocationDe: number | null;
+}
+
 export interface ApiSecurityAction {
   idSecurityAction: number;
   actionType?: 'ISIN_CHANGE' | 'SPIN_OFF';
   securityOld?: ApiSecurityRef | null;
   securityNew?: ApiSecurityRef | null;
   isinOld: string;
-  isinNew: string;
+  isinNew: string | null;
   actionDate: string;
   note: string;
   fromFactor: number | null;
   toFactor: number | null;
-  costAllocation?: number | null;
-  costAllocationSource?: string | null;
-  taxTreatmentDe?: string | null;
+  allotments?: ApiSpinOffAllotment[];
   historyBasis?: 'UNDETERMINED' | 'UNADJUSTED' | 'ADJUSTED' | null;
   affectedCount: number;
   appliedCount: number;
@@ -209,7 +232,7 @@ export async function spinOffPreviewStatus(page: Page, action: ApiSecurityAction
 
 /**
  * Applies a spin-off through the tree context menu and SpinOffApplyDialogComponent. The preview the dialog loads must
- * show the expected units for the securities account, which keeps the proposed decision BOOK.
+ * show the expected units of every target for the securities account, which keeps the proposed decision BOOK.
  */
 export async function applySpinOff(
   page: Page,
@@ -217,7 +240,7 @@ export async function applySpinOff(
   securityAccount: string,
   expected: SpinOffApplyExpectation
 ): Promise<ApiSecurityActionApplication> {
-  return test.step(`apply spin-off ${action.isinOld} -> ${action.isinNew}`, async () => {
+  return test.step(`apply spin-off ${action.isinOld} on ${action.actionDate}`, async () => {
     const menu = await openContextMenu(page, securityActionRow(page, action));
     const applyItem = menu.getByRole('menuitem', { name: RX.applySpinOff });
     await expect(applyItem, 'spin-off context menu command').toBeEnabled();
@@ -235,29 +258,34 @@ export async function applySpinOff(
     const account = preview.accounts.find((row) => row.accountName === securityAccount);
     expect(account, `preview row of ${securityAccount}`).toBeDefined();
     expect(account!.parentUnits, 'parent units N').toBeCloseTo(expected.parentUnits, 8);
-    expect(account!.childUnits, 'child units M').toBeCloseTo(expected.childUnits, 8);
     expect(account!.decision).toBe('BOOK');
     expect(preview.actionDate, 'preview action date').toBe(expected.actionDate);
-    expect(preview.childPriceDate, 'child closing price date').toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(preview.childPriceDate < preview.actionDate, 'child close before the action date').toBe(false);
-    const childCloseLater = preview.childPriceDate > preview.actionDate;
-    if (expected.childCloseLater !== undefined) {
-      expect(childCloseLater, `child close on ${preview.childPriceDate} for action on ${preview.actionDate}`).toBe(
-        expected.childCloseLater
+    expect(preview.planVersion, 'plan version').toMatch(/^[0-9a-f]{64}$/);
+    for (const target of expected.targets) {
+      const previewTarget = preview.targets.find((t) => t.isin === target.isin);
+      expect(previewTarget, `preview target ${target.isin}`).toBeDefined();
+      const units = account!.targets.find((t) => t.idSecuritycurrency === previewTarget!.idSecuritycurrency)?.units;
+      expect(units, `units of ${target.isin}`).toBeCloseTo(target.units, 8);
+      expect(previewTarget!.priceDate < preview.actionDate, `close of ${target.isin} before the action date`).toBe(
+        false
       );
+      if (target.closeLater !== undefined) {
+        expect(previewTarget!.priceDate > preview.actionDate, `close of ${target.isin} on a later day`).toBe(
+          target.closeLater
+        );
+      }
     }
 
     const dialog = page.locator('spin-off-apply-dialog .p-dialog');
     await dialog.waitFor({ state: 'visible', timeout: 10_000 });
-    const row = dialog.locator('spin-off-preview-table tbody tr').filter({ hasText: securityAccount });
-    await expect(row).toHaveCount(1, { timeout: 15_000 });
+    await expect(dialog.locator('spin-off-preview-target-table tbody tr')).toHaveCount(expected.targets.length, {
+      timeout: 15_000
+    });
+    // Collapsed rows only: the target rows of an account appear when it is expanded
+    const row = dialog.locator('spin-off-preview-table tbody tr').filter({ hasText: securityAccount }).first();
+    await expect(row).toBeVisible({ timeout: 15_000 });
     await expect(row.locator('select')).toHaveValue('BOOK');
-    const laterPriceNotice = dialog.getByText(RX.childCloseLater);
-    if (childCloseLater) {
-      await expect(laterPriceNotice).toBeVisible();
-    } else {
-      await expect(laterPriceNotice).toBeHidden();
-    }
+    await enterWithheldTax(dialog, row, preview, expected);
     const submit = dialog.locator('button[type="submit"]');
     await expect(submit).toBeEnabled({ timeout: 15_000 });
     const [applied] = await Promise.all([
@@ -275,15 +303,37 @@ export async function applySpinOff(
   });
 }
 
-/** Finds the spin-off identified by the fixture's parent, child and ex-date. */
+/**
+ * Expands the account row and enters the tax the bank withheld on each target that has one in the fixture. The field
+ * exists only for a target taxed as a distribution while the account is booked.
+ */
+async function enterWithheldTax(
+  dialog: Locator,
+  row: Locator,
+  preview: ApiSpinOffPreview,
+  expected: SpinOffApplyExpectation
+): Promise<void> {
+  const taxed = expected.targets.filter((t) => t.taxAmount != null);
+  if (taxed.length === 0) return;
+  await row.locator('button[aria-label]').first().click();
+  for (const target of taxed) {
+    const name = preview.targets.find((t) => t.isin === target.isin)!.name;
+    const targetRow = dialog.locator('spin-off-preview-table table.table tbody tr').filter({ hasText: name });
+    const input = targetRow.locator('p-inputnumber input, p-inputNumber input').first();
+    await expect(input, `tax field of ${name}`).toBeVisible({ timeout: 10_000 });
+    await input.click();
+    await input.pressSequentially(String(target.taxAmount), { delay: 20 });
+    await input.press('Tab');
+  }
+}
+
+/** Finds the spin-off identified by the fixture's parent and ex-date. */
 export function findSpinOff(tree: ApiSecurityActionTreeData, fixture: SpinOffKey): ApiSecurityAction | undefined {
   return (tree.systemActions ?? []).find(
     (action) =>
       action.actionType === 'SPIN_OFF' &&
       action.securityOld?.isin === fixture.parentIsin &&
       action.securityOld?.currency === fixture.parentCurrency &&
-      action.securityNew?.isin === fixture.childIsin &&
-      action.securityNew?.currency === fixture.childCurrency &&
       action.actionDate === fixture.actionDate
   );
 }
@@ -298,12 +348,12 @@ export async function deleteSecurityAction(page: Page, action: ApiSecurityAction
 }
 
 /**
- * Records a spin-off through SecurityActionCreateDialogComponent. The parent is always chosen in the search dialog.
- * An EXISTING child is chosen there too; a LOOKUP child is given only by ISIN and trading currency, so saving first
- * looks it up at the data providers and then creates it with the action.
+ * Records a spin-off through SecurityActionCreateDialogComponent. The parent is chosen in the search dialog. Each
+ * EXISTING target is added from the search dialog as a row of the allotment table; each LOOKUP target is a new row with
+ * ISIN and trading currency, which the server looks up at the data providers when the spin-off is saved.
  */
 export async function createSpinOff(page: Page, fixture: SpinOffFixture, locale: string): Promise<void> {
-  await test.step(`record spin-off ${fixture.parentIsin} -> ${fixture.childIsin}`, async () => {
+  await test.step(`record spin-off ${fixture.parentIsin} on ${fixture.actionDate}`, async () => {
     const menu = await openContextMenu(page, systemActionsRow(page));
     const createItem = menu.getByText(RX.createSpinOff).first();
     await expect(createItem, 'admin spin-off command').toBeVisible();
@@ -314,26 +364,19 @@ export async function createSpinOff(page: Page, fixture: SpinOffFixture, locale:
     await expect(createDialog.locator('select#actionType')).toHaveValue('SPIN_OFF', { timeout: 10_000 });
 
     await chooseSecurity(page, createDialog, 'securityOld', fixture.parentIsin, fixture.parentCurrency);
-    if (fixture.childMode === 'EXISTING') {
-      await chooseSecurity(page, createDialog, 'securityNew', fixture.childIsin, fixture.childCurrency);
-    } else {
-      await typeText(createDialog.locator('#childIsin'), fixture.childIsin);
-      const currency = createDialog.locator('select#childCurrency');
-      await expect(currency.locator(`option[value="${fixture.childCurrency}"]`)).toHaveCount(1, { timeout: 15_000 });
-      await currency.selectOption(fixture.childCurrency);
-    }
     await typeDate(createDialog, fixture.actionDate, locale);
-    await typeNumber(createDialog, 'fromFactor', fixture.fromFactor);
-    await typeNumber(createDialog, 'toFactor', fixture.toFactor);
-    await typeNumber(createDialog, 'costAllocation', fixture.costAllocationPercent);
-    await typeText(createDialog.locator('#costAllocationSource'), fixture.costAllocationSource);
-    const taxTreatment = createDialog.locator('select#taxTreatmentDe');
-    await expect(taxTreatment.locator(`option[value="${fixture.taxTreatmentDe}"]`)).toHaveCount(1, {
-      timeout: 15_000
-    });
-    await taxTreatment.selectOption(fixture.taxTreatmentDe);
+    const table = createDialog.locator('spin-off-allotment-table');
+    for (const [index, target] of fixture.targets.entries()) {
+      if (target.mode === 'EXISTING') {
+        await table.getByRole('button', { name: RX.selectTarget }).click();
+        await chooseInSearchDialog(page, target.isin, target.currency);
+      } else {
+        await table.getByRole('button', { name: RX.addTarget }).click();
+      }
+      await fillTargetRow(table.locator('editable-table tbody tr').nth(index), target);
+    }
 
-    // A LOOKUP child asks the data providers twice (lookup and save), which can take a while
+    // A LOOKUP target is looked up at the data providers when saving, which can take a while
     const responsePromise = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === '/api/securityaction' && response.request().method() === 'POST',
@@ -346,21 +389,29 @@ export async function createSpinOff(page: Page, fixture: SpinOffFixture, locale:
   });
 }
 
-/** Checks the recorded spin-off against its fixture. */
+/** Checks the recorded spin-off and every allotment against its fixture. */
 export function expectSpinOff(action: ApiSecurityAction | undefined, fixture: SpinOffFixture): void {
-  expect(action, `spin-off ${fixture.parentIsin} -> ${fixture.childIsin}`).toBeDefined();
-  expect(action).toMatchObject({
-    actionType: 'SPIN_OFF',
-    isinOld: fixture.parentIsin,
-    isinNew: fixture.childIsin,
-    actionDate: fixture.actionDate,
-    fromFactor: fixture.fromFactor,
-    toFactor: fixture.toFactor,
-    costAllocationSource: fixture.costAllocationSource,
-    taxTreatmentDe: fixture.taxTreatmentDe
-  });
-  expect(action!.costAllocation, 'cost allocation as fraction').toBeCloseTo(fixture.costAllocationPercent / 100, 8);
-  expect(action!.securityNew?.idSecuritycurrency, 'persisted child instrument').toBeGreaterThan(0);
+  expect(action, `spin-off ${fixture.parentIsin} on ${fixture.actionDate}`).toBeDefined();
+  expect(action).toMatchObject({ actionType: 'SPIN_OFF', isinOld: fixture.parentIsin, actionDate: fixture.actionDate });
+  expect(action!.allotments ?? [], 'allotments').toHaveLength(fixture.targets.length);
+  for (const target of fixture.targets) {
+    const allotment = action!.allotments!.find((a) => a.isinNew === target.isin);
+    expect(allotment, `allotment of ${target.isin}`).toMatchObject({
+      fromFactor: target.fromFactor,
+      toFactor: target.toFactor,
+      costAllocationSource: target.costAllocationSource,
+      taxTreatmentDe: target.taxTreatmentDe
+    });
+    expect(allotment!.costAllocation, 'cost allocation as fraction').toBeCloseTo(target.costAllocationPercent / 100, 8);
+    expect(allotment!.securityNew.idSecuritycurrency, 'persisted target instrument').toBeGreaterThan(0);
+  }
+}
+
+/** The ISINs of the targets as the head row of a spin-off shows them: the first two and the number of the rest. */
+function headIsins(action: ApiSecurityAction): string {
+  if (action.actionType !== 'SPIN_OFF') return action.isinNew ?? '';
+  const isins = (action.allotments ?? []).map((a) => a.isinNew);
+  return isins.length <= 2 ? isins.join(', ') : isins.slice(0, 2).join(', ') + ' +' + (isins.length - 2);
 }
 
 /** Opens the Security Action TreeTable from the main navigation tree. */
@@ -403,6 +454,8 @@ export async function createIsinChange(page: Page, fixture: IsinChangeFixture, l
 
     const createDialog = page.locator('security-action-create .p-dialog');
     await createDialog.waitFor({ state: 'visible', timeout: 10_000 });
+    // onShow renews the dialog session and initialize() resets the form: a security chosen before both have run is lost.
+    await expect(createDialog.locator('select#actionType')).toHaveValue('ISIN_CHANGE', { timeout: 10_000 });
     await createDialog
       .locator('form-input-button')
       .filter({ has: page.locator('#isinOld') })
@@ -519,8 +572,36 @@ export function securityActionRow(page: Page, action: ApiSecurityAction): Locato
   return securityActionContainer(page)
     .locator('configurable-tree-table tbody tr')
     .filter({ has: page.locator('td', { hasText: exactText(action.isinOld) }) })
-    .filter({ has: page.locator('td', { hasText: exactText(action.isinNew) }) })
+    .filter({ has: page.locator('td', { hasText: exactText(headIsins(action)) }) })
     .first();
+}
+
+/** Fills ratio, allocation, source and German treatment of one row of the allotment table; a new row also its ISIN. */
+async function fillTargetRow(row: Locator, target: SpinOffTargetFixture): Promise<void> {
+  const cells = row.locator('td');
+  if (target.mode === 'LOOKUP') {
+    await typeText(cells.nth(1).locator('input'), target.isin);
+    const currency = cells.nth(2).locator('select');
+    await expect(currency.locator(`option[value="${target.currency}"]`)).toHaveCount(1, { timeout: 15_000 });
+    await currency.selectOption(target.currency);
+  } else {
+    await expect(cells.nth(1)).toHaveText(new RegExp(target.isin));
+  }
+  await typeCellNumber(cells.nth(3).locator('input'), target.fromFactor);
+  await typeCellNumber(cells.nth(4).locator('input'), target.toFactor);
+  await typeCellNumber(cells.nth(5).locator('input'), target.costAllocationPercent);
+  await typeText(cells.nth(6).locator('input'), target.costAllocationSource);
+  const treatment = cells.nth(7).locator('select');
+  await expect(treatment.locator(`option[value="${target.taxTreatmentDe}"]`)).toHaveCount(1, { timeout: 15_000 });
+  await treatment.selectOption(target.taxTreatmentDe);
+}
+
+async function typeCellNumber(input: Locator, value: number): Promise<void> {
+  await input.click();
+  await input.press('Control+a');
+  await input.press('Backspace');
+  await input.pressSequentially(String(value), { delay: 20 });
+  await input.press('Tab');
 }
 
 /** Chooses an instrument of an input-button field through the security search dialog. */
@@ -536,6 +617,12 @@ async function chooseSecurity(
     .filter({ has: page.locator(`#${field}`) })
     .getByRole('button')
     .click();
+  await chooseInSearchDialog(page, isin, currency);
+  await expect(dialog.locator(`#${field}`)).toHaveValue(new RegExp(isin));
+}
+
+/** Searches an instrument by ISIN in the open search dialog and assigns the row of the given currency. */
+async function chooseInSearchDialog(page: Page, isin: string, currency: string): Promise<void> {
   const searchDialog = page.locator('.p-dialog').filter({ has: page.locator('securitycurrency-search-and-set') });
   await searchDialog.waitFor({ state: 'visible', timeout: 10_000 });
   await expect(searchDialog.locator('select#idStockexchange option')).not.toHaveCount(0, { timeout: 15_000 });
@@ -549,7 +636,6 @@ async function chooseSecurity(
   await searchRow.click();
   await searchDialog.getByRole('button', { name: RX.assignSelected }).click();
   await searchDialog.waitFor({ state: 'hidden', timeout: 10_000 });
-  await expect(dialog.locator(`#${field}`)).toHaveValue(new RegExp(isin));
 }
 
 function parseFixtureRow(line: string, lineNumber: number): IsinChangeFixture {

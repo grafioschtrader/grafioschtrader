@@ -245,8 +245,8 @@ public class FirstHandshakeRequestHandler extends AbstractRequestHandler {
   }
 
   /**
-   * Overrides response message storage to use the processedRemoteGNet from handler data, since
-   * context.getRemoteGNet() is null for first handshake.
+   * Overrides response message storage to use the processedRemoteGNet from handler data, since context.getRemoteGNet()
+   * is null for first handshake.
    */
   /**
    * Stores the answer only when the handshake was accepted, because only then does a peer row exist to hang it on. A

@@ -112,18 +112,20 @@ public class GermanTaxReportService {
     final Map<Integer, List<Securitysplit>> splitMap = securitysplitJpaRepository
         .getSecuritysplitMapByIdTenant(idTenant);
     final GermanTaxYearReport report = new GermanTaxLotEngine(new RepositoryMarketData(),
-        new TenantPortfolios(tenant.getPortfolioList()), splitMap, today, spinOffs(idTenant))
-            .calculate(taxYear, securityTransactions, cashInterest);
+        new TenantPortfolios(tenant.getPortfolioList()), splitMap, today, spinOffs(idTenant)).calculate(taxYear,
+            securityTransactions, cashInterest);
     return report;
   }
 
-  /** The tax treatment and German allocation of every spin-off the tenant applied, by the id of the application. */
-  private Map<Integer, GermanTaxSpinOff> spinOffs(Integer idTenant) {
-    final Map<Integer, GermanTaxSpinOff> spinOffs = new HashMap<>();
+  /**
+   * The tax treatment and German allocation of every target of every spin-off the tenant applied, by the id of the
+   * application.
+   */
+  private Map<Integer, GermanTaxSpinOffGroup> spinOffs(Integer idTenant) {
+    final Map<Integer, GermanTaxSpinOffGroup> spinOffs = new HashMap<>();
     for (SecurityActionApplication application : securityActionApplicationJpaRepository.findByIdTenant(idTenant)) {
-      if (!application.isReversed()
-          && application.getSecurityAction().getActionType() == SecurityActionType.SPIN_OFF) {
-        spinOffs.put(application.getIdSecurityActionApp(), GermanTaxSpinOff.of(application));
+      if (!application.isReversed() && application.getSecurityAction().getActionType() == SecurityActionType.SPIN_OFF) {
+        spinOffs.put(application.getIdSecurityActionApp(), GermanTaxSpinOffGroup.of(application));
       }
     }
     return spinOffs;

@@ -24,10 +24,10 @@ import grafiosch.exceptions.DataViolationException;
  * because a chart that silently lost parts would be printed as if it were complete.
  *
  * <p>
- * The checks are: a parser without document type declarations and external entities, a fixed list of SVG elements,
- * no event handler attributes, no {@code href} at all, references in {@code url(...)} only to an id inside the
- * document, and size limits. The one change made to an accepted document is the font: every {@code font-family} is
- * replaced by the bundled font, because the PDF can only embed that one.
+ * The checks are: a parser without document type declarations and external entities, a fixed list of SVG elements, no
+ * event handler attributes, no {@code href} at all, references in {@code url(...)} only to an id inside the document,
+ * and size limits. The one change made to an accepted document is the font: every {@code font-family} is replaced by
+ * the bundled font, because the PDF can only embed that one.
  * </p>
  */
 public final class ChartSvgSanitizer {

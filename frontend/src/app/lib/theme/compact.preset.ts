@@ -5,8 +5,8 @@ import { definePreset } from '@openng/optimus-ui-themes';
  * Aura with the compact desktop density shared by both hosts. Component tokens decide the spacing, because a
  * component level CSS rule would lose the cascade against the styles Optimus injects at runtime. The values reproduce
  * the dense layout of the former static PrimeNG stylesheet: table cells with 0.1rem padding, 2rem icon buttons and
- * paginator buttons, narrow dialog paddings and input fields without inner padding. Colors are not set here, so
- * Aura's light and dark schemes both apply.
+ * paginator buttons, narrow dialog paddings and input fields without inner padding. Aura's light and dark schemes both
+ * apply; colors are only overridden where Aura's are too faint to read (table stripes, dark toasts).
  *
  * A host preset extends this one with `definePreset(CompactPreset, { ... })` and keeps only its own deltas.
  */
@@ -94,6 +94,36 @@ export const CompactPreset = definePreset(Aura, {
       },
       tabpanel: {
         padding: '0rem'
+      }
+    },
+    toast: {
+      colorScheme: {
+        // Aura's dark toasts are a 16 % tint of the severity color over a blurred, transparent background, so an error
+        // over a dark page looks almost like an info message. An opaque 950 shade with a solid 700 border makes the
+        // severity visible at a glance; the 400 summary reaches at least 5.7:1 and the white detail text more than 12:1
+        // on its background.
+        dark: {
+          info: {
+            background: '{blue.950}',
+            borderColor: '{blue.700}',
+            color: '{blue.400}'
+          },
+          success: {
+            background: '{green.950}',
+            borderColor: '{green.700}',
+            color: '{green.400}'
+          },
+          warn: {
+            background: '{yellow.950}',
+            borderColor: '{yellow.700}',
+            color: '{yellow.400}'
+          },
+          error: {
+            background: '{red.950}',
+            borderColor: '{red.700}',
+            color: '{red.400}'
+          }
+        }
       }
     },
     tree: {

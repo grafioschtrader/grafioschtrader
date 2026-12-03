@@ -189,6 +189,20 @@ public class GlobalparametersService {
         .orElse(GlobalParamKeyDefault.DEFAULT_SIMULATION_MAX_RUN_TRADING_DAYS);
   }
 
+  /**
+   * How long the simulation run log keeps a row. A row outside the bounds the administrator dialog enforces is ignored
+   * in favour of the default, so that an externally written value can neither empty the log nor let it grow unbounded.
+   *
+   * @return the retention in months, or {@link GlobalParamKeyDefault#DEFAULT_SIMULATION_RUN_LOG_RETENTION_MONTHS}
+   */
+  public int getSimulationRunLogRetentionMonths() {
+    return globalparametersJpaRepository.findById(GlobalParamKeyDefault.GLOB_KEY_SIMULATION_RUN_LOG_RETENTION_MONTHS)
+        .map(Globalparameters::getPropertyInt)
+        .filter(value -> value >= GlobalParamKeyDefault.MIN_SIMULATION_RUN_LOG_RETENTION_MONTHS
+            && value <= GlobalParamKeyDefault.MAX_SIMULATION_RUN_LOG_RETENTION_MONTHS)
+        .orElse(GlobalParamKeyDefault.DEFAULT_SIMULATION_RUN_LOG_RETENTION_MONTHS);
+  }
+
   @Autowired
   private EntityLimitService entityLimitService;
 

@@ -28,10 +28,10 @@ import grafiosch.nls.NlsPayloadBuilder;
  * </p>
  *
  * <p>
- * The requested language is first reduced to one of {@link UiLanguages#codes()}; any other tag is answered
- * with English. The endpoint delivering this document is reachable without authentication, so the memo must be keyed by
- * that bounded set: keyed by the raw tag, every invented tag such as {@code xx-a1} would add a document of several
- * hundred kilobytes that is never released.
+ * The requested language is first reduced to one of {@link UiLanguages#codes()}; any other tag is answered with
+ * English. The endpoint delivering this document is reachable without authentication, so the memo must be keyed by that
+ * bounded set: keyed by the raw tag, every invented tag such as {@code xx-a1} would add a document of several hundred
+ * kilobytes that is never released.
  * </p>
  */
 @Service

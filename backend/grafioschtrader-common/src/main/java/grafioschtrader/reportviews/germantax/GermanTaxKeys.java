@@ -86,8 +86,18 @@ public final class GermanTaxKeys {
   public static final String WARN_SPIN_OFF_UNDETERMINED = "SPIN_OFF_UNDETERMINED";
   /** Warning: parent or child of a spin-off is a fund; the derived lots are incomplete. */
   public static final String WARN_SPIN_OFF_FUND = "SPIN_OFF_FUND";
-  /** Warning: one of the three bookings of a spin-off is missing; the derived lots are incomplete. */
+  /** Warning: one of the bookings of a spin-off is missing; the derived lots are incomplete. */
   public static final String WARN_SPIN_OFF_INCOMPLETE = "SPIN_OFF_INCOMPLETE";
+  /**
+   * Note: the new shares of a spin-off target got a euro cost of 0, the parent kept its whole cost; their later sale is
+   * fully taxable. The detail names the fractional units a bank may settle in cash, null when the allotment is whole.
+   */
+  public static final String WARN_SPIN_OFF_ZERO_COST = "SPIN_OFF_ZERO_COST";
+  /**
+   * Warning: a tax is recorded on the child booking of a spin-off target that is not taxed as a distribution; the
+   * tenant corrects the amount, for example after a refund.
+   */
+  public static final String WARN_SPIN_OFF_TAX_NOT_DISTRIBUTION = "SPIN_OFF_TAX_NOT_DISTRIBUTION";
   /** Warning: the source of a transfer or ISIN change did not hold the transferred units. */
   public static final String WARN_UNCOVERED_TRANSFER = "UNCOVERED_TRANSFER";
   /** Warning: the ISIN change of a fund may be a merger and follows own rules. */

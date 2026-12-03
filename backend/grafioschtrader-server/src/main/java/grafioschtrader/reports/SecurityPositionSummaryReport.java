@@ -40,6 +40,7 @@ import grafioschtrader.service.CostBasisMethodService;
 import grafioschtrader.service.DisposalCostEstimator;
 import grafioschtrader.service.DisposalPositionCollector;
 import grafioschtrader.service.GlobalparametersService;
+import grafioschtrader.service.InstrumentLogoService;
 
 /**
  * Abstract base class for generating comprehensive security position summaries and reports across different
@@ -107,6 +108,9 @@ public abstract class SecurityPositionSummaryReport {
 
   @Autowired
   private SecurityPositionReplay securityPositionReplay;
+
+  @Autowired
+  private InstrumentLogoService instrumentLogoService;
 
   /**
    * Template method for creating position groups and calculating grand totals. Subclasses must implement this method to
@@ -305,7 +309,10 @@ public abstract class SecurityPositionSummaryReport {
     SecurityPositionGrandSummary securityPositionGrandSummary = createGroupsAndCalcGrandTotal(tenant,
         securityPositionSummaryList, dateCurrencyMap, idPortfolio);
     sortSecurityPositionSummaryInGroupsByName(securityPositionGrandSummary);
-
+    // The logo column of the holdings tables reads the resolved logo, as in the watchlist. Cash accounts appear as
+    // securities with a negative id and have no logo.
+    instrumentLogoService.attachResolvedLogos(securityPositionSummaryList.stream().map(p -> p.getSecurity())
+        .filter(security -> security.getIdSecuritycurrency() >= 0).toList());
     return securityPositionGrandSummary;
 
   }

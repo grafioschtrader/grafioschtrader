@@ -88,8 +88,7 @@ public class ViennaSecuritySearch extends BaseSecuritySearchProvider {
   private static final Pattern TICKER = Pattern
       .compile("header-label\">Kürzel:\\s*</span>\\s*<span[^>]*>\\s*([^<\\s]+)\\s*</span>");
   private static final Pattern PLACEHOLDER = Pattern.compile("id=\"placeholder-(c[0-9]+)\"");
-  private static final Pattern TERM_ROW = Pattern.compile("<th[^>]*>(.*?)</th>\\s*<td[^>]*>(.*?)</td>",
-      Pattern.DOTALL);
+  private static final Pattern TERM_ROW = Pattern.compile("<th[^>]*>(.*?)</th>\\s*<td[^>]*>(.*?)</td>", Pattern.DOTALL);
   private static final Pattern HTML_TAG = Pattern.compile("<[^>]+>");
   /** Longest name a security may have ({@code Security.name}). */
   private static final int MAX_NAME_LENGTH = 80;
@@ -276,8 +275,8 @@ public class ViennaSecuritySearch extends BaseSecuritySearchProvider {
   }
 
   /**
-   * Converts the answer for one master data module: JSON with the module id as key and the table as {@code content}.
-   * A value "-" means not set and is left out.
+   * Converts the answer for one master data module: JSON with the module id as key and the table as {@code content}. A
+   * value "-" means not set and is left out.
    *
    * @param body     the JSON answer
    * @param moduleId id of the requested module
@@ -306,8 +305,8 @@ public class ViennaSecuritySearch extends BaseSecuritySearchProvider {
   /**
    * Adds the terms of a bond to its master data. As at SIX, the first listing - or else the start of term - is the
    * first active day, and the maturity the last; denomination and coupon frequency are set when the page names them.
-   * The long name replaces the abbreviated name of the chart endpoint when it fits a security name. The remaining
-   * terms become raw attributes.
+   * The long name replaces the abbreviated name of the chart endpoint when it fits a security name. The remaining terms
+   * become raw attributes.
    *
    * @param baseData master data from the chart endpoint
    * @param terms    label and value of the bond terms

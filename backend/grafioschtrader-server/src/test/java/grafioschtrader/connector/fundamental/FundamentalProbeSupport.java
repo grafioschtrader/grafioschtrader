@@ -70,14 +70,14 @@ final class FundamentalProbeSupport {
   /**
    * Result of one source for one security.
    *
-   * @param symbol      the identifier sent to the source, so that a miss can be checked by hand
-   * @param httpStatus  status of the main request, 0 when none was sent
-   * @param metrics     which base values were present and numeric
-   * @param fieldCount  number of numeric fields in the relevant part of the answer, as a measure of richness
+   * @param symbol       the identifier sent to the source, so that a miss can be checked by hand
+   * @param httpStatus   status of the main request, 0 when none was sent
+   * @param metrics      which base values were present and numeric
+   * @param fieldCount   number of numeric fields in the relevant part of the answer, as a measure of richness
    * @param latestPeriod newest reporting period end the source names, empty when it does not say
-   * @param note        short reason for a miss or extra findings, never containing a key
-   * @param values      selected raw values with their currency, for comparing sources against each other
-   * @param body        the raw answer, kept for the sample files; null for a miss
+   * @param note         short reason for a miss or extra findings, never containing a key
+   * @param values       selected raw values with their currency, for comparing sources against each other
+   * @param body         the raw answer, kept for the sample files; null for a miss
    */
   record ProbeResult(String source, ProbeSecurity security, String symbol, Status status, int httpStatus,
       Map<Metric, Boolean> metrics, int fieldCount, String latestPeriod, String note, String values, String body) {
@@ -85,8 +85,8 @@ final class FundamentalProbeSupport {
     /** A miss without metrics. */
     static ProbeResult of(String source, ProbeSecurity security, String symbol, Status status, int httpStatus,
         String note) {
-      return new ProbeResult(source, security, symbol, status, httpStatus, new EnumMap<>(Metric.class), 0, "", note,
-          "", null);
+      return new ProbeResult(source, security, symbol, status, httpStatus, new EnumMap<>(Metric.class), 0, "", note, "",
+          null);
     }
 
     /** An answer that was read; {@code FOUND} when at least one metric is present, {@code EMPTY} otherwise. */
@@ -124,8 +124,7 @@ final class FundamentalProbeSupport {
     }
     if (node.isString()) {
       String text = node.asString();
-      return text.length() >= 10 && text.substring(0, 10).matches("\\d{4}-\\d{2}-\\d{2}") ? text.substring(0, 10)
-          : "";
+      return text.length() >= 10 && text.substring(0, 10).matches("\\d{4}-\\d{2}-\\d{2}") ? text.substring(0, 10) : "";
     }
     String newest = "";
     for (JsonNode child : node) {
@@ -243,8 +242,8 @@ final class FundamentalProbeSupport {
   }
 
   /**
-   * Symbol in the Yahoo convention: the Yahoo connector's own extension when the security is priced by Yahoo, then
-   * the symbol stored in the system-wide Yahoo symbol UDF, then ticker plus exchange suffix.
+   * Symbol in the Yahoo convention: the Yahoo connector's own extension when the security is priced by Yahoo, then the
+   * symbol stored in the system-wide Yahoo symbol UDF, then ticker plus exchange suffix.
    */
   static String yahooSymbol(ProbeSecurity s) {
     if ("gt.datafeed.yahoo".equals(s.idConnectorIntra()) && notBlank(s.urlIntraExtend())) {

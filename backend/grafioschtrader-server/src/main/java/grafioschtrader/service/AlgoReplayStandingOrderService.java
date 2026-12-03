@@ -113,10 +113,10 @@ public class AlgoReplayStandingOrderService {
   /**
    * Builds the effective-date schedule of the security standing orders. Each occurrence is weekend-adjusted and then
    * moved in the direction of its weekend adjustment until its exchange holds a session, at most
-   * {@link StandingOrderExecutionService#MAX_TRADING_DAY_ADJUSTMENT_ITERATIONS} steps - the rule of the daily execution.
-   * An occurrence that finds no session stays on its weekend-adjusted date and is marked unavailable, and so is one
-   * whose instrument is not tradable on the session found; that one is not moved further, because a later session
-   * would not make an expired or stopped instrument tradable again.
+   * {@link StandingOrderExecutionService#MAX_TRADING_DAY_ADJUSTMENT_ITERATIONS} steps - the rule of the daily
+   * execution. An occurrence that finds no session stays on its weekend-adjusted date and is marked unavailable, and so
+   * is one whose instrument is not tradable on the session found; that one is not moved further, because a later
+   * session would not make an expired or stopped instrument tradable again.
    *
    * @param inputs   the frozen inputs of the run
    * @param opening  the opening date, on or before which no occurrence is executed
@@ -222,13 +222,13 @@ public class AlgoReplayStandingOrderService {
         Cashaccount account = cashaccounts.findByIdSecuritycashAccountAndIdTenant(order.idCashaccount(),
             state.idTenant());
         if (account == null || security == null) {
-          throw new IllegalArgumentException(account == null ? "Cash account is no longer available"
-              : "Security is no longer available");
+          throw new IllegalArgumentException(
+              account == null ? "Cash account is no longer available" : "Security is no longer available");
         }
         Transaction saved = transactions.saveOnlyAttributes(securityTransaction(state, order, security, account, date),
             null, Set.of());
-        state.roundTrips.add(null, security.getId(), saved.getTransactionType(), saved.getUnits(),
-            saved.getQuotation(), saved.getTransactionCost(), saved.getTaxCost(), saved.getAssetInvestmentValue1(),
+        state.roundTrips.add(null, security.getId(), saved.getTransactionType(), saved.getUnits(), saved.getQuotation(),
+            saved.getTransactionCost(), saved.getTaxCost(), saved.getAssetInvestmentValue1(),
             saved.getTransactionDate());
         state.write(AlgoEventType.SECURITY_STANDING_ORDER, date, null, security.getId(), saved.getUnits(),
             saved.getQuotation(), saved.getCashaccountAmount(), account.getCurrency(),
@@ -258,9 +258,8 @@ public class AlgoReplayStandingOrderService {
         order.investAmount(), order.amountIncludesCosts(), order.fractionalUnits(), order.taxCost(),
         order.taxCostFormula(), order.transactionCost(), order.transactionCostFormula(), order.transactionType(),
         quotation, rate, order.securityCurrency(), account.getCurrency());
-    Transaction transaction = new Transaction(order.idSecurityaccount(), account, security,
-        amounts.cashaccountAmount(), amounts.units(), quotation, order.transactionType(),
-        amounts.taxCost() > 0 ? amounts.taxCost() : null,
+    Transaction transaction = new Transaction(order.idSecurityaccount(), account, security, amounts.cashaccountAmount(),
+        amounts.units(), quotation, order.transactionType(), amounts.taxCost() > 0 ? amounts.taxCost() : null,
         amounts.transactionCost() > 0 ? amounts.transactionCost() : null, null, date.atStartOfDay(), rate,
         order.idCurrencypair(), null, null);
     transaction.setIdTenant(state.idTenant());
@@ -344,8 +343,7 @@ public class AlgoReplayStandingOrderService {
    *
    * @return the latest close within the window, or null when the window holds none
    */
-  static Double closeWithinPastTolerance(AlgoReplayMarketData market, Integer id, LocalDate date,
-      byte tolerance) {
+  static Double closeWithinPastTolerance(AlgoReplayMarketData market, Integer id, LocalDate date, byte tolerance) {
     LocalDate oldest = date.minusDays(Math.abs(tolerance));
     List<Historyquote> history = market.history(id, date);
     if (history.isEmpty()) {

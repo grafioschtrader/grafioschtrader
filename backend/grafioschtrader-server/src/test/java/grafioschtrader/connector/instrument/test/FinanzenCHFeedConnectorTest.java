@@ -50,6 +50,11 @@ class FinanzenCHFeedConnectorTest extends BaseFeedConnectorCheck {
           "LU1597252862", SpecialInvestmentInstruments.MUTUAL_FUND, AssetclassType.MULTI_ASSET,
           "allianz-global-investors-fund-allianz-income-and-growth-amg2-h2-cad-lu1597252862/sonst", null, 1565,
           "2017-05-18", "2023-12-08"));
+      // Fund page without "pricebox", last price comes from the NAV table. History is answered with HTTP 403, so no
+      // row count is known.
+      hisoricalDate.add(new SecurityHistoricalDate("Migros Bank (CH) Fonds - 45 V", "CH0023406561",
+          SpecialInvestmentInstruments.MUTUAL_FUND, AssetclassType.MULTI_ASSET, "migros-bank-ch-fonds-45-v-ch0023406561",
+          null, 0, "2017-06-30", "2025-12-01"));
       hisoricalDate
           .add(new SecurityHistoricalDate("SLI", "CH0030252883", SpecialInvestmentInstruments.NON_INVESTABLE_INDICES,
               AssetclassType.EQUITIES, "SLI", null, 6023, "2000-01-04", "2023-12-08"));

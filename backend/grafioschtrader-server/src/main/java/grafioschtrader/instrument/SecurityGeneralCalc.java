@@ -38,8 +38,8 @@ import grafioschtrader.types.TransactionType;
  * <li><strong>Average cost:</strong> The purchases of all security accounts on this method form one pool per position
  * of the report, a sale takes its proportional share of the pooled cost</li>
  * <li><strong>FIFO and LIFO:</strong> Every security account keeps its own lots in a
- * {@link grafioschtrader.reportviews.securityaccount.CostLedger}, a sale consumes the oldest or the newest of them.
- * Two security accounts never share lots, so a sale shows the same gain in every view</li>
+ * {@link grafioschtrader.reportviews.securityaccount.CostLedger}, a sale consumes the oldest or the newest of them. Two
+ * security accounts never share lots, so a sale shows the same gain in every view</li>
  * </ul>
  * <p>
  * The method only moves gain between realized and unrealized. Realized gain plus market value less remaining cost
@@ -321,9 +321,9 @@ public class SecurityGeneralCalc extends SecurityBaseCalc {
    *
    * <p>
    * This method implements the central calculation logic for standard investment securities and dispatches a
-   * transaction to its purchase, sale or income calculation. It handles the complexity of multi-currency
-   * calculations, corporate action adjustments, and instrument-specific features. Which purchases a sale consumes is
-   * decided by the cost basis method of its security account.
+   * transaction to its purchase, sale or income calculation. It handles the complexity of multi-currency calculations,
+   * corporate action adjustments, and instrument-specific features. Which purchases a sale consumes is decided by the
+   * cost basis method of its security account.
    * </p>
    *
    * @param transaction             the transaction to process
@@ -368,7 +368,12 @@ public class SecurityGeneralCalc extends SecurityBaseCalc {
         : null;
   }
 
-  /** Moves the cost basis of a spin-off while recording the market-value flows of its bookings. */
+  /**
+   * Moves the cost basis of a spin-off while recording the market-value flows of its bookings. The parent sale removes
+   * the cost of all targets at once, each child purchase receives the share of its own target. Tax a bank withheld on a
+   * child purchase is treated like the withholding tax of a dividend: it lowers the income of the position, or goes to
+   * the excluded dividend tax, and is no cost.
+   */
   void calcSpinOffPosition(Transaction transaction, SecurityPositionSummary position,
       Map<Integer, List<Securitysplit>> splits, boolean excludeDivTax, DateTransactionCurrencypairMap currencyMap,
       CostBasisMethods methods, SpinOffContext spinOff, boolean useParentPosition) {
@@ -383,8 +388,7 @@ public class SecurityGeneralCalc extends SecurityBaseCalc {
       position.removeSpinOffCost(transaction.getIdSecurityaccount(), allocation.allocatedCost(),
           allocation.parentLotsAfter());
       position.transactionCostBase = allocation.allocatedCost();
-      position.transactionSpinOffLots = movedParts(before,
-          position.getCostLedger(transaction.getIdSecurityaccount()));
+      position.transactionSpinOffLots = movedParts(before, position.getCostLedger(transaction.getIdSecurityaccount()));
     }
     case SPIN_OFF_REPURCHASE -> {
       // The sale and repurchase are movements of market value. The parent's units stay in their existing lots.
@@ -401,13 +405,37 @@ public class SecurityGeneralCalc extends SecurityBaseCalc {
         position.transactionSpinOffLots = List.of();
       }
       position.transactionCostBase = allocation.childCost();
+      position.transactionSpinOffParentCost = allocation.allocatedCost();
       position.transactionCostBasisIncomplete = allocation.incomplete() ? Boolean.TRUE : null;
+      withheldTaxAsIncome(position, ctp, excludeDivTax);
     }
     }
     addFlowToCurrencyPosition(transaction, ctp, position,
         role == grafioschtrader.types.SecurityActionRole.SPIN_OFF_SALE ? -ctp.securitiesNetPrice
             : ctp.securitiesNetPrice);
     position.roundUnits();
+  }
+
+  /**
+   * Books the tax withheld on a spin-off child purchase like the withholding tax of a dividend: a negative income of
+   * the position, or with {@code excludeDivTax} an excluded dividend tax.
+   */
+  private static void withheldTaxAsIncome(SecurityPositionSummary position, CalcTransactionPos ctp,
+      boolean excludeDivTax) {
+    if (ctp.taxCost == 0) {
+      return;
+    }
+    double gainLoss = excludeDivTax ? 0.0 : -ctp.taxCost;
+    if (excludeDivTax) {
+      position.excludedDivTax += ctp.taxCost;
+    }
+    position.transactionGainLoss = gainLoss;
+    position.gainLossSecurity += gainLoss;
+    position.incomeGainLossSecurity += gainLoss;
+    position.positionFlow -= gainLoss;
+    if (ctp.exchangeRate != null) {
+      position.transactionGainLossMC = gainLoss * ctp.exchangeRate;
+    }
   }
 
   /** Copies of the open lots of a ledger, with their cost before a spin-off changes them; empty without a ledger. */
@@ -544,15 +572,15 @@ public class SecurityGeneralCalc extends SecurityBaseCalc {
    *
    * <p>
    * A sale realizes the difference between its proceeds and the cost of the units sold, including the currency
-   * gain/loss attribution for foreign securities. The cost comes from the cost basis method of the security account
-   * of the sale: the proportional share of the average pool, or the lots FIFO or LIFO consume from the ledger of that
+   * gain/loss attribution for foreign securities. The cost comes from the cost basis method of the security account of
+   * the sale: the proportional share of the average pool, or the lots FIFO or LIFO consume from the ledger of that
    * security account. The hypothetical sale disposes of the whole position and takes the whole remaining cost.
    * </p>
    *
    * <h4>Cost Allocation:</h4>
    * <p>
-   * Average cost and the hypothetical sale allocate <code>(Units Sold / Units) × Cost Basis</code> of their pool.
-   * FIFO and LIFO allocate the cost of the consumed lots, a partly consumed lot gives its proportional share.
+   * Average cost and the hypothetical sale allocate <code>(Units Sold / Units) × Cost Basis</code> of their pool. FIFO
+   * and LIFO allocate the cost of the consumed lots, a partly consumed lot gives its proportional share.
    * </p>
    *
    * <h4>Gain/Loss Calculation:</h4>
@@ -651,9 +679,9 @@ public class SecurityGeneralCalc extends SecurityBaseCalc {
    * @param negativeIdNumberCreater utility for generating IDs for simulated transactions
    */
   /**
-   * The cost of the units of a sale in security currency. A booked sale takes it from the average cost pool or from
-   * the lots of its security account, depending on the method of that account. A hypothetical sale always disposes of
-   * the whole position, so its cost is the whole remaining cost whatever the methods are, also for a position whose
+   * The cost of the units of a sale in security currency. A booked sale takes it from the average cost pool or from the
+   * lots of its security account, depending on the method of that account. A hypothetical sale always disposes of the
+   * whole position, so its cost is the whole remaining cost whatever the methods are, also for a position whose
    * security accounts differ. It touches no ledger and resolves no method, because its transaction carries no security
    * account.
    */

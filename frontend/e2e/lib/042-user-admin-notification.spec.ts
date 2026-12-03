@@ -18,7 +18,7 @@ test('user administration renders delayed rows, nested limits and reopens its di
   await libHelpers.loginAsFixtureUser(page, 'admin');
   const held = await holdOnce(page, '**/api/useradmin');
   try {
-    await page.goto(`${page.url().split('/mainview')[0]}/mainview/useradmin`);
+    await page.goto(`${page.url().split('/mainview')[0]}/mainview/adminonly/useradmin`);
     const table = page.locator('configurable-table').first();
     await expect(table).toBeVisible();
     const users = (await held.arrived) as User[];

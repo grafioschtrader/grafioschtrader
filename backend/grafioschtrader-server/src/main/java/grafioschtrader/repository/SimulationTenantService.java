@@ -3,10 +3,12 @@ package grafioschtrader.repository;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -14,10 +16,12 @@ import java.util.stream.Collectors;
 
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.MessageSource;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import grafiosch.common.ClientClock;
 import grafiosch.dto.LimitKey;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
@@ -26,8 +30,13 @@ import grafioschtrader.algo.SimulationDateBounds;
 import grafioschtrader.algo.SimulationPreviewDto;
 import grafioschtrader.algo.SimulationTenantCreateDTO;
 import grafioschtrader.algo.SimulationTenantInfo;
+import grafioschtrader.algo.strategy.model.alerts.AlertConfigAdapter;
+import grafioschtrader.algo.strategy.model.exposure.ExposureSignalBinding;
+import grafioschtrader.algo.strategy.model.exposure.ExposureSignalConfig;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.dto.IMinMaxDateHistoryquote;
+import grafioschtrader.entities.AlgoAssetclass;
+import grafioschtrader.entities.AlgoSecurity;
 import grafioschtrader.entities.AlgoTop;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Currencypair;
@@ -41,7 +50,11 @@ import grafioschtrader.entities.Tenant;
 import grafioschtrader.entities.Transaction;
 import grafioschtrader.entities.Watchlist;
 import grafioschtrader.instrument.SecurityCalcService;
+import grafioschtrader.service.AlgoAlertScopeResolver;
+import grafioschtrader.service.AlgoExposureScopeResolver;
 import grafioschtrader.service.AlgoHistoricalValuationService;
+import grafioschtrader.service.AlgoMeanReversionEvaluationService;
+import grafioschtrader.service.AlgoReplayCustodyService;
 import grafioschtrader.types.SecurityActionRole;
 import grafioschtrader.types.SimulationInitializationMode;
 import grafioschtrader.types.TenantKindType;
@@ -90,7 +103,25 @@ public class SimulationTenantService {
   private AlgoTopJpaRepository algoTopJpaRepository;
 
   @Autowired
-  private WatchlistJpaRepository watchlistJpaRepository;
+  private AlgoAssetclassJpaRepository algoAssetclassJpaRepository;
+
+  @Autowired
+  private AlgoSecurityJpaRepository algoSecurityJpaRepository;
+
+  @Autowired
+  private SecurityJpaRepository securityJpaRepository;
+
+  @Autowired
+  private AlgoAlertScopeResolver alertScopeResolver;
+
+  @Autowired
+  private AlgoExposureScopeResolver exposureScopeResolver;
+
+  @Autowired
+  private MessageSource messageSource;
+
+  @Autowired
+  private AlgoSimulationResultJpaRepository simulationResults;
 
   @Autowired
   private CurrencypairJpaRepository currencypairJpaRepository;
@@ -104,7 +135,8 @@ public class SimulationTenantService {
   /**
    * Creates a simulation tenant from the given AlgoTop strategy. Copies portfolios, security accounts, and cash
    * accounts from the user's main tenant - with manual cash only the cash accounts that were given a balance, the
-   * portfolios they belong to and the security accounts of those portfolios. Establishes a dated opening ledger and
+   * portfolios they belong to and the security accounts of those portfolios, completed with a zero balance by the
+   * account that settles the custody fees of such a security account. Establishes a dated opening ledger and
    * reconstructs its holdings before committing the environment.
    *
    * @param dto the creation request containing AlgoTop ID, copy mode, and optional cash balances
@@ -121,13 +153,9 @@ public class SimulationTenantService {
       throw new DataViolationException("id.algo.top", "simulation.max.exceeded", new Object[] { maxAllowedOpt.get() });
     }
     AlgoTop algoTop = algoTopJpaRepository.findById(dto.getIdAlgoTop()).orElseThrow();
-    SimulationPreviewDto preview = previewSimulation(dto);
-    if (!preview.errors.isEmpty() || !preview.unresolvedPositions.isEmpty())
-      throw AlgoHistoricalValuationService.invalid(AlgoHistoricalValuationService.FIELD_SIMULATION_START_DATE,
-          "simulation.opening.unresolved", String.join(", ", preview.errors));
+    SimulationPreviewDto preview = requireCreatablePreview(dto);
     CopySource copy = prepareCopy(user, algoTop, dto, preview);
 
-    // 4. Create simulation tenant
     Tenant simTenant = new Tenant(dto.getTenantName(), mainTenant.getCurrency(), user.getIdUser(),
         TenantKindType.SIMULATION_COPY, mainTenant.isExcludeDivTax());
     simTenant.setIdParentTenant(mainIdTenant);
@@ -138,9 +166,103 @@ public class SimulationTenantService {
     simTenant.setSimulationInitializationMode(dto.getInitializationMode());
     simTenant = tenantJpaRepository.save(simTenant);
     em.flush();
+    return buildEnvironment(simTenant.getIdTenant(), dto, copy, preview);
+  }
 
-    Integer simIdTenant = simTenant.getIdTenant();
+  /**
+   * Changes an environment that exists already. Its name can always be changed. The opening definition - date, mode,
+   * balances and liquidation assignments - only as long as no replay was run on it: a replay result describes the
+   * opening it was computed from, and nothing would show that it no longer matches. A changed definition rebuilds the
+   * environment completely under its existing ID, exactly as creating it would, so a preview of the request shows what
+   * the environment will contain afterwards.
+   *
+   * @param idSimTenant the environment to change
+   * @param dto         the complete definition as the dialog submits it; its strategy must be the one of the
+   *                    environment
+   * @return the changed environment
+   */
+  public Tenant updateSimulationTenant(Integer idSimTenant, SimulationTenantCreateDTO dto) throws Exception {
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    Integer mainIdTenant = user.getActualIdTenant();
+    // Home before environment, the order creation, deletion and replay preparation use.
+    em.find(Tenant.class, mainIdTenant, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+    Tenant simTenant = requireOwnedEnvironment(idSimTenant, mainIdTenant);
+    if (runActivity.isActive(idSimTenant))
+      throw new DataViolationException("id.tenant", "gt.simulation.edit.run.active", null);
+    em.find(Tenant.class, idSimTenant, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+    if (dto.getIdAlgoTop() == null || !dto.getIdAlgoTop().equals(simTenant.getIdAlgoTop()))
+      throw openingInvalid();
+    if (simulationResults.findByIdTenant(idSimTenant).isPresent())
+      return renameReplayedEnvironment(simTenant, dto, mainIdTenant);
 
+    AlgoTop algoTop = algoTopJpaRepository.findById(dto.getIdAlgoTop()).orElseThrow();
+    SimulationPreviewDto preview = requireCreatablePreview(dto);
+    CopySource copy = prepareCopy(user, algoTop, dto, preview);
+    // The cleanup deletes with plain SQL; pending writes of the persistence context must reach the database before it,
+    // and none of its managed rows may survive it.
+    em.flush();
+    cleanup.deleteTenantData(idSimTenant);
+    em.clear();
+    simTenant = tenantJpaRepository.findById(idSimTenant).orElseThrow();
+    simTenant.setTenantName(dto.getTenantName());
+    simTenant.setSimulationStartDate(dto.getSimulationStartDate());
+    simTenant.setSimulationInitializationMode(dto.getInitializationMode());
+    tenantJpaRepository.save(simTenant);
+    em.flush();
+    return buildEnvironment(idSimTenant, dto, copy, preview);
+  }
+
+  /**
+   * Renames an environment a replay was already run on. Its opening definition is fixed from then on, so a request that
+   * changes the date, the mode or a manual cash balance is refused rather than silently reduced to the name.
+   *
+   * @param simTenant    the environment, locked by the caller
+   * @param dto          the submitted definition
+   * @param mainIdTenant the main tenant, whose cash accounts key the balances of the request
+   * @return the renamed environment
+   */
+  private Tenant renameReplayedEnvironment(Tenant simTenant, SimulationTenantCreateDTO dto, Integer mainIdTenant) {
+    boolean openingChanged = !Objects.equals(dto.getSimulationStartDate(), simTenant.getSimulationStartDate())
+        || dto.getInitializationMode() != simTenant.getSimulationInitializationMode()
+        || simTenant.getSimulationInitializationMode() == SimulationInitializationMode.MANUAL_CASH
+            && !openingBalancesBySource(simTenant.getId(), mainIdTenant, simTenant.getSimulationStartDate())
+                .equals(dto.getCashBalances() == null ? Map.of() : dto.getCashBalances());
+    if (openingChanged)
+      throw AlgoHistoricalValuationService.invalid(AlgoHistoricalValuationService.FIELD_SIMULATION_START_DATE,
+          "gt.simulation.edit.replayed", "");
+    if (dto.getTenantName() == null || dto.getTenantName().isBlank() || dto.getTenantName().length() > 25)
+      throw openingInvalid();
+    simTenant.setTenantName(dto.getTenantName());
+    return tenantJpaRepository.save(simTenant);
+  }
+
+  /**
+   * Computes the preview of a request that is about to be written and refuses it when the preview still holds an error
+   * or a position without a destination account.
+   *
+   * @param dto the creation or change request
+   * @return the preview the environment is built from
+   */
+  private SimulationPreviewDto requireCreatablePreview(SimulationTenantCreateDTO dto) {
+    SimulationPreviewDto preview = previewSimulation(dto);
+    if (!preview.errors.isEmpty() || !preview.unresolvedPositions.isEmpty())
+      throw AlgoHistoricalValuationService.invalid(AlgoHistoricalValuationService.FIELD_SIMULATION_START_DATE,
+          "simulation.opening.unresolved", String.join(", ", preview.errors));
+    return preview;
+  }
+
+  /**
+   * Fills an environment whose tenant row exists but which holds no data: copies portfolios, security accounts, cash
+   * accounts and the strategy's watchlist, establishes the dated opening ledger and reconstructs its holdings.
+   *
+   * @param simIdTenant the environment
+   * @param dto         the opening definition
+   * @param copy        the source rows, already checked against the limits
+   * @param preview     the opening balances per source cash account
+   * @return the environment, read afresh after the holdings were rebuilt
+   */
+  private Tenant buildEnvironment(Integer simIdTenant, SimulationTenantCreateDTO dto, CopySource copy,
+      SimulationPreviewDto preview) throws Exception {
     // 5. Copy portfolios
     Map<Integer, Portfolio> portfolioMap = copyPortfolios(copy.portfolios(), simIdTenant);
 
@@ -164,11 +286,10 @@ public class SimulationTenantService {
     }
     em.flush();
     em.clear();
-    simTenant = tenantJpaRepository.findById(simIdTenant).orElseThrow();
+    Tenant simTenant = tenantJpaRepository.findById(simIdTenant).orElseThrow();
     securityHoldings.createSecurityHoldingsEntireByTenant(simIdTenant);
     cashHoldings.createCashaccountBalanceEntireByTenant(simIdTenant);
     deposits.createCashaccountDepositTimeFrameByTenant(simIdTenant);
-
     return simTenant;
   }
 
@@ -190,8 +311,10 @@ public class SimulationTenantService {
         dto.getInitializationMode() == SimulationInitializationMode.COPY_PORTFOLIO
             ? source.transactions(mainIdTenant, dto.getSimulationStartDate().plusDays(1))
             : List.of());
+    // The preview holds the accounts the user chose and the settlement accounts it added to them.
     if (dto.getInitializationMode() == SimulationInitializationMode.MANUAL_CASH)
-      copy = manualCashScope(copy, dto.getCashBalances().keySet());
+      copy = manualCashScope(copy, preview.accounts.stream().map(SimulationPreviewDto.AccountBalance::idCashaccount)
+          .collect(Collectors.toSet()));
     checkCopyLimit(user, LimitKeyConfig.KEY_PORTFOLIO, copy.portfolios().size(), "gt.simulation.copy.limit.portfolios");
     checkCopyLimit(user, LimitKeyConfig.KEY_SECURITY_ACCOUNT, copy.securityaccounts().size(),
         "gt.simulation.copy.limit.securityaccounts");
@@ -229,6 +352,57 @@ public class SimulationTenantService {
         copy.securityaccounts().stream().filter(sa -> portfolioIds.contains(sa.getPortfolio().getIdPortfolio()))
             .toList(),
         cashaccounts, copy.watchlist(), copy.members(), copy.transactions());
+  }
+
+  /**
+   * Finds the cash accounts that settle the custody fees of a security account a manual-cash environment will contain,
+   * but that the user gave no balance. Only the portfolios of the chosen accounts are copied, so only their security
+   * accounts are examined. They are taken over with a zero balance, which is enough: before each charge the replay
+   * transfers the missing amount from the other cash accounts of the environment.
+   *
+   * @param chosen           the cash accounts the user gave a balance
+   * @param cashaccounts     all cash accounts of the main tenant
+   * @param securityaccounts all security accounts of the main tenant
+   * @param opening          the opening date of the environment
+   * @return the cash accounts to add, each mapped to the name of the security account whose fees it settles
+   */
+  private static Map<Integer, String> missingSettlementAccounts(Set<Integer> chosen, List<Cashaccount> cashaccounts,
+      List<Securityaccount> securityaccounts, LocalDate opening) {
+    Set<Integer> portfolioIds = cashaccounts.stream().filter(ca -> chosen.contains(ca.getId()))
+        .map(ca -> ca.getPortfolio().getIdPortfolio()).collect(Collectors.toSet());
+    LocalDate end = ClientClock.today().minusDays(1);
+    Set<Integer> included = new TreeSet<>(chosen);
+    Map<Integer, String> added = new LinkedHashMap<>();
+    for (Securityaccount account : securityaccounts) {
+      if (!portfolioIds.contains(account.getPortfolio().getIdPortfolio()))
+        continue;
+      AlgoReplayCustodyService.missingSettlementAccount(account, cashaccounts, included, opening, end).ifPresent(id -> {
+        included.add(id);
+        added.put(id, account.getName());
+      });
+    }
+    return added;
+  }
+
+  /**
+   * Reports, before anything is created, what would stop the first replay of the environment at its custody fees. The
+   * check is the one a replay start performs, applied to the accounts the environment will contain.
+   *
+   * @param result           the preview receiving the warning
+   * @param cashaccounts     the cash accounts the environment will contain
+   * @param securityaccounts all security accounts of the main tenant; those of portfolios without a copied cash account
+   *                         are left out, as the copy leaves them out
+   * @param opening          the opening date of the environment
+   */
+  private void addCustodyWarning(SimulationPreviewDto result, List<Cashaccount> cashaccounts,
+      List<Securityaccount> securityaccounts, LocalDate opening) {
+    Set<Integer> portfolioIds = cashaccounts.stream().map(ca -> ca.getPortfolio().getIdPortfolio())
+        .collect(Collectors.toSet());
+    var copied = securityaccounts.stream().filter(sa -> portfolioIds.contains(sa.getPortfolio().getIdPortfolio()))
+        .toList();
+    AlgoReplayCustodyService.settlementProblem(copied, cashaccounts, opening, ClientClock.today().minusDays(1))
+        .ifPresent(problem -> result.warnings.add(messageSource.getMessage("gt.simulation.custody.warning",
+            new Object[] { problem }, grafioschtrader.service.AlgoTopReadinessService.currentLocale())));
   }
 
   private void checkCopyLimit(User user, LimitKey key, long rows, String messageKey) {
@@ -302,64 +476,98 @@ public class SimulationTenantService {
         "simulation.opening.invalid", "");
   }
 
-  /** Computes account-currency balances without writing a tenant, transaction or historical quote. */
+  /**
+   * Computes account-currency balances without writing a tenant, transaction or historical quote, and reports what the
+   * user should know before creating: with manual cash the settlement accounts of custody fees that are added with a
+   * zero balance, and in every mode what would stop the first replay at its custody fees.
+   *
+   * @param dto the creation request as the dialog would submit it
+   * @return the accounts of the environment with their opening balances, the unresolved positions, the errors that
+   *         prevent the creation and the warnings that do not
+   */
   public SimulationPreviewDto previewSimulation(SimulationTenantCreateDTO dto) {
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     Integer mainIdTenant = user.getActualIdTenant();
     validateRequest(dto, mainIdTenant);
     var accounts = source.cashaccounts(mainIdTenant);
+    var securityaccounts = source.securityaccounts(mainIdTenant);
     Map<Integer, Cashaccount> byId = accounts.stream().collect(Collectors.toMap(Cashaccount::getId, a -> a));
     Map<Integer, Double> opening = new HashMap<>();
     accounts.forEach(a -> opening.put(a.getId(), 0.0));
     SimulationPreviewDto result = new SimulationPreviewDto();
+    Map<Integer, String> added = Map.of();
+    Set<Integer> included = byId.keySet();
     if (dto.getInitializationMode() == SimulationInitializationMode.MANUAL_CASH) {
-      if (dto.getCashBalances() != null)
-        dto.getCashBalances().forEach((id, amount) -> {
-          if (!byId.containsKey(id) || amount == null || !Double.isFinite(amount) || amount < 0)
-            throw openingInvalid();
-          opening.put(id, amount);
-        });
+      dto.getCashBalances().forEach((id, amount) -> {
+        if (!byId.containsKey(id) || amount == null || !Double.isFinite(amount) || amount < 0)
+          throw openingInvalid();
+        opening.put(id, amount);
+      });
+      added = missingSettlementAccounts(dto.getCashBalances().keySet(), accounts, securityaccounts,
+          dto.getSimulationStartDate());
+      // Manual cash opens only the accounts it names and the settlement accounts added to them.
+      included = new TreeSet<>(dto.getCashBalances().keySet());
+      included.addAll(added.keySet());
     } else if (dto.getInitializationMode() == SimulationInitializationMode.LIQUIDATE_TO_CASH) {
-      var snapshot = valuation.value(mainIdTenant, dto.getSimulationStartDate());
-      result.errors.addAll(snapshot.errors());
-      opening.putAll(snapshot.cashBalances());
-      Map<String, Integer> assignments = dto.getLiquidationAssignments() == null ? Map.of()
-          : dto.getLiquidationAssignments();
-      Set<String> unresolvedKeys = snapshot.positions().stream().filter(p -> p.idCashaccount() == null)
-          .map(AlgoHistoricalValuationService.Position::key).collect(Collectors.toSet());
-      if (!unresolvedKeys.containsAll(assignments.keySet())
-          || assignments.values().stream().anyMatch(id -> !byId.containsKey(id)))
-        throw openingInvalid();
-      var securityAccounts = source.securityaccounts(mainIdTenant).stream()
-          .collect(Collectors.toMap(Securityaccount::getId, a -> a.getName()));
-      for (var position : snapshot.positions()) {
-        Integer destination = position.idCashaccount() != null ? position.idCashaccount()
-            : assignments.get(position.key());
-        if (destination == null) {
-          result.unresolvedPositions.add(new SimulationPreviewDto.UnresolvedPosition(position.key(),
-              position.security().getName(), securityAccounts.get(position.idSecurityaccount()),
-              position.security().getCurrency(), position.units(), position.closingValue()));
-        } else {
-          Cashaccount account = byId.get(destination);
-          if (account == null)
-            throw openingInvalid();
-          Double from = snapshot.fx().get(position.security().getCurrency());
-          Double to = snapshot.fx().get(account.getCurrency());
-          if (from != null && to != null)
-            opening.merge(destination, position.closingValue() * from / to, Double::sum);
-        }
-      }
+      previewLiquidation(dto, mainIdTenant, byId, securityaccounts, opening, result);
     } else {
       source.transactions(mainIdTenant, dto.getSimulationStartDate().plusDays(1))
           .forEach(tx -> opening.merge(tx.getCashaccount().getId(), tx.getCashaccountAmount(), Double::sum));
     }
-    // Manual cash opens only the accounts it names; the others are not part of the environment.
-    accounts.stream()
-        .filter(a -> dto.getInitializationMode() != SimulationInitializationMode.MANUAL_CASH
-            || dto.getCashBalances().containsKey(a.getId()))
-        .forEach(a -> result.accounts.add(
-            new SimulationPreviewDto.AccountBalance(a.getId(), a.getName(), a.getCurrency(), opening.get(a.getId()))));
+    List<Cashaccount> copied = new ArrayList<>();
+    for (Cashaccount a : accounts) {
+      if (included.contains(a.getId())) {
+        copied.add(a);
+        result.accounts.add(new SimulationPreviewDto.AccountBalance(a.getId(), a.getName(), a.getCurrency(),
+            opening.get(a.getId()), added.get(a.getId())));
+      }
+    }
+    addCustodyWarning(result, copied, securityaccounts, dto.getSimulationStartDate());
     return result;
+  }
+
+  /**
+   * Values the source portfolio on the opening date and turns every position into cash on the account it settles to, or
+   * on the account the user assigned to it. Positions without either are reported as unresolved.
+   *
+   * @param dto              the creation request with the assignments made so far
+   * @param mainIdTenant     the tenant whose portfolio is liquidated
+   * @param byId             the cash accounts of that tenant by id
+   * @param securityaccounts the security accounts of that tenant, for the names of unresolved positions
+   * @param opening          receives the opening balance of each cash account
+   * @param result           receives the valuation errors and the unresolved positions
+   */
+  private void previewLiquidation(SimulationTenantCreateDTO dto, Integer mainIdTenant, Map<Integer, Cashaccount> byId,
+      List<Securityaccount> securityaccounts, Map<Integer, Double> opening, SimulationPreviewDto result) {
+    var snapshot = valuation.value(mainIdTenant, dto.getSimulationStartDate());
+    result.errors.addAll(snapshot.errors());
+    opening.putAll(snapshot.cashBalances());
+    Map<String, Integer> assignments = dto.getLiquidationAssignments() == null ? Map.of()
+        : dto.getLiquidationAssignments();
+    Set<String> unresolvedKeys = snapshot.positions().stream().filter(p -> p.idCashaccount() == null)
+        .map(AlgoHistoricalValuationService.Position::key).collect(Collectors.toSet());
+    if (!unresolvedKeys.containsAll(assignments.keySet())
+        || assignments.values().stream().anyMatch(id -> !byId.containsKey(id)))
+      throw openingInvalid();
+    var securityAccounts = securityaccounts.stream()
+        .collect(Collectors.toMap(Securityaccount::getId, a -> a.getName()));
+    for (var position : snapshot.positions()) {
+      Integer destination = position.idCashaccount() != null ? position.idCashaccount()
+          : assignments.get(position.key());
+      if (destination == null) {
+        result.unresolvedPositions.add(new SimulationPreviewDto.UnresolvedPosition(position.key(),
+            position.security().getName(), securityAccounts.get(position.idSecurityaccount()),
+            position.security().getCurrency(), position.units(), position.closingValue()));
+      } else {
+        Cashaccount account = byId.get(destination);
+        if (account == null)
+          throw openingInvalid();
+        Double from = snapshot.fx().get(position.security().getCurrency());
+        Double to = snapshot.fx().get(account.getCurrency());
+        if (from != null && to != null)
+          opening.merge(destination, position.closingValue() * from / to, Double::sum);
+      }
+    }
   }
 
   /**
@@ -394,6 +602,7 @@ public class SimulationTenantService {
       info.setReplayBlockedReason(replayBlockedReason);
       info.setSimulationStartDate(sim.getSimulationStartDate());
       info.setInitializationMode(sim.getSimulationInitializationMode());
+      info.setReplayed(simulationResults.findByIdTenant(sim.getIdTenant()).isPresent());
       result.add(info);
     }
     return result;
@@ -401,9 +610,9 @@ public class SimulationTenantService {
 
   /**
    * Reports what limits the opening date of an environment of this hierarchy, so the dialog can say it up front. The
-   * universe date is the latest of the first quotes of the instruments and their currency pairs, because a replay can
-   * only decide once every one of them has data. Nothing here is enforced: an earlier opening date stays allowed and is
-   * merely uninformative until the data begins.
+   * universe date is the latest of the first quotes of the instruments the replay can trade or read a signal from, and
+   * of their currency pairs, because a replay can only decide once every one of them has data. Nothing here is
+   * enforced: an earlier opening date stays allowed and is merely uninformative until the data begins.
    *
    * @param idAlgoTop   the hierarchy the environment would belong to
    * @param openingDate the date currently entered in the dialog, or null before one is chosen. It only adds what the
@@ -421,8 +630,7 @@ public class SimulationTenantService {
     bounds.firstTransactionDate = source.firstTransactionDate(mainIdTenant);
     if (openingDate != null && openingDate.isBefore(LocalDate.now()))
       bounds.unpricedAtOpeningDate.addAll(valuation.value(mainIdTenant, openingDate).errors());
-    List<Security> securities = algoTop.getIdWatchlist() == null ? List.of()
-        : watchlistJpaRepository.securitiesOfWatchlist(algoTop.getIdWatchlist());
+    Collection<Security> securities = strategyUniverse(algoTop);
     if (securities.isEmpty())
       return bounds;
     Tenant tenant = tenantJpaRepository.findById(mainIdTenant).orElseThrow();
@@ -458,6 +666,46 @@ public class SimulationTenantService {
   }
 
   /**
+   * Collects the instruments a replay of this hierarchy depends on: every security of the tree, the members of an
+   * active mean reversion scope - the only path through which the linked watchlist enters a replay - and the reference
+   * security of an active exposure signal. The watchlist itself is not taken whole, because a strategy that does not
+   * work on it would otherwise inherit the shortest price history of an unrelated list.
+   *
+   * @param algoTop the hierarchy
+   * @return the instruments, each once, in the order they were found
+   */
+  private Collection<Security> strategyUniverse(AlgoTop algoTop) {
+    Integer idTenant = algoTop.getIdTenant();
+    Map<Integer, Security> universe = new LinkedHashMap<>();
+    for (AlgoAssetclass bucket : algoAssetclassJpaRepository.findByIdTenantAndIdAlgoAssetclassParent(idTenant,
+        algoTop.getId())) {
+      algoSecurityJpaRepository.findByIdAlgoSecurityParentAndIdTenant(bucket.getId(), idTenant).stream()
+          .map(AlgoSecurity::getSecurity).filter(Objects::nonNull)
+          .forEach(s -> universe.putIfAbsent(s.getIdSecuritycurrency(), s));
+    }
+    alertScopeResolver.resolveForAlgoTop(algoTop).stream()
+        .filter(s -> s.active() && AlgoMeanReversionEvaluationService.isMeanReversion(s.strategy()))
+        .forEach(s -> universe.putIfAbsent(s.security().getIdSecuritycurrency(), s.security()));
+    for (var scope : exposureScopeResolver.resolve(algoTop, null)) {
+      ExposureSignalConfig config;
+      try {
+        config = AlertConfigAdapter.read(scope.strategy(), ExposureSignalConfig.class);
+      } catch (RuntimeException e) {
+        // An unreadable configuration is the readiness check's finding; it does not change what the data allows.
+        continue;
+      }
+      if (config != null && config.getSignalBinding() == ExposureSignalBinding.SIGNAL_REFERENCE
+          && config.getIdReferenceSecurity() != null && !universe.containsKey(config.getIdReferenceSecurity())) {
+        Security reference = securityJpaRepository.findByIdTenantPrivateIsNullOrIdTenantPrivateAndIdSecuritycurrency(
+            config.getIdReferenceSecurity(), idTenant);
+        if (reference != null)
+          universe.put(reference.getIdSecuritycurrency(), reference);
+      }
+    }
+    return universe.values();
+  }
+
+  /**
    * Deletes a simulation tenant and all its data. Validates that the caller owns the simulation tenant.
    *
    * @param idSimTenant the ID of the simulation tenant to delete
@@ -469,11 +717,7 @@ public class SimulationTenantService {
     // Home before environment, the same order creation and replay preparation use, so that the three can never wait
     // on each other in a cycle. Holding home also stops a replay being submitted between the check and the delete.
     em.find(Tenant.class, mainIdTenant, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
-    Tenant simTenant = tenantJpaRepository.findById(idSimTenant).orElse(null);
-    if (simTenant == null || simTenant.getTenantKindType() != TenantKindType.SIMULATION_COPY
-        || !mainIdTenant.equals(simTenant.getIdParentTenant())) {
-      throw new DataViolationException("id.tenant", "simulation.algotop.not.found", null);
-    }
+    requireOwnedEnvironment(idSimTenant, mainIdTenant);
     // Deleting an environment under its own worker would pull the accounts out from beneath the transactions it is
     // still booking. The user cancels and waits; a delete never cancels on their behalf, because the fills already
     // booked are theirs to look at first.
@@ -485,6 +729,71 @@ public class SimulationTenantService {
     cleanup.deleteTenantData(idSimTenant);
     em.clear();
     tenantJpaRepository.deleteById(idSimTenant);
+  }
+
+  /**
+   * Returns the environment when it is a simulation environment of the given main tenant.
+   *
+   * @param idSimTenant  the environment
+   * @param mainIdTenant the main tenant of the caller
+   * @return the environment
+   */
+  private Tenant requireOwnedEnvironment(Integer idSimTenant, Integer mainIdTenant) {
+    Tenant simTenant = tenantJpaRepository.findById(idSimTenant).orElse(null);
+    if (simTenant == null || simTenant.getTenantKindType() != TenantKindType.SIMULATION_COPY
+        || !mainIdTenant.equals(simTenant.getIdParentTenant()))
+      throw new DataViolationException("id.tenant", "simulation.algotop.not.found", null);
+    return simTenant;
+  }
+
+  /**
+   * Reconstructs the definition an environment was created with, so the dialog can be opened on it for a change. With
+   * manual cash the balances are read back from the opening deposits and keyed by the source cash account of the main
+   * tenant. The copied accounts keep no reference to their source, so an account is matched by portfolio name, account
+   * name and currency; one that was renamed since is left out and has to be entered again. Liquidation assignments are
+   * not reconstructed, the preview asks for any position that still needs one.
+   *
+   * @param idSimTenant the environment
+   * @return the definition, keyed by the cash accounts of the main tenant
+   */
+  @Transactional(readOnly = true)
+  public SimulationTenantCreateDTO getSimulationDefinition(Integer idSimTenant) {
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    Integer mainIdTenant = user.getActualIdTenant();
+    Tenant simTenant = requireOwnedEnvironment(idSimTenant, mainIdTenant);
+    SimulationTenantCreateDTO dto = new SimulationTenantCreateDTO();
+    dto.setIdAlgoTop(simTenant.getIdAlgoTop());
+    dto.setTenantName(simTenant.getTenantName());
+    dto.setSimulationStartDate(simTenant.getSimulationStartDate());
+    dto.setInitializationMode(simTenant.getSimulationInitializationMode());
+    if (simTenant.getSimulationInitializationMode() == SimulationInitializationMode.MANUAL_CASH
+        && simTenant.getSimulationStartDate() != null)
+      dto.setCashBalances(openingBalancesBySource(idSimTenant, mainIdTenant, simTenant.getSimulationStartDate()));
+    return dto;
+  }
+
+  /**
+   * Sums the opening deposits of each cash account of an environment and keys them by the matching cash account of the
+   * main tenant. An account without a deposit was copied with a zero balance and is returned with 0.
+   */
+  private Map<Integer, Double> openingBalancesBySource(Integer idSimTenant, Integer mainIdTenant, LocalDate opening) {
+    Map<Integer, Double> deposited = new HashMap<>();
+    source.transactions(idSimTenant, opening.plusDays(1)).stream()
+        .filter(tx -> tx.getTransactionType() == TransactionType.DEPOSIT)
+        .forEach(tx -> deposited.merge(tx.getCashaccount().getId(), tx.getCashaccountAmount(), Double::sum));
+    Map<String, List<Cashaccount>> sourceByKey = source.cashaccounts(mainIdTenant).stream()
+        .collect(Collectors.groupingBy(SimulationTenantService::accountKey));
+    Map<Integer, Double> balances = new LinkedHashMap<>();
+    for (Cashaccount copied : source.cashaccounts(idSimTenant)) {
+      List<Cashaccount> matches = sourceByKey.getOrDefault(accountKey(copied), List.of());
+      if (matches.size() == 1)
+        balances.put(matches.getFirst().getId(), deposited.getOrDefault(copied.getId(), 0.0));
+    }
+    return balances;
+  }
+
+  private static String accountKey(Cashaccount account) {
+    return account.getPortfolio().getName() + "\u0000" + account.getName() + "\u0000" + account.getCurrency();
   }
 
   /**
@@ -594,8 +903,8 @@ public class SimulationTenantService {
    * one-directional references in margin instruments (close/finance cost → open position).</li>
    * <li>{@code idSecurityActionApp} — kept only for the legs of a spin-off, which keep their role as well: the source
    * application is copied into the simulation tenant once and the legs refer to that copy, so the opening cost basis
-   * splits the parent's cost as in the source tenant. Every other system booking loses the link and becomes an
-   * ordinary transaction. All legs of an application share one timestamp and are therefore copied together.</li>
+   * splits the parent's cost as in the source tenant. Every other system booking loses the link and becomes an ordinary
+   * transaction. All legs of an application share one timestamp and are therefore copied together.</li>
    * </ul>
    * Fields referencing shared (non-tenant-specific) entities are left unchanged: {@code security} (global),
    * {@code idCurrencypair} (global).
@@ -655,15 +964,14 @@ public class SimulationTenantService {
             "simulation.opening.unresolved", original.getId());
       copied.get(original.getId()).setConnectedIdTransaction(linked == null ? null : linked.getId());
     }
-    linkSpinOffApplicationCopies(spinOffApplications, copied);
     em.flush();
   }
 
   /**
-   * Copies the source tenant's application of a spin-off into the simulation tenant, so that the copied legs keep
-   * their role and the cost basis of the opening state splits the parent's cost exactly as in the source tenant. The
-   * copy refers to the same shared action and calculates with the same allocation. It is no application of a user and
-   * therefore leaves the applied count of the action alone.
+   * Copies the source tenant's application of a spin-off into the simulation tenant, so that the copied legs keep their
+   * role and the cost basis of the opening state splits the parent's cost exactly as in the source tenant. The copy
+   * refers to the same shared action and calculates with its allotments. It is no application of a user and therefore
+   * leaves the applied count of the action alone.
    *
    * @param idSecurityActionApp the application of the source tenant the legs refer to
    * @param targetIdTenant      the simulation tenant
@@ -680,35 +988,14 @@ public class SimulationTenantService {
     copy.setIdTenant(targetIdTenant);
     copy.setAppliedTime(original.getAppliedTime());
     copy.setReversed(false);
-    copy.setCostAllocation(original.getCostAllocation());
     em.persist(copy);
     em.flush();
     return copy;
   }
 
   /**
-   * Points each copied application at the copies of the sale and the child purchase its source application names, so
-   * the copy describes its own legs as the original does.
-   */
-  private void linkSpinOffApplicationCopies(Map<Integer, SecurityActionApplication> spinOffApplications,
-      Map<Integer, Transaction> copied) {
-    for (Map.Entry<Integer, SecurityActionApplication> entry : spinOffApplications.entrySet()) {
-      SecurityActionApplication copy = entry.getValue();
-      SecurityActionApplication original = copy == null ? null
-          : securityActionApplicationJpaRepository.findById(entry.getKey()).orElse(null);
-      if (original != null) {
-        Transaction sale = original.getIdTransactionSell() == null ? null : copied.get(original.getIdTransactionSell());
-        Transaction child = original.getIdTransactionBuy() == null ? null : copied.get(original.getIdTransactionBuy());
-        copy.setIdTransactionSell(sale == null ? null : sale.getId());
-        copy.setIdTransactionBuy(child == null ? null : child.getId());
-        em.merge(copy);
-      }
-    }
-  }
-
-  /**
-   * A leg whose source application is gone becomes an ordinary sale or purchase. Without its role the child purchase
-   * is validated like any purchase, which counts the rounding difference with the opposite sign.
+   * A leg whose source application is gone becomes an ordinary sale or purchase. Without its role the child purchase is
+   * validated like any purchase, which counts the rounding difference with the opposite sign.
    */
   private static void dropSpinOffRole(Transaction original, Transaction copy) {
     copy.setSecurityActionRole(null);

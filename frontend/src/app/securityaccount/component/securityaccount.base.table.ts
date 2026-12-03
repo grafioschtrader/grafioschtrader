@@ -6,7 +6,17 @@ import { DisposalCostHelper } from '../../shared/helper/disposal.cost.helper';
 import type { SecurityPositionGroupSummary } from '../../entities/view/security.position.group.summary';
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import type { SecurityPositionDynamicGroupSummary } from '../../entities/view/security.position.dynamic.group.summary';
-import { Directive, ElementRef, viewChild, inject, signal } from '@angular/core';
+import {
+  AfterViewChecked,
+  Directive,
+  ElementRef,
+  NgZone,
+  effect,
+  inject,
+  signal,
+  untracked,
+  viewChild
+} from '@angular/core';
 import { SecurityaccountGroupBase } from './securityaccount.group.base';
 import type { SecurityPositionCurrenyGroupSummary } from '../../entities/view/security.position.curreny.group.summary';
 import { Subscription } from 'rxjs';
@@ -40,9 +50,11 @@ import { AlarmSetupService } from '../../algo/service/alarm.setup.service';
 import { BaseSettings } from '../../lib/base.settings';
 import { Securityaccount } from '../../entities/securityaccount';
 import type { NgxFileDropEntry } from 'ngx-file-drop';
+import { FrozenColumnLayout } from '../../lib/datashowbase/frozen-column-layout';
+import { InstrumentLogoService } from '../../shared/securitycurrency/instrument-logo.service';
 
 @Directive()
-export abstract class SecurityaccountBaseTable extends TableConfigBase implements IGlobalMenuAttach {
+export abstract class SecurityaccountBaseTable extends TableConfigBase implements IGlobalMenuAttach, AfterViewChecked {
   protected timeSeriesQuotesService: TimeSeriesQuotesService = inject(TimeSeriesQuotesService);
   protected alarmSetupService: AlarmSetupService = inject(AlarmSetupService);
   protected activePanelService: ActivePanelService = inject(ActivePanelService);
@@ -52,6 +64,14 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
   protected activatedRoute: ActivatedRoute = inject(ActivatedRoute);
   protected router: Router = inject(Router);
   private chartDataService: ChartDataService = inject(ChartDataService);
+  private instrumentLogoService = inject(InstrumentLogoService);
+
+  /**
+   * Keeps the leading columns in place while the report is scrolled horizontally. The expansion column in front of the
+   * data columns is fixed along with them. The number of fixed columns is chosen in the column visibility dialog, as in
+   * the watchlist, and saved with the column settings of the grouping.
+   */
+  readonly frozenLayout = new FrozenColumnLayout(inject(ElementRef).nativeElement, inject(NgZone), 1);
 
   // @ViewChild('cm', { static: false }) contextMenu: ContextMenu;
   readonly contextMenu = viewChild<any>('cm');
@@ -144,6 +164,42 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
   constructor() {
     super();
     this.untilDate = BusinessHelper.getUntilDateBySessionStorage();
+    this.frozenColumnsSelectable = true;
+    // The logo column reads its image URL in the template, a database stored logo arrives after the rows.
+    effect(() => {
+      this.instrumentLogoService.revision();
+      untracked(() => this.notifyViewChanged());
+    });
+  }
+
+  /**
+   * Besides marking the view, assigns the fixed columns anew: every change of the visible columns or of the number of
+   * fixed columns, including those made in the column visibility dialog, ends here.
+   */
+  override notifyViewChanged(): void {
+    // Undefined while a base class constructor still runs
+    this.frozenLayout?.update(this.fields, this.frozenColumnCount);
+    super.notifyViewChanged();
+  }
+
+  ngAfterViewChecked(): void {
+    this.frozenLayout.afterViewChecked();
+  }
+
+  /**
+   * Number of visible columns a cell of a group total row spans. The column configuration counts the hidden columns as
+   * well, which would shift the following totals as soon as a column within the span is switched off.
+   *
+   * @param field - Column of the group total row
+   * @returns The number of visible columns the cell spans, at least one
+   */
+  visibleGroupColspan(field: ColumnConfig): number {
+    const colspan = field.columnGroupConfigs?.[0]?.colspan;
+    if (!colspan) {
+      return 1;
+    }
+    const start = this.fields.indexOf(field);
+    return Math.max(1, this.fields.slice(start, start + colspan).filter((f) => f.visible).length);
   }
 
   /**
@@ -342,6 +398,7 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
     BusinessHelper.saveUntilDateInSessionStorage(this.untilDate);
     this.activePanelService.destroyPanel(this);
     this.subscriptionRequestFromChart?.unsubscribe();
+    this.frozenLayout.destroy();
   }
 
   /**
@@ -438,6 +495,19 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
     return this.productIconService.getIconForInstrument(securityPositionSummary.security, null);
   }
 
+  /**
+   * Icon marking an instrument which pays out interest or dividends, as in the distribution column of the watchlist.
+   *
+   * @param securityPositionSummary - Row of the table
+   * @returns Icon name for a distributing security, otherwise null which leaves the cell empty
+   */
+  getDistributionIcon(securityPositionSummary: SecurityPositionSummary): string | null {
+    return securityPositionSummary.security.idSecuritycurrency != null &&
+      securityPositionSummary.security.idSecuritycurrency >= 0
+      ? this.productIconService.getDistributionIcon(securityPositionSummary.security)
+      : null;
+  }
+
   addUrlLinkMenus(securitycurrency: Securitycurrency, menuItems: MenuItem[], translate: boolean): MenuItem[] {
     const urlLinkMenuItems = BusinessHelper.getUrlLinkMenus(securitycurrency);
     translate && TranslateHelper.translateMenuItems(urlLinkMenuItems, this.translateService);
@@ -477,6 +547,7 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
       templateName: 'icon',
       width: 20
     });
+    this.addIdentificationColumns();
 
     this.addColumn(DataType.Numeric, 'units', 'HOLDING', true, false, { width: 55 });
     this.addColumnFeqH(DataType.String, 'security.currency', true, false, { width: 35 });
@@ -552,6 +623,38 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
 
     this.securityaccountGroupBase.extendColumns(this.internalColumnConfigs);
     this.fields.filter((cc) => cc.dataType === DataType.Numeric).map((cc) => (cc.templateName = 'greenRed'));
+    this.addReportColumns();
+    // Each grouping has its own set of columns and therefore its own saved visibility and number of fixed columns
+    this.readTableDefinition(
+      AppSettings.SECURITYACCOUNT_TABLE_SETTINGS_STORE + '_' + this.securityaccountGroupBase.defaultGroup
+    );
+  }
+
+  /**
+   * Hook for the columns only one report adds behind the common ones, called before the saved column settings are
+   * applied, so these columns take part in them. Does nothing by default.
+   */
+  protected addReportColumns(): void {}
+
+  /**
+   * Adds the columns following the instrument icon in the same order as in every watchlist: whether the instrument
+   * distributes, ISIN, ticker symbol and logo. The leading columns of the holdings reports and the watchlists are thus
+   * the same, which also makes the fixed columns the same. Each of them can be switched off.
+   */
+  private addIdentificationColumns(): void {
+    this.addColumn(DataType.String, 'security.distribution', AppSettings.DISTRIBUTION_HEADER, true, true, {
+      templateName: 'distribution',
+      width: 40
+    });
+    this.addColumnFeqH(DataType.String, 'security.isin', true, true, { width: 90 });
+    this.addColumnFeqH(DataType.String, 'security.tickerSymbol', true, true, { width: 60 });
+    // Resolved by the backend on Security.resolvedLogo; cash accounts have no logo
+    this.addColumn(DataType.String, 'companyLogo', 'LOGO', true, true, {
+      width: 56,
+      templateName: 'logo',
+      fieldValueFN: (securityPositionSummary: SecurityPositionSummary) =>
+        this.instrumentLogoService.getLogoUrl(securityPositionSummary.security.resolvedLogo)
+    });
   }
 
   /**

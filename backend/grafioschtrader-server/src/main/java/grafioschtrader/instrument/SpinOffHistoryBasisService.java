@@ -61,9 +61,9 @@ public class SpinOffHistoryBasisService {
   }
 
   /**
-   * Collects what the administrator needs to judge the provider split and the history basis of a spin-off of the
-   * parent on the given date, recorded or not yet recorded. Reads the split connector and the history connector of the
-   * parent, so it takes as long as two connector requests.
+   * Collects what the administrator needs to judge the provider split and the history basis of a spin-off of the parent
+   * on the given date, recorded or not yet recorded. Reads the split connector and the history connector of the parent,
+   * so it takes as long as two connector requests.
    *
    * @param idSecurityOld the parent security
    * @param actionDate    the action date

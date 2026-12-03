@@ -28,13 +28,13 @@ import grafioschtrader.reports.SecurityTransactionCostReport;
 import grafioschtrader.reportviews.account.AccountPositionGrandSummary;
 import grafioschtrader.reportviews.germantax.GermanTaxYearReport;
 import grafioschtrader.reportviews.realizedgain.RealizedGainGrandTotal;
-import grafioschtrader.tax.germany.GermanTaxReportService;
 import grafioschtrader.reportviews.securitydividends.SecurityDividendsChart;
 import grafioschtrader.reportviews.securitydividends.SecurityDividendsGrandTotal;
 import grafioschtrader.reportviews.transactioncost.TransactionCostGrandSummary;
 import grafioschtrader.repository.PortfolioJpaRepository;
 import grafioschtrader.repository.helper.GroupCurrency;
 import grafioschtrader.repository.helper.GroupPortfolio;
+import grafioschtrader.tax.germany.GermanTaxReportService;
 import grafioschtrader.types.CostBasisMethod;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -156,7 +156,8 @@ public class PortfolioResource extends UpdateCreateDeleteWithTenantResource<Port
   @Operation(summary = "Returns the starting values of a tax year for the German tax return", description = """
       Only for a tenant that reports in euro and has the country Germany. It always covers the whole tenant: the
       security account ledgers are calculated by FIFO and need all of them. The result is no tax calculation, a sum a gap
-      affects has no amount and a warning names the cause.""", tags = { Portfolio.TABNAME })
+      affects has no amount and a warning names the cause.""", tags = {
+      Portfolio.TABNAME })
   @GetMapping(value = "/taxgermany/{taxYear}", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<GermanTaxYearReport> getTaxGermany(
       @Parameter(description = "Tax year, from 2018 to the current year", required = true) @PathVariable final int taxYear) {

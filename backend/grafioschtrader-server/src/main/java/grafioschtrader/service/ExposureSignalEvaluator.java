@@ -11,7 +11,10 @@ import grafioschtrader.entities.Historyquote;
 import grafioschtrader.evalex.*;
 import grafioschtrader.types.IndicatorCellStatus;
 
-/** Pure evaluation of sampled historical prices, using exactly the shared alert indicator functions. */
+/**
+ * Pure evaluation of daily historical prices through the decision day, using exactly the shared alert indicator
+ * functions. Weekly and monthly indicators condense the same rows, so the sample frequency only decides when.
+ */
 public final class ExposureSignalEvaluator {
   private ExposureSignalEvaluator() {
   }
@@ -33,10 +36,11 @@ public final class ExposureSignalEvaluator {
     try {
       String entry = ExposureSignalConfigValidator.expression(config.getEnterExpression());
       String exitText = ExposureSignalConfigValidator.expression(config.getExitExpression());
-      if (series.size() < Math.max(AlertExpressionSupport.maxObservations(entry),
-          AlertExpressionSupport.maxObservations(exitText)))
-        throw new IndicatorUnavailableException(IndicatorCellStatus.NO_HISTORY);
       var functions = new IndicatorFunctionSet(IndicatorSeries.history(series));
+      for (String text : List.of(entry, exitText))
+        for (var needed : AlertExpressionSupport.observations(text).entrySet())
+          if (functions.observations(needed.getKey()) < needed.getValue())
+            throw new IndicatorUnavailableException(IndicatorCellStatus.NO_HISTORY);
       for (String text : List.of(entry, exitText)) {
         for (String call : AlertExpressionSupport.indicatorCalls(text).keySet()) {
           double value = AlertExpressionSupport.create(call, functions).evaluate().getNumberValue().doubleValue();

@@ -30,6 +30,8 @@ public abstract class HoldingMoversDashboardHandler implements DashboardWidgetHa
 
   /** The one setting a card may change per read. Its value is an ISO date. */
   private static final String CHOSEN_DATE = "chosenDate";
+  private static final String TOP_N = "topN";
+  private static final String GROUP_BY_PORTFOLIO = "groupByPortfolio";
   private static final int MAX_TOP_N = 5;
 
   private final String type;
@@ -47,7 +49,8 @@ public abstract class HoldingMoversDashboardHandler implements DashboardWidgetHa
 
   @Override
   public Descriptor descriptor() {
-    return new Descriptor(type, "DASHBOARD_" + type, "DASHBOARD_" + type + "_HELP", "HALF", Map.of("topN", 3),
+    return new Descriptor(type, "DASHBOARD_" + type, "DASHBOARD_" + type + "_HELP", "HALF",
+        Map.of(TOP_N, 3, GROUP_BY_PORTFOLIO, false),
         DynamicModelHelper.getFormDefinitionOfEntityClass(HoldingMoversConfig.class, 1));
   }
 
@@ -58,14 +61,18 @@ public abstract class HoldingMoversDashboardHandler implements DashboardWidgetHa
   }
 
   /**
-   * Accepts only the row count. The bounds repeat those of {@link HoldingMoversConfig} because its annotations describe
-   * the form for the client and are never executed against the stored settings.
+   * Accepts the row count and, optionally, whether portfolios are separated; a layout saved before that setting
+   * existed holds the row count alone. The bounds repeat those of {@link HoldingMoversConfig} because its annotations
+   * describe the form for the client and are never executed against the stored settings.
    */
   @Override
   public void validate(JsonNode config) {
-    JsonNode topN = config.path("topN");
-    if (!config.isObject() || config.size() != 1 || !topN.isIntegralNumber() || !topN.canConvertToInt()
-        || topN.asInt() < 1 || topN.asInt() > MAX_TOP_N) {
+    JsonNode topN = config.path(TOP_N);
+    JsonNode groupByPortfolio = config.path(GROUP_BY_PORTFOLIO);
+    int expectedSize = groupByPortfolio.isMissingNode() ? 1 : 2;
+    if (!config.isObject() || config.size() != expectedSize || !topN.isIntegralNumber() || !topN.canConvertToInt()
+        || topN.asInt() < 1 || topN.asInt() > MAX_TOP_N
+        || !groupByPortfolio.isMissingNode() && !groupByPortfolio.isBoolean()) {
       DashboardLayoutRepository.invalid("DASHBOARD_INVALID");
     }
   }
@@ -91,6 +98,7 @@ public abstract class HoldingMoversDashboardHandler implements DashboardWidgetHa
     JsonNode chosen = config.path(CHOSEN_DATE);
     LocalDate chosenDate = chosen.isString() ? LocalDate.parse(chosen.asString()) : null;
     return new Payload(List.of(),
-        mapper.valueToTree(report.getMovers(user.getIdTenant(), config.path("topN").asInt(3), chosenDate, direction)));
+        mapper.valueToTree(report.getMovers(user.getIdTenant(), config.path(TOP_N).asInt(3), chosenDate, direction,
+            config.path(GROUP_BY_PORTFOLIO).asBoolean(false))));
   }
 }

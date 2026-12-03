@@ -11,8 +11,8 @@ import grafioschtrader.types.UDFFillSource;
 
 /**
  * Recomputes the automatic scope of a field with a template or a lookup when a participant joins, leaves or takes
- * ownership. A language model field gets no run from here: its runs are paid and start only on request of a
- * participant or with the fill period.
+ * ownership. A language model field gets no run from here: its runs are paid and start only on request of a participant
+ * or with the fill period.
  */
 @Component
 public class UDFSecuritySharingListener implements IUDFSharingListener {

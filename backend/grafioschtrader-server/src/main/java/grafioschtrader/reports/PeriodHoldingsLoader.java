@@ -51,9 +51,9 @@ import grafioschtrader.repository.HoldSecurityaccountSecurityJpaRepository;
 public class PeriodHoldingsLoader {
 
   /**
-   * Shorter ranges are computed live in full. The check for changed prices is one pass over the price table, about
-   * 0.75 s, while the query costs about 1.5 ms per calendar day for a client with twenty years and some 50 securities.
-   * The stored rows therefore pay off from about a year on; the card of the last sessions, a few days, stays live.
+   * Shorter ranges are computed live in full. The check for changed prices is one pass over the price table, about 0.75
+   * s, while the query costs about 1.5 ms per calendar day for a client with twenty years and some 50 securities. The
+   * stored rows therefore pay off from about a year on; the card of the last sessions, a few days, stays live.
    */
   static final long MIN_STORED_RANGE_DAYS = 366;
 

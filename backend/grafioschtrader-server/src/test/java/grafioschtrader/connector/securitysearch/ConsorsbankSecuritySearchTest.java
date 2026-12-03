@@ -31,8 +31,8 @@ import grafioschtrader.types.SpecialInvestmentInstruments;
 
 /**
  * Consorsbank against answers recorded on 2026-10-11: adidas (DE000A1EWWW0) on Xetra, the regional exchanges and SIX,
- * Apple (US0378331005) as Nasdaq Basic and on SIX in two currencies, the iShares Core MSCI World ETF (IE00B4L5Y983)
- * and the German federal bond 0.5% 2018/28 (DE0001102440) with its terms.
+ * Apple (US0378331005) as Nasdaq Basic and on SIX in two currencies, the iShares Core MSCI World ETF (IE00B4L5Y983) and
+ * the German federal bond 0.5% 2018/28 (DE0001102440) with its terms.
  */
 class ConsorsbankSecuritySearchTest {
 
@@ -112,8 +112,7 @@ class ConsorsbankSecuritySearchTest {
     assertTrue(nyse.stream().noneMatch(c -> "XNAS".equals(c.mic())));
     assertTrue(ConsorsbankSecuritySearch.parseSearch(body, APPLE, "XSWX", MICS_BY_CODE).stream()
         .noneMatch(c -> "NSB".equals(c.providerExchangeCode())), "NSB is placed only on a queried US exchange");
-    List<SecuritySearchCandidateDto> nasdaq = ConsorsbankSecuritySearch.parseSearch(body, APPLE, "XNAS",
-        MICS_BY_CODE);
+    List<SecuritySearchCandidateDto> nasdaq = ConsorsbankSecuritySearch.parseSearch(body, APPLE, "XNAS", MICS_BY_CODE);
     assertEquals("_67728090,NSB", onMic(nasdaq, "XNAS", "USD").providerInstrumentId());
     assertNull(onMic(nasdaq, "XNAS", "USD").providerSymbol());
     assertEquals("_167496668,SWX", onMic(nasdaq, "XSWX", "USD").providerInstrumentId());

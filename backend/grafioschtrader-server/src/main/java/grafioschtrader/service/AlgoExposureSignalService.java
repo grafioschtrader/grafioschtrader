@@ -105,6 +105,24 @@ public class AlgoExposureSignalService {
       state.run.setConventions(state.run.getConventions() + " REPLAY_EXPOSURE_SIGNAL");
   }
 
+  /**
+   * Counts the series {@link #initialize} built per sample frequency, for the start profile of the simulation run log.
+   * A reference signal steering several instruments is one series; a binding per instrument is one per instrument.
+   */
+  void profile(AlgoReplayState state, AlgoReplayRunMeasurement measurement) {
+    int daily = 0, weekly = 0, monthly = 0;
+    for (var series : state.exposure) {
+      switch (series.config.getSampleFrequency()) {
+      case SAMPLE_DAILY -> daily++;
+      case SAMPLE_WEEK_END -> weekly++;
+      case SAMPLE_MONTH_END -> monthly++;
+      }
+    }
+    measurement.exposureSeriesDaily = daily;
+    measurement.exposureSeriesWeekly = weekly;
+    measurement.exposureSeriesMonthly = monthly;
+  }
+
   /** A security standing order would compete for the same target, independently of strategy identity. */
   void requireNoStandingOrders(AlgoTop top, AlgoReplayAllocation allocation, LocalDate opening,
       List<StandingOrderSecurity> orders) {
@@ -156,7 +174,8 @@ public class AlgoExposureSignalService {
     if (sampleDate.isBefore(series.firstRunDate) || series.lastSample != null && !sampleDate.isAfter(series.lastSample))
       return;
     series.lastSample = sampleDate;
-    var samples = ExposureSignalSampling.sample(history, sampleDate, frequency);
+    state.measurement.exposureChecks++;
+    var samples = ExposureSignalSampling.through(history, sampleDate);
     if (samples.isEmpty() || !samples.getLast().getDate().equals(sampleDate)) {
       unavailable(state, series, date, series.observed.getId(), "EXPOSURE_QUOTE_MISSING", null, sampleDate.toString());
       return;

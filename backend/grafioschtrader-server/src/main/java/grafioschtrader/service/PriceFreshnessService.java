@@ -137,8 +137,8 @@ public class PriceFreshnessService {
 
   /**
    * Determines the newest session of an exchange whose historical closing price should already be stored. That is
-   * decided by the last direct price update of the exchange and not by the clock: between the close of a session and the
-   * next end of day load, the session is legitimately missing.
+   * decided by the last direct price update of the exchange and not by the clock: between the close of a session and
+   * the next end of day load, the session is legitimately missing.
    *
    * @param sessionsDesc  sessions of the exchange, newest first, as returned by {@link #loadSessions}
    * @param stockexchange the exchange of the instrument

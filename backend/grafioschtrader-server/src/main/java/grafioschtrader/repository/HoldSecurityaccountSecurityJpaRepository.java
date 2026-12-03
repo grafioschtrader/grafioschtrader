@@ -49,42 +49,29 @@ public interface HoldSecurityaccountSecurityJpaRepository
 
   //@formatter:off
   /**
-   * Returns every non-margin instrument the tenant holds on a reference date, one row per instrument, with the intraday
-   * snapshot of that instrument attached.
+   * Returns every instrument the tenant holds on a reference date, one row per portfolio and instrument, with the
+   * intraday snapshot of that instrument attached.
    * <p>
-   * Holdings of the same instrument in several security accounts are summed, so the caller sees a position, not a
-   * booking. The units are split adjusted ({@code holdings * split_price_factor}), the product that turns a price into a
-   * position value in the period-performance queries. An instrument whose accounts cancel out to zero is dropped by the
-   * HAVING clause rather than ranked as an unchanged position.
+   * Holdings of the same instrument in several security accounts of a portfolio are summed, so the caller sees a
+   * position, not a booking; a caller that ranks across portfolios adds the rows of an instrument itself. The units are
+   * split adjusted ({@code holdings * split_price_factor}), the product that turns a price change into a change of
+   * value. That holds for margin instruments as well, whose holdings already contain the value per point, so a CFD or
+   * forex position moves by units * (price - previous price). A portfolio whose accounts cancel out to zero is dropped
+   * by the HAVING clause rather than ranked as an unchanged position.
    * <p>
-   * Margin positions are excluded, because their value is not that product; count them with
-   * {@link #countHeldMarginInstrumentsByTenant} so a report can state what it left out.
+   * Joins portfolio for its name and assetclass for the special investment instrument, which tells a margin instrument
+   * (CFD, forex) from a direct investment.
    * <p>
    * Named query: HoldSecurityaccountSecurity.getHeldInstrumentsWithIntradayByTenant
    *
    * @param idTenant the tenant whose holdings are read
    * @param refDate  the date at which a holding period must be open
-   * @return one row per held instrument, in no guaranteed order
+   * @return one row per portfolio and held instrument, in no guaranteed order
    */
   //@formatter:on
   @Query(nativeQuery = true)
   List<IHeldInstrumentIntraday> getHeldInstrumentsWithIntradayByTenant(@Param("idTenant") Integer idTenant,
       @Param("refDate") LocalDate refDate);
-
-  //@formatter:off
-  /**
-   * Counts the margin instruments the tenant holds on a reference date, which
-   * {@link #getHeldInstrumentsWithIntradayByTenant} deliberately omits.
-   * <p>
-   * Named query: HoldSecurityaccountSecurity.countHeldMarginInstrumentsByTenant
-   *
-   * @param idTenant the tenant whose holdings are read
-   * @param refDate  the date at which a holding period must be open
-   * @return the number of distinct margin instruments held, zero when there are none
-   */
-  //@formatter:on
-  @Query(nativeQuery = true)
-  int countHeldMarginInstrumentsByTenant(@Param("idTenant") Integer idTenant, @Param("refDate") LocalDate refDate);
 
   void deleteByHsskIdSecuritycashAccountAndHsskIdSecuritycurrency(Integer idSecuritycashAccount,
       Integer idSecuritycurrency);

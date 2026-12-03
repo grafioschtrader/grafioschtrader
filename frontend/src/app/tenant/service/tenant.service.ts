@@ -115,6 +115,36 @@ export class TenantService extends AuthServiceWithLogout<Tenant> {
       .pipe(catchError(this.handleError.bind(this)));
   }
 
+  /**
+   * Changes an existing environment. The server rebuilds it under its ID when the opening definition changed, which it
+   * refuses once a replay was run; the name can always be changed.
+   *
+   * @param idTenant the environment
+   * @param dto the complete definition, keyed by the cash accounts of the main tenant
+   */
+  public updateSimulationTenant(idTenant: number, dto: SimulationTenantCreateDTO): Observable<Tenant> {
+    return this.httpClient
+      .put<Tenant>(`${BaseSettings.API_ENDPOINT}${BaseSettings.TENANT_KEY}/simulation/${idTenant}`, dto, {
+        headers: this.prepareHeaders()
+      })
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Reads the definition an environment was created with, with manual cash balances keyed by the cash accounts of the
+   * main tenant, so the creation dialog can be opened on it.
+   *
+   * @param idTenant the environment
+   */
+  public getSimulationDefinition(idTenant: number): Observable<SimulationTenantCreateDTO> {
+    return this.httpClient
+      .get<SimulationTenantCreateDTO>(
+        `${BaseSettings.API_ENDPOINT}${BaseSettings.TENANT_KEY}/simulation/${idTenant}/definition`,
+        this.getHeaders()
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
   public previewSimulation(dto: SimulationTenantCreateDTO): Observable<SimulationPreviewDto> {
     return this.httpClient
       .post<SimulationPreviewDto>(`${BaseSettings.API_ENDPOINT}${BaseSettings.TENANT_KEY}/simulation/preview`, dto, {

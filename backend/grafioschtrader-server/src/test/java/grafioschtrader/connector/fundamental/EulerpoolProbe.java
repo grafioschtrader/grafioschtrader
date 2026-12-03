@@ -22,9 +22,9 @@ import tools.jackson.databind.JsonNode;
  * <p>
  * The per-share figures of {@code metrics} follow the newest annual period of its {@code historical} array, which is
  * recorded as the latest period. Every security is also asked for {@code financials-ltm}, and the newest date in that
- * answer goes into the note, to see whether trailing twelve months are more current. For the first
- * {@link #SIDE_PROBES} securities the note also carries the HTTP status and field count of {@code key-figures}, to see
- * whether the free plan serves it.
+ * answer goes into the note, to see whether trailing twelve months are more current. For the first {@link #SIDE_PROBES}
+ * securities the note also carries the HTTP status and field count of {@code key-figures}, to see whether the free plan
+ * serves it.
  * </p>
  */
 final class EulerpoolProbe implements FundamentalSourceProbe {
@@ -68,8 +68,8 @@ final class EulerpoolProbe implements FundamentalSourceProbe {
         + (probed++ < SIDE_PROBES ? " " + keyFiguresProbe(identifier) : "");
     JsonNode root = FundamentalProbeSupport.parse(answer.body());
     if (answer.status() != 200 || root == null) {
-      return ProbeResult.of(name(), s, identifier, FundamentalProbeSupport.statusOf(answer.status()),
-          answer.status(), note);
+      return ProbeResult.of(name(), s, identifier, FundamentalProbeSupport.statusOf(answer.status()), answer.status(),
+          note);
     }
     Map<Metric, Boolean> metrics = new EnumMap<>(Metric.class);
     metrics.put(Metric.EPS, FundamentalProbeSupport.hasNumber(root, "/perShare/eps"));
@@ -85,8 +85,7 @@ final class EulerpoolProbe implements FundamentalSourceProbe {
     String sample = "{\"metrics\":" + answer.body() + ",\"financialsLtm\":" + (ltm.body() == null ? "null" : ltm.body())
         + "}";
     return ProbeResult.answered(name(), s, identifier, answer.status(), metrics,
-        FundamentalProbeSupport.countNumbers(root), latest, sanitize(sample)).withNote(note)
-        .withValues(values(root));
+        FundamentalProbeSupport.countNumbers(root), latest, sanitize(sample)).withNote(note).withValues(values(root));
   }
 
   /**
@@ -100,8 +99,9 @@ final class EulerpoolProbe implements FundamentalSourceProbe {
       newest.propertyNames().forEach(name -> keys.append(keys.isEmpty() ? "" : ",").append(name));
     }
     return "eps=" + FundamentalProbeSupport.text(root, "/perShare/eps") + " cur="
-        + FundamentalProbeSupport.text(root, "/currency") + " bvps=" + FundamentalProbeSupport.text(root, "/perShare/bps")
-        + " sps=" + FundamentalProbeSupport.text(root, "/perShare/sps") + " sharesMio="
+        + FundamentalProbeSupport.text(root, "/currency") + " bvps="
+        + FundamentalProbeSupport.text(root, "/perShare/bps") + " sps="
+        + FundamentalProbeSupport.text(root, "/perShare/sps") + " sharesMio="
         + FundamentalProbeSupport.text(root, "/other/shares") + " netDebt="
         + FundamentalProbeSupport.text(root, "/leverage/netDebt") + " mcapMio="
         + FundamentalProbeSupport.text(root, "/valuation/marketCap") + " period="

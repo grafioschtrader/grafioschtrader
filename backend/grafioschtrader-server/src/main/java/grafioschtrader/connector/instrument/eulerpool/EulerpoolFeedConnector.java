@@ -14,12 +14,14 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriUtils;
 
+import grafioschtrader.common.MinorCurrencyUnit;
 import grafioschtrader.connector.fundamental.FundamentalAnswer;
 import grafioschtrader.connector.fundamental.FundamentalAnswerMapper;
 import grafioschtrader.connector.fundamental.FundamentalFeedSupport;
@@ -180,7 +182,7 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
     if (chosen == null || chosen.effectivePrice() == null) {
       throw new IOException("No last price for " + hideApiKeyForError(exchangesUrl(security.getUrlIntraExtend())));
     }
-    security.setSLast(chosen.effectivePrice());
+    security.setSLast(chosen.effectivePrice() / chosen.divider());
     security.setSTimestamp(LocalDateTime.ofInstant(epochToInstant(chosen.epoch()), ZoneId.systemDefault()));
   }
 
@@ -265,7 +267,7 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
       if (quotes.primary != null && quotes.primary.equalsIgnoreCase(q.exchange)) {
         primary = q;
       }
-      if (currency != null && currency.equalsIgnoreCase(q.currency)) {
+      if (currency != null && currency.equals(q.majorCurrency())) {
         currencyMatch = q;
         if (primary == q) {
           return q;
@@ -361,6 +363,17 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
     public Double bid;
     public Double ask;
     public Object timestamp;
+
+    /** The ISO currency of the quote: GBP for a quote in pence (GBp, GBX), ZAR for one in cents. */
+    String majorCurrency() {
+      return MinorCurrencyUnit.isMinorUnit(currency) ? MinorCurrencyUnit.getMajorCurrency(currency)
+          : currency == null ? null : currency.toUpperCase(Locale.ROOT);
+    }
+
+    /** 100 when the quote is in a minor currency unit, otherwise 1. */
+    double divider() {
+      return MinorCurrencyUnit.isMinorUnit(currency) ? MinorCurrencyUnit.MINOR_TO_MAJOR_DIVIDER : 1.0;
+    }
 
     Double effectivePrice() {
       if (bid != null && bid > 0) {

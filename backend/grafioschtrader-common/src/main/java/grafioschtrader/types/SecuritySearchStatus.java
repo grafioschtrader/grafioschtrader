@@ -2,8 +2,8 @@ package grafioschtrader.types;
 
 /**
  * Outcome of one security search against one data provider. A search never throws: every failure is reported through
- * one of these values, so that a caller merging several providers can keep the results of the others and tell the
- * user why a provider contributed nothing.
+ * one of these values, so that a caller merging several providers can keep the results of the others and tell the user
+ * why a provider contributed nothing.
  */
 public enum SecuritySearchStatus {
 

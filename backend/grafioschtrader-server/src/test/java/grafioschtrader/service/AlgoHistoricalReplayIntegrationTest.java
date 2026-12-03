@@ -8,6 +8,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
@@ -20,15 +21,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import grafiosch.BaseConstants;
 import grafiosch.common.DataHelper;
 import grafiosch.entities.EntityLimit;
+import grafiosch.entities.Globalparameters;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafiosch.repository.EntityLimitJpaRepository;
 import grafiosch.service.EntityLimitService;
+import grafioschtrader.GlobalParamKeyDefault;
 import grafioschtrader.algo.SimulationTenantCreateDTO;
 import grafioschtrader.algo.strategy.model.AlgoStrategyImplementationType;
 import grafioschtrader.config.LimitKeyConfig;
@@ -36,6 +42,7 @@ import grafioschtrader.entities.AlgoAssetclass;
 import grafioschtrader.entities.AlgoEventLog;
 import grafioschtrader.entities.AlgoSecurity;
 import grafioschtrader.entities.AlgoSimulationResult;
+import grafioschtrader.entities.AlgoSimulationRunLog;
 import grafioschtrader.entities.AlgoStrategy;
 import grafioschtrader.entities.AlgoTop;
 import grafioschtrader.entities.Cashaccount;
@@ -58,6 +65,7 @@ import grafioschtrader.entities.Transaction;
 import grafioschtrader.entities.Watchlist;
 import grafioschtrader.repository.AlgoEventLogJpaRepository;
 import grafioschtrader.repository.AlgoSimulationResultJpaRepository;
+import grafioschtrader.repository.AlgoSimulationRunLogJpaRepository;
 import grafioschtrader.repository.HoldCashaccountBalanceJpaRepository;
 import grafioschtrader.repository.SimulationSourceRepository;
 import grafioschtrader.repository.SimulationTenantService;
@@ -974,6 +982,185 @@ class AlgoHistoricalReplayIntegrationTest {
     assertThat(result.getPaidDividends()).isCloseTo(buy.getUnits() * 2 * USD_CHF, within(0.01));
     assertThat(result.getDividendReceivables()).isZero();
   }
+
+  // -----------------------------------------------------------------------------------------------------------------
+  // Simulation run log
+  // -----------------------------------------------------------------------------------------------------------------
+
+  @Test
+  @DisplayName("The run log tells a monthly from a daily signal by its start profile and counts the signal checks")
+  void runLogRecordsStartProfileAndCountersOfExposureRuns() throws Exception {
+    Security security = allocation();
+    exposurePrices(security, 100);
+    AlgoStrategy signal = exposureStrategy(topId, null, "SAMPLE_MONTH_END", "PRICE > 100", "PRICE < 100");
+    Tenant environment = environment();
+
+    var monthlyResult = runMeasured(environment);
+    // The environment has one result row, which the second run reuses, so the figures of the first are kept now.
+    int monthlyTotal = monthlyResult.getTradingDaysTotal();
+    int monthlyDone = monthlyResult.getTradingDaysDone();
+    // The replay clears the persistence context, so the strategy is read again before it is changed.
+    AlgoStrategy reloaded = em.find(AlgoStrategy.class, signal.getId());
+    reloaded.setStrategyConfig(reloaded.getStrategyConfig().replace("SAMPLE_MONTH_END", "SAMPLE_DAILY"));
+    em.flush();
+    var dailyResult = runMeasured(environment);
+
+    List<AlgoSimulationRunLog> logs = newRunLogs();
+    assertThat(logs).hasSize(2).allSatisfy(log -> {
+      assertThat(log.getOutcome()).isEqualTo(AlgoSimulationRunLogService.OUTCOME_COMPLETED);
+      assertThat(log.getStrategyImpls()).contains(String.valueOf(AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL
+          .getValue()));
+      assertThat(log.getInstruments()).isPositive();
+      assertThat(log.getMeanReversionScopes()).isZero();
+      assertThat(log.getOpeningWithPositions()).isFalse();
+      assertThat(log.getFailedStep()).isNull();
+      int steps = log.getMsInit() + log.getMsValuation() + log.getMsRebalancing() + log.getMsExposure()
+          + log.getMsMeanReversion() + log.getMsIncome() + log.getMsFinish();
+      assertThat((long) steps).isLessThanOrEqualTo(log.getDurationMs());
+      assertThat(log.getTimelineDates()).isGreaterThanOrEqualTo(log.getTradingDaysDone());
+    });
+    AlgoSimulationRunLog monthly = logs.getFirst();
+    AlgoSimulationRunLog daily = logs.getLast();
+    assertThat(monthly.getTradingDaysPlanned()).isEqualTo(monthlyTotal);
+    assertThat(monthly.getTradingDaysDone()).isEqualTo(monthlyDone);
+    assertThat(List.of(monthly.getExposureSeriesDaily(), monthly.getExposureSeriesWeekly(),
+        monthly.getExposureSeriesMonthly())).containsExactly(0, 0, 1);
+    assertThat(List.of(daily.getExposureSeriesDaily(), daily.getExposureSeriesWeekly(),
+        daily.getExposureSeriesMonthly())).containsExactly(1, 0, 0);
+    assertThat(daily.getExposureChecks()).isEqualTo(dailyResult.getTradingDaysDone())
+        .isGreaterThan(monthly.getExposureChecks());
+    assertThat(daily.getTransactionsBooked()).isEqualTo(generatedTrades(dailyResult).size());
+  }
+
+  @Test
+  @DisplayName("A failed run is logged with the step it failed in and without metrics of later steps")
+  void runLogRecordsAFailedRun() throws Exception {
+    Security security = asDirectBond(allocation());
+    setBondTerms(security, 12d, grafioschtrader.types.CouponDayCount.ACT_ACT_ICMA);
+    security.setActiveFromDate(opening.minusYears(1));
+    security.setActiveToDate(opening);
+    em.flush();
+    holdInMainTenant(security, 10);
+    Tenant environment = copiedEnvironment();
+    int openingTransactions = source.transactions(environment.getId(), end.plusDays(1)).size();
+    EntityLimit transactionLimit = entityLimits
+        .findByLimitTypeAndEntityName(LimitKeyConfig.KEY_TRANSACTION.limitType().getValue(),
+            LimitKeyConfig.KEY_TRANSACTION.entityName())
+        .stream().filter(limit -> LimitKeyConfig.KEY_TRANSACTION.equals(limit.getLimitKey()))
+        .filter(limit -> limit.getIdRole() == null && limit.getIdUser() == null).findFirst().orElseThrow();
+    transactionLimit.setLimitValue(openingTransactions);
+    em.flush();
+    limitService.evictUser(user.getIdUser());
+
+    assertThat(runMeasured(environment).getStatus()).isEqualTo(AlgoSimulationRunStatus.RUN_FAILED);
+
+    assertThat(newRunLogs()).singleElement().satisfies(log -> {
+      assertThat(log.getOutcome()).isEqualTo(AlgoSimulationRunLogService.OUTCOME_RUN_FAILED);
+      assertThat(log.getFailedStep()).isNotNull();
+      assertThat(log.getDurationMs()).isNotNull();
+      assertThat(log.getOpeningWithPositions()).isTrue();
+      assertThat(log.getTransactionsBooked()).isZero();
+    });
+  }
+
+  @Test
+  @DisplayName("A run cancelled before its first trading day is logged with no evaluated day")
+  void runLogRecordsACancellationBeforeTheFirstDay() throws Exception {
+    Tenant environment = environment();
+    var measurement = new AlgoReplayRunMeasurement();
+    var prepared = replay.prepare(environment.getId(), requestUntil(end), user, measurement);
+    assertThat(registry.reserve(environment.getId())).isTrue();
+    assertThat(registry.cancel(environment.getId())).isTrue();
+
+    replay.execute(prepared.getIdTenant(), prepared.getIdSimulationResult(), user, measurement);
+    login();
+
+    assertThat(results.findById(prepared.getIdSimulationResult()).orElseThrow().getStatus())
+        .isEqualTo(AlgoSimulationRunStatus.CANCELLED);
+    assertThat(newRunLogs()).singleElement().satisfies(log -> {
+      assertThat(log.getOutcome()).isEqualTo(AlgoSimulationRunLogService.OUTCOME_CANCELLED);
+      assertThat(log.getTradingDaysDone()).isZero();
+      assertThat(log.getFailedStep()).isNull();
+      assertThat(log.getMsInit()).isNotNull();
+    });
+  }
+
+  @Test
+  @DisplayName("A request above the day limit is refused and logged with its horizon but without a worker time")
+  void runLogRecordsARefusalByTheDayLimit() throws Exception {
+    Tenant environment = environment();
+    Globalparameters limit = em.find(Globalparameters.class,
+        GlobalParamKeyDefault.GLOB_KEY_SIMULATION_MAX_RUN_TRADING_DAYS);
+    if (limit == null) {
+      limit = new Globalparameters(GlobalParamKeyDefault.GLOB_KEY_SIMULATION_MAX_RUN_TRADING_DAYS);
+      em.persist(limit);
+    }
+    limit.setPropertyInt(GlobalParamKeyDefault.MIN_SIMULATION_MAX_RUN_TRADING_DAYS);
+    em.flush();
+
+    assertViolation(() -> replay.submit(environment.getId(), opening.plusYears(2)), "end.date",
+        "gt.simulation.run.too.long");
+
+    assertThat(newRunLogs()).singleElement().satisfies(log -> {
+      assertThat(log.getOutcome()).isEqualTo(AlgoSimulationRunLogService.OUTCOME_REJECTED_LIMIT);
+      assertThat(log.getTradingDaysPlanned()).isGreaterThan(GlobalParamKeyDefault.MIN_SIMULATION_MAX_RUN_TRADING_DAYS);
+      assertThat(log.getDurationMs()).isNull();
+      assertThat(log.getInstruments()).isNull();
+    });
+    assertThat(registry.isReserved(environment.getId())).isFalse();
+  }
+
+  /** Runs a replay the way submit does, with the measurement carried from prepare to the worker. */
+  private AlgoSimulationResult runMeasured(Tenant environment) {
+    var measurement = new AlgoReplayRunMeasurement();
+    var prepared = replay.prepare(environment.getId(), requestUntil(end), user, measurement);
+    replay.execute(prepared.getIdTenant(), prepared.getIdSimulationResult(), user, measurement);
+    login();
+    return results.findById(prepared.getIdSimulationResult()).orElseThrow();
+  }
+
+  private static grafioschtrader.algo.SimulationRunRequestDTO requestUntil(LocalDate endDate) {
+    var request = new grafioschtrader.algo.SimulationRunRequestDTO();
+    request.setEndDate(endDate);
+    return request;
+  }
+
+  /**
+   * The run log is written in a transaction of its own, which this rolled back test transaction cannot see and does not
+   * undo; it is read and cleaned in transactions of their own as well.
+   */
+  private List<AlgoSimulationRunLog> newRunLogs() {
+    return inOwnTransaction(() -> runLogs.findAll().stream().filter(log -> log.getIdRunLog() > lastRunLogId)
+        .sorted(Comparator.comparing(AlgoSimulationRunLog::getIdRunLog)).toList());
+  }
+
+  private <T> T inOwnTransaction(java.util.function.Supplier<T> work) {
+    var template = new TransactionTemplate(transactionManager);
+    template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    return template.execute(_ -> work.get());
+  }
+
+  @BeforeEach
+  void rememberRunLog() {
+    lastRunLogId = inOwnTransaction(
+        () -> runLogs.findAll().stream().mapToInt(AlgoSimulationRunLog::getIdRunLog).max().orElse(0));
+  }
+
+  @AfterEach
+  void removeRunLogs() {
+    inOwnTransaction(() -> {
+      runLogs.deleteAll(runLogs.findAll().stream().filter(log -> log.getIdRunLog() > lastRunLogId).toList());
+      return null;
+    });
+  }
+
+  @Autowired
+  private AlgoReplayRunRegistry registry;
+  @Autowired
+  private AlgoSimulationRunLogJpaRepository runLogs;
+  @Autowired
+  private PlatformTransactionManager transactionManager;
+  private int lastRunLogId;
 
   @PersistenceContext
   private EntityManager em;

@@ -57,6 +57,7 @@ export class BaseSettings {
 
   public static readonly USER = 'User';
   public static readonly USER_KEY = BaseSettings.USER.toLowerCase();
+  public static readonly ADMIN_ONLY_KEY = 'adminonly';
   public static readonly USER_ADMIN_KEY = 'useradmin';
 
   public static readonly CONNECTOR_API_KEY = 'ConnectorApiKey';

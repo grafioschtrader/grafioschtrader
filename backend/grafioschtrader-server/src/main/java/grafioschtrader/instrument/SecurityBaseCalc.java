@@ -44,8 +44,8 @@ import grafioschtrader.types.TransactionType;
  * The class employs different calculation strategies based on instrument type:
  * </p>
  * <ul>
- * <li><strong>Standard Securities:</strong> Uses the cost basis method of the security account, which is average
- * cost, FIFO or LIFO</li>
+ * <li><strong>Standard Securities:</strong> Uses the cost basis method of the security account, which is average cost,
+ * FIFO or LIFO</li>
  * <li><strong>Margin Instruments:</strong> Employs specific position tracking for leveraged products</li>
  * <li><strong>Multi-Currency:</strong> Converts all values to a main currency for consolidated reporting</li>
  * </ul>
@@ -310,6 +310,7 @@ public abstract class SecurityBaseCalc {
     securityPositionSummary.transactionCostBasisMethod = null;
     securityPositionSummary.transactionConsumedLots = null;
     securityPositionSummary.transactionSpinOffLots = null;
+    securityPositionSummary.transactionSpinOffParentCost = null;
     securityPositionSummary.transactionCostBasisIncomplete = null;
     securityPositionSummary.transactionExchangeRate = ctp.exchangeRate;
 

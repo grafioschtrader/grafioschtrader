@@ -50,11 +50,11 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link #getRequest(String)} override).
  *
  * <p>
- * The last price comes from {@code UpdateCharts}, which holds the trades of the last session. An instrument not
- * traded in that session - a rarely traded bond, a small share - gets an empty array there; the last price is then
- * the last daily close of {@code GetTicksEOD}. A bond takes its last price from the daily closes in any case. Since
- * {@code UpdateCharts} answers an unknown symbol with the same empty array, the intraday setting is checked against
- * the daily closes as well, which are empty only for an unknown symbol.
+ * The last price comes from {@code UpdateCharts}, which holds the trades of the last session. An instrument not traded
+ * in that session - a rarely traded bond, a small share - gets an empty array there; the last price is then the last
+ * daily close of {@code GetTicksEOD}. A bond takes its last price from the daily closes in any case. Since
+ * {@code UpdateCharts} answers an unknown symbol with the same empty array, the intraday setting is checked against the
+ * daily closes as well, which are empty only for an unknown symbol.
  * </p>
  */
 @Component
@@ -123,8 +123,8 @@ public class BoursoramaFeedConnector extends BaseFeedConnector {
       return Optional.empty();
     }
     String prefix = BoursoramaSecuritySearch.CODE_US.equals(row.getCodeProvider()) ? "" : row.getCodeProvider();
-    return Optional.of(prefix + baseData.tickerSymbol().trim()
-        + (row.getSymbolSuffix() == null ? "" : row.getSymbolSuffix()));
+    return Optional
+        .of(prefix + baseData.tickerSymbol().trim() + (row.getSymbolSuffix() == null ? "" : row.getSymbolSuffix()));
   }
 
   /**

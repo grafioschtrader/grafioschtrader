@@ -27,9 +27,10 @@ import grafioschtrader.mcp.oauth.OAuthRequestStore.CodeGrant;
  * <li>A code exchange creates the family of the consent; an earlier family of the same user and client is deleted with
  * its tokens, so a new consent replaces the old one.</li>
  * <li>A refresh locks the refresh token and its family, marks the token consumed and issues a new pair. A consumed
- * token presented again is a replay (RFC 9700, section 4.14): the family is revoked and all its tokens are deleted.</li>
- * <li>An access token lives one hour, a refresh token 30 days, neither beyond the end of the family, which lies at
- * most 90 days after the consent.</li>
+ * token presented again is a replay (RFC 9700, section 4.14): the family is revoked and all its tokens are
+ * deleted.</li>
+ * <li>An access token lives one hour, a refresh token 30 days, neither beyond the end of the family, which lies at most
+ * 90 days after the consent.</li>
  * <li>A family is refreshed at most once a minute. Of its consumed refresh tokens the newest 100 stay recognizable;
  * older ones and expired access tokens are deleted in the same transaction as the rotation.</li>
  * </ul>
@@ -73,8 +74,8 @@ public class OAuthTokenService {
   }
 
   /**
-   * Creates the family of a redeemed code and issues its first token pair. The code itself was checked and consumed
-   * by the caller.
+   * Creates the family of a redeemed code and issues its first token pair. The code itself was checked and consumed by
+   * the caller.
    */
   @Transactional
   public TokenResult issueForCode(CodeGrant grant) {
@@ -82,11 +83,10 @@ public class OAuthTokenService {
       return new Failure("invalid_grant", "the user no longer exists");
     }
     LocalDateTime nowUtc = now();
-    oAuthAuthorizationJpaRepository.findByIdUserAndClientId(grant.idUser(), grant.clientId())
-        .ifPresent(previous -> {
-          oAuthAuthorizationJpaRepository.delete(previous);
-          oAuthAuthorizationJpaRepository.flush();
-        });
+    oAuthAuthorizationJpaRepository.findByIdUserAndClientId(grant.idUser(), grant.clientId()).ifPresent(previous -> {
+      oAuthAuthorizationJpaRepository.delete(previous);
+      oAuthAuthorizationJpaRepository.flush();
+    });
     OAuthAuthorization family = oAuthAuthorizationJpaRepository.save(new OAuthAuthorization(grant.idUser(),
         grant.clientId(), grant.clientName(), grant.scope(), grant.resource(), nowUtc));
     return issuePair(family, nowUtc);
@@ -109,8 +109,7 @@ public class OAuthTokenService {
       return new Failure("invalid_grant", "unknown refresh token");
     }
     UserAccessToken token = tokenOpt.get();
-    OAuthAuthorization family = oAuthAuthorizationJpaRepository.lockById(token.getIdOAuthAuthorization())
-        .orElse(null);
+    OAuthAuthorization family = oAuthAuthorizationJpaRepository.lockById(token.getIdOAuthAuthorization()).orElse(null);
     if (family == null || !family.isActive(nowUtc)) {
       return new Failure("invalid_grant", "the authorization was revoked or has ended");
     }
@@ -143,8 +142,8 @@ public class OAuthTokenService {
     if (resource != null && !family.getResource().equals(resource)) {
       return new Failure("invalid_target", "resource differs from the authorization");
     }
-    if (scope != null && !scope.isBlank() && !OAuthScopes.toScope(scope).map(s -> s == family.getScope())
-        .orElse(false)) {
+    if (scope != null && !scope.isBlank()
+        && !OAuthScopes.toScope(scope).map(s -> s == family.getScope()).orElse(false)) {
       return new Failure("invalid_scope", "a refresh cannot change the scope");
     }
     if (family.getLastRefreshAt() != null && family.getLastRefreshAt().plus(MIN_REFRESH_INTERVAL).isAfter(nowUtc)) {
@@ -165,8 +164,7 @@ public class OAuthTokenService {
     String access = newToken();
     String refresh = newToken();
     userAccessTokenJpaRepository.save(tokenRow(family, AccessTokenKind.OAUTH_ACCESS, access, nowUtc, accessExpires));
-    userAccessTokenJpaRepository.save(tokenRow(family, AccessTokenKind.OAUTH_REFRESH, refresh, nowUtc,
-        refreshExpires));
+    userAccessTokenJpaRepository.save(tokenRow(family, AccessTokenKind.OAUTH_REFRESH, refresh, nowUtc, refreshExpires));
     return new Issued(access, refresh, Duration.between(nowUtc, accessExpires).toSeconds(),
         OAuthScopes.toOAuthScope(family.getScope()));
   }

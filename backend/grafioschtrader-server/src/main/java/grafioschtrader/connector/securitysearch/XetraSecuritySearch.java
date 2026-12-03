@@ -65,8 +65,8 @@ import tools.jackson.databind.JsonNode;
  * {@code data_sheet_header} (WKN, which becomes the ticker, since a bond has no exchange ticker). These endpoints
  * answer only requests signed the way the page's own script signs them: {@code Client-Date} is the local time of the
  * request, {@code X-Client-TraceId} the MD5 of date, URL and a salt, {@code X-Security} the MD5 of the minute. The salt
- * is read from the main script of the site and cached; an empty answer {@code {}} means a rejected signature and
- * renews the salt once. A bond whose terms cannot be read keeps the master data of the price information.
+ * is read from the main script of the site and cached; an empty answer {@code {}} means a rejected signature and renews
+ * the salt once. A bond whose terms cannot be read keeps the master data of the price information.
  * </p>
  */
 @Component
@@ -266,18 +266,19 @@ public class XetraSecuritySearch extends BaseSecuritySearchProvider {
     String clientDate = CLIENT_DATE.format(now);
     Map<String, String> headers = new LinkedHashMap<>();
     headers.put("Client-Date", clientDate);
-    headers.put("X-Client-TraceId", DigestUtils.md5DigestAsHex((clientDate + url + salt).getBytes(StandardCharsets.UTF_8)));
+    headers.put("X-Client-TraceId",
+        DigestUtils.md5DigestAsHex((clientDate + url + salt).getBytes(StandardCharsets.UTF_8)));
     headers.put("X-Security", DigestUtils.md5DigestAsHex(SECURITY_MINUTE.format(now).getBytes(StandardCharsets.UTF_8)));
     return headers;
   }
 
   /**
    * Adds the terms of a bond to its master data. As at SIX, the first trading day - or else the issue date - is the
-   * first active day and the maturity the last. The denomination is the smallest tradable unit of the price
-   * information ("Kleinste handelbare Einheit", e.g. 100000), or else the minimum investment amount, each only when it is
-   * at least one whole unit; a Bund reports 0 and 0.01 and keeps it open. The smallest tradable unit needs no signed
-   * request, so it is set even when the terms cannot be read. The WKN is the ticker of a bond, which has no exchange
-   * ticker. Coupon, issuer and the issue data become raw attributes.
+   * first active day and the maturity the last. The denomination is the smallest tradable unit of the price information
+   * ("Kleinste handelbare Einheit", e.g. 100000), or else the minimum investment amount, each only when it is at least
+   * one whole unit; a Bund reports 0 and 0.01 and keeps it open. The smallest tradable unit needs no signed request, so
+   * it is set even when the terms cannot be read. The WKN is the ticker of a bond, which has no exchange ticker.
+   * Coupon, issuer and the issue data become raw attributes.
    *
    * @param baseData master data from the price information
    * @param master   answer of {@code master_data_bond}, may be null

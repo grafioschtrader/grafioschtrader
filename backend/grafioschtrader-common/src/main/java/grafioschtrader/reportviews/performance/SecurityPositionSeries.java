@@ -20,6 +20,8 @@ import grafiosch.common.DataHelper;
 import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.common.MoneyDrawdown;
 import grafioschtrader.common.MoneyDrawdown.Step;
+import grafioschtrader.entities.Transaction;
+import grafioschtrader.reportviews.TransactionsMarginOpenUnits;
 import grafioschtrader.reportviews.performance.SecurityPositionSeriesResult.CurrencySeries;
 import grafioschtrader.reportviews.performance.SecurityPositionSeriesResult.DrawdownEpisode;
 import grafioschtrader.reportviews.performance.SecurityPositionSeriesResult.Phase;
@@ -86,8 +88,11 @@ public final class SecurityPositionSeries {
    * @param originIdTransaction the original purchase of an inherited lot, null for an ordinary lot
    * @param cost                the moved cost in the currency of the security of the event
    * @param investedMC          main currency amount of an inherited lot, null for the parts of the parent sale
+   * @param parentCost          for an inherited lot the cost its parent lot gave up for this target, in the parent
+   *                            currency; null for the parts of the parent sale
    */
-  public record SpinOffLot(Integer idTransaction, Integer originIdTransaction, double cost, Double investedMC) {
+  public record SpinOffLot(Integer idTransaction, Integer originIdTransaction, double cost, Double investedMC,
+      Double parentCost) {
 
     /** The original purchase the part goes back to: the origin of an inherited lot, otherwise the purchase itself. */
     public Integer rootTransaction() {
@@ -104,19 +109,49 @@ public final class SecurityPositionSeries {
    * @param lots                the moved lot parts, empty for an account on average cost
    * @param investedMC          for the child purchase the main currency amount the parent handed over, null when it is
    *                            unknown; null for the parent legs, whose amount the chart derives itself
+   * @param parentCost          for the child purchase the cost its target took from the parent, in the parent currency;
+   *                            null for the parent legs
    */
-  public record SpinOff(SecurityActionRole role, Integer idSecurityActionApp, List<SpinOffLot> lots,
-      Double investedMC) {
+  public record SpinOff(SecurityActionRole role, Integer idSecurityActionApp, List<SpinOffLot> lots, Double investedMC,
+      Double parentCost) {
   }
 
   /**
-   * Main currency amount of the cost a spin-off moved out of one parent account.
+   * Main currency amount of the cost a spin-off moved out of one parent account, for all targets together.
    *
-   * @param investedMC        the whole amount
-   * @param investedMCByRoot  the amount per original purchase, empty for an account on average cost
-   * @param complete          false when a rate was missing on the way, so the amount is too low
+   * @param investedMC       the whole amount
+   * @param investedMCByRoot the amount per original purchase, empty for an account on average cost
+   * @param costByRoot       the moved cost per original purchase in the parent currency, empty on average cost
+   * @param costRemoved      the whole moved cost in the parent currency
+   * @param complete         false when a rate was missing on the way, so the amount is too low
    */
-  public record SpinOffTransfer(double investedMC, Map<Integer, Double> investedMCByRoot, boolean complete) {
+  public record SpinOffTransfer(double investedMC, Map<Integer, Double> investedMCByRoot,
+      Map<Integer, Double> costByRoot, double costRemoved, boolean complete) {
+
+    /**
+     * The main currency amount of one lot a target inherited: the share {@code moved_ik / sum_j moved_ij} of the amount
+     * its parent lot handed over.
+     */
+    public double investedMC(SpinOffLot lot) {
+      Double rootCost = costByRoot.get(lot.rootTransaction());
+      Double rootMC = investedMCByRoot.get(lot.rootTransaction());
+      return lot.parentCost() == null || rootCost == null || rootMC == null || rootCost == 0 ? 0
+          : rootMC * lot.parentCost() / rootCost;
+    }
+
+    /**
+     * The main currency amount one target inherited. With lots it is the sum of their amounts; on average cost it is
+     * the share {@code A_k / A} of the whole amount. Over all targets it adds up to the amount the parent handed over.
+     *
+     * @param lots       the lots of the target
+     * @param parentCost the cost the target took from the parent
+     */
+    public double investedMC(List<SpinOffLot> lots, Double parentCost) {
+      if (!lots.isEmpty()) {
+        return lots.stream().mapToDouble(this::investedMC).sum();
+      }
+      return parentCost == null || costRemoved == 0 ? 0 : investedMC * parentCost / costRemoved;
+    }
   }
 
   /**
@@ -202,10 +237,44 @@ public final class SecurityPositionSeries {
   public record MarginPosition(Integer idOpenTransaction, boolean shortPosition, double openUnits, double entry,
       double valuePerPoint) {
 
-    double openResult(double close) {
+    /**
+     * Result of the open units if they were closed at a price, in the currency of the security and without costs.
+     *
+     * @param close price of the security, on the split basis of the price history
+     * @return positive when the position gains at that price, for a short position when the price is below the entry
+     */
+    public double openResult(double close) {
       double market = openUnits * valuePerPoint * close;
       return shortPosition ? entry - market : market - entry;
     }
+  }
+
+  /**
+   * Forms the open positions of a margin instrument from the open units the position calculation tracks. Their running
+   * counters change sign and basis during closes, so the entry value is taken from the opening transaction: its net
+   * price times the share of its units still open. Shared by the position chart and the dashboard movers, so both
+   * report the same open result and the same entry value.
+   *
+   * @param openUnits   the open units of the summary after a transaction, may be empty
+   * @param openedUnits units of each margin position at its opening, keyed by the opening transaction. Must be carried
+   *                    from the first call after the opening onwards, because a later call only knows the remainder;
+   *                    an absent entry is filled with the current open units
+   * @return the positions still open, without those closed to below {@link #FLAT_UNITS}
+   */
+  public static List<MarginPosition> marginPositions(List<TransactionsMarginOpenUnits> openUnits,
+      Map<Integer, Double> openedUnits) {
+    List<MarginPosition> positions = new ArrayList<>();
+    for (TransactionsMarginOpenUnits open : openUnits) {
+      double units = Math.abs(open.openUnits);
+      if (units > FLAT_UNITS) {
+        Transaction opening = open.openTransaction;
+        double opened = openedUnits.computeIfAbsent(opening.getIdTransaction(), _ -> units);
+        positions.add(new MarginPosition(opening.getIdTransaction(),
+            opening.getTransactionType() != TransactionType.ACCUMULATE, units,
+            Math.abs(opening.getSeucritiesNetPrice()) * units / opened, opening.getValuePerPoint()));
+      }
+    }
+    return positions;
   }
 
   /**
@@ -326,9 +395,9 @@ public final class SecurityPositionSeries {
    * @return the empty result
    */
   public static SecurityPositionSeriesResult empty(Input input, SecurityPositionSeriesRemark remark) {
-    return new SecurityPositionSeriesResult(input.idSecuritycurrency(), input.securityName(),
-        input.securityCurrency(), input.mainCurrency(), input.scopeName(), input.margin(), input.phases(), null, null,
-        null, List.of(remark), List.of(), List.of(), null, null, List.of());
+    return new SecurityPositionSeriesResult(input.idSecuritycurrency(), input.securityName(), input.securityCurrency(),
+        input.mainCurrency(), input.scopeName(), input.margin(), input.phases(), null, null, null, List.of(remark),
+        List.of(), List.of(), null, null, List.of());
   }
 
   /**
@@ -345,8 +414,8 @@ public final class SecurityPositionSeries {
 
   /**
    * Main currency amount of the cost a spin-off moved out of one account of the parent. The events of that account are
-   * walked with the rules of the chart, purchases at their rate and sales by their consumed lots or proportionally,
-   * up to the parent sale of the spin-off. The child chart starts its inherited lots with this amount, so the invested
+   * walked with the rules of the chart, purchases at their rate and sales by their consumed lots or proportionally, up
+   * to the parent sale of the spin-off. The child chart starts its inherited lots with this amount, so the invested
    * capital of parent and child together stays the same across the action date and no currency result is realized.
    *
    * @param accountEvents       the events of one account of the parent, in the order of the replay
@@ -369,7 +438,7 @@ public final class SecurityPositionSeries {
       account.broken |= rate == null;
       account.applyCost(e, rate == null ? 0 : rate);
     }
-    return new SpinOffTransfer(0, Map.of(), false);
+    return new SpinOffTransfer(0, Map.of(), Map.of(), 0, false);
   }
 
   static boolean isFlat(Map<Integer, Double> unitsByAccount) {
@@ -445,6 +514,7 @@ public final class SecurityPositionSeries {
     SpinOffTransfer spinOffSale(Event e) {
       List<SpinOffLot> lots = e.spinOff().lots();
       Map<Integer, Double> byRoot = new HashMap<>();
+      Map<Integer, Double> costByRoot = new HashMap<>();
       double removed = 0;
       if (lots.isEmpty()) {
         removed = proportional(e.costBaseRemoved(), e.costBaseBefore());
@@ -453,13 +523,14 @@ public final class SecurityPositionSeries {
           if (lot.cost() != 0) {
             double part = lot.cost() * rateOf(new LotKey(lot.idTransaction(), lot.originIdTransaction()));
             byRoot.merge(lot.rootTransaction(), part, Double::sum);
+            costByRoot.merge(lot.rootTransaction(), lot.cost(), Double::sum);
             removed += part;
           }
         }
       }
       investedMC -= removed;
       costBase = e.costBaseAfter();
-      return new SpinOffTransfer(removed, byRoot, !broken);
+      return new SpinOffTransfer(removed, byRoot, costByRoot, e.costBaseRemoved(), !broken);
     }
 
     /** Adds the main currency amount the parent handed over and remembers the rate of every inherited lot. */
@@ -597,8 +668,8 @@ public final class SecurityPositionSeries {
      * counting as a decline between ex-date and payment.
      */
     private boolean flowsOnExDate(Event e) {
-      return !e.isMargin() && e.exDate() != null && e.exDate().isBefore(e.date())
-          && !e.exDate().isBefore(phase.from()) && !e.exDate().isAfter(lastDay);
+      return !e.isMargin() && e.exDate() != null && e.exDate().isBefore(e.date()) && !e.exDate().isBefore(phase.from())
+          && !e.exDate().isAfter(lastDay);
     }
 
     private LocalDate nextPhaseFrom() {
@@ -709,10 +780,10 @@ public final class SecurityPositionSeries {
     }
 
     /**
-     * Applies an event of a margin instrument: the open positions of the account are replaced by those after the
-     * event, an opening adds its entry value to the purchases, the result of an opening (its costs) or a close is
-     * realized. The flow is the change of the entry values less the realized result and the finance cost, so a close
-     * moves the released entry value and its result out of the position and a cost goes in without raising the value.
+     * Applies an event of a margin instrument: the open positions of the account are replaced by those after the event,
+     * an opening adds its entry value to the purchases, the result of an opening (its costs) or a close is realized.
+     * The flow is the change of the entry values less the realized result and the finance cost, so a close moves the
+     * released entry value and its result out of the position and a cost goes in without raising the value.
      *
      * @return the flow in security and in main currency
      */
@@ -789,8 +860,8 @@ public final class SecurityPositionSeries {
         double openResult = close == null ? 0 : marginOpenResult(close);
         valueSC = investedSC + openResult;
         valueMC = rate == null ? null : investedMC + openResult * rate;
-        unitsOut.add(accounts.values().stream().flatMap(a -> a.positions.stream())
-            .mapToDouble(MarginPosition::openUnits).sum());
+        unitsOut.add(
+            accounts.values().stream().flatMap(a -> a.positions.stream()).mapToDouble(MarginPosition::openUnits).sum());
       } else {
         valueSC = dv == null ? 0 : dv.valueSC();
         valueMC = dv == null ? Double.valueOf(0) : (rate == null ? null : valueSC * rate);
@@ -802,8 +873,7 @@ public final class SecurityPositionSeries {
     }
 
     private double marginOpenResult(double close) {
-      return accounts.values().stream().flatMap(a -> a.positions.stream()).mapToDouble(p -> p.openResult(close))
-          .sum();
+      return accounts.values().stream().flatMap(a -> a.positions.stream()).mapToDouble(p -> p.openResult(close)).sum();
     }
 
     private void addColumnPoint(Column col, LocalDate point, Double value, double invested, Double close,
@@ -817,8 +887,8 @@ public final class SecurityPositionSeries {
       col.openResult.add(valued ? value - invested : null);
       col.totalResult.add(valued ? value - invested + col.income + col.realized : null);
       col.openPerformance.add(valued && invested > FLAT_UNITS ? (value - invested) / invested : null);
-      col.totalPerformance.add(valued && col.purchases > 0
-          ? (value - invested + col.income + col.realized) / col.purchases : null);
+      col.totalPerformance
+          .add(valued && col.purchases > 0 ? (value - invested + col.income + col.realized) / col.purchases : null);
       addPrice(col, close);
       double in = 0;
       double out = 0;
@@ -852,9 +922,8 @@ public final class SecurityPositionSeries {
       CurrencySeries main = input.hasMain() ? series(mc, input.mainCurrency(), input.precisionMC()) : null;
       return new SecurityPositionSeriesResult(input.idSecuritycurrency(), input.securityName(),
           input.securityCurrency(), input.mainCurrency(), input.scopeName(), input.margin(), input.phases(),
-          phase.from(), phase.to(),
-          points.isEmpty() ? null : points.getLast(), new ArrayList<>(remarks), dates, unitsOut, security, main,
-          events());
+          phase.from(), phase.to(), points.isEmpty() ? null : points.getLast(), new ArrayList<>(remarks), dates,
+          unitsOut, security, main, events());
     }
 
     private static CurrencySeries series(Column col, String currency, int precision) {
@@ -864,8 +933,8 @@ public final class SecurityPositionSeries {
       return new CurrencySeries(currency, amounts(col.value, precision), amounts(col.invested, precision),
           amounts(col.purchasesOut, precision), amounts(col.incomeOut, precision), amounts(col.realizedOut, precision),
           amounts(col.openResult, precision), amounts(col.totalResult, precision), percents(col.openPerformance),
-          percents(col.totalPerformance), percents(dd.drawdown()),
-          percents(col.priceChange), percents(col.priceDrawdown),
+          percents(col.totalPerformance), percents(dd.drawdown()), percents(col.priceChange),
+          percents(col.priceDrawdown),
           new DrawdownEpisode(percent(e.depth()), e.peakDate(), e.troughDate(), e.recoveryDate(), e.durationDays()),
           u == null ? null : new UnderwaterRun(u.from(), u.to(), u.durationDays()), percent(dd.current()));
     }

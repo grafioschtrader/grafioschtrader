@@ -45,8 +45,8 @@ public class AlgoHierarchyViewService {
   }
 
   /**
-   * Returns the hierarchy, totals and warning fields in a single response after checking ownership. The red markers
-   * are the findings of the readiness check, so that the tree and the refusal of a replay can never disagree.
+   * Returns the hierarchy, totals and warning fields in a single response after checking ownership. The red markers are
+   * the findings of the readiness check, so that the tree and the refusal of a replay can never disagree.
    */
   @Transactional(readOnly = true)
   public AlgoHierarchyDto getHierarchy(Integer idTenant, Integer idAlgoTop) {

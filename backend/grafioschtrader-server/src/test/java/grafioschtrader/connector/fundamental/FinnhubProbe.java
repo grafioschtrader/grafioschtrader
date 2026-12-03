@@ -19,8 +19,8 @@ import tools.jackson.databind.JsonNode;
  * whether the free plan answers for non-US symbols; a 403 for such a symbol is the answer the probe is looking for.
  *
  * <p>
- * The symbol is the Finnhub connector's own extension when the security is priced by Finnhub, otherwise ticker plus
- * the Yahoo-style exchange suffix, which Finnhub uses for the European exchanges. The {@code metric} object carries no
+ * The symbol is the Finnhub connector's own extension when the security is priced by Finnhub, otherwise ticker plus the
+ * Yahoo-style exchange suffix, which Finnhub uses for the European exchanges. The {@code metric} object carries no
  * share count, so {@link Metric#SHARES} is never present here; {@link Metric#NET_DEBT} stands for Finnhub's
  * debt-to-equity figure, the only leverage value of this endpoint.
  * </p>
@@ -71,8 +71,8 @@ final class FinnhubProbe implements FundamentalSourceProbe {
     metrics.put(Metric.EPS, FundamentalProbeSupport.hasNumber(root, "/metric/epsTTM",
         "/metric/epsBasicExclExtraItemsTTM", "/metric/epsInclExtraItemsTTM", "/metric/epsAnnual"));
     metrics.put(Metric.SHARES, false);
-    metrics.put(Metric.BOOK_VALUE,
-        FundamentalProbeSupport.hasNumber(root, "/metric/bookValuePerShareQuarterly", "/metric/bookValuePerShareAnnual"));
+    metrics.put(Metric.BOOK_VALUE, FundamentalProbeSupport.hasNumber(root, "/metric/bookValuePerShareQuarterly",
+        "/metric/bookValuePerShareAnnual"));
     metrics.put(Metric.REVENUE,
         FundamentalProbeSupport.hasNumber(root, "/metric/revenuePerShareTTM", "/metric/revenuePerShareAnnual"));
     metrics.put(Metric.NET_INCOME, FundamentalProbeSupport.hasNumber(root, "/metric/netProfitMarginTTM"));
@@ -81,8 +81,9 @@ final class FinnhubProbe implements FundamentalSourceProbe {
     metrics.put(Metric.MARKET_CAP, FundamentalProbeSupport.hasNumber(root, "/metric/marketCapitalization"));
     metrics.put(Metric.PE, FundamentalProbeSupport.hasNumber(root, "/metric/peTTM", "/metric/peBasicExclExtraTTM",
         "/metric/peExclExtraTTM", "/metric/peAnnual"));
-    return ProbeResult.answered(name(), s, symbol, answer.status(), metrics,
-        FundamentalProbeSupport.countNumbers(root.path("metric")), "", answer.body().replace(apiKey, "***"))
+    return ProbeResult
+        .answered(name(), s, symbol, answer.status(), metrics,
+            FundamentalProbeSupport.countNumbers(root.path("metric")), "", answer.body().replace(apiKey, "***"))
         // The series block shows whether epsAnnual can be dated: its first annual entry should carry the same value.
         .withValues("eps=" + FundamentalProbeSupport.text(root, "/metric/epsTTM") + " annual="
             + FundamentalProbeSupport.text(root, "/metric/epsAnnual") + " seriesAnnualEps="

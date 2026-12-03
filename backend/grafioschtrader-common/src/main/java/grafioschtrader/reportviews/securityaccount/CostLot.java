@@ -38,6 +38,11 @@ public final class CostLot {
   @Schema(description = "Cost of these units in security currency, purchase costs included")
   public double cost;
 
+  @Schema(description = """
+      For a lot a spin-off target received: the cost its parent lot gave up for it, in the currency of the parent. Null
+      for every other lot.""")
+  public final Double parentCost;
+
   /**
    * @param idTransaction   identifier of the purchase transaction
    * @param transactionTime time of the purchase
@@ -51,7 +56,17 @@ public final class CostLot {
 
   public CostLot(Integer idTransaction, Integer originIdTransaction, LocalDateTime transactionTime, Double exchangeRate,
       double units, double cost, boolean incomplete) {
+    this(idTransaction, originIdTransaction, transactionTime, exchangeRate, units, cost, incomplete, null);
+  }
+
+  /**
+   * @param parentCost for a lot a spin-off target received, the cost the parent lot gave up for it in the currency of
+   *                   the parent; null for every other lot
+   */
+  public CostLot(Integer idTransaction, Integer originIdTransaction, LocalDateTime transactionTime, Double exchangeRate,
+      double units, double cost, boolean incomplete, Double parentCost) {
     this.idTransaction = idTransaction;
+    this.parentCost = parentCost;
     this.originIdTransaction = originIdTransaction;
     this.incomplete = incomplete;
     this.transactionTime = transactionTime;
@@ -61,8 +76,8 @@ public final class CostLot {
   }
 
   public CostLot withAmount(double newUnits, double newCost) {
-    return new CostLot(idTransaction, originIdTransaction, transactionTime, exchangeRate, newUnits, newCost,
-        incomplete);
+    return new CostLot(idTransaction, originIdTransaction, transactionTime, exchangeRate, newUnits, newCost, incomplete,
+        parentCost);
   }
 
   @Override

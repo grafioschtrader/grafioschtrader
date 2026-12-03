@@ -23,10 +23,10 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
 /**
- * The last step of a rebalancing signal: what {@link AlgoAlarmRecorder} stores for a {@link AlgoSignalKind#REBALANCE_DRIFT}
- * against the test database. The service side, which decides when such a signal is raised, is covered by
- * {@link AlgoRebalancingServiceTest}; here the daily identity of the stored row is proven, which only the unique key of
- * the table enforces.
+ * The last step of a rebalancing signal: what {@link AlgoAlarmRecorder} stores for a
+ * {@link AlgoSignalKind#REBALANCE_DRIFT} against the test database. The service side, which decides when such a signal
+ * is raised, is covered by {@link AlgoRebalancingServiceTest}; here the daily identity of the stored row is proven,
+ * which only the unique key of the table enforces.
  */
 @GTIntegrationTestContext
 class AlgoAlarmRecorderIntegrationTest {

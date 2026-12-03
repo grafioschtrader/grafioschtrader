@@ -1,34 +1,51 @@
 package grafioschtrader.service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import grafiosch.common.DataHelper;
 import grafiosch.entities.TaskDataChange;
+import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 import grafiosch.repository.TaskDataChangeJpaRepository;
+import grafiosch.service.DailyLimitService;
+import grafiosch.types.OperationType;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.common.DataBusinessHelper;
+import grafioschtrader.dto.SpinOffApplyRequestDto;
 import grafioschtrader.dto.SpinOffDecisionDto;
 import grafioschtrader.dto.SpinOffPreviewDto;
 import grafioschtrader.dto.SpinOffPreviewDto.Account;
+import grafioschtrader.dto.SpinOffPreviewDto.AccountTarget;
 import grafioschtrader.dto.SpinOffPreviewDto.Candidate;
 import grafioschtrader.dto.SpinOffPreviewDto.Decision;
+import grafioschtrader.dto.SpinOffPreviewDto.Target;
+import grafioschtrader.dto.SpinOffWithholdingDto;
+import grafioschtrader.dto.SpinOffWithholdingRowDto;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
+import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.entities.Tenant;
@@ -42,14 +59,20 @@ import grafioschtrader.repository.SecurityaccountJpaRepository;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
+import grafioschtrader.service.SpinOffLegs.ChildLeg;
 import grafioschtrader.service.SpinOffLegs.Rate;
+import grafioschtrader.service.SpinOffLegs.TargetInput;
 import grafioschtrader.types.SecurityActionRole;
 import grafioschtrader.types.SecurityActionType;
+import grafioschtrader.types.SpinOffTaxTreatmentDe;
 import grafioschtrader.types.TaskTypeExtended;
 import grafioschtrader.types.TransactionType;
 import jakarta.persistence.EntityManager;
 
-/** Previews, books and reverses the cash-neutral legs for one tenant. */
+/**
+ * Previews, books and reverses the cash-neutral legs of a spin-off for one tenant. All targets of an account are booked
+ * and reversed together: a sale and a repurchase of the parent and one purchase per target.
+ */
 @Service
 public class SpinOffApplyService {
   private final SecurityActionJpaRepository actions;
@@ -65,12 +88,14 @@ public class SpinOffApplyService {
   private final TenantJpaRepository tenants;
   private final EntityManager entityManager;
   private final SpinOffParentRefreshService parentRefresh;
+  private final DailyLimitService dailyLimitService;
 
   public SpinOffApplyService(SecurityActionJpaRepository actions, SecurityActionApplicationJpaRepository applications,
       TransactionJpaRepository transactions, SecurityaccountJpaRepository accounts,
       CashaccountJpaRepository cashAccounts, HistoryquoteJpaRepository quotes, SecuritysplitJpaRepository splits,
       CurrencypairJpaRepository pairs, GlobalparametersService parameters, TaskDataChangeJpaRepository tasks,
-      TenantJpaRepository tenants, EntityManager entityManager, SpinOffParentRefreshService parentRefresh) {
+      TenantJpaRepository tenants, EntityManager entityManager, SpinOffParentRefreshService parentRefresh,
+      DailyLimitService dailyLimitService) {
     this.actions = actions;
     this.applications = applications;
     this.transactions = transactions;
@@ -84,6 +109,7 @@ public class SpinOffApplyService {
     this.tenants = tenants;
     this.entityManager = entityManager;
     this.parentRefresh = parentRefresh;
+    this.dailyLimitService = dailyLimitService;
   }
 
   @Transactional(readOnly = true)
@@ -94,41 +120,43 @@ public class SpinOffApplyService {
     return buildPlan(action, tenant, false).preview();
   }
 
+  /**
+   * Books the legs of every account the tenant decided to book. The plan is built again under the locks and must have
+   * the plan version of the confirmed preview. All legs of all accounts are written in this one transaction.
+   */
   @Transactional
-  public SecurityActionApplication apply(Integer id, Integer tenant, List<SpinOffDecisionDto> decisions) {
+  public SecurityActionApplication apply(Integer id, Integer tenant, SpinOffApplyRequestDto request) {
     tenants.lockMonitoringTenant(tenant);
     SecurityAction action = actions.findByIdForUpdate(id).orElseThrow(() -> invalid("gt.security.action.not.found"));
     entityManager.refresh(action);
     Optional<SecurityActionApplication> existing = requireUnapplied(id, tenant);
-    if (decisions == null) {
+    if (request == null || request.decisions() == null) {
       throw stale();
     }
+    List<SpinOffDecisionDto> decisions = request.decisions();
     if (decisions.isEmpty()) {
       return result(new SecurityActionApplication(), action, 0, 0);
     }
     Plan plan = buildPlan(action, tenant, true);
-    Map<Integer, SpinOffDecisionDto> accepted = validateDecisions(decisions, plan);
+    if (!Objects.equals(plan.preview().planVersion(), request.planVersion())) {
+      throw stale();
+    }
+    Map<Integer, SpinOffDecisionDto> accepted = validateDecisions(decisions, plan, action);
     int booked = (int) decisions.stream().filter(d -> d.decision() == Decision.BOOK).count();
-    transactions.throwWhenTransactionLimitReached(tenant, 3 * booked);
+    transactions.throwWhenTransactionLimitReached(tenant, (2 + action.getAllotments().size()) * booked);
 
     SecurityActionApplication application = existing.orElseGet(SecurityActionApplication::new);
     application.setSecurityAction(action);
     application.setIdTenant(tenant);
     application.setAppliedTime(LocalDateTime.now());
     application.setReversed(false);
-    application.setCostAllocation(action.getCostAllocation());
+    application.setIdTransactionSell(null);
+    application.setIdTransactionBuy(null);
     applications.save(application);
-    SpinOffPreviewDto preview = plan.preview();
     for (AccountPlan row : plan.accounts()) {
-      if (accepted.get(row.preview().idSecurityaccount()).decision() == Decision.BOOK) {
-        List<Transaction> legs = SpinOffLegs.book(action, tenant, application.getId(), row.cash(), row.preview(),
-            preview.parentClose(), preview.childClose(), preview.fxChildToParent(), row.parentRate(), row.childRate(),
-            row.precision());
-        transactions.saveAll(legs);
-        if (application.getIdTransactionSell() == null) {
-          application.setIdTransactionSell(legs.getFirst().getId());
-          application.setIdTransactionBuy(legs.getLast().getId());
-        }
+      SpinOffDecisionDto decision = accepted.get(row.preview().idSecurityaccount());
+      if (decision.decision() == Decision.BOOK) {
+        transactions.saveAll(legs(action, tenant, application.getId(), plan, row, withheld(decision)));
       }
     }
     actions.incrementAppliedCount(id, 1);
@@ -137,6 +165,34 @@ public class SpinOffApplyService {
     return result(application, action, booked, decisions.size() - booked);
   }
 
+  private List<Transaction> legs(SecurityAction action, Integer tenant, Integer application, Plan plan, AccountPlan row,
+      Map<Integer, Double> withheld) {
+    Account account = row.preview();
+    List<ChildLeg> children = new ArrayList<>();
+    for (int i = 0; i < plan.targets().size(); i++) {
+      TargetPlan target = plan.targets().get(i);
+      AccountTarget accountTarget = account.targets().get(i);
+      children.add(new ChildLeg(target.security(), accountTarget.units(), target.close(), row.targetRates().get(i),
+          accountTarget.amount(), accountTarget.roundingDiff(),
+          withheld.getOrDefault(target.security().getIdSecuritycurrency(), 0.0)));
+    }
+    return SpinOffLegs.book(action, tenant, application, row.cash(), account.idSecurityaccount(), account.parentUnits(),
+        plan.preview().parentClose(), plan.salePrice(), account.saleAmount(), account.repurchaseAmount(),
+        row.parentRate(), children);
+  }
+
+  private static Map<Integer, Double> withheld(SpinOffDecisionDto decision) {
+    Map<Integer, Double> result = new HashMap<>();
+    if (decision.withholdings() != null) {
+      decision.withholdings().forEach(w -> result.put(w.idSecuritycurrency(), w.taxAmount()));
+    }
+    return result;
+  }
+
+  /**
+   * Reverses the tenant's application: removes all system legs of all accounts and targets, withheld tax included, in
+   * one transaction.
+   */
   @Transactional
   public void reverse(Integer id, Integer tenant) {
     tenants.lockMonitoringTenant(tenant);
@@ -164,39 +220,153 @@ public class SpinOffApplyService {
   }
 
   /**
-   * Refuses the reversal while something depends on the child purchase: a later booking of the child in the same
-   * security account that does not belong to this application, such as the cash settlement of a fraction, or another
-   * active application of a security action dated on or after the spin-off that involves the child. A security action
-   * dated before the spin-off, for example an ISIN change that created the child, does not depend on it. The message
-   * names the date, the child and, for a booking, the security account.
+   * Corrects the tax withheld on child legs of the tenant's active application. A positive amount requires the target
+   * to be taxed as a distribution; 0 is always allowed, for example after a refund that followed a reclassification.
+   * The amount may not exceed the child amount before tax. The legs are written directly like on applying, so the
+   * holdings are rebuilt afterwards.
+   *
+   * @param id           the spin-off
+   * @param user         the user of the tenant, whose daily transaction budget is charged
+   * @param withholdings the corrected amounts per child leg, in the currency of the cash account
    */
-  private void requireNoDependentBooking(SecurityAction action, SecurityActionApplication application,
-      Integer tenant, List<Transaction> legs) {
-    Security child = action.getSecurityNew();
-    Integer childId = child.getId();
-    var childTransactions = transactions.findByIdTenantAndIdSecurity(tenant, childId);
-    Optional<Transaction> blockingTrade = legs.stream()
-        .filter(leg -> leg.getSecurityActionRole() == SecurityActionRole.SPIN_OFF_CHILD)
-        .flatMap(leg -> childTransactions.stream()
-            .filter(t -> Objects.equals(leg.getIdSecurityaccount(), t.getIdSecurityaccount())
-                && !Objects.equals(t.getIdSecurityActionApp(), application.getId())
-                && Transaction.CALC_ORDER.compare(t, leg) > 0))
-        .min(Comparator.comparing(Transaction::getTransactionDate));
+  @Transactional
+  public void correctWithholding(Integer id, User user, List<SpinOffWithholdingDto> withholdings) {
+    Integer tenant = user.getIdTenant();
+    tenants.lockMonitoringTenant(tenant);
+    SecurityAction action = actions.findByIdForUpdate(id).orElseThrow(() -> invalid("gt.security.action.not.found"));
+    var application = applications.findBySecurityAction_IdSecurityActionAndIdTenant(id, tenant)
+        .filter(a -> !a.isReversed()).orElseThrow(() -> invalid("gt.security.action.not.applied"));
+    List<SpinOffWithholdingDto> requested = withholdings == null ? List.of() : withholdings;
+    String entityName = Transaction.class.getSimpleName();
+    dailyLimitService.check(user, entityName, requested.size());
+    Map<Integer, Transaction> children = new HashMap<>();
+    transactions.findByIdSecurityActionApp(application.getId()).stream()
+        .filter(t -> t.getSecurityActionRole() == SecurityActionRole.SPIN_OFF_CHILD)
+        .forEach(t -> children.put(t.getIdTransaction(), t));
+    for (SpinOffWithholdingDto withholding : requested) {
+      Transaction child = withholding == null ? null : children.get(withholding.idTransaction());
+      if (child == null || child.isSimulationOpening()) {
+        throw new DataViolationException("tax.cost", "gt.security.action.spinoff.withholding.invalid",
+            new Object[] { "" });
+      }
+      Rate rate = new Rate(child.getIdCurrencypair(),
+          child.getCurrencyExRate() == null ? 1.0 : child.getCurrencyExRate());
+      int precision = parameters.getPrecisionForCurrency(child.getCashaccount().getCurrency());
+      double oldTax = child.getTaxCost() == null ? 0
+          : DataHelper.round(child.getTaxCost() * rate.multiplier(), precision);
+      double gross = DataHelper.round(child.getCashaccountAmount() + oldTax, precision);
+      double tax = requireWithholding(action.findAllotment(child.getSecurity().getIdSecuritycurrency()),
+          withholding.taxAmount(), gross);
+      child.setCashaccountAmount(DataHelper.round(gross - tax, precision));
+      child.setTaxCost(SpinOffLegs.taxCost(tax, rate));
+    }
+    transactions.saveAll(children.values());
+    dailyLimitService.log(user.getIdUser(), entityName, OperationType.UPDATE, requested.size());
+    scheduleRebuild(tenant);
+  }
+
+  /**
+   * The child legs of the tenant's active application with the tax withheld on each, for the correction view.
+   *
+   * @param id     the spin-off
+   * @param tenant the tenant
+   * @return one row per child leg, ordered by securities account and target
+   */
+  @Transactional(readOnly = true)
+  public List<SpinOffWithholdingRowDto> withholdingRows(Integer id, Integer tenant) {
+    SecurityAction action = actions.findById(id).orElseThrow(() -> invalid("gt.security.action.not.found"));
+    var application = applications.findBySecurityAction_IdSecurityActionAndIdTenant(id, tenant)
+        .filter(a -> !a.isReversed()).orElseThrow(() -> invalid("gt.security.action.not.applied"));
+    List<SpinOffWithholdingRowDto> rows = new ArrayList<>();
+    transactions.findByIdSecurityActionApp(application.getId()).stream()
+        .filter(t -> t.getSecurityActionRole() == SecurityActionRole.SPIN_OFF_CHILD)
+        .sorted(Comparator.comparing(Transaction::getIdSecurityaccount).thenComparing(Transaction::getIdTransaction))
+        .forEach(child -> {
+          var account = accounts.findByIdSecuritycashAccountAndIdTenant(child.getIdSecurityaccount(), tenant);
+          SecurityActionAllotment allotment = action.findAllotment(child.getSecurity().getIdSecuritycurrency());
+          String currency = child.getCashaccount().getCurrency();
+          double rate = child.getCurrencyExRate() == null ? 1.0 : child.getCurrencyExRate();
+          double tax = child.getTaxCost() == null ? 0
+              : DataHelper.round(child.getTaxCost() * rate, parameters.getPrecisionForCurrency(currency));
+          rows.add(new SpinOffWithholdingRowDto(child.getIdTransaction(), child.getSecurity().getName(),
+              child.getSecurity().getIsin(), account == null ? "" : account.getName(), currency, tax,
+              allotment != null && allotment.getTaxTreatmentDe() == SpinOffTaxTreatmentDe.TAXABLE_DISTRIBUTION));
+        });
+    return rows;
+  }
+
+  /**
+   * Validates a withheld amount for the allotment of a target and returns it. It is at least 0, at most the absolute
+   * child amount before tax, and above 0 only for a target taxed as a distribution.
+   *
+   * @param allotment   the allotment of the target, null when the security is no target of the action
+   * @param taxAmount   the requested amount
+   * @param childAmount the child amount before tax
+   */
+  private static double requireWithholding(SecurityActionAllotment allotment, Double taxAmount, double childAmount) {
+    boolean distribution = allotment != null
+        && allotment.getTaxTreatmentDe() == SpinOffTaxTreatmentDe.TAXABLE_DISTRIBUTION;
+    boolean valid = allotment != null && taxAmount != null && Double.isFinite(taxAmount) && taxAmount >= 0
+        && taxAmount <= Math.abs(childAmount) + 1e-9 && (distribution || taxAmount == 0);
+    if (!valid) {
+      throw new DataViolationException("tax.cost", "gt.security.action.spinoff.withholding.invalid",
+          new Object[] { allotment == null ? "" : allotment.getIsinNew() });
+    }
+    return taxAmount;
+  }
+
+  /**
+   * Refuses the reversal while something depends on a child purchase. For each target, a later booking of that target
+   * in the same securities account that does not belong to this application blocks it, such as the cash settlement of a
+   * fraction. So does another active application of a security action dated on or after the spin-off whose parent, ISIN
+   * change successor or one of whose targets is a target of this action. A security action dated before the spin-off,
+   * for example an ISIN change that created a target, does not depend on it. The message names the date, the target
+   * and, for a booking, the securities account.
+   */
+  private void requireNoDependentBooking(SecurityAction action, SecurityActionApplication application, Integer tenant,
+      List<Transaction> legs) {
+    Map<Integer, Security> targets = new HashMap<>();
+    action.getAllotments().forEach(a -> targets.put(a.getIdSecurityNew(), a.getSecurityNew()));
+    Optional<Transaction> blockingTrade = Optional.empty();
+    for (Map.Entry<Integer, Security> target : targets.entrySet()) {
+      var childTransactions = transactions.findByIdTenantAndIdSecurity(tenant, target.getKey());
+      Optional<Transaction> blocking = legs.stream()
+          .filter(leg -> leg.getSecurityActionRole() == SecurityActionRole.SPIN_OFF_CHILD
+              && target.getKey().equals(leg.getSecurity().getIdSecuritycurrency()))
+          .flatMap(leg -> childTransactions.stream()
+              .filter(t -> Objects.equals(leg.getIdSecurityaccount(), t.getIdSecurityaccount())
+                  && !Objects.equals(t.getIdSecurityActionApp(), application.getId())
+                  && Transaction.CALC_ORDER.compare(t, leg) > 0))
+          .min(Comparator.comparing(Transaction::getTransactionDate));
+      if (blocking.isPresent() && (blockingTrade.isEmpty()
+          || blocking.get().getTransactionDate().isBefore(blockingTrade.get().getTransactionDate()))) {
+        blockingTrade = blocking;
+      }
+    }
     if (blockingTrade.isPresent()) {
       Transaction trade = blockingTrade.get();
       var account = accounts.findByIdSecuritycashAccountAndIdTenant(trade.getIdSecurityaccount(), tenant);
-      throw new DataViolationException("action.date", "gt.security.action.spinoff.reverse.blocked",
-          new Object[] { trade.getTransactionDate(), child.getName(), account == null ? "" : account.getName() });
+      throw new DataViolationException("action.date", "gt.security.action.spinoff.reverse.blocked", new Object[] {
+          trade.getTransactionDate(), trade.getSecurity().getName(), account == null ? "" : account.getName() });
     }
-    applications.findByIdTenant(tenant).stream()
-        .filter(a -> !a.isReversed() && !a.getId().equals(application.getId()))
+    requireNoDependentAction(action, application, tenant, targets);
+  }
+
+  private void requireNoDependentAction(SecurityAction action, SecurityActionApplication application, Integer tenant,
+      Map<Integer, Security> targets) {
+    record Dependent(LocalDate date, Security target) {
+    }
+    applications.findByIdTenant(tenant).stream().filter(a -> !a.isReversed() && !a.getId().equals(application.getId()))
         .map(SecurityActionApplication::getSecurityAction)
         .filter(other -> !other.getActionDate().isBefore(action.getActionDate()))
-        .filter(other -> childId.equals(other.getSecurityOld().getId())
-            || (other.getSecurityNew() != null && childId.equals(other.getSecurityNew().getId())))
-        .map(SecurityAction::getActionDate).min(Comparator.naturalOrder()).ifPresent(date -> {
+        .flatMap(other -> Stream
+            .concat(Stream.of(other.getSecurityOld(), other.getSecurityNew()),
+                other.getAllotments().stream().map(SecurityActionAllotment::getSecurityNew))
+            .filter(s -> s != null && targets.containsKey(s.getIdSecuritycurrency()))
+            .map(s -> new Dependent(other.getActionDate(), s)))
+        .min(Comparator.comparing(Dependent::date)).ifPresent(d -> {
           throw new DataViolationException("action.date", "gt.security.action.spinoff.reverse.blocked.action",
-              new Object[] { date, child.getName() });
+              new Object[] { d.date(), d.target().getName() });
         });
   }
 
@@ -208,26 +378,40 @@ public class SpinOffApplyService {
     return existing;
   }
 
-  private record AccountPlan(Account preview, Cashaccount cash, Rate parentRate, Rate childRate, int precision) {
+  /**
+   * One target with its price.
+   *
+   * @param close      the close Z_k in the share basis of the ex-date
+   * @param fxToParent the rate from the target currency to the parent currency on the price date
+   */
+  private record TargetPlan(SecurityActionAllotment allotment, Security security, LocalDate priceDate, double close,
+      double fxToParent, List<Securitysplit> splits, List<Transaction> trades) {
   }
 
-  private record Plan(SpinOffPreviewDto preview, List<AccountPlan> accounts) {
+  private record AccountPlan(Account preview, Cashaccount cash, Rate parentRate, List<Rate> targetRates) {
+  }
+
+  private record Plan(SpinOffPreviewDto preview, List<TargetPlan> targets, double salePrice,
+      List<AccountPlan> accounts) {
   }
 
   private Plan buildPlan(SecurityAction action, Integer tenant, boolean applyingPreview) {
     LocalDate date = action.getActionDate();
-    Integer parentId = action.getSecurityOld().getId();
-    Integer childId = action.getSecurityNew().getId();
+    Security parent = action.getSecurityOld();
+    Integer parentId = parent.getId();
     parentRefresh.requireNotPending(parentId);
-    SpinOffActionService.requireLaterHistoryDetermined(actions, parentId, childId, date);
+    SpinOffActionService.requireLaterHistoryDetermined(actions, parentId,
+        action.getAllotments().stream().map(SecurityActionAllotment::getIdSecurityNew).toList(), date);
     List<Transaction> parentTrades = transactions.findByIdTenantAndIdSecurity(tenant, parentId);
-    List<Transaction> childTrades = transactions.findByIdTenantAndIdSecurity(tenant, childId);
-    if (java.util.stream.Stream.concat(parentTrades.stream(), childTrades.stream())
+    List<TargetPlan> targets = new ArrayList<>();
+    for (SecurityActionAllotment allotment : action.getAllotments()) {
+      targets.add(targetPlan(allotment, parent, tenant, date));
+    }
+    if (Stream.concat(parentTrades.stream(), targets.stream().flatMap(t -> t.trades().stream()))
         .anyMatch(t -> t.isSimulationOpening() && t.getTransactionDate().isAfter(date))) {
       throw new GeneralNotTranslatedWithArgumentsException("gt.simulation.opening.protected", null);
     }
     List<Securitysplit> parentSplits = splits.findByIdSecuritycurrencyOrderBySplitDateAsc(parentId);
-    List<Securitysplit> childSplits = splits.findByIdSecuritycurrencyOrderBySplitDateAsc(childId);
     Map<Integer, Double> entitlements = entitlement(parentTrades, parentSplits, date);
     if (entitlements.isEmpty()) {
       throw applyingPreview ? stale() : invalid("gt.security.action.no.holdings");
@@ -235,43 +419,106 @@ public class SpinOffApplyService {
     double parentClose = quotes.findByIdSecuritycurrencyAndDate(parentId, date).filter(SpinOffApplyService::validClose)
         .map(q -> q.getClose() * Securitysplit.calcSplitFatorForFromDate(parentSplits, date))
         .orElseThrow(() -> invalid("gt.security.action.no.price.on.date"));
-    Historyquote childPrice = quotes.findByIdSecuritycurrencyAndDateBetweenOrderByDate(childId, date, date.plusDays(10))
-        .stream().filter(SpinOffApplyService::validClose).findFirst()
-        .orElseThrow(() -> invalid("gt.security.action.spinoff.no.child.price"));
-    double childClose = childPrice.getClose() * Securitysplit.calcSplitFatorForFromDate(childSplits, date);
-    String parentCurrency = action.getSecurityOld().getCurrency();
-    String childCurrency = action.getSecurityNew().getCurrency();
-    double childToParent = exchangeRate(childCurrency, parentCurrency, date).multiplier();
-    double ratio = (double) action.getToFactor() / action.getFromFactor();
-    double salePrice = SpinOffLegs.theoreticalParentClose(parentClose, childClose, ratio, childToParent);
+    List<TargetInput> inputs = targets.stream().map(t -> new TargetInput(t.security().getIdSecuritycurrency(),
+        t.allotment().getRatio(), t.close(), t.fxToParent(), 0)).toList();
+    double salePrice = SpinOffLegs.theoreticalParentClose(parentClose, inputs);
     List<AccountPlan> plans = new ArrayList<>();
     for (var entry : entitlements.entrySet()) {
-      Integer accountId = entry.getKey();
-      var account = accounts.findByIdSecuritycashAccountAndIdTenant(accountId, tenant);
-      if (account == null) {
-        throw invalid("gt.security.action.no.holdings");
-      }
-      Cashaccount cash = preferredCashaccount(account.getPortfolio().getId(), parentCurrency);
-      String currency = cash.getCurrency();
-      Rate parentRate = exchangeRate(parentCurrency, currency, date);
-      Rate childRate = exchangeRate(childCurrency, currency, date);
-      int precision = parameters.getPrecisionForCurrency(currency);
-      double n = entry.getValue();
-      double m = n * ratio;
-      var amounts = SpinOffLegs.amounts(n, parentClose, salePrice, parentRate.multiplier(), precision);
-      List<Transaction> parentWindow = candidates(parentTrades, accountId, date);
-      List<Transaction> childWindow = candidates(childTrades, accountId, date);
-      boolean recorded = manuallyRecorded(parentWindow, childWindow, n, m, parentSplits, childSplits, date);
-      List<Candidate> candidates = new ArrayList<>();
-      parentWindow.forEach(t -> candidates.add(candidate(t, false)));
-      childWindow.forEach(t -> candidates.add(candidate(t, true)));
-      candidates.sort(Comparator.comparing(Candidate::transactionTime).thenComparing(Candidate::idTransaction));
-      plans.add(new AccountPlan(new Account(accountId, account.getName(), currency, n, m, m - Math.floor(m),
-          parentRate.multiplier(), childRate.multiplier(), amounts.sale(), amounts.repurchase(), amounts.child(),
-          candidates, recorded ? Decision.SKIP : Decision.BOOK), cash, parentRate, childRate, precision));
+      plans.add(accountPlan(entry.getKey(), entry.getValue(), tenant, parent, parentClose, parentTrades, parentSplits,
+          targets, date));
     }
-    return new Plan(new SpinOffPreviewDto(date, childPrice.getDate(), parentClose, parentCurrency, childClose,
-        childCurrency, childToParent, plans.stream().map(AccountPlan::preview).toList()), plans);
+    List<Target> previewTargets = targets.stream()
+        .map(t -> new Target(t.security().getIdSecuritycurrency(), t.security().getIsin(), t.security().getName(),
+            t.security().getCurrency(), t.allotment().getFromFactor(), t.allotment().getToFactor(), t.priceDate(),
+            t.close(), t.fxToParent(), t.allotment().getCostAllocation(), t.allotment().getTaxTreatmentDe()))
+        .toList();
+    List<Account> accountRows = plans.stream().map(AccountPlan::preview).toList();
+    String planVersion = planVersion(action, parentClose, previewTargets, accountRows);
+    return new Plan(
+        new SpinOffPreviewDto(date, parentClose, parent.getCurrency(), planVersion, previewTargets, accountRows),
+        targets, salePrice, plans);
+  }
+
+  /** Prices one target: its first valid close within ten days from the ex-date and the rate to the parent that day. */
+  private TargetPlan targetPlan(SecurityActionAllotment allotment, Security parent, Integer tenant, LocalDate date) {
+    Security child = allotment.getSecurityNew();
+    Integer childId = child.getIdSecuritycurrency();
+    List<Securitysplit> childSplits = splits.findByIdSecuritycurrencyOrderBySplitDateAsc(childId);
+    Historyquote childPrice = quotes.findByIdSecuritycurrencyAndDateBetweenOrderByDate(childId, date, date.plusDays(10))
+        .stream().filter(SpinOffApplyService::validClose).findFirst()
+        .orElseThrow(() -> new DataViolationException("action.date", "gt.security.action.spinoff.no.child.price",
+            new Object[] { child.getIsin() + " " + child.getName() }));
+    double close = childPrice.getClose() * Securitysplit.calcSplitFatorForFromDate(childSplits, date);
+    double fxToParent = exchangeRate(child.getCurrency(), parent.getCurrency(), childPrice.getDate()).multiplier();
+    return new TargetPlan(allotment, child, childPrice.getDate(), close, fxToParent, childSplits,
+        transactions.findByIdTenantAndIdSecurity(tenant, childId));
+  }
+
+  /** Computes the legs and the proposed decision of one securities account. */
+  private AccountPlan accountPlan(Integer accountId, double n, Integer tenant, Security parent, double parentClose,
+      List<Transaction> parentTrades, List<Securitysplit> parentSplits, List<TargetPlan> targets, LocalDate date) {
+    var account = accounts.findByIdSecuritycashAccountAndIdTenant(accountId, tenant);
+    if (account == null) {
+      throw invalid("gt.security.action.no.holdings");
+    }
+    Cashaccount cash = preferredCashaccount(account.getPortfolio().getId(), parent.getCurrency());
+    String currency = cash.getCurrency();
+    Rate parentRate = exchangeRate(parent.getCurrency(), currency, date);
+    int precision = parameters.getPrecisionForCurrency(currency);
+    List<Rate> targetRates = new ArrayList<>();
+    List<TargetInput> inputs = new ArrayList<>();
+    for (TargetPlan target : targets) {
+      Rate rate = exchangeRate(target.security().getCurrency(), currency, date);
+      targetRates.add(rate);
+      inputs.add(new TargetInput(target.security().getIdSecuritycurrency(), target.allotment().getRatio(),
+          target.close(), target.fxToParent(), rate.multiplier()));
+    }
+    var amounts = SpinOffLegs.amounts(n, parentClose, inputs, parentRate.multiplier(), precision);
+    List<Transaction> parentWindow = candidates(parentTrades, accountId, date);
+    boolean recorded = manuallyRecordedParent(parentWindow, n, parentSplits, date);
+    List<AccountTarget> accountTargets = new ArrayList<>();
+    for (int i = 0; i < targets.size(); i++) {
+      TargetPlan target = targets.get(i);
+      double units = n * target.allotment().getRatio();
+      List<Transaction> window = candidates(target.trades(), accountId, date);
+      boolean targetRecorded = manuallyRecordedTarget(window, units, target.splits(), date);
+      recorded |= targetRecorded;
+      accountTargets.add(new AccountTarget(target.security().getIdSecuritycurrency(), units, units - Math.floor(units),
+          targetRates.get(i).multiplier(), amounts.child()[i], amounts.roundingDiff()[i], targetRecorded,
+          window.stream().map(this::candidate).toList()));
+    }
+    return new AccountPlan(new Account(accountId, account.getName(), currency, n, parentRate.multiplier(),
+        amounts.sale(), amounts.repurchase(), accountTargets, parentWindow.stream().map(this::candidate).toList(),
+        recorded ? Decision.SKIP : Decision.BOOK), cash, parentRate, targetRates);
+  }
+
+  /**
+   * SHA-256 over everything that feeds the amounts: the action, its allotments with target, ratio, allocation and
+   * treatment, the parent close, every target close with its date and rate, and per account the entitled units, the
+   * cash currency and the rates.
+   */
+  static String planVersion(SecurityAction action, double parentClose, List<Target> targets, List<Account> rows) {
+    StringBuilder text = new StringBuilder().append(action.getIdSecurityAction()).append('|').append(parentClose);
+    for (SecurityActionAllotment a : action.getAllotments()) {
+      text.append("|A").append(a.getIdSecurityActionAllotment()).append(',').append(a.getIdSecurityNew()).append(',')
+          .append(a.getFromFactor()).append(':').append(a.getToFactor()).append(',').append(a.getCostAllocation())
+          .append(',').append(a.getTaxTreatmentDe());
+    }
+    for (Target t : targets) {
+      text.append("|T").append(t.idSecuritycurrency()).append(',').append(t.priceDate()).append(',').append(t.close())
+          .append(',').append(t.fxToParent());
+    }
+    for (Account row : rows) {
+      text.append("|S").append(row.idSecurityaccount()).append(',').append(row.parentUnits()).append(',')
+          .append(row.cashCurrency()).append(',').append(row.parentRate());
+      row.targets().forEach(t -> text.append(',').append(t.rate()));
+    }
+    try {
+      return HexFormat.of()
+          .formatHex(MessageDigest.getInstance("SHA-256").digest(text.toString().getBytes(StandardCharsets.UTF_8)));
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   static Map<Integer, Double> entitlement(List<Transaction> parentTrades, List<Securitysplit> splits, LocalDate date) {
@@ -304,20 +551,24 @@ public class SpinOffApplyService {
   }
 
   /**
-   * Tells whether the tenant appears to have recorded the spin-off of an account by own bookings, so that the preview
-   * proposes to skip it. Either sign is enough: a purchase of the child over the allotted units (within one unit for a
-   * settled fraction), as an import of the bank's delivery statement creates it, or a sale of the parent units followed
-   * by their repurchase. The candidates come from the window around the action date and exclude system bookings.
+   * Tells whether the tenant appears to have recorded the allotment of one target by an own booking: a purchase of the
+   * target over the allotted units, within one unit for a settled fraction, as an import of the bank's delivery
+   * statement creates it. The candidates come from the window around the action date and exclude system bookings.
    */
-  static boolean manuallyRecorded(List<Transaction> parent, List<Transaction> child, double n, double m,
-      List<Securitysplit> parentSplits, List<Securitysplit> childSplits, LocalDate date) {
-    boolean childRecorded = child.stream()
+  static boolean manuallyRecordedTarget(List<Transaction> child, double units, List<Securitysplit> childSplits,
+      LocalDate date) {
+    return child.stream()
         .anyMatch(t -> t.getIdSecurityTransfer() == null && t.getUnits() != null
             && t.getTransactionType() == TransactionType.ACCUMULATE
-            && Math.abs(unitsOnDate(t, childSplits, date) - m) <= 1);
-    if (childRecorded) {
-      return true;
-    }
+            && Math.abs(unitsOnDate(t, childSplits, date) - units) <= 1);
+  }
+
+  /**
+   * Tells whether the tenant appears to have recorded the parent side of the spin-off by own bookings: a sale of the
+   * entitled parent units followed by their repurchase.
+   */
+  static boolean manuallyRecordedParent(List<Transaction> parent, double n, List<Securitysplit> parentSplits,
+      LocalDate date) {
     List<Transaction> matchingParent = parent.stream().filter(trade -> trade.getIdSecurityTransfer() == null
         && trade.getUnits() != null && DataBusinessHelper.round(unitsOnDate(trade, parentSplits, date) - n) == 0)
         .toList();
@@ -327,9 +578,9 @@ public class SpinOffApplyService {
         t -> t.getTransactionType() == TransactionType.ACCUMULATE && !t.getTransactionTime().isBefore(sale.get()));
   }
 
-  private Candidate candidate(Transaction trade, boolean child) {
-    return new Candidate(trade.getId(), trade.getTransactionTime(), child, trade.getTransactionType(), trade.getUnits(),
-        trade.getQuotation());
+  private Candidate candidate(Transaction trade) {
+    return new Candidate(trade.getId(), trade.getTransactionTime(), trade.getSecurity().getIdSecuritycurrency(),
+        trade.getTransactionType(), trade.getUnits(), trade.getQuotation());
   }
 
   private Cashaccount preferredCashaccount(Integer portfolio, String preferredCurrency) {
@@ -358,11 +609,15 @@ public class SpinOffApplyService {
     return quote.getClose() > 0 && Double.isFinite(quote.getClose());
   }
 
-  private Map<Integer, SpinOffDecisionDto> validateDecisions(List<SpinOffDecisionDto> decisions, Plan plan) {
+  /**
+   * Checks that there is exactly one decision per account of the plan and that every withheld amount belongs to a
+   * target taxed as a distribution and stays within its child amount. Withheld amounts come only with {@code BOOK}.
+   */
+  private Map<Integer, SpinOffDecisionDto> validateDecisions(List<SpinOffDecisionDto> decisions, Plan plan,
+      SecurityAction action) {
     Map<Integer, SpinOffDecisionDto> byAccount = new HashMap<>();
     for (SpinOffDecisionDto decision : decisions) {
-      if (decision == null || decision.decision() == null || decision.parentUnits() == null
-          || !Double.isFinite(decision.parentUnits())
+      if (decision == null || decision.decision() == null
           || byAccount.putIfAbsent(decision.idSecurityaccount(), decision) != null) {
         throw stale();
       }
@@ -372,11 +627,30 @@ public class SpinOffApplyService {
     }
     for (AccountPlan row : plan.accounts()) {
       var decision = byAccount.get(row.preview().idSecurityaccount());
-      if (decision == null || Math.abs(decision.parentUnits() - row.preview().parentUnits()) > 1e-8) {
+      if (decision == null) {
         throw stale();
       }
+      validateWithholdings(decision, row.preview(), action);
     }
     return byAccount;
+  }
+
+  private static void validateWithholdings(SpinOffDecisionDto decision, Account row, SecurityAction action) {
+    if (decision.withholdings() == null || decision.withholdings().isEmpty()) {
+      return;
+    }
+    Map<Integer, AccountTarget> targets = new HashMap<>();
+    row.targets().forEach(t -> targets.put(t.idSecuritycurrency(), t));
+    Set<Integer> seen = new HashSet<>();
+    for (SpinOffDecisionDto.Withholding w : decision.withholdings()) {
+      AccountTarget target = w == null ? null : targets.get(w.idSecuritycurrency());
+      SecurityActionAllotment allotment = target == null ? null : action.findAllotment(w.idSecuritycurrency());
+      if (decision.decision() != Decision.BOOK || allotment == null || !seen.add(w.idSecuritycurrency())) {
+        throw new DataViolationException("tax.cost", "gt.security.action.spinoff.withholding.invalid",
+            new Object[] { allotment == null ? "" : allotment.getIsinNew() });
+      }
+      requireWithholding(allotment, w.taxAmount(), target.amount());
+    }
   }
 
   private SecurityActionApplication result(SecurityActionApplication application, SecurityAction action, int booked,

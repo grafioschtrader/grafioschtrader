@@ -33,6 +33,9 @@ public interface RequestGTMappings {
   public static final String ALGOSTRATEGY = "algostrategy";
   public static final String ALGOSTRATEGY_MAP = RequestMappings.API + ALGOSTRATEGY;
 
+  public static final String ALGO_SIMULATION_RUN_LOG = "algosimulationrunlog";
+  public static final String ALGO_SIMULATION_RUN_LOG_MAP = RequestMappings.API + ALGO_SIMULATION_RUN_LOG;
+
   public static final String STANDINGORDER = "standingorder";
   public static final String STANDINGORDER_MAP = RequestMappings.API + STANDINGORDER;
 

@@ -120,8 +120,8 @@ class GermanTaxLotEngineTest {
     GermanTaxYearReport report = runWithSpinOff(SpinOffTaxTreatmentDe.COST_SPLIT, 2026,
         transactions.toArray(Transaction[]::new));
 
-    assertThat(report.details).singleElement().satisfies(sale -> assertThat(sale.costEur).isEqualTo(1.17,
-        within(EXACT)));
+    assertThat(report.details).singleElement()
+        .satisfies(sale -> assertThat(sale.costEur).isEqualTo(1.17, within(EXACT)));
   }
 
   // 103 parent units at 4:1 give 25.75 child units; a third of 100 units at 10 leaves a remainder of one cent
@@ -135,8 +135,8 @@ class GermanTaxLotEngineTest {
     Transaction[] legs = spinOffLegs(parent, child, eur, 103, 25.75);
     Transaction childSale = sell(DEPOT_A, child, eur, 25.75, 40, at(2026, 7));
 
-    GermanTaxYearReport report = runWithSpinOff(SpinOffTaxTreatmentDe.COST_SPLIT, 2026, lot, legs[0], legs[1],
-        legs[2], childSale);
+    GermanTaxYearReport report = runWithSpinOff(SpinOffTaxTreatmentDe.COST_SPLIT, 2026, lot, legs[0], legs[1], legs[2],
+        childSale);
 
     assertThat(report.warnings).filteredOn(w -> GermanTaxKeys.WARN_SPIN_OFF.equals(w.code)).singleElement()
         .satisfies(w -> assertThat(w.detail).isEqualTo("0.75"));
@@ -159,8 +159,8 @@ class GermanTaxLotEngineTest {
     Transaction[] legs = spinOffLegs(parent, child, eur, 100, 25);
     Transaction childSale = sell(DEPOT_A, child, eur, 25, 60, at(2026, 7));
 
-    GermanTaxYearReport report = runWithSpinOff(SpinOffTaxTreatmentDe.COST_SPLIT, 2026, lot, legs[0], legs[1],
-        legs[2], childSale);
+    GermanTaxYearReport report = runWithSpinOff(SpinOffTaxTreatmentDe.COST_SPLIT, 2026, lot, legs[0], legs[1], legs[2],
+        childSale);
 
     GermanTaxDetail sale = report.details.getFirst();
     assertThat(sale.costEur).isEqualTo(900.0, within(EXACT));
@@ -180,13 +180,12 @@ class GermanTaxLotEngineTest {
     Transaction parentSale = sell(DEPOT_A, parent, eur, 50, 70, at(2026, 6));
     Transaction childSale = sell(DEPOT_A, child, eur, 10, 50, at(2026, 7));
 
-    GermanTaxYearReport report = runWithSpinOff(SpinOffTaxTreatmentDe.TAXABLE_DISTRIBUTION, 2026, lotA, lotB,
-        legs[0], legs[1], legs[2], parentSale, childSale);
+    GermanTaxYearReport report = runWithSpinOff(SpinOffTaxTreatmentDe.TAXABLE_DISTRIBUTION, 2026, lotA, lotB, legs[0],
+        legs[1], legs[2], parentSale, childSale);
 
-    assertThat(sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS).amountEur)
-        .isEqualTo(1_200.0, within(EXACT));
-    List<GermanTaxDetail> sales = report.details.stream().filter(d -> GermanTaxKeys.KIND_SALE.equals(d.kind))
-        .toList();
+    assertThat(sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS).amountEur).isEqualTo(1_200.0,
+        within(EXACT));
+    List<GermanTaxDetail> sales = report.details.stream().filter(d -> GermanTaxKeys.KIND_SALE.equals(d.kind)).toList();
     // The parent sale takes 50 of lot A at its full cost 3000 x 50 / 60
     assertThat(sales.get(0).costEur).isEqualTo(2_500.0, within(EXACT));
     assertThat(sales.get(0).block).isEqualTo(GermanTaxKeys.BLOCK_LEGACY);
@@ -228,8 +227,8 @@ class GermanTaxLotEngineTest {
     Transaction[] legs = spinOffLegs(parent, child, eur, 100, 25);
     Transaction childSale = sell(DEPOT_A, child, eur, 10, 50, at(2026, 7));
 
-    GermanTaxYearReport report = runWithSpinOff(SpinOffTaxTreatmentDe.COST_SPLIT, 2026, lot, legs[0], legs[1],
-        legs[2], childSale);
+    GermanTaxYearReport report = runWithSpinOff(SpinOffTaxTreatmentDe.COST_SPLIT, 2026, lot, legs[0], legs[1], legs[2],
+        childSale);
 
     assertThat(report.details.getFirst().complete).isFalse();
     assertThat(report.warnings).extracting(w -> w.code).contains(GermanTaxKeys.WARN_SPIN_OFF_FUND);
@@ -255,6 +254,95 @@ class GermanTaxLotEngineTest {
       assertThat(report.warnings).extracting(w -> w.code).contains(GermanTaxKeys.WARN_SPIN_OFF_INCOMPLETE)
           .doesNotContain(GermanTaxKeys.WARN_UNPAIRED_BOOKING);
     }
+  }
+
+  // Parent lot 100 at 50 (5000) of 2020 and a spin-off on 2 March 2026 into Canal+ (cost split, German allocation
+  // 20 %), Havas (taxable distribution, 25 EUR withheld) and Louis Hachette (zero cost basis), each 1:1
+  private GermanTaxSpinOffGroup vivendi(Security canal, Security havas, Security hachette) {
+    Map<Integer, GermanTaxSpinOff> targets = new java.util.LinkedHashMap<>();
+    targets.put(canal.getIdSecuritycurrency(), new GermanTaxSpinOff(SpinOffTaxTreatmentDe.COST_SPLIT, 0.20));
+    targets.put(havas.getIdSecuritycurrency(), new GermanTaxSpinOff(SpinOffTaxTreatmentDe.TAXABLE_DISTRIBUTION, 0.10));
+    targets.put(hachette.getIdSecuritycurrency(), new GermanTaxSpinOff(SpinOffTaxTreatmentDe.ZERO_COST_BASIS, 0.10));
+    return new GermanTaxSpinOffGroup(targets);
+  }
+
+  @Test
+  @DisplayName("Spin-off with a cost split, a taxable distribution and a zero cost basis in one group")
+  void spinOffMixedGroup() {
+    Security parent = stock("EUR");
+    Security canal = stock("EUR");
+    Security havas = stock("EUR");
+    Security hachette = stock("EUR");
+    Cashaccount eur = cashaccount("EUR");
+    Transaction lot = buy(DEPOT_A, parent, eur, 100, 50, at(2020, 1));
+    Transaction[] parentLegs = spinOffLegs(parent, canal, eur, 100, 100);
+    Transaction canalLeg = childLeg(canal, eur, 100, 10, 0);
+    Transaction havasLeg = childLeg(havas, eur, 100, 5, 25);
+    Transaction hachetteLeg = childLeg(hachette, eur, 100, 4, 0);
+    Transaction parentSale = sell(DEPOT_A, parent, eur, 100, 45, at(2026, 6));
+    Transaction canalSale = sell(DEPOT_A, canal, eur, 100, 12, at(2026, 7));
+    Transaction havasSale = sell(DEPOT_A, havas, eur, 100, 6, at(2026, 8));
+    Transaction hachetteSale = sell(DEPOT_A, hachette, eur, 100, 5, at(2026, 9));
+
+    GermanTaxYearReport report = runWithGroup(vivendi(canal, havas, hachette), 2026, lot, parentLegs[0], parentLegs[1],
+        canalLeg, havasLeg, hachetteLeg, parentSale, canalSale, havasSale, hachetteSale);
+
+    // Only Havas is income, with its withheld tax; the parent gives up only the 20 % of Canal+
+    assertThat(sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS).amountEur).isEqualTo(500.0,
+        within(EXACT));
+    assertThat(report.details).filteredOn(d -> !GermanTaxKeys.KIND_SALE.equals(d.kind)).singleElement()
+        .satisfies(d -> assertThat(d.foreignTaxEur).isEqualTo(25.0, within(EXACT)));
+    Map<Integer, GermanTaxDetail> sales = new java.util.HashMap<>();
+    report.details.stream().filter(d -> GermanTaxKeys.KIND_SALE.equals(d.kind))
+        .forEach(d -> sales.put(d.idSecuritycurrency, d));
+    assertThat(sales.get(parent.getIdSecuritycurrency()).costEur).isEqualTo(4_000.0, within(EXACT));
+    assertThat(sales.get(canal.getIdSecuritycurrency()).costEur).isEqualTo(1_000.0, within(EXACT));
+    assertThat(sales.get(canal.getIdSecuritycurrency()).lots.getFirst().acquisitionTime)
+        .isEqualTo(lot.getTransactionTime());
+    assertThat(sales.get(havas.getIdSecuritycurrency()).costEur).isEqualTo(500.0, within(EXACT));
+    assertThat(sales.get(hachette.getIdSecuritycurrency()).costEur).isEqualTo(0.0, within(EXACT));
+    assertThat(sales.get(hachette.getIdSecuritycurrency()).gainEur).isEqualTo(500.0, within(EXACT));
+    assertThat(sales.values()).allMatch(d -> d.complete);
+    assertThat(report.warnings).extracting(w -> w.code)
+        .contains(GermanTaxKeys.WARN_SPIN_OFF, GermanTaxKeys.WARN_SPIN_OFF_DISTRIBUTION,
+            GermanTaxKeys.WARN_SPIN_OFF_ZERO_COST)
+        .doesNotContain(GermanTaxKeys.WARN_SPIN_OFF_INCOMPLETE, GermanTaxKeys.WARN_SPIN_OFF_TAX_NOT_DISTRIBUTION);
+  }
+
+  @Test
+  @DisplayName("Spin-off group with a missing child booking: the split lots are incomplete")
+  void spinOffGroupWithMissingChildBooking() {
+    Security parent = stock("EUR");
+    Security canal = stock("EUR");
+    Security havas = stock("EUR");
+    Security hachette = stock("EUR");
+    Cashaccount eur = cashaccount("EUR");
+    Transaction lot = buy(DEPOT_A, parent, eur, 100, 50, at(2020, 1));
+    Transaction[] parentLegs = spinOffLegs(parent, canal, eur, 100, 100);
+    Transaction canalLeg = childLeg(canal, eur, 100, 10, 0);
+    Transaction hachetteLeg = childLeg(hachette, eur, 100, 4, 0);
+    Transaction canalSale = sell(DEPOT_A, canal, eur, 100, 12, at(2026, 7));
+
+    GermanTaxYearReport report = runWithGroup(vivendi(canal, havas, hachette), 2026, lot, parentLegs[0], parentLegs[1],
+        canalLeg, hachetteLeg, canalSale);
+
+    assertThat(report.details).singleElement().satisfies(d -> assertThat(d.complete).isFalse());
+    assertThat(report.warnings).extracting(w -> w.code).contains(GermanTaxKeys.WARN_SPIN_OFF_INCOMPLETE);
+  }
+
+  @Test
+  @DisplayName("Tax recorded on a target that is no longer a distribution is reported")
+  void spinOffTaxOnACostSplitTarget() {
+    Security parent = stock("EUR");
+    Security child = stock("EUR");
+    Cashaccount eur = cashaccount("EUR");
+    Transaction lot = buy(DEPOT_A, parent, eur, 100, 50, at(2020, 1));
+    Transaction[] legs = spinOffLegs(parent, child, eur, 100, 25);
+    legs[2].setTaxCost(30.0);
+
+    GermanTaxYearReport report = runWithSpinOff(SpinOffTaxTreatmentDe.COST_SPLIT, 2026, lot, legs[0], legs[1], legs[2]);
+
+    assertThat(report.warnings).extracting(w -> w.code).contains(GermanTaxKeys.WARN_SPIN_OFF_TAX_NOT_DISTRIBUTION);
   }
 
   // ------------------------------------------------------------------------------------------ gains of sales
@@ -314,8 +402,8 @@ class GermanTaxLotEngineTest {
     assertThat(sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_LOSSES).amountEur).isEqualTo(500.0,
         within(EXACT));
     assertThat(sumOrNull(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_GAINS)).isNull();
-    assertThat(sum(report, GermanTaxKeys.BLOCK_OTHER_INCOME, GermanTaxKeys.LINE_CLAIM_GAINS).amountEur)
-        .isEqualTo(100.0, within(EXACT));
+    assertThat(sum(report, GermanTaxKeys.BLOCK_OTHER_INCOME, GermanTaxKeys.LINE_CLAIM_GAINS).amountEur).isEqualTo(100.0,
+        within(EXACT));
   }
 
   // Buy 10 at 100 paying 20 accrued interest in 2025, sell 10 at 105 receiving 30 in 2026
@@ -334,8 +422,8 @@ class GermanTaxLotEngineTest {
 
     assertThat(sum(year2025, GermanTaxKeys.BLOCK_OTHER_INCOME, GermanTaxKeys.LINE_ACCRUED_INTEREST_PAID).amountEur)
         .isEqualTo(-20.0, within(EXACT));
-    assertThat(sum(year2026, GermanTaxKeys.BLOCK_OTHER_INCOME, GermanTaxKeys.LINE_ACCRUED_INTEREST_RECEIVED)
-        .amountEur).isEqualTo(30.0, within(EXACT));
+    assertThat(sum(year2026, GermanTaxKeys.BLOCK_OTHER_INCOME, GermanTaxKeys.LINE_ACCRUED_INTEREST_RECEIVED).amountEur)
+        .isEqualTo(30.0, within(EXACT));
     assertThat(sum(year2026, GermanTaxKeys.BLOCK_OTHER_INCOME, GermanTaxKeys.LINE_CLAIM_GAINS).amountEur)
         .isEqualTo(50.0, within(EXACT));
   }
@@ -378,11 +466,13 @@ class GermanTaxLotEngineTest {
     GermanTaxYearReport report = run(2026, buy(DEPOT_A, fund, eur, 100, 100, at(2025, 3)),
         sell(DEPOT_A, fund, eur, 100, 110, LocalDateTime.of(2026, 1, 2, 10, 0)));
 
-    assertThat(sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_PRELIMINARY, FundTaxClass.EQUITY_FUND)
-        .amountEur).isEqualTo(147.58, within(EXACT));
+    assertThat(
+        sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_PRELIMINARY, FundTaxClass.EQUITY_FUND).amountEur)
+            .isEqualTo(147.58, within(EXACT));
     // 1000 gain less the advance lump sum of 147.5833, rounded to cents
-    assertThat(sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_DISPOSAL, FundTaxClass.EQUITY_FUND)
-        .amountEur).isEqualTo(852.42, within(EXACT));
+    assertThat(
+        sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_DISPOSAL, FundTaxClass.EQUITY_FUND).amountEur)
+            .isEqualTo(852.42, within(EXACT));
   }
 
   @Test
@@ -414,8 +504,9 @@ class GermanTaxLotEngineTest {
     market.rate("USD", LocalDate.of(2025, 12, 30), 0.90);
     GermanTaxYearReport rising = run(2026, buy);
     // 80 EUR at the start * 2.53 % * 0.7 = 1.4168 per unit
-    assertThat(sum(rising, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_PRELIMINARY, FundTaxClass.EQUITY_FUND)
-        .amountEur).isEqualTo(141.68, within(EXACT));
+    assertThat(
+        sum(rising, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_PRELIMINARY, FundTaxClass.EQUITY_FUND).amountEur)
+            .isEqualTo(141.68, within(EXACT));
   }
 
   // Base income 2 per unit, increase in value 1, distribution 0.50
@@ -429,8 +520,9 @@ class GermanTaxLotEngineTest {
 
     GermanTaxYearReport report = run(2026, buy(DEPOT_A, fund, eur, 1, 100, LocalDateTime.of(2025, 1, 5, 10, 0)));
 
-    assertThat(sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_PRELIMINARY, FundTaxClass.EQUITY_FUND)
-        .amountEur).isEqualTo(1.0, within(EXACT));
+    assertThat(
+        sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_PRELIMINARY, FundTaxClass.EQUITY_FUND).amountEur)
+            .isEqualTo(1.0, within(EXACT));
   }
 
   @Test
@@ -443,8 +535,9 @@ class GermanTaxLotEngineTest {
 
     GermanTaxYearReport report = run(2026, buy(DEPOT_A, fund, eur, 100, 100, LocalDateTime.of(2025, 1, 5, 10, 0)));
 
-    assertThat(sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_PRELIMINARY, FundTaxClass.EQUITY_FUND)
-        .amountEur).isZero();
+    assertThat(
+        sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_PRELIMINARY, FundTaxClass.EQUITY_FUND).amountEur)
+            .isZero();
   }
 
   @Test
@@ -521,12 +614,12 @@ class GermanTaxLotEngineTest {
 
     GermanTaxYearReport report = run(2025, buy(DEPOT_A, stock, eur, 1, 100, at(2025, 1)), dividend);
 
-    assertThat(sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS).amountEur)
-        .isEqualTo(90.0, within(EXACT));
-    assertThat(sum(report, GermanTaxKeys.BLOCK_FOREIGN_TAX, GermanTaxKeys.LINE_TAX_RECORDED).amountEur)
-        .isEqualTo(27.0, within(EXACT));
-    assertThat(sum(report, GermanTaxKeys.BLOCK_FOREIGN_TAX, GermanTaxKeys.LINE_TAX_CEILING).amountEur)
-        .isEqualTo(22.5, within(EXACT));
+    assertThat(sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS).amountEur).isEqualTo(90.0,
+        within(EXACT));
+    assertThat(sum(report, GermanTaxKeys.BLOCK_FOREIGN_TAX, GermanTaxKeys.LINE_TAX_RECORDED).amountEur).isEqualTo(27.0,
+        within(EXACT));
+    assertThat(sum(report, GermanTaxKeys.BLOCK_FOREIGN_TAX, GermanTaxKeys.LINE_TAX_CEILING).amountEur).isEqualTo(22.5,
+        within(EXACT));
     assertThat(sum(report, GermanTaxKeys.BLOCK_FOREIGN_TAX, GermanTaxKeys.LINE_TAX_NOT_CREDITED).amountEur)
         .isEqualTo(4.5, within(EXACT));
   }
@@ -540,8 +633,8 @@ class GermanTaxLotEngineTest {
     GermanTaxYearReport report = run(2025, buy(DEPOT_A, fund, eur, 1, 100, at(2025, 1)),
         dividend(DEPOT_A, fund, eur, 1, 10_000, 1_500, at(2025, 5)));
 
-    assertThat(sum(report, GermanTaxKeys.BLOCK_FOREIGN_TAX, GermanTaxKeys.LINE_TAX_CEILING).amountEur)
-        .isEqualTo(500.0, within(EXACT));
+    assertThat(sum(report, GermanTaxKeys.BLOCK_FOREIGN_TAX, GermanTaxKeys.LINE_TAX_CEILING).amountEur).isEqualTo(500.0,
+        within(EXACT));
     GermanTaxSum distribution = sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_DISTRIBUTIONS,
         FundTaxClass.FOREIGN_REAL_ESTATE_FUND);
     assertThat(distribution.amountEur).isEqualTo(10_000.0, within(EXACT));
@@ -559,8 +652,8 @@ class GermanTaxLotEngineTest {
 
     assertThat(report.sums).extracting(s -> s.line).contains(GermanTaxKeys.LINE_TAX_RECORDED,
         GermanTaxKeys.LINE_TAX_CEILING, GermanTaxKeys.LINE_TAX_NOT_CREDITED);
-    assertThat(sum(report, GermanTaxKeys.BLOCK_FOREIGN_TAX, GermanTaxKeys.LINE_TAX_CEILING).amountEur)
-        .isEqualTo(25.0, within(EXACT));
+    assertThat(sum(report, GermanTaxKeys.BLOCK_FOREIGN_TAX, GermanTaxKeys.LINE_TAX_CEILING).amountEur).isEqualTo(25.0,
+        within(EXACT));
   }
 
   @Test
@@ -610,8 +703,8 @@ class GermanTaxLotEngineTest {
 
     assertThat(year2024.sums).isEmpty();
     // The cost of the original purchase, not the closing price of the transfer
-    assertThat(sum(year2025, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_GAINS).amountEur)
-        .isEqualTo(2_000.0, within(EXACT));
+    assertThat(sum(year2025, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_GAINS).amountEur).isEqualTo(2_000.0,
+        within(EXACT));
     assertThat(year2025.details.getFirst().lots.getFirst().idTransaction).isEqualTo(buy.getIdTransaction());
   }
 
@@ -664,8 +757,9 @@ class GermanTaxLotEngineTest {
 
     GermanTaxYearReport report = run(2026, buy(DEPOT_A, fund, eur, 100, 100, at(2025, 3)), transfer[0], transfer[1]);
 
-    assertThat(sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_PRELIMINARY, FundTaxClass.EQUITY_FUND)
-        .amountEur).isEqualTo(147.58, within(EXACT));
+    assertThat(
+        sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_PRELIMINARY, FundTaxClass.EQUITY_FUND).amountEur)
+            .isEqualTo(147.58, within(EXACT));
   }
 
   @Test
@@ -697,8 +791,8 @@ class GermanTaxLotEngineTest {
         sell(DEPOT_A, stock, eur, 100, 20, at(2025, 2)));
 
     assertThat(sumOrNull(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_GAINS)).isNull();
-    assertThat(sum(report, GermanTaxKeys.BLOCK_UNREVIEWED, GermanTaxKeys.LINE_SHARE_GAINS).amountEur)
-        .isEqualTo(1_000.0, within(EXACT));
+    assertThat(sum(report, GermanTaxKeys.BLOCK_UNREVIEWED, GermanTaxKeys.LINE_SHARE_GAINS).amountEur).isEqualTo(1_000.0,
+        within(EXACT));
     assertThat(report.portfolioAssignmentRequired).isTrue();
   }
 
@@ -727,8 +821,8 @@ class GermanTaxLotEngineTest {
     assertThat(detail.costEur).isEqualTo(1_000.0, within(EXACT));
     assertThat(detail.lots.getFirst().idTransaction).isEqualTo(purchase.getIdTransaction());
     assertThat(detail.lots.getFirst().acquisitionTime).isEqualTo(purchase.getTransactionTime());
-    assertThat(sum(year2025, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_GAINS).amountEur)
-        .isEqualTo(1_000.0, within(EXACT));
+    assertThat(sum(year2025, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_GAINS).amountEur).isEqualTo(1_000.0,
+        within(EXACT));
   }
 
   @Test
@@ -748,8 +842,9 @@ class GermanTaxLotEngineTest {
     GermanTaxYearReport report = run(2025, buy(DEPOT_A, oldFund, eur, 100, 90, at(2024, 3)), sellOld, buyNew,
         sell(DEPOT_A, newFund, eur, 100, 120, at(2025, 6)));
 
-    assertThat(sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_DISPOSAL, FundTaxClass.EQUITY_FUND)
-        .complete).isFalse();
+    assertThat(
+        sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_DISPOSAL, FundTaxClass.EQUITY_FUND).complete)
+            .isFalse();
     assertThat(report.warnings).extracting(w -> w.code).contains(GermanTaxKeys.WARN_ISIN_CHANGE_FUND);
   }
 
@@ -819,8 +914,8 @@ class GermanTaxLotEngineTest {
         sell(DEPOT_A, fund, eur, 100, 30, at(2025, 3)));
 
     assertThat(sumOrNull(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_GAINS)).isNull();
-    assertThat(sumOrNull(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_DISPOSAL,
-        FundTaxClass.EQUITY_FUND)).isNull();
+    assertThat(sumOrNull(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_DISPOSAL, FundTaxClass.EQUITY_FUND))
+        .isNull();
     assertThat(report.sums).filteredOn(s -> GermanTaxKeys.BLOCK_LEGACY.equals(s.block)).extracting(s -> s.category)
         .containsExactlyInAnyOrder(GermanTaxKeys.CATEGORY_SHARES, GermanTaxKeys.CATEGORY_FUNDS);
   }
@@ -862,8 +957,9 @@ class GermanTaxLotEngineTest {
     GermanTaxYearReport report = run(2025, buy(DEPOT_A, bondEtf, eur, 10, 100, at(2025, 1)),
         sell(DEPOT_A, bondEtf, eur, 10, 110, at(2025, 2)));
 
-    assertThat(sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_DISPOSAL, FundTaxClass.OTHER_FUND)
-        .amountEur).isEqualTo(100.0, within(EXACT));
+    assertThat(
+        sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_DISPOSAL, FundTaxClass.OTHER_FUND).amountEur)
+            .isEqualTo(100.0, within(EXACT));
     assertThat(sumOrNull(report, GermanTaxKeys.BLOCK_OTHER_INCOME, GermanTaxKeys.LINE_CLAIM_GAINS)).isNull();
   }
 
@@ -889,11 +985,35 @@ class GermanTaxLotEngineTest {
         List.of());
   }
 
-  /** A run in which the application 1 is a spin-off with the given treatment and a German allocation of 20 %. */
+  /**
+   * A run in which the application 1 is a spin-off whose targets, the securities of the child bookings among the
+   * transactions, all have the given treatment and a German allocation of 20 %.
+   */
   private GermanTaxYearReport runWithSpinOff(SpinOffTaxTreatmentDe treatment, int taxYear,
       Transaction... transactions) {
-    return new GermanTaxLotEngine(market, portfolios, Map.of(), TODAY,
-        Map.of(1, new GermanTaxSpinOff(treatment, 0.20))).calculate(taxYear, List.of(transactions), List.of());
+    Map<Integer, GermanTaxSpinOff> targets = new java.util.LinkedHashMap<>();
+    for (Transaction t : transactions) {
+      if (t.getSecurityActionRole() == SecurityActionRole.SPIN_OFF_CHILD) {
+        targets.put(t.getSecurity().getIdSecuritycurrency(), new GermanTaxSpinOff(treatment, 0.20));
+      }
+    }
+    return runWithGroup(new GermanTaxSpinOffGroup(targets), taxYear, transactions);
+  }
+
+  private GermanTaxYearReport runWithGroup(GermanTaxSpinOffGroup group, int taxYear, Transaction... transactions) {
+    return new GermanTaxLotEngine(market, portfolios, Map.of(), TODAY, Map.of(1, group)).calculate(taxYear,
+        List.of(transactions), List.of());
+  }
+
+  /** A child booking of the spin-off of application 1 in depot A on 2 March 2026, with the tax the bank withheld. */
+  private Transaction childLeg(Security child, Cashaccount cashaccount, double units, double price, double tax) {
+    Transaction allotment = buy(DEPOT_A, child, cashaccount, units, price, LocalDateTime.of(2026, 3, 2, 0, 0));
+    allotment.setSecurityActionRole(SecurityActionRole.SPIN_OFF_CHILD);
+    allotment.setIdSecurityActionApp(1);
+    if (tax > 0) {
+      allotment.setTaxCost(tax);
+    }
+    return allotment;
   }
 
   /**
@@ -931,8 +1051,10 @@ class GermanTaxLotEngineTest {
 
   private static GermanTaxSum sumOrNull(GermanTaxYearReport report, String block, String line,
       FundTaxClass fundTaxClass) {
-    return report.sums.stream().filter(s -> s.block.equals(block) && s.line.equals(line)
-        && Objects.equals(s.fundTaxClass, fundTaxClass == null ? null : fundTaxClass.name())).findFirst().orElse(null);
+    return report.sums.stream()
+        .filter(s -> s.block.equals(block) && s.line.equals(line)
+            && Objects.equals(s.fundTaxClass, fundTaxClass == null ? null : fundTaxClass.name()))
+        .findFirst().orElse(null);
   }
 
   private Security stock(String currency) {
@@ -1113,8 +1235,8 @@ class GermanTaxLotEngineTest {
     @Override
     public List<PortfolioAssignment> assignments() {
       final List<PortfolioAssignment> assignments = new ArrayList<>();
-      withholding.forEach((id, w) -> assignments.add(new PortfolioAssignment(id, "P" + id,
-          w == null ? null : w.name(), true)));
+      withholding.forEach(
+          (id, w) -> assignments.add(new PortfolioAssignment(id, "P" + id, w == null ? null : w.name(), true)));
       return assignments;
     }
   }

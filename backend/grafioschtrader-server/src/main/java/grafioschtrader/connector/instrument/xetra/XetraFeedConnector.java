@@ -153,8 +153,8 @@ public class XetraFeedConnector extends BaseFeedConnector {
   }
 
   /**
-   * Converts the time of the last price to UTC, the time base of {@code sTimestamp}. The API states it with the offset of
-   * Frankfurt, so the local part alone is one or two hours ahead of UTC.
+   * Converts the time of the last price to UTC, the time base of {@code sTimestamp}. The API states it with the offset
+   * of Frankfurt, so the local part alone is one or two hours ahead of UTC.
    *
    * @param timestamp the ISO 8601 formatted timestamp (e.g., "2024-01-15T14:30:00+01:00")
    * @return the same instant as a UTC date and time
@@ -304,10 +304,10 @@ public class XetraFeedConnector extends BaseFeedConnector {
 
   /**
    * Requests one chunk. In the TradingView UDF protocol {@code no_data} means that no bars exist in the period, which
-   * is no error: it happens when the active from date precedes the first trading day on this exchange (e.g. a US
-   * stock listed on Xetra years later). The API also answers {@code no_data} now and then for a period with data,
-   * depending on the exact time stamps - such an answer is often not repeated for a {@code to} one second later. A
-   * chunk without data is therefore requested once more with that shift before it is skipped.
+   * is no error: it happens when the active from date precedes the first trading day on this exchange (e.g. a US stock
+   * listed on Xetra years later). The API also answers {@code no_data} now and then for a period with data, depending
+   * on the exact time stamps - such an answer is often not repeated for a {@code to} one second later. A chunk without
+   * data is therefore requested once more with that shift before it is skipped.
    *
    * @return the bars of the chunk, or null when there are none
    */

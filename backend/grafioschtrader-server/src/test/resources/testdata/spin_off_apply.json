@@ -11,19 +11,64 @@
     "note": "E2E spin-off entitlement 312",
     "spinOffs": [
       {
-        "childIsin": "US36266G1076",
-        "childCurrency": "USD",
         "actionDate": "2023-01-04",
         "parentUnits": 300,
-        "childUnits": 100
+        "targets": [
+          {
+            "isin": "US36266G1076",
+            "currency": "USD",
+            "units": 100
+          }
+        ]
       },
       {
-        "childIsin": "US36828A1016",
-        "childCurrency": "USD",
         "actionDate": "2024-04-02",
         "parentUnits": 300,
-        "childUnits": 75,
-        "childCloseLater": true
+        "targets": [
+          {
+            "isin": "US36828A1016",
+            "currency": "USD",
+            "units": 75,
+            "closeLater": true
+          }
+        ]
+      }
+    ],
+    "e2e": "e"
+  },
+  {
+    "nickname": "user",
+    "portfolio": "Swissquote",
+    "securityAccount": "Swissquote",
+    "cashAccount": "SQ EUR",
+    "deposit": 6000,
+    "parentIsin": "FR0000127771",
+    "parentCurrency": "EUR",
+    "purchaseDate": "2024-11-04",
+    "units": 350,
+    "note": "E2E spin-off entitlement 312 Vivendi",
+    "spinOffs": [
+      {
+        "actionDate": "2024-12-16",
+        "parentUnits": 350,
+        "targets": [
+          {
+            "isin": "FR001400T0D6",
+            "currency": "GBP",
+            "units": 350
+          },
+          {
+            "isin": "NL0015002AH0",
+            "currency": "EUR",
+            "units": 350,
+            "taxAmount": 25
+          },
+          {
+            "isin": "FR001400TL40",
+            "currency": "EUR",
+            "units": 350
+          }
+        ]
       }
     ],
     "e2e": "e"

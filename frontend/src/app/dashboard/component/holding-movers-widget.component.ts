@@ -49,6 +49,7 @@ import { HoldingMoversTreetableComponent } from './holding-movers-treetable.comp
           [branches]="movers.branches"
           ranking="byPercentage"
           [currency]="movers.currency"
+          [groupByPortfolio]="movers.groupByPortfolio"
           [expanded]="expandedBranches()"
           (expandedChange)="onExpandedChange($event)" />
       </section>
@@ -58,6 +59,7 @@ import { HoldingMoversTreetableComponent } from './holding-movers-treetable.comp
           [branches]="movers.branches"
           ranking="byAmount"
           [currency]="movers.currency"
+          [groupByPortfolio]="movers.groupByPortfolio"
           [expanded]="expandedBranches()"
           (expandedChange)="onExpandedChange($event)" />
       </section>
@@ -148,13 +150,9 @@ export class HoldingMoversWidgetComponent implements AfterViewInit, OnDestroy {
   private collectNotes(movers: HoldingMovers): { key: string; params: { count: number } }[] {
     const branches = movers?.branches ?? [];
     const omitted = Math.max(0, ...branches.map((branch) => branch.omittedCount));
-    const margin = Math.max(0, ...branches.map((branch) => branch.marginCount));
     const notes = [];
     if (omitted > 0) {
       notes.push({ key: 'DASHBOARD_MOVERS_NOTE_OMITTED', params: { count: omitted } });
-    }
-    if (margin > 0) {
-      notes.push({ key: 'DASHBOARD_MOVERS_NOTE_MARGIN', params: { count: margin } });
     }
     return notes;
   }

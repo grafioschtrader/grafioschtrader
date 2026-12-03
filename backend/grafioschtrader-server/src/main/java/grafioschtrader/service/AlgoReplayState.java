@@ -111,6 +111,11 @@ class AlgoReplayState {
   /** Funding transfers written so far, capped by {@link AlgoReplayBooking#MAX_FUNDING_TRANSFERS}. */
   int fundingTransfers;
   int done;
+  /**
+   * What the simulation run log records about this run. The worker replaces it with the measurement of the request; a
+   * state built elsewhere, for example in a test, counts into a measurement of its own that nothing reads.
+   */
+  AlgoReplayRunMeasurement measurement = new AlgoReplayRunMeasurement();
   /** {@link System#nanoTime()} of the last progress write, 0 before the first one. */
   long progressWrittenAt;
 
@@ -338,6 +343,7 @@ class AlgoReplayState {
     entry.setRationale(truncate(rationale, 255));
     entry.setDetails(truncate(details, 1000));
     transactionTemplate.executeWithoutResult(_ -> events.save(entry));
+    measurement.eventsWritten++;
   }
 
   /** The two rows that bound the trail carry no instrument and no amount, only what the run was asked to do. */

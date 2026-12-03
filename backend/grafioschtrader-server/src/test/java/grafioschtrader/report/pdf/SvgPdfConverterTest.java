@@ -56,9 +56,9 @@ class SvgPdfConverterTest {
   }
 
   /**
-   * The fixture is what the chart export produces for a chart like the one of the application: zoomed, with holdings
-   * on a second axis, four kinds of drawn shapes and three numbered transaction markers. It passes the strict check of
-   * the SVG and the numbers at the markers must survive the conversion. FOP draws a group with an opacity below 1 as a
+   * The fixture is what the chart export produces for a chart like the one of the application: zoomed, with holdings on
+   * a second axis, four kinds of drawn shapes and three numbered transaction markers. It passes the strict check of the
+   * SVG and the numbers at the markers must survive the conversion. FOP draws a group with an opacity below 1 as a
    * bitmap and loses its text, so the export makes the marker traces opaque; this test notices when that is undone.
    */
   @Test

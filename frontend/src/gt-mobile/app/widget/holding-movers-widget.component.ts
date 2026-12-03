@@ -6,13 +6,16 @@ import {
   HoldingMovers,
   HoldingMoversBranch,
   HoldingMoversRanking,
-  HoldingMoversRow
+  HoldingMoversRow,
+  rowKey,
+  showDirection
 } from '../../../app/dashboard/model/holding.movers';
 import { MobileFormatService } from '../service/mobile.format.service';
 
 /**
- * Winners or losers of the held instruments, one section per period. The two orderings of the desktop card are offered
- * as a segment, because a phone has room for one list at a time.
+ * Winners or losers of the held positions, one section per period. The two orderings of the desktop card are offered
+ * as a segment, because a phone has room for one list at a time. Each row shows the move of the session and, beneath
+ * it, the open gain or loss since entry, each coloured by its own sign.
  */
 @Component({
   selector: 'mobile-holding-movers-widget',
@@ -32,21 +35,36 @@ import { MobileFormatService } from '../service/mobile.format.service';
           <ion-list-header>
             <ion-label>{{ branchLabel(branch) }}</ion-label>
           </ion-list-header>
-          @for (row of branch[ranking()]; track row.idSecuritycurrency) {
+          @for (row of branch[ranking()]; track rowKey(row)) {
             <ion-item>
               <ion-label class="ion-text-wrap">
                 <h3>{{ row.name }}{{ row.substitute ? ' *' : '' }}</h3>
+                @if (positionText(row); as position) {
+                  <p>{{ position }}</p>
+                }
                 @if (row.substitute) {
                   <p>{{ substituteText(row) }}</p>
                 }
+                <p>{{ 'DASHBOARD_MOVERS_OPEN_POSITION' | translate }}</p>
               </ion-label>
-              <ion-note
-                slot="end"
-                class="figure"
-                [class.gain]="row.changePercentage > 0"
-                [class.loss]="row.changePercentage < 0">
-                {{ format.percentage(row.changePercentage) }}<br />
-                {{ format.amount(row.amountMC, movers.currency) }}
+              <ion-note slot="end" class="figure">
+                <span [class.gain]="row.changePercentage > 0" [class.loss]="row.changePercentage < 0">
+                  {{ format.percentage(row.changePercentage) }}
+                </span>
+                <br />
+                <span [class.gain]="row.amountMC > 0" [class.loss]="row.amountMC < 0">
+                  {{ format.amount(row.amountMC, movers.currency) }}
+                </span>
+                <br />
+                <span
+                  [class.gain]="(row.openGainLossPercentage ?? 0) > 0"
+                  [class.loss]="(row.openGainLossPercentage ?? 0) < 0">
+                  {{ openFigure(format.percentage(row.openGainLossPercentage)) }}
+                </span>
+                <br />
+                <span [class.gain]="(row.openGainLossMC ?? 0) > 0" [class.loss]="(row.openGainLossMC ?? 0) < 0">
+                  {{ openFigure(format.amount(row.openGainLossMC, movers.currency)) }}
+                </span>
               </ion-note>
             </ion-item>
           } @empty {
@@ -79,13 +97,9 @@ export class HoldingMoversWidgetComponent {
   protected readonly notes = computed(() => {
     const branches = this.movers()?.branches ?? [];
     const omitted = Math.max(0, ...branches.map((branch) => branch.omittedCount));
-    const margin = Math.max(0, ...branches.map((branch) => branch.marginCount));
     const notes: { key: string; params: { count: number } }[] = [];
     if (omitted > 0) {
       notes.push({ key: 'DASHBOARD_MOVERS_NOTE_OMITTED', params: { count: omitted } });
-    }
-    if (margin > 0) {
-      notes.push({ key: 'DASHBOARD_MOVERS_NOTE_MARGIN', params: { count: margin } });
     }
     return notes;
   });
@@ -100,6 +114,25 @@ export class HoldingMoversWidgetComponent {
   protected branchLabel(branch: HoldingMoversBranch): string {
     const period = this.translateService.instant(`DASHBOARD_MOVERS_${branch.branch}`);
     return branch.branch === 'INTRADAY' || !branch.date ? period : `${period} ${this.format.date(branch.date)}`;
+  }
+
+  protected readonly rowKey = rowKey;
+
+  /** Direction where it matters and the portfolio when the card separates portfolios, or null when neither applies. */
+  protected positionText(row: HoldingMoversRow): string | null {
+    const parts: string[] = [];
+    if (showDirection(row)) {
+      parts.push(this.translateService.instant('DASHBOARD_MOVERS_' + row.direction));
+    }
+    if (row.portfolioName) {
+      parts.push(row.portfolioName);
+    }
+    return parts.length ? parts.join(' \u00b7 ') : null;
+  }
+
+  /** A dash for an open figure that could not be determined, so it is not read as zero. */
+  protected openFigure(formatted: string): string {
+    return formatted || '\u2013';
   }
 
   /** Explains the marker of a row valued over other dates than its branch names. */

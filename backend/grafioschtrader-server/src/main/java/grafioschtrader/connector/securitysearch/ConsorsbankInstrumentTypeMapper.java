@@ -6,8 +6,8 @@ import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 
 /**
- * Derives asset class type and financial instrument from the Consorsbank instrument type {@code TOOL_SECURITY_TYPE}.
- * An ETF keeps no asset class type, since Consorsbank files equity and bond ETFs alike under {@code ETF}.
+ * Derives asset class type and financial instrument from the Consorsbank instrument type {@code TOOL_SECURITY_TYPE}. An
+ * ETF keeps no asset class type, since Consorsbank files equity and bond ETFs alike under {@code ETF}.
  */
 public final class ConsorsbankInstrumentTypeMapper {
 

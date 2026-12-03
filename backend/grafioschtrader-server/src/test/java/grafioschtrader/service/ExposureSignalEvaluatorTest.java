@@ -8,7 +8,7 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 
 import grafioschtrader.algo.strategy.model.exposure.*;
-import grafioschtrader.evalex.AlertExpressionSupport;
+import grafioschtrader.evalex.AlertExpressionException;
 
 class ExposureSignalEvaluatorTest {
   @Test
@@ -54,22 +54,23 @@ class ExposureSignalEvaluatorTest {
   }
 
   @Test
-  void frequencyLimitsAndInputTypesAreEnforced() {
-    var config = config("PRICE > SMA(82)", "PRICE < SMA(82)");
+  void unitLimitsAndInputTypesAreEnforced() {
+    var config = config("PRICE > SMA(82, \"M\")", "PRICE < SMA(82, \"M\")");
     config.setSampleFrequency(ExposureSampleFrequency.SAMPLE_MONTH_END);
     ExposureSignalConfigValidator.executable(config);
-    config.setEnterExpression("PRICE > SMA(83)");
-    assertThatThrownBy(() -> ExposureSignalConfigValidator.executable(config))
-        .isInstanceOf(IllegalArgumentException.class);
+    config.setEnterExpression("PRICE > SMA(83, \"M\")");
+    assertThatThrownBy(() -> ExposureSignalConfigValidator.executable(config)).isInstanceOfSatisfying(
+        AlertExpressionException.class, e -> assertThat(e.getKey()).isEqualTo("ALERT_EXPRESSION_HISTORY_LIMIT"));
+    // A 200-day average checked only at month end, the case the former frequency-relative period rejected.
+    config.setEnterExpression("PRICE > SMA(200) * 1.02");
+    config.setExitExpression("PRICE < SMA(200) * 0.98");
+    ExposureSignalConfigValidator.executable(config);
     config.setSampleFrequency(ExposureSampleFrequency.SAMPLE_DAILY);
     for (String invalid : List.of("SMA(3)", "PRICE > RS(3)", "DIVYIELD() > 0", "EPS > 0")) {
       config.setEnterExpression(invalid);
       assertThatThrownBy(() -> ExposureSignalConfigValidator.executable(config))
           .isInstanceOf(IllegalArgumentException.class);
     }
-    assertThat(AlertExpressionSupport.maxObservations("HIGHEST(83) > LOWEST(10)")).isEqualTo(83);
-    assertThat(AlertExpressionSupport.maxObservations("PRICE > CLOSE(12)")).isEqualTo(13);
-    assertThat(AlertExpressionSupport.maxObservations("PRICE > PREVCLOSE")).isEqualTo(2);
   }
 
   @Test

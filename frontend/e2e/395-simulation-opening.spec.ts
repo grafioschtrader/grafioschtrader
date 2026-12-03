@@ -222,8 +222,18 @@ async function selectMode(dialog: Locator, mode: string): Promise<void> {
   await expect(select).toHaveValue(mode);
 }
 
-/** Submits and returns the parsed creation response. */
+/**
+ * Submits twice and returns the parsed creation response: every mode first shows the preview of the accounts, and only
+ * the second submit of the unchanged request creates the environment.
+ */
 async function submitAndExpectCreation(page: Page, dialog: Locator): Promise<ApiSimulation> {
+  const preview = page.waitForResponse(
+    (response) => response.url().endsWith('/api/tenant/simulation/preview') && response.request().method() === 'POST'
+  );
+  await dialog.getByRole('button', { name: RX.save }).click();
+  const previewResponse = await preview;
+  expect(previewResponse.ok(), await previewResponse.text()).toBeTruthy();
+  await expect(dialog.locator('table.table tbody tr').first()).toBeVisible();
   const created = page.waitForResponse(
     (response) => response.url().endsWith('/api/tenant/simulation') && response.request().method() === 'POST'
   );

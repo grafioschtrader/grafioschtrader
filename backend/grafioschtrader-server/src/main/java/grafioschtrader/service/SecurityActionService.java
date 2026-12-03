@@ -13,6 +13,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import grafiosch.BaseConstants;
 import grafiosch.entities.TaskDataChange;
@@ -27,8 +28,10 @@ import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.dto.CashAccountTransfer;
 import grafioschtrader.dto.IMinMaxDateHistoryquote;
 import grafioschtrader.dto.SecurityActionTreeData;
-import grafioschtrader.dto.SpinOffDecisionDto;
+import grafioschtrader.dto.SpinOffApplyRequestDto;
 import grafioschtrader.dto.SpinOffPreviewDto;
+import grafioschtrader.dto.SpinOffWithholdingDto;
+import grafioschtrader.dto.SpinOffWithholdingRowDto;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Historyquote;
@@ -108,9 +111,6 @@ public class SecurityActionService {
   private EntityManager entityManager;
 
   @Autowired
-  private SpinOffActionService spinOffActionService;
-
-  @Autowired
   private SpinOffApplyService spinOffApplyService;
 
   @Autowired
@@ -121,6 +121,23 @@ public class SecurityActionService {
 
   public SpinOffPreviewDto previewSpinOff(Integer action, Integer tenant) {
     return spinOffApplyService.preview(action, tenant);
+  }
+
+  /** The child bookings of the current tenant's active application of a spin-off with their withheld tax. */
+  public List<SpinOffWithholdingRowDto> getSpinOffWithholding(Integer idSecurityAction) {
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    return spinOffApplyService.withholdingRows(idSecurityAction, user.getIdTenant());
+  }
+
+  /**
+   * Corrects the withheld tax of child bookings of the current tenant's active application of a spin-off.
+   *
+   * @param idSecurityAction the spin-off
+   * @param withholdings     the corrected amounts per child booking
+   */
+  public void correctSpinOffWithholding(Integer idSecurityAction, List<SpinOffWithholdingDto> withholdings) {
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    spinOffApplyService.correctWithholding(idSecurityAction, user, withholdings);
   }
 
   /**
@@ -166,12 +183,12 @@ public class SecurityActionService {
   public SecurityAction createSecurityAction(SecurityAction action, Optional<Security> proposal) throws Exception {
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     if (action.getActionType() == SecurityActionType.SPIN_OFF) {
-      return spinOffActionService.record(action, proposal.orElse(null), user);
+      throw new DataViolationException("action.type", "gt.security.action.immutable", null);
     }
-    action.setCostAllocation(null);
-    action.setCostAllocationSource(null);
-    action.setTaxTreatmentDe(null);
-    action.setCostAllocationDe(null);
+    action.setAllotments(List.of());
+    if (!StringUtils.hasText(action.getIsinNew())) {
+      throw new DataViolationException("isin.new", "gt.security.action.new.isin.required", null);
+    }
 
     List<Security> oldSecurities = securityJpaRepository.findByIsin(action.getIsinOld());
     if (oldSecurities.isEmpty()) {
@@ -252,9 +269,9 @@ public class SecurityActionService {
    * <p>
    * A securities account in which the tenant has already carried out the ISIN change receives no second pair; see
    * {@link IsinChangePairDetector}. A pair the system created in an application whose records were lost is taken over
-   * by this application and priced again, see {@link #adoptSystemPair}. A pair the user entered stays untouched and
-   * is not tagged, so reversing the application leaves it in place. The returned application carries the number of
-   * such accounts.
+   * by this application and priced again, see {@link #adoptSystemPair}. A pair the user entered stays untouched and is
+   * not tagged, so reversing the application leaves it in place. The returned application carries the number of such
+   * accounts.
    * </p>
    * <p>
    * <b>Why direct save() instead of saveOnlyAttributes():</b> The SELL/BUY pair is saved via
@@ -272,14 +289,14 @@ public class SecurityActionService {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public SecurityActionApplication applySecurityAction(Integer idSecurityAction, List<SpinOffDecisionDto> decisions) {
+  public SecurityActionApplication applySecurityAction(Integer idSecurityAction, SpinOffApplyRequestDto request) {
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     Integer idTenant = user.getIdTenant();
 
     SecurityAction action = securityActionJpaRepository.findById(idSecurityAction)
         .orElseThrow(() -> new DataViolationException("id.security.action", "gt.security.action.not.found", null));
     if (action.getActionType() == SecurityActionType.SPIN_OFF) {
-      return spinOffApplyService.apply(idSecurityAction, idTenant, decisions);
+      return spinOffApplyService.apply(idSecurityAction, idTenant, request);
     }
     tenantJpaRepository.lockMonitoringTenant(idTenant);
 
@@ -312,10 +329,8 @@ public class SecurityActionService {
     Map<Integer, Double> unitsByAccount = remainingUnitsByAccount(allTenantTransactions, action.getActionDate(),
         performedAccounts);
 
-    int rows = 2 * (int) unitsByAccount.keySet().stream()
-        .filter(idSecurityaccount -> securityaccountJpaRepository
-            .findByIdSecuritycashAccountAndIdTenant(idSecurityaccount, idTenant) != null)
-        .count();
+    int rows = 2 * (int) unitsByAccount.keySet().stream().filter(idSecurityaccount -> securityaccountJpaRepository
+        .findByIdSecuritycashAccountAndIdTenant(idSecurityaccount, idTenant) != null).count();
     transactionJpaRepository.throwWhenTransactionLimitReached(idTenant, rows);
 
     // Closing price on action date, in the share basis that was traded on that day; only needed for a new pair
@@ -395,8 +410,7 @@ public class SecurityActionService {
    */
   private Map<Integer, Double> remainingUnitsByAccount(List<Transaction> transactions, LocalDate actionDate,
       Set<Integer> performedAccounts) {
-    Map<Integer, Double> unitsByAccount = transactions.stream()
-        .filter(t -> !t.getTransactionDate().isAfter(actionDate))
+    Map<Integer, Double> unitsByAccount = transactions.stream().filter(t -> !t.getTransactionDate().isAfter(actionDate))
         .filter(t -> t.getIdSecurityaccount() != null && !performedAccounts.contains(t.getIdSecurityaccount()))
         .collect(Collectors.groupingBy(Transaction::getIdSecurityaccount, Collectors.summingDouble(t -> {
           if (t.getTransactionType() == TransactionType.ACCUMULATE) {
@@ -430,11 +444,11 @@ public class SecurityActionService {
       buyUnits = units * action.getToFactor() / (double) action.getFromFactor();
       buyPrice = closePrice * action.getFromFactor() / (double) action.getToFactor();
     }
-    Transaction sellTx = transactionJpaRepository.save(createSecurityTransaction(idTenant, idSecurityaccount,
-        securityaccount, action.getSecurityOld(), units, closePrice, TransactionType.REDUCE, action.getActionDate(),
-        appId));
-    Transaction buyTx = createSecurityTransaction(idTenant, idSecurityaccount, securityaccount,
-        action.getSecurityNew(), buyUnits, buyPrice, TransactionType.ACCUMULATE, action.getActionDate(), appId);
+    Transaction sellTx = transactionJpaRepository
+        .save(createSecurityTransaction(idTenant, idSecurityaccount, securityaccount, action.getSecurityOld(), units,
+            closePrice, TransactionType.REDUCE, action.getActionDate(), appId));
+    Transaction buyTx = createSecurityTransaction(idTenant, idSecurityaccount, securityaccount, action.getSecurityNew(),
+        buyUnits, buyPrice, TransactionType.ACCUMULATE, action.getActionDate(), appId);
     buyTx.setConnectedIdTransaction(sellTx.getIdTransaction());
     buyTx = transactionJpaRepository.save(buyTx);
     sellTx.setConnectedIdTransaction(buyTx.getIdTransaction());

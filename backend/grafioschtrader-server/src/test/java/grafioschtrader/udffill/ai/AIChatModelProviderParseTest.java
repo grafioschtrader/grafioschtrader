@@ -7,8 +7,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
@@ -80,8 +80,8 @@ class AIChatModelProviderParseTest {
   void toolCallbacksInModelOptions() {
     OpenAiChatModel chatModel = OpenAiChatModel.builder()
         .options(OpenAiChatOptions.builder().apiKey("test-key").model("gpt-5-mini").build()).build();
-    ToolCallback tool = FunctionToolCallback.builder("fetchPage", (String _) -> "")
-        .description("Reads a public page").inputType(String.class).build();
+    ToolCallback tool = FunctionToolCallback.builder("fetchPage", (String _) -> "").description("Reads a public page")
+        .inputType(String.class).build();
     Prompt prompt = new Prompt(List.of(new UserMessage("?")),
         ToolCallingChatOptions.builder().toolCallbacks(tool).build());
 

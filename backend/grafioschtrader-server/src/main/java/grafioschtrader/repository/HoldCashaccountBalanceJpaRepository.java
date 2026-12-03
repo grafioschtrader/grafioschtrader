@@ -56,9 +56,9 @@ public interface HoldCashaccountBalanceJpaRepository extends
   Double getBalanceBeforeDate(Integer idCashaccount, LocalDate beforeDate);
 
   /**
-   * Retrieves the balance valid on the given date: the record of that date, or the most recent record before it. Returns
-   * null if no record exists on or before the date (balance is implicitly 0). The overdraft checks use it, because a
-   * record of the date itself already contains the bookings of that day.
+   * Retrieves the balance valid on the given date: the record of that date, or the most recent record before it.
+   * Returns null if no record exists on or before the date (balance is implicitly 0). The overdraft checks use it,
+   * because a record of the date itself already contains the bookings of that day.
    *
    * Named query: HoldCashaccountBalance.getBalanceOnOrBeforeDate
    *

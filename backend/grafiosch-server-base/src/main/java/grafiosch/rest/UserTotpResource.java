@@ -27,8 +27,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
- * The signed-in user's own authenticator-app second factor (TOTP) and its recovery codes. Every action that changes
- * the set of credentials ends the user's other sessions and returns a replacement token in {@code x-auth-token}, which
+ * The signed-in user's own authenticator-app second factor (TOTP) and its recovery codes. Every action that changes the
+ * set of credentials ends the user's other sessions and returns a replacement token in {@code x-auth-token}, which
  * keeps a switched tenant. Answers carrying a secret or recovery codes are never cached.
  */
 @RestController
@@ -49,9 +49,8 @@ public class UserTotpResource {
   }
 
   @Schema(description = "Proof of the user for managing the second factor")
-  public record TotpProof(@Schema(description = "Password of the user") String password,
-      @Schema(description = """
-          Code of the authenticator app or a recovery code; required while a factor is enabled""") String code) {
+  public record TotpProof(@Schema(description = "Password of the user") String password, @Schema(description = """
+      Code of the authenticator app or a recovery code; required while a factor is enabled""") String code) {
   }
 
   @Schema(description = "A single code of the second factor")
@@ -101,9 +100,8 @@ public class UserTotpResource {
   public ResponseEntity<SuccessfullyChanged> disable(@RequestBody TotpProof proof) {
     User user = currentUser();
     int authVersion = secondFactors.disable(user.getIdUser(), proof.password(), proof.code());
-    return ResponseEntity.ok().header("x-auth-token", replacementToken(user, authVersion))
-        .body(new SuccessfullyChanged(true,
-            messages.getMessage("secondfactor.disabled.success", null, user.createAndGetJavaLocale())));
+    return ResponseEntity.ok().header("x-auth-token", replacementToken(user, authVersion)).body(new SuccessfullyChanged(
+        true, messages.getMessage("secondfactor.disabled.success", null, user.createAndGetJavaLocale())));
   }
 
   private ResponseEntity<RecoveryCodes> withCodes(User user, RecoveryCodesChange change) {

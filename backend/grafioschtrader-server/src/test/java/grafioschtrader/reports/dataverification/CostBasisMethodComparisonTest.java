@@ -37,18 +37,18 @@ import grafioschtrader.types.CostBasisMethod;
 import grafioschtrader.types.TransactionType;
 
 /**
- * Read-only evidence run of the cost basis methods on the live database. It calculates every position of every
- * security account by average cost, FIFO and LIFO and asserts what must hold whatever the data is:
+ * Read-only evidence run of the cost basis methods on the live database. It calculates every position of every security
+ * account by average cost, FIFO and LIFO and asserts what must hold whatever the data is:
  *
  * <ol>
  * <li><b>Average cost against an independent replay.</b> The gain of every sale by average cost must equal a replay
- * that keeps one pool of units and cost straight from the transaction rows and uses none of the position
- * accumulators. This is the guard that existing figures did not move.</li>
- * <li><b>The method only moves gain.</b> Realized gain less the remaining cost equals proceeds less purchase costs,
- * a quantity no method can change. It must therefore be the same for all three methods.</li>
+ * that keeps one pool of units and cost straight from the transaction rows and uses none of the position accumulators.
+ * This is the guard that existing figures did not move.</li>
+ * <li><b>The method only moves gain.</b> Realized gain less the remaining cost equals proceeds less purchase costs, a
+ * quantity no method can change. It must therefore be the same for all three methods.</li>
  * <li><b>A closed position.</b> Its realized gain is the same for every method.</li>
- * <li><b>Lots.</b> No sale is uncovered, the consumed lots of every FIFO and LIFO sale add up to its cost, and no
- * value is non-finite.</li>
+ * <li><b>Lots.</b> No sale is uncovered, the consumed lots of every FIFO and LIFO sale add up to its cost, and no value
+ * is non-finite.</li>
  * </ol>
  *
  * <p>
@@ -110,8 +110,9 @@ class CostBasisMethodComparisonTest {
   private Map<String, List<Transaction>> positionsOf(final Integer idTenant) {
     final Map<String, List<Transaction>> positionMap = new LinkedHashMap<>();
     transactionJpaRepository.findByIdTenantOrderByTransactionTimeDesc(idTenant).stream()
-        .filter(transaction -> transaction.getSecurity() != null && !transaction.getSecurity().isMarginInstrument()
-            && transaction.getIdSecurityaccount() != null)
+        .filter(
+            transaction -> transaction.getSecurity() != null && !transaction.getSecurity().isMarginInstrument()
+                && transaction.getIdSecurityaccount() != null)
         .forEach(transaction -> positionMap.computeIfAbsent(
             transaction.getIdSecurityaccount() + "/" + transaction.getSecurity().getIdSecuritycurrency(),
             _ -> new ArrayList<>()).add(transaction));
@@ -207,9 +208,9 @@ class CostBasisMethodComparisonTest {
         break;
       }
       final double units = transaction.getUnits() == null ? 0.0
-          : transaction.getUnits() * Securitysplit.calcSplitFatorForFromDateAndToDate(
-              transaction.getSecurity().getIdSecuritycurrency(), transaction.getTransactionTime().toLocalDate(), today,
-              splitMap).fromToDateFactor;
+          : transaction.getUnits()
+              * Securitysplit.calcSplitFatorForFromDateAndToDate(transaction.getSecurity().getIdSecuritycurrency(),
+                  transaction.getTransactionTime().toLocalDate(), today, splitMap).fromToDateFactor;
       if (transaction.getTransactionType() == TransactionType.ACCUMULATE) {
         poolUnits += units;
         poolCost += transaction.getSeucritiesNetPrice() + cost(transaction);
@@ -217,8 +218,8 @@ class CostBasisMethodComparisonTest {
         final double saleCost = poolCost * units / poolUnits;
         final double expected = transaction.getSeucritiesNetPrice() - cost(transaction) - saleCost;
         final SecurityTransactionPosition row = averageSales.get(saleIndex++);
-        if (row.transaction != transaction || Double.isFinite(expected)
-            && Math.abs(expected - row.transactionGainLoss) > TOLERANCE) {
+        if (row.transaction != transaction
+            || Double.isFinite(expected) && Math.abs(expected - row.transactionGainLoss) > TOLERANCE) {
           findings.add(label + ": average cost of sale " + transaction.getIdTransaction() + " gives "
               + row.transactionGainLoss + ", the replay " + expected);
         }

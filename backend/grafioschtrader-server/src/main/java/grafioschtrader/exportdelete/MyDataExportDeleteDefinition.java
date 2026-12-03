@@ -46,6 +46,7 @@ import grafioschtrader.entities.RiskFreeRateMapping;
 import grafioschtrader.entities.SecaccountTradingPeriod;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
+import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.SecurityDerivedLink;
 import grafioschtrader.entities.SecurityTransfer;
@@ -443,6 +444,8 @@ public class MyDataExportDeleteDefinition {
           ExportDefinition.EXPORT_USE | ExportDefinition.CHANGE_USER_ID_FOR_CREATED_BY),
       new ExportDefinition(SecurityAction.TABNAME, TENANT_USER.NONE, null,
           ExportDefinition.EXPORT_USE | ExportDefinition.CHANGE_USER_ID_FOR_CREATED_BY),
+      // Targets of a spin-off; no created_by, deleted with their action by the cascade
+      new ExportDefinition(SecurityActionAllotment.TABNAME, TENANT_USER.NONE, null, ExportDefinition.EXPORT_USE),
       new ExportDefinition(TaxCountry.TABNAME, TENANT_USER.NONE, null, ExportDefinition.EXPORT_USE),
       new ExportDefinition(TaxYear.TABNAME, TENANT_USER.NONE, null, ExportDefinition.EXPORT_USE),
       // Official exchange rates of the Kursliste, including a manually entered override — a child of tax_year

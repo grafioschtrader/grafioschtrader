@@ -13,7 +13,8 @@ import moment from 'moment';
 import {
   SimulationTenantCreateDTO,
   SimulationInitializationMode,
-  SimulationPreviewDto
+  SimulationPreviewDto,
+  SimulationTenantInfo
 } from '../model/simulation.tenant';
 import { AppHelper } from '../../lib/helper/app.helper';
 import { ShowRecordConfigBase } from '../../lib/datashowbase/show.record.config.base';
@@ -31,11 +32,18 @@ import { DYNAMIC_FORM_IMPORTS } from '../../lib/dynamic-form/dynamic-form.import
 
 /**
  * Dialog for creating a simulation tenant from an AlgoTop strategy.
- * Collects the immutable opening date and mode, with manual balances or historical liquidation preview.
+ * Collects the immutable opening date and mode, with manual balances or liquidation assignments. The first submit
+ * shows the server's preview of the accounts and balances, including settlement accounts added for custody fees and
+ * warnings; the second submit of the unchanged request creates the environment. Opened with the definition of an
+ * existing environment (`parentObject.definition` and `parentObject.simulation`) it changes that environment instead;
+ * after a replay only its name.
  * Cash accounts are pre-loaded and passed via callParam.parentObject.cashAccounts.
  */
 @Component({
   template: `
+    @if (replayed) {
+      <p class="alert alert-info alert-dialog-wrap">{{ 'SIMULATION_EDIT_REPLAYED_HINT' | translate }}</p>
+    }
     @if (creationAvailableFrom(); as creationAvailableFromValue) {
       <p role="alert" class="alert alert-warning alert-dialog-wrap">
         {{ 'SIMULATION_PORTFOLIO_WAIT' | translate: { date: creationAvailableFromValue } }}
@@ -62,6 +70,13 @@ import { DYNAMIC_FORM_IMPORTS } from '../../lib/dynamic-form/dynamic-form.import
       @for (error of previewValue.errors; track error) {
         <p role="alert">{{ error }}</p>
       }
+      @if (previewValue.warnings.length) {
+        <div role="alert" class="alert alert-warning alert-dialog-wrap">
+          @for (warning of previewValue.warnings; track warning) {
+            <div>{{ warning }}</div>
+          }
+        </div>
+      }
       <table class="table">
         <thead>
           <tr>
@@ -73,7 +88,14 @@ import { DYNAMIC_FORM_IMPORTS } from '../../lib/dynamic-form/dynamic-form.import
         <tbody>
           @for (account of previewValue.accounts; track account.idCashaccount) {
             <tr>
-              <td>{{ account.name }}</td>
+              <td>
+                {{ account.name }}
+                @if (account.settlesCustodyOf; as owner) {
+                  <div class="text-muted">
+                    <small>{{ 'SIMULATION_SETTLES_CUSTODY_OF' | translate: { name: owner } }}</small>
+                  </div>
+                }
+              </td>
               <td>{{ account.currency }}</td>
               <td>{{ getBalance(account) }}</td>
             </tr>
@@ -115,6 +137,13 @@ export class AlgoSimulationCreateDynamicDialogComponent extends SimpleDynamicFor
 
   readonly callParam: CallParam = this.dynamicDialogConfig.data.callParam;
   private readonly algoTop: AlgoTop = this.callParam.thisObject as AlgoTop;
+  /** The definition of the environment being changed, keyed by the main tenant's cash accounts; null when creating. */
+  private readonly definition: SimulationTenantCreateDTO | null =
+    (this.callParam.parentObject as any)?.definition ?? null;
+  /** The environment being changed; null when creating. */
+  private readonly existing: SimulationTenantInfo | null = (this.callParam.parentObject as any)?.simulation ?? null;
+  /** A replay was run on the environment being changed, so only its name can still be changed. */
+  protected readonly replayed = !!this.existing?.replayed;
   cashAccounts: Cashaccount[] = [];
   readonly preview = signal<SimulationPreviewDto | undefined>(undefined);
   assignments: { [key: string]: number } = {};
@@ -175,7 +204,8 @@ export class AlgoSimulationCreateDynamicDialogComponent extends SimpleDynamicFor
       ? moment(this.algoTop.referenceDate).add(1, 'day').startOf('day')
       : undefined;
     this.configObject.simulationStartDate.defaultValue = fixedStartDate?.toDate() ?? null;
-    this.configObject.simulationStartDate.disabled = !!fixedStartDate;
+    this.configObject.simulationStartDate.disabled = !!fixedStartDate || this.replayed;
+    this.configObject.initializationMode.disabled = this.replayed;
     if (fixedStartDate && !fixedStartDate.isBefore(moment(), 'day')) {
       this.creationAvailableFrom.set(
         AppHelper.getDateByFormat(
@@ -196,9 +226,16 @@ export class AlgoSimulationCreateDynamicDialogComponent extends SimpleDynamicFor
   }
 
   private initializeForm(): void {
-    this.form().setValue('tenantName', this.algoTop.name);
-
-    this.form().setValue('initializationMode', SimulationInitializationMode.COPY_PORTFOLIO);
+    const definition = this.definition;
+    const mode = definition?.initializationMode ?? SimulationInitializationMode.COPY_PORTFOLIO;
+    this.form().setValue('tenantName', definition?.tenantName ?? this.algoTop.name);
+    this.form().setValue('initializationMode', mode);
+    // A strategy with a portfolio reference date fixes the opening date; otherwise an edit starts from the stored one.
+    let openingDate: Date | null = this.configObject.simulationStartDate.defaultValue;
+    if (definition?.simulationStartDate && !this.algoTop.referenceDate) {
+      openingDate = moment(definition.simulationStartDate).toDate();
+      this.form().setValue('simulationStartDate', openingDate);
+    }
     const form = this.form();
     form.form
       ?.get('initializationMode')
@@ -220,8 +257,28 @@ export class AlgoSimulationCreateDynamicDialogComponent extends SimpleDynamicFor
         this.previewSignature = undefined;
         this.loadDataNotes(date);
       });
-    this.toggleCashBalanceFields(false);
-    this.loadDataNotes(this.configObject.simulationStartDate.defaultValue);
+    this.toggleCashBalanceFields(mode === SimulationInitializationMode.MANUAL_CASH);
+    this.applyStoredBalances();
+    this.loadDataNotes(openingDate);
+  }
+
+  /**
+   * Fills the balance fields with the balances an environment being changed was opened with. Accounts the server could
+   * not match to a cash account of the main tenant stay empty. After a replay the balances are fixed and only shown.
+   */
+  private applyStoredBalances(): void {
+    const balances = this.definition?.cashBalances;
+    if (!balances) return;
+    for (const ca of this.cashAccounts) {
+      const fieldName = `cashBalance_${ca.idSecuritycashAccount}`;
+      const balance = ca.idSecuritycashAccount == null ? undefined : balances[ca.idSecuritycashAccount];
+      if (balance != null) {
+        this.form().setValue(fieldName, balance);
+      }
+      if (this.replayed && this.configObject[fieldName]) {
+        this.configObject[fieldName].disabled = true;
+      }
+    }
   }
 
   /**
@@ -272,6 +329,11 @@ export class AlgoSimulationCreateDynamicDialogComponent extends SimpleDynamicFor
     if (this.creationAvailableFrom()) {
       return;
     }
+    if (this.replayed && this.definition) {
+      // Only the name can change; the server refuses any other change of an environment that was replayed.
+      this.save({ ...this.definition, tenantName: value.tenantName });
+      return;
+    }
     const draft: Omit<SimulationTenantCreateDTO, 'simulationStartDate' | 'initializationMode'> & {
       simulationStartDate: string | null;
       initializationMode: SimulationInitializationMode | null;
@@ -303,41 +365,51 @@ export class AlgoSimulationCreateDynamicDialogComponent extends SimpleDynamicFor
     }
     if (dto.initializationMode === SimulationInitializationMode.LIQUIDATE_TO_CASH) {
       dto.liquidationAssignments = this.assignments;
-      const signature = JSON.stringify(dto);
-      if (
-        this.previewSignature !== signature ||
-        this.preview()?.errors.length ||
-        this.preview()?.unresolvedPositions.length
-      ) {
-        this.replaceAlgoRequest('preview').add(
-          this.tenantService
-            .previewSimulation(dto)
-            .pipe(this.untilDialogClosed())
-            .subscribe({
-              next: (result) => {
-                this.preview.set(result);
-                this.previewSignature = signature;
-                this.configObject.submit.disabled = false;
-              },
-              error: () => (this.configObject.submit.disabled = false)
-            })
-        );
-        return;
-      }
     }
+    // Every mode shows the server's preview first: the accounts that will be created, settlement accounts added for
+    // custody fees and warnings. A second submit of the unchanged request on an error-free preview creates it.
+    const signature = JSON.stringify(dto);
+    const shown = this.preview();
+    if (this.previewSignature !== signature || !shown || shown.errors.length || shown.unresolvedPositions.length) {
+      this.replaceAlgoRequest('preview').add(
+        this.tenantService
+          .previewSimulation(dto)
+          .pipe(this.untilDialogClosed())
+          .subscribe({
+            next: (result) => {
+              this.preview.set(result);
+              this.previewSignature = signature;
+              this.configObject.submit.disabled = false;
+            },
+            error: () => (this.configObject.submit.disabled = false)
+          })
+      );
+      return;
+    }
+    this.save(dto);
+  }
 
-    this.tenantService
-      .createSimulationTenant(dto)
-      .pipe(this.untilDialogClosed())
-      .subscribe({
-        next: (returnEntity) => {
-          this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'MSG_RECORD_SAVED', {
-            i18nRecord: this.dynamicDialogConfig.header
-          });
-          this.dynamicDialogRef.close(new ProcessedActionData(ProcessedAction.CREATED, returnEntity));
-        },
-        error: () => (this.configObject.submit.disabled = false)
-      });
+  /**
+   * Creates the environment, or changes the one the dialog was opened on, and closes the dialog on success.
+   *
+   * @param dto the complete request
+   */
+  private save(dto: SimulationTenantCreateDTO): void {
+    const existing = this.existing;
+    const request = existing
+      ? this.tenantService.updateSimulationTenant(existing.idTenant, dto)
+      : this.tenantService.createSimulationTenant(dto);
+    request.pipe(this.untilDialogClosed()).subscribe({
+      next: (returnEntity) => {
+        this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'MSG_RECORD_SAVED', {
+          i18nRecord: this.dynamicDialogConfig.header
+        });
+        this.dynamicDialogRef.close(
+          new ProcessedActionData(existing ? ProcessedAction.UPDATED : ProcessedAction.CREATED, returnEntity)
+        );
+      },
+      error: () => (this.configObject.submit.disabled = false)
+    });
   }
 
   /**

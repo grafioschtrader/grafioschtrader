@@ -1063,32 +1063,44 @@ npx playwright test e2e/310-apply-security-action.spec.ts --project=grafioschtra
 
 `307-create-spin-off.spec.ts` reads the rows tagged `e` from `testdata/spin_off.json` and records each spin-off as
 `admin` through `SecurityActionCreateDialogComponent`: General Electric → GE HealthCare (ex-date 2023-01-04, 3:1,
-20.87 %) and General Electric → GE Vernova (ex-date 2024-04-02, 4:1, 20.26 %). The parent is always chosen in the
-security search dialog. GE HealthCare is a `LOOKUP` child, given only by ISIN and trading currency, so the save first
-looks it up at the data providers and creates the instrument with the action; GE Vernova is an `EXISTING` child chosen
-in the search dialog. The lookup needs network access and can take a while, which is why the test allows 180 seconds.
+20.87 %), General Electric → GE Vernova (ex-date 2024-04-02, 4:1, 20.26 %) and Vivendi → Canal+ (GBP, cost split),
+Havas (EUR, taxable distribution) and Louis Hachette Group (EUR, cost split), all three 1:1 on the ex-date 2024-12-16
+with allocations in proportion to the opening prices of that day. A row has the parent, the ex-date and
+its `targets`, each with ratio, allocation, source and German treatment; each target becomes a row of the allotment
+table below the form. The parent is always chosen in the security search dialog. GE HealthCare is a `LOOKUP` target,
+a new table row with ISIN and trading currency, which the server looks up at the data providers and creates with the
+action; GE Vernova is an `EXISTING` target added from the search dialog. The lookup needs network access and can take
+a while, which is why the test allows 180 seconds.
 
-The three securities reach `grafioschtrader_t` on three paths. General Electric is created by `SecurityResourceTest`
+The securities reach `grafioschtrader_t` on three paths. General Electric is created by `SecurityResourceTest`
 (`ResourceTestSuite_1`) from the hand-written `testdata/spin-off-securities.json` with Yahoo connectors, skipping it
 when its ISIN and currency already exist; in production its intraday connector needs an API key, so nv.bat leaves it
 out. GE Vernova comes with its history from `V2__testdata.sql`; its first close is on 2024-04-03, one day after the
-ex-date. GE HealthCare has production connectors that need an API key, so nv.bat never exports it and spec 307 creates
+ex-date. Vivendi (Euronext Paris), Canal+ (London, GBP, quoted in pence and divided by the connector), Havas
+(Euronext Amsterdam) and Louis Hachette Group (Euronext Growth Paris) are created by `SecurityResourceTest` from
+`testdata/spin-off-securities.json` with Yahoo connectors as well; they are all `EXISTING` targets. The Vivendi preview
+converts Canal+ into EUR, so it needs the pair EUR/GBP, which spec 095 creates from `testdata/currencypair.csv`. GE HealthCare has production connectors that need an API key, so nv.bat never exports it and spec 307 creates
 it through the lookup.
 
 At startup an unapplied spin-off left by an earlier run is deleted through `DELETE /api/securityaction/{id}`, so every
 run exercises the dialog again; an applied one is kept and only verified. Recording or deleting a spin-off enqueues the
 parent refresh `SPIN_OFF_PARENT_REFRESH`, which drops or restores Yahoo's provider splits of the ex-dates, decides the
 history basis of each spin-off and reloads the history of General Electric. The spec verifies the persisted tree
-representation (type, factors, allocation, source, German tax treatment, persisted child) and the visible tree row.
+representation (type, and per allotment ratio, allocation, source, German tax treatment and persisted target) and the
+visible tree row.
 
 `312-apply-spin-off.spec.ts` (tenant `user`) reads `testdata/spin_off_apply.json`: portfolio and securities account
 _Swissquote_, cash account _SQ USD_, 300 General Electric bought on 2022-12-01 with a note that identifies the purchase,
-and per spin-off the expected parent and child units. It first reverses active applications of the tenant, newest
-first, and deletes the purchase, which the entitlement protection allows only after the reversals. It books the
-purchase through `POST /api/transaction` at the stored close of that day, polls the preview of both actions until the
+and per spin-off the expected parent units and the units of every target. A second row books 350 Vivendi on
+2024-11-04 on _SQ EUR_ after a set-up deposit of 6000 EUR with the same note, since that account holds no money, and
+enters 25 EUR withheld tax on Havas in the expanded account row of the preview; the legs then add up to -25 EUR. It first reverses active applications of
+the tenant, newest first, and deletes the purchase and then the deposit, which the entitlement protection allows
+only after the reversals.
+It books the purchase through `POST /api/transaction` at the stored close of that day, polls the preview of both actions until the
 parent refresh has finished and the history bases are decided, and applies GE HealthCare (300 → 100) and GE Vernova
-(300 → 75, child close from a later day) through `SpinOffApplyDialogComponent`. It checks the three legs per
-application and the final units 300 / 100 / 75. `user` is chosen because no later spec asserts figures of this tenant.
+(300 → 75, target close from a later day) through `SpinOffApplyDialogComponent`, applying with the plan version of
+the preview. It checks a sale and a repurchase of the parent per application, one purchase per target and the final
+units 300 / 100 / 75. `user` is chosen because no later spec asserts figures of this tenant.
 
 ```
 npx playwright test e2e/307-create-spin-off.spec.ts --project=grafioschtrader-e2e --no-deps
@@ -1317,7 +1329,7 @@ retry.
 Full liquidation _creation_ is deliberately not driven here — it needs a historical close for every held instrument,
 which is background-loaded — and lives in `SimulationTenantIntegrationTest` instead.
 
-Four things bite in this dialog:
+Five things bite in this dialog:
 
 - **The date picker and `p-inputNumber` ignore `fill()`.** Optimus' `DatePicker.onUserInput` returns early without a
   preceding keydown and `InputNumber.onUserInput` never updates the model at all, so both must be typed with
@@ -1329,6 +1341,8 @@ Four things bite in this dialog:
 - **The picker's display format has a two-digit year** (`dd.mm.y`, so `24.07.26`), like the history-quote specs.
 - **The dialog assigns `tenantName` and `initializationMode` through `afterNextRender`**; typing before
   that lands is overwritten, so `openCreateDialog` waits for both values first.
+- **Every mode creates on the second submit.** The first one only fetches the preview of the accounts, balances and
+  warnings; `submitAndExpectCreation` therefore waits for `/api/tenant/simulation/preview` before submitting again.
 
 Prerequisites: the `ALGO` feature must be enabled for the instance, and 055 must have left portfolios with cash
 accounts, because manual mode needs at least one cash-balance field.

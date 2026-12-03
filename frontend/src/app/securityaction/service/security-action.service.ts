@@ -11,10 +11,11 @@ import {
   SecurityActionTreeData,
   SecurityTransfer,
   SpinOffAllocationProposal,
-  SpinOffAllocationQuery,
-  SpinOffAccountDecision,
+  SpinOffAllocationRequest,
+  SpinOffApplyRequest,
   SpinOffPreview,
-  SpinOffProviderSplits
+  SpinOffProviderSplits,
+  SpinOffWithholdingRow
 } from '../model/security-action.model';
 import { ServiceEntityUpdate } from '../../lib/edit/service.entity.update';
 
@@ -90,12 +91,14 @@ export class SecurityActionService
       .pipe(catchError(this.handleError.bind(this)));
   }
 
-  proposeSpinOffAllocation(query: SpinOffAllocationQuery): Observable<SpinOffAllocationProposal> {
+  /** Proposes the allocation of every saved target from the closes of one common day (administrator). */
+  proposeSpinOffAllocation(request: SpinOffAllocationRequest): Observable<SpinOffAllocationProposal> {
     return this.httpClient
-      .get<SpinOffAllocationProposal>(`${SecurityActionService.BASE_URL}/spinoff/allocation`, {
-        ...this.getHeaders(),
-        params: { ...query }
-      })
+      .post<SpinOffAllocationProposal>(
+        `${SecurityActionService.BASE_URL}/spinoff/allocation`,
+        request,
+        this.getHeaders()
+      )
       .pipe(catchError(this.handleError.bind(this)));
   }
 
@@ -111,12 +114,24 @@ export class SecurityActionService
       .pipe(catchError(this.handleError.bind(this)));
   }
 
-  applySecurityAction(
-    id: number,
-    decisions: SpinOffAccountDecision[] | null = null
-  ): Observable<SecurityActionApplication> {
+  /** Applies a security action; an ISIN change needs no request, a spin-off the confirmed plan and decisions. */
+  applySecurityAction(id: number, request: SpinOffApplyRequest | null = null): Observable<SecurityActionApplication> {
     return this.httpClient
-      .post<SecurityActionApplication>(`${SecurityActionService.BASE_URL}/${id}/apply`, decisions, this.getHeaders())
+      .post<SecurityActionApplication>(`${SecurityActionService.BASE_URL}/${id}/apply`, request, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** The child bookings of the tenant's applied spin-off with their withheld tax. */
+  getSpinOffWithholding(id: number): Observable<SpinOffWithholdingRow[]> {
+    return this.httpClient
+      .get<SpinOffWithholdingRow[]>(`${SecurityActionService.BASE_URL}/${id}/spinoff/withholding`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Corrects the withheld tax of child bookings of the tenant's applied spin-off. */
+  correctSpinOffWithholding(id: number, rows: { idTransaction: number; taxAmount: number }[]): Observable<unknown> {
+    return this.httpClient
+      .put(`${SecurityActionService.BASE_URL}/${id}/spinoff/withholding`, rows, this.getHeaders())
       .pipe(catchError(this.handleError.bind(this)));
   }
 

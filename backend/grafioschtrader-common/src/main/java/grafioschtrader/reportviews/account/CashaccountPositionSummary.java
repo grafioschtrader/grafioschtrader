@@ -229,8 +229,8 @@ public class CashaccountPositionSummary extends SecuritycurrencyPositionSummary<
   }
 
   /**
-   * @return cash balance plus the net disposal proceeds of the securities settling in the currency of this account,
-   *         the amount a liquidation would have to convert into the main currency
+   * @return cash balance plus the net disposal proceeds of the securities settling in the currency of this account, the
+   *         amount a liquidation would have to convert into the main currency
    */
   @JsonIgnore
   public double getDisposalTransferAmount() {

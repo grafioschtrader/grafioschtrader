@@ -2,6 +2,7 @@ package grafioschtrader.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
@@ -32,14 +33,19 @@ import grafiosch.exceptions.DataViolationException;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.types.ProgressStateType;
 import grafiosch.types.TaskDataExecPriority;
+import grafioschtrader.dto.SpinOffApplyRequestDto;
 import grafioschtrader.dto.SpinOffDecisionDto;
+import grafioschtrader.dto.SpinOffDecisionDto.Withholding;
+import grafioschtrader.dto.SpinOffPreviewDto;
 import grafioschtrader.dto.SpinOffPreviewDto.Decision;
+import grafioschtrader.dto.SpinOffWithholdingDto;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Portfolio;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
+import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.Securityaccount;
 import grafioschtrader.entities.Securitysplit;
@@ -77,6 +83,7 @@ import grafioschtrader.types.TaskTypeExtended;
 import grafioschtrader.types.TenantKindType;
 import grafioschtrader.types.TransactionType;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
 import tools.jackson.databind.ObjectMapper;
 
 /** Uses the migrated test schema and records each scenario inside a rollback-only test transaction. */
@@ -136,30 +143,102 @@ class SpinOffRecordingIntegrationTest {
   }
 
   @Test
-  void recordsExistingChildAndCorrectsOnlyTheAllocationFields() throws Exception {
+  void recordsExistingChildAndCorrectsOnlyTheAllocationFieldsWhileApplied() throws Exception {
     Security child = equity("Existing spin-off child", "CH998765431");
     em.persist(child);
     SecurityAction saved = resource.createSecurityAction(request(child)).getBody();
-    assertThat(saved.getSecurityNew().getId()).isEqualTo(child.getId());
+    assertThat(saved.getAllotments()).singleElement()
+        .satisfies(a -> assertThat(a.getSecurityNew().getId()).isEqualTo(child.getId()));
+    assertThat(saved.getSecurityNew()).isNull();
+    assertThat(saved.getIsinNew()).isNull();
 
-    Integer active = application(saved, false);
-    Integer reversed = application(saved, true);
+    application(saved, false);
+    application(saved, true);
     SecurityAction correction = mapper.readValue(mapper.writeValueAsString(saved), SecurityAction.class);
-    correction.setCostAllocation(0.25);
-    correction.setCostAllocationSource("Issuer notice");
+    correction.getAllotments().getFirst().setCostAllocation(0.25);
+    correction.getAllotments().getFirst().setCostAllocationSource("Issuer notice");
     resource.correctSpinOff(saved.getId(), correction);
     em.flush();
     em.clear();
 
     SecurityAction updated = actions.findById(saved.getId()).orElseThrow();
-    assertThat(updated.getCostAllocation()).isEqualTo(0.25);
-    assertThat(updated.getNote()).startsWith("Original note\n").endsWith(": allocation 0.2 -> 0.25 (Issuer notice)");
-    assertThat(em.find(SecurityActionApplication.class, active).getCostAllocation()).isEqualTo(0.25);
-    assertThat(em.find(SecurityActionApplication.class, reversed).getCostAllocation()).isEqualTo(0.20);
+    assertThat(updated.getAllotments()).singleElement()
+        .satisfies(a -> assertThat(a.getCostAllocation()).isEqualTo(0.25));
+    assertThat(updated.getNote()).startsWith("Original note\n")
+        .endsWith(": " + child.getIsin() + " allocation 0.2 -> 0.25, source changed");
 
+    SecurityAction ratio = mapper.readValue(mapper.writeValueAsString(updated), SecurityAction.class);
+    ratio.getAllotments().getFirst().setToFactor(2);
+    assertViolation(() -> resource.correctSpinOff(saved.getId(), ratio), "gt.security.action.immutable");
     correction.setActionDate(EX_DATE.plusDays(1));
     assertViolation(() -> resource.correctSpinOff(saved.getId(), correction), "gt.security.action.immutable");
     assertViolation(() -> resource.applySecurityAction(saved.getId()), "gt.security.action.spinoff.preview.stale");
+  }
+
+  @Test
+  void addsAndRemovesTargetsWithoutActiveApplicationAndValidatesTheWholeDistribution() throws Exception {
+    Security first = equity("First target", "CH998765438");
+    Security second = equity("Second target", "CH998765439");
+    em.persist(first);
+    em.persist(second);
+    SecurityAction saved = resource.createSecurityAction(request(first)).getBody();
+    application(saved, true);
+
+    SecurityAction added = mapper.readValue(mapper.writeValueAsString(saved), SecurityAction.class);
+    added.getAllotments().add(allotment(second, 1, 1, 0.10, SpinOffTaxTreatmentDe.TAXABLE_DISTRIBUTION));
+    SecurityAction twoTargets = resource.correctSpinOff(saved.getId(), added);
+    em.flush();
+    assertThat(twoTargets.getAllotments()).extracting(a -> a.getSecurityNew().getId()).containsExactly(first.getId(),
+        second.getId());
+    assertThat(twoTargets.getNote()).endsWith(": " + second.getIsin() + " added");
+
+    SecurityAction removed = mapper.readValue(mapper.writeValueAsString(twoTargets), SecurityAction.class);
+    removed.getAllotments().removeFirst();
+    SecurityAction secondOnly = resource.correctSpinOff(saved.getId(), removed);
+    em.flush();
+    em.clear();
+    assertThat(actions.findById(saved.getId()).orElseThrow().getAllotments()).singleElement()
+        .satisfies(a -> assertThat(a.getSecurityNew().getId()).isEqualTo(second.getId()));
+    assertThat(secondOnly.getNote()).endsWith(": " + first.getIsin() + " removed");
+
+    // The whole distribution is validated again: 85 % for the target that is left and 20 % for a new one
+    SecurityAction tooMuch = mapper.readValue(mapper.writeValueAsString(actions.findById(saved.getId()).orElseThrow()),
+        SecurityAction.class);
+    tooMuch.getAllotments().getFirst().setCostAllocation(0.85);
+    tooMuch.getAllotments().add(allotment(first, 4, 1, 0.20, SpinOffTaxTreatmentDe.COST_SPLIT));
+    assertViolation(() -> resource.correctSpinOff(saved.getId(), tooMuch), "gt.security.action.spinoff.allocation.sum");
+  }
+
+  @Test
+  void rejectsADuplicateTargetAndDeletesTheAllotmentsWithTheAction() throws Exception {
+    Security child = equity("Duplicate target", "CH998765440");
+    em.persist(child);
+    SecurityAction twice = request(child);
+    twice.getAllotments().add(allotment(child, 1, 1, 0.10, SpinOffTaxTreatmentDe.COST_SPLIT));
+    assertViolation(() -> resource.createSecurityAction(twice), "gt.security.action.spinoff.child.duplicate");
+
+    SecurityAction saved = resource.createSecurityAction(request(child)).getBody();
+    em.flush();
+    SecurityActionAllotment copy = allotment(child, 1, 1, 0.10, SpinOffTaxTreatmentDe.COST_SPLIT);
+    copy.setSecurityAction(actions.findById(saved.getId()).orElseThrow());
+    // The identity insert runs on persist, so the unique key on action and target refuses it there
+    assertThatThrownBy(() -> {
+      em.persist(copy);
+      em.flush();
+    }).isInstanceOf(PersistenceException.class);
+  }
+
+  @Test
+  void deletingTheActionRemovesItsAllotments() throws Exception {
+    Security child = equity("Cascaded target", "CH998765441");
+    em.persist(child);
+    SecurityAction saved = resource.createSecurityAction(request(child)).getBody();
+    em.flush();
+    resource.deleteSecurityAction(saved.getId());
+    em.flush();
+    assertThat(em.createQuery(
+        "SELECT COUNT(a) FROM SecurityActionAllotment a WHERE a.securityAction.idSecurityAction" + " = :id", Long.class)
+        .setParameter("id", saved.getId()).getSingleResult()).isZero();
   }
 
   @Test
@@ -172,27 +251,29 @@ class SpinOffRecordingIntegrationTest {
     em.persist(successor);
     SecurityAction isinChange = request(successor);
     isinChange.setActionType(SecurityActionType.ISIN_CHANGE);
+    isinChange.setAllotments(List.of());
+    isinChange.setSecurityNew(successor);
+    isinChange.setIsinNew(successor.getIsin());
     isinChange.setIsinOld(parent.getIsin());
     isinChange.setCreatedBy(admin.getIdUser());
     isinChange.setCreationTime(LocalDateTime.now());
     em.persist(isinChange);
-    em.persist(new Historyquote(saved.getSecurityNew().getId(), HistoryquoteCreateType.CONNECTOR_CREATED, EX_DATE, 48));
+    Security target = saved.getAllotments().getFirst().getSecurityNew();
+    em.persist(new Historyquote(target.getId(), HistoryquoteCreateType.CONNECTOR_CREATED, EX_DATE, 48));
     em.persist(new Historyquote(successor.getId(), HistoryquoteCreateType.CONNECTOR_CREATED, EX_DATE, 64));
     em.flush();
 
-    assertThat(em.find(Security.class, saved.getSecurityNew().getId()).getName()).isEqualTo("Child from lookup");
+    assertThat(em.find(Security.class, target.getId()).getName()).isEqualTo("Child from lookup");
     var importer = new SecuritysplitJpaRepositoryImpl();
     ReflectionTestUtils.setField(importer, "securityActionJpaRepository", actions);
     ReflectionTestUtils.setField(importer, "historyquoteJpaRepository", quotes);
-    var childSplit = new Securitysplit(saved.getSecurityNew().getId(), EX_DATE.minusDays(1), 1, 2,
-        CreateType.CONNECTOR_CREATED);
+    var childSplit = new Securitysplit(target.getId(), EX_DATE.minusDays(1), 1, 2, CreateType.CONNECTOR_CREATED);
     var successorSplit = new Securitysplit(successor.getId(), EX_DATE.minusDays(1), 1, 2, CreateType.CONNECTOR_CREATED);
-    assertThat(ReflectionTestUtils.<List<Securitysplit>>invokeMethod(importer, "removeSplitsOfPredecessor",
-        saved.getSecurityNew(), List.of(childSplit))).containsExactly(childSplit);
+    assertThat(ReflectionTestUtils.<List<Securitysplit>>invokeMethod(importer, "removeSplitsOfPredecessor", target,
+        List.of(childSplit))).containsExactly(childSplit);
     assertThat(ReflectionTestUtils.<List<Securitysplit>>invokeMethod(importer, "removeSplitsOfPredecessor", successor,
         List.of(successorSplit))).isEmpty();
-    assertViolation(() -> resource.createSecurityAction(request(saved.getSecurityNew())),
-        "gt.security.action.spinoff.duplicate");
+    assertViolation(() -> resource.createSecurityAction(request(target)), "gt.security.action.spinoff.duplicate");
   }
 
   @Test
@@ -214,12 +295,12 @@ class SpinOffRecordingIntegrationTest {
     var preview = resource.previewSpinOff(id);
     assertThat(preview.accounts()).singleElement().satisfies(row -> {
       assertThat(row.parentUnits()).isEqualTo(100);
-      assertThat(row.childUnits()).isEqualTo(25);
-      assertThat(row.saleAmount() + row.repurchaseAmount() + row.childAmount()).isZero();
+      assertThat(row.targets()).singleElement().satisfies(t -> assertThat(t.units()).isEqualTo(25));
+      assertThat(row.saleAmount() + row.repurchaseAmount() + row.targets().getFirst().amount()).isZero();
       assertThat(row.decision()).isEqualTo(Decision.BOOK);
     });
-    var decision = new SpinOffDecisionDto(account.security().getId(), 100.0, Decision.BOOK);
-    var applied = resource.applySecurityAction(id, List.of(decision)).getBody();
+    var decision = new SpinOffDecisionDto(account.security().getId(), Decision.BOOK, List.of());
+    var applied = resource.applySecurityAction(id, book(preview, decision)).getBody();
     assertThat(applied.getBookedAccounts()).isEqualTo(1);
     assertThat(applied.getSkippedAccounts()).isZero();
     assertThat(applied.getSecurityAction().getAppliedCount()).isEqualTo(1);
@@ -239,23 +320,27 @@ class SpinOffRecordingIntegrationTest {
 
     resource.reverseSecurityAction(id);
     assertThat(transactions.findByIdSecurityActionApp(applied.getId())).isEmpty();
-    var reapplied = resource.applySecurityAction(id, List.of(decision)).getBody();
+    var reapplied = resource.applySecurityAction(id, book(resource.previewSpinOff(id), decision)).getBody();
+    assertThat(reapplied.getIdTransactionSell()).isNull();
+    Security child = action.getAllotments().getFirst().getSecurityNew();
     Transaction parentSale = booking(account, parent, TransactionType.REDUCE, 50, 70, EX_DATE);
-    Transaction childSale = booking(account, action.getSecurityNew(), TransactionType.REDUCE, 10, 50, EX_DATE);
-    assertThat(realized(tenant, parent, action.getSecurityNew()))
+    Transaction childSale = booking(account, child, TransactionType.REDUCE, 10, 50, EX_DATE);
+    assertThat(realized(tenant, parent, child))
         .containsExactlyInAnyOrderEntriesOf(Map.of(parentSale.getId(), 1500.0, childSale.getId(), 100.0));
 
     SecurityAction correction = mapper.readValue(mapper.writeValueAsString(actions.findById(id).orElseThrow()),
         SecurityAction.class);
-    correction.setCostAllocation(0.25);
+    correction.getAllotments().getFirst().setCostAllocation(0.25);
     resource.correctSpinOff(id, correction);
-    assertThat(realized(tenant, parent, action.getSecurityNew()))
+    assertThat(realized(tenant, parent, child))
         .containsExactlyInAnyOrderEntriesOf(Map.of(parentSale.getId(), 1625.0, childSale.getId(), 0.0));
 
-    assertViolation(() -> resource.applySecurityAction(id, List.of(decision)), "gt.security.action.already.applied");
+    assertViolation(() -> resource.applySecurityAction(id, new SpinOffApplyRequestDto("x", List.of(decision))),
+        "gt.security.action.already.applied");
     assertViolation(() -> resource.reverseSecurityAction(id), "gt.security.action.spinoff.reverse.blocked");
-    assertViolation(() -> transactions.deleteSingleDoubleTransaction(reapplied.getIdTransactionSell()),
-        "gt.transaction.spinoff.leg.protected");
+    Integer saleLeg = transactions.findByIdSecurityActionApp(reapplied.getId()).stream()
+        .filter(t -> t.getSecurityActionRole() == SecurityActionRole.SPIN_OFF_SALE).findFirst().orElseThrow().getId();
+    assertViolation(() -> transactions.deleteSingleDoubleTransaction(saleLeg), "gt.transaction.spinoff.leg.protected");
     Transaction currentLeg = transactions.findByIdSecurityActionApp(applied.getId()).getFirst();
     assertViolation(() -> transactions.saveOnlyAttributes(currentLeg, currentLeg, Set.of()),
         "gt.transaction.spinoff.leg.protected");
@@ -270,10 +355,10 @@ class SpinOffRecordingIntegrationTest {
   void proposesSkipForAManualPatternOrAnImportedDeliveryAndRejectsStaleUnits() throws Exception {
     Tenant tenant = testTenant();
     Account manual = account(tenant, "Manual");
-    Account imported = account(tenant, "Imported child delivery");
-    Account simple = account(tenant, "Unrelated child purchase");
+    Account imported = account(tenant, "Imported delivery");
+    Account simple = account(tenant, "Unrelated purchase");
     SecurityAction action = actionWithPrices();
-    Security child = action.getSecurityNew();
+    Security child = action.getAllotments().getFirst().getSecurityNew();
     for (Account account : List.of(manual, imported, simple)) {
       booking(account, parent, TransactionType.ACCUMULATE, 100, 58, EX_DATE.minusMonths(4));
     }
@@ -283,15 +368,101 @@ class SpinOffRecordingIntegrationTest {
     booking(imported, child, TransactionType.ACCUMULATE, 25, 48, EX_DATE);
     booking(simple, child, TransactionType.ACCUMULATE, 10, 48, EX_DATE);
     var preview = resource.previewSpinOff(action.getId());
-    assertThat(preview.accounts()).extracting(row -> row.idSecurityaccount() + ":" + row.decision())
-        .containsExactly(manual.security().getId() + ":SKIP", imported.security().getId() + ":SKIP",
-            simple.security().getId() + ":BOOK");
+    assertThat(preview.accounts()).extracting(row -> row.idSecurityaccount() + ":" + row.decision()).containsExactly(
+        manual.security().getId() + ":SKIP", imported.security().getId() + ":SKIP",
+        simple.security().getId() + ":BOOK");
+    assertThat(preview.accounts().get(1).targets()).singleElement().satisfies(t -> assertThat(t.recorded()).isTrue());
+    var decisions = List.of(new SpinOffDecisionDto(manual.security().getId(), Decision.SKIP, List.of()),
+        new SpinOffDecisionDto(imported.security().getId(), Decision.SKIP, List.of()),
+        new SpinOffDecisionDto(simple.security().getId(), Decision.BOOK, List.of()));
+    assertViolation(
+        () -> resource.applySecurityAction(action.getId(), new SpinOffApplyRequestDto("outdated", decisions)),
+        "gt.security.action.spinoff.preview.stale");
     assertViolation(
         () -> resource.applySecurityAction(action.getId(),
-            List.of(new SpinOffDecisionDto(manual.security().getId(), 100.0, Decision.SKIP),
-                new SpinOffDecisionDto(imported.security().getId(), 100.0, Decision.SKIP),
-                new SpinOffDecisionDto(simple.security().getId(), 99.0, Decision.BOOK))),
+            new SpinOffApplyRequestDto(preview.planVersion(), decisions.subList(0, 2))),
         "gt.security.action.spinoff.preview.stale");
+  }
+
+  /**
+   * Two targets from one parent of 100 units at 50: A 4:1 at 48 with 20 %, B 1:1 at 10 with 10 % taxed as a
+   * distribution. Four legs in one application, the tax withheld on B charges the account, and a later sale of B blocks
+   * the reversal.
+   */
+  @Test
+  void booksTwoTargetsWithWithheldTaxAndBlocksTheReversalOnTheSecondTarget() throws Exception {
+    Tenant tenant = testTenant();
+    Account account = account(tenant, "Two targets");
+    booking(account, parent, TransactionType.ACCUMULATE, 100, 50, EX_DATE.minusMonths(4));
+    Security a = equity("Target A", "CH998765442");
+    Security b = equity("Target B", "CH998765443");
+    em.persist(a);
+    em.persist(b);
+    em.persist(new Historyquote(parent.getId(), HistoryquoteCreateType.CONNECTOR_CREATED, EX_DATE, 64));
+    em.persist(new Historyquote(a.getId(), HistoryquoteCreateType.CONNECTOR_CREATED, EX_DATE, 48));
+    em.persist(new Historyquote(b.getId(), HistoryquoteCreateType.CONNECTOR_CREATED, EX_DATE, 10));
+    SecurityAction request = request(a);
+    request.getAllotments().add(allotment(b, 1, 1, 0.10, SpinOffTaxTreatmentDe.TAXABLE_DISTRIBUTION));
+    SecurityAction action = resource.createSecurityAction(request).getBody();
+    completeParentRefresh();
+    Integer id = action.getId();
+
+    SpinOffPreviewDto preview = resource.previewSpinOff(id);
+    assertThat(preview.targets()).extracting(SpinOffPreviewDto.Target::idSecuritycurrency).containsExactly(a.getId(),
+        b.getId());
+    Integer idAccount = account.security().getId();
+    assertViolation(
+        () -> resource.applySecurityAction(id,
+            book(preview, new SpinOffDecisionDto(idAccount, Decision.BOOK, List.of(new Withholding(a.getId(), 5.0))))),
+        "gt.security.action.spinoff.withholding.invalid");
+    var applied = resource
+        .applySecurityAction(id,
+            book(preview, new SpinOffDecisionDto(idAccount, Decision.BOOK, List.of(new Withholding(b.getId(), 5.0)))))
+        .getBody();
+
+    List<Transaction> legs = transactions.findByIdSecurityActionApp(applied.getId());
+    assertThat(legs).hasSize(4);
+    assertThat(legs.stream().mapToDouble(Transaction::getCashaccountAmount).sum()).isEqualTo(-5.0, within(1e-9));
+    Transaction legB = legs.stream().filter(t -> t.getSecurity().getId().equals(b.getId())).findFirst().orElseThrow();
+    assertThat(legB.getCashaccountAmount()).isEqualTo(-1005.0);
+    assertThat(legB.getTaxCost()).isEqualTo(5.0);
+
+    resource.correctSpinOffWithholding(id, List.of(new SpinOffWithholdingDto(legB.getId(), 0.0)));
+    em.flush();
+    em.clear();
+    Transaction corrected = em.find(Transaction.class, legB.getId());
+    assertThat(corrected.getCashaccountAmount()).isEqualTo(-1000.0);
+    assertThat(corrected.getTaxCost()).isNull();
+
+    booking(account, b, TransactionType.REDUCE, 100, 11, EX_DATE.plusDays(3));
+    assertThatThrownBy(() -> resource.reverseSecurityAction(id)).isInstanceOfSatisfying(DataViolationException.class,
+        e -> {
+          assertThat(e.getDataViolation().getFirst().getMessageKey())
+              .isEqualTo("gt.security.action.spinoff.reverse.blocked");
+          assertThat(e.getDataViolation().getFirst().getData()).contains("Target B");
+        });
+  }
+
+  @Test
+  void refusesToBookWhenOneTargetHasNoPriceAndLeavesNoLeg() throws Exception {
+    Tenant tenant = testTenant();
+    Account account = account(tenant, "Missing target price");
+    booking(account, parent, TransactionType.ACCUMULATE, 100, 50, EX_DATE.minusMonths(4));
+    SecurityAction action = actionWithPrices();
+    Security unpriced = equity("Target without price", "CH998765444");
+    em.persist(unpriced);
+    SecurityAction twoTargets = mapper.readValue(mapper.writeValueAsString(action), SecurityAction.class);
+    twoTargets.getAllotments().add(allotment(unpriced, 1, 1, 0.10, SpinOffTaxTreatmentDe.COST_SPLIT));
+    resource.correctSpinOff(action.getId(), twoTargets);
+    completeParentRefresh();
+
+    assertViolation(() -> resource.previewSpinOff(action.getId()), "gt.security.action.spinoff.no.child.price");
+    assertThat(transactions.findByIdTenantAndIdSecurity(tenant.getId(), parent.getId()))
+        .noneMatch(t -> t.getSecurityActionRole() != null);
+  }
+
+  private static SpinOffApplyRequestDto book(SpinOffPreviewDto preview, SpinOffDecisionDto... decisions) {
+    return new SpinOffApplyRequestDto(preview.planVersion(), List.of(decisions));
   }
 
   private Tenant testTenant() {
@@ -440,7 +611,6 @@ class SpinOffRecordingIntegrationTest {
     application.setIdTenant(tenant.getId());
     application.setAppliedTime(EX_DATE.atStartOfDay());
     application.setReversed(reversed);
-    application.setCostAllocation(action.getCostAllocation());
     em.persist(application);
     return application.getId();
   }
@@ -449,15 +619,22 @@ class SpinOffRecordingIntegrationTest {
     SecurityAction action = new SecurityAction();
     action.setActionType(SecurityActionType.SPIN_OFF);
     action.setSecurityOld(parent);
-    action.setSecurityNew(child);
-    action.setIsinNew(child.getIsin());
     action.setActionDate(EX_DATE);
-    action.setFromFactor(4);
-    action.setToFactor(1);
-    action.setCostAllocation(0.20);
-    action.setTaxTreatmentDe(SpinOffTaxTreatmentDe.COST_SPLIT);
+    action.getAllotments().add(allotment(child, 4, 1, 0.20, SpinOffTaxTreatmentDe.COST_SPLIT));
     action.setNote("Original note");
     return action;
+  }
+
+  private static SecurityActionAllotment allotment(Security child, int from, int to, double allocation,
+      SpinOffTaxTreatmentDe treatment) {
+    SecurityActionAllotment allotment = new SecurityActionAllotment();
+    allotment.setSecurityNew(child);
+    allotment.setIsinNew(child.getIsin());
+    allotment.setFromFactor(from);
+    allotment.setToFactor(to);
+    allotment.setCostAllocation(allocation);
+    allotment.setTaxTreatmentDe(treatment);
+    return allotment;
   }
 
   private Security equity(String name, String isinBase) throws Exception {

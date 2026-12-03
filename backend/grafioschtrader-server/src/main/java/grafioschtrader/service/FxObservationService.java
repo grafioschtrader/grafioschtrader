@@ -116,9 +116,9 @@ public class FxObservationService {
   }
 
   /**
-   * Uses the net instrument amount, including costs and accrued interest, before any exchange-rate conversion. A
-   * margin instrument converts only its costs on opening and its result on closing, so its amount is the recorded cash
-   * flow taken back into the instrument currency at the recorded rate.
+   * Uses the net instrument amount, including costs and accrued interest, before any exchange-rate conversion. A margin
+   * instrument converts only its costs on opening and its result on closing, so its amount is the recorded cash flow
+   * taken back into the instrument currency at the recorded rate.
    */
   private static FxMarkupRequest request(Transaction tx, Currencypair pair, double close, FxMarkupRequest.Kind kind) {
     String cash = tx.getCashaccount().getCurrency();

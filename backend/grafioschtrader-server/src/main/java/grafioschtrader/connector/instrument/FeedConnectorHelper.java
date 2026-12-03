@@ -305,10 +305,10 @@ public class FeedConnectorHelper {
   private static final Pattern US_TICKER = Pattern.compile("^[A-Z0-9]{1,6}([.\\- ][A-Z])?$");
 
   /**
-   * The symbol of an instrument on a US exchange as US data providers such as Finnhub, Twelve Data or StockData use
-   * it: the exchange ticker another provider found, with a share class written with a dot ({@code BRK-B} becomes
-   * {@code BRK.B}). Other exchanges are not derived, since these providers name them differently or the free plans
-   * do not cover them.
+   * The symbol of an instrument on a US exchange as US data providers such as Finnhub, Twelve Data or StockData use it:
+   * the exchange ticker another provider found, with a share class written with a dot ({@code BRK-B} becomes
+   * {@code BRK.B}). Other exchanges are not derived, since these providers name them differently or the free plans do
+   * not cover them.
    *
    * @param baseData master data of a listing found by the security lookup
    * @return the symbol, or empty when the listing is not on NASDAQ or NYSE or its ticker is no plain US symbol

@@ -26,7 +26,6 @@ import grafioschtrader.instrument.CostBasisMethods;
 import grafioschtrader.instrument.SecurityCalcService;
 import grafioschtrader.instrument.SpinOffContext;
 import grafioschtrader.reportviews.DateTransactionCurrencypairMap;
-import grafioschtrader.reportviews.TransactionsMarginOpenUnits;
 import grafioschtrader.reportviews.performance.SecurityPositionSeries;
 import grafioschtrader.reportviews.performance.SecurityPositionSeries.ConsumedLot;
 import grafioschtrader.reportviews.performance.SecurityPositionSeries.DailyValue;
@@ -229,9 +228,11 @@ public class SecurityPositionSeriesReport {
   }
 
   /**
-   * Adds to a child purchase of a spin-off the main currency amount of the cost the parent handed over. The parent's
-   * events of the same account are replayed with the rules of the chart up to the parent sale, so the parent chart
-   * removes and the child chart adds the same historical amount. A parent purchase without a documented rate uses the
+   * Adds to a child purchase of a spin-off the main currency amount of the cost the parent handed over to its target.
+   * The parent's events of the same account are replayed with the rules of the chart up to the parent sale, so the
+   * parent chart removes and the charts of all targets together add the same historical amount. Each inherited lot gets
+   * the share of its parent lot's amount that corresponds to the cost the lot gave up for this target; on average cost
+   * the target gets the share of its cost in the whole moved cost. A parent purchase without a documented rate uses the
    * closing rate of its day. The amount stays unknown, and the main currency series of the child are left out, when a
    * rate is missing or a chain of spin-offs is deeper than {@value #MAX_SPIN_OFF_DEPTH}.
    */
@@ -255,10 +256,9 @@ public class SecurityPositionSeriesReport {
     SpinOffTransfer transfer = SecurityPositionSeries.spinOffTransfer(parentEvents, spinOff.idSecurityActionApp(),
         e -> e.bookedRate() != null ? e.bookedRate() : positiveOrNull(rates.rate(parentCurrency, main, e.date())));
     List<SpinOffLot> lots = spinOff.lots().stream().map(lot -> new SpinOffLot(lot.idTransaction(),
-        lot.originIdTransaction(), lot.cost(), transfer.investedMCByRoot().getOrDefault(lot.rootTransaction(), 0.0)))
-        .toList();
+        lot.originIdTransaction(), lot.cost(), transfer.investedMC(lot), lot.parentCost())).toList();
     return child.withSpinOff(new SpinOff(spinOff.role(), spinOff.idSecurityActionApp(), lots,
-        transfer.complete() ? transfer.investedMC() : null));
+        transfer.complete() ? transfer.investedMC(spinOff.lots(), spinOff.parentCost()) : null, spinOff.parentCost()));
   }
 
   private static Double positiveOrNull(double rate) {
@@ -271,8 +271,10 @@ public class SecurityPositionSeriesReport {
       return marginEvent(transaction, summary, previous, mainCurrency);
     }
     boolean sale = transaction.getTransactionType() == TransactionType.REDUCE;
-    List<ConsumedLot> lots = sale && summary.transactionConsumedLots != null ? summary.transactionConsumedLots.stream()
-        .map(l -> new ConsumedLot(l.idTransaction, l.originIdTransaction, l.cost)).toList() : null;
+    List<ConsumedLot> lots = sale && summary.transactionConsumedLots != null
+        ? summary.transactionConsumedLots.stream()
+            .map(l -> new ConsumedLot(l.idTransaction, l.originIdTransaction, l.cost)).toList()
+        : null;
     Event event = new Event(transaction.getTransactionDate(), transaction.getIdSecurityaccount(),
         transaction.getTransactionType(), transaction.getIdTransaction(), transaction.getIdSecurityTransfer(),
         transaction.getUnits(), summary.units, previous.costBase, summary.adjustedCostBase,
@@ -294,8 +296,9 @@ public class SecurityPositionSeriesReport {
     }
     List<SpinOffLot> lots = summary.transactionSpinOffLots == null ? List.of()
         : summary.transactionSpinOffLots.stream()
-            .map(l -> new SpinOffLot(l.idTransaction, l.originIdTransaction, l.cost, null)).toList();
-    return new SpinOff(transaction.getSecurityActionRole(), transaction.getIdSecurityActionApp(), lots, null);
+            .map(l -> new SpinOffLot(l.idTransaction, l.originIdTransaction, l.cost, null, l.parentCost)).toList();
+    return new SpinOff(transaction.getSecurityActionRole(), transaction.getIdSecurityActionApp(), lots, null,
+        summary.transactionSpinOffParentCost);
   }
 
   /**
@@ -306,17 +309,8 @@ public class SecurityPositionSeriesReport {
    */
   private static Event marginEvent(Transaction transaction, SecurityPositionSummary summary, Previous previous,
       String mainCurrency) {
-    List<MarginPosition> positions = new ArrayList<>();
-    for (TransactionsMarginOpenUnits open : summary.getTransactionsMarginOpenUnits()) {
-      double units = Math.abs(open.openUnits);
-      if (units > SecurityPositionSeries.FLAT_UNITS) {
-        Transaction opening = open.openTransaction;
-        double openedUnits = previous.openedUnits.computeIfAbsent(opening.getIdTransaction(), _ -> units);
-        positions.add(
-            new MarginPosition(opening.getIdTransaction(), opening.getTransactionType() != TransactionType.ACCUMULATE,
-                units, Math.abs(opening.getSeucritiesNetPrice()) * units / openedUnits, opening.getValuePerPoint()));
-      }
-    }
+    List<MarginPosition> positions = SecurityPositionSeries.marginPositions(summary.getTransactionsMarginOpenUnits(),
+        previous.openedUnits);
     double result = value(summary.transactionGainLoss);
     boolean financeCost = transaction.getTransactionType() == TransactionType.FINANCE_COST;
     return new Event(transaction.getTransactionDate(), transaction.getIdSecurityaccount(),

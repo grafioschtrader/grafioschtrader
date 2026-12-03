@@ -24,8 +24,8 @@ import tools.jackson.databind.JsonNode;
  * application's own {@link CrumbManager}; a 401 resets both once and repeats the request.
  *
  * <p>
- * The symbol follows {@link FundamentalProbeSupport#yahooSymbol}: the Yahoo connector's extension, then the
- * system-wide Yahoo symbol UDF, then ticker plus exchange suffix.
+ * The symbol follows {@link FundamentalProbeSupport#yahooSymbol}: the Yahoo connector's extension, then the system-wide
+ * Yahoo symbol UDF, then ticker plus exchange suffix.
  * </p>
  */
 final class YahooQuoteSummaryProbe implements FundamentalSourceProbe {
@@ -81,15 +81,14 @@ final class YahooQuoteSummaryProbe implements FundamentalSourceProbe {
     metrics.put(Metric.PE, FundamentalProbeSupport.hasNumber(result, SD + "trailingPE/raw"));
     String latest = result.at(DKS + "mostRecentQuarter/fmt").asString("");
     return ProbeResult.answered(name(), s, symbol, answer.status(), metrics,
-        FundamentalProbeSupport.countNumbers(result), latest, answer.body())
-        .withValues(values(result));
+        FundamentalProbeSupport.countNumbers(result), latest, answer.body()).withValues(values(result));
   }
 
   /**
    * The raw values with both currency fields and the ratios that settle the field contract of the fundamental data
    * feature. {@code trailingEps} is stated in the quote currency of the symbol ({@code summaryDetail.currency}), not in
-   * {@code financialData.financialCurrency}; for the other fields the currency is not established. Each ratio is about 1
-   * when the field is in the quote currency and on the share basis of the listing, and about an exchange rate or a
+   * {@code financialData.financialCurrency}; for the other fields the currency is not established. Each ratio is about
+   * 1 when the field is in the quote currency and on the share basis of the listing, and about an exchange rate or a
    * depositary ratio otherwise:
    * <ul>
    * <li>{@code bvRatio} = previousClose / (priceToBook · bookValue)</li>

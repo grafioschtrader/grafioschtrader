@@ -2,10 +2,9 @@ import { Component, computed, inject, input, OnInit, signal } from '@angular/cor
 import { Validators } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { ConfirmationService } from '@openng/optimus-ui/api';
-import { ButtonModule } from '@openng/optimus-ui/button';
 import { DialogModule } from '@openng/optimus-ui/dialog';
 import { DialogService } from '@openng/optimus-ui/dynamicdialog';
-import { finalize, forkJoin, merge } from 'rxjs';
+import { EMPTY, finalize, forkJoin, map, merge, Observable, of, switchMap } from 'rxjs';
 import { DynamicFieldHelper } from '../../lib/helper/dynamic.field.helper';
 import { Helper } from '../../lib/helper/helper';
 import { BaseSettings } from '../../lib/base.settings';
@@ -17,9 +16,15 @@ import {
   SpinOffAllocationProposal,
   SpinOffHistoryBasisSetting,
   SpinOffPriceStep,
-  SpinOffProviderSplits,
-  SpinOffTaxTreatmentDe
+  SpinOffProviderSplits
 } from '../model/security-action.model';
+import {
+  allotmentsOfRows,
+  remainingShares,
+  rowOfAllotment,
+  SpinOffAllotmentRow,
+  validateAllotmentRows
+} from '../model/spin-off-allotment.row';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { DYNAMIC_FORM_IMPORTS } from '../../lib/dynamic-form/dynamic-form.imports';
 import { requireFormControl } from '../../lib/dynamic-form/models/form-control-access';
@@ -38,6 +43,7 @@ import { SupplementCriteria } from '../../securitycurrency/model/supplement.crit
 import { InfoLevelType } from '../../lib/message/info.leve.type';
 import { SecuritycurrencySearchAndSetDialogComponent } from '../../securitycurrency/component/securitycurrency-search-and-set-dialog.component';
 import { GlobalparameterGTService } from '../../gtservice/globalparameter.gt.service';
+import { SpinOffAllotmentTableComponent } from './spin-off-allotment-table.component';
 
 interface SecurityActionFormValue {
   isinOld?: string;
@@ -45,22 +51,21 @@ interface SecurityActionFormValue {
   fromFactor?: number;
   toFactor?: number;
   note?: string;
-  costAllocation?: number;
-  costAllocationSource?: string;
-  taxTreatmentDe?: SpinOffTaxTreatmentDe;
-  costAllocationDe?: number;
   historyBasis?: SpinOffHistoryBasisSetting;
   historyFactor?: number;
 }
 
-/** Administrator dialog for recording a system action or correcting a spin-off allocation. */
+/**
+ * Administrator dialog for recording an ISIN change, or recording and correcting a spin-off. The form holds the head of
+ * the action; the targets of a spin-off are edited in a table below it.
+ */
 @Component({
   selector: 'security-action-create',
   template: `
     <p-dialog
       [header]="titleKey | translate"
       [visible]="visibleDialog()"
-      [style]="{ width: '600px', maxWidth: '95vw' }"
+      [style]="{ width: spinOff() ? '1180px' : '600px', maxWidth: '96vw' }"
       (onShow)="onShow($event)"
       (onHide)="onHide($event)"
       [modal]="true">
@@ -69,31 +74,30 @@ interface SecurityActionFormValue {
         [formConfig]="formConfig"
         [translateService]="translateService"
         (submitBt)="submit($event)" />
+      @if (spinOff()) {
+        @if (optionsLoaded()) {
+          <spin-off-allotment-table
+            [rows]="allotmentRows()"
+            [currencies]="currencyOptions()"
+            [taxTreatments]="taxTreatmentOptions()"
+            [structureLocked]="structureLocked()"
+            (rowsChange)="allotmentRows.set($event)" />
+        }
+        @let remaining = remainingDisplay();
+        <p role="status">
+          {{ 'SPIN_OFF_REMAINING_PARENT' | translate }}: <strong>{{ remaining.parent }}</strong> ·
+          {{ 'SPIN_OFF_REMAINING_TAX' | translate }}: <strong>{{ remaining.tax }}</strong>
+        </p>
+        @if (distributionError(); as errorKey) {
+          <p class="gt-loss" role="alert">{{ errorKey | translate }}</p>
+        }
+      }
       @if (busy()) {
         <p role="status">{{ 'SPIN_OFF_LOADING' | translate }}</p>
       }
-      @if (lookupChild(); as child) {
-        <p role="status">
-          <strong>{{ child.name }}</strong>
-          {{ child.isin }} · {{ child.currency }}
-          @if (child.tickerSymbol) {
-            · {{ child.tickerSymbol }}
-          }
-        </p>
-        @if (child.idSecuritycurrency == null) {
-          <dl>
-            <dt>{{ 'SPIN_OFF_CHILD_CONNECTORS' | translate }}</dt>
-            <dd>{{ connectorNames(child) || ('SPIN_OFF_CHILD_NO_CONNECTORS' | translate) }}</dd>
-          </dl>
-        }
-      }
       @if (allocationProposal(); as proposal) {
         @if (proposalDisplay(); as shown) {
-          <p role="status">
-            {{ 'SPIN_OFF_ALLOCATION_PRICES' | translate: shown }}
-            <strong>{{ shown.allocation }}</strong>
-          </p>
-          <p-button [label]="'SPIN_OFF_USE_ALLOCATION' | translate" (onClick)="useProposal(proposal)" />
+          <p role="status">{{ 'SPIN_OFF_ALLOCATIONS_PROPOSED' | translate: shown }}</p>
         } @else {
           <p role="status">{{ 'SPIN_OFF_ALLOCATION_EMPTY' | translate }}</p>
         }
@@ -149,65 +153,73 @@ interface SecurityActionFormValue {
       }
     </p-dialog>
   `,
-  imports: [ButtonModule, DialogModule, ...DYNAMIC_FORM_IMPORTS, TranslateModule],
+  imports: [DialogModule, ...DYNAMIC_FORM_IMPORTS, TranslateModule, SpinOffAllotmentTableComponent],
   providers: [DialogService]
 })
 export class SecurityActionCreateDialogComponent extends SimpleFormEditBase implements OnInit {
   readonly initialType = input<SecurityActionType>('ISIN_CHANGE');
   readonly actionToEdit = input<SecurityAction | null>(null);
   readonly busy = signal(false);
-  readonly lookupChild = signal<Security | null>(null);
   readonly allocationProposal = signal<SpinOffAllocationProposal | null>(null);
   readonly providerSplits = signal<SpinOffProviderSplits | null>(null);
+  readonly allotmentRows = signal<SpinOffAllotmentRow[]>([]);
+  readonly currencyOptions = signal<ValueKeyHtmlSelectOptions[]>([]);
+  readonly taxTreatmentOptions = signal<ValueKeyHtmlSelectOptions[]>([]);
+  readonly optionsLoaded = signal(false);
 
   readonly translateService = inject(TranslateService);
+  private readonly actionType = signal<SecurityActionType>('ISIN_CHANGE');
+  readonly spinOff = computed(() => this.actionType() === 'SPIN_OFF');
+  /** Targets and ratios are locked while an application of the spin-off is active. */
+  readonly structureLocked = computed(() => (this.actionToEdit()?.appliedCount ?? 0) > 0);
+  /** The key of the first rule the targets violate, null for a valid distribution. */
+  readonly distributionError = computed(() =>
+    this.spinOff() && this.allotmentRows().length > 0 ? validateAllotmentRows(this.allotmentRows()) : null
+  );
 
-  // The proposal is shown with the data types of GT: the price day in the user's date format, prices and the exchange
-  // rate with the precision of the transaction tables, the allocation as percentage with its standard fraction digits.
-  private readonly priceDateField = ShowRecordConfigBase.createColumnConfig(DataType.DateString, 'priceDate', null);
-  private readonly priceField = (field: string) =>
-    ShowRecordConfigBase.createColumnConfig(DataType.Numeric, field, null, true, false, {
-      maxFractionDigits: this.gps.getMaxFractionDigits()
-    });
-  private readonly parentCloseField = this.priceField('parentClose');
-  private readonly childCloseField = this.priceField('childClose');
-  private readonly fxChildToParentField = this.priceField('fxChildToParent');
   private readonly percentField = ShowRecordConfigBase.createColumnConfig(
     DataType.Numeric,
     'percent',
     null,
     true,
     false,
-    {
-      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
-    }
+    { fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION }
+  );
+  private readonly priceDateField = ShowRecordConfigBase.createColumnConfig(DataType.DateString, 'priceDate', null);
+  private readonly parentCloseField = ShowRecordConfigBase.createColumnConfig(
+    DataType.Numeric,
+    'parentClose',
+    null,
+    true,
+    false,
+    { maxFractionDigits: this.gps.getMaxFractionDigits() }
   );
 
-  /** The values of the allocation proposal formatted for display, null while there is no proposed allocation. */
+  /** The shares that stay with the parent, economically and for the German tax, formatted as percentages. */
+  readonly remainingDisplay = computed(() => {
+    const remaining = remainingShares(this.allotmentRows());
+    return { parent: this.percent(remaining.parent), tax: this.percent(remaining.tax) };
+  });
+
+  /** Day and parent close of the proposed allocations, null while there is no common closing-price day. */
   readonly proposalDisplay = computed(() => {
     const proposal = this.allocationProposal();
-    if (proposal?.proposedAllocation == null) {
+    if (proposal?.priceDate == null) {
       return null;
     }
-    const format = (data: object, field: ColumnConfig): string =>
-      AppHelper.getValueByPathWithField(this.gps, this.translateService, data, field, field.field);
     return {
-      priceDate: format(proposal, this.priceDateField),
-      parentClose: format(proposal, this.parentCloseField),
-      childClose: format(proposal, this.childCloseField),
-      fxChildToParent: format(proposal, this.fxChildToParentField),
-      allocation: format({ percent: proposal.proposedAllocation * 100 }, this.percentField) + ' %'
+      priceDate: this.format(proposal, this.priceDateField),
+      parentClose: this.format(proposal, this.parentCloseField)
     };
   });
+
   private readonly factorField = ShowRecordConfigBase.createColumnConfig(
     DataType.Numeric,
     'factor',
     null,
     true,
     false,
-    {
-      maxFractionDigits: 6
-    }
+    { maxFractionDigits: 6 }
   );
   private readonly stepField = ShowRecordConfigBase.createColumnConfig(DataType.Numeric, 'step', null, true, false, {
     fixedFractionDigits: 4
@@ -220,33 +232,35 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
     if (ps == null) {
       return null;
     }
-    const format = (data: object, field: ColumnConfig): string =>
-      AppHelper.getValueByPathWithField(this.gps, this.translateService, data, field, field.field);
     const factor = (value: number | null): string | null =>
-      value == null ? null : format({ factor: value }, this.factorField);
+      value == null ? null : this.format({ factor: value }, this.factorField);
     const step = (value: SpinOffPriceStep | null): string => {
       if (value == null) {
         return this.translateService.instant('SPIN_OFF_STEP_NONE');
       }
-      const number = (v: number | null): string => (v == null ? '–' : format({ step: v }, this.stepField));
+      const number = (v: number | null): string => (v == null ? '–' : this.format({ step: v }, this.stepField));
       return this.translateService.instant('SPIN_OFF_STEP_VALUES', {
         x: number(value.x),
         mAdj: number(value.mAdj),
         mRaw: number(value.mRaw)
       });
     };
-    const proposal = this.allocationProposal()?.proposedAllocation;
+    const proposal = this.allocationProposal();
+    const proposedSum =
+      proposal?.priceDate == null
+        ? null
+        : proposal.targets.reduce((sum, target) => sum + (target.proposedAllocation ?? 0), 0);
     return {
       splits: ps.splits.map((s) => ({
-        date: format({ date: s.splitDate }, this.splitDateField),
+        date: this.format({ date: s.splitDate }, this.splitDateField),
         ratio: s.fromFactor + ' : ' + s.toFactor,
         dropped: s.dropped
       })),
       splitsMessage: ps.splitsUnavailable ? 'SPIN_OFF_PROVIDER_SPLITS_UNAVAILABLE' : 'SPIN_OFF_PROVIDER_SPLITS_NONE',
       providerSplitFactor: factor(ps.providerSplitFactor),
       spinOffFactor: factor(ps.spinOffFactor),
-      // f = 1 / (1 - q) of the closes, only a display aid beside the provider factor
-      impliedFactor: proposal == null || proposal >= 1 ? null : factor(1 / (1 - proposal)),
+      // f = 1 / (1 - sum q) of the closes, only a display aid beside the provider factor
+      impliedFactor: proposedSum == null || proposedSum >= 1 ? null : factor(1 / (1 - proposedSum)),
       historyBasis: ps.historyBasis == null ? null : this.translateService.instant(ps.historyBasis),
       historyFactor: factor(ps.historyFactor),
       historyBasisOrigin: ps.historyBasisOrigin == null ? null : this.translateService.instant(ps.historyBasisOrigin),
@@ -262,9 +276,7 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
   private readonly confirmationService = inject(ConfirmationService);
   private readonly currencies = inject(GlobalparameterGTService);
   private readonly supplementCriteria = new SupplementCriteria(true, false);
-  private readonly actionType = signal<SecurityActionType>('ISIN_CHANGE');
   private selectedParent: Security | null = null;
-  private selectedChild: Security | null = null;
   private lookupRevision = 0;
   private priceRevision = 0;
 
@@ -273,7 +285,7 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
   }
 
   override helpLink(): void {
-    if (this.actionType() === 'SPIN_OFF') {
+    if (this.spinOff()) {
       this.gps.toExternalHelpWebpage(this.gps.getUserLang(), HelpIds.HELP_BASEDATA_SECURITY_ACTION_SPIN_OFF);
     } else {
       super.helpLink();
@@ -281,11 +293,7 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
   }
 
   get titleKey(): string {
-    return this.actionToEdit()
-      ? 'EDIT_SPIN_OFF'
-      : this.actionType() === 'SPIN_OFF'
-        ? 'CREATE_SPIN_OFF'
-        : 'CREATE_ISIN_CHANGE';
+    return this.actionToEdit() ? 'EDIT_SPIN_OFF' : this.spinOff() ? 'CREATE_SPIN_OFF' : 'CREATE_ISIN_CHANGE';
   }
 
   ngOnInit(): void {
@@ -297,42 +305,21 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
         defaultValue: this.actionType(),
         disabled: editing
       }),
-      DynamicFieldHelper.createFieldInputButtonHeqF(DataType.String, 'isinOld', () => this.selectSecurity(false), true),
+      DynamicFieldHelper.createFieldInputButtonHeqF(DataType.String, 'isinOld', () => this.selectParent(), true),
       DynamicFieldHelper.createFieldInputStringVSHeqF('isinNew', 12, true, ['ISIN']),
-      DynamicFieldHelper.createFieldInputButtonHeqF(
-        DataType.String,
-        'securityOld',
-        () => this.selectSecurity(false),
-        true,
-        { disabled: editing }
-      ),
-      DynamicFieldHelper.createFieldInputButtonHeqF(
-        DataType.String,
-        'securityNew',
-        () => this.selectSecurity(true),
-        false,
-        { disabled: editing }
-      ),
-      DynamicFieldHelper.createFieldInputStringVSHeqF('childIsin', 12, false, ['ISIN'], { upperCase: true }),
-      DynamicFieldHelper.createFieldSelectStringHeqF('childCurrency', false),
-      DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'actionDate', true, { disabled: editing }),
-      DynamicFieldHelper.createFieldInputNumberHeqF('fromFactor', false, 10, 0, false, { disabled: editing }),
-      DynamicFieldHelper.createFieldInputNumberHeqF('toFactor', false, 10, 0, false, { disabled: editing }),
-      DynamicFieldHelper.createFieldInputNumberHeqF('costAllocation', true, 2, 8, false, {
-        fieldSuffix: '%',
-        labelHelpText: 'SPIN_OFF_ALLOCATION_HELP'
+      DynamicFieldHelper.createFieldInputButtonHeqF(DataType.String, 'securityOld', () => this.selectParent(), true, {
+        disabled: editing
       }),
-      DynamicFieldHelper.createFieldTextareaInputStringHeqF('costAllocationSource', 255, false),
-      DynamicFieldHelper.createFieldSelectStringHeqF('taxTreatmentDe', true),
-      DynamicFieldHelper.createFieldInputNumberHeqF('costAllocationDe', false, 2, 8, false, { fieldSuffix: '%' }),
+      DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'actionDate', true, { disabled: editing }),
+      DynamicFieldHelper.createFieldInputNumberHeqF('fromFactor', false, 10, 0, false),
+      DynamicFieldHelper.createFieldInputNumberHeqF('toFactor', false, 10, 0, false),
       DynamicFieldHelper.createFieldSelectStringHeqF('historyBasis', false, {
         labelHelpText: 'SPIN_OFF_HISTORY_HELP'
       }),
       DynamicFieldHelper.createFieldInputNumberHeqF('historyFactor', false, 3, 8, false),
-      DynamicFieldHelper.createFieldTextareaInputStringHeqF('note', 1024, false),
-      DynamicFieldHelper.createFunctionButtonFieldName('lookup', 'SPIN_OFF_LOOKUP_CHILD', () => this.previewChild()),
-      DynamicFieldHelper.createFunctionButtonFieldName('allocation', 'SPIN_OFF_PROPOSE_ALLOCATION', () =>
-        this.proposeAllocation()
+      DynamicFieldHelper.createFieldTextareaInputStringHeqF('note', 4000, false),
+      DynamicFieldHelper.createFunctionButtonFieldName('allocation', 'SPIN_OFF_PROPOSE_ALLOCATIONS', () =>
+        this.proposeAllocations()
       ),
       DynamicFieldHelper.createFunctionButtonFieldName('providerSplits', 'SPIN_OFF_PROVIDER_SPLITS', () =>
         this.loadProviderSplits()
@@ -345,16 +332,13 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
   protected override initialize(): void {
     const existing = this.actionToEdit();
     this.selectedParent = existing?.securityOld ?? null;
-    this.selectedChild = existing?.securityNew ?? null;
+    this.allotmentRows.set((existing?.allotments ?? []).map((allotment, i) => rowOfAllotment(allotment, i + 1)));
     this.busy.set(false);
     this.form().setDefaultValuesAndEnableSubmit();
     if (existing) {
       this.form().transferBusinessObjectToForm({
         ...existing,
         securityOld: this.securityLabel(existing.securityOld),
-        securityNew: this.securityLabel(existing.securityNew),
-        costAllocation: existing.costAllocation == null ? null : existing.costAllocation * 100,
-        costAllocationDe: existing.costAllocationDe == null ? null : existing.costAllocationDe * 100,
         historyBasis: existing.historyBasisOrigin === 'ADMINISTRATOR' ? existing.historyBasis : 'AUTOMATIC',
         historyFactor: existing.historyBasisOrigin === 'ADMINISTRATOR' ? existing.historyFactor : null
       });
@@ -370,14 +354,9 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
         this.invalidateLookup();
         this.updateFields();
       });
-    merge(
-      ...['securityOld', 'childIsin', 'childCurrency', 'actionDate'].map((field) => this.control(field).valueChanges)
-    )
+    merge(...['securityOld', 'actionDate'].map((field) => this.control(field).valueChanges))
       .pipe(this.untilDialogClosed())
       .subscribe(() => this.invalidateLookup());
-    merge(...['securityNew', 'fromFactor', 'toFactor'].map((field) => this.control(field).valueChanges))
-      .pipe(this.untilDialogClosed())
-      .subscribe(() => this.invalidatePrices());
     forkJoin({
       types: this.securityActionService.getActionTypes(),
       taxTreatments: this.securityActionService.getSpinOffTaxTreatments(),
@@ -387,9 +366,10 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
       .pipe(this.untilDialogClosed())
       .subscribe(({ types, taxTreatments, historyBases, currencies }) => {
         this.configObject.actionType.valueKeyHtmlOptions = this.translatedOptions(types);
-        this.configObject.taxTreatmentDe.valueKeyHtmlOptions = this.translatedOptions(taxTreatments);
         this.configObject.historyBasis.valueKeyHtmlOptions = this.translatedOptions(historyBases);
-        this.configObject.childCurrency.valueKeyHtmlOptions = currencies;
+        this.taxTreatmentOptions.set(this.translatedOptions(taxTreatments));
+        this.currencyOptions.set(currencies);
+        this.optionsLoaded.set(true);
       });
     if (existing?.actionType === 'SPIN_OFF') {
       this.loadProviderSplits();
@@ -443,29 +423,14 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
   }
 
   private updateFields(): void {
-    const spinOff = this.actionType() === 'SPIN_OFF';
+    const spinOff = this.spinOff();
     const editing = this.actionToEdit() !== null;
-    for (const name of ['isinOld', 'isinNew']) {
+    for (const name of ['isinOld', 'isinNew', 'fromFactor', 'toFactor']) {
       this.configObject[name].invisible = spinOff;
       this.control(name)[spinOff ? 'disable' : 'enable']({ emitEvent: false });
     }
-    for (const name of [
-      'securityOld',
-      'securityNew',
-      'childIsin',
-      'childCurrency',
-      'costAllocation',
-      'costAllocationSource',
-      'taxTreatmentDe',
-      'costAllocationDe'
-    ]) {
-      const lookupField = name === 'childIsin' || name === 'childCurrency';
-      const instrumentField = name === 'securityOld' || name === 'securityNew';
-      const visible = spinOff && (!lookupField || !editing);
-      this.configObject[name].invisible = !visible;
-      this.control(name)[visible && !(editing && instrumentField) ? 'enable' : 'disable']({ emitEvent: false });
-    }
-    this.configObject.lookup.invisible = !spinOff || editing;
+    this.configObject.securityOld.invisible = !spinOff;
+    this.control('securityOld')[spinOff && !editing ? 'enable' : 'disable']({ emitEvent: false });
     this.configObject.allocation.invisible = !spinOff;
     this.configObject.providerSplits.invisible = !spinOff;
     const historyVisible = spinOff && editing;
@@ -473,23 +438,12 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
     this.configObject.historyFactor.invisible = !historyVisible;
     this.control('historyBasis')[historyVisible ? 'enable' : 'disable']({ emitEvent: false });
     this.updateHistoryFactor();
-    const ratioHelp = spinOff ? this.translateService.instant('SPIN_OFF_RATIO_HELP') : null;
-    for (const name of ['fromFactor', 'toFactor']) {
-      const field = this.configObject[name];
-      field.labelHelpText = ratioHelp;
-      DynamicFieldHelper.resetValidator(field, spinOff ? [Validators.required, Validators.min(1)] : []);
-    }
     this.viewChanged();
   }
 
   private invalidateLookup(): void {
     this.lookupRevision++;
-    this.lookupChild.set(null);
     this.providerSplits.set(null);
-    this.invalidatePrices();
-  }
-
-  private invalidatePrices(): void {
     this.priceRevision++;
     this.allocationProposal.set(null);
   }
@@ -498,11 +452,12 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
     return security ? [security.name, security.isin, security.currency].filter(Boolean).join(' · ') : '';
   }
 
-  private selectSecurity(child: boolean): void {
+  private selectParent(): void {
     const ref = this.dialogService.open(SecuritycurrencySearchAndSetDialogComponent, {
       header: this.translateService.instant('SET_SECURITY'),
       width: '720px',
       resizable: false,
+      modal: true,
       closable: true,
       closeOnEscape: true,
       focusOnShow: false,
@@ -510,18 +465,9 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
     });
     ref?.onClose.pipe(this.untilDialogClosed()).subscribe((security: Security | null) => {
       if (!security) return;
-      if (child) {
-        this.selectedChild = security;
-        this.control('childIsin').setValue(null);
-        this.control('childCurrency').setValue('');
-        this.control('securityNew').setValue(this.securityLabel(security));
-        this.invalidateLookup();
-        this.updateFields();
-      } else {
-        this.selectedParent = security;
-        this.control('isinOld').setValue(security.isin);
-        this.control('securityOld').setValue(this.securityLabel(security));
-      }
+      this.selectedParent = security;
+      this.control('isinOld').setValue(security.isin);
+      this.control('securityOld').setValue(this.securityLabel(security));
     });
   }
 
@@ -533,167 +479,147 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
     this.messageToastService.showMessageI18n(InfoLevelType.INFO, key);
   }
 
-  /** Whether parent, ex-date, a valid child ISIN and its trading currency are given for the child lookup. */
-  private childLookupInputComplete(): boolean {
-    return (
-      this.selectedParent?.idSecuritycurrency != null &&
-      !!this.actionDate() &&
-      !!this.control('childIsin').value &&
-      !!this.control('childCurrency').value &&
-      !this.control('childIsin').invalid
-    );
+  private format(data: object, field: ColumnConfig): string {
+    return AppHelper.getValueByPathWithField(this.gps, this.translateService, data, field, field.field);
+  }
+
+  private percent(share: number): string {
+    return this.format({ percent: share * 100 }, this.percentField) + ' %';
   }
 
   /**
-   * Looks up the child by ISIN and trading currency, as the lookup button does. The server returns a complete
-   * instrument, either the existing one or the proposal from the data providers.
-   *
-   * @param onFound continues with the found child, used by a save without a preceding lookup; omitted for the button
-   * @param onFailed called when the input is incomplete or the lookup fails
+   * Proposes the allocation of every target from the closes of one common day. Targets given only by ISIN and currency
+   * are resolved first; a target that is not saved yet can get no proposal, because the server has no prices of it.
    */
-  private previewChild(onFound?: (child: Security) => void, onFailed?: () => void): void {
-    if (this.busy()) return;
-    const parentId = this.selectedParent?.idSecuritycurrency;
-    const date = this.actionDate();
-    const isin: string | null = this.control('childIsin').value;
-    const currency: string | null = this.control('childCurrency').value;
-    if (parentId == null || !date || !isin || !currency || this.control('childIsin').invalid) {
-      this.showInfo('SPIN_OFF_CHILD_LOOKUP_INPUT');
-      onFailed?.();
-      return;
-    }
-    const revision = this.lookupRevision;
-    this.busy.set(true);
-    this.securityActionService
-      .previewSpinOffChild(parentId, isin.trim().toUpperCase(), currency, date)
-      .pipe(
-        this.untilDialogClosed(),
-        finalize(() => this.busy.set(false))
-      )
-      .subscribe({
-        next: (child) => {
-          if (revision === this.lookupRevision) {
-            this.selectedChild = null;
-            this.control('securityNew').setValue(null, { emitEvent: false });
-            this.invalidatePrices();
-            this.lookupChild.set(child);
-            // finalize clears busy only after this handler; the continuation must not see the lookup as running
-            this.busy.set(false);
-            onFound?.(child);
-          } else {
-            onFailed?.();
-          }
-        },
-        error: () => onFailed?.()
-      });
-  }
-
-  connectorNames(child: Security): string {
-    return [
-      ...new Set(
-        [child.idConnectorHistory, child.idConnectorIntra, child.idConnectorDividend, child.idConnectorSplit].filter(
-          Boolean
-        )
-      )
-    ].join(', ');
-  }
-
-  private proposeAllocation(): void {
+  private proposeAllocations(): void {
     if (this.busy()) return;
     const idSecurityOld = this.selectedParent?.idSecuritycurrency;
-    const idSecurityNew = (this.selectedChild ?? this.lookupChild())?.idSecuritycurrency;
     const actionDate = this.actionDate();
-    const fromFactor = this.control('fromFactor').value;
-    const toFactor = this.control('toFactor').value;
-    if (idSecurityOld == null || idSecurityNew == null || !actionDate || !(fromFactor > 0 && toFactor > 0)) {
+    const rows = this.allotmentRows();
+    if (
+      idSecurityOld == null ||
+      !actionDate ||
+      rows.length === 0 ||
+      rows.some((r) => !(r.fromFactor && r.fromFactor > 0 && r.toFactor && r.toFactor > 0)) ||
+      rows.some((r) => !r.securityNew?.idSecuritycurrency && (!r.isinNew || !r.currency))
+    ) {
       this.showInfo('SPIN_OFF_ALLOCATION_INPUT');
       return;
     }
     const revision = this.priceRevision;
     this.busy.set(true);
-    this.securityActionService
-      .proposeSpinOffAllocation({ idSecurityOld, idSecurityNew, actionDate, fromFactor, toFactor })
+    this.resolveTargets(idSecurityOld, actionDate, rows)
       .pipe(
+        switchMap((resolved) => {
+          if (resolved.some((r) => !r.securityNew?.idSecuritycurrency)) {
+            this.showInfo('SPIN_OFF_ALLOCATION_SAVED_TARGETS');
+            return EMPTY;
+          }
+          return this.securityActionService
+            .proposeSpinOffAllocation({
+              idSecurityOld,
+              actionDate,
+              targets: resolved.map((r) => ({
+                idSecurityNew: r.securityNew?.idSecuritycurrency ?? 0,
+                fromFactor: r.fromFactor ?? 0,
+                toFactor: r.toFactor ?? 0
+              }))
+            })
+            .pipe(map((proposal) => ({ resolved, proposal })));
+        }),
         this.untilDialogClosed(),
         finalize(() => this.busy.set(false))
       )
       .subscribe({
-        next: (proposal) => {
-          if (revision === this.priceRevision) this.allocationProposal.set(proposal);
+        next: ({ resolved, proposal }) => {
+          if (revision === this.priceRevision) this.applyProposal(resolved, proposal);
         },
         error: () => {}
       });
   }
 
-  useProposal(proposal: SpinOffAllocationProposal): void {
-    if (proposal.proposedAllocation == null) return;
-    this.control('costAllocation').setValue(proposal.proposedAllocation * 100);
-    this.control('costAllocationSource').setValue(
-      'Closes of ' +
-        proposal.priceDate +
-        ': ' +
-        proposal.parentClose +
-        ' / ' +
-        proposal.childClose +
-        ', FX ' +
-        proposal.fxChildToParent
+  /** The rows with the saved instrument of every target that exists under its ISIN and currency. */
+  private resolveTargets(
+    idSecurityOld: number,
+    actionDate: string,
+    rows: SpinOffAllotmentRow[]
+  ): Observable<SpinOffAllotmentRow[]> {
+    const lookups = rows.map((row) =>
+      row.securityNew?.idSecuritycurrency || !row.isinNew || !row.currency
+        ? of(row)
+        : this.securityActionService
+            .previewSpinOffChild(idSecurityOld, row.isinNew.trim().toUpperCase(), row.currency, actionDate)
+            .pipe(
+              map((security) =>
+                security.idSecuritycurrency ? { ...row, securityNew: security, name: security.name ?? null } : row
+              )
+            )
     );
+    return forkJoin(lookups);
   }
 
-  private allocationFraction(percent: number | undefined, stored?: number | null): number | null {
-    if (percent == null) return null;
-    return stored != null && percent === stored * 100 ? stored : percent / 100;
+  private applyProposal(rows: SpinOffAllotmentRow[], proposal: SpinOffAllocationProposal): void {
+    this.allocationProposal.set(proposal);
+    if (proposal.priceDate == null) {
+      this.allotmentRows.set(rows);
+      return;
+    }
+    this.allotmentRows.set(
+      rows.map((row) => {
+        const target = proposal.targets.find((t) => t.idSecurityNew === row.securityNew?.idSecuritycurrency);
+        return target?.proposedAllocation == null
+          ? row
+          : {
+              ...row,
+              costAllocationPercent: target.proposedAllocation * 100,
+              costAllocationSource:
+                'Closes of ' +
+                proposal.priceDate +
+                ': ' +
+                proposal.parentClose +
+                ' / ' +
+                target.childClose +
+                ', FX ' +
+                target.fxChildToParent
+            };
+      })
+    );
   }
 
   submit(value: SecurityActionFormValue): void {
     const editing = this.actionToEdit();
-    const spinOff = this.actionType() === 'SPIN_OFF';
+    const spinOff = this.spinOff();
     const actionDate = this.actionDate();
-    if (
-      !editing &&
-      spinOff &&
-      !this.busy() &&
-      !this.selectedChild &&
-      !this.lookupChild() &&
-      this.childLookupInputComplete()
-    ) {
-      // Only ISIN and trading currency are given: look the child up first, then save with the complete instrument
-      this.previewChild(
-        () => this.submit(value),
-        () => (this.configObject.submit.disabled = false)
-      );
-      return;
-    }
-    const child = this.selectedChild ?? this.lookupChild();
-    if (!actionDate || this.busy() || (spinOff && !child)) {
-      if (spinOff && !child) this.showInfo('SPIN_OFF_CHILD_REQUIRED');
+    if (!actionDate || this.busy()) {
       this.configObject.submit.disabled = false;
       return;
     }
-    const allocation = {
-      costAllocation: this.allocationFraction(value.costAllocation, editing?.costAllocation),
-      costAllocationSource: value.costAllocationSource || null,
-      taxTreatmentDe: value.taxTreatmentDe || null,
-      costAllocationDe: this.allocationFraction(value.costAllocationDe, editing?.costAllocationDe),
-      note: value.note || null
-    };
+    const rows = this.allotmentRows();
+    const error = spinOff ? validateAllotmentRows(rows) : null;
+    if (error) {
+      this.messageToastService.showMessageI18n(InfoLevelType.WARNING, error);
+      this.configObject.submit.disabled = false;
+      return;
+    }
+    const allotments = spinOff ? allotmentsOfRows(rows, editing?.allotments ?? []) : [];
     const action: SecurityAction = editing
-      ? { ...editing, ...allocation, ...this.historyBasisRequest(editing, value) }
+      ? { ...editing, note: value.note || null, allotments, ...this.historyBasisRequest(editing, value) }
       : {
           idSecurityAction: null,
           actionType: this.actionType(),
           securityOld: this.selectedParent,
-          securityNew: spinOff ? child : null,
+          securityNew: null,
           isinOld: spinOff ? (this.selectedParent?.isin ?? null) : (value.isinOld ?? null),
-          isinNew: spinOff ? (child?.isin ?? null) : (value.isinNew ?? null),
+          isinNew: spinOff ? null : (value.isinNew ?? null),
           actionDate,
-          fromFactor: value.fromFactor ?? null,
-          toFactor: value.toFactor ?? null,
+          fromFactor: spinOff ? null : (value.fromFactor ?? null),
+          toFactor: spinOff ? null : (value.toFactor ?? null),
+          note: value.note || null,
+          allotments,
           affectedCount: 0,
           appliedCount: 0,
           createdBy: null,
-          creationTime: null,
-          ...allocation
+          creationTime: null
         };
     if (editing) {
       this.confirmationService.confirm({
@@ -732,7 +658,7 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
   }
 
   private save(action: SecurityAction, processed: ProcessedAction): void {
-    // Saving a newly proposed child repeats its lookup at the data providers, which can take several seconds
+    // Saving targets given by ISIN and currency looks them up at the data providers, which can take several seconds
     this.busy.set(true);
     this.securityActionService
       .update(action)

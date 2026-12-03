@@ -163,16 +163,16 @@ public final class BenchmarkComparison {
     BenchmarkRisk.Result risk = BenchmarkRisk.calculate(portfolio, benchmark, this::isCommon, annualRate);
     return new BenchmarkMetrics(PerformancePeriodMetrics.percent(p), PerformancePeriodMetrics.percent(b),
         PerformancePeriodMetrics.percent(difference(p, b)), PerformancePeriodMetrics.percent(pa),
-        PerformancePeriodMetrics.percent(ba), PerformancePeriodMetrics.percent(difference(pa, ba)),
-        includedIntervals(), risk.riskObservations(), risk.benchmarkVolatilityAnnualizedPercent(),
-        risk.benchmarkMaxDrawdownPercent(), risk.trackingErrorPercent(), risk.informationRatio(), risk.beta(),
-        risk.correlation(), risk.jensenAlphaAnnualizedPercent(), risk.upCapturePercent(), risk.downCapturePercent());
+        PerformancePeriodMetrics.percent(ba), PerformancePeriodMetrics.percent(difference(pa, ba)), includedIntervals(),
+        risk.riskObservations(), risk.benchmarkVolatilityAnnualizedPercent(), risk.benchmarkMaxDrawdownPercent(),
+        risk.trackingErrorPercent(), risk.informationRatio(), risk.beta(), risk.correlation(),
+        risk.jensenAlphaAnnualizedPercent(), risk.upCapturePercent(), risk.downCapturePercent());
   }
 
   /**
-   * One chart point per valuation date. At the first date of the span both returns are 0; later dates carry the
-   * returns linked from it. Dates outside the span and intervals without portfolio capital give null returns. Inside
-   * the span every point carries the value of the portfolio and that of the shadow portfolio.
+   * One chart point per valuation date. At the first date of the span both returns are 0; later dates carry the returns
+   * linked from it. Dates outside the span and intervals without portfolio capital give null returns. Inside the span
+   * every point carries the value of the portfolio and that of the shadow portfolio.
    *
    * @param shadowValues values of the shadow portfolio per valuation date, null where it has none
    * @return the points in the order of the valuation dates

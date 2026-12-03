@@ -87,9 +87,9 @@ public final class NlsBundleGuard {
   }
 
   /**
-   * A translation must define exactly the keys of the English file. The English bundle stays the
-   * {@code ResourceBundle} fallback, so a gap would surface as an English text rather than as an error; strict parity
-   * at build time is what guarantees no such gap ever reaches a user.
+   * A translation must define exactly the keys of the English file. The English bundle stays the {@code ResourceBundle}
+   * fallback, so a gap would surface as an English text rather than as an error; strict parity at build time is what
+   * guarantees no such gap ever reaches a user.
    */
   public static List<String> checkParity(Bundle english, Bundle translation) {
     List<String> violations = new ArrayList<>();
@@ -105,8 +105,8 @@ public final class NlsBundleGuard {
   }
 
   /**
-   * A translated value identical to the English one is usually a forgotten translation. Where it is deliberate, such
-   * as a provider's subscription tier name, the key is listed in the module's allow list of that language
+   * A translated value identical to the English one is usually a forgotten translation. Where it is deliberate, such as
+   * a provider's subscription tier name, the key is listed in the module's allow list of that language
    * ({@code nls-en-reuse.txt} for German, {@code nls-en-reuse-<language>.txt} for any other). A stale entry is a
    * violation too, so the allow list cannot silently accumulate keys that have since been translated or removed.
    */

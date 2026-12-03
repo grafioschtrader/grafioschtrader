@@ -60,9 +60,9 @@ public interface UDFDataFillJpaRepository extends JpaRepository<UDFDataFill, UDF
   int deleteByIdUDFMetadataAndFillStateIn(Integer idUDFMetadata, Collection<Byte> fillStates);
 
   /**
-   * Deletes the fill rows of a field in the given states for the given securities only. A participant of a shared
-   * field asks a language model again for the own securities with it, without touching the rows of securities only
-   * another participant holds.
+   * Deletes the fill rows of a field in the given states for the given securities only. A participant of a shared field
+   * asks a language model again for the own securities with it, without touching the rows of securities only another
+   * participant holds.
    *
    * @param idUDFMetadata the field
    * @param fillStates    the byte values of the states

@@ -121,8 +121,8 @@ public class BenchmarkComparisonRenderer implements SectionRenderer {
   }
 
   /**
-   * The text of a notice: its parameters fill the placeholders in the order the server put them in, dates formatted
-   * for the reader and a leg translated, since its value is an NLS key.
+   * The text of a notice: its parameters fill the placeholders in the order the server put them in, dates formatted for
+   * the reader and a leg translated, since its value is an NLS key.
    */
   static String noticeText(ReportFormatter f, BenchmarkNotice notice) {
     Object[] args = notice.parameters().entrySet().stream().map(e -> parameter(f, e)).toArray();
@@ -133,8 +133,7 @@ public class BenchmarkComparisonRenderer implements SectionRenderer {
     if (entry.getKey().equals("leg")) {
       return f.text(entry.getValue());
     }
-    return entry.getKey().toLowerCase().endsWith("date") ? f.date(LocalDate.parse(entry.getValue()))
-        : entry.getValue();
+    return entry.getKey().toLowerCase().endsWith("date") ? f.date(LocalDate.parse(entry.getValue())) : entry.getValue();
   }
 
   private static String date(ReportFormatter f, LocalDate date) {

@@ -52,9 +52,7 @@ export class GrafioschMainTreeContributor extends GrafioschTreeContributorBase {
     rootNode.children.push(LibDataMainTreeContributor.createTaskDataMonitorNode());
 
     if (AuditHelper.hasAdminRole(this.gps)) {
-      rootNode.children.push(LibDataMainTreeContributor.createConnectorApiKeyNode());
-      rootNode.children.push(LibDataMainTreeContributor.createUserSettingsNode());
-      rootNode.children.push(LibDataMainTreeContributor.createEntityLimitNode());
+      rootNode.children.push(LibDataMainTreeContributor.createAdminOnlyNode());
     }
   }
 

@@ -22,8 +22,8 @@ import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CostBasisMethod;
 import grafioschtrader.types.FundTaxClass;
-import grafioschtrader.types.TaxWithholding;
 import grafioschtrader.types.SpecialInvestmentInstruments;
+import grafioschtrader.types.TaxWithholding;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
@@ -69,8 +69,9 @@ public class GlobalparametersGTResource {
       Globalparameters.TABNAME })
   @GetMapping(value = "/fundtaxclasses", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<ValueKeyHtmlSelectOptions>> getFundTaxClasses() {
-    return new ResponseEntity<>(Arrays.stream(FundTaxClass.values())
-        .map(fundTaxClass -> new ValueKeyHtmlSelectOptions(fundTaxClass.name(), fundTaxClass.name())).toList(),
+    return new ResponseEntity<>(
+        Arrays.stream(FundTaxClass.values())
+            .map(fundTaxClass -> new ValueKeyHtmlSelectOptions(fundTaxClass.name(), fundTaxClass.name())).toList(),
         HttpStatus.OK);
   }
 
@@ -79,8 +80,9 @@ public class GlobalparametersGTResource {
       Globalparameters.TABNAME })
   @GetMapping(value = "/taxwithholdings", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<ValueKeyHtmlSelectOptions>> getTaxWithholdings() {
-    return new ResponseEntity<>(Arrays.stream(TaxWithholding.values())
-        .map(withholding -> new ValueKeyHtmlSelectOptions(withholding.name(), withholding.name())).toList(),
+    return new ResponseEntity<>(
+        Arrays.stream(TaxWithholding.values())
+            .map(withholding -> new ValueKeyHtmlSelectOptions(withholding.name(), withholding.name())).toList(),
         HttpStatus.OK);
   }
 

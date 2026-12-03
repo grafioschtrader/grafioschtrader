@@ -57,8 +57,8 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>
  * It reads the portfolios that Playwright spec 055 created for alledit in {@code grafioschtrader_t}, so it runs inside
- * {@code ResourceTestSuite_50} and fails standalone. alledit has no transactions yet at that point, so the running sum is
- * checked on a series the test books itself. It opens the server through the global parameter {@code gt.mcp.use} for
+ * {@code ResourceTestSuite_50} and fails standalone. alledit has no transactions yet at that point, so the running sum
+ * is checked on a series the test books itself. It opens the server through the global parameter {@code gt.mcp.use} for
  * its run and closes it again, and it cleans up the tokens, the bookings and the budget row it writes.
  * </p>
  */
@@ -228,8 +228,8 @@ public class McpServerIntegrationTest extends BaseIntegrationTest {
     Integer count = jdbcTemplate.queryForObject(
         "SELECT COUNT(*) FROM transaction WHERE id_cash_account = ? AND YEAR(transaction_time) = ?", Integer.class,
         idCashaccount, RUNNING_SUM_FIRST_DATE.getYear());
-    Map<String, Object> args = Map.of("idCashaccount", idCashaccount, "year", RUNNING_SUM_FIRST_DATE.getYear(),
-        "limit", 3);
+    Map<String, Object> args = Map.of("idCashaccount", idCashaccount, "year", RUNNING_SUM_FIRST_DATE.getYear(), "limit",
+        3);
     List<JsonNode> rows = readAllPages("cashaccount_transactions", args);
     assertThat(rows).hasSize(count);
     double sum = 0;
@@ -333,9 +333,8 @@ public class McpServerIntegrationTest extends BaseIntegrationTest {
   }
 
   private void deleteBookedTransactions() {
-    createdTransactionIds.reversed()
-        .forEach(id -> authenticatedClient(RestTestHelper.ALLEDIT).delete()
-            .uri(RequestGTMappings.TRANSACTION_MAP + "/" + id).exchange().expectStatus().isNoContent());
+    createdTransactionIds.reversed().forEach(id -> authenticatedClient(RestTestHelper.ALLEDIT).delete()
+        .uri(RequestGTMappings.TRANSACTION_MAP + "/" + id).exchange().expectStatus().isNoContent());
     createdTransactionIds.clear();
   }
 
@@ -406,8 +405,8 @@ public class McpServerIntegrationTest extends BaseIntegrationTest {
     if (existing == 0) {
       jdbcTemplate.update("""
           INSERT INTO entity_limit (limit_type, entity_name, limit_value, created_by, last_modified_by,
-            last_modified_time, version) VALUES (?, ?, ?, 0, 0, CURRENT_TIMESTAMP, 0)""",
-          LimitType.DAY_READ.getValue(), LimitKeyConfig.ENTITY_NAME_MCP_TOOL_CALL, DAILY_BUDGET);
+            last_modified_time, version) VALUES (?, ?, ?, 0, 0, CURRENT_TIMESTAMP, 0)""", LimitType.DAY_READ.getValue(),
+          LimitKeyConfig.ENTITY_NAME_MCP_TOOL_CALL, DAILY_BUDGET);
       budgetRowInserted = true;
     }
     entityLimitService.evictUser(idUserAlledit);

@@ -2,6 +2,9 @@ package grafioschtrader.entities;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -13,8 +16,8 @@ import grafiosch.entities.BaseID;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.SpinOffHistoryBasis;
 import grafioschtrader.types.SpinOffHistoryBasisOrigin;
-import grafioschtrader.types.SpinOffTaxTreatmentDe;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -23,15 +26,16 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
-import jakarta.validation.constraints.DecimalMax;
-import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 /**
- * System-wide corporate action recorded by an administrator. The instrument references identify the predecessor and
- * successor of an ISIN change or the parent and child of a spin-off.
+ * System-wide corporate action recorded by an administrator. An ISIN change names its predecessor and successor and an
+ * optional split ratio on the action itself. A spin-off names its parent here and carries one to ten target securities
+ * as {@link SecurityActionAllotment}; the successor, ISIN and ratio columns of the action stay empty for it.
  */
 @Schema(description = "Represents an admin-created ISIN change or spin-off.")
 @Entity
@@ -54,7 +58,7 @@ public class SecurityAction extends BaseID<Integer> {
   @NotNull
   private Security securityOld;
 
-  @Schema(description = "Successor security of the ISIN change or child security of the spin-off")
+  @Schema(description = "Successor security of the ISIN change; null for a spin-off")
   @ManyToOne(fetch = FetchType.EAGER)
   @JoinColumn(name = "id_security_new", referencedColumnName = "id_securitycurrency")
   private Security securityNew;
@@ -65,9 +69,8 @@ public class SecurityAction extends BaseID<Integer> {
   @Size(max = 12)
   private String isinOld;
 
-  @Schema(description = "ISIN of the successor or spin-off child")
+  @Schema(description = "ISIN of the successor of an ISIN change; null for a spin-off")
   @Column(name = "isin_new")
-  @NotNull
   @Size(max = 12)
   private String isinNew;
 
@@ -79,7 +82,7 @@ public class SecurityAction extends BaseID<Integer> {
 
   @Schema(description = "Optional admin note about the security action")
   @Column(name = "note")
-  @Size(max = 1024)
+  @Size(max = 4000)
   private String note;
 
   @Schema(description = "Number of tenants holding the old security at the time of creation")
@@ -91,35 +94,19 @@ public class SecurityAction extends BaseID<Integer> {
   private int appliedCount;
 
   @Schema(description = """
-      Old units of an ISIN change with a split, or parent units in the share basis on the spin-off date.
-      A pure ISIN change leaves both factors empty.""")
+      Old units of an ISIN change with a split. A pure ISIN change and a spin-off leave both factors empty.""")
   @Column(name = "from_factor")
   private Integer fromFactor;
 
   @Schema(description = """
-      New units of an ISIN change with a split, or child units allotted per fromFactor parent units on the spin-off
-      date. A pure ISIN change leaves both factors empty.""")
+      New units of an ISIN change with a split. A pure ISIN change and a spin-off leave both factors empty.""")
   @Column(name = "to_factor")
   private Integer toFactor;
 
-  @Schema(description = "Fraction of the parent's cost basis allocated to the child")
-  @Column(name = "cost_allocation")
-  @DecimalMin(value = "0", inclusive = false)
-  @DecimalMax(value = "1", inclusive = false)
-  private Double costAllocation;
-
-  @Column(name = "cost_allocation_source")
-  @Size(max = 255)
-  private String costAllocationSource;
-
-  @Column(name = "tax_treatment_de")
-  private Byte taxTreatmentDe;
-
-  @Schema(description = "Optional allocation for German tax calculations")
-  @Column(name = "cost_allocation_de")
-  @DecimalMin(value = "0", inclusive = false)
-  @DecimalMax(value = "1", inclusive = false)
-  private Double costAllocationDe;
+  @Schema(description = "Target securities of a spin-off, one to ten; empty for an ISIN change")
+  @OneToMany(mappedBy = "securityAction", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
+  @OrderBy("idSecurityActionAllotment")
+  private List<SecurityActionAllotment> allotments = new ArrayList<>();
 
   @Schema(description = """
       Factor of the split the split connector reports for the parent on the spin-off date, which GT drops. Written only
@@ -186,36 +173,35 @@ public class SecurityAction extends BaseID<Integer> {
     this.actionType = actionType.getValue();
   }
 
-  public Double getCostAllocation() {
-    return costAllocation;
+  public List<SecurityActionAllotment> getAllotments() {
+    return allotments;
   }
 
-  public void setCostAllocation(Double costAllocation) {
-    this.costAllocation = costAllocation;
+  /**
+   * Replaces the allotments. The list object stays the same, so that orphan removal deletes the allotments no longer
+   * contained.
+   */
+  public void setAllotments(List<SecurityActionAllotment> allotments) {
+    List<SecurityActionAllotment> replacement = allotments == null ? List.of() : new ArrayList<>(allotments);
+    this.allotments.clear();
+    replacement.forEach(this::addAllotment);
   }
 
-  public String getCostAllocationSource() {
-    return costAllocationSource;
+  /** Adds an allotment and sets its back reference to this action. */
+  public void addAllotment(SecurityActionAllotment allotment) {
+    allotment.setSecurityAction(this);
+    allotments.add(allotment);
   }
 
-  public void setCostAllocationSource(String costAllocationSource) {
-    this.costAllocationSource = costAllocationSource;
-  }
-
-  public SpinOffTaxTreatmentDe getTaxTreatmentDe() {
-    return taxTreatmentDe == null ? null : SpinOffTaxTreatmentDe.getByValue(taxTreatmentDe);
-  }
-
-  public void setTaxTreatmentDe(SpinOffTaxTreatmentDe taxTreatmentDe) {
-    this.taxTreatmentDe = taxTreatmentDe == null ? null : taxTreatmentDe.getValue();
-  }
-
-  public Double getCostAllocationDe() {
-    return costAllocationDe;
-  }
-
-  public void setCostAllocationDe(Double costAllocationDe) {
-    this.costAllocationDe = costAllocationDe;
+  /**
+   * The allotment of a target security.
+   *
+   * @param idSecuritycurrency the target security
+   * @return the allotment, null when the security is no target of this action
+   */
+  public SecurityActionAllotment findAllotment(Integer idSecuritycurrency) {
+    return allotments.stream().filter(a -> Objects.equals(a.getIdSecurityNew(), idSecuritycurrency)).findFirst()
+        .orElse(null);
   }
 
   public Double getProviderSplitFactor() {

@@ -122,7 +122,7 @@ public class GenericFeedConnectorTest extends BaseFeedConnectorCheck {
     gettexConnector.checkAndClearSecuritycurrencyUrlExtend(security, IFeedConnector.FeedSupport.FS_INTRA);
     gettexConnector.updateSecurityLastPrice(security);
 
-    System.out.println(String.format("[gettex] %s URL: %s last:%f open: %f high: %f low: %f timestamp: %tc",
+    System.out.println(String.format("[gettex] %s URL: %s last:%f open: %f high: %f low: %f timestamp: %s",
         security.getName(), security.getUrlIntraExtend(), security.getSLast(), security.getSOpen(), security.getSHigh(),
         security.getSLow(), security.getSTimestamp()));
 

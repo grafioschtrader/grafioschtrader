@@ -42,6 +42,7 @@ import type { SecurityPositionDynamicGrandSummary } from '../../entities/view/se
 import type { SecurityPositionDynamicGroupSummary } from '../../entities/view/security.position.dynamic.group.summary';
 import { AngularSvgIconModule } from 'angular-svg-icon';
 import { NgxFileDropModule } from 'ngx-file-drop';
+import { WATCHLIST_LOGO_CELL_STYLE } from '../../shared/securitycurrency/instrument-logo.model';
 
 /**
  * It groups asset classes of securities and includes balance of cash accounts as an asset class.
@@ -57,6 +58,8 @@ import { NgxFileDropModule } from 'ngx-file-drop';
  */
 @Component({
   templateUrl: '../../securityaccount/view/securityaccount.table.html',
+  styleUrl: '../../securityaccount/view/securityaccount.table.css',
+  styles: [WATCHLIST_LOGO_CELL_STYLE],
   imports: [
     TranslateModule,
     TableModule,
@@ -209,8 +212,8 @@ export class TenantSummariesAssetclassComponent extends SecurityaccountBaseTable
       : style;
   }
 
-  protected override createColumns(): void {
-    super.createColumns();
+  /** The comparison against a strategy adds its columns behind the common ones. */
+  protected override addReportColumns(): void {
     if (this.selectedIdAlgoTop) {
       this.addRebalancingColumns();
     } else {

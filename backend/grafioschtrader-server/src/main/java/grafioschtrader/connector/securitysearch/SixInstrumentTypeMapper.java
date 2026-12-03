@@ -15,9 +15,9 @@ import grafioschtrader.types.SpecialInvestmentInstruments;
  *
  * <p>
  * The inputs are the SIX product line of the search ({@code DB} and {@code FB} bonds of domestic and foreign issuers,
- * {@code ET} exchange traded products, otherwise
- * shares) and the raw attributes of the master data: {@code securityType} of bonds and shares, {@code general.secType}
- * and {@code general.assetClass} of exchange traded products.
+ * {@code ET} exchange traded products, otherwise shares) and the raw attributes of the master data:
+ * {@code securityType} of bonds and shares, {@code general.secType} and {@code general.assetClass} of exchange traded
+ * products.
  * </p>
  */
 public final class SixInstrumentTypeMapper {

@@ -31,6 +31,15 @@ public interface SecurityaccountJpaRepository extends JpaRepository<Securityacco
 
   List<Securityaccount> findByPortfolio_IdPortfolioAndIdTenant(Integer idPortfolio, Integer idTenant);
 
+  /**
+   * The portfolio of every security account of a tenant, without loading the accounts as entities.
+   *
+   * @param idTenant the tenant
+   * @return pairs of security account id and portfolio id
+   */
+  @Query("SELECT s.idSecuritycashAccount, s.portfolio.idPortfolio FROM Securityaccount s WHERE s.idTenant = ?1")
+  List<Object[]> getIdSecurityaccountAndIdPortfolioByIdTenant(Integer idTenant);
+
   @UpdateQuery(value = "DELETE FROM Securityaccount s WHERE s.idSecuritycashAccount = ?1 AND s.idTenant = ?2")
   int deleteSecurityaccount(Integer idSecuritycashAccount, Integer idTenant);
 }

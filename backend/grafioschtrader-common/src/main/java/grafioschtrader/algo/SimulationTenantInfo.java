@@ -37,6 +37,19 @@ public class SimulationTenantInfo {
       created.""")
   private String replayBlockedReason;
 
+  @Schema(description = """
+      True once a replay was run on this environment. From then on only its name can be changed, because the result
+      describes the opening it was computed from.""")
+  private boolean replayed;
+
+  public boolean isReplayed() {
+    return replayed;
+  }
+
+  public void setReplayed(boolean replayed) {
+    this.replayed = replayed;
+  }
+
   public String getReplayBlockedReason() {
     return replayBlockedReason;
   }

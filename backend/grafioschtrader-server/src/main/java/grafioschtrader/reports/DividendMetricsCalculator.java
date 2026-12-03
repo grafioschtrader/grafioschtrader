@@ -14,13 +14,13 @@ import grafioschtrader.reportviews.securitydividends.SecurityDividendMetrics.Spl
 import grafioschtrader.reportviews.securitydividends.SecurityDividendMetrics.YearAmount;
 
 /**
- * Computes the dividend key figures of one security from its dividends, its price and its closes. It holds no state
- * and touches no repository, so the arithmetic can be tested with hand-made input.
+ * Computes the dividend key figures of one security from its dividends, its price and its closes. It holds no state and
+ * touches no repository, so the arithmetic can be tested with hand-made input.
  *
  * <p>
  * The definitions follow the dividend functions of the watchlist indicator columns ({@code IndicatorFunctionSet}), so
- * the box of the dividend feed and an indicator column show the same number: the trailing window covers the ex-dates
- * of the last 365 days, annual sums use calendar years, and the growth rates end with the last completed year.
+ * the box of the dividend feed and an indicator column show the same number: the trailing window covers the ex-dates of
+ * the last 365 days, annual sums use calendar years, and the growth rates end with the last completed year.
  * </p>
  */
 public final class DividendMetricsCalculator {
@@ -77,8 +77,7 @@ public final class DividendMetricsCalculator {
     Double yieldTTM = ratioPercent(ttm, price);
     long ttmCount = past.stream().filter(d -> !d.exDate().isBefore(today.minusDays(TTM_DAYS_BACK))).count();
     Integer payments = paymentsPerYear != null ? paymentsPerYear : ttmCount > 0 ? (int) ttmCount : null;
-    Double forward = last.amount() == null || payments == null ? null
-        : ratioPercent(last.amount() * payments, price);
+    Double forward = last.amount() == null || payments == null ? null : ratioPercent(last.amount() * payments, price);
     Double cagr5 = cagr(years, lastYear, 5);
     Integer cutYear = lastCut(years, lastYear);
 
@@ -250,8 +249,7 @@ public final class DividendMetricsCalculator {
     if (base == null || base <= 0) {
       return List.of();
     }
-    return years.stream()
-        .filter(y -> y.year() >= baseYear && y.year() <= lastCompletedYear && y.amount() != null)
+    return years.stream().filter(y -> y.year() >= baseYear && y.year() <= lastCompletedYear && y.amount() != null)
         .map(y -> new YearValue(y.year(), y.amount() / base * 100)).toList();
   }
 }

@@ -2,6 +2,7 @@ package grafioschtrader.reports;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -11,10 +12,12 @@ import static org.mockito.Mockito.when;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
 import grafiosch.common.ClientClock;
+import grafiosch.common.DataHelper;
 import grafioschtrader.dto.IHeldInstrumentIntraday;
 import grafioschtrader.dto.ISecuritycurrencyIdDateCloseCreateType;
 import grafioschtrader.entities.Tenant;
@@ -27,6 +30,7 @@ import grafioschtrader.repository.HoldSecurityaccountSecurityJpaRepository;
 import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.repository.TradingDaysMinusJpaRepository;
 import grafioschtrader.repository.TradingDaysPlusJpaRepository;
+import grafioschtrader.service.GlobalparametersService;
 
 /** Exercises the report boundary without a Spring context or database. */
 class HoldingMoversReportTest {
@@ -35,7 +39,7 @@ class HoldingMoversReportTest {
   void tokyoLatestCompletedSessionAndChosenDateUseLocalYesterday() {
     try (var clock = mockStatic(ClientClock.class)) {
       clock.when(ClientClock::today).thenReturn(LocalDate.of(2026, 9, 16));
-      Movers movers = report(1).getMovers(1, 1, LocalDate.of(2026, 9, 16), Direction.WINNERS);
+      Movers movers = report(1).getMovers(1, 1, LocalDate.of(2026, 9, 16), Direction.WINNERS, false);
       assertEquals(LocalDate.of(2026, 9, 15), movers.branches().get(1).date());
       assertEquals(LocalDate.of(2026, 9, 15), movers.branches().get(2).date());
     }
@@ -45,7 +49,7 @@ class HoldingMoversReportTest {
   void roundsBothRankingsAfterSelectingTheStrongestRawMove() {
     // The stronger move has the larger id: rounding before sorting would select id 1 instead.
     HoldingMoversReport report = report(1.231, 1.234);
-    Movers movers = report.getMovers(1, 1, null, Direction.WINNERS);
+    Movers movers = report.getMovers(1, 1, null, Direction.WINNERS, false);
     for (var branch : movers.branches()) {
       assertEquals(2, branch.rankedCount());
       for (List<Row> ranking : List.of(branch.byPercentage(), branch.byAmount())) {
@@ -53,7 +57,7 @@ class HoldingMoversReportTest {
         assertEquals(2, ranking.getFirst().idSecuritycurrency());
         assertEquals(1.23, ranking.getFirst().changePercentage());
         Row row = ranking.getFirst();
-        assertEquals(row.units() * (row.price() - row.previousPrice()), row.amountMC());
+        assertEquals(DataHelper.round(row.units() * (row.price() - row.previousPrice()), 2), row.amountMC());
       }
     }
   }
@@ -62,7 +66,7 @@ class HoldingMoversReportTest {
   void preservesTinyWinnersAndLosersButExcludesExactZero() {
     HoldingMoversReport report = report(1.236, -1.236, 0.004, -0.004, 0);
     for (Direction direction : Direction.values()) {
-      Movers movers = report.getMovers(1, 10, null, direction);
+      Movers movers = report.getMovers(1, 10, null, direction, false);
       boolean winners = direction == Direction.WINNERS;
       for (var branch : movers.branches()) {
         for (List<Row> ranking : List.of(branch.byPercentage(), branch.byAmount())) {
@@ -81,6 +85,10 @@ class HoldingMoversReportTest {
     var holidays = mock(TradingDaysMinusJpaRepository.class);
     var tenants = mock(TenantJpaRepository.class);
     var tenant = mock(Tenant.class);
+    var valuation = mock(HoldingOpenPositionValuation.class);
+    var globalparameters = mock(GlobalparametersService.class);
+    when(globalparameters.getPrecisionForCurrency("CHF")).thenReturn(2);
+    when(valuation.value(any(), anyCollection())).thenReturn(Map.of());
     when(tenants.getReferenceById(1)).thenReturn(tenant);
     when(tenant.getCurrency()).thenReturn("CHF");
     when(days.existsById(any(LocalDate.class))).thenReturn(true);
@@ -91,6 +99,7 @@ class HoldingMoversReportTest {
     for (int i = 0; i < percentages.length; i++) {
       var instrument = mock(IHeldInstrumentIntraday.class);
       when(instrument.getIdSecuritycurrency()).thenReturn(i + 1);
+      when(instrument.getIdPortfolio()).thenReturn(1);
       when(instrument.getIdStockexchange()).thenReturn(1);
       when(instrument.getCurrency()).thenReturn("CHF");
       when(instrument.getIdCurrencypairTenant()).thenReturn(null);
@@ -113,6 +122,6 @@ class HoldingMoversReportTest {
       }
       return closes;
     });
-    return new HoldingMoversReport(holdings, history, days, holidays, tenants);
+    return new HoldingMoversReport(holdings, history, days, holidays, tenants, valuation, globalparameters);
   }
 }

@@ -2,6 +2,7 @@ package grafioschtrader.reports;
 
 import java.lang.reflect.InvocationTargetException;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,6 +104,13 @@ public class SecurityGroupByBaseReport<T> extends SecurityPositionSummaryReport 
    * entire portfolio. This method produces the top-level summary structure that provides both detailed group-by-group
    * analysis and overall portfolio totals for complete investment analysis.
    *
+   * <p>
+   * The groups are added in the natural order of their group value, an enum such as the asset class in its declaration
+   * order, a text alphabetically, a group without value last. The group map is a hash map, and an enum key has the
+   * identity hash code of its constant, which changes with every start of the JVM; iterating the map directly would
+   * show the groups in an order that differs from one server start to the next.
+   * </p>
+   *
    * @param groupMap        the map of grouped position summaries organized by field value
    * @param dateCurrencyMap currency context for precision settings and final calculations
    * @return comprehensive grand summary with grouped positions and portfolio-wide totals
@@ -113,10 +121,10 @@ public class SecurityGroupByBaseReport<T> extends SecurityPositionSummaryReport 
     final SecurityPositionDynamicGrandSummary<SecurityPositionDynamicGroupSummary<T>> securityPositionGrandSummary = new SecurityPositionDynamicGrandSummary<>(
         dateCurrencyMap.getMainCurrency(),
         globalparametersService.getPrecisionForCurrency(dateCurrencyMap.getMainCurrency()));
-    for (final Map.Entry<T, SecurityPositionDynamicGroupSummary<T>> ospcs : groupMap.entrySet()) {
-      securityPositionGrandSummary.calcGrandTotal(
-          (SecurityPositionDynamicGroupSummary<SecurityPositionDynamicGroupSummary<T>>) ospcs.getValue());
-    }
+    Comparator<Object> byGroupValue = Comparator.nullsLast((a, b) -> ((Comparable<Object>) a).compareTo(b));
+    groupMap.entrySet().stream().sorted(Map.Entry.comparingByKey(byGroupValue))
+        .forEach(ospcs -> securityPositionGrandSummary.calcGrandTotal(
+            (SecurityPositionDynamicGroupSummary<SecurityPositionDynamicGroupSummary<T>>) ospcs.getValue()));
     securityPositionGrandSummary.roundGrandTotals();
     securityPositionGrandSummary.calcShareOfTotalPercentages();
     return securityPositionGrandSummary;

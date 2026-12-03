@@ -5,9 +5,9 @@ import java.util.Locale;
 
 /**
  * The user interface languages an application offers, as ISO 639-1 codes. Every application built on the libraries
- * chooses its set with the property {@code g.languages}; Grafioschtrader keeps the library default {@code de,en},
- * while Graflandlord adds {@code fr}. English is always part of the set, because {@code messages.properties} is English
- * and the fallback of the message source and of the frontend.
+ * chooses its set with the property {@code g.languages}; Grafioschtrader keeps the library default {@code de,en}, while
+ * Graflandlord adds {@code fr}. English is always part of the set, because {@code messages.properties} is English and
+ * the fallback of the message source and of the frontend.
  *
  * <p>
  * The holder exists for code without access to the Spring context, such as validators and DTOs. It is initialized once

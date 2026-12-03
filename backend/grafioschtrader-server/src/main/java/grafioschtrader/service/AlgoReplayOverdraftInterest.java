@@ -22,11 +22,11 @@ import grafioschtrader.types.AlgoEventType;
 import grafioschtrader.types.TransactionType;
 
 /**
- * Charges interest on the overdrawn cash accounts of a historical replay. An account whose frozen borrowing rate is above
- * zero accrues interest every calendar day on its negative balance at the end of that day, by the ACT/360 convention of
- * a current account overdraft. The accrued interest is charged at the end of every calendar month and on the end date of
- * the run, as an account interest booking with a negative amount; from the following day on it is itself overdrawn and
- * bears interest, which is the monthly capitalisation of a bank statement.
+ * Charges interest on the overdrawn cash accounts of a historical replay. An account whose frozen borrowing rate is
+ * above zero accrues interest every calendar day on its negative balance at the end of that day, by the ACT/360
+ * convention of a current account overdraft. The accrued interest is charged at the end of every calendar month and on
+ * the end date of the run, as an account interest booking with a negative amount; from the following day on it is
+ * itself overdrawn and bears interest, which is the monthly capitalisation of a bank statement.
  *
  * <p>
  * Interest is an expense, not an external flow: it lowers the equity and the return of the run.
@@ -59,8 +59,8 @@ public class AlgoReplayOverdraftInterest {
    * @return the interest state of this run
    */
   Session open(AlgoReplayState state, List<Cashaccount> cashaccounts) {
-    return new Session(state, cashaccounts, key -> cashHoldings.getBalanceBeforeDate(key.idCashaccount(),
-        key.beforeDate()));
+    return new Session(state, cashaccounts,
+        key -> cashHoldings.getBalanceBeforeDate(key.idCashaccount(), key.beforeDate()));
   }
 
   /**

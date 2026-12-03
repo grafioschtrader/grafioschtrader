@@ -386,7 +386,7 @@ export interface ValidationErrorEvent<T> {
             <p-inputNumber
               [(ngModel)]="rowData[field.field]"
               (ngModelChange)="onFieldChange(field, rowData, $event)"
-              [locale]="numberLocale()"
+              [locale]="numberLocale() ?? baseLocale().locale"
               [minFractionDigits]="field.minFractionDigits || 0"
               [maxFractionDigits]="field.cec?.maxFractionDigits || field.maxFractionDigits || 2"
               [min]="$safeNavigationMigration(field.cec?.min)"
@@ -592,8 +592,8 @@ export class EditableTableComponent<T extends object = any> {
 
   /**
    * BCP 47 locale (e.g. 'de-CH') for the InputNumber edit control so its grouping/decimal separators match the
-   * user's GT number formatting (GlobalparameterService.getLocale()). Falls back to the runtime default when
-   * not set.
+   * user's GT number formatting (GlobalparameterService.getLocale()). Falls back to the locale of baseLocale, which
+   * the table configuration bases fill from the same source, and to the runtime default when neither is set.
    */
   readonly numberLocale = input<string>();
 

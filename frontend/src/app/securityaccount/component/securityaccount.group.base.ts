@@ -32,6 +32,16 @@ export abstract class SecurityaccountGroupBase<
    */
   public abstract extendColumns(internalColumnConfigs: ColumnConfig[]): void;
 
+  /**
+   * Position right after the gain or loss in the currency of the security, where a grouping inserts its risk and
+   * leverage columns. Derived from the columns rather than fixed, so columns added in front of it do not shift them.
+   *
+   * @returns Index for the first inserted column
+   */
+  protected getRiskColumnIndex(): number {
+    return this.datatableConfigBase.fields.findIndex((field) => field.field === 'gainLossSecurity') + 1;
+  }
+
   public abstract getGroupValue(security: Security): string | number | null | undefined;
 
   public abstract translateGroupValues(securityPositionGroupSummary: T[]): void;

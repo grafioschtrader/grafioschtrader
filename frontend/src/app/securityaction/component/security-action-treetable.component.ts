@@ -14,6 +14,7 @@ import { TranslateHelper } from '../../lib/helper/translate.helper';
 import { AuditHelper } from '../../lib/helper/audit.helper';
 import { SecurityActionService } from '../service/security-action.service';
 import {
+  savedTarget,
   SecurityAction,
   SecurityActionApplication,
   SecurityActionTreeData,
@@ -31,6 +32,7 @@ import { SecurityActionCreateDialogComponent } from './security-action-create-di
 import { ProcessedActionData } from '../../lib/types/processed.action.data';
 import { ProcessedAction } from '../../lib/types/processed.action';
 import { SpinOffApplyDialogComponent } from './spin-off-apply-dialog.component';
+import { SpinOffWithholdingDialogComponent } from './spin-off-withholding-dialog.component';
 import { ConfirmationService } from '@openng/optimus-ui/api';
 import { AppHelper } from '../../lib/helper/app.helper';
 import { AppSettings } from '../../shared/app.settings';
@@ -85,6 +87,12 @@ enum NodeLevel {
           [visibleDialog]="true"
           (closeDialog)="closeSpinOffPreview($event)" />
       }
+      @if (spinOffWithholding(); as actionId) {
+        <spin-off-withholding-dialog
+          [actionId]="actionId"
+          [visibleDialog]="true"
+          (closeDialog)="spinOffWithholding.set(null)" />
+      }
     </div>
   `,
   imports: [
@@ -93,7 +101,8 @@ enum NodeLevel {
     SharedModule,
     ConfigurableTreeTableComponent,
     SecurityActionCreateDialogComponent,
-    SpinOffApplyDialogComponent
+    SpinOffApplyDialogComponent,
+    SpinOffWithholdingDialogComponent
   ]
 })
 export class SecurityActionTreetableComponent
@@ -105,6 +114,8 @@ export class SecurityActionTreetableComponent
   private messageToastService: MessageToastService = inject(MessageToastService);
   private readonly confirmationService = inject(ConfirmationService);
   readonly spinOffToApply = signal<number | null>(null);
+  /** Spin-off whose withheld tax the tenant corrects, null while the dialog is closed */
+  readonly spinOffWithholding = signal<number | null>(null);
 
   readonly treeNodes = signal<TreeNode[]>([]);
   /** Row highlighted by the single-selection tree table. */
@@ -140,6 +151,10 @@ export class SecurityActionTreetableComponent
       width: 110,
       headerSuffix: '%',
       maxFractionDigits: 4
+    });
+    this.addColumnFeqH(DataType.String, 'taxTreatmentDe', true, true, {
+      width: 130,
+      translateValues: TranslateValue.NORMAL
     });
     // Whether the parent's history source is adjusted for a spin-off; an administrator resolves UNDETERMINED
     this.addColumnFeqH(DataType.String, 'historyBasis', this.isAdmin, this.isAdmin, {
@@ -244,14 +259,16 @@ export class SecurityActionTreetableComponent
         } else {
           status = 'NOT_APPLIED';
         }
+        const allotments = action.allotments ?? [];
+        const spinOff = action.actionType === 'SPIN_OFF';
         return {
           data: {
             name: action.securityOld?.name || action.isinOld,
             actionType: action.actionType,
-            costAllocation: action.costAllocation == null ? null : action.costAllocation * 100,
+            costAllocation: spinOff ? allotments.reduce((sum, a) => sum + (a.costAllocation ?? 0), 0) * 100 : null,
             historyBasis: action.historyBasis ?? null,
             isinOld: action.isinOld,
-            isinNew: action.isinNew,
+            isinNew: spinOff ? this.shortIsins(allotments.map((a) => a.isinNew ?? '')) : action.isinNew,
             actionDate: action.actionDate,
             fromFactor: action.fromFactor,
             toFactor: action.toFactor,
@@ -263,7 +280,25 @@ export class SecurityActionTreetableComponent
             application: app,
             nodeKey: 'sa_' + action.idSecurityAction
           },
-          leaf: true
+          // One child row per target; it opens the same menu as the spin-off it belongs to
+          children: spinOff
+            ? allotments.map((a) => ({
+                data: {
+                  name: savedTarget(a)?.name ?? a.isinNew,
+                  costAllocation: a.costAllocation == null ? null : a.costAllocation * 100,
+                  taxTreatmentDe: a.taxTreatmentDe,
+                  isinNew: a.isinNew,
+                  fromFactor: a.fromFactor,
+                  toFactor: a.toFactor,
+                  nodeLevel: NodeLevel.SYSTEM_ACTION,
+                  entity: action,
+                  application: app,
+                  nodeKey: 'sal_' + a.idSecurityActionAllotment
+                },
+                leaf: true
+              }))
+            : undefined,
+          leaf: !spinOff
         };
       }),
       expanded: true
@@ -319,6 +354,11 @@ export class SecurityActionTreetableComponent
     return [systemRoot, clientRoot];
   }
 
+  /** The ISINs of the targets of a spin-off for the head row, the first two and the number of the rest. */
+  private shortIsins(isins: string[]): string {
+    return isins.length <= 2 ? isins.join(', ') : isins.slice(0, 2).join(', ') + ' +' + (isins.length - 2);
+  }
+
   /**
    * Publishes the translated menu of the selected node as context menu and in the menu bar, together with the show
    * menu that switches columns on and off and sets the number of frozen columns.
@@ -364,6 +404,12 @@ export class SecurityActionTreetableComponent
                 command: () => this.spinOffToApply.set(action.idSecurityAction)
               }
         );
+        if (app && !app.reversed) {
+          menuItems.push({
+            label: 'SPIN_OFF_WITHHOLDING' + BaseSettings.DIALOG_MENU_SUFFIX,
+            command: () => this.spinOffWithholding.set(action.idSecurityAction)
+          });
+        }
       }
       if (action.actionType === 'ISIN_CHANGE' && (!app || app.reversed)) {
         menuItems.push({

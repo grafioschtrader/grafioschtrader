@@ -12,9 +12,9 @@ import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.repository.SecurityActionJpaRepository;
 
 /**
- * Brings the quotes a history connector delivers for a spin-off parent into the basis GT stores: adjusted for the
- * real splits in {@code securitysplit}, unadjusted for every recorded spin-off. A source that divided the parent's
- * prices before an action date by the history factor of that spin-off gets them multiplied back:
+ * Brings the quotes a history connector delivers for a spin-off parent into the basis GT stores: adjusted for the real
+ * splits in {@code securitysplit}, unadjusted for every recorded spin-off. A source that divided the parent's prices
+ * before an action date by the history factor of that spin-off gets them multiplied back:
  *
  * <pre>
  * g(d) = product of historyFactor(a) over the spin-offs a with history basis ADJUSTED and actionDate(a) &gt; d
@@ -52,9 +52,9 @@ public class SpinOffProviderAdjustment {
   /**
    * Pure form of {@link #revert(Security, List, IFeedConnector)}.
    *
-   * @param spinOffs        the spin-offs of the parent
-   * @param quotes          the delivered quotes; changed in place
-   * @param ohlAsTraded     true when open, high and low are as traded and stay unchanged
+   * @param spinOffs    the spin-offs of the parent
+   * @param quotes      the delivered quotes; changed in place
+   * @param ohlAsTraded true when open, high and low are as traded and stay unchanged
    */
   static void revert(List<SecurityAction> spinOffs, List<Historyquote> quotes, boolean ohlAsTraded) {
     if (spinOffs.stream().allMatch(a -> a.getAppliedHistoryFactor() == 1.0)) {

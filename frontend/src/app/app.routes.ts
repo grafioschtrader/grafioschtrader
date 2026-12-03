@@ -745,23 +745,41 @@ export const APP_ROUTES: Routes = [
         canActivate: [authGuard]
       },
       {
-        path: BaseSettings.CONNECTOR_API_KEY_KEY,
+        path: BaseSettings.ADMIN_ONLY_KEY,
         loadComponent: () =>
-          import('./lib/connectorapikey/component/connector.api.key.table.component').then(
-            (m) => m.ConnectorApiKeyTableComponent
-          ),
-        canActivate: [adminGuard]
-      },
-      {
-        path: BaseSettings.USER_ADMIN_KEY,
-        loadComponent: () => import('./lib/user/component/user.table.component').then((m) => m.UserTableComponent),
-        canActivate: [adminGuard]
-      },
-      {
-        path: BaseSettings.ENTITY_LIMIT_KEY,
-        loadComponent: () =>
-          import('./lib/entitylimit/component/entity.limit.table.component').then((m) => m.EntityLimitTableComponent),
-        canActivate: [adminGuard]
+          import('./lib/adminonly/component/admin-only-tabmenu.component').then((m) => m.AdminOnlyTabMenuComponent),
+        canActivate: [adminGuard],
+        children: [
+          {
+            path: BaseSettings.USER_ADMIN_KEY,
+            loadComponent: () => import('./lib/user/component/user.table.component').then((m) => m.UserTableComponent),
+            canActivate: [adminGuard]
+          },
+          {
+            path: BaseSettings.ENTITY_LIMIT_KEY,
+            loadComponent: () =>
+              import('./lib/entitylimit/component/entity.limit.table.component').then(
+                (m) => m.EntityLimitTableComponent
+              ),
+            canActivate: [adminGuard]
+          },
+          {
+            path: BaseSettings.CONNECTOR_API_KEY_KEY,
+            loadComponent: () =>
+              import('./lib/connectorapikey/component/connector.api.key.table.component').then(
+                (m) => m.ConnectorApiKeyTableComponent
+              ),
+            canActivate: [adminGuard]
+          },
+          {
+            path: AppSettings.ALGO_SIMULATION_RUN_LOG_KEY,
+            loadComponent: () =>
+              import('./algo/component/algo-simulation-run-log-table.component').then(
+                (m) => m.AlgoSimulationRunLogTableComponent
+              ),
+            canActivate: [adminGuard]
+          }
+        ]
       }
     ]
   }

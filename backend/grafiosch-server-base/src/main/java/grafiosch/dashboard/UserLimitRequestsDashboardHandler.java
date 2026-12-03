@@ -50,7 +50,7 @@ public class UserLimitRequestsDashboardHandler extends AbstractDashboardListHand
     }).toList();
     return new Payload(List.of(
         new SummaryList("DASHBOARD_USER_LIMIT_REQUESTS", summaries.isEmpty() ? 0 : summaries.getFirst().getTotalCount(),
-            summaries.isEmpty() ? 0L : summaries.getFirst().getUserCount(), "/mainview/useradmin", rows)));
+            summaries.isEmpty() ? 0L : summaries.getFirst().getUserCount(), "/mainview/adminonly/useradmin", rows)));
   }
 
   /**

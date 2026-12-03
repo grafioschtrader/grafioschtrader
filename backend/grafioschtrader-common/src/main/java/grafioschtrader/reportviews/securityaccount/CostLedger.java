@@ -13,8 +13,8 @@ import grafioschtrader.types.CostBasisMethod;
  * the head (FIFO) or from the tail (LIFO).
  *
  * <p>
- * The ledger only keeps quantities and costs. It does not decide what an uncovered sale costs: it reports the units
- * no lot covered and leaves the substitute to the caller, because the callers disagree about it.
+ * The ledger only keeps quantities and costs. It does not decide what an uncovered sale costs: it reports the units no
+ * lot covered and leaves the substitute to the caller, because the callers disagree about it.
  * </p>
  */
 public final class CostLedger {
@@ -59,8 +59,8 @@ public final class CostLedger {
   /**
    * Consumes lots for a sale. A lot that is used up hands over its whole cost, a partly used lot the proportional
    * share, so no cost remainder is left behind. A lot whose remaining units round to zero counts as used up. When the
-   * units of the ledger round to zero, whatever is left goes to this sale as well and the ledger is emptied, so that
-   * a closed position cannot come back as the oldest lot of a later purchase.
+   * units of the ledger round to zero, whatever is left goes to this sale as well and the ledger is emptied, so that a
+   * closed position cannot come back as the oldest lot of a later purchase.
    *
    * @param unitsToReduce units of the sale on the split basis of the report date
    * @param method        {@link CostBasisMethod#FIFO} or {@link CostBasisMethod#LIFO}

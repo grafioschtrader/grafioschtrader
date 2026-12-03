@@ -355,7 +355,10 @@ public class AlgoTopReadinessService {
           }
         } catch (RuntimeException e) {
           issues.add(issue("algo.readiness.exposure.config", strategy.getIdAlgoAssetclassSecurity(), null, true, locale,
-              top.getName(), e.getMessage() == null ? "" : e.getMessage()));
+              top.getName(),
+              e instanceof grafioschtrader.evalex.AlertExpressionException ae
+                  ? messageSource.getMessage(ae.getKey(), ae.getArguments(), ae.getKey(), locale)
+                  : e.getMessage() == null ? "" : e.getMessage()));
         }
       }
     Set<Integer> seen = new HashSet<>();

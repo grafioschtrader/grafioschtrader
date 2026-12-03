@@ -7,9 +7,9 @@ import org.springframework.context.annotation.Configuration;
 import grafiosch.task.TaskQueueDefinition;
 
 /**
- * The queues of background tasks Grafioschtrader adds to the main queue of the library. Language model runs spend
- * their time waiting on the provider and take minutes, so they get a queue of their own with several workers instead
- * of holding up the price updates and the other tasks of the main queue.
+ * The queues of background tasks Grafioschtrader adds to the main queue of the library. Language model runs spend their
+ * time waiting on the provider and take minutes, so they get a queue of their own with several workers instead of
+ * holding up the price updates and the other tasks of the main queue.
  */
 @Configuration
 public class TaskQueueConfig {

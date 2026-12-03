@@ -38,9 +38,9 @@ import grafioschtrader.udffill.resolver.ResolveOutcome.Retryable;
  * index such as a covered call index counts as not active.
  *
  * The figures are read from the elements that carry a {@code data-testid} on the profile page, not from running text.
- * An ISIN justETF does not know is answered with a redirect to the search page; that and a page that does not carry
- * the ISIN count as unknown. Only the ISIN leaves the instance. A profile page is about 500 KB, so the parsed figures
- * of one ISIN are kept for a few minutes: a field for the TER and one for the fund size then cost one request. Requests
+ * An ISIN justETF does not know is answered with a redirect to the search page; that and a page that does not carry the
+ * ISIN count as unknown. Only the ISIN leaves the instance. A profile page is about 500 KB, so the parsed figures of
+ * one ISIN are kept for a few minutes: a field for the TER and one for the fund size then cost one request. Requests
  * are separated by at least one second.
  */
 @Component

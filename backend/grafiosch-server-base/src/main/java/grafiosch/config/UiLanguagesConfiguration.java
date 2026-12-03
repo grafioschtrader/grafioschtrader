@@ -15,13 +15,13 @@ import jakarta.annotation.PostConstruct;
 
 /**
  * Reads the user interface languages of the application from {@code g.languages} and publishes them through
- * {@link UiLanguages}. Without the property the set is {@code de,en}; an application that offers more languages sets
- * it in its own {@code application.properties} and ships the matching library and application bundles.
+ * {@link UiLanguages}. Without the property the set is {@code de,en}; an application that offers more languages sets it
+ * in its own {@code application.properties} and ships the matching library and application bundles.
  *
  * <p>
- * The default lives in the {@code @Value} fallback and deliberately not in {@code grafiosch-application.properties}:
- * an application imports that file with {@code spring.config.import}, and an imported file takes precedence over the
- * file importing it, so a value there could not be overridden by the application.
+ * The default lives in the {@code @Value} fallback and deliberately not in {@code grafiosch-application.properties}: an
+ * application imports that file with {@code spring.config.import}, and an imported file takes precedence over the file
+ * importing it, so a value there could not be overridden by the application.
  * </p>
  *
  * <p>

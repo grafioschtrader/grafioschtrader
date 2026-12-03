@@ -14,9 +14,9 @@ import grafiosch.entities.UserAccessToken;
 import grafiosch.types.AccessTokenScope;
 
 /**
- * The short-lived state of the authorization flow, held in the memory of this process: validated authorization
- * requests waiting for the user's consent, and issued authorization codes waiting for their exchange. Both are bounded
- * in number and time, and both are taken out on use, so neither can be used twice.
+ * The short-lived state of the authorization flow, held in the memory of this process: validated authorization requests
+ * waiting for the user's consent, and issued authorization codes waiting for their exchange. Both are bounded in number
+ * and time, and both are taken out on use, so neither can be used twice.
  *
  * <p>
  * A full request store refuses new requests rather than evicting existing ones, so a flood of anonymous validations

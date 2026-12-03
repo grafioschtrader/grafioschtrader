@@ -21,9 +21,9 @@ import grafioschtrader.types.TransactionType;
  * </p>
  *
  * <p>
- * A position the environment already held on its opening day is a lifecycle that the replay continues, not one it
- * never sees. It is entered with {@link #open} at its value on the opening day, so that selling or redeeming it closes
- * a round trip like any other and its result is what it earned during the run. Without that, every sale of an opening
+ * A position the environment already held on its opening day is a lifecycle that the replay continues, not one it never
+ * sees. It is entered with {@link #open} at its value on the opening day, so that selling or redeeming it closes a
+ * round trip like any other and its result is what it earned during the run. Without that, every sale of an opening
  * position would leave its lifecycle short by the opening units and no such round trip could ever close.
  * </p>
  *

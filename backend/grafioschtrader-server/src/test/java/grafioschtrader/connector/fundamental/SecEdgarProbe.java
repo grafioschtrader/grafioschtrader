@@ -18,8 +18,8 @@ import grafioschtrader.connector.fundamental.FundamentalProbeSupport.Status;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Probes the SEC EDGAR XBRL API ({@code data.sec.gov/api/xbrl/companyfacts}), which is free and needs no key but
- * covers only companies filing with the SEC: US issuers and foreign issuers with a US listing (20-F/40-F filers).
+ * Probes the SEC EDGAR XBRL API ({@code data.sec.gov/api/xbrl/companyfacts}), which is free and needs no key but covers
+ * only companies filing with the SEC: US issuers and foreign issuers with a US listing (20-F/40-F filers).
  *
  * <p>
  * The security is mapped to a CIK through {@code company_tickers_exchange.json}: by ticker on a US exchange, otherwise
@@ -38,17 +38,19 @@ final class SecEdgarProbe implements FundamentalSourceProbe {
   private static final String FACTS = "https://data.sec.gov/api/xbrl/companyfacts/CIK%010d.json";
 
   /** XBRL concepts per metric as {@code taxonomy/tag}; the first present one counts. */
-  private static final Map<Metric, List<String>> TAGS = new EnumMap<>(Map.of(
-      Metric.EPS, List.of("us-gaap/EarningsPerShareDiluted", "us-gaap/EarningsPerShareBasic",
-          "ifrs-full/DilutedEarningsPerShare", "ifrs-full/BasicEarningsPerShare"),
-      Metric.SHARES, List.of("dei/EntityCommonStockSharesOutstanding",
-          "us-gaap/WeightedAverageNumberOfDilutedSharesOutstanding", "ifrs-full/WeightedAverageShares"),
-      Metric.BOOK_VALUE, List.of("us-gaap/StockholdersEquity", "ifrs-full/EquityAttributableToOwnersOfParent",
-          "ifrs-full/Equity"),
-      Metric.REVENUE, List.of("us-gaap/Revenues", "us-gaap/RevenueFromContractWithCustomerExcludingAssessedTax",
+  private static final Map<Metric, List<String>> TAGS = new EnumMap<>(Map.of(Metric.EPS,
+      List.of("us-gaap/EarningsPerShareDiluted", "us-gaap/EarningsPerShareBasic", "ifrs-full/DilutedEarningsPerShare",
+          "ifrs-full/BasicEarningsPerShare"),
+      Metric.SHARES,
+      List.of("dei/EntityCommonStockSharesOutstanding", "us-gaap/WeightedAverageNumberOfDilutedSharesOutstanding",
+          "ifrs-full/WeightedAverageShares"),
+      Metric.BOOK_VALUE,
+      List.of("us-gaap/StockholdersEquity", "ifrs-full/EquityAttributableToOwnersOfParent", "ifrs-full/Equity"),
+      Metric.REVENUE,
+      List.of("us-gaap/Revenues", "us-gaap/RevenueFromContractWithCustomerExcludingAssessedTax",
           "us-gaap/SalesRevenueNet", "ifrs-full/Revenue"),
-      Metric.NET_INCOME, List.of("us-gaap/NetIncomeLoss", "ifrs-full/ProfitLossAttributableToOwnersOfParent",
-          "ifrs-full/ProfitLoss")));
+      Metric.NET_INCOME,
+      List.of("us-gaap/NetIncomeLoss", "ifrs-full/ProfitLossAttributableToOwnersOfParent", "ifrs-full/ProfitLoss")));
 
   private static final List<String> DEBT_TAGS = List.of("us-gaap/LongTermDebt", "us-gaap/LongTermDebtNoncurrent",
       "ifrs-full/Borrowings", "ifrs-full/NoncurrentPortionOfNoncurrentBorrowings");

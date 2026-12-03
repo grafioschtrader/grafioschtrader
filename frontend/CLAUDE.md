@@ -1749,6 +1749,14 @@ renders the server-computed results of `/api/dashboard` and never saves a layout
   `LocaleFormat` (`lib/helper/locale.format.ts`) — the same code `AppHelper` and `GlobalparameterService` delegate to,
   so desktop and phone format identically. Chart traces of a widget belong in a pure function under
   `src/app/dashboard/model/` (see `performance.total.chart.plot.ts`) that both renderers call.
+- **Eagerly loaded files import Ionic through its per-component entry points**, never the `@ionic/angular` barrel:
+  `@ionic/angular/ion-app`, `/ion-router-outlet`, `/toast-controller`, `/provide` and so on (the `exports` map of
+  `node_modules/@ionic/angular/package.json` lists them). That covers `main.ts`, `mobile.app.component.ts`,
+  `mobile.app.config.ts`, the routes and every service or helper they reach statically. esbuild assigns a module to
+  the chunk of every entry that can reach it, and the barrel reaches every Ionic directive, so one barrel import in
+  the start path moves each Ionic component used on any lazy page into `main.js` — 1.01 MB instead of 668 kB, over the
+  1 MB `initial` budget of `gt-mobile`. Lazy pages may keep importing from `@ionic/angular`. If the budget warning
+  returns, trace the static import chain from `src/gt-mobile/main.ts` in the `--stats-json` output before raising it.
 - **Build location.** The app builds into `dist/browser/m` with base href `/grafioschtrader/m/`, inside the desktop
   output. Caddy has a separate mobile route so a directory request serves the mobile entry point instead of the
   desktop SPA fallback. nginx and Apache must also serve that entry point for `/grafioschtrader/m/`. `npm run buildprod`

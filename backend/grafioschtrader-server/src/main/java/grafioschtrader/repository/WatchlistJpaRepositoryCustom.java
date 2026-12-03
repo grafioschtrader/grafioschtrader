@@ -149,8 +149,8 @@ public interface WatchlistJpaRepositoryCustom extends BaseRepositoryCustom<Watch
 
   /**
    * Copies a specific security or currency pair from a source watchlist to a target watchlist, the instrument stays in
-   * the source watchlist. The preconditions are those of {@link #moveSecuritycurrency(Integer, Integer, Integer)};
-   * in addition the target watchlist and the tenant's watchlists as a whole must have room for one more instrument.
+   * the source watchlist. The preconditions are those of {@link #moveSecuritycurrency(Integer, Integer, Integer)}; in
+   * addition the target watchlist and the tenant's watchlists as a whole must have room for one more instrument.
    *
    * @param idWatchlistSource  The ID of the source watchlist that contains the instrument.
    * @param idWatchlistTarget  The ID of the target watchlist to which the instrument will be added.

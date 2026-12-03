@@ -53,6 +53,7 @@ import grafioschtrader.repository.AlgoExecutionStateJpaRepository;
 import grafioschtrader.repository.AlgoReplayRepository;
 import grafioschtrader.repository.AlgoSecurityJpaRepository;
 import grafioschtrader.repository.AlgoSimulationResultJpaRepository;
+import grafioschtrader.repository.AlgoStrategyJpaRepository;
 import grafioschtrader.repository.AlgoTopJpaRepository;
 import grafioschtrader.repository.AlgoTradingRepository;
 import grafioschtrader.repository.HoldCashaccountBalanceJpaRepository;
@@ -63,8 +64,10 @@ import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.repository.SimulationLedgerCache;
 import grafioschtrader.repository.SimulationSourceRepository;
 import grafioschtrader.repository.StandingOrderJpaRepository;
+import grafioschtrader.repository.TransactionJpaRepository;
 import grafioschtrader.service.AlgoMeanReversionDecisionService.Decision;
 import grafioschtrader.service.AlgoMeanReversionScopeEvaluator.Proposal;
+import grafioschtrader.service.AlgoReplayTiming.Step;
 import grafioschtrader.types.AlgoEventType;
 import grafioschtrader.types.AlgoRebalancingTrigger;
 import grafioschtrader.types.AlgoRecommendationAction;
@@ -218,6 +221,8 @@ public class AlgoHistoricalReplayService {
   @Autowired
   private AlgoSecurityJpaRepository algoMembers;
   @Autowired
+  private AlgoStrategyJpaRepository algoStrategies;
+  @Autowired
   private AlgoTradingRepository data;
   @Autowired
   private AlgoMeanReversionScopeEvaluator evaluator;
@@ -277,6 +282,10 @@ public class AlgoHistoricalReplayService {
   @Autowired
   private TransactionTemplate transactionTemplate;
   @Autowired
+  private TransactionJpaRepository transactionJpaRepository;
+  @Autowired
+  private AlgoSimulationRunLogService runLog;
+  @Autowired
   @Qualifier(AlgoReplayConfig.EXECUTOR)
   private TaskExecutor executor;
 
@@ -306,20 +315,28 @@ public class AlgoHistoricalReplayService {
     if (!registry.reserve(idSimTenant)) {
       throw invalid("gt.simulation.run.already.running");
     }
+    var measurement = new AlgoReplayRunMeasurement();
     AlgoSimulationResult run;
+    long prepareStart = System.nanoTime();
     try {
-      run = transactionTemplate.execute(_ -> prepare(idSimTenant, request, user));
+      run = transactionTemplate.execute(_ -> prepare(idSimTenant, request, user, measurement));
     } catch (RuntimeException e) {
+      measurement.prepareNanos = System.nanoTime() - prepareStart;
       registry.release(idSimTenant);
+      // Only a refusal by the day limit is demand the run log has to show; any other refusal is an invalid request.
+      if (measurement.rejectedByLimit)
+        runLog.record(measurement, AlgoSimulationRunLogService.OUTCOME_REJECTED_LIMIT);
       throw e;
     }
+    measurement.prepareNanos = System.nanoTime() - prepareStart;
     try {
-      executor.execute(() -> execute(idSimTenant, run.getIdSimulationResult(), user));
+      executor.execute(() -> execute(idSimTenant, run.getIdSimulationResult(), user, measurement));
     } catch (RuntimeException e) {
       // The row has to leave RUNNING before the reservation drops: a reader in between would see a running replay
       // with no worker and reconcile it, competing with the failure that is being recorded here.
       transactionTemplate.executeWithoutResult(_ -> fail(run.getIdSimulationResult(), "gt.simulation.run.busy"));
       registry.release(idSimTenant);
+      runLog.record(measurement, AlgoSimulationRunLogService.OUTCOME_REJECTED_BUSY);
       throw invalid("gt.simulation.run.busy");
     }
     return run;
@@ -454,6 +471,15 @@ public class AlgoHistoricalReplayService {
   }
 
   AlgoSimulationResult prepare(Integer idSimTenant, grafioschtrader.algo.SimulationRunRequestDTO request, User user) {
+    return prepare(idSimTenant, request, user, new AlgoReplayRunMeasurement());
+  }
+
+  /**
+   * Validates the request, records the run and fills the start profile of the run log. A refusal by the day limit
+   * leaves the horizon and the strategy types in the profile and marks it, so that the caller can log the refusal.
+   */
+  AlgoSimulationResult prepare(Integer idSimTenant, grafioschtrader.algo.SimulationRunRequestDTO request, User user,
+      AlgoReplayRunMeasurement measurement) {
     LocalDate endDate = request.getEndDate();
     Tenant tenant = requireOwnedSimulation(idSimTenant, user);
     // Home before environment, the order every lifecycle operation uses, so that creating, replaying and deleting an
@@ -477,8 +503,13 @@ public class AlgoHistoricalReplayService {
     // The strategy is shared with the main tenant and may have been edited since the environment was created.
     readinessService.requireReadyForReplay(algoTop, localeOf(user));
     List<LocalDate> runDates = calendar.runDates(openingDate, endDate);
+    measurement.openingDate = openingDate;
+    measurement.endDate = endDate;
+    measurement.tradingDaysPlanned = runDates.size();
+    measurement.strategyImpls = strategyImpls(algoTop);
     int maxRunTradingDays = globalparametersService.getSimulationMaxRunTradingDays();
     if (runDates.size() > maxRunTradingDays) {
+      measurement.rejectedByLimit = true;
       throw new DataViolationException("end.date", "gt.simulation.run.too.long", new Object[] { maxRunTradingDays });
     }
     List<StandingOrderSecurity> securityOrders = standingOrders.findByIdTenant(idSimTenant).stream()
@@ -531,6 +562,7 @@ public class AlgoHistoricalReplayService {
         + (withFees.custodyOpening().isEmpty() ? " REPLAY_CUSTODY_UNMODELLED" : " REPLAY_CUSTODY_MODELLED"));
     if (!withFees.borrowingRatesOrEmpty().isEmpty())
       run.setConventions(run.getConventions() + " " + AlgoReplayOverdraftInterest.CONVENTION);
+    captureProfile(measurement, run, tenant, algoTop, securities.values(), withFees);
     run.setTaxIncomeSummaryJson(null);
     run.setPaidDividends(null);
     run.setFxMarkupPaid(null);
@@ -613,6 +645,52 @@ public class AlgoHistoricalReplayService {
   }
 
   /**
+   * The part of the start profile that the prepared inputs answer: the size of the environment and what it is
+   * configured to do. Everything here is known before the worker starts, so a later admission check can use it.
+   */
+  private void captureProfile(AlgoReplayRunMeasurement measurement, AlgoSimulationResult run, Tenant tenant,
+      AlgoTop algoTop, Collection<Security> securities, AlgoReplayInputs.Snapshot inputs) {
+    Set<String> currencies = new HashSet<>();
+    securities.forEach(security -> currencies.add(security.getCurrency()));
+    currencies.add(tenant.getCurrency());
+    List<String> conventions = List.of(run.getConventions().split(" "));
+    measurement.instruments = inputs.instruments().size();
+    measurement.currencies = currencies.size();
+    measurement.securityAccounts = source.securityaccounts(run.getIdTenant()).size();
+    measurement.cashAccounts = source.cashaccounts(run.getIdTenant()).size();
+    measurement.algoClasses = algoBuckets.findByIdTenantAndIdAlgoAssetclassParent(algoTop.getIdTenant(), algoTop.getId())
+        .size();
+    measurement.rebalancingPerYear = rebalancing.checkpointsPerYear(algoTop);
+    measurement.cashStandingOrders = inputs.cashStandingOrders() == null ? 0 : inputs.cashStandingOrders().size();
+    measurement.securityStandingOrders = inputs.securityStandingOrders() == null ? 0
+        : inputs.securityStandingOrders().size();
+    measurement.applyTaxModels = run.isApplyTaxModels();
+    measurement.generateBondCoupons = run.isGenerateBondCoupons();
+    measurement.custodyModelled = conventions.contains("REPLAY_CUSTODY_MODELLED");
+    measurement.feeModelActive = conventions.contains(FEE_MODEL_TRANSACTION_COST);
+  }
+
+  /**
+   * The strategy implementation types configured anywhere in a hierarchy - on the AlgoTop, its asset classes and their
+   * securities - as the run log stores them.
+   *
+   * @return the distinct type values ascending and comma separated, or null when the hierarchy has no strategy
+   */
+  private String strategyImpls(AlgoTop algoTop) {
+    Integer owner = algoTop.getIdTenant();
+    List<Integer> nodes = new ArrayList<>();
+    nodes.add(algoTop.getId());
+    algoBuckets.findByIdTenantAndIdAlgoAssetclassParent(owner, algoTop.getId()).forEach(bucket -> {
+      nodes.add(bucket.getId());
+      algoMembers.findByIdAlgoSecurityParentAndIdTenant(bucket.getId(), owner).forEach(m -> nodes.add(m.getId()));
+    });
+    TreeSet<Integer> impls = new TreeSet<>();
+    nodes.forEach(node -> algoStrategies.findByIdAlgoAssetclassSecurityAndIdTenant(node, owner)
+        .forEach(strategy -> impls.add(strategy.getAlgoStrategyImplementations().getValue().intValue())));
+    return impls.isEmpty() ? null : impls.stream().map(String::valueOf).collect(Collectors.joining(","));
+  }
+
+  /**
    * Freezes the hierarchy in the shape the hierarchy view serves, serialized by the same mapper as a REST response, so
    * the run's settings tab can build the identical tree from it. The strategies stay editable while the result exists,
    * so without this copy a later edit would silently redefine what a recorded run was calculated from. It carries
@@ -641,17 +719,39 @@ public class AlgoHistoricalReplayService {
    *                    and the simulation fill adapter both read it
    */
   void execute(Integer idSimTenant, Integer idRun, User user) {
+    execute(idSimTenant, idRun, user, null);
+  }
+
+  /**
+   * Executes one replay and writes its row of the simulation run log once its final status is committed.
+   *
+   * @param measurement what the request collected so far, or null for a run prepared without one, in which case the
+   *                    profile starts from the recorded run
+   */
+  void execute(Integer idSimTenant, Integer idRun, User user, AlgoReplayRunMeasurement measurement) {
+    AlgoReplayRunMeasurement m = measurement == null ? measurementOf(idRun) : measurement;
+    m.workerStartNanos = System.nanoTime();
+    m.timing.begin(Step.INIT);
     SecurityContextHolder.getContext().setAuthentication(new UserAuthentication(user));
-    registry.beginWorker(idSimTenant);
-    // Every replay day reads the environment's ledger several times; the cache serves them from memory and fetches only
-    // the fills booked since the previous read.
-    try (SimulationLedgerCache.Scope _ = SimulationLedgerCache.open(idSimTenant)) {
-      replay(idRun);
-    } catch (Exception e) {
-      log.error("Historical replay {} failed", idRun, e);
-      transactionTemplate.executeWithoutResult(_ -> fail(idRun, message(e)));
+    registry.beginWorker(idSimTenant, m);
+    try {
+      String outcome;
+      // Every replay day reads the environment's ledger several times; the cache serves them from memory and fetches
+      // only the fills booked since the previous read.
+      try (SimulationLedgerCache.Scope _ = SimulationLedgerCache.open(idSimTenant)) {
+        outcome = replay(idRun, m) == AlgoSimulationRunStatus.COMPLETED ? AlgoSimulationRunLogService.OUTCOME_COMPLETED
+            : AlgoSimulationRunLogService.OUTCOME_CANCELLED;
+      } catch (Exception e) {
+        m.timing.markFailed();
+        log.error("Historical replay {} failed", idRun, e);
+        transactionTemplate.executeWithoutResult(_ -> fail(idRun, message(e)));
+        outcome = AlgoSimulationRunLogService.OUTCOME_RUN_FAILED;
+      }
+      m.stopWorker();
+      countBookedTransactions(m, idSimTenant);
+      runLog.record(m, outcome);
     } finally {
-      registry.endWorker();
+      registry.endWorker(m);
       SecurityContextHolder.clearContext();
       // Last, and only now: the final state of the run is committed by replay() or by the failure above, so the
       // environment becomes available again exactly when no worker can write to it any more.
@@ -659,19 +759,57 @@ public class AlgoHistoricalReplayService {
     }
   }
 
-  private void replay(Integer idRun) {
+  /** The profile a run prepared without a measurement still has: its horizon and its options, from the run row. */
+  private AlgoReplayRunMeasurement measurementOf(Integer idRun) {
+    AlgoReplayRunMeasurement m = new AlgoReplayRunMeasurement();
+    results.findById(idRun).ifPresent(run -> {
+      m.openingDate = run.getOpeningDate();
+      m.endDate = run.getEndDate();
+      m.tradingDaysPlanned = run.getTradingDaysTotal();
+      m.applyTaxModels = run.isApplyTaxModels();
+      m.generateBondCoupons = run.isGenerateBondCoupons();
+    });
+    return m;
+  }
+
+  /**
+   * Transactions the run added to the ledger of the environment: the count now minus the opening ledger. A funding
+   * transfer counts twice, as it books two transactions. A failure only leaves the figure out of the run log.
+   */
+  private void countBookedTransactions(AlgoReplayRunMeasurement m, Integer idSimTenant) {
+    if (!m.stateOpened || m.openingTransactions == null) {
+      return;
+    }
+    try {
+      m.transactionsBooked = transactionJpaRepository.countByIdTenant(idSimTenant) - m.openingTransactions;
+    } catch (RuntimeException e) {
+      log.warn("Cannot count the transactions of replay environment {}", idSimTenant, e);
+    }
+  }
+
+  /**
+   * @return {@link AlgoSimulationRunStatus#COMPLETED} or {@link AlgoSimulationRunStatus#CANCELLED}; a failure is thrown
+   */
+  private AlgoSimulationRunStatus replay(Integer idRun, AlgoReplayRunMeasurement measurement) {
     AlgoSimulationResult run = results.findById(idRun).orElseThrow();
     Integer idTenant = run.getIdTenant();
     Tenant tenant = transactionTemplate.execute(_ -> restoreOpeningState(idTenant));
+    measurement.openingTransactions = transactionJpaRepository.countByIdTenant(idTenant);
     AlgoTop algoTop = algoTops.findById(run.getIdAlgoTop()).orElseThrow();
     List<LocalDate> runDates = calendar.runDates(run.getOpeningDate(), run.getEndDate());
     AlgoReplayMarketData market = new AlgoReplayMarketData(data, run.getOpeningDate(), run.getEndDate());
     // The opening valuation answers which of the two openings this is, so it is taken before the state exists.
     AlgoHistoricalValuationService.Snapshot opening = valuation.value(idTenant, run.getOpeningDate(), market);
+    measurement.openingWithPositions = !opening.positions().isEmpty();
     AlgoReplayState state = openState(run, tenant, algoTop, market, opening.positions().isEmpty());
-    state.meanReversionConfigured = Boolean.TRUE.equals(transactionTemplate
-        .execute(_ -> evaluator.hasActiveMeanReversion(tenant.getIdParentTenant(), algoTop.getId(), market)));
+    state.measurement = measurement;
+    measurement.stateOpened = true;
+    Integer meanReversionScopes = transactionTemplate
+        .execute(_ -> evaluator.countActiveMeanReversion(tenant.getIdParentTenant(), algoTop.getId(), market));
+    measurement.meanReversionScopes = meanReversionScopes == null ? 0 : meanReversionScopes;
+    state.meanReversionConfigured = measurement.meanReversionScopes > 0;
     exposureSignals.initialize(state);
+    exposureSignals.profile(state, measurement);
     state.custody = custodyService.open(state, source.securityaccounts(idTenant), source.cashaccounts(idTenant));
     state.costs.setCustody(state.custody);
     market.setCustodyLiabilities(state.custody::liabilities);
@@ -709,25 +847,33 @@ public class AlgoHistoricalReplayService {
       state.decisionEquity.put(run.getOpeningDate(), opening);
       var schedules = new TimelineSchedules(cashOrderSchedule, securityOrderSchedule, liquidations, liquidationComplete,
           evaluationDates);
+      AlgoReplayTiming timing = measurement.timing;
+      timing.end();
       for (LocalDate date : timeline) {
         if (registry.isCancelled(idTenant)) {
           finish(state, AlgoSimulationRunStatus.CANCELLED, "gt.simulation.run.cancelled");
-          return;
+          return AlgoSimulationRunStatus.CANCELLED;
         }
+        measurement.timelineDates++;
         processTimelineDate(state, date, schedules);
         // The end date is closed only after its terminal events below, which still book on it.
         if (!date.equals(run.getEndDate())) {
-          state.overdraftInterest.close(date);
+          timing.measure(Step.INCOME, () -> state.overdraftInterest.close(date));
         }
       }
-      processDividends(state, run.getEndDate());
-      LocalDate lastRunDate = runDates.isEmpty() ? null : runDates.getLast();
-      if (lastRunDate == null || run.getEndDate().isAfter(lastRunDate)) {
-        processTerminalEvents(state, run.getEndDate());
-      }
-      state.overdraftInterest.close(run.getEndDate());
+      timing.measure(Step.INCOME, () -> {
+        processDividends(state, run.getEndDate());
+        LocalDate lastRunDate = runDates.isEmpty() ? null : runDates.getLast();
+        if (lastRunDate == null || run.getEndDate().isAfter(lastRunDate)) {
+          processTerminalEvents(state, run.getEndDate());
+        }
+        state.overdraftInterest.close(run.getEndDate());
+      });
       finish(state, AlgoSimulationRunStatus.COMPLETED, null);
+      return AlgoSimulationRunStatus.COMPLETED;
     } catch (RuntimeException failure) {
+      measurement.tradingDaysDone = state.done;
+      measurement.securitiesEnd = state.securities.size();
       LocalDate lastDate = state.lastValuationDate();
       try {
         transactionTemplate.executeWithoutResult(_ -> progress(state, lastDate));
@@ -755,26 +901,33 @@ public class AlgoHistoricalReplayService {
    * @param schedules what the run has scheduled for its days
    */
   private void processTimelineDate(AlgoReplayState state, LocalDate date, TimelineSchedules schedules) {
-    replayStandingOrders.execute(state, date, schedules.cashOrders().getOrDefault(date, List.of()));
-    replayStandingOrders.executeSecurities(state, date, schedules.securityOrders().getOrDefault(date, List.of()));
-    state.custody.process(date, true);
+    AlgoReplayTiming timing = state.measurement.timing;
+    timing.measure(Step.INCOME, () -> {
+      replayStandingOrders.execute(state, date, schedules.cashOrders().getOrDefault(date, List.of()));
+      replayStandingOrders.executeSecurities(state, date, schedules.securityOrders().getOrDefault(date, List.of()));
+      state.custody.process(date, true);
+    });
     LocalDate liquidationComplete = schedules.liquidationComplete();
     boolean evaluated = schedules.evaluationDates().contains(date);
     if (liquidationComplete != null && !date.isAfter(liquidationComplete)) {
-      processDividends(state, date);
-      if (evaluated) {
-        processTerminalEvents(state, date);
-      }
-      state.observeEquity(date, () -> valuation.value(state.idTenant(), date, state.market));
+      timing.measure(Step.INCOME, () -> {
+        processDividends(state, date);
+        if (evaluated) {
+          processTerminalEvents(state, date);
+        }
+      });
+      state.observeEquity(date,
+          () -> timing.measure(Step.VALUATION, () -> valuation.value(state.idTenant(), date, state.market)));
       liquidation.execute(state, date, schedules.liquidations().getOrDefault(date, List.of()));
       if (date.equals(liquidationComplete)) {
-        var afterLiquidation = valuation.value(state.idTenant(), date, state.market);
+        var afterLiquidation = timing.measure(Step.VALUATION,
+            () -> valuation.value(state.idTenant(), date, state.market));
         afterLiquidation.requireAvailable();
         state.decisionEquity.put(date, afterLiquidation);
         state.initialPurchaseRequired = afterLiquidation.positions().isEmpty();
       }
       if (date.isBefore(liquidationComplete)) {
-        state.custody.process(date, false);
+        timing.measure(Step.INCOME, () -> state.custody.process(date, false));
         if (evaluated) {
           state.done++;
           reportProgress(state, date);
@@ -785,13 +938,15 @@ public class AlgoHistoricalReplayService {
     if (!evaluated) {
       // Income moves its own booking to a trading day, a redemption or terminal close does not and would be refused
       // as transaction.time.notrading. The terminal schedule keeps such an expiry pending for the next trading day.
-      processDividends(state, date);
-      state.custody.process(date, false);
+      timing.measure(Step.INCOME, () -> {
+        processDividends(state, date);
+        state.custody.process(date, false);
+      });
       // Keep the existing trading-day sampling convention of the performance metrics.
       return;
     }
     replayDay(state, date);
-    state.custody.process(date, false);
+    timing.measure(Step.INCOME, () -> state.custody.process(date, false));
     state.done++;
     reportProgress(state, date);
   }
@@ -846,16 +1001,22 @@ public class AlgoHistoricalReplayService {
    * </p>
    */
   private void replayDay(AlgoReplayState state, LocalDate date) {
-    processDividends(state, date);
-    processTerminalEvents(state, date);
-    state.observeEquity(date, () -> valuation.value(state.idTenant(), date, state.market));
-    exposureSignals.applyExposureSignals(state, date);
-    if (state.initialPurchaseRequired && !state.initialPurchaseSettled) {
-      purchaseInitial(state, date);
-    } else {
-      rebalance(state, date);
-    }
-    applyProposals(state, date);
+    AlgoReplayTiming timing = state.measurement.timing;
+    timing.measure(Step.INCOME, () -> {
+      processDividends(state, date);
+      processTerminalEvents(state, date);
+    });
+    state.observeEquity(date,
+        () -> timing.measure(Step.VALUATION, () -> valuation.value(state.idTenant(), date, state.market)));
+    timing.measure(Step.EXPOSURE, () -> exposureSignals.applyExposureSignals(state, date));
+    timing.measure(Step.REBALANCING, () -> {
+      if (state.initialPurchaseRequired && !state.initialPurchaseSettled) {
+        purchaseInitial(state, date);
+      } else {
+        rebalance(state, date);
+      }
+    });
+    timing.measure(Step.MEAN_REVERSION, () -> applyProposals(state, date));
   }
 
   /**
@@ -905,6 +1066,7 @@ public class AlgoHistoricalReplayService {
     RebalancingPlan plan;
     try {
       // The purchase is not a checkpoint, so the plan is asked to treat this very day as the last redeployment.
+      state.measurement.checkpoints++;
       plan = rebalancing.initialPlan(state.idTenant(), state.algoTop, date, state.locale, state.market,
           state.initialPurchaseAttempts > 0, AlgoExposureSignalService.initialScales(state));
     } catch (DataViolationException e) {
@@ -962,6 +1124,7 @@ public class AlgoHistoricalReplayService {
         }
         return;
       }
+      state.measurement.checkpoints++;
       plan = rebalancing.plan(state.idTenant(), state.algoTop, date, state.locale, state.lastRebalancedOn, state.market,
           state.exposureScales);
     } catch (DataViolationException e) {
@@ -1008,6 +1171,7 @@ public class AlgoHistoricalReplayService {
   private void completeCheckpoint(AlgoReplayState state, LocalDate date) {
     RebalancingPlan plan;
     try {
+      state.measurement.checkpoints++;
       plan = rebalancing.followUpPlan(state.idTenant(), state.algoTop, date, state.locale, state.lastRebalancedOn,
           state.market, Set.copyOf(state.rebalanceFollowUpClasses), state.exposureScales);
     } catch (DataViolationException e) {
@@ -1334,6 +1498,9 @@ public class AlgoHistoricalReplayService {
   }
 
   private void finish(AlgoReplayState state, AlgoSimulationRunStatus status, String failure) {
+    state.measurement.timing.begin(Step.FINISH);
+    state.measurement.tradingDaysDone = state.done;
+    state.measurement.securitiesEnd = state.securities.size();
     if (status == AlgoSimulationRunStatus.COMPLETED)
       exposureSignals.finish(state);
     var terminal = status == AlgoSimulationRunStatus.COMPLETED ? finishValuations(state) : null;
@@ -1374,6 +1541,7 @@ public class AlgoHistoricalReplayService {
               status == AlgoSimulationRunStatus.COMPLETED ? state.run.getEndDate() : state.lastValuationDate()))));
       results.save(run);
     });
+    state.measurement.timing.end();
     state.writeMarker(AlgoEventType.RUN_END,
         status == AlgoSimulationRunStatus.COMPLETED ? state.run.getEndDate() : state.lastValuationDate(),
         status.name());

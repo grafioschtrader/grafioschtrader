@@ -17,8 +17,8 @@ import grafioschtrader.entities.Transaction;
 import grafioschtrader.types.TransactionType;
 
 /**
- * Finds the securities accounts in which a tenant has already carried out an ISIN change before applying it: a sale
- * of the whole position of the old security and a purchase of the new one close to the action date. Such a pair was
+ * Finds the securities accounts in which a tenant has already carried out an ISIN change before applying it: a sale of
+ * the whole position of the old security and a purchase of the new one close to the action date. Such a pair was
  * entered by the user, or it was created by the system in an application whose records were lost. Applying the ISIN
  * change must then not book a second pair.
  *
@@ -71,22 +71,24 @@ public final class IsinChangePairDetector {
     Set<Transaction> usedBuys = new HashSet<>();
     List<PerformedPair> pairs = new ArrayList<>();
     for (Map.Entry<Integer, List<Transaction>> entry : oldByAccount.entrySet()) {
-      findClosingSale(entry.getValue(), action.getActionDate()).ifPresent(sell -> findPurchase(entry.getKey(), sell,
-          ratio, action.getActionDate(), newTransactions, usedBuys).ifPresent(buy -> {
-            usedBuys.add(buy);
-            pairs.add(new PerformedPair(sell, buy, isOrphanedSystemTransaction(sell) && isOrphanedSystemTransaction(buy)));
-          }));
+      findClosingSale(entry.getValue(), action.getActionDate()).ifPresent(
+          sell -> findPurchase(entry.getKey(), sell, ratio, action.getActionDate(), newTransactions, usedBuys)
+              .ifPresent(buy -> {
+                usedBuys.add(buy);
+                pairs.add(new PerformedPair(sell, buy,
+                    isOrphanedSystemTransaction(sell) && isOrphanedSystemTransaction(buy)));
+              }));
     }
     return pairs;
   }
 
   /**
-   * The sale within the window after which the position of the old security in the securities account is zero; the
-   * last such sale when there are several.
+   * The sale within the window after which the position of the old security in the securities account is zero; the last
+   * such sale when there are several.
    */
   private static Optional<Transaction> findClosingSale(List<Transaction> accountTransactions, LocalDate actionDate) {
-    List<Transaction> sorted = accountTransactions.stream().sorted(Comparator.comparing(Transaction::getTransactionTime))
-        .toList();
+    List<Transaction> sorted = accountTransactions.stream()
+        .sorted(Comparator.comparing(Transaction::getTransactionTime)).toList();
     double position = 0;
     Transaction closingSale = null;
     for (Transaction transaction : sorted) {
@@ -109,11 +111,9 @@ public final class IsinChangePairDetector {
   private static Optional<Transaction> findPurchase(Integer idSecurityaccount, Transaction sell, double ratio,
       LocalDate actionDate, List<Transaction> newTransactions, Set<Transaction> usedBuys) {
     double expectedUnits = sell.getUnits() * ratio;
-    return newTransactions.stream()
-        .filter(t -> t.getTransactionType() == TransactionType.ACCUMULATE
-            && Objects.equals(t.getIdSecurityaccount(), idSecurityaccount) && !usedBuys.contains(t)
-            && withinWindow(t.getTransactionDate(), actionDate)
-            && Math.abs(t.getUnits() - expectedUnits) < UNITS_TOLERANCE)
+    return newTransactions.stream().filter(t -> t.getTransactionType() == TransactionType.ACCUMULATE
+        && Objects.equals(t.getIdSecurityaccount(), idSecurityaccount) && !usedBuys.contains(t)
+        && withinWindow(t.getTransactionDate(), actionDate) && Math.abs(t.getUnits() - expectedUnits) < UNITS_TOLERANCE)
         .min(Comparator.comparing((Transaction t) -> !isOrphanedSystemTransaction(t)).thenComparingLong(
             t -> Math.abs(ChronoUnit.DAYS.between(sell.getTransactionDate(), t.getTransactionDate()))));
   }

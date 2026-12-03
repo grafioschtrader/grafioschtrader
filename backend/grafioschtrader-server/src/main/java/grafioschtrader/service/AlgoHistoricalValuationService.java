@@ -287,28 +287,17 @@ public class AlgoHistoricalValuationService {
         }
       }
     }
-    Set<String> required = accounts.stream().map(Cashaccount::getCurrency)
-        .collect(Collectors.toCollection(TreeSet::new));
-    positions.forEach(p -> required.add(p.security().getCurrency()));
-    required.addAll(additionalCurrencies);
     Map<String, Double> receivables = market.receivables(date);
-    required.addAll(receivables.keySet());
-    Map<String, Double> fx = new HashMap<>();
-    for (String currency : required) {
-      if (currency.equals(tenant.getCurrency())) {
-        fx.put(currency, 1.0);
-        continue;
-      }
-      Exchange exchange = references.exchanges.computeIfAbsent(currency, references::exchange);
-      Currencypair pair = exchange.pair();
-      if (pair == null) {
-        errors.add(currency + "/" + tenant.getCurrency());
-        continue;
-      }
-      Double rate = closingPrice(pair.getId(), date, currency + "/" + tenant.getCurrency(), errors, market);
-      if (rate != null)
-        fx.put(currency, exchange.inverse() ? 1.0 / rate : rate);
-    }
+    Set<String> valued = new TreeSet<>();
+    accounts.stream().filter(a -> Math.abs(cash.getOrDefault(a.getId(), 0.0)) > 1e-9)
+        .forEach(a -> valued.add(a.getCurrency()));
+    positions.forEach(p -> valued.add(p.security().getCurrency()));
+    valued.addAll(additionalCurrencies);
+    valued.addAll(receivables.keySet());
+    Set<String> currencies = accounts.stream().map(Cashaccount::getCurrency)
+        .collect(Collectors.toCollection(TreeSet::new));
+    currencies.addAll(valued);
+    Map<String, Double> fx = rates(date, market, references, currencies, valued, errors);
     double equity = 0, gross = 0;
     for (var entry : receivables.entrySet())
       if (fx.containsKey(entry.getKey()))
@@ -322,6 +311,43 @@ public class AlgoHistoricalValuationService {
         gross += p.grossExposure() * fx.get(p.security().getCurrency());
       }
     return new Snapshot(tenant.getCurrency(), positions, cash, fx, equity, gross, errors);
+  }
+
+  /**
+   * Reads the exchange rates into the tenant currency. Only a currency in which something is held on that day can make
+   * the valuation wrong, so only its missing rate is reported. A cash account that is still empty - typically one
+   * opened years after the date - carries no value; its rate is read when available, because a later booking into that
+   * account needs it, but its absence is no error.
+   *
+   * @param date       the closing date
+   * @param market     the price source
+   * @param references request-local reference data, including the cached currency pairs
+   * @param currencies every currency whose rate is wanted
+   * @param valued     the subset in which a balance, position or receivable exists
+   * @param errors     receives the labels of the missing rates of valued currencies
+   * @return the rates found, keyed by currency, the tenant currency mapped to 1
+   */
+  private Map<String, Double> rates(LocalDate date, ClosingPrices market, References references, Set<String> currencies,
+      Set<String> valued, List<String> errors) {
+    String tenantCurrency = references.tenant.getCurrency();
+    Map<String, Double> fx = new HashMap<>();
+    for (String currency : currencies) {
+      if (currency.equals(tenantCurrency)) {
+        fx.put(currency, 1.0);
+        continue;
+      }
+      List<String> target = valued.contains(currency) ? errors : new ArrayList<>();
+      Exchange exchange = references.exchanges.computeIfAbsent(currency, references::exchange);
+      Currencypair pair = exchange.pair();
+      if (pair == null) {
+        target.add(currency + "/" + tenantCurrency);
+        continue;
+      }
+      Double rate = closingPrice(pair.getId(), date, currency + "/" + tenantCurrency, target, market);
+      if (rate != null)
+        fx.put(currency, exchange.inverse() ? 1.0 / rate : rate);
+    }
+    return fx;
   }
 
   private record Exchange(Currencypair pair, boolean inverse) {

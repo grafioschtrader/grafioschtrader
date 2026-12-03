@@ -23,11 +23,26 @@ public class HoldingMoversConfig {
   @Max(5)
   private Integer topN = 3;
 
+  /**
+   * One row per instrument and portfolio instead of one per instrument across all portfolios, where long and short
+   * holdings net out. A layout saved without this field reads as false.
+   */
+  @DynamicFormField(uiOrder = "1.2", labelKey = "DASHBOARD_MOVERS_GROUP_BY_PORTFOLIO")
+  private Boolean groupByPortfolio = false;
+
   public Integer getTopN() {
     return topN;
   }
 
   public void setTopN(Integer topN) {
     this.topN = topN;
+  }
+
+  public Boolean getGroupByPortfolio() {
+    return groupByPortfolio;
+  }
+
+  public void setGroupByPortfolio(Boolean groupByPortfolio) {
+    this.groupByPortfolio = groupByPortfolio;
   }
 }

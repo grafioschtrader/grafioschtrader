@@ -31,6 +31,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import grafiosch.BaseConstants;
 import grafioschtrader.GlobalConstants;
+import grafioschtrader.common.MinorCurrencyUnit;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.securitysearch.OnvistaSecuritySearch;
 import grafioschtrader.dto.CurrencypairLookupData;
@@ -47,6 +48,9 @@ import tools.jackson.databind.json.JsonMapper;
  * Supports history quotes for securities. Unfortunately, quotes are only
  * exported with an accuracy of two decimal places. Currency is disabled because
  * for currency it is not useful.
+ *
+ * A London or Johannesburg notation is quoted in pence or cents; onvista names that unit in isoCurrency (GBp, ZAc),
+ * and the connector converts such quotes to the major currency of the security.
  *
  * onvista limits bursts of requests (HTTP 429 or the body {"ERROR": "TOO_MANY_REQUESTS"});
  * a limited request is repeated after a wait.
@@ -147,9 +151,9 @@ public class OnvistaFeedConnector extends BaseFeedConnector {
 
   /**
    * Removes the parameters {@code range} and {@code startDate} from a stored URL extension, because the connector sets
-   * both itself. onvista honours the first occurrence of a repeated parameter: an extension ending in
-   * {@code &range=M1} made every request return a single month instead of five years, so a full load of a long history
-   * became some two hundred requests and ended in HTTP 429.
+   * both itself. onvista honours the first occurrence of a repeated parameter: an extension ending in {@code &range=M1}
+   * made every request return a single month instead of five years, so a full load of a long history became some two
+   * hundred requests and ended in HTTP 429.
    *
    * @param productUrlPart the URL extension, e.g. {@code STOCK/82840/eod_history?idNotation=161766&range=M1}
    * @return the extension without these parameters, e.g. {@code STOCK/82840/eod_history?idNotation=161766}
@@ -204,17 +208,25 @@ public class OnvistaFeedConnector extends BaseFeedConnector {
       final LocalDate to, List<Historyquote> historyquotes) throws Exception {
 
     String url = getSecurityHistoricalDownloadLink(productUrlPart, startRange, timeSpan);
-    final Quotes quotes = readQuotes(url);
+    addHistoryquotes(readQuotes(url), to, historyquotes);
+  }
+
+  /**
+   * Adds the quotes up to the date {@code to} to the list, converted from a minor currency unit such as pence to the
+   * major currency of the security.
+   */
+  static void addHistoryquotes(Quotes quotes, LocalDate to, List<Historyquote> historyquotes) {
+    double divider = quotes.divider();
     for (int i = 0; i < quotes.datetimeLast.length; i++) {
       LocalDate date = Instant.ofEpochSecond(quotes.datetimeLast[i]).atZone(ZoneId.systemDefault()).toLocalDate();
       if (!to.isBefore(date)) {
         final Historyquote historyquote = new Historyquote();
         historyquotes.add(historyquote);
         historyquote.setDate(date);
-        historyquote.setClose(quotes.last[i]);
-        historyquote.setOpen(quotes.first[i]);
-        historyquote.setHigh(quotes.high[i]);
-        historyquote.setLow(quotes.low[i]);
+        historyquote.setClose(quotes.last[i] / divider);
+        historyquote.setOpen(quotes.first[i] / divider);
+        historyquote.setHigh(quotes.high[i] / divider);
+        historyquote.setLow(quotes.low[i] / divider);
         historyquote.setVolume(quotes.volume[i]);
       }
     }
@@ -280,15 +292,22 @@ public class OnvistaFeedConnector extends BaseFeedConnector {
     }
   }
 
-  private static class Quotes {
+  static class Quotes {
     @JsonProperty("ERROR")
     public String error;
+    /** Currency of the quotes, a minor unit such as GBp for a London notation. */
+    public String isoCurrency;
     public long[] datetimeLast;
     public double[] first;
     public double[] last;
     public double[] high;
     public double[] low;
     public long[] volume;
+
+    /** 100 when the quotes are in a minor currency unit, otherwise 1. */
+    double divider() {
+      return MinorCurrencyUnit.isMinorUnit(isoCurrency) ? MinorCurrencyUnit.MINOR_TO_MAJOR_DIVIDER : 1.0;
+    }
   }
 
 }

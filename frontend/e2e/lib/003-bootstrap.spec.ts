@@ -86,9 +86,8 @@ test('mainview reload preserves translated navigation and authenticated routing'
   ).toBeVisible();
   await expect(page.locator('dashboard article').first()).toBeVisible();
   await expect(page.locator('dashboard article a').first()).toBeVisible();
-  await page
-    .locator('.p-tree-node-label', { hasText: /User settings|Benutzer Einstellungen|Benutzereinstellungen/ })
-    .click();
+  await page.locator('.p-tree-node-label', { hasText: /Admin only|Nur Admin/ }).click();
+  await expect(page).toHaveURL(/\/mainview\/adminonly\/useradmin$/);
   await expect(page.locator('tbody tr', { hasText: 'admin' }).first()).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -145,4 +144,19 @@ test('forced password change renders after login and keeps the renewed session s
   await expect(page.locator('#email')).toHaveCount(0);
   const own = await page.request.get('/api/user/own', { headers: { 'x-auth-token': replacement } });
   expect(own.ok()).toBe(true);
+});
+
+test('a user without the admin role cannot open the admin tabs', async ({ page }) => {
+  await libHelpers.loginAsFixtureUser(page, 'user');
+  await expect(
+    page.locator('.p-tree-node-label', { hasText: /Administrative data|Administrative Daten/ })
+  ).toBeVisible();
+  await expect(page.locator('.p-tree-node-label', { hasText: /Admin only|Nur Admin/ })).toHaveCount(0);
+
+  const mainView = page.url().split('/mainview')[0] + '/mainview';
+  for (const path of ['adminonly', 'adminonly/entitylimit']) {
+    await page.goto(mainView + '/' + path);
+    await expect(page).not.toHaveURL(/\/mainview\/adminonly/);
+    await expect(page.locator('admin-only-tabmenu')).toHaveCount(0);
+  }
 });

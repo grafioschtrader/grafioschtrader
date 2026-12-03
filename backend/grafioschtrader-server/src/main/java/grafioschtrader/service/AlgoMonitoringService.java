@@ -23,8 +23,8 @@ import grafioschtrader.types.TenantKindType;
 
 /**
  * Main-tenant monitoring preferences: the assigned monitoring hierarchy and the per-strategy live alert switch of that
- * hierarchy and of the standalone alerts. This policy must never gate historical replay or allocation calculations.
- * It does decide which hierarchy has a stored live plan: recommendations exist only for the assigned one.
+ * hierarchy and of the standalone alerts. This policy must never gate historical replay or allocation calculations. It
+ * does decide which hierarchy has a stored live plan: recommendations exist only for the assigned one.
  */
 @Service
 public class AlgoMonitoringService {

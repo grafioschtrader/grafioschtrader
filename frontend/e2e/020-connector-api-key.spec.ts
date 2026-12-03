@@ -40,7 +40,7 @@ const CSV_PATH = path.resolve(
   '../../backend/grafioschtrader-server/src/test/resources/local-seed/connector_apikey.csv'
 );
 
-const API_KEY_NODE_RX = /(Connector-API-Key|Verbindungs-API-Key|CONNECTOR_API_KEY)/i;
+const API_KEY_TAB_RX = /(Connector-API-Key|Verbindungs-API-Key|CONNECTOR_API_KEY)/i;
 const ADMIN_DATA_NODE_RX = /(Administrative data|Administrative Daten|ADMIN_DATA)/i;
 const CREATE_RX = /(Create|Erstellen)/i;
 const DELETE_RX = /(Delete|Löschen)/i;
@@ -69,7 +69,7 @@ function loadApiKeys(): ApiKeyRow[] {
 
 /** Navigates to the Connector-API-Key view under the 'Administrative data' root and waits for the table. */
 async function openConnectorApiKeyView(page: Page): Promise<void> {
-  const node = page.locator('.p-tree-node-content', { hasText: API_KEY_NODE_RX }).first();
+  const node = page.locator('.p-tree-node-content', { hasText: /Admin only|Nur Admin|ADMIN_ONLY/i }).first();
   if (!(await node.isVisible())) {
     // The root is created expanded, but expand it explicitly when a previous state collapsed it.
     const root = page.locator('.p-tree-node-content', { hasText: ADMIN_DATA_NODE_RX }).first();
@@ -78,6 +78,8 @@ async function openConnectorApiKeyView(page: Page): Promise<void> {
   }
   await node.waitFor({ state: 'visible', timeout: 15_000 });
   await node.click();
+  await page.getByRole('tab', { name: API_KEY_TAB_RX }).click();
+  await expect(page).toHaveURL(/\/mainview\/adminonly\/connectorapikey$/);
 
   await page.locator('.data-container').first().waitFor({ state: 'visible', timeout: 15_000 });
   // Let readData() populate the table before the caller counts rows.

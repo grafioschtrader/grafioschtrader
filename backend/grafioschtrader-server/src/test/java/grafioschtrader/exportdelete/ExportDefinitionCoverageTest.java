@@ -40,6 +40,7 @@ class ExportDefinitionCoverageTest {
 
   private static final Map<String, String> OMITTED_TABLES = Map.ofEntries(
       entry("algo_alert_state", "derived crossing state, cascades with its strategy"),
+      entry("algo_simulation_run_log", "anonymous runtime statistics without tenant or user reference"),
       entry("connector_apikey", "API keys of the instance, administered by the administrator"),
       entry("ecb_exchange_rates", "exchange rates loaded by the system"),
       entry("g_net", "GTNet peer configuration of the instance"),

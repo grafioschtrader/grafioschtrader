@@ -109,10 +109,10 @@ public class InstrumentLogoService {
    * <p>
    * {@code isin} matches exact ISINs only; {@code name} matches substring hits on {@code instrument_logo.name}, the
    * catalog name appearing as whole words inside the entered search text, and whole-token {@code name_patterns}
-   * appearing inside the entered search text. The second rule lets the name of a derived instrument such as
-   * "Pfizer Inc. CFD" find the company logo "PFIZER". When initial security context
-   * ({@code idInstrumentLogo}, {@code productLink} or {@code instrument}) is supplied, the security's currently
-   * resolved logo is guaranteed to appear first in the result list.
+   * appearing inside the entered search text. The second rule lets the name of a derived instrument such as "Pfizer
+   * Inc. CFD" find the company logo "PFIZER". When initial security context ({@code idInstrumentLogo},
+   * {@code productLink} or {@code instrument}) is supplied, the security's currently resolved logo is guaranteed to
+   * appear first in the result list.
    * </p>
    */
   public List<InstrumentLogoRefDto> search(String name, String isin, LogoScope scope, Integer idInstrumentLogo,
@@ -353,8 +353,8 @@ public class InstrumentLogoService {
   }
 
   record LogoEntry(Integer idInstrumentLogo, String isin, String name, LogoScope logoScope, String assetPath,
-      String contentSha256, CompiledPattern compiledName, List<CompiledPattern> compiledNamePatterns, List<String> hosts, List<String> hostSuffixes,
-      Integer createdBy, boolean hasSvgContent) {
+      String contentSha256, CompiledPattern compiledName, List<CompiledPattern> compiledNamePatterns,
+      List<String> hosts, List<String> hostSuffixes, Integer createdBy, boolean hasSvgContent) {
 
     static LogoEntry of(Integer idInstrumentLogo, String isin, String name, LogoScope logoScope, String assetPath,
         String contentSha256, String namePatterns, String hosts, String hostSuffixes) {

@@ -43,17 +43,17 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Price connector for the Euronext exchanges Amsterdam, Brussels, Dublin, Lisbon, Oslo and Paris. It reads the same
- * endpoints the pages of {@code live.euronext.com} use and needs no key and no URL extension: an instrument is addressed
- * by {@code {ISIN}-{MIC}}, for Dublin with the operating MIC {@code XDUB} instead of the segment MIC {@code XMSM} GT
- * stores ({@link #mappingMicOperation}).
+ * endpoints the pages of {@code live.euronext.com} use and needs no key and no URL extension: an instrument is
+ * addressed by {@code {ISIN}-{MIC}}, for Dublin with the operating MIC {@code XDUB} instead of the segment MIC
+ * {@code XMSM} GT stores ({@link #mappingMicOperation}).
  *
  * <p>
  * Endpoints:
  * </p>
  * <ul>
- * <li>History: {@code intraday_chart/getChartData/{ISIN}-{MIC}/{period}}, a JSON array of daily closes with time,
- * price and volume. The period is {@code 1M} for an update of the last 30 days and {@code max} for anything older;
- * the server offers no other range, so the result is filtered to the requested days.</li>
+ * <li>History: {@code intraday_chart/getChartData/{ISIN}-{MIC}/{period}}, a JSON array of daily closes with time, price
+ * and volume. The period is {@code 1M} for an update of the last 30 days and {@code max} for anything older; the server
+ * offers no other range, so the result is filtered to the requested days.</li>
  * <li>Intraday: {@code ajax/getDetailedQuote/{ISIN}-{MIC}} for last price and change, and
  * {@code intraday_chart/getDetailedQuoteAjax/{ISIN}-{MIC}/full} for open, high, low and previous close. Both are HTML
  * fragments requested by POST with {@code theme_name=euronext_live}.</li>
@@ -67,8 +67,8 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>
  * There is no regular expression for a URL extension, since none is used, and no URL check on saving, since the
- * endpoints answer HTTP 200 for any instrument. The setting check instead requires an ISIN and one of the six exchanges,
- * which are also declared as the coverage of the connector.
+ * endpoints answer HTTP 200 for any instrument. The setting check instead requires an ISIN and one of the six
+ * exchanges, which are also declared as the coverage of the connector.
  * </p>
  */
 @Component
@@ -237,8 +237,8 @@ public class EuronextFeedConnector extends BaseFeedConnector {
   }
 
   /**
-   * Decrypts an answer of Euronext. The server wraps the actual content - JSON of the chart endpoint or an HTML fragment
-   * of the quote endpoints - in the CryptoJS envelope {@code {"ct":…,"iv":…,"s":…}}:
+   * Decrypts an answer of Euronext. The server wraps the actual content - JSON of the chart endpoint or an HTML
+   * fragment of the quote endpoints - in the CryptoJS envelope {@code {"ct":…,"iv":…,"s":…}}:
    * <ul>
    * <li>{@code s}: hex salt, {@code iv}: hex initialisation vector, {@code ct}: Base64 cipher text;</li>
    * <li>the key is derived from {@link #CRYPTO_PASSPHRASE} and the salt with {@code EVP_BytesToKey} of OpenSSL: MD5

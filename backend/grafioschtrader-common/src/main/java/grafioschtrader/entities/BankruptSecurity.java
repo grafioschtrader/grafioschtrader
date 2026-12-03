@@ -34,8 +34,8 @@ import jakarta.validation.constraints.Size;
  * A row here is a statement about the instrument, not about a client, so the table is shared reference data and one
  * instrument may appear once. It also tells a historical simulation from which day the instrument can no longer be
  * traded; that day is kept apart from the day the prices stopped, because an instrument may go on being quoted long
- * after an exchange and the brokers stopped trading it. The instrument keeps its connector: whenever the issuer does deliver a price again, that
- * real quote is written as usual and the filling only covers the days around it.
+ * after an exchange and the brokers stopped trading it. The instrument keeps its connector: whenever the issuer does
+ * deliver a price again, that real quote is written as usual and the filling only covers the days around it.
  * </p>
  *
  * <p>

@@ -19,8 +19,8 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * Public sign-in with a passkey. Both endpoints answer a blocked client address like the password sign-in does. The
- * options endpoint is bounded per address and by the size of the challenge store; a successful sign-in answers with
- * the same token header and configuration body as the password sign-in.
+ * options endpoint is bounded per address and by the size of the challenge store; a successful sign-in answers with the
+ * same token header and configuration body as the password sign-in.
  */
 @RestController
 @RequestMapping(RequestMappings.API + "login/passkey")

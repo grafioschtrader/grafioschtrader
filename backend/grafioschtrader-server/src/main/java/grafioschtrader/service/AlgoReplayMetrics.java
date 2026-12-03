@@ -102,14 +102,15 @@ public final class AlgoReplayMetrics {
   public static Metrics of(List<EquityPoint> series, List<Trade> trades, EquityPoint terminal) {
     Metrics result = of(valuationSeries(series, terminal), trades);
     return new Metrics(result.totalReturn(), result.annualizedReturn(), result.maxDrawdown(),
-        result.maxDrawdownDurationDays(), sharpeRatio(returnSeries(series.stream().filter(EquityPoint::priced).toList()).usableReturns()),
+        result.maxDrawdownDurationDays(),
+        sharpeRatio(returnSeries(series.stream().filter(EquityPoint::priced).toList()).usableReturns()),
         result.totalTrades(), result.winningTrades(), result.losingTrades());
   }
 
   /**
    * The series the return and drawdown figures of a completed run are calculated from, which is also the series its
-   * equity curve shows. The valuation of the end date is appended only when it lies after the last evaluated day: an end
-   * date that is itself a trading day was already valued as one.
+   * equity curve shows. The valuation of the end date is appended only when it lies after the last evaluated day: an
+   * end date that is itself a trading day was already valued as one.
    *
    * @param series   the closing equity of every evaluated day, in order
    * @param terminal the valuation of the end date

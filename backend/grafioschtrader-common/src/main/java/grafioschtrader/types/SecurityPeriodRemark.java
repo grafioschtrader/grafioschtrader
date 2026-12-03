@@ -1,12 +1,12 @@
 package grafioschtrader.types;
 
 /**
- * Why a row of the period performance per security lacks some of its figures. A missing price or rate never turns
- * into 0; the row names the cause instead, so a blank return or gain can be told apart from a genuine zero.
+ * Why a row of the period performance per security lacks some of its figures. A missing price or rate never turns into
+ * 0; the row names the cause instead, so a blank return or gain can be told apart from a genuine zero.
  *
  * <p>
- * The constants are listed in order of precedence: a row carries the first one that applies. The constant names are
- * the NLS keys shown to the user; the remark is neither persisted nor carries a byte value.
+ * The constants are listed in order of precedence: a row carries the first one that applies. The constant names are the
+ * NLS keys shown to the user; the remark is neither persisted nor carries a byte value.
  * </p>
  */
 public enum SecurityPeriodRemark {

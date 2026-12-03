@@ -11,8 +11,8 @@ import grafioschtrader.entities.Transaction;
 import grafioschtrader.types.TransactionType;
 
 /**
- * Unit tests of the pure parts of the import rollback: the order in which the imported transactions are deleted and
- * the detection of transactions that carry a link an import never sets.
+ * Unit tests of the pure parts of the import rollback: the order in which the imported transactions are deleted and the
+ * detection of transactions that carry a link an import never sets.
  *
  * <p>
  * The deletion order must be the exact reverse of the import, so that every intermediate state is one the tenant

@@ -16,23 +16,19 @@ import grafioschtrader.types.HistoryquoteCreateType;
 
 class ExposureSignalSamplingTest {
   @Test
-  void monthlySmaUsesMonthClosesInsteadOfDailyRows() {
+  void monthlyUnitUsesMonthClosesOfTheSameDailyRows() {
     List<Historyquote> quotes = new ArrayList<>();
     LocalDate start = LocalDate.of(2020, 1, 1), end = LocalDate.of(2020, 11, 30);
     for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1))
       quotes.add(new Historyquote(1, HistoryquoteCreateType.CONNECTOR_CREATED, d, d.getMonthValue() * 10));
-    var months = ExposureSignalSampling.sample(quotes, end, ExposureSampleFrequency.SAMPLE_MONTH_END);
-    var config = ExposureSignalEvaluatorTest.config("PRICE > SMA(10)", "PRICE < SMA(10)");
-    var monthly = ExposureSignalEvaluator.decide(months, config, ExposureRegime.UNKNOWN);
-    assertThat(months).hasSize(11);
-    assertThat(monthly.indicators().get("SMA(10)")).isEqualTo(65);
-    config.setEnterExpression("PRICE > SMA(200)");
-    config.setExitExpression("PRICE < SMA(200)");
-    var daily = ExposureSignalEvaluator.decide(
-        ExposureSignalSampling.sample(quotes, end, ExposureSampleFrequency.SAMPLE_DAILY), config,
-        ExposureRegime.UNKNOWN);
+    var rows = ExposureSignalSampling.through(quotes, end);
+    var config = ExposureSignalEvaluatorTest.config("PRICE > SMA(10, \"M\")", "PRICE < SMA(200)");
+    var decision = ExposureSignalEvaluator.decide(rows, config, ExposureRegime.UNKNOWN);
+    // Month closes 20..110 of February to November.
+    assertThat(decision.indicators().get("SMA(10,\"M\")")).isEqualTo(65);
     // May 15..31: 17*50; Jun 30*60, Jul 31*70, Aug 31*80, Sep 30*90, Oct 31*100, Nov 30*110.
-    assertThat(daily.indicators().get("SMA(200)")).isEqualTo(82);
+    assertThat(decision.indicators().get("SMA(200)")).isEqualTo(82);
+    assertThat(ExposureSignalSampling.through(quotes, LocalDate.of(2020, 1, 31))).hasSize(31);
   }
 
   @Test

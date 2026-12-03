@@ -113,15 +113,15 @@ public class ReplayBenchmarkService {
   }
 
   /**
-   * An interval of the curve is a daily risk interval only when both ends are expected sessions and no expected
-   * session lies between them. The curve has no regular flag of its own and can end on a weekend terminal point, so the
+   * An interval of the curve is a daily risk interval only when both ends are expected sessions and no expected session
+   * lies between them. The curve has no regular flag of its own and can end on a weekend terminal point, so the
    * schedule is taken from the trading days of GT; without any trading day in the range no interval is regular, and the
    * daily risk figures stay empty while the linked returns are still formed.
    */
   private BiPredicate<LocalDate, LocalDate> regularSessions(List<SimulationRunEquityPoint> curve) {
     Map<LocalDate, Integer> sessionIndex = new HashMap<>();
-    var tradingDays = tradingDaysPlusJpaRepository
-        .findByTradingDateBetweenOrderByTradingDate(curve.getFirst().date(), curve.getLast().date());
+    var tradingDays = tradingDaysPlusJpaRepository.findByTradingDateBetweenOrderByTradingDate(curve.getFirst().date(),
+        curve.getLast().date());
     for (int i = 0; i < tradingDays.size(); i++) {
       sessionIndex.put(tradingDays.get(i).getTradingDate(), i);
     }

@@ -314,10 +314,10 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
    * Yahoo and EODHD often publish a spin-off as a split of the parent on its ex-date. Stored, such a split would
    * multiply every parent unit bought before that date and keep the child's value inside the parent, so with the legs
    * of the spin-off the child would count twice. A split is dropped only when it falls exactly on the action date of a
-   * recorded spin-off; stock dividends and real splits have factors of the same shape and are never recognised by
-   * their factor. The factor of the dropped split is kept on the action, null when no read split falls on its date.
-   * The connector-read splits all carry {@code CONNECTOR_CREATED}; a split entered by a user is not part of the list
-   * and therefore stays.
+   * recorded spin-off; stock dividends and real splits have factors of the same shape and are never recognised by their
+   * factor. The factor of the dropped split is kept on the action, null when no read split falls on its date. The
+   * connector-read splits all carry {@code CONNECTOR_CREATED}; a split entered by a user is not part of the list and
+   * therefore stays.
    * </p>
    *
    * @param security           the security the splits were read for

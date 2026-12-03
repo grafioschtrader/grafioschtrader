@@ -1,6 +1,7 @@
 package grafioschtrader.service;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -27,6 +28,12 @@ import org.springframework.stereotype.Component;
 public class AlgoReplayRunRegistry {
 
   private final Map<Integer, AtomicBoolean> reservations = new ConcurrentHashMap<>();
+
+  /**
+   * The measurements of the replays executing on a worker right now. A reservation begins before the run is prepared,
+   * so {@link #runningCount()} cannot tell whether two workers really ran at the same time; this set can.
+   */
+  private final Set<AlgoReplayRunMeasurement> executing = ConcurrentHashMap.newKeySet();
 
   /**
    * The environment the current thread is replaying, if it is a replay worker.
@@ -114,13 +121,39 @@ public class AlgoReplayRunRegistry {
    *
    * @param idTenant the simulation environment being replayed
    */
-  public void beginWorker(Integer idTenant) {
+  private void beginWorker(Integer idTenant) {
     WORKER_ENVIRONMENT.set(idTenant);
   }
 
+  /**
+   * Marks the current thread as the replay worker of an environment and registers its measurement. When another
+   * replay is executing at that moment, every executing measurement - this one included - is marked as overlapped, so
+   * the run log can tell isolated runs from runs that shared the server with a second replay.
+   *
+   * @param idTenant    the simulation environment being replayed
+   * @param measurement the measurement of the run
+   */
+  public void beginWorker(Integer idTenant, AlgoReplayRunMeasurement measurement) {
+    beginWorker(idTenant);
+    executing.add(measurement);
+    if (executing.size() > 1) {
+      executing.forEach(m -> m.overlapped.set(true));
+    }
+  }
+
   /** Clears the worker marker of the current thread. */
-  public void endWorker() {
+  private void endWorker() {
     WORKER_ENVIRONMENT.remove();
+  }
+
+  /**
+   * Clears the worker marker of the current thread and removes its measurement from the executing replays.
+   *
+   * @param measurement the measurement registered by {@link #beginWorker(Integer, AlgoReplayRunMeasurement)}
+   */
+  public void endWorker(AlgoReplayRunMeasurement measurement) {
+    executing.remove(measurement);
+    endWorker();
   }
 
   /**

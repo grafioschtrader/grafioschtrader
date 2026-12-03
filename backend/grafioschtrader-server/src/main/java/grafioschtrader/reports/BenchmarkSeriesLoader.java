@@ -8,13 +8,13 @@ import org.springframework.stereotype.Component;
 
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
+import grafioschtrader.reports.ClosingRateLoader.ConversionPair;
 import grafioschtrader.reportviews.performance.BenchmarkDescriptor;
 import grafioschtrader.reportviews.performance.BenchmarkNotice;
 import grafioschtrader.reportviews.performance.BenchmarkSeries;
 import grafioschtrader.reportviews.performance.BenchmarkSeries.Quote;
 import grafioschtrader.repository.DividendJpaRepository;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
-import grafioschtrader.reports.ClosingRateLoader.ConversionPair;
 import grafioschtrader.service.PerformanceBenchmarkService.ResolvedBenchmark;
 import grafioschtrader.types.BenchmarkNoticeCode;
 import grafioschtrader.types.BenchmarkReturnBasis;
@@ -102,8 +102,7 @@ public class BenchmarkSeriesLoader {
     if (!currency.equals(mainCurrency)) {
       List<ConversionPair> candidates = closingRateLoader.conversionPairs(currency, mainCurrency);
       if (candidates.isEmpty()) {
-        notices.add(BenchmarkNotice.of(BenchmarkNoticeCode.BENCHMARK_NO_FX_PAIR, "from", currency, "to",
-            mainCurrency));
+        notices.add(BenchmarkNotice.of(BenchmarkNoticeCode.BENCHMARK_NO_FX_PAIR, "from", currency, "to", mainCurrency));
         return new LoadedBenchmark(descriptor(resolved, mainCurrency, null, basis, notices), null);
       }
       pair = candidates.getFirst();
@@ -153,9 +152,9 @@ public class BenchmarkSeriesLoader {
             RELIABLE_CREATE_TYPES, first);
     seed.ifPresent(quotes::add);
     LocalDate from = seed.map(h -> h.getDate().plusDays(1)).orElse(first);
-    historyquoteJpaRepository.findByIdSecuritycurrencyAndDateBetweenOrderByDate(idSecuritycurrency, from,
-        dates.getLast()).stream().filter(h -> RELIABLE_CREATE_TYPES.contains(h.getCreateType().getValue()))
-        .forEach(quotes::add);
+    historyquoteJpaRepository
+        .findByIdSecuritycurrencyAndDateBetweenOrderByDate(idSecuritycurrency, from, dates.getLast()).stream()
+        .filter(h -> RELIABLE_CREATE_TYPES.contains(h.getCreateType().getValue())).forEach(quotes::add);
     return quotes;
   }
 

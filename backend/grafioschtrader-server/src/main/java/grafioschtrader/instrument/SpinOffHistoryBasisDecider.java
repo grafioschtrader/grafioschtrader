@@ -16,8 +16,8 @@ import grafioschtrader.types.SpinOffHistoryBasis;
 import grafioschtrader.types.SpinOffHistoryBasisOrigin;
 
 /**
- * Decides for one recorded spin-off whether the series a history source delivers for the parent is adjusted for it,
- * and by which factor. The decision belongs to that series and that event, never to the identity of history and split
+ * Decides for one recorded spin-off whether the series a history source delivers for the parent is adjusted for it, and
+ * by which factor. The decision belongs to that series and that event, never to the identity of history and split
  * connector: one connector delivers some events adjusted and others not, and a factor reported by the split connector
  * was observed on another series. The rules are tried in order:
  * <ol>
@@ -88,9 +88,11 @@ public final class SpinOffHistoryBasisDecider {
         && a.getHistoryBasis() != SpinOffHistoryBasis.UNDETERMINED
         && Objects.equals(a.getHistoryConnector(), in.connector())
         && Objects.equals(a.getHistoryUrlExtend(), in.urlExtend());
-    Decision admin = adminForSource ? new Decision(a.getHistoryBasis(),
-        a.getHistoryBasis() == SpinOffHistoryBasis.ADJUSTED ? a.getHistoryFactor() : null,
-        SpinOffHistoryBasisOrigin.ADMINISTRATOR) : null;
+    Decision admin = adminForSource
+        ? new Decision(a.getHistoryBasis(),
+            a.getHistoryBasis() == SpinOffHistoryBasis.ADJUSTED ? a.getHistoryFactor() : null,
+            SpinOffHistoryBasisOrigin.ADMINISTRATOR)
+        : null;
     if (admin != null && !a.isHistoryBasisApplied()) {
       return admin;
     }
@@ -181,9 +183,8 @@ public final class SpinOffHistoryBasisDecider {
   public static OptionalDouble stepMove(List<Historyquote> series, LocalDate date) {
     Optional<Historyquote> onDate = series.stream().filter(q -> q.getDate().equals(date) && valid(q.getClose()))
         .findFirst();
-    Optional<Historyquote> before = series.stream()
-        .filter(q -> q.getDate().isBefore(date) && !q.getDate().isBefore(date.minusDays(WINDOW_DAYS))
-            && valid(q.getClose()))
+    Optional<Historyquote> before = series.stream().filter(
+        q -> q.getDate().isBefore(date) && !q.getDate().isBefore(date.minusDays(WINDOW_DAYS)) && valid(q.getClose()))
         .max(Comparator.comparing(Historyquote::getDate));
     return onDate.isPresent() && before.isPresent()
         ? OptionalDouble.of(Math.log(onDate.get().getClose() / before.get().getClose()))

@@ -38,14 +38,13 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code e/} is accepted as well) and {@code a/{EXCHANGE}-{TICKER}} elsewhere, e.g. {@code a/SWX-NESN},
  * {@code a/ETR-SAP}, {@code a/FRA-ZAL}. Case does not matter; share classes are written with a dot ({@code BRK.B},
  * {@code NOVO.B}). The {@code stockanalysis} rows of {@code mic_provider_map} hold the exchange code per MIC, with
- * {@code US} for the US exchanges, so that the security lookup derives the path from the ticker another provider
- * found.
+ * {@code US} for the US exchanges, so that the security lookup derives the path from the ticker another provider found.
  * </p>
  *
  * <p>
- * History comes from {@code api/charts/{path}/MAX/c?chartiq=true}, split-adjusted but not adjusted for dividends,
- * the last price from {@code api/quotes/{path}}. The site answers plain requests with a browser check, so every
- * request sends the {@code Accept} and {@code Referer} headers of its own page.
+ * History comes from {@code api/charts/{path}/MAX/c?chartiq=true}, split-adjusted but not adjusted for dividends, the
+ * last price from {@code api/quotes/{path}}. The site answers plain requests with a browser check, so every request
+ * sends the {@code Accept} and {@code Referer} headers of its own page.
  * </p>
  */
 @Component
@@ -97,8 +96,8 @@ public class StockAnalysisFeedConnector extends BaseFeedConnector {
   /** The URL check of a setting is sent with the headers of the site, like every other request. */
   @Override
   protected HttpRequest getRequest(String url) {
-    HttpRequest.Builder builder = HttpRequest.newBuilder().uri(URI.create(url))
-        .header("User-Agent", GlobalConstants.USER_AGENT_HTTPCLIENT);
+    HttpRequest.Builder builder = HttpRequest.newBuilder().uri(URI.create(url)).header("User-Agent",
+        GlobalConstants.USER_AGENT_HTTPCLIENT);
     HEADERS.forEach(builder::header);
     return builder.GET().build();
   }
@@ -206,8 +205,8 @@ public class StockAnalysisFeedConnector extends BaseFeedConnector {
 
   /**
    * Builds the path from the exchange ticker and the exchange code of the MIC: {@code s/{ticker}} on a US exchange,
-   * otherwise {@code a/{CODE}-{TICKER}}. A dash or blank of a share class becomes the dot the site uses
-   * ({@code BRK-B} → {@code BRK.B}). History and intraday use the same path.
+   * otherwise {@code a/{CODE}-{TICKER}}. A dash or blank of a share class becomes the dot the site uses ({@code BRK-B}
+   * → {@code BRK.B}). History and intraday use the same path.
    */
   @Override
   public Optional<String> deriveUrlExtension(SecurityBaseDataDto baseData, FeedSupport feedSupport) {

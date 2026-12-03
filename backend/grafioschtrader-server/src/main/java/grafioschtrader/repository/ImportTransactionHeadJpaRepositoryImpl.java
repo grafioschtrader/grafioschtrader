@@ -158,7 +158,8 @@ public class ImportTransactionHeadJpaRepositoryImpl extends BaseRepositoryImpl<I
           importTransactionPosList);
       boolean possibleDuplicate = importTransactionPosList.stream().anyMatch(this::isPossibleDuplicate);
       if (possibleDuplicate || importTransactionPosList.stream().anyMatch(itp -> !itp.isReadyForTransaction())) {
-        return new SuccessFailedDirectImportTransaction(importTransactionHead.getIdTransactionHead(), possibleDuplicate);
+        return new SuccessFailedDirectImportTransaction(importTransactionHead.getIdTransactionHead(),
+            possibleDuplicate);
       } else {
         return createRealTransactions(importTransactionHead, importTransactionPosList);
       }
@@ -170,8 +171,8 @@ public class ImportTransactionHeadJpaRepositoryImpl extends BaseRepositoryImpl<I
 
   /**
    * Every pdf import is ready for transaction. A position may still be left without a transaction: when its creation
-   * failed, or when it turned out to be a possible duplicate of a transaction created from an identical document of
-   * the same upload. Then the import head is kept for the user to review.
+   * failed, or when it turned out to be a possible duplicate of a transaction created from an identical document of the
+   * same upload. Then the import head is kept for the user to review.
    */
   private SuccessFailedDirectImportTransaction createRealTransactions(ImportTransactionHead importTransactionHead,
       List<ImportTransactionPos> importTransactionPosList) {
@@ -439,9 +440,9 @@ public class ImportTransactionHeadJpaRepositoryImpl extends BaseRepositoryImpl<I
    * @return the IDs of the linked transactions in ascending order, empty when there are none
    */
   static List<Integer> getLinkedTransactionIds(List<Transaction> transactions) {
-    return transactions.stream()
-        .filter(t -> t.isSimulationOpening() || t.getIdSecurityActionApp() != null || t.getIdSecurityTransfer() != null
-            || t.getIdStandingOrder() != null)
+    return transactions
+        .stream().filter(t -> t.isSimulationOpening() || t.getIdSecurityActionApp() != null
+            || t.getIdSecurityTransfer() != null || t.getIdStandingOrder() != null)
         .map(Transaction::getIdTransaction).sorted().toList();
   }
 

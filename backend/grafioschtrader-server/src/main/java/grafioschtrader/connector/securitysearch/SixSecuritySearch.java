@@ -38,13 +38,12 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>
  * Master data comes from the detail endpoint that matches the product line of the candidate: bonds of domestic
- * ({@code DB}) and foreign ({@code FB}) issuers from
- * {@code bond_details}, exchange traded products ({@code ET}) from {@code fund_details}, everything else from
- * {@code share_details}. Only values with exactly the meaning of a GT field are mapped; in particular the
- * {@code firstTradingDate} of a share or fund denotes its current SIX listing, so it becomes {@code listedSince} and
- * never the first active day, and the {@code countryCode} of a share is not the country of the issuer (Novartis:
- * 2020-12-07 and US), so it stays a raw attribute. For a bond the first trading day is the issue and is taken as the
- * first active day as well.
+ * ({@code DB}) and foreign ({@code FB}) issuers from {@code bond_details}, exchange traded products ({@code ET}) from
+ * {@code fund_details}, everything else from {@code share_details}. Only values with exactly the meaning of a GT field
+ * are mapped; in particular the {@code firstTradingDate} of a share or fund denotes its current SIX listing, so it
+ * becomes {@code listedSince} and never the first active day, and the {@code countryCode} of a share is not the country
+ * of the issuer (Novartis: 2020-12-07 and US), so it stays a raw attribute. For a bond the first trading day is the
+ * issue and is taken as the first active day as well.
  * </p>
  */
 @Component

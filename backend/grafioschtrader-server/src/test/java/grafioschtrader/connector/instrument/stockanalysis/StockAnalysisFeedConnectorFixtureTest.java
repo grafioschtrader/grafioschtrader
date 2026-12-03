@@ -28,8 +28,8 @@ import grafioschtrader.entities.Security;
 import grafioschtrader.repository.MicProviderMapRepository;
 
 /**
- * Path derivation and answer parsing of the Stock Analysis connector against answers recorded on 2026-10-11: the
- * chart of Nestlé on SIX and the quotes of Nestlé and of Vodafone, whose London price is in pence.
+ * Path derivation and answer parsing of the Stock Analysis connector against answers recorded on 2026-10-11: the chart
+ * of Nestlé on SIX and the quotes of Nestlé and of Vodafone, whose London price is in pence.
  */
 class StockAnalysisFeedConnectorFixtureTest {
 
@@ -49,17 +49,21 @@ class StockAnalysisFeedConnectorFixtureTest {
   @DisplayName("US exchanges give s/{ticker}, others a/{CODE}-{TICKER}; a share class dash becomes a dot")
   void derive() {
     MicProviderMapRepository repository = mock(MicProviderMapRepository.class);
-    when(repository.findByIdProviderMic_IdProvider(StockAnalysisFeedConnector.STOCK_ANALYSIS_ID)).thenReturn(List.of(
-        new MicProviderMap(StockAnalysisFeedConnector.STOCK_ANALYSIS_ID, "XSWX", "SWX", null),
-        new MicProviderMap(StockAnalysisFeedConnector.STOCK_ANALYSIS_ID, "XNYS", StockAnalysisFeedConnector.CODE_US,
-            null),
-        new MicProviderMap(StockAnalysisFeedConnector.STOCK_ANALYSIS_ID, "XCSE", "CPH", null)));
+    when(repository.findByIdProviderMic_IdProvider(StockAnalysisFeedConnector.STOCK_ANALYSIS_ID))
+        .thenReturn(
+            List.of(new MicProviderMap(StockAnalysisFeedConnector.STOCK_ANALYSIS_ID, "XSWX", "SWX", null),
+                new MicProviderMap(StockAnalysisFeedConnector.STOCK_ANALYSIS_ID, "XNYS",
+                    StockAnalysisFeedConnector.CODE_US, null),
+                new MicProviderMap(StockAnalysisFeedConnector.STOCK_ANALYSIS_ID, "XCSE", "CPH", null)));
     StockAnalysisFeedConnector connector = new StockAnalysisFeedConnector();
     ReflectionTestUtils.setField(connector, "micProviderMapRepository", repository);
 
-    assertEquals(Optional.of("a/SWX-NESN"), connector.deriveUrlExtension(baseData("NESN", "XSWX"), FeedSupport.FS_HISTORY));
-    assertEquals(Optional.of("a/SWX-NESN"), connector.deriveUrlExtension(baseData("NESN", "XSWX"), FeedSupport.FS_INTRA));
-    assertEquals(Optional.of("s/BRK.B"), connector.deriveUrlExtension(baseData("BRK-B", "XNYS"), FeedSupport.FS_HISTORY));
+    assertEquals(Optional.of("a/SWX-NESN"),
+        connector.deriveUrlExtension(baseData("NESN", "XSWX"), FeedSupport.FS_HISTORY));
+    assertEquals(Optional.of("a/SWX-NESN"),
+        connector.deriveUrlExtension(baseData("NESN", "XSWX"), FeedSupport.FS_INTRA));
+    assertEquals(Optional.of("s/BRK.B"),
+        connector.deriveUrlExtension(baseData("BRK-B", "XNYS"), FeedSupport.FS_HISTORY));
     assertEquals(Optional.of("a/CPH-NOVO.B"),
         connector.deriveUrlExtension(baseData("NOVO B", "XCSE"), FeedSupport.FS_HISTORY));
     assertTrue(connector.deriveUrlExtension(baseData("SAP", "XMUN"), FeedSupport.FS_HISTORY).isEmpty(),

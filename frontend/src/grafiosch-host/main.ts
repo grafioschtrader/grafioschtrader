@@ -21,6 +21,7 @@ import { ConfirmationService, FilterService, MessageService } from '@openng/opti
 import { DialogService } from '@openng/optimus-ui/dynamicdialog';
 import { firstValueFrom } from 'rxjs';
 import { BaseSettings } from '../app/lib/base.settings';
+import { AdminOnlyTabMenuComponent } from '../app/lib/adminonly/component/admin-only-tabmenu.component';
 import { ConnectorApiKeyTableComponent } from '../app/lib/connectorapikey/component/connector.api.key.table.component';
 import { SplitLayoutComponent } from '../app/lib/layout/component/split.layout.component';
 import { LoginComponent } from '../app/lib/login/component/login.component';
@@ -190,19 +191,26 @@ const routes: Routes = [
         children: [{ path: ':queue', component: TaskDataChangeTableComponent, canActivate: [authGuard] }]
       },
       {
-        path: BaseSettings.CONNECTOR_API_KEY_KEY,
-        component: ConnectorApiKeyTableComponent,
-        canActivate: [adminGuard]
-      },
-      {
-        path: BaseSettings.USER_ADMIN_KEY,
-        component: UserTableComponent,
-        canActivate: [adminGuard]
-      },
-      {
-        path: BaseSettings.ENTITY_LIMIT_KEY,
-        component: EntityLimitTableComponent,
-        canActivate: [adminGuard]
+        path: BaseSettings.ADMIN_ONLY_KEY,
+        component: AdminOnlyTabMenuComponent,
+        canActivate: [adminGuard],
+        children: [
+          {
+            path: BaseSettings.USER_ADMIN_KEY,
+            component: UserTableComponent,
+            canActivate: [adminGuard]
+          },
+          {
+            path: BaseSettings.ENTITY_LIMIT_KEY,
+            component: EntityLimitTableComponent,
+            canActivate: [adminGuard]
+          },
+          {
+            path: BaseSettings.CONNECTOR_API_KEY_KEY,
+            component: ConnectorApiKeyTableComponent,
+            canActivate: [adminGuard]
+          }
+        ]
       }
     ]
   },

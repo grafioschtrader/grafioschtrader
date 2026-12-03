@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -128,6 +129,25 @@ public class TenantResource extends TenantBaseResource<Tenant> {
   public ResponseEntity<Tenant> createSimulationTenant(@Valid @RequestBody SimulationTenantCreateDTO dto)
       throws Exception {
     return new ResponseEntity<>(simulationTenantService.createSimulationTenant(dto), HttpStatus.CREATED);
+  }
+
+  @Operation(summary = "Change a simulation environment", description = "The name can always be changed. The opening "
+      + "definition only while no replay was run on the environment; a changed definition rebuilds the environment "
+      + "under its existing ID, exactly as creating it would.", tags = { TenantBase.TABNAME })
+  @PutMapping(value = "/simulation/{idTenant}", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<Tenant> updateSimulationTenant(
+      @Parameter(description = "ID of the simulation tenant", required = true) @PathVariable Integer idTenant,
+      @Valid @RequestBody SimulationTenantCreateDTO dto) throws Exception {
+    return ResponseEntity.ok(simulationTenantService.updateSimulationTenant(idTenant, dto));
+  }
+
+  @Operation(summary = "Definition a simulation environment was created with", description = "Manual cash balances "
+      + "are keyed by the cash accounts of the main tenant, so the creation dialog can be opened on them.", tags = {
+          TenantBase.TABNAME })
+  @GetMapping(value = "/simulation/{idTenant}/definition", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<SimulationTenantCreateDTO> getSimulationDefinition(
+      @Parameter(description = "ID of the simulation tenant", required = true) @PathVariable Integer idTenant) {
+    return ResponseEntity.ok(simulationTenantService.getSimulationDefinition(idTenant));
   }
 
   @PostMapping(value = "/simulation/preview", produces = APPLICATION_JSON_VALUE)

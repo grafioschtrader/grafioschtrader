@@ -14,9 +14,9 @@ import grafioschtrader.entities.Tenant;
 import grafioschtrader.repository.HoldCashaccountBalanceJpaRepository;
 import grafioschtrader.repository.HoldCashaccountDepositJpaRepository;
 import grafioschtrader.repository.HoldSecurityaccountSecurityJpaRepository;
-import grafioschtrader.service.HoldDailyTotalMarker;
 import grafioschtrader.repository.PortfolioJpaRepository;
 import grafioschtrader.repository.TenantJpaRepository;
+import grafioschtrader.service.HoldDailyTotalMarker;
 import grafioschtrader.types.TaskTypeExtended;
 
 /**

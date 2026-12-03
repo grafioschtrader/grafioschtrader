@@ -15,11 +15,13 @@ import {
 } from './security-action.helpers';
 
 /**
- * Applies the spin-offs of General Electric recorded by 307 for the tenant of testdata/spin_off_apply.json: GE
- * HealthCare on 2023-01-04 (3 : 1) and GE Vernova on 2024-04-02 (4 : 1) on 300 GE bought on 2022-12-01. Because the
- * provider splits of Yahoo on both dates are dropped, the entitlement stays 300 parent units and the tenant receives
- * 100 and 75 child units. A previous run is undone first: the applications are reversed, newest first, and the
- * purchase with the fixture note is deleted, which the entitlement protection allows only after the reversals.
+ * Applies the spin-offs recorded by 307 for the tenant of testdata/spin_off_apply.json. General Electric: GE HealthCare
+ * on 2023-01-04 (3 : 1) and GE Vernova on 2024-04-02 (4 : 1) on 300 GE bought on 2022-12-01; because the provider splits
+ * of Yahoo on both dates are dropped, the entitlement stays 300 parent units and the tenant receives 100 and 75 units.
+ * Vivendi: one spin-off on 2024-12-16 into Canal+ (GBP), Havas and Louis Hachette Group (EUR), each 1 : 1, on 350
+ * Vivendi booked on the EUR account, with 25 EUR tax withheld on Havas. A previous run is undone first: the
+ * applications are reversed, newest first, and the purchase and the deposit with the fixture note are deleted, which
+ * the entitlement protection allows only after the reversals.
  */
 const APPLICATIONS = loadE2ESpinOffApplications();
 
@@ -40,6 +42,8 @@ interface ApiTransaction {
   transactionType: string;
   units: number | null;
   note: string | null;
+  cashaccountAmount: number;
+  taxCost: number | null;
   securityActionRole?: string | null;
   security?: { idSecuritycurrency: number; isin: string; currency: string } | null;
 }
@@ -48,7 +52,7 @@ for (const fixture of APPLICATIONS) {
   test.describe.serial(`apply spin-offs of ${fixture.parentIsin} for ${fixture.nickname}`, () => {
     test.use({ viewport: { width: 1600, height: 1200 }, timezoneId: 'Europe/Zurich' });
 
-    test('the tenant applies both spin-offs on 300 parent units', async ({ page }) => {
+    test(`the tenant applies the spin-offs on ${fixture.units} parent units`, async ({ page }) => {
       test.setTimeout(300_000);
       await loginAsFixtureUser(page, fixture.nickname);
       await openSecurityActions(page);
@@ -56,11 +60,11 @@ for (const fixture of APPLICATIONS) {
       let tree = await getSecurityActionTree(page);
       const actions = fixture.spinOffs.map((spinOff) => {
         const action = findSpinOff(tree, {
-          ...spinOff,
+          actionDate: spinOff.actionDate,
           parentIsin: fixture.parentIsin,
           parentCurrency: fixture.parentCurrency
         });
-        expect(action, `spin-off ${fixture.parentIsin} -> ${spinOff.childIsin} recorded by 307`).toBeDefined();
+        expect(action, `spin-off ${fixture.parentIsin} on ${spinOff.actionDate} recorded by 307`).toBeDefined();
         return action!;
       });
 
@@ -68,12 +72,16 @@ for (const fixture of APPLICATIONS) {
         for (const action of [...actions].reverse()) {
           await reverseActiveApplication(page, action, tree.appliedByCurrentTenant[action.idSecurityAction]);
         }
-        for (const purchase of (await tenantTransactions(page)).filter((t) => t.note === fixture.note)) {
-          const deleted = await page.request.delete(`/api/transaction/${purchase.idTransaction}`, {
+        // The purchase before the deposit, so the cash account never turns negative
+        const ownBookings = (await tenantTransactions(page))
+          .filter((t) => t.note === fixture.note)
+          .sort((a, b) => Number(a.transactionType === 'DEPOSIT') - Number(b.transactionType === 'DEPOSIT'));
+        for (const booking of ownBookings) {
+          const deleted = await page.request.delete(`/api/transaction/${booking.idTransaction}`, {
             headers: await authHeaders(page),
             failOnStatusCode: false
           });
-          expect(deleted.ok(), `deleting the entitlement purchase: ${await deleted.text()}`).toBeTruthy();
+          expect(deleted.ok(), `deleting the set-up booking: ${await deleted.text()}`).toBeTruthy();
         }
       });
 
@@ -101,29 +109,48 @@ for (const fixture of APPLICATIONS) {
         expect(tree.appliedByCurrentTenant[action.idSecurityAction]?.reversed, 'active application').toBe(false);
       }
       const transactions = (await tenantTransactions(page)).filter((t) => t.idSecurityaccount === accountId);
+      // A sale and a repurchase of the parent and one purchase per target in every application
+      const legs = transactions.filter((t) => t.securityActionRole && actionOfLeg(t, fixture));
+      const roles = legs.map((t) => t.securityActionRole);
+      const targetCount = fixture.spinOffs.reduce((sum, spinOff) => sum + spinOff.targets.length, 0);
       expect(
-        transactions
-          .filter((t) => t.securityActionRole)
-          .map((t) => t.securityActionRole)
-          .sort(),
-        'three legs per application'
-      ).toEqual([
-        'SPIN_OFF_CHILD',
-        'SPIN_OFF_CHILD',
-        'SPIN_OFF_REPURCHASE',
-        'SPIN_OFF_REPURCHASE',
-        'SPIN_OFF_SALE',
-        'SPIN_OFF_SALE'
-      ]);
+        roles.filter((r) => r === 'SPIN_OFF_SALE'),
+        'parent sales'
+      ).toHaveLength(fixture.spinOffs.length);
+      expect(
+        roles.filter((r) => r === 'SPIN_OFF_REPURCHASE'),
+        'parent repurchases'
+      ).toHaveLength(fixture.spinOffs.length);
+      expect(
+        roles.filter((r) => r === 'SPIN_OFF_CHILD'),
+        'target purchases'
+      ).toHaveLength(targetCount);
       expect(units(transactions, fixture.parentIsin), 'parent units at the end').toBeCloseTo(fixture.units, 8);
-      for (const spinOff of fixture.spinOffs) {
-        expect(units(transactions, spinOff.childIsin), `units of ${spinOff.childIsin}`).toBeCloseTo(
-          spinOff.childUnits,
-          8
-        );
+      const targets = fixture.spinOffs.flatMap((spinOff) => spinOff.targets);
+      for (const target of targets) {
+        expect(units(transactions, target.isin), `units of ${target.isin}`).toBeCloseTo(target.units, 8);
+      }
+      // The legs are cash neutral except for the withheld tax, which the bank charged to the account
+      const withheld = targets.reduce((sum, target) => sum + (target.taxAmount ?? 0), 0);
+      expect(
+        legs.reduce((sum, t) => sum + t.cashaccountAmount, 0),
+        'cash account amount of all legs'
+      ).toBeCloseTo(-withheld, 2);
+      for (const target of targets.filter((t) => t.taxAmount != null)) {
+        const leg = legs.find((t) => t.security?.isin === target.isin && t.securityActionRole === 'SPIN_OFF_CHILD');
+        expect(leg?.taxCost ?? 0, `withheld tax of ${target.isin}`).toBeGreaterThan(0);
       }
     });
   });
+}
+
+/** Whether a leg belongs to one of the spin-offs of the fixture: its parent or one of their targets. */
+function actionOfLeg(t: ApiTransaction, fixture: SpinOffApplyFixture): boolean {
+  const isins = new Set([
+    fixture.parentIsin,
+    ...fixture.spinOffs.flatMap((spinOff) => spinOff.targets.map((target) => target.isin))
+  ]);
+  return t.security != null && isins.has(t.security.isin);
 }
 
 /** All transactions of the logged-in tenant. */
@@ -162,6 +189,20 @@ async function createEntitlementPurchase(
     const cashAccount = portfolio?.cashaccountList?.find((a) => a.name === fixture.cashAccount);
     expect(securityAccount, `securities account ${fixture.securityAccount}`).toBeDefined();
     expect(cashAccount, `cash account ${fixture.cashAccount}`).toBeDefined();
+    if (fixture.deposit) {
+      const deposit = await page.request.post('/api/transaction', {
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        data: {
+          cashaccount: cashAccount,
+          transactionType: 'DEPOSIT',
+          cashaccountAmount: fixture.deposit,
+          transactionTime: `${fixture.purchaseDate}T00:00:00`,
+          note: fixture.note
+        },
+        failOnStatusCode: false
+      });
+      expect(deposit.ok(), `creating the set-up deposit: ${await deposit.text()}`).toBeTruthy();
+    }
 
     const parent = action.securityOld!;
     const basicDate = fixture.purchaseDate.replaceAll('-', '');

@@ -1,8 +1,7 @@
 package grafioschtrader.reportviews.securitycurrency;
 
-import java.util.Set;
-
 import java.time.LocalDate;
+import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 

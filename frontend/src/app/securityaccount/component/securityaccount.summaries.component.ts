@@ -34,6 +34,7 @@ import { TransactionSecurityMarginTreetableComponent } from '../../transaction/c
 import { TransactionSecurityTableComponent } from '../../transaction/component/transaction-security-table.component';
 import { TransactionCallParam } from '../../transaction/component/transaction.call.parm';
 import { SecurityaccountTable } from './securityaccountTable';
+import { WATCHLIST_LOGO_CELL_STYLE } from '../../shared/securitycurrency/instrument-logo.model';
 
 /**
  * It is the summary for all security accounts with its securities of a certain portfolio. The id of a portfolio
@@ -41,6 +42,8 @@ import { SecurityaccountTable } from './securityaccountTable';
  */
 @Component({
   templateUrl: '../view/securityaccount.table.html',
+  styleUrl: '../view/securityaccount.table.css',
+  styles: [WATCHLIST_LOGO_CELL_STYLE],
   imports: [
     TranslateModule,
     TableModule,

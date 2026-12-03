@@ -64,8 +64,8 @@ public final class SecurityPeriodSeries {
    * @param notValued     whether a held row has no usable price on that day
    * @param missingFx     whether a held row lacks the closing rate into the main currency on that day
    */
-  public record DailyValue(LocalDate date, double unitsAsTraded, double valueSC, double valueMC,
-      boolean negativeUnits, boolean notValued, boolean missingFx) {
+  public record DailyValue(LocalDate date, double unitsAsTraded, double valueSC, double valueMC, boolean negativeUnits,
+      boolean notValued, boolean missingFx) {
   }
 
   /**
@@ -136,8 +136,7 @@ public final class SecurityPeriodSeries {
    * @param twrSecurityCurrency time-weighted return in security currency as a ratio
    * @param remark              cause of missing figures, null for a complete row
    * @param benchmarkTwr        return of the benchmark over exactly the intervals that produced {@code twr}, as a
-   *                            ratio; null without a benchmark, without {@code twr} or when an interval is not
-   *                            covered
+   *                            ratio; null without a benchmark, without {@code twr} or when an interval is not covered
    * @param benchmarkCoverage   whether the row has a benchmark comparison; null without a benchmark
    */
   public record Result(int holdingDays, Double unitsStart, Double unitsEnd, Double valueStartMC, Double valueEndMC,
@@ -159,8 +158,8 @@ public final class SecurityPeriodSeries {
   }
 
   /**
-   * Key that nets the legs of one security transfer, and the parent sale and repurchase of one spin-off, on one day
-   * and keeps every other flow apart.
+   * Key that nets the legs of one security transfer, and the parent sale and repurchase of one spin-off, on one day and
+   * keeps every other flow apart.
    */
   private record NettingKey(LocalDate day, Integer idSecurityTransfer, Integer idSpinOffApp, int ordinal) {
   }
@@ -195,8 +194,8 @@ public final class SecurityPeriodSeries {
     double valueStartMC = start == null ? 0 : start.valueMC();
     double valueEndMC = end == null ? 0 : end.valueMC();
     double gainPeriod = valueEndSC - valueStartSC - placed.sumSC();
-    Double gainPeriodMC = placed.missingRate() ? null : valueEndMC - valueStartMC - placed.inflowMC()
-        + placed.outflowMC();
+    Double gainPeriodMC = placed.missingRate() ? null
+        : valueEndMC - valueStartMC - placed.inflowMC() + placed.outflowMC();
 
     boolean negativeUnits = input.dailyValues().stream().anyMatch(DailyValue::negativeUnits);
     Double twrSecurityCurrency = null;
@@ -213,8 +212,9 @@ public final class SecurityPeriodSeries {
     BenchmarkCoverage benchmarkCoverage = null;
     if (input.benchmarkLevel() != null) {
       benchmarkTwr = twr == null ? null : benchmarkReturn(seriesMC, grid, input.benchmarkLevel());
-      benchmarkCoverage = benchmarkTwr == null ? (twr == null ? BenchmarkCoverage.BENCHMARK_NONE
-          : BenchmarkCoverage.BENCHMARK_PARTIAL) : BenchmarkCoverage.BENCHMARK_COVERED;
+      benchmarkCoverage = benchmarkTwr == null
+          ? (twr == null ? BenchmarkCoverage.BENCHMARK_NONE : BenchmarkCoverage.BENCHMARK_PARTIAL)
+          : BenchmarkCoverage.BENCHMARK_COVERED;
     }
     SecurityPeriodRemark remark = remark(input.marginInstrument(), placed.missingRate(), negativeUnits,
         twrSecurityCurrency);

@@ -25,6 +25,7 @@ import { MenuItem, SortEvent } from '@openng/optimus-ui/api';
 import { DatePickerModule } from '@openng/optimus-ui/datepicker';
 import { MultiSelectModule } from '@openng/optimus-ui/multiselect';
 import { ColumnConfig, getFilterKey } from './column.config';
+import { createHeaderGroups } from './header.groups';
 import { DataType } from '../dynamic-form/models/data.type';
 import { Helper } from '../helper/helper';
 import { FilterType } from './filter.type';
@@ -33,15 +34,6 @@ import { GlobalSessionNames } from '../global.session.names';
 import { BaseSettings } from '../base.settings';
 import { toClassString } from '../helper/css-class.helper';
 import { GainLossColor } from './gain-loss-color';
-
-/** Represents one item in the first (group) header row */
-interface HeaderGroupItem {
-  /** 'single' = ungrouped column (gets rowspan=2), 'group' = group header (gets colspan) */
-  type: 'single' | 'group';
-  label?: string;
-  colspan?: number;
-  field?: ColumnConfig;
-}
 
 /**
  * A small mark shown before the content of a table cell.
@@ -1135,7 +1127,7 @@ export class ConfigurableTableComponent<T = any> implements AfterViewChecked, On
   // ============================================================================
 
   /** Computed group structure for the first header row */
-  private readonly headerGroups = computed(() => this.createHeaderGroups(this.renderedFields()));
+  private readonly headerGroups = computed(() => createHeaderGroups(this.renderedFields()));
   readonly headerGroupRow = computed(() => this.headerGroups().rows);
 
   /** Columns belonging to groups (for the second header row) */
@@ -1533,40 +1525,6 @@ export class ConfigurableTableComponent<T = any> implements AfterViewChecked, On
   getCellTooltip(row: T, field: ColumnConfig): any {
     const value = this.getValue(row, field);
     return field.cellTooltipFN ? field.cellTooltipFN(row, field, value) : value;
-  }
-
-  /**
-   * Computes header group structure from column configurations.
-   * Splits visible columns into ungrouped (rowspan=2) and grouped (colspan) items.
-   */
-  private createHeaderGroups(fields: ColumnConfig[]): {
-    hasGroups: boolean;
-    rows: HeaderGroupItem[];
-    columns: ColumnConfig[];
-  } {
-    const visibleFields = fields.filter((field) => field.visible),
-      hasGroups = visibleFields.some((field) => !!field.headerGroupKey);
-    const rows: HeaderGroupItem[] = [],
-      columns: ColumnConfig[] = [];
-    if (!hasGroups) return { hasGroups, rows, columns };
-    let i = 0;
-    while (i < visibleFields.length) {
-      const field = visibleFields[i];
-      if (!field.headerGroupKey) {
-        rows.push({ type: 'single', field });
-        i++;
-      } else {
-        const groupKey = field.headerGroupKey;
-        let colspan = 0;
-        while (i < visibleFields.length && visibleFields[i].headerGroupKey === groupKey) {
-          columns.push(visibleFields[i]);
-          colspan++;
-          i++;
-        }
-        rows.push({ type: 'group', label: field.headerGroupTranslated || groupKey, colspan });
-      }
-    }
-    return { hasGroups, rows, columns };
   }
 
   /**

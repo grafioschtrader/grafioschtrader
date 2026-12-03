@@ -1,12 +1,12 @@
 package grafioschtrader.reportviews.dashboard;
 
-import grafioschtrader.reportviews.performance.BenchmarkNotice;
 import java.time.LocalDate;
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 
 import grafiosch.BaseConstants;
+import grafioschtrader.reportviews.performance.BenchmarkNotice;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
@@ -74,8 +74,7 @@ public final class LastSessionsPerformancePayload {
           one. The figures of such a session are an estimate rather than a market result.""") boolean substitute,
       @Schema(description = """
           Time-weighted return of the session in percent, deposits at the start and withdrawals at the end of the
-          session; null when the session had no capital""") Double twrPercent,
-      @Schema(description = """
+          session; null when the session had no capital""") Double twrPercent, @Schema(description = """
           Return of the benchmark in main currency over the session in percent; null when neither its price nor its
           exchange rate has a newer observation than the session before""") Double benchmarkReturnPercent) {
   }

@@ -27,8 +27,8 @@ import grafioschtrader.types.HoldingsTreemapNodeType;
  * <li>A standard security becomes one tile below its asset class.</li>
  * <li>Cash accounts are summed per currency, below CURRENCY_CASH for the main currency and CURRENCY_FOREIGN
  * otherwise.</li>
- * <li>An open CFD/Forex position gets no tile. Its unrealized gain/loss is added to the cash of the currency of the cash
- * account it settles into, because closing it would book exactly that amount there.</li>
+ * <li>An open CFD/Forex position gets no tile. Its unrealized gain/loss is added to the cash of the currency of the
+ * cash account it settles into, because closing it would book exactly that amount there.</li>
  * </ul>
  * A value that cannot be drawn - negative, or without price or exchange rate - is returned in the excluded list, so
  * that the tiles plus the exclusions still add up to {@code grandAccountValueSecurityMC}. The margin merge only moves
@@ -136,15 +136,15 @@ public final class HoldingsTreemapBuilder {
         return;
       }
       if (position.priceMissing) {
-        excluded.add(new HoldingsTreemapExcluded(security.getName(), value,
-            HoldingsTreemapExcluded.TREEMAP_PRICE_MISSING));
+        excluded
+            .add(new HoldingsTreemapExcluded(security.getName(), value, HoldingsTreemapExcluded.TREEMAP_PRICE_MISSING));
       } else if (value < 0) {
-        excluded.add(new HoldingsTreemapExcluded(security.getName(), value,
-            HoldingsTreemapExcluded.TREEMAP_NEGATIVE_VALUE));
+        excluded.add(
+            new HoldingsTreemapExcluded(security.getName(), value, HoldingsTreemapExcluded.TREEMAP_NEGATIVE_VALUE));
       } else if (value > 0) {
         addLeaf(assetclassType,
-            new HoldingsTreemapNode(SECURITY_PREFIX + security.getIdSecuritycurrency(),
-                assetclassId(assetclassType), HoldingsTreemapNodeType.SECURITY, security.getName(), value, value,
+            new HoldingsTreemapNode(SECURITY_PREFIX + security.getIdSecuritycurrency(), assetclassId(assetclassType),
+                HoldingsTreemapNodeType.SECURITY, security.getName(), value, value,
                 position.getShareOfTotalPercentage(), security.getIdSecuritycurrency(),
                 finiteOrNull(position.transactionGainLossPercentage), null, null));
       }
@@ -164,8 +164,7 @@ public final class HoldingsTreemapBuilder {
           addLeaf(cashClass,
               new HoldingsTreemapNode(CASH_PREFIX + cashClass.name() + "/" + currency, assetclassId(cashClass),
                   HoldingsTreemapNodeType.CASH_CURRENCY, currency, value, value, shareOfTotal(value), null, null,
-                  marginMC == null ? null : round(marginMC),
-                  marginNames == null ? null : List.copyOf(marginNames)));
+                  marginMC == null ? null : round(marginMC), marginNames == null ? null : List.copyOf(marginNames)));
         }
       });
     }
@@ -175,9 +174,9 @@ public final class HoldingsTreemapBuilder {
     }
 
     /**
-     * Emits the root, then every asset class that has at least one leaf in the order of {@link AssetclassType},
-     * each followed by its leaves ordered by descending value. Parents carry a value of 0 because the treemap sums
-     * the children itself; their displayed total is the sum of their leaves.
+     * Emits the root, then every asset class that has at least one leaf in the order of {@link AssetclassType}, each
+     * followed by its leaves ordered by descending value. Parents carry a value of 0 because the treemap sums the
+     * children itself; their displayed total is the sum of their leaves.
      */
     List<HoldingsTreemapNode> createNodes() {
       List<HoldingsTreemapNode> branches = new ArrayList<>();
@@ -188,9 +187,9 @@ public final class HoldingsTreemapBuilder {
         double total = round(leaves.stream().mapToDouble(HoldingsTreemapNode::valueMC).sum());
         rootTotal += total;
         AssetclassType assetclassType = entry.getKey();
-        branches.add(new HoldingsTreemapNode(assetclassId(assetclassType), ROOT_ID,
-            HoldingsTreemapNodeType.ASSETCLASS, assetclassType == null ? null : assetclassType.name(), 0, total,
-            shareOfTotal(total), null, null, null, null));
+        branches.add(new HoldingsTreemapNode(assetclassId(assetclassType), ROOT_ID, HoldingsTreemapNodeType.ASSETCLASS,
+            assetclassType == null ? null : assetclassType.name(), 0, total, shareOfTotal(total), null, null, null,
+            null));
         branches.addAll(leaves);
       }
       rootTotal = round(rootTotal);

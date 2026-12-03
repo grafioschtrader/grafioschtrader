@@ -44,8 +44,8 @@ import grafioschtrader.entities.Securitycurrency;
  * <p>
  * comdirect identifies a listing by the same notation id as Consorsbank and onvista ({@code ID_NOTATION}), so the
  * security lookup builds the URL extension {@code {type}/detail/uebersicht.html?ID_NOTATION={notation}} from the
- * listing either provider found. The type path must match the instrument - {@code aktien}, {@code etfs},
- * {@code fonds} or {@code anleihen} - otherwise comdirect answers HTTP 400.
+ * listing either provider found. The type path must match the instrument - {@code aktien}, {@code etfs}, {@code fonds}
+ * or {@code anleihen} - otherwise comdirect answers HTTP 400.
  * </p>
  */
 @Component
@@ -54,8 +54,8 @@ public class ComdirectFeedConnector extends BaseFeedConnector {
   private static Map<FeedSupport, FeedIdentifier[]> supportedFeed;
   private static String BASE_URL = "https://www.comdirect.de/inf/";
   /** comdirect path per instrument type of Consorsbank ({@code STO}, …) and onvista ({@code STOCK}, …). */
-  private static final Map<String, String> TYPE_PATHS = Map.of("STO", "aktien", "STOCK", "aktien", "ETF", "etfs",
-      "FUN", "fonds", "FUND", "fonds", "BON", "anleihen", "BOND", "anleihen");
+  private static final Map<String, String> TYPE_PATHS = Map.of("STO", "aktien", "STOCK", "aktien", "ETF", "etfs", "FUN",
+      "fonds", "FUND", "fonds", "BON", "anleihen", "BOND", "anleihen");
   private static final Pattern CONSORSBANK_NOTATION = Pattern.compile("^_(\\d+),");
   private static final Pattern ONVISTA_NOTATION = Pattern.compile("idNotation=(\\d+)");
   private static final Pattern NO_NOTATION = Pattern.compile("(?!)");
@@ -92,8 +92,7 @@ public class ComdirectFeedConnector extends BaseFeedConnector {
       return null;
     }
     Matcher matcher = (ConsorsbankSecuritySearch.PROVIDER_ID.equals(baseData.providerId()) ? CONSORSBANK_NOTATION
-        : OnvistaSecuritySearch.PROVIDER_ID.equals(baseData.providerId()) ? ONVISTA_NOTATION : NO_NOTATION)
-        .matcher(id);
+        : OnvistaSecuritySearch.PROVIDER_ID.equals(baseData.providerId()) ? ONVISTA_NOTATION : NO_NOTATION).matcher(id);
     return matcher.find() ? matcher.group(1) : null;
   }
 

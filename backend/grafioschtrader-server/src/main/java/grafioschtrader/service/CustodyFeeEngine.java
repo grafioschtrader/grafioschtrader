@@ -25,6 +25,7 @@ public final class CustodyFeeEngine {
    * evaluating these formulas thousands of times paid for every time. The configuration is never modified here.
    */
   private static final ExpressionConfiguration EVALEX = ExpressionConfiguration.defaultConfiguration();
+
   public record Holding(double value, String instrument, String assetclass, String isin, String currency, String mic) {
   }
 
@@ -69,7 +70,8 @@ public final class CustodyFeeEngine {
       if (!Objects.equals(currency, p.currency()))
         throw failure("Fee currency changes require a new simulation");
     }
-    // Every opening balance is optional; a missing one counts as zero. A paid advance charge is already in opening cash.
+    // Every opening balance is optional; a missing one counts as zero. A paid advance charge is already in opening
+    // cash.
     if (initial != null) {
       for (Double value : Arrays.asList(initial.accruedFees(), initial.remainingCredits(), initial.billedThisYear()))
         if (value != null && (!Double.isFinite(value) || value < 0))
@@ -311,9 +313,9 @@ public final class CustodyFeeEngine {
    * <p>
    * Fills of one billing cycle may arrive out of date order: every instrument fills at the next close of its own
    * exchange, so an order decided before a holiday of one exchange is dated after an order of an exchange that is open
-   * on that day but booked later. Such a fill receives what is left of the allowance. Which fill carries the credit then
-   * differs from strict date order, the credit of the cycle does not, since it is the lesser of allowance and summed
-   * commissions in either order.
+   * on that day but booked later. Such a fill receives what is left of the allowance. Which fill carries the credit
+   * then differs from strict date order, the credit of the cycle does not, since it is the lesser of allowance and
+   * summed commissions in either order.
    * </p>
    */
   public double credit(LocalDate date, double commission, Map<String, Object> trade) {

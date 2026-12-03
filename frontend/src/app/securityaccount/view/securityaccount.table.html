@@ -86,11 +86,18 @@
         </div>
       </ng-template>
 
+      <!-- Fixed columns: see FrozenColumnLayout. The expansion column takes slot 0 as soon as any column is fixed. -->
       <ng-template #header let-fields>
         <tr>
-          <th style="width: 24px"></th>
-          @for (field of fields; track field) { @if (field.visible) {
           <th
+            style="width: 24px"
+            [class.gt-sticky-column]="frozenLayout.leadSlot >= 0"
+            [style.left]="frozenLayout.left(frozenLayout.leadSlot)"></th>
+          @for (field of fields; track field) { @if (field.visible) { @let slot = frozenLayout.slot(field);
+          <th
+            [class.gt-sticky-column]="slot >= 0"
+            [class.gt-sticky-last]="slot >= 0 && slot === frozenLayout.lastSlot"
+            [style.left]="frozenLayout.left(slot)"
             [pTooltip]="field.headerTooltipTranslated"
             [style.max-width.px]="field.width"
             [style]="field.width? {'flex-basis': '0 0 ' + field.width + 'px'}: {}"
@@ -104,18 +111,23 @@
       <ng-template #body let-columns="fields" let-el let-rowIndex="rowIndex">
         @let expanded = positionsTable.isRowExpanded(el);
         <tr [pContextMenuRow]="el" [pSelectableRow]="el">
-          <td>
+          <td
+            [class.gt-sticky-column]="frozenLayout.leadSlot >= 0"
+            [style.left]="frozenLayout.left(frozenLayout.leadSlot)">
             @if (!el.comparisonOnly) {
             <a [pRowToggler]="el" href="#">
               <i [class]="expanded ? 'fa fa-fw fa-chevron-circle-down' : 'fa fa-fw fa-chevron-circle-right'"></i>
             </a>
             }
           </td>
-          @for (field of fields; track field) { @if (field.visible) {
+          @for (field of fields; track field) { @if (field.visible) { @let slot = frozenLayout.slot(field);
           <td
             [class]="(field.dataType===DataType.Numeric || field.dataType===DataType.NumericRaw
                 || field.dataType===DataType.NumericInteger || field.dataType===DataType.NumericShowZero
                 || field.dataType===DataType.DateTimeNumeric)? 'text-end': ''"
+            [class.gt-sticky-column]="slot >= 0"
+            [class.gt-sticky-last]="slot >= 0 && slot === frozenLayout.lastSlot"
+            [style.left]="frozenLayout.left(slot)"
             [style.max-width.px]="field.width"
             [style]="getCellStyle(el, field)">
             @switch (field.templateName) { @case ('check') {
@@ -135,7 +147,15 @@
             </span>
             } @case ('icon') {
             <svg-icon [name]="getValueByPath(el, field)" [svgStyle]="{ 'width.px':14, 'height.px':14 }" />
-            } @default {
+            } @case ('distribution') { @if (getDistributionIcon(el); as iconName) {
+            <svg-icon
+              [name]="iconName"
+              [pTooltip]="'DISTRIBUTION_HEADER_TOOLTIP' | translate"
+              tooltipPosition="top"
+              [svgStyle]="{ 'width.px':14, 'height.px':14 }" />
+            } } @case ('logo') { @if (getValueByPath(el, field); as logoUrl) {
+            <img class="watchlist-logo-preview" [src]="logoUrl" width="36" height="16" alt="" />
+            } } @default {
             <span [pTooltip]="getValueByPath(el, field)" tooltipPosition="top">{{ getValueByPath(el, field) }}</span>
             } }
           </td>
@@ -167,14 +187,22 @@
           </td>
         </tr>
         } @if (groupChangeIndexMap.get(rowIndex)) {
+        <!-- A total cell spanning fixed and moving columns is split: its text stays in the fixed part, an empty cell
+             covers the moving rest. -->
         <tr class="rowgroup-total">
-          <td></td>
-          @for (field of groupFields; track field) { @if (field.visible) {
+          <td
+            [class.gt-sticky-column]="frozenLayout.leadSlot >= 0"
+            [style.left]="frozenLayout.left(frozenLayout.leadSlot)"></td>
+          @for (field of groupFields; track field) { @if (field.visible) { @let span = visibleGroupColspan(field); @let
+          slot = frozenLayout.slot(field); @let fixedSpan = frozenLayout.fixedWithin(slot, span);
           <td
             [class]="(field.dataType===DataType.Numeric || field.dataType===DataType.NumericInteger
                 || field.dataType===DataType.NumericRaw || field.dataType===DataType.NumericShowZero
                 || field.dataType===DataType.DateTimeNumeric)? 'text-end': ''"
-            [colSpan]="field.columnGroupConfigs && field.columnGroupConfigs[0].colspan ? field.columnGroupConfigs[0].colspan: null"
+            [class.gt-sticky-column]="fixedSpan > 0"
+            [class.gt-sticky-last]="fixedSpan > 0 && slot + fixedSpan - 1 === frozenLayout.lastSlot"
+            [style.left]="frozenLayout.left(slot)"
+            [colSpan]="fixedSpan > 0 ? fixedSpan : span"
             [style]="getGroupCellStyle(field, groupChangeIndexMap.get(rowIndex))">
             @switch (field.templateName) { @case ('greenRed') {
             <span
@@ -184,7 +212,9 @@
             </span>
             } @default { {{ getValueColumnTotalByRowIndex(field, 0, groupChangeIndexMap, rowIndex) }} } }
           </td>
-          } }
+          @if (fixedSpan > 0 && span > fixedSpan) {
+          <td [colSpan]="span - fixedSpan"></td>
+          } } }
         </tr>
         <tr class="blank_row">
           <td [attr.colspan]="numberOfVisibleColumns + 1"></td>
@@ -194,12 +224,17 @@
 
       <ng-template pTemplate="footer">
         <tr>
-          <td></td>
-          @for (field of fields; track field) { @if (field.visible) {
+          <td
+            [class.gt-sticky-column]="frozenLayout.leadSlot >= 0"
+            [style.left]="frozenLayout.left(frozenLayout.leadSlot)"></td>
+          @for (field of fields; track field) { @if (field.visible) { @let slot = frozenLayout.slot(field);
           <td
             [class]="(field.dataType===DataType.Numeric || field.dataType===DataType.DateTimeNumeric
                 || field.dataType===DataType.NumericRaw || field.dataType===DataType.NumericShowZero
                 || field.dataType===DataType.NumericInteger)? 'text-end': ''"
+            [class.gt-sticky-column]="slot >= 0"
+            [class.gt-sticky-last]="slot >= 0 && slot === frozenLayout.lastSlot"
+            [style.left]="frozenLayout.left(slot)"
             [style.width.px]="field.width"
             [style]="getGrandCellStyle(field)"
             class="row-total">

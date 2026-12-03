@@ -1,28 +1,61 @@
 import { Security } from '../../entities/security';
 
 export type SecurityActionType = 'ISIN_CHANGE' | 'SPIN_OFF';
-export type SpinOffTaxTreatmentDe = 'UNDETERMINED' | 'COST_SPLIT' | 'TAXABLE_DISTRIBUTION';
+export type SpinOffTaxTreatmentDe = 'UNDETERMINED' | 'COST_SPLIT' | 'TAXABLE_DISTRIBUTION' | 'ZERO_COST_BASIS';
 export type SpinOffDecision = 'BOOK' | 'SKIP';
 export type SpinOffHistoryBasis = 'UNDETERMINED' | 'UNADJUSTED' | 'ADJUSTED';
 export type SpinOffHistoryBasisOrigin = 'REFERENCE' | 'STEP' | 'ADMINISTRATOR';
 /** Setting of the history basis in the edit dialog; AUTOMATIC returns the decision to the parent refresh. */
 export type SpinOffHistoryBasisSetting = 'AUTOMATIC' | 'UNADJUSTED' | 'ADJUSTED';
 
+/**
+ * The target of an allotment that the server looks up by its ISIN when the spin-off is saved. Only the trading currency
+ * is sent; a complete instrument would carry nulls the server cannot map onto its primitive fields.
+ */
+export interface SpinOffLookupTarget {
+  currency: string | null;
+}
+
+/**
+ * One target security of a spin-off: a saved instrument, or, in a request, an ISIN with a lookup target that holds the
+ * trading currency.
+ */
+export interface SpinOffAllotment {
+  idSecurityActionAllotment: number | null;
+  securityNew: Security | SpinOffLookupTarget | null;
+  isinNew: string | null;
+  fromFactor: number | null;
+  toFactor: number | null;
+  /** Economic share of the parent's cost, strictly between 0 and 1 */
+  costAllocation: number | null;
+  costAllocationSource: string | null;
+  taxTreatmentDe: SpinOffTaxTreatmentDe | null;
+  /** German share when it differs from the economic one */
+  costAllocationDe: number | null;
+}
+
+/** The saved instrument of an allotment, null while its target is only to be looked up. */
+export function savedTarget(allotment: SpinOffAllotment): Security | null {
+  const target = allotment.securityNew;
+  return target != null && 'idSecuritycurrency' in target && target.idSecuritycurrency != null ? target : null;
+}
+
 export interface SecurityAction {
   idSecurityAction: number | null;
   actionType: SecurityActionType;
   securityOld: Security | null;
+  /** Successor of an ISIN change; null for a spin-off */
   securityNew: Security | null;
   isinOld: string | null;
+  /** ISIN of the successor of an ISIN change; null for a spin-off */
   isinNew: string | null;
   actionDate: string;
   note: string | null;
+  /** Split ratio of an ISIN change; null for a spin-off, whose ratios are on the allotments */
   fromFactor: number | null;
   toFactor: number | null;
-  costAllocation?: number | null;
-  costAllocationSource?: string | null;
-  taxTreatmentDe?: SpinOffTaxTreatmentDe | null;
-  costAllocationDe?: number | null;
+  /** Targets of a spin-off, one to ten; empty for an ISIN change */
+  allotments: SpinOffAllotment[];
   /** Factor of the split the split connector reports on the action date, which GT drops; written by the server */
   providerSplitFactor?: number | null;
   historyBasis?: SpinOffHistoryBasis | null;
@@ -37,20 +70,30 @@ export interface SecurityAction {
   creationTime: string | null;
 }
 
-export interface SpinOffAllocationQuery {
-  idSecurityOld: number;
+export interface SpinOffAllocationTarget {
   idSecurityNew: number;
-  actionDate: string;
   fromFactor: number;
   toFactor: number;
 }
 
-export interface SpinOffAllocationProposal {
-  priceDate: string | null;
-  parentClose: number | null;
+export interface SpinOffAllocationRequest {
+  idSecurityOld: number;
+  actionDate: string;
+  targets: SpinOffAllocationTarget[];
+}
+
+export interface SpinOffAllocationTargetProposal {
+  idSecurityNew: number;
   childClose: number | null;
   fxChildToParent: number | null;
   proposedAllocation: number | null;
+}
+
+/** Market-value allocation of every target from the first common closing-price day, null values without one. */
+export interface SpinOffAllocationProposal {
+  priceDate: string | null;
+  parentClose: number | null;
+  targets: SpinOffAllocationTargetProposal[];
 }
 
 /** One split the split connector reports around the action date of a spin-off. */
@@ -90,54 +133,101 @@ export interface SpinOffProviderSplits {
 export interface SecurityActionApplication {
   idSecurityActionApp: number;
   securityAction: SecurityAction;
-  idTransactionSell: number;
-  idTransactionBuy: number;
+  /** System sale of an ISIN change; null for a spin-off */
+  idTransactionSell: number | null;
+  idTransactionBuy: number | null;
   appliedTime: string;
   reversed: boolean;
   bookedAccounts?: number;
   skippedAccounts?: number;
-  costAllocation?: number | null;
   /** Securities accounts in which the ISIN change had already been carried out; only set when applying it */
   alreadyPerformedCount?: number;
 }
 
-export interface SpinOffAccountDecision {
-  idSecurityaccount: number;
-  parentUnits: number;
-  decision: SpinOffDecision;
+/** Tax withheld on the allotment of one target, in the currency of the cash account. */
+export interface SpinOffWithholding {
+  idSecuritycurrency: number;
+  taxAmount: number;
 }
 
-export interface SpinOffPreviewAccount extends SpinOffAccountDecision {
-  accountName: string;
-  cashCurrency: string;
-  childUnits: number;
-  fraction: number;
-  fxParentToCash: number;
-  fxChildToCash: number;
-  saleAmount: number;
-  repurchaseAmount: number;
-  childAmount: number;
-  candidates: SpinOffCandidate[];
+export interface SpinOffAccountDecision {
+  idSecurityaccount: number;
+  decision: SpinOffDecision;
+  withholdings: SpinOffWithholding[];
+}
+
+export interface SpinOffApplyRequest {
+  planVersion: string;
+  decisions: SpinOffAccountDecision[];
 }
 
 export interface SpinOffCandidate {
   idTransaction: number;
   transactionTime: string;
-  child: boolean;
+  idSecuritycurrency: number;
   type: string;
   units: number | null;
   quotation: number | null;
 }
 
+/** One target of the preview with the price its legs use. */
+export interface SpinOffPreviewTarget {
+  idSecuritycurrency: number;
+  isin: string;
+  name: string;
+  currency: string;
+  fromFactor: number;
+  toFactor: number;
+  priceDate: string;
+  close: number;
+  fxToParent: number;
+  costAllocation: number;
+  taxTreatmentDe: SpinOffTaxTreatmentDe;
+}
+
+/** One target in one securities account. */
+export interface SpinOffPreviewAccountTarget {
+  idSecuritycurrency: number;
+  units: number;
+  fraction: number;
+  rate: number;
+  amount: number;
+  roundingDiff: number | null;
+  recorded: boolean;
+  candidates: SpinOffCandidate[];
+}
+
+export interface SpinOffPreviewAccount {
+  idSecurityaccount: number;
+  accountName: string;
+  cashCurrency: string;
+  parentUnits: number;
+  parentRate: number;
+  saleAmount: number;
+  repurchaseAmount: number;
+  targets: SpinOffPreviewAccountTarget[];
+  parentCandidates: SpinOffCandidate[];
+  decision: SpinOffDecision;
+}
+
 export interface SpinOffPreview {
   actionDate: string;
-  childPriceDate: string;
   parentClose: number;
   parentCurrency: string;
-  childClose: number;
-  childCurrency: string;
-  fxChildToParent: number;
+  planVersion: string;
+  targets: SpinOffPreviewTarget[];
   accounts: SpinOffPreviewAccount[];
+}
+
+/** A child booking of the tenant's applied spin-off with the tax withheld on it. */
+export interface SpinOffWithholdingRow {
+  idTransaction: number;
+  securityName: string;
+  isin: string;
+  accountName: string;
+  cashCurrency: string;
+  taxAmount: number;
+  distribution: boolean;
 }
 
 export interface SecurityTransfer {

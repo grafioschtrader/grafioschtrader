@@ -61,12 +61,12 @@ public class AlgoReplayInputs {
    * Frozen description of one instrument for one replay.
    *
    * @param tradingEndDate first day on which the instrument can no longer be traded, captured from
-   *                       {@code bankrupt_security.no_trading_since}. From that day on the replay neither buys nor sells
-   *                       it, generates no further coupon and does not repay it at maturity: an exchange and a broker
-   *                       stop supporting the instrument of a failed issuer, and nothing is paid on its schedule. The
-   *                       position stays held and is valued at the last price, as everywhere else in the application.
-   *                       Null for every instrument without such a record and for runs recorded before the field
-   *                       existed, which therefore replay unchanged.
+   *                       {@code bankrupt_security.no_trading_since}. From that day on the replay neither buys nor
+   *                       sells it, generates no further coupon and does not repay it at maturity: an exchange and a
+   *                       broker stop supporting the instrument of a failed issuer, and nothing is paid on its
+   *                       schedule. The position stays held and is valued at the last price, as everywhere else in the
+   *                       application. Null for every instrument without such a record and for runs recorded before the
+   *                       field existed, which therefore replay unchanged.
    */
   public record Instrument(String currency, String instrument, String assetclass, String mic, String issuerCountry,
       String exchangeCountry, boolean directBond, Integer denomination, AlgoReplayCouponSchedule.Terms couponTerms,
@@ -133,8 +133,8 @@ public class AlgoReplayInputs {
         Map<Integer, Float> leverage, AlgoReplayAllocation allocation, Map<Integer, String> fees,
         Map<Integer, grafioschtrader.dto.CustodyOpeningState> opening, Map<Integer, grafioschtrader.dto.FxFeeConfig> fx,
         List<SecurityStandingOrder> securityOrders) {
-      this(version, taxes, coupons, delay, models, accounts, instruments, orders, leverage, allocation, fees, opening, fx,
-          securityOrders, Map.of());
+      this(version, taxes, coupons, delay, models, accounts, instruments, orders, leverage, allocation, fees, opening,
+          fx, securityOrders, Map.of());
     }
 
     public Snapshot(int version, boolean taxes, boolean coupons, int delay, Map<String, String> models,
@@ -142,8 +142,8 @@ public class AlgoReplayInputs {
         Map<Integer, Float> leverage, AlgoReplayAllocation allocation, Map<Integer, String> fees,
         Map<Integer, grafioschtrader.dto.CustodyOpeningState> opening,
         Map<Integer, grafioschtrader.dto.FxFeeConfig> fx) {
-      this(version, taxes, coupons, delay, models, accounts, instruments, orders, leverage, allocation, fees, opening, fx,
-          List.of());
+      this(version, taxes, coupons, delay, models, accounts, instruments, orders, leverage, allocation, fees, opening,
+          fx, List.of());
     }
 
     public Snapshot(int version, boolean taxes, boolean coupons, int delay, Map<String, String> models,
@@ -195,8 +195,8 @@ public class AlgoReplayInputs {
     }
 
     /**
-     * @return the annual borrowing rate in percent by cash account id, only for accounts whose rate is above zero; empty
-     *         for a snapshot captured before the rates were frozen
+     * @return the annual borrowing rate in percent by cash account id, only for accounts whose rate is above zero;
+     *         empty for a snapshot captured before the rates were frozen
      */
     public Map<Integer, Double> borrowingRatesOrEmpty() {
       return borrowingRates == null ? Map.of() : borrowingRates;
@@ -232,9 +232,8 @@ public class AlgoReplayInputs {
     List<StandingOrder> tenantOrders = standingOrders.findByIdTenant(idTenant);
     List<CashStandingOrder> cashOrders = tenantOrders.stream().filter(StandingOrderCashaccount.class::isInstance)
         .map(StandingOrderCashaccount.class::cast).map(this::cashStandingOrder).toList();
-    List<SecurityStandingOrder> securityOrders = tenantOrders.stream()
-        .filter(StandingOrderSecurity.class::isInstance).map(StandingOrderSecurity.class::cast)
-        .map(AlgoReplayInputs::securityStandingOrder).toList();
+    List<SecurityStandingOrder> securityOrders = tenantOrders.stream().filter(StandingOrderSecurity.class::isInstance)
+        .map(StandingOrderSecurity.class::cast).map(AlgoReplayInputs::securityStandingOrder).toList();
     Map<Integer, Float> leverage = new TreeMap<>();
     securities.forEach(s -> leverage.put(s.getId(), s.getLeverageFactor()));
     // An account with a rate of zero may be overdrawn but costs nothing, so only a positive rate is frozen.
@@ -294,8 +293,8 @@ public class AlgoReplayInputs {
 
   /**
    * Builds the regular coupon terms of a directly held bond from its coupon rate, maturity, distribution frequency and
-   * day-count convention. The replay generates coupons from them, and the disposal cost estimate of the reports
-   * derives the accrued interest of a hypothetical sale from them.
+   * day-count convention. The replay generates coupons from them, and the disposal cost estimate of the reports derives
+   * the accrued interest of a hypothetical sale from them.
    *
    * @param security the instrument
    * @return the terms, null when the instrument is not a direct bond; the terms may still be incomplete, which

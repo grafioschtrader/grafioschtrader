@@ -19,8 +19,8 @@ import grafioschtrader.types.SecuritySearchStatus;
 
 /**
  * Asks several {@link ISecuritySearchProvider}s for the same instrument at once and returns one result per provider.
- * The providers run in parallel on virtual threads under a common deadline. A provider that fails, throws or misses
- * the deadline contributes its status - {@link SecuritySearchStatus#TIMEOUT} for the deadline - and never discards the
+ * The providers run in parallel on virtual threads under a common deadline. A provider that fails, throws or misses the
+ * deadline contributes its status - {@link SecuritySearchStatus#TIMEOUT} for the deadline - and never discards the
  * results of the others. Merging candidates across providers is left to the caller.
  */
 @Service
@@ -30,7 +30,6 @@ public class SecuritySearchService {
   public static final Duration DEFAULT_DEADLINE = Duration.ofSeconds(25);
 
   private final List<ISecuritySearchProvider> providers;
-
 
   public SecuritySearchService(List<ISecuritySearchProvider> providers) {
     this.providers = List.copyOf(providers);

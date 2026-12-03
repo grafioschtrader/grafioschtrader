@@ -84,8 +84,8 @@ class SecurityPositionChartIntegrationTest extends BaseIntegrationTest {
   @BeforeAll
   void setUp() {
     RestTestHelper.inizializeUserTokens(restTestClient, jwtTokenHandler);
-    idTenant = userJpaRepository.findById(RestTestHelper.getUserByNickname(RestTestHelper.ALLEDIT).idUser)
-        .orElseThrow().getIdTenant();
+    idTenant = userJpaRepository.findById(RestTestHelper.getUserByNickname(RestTestHelper.ALLEDIT).idUser).orElseThrow()
+        .getIdTenant();
     today = LocalDate.now(ZoneId.of("UTC"));
   }
 
@@ -125,10 +125,8 @@ class SecurityPositionChartIntegrationTest extends BaseIntegrationTest {
         }
       }
       assertFalse(reference.isEmpty(), "Holding rows of security " + idSecuritycurrency);
-      assertSameValues(reference,
-          holdSecurityaccountSecurityJpaRepository.getDailyValuesOfSecurityByTenant(idTenant, idSecuritycurrency,
-              from, today),
-          "tenant query, security " + idSecuritycurrency);
+      assertSameValues(reference, holdSecurityaccountSecurityJpaRepository.getDailyValuesOfSecurityByTenant(idTenant,
+          idSecuritycurrency, from, today), "tenant query, security " + idSecuritycurrency);
       assertSameValues(reference,
           holdSecurityaccountSecurityJpaRepository.getDailyValuesOfSecurityBySecurityaccounts(idTenant,
               idsSecurityaccount, idSecuritycurrency, from, today),
@@ -165,9 +163,9 @@ class SecurityPositionChartIntegrationTest extends BaseIntegrationTest {
   }
 
   /**
-   * Compares the chart of one security in one scope with the holding summary of the same scope on the last point of
-   * the chart before today. A day before today is valued from its closing price in both reports; a summary row priced
-   * with an intraday last price is a different price source and is left out, and so is a margin instrument, whose chart
+   * Compares the chart of one security in one scope with the holding summary of the same scope on the last point of the
+   * chart before today. A day before today is valued from its closing price in both reports; a summary row priced with
+   * an intraday last price is a different price source and is left out, and so is a margin instrument, whose chart
    * value is entry value plus open result while the holding summary shows the open result alone.
    *
    * @return whether a comparison was made
@@ -199,8 +197,8 @@ class SecurityPositionChartIntegrationTest extends BaseIntegrationTest {
   private List<Scope> scopes() {
     String params = "/currency?includeClosedPosition=false&untilDate=";
     List<Scope> scopes = new ArrayList<>();
-    scopes.add(new Scope("tenant", "", RequestGTMappings.SECURITYACCOUNT_MAP + "/tenantsecurityaccountsummary"
-        + params));
+    scopes
+        .add(new Scope("tenant", "", RequestGTMappings.SECURITYACCOUNT_MAP + "/tenantsecurityaccountsummary" + params));
     for (Portfolio portfolio : portfolioJpaRepository.findByIdTenantOrderByName(idTenant)) {
       scopes.add(new Scope("portfolio " + portfolio.getName(), "?idPortfolio=" + portfolio.getIdPortfolio(),
           RequestGTMappings.SECURITYACCOUNT_MAP + "/" + portfolio.getIdPortfolio() + "/portfoliosecurityaccountsummary"

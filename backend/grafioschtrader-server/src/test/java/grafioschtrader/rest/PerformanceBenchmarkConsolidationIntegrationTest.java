@@ -45,17 +45,17 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The consolidated client view of the benchmark comparison against booked data of the test database: the two
- * portfolios of {@code alledit}, each with a benchmark of its own, a client benchmark in a foreign currency, and a
- * transfer between the portfolios that is value-neutral for the client.
+ * The consolidated client view of the benchmark comparison against booked data of the test database: the two portfolios
+ * of {@code alledit}, each with a benchmark of its own, a client benchmark in a foreign currency, and a transfer
+ * between the portfolios that is value-neutral for the client.
  *
  * <p>
- * The test books its own transfer of 20'000 EUR from the EUR account of CornèrTrader to that of SaxoTrader in June
- * 2025 and deletes it again at the end; the client has no other external flow from May to July 2025, the window of the
- * test. For the client the transfer is no external flow, for each portfolio it is one. The test shows that the client
- * view resolves the client benchmark rather than one of the portfolios, that the transfer moves neither its comparison
- * nor its shadow portfolio, that the shadow portfolio of a portfolio pays out the transfer, and that the shadow line of
- * the dashboard card agrees with the shadow portfolio of the report on the same days.
+ * The test books its own transfer of 20'000 EUR from the EUR account of CornèrTrader to that of SaxoTrader in June 2025
+ * and deletes it again at the end; the client has no other external flow from May to July 2025, the window of the test.
+ * For the client the transfer is no external flow, for each portfolio it is one. The test shows that the client view
+ * resolves the client benchmark rather than one of the portfolios, that the transfer moves neither its comparison nor
+ * its shadow portfolio, that the shadow portfolio of a portfolio pays out the transfer, and that the shadow line of the
+ * dashboard card agrees with the shadow portfolio of the report on the same days.
  * </p>
  *
  * <p>
@@ -76,12 +76,10 @@ class PerformanceBenchmarkConsolidationIntegrationTest extends BaseIntegrationTe
   private static final double TRANSFER_EUR = 20_000;
   /** Both sides round amounts to two digits once. */
   private static final double MONEY = 0.05;
-  private static final ParameterizedTypeReference<List<Map<String, Object>>> JSON_ARRAY =
-      new ParameterizedTypeReference<>() {
-      };
-  private static final ParameterizedTypeReference<Map<String, Object>> JSON_OBJECT =
-      new ParameterizedTypeReference<>() {
-      };
+  private static final ParameterizedTypeReference<List<Map<String, Object>>> JSON_ARRAY = new ParameterizedTypeReference<>() {
+  };
+  private static final ParameterizedTypeReference<Map<String, Object>> JSON_OBJECT = new ParameterizedTypeReference<>() {
+  };
 
   @Autowired
   private PerformanceReport performanceReport;
@@ -178,8 +176,8 @@ class PerformanceBenchmarkConsolidationIntegrationTest extends BaseIntegrationTe
   @Test
   @DisplayName("Portfolio views: own benchmark each, the transfer is an outflow of one and an inflow of the other")
   void portfolioViewsSeeTheTransferAsAFlow() throws Exception {
-    double saxoFlow = flowOnTransferDay(holdCashaccountDepositJpaRepository.getDailyExternalFlowsByPortfolio(saxo, from,
-        to));
+    double saxoFlow = flowOnTransferDay(
+        holdCashaccountDepositJpaRepository.getDailyExternalFlowsByPortfolio(saxo, from, to));
     double cornerFlow = flowOnTransferDay(
         holdCashaccountDepositJpaRepository.getDailyExternalFlowsByPortfolio(corner, from, to));
     assertThat(saxoFlow).as("20'000 EUR received, in CHF").isPositive();
@@ -194,7 +192,7 @@ class PerformanceBenchmarkConsolidationIntegrationTest extends BaseIntegrationTe
     WeekYear split = split(from, to);
     PerformanceBenchmarkResult benchmark = inSession(() -> performanceReport
         .getPeriodPerformanceByPortfolio(user.getIdTenant(), "de", today, corner, from, to, split, true, null))
-        .getBenchmark();
+            .getBenchmark();
     assertThat(benchmark.idSecuritycurrency()).isEqualTo(cornerBenchmark);
     assertThat(benchmark.source()).isEqualTo(BenchmarkSource.BENCHMARK_SOURCE_PORTFOLIO);
     var shadow = benchmark.shadow();

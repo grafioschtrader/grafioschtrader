@@ -79,62 +79,14 @@ export class LibDataMainTreeContributor {
     };
   }
 
-  /**
-   * Creates the Connector API Key node (admin only).
-   * This node provides access to API key configuration for external connectors.
-   * Uses NO_MENU type as it's an informational node without context menu actions.
-   *
-   * @returns TreeNode configured for connector API key management
-   */
-  static createConnectorApiKeyNode(): TreeNode {
+  /** Opens the administrator-only views. */
+  static createAdminOnlyNode(): TreeNode {
     return {
-      label: 'CONNECTOR_API_KEY',
-      icon: 'pi pi-key',
+      label: 'ADMIN_ONLY',
+      icon: 'pi pi-user gt-admin-icon',
       data: new TypeNodeData(
         LibTreeNodeType.NO_MENU,
-        LibDataMainTreeContributor.addMainRoute(BaseSettings.CONNECTOR_API_KEY_KEY),
-        null,
-        null,
-        null
-      )
-    };
-  }
-
-  /**
-   * Creates the User Settings node (admin only).
-   * This node provides access to user entity change limits and permissions.
-   * Uses NO_MENU type as it's an informational node without context menu actions.
-   *
-   * @returns TreeNode configured for user settings management
-   */
-  static createUserSettingsNode(): TreeNode {
-    return {
-      label: 'USER_SETTINGS',
-      icon: 'pi pi-users',
-      data: new TypeNodeData(
-        LibTreeNodeType.NO_MENU,
-        LibDataMainTreeContributor.addMainRoute(BaseSettings.USER_ADMIN_KEY),
-        null,
-        null,
-        null
-      )
-    };
-  }
-
-  /**
-   * Creates the entity limit node (admin only).
-   * Gives access to every configured limit, of any limit type and any scope, which the user administration screen
-   * cannot show because it only ever lists the limits of one user.
-   *
-   * @returns TreeNode configured for limit administration
-   */
-  static createEntityLimitNode(): TreeNode {
-    return {
-      label: 'ENTITY_LIMIT_INFO_CLASS',
-      icon: 'pi pi-sliders-h',
-      data: new TypeNodeData(
-        LibTreeNodeType.NO_MENU,
-        LibDataMainTreeContributor.addMainRoute(BaseSettings.ENTITY_LIMIT_KEY),
+        LibDataMainTreeContributor.addMainRoute(BaseSettings.ADMIN_ONLY_KEY),
         null,
         null,
         null

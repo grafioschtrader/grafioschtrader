@@ -15,9 +15,9 @@ import jakarta.transaction.Transactional;
  * Repository for the announced maintenance windows of remote GTNet instances.
  *
  * <p>
- * A window is never turned into a persisted server state. The two {@code findIdGNetIn…} queries are the live
- * evaluation every caller uses before contacting a peer, and they are deliberately answered in one statement for all
- * peers at once, because the delivery and broadcast tasks iterate over the whole peer list.
+ * A window is never turned into a persisted server state. The two {@code findIdGNetIn…} queries are the live evaluation
+ * every caller uses before contacting a peer, and they are deliberately answered in one statement for all peers at
+ * once, because the delivery and broadcast tasks iterate over the whole peer list.
  * </p>
  *
  * @see GNetMaintenanceWindow

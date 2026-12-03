@@ -30,15 +30,15 @@ import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 
 /**
- * Guards the one thing the time-series chart PDF depends on that no compiler checks: that FOP, as it sits on the
- * class path of this module, can embed an SVG exported by Plotly. Batik needs {@code org.w3c.dom.svg.SVGDocument},
- * which only {@code xml-apis-ext} provides. When that artifact is excluded from the FOP dependency again, FOP logs
- * "Batik not in class path" and the generation fails with a {@code NoClassDefFoundError}, but only for a document
- * that actually contains an SVG, so nothing else in the build would notice.
+ * Guards the one thing the time-series chart PDF depends on that no compiler checks: that FOP, as it sits on the class
+ * path of this module, can embed an SVG exported by Plotly. Batik needs {@code org.w3c.dom.svg.SVGDocument}, which only
+ * {@code xml-apis-ext} provides. When that artifact is excluded from the FOP dependency again, FOP logs "Batik not in
+ * class path" and the generation fails with a {@code NoClassDefFoundError}, but only for a document that actually
+ * contains an SVG, so nothing else in the build would notice.
  *
  * <p>
- * The sample {@code pdf/plotly-time-series.svg} is a real {@code Plotly.toImage(..., {format: 'svg'})} result of a
- * line chart with purchase and sale markers.
+ * The sample {@code pdf/plotly-time-series.svg} is a real {@code Plotly.toImage(..., {format: 'svg'})} result of a line
+ * chart with purchase and sale markers.
  * </p>
  */
 class FopSvgSupportTest {
@@ -84,11 +84,11 @@ class FopSvgSupportTest {
   }
 
   /**
-   * Renders the FO document to PDF. The document is parsed to a DOM first: FOP renders a page while the source is
-   * still being parsed, and an event raised in that moment (a font substitution, for instance) loads FOP's event
-   * model with a second parse of the same parser, which fails with "FWK005 parse may not be called while parsing".
+   * Renders the FO document to PDF. The document is parsed to a DOM first: FOP renders a page while the source is still
+   * being parsed, and an event raised in that moment (a font substitution, for instance) loads FOP's event model with a
+   * second parse of the same parser, which fails with "FWK005 parse may not be called while parsing".
    *
-   * @param fo the XSL-FO document
+   * @param fo     the XSL-FO document
    * @param errors receives the formatted message of every event of severity ERROR or FATAL
    * @return the generated PDF
    */

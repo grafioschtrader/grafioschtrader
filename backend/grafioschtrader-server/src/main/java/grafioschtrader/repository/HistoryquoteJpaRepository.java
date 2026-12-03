@@ -89,8 +89,8 @@ public interface HistoryquoteJpaRepository extends JpaRepository<Historyquote, I
       Integer idSecuritycurrency, byte createType, LocalDate date, Limit limit);
 
   /**
-   * Historyquote.findDateCloseHighLowByIdsAndDateRange: ids (?1), inclusive from/to (?2/?3), chronological rows of
-   * id, date, close, high and low; convert each with {@link IndicatorQuote#of(Object[])}.
+   * Historyquote.findDateCloseHighLowByIdsAndDateRange: ids (?1), inclusive from/to (?2/?3), chronological rows of id,
+   * date, close, high and low; convert each with {@link IndicatorQuote#of(Object[])}.
    */
   @Query(nativeQuery = true)
   List<Object[]> findDateCloseHighLowByIdsAndDateRange(List<Integer> ids, LocalDate from, LocalDate to);
@@ -104,8 +104,8 @@ public interface HistoryquoteJpaRepository extends JpaRepository<Historyquote, I
 
   /**
    * Daily price of the watchlist indicator series. The indicator functions read every price many times; an interface
-   * projection would make each of these reads a proxied, reflective call, which made a watchlist of 115 securities
-   * with the default columns take about 13 seconds. The native rows are therefore copied into this record once.
+   * projection would make each of these reads a proxied, reflective call, which made a watchlist of 115 securities with
+   * the default columns take about 13 seconds. The native rows are therefore copied into this record once.
    */
   record IndicatorQuote(Integer idSecuritycurrency, LocalDate date, double close, Double high, Double low)
       implements grafioschtrader.dto.IDateCloseHighLow {
@@ -493,8 +493,7 @@ public interface HistoryquoteJpaRepository extends JpaRepository<Historyquote, I
   //@formatter:on
   @Query(nativeQuery = true)
   List<Object[]> getClosesOfCurrencyPairsInPeriod(@Param("fromCurrencies") Collection<String> fromCurrencies,
-      @Param("toCurrency") String toCurrency, @Param("dateFrom") LocalDate dateFrom,
-      @Param("dateTo") LocalDate dateTo);
+      @Param("toCurrency") String toCurrency, @Param("dateFrom") LocalDate dateFrom, @Param("dateTo") LocalDate dateTo);
 
   /**
    * Retrieves all historical year-end closing prices for securities and currency pairs that are relevant to a specified

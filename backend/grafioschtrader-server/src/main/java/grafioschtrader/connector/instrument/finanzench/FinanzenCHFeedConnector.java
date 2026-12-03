@@ -72,6 +72,8 @@ import grafioschtrader.types.SpecialInvestmentInstruments;
  * Allianz Global Investors Fund - Allianz Income and Growth AMg2 (H2-CAD) Fonds (LU1597252862)
  * https://www.finanzen.ch/fonds/allianz-global-investors-fund-allianz-income-and-growth-amg2-h2-cad-lu1597252862/sonst
  * https://www.finanzen.ch/Ajax/FundController_HistoricPriceList/allianz-global-investors-fund-allianz-income-and-growth-amg2-h2-cad-lu1597252862/Sonst/19.3.2025_19.4.2025
+ * Migros Bank (CH) Fonds - 45 V (CH0023406561), last price from the NAV table
+ * https://www.finanzen.ch/fonds/migros-bank-ch-fonds-45-v-ch0023406561
  *
  * https://www.finanzen.ch/rohstoffe/goldpreis
  *
@@ -100,6 +102,10 @@ public class FinanzenCHFeedConnector extends FinanzenConnetorBase {
   private static final String URL_SECURITY_HISTORICAL_REGEX = "^[\\p{L}0-9_-]+(/[A-Za-z]+)?$";
   private static final Locale FC_LOCALE = Locale.of("de", "CH");
   private static final DateTimeFormatter CH_DATE_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yyyy", FC_LOCALE);
+  private static final String SELECTOR_STOCK_PRICE = "table.drop-up-enabled td";
+  private static final String SELECTOR_PRICEBOX = "table.pricebox th";
+  /** Header of the "Nettoinventarwert (NAV)" table of a fund page: NAV, absolute and relative change. */
+  private static final String SELECTOR_FUND_NAV = "table.table--col-1-text-align-center thead th";
 
   static {
     supportedFeed = new HashMap<>();
@@ -171,14 +177,21 @@ public class FinanzenCHFeedConnector extends FinanzenConnetorBase {
   }
 
   /**
-   * Reading the data from a sidebar, which is displayed in the form of a table.
+   * Reading the data from a sidebar, which is displayed in the form of a table. Bonds, indices and currency pairs show
+   * last price, change and change percentage in the "pricebox" table. Fund pages no longer have that table; they show
+   * the same three values in the header of the net asset value (NAV) table, which is used as fallback.
    */
   private <S extends Securitycurrency<S>> void updateLastPrice(Securitycurrency<S> securitycurrency, String url,
       boolean useStockSelector) throws Exception {
 
     final Document doc = getDoc(url);
-    final Elements elementPrices = useStockSelector ? doc.select("table.drop-up-enabled td")
-        : doc.select("table.pricebox th");
+    Elements elementPrices = useStockSelector ? doc.select(SELECTOR_STOCK_PRICE) : doc.select(SELECTOR_PRICEBOX);
+    if (!useStockSelector && elementPrices.size() < 3) {
+      elementPrices = doc.select(SELECTOR_FUND_NAV);
+    }
+    if (elementPrices.size() < 3) {
+      throw new IOException("Finanzen CH: no last price found on " + url);
+    }
 
     final Iterator<Element> iter = elementPrices.iterator();
     final double lastPrice = NumberFormat.getNumberInstance(FC_LOCALE).parse(iter.next().text().replace("'", ""))

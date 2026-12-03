@@ -85,9 +85,13 @@ SECURITYCURRENCY
 SECURITYSPLIT
 
 # --- Deliberate: the movers dashboard cards.
-# 'Instrument' is the established German term here, 'Intraday' the established loan word.
+# 'Instrument' is the established German term here, 'Intraday', 'Long' and 'Short' the established loan words,
+# and the percent sign is the header of the percentage columns in both languages.
 DASHBOARD_MOVERS_INSTRUMENT
 DASHBOARD_MOVERS_INTRADAY
+DASHBOARD_MOVERS_LONG
+DASHBOARD_MOVERS_PERCENT
+DASHBOARD_MOVERS_SHORT
 
 # --- Deliberate: the status column of the historical replay.
 # "Status" is the identical, established word in German.
@@ -114,3 +118,4 @@ id.instrument.logo
 gt.report.benchmark.column
 BENCHMARK_RETURN_PERCENT
 BENCHMARK_BETA
+MS_REBALANCING

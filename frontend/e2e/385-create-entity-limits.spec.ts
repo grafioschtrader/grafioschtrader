@@ -57,7 +57,7 @@ const EXPECTED_HEADER = [
 
 const RX = {
   adminDataNode: /(Administrative data|Administrative Daten|ADMIN_DATA)/i,
-  entityLimitNode: /(Limit information class|Limite Informationsklasse|ENTITY_LIMIT_INFO_CLASS)/i,
+  entityLimitTab: /(Limit information class|Limite Informationsklasse|ENTITY_LIMIT_INFO_CLASS)/i,
   createItem: /^(Create|Erstellen)\b/i
 };
 
@@ -211,7 +211,7 @@ async function deleteE2ELimits(page: Page, idRole: number): Promise<void> {
 }
 
 async function openEntityLimitView(page: Page): Promise<Locator> {
-  const node = page.locator('.p-tree-node-content', { hasText: RX.entityLimitNode }).first();
+  const node = page.locator('.p-tree-node-content', { hasText: /Admin only|Nur Admin|ADMIN_ONLY/i }).first();
   if (!(await node.isVisible())) {
     const root = page.locator('.p-tree-node-content', { hasText: RX.adminDataNode }).first();
     await root.waitFor({ state: 'visible', timeout: 15_000 });
@@ -219,7 +219,8 @@ async function openEntityLimitView(page: Page): Promise<Locator> {
   }
   await node.waitFor({ state: 'visible', timeout: 15_000 });
   await node.click();
-  await page.waitForURL(/\/mainview\/entitylimit/, { timeout: 10_000 });
+  await page.getByRole('tab', { name: RX.entityLimitTab }).click();
+  await page.waitForURL(/\/mainview\/adminonly\/entitylimit/, { timeout: 10_000 });
 
   const table = page.locator('configurable-table').first();
   await table.waitFor({ state: 'visible', timeout: 15_000 });

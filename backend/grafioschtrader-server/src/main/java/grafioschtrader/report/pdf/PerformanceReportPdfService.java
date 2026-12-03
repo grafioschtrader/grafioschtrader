@@ -106,8 +106,8 @@ public class PerformanceReportPdfService {
 
   /**
    * Leaves the benchmark section out of the contents and the body when no benchmark resolved for the document, so a
-   * preset that contains it still works for a client without benchmark. A document left without any content section
-   * is refused like an empty selection.
+   * preset that contains it still works for a client without benchmark. A document left without any content section is
+   * refused like an empty selection.
    */
   private static void omitBenchmarkWithoutComparison(PerformanceReportRequest request, ReportData data) {
     if (request.sections.contains(PerformanceReportSection.BENCHMARK_COMPARISON)

@@ -155,8 +155,8 @@ public class SecurityPositionGrandSummary {
   }
 
   /**
-   * Sets the share of every position and every group in the report total, so that the shares of all positions add up
-   * to 100. The denominator is the net total, which is why a position with a negative account value - a CFD or Forex
+   * Sets the share of every position and every group in the report total, so that the shares of all positions add up to
+   * 100. The denominator is the net total, which is why a position with a negative account value - a CFD or Forex
    * position at a loss, an overdrawn cash account - gets a negative share and the remaining positions together exceed
    * 100. When the total is not positive the shares carry no meaning (a negative denominator would invert every sign),
    * so they are all reset to null. Must be called again whenever the group structure changes after the grand total was

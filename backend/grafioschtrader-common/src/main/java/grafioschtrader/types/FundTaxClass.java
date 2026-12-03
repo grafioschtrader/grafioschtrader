@@ -3,9 +3,9 @@ package grafioschtrader.types;
 import java.util.Arrays;
 
 /**
- * The class of an investment fund for the German Investmentsteuergesetz. It decides the partial exemption (§ 20
- * InvStG) of the distributions, the advance lump sum and the gains from selling the fund units of a private investor.
- * The class follows from the investment conditions of the fund, not from its current equity share.
+ * The class of an investment fund for the German Investmentsteuergesetz. It decides the partial exemption (§ 20 InvStG)
+ * of the distributions, the advance lump sum and the gains from selling the fund units of a private investor. The class
+ * follows from the investment conditions of the fund, not from its current equity share.
  */
 public enum FundTaxClass {
 

@@ -72,6 +72,8 @@ export class AppSettings {
   public static readonly WATCHLIST_INDICATOR_KEY = 'watchlistindicator';
   public static readonly WATCHLIST_TREEMAP_KEY = 'watchlisttreemap';
   public static readonly WATCHLIST_INDICATOR_TABLE_SETTINGS_STORE = 'u_watchlist_indicator_1';
+  /** Column settings of the holdings reports on SecurityaccountBaseTable, followed by the key of the grouping. */
+  public static readonly SECURITYACCOUNT_TABLE_SETTINGS_STORE = 'u_securityaccount_1';
   public static readonly WATCHLIST_UDF_KEY = 'watchlistudf';
   public static readonly TRANSACTION_KEY = AppSettings.TRANSACTION.toLowerCase();
 
@@ -86,6 +88,8 @@ export class AppSettings {
   public static readonly SECURITY_HISTORY_QUALITY_KEY = 'historyquotequality';
   public static readonly SECURITY_ACTION_KEY = 'securityaction';
   public static readonly TAX_DATA_KEY = 'taxdata';
+  /** Route of the simulation run log tab in the administrator view and the path of its REST resource. */
+  public static readonly ALGO_SIMULATION_RUN_LOG_KEY = 'algosimulationrunlog';
   public static readonly TAX_YEAR_CORRECTION_KEY = 'taxyearcorrection';
   public static readonly USER_CHART_SHAPE_KEY = 'userchartshape';
 

@@ -116,9 +116,7 @@ export class AdminDataMainTreeContributor extends MainTreeContributor {
 
     // Admin-only nodes defined in lib contributor
     if (AuditHelper.hasAdminRole(this.globalParamService)) {
-      this.rootNode.children.push(LibDataMainTreeContributor.createConnectorApiKeyNode());
-      this.rootNode.children.push(LibDataMainTreeContributor.createUserSettingsNode());
-      this.rootNode.children.push(LibDataMainTreeContributor.createEntityLimitNode());
+      this.rootNode.children.push(LibDataMainTreeContributor.createAdminOnlyNode());
     }
   }
 

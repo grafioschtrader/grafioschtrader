@@ -108,8 +108,8 @@ public class YahooFeedConnectorCOM extends BaseFeedConnector {
    * exchange ticker and the Yahoo suffix of the MIC in {@code mic_provider_map}, e.g. NOVN on XSWX becomes
    * {@code NOVN.SW} and AAPL on XNAS stays {@code AAPL}. Every feed of Yahoo is keyed by this symbol. A MIC without a
    * Yahoo mapping gives no extension, and so does a mapping without suffix outside NASDAQ and NYSE: the Yahoo rows
-   * follow the ISO MIC list, where a missing suffix mostly means an unknown one. Whether the symbol is right is shown by
-   * the probe.
+   * follow the ISO MIC list, where a missing suffix mostly means an unknown one. Whether the symbol is right is shown
+   * by the probe.
    */
   @Override
   public Optional<String> deriveUrlExtension(SecurityBaseDataDto baseData, FeedSupport feedSupport) {

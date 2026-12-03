@@ -45,8 +45,8 @@ import org.junit.jupiter.api.Test;
  * </p>
  *
  * <p>
- * All of these properties are invisible to the compiler and are only observable with a database that actually lacks a rate,
- * holds a wrong id or a leveraged position, which is why they are asserted here on the statement text.
+ * All of these properties are invisible to the compiler and are only observable with a database that actually lacks a
+ * rate, holds a wrong id or a leveraged position, which is why they are asserted here on the statement text.
  * </p>
  */
 class HoldingsNamedQueryGuardTest {
@@ -81,7 +81,8 @@ class HoldingsNamedQueryGuardTest {
         expect(violations, name, sql.contains("as missingFxSecurities"), "counts the positions without a rate");
         expect(violations, name, sql.contains("countQuotes = countSecurities AND missingFxSecurities = 0"),
             "discards a day with a position without a rate");
-        expect(violations, name, sql.contains("LEFT JOIN security s ON s.id_securitycurrency = hss.id_securitycurrency"),
+        expect(violations, name,
+            sql.contains("LEFT JOIN security s ON s.id_securitycurrency = hss.id_securitycurrency"),
             "joins the security of a position");
         expect(violations, name, sql.contains("s.leverage_factor * (IFNULL(hqs.close, 0) + IFNULL(hqp.price, 0))"),
             "multiplies the security risk by the leverage factor");

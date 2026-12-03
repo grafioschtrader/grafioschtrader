@@ -4,10 +4,25 @@ import { TreeNode } from '@openng/optimus-ui/api';
 import { TreeTableConfigBase } from '../../lib/datashowbase/tree.table.config.base';
 import { ConfigurableTreeTableComponent } from '../../lib/datashowbase/configurable-tree-table.component';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
-import { HoldingMoversBranch, HoldingMoversRanking, HoldingMoversRow } from '../model/holding.movers';
+import { ColumnConfig } from '../../lib/datashowbase/column.config';
+import {
+  HoldingMoversBranch,
+  HoldingMoversRanking,
+  HoldingMoversRow,
+  rowKey,
+  showDirection
+} from '../model/holding.movers';
 
 /**
- * One of the two orderings of a movers card: a branch per period, its instruments beneath it.
+ * One of the two orderings of a movers card: a branch per period, its positions beneath it.
+ *
+ * <p>
+ * Each position shows the move of the session and the open gain or loss since entry, each as percentage and as amount
+ * in the client currency under a shared group header, which keeps the columns narrow. The instrument cell names the
+ * direction where it matters - always for CFD and forex, otherwise for a short position - and a separate column names
+ * the portfolio when the card separates portfolios. A card narrower than the columns scrolls horizontally rather than
+ * squeezing the figures.
+ * </p>
  *
  * <p>
  * The component is instantiated twice per card with the same branches and a different {@link ranking}, which is why the
@@ -30,7 +45,24 @@ import { HoldingMoversBranch, HoldingMoversRanking, HoldingMoversRow } from '../
       [valueGetterFn]="valueGetter"
       (nodeExpand)="onBranchToggled($event, true)"
       (nodeCollapse)="onBranchToggled($event, false)" />
-  `
+  `,
+  host: { '[style.--movers-min-width.px]': 'minWidth()' },
+  styles: [
+    `
+      :host {
+        display: block;
+      }
+
+      :host ::ng-deep .p-treetable-wrapper {
+        overflow-x: auto;
+      }
+
+      /* Fixed layout fits the columns into the card; the minimum keeps them readable and lets the wrapper scroll */
+      :host ::ng-deep .p-treetable-wrapper > table {
+        min-width: var(--movers-min-width);
+      }
+    `
+  ]
 })
 export class HoldingMoversTreetableComponent extends TreeTableConfigBase {
   /** Branches in display order, as delivered by the server. */
@@ -39,8 +71,11 @@ export class HoldingMoversTreetableComponent extends TreeTableConfigBase {
   /** Which of the two per-branch orderings this table renders. */
   readonly ranking = input<HoldingMoversRanking>('byPercentage');
 
-  /** Currency of the amount column; a movers card reports one currency for the whole client. */
+  /** Currency of the amount columns; a movers card reports one currency for the whole client. */
   readonly currency = input<string>();
+
+  /** Whether a row stands for an instrument in one portfolio, which adds the portfolio column. */
+  readonly groupByPortfolio = input(false);
 
   /** Branch codes the reader has open, owned by the card so both tables of a card open together. */
   readonly expanded = input<string[]>([]);
@@ -56,31 +91,56 @@ export class HoldingMoversTreetableComponent extends TreeTableConfigBase {
 
   readonly treeNodes = computed(() => this.branches().map((branch) => this.branchNode(branch)));
 
+  /** Sum of the visible column widths, below which the table scrolls instead of squeezing its columns. */
+  readonly minWidth = computed(
+    () =>
+      HoldingMoversTreetableComponent.FIXED_WIDTH +
+      (this.groupByPortfolio() ? HoldingMoversTreetableComponent.PORTFOLIO_WIDTH : 0)
+  );
+
+  private static readonly NAME_WIDTH = 150;
+  private static readonly PORTFOLIO_WIDTH = 100;
+  private static readonly PERCENTAGE_WIDTH = 64;
+  private static readonly AMOUNT_WIDTH = 90;
+  private static readonly FIXED_WIDTH =
+    HoldingMoversTreetableComponent.NAME_WIDTH +
+    2 * (HoldingMoversTreetableComponent.PERCENTAGE_WIDTH + HoldingMoversTreetableComponent.AMOUNT_WIDTH);
+
+  /** Group headers above the percentage and amount of the session move and of the open position. */
+  private static readonly CHANGE_GROUP = 'DASHBOARD_MOVERS_CHANGE_PERCENTAGE';
+  private static readonly OPEN_GROUP = 'DASHBOARD_MOVERS_OPEN';
+
+  /** Fields of the open position, whose missing value is shown as a dash rather than left blank. */
+  private static readonly OPEN_FIELDS = ['openGainLossPercentage', 'openGainLossMC'];
+
   constructor() {
     super();
     this.addColumn(DataType.String, 'name', 'DASHBOARD_MOVERS_INSTRUMENT', true, false, {
-      width: 160,
+      width: HoldingMoversTreetableComponent.NAME_WIDTH,
       fieldValueFN: this.instrumentLabel.bind(this),
       cellTooltipFN: this.instrumentTooltip.bind(this)
     });
-    this.addColumn(DataType.Numeric, 'changePercentage', 'DASHBOARD_MOVERS_CHANGE_PERCENTAGE', true, false, {
-      gainLossColor: true,
-      width: 90,
-      templateName: 'greenRed',
-      headerSuffix: '%',
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+    this.addColumn(DataType.String, 'portfolioName', 'PORTFOLIO', false, false, {
+      width: HoldingMoversTreetableComponent.PORTFOLIO_WIDTH
     });
-    this.addColumn(DataType.Numeric, 'amountMC', 'DASHBOARD_MOVERS_AMOUNT', true, false, {
-      gainLossColor: true,
-      width: 110,
-      templateName: 'greenRed'
-    });
+    this.addPercentageColumn('changePercentage', HoldingMoversTreetableComponent.CHANGE_GROUP);
+    this.addAmountColumn('amountMC', HoldingMoversTreetableComponent.CHANGE_GROUP);
+    this.addPercentageColumn('openGainLossPercentage', HoldingMoversTreetableComponent.OPEN_GROUP);
+    this.addAmountColumn('openGainLossMC', HoldingMoversTreetableComponent.OPEN_GROUP);
     this.prepareTreeTableAndTranslate();
 
     effect(() => {
       this.currency();
       untracked(() => {
         this.requireColumnConfigByField('amountMC').fixedCurrency = this.currency();
+        this.requireColumnConfigByField('openGainLossMC').fixedCurrency = this.currency();
+        this.notifyViewChanged();
+      });
+    });
+    effect(() => {
+      const visible = this.groupByPortfolio();
+      untracked(() => {
+        this.requireColumnConfigByField('portfolioName').visible = visible;
         this.notifyViewChanged();
       });
     });
@@ -90,6 +150,45 @@ export class HoldingMoversTreetableComponent extends TreeTableConfigBase {
         this.createTranslateValuesStoreForTranslation(this.treeNodes());
       });
     });
+  }
+
+  /**
+   * A percentage column under a group header, with its own gain and loss colour. The group names the figure, so the
+   * column header is only the percent sign and the column stays narrow.
+   */
+  private addPercentageColumn(field: string, headerGroupKey: string): void {
+    this.addColumn(DataType.Numeric, field, 'DASHBOARD_MOVERS_PERCENT', true, false, {
+      gainLossColor: true,
+      width: HoldingMoversTreetableComponent.PERCENTAGE_WIDTH,
+      templateName: 'greenRed',
+      headerGroupKey,
+      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+    });
+  }
+
+  /** An amount column in the client currency under a group header, with its own gain and loss colour. */
+  private addAmountColumn(field: string, headerGroupKey: string): void {
+    this.addColumn(DataType.Numeric, field, 'AMOUNT', true, false, {
+      gainLossColor: true,
+      width: HoldingMoversTreetableComponent.AMOUNT_WIDTH,
+      templateName: 'greenRed',
+      headerGroupKey
+    });
+  }
+
+  /**
+   * Shows a dash for an open figure of a position that could not be determined, so it is not read as an empty cell or
+   * as zero. Branch and reason nodes, which carry no position, stay blank.
+   */
+  override getValueByPath(dataobject: any, field: ColumnConfig) {
+    if (
+      HoldingMoversTreetableComponent.OPEN_FIELDS.includes(field.field) &&
+      dataobject?.idSecuritycurrency != null &&
+      dataobject[field.field] == null
+    ) {
+      return '–';
+    }
+    return super.getValueByPath(dataobject, field);
   }
 
   /**
@@ -104,6 +203,8 @@ export class HoldingMoversTreetableComponent extends TreeTableConfigBase {
         name: this.branchLabel(branch),
         changePercentage: null,
         amountMC: null,
+        openGainLossPercentage: null,
+        openGainLossMC: null,
         branchData: branch
       },
       expanded: this.expanded().includes(branch.branch),
@@ -134,10 +235,13 @@ export class HoldingMoversTreetableComponent extends TreeTableConfigBase {
     ];
   }
 
-  /** Builds one instrument. A substituted row keeps the dates it was actually valued over. */
+  /**
+   * Builds one position. A substituted row keeps the dates it was actually valued over. The key includes the portfolio,
+   * because the same instrument appears once per portfolio when the card separates them.
+   */
   private rowNode(branch: HoldingMoversBranch, row: HoldingMoversRow): TreeNode {
     return {
-      data: { ...row, nodeKey: `${branch.branch}:${row.idSecuritycurrency}` },
+      data: { ...row, nodeKey: `${branch.branch}:${rowKey(row)}` },
       leaf: true
     };
   }
@@ -154,22 +258,44 @@ export class HoldingMoversTreetableComponent extends TreeTableConfigBase {
     return `${period} ${this.getValueByPath({ date: branch.date }, this.dateField)}`;
   }
 
-  /** Marks a row valued over other dates than its branch names, so a longer span is visible in the list itself. */
+  /**
+   * Names the instrument with the direction where it matters, and marks a row valued over other dates than its branch
+   * names, so a longer span is visible in the list itself.
+   */
   private instrumentLabel(dataobject: any): string {
-    return dataobject.substitute ? `${dataobject.name} *` : dataobject.name;
+    let label = dataobject.name;
+    if (dataobject.idSecuritycurrency != null && showDirection(dataobject)) {
+      label += ` (${this.translateService.instant('DASHBOARD_MOVERS_' + dataobject.direction)})`;
+    }
+    return dataobject.substitute ? `${label} *` : label;
   }
 
-  /** Explains the marker, and for the intraday branch says how old the price behind the row is. */
+  /**
+   * Repeats portfolio and direction, which a narrow card may cut off, explains the substitute marker, and for the
+   * intraday branch says how old the price behind the row is.
+   */
   private instrumentTooltip(dataobject: any): string | null {
-    if (!dataobject.substitute) {
+    if (dataobject.idSecuritycurrency == null) {
       return null;
     }
-    return dataobject.usedPreviousDate
-      ? this.translateService.instant('DASHBOARD_MOVERS_SUBSTITUTE', {
-          from: dataobject.usedPreviousDate,
-          to: dataobject.usedDate
-        })
-      : this.translateService.instant('DASHBOARD_MOVERS_STALE', { at: dataobject.usedDate });
+    const parts: string[] = [dataobject.name];
+    if (dataobject.portfolioName) {
+      parts.push(`${this.translateService.instant('PORTFOLIO')}: ${dataobject.portfolioName}`);
+    }
+    if (showDirection(dataobject)) {
+      parts.push(this.translateService.instant('DASHBOARD_MOVERS_' + dataobject.direction));
+    }
+    if (dataobject.substitute) {
+      parts.push(
+        dataobject.usedPreviousDate
+          ? this.translateService.instant('DASHBOARD_MOVERS_SUBSTITUTE', {
+              from: dataobject.usedPreviousDate,
+              to: dataobject.usedDate
+            })
+          : this.translateService.instant('DASHBOARD_MOVERS_STALE', { at: dataobject.usedDate })
+      );
+    }
+    return parts.join(' – ');
   }
 
   onBranchToggled(event: any, open: boolean): void {

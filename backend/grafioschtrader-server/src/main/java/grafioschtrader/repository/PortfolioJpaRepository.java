@@ -44,8 +44,8 @@ public interface PortfolioJpaRepository extends JpaRepository<Portfolio, Integer
 
   /**
    * The accounts of every portfolio of a tenant that overrides the cost basis method of its tenant. Portfolios that
-   * follow the tenant are left out, so the result is normally empty. Cash accounts are returned as well, which does
-   * no harm because the method is only ever looked up for a security account.
+   * follow the tenant are left out, so the result is normally empty. Cash accounts are returned as well, which does no
+   * harm because the method is only ever looked up for a security account.
    *
    * Named query: Portfolio.getCostBasisMethodOverrides
    *

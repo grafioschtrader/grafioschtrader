@@ -67,8 +67,8 @@ public final class PdfDocumentWriter implements AutoCloseable {
   }
 
   /**
-   * Creates a document on the given paper size. Page furniture and margins are independent of the size, so any
-   * portrait paper from {@link PDRectangle} works.
+   * Creates a document on the given paper size. Page furniture and margins are independent of the size, so any portrait
+   * paper from {@link PDRectangle} works.
    *
    * @param paper the portrait size of a page, for example {@link PDRectangle#A4} or {@link PDRectangle#LETTER}
    */
@@ -209,13 +209,13 @@ public final class PdfDocumentWriter implements AutoCloseable {
   }
 
   /**
-   * Draws the first page of another PDF at the current position as vector content, so lines and text stay sharp at
-   * any zoom. The graphic is scaled uniformly to the requested width; its top edge sits at the current y position and
-   * the position moves below it. A page break is made first when the graphic does not fit the rest of the page.
+   * Draws the first page of another PDF at the current position as vector content, so lines and text stay sharp at any
+   * zoom. The graphic is scaled uniformly to the requested width; its top edge sits at the current y position and the
+   * position moves below it. A page break is made first when the graphic does not fit the rest of the page.
    *
    * <p>
-   * The writer takes over the source document: it must stay open until this document is saved, because PDFBox reads
-   * the imported streams then. It is closed together with this writer.
+   * The writer takes over the source document: it must stay open until this document is saved, because PDFBox reads the
+   * imported streams then. It is closed together with this writer.
    * </p>
    *
    * @param source the document holding the graphic on its first page
@@ -230,8 +230,8 @@ public final class PdfDocumentWriter implements AutoCloseable {
     float height = box.getHeight() * scale;
     ensureSpace(height);
     stream.saveGraphicsState();
-    stream.transform(new Matrix(scale, 0, 0, scale, MARGIN - box.getLowerLeftX() * scale,
-        y - height - box.getLowerLeftY() * scale));
+    stream.transform(
+        new Matrix(scale, 0, 0, scale, MARGIN - box.getLowerLeftX() * scale, y - height - box.getLowerLeftY() * scale));
     stream.drawForm(form);
     stream.restoreGraphicsState();
     y -= height + 8;

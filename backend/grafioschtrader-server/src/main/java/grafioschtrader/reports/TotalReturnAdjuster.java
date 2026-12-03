@@ -31,8 +31,8 @@ import grafioschtrader.types.DistributionFrequency;
  * gross dividend is reinvested at the close of the ex-date. For each ex-date {@code e} with the split-adjusted dividend
  * {@code D} in the currency of the instrument and {@code P_e} the close of the ex-date, the factor is
  * {@code f_e = P_e / (P_e + D)}. The adjusted close of day {@code d} is {@code close_d} multiplied by every {@code f_e}
- * with {@code e > d}. Older prices are scaled down, so the latest adjusted price equals the real latest price as long as
- * no ex-date after the last price is loaded. Only the absolute level depends on that choice; percentage lines,
+ * with {@code e > d}. Older prices are scaled down, so the latest adjusted price equals the real latest price as long
+ * as no ex-date after the last price is loaded. Only the absolute level depends on that choice; percentage lines,
  * correlations and volatilities do not.
  * </p>
  *

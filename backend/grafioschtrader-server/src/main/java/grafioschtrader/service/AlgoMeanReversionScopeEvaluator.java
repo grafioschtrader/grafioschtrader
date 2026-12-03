@@ -111,24 +111,26 @@ public class AlgoMeanReversionScopeEvaluator {
    * @return the proposals of that day, risk reducing ones first, empty when the hierarchy has no such scope
    */
   /**
-   * Answers whether {@link #evaluate} can find anything to decide on below the given AlgoTop, so that a replay whose
-   * hierarchy holds no active mean reversion strategy does not read the whole hierarchy every day only to find nothing.
-   * The selection is the one {@code evaluate} applies before its per-pair checks, including a redistributed allocation.
+   * Counts what {@link #evaluate} decides on below the given AlgoTop on every trading day, so that a replay whose
+   * hierarchy holds no active mean reversion strategy does not read the whole hierarchy every day only to find nothing,
+   * and so that the simulation run log knows how many pairs each day evaluates. The selection is the one
+   * {@code evaluate} applies before its per-pair checks, including a redistributed allocation.
    *
    * @param idOwnerTenant the tenant owning the hierarchy
    * @param idAlgoTop     the AlgoTop the replay runs
    * @param market        the replay market data, which carries a redistributed allocation when there is one
-   * @return true when at least one active mean reversion pair hangs below that AlgoTop
+   * @return the active mean reversion pairs of strategy and instrument below that AlgoTop, 0 when there is none
    */
-  public boolean hasActiveMeanReversion(Integer idOwnerTenant, Integer idAlgoTop, MarketData market) {
+  public int countActiveMeanReversion(Integer idOwnerTenant, Integer idAlgoTop, MarketData market) {
+    int count = 0;
     for (AlgoTop originalTop : tops.findByIdTenantOrderByName(idOwnerTenant)) {
       AlgoTop top = market.allocation() == null ? originalTop : market.allocation().top(originalTop);
-      if (idAlgoTop.equals(top.getId()) && scopes.resolveForAlgoTop(top).stream()
-          .anyMatch(s -> AlgoMeanReversionEvaluationService.isMeanReversion(s.strategy()) && s.active())) {
-        return true;
+      if (idAlgoTop.equals(top.getId())) {
+        count += (int) scopes.resolveForAlgoTop(top).stream()
+            .filter(s -> AlgoMeanReversionEvaluationService.isMeanReversion(s.strategy()) && s.active()).count();
       }
     }
-    return false;
+    return count;
   }
 
   public List<Proposal> evaluate(Integer idTenant, Integer idOwnerTenant, Integer onlyIdAlgoTop, LocalDate through,

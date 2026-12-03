@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { provideRouter, withComponentInputBinding, withHashLocation } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
-import { provideIonicAngular } from '@ionic/angular';
+import { provideIonicAngular } from '@ionic/angular/provide';
 import { provideTranslateService, TranslateLoader, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 import { authInterceptor } from '../../app/lib/login/service/auth.http.interceptor';

@@ -47,8 +47,8 @@ import jakarta.validation.constraints.Size;
  * Message threading is supported via {@code replyTo} (local reply chain) and {@code idSourceGNetMessage} (remote
  * message correlation). The combination enables both peers to track conversation threads.
  *
- * The {@code gnetMessageParamMap} contains typed parameters specific to each message code, enabling extensible
- * payloads without schema changes.
+ * The {@code gnetMessageParamMap} contains typed parameters specific to each message code, enabling extensible payloads
+ * without schema changes.
  *
  * @see GNetMessageCode for message code interface
  * @see SendReceivedType for message direction tracking

@@ -59,10 +59,10 @@ import grafioschtrader.types.TransactionType;
  * </p>
  *
  * <p>
- * The estimate is switched on by the global parameter {@code gt.disposal.cost.estimate}, and a tenant can switch it
- * off for itself ({@link Tenant#isDisposalCostEstimate()}); it is effective only while both are on, otherwise
- * {@link #newCollectorIfEnabled} and therefore {@link #newSession} return null. A session belongs to one report and resolves the fee model of each security account and the tax
- * models only once.
+ * The estimate is switched on by the global parameter {@code gt.disposal.cost.estimate}, and a tenant can switch it off
+ * for itself ({@link Tenant#isDisposalCostEstimate()}); it is effective only while both are on, otherwise
+ * {@link #newCollectorIfEnabled} and therefore {@link #newSession} return null. A session belongs to one report and
+ * resolves the fee model of each security account and the tax models only once.
  * </p>
  */
 @Service
@@ -163,17 +163,18 @@ public class DisposalCostEstimator {
     Map<Integer, Securityaccount> accounts = new HashMap<>();
     Map<List<Integer>, Optional<Double>> totals = new HashMap<>();
     return new Session(date, collector, costEstimator, taxEstimator, fxEngine, models, invalidModels,
-        id -> accounts.computeIfAbsent(id, key -> securityaccountJpaRepository.findById(key).orElse(null)),
+        id -> accounts.computeIfAbsent(id, key -> securityaccountJpaRepository.findById(key)
+            .orElse(null)),
         this::tierRate, globalparametersService.getCurrencyPrecision(),
-        (idTenant, idPortfolio) -> totals.computeIfAbsent(Arrays.asList(idTenant, idPortfolio),
-            _ -> Optional.ofNullable(holdDailyTotalJpaRepository
+        (idTenant, idPortfolio) -> totals
+            .computeIfAbsent(Arrays.asList(idTenant, idPortfolio), _ -> Optional.ofNullable(holdDailyTotalJpaRepository
                 .getLastOnOrBefore(idTenant, idPortfolio, date.minusDays(1)).totalBalanceMC()))
             .orElse(null));
   }
 
   /**
-   * The total value of a portfolio or of a tenant at the close of the last day before the day of the hypothetical
-   * sale, for the fee model variables {@code portfolioTotal} and {@code tenantTotal}.
+   * The total value of a portfolio or of a tenant at the close of the last day before the day of the hypothetical sale,
+   * for the fee model variables {@code portfolioTotal} and {@code tenantTotal}.
    */
   @FunctionalInterface
   public interface TotalLookup {

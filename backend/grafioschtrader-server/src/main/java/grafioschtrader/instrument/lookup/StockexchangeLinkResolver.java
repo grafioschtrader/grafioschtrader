@@ -16,9 +16,9 @@ import grafioschtrader.types.SpecialInvestmentInstruments;
  * <p>
  * Each template was checked against the live page (2026-10-12). Exchanges without such a page are left out: the Nordic
  * exchanges and BIVA address a listing by an internal id, which {@code NasdaqNordicSecuritySearch} and
- * {@code BivaSecuritySearch} resolve; Hamburg, Berlin, Shanghai, Shenzhen, Jakarta, B3
- * and Cairo offer no stable listing URL from ticker or ISIN. Where a page exists only for shares (Korea, Stuttgart, Munich,
- * Madrid, Moscow), other instruments get none.
+ * {@code BivaSecuritySearch} resolve; Hamburg, Berlin, Shanghai, Shenzhen, Jakarta, B3 and Cairo offer no stable
+ * listing URL from ticker or ISIN. Where a page exists only for shares (Korea, Stuttgart, Munich, Madrid, Moscow),
+ * other instruments get none.
  * </p>
  */
 public final class StockexchangeLinkResolver {
@@ -72,8 +72,8 @@ public final class StockexchangeLinkResolver {
     case "XASX" -> t == null ? null : "https://www.asx.com.au/markets/company/" + t;
     case "XNZE" -> t == null ? null : "https://www.nzx.com/instruments/" + t;
     case "XHKG" -> t != null && HKEX_CODE.matcher(t).matches()
-        ? "https://www.hkex.com.hk/Market-Data/Securities-Prices/Equities/Equities-Quote?sym="
-            + Integer.parseInt(t) + "&sc_lang=en"
+        ? "https://www.hkex.com.hk/Market-Data/Securities-Prices/Equities/Equities-Quote?sym=" + Integer.parseInt(t)
+            + "&sc_lang=en"
         : null;
     case "MISX" -> t != null && share ? "https://www.moex.com/en/issue.aspx?board=TQBR&code=" + t : null;
     default -> resolveByIsin(mic, isin, share, etf);

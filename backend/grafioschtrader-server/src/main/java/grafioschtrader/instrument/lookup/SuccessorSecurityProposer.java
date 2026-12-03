@@ -175,8 +175,8 @@ public class SuccessorSecurityProposer {
   }
 
   /**
-   * Builds the successor with exchange, currency and asset class of the predecessor and the master data of the
-   * listing. A value the listing lacks is taken from the predecessor.
+   * Builds the successor with exchange, currency and asset class of the predecessor and the master data of the listing.
+   * A value the listing lacks is taken from the predecessor.
    */
   private Security buildSuccessor(Security old, String isinNew, LocalDate actionDate,
       SecurityLookupCandidateDto candidate, List<SecurityLookupCandidateDto> candidates, boolean spinOff) {
@@ -215,8 +215,8 @@ public class SuccessorSecurityProposer {
 
     FeedChoice dividend = null;
     if (response.dividendConnectorApplicable() && !candidate.distributesNothing()) {
-      dividend = chooseConnector(FeedSupport.FS_DIVIDEND, candidate.dividendConnectors(),
-          old.getIdConnectorDividend(), _ -> true);
+      dividend = chooseConnector(FeedSupport.FS_DIVIDEND, candidate.dividendConnectors(), old.getIdConnectorDividend(),
+          _ -> true);
       successor.setIdConnectorDividend(dividend != null ? dividend.idConnector() : old.getIdConnectorDividend());
       successor.setUrlDividendExtend(dividend != null ? dividend.urlExtension() : old.getUrlDividendExtend());
     }
@@ -287,8 +287,9 @@ public class SuccessorSecurityProposer {
     }
     SecurityBaseDataDto baseData = new SecurityBaseDataDto(candidate.providerId(), candidate.providerInstrumentId(),
         firstNonNull(candidate.isin(), isinNew), firstNonNull(candidate.currency(), old.getCurrency()),
-        old.getStockexchange().getMic(), candidate.name(), firstNonNull(candidate.tickerSymbol(), old.getTickerSymbol()),
-        candidate.issuerCountry(), actionDate, candidate.activeToDate(), null, null, null, null, null, null, null);
+        old.getStockexchange().getMic(), candidate.name(),
+        firstNonNull(candidate.tickerSymbol(), old.getTickerSymbol()), candidate.issuerCountry(), actionDate,
+        candidate.activeToDate(), null, null, null, null, null, null, null);
     Security draft = ConnectorProbe.draftSecurity(baseData, old.getStockexchange(),
         old.getAssetClass().getCategoryType(), old.getAssetClass().getSpecialInvestmentInstrument());
     return connectorProbe.deliversHistoryFrom(connector, draft, alternative.urlExtension(), actionDate, today);

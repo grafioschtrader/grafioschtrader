@@ -226,8 +226,8 @@ public class AIChatModelProvider {
 
   /**
    * Sends one prompt, trying the providers in order of priority. Every attempt reserves a unit of the budgets before
-   * the call and records its outcome; a technical failure moves on to the next provider, and so does a tenant key
-   * that reached the daily limit its tenant set. When every key is at its tenant limit, the message says so.
+   * the call and records its outcome; a technical failure moves on to the next provider, and so does a tenant key that
+   * reached the daily limit its tenant set. When every key is at its tenant limit, the message says so.
    *
    * @param prompt  the prompt
    * @param user    the user on whose behalf the model is called

@@ -115,8 +115,8 @@ class SecurityResourceTest extends BaseIntegrationTest {
   }
 
   /**
-   * Creates the parent and the existing child of the spin-off Playwright spec. A security that already exists with
-   * this ISIN and currency is kept, for example when a later nv.bat run carries it in the Flyway test data.
+   * Creates the parent and the existing child of the spin-off Playwright spec. A security that already exists with this
+   * ISIN and currency is kept, for example when a later nv.bat run carries it in the Flyway test data.
    */
   @Order(11)
   @ParameterizedTest
@@ -130,8 +130,8 @@ class SecurityResourceTest extends BaseIntegrationTest {
 
   private Optional<Security> findByIsinAndCurrency(String isin, String currency) {
     Security[] found = authenticatedClient(RestTestHelper.LIMIT1).get()
-        .uri(RequestGTMappings.SECURITY_MAP + "/search?isin={isin}&currency={currency}", isin, currency)
-        .exchange().expectStatus().isOk().expectBody(Security[].class).returnResult().getResponseBody();
+        .uri(RequestGTMappings.SECURITY_MAP + "/search?isin={isin}&currency={currency}", isin, currency).exchange()
+        .expectStatus().isOk().expectBody(Security[].class).returnResult().getResponseBody();
     return Arrays.stream(found == null ? new Security[0] : found)
         .filter(s -> isin.equals(s.getIsin()) && currency.equals(s.getCurrency())).findFirst();
   }
@@ -176,8 +176,10 @@ class SecurityResourceTest extends BaseIntegrationTest {
       s.setDenomination(denomination);
       s.setLeverageFactor(leverageFactor);
       s.setStockexchange(
-          stockexchanges.stream().filter(se -> se.getName().equals(stockexchangeName)).findFirst().orElseThrow(
-              () -> new IllegalStateException("Unknown stock exchange in a security fixture: " + stockexchangeName)));
+          // Compared without surrounding blanks: a stored name such as "Paris Euronext " ends with one
+          stockexchanges.stream().filter(se -> se.getName().strip().equals(stockexchangeName.strip())).findFirst()
+              .orElseThrow(() -> new IllegalStateException(
+                  "Unknown stock exchange in a security fixture: " + stockexchangeName)));
       s.setAssetClass(RestTestHelper.getAssetclassBy(assetclasses, categoryType.getValue(), subCategoryDE,
           specialInvestmentInstrument.getValue()));
       s.setStockexchangeLink(stockexchangeLink);

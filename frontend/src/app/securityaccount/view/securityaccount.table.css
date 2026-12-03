@@ -1,0 +1,25 @@
+/*
+ * Columns the holdings reports keep in place while the table scrolls horizontally, see FrozenColumnLayout. A fixed cell
+ * is stacked above the cells scrolling underneath and takes the opaque background of its row, so their text stays
+ * hidden; a selected row may have a translucent background and gets the normal row colour below it. Header cells, the
+ * group total rows and the grand total row bring an opaque background of their own.
+ */
+.gt-sticky-column {
+  position: sticky;
+  z-index: 1;
+}
+
+td.gt-sticky-column {
+  background: inherit;
+}
+
+tr.p-datatable-row-selected > td.gt-sticky-column {
+  background:
+    linear-gradient(var(--p-datatable-row-selected-background), var(--p-datatable-row-selected-background)),
+    var(--p-datatable-row-background);
+  color: var(--p-datatable-row-selected-color);
+}
+
+.gt-sticky-last {
+  border-inline-end: 2px solid var(--p-datatable-body-cell-border-color);
+}

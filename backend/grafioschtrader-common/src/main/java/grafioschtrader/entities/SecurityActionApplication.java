@@ -46,17 +46,13 @@ public class SecurityActionApplication extends BaseID<Integer> {
   @NotNull
   private Integer idTenant;
 
-  @Schema(description = "System-created SELL transaction for the old security")
+  @Schema(description = "System-created SELL transaction of an ISIN change for the old security; null for a spin-off")
   @Column(name = "id_transaction_sell")
   private Integer idTransactionSell;
 
-  @Schema(description = "System-created BUY transaction for the new security")
+  @Schema(description = "System-created BUY transaction of an ISIN change for the new security; null for a spin-off")
   @Column(name = "id_transaction_buy")
   private Integer idTransactionBuy;
-
-  @Schema(description = "Fraction of the parent's cost basis allocated to the spin-off child")
-  @Column(name = "cost_allocation")
-  private Double costAllocation;
 
   @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME_SECOND)
   @Column(name = "applied_time")
@@ -119,14 +115,6 @@ public class SecurityActionApplication extends BaseID<Integer> {
 
   public Integer getIdTransactionBuy() {
     return idTransactionBuy;
-  }
-
-  public Double getCostAllocation() {
-    return costAllocation;
-  }
-
-  public void setCostAllocation(Double costAllocation) {
-    this.costAllocation = costAllocation;
   }
 
   public void setIdTransactionBuy(Integer idTransactionBuy) {

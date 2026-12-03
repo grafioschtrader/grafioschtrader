@@ -51,7 +51,7 @@ async function read<T>(page: Page, state: State, url: string): Promise<T> {
 }
 
 async function openView(page: Page, route = 'entitylimit'): Promise<Locator> {
-  await page.goto(`${page.url().split('/mainview')[0]}/mainview/${route}`);
+  await page.goto(`${page.url().split('/mainview')[0]}/mainview/adminonly/${route}`);
   const table = page.locator('configurable-table').first();
   await expect(table).toBeVisible();
   return table;

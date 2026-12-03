@@ -466,8 +466,8 @@ public abstract class BaseFeedConnector implements IFeedConnector {
     if (urlCheckSet.contains(UrlCheck.INTRADAY)) {
       if (specInst != null) {
         if (((Security) securitycurrency).isActiveForIntradayUpdate(LocalDate.now())) {
-          checkUrl(getSecurityIntradayCheckLink((Security) securitycurrency),
-              "gt.connector.intra.url.connect.failure", FeedSupport.FS_INTRA);
+          checkUrl(getSecurityIntradayCheckLink((Security) securitycurrency), "gt.connector.intra.url.connect.failure",
+              FeedSupport.FS_INTRA);
         }
       } else {
         checkUrl(getCurrencypairIntradayDownloadLink((Currencypair) securitycurrency),
@@ -478,8 +478,8 @@ public abstract class BaseFeedConnector implements IFeedConnector {
 
   /**
    * URL requested to check the intraday setting of a security when it is saved. It is the intraday download link,
-   * unless the provider answers that link for a valid instrument the same way as for an unknown one - e.g. with an empty
-   * array when it was not traded in the last session - and another link tells the two apart.
+   * unless the provider answers that link for a valid instrument the same way as for an unknown one - e.g. with an
+   * empty array when it was not traded in the last session - and another link tells the two apart.
    *
    * @param security the security with its intraday URL extension
    * @return the URL to check

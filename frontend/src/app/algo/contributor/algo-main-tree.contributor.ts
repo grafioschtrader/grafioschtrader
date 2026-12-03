@@ -25,7 +25,7 @@ import { AlgoTopCreateFromPortfolio, AlgoTopCreateFromWatchlist } from '../../en
 import { TenantService } from '../../tenant/service/tenant.service';
 import { ManageClientService } from '../../lib/manageclient/service/manage-client.service';
 import { SimulationContextService } from '../service/simulation.context.service';
-import { SimulationTenantInfo } from '../model/simulation.tenant';
+import { SimulationTenantCreateDTO, SimulationTenantInfo } from '../model/simulation.tenant';
 import { PortfolioService } from '../../portfolio/service/portfolio.service';
 import { Cashaccount } from '../../entities/cashaccount';
 import { Tenant } from '../../entities/tenant';
@@ -77,6 +77,13 @@ export class AlgoMainTreeContributor extends MainTreeContributor {
   private dataChangedService = inject(DataChangedService);
 
   private simulationTenants: SimulationTenantInfo[] = [];
+  /** The strategies of the last tree build; the edit dialog of an environment needs the strategy it belongs to. */
+  private algoTops: AlgoTop[] = [];
+  /**
+   * Strategies for which an environment was created or changed in this session. Every tree refresh rebuilds the
+   * strategy nodes, which would otherwise come back collapsed and hide the environment the user just saved.
+   */
+  private readonly expandedStrategyIds = new Set<number>();
   private monitoringId: number | null = null;
 
   getTreeOrder(): number {
@@ -138,6 +145,7 @@ export class AlgoMainTreeContributor extends MainTreeContributor {
       map(([algoTopList, simTenants, tenant]) => {
         this.monitoringId = tenant.idAlgoTop;
         this.simulationTenants = simTenants;
+        this.algoTops = algoTopList;
         (rootNode.children ??= []).splice(0);
         for (const algoTop of algoTopList) {
           const treeNode = this.createStrategyNode(algoTop);
@@ -148,6 +156,9 @@ export class AlgoMainTreeContributor extends MainTreeContributor {
             if (algoTop.idAlgoAssetclassSecurity !== this.monitoringId) {
               treeNode.icon = 'pi pi-compass';
             }
+            treeNode.expanded =
+              algoTop.idAlgoAssetclassSecurity != null &&
+              this.expandedStrategyIds.has(algoTop.idAlgoAssetclassSecurity);
             treeNode.children = [];
             for (const sim of sims) {
               const startDate = sim.simulationStartDate
@@ -252,29 +263,7 @@ export class AlgoMainTreeContributor extends MainTreeContributor {
                 this.messageToastService.showMessage(InfoLevelType.WARNING, algoTop.readiness.issues[0].message);
                 return;
               }
-              forkJoin([
-                this.portfolioService.getPortfoliosForTenantOrderByName(),
-                this.gps.getEntityFormDefinition('SimulationTenantCreateDTO')
-              ]).subscribe(([portfolios, formDefinition]) => {
-                const cashAccounts: Cashaccount[] = [];
-                for (const portfolio of portfolios) {
-                  if (portfolio.cashaccountList) {
-                    cashAccounts.push(...portfolio.cashaccountList);
-                  }
-                }
-                this.callbacks
-                  ?.handleEdit(
-                    loadAlgoSimulationCreateDynamicDialog,
-                    { cashAccounts, formDefinition },
-                    algoTop,
-                    'CREATE_SIMULATION'
-                  )
-                  ?.subscribe((result) => {
-                    if (result) {
-                      this.callbacks?.refreshTree();
-                    }
-                  });
-              });
+              this.openSimulationDialog(algoTop, null, null);
             }
           });
           // The strategy hierarchy is read only inside an environment: it is edited in the user's own portfolio and
@@ -306,6 +295,12 @@ export class AlgoMainTreeContributor extends MainTreeContributor {
         }
         // While the replay is booking its fills and rebuilding the holdings, the environment can neither be entered
         // nor deleted; the backend refuses both, so neither is offered. The node stays selectable for its figures.
+        if (!this.isInSimulation() && !this.gps.isReadOnlyUser() && !simulation.active) {
+          menuItems.push({
+            label: 'EDIT_SIMULATION' + BaseSettings.DIALOG_MENU_SUFFIX,
+            command: () => this.handleEditSimulation(simulation)
+          });
+        }
         if (!simulation.active) {
           menuItems.push({
             label: 'SWITCH_TO_SIMULATION',
@@ -392,6 +387,61 @@ export class AlgoMainTreeContributor extends MainTreeContributor {
       return;
     }
     this.manageClientService.switchAndReload(+mainIdTenant, true, () => this.simulationContext.leave());
+  }
+
+  /**
+   * Opens the creation dialog on an existing environment, filled with the definition it was created with.
+   *
+   * @param simulation the environment to change
+   */
+  private handleEditSimulation(simulation: SimulationTenantInfo): void {
+    const algoTop = this.algoTops.find((top) => top.idAlgoAssetclassSecurity === simulation.idAlgoTop);
+    if (!algoTop) return;
+    this.tenantService
+      .getSimulationDefinition(simulation.idTenant)
+      .subscribe((definition) => this.openSimulationDialog(algoTop, definition, simulation));
+  }
+
+  /**
+   * Opens the dialog that creates an environment of a strategy or, given an existing environment and its definition,
+   * changes it. The cash accounts and the form definition are loaded first, because the dialog builds its fields from
+   * them synchronously.
+   *
+   * @param algoTop the strategy the environment belongs to
+   * @param definition the definition of an existing environment, or null to create one
+   * @param simulation the existing environment, or null to create one
+   */
+  private openSimulationDialog(
+    algoTop: AlgoTop,
+    definition: SimulationTenantCreateDTO | null,
+    simulation: SimulationTenantInfo | null
+  ): void {
+    forkJoin([
+      this.portfolioService.getPortfoliosForTenantOrderByName(),
+      this.gps.getEntityFormDefinition('SimulationTenantCreateDTO')
+    ]).subscribe(([portfolios, formDefinition]) => {
+      const cashAccounts: Cashaccount[] = [];
+      for (const portfolio of portfolios) {
+        if (portfolio.cashaccountList) {
+          cashAccounts.push(...portfolio.cashaccountList);
+        }
+      }
+      this.callbacks
+        ?.handleEdit(
+          loadAlgoSimulationCreateDynamicDialog,
+          { cashAccounts, formDefinition, definition, simulation },
+          algoTop,
+          simulation ? 'EDIT_SIMULATION' : 'CREATE_SIMULATION'
+        )
+        ?.subscribe((result) => {
+          if (result) {
+            if (algoTop.idAlgoAssetclassSecurity != null) {
+              this.expandedStrategyIds.add(algoTop.idAlgoAssetclassSecurity);
+            }
+            this.callbacks?.refreshTree();
+          }
+        });
+    });
   }
 
   /**

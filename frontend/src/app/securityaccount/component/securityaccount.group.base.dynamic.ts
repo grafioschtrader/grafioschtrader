@@ -32,9 +32,10 @@ export abstract class SecurityaccountGroupBaseDynamic<S extends string | number>
   }
 
   public extendColumns(internalColumnConfigs: ColumnConfig[]) {
+    const riskColumnIndex = this.getRiskColumnIndex();
     internalColumnConfigs.push(
       this.datatableConfigBase.insertColumn(
-        7,
+        riskColumnIndex,
         DataType.Numeric,
         'securityRiskMC',
         SecurityaccountGroupBaseDynamic.VALUE_SECURITY_MAIN_CURRENCY_HEADER,
@@ -49,10 +50,17 @@ export abstract class SecurityaccountGroupBaseDynamic<S extends string | number>
         }
       )
     );
-    this.datatableConfigBase.insertColumnFeqH(8, DataType.NumericRaw, 'security.leverageFactor', true, true, {
-      templateName: 'greenRed',
-      fieldValueFN: BusinessHelper.getDisplayLeverageFactor.bind(this)
-    });
+    this.datatableConfigBase.insertColumnFeqH(
+      riskColumnIndex + 1,
+      DataType.NumericRaw,
+      'security.leverageFactor',
+      true,
+      true,
+      {
+        templateName: 'greenRed',
+        fieldValueFN: BusinessHelper.getDisplayLeverageFactor.bind(this)
+      }
+    );
   }
 
   public getGroupValueFromGroupRow(securityPositionGroupSummary: SecurityPositionDynamicGroupSummary<S>) {

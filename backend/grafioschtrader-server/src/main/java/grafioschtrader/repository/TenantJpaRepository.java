@@ -27,8 +27,8 @@ public interface TenantJpaRepository
   java.util.Optional<Tenant> lockMonitoringTenant(Integer idTenant);
 
   /**
-   * Sets the benchmark of the client view, which is also the default of every portfolio without its own benchmark.
-   * The only write path of the column; a save of the tenant itself never copies it.
+   * Sets the benchmark of the client view, which is also the default of every portfolio without its own benchmark. The
+   * only write path of the column; a save of the tenant itself never copies it.
    *
    * @param idTenant    the tenant of the authenticated user
    * @param idBenchmark the benchmark instrument, null to remove it

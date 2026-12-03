@@ -9,6 +9,7 @@
   --gt-loss-color: #b91c1c;
   --gt-warning-color: #b45309;
   --gt-accent-text-color: #1d4ed8;
+  --gt-row-striped-bg: #f2f2f2;
   --gt-row-total-bg: #dbeefd;
   --gt-rowgroup-total-bg: #fafad2;
   --gt-cell-holiday-bg: #ecfccb;
@@ -38,6 +39,7 @@
   --gt-loss-color: #f28b82;
   --gt-warning-color: #fbbf24;
   --gt-accent-text-color: #93c5fd;
+  --gt-row-striped-bg: #242428;
   --gt-row-total-bg: #1e3a5f;
   --gt-rowgroup-total-bg: #3b3619;
   --gt-cell-holiday-bg: #26330c;
@@ -62,6 +64,28 @@
   /* Plotly darkens the part of the range slider outside the selection with a fixed black mask; on a lighter strip
      than the page that mask stays visible. */
   --gt-chart-rangeslider-bg: #52525b;
+}
+
+.gt-admin-icon {
+  position: relative;
+  width: 1em;
+}
+
+.gt-admin-icon::before {
+  display: inline-block;
+  transform: scale(0.85);
+  transform-origin: left center;
+}
+
+.gt-admin-icon::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 0.48em;
+  height: 0.57em;
+  background-color: currentColor;
+  clip-path: polygon(50% 0, 100% 18%, 95% 57%, 81% 78%, 50% 100%, 19% 78%, 5% 57%, 0 18%);
 }
 
 /* Sign of a value: positive values green, negative values red. */
@@ -159,6 +183,17 @@ body .p-menubar {
 /* Background color of the selected row in a table */
 .p-datatable-tbody > tr.p-datatable-row-selected {
   background: #2563eb !important;
+}
+
+/* Optimus UI's TreeTable has no stripedRows input of its own; ConfigurableTreeTableComponent toggles
+   .p-treetable-striped so tree tables match the alternating row backgrounds of p-table. */
+.p-treetable.p-treetable-striped .p-treetable-tbody > tr:nth-child(odd) {
+  background: var(--gt-row-striped-bg);
+}
+
+.p-treetable.p-treetable-striped .p-treetable-tbody > tr:nth-child(odd).p-treetable-row-selected {
+  background: var(--p-treetable-row-selected-background);
+  color: var(--p-treetable-row-selected-color);
 }
 
 .p-inputgroup .p-button {

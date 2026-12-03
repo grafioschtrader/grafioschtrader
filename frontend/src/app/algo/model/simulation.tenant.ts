@@ -14,6 +14,8 @@ export interface SimulationTenantInfo {
   active: boolean;
   /** Why a replay would be refused, already translated; null when the strategy of the environment is ready. */
   replayBlockedReason?: string | null;
+  /** True once a replay was run; from then on only the name of the environment can be changed. */
+  replayed: boolean;
 }
 
 /**
@@ -52,7 +54,17 @@ export interface SimulationDateBounds {
 
 /** Read-only valuation response; creation repeats the server calculation. */
 export interface SimulationPreviewDto {
-  accounts: { idCashaccount: number; name: string; currency: string; balance: number }[];
+  /**
+   * The cash accounts of the environment. `settlesCustodyOf` names the securities account whose custody fees an
+   * account settles when the server added it with a zero balance for that reason; it is null for a chosen account.
+   */
+  accounts: {
+    idCashaccount: number;
+    name: string;
+    currency: string;
+    balance: number;
+    settlesCustodyOf: string | null;
+  }[];
   unresolvedPositions: {
     positionKey: string;
     securityName: string;
@@ -61,5 +73,8 @@ export interface SimulationPreviewDto {
     units: number;
     proceeds: number;
   }[];
+  /** Problems that prevent the creation. */
   errors: string[];
+  /** Translated findings shown before creating; they do not prevent it. */
+  warnings: string[];
 }

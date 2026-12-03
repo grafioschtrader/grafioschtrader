@@ -355,6 +355,18 @@ public class AlgoRebalancingService {
     return findRebalancingStrategy(algoTop).isPresent();
   }
 
+  /**
+   * The configured checkpoints per year, for the start profile of the simulation run log.
+   *
+   * @param algoTop the hierarchy to look at
+   * @return the configured value, or null when the hierarchy has no rebalancing strategy or no readable configuration
+   */
+  @Transactional(readOnly = true)
+  public Integer checkpointsPerYear(AlgoTop algoTop) {
+    return findRebalancingStrategy(algoTop).map(strategy -> AlertConfigAdapter.read(strategy, RebalancingTop.class))
+        .map(RebalancingTop::getTimePeriodPerYear).orElse(null);
+  }
+
   private AlgoStrategy requireRebalancingStrategy(AlgoTop algoTop) {
     return findRebalancingStrategy(algoTop).orElseThrow(() -> AlgoHistoricalValuationService.invalid("id.algo.top",
         "algo.rebalancing.not.configured", algoTop.getName()));

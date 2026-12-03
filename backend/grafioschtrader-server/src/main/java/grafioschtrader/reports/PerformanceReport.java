@@ -465,8 +465,7 @@ public class PerformanceReport {
   /** Calendar-year strips may include a short first year; date and ownership validation always apply. */
   public PerformancePeriod getPeriodPerformanceByTenant(Integer idTenant, String localeStr, LocalDate today,
       LocalDate dateFrom, LocalDate dateTo, WeekYear periodSplit, boolean validateSplit) throws Exception {
-    return getPeriodPerformanceByTenant(idTenant, localeStr, today, dateFrom, dateTo, periodSplit, validateSplit,
-        null);
+    return getPeriodPerformanceByTenant(idTenant, localeStr, today, dateFrom, dateTo, periodSplit, validateSplit, null);
   }
 
   /**
@@ -581,8 +580,8 @@ public class PerformanceReport {
 
   /**
    * Validates a period exactly as the period performance does, without a period split, for reports that share its date
-   * range such as the period performance per security. Both dates must be valuation days of the scope and the end
-   * date must lie after the start date.
+   * range such as the period performance per security. Both dates must be valuation days of the scope and the end date
+   * must lie after the start date.
    *
    * @param idTenant    tenant of the request
    * @param idPortfolio the portfolio, or null for the whole tenant
@@ -731,8 +730,8 @@ public class PerformanceReport {
     if (!periodHoldings.isEmpty()) {
       periodPerformance.createPeriodWindows(firstAndMissingTradingDays, periodHoldings, flowsAndFees.dailyFlows(),
           flowsAndFees.feesMC(), flowsAndFees.skippedFees());
-      benchmarkRequest.resolved().ifPresent(
-          resolved -> attachBenchmark(periodPerformance, resolved, benchmarkRequest.mainCurrency()));
+      benchmarkRequest.resolved()
+          .ifPresent(resolved -> attachBenchmark(periodPerformance, resolved, benchmarkRequest.mainCurrency()));
     }
     return periodPerformance;
   }
@@ -822,8 +821,8 @@ public class PerformanceReport {
 
   /**
    * Return of the benchmark over one session. A level carried from an earlier session is no return of this one, so the
-   * figure is empty unless the price or the exchange rate was observed on the session, or the level moved, which only
-   * a newer observation can cause.
+   * figure is empty unless the price or the exchange rate was observed on the session, or the level moved, which only a
+   * newer observation can cause.
    */
   private static Double sessionBenchmarkReturn(LoadedBenchmark benchmark, int i) {
     Double ratio = levelReturn(benchmark, i - 1, i);
@@ -1049,7 +1048,6 @@ public class PerformanceReport {
     periodPerformance.attachBenchmark(loaded.descriptor(), loaded.aligned(),
         loaded.hasSpan() ? riskFreeRateService.rateLookup(mainCurrency, dates.getFirst(), dates.getLast()) : null);
   }
-
 
   /**
    * The benchmark of a report, resolved before the history is loaded.

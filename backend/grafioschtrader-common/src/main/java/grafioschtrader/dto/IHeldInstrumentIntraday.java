@@ -3,18 +3,25 @@ package grafioschtrader.dto;
 import java.time.LocalDateTime;
 
 /**
- * One instrument a tenant holds at a reference date, collapsed over all of its security accounts, together with the
- * intraday snapshot of that instrument.
+ * One instrument a tenant holds in one portfolio at a reference date, collapsed over the security accounts of that
+ * portfolio, together with the intraday snapshot of that instrument.
  *
  * <p>
- * The units are already split adjusted: {@code holdings * split_price_factor} is the factor by which a price becomes a
- * position value, which is the same product the period-performance queries use. Margin positions are not reported,
- * because their value does not follow that product.
+ * The units are already split adjusted: {@code holdings * split_price_factor} is the factor by which a price change
+ * becomes a change of value, which is the same product the period-performance queries use. For a margin instrument the
+ * holdings already contain the value per point of each contract, so the product applies unchanged to the move of a CFD
+ * or forex position.
  * </p>
  */
 public interface IHeldInstrumentIntraday {
 
   Integer getIdSecuritycurrency();
+
+  /** Portfolio whose security accounts hold these units. */
+  Integer getIdPortfolio();
+
+  /** Name of that portfolio, shown when the ranking separates portfolios. */
+  String getPortfolioName();
 
   String getName();
 
@@ -24,7 +31,16 @@ public interface IHeldInstrumentIntraday {
   /** Exchange the instrument trades on, which decides whether the intraday snapshot belongs to a session at all. */
   Integer getIdStockexchange();
 
-  /** Split adjusted units summed over every security account of the tenant; may be negative for a short position. */
+  /**
+   * Value of {@code SpecialInvestmentInstruments} of the asset class, which tells a margin instrument (CFD, forex) from
+   * a direct investment.
+   */
+  Integer getSpecInvestInstrument();
+
+  /**
+   * Split adjusted units summed over the security accounts of the portfolio; may be negative for a short position.
+   * Contains the value per point for a margin instrument.
+   */
   double getUnits();
 
   /**

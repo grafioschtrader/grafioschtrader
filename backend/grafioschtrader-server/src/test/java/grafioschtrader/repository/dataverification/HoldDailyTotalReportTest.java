@@ -37,8 +37,8 @@ import grafioschtrader.test.start.GTforTest;
  *
  * <p>
  * This is a maintainer utility against a real database, not a regression test. It is skipped unless the tenant is
- * named, and it runs the update first, timed, when asked to, which is how the duration of the first full-history run
- * is measured before the cron is enabled:
+ * named, and it runs the update first, timed, when asked to, which is how the duration of the first full-history run is
+ * measured before the cron is enabled:
  * </p>
  *
  * <pre>
@@ -127,8 +127,10 @@ class HoldDailyTotalReportTest {
     TreeMap<LocalDate, HoldDailyTotal> stored = new TreeMap<>();
     series.rows().stream().filter(r -> !r.getHoldDate().isAfter(toDate)).forEach(r -> stored.put(r.getHoldDate(), r));
 
-    live.keySet().stream().filter(d -> !stored.containsKey(d)).forEach(d -> findings.add(scope + " " + d + ": missing"));
-    stored.keySet().stream().filter(d -> !live.containsKey(d)).forEach(d -> findings.add(scope + " " + d + ": surplus"));
+    live.keySet().stream().filter(d -> !stored.containsKey(d))
+        .forEach(d -> findings.add(scope + " " + d + ": missing"));
+    stored.keySet().stream().filter(d -> !live.containsKey(d))
+        .forEach(d -> findings.add(scope + " " + d + ": surplus"));
     stored.forEach((date, row) -> {
       IPeriodHolding expected = live.get(date);
       if (expected != null) {
@@ -150,13 +152,13 @@ class HoldDailyTotalReportTest {
     TreeMap<LocalDate, IPeriodHolding> live = new TreeMap<>();
     (tenant ? holdSecurityaccountSecurityJpaRepository.getPeriodHoldingsByTenant(id, fromDate, toDate)
         : holdSecurityaccountSecurityJpaRepository.getPeriodHoldingsByPortfolio(id, fromDate, toDate))
-        .forEach(h -> live.put(h.getDate(), h));
+            .forEach(h -> live.put(h.getDate(), h));
     LocalDate zeroBase = tenant ? holdSecurityaccountSecurityJpaRepository.getZeroBaseDateByTenant(id)
         : holdSecurityaccountSecurityJpaRepository.getZeroBaseDateByPortfolio(id);
     if (zeroBase != null && !zeroBase.isBefore(fromDate) && !zeroBase.isAfter(toDate) && !live.containsKey(zeroBase)) {
       (tenant ? holdSecurityaccountSecurityJpaRepository.getPeriodHoldingZeroBaseByTenant(id, zeroBase)
           : holdSecurityaccountSecurityJpaRepository.getPeriodHoldingZeroBaseByPortfolio(id, zeroBase))
-          .forEach(h -> live.put(h.getDate(), h));
+              .forEach(h -> live.put(h.getDate(), h));
     }
     return live;
   }

@@ -113,6 +113,16 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
   /** Largest horizon an administrator may configure, roughly thirty years of trading days. */
   public static final int MAX_SIMULATION_MAX_RUN_TRADING_DAYS = 7500;
 
+  /**
+   * Months a row of the simulation run log is kept. The log is the data basis for a run budget, so it should span
+   * enough runs and software versions; older rows are deleted whenever a new one is written.
+   */
+  public static final String GLOB_KEY_SIMULATION_RUN_LOG_RETENTION_MONTHS = GlobalConstants.GT_PREFIX
+      + "simulation.run.log.retention.months";
+  public static final int DEFAULT_SIMULATION_RUN_LOG_RETENTION_MONTHS = 36;
+  public static final int MIN_SIMULATION_RUN_LOG_RETENTION_MONTHS = 1;
+  public static final int MAX_SIMULATION_RUN_LOG_RETENTION_MONTHS = 120;
+
   /** Default currency precision configuration. */
   public static final String DEFAULT_CURRENCY_PRECISION = "BTC=8,ETH=7,JPY=0,ZAR=0";
 

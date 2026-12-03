@@ -41,9 +41,9 @@ import grafioschtrader.types.SpecialInvestmentInstruments;
 import grafioschtrader.types.TransactionType;
 
 /**
- * The cost basis methods on the real calculation with real domain objects. Every expected amount is calculated by
- * hand. The total gain is the same for every method by construction, so it cannot show a wrongly consumed lot; the
- * tests therefore check the cost of each sale, the lots it consumed and the cost that remains.
+ * The cost basis methods on the real calculation with real domain objects. Every expected amount is calculated by hand.
+ * The total gain is the same for every method by construction, so it cannot show a wrongly consumed lot; the tests
+ * therefore check the cost of each sale, the lots it consumed and the cost that remains.
  */
 @DisplayName("Cost basis methods of the security calculation")
 class SecurityGeneralCalcCostBasisTest {
@@ -71,8 +71,7 @@ class SecurityGeneralCalcCostBasisTest {
   @CsvSource({ "AVERAGE_COST, 1500, 1500, 1500, 66.67", "FIFO, 1000, 2000, 2000, 25.00",
       "LIFO, 2000, 1000, 1000, 150.00" })
   @DisplayName("A partial sale takes the cost its method assigns, the total gain stays the same")
-  void partialSale(CostBasisMethod method, double saleCost, double realized, double remainingCost,
-      double openReturn) {
+  void partialSale(CostBasisMethod method, double saleCost, double realized, double remainingCost, double openReturn) {
     Security stock = stock("CHF");
     Cashaccount chf = cashaccount("CHF");
     Transaction[] transactions = { buy(DEPOT_A, stock, chf, 100, 10, day(1)), buy(DEPOT_A, stock, chf, 100, 20, day(2)),
@@ -97,8 +96,7 @@ class SecurityGeneralCalcCostBasisTest {
     service.createHypotheticalSellTransaction(hypothetical.securityPositionSummary, 25.0, NO_SPLITS, chfOnly(TODAY),
         hypothetical);
     assertThat(hypothetical.securityPositionSummary.getPositionGainLossPercentage()).isEqualTo(openReturn);
-    assertThat(hypothetical.securityPositionSummary.getPositionGainLoss()).isEqualTo(2_500.0 - realized,
-        within(EXACT));
+    assertThat(hypothetical.securityPositionSummary.getPositionGainLoss()).isEqualTo(2_500.0 - realized, within(EXACT));
     // The transaction of the hypothetical sale has no security account, so no method is resolved for it
     assertThat(hypothetical.transactionPositionList.getLast().costBasisMethod).isNull();
     assertThat(hypothetical.transactionPositionList.getLast().consumedLots).isNull();
@@ -114,9 +112,9 @@ class SecurityGeneralCalcCostBasisTest {
     Cashaccount chf = cashaccount("CHF");
     DateTransactionCurrencypairMap dateCurrencyMap = usdChf(TODAY, 1.20);
     SecurityTransactionSummary summary = new SecurityTransactionSummary(stock, "CHF", PRECISION);
-    service.calcTransactions(stock, false, summary, NO_SPLITS,
-        List.of(fx(buy(DEPOT_A, stock, chf, 1, 100, day(1)), 0.80), fx(buy(DEPOT_A, stock, chf, 1, 200, day(2)), 1.00),
-            fx(sell(DEPOT_A, stock, chf, 1, 300, day(3)), 1.10)),
+    service.calcTransactions(
+        stock, false, summary, NO_SPLITS, List.of(fx(buy(DEPOT_A, stock, chf, 1, 100, day(1)), 0.80),
+            fx(buy(DEPOT_A, stock, chf, 1, 200, day(2)), 1.00), fx(sell(DEPOT_A, stock, chf, 1, 300, day(3)), 1.10)),
         TODAY, dateCurrencyMap, CostBasisMethods.all(method));
     assertThat(summary.transactionPositionList.getLast().getTransactionGainLossMC()).isEqualTo(saleGainMC);
 
@@ -137,8 +135,7 @@ class SecurityGeneralCalcCostBasisTest {
     Cashaccount chf = cashaccount("CHF");
     CostBasisMethods fifo = CostBasisMethods.all(CostBasisMethod.FIFO);
     LocalDate splitDate = LocalDate.of(2024, 6, 1);
-    Transaction[] transactions = {
-        buy(DEPOT_A, stock, chf, 100, 10, LocalDateTime.of(2024, 1, 10, 10, 0)),
+    Transaction[] transactions = { buy(DEPOT_A, stock, chf, 100, 10, LocalDateTime.of(2024, 1, 10, 10, 0)),
         buy(DEPOT_A, stock, chf, 100, 8, LocalDateTime.of(2024, 7, 1, 10, 0)),
         sell(DEPOT_A, stock, chf, 150, 9, LocalDateTime.of(2024, 8, 1, 10, 0)) };
 
@@ -160,8 +157,8 @@ class SecurityGeneralCalcCostBasisTest {
     assertThat(openBefore).extracting(lot -> lot.cost).containsExactly(1_000.0);
 
     // Reverse split 10:1. The 1000 units bought at 1 become 100 units, a sale of 40 takes 40 % of the cost
-    SecurityTransactionSummary reverse = run(stock, fifo, LocalDate.of(2025, 1, 1),
-        splits(stock, splitDate, 10, 1), buy(DEPOT_A, stock, chf, 1_000, 1, LocalDateTime.of(2024, 1, 10, 10, 0)),
+    SecurityTransactionSummary reverse = run(stock, fifo, LocalDate.of(2025, 1, 1), splits(stock, splitDate, 10, 1),
+        buy(DEPOT_A, stock, chf, 1_000, 1, LocalDateTime.of(2024, 1, 10, 10, 0)),
         sell(DEPOT_A, stock, chf, 40, 12, LocalDateTime.of(2024, 8, 1, 10, 0)));
     assertThat(reverse.securityPositionSummary.transactionCostBase).isEqualTo(400.0, within(EXACT));
     assertThat(reverse.securityPositionSummary.getCostLedger(DEPOT_A).getLots()).extracting(lot -> lot.units)
@@ -230,8 +227,8 @@ class SecurityGeneralCalcCostBasisTest {
     for (List<List<Transaction>> order : List.of(List.of(accountA, accountB), List.of(accountB, accountA))) {
       SecurityGeneralCalc calc = new SecurityGeneralCalc();
       SecurityTransactionSummary summary = new SecurityTransactionSummary(stock, "CHF", PRECISION);
-      order.forEach(account -> account.forEach(transaction -> calc.calcTransactionAndAddToPosition(transaction,
-          summary, false, NO_SPLITS, chfOnly(TODAY), new NegativeIdNumberCreater(), fifo)));
+      order.forEach(account -> account.forEach(transaction -> calc.calcTransactionAndAddToPosition(transaction, summary,
+          false, NO_SPLITS, chfOnly(TODAY), new NegativeIdNumberCreater(), fifo)));
 
       assertThat(gainOf(summary, accountA.getLast())).isEqualTo(1_000.0, within(EXACT));
       assertThat(gainOf(summary, accountB.getLast())).isEqualTo(500.0, within(EXACT));
@@ -244,8 +241,8 @@ class SecurityGeneralCalcCostBasisTest {
     Security stock = stock("CHF");
     Cashaccount chf = cashaccount("CHF");
     LocalDateTime time = day(5);
-    Transaction dividend = withId(5, new Transaction(DEPOT_A, chf, stock, 100.0, 1.0, TransactionType.DIVIDEND, null,
-        null, null, time, null));
+    Transaction dividend = withId(5,
+        new Transaction(DEPOT_A, chf, stock, 100.0, 1.0, TransactionType.DIVIDEND, null, null, null, time, null));
     Transaction sale = withId(2, sell(DEPOT_A, stock, chf, 10, 30, time));
     Transaction purchase = withId(9, buy(DEPOT_A, stock, chf, 10, 30, time));
     Transaction unsavedPurchase = withId(null, buy(DEPOT_A, stock, chf, 10, 30, time));
@@ -307,8 +304,7 @@ class SecurityGeneralCalcCostBasisTest {
         sell(DEPOT_A, stock, chf, 5, 10, day(3)) };
 
     SecurityTransactionSummary valued = run(stock, CostBasisMethods.all(method), transactions);
-    assertThat(valued.transactionPositionList).extracting(row -> row.transactionGainLossPercentage)
-        .containsOnlyNulls();
+    assertThat(valued.transactionPositionList).extracting(row -> row.transactionGainLossPercentage).containsOnlyNulls();
     assertThat(valued.transactionPositionList.getLast().transactionGainLoss).isEqualTo(50.0, within(EXACT));
     SecurityPositionSummary position = valued.securityPositionSummary;
     position.calcGainLossByPrice(10.0);
@@ -668,8 +664,8 @@ class SecurityGeneralCalcCostBasisTest {
         TransactionType.REDUCE, null, null, null, time, null));
   }
 
-  private Transaction dividend(Security security, Cashaccount cashaccount, double units, double perUnit,
-      double taxCost, LocalDateTime time) {
+  private Transaction dividend(Security security, Cashaccount cashaccount, double units, double perUnit, double taxCost,
+      LocalDateTime time) {
     return withId(nextId++, new Transaction(DEPOT_A, cashaccount, security, units, perUnit, TransactionType.DIVIDEND,
         taxCost, null, null, time, null));
   }

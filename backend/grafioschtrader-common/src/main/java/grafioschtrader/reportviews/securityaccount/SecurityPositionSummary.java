@@ -311,6 +311,13 @@ public class SecurityPositionSummary extends SecuritycurrencyPositionSummary<Sec
   @JsonIgnore
   public List<CostLot> transactionSpinOffLots;
 
+  /**
+   * For the child purchase of a spin-off, the cost its target took from the parent, in the currency of the parent;
+   * otherwise null. The security position chart splits the parent's main currency amount over the targets by it.
+   */
+  @JsonIgnore
+  public Double transactionSpinOffParentCost;
+
   /** True when the lots did not cover the sale of this row, otherwise null. */
   @JsonIgnore
   public Boolean transactionCostBasisIncomplete;
@@ -551,8 +558,8 @@ public class SecurityPositionSummary extends SecuritycurrencyPositionSummary<Sec
   }
 
   /**
-   * Books a purchase as the newest lot of its security account. Only for a security account that calculates by FIFO
-   * or LIFO; {@link #adjustedCostBase} and {@link #units} are maintained by the caller for every method.
+   * Books a purchase as the newest lot of its security account. Only for a security account that calculates by FIFO or
+   * LIFO; {@link #adjustedCostBase} and {@link #units} are maintained by the caller for every method.
    *
    * @param transaction  the purchase
    * @param unitsSplited units of the purchase on the split basis of the report date
@@ -567,9 +574,9 @@ public class SecurityPositionSummary extends SecuritycurrencyPositionSummary<Sec
   }
 
   /**
-   * Consumes the lots of the security account of a sale and sets the fields of the row. Units that no lot covers,
-   * which can only happen with data that predates the units check, take their proportional share of the proceeds as
-   * cost: missing purchases must not show a gain. The row is then marked as incomplete.
+   * Consumes the lots of the security account of a sale and sets the fields of the row. Units that no lot covers, which
+   * can only happen with data that predates the units check, take their proportional share of the proceeds as cost:
+   * missing purchases must not show a gain. The row is then marked as incomplete.
    *
    * @param transaction  the sale
    * @param unitsSplited units of the sale on the split basis of the report date
@@ -580,8 +587,7 @@ public class SecurityPositionSummary extends SecuritycurrencyPositionSummary<Sec
   public double reduceFromLedger(Transaction transaction, double unitsSplited, double proceeds,
       CostBasisMethod method) {
     final CostLedger costLedger = costLedgers.get(transaction.getIdSecurityaccount());
-    final CostLedger.Reduction reduction = costLedger == null
-        ? new CostLedger.Reduction(List.of(), 0.0, unitsSplited)
+    final CostLedger.Reduction reduction = costLedger == null ? new CostLedger.Reduction(List.of(), 0.0, unitsSplited)
         : costLedger.reduce(unitsSplited, method);
     double cost = reduction.cost();
     if (reduction.uncoveredUnits() > 0.0) {
@@ -760,13 +766,38 @@ public class SecurityPositionSummary extends SecuritycurrencyPositionSummary<Sec
    */
   @JsonIgnore
   public Double getPositionGainLossMC() {
+    final Double positionGainLossMC = positionGainLossMCUnrounded();
+    return positionGainLossMC == null ? null : DataHelper.round(positionGainLossMC, precisionMC);
+  }
+
+  /**
+   * {@link #getPositionGainLossMC()} before rounding, for a caller that adds the results of several positions and
+   * rounds only the sum.
+   *
+   * @return gain/loss in main currency, null when no hypothetical sale was calculated
+   */
+  public Double positionGainLossMCUnrounded() {
     final Double positionGainLoss = getPositionGainLoss();
     if (positionGainLoss == null) {
       return null;
     }
-    return DataHelper.round(
-        positionGainLoss * reportExchangeRate + (securitycurrency.isMarginInstrument() ? 0.0 : gainLossCurrencyMC),
-        precisionMC);
+    return positionGainLoss * reportExchangeRate + (securitycurrency.isMarginInstrument() ? 0.0 : gainLossCurrencyMC);
+  }
+
+  /**
+   * Cost basis of the open units in main currency, the denominator of {@link #getPositionGainLossPercentageMC()} for a
+   * security that is not a margin instrument: the cost of the hypothetical sale, converted at the average rate at which
+   * the money still invested was booked, or at the reporting date rate when nothing is invested any more. Requires
+   * {@link #calcMainCurrency(double)} to have run.
+   *
+   * @return the cost basis, null when no hypothetical sale was calculated
+   */
+  public Double positionCostBaseMC() {
+    if (transactionCostBase == null) {
+      return null;
+    }
+    final double averageRate = netInvestedSC > 0 ? netInvestedMC / netInvestedSC : reportExchangeRate;
+    return transactionCostBase * averageRate;
   }
 
   /**
@@ -784,11 +815,10 @@ public class SecurityPositionSummary extends SecuritycurrencyPositionSummary<Sec
       return getPositionGainLossPercentage();
     }
     final Double positionGainLossMC = getPositionGainLossMC();
-    if (positionGainLossMC == null || transactionCostBase == null) {
+    final Double costBaseMC = positionCostBaseMC();
+    if (positionGainLossMC == null || costBaseMC == null) {
       return null;
     }
-    final double averageRate = netInvestedSC > 0 ? netInvestedMC / netInvestedSC : reportExchangeRate;
-    final double costBaseMC = transactionCostBase * averageRate;
     return costBaseMC == 0 ? null : DataBusinessHelper.roundPercentage(positionGainLossMC / costBaseMC * 100);
   }
 

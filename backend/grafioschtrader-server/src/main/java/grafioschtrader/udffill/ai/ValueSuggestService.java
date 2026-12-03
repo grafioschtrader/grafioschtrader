@@ -160,8 +160,8 @@ public class ValueSuggestService {
   }
 
   /**
-   * Enqueues a value proposal run for the caller, unless one is waiting: the run of the field for its owner, the run
-   * of the own adoption for a user who adopted the field. A run started by one participant never asks at the cost of
+   * Enqueues a value proposal run for the caller, unless one is waiting: the run of the field for its owner, the run of
+   * the own adoption for a user who adopted the field. A run started by one participant never asks at the cost of
    * another one.
    *
    * @param idUDFMetadata a field with the fill source LLM the caller owns or has adopted
@@ -722,8 +722,8 @@ public class ValueSuggestService {
     if (scopeIds.isEmpty()) {
       return 0;
     }
-    return udfDataFillJpaRepository.deleteByIdUDFMetadataAndFillStateInAndIdEntityIn(idUDFMetadata, List
-        .of(UDFFillState.NOT_FOUND.getValue(), UDFFillState.REJECTED.getValue(), UDFFillState.DISCARDED.getValue()),
+    return udfDataFillJpaRepository.deleteByIdUDFMetadataAndFillStateInAndIdEntityIn(idUDFMetadata,
+        List.of(UDFFillState.NOT_FOUND.getValue(), UDFFillState.REJECTED.getValue(), UDFFillState.DISCARDED.getValue()),
         scopeIds);
   }
 

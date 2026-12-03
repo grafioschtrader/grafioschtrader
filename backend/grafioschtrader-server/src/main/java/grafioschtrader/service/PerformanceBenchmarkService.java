@@ -28,8 +28,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * <p>
  * The benchmark is stored in {@code tenant.id_benchmark} (client view and default of every portfolio) and
  * {@code portfolio.id_benchmark} (override). Visibility follows the rule of the watchlist indicator columns: a public
- * or tenant-private security, or a currency pair. In a simulation environment the private securities belong to the
- * main tenant, so visibility is checked against it while the assignment itself stays with the simulation tenant.
+ * or tenant-private security, or a currency pair. In a simulation environment the private securities belong to the main
+ * tenant, so visibility is checked against it while the assignment itself stays with the simulation tenant.
  * </p>
  */
 @Service

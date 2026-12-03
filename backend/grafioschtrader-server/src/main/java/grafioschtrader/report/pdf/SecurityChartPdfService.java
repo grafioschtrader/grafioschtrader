@@ -117,10 +117,8 @@ public class SecurityChartPdfService {
     String scope = scope(idTenant, request, formatter);
     List<Row> rows = request.includeTransactions ? rows(idTenant, request, today) : List.of();
 
-    byte[] pdf = composer.compose(
-        new Content(security.getName(), security.getCurrency(), security.getIsin(), security.getTickerSymbol(), scope,
-            converter.convert(chart), rows, today),
-        formatter, paper(request.paper));
+    byte[] pdf = composer.compose(new Content(security.getName(), security.getCurrency(), security.getIsin(),
+        security.getTickerSymbol(), scope, converter.convert(chart), rows, today), formatter, paper(request.paper));
     return new Result(pdf, filename(security.getName(), today));
   }
 
@@ -163,8 +161,8 @@ public class SecurityChartPdfService {
 
   /**
    * Loads the transactions in the scope of the chart and keeps those the chart marks, numbered as in the chart, with
-   * the hypothetical sale of the open position. The numbers come from the browser, but they only label rows: which
-   * rows exist is decided by the database.
+   * the hypothetical sale of the open position. The numbers come from the browser, but they only label rows: which rows
+   * exist is decided by the database.
    */
   private List<Row> rows(Integer idTenant, SecurityChartPdfRequest request, LocalDate today) {
     Map<Integer, Integer> numbers = new HashMap<>();

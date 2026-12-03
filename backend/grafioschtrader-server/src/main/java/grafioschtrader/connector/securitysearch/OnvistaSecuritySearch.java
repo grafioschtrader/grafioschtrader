@@ -34,10 +34,10 @@ import tools.jackson.databind.JsonNode;
  * trading venues - in particular the German regional exchanges and Milan, which no other provider of the lookup covers.
  *
  * <p>
- * The search takes two requests: {@code instruments/query} names type and onvista id of the instrument, and its snapshot
- * lists every venue with notation ({@code market.idNotation}), exchange code ({@code market.codeExchange}, e.g.
- * {@code GER}, {@code STU}, {@code NYS}) and currency. The {@code onvista} rows of {@code mic_provider_map} place an
- * exchange code on a GT stock exchange; venues without row, such as Tradegate or gettex, are skipped. ISIN, currency
+ * The search takes two requests: {@code instruments/query} names type and onvista id of the instrument, and its
+ * snapshot lists every venue with notation ({@code market.idNotation}), exchange code ({@code market.codeExchange},
+ * e.g. {@code GER}, {@code STU}, {@code NYS}) and currency. The {@code onvista} rows of {@code mic_provider_map} place
+ * an exchange code on a GT stock exchange; venues without row, such as Tradegate or gettex, are skipped. ISIN, currency
  * and MIC count as delivered. A bond's snapshot is requested from {@code bonds/ISIN:…/snapshot}, which adds its terms.
  * </p>
  *
@@ -164,8 +164,10 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider implements
 
   @Override
   protected List<SecuritySearchCandidateDto> fetchCandidates(SecuritySearchQuery query) throws Exception {
-    JsonNode instrument = findInstrument(sendExpectOk(HttpRequest.newBuilder(URI.create(baseUrl
-        + "instruments/query?searchValue=" + URLEncoder.encode(query.isin(), StandardCharsets.UTF_8)))), query.isin());
+    JsonNode instrument = findInstrument(
+        sendExpectOk(HttpRequest.newBuilder(URI.create(
+            baseUrl + "instruments/query?searchValue=" + URLEncoder.encode(query.isin(), StandardCharsets.UTF_8)))),
+        query.isin());
     if (instrument == null) {
       return List.of();
     }
@@ -182,8 +184,7 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider implements
    */
   static JsonNode findInstrument(String body, String isin) {
     for (JsonNode entry : OBJECT_MAPPER.readTree(body).path("list")) {
-      if (isin.equals(text(entry, "isin")) && text(entry, "entityType") != null
-          && text(entry, "entityValue") != null) {
+      if (isin.equals(text(entry, "isin")) && text(entry, "entityType") != null && text(entry, "entityValue") != null) {
         return entry;
       }
     }
@@ -192,7 +193,8 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider implements
 
   private String snapshotUrl(JsonNode instrument, String isin) {
     String type = text(instrument, "entityType");
-    return TYPE_BOND.equals(type) ? baseUrl + "bonds/ISIN:" + URLEncoder.encode(isin, StandardCharsets.UTF_8) + "/snapshot"
+    return TYPE_BOND.equals(type)
+        ? baseUrl + "bonds/ISIN:" + URLEncoder.encode(isin, StandardCharsets.UTF_8) + "/snapshot"
         : baseUrl + "instruments/" + type + "/" + text(instrument, "entityValue") + "/snapshot";
   }
 
@@ -222,8 +224,9 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider implements
         continue;
       }
       String currency = text(quote, "isoCurrency");
-      candidates.add(new SecuritySearchCandidateDto(PROVIDER_ID, ticker(instrument, type, text(market, "isoCountry"),
-          homeCountry), type + "/" + id + "/eod_history?idNotation=" + notation, text(market, "codeExchange"), isin,
+      candidates.add(new SecuritySearchCandidateDto(PROVIDER_ID,
+          ticker(instrument, type, text(market, "isoCountry"), homeCountry),
+          type + "/" + id + "/eod_history?idNotation=" + notation, text(market, "codeExchange"), isin,
           IdentityEvidence.RETURNED, currency, currency == null ? IdentityEvidence.UNKNOWN : IdentityEvidence.RETURNED,
           mic, IdentityEvidence.RETURNED, text(instrument, "name"), type));
     }
@@ -251,8 +254,10 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider implements
   /** A bond's terms come from its snapshot; everything else is the search hit itself. */
   @Override
   protected SecurityBaseDataDto fetchBaseData(SecuritySearchCandidateDto candidate, Locale locale) throws Exception {
-    JsonNode bond = TYPE_BOND.equals(candidate.providerInstrumentType()) ? OBJECT_MAPPER.readTree(sendExpectOk(
-        HttpRequest.newBuilder(URI.create(baseUrl + "bonds/ISIN:" + candidate.isin() + "/snapshot")))) : null;
+    JsonNode bond = TYPE_BOND.equals(candidate.providerInstrumentType())
+        ? OBJECT_MAPPER.readTree(
+            sendExpectOk(HttpRequest.newBuilder(URI.create(baseUrl + "bonds/ISIN:" + candidate.isin() + "/snapshot"))))
+        : null;
     return toBaseData(candidate, bond);
   }
 

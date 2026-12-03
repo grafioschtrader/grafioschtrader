@@ -48,6 +48,8 @@ export const AppHelpIds: Record<string, string> = {
    * historical replay, the only consumer of the model.
    */
   HELP_ALGO_HISTORICAL_RUN_TAX_MODEL: 'algoalert/historicalrun/taxmodel/',
+  /** The simulation run log of the administrator view: runtime statistics of every replay request. */
+  HELP_ALGO_SIMULATION_RUN_LOG: 'admindata/simulationrunlog',
   /** The alert overview and how alerts are evaluated, deduplicated and delivered. */
   HELP_ALGO_ALERT: 'algoalert/alert',
 

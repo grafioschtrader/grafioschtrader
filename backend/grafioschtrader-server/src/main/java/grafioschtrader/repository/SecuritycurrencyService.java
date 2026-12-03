@@ -121,8 +121,8 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
 
   /**
    * Called before the stored history of an instrument is deleted for a full reload, in the transaction of the reload.
-   * Default implementation is a no-op; {@link SecurityJpaRepositoryImpl} decides the history basis of the spin-offs
-   * of a parent here, because that decision compares the stored with the delivered series.
+   * Default implementation is a no-op; {@link SecurityJpaRepositoryImpl} decides the history basis of the spin-offs of
+   * a parent here, because that decision compares the stored with the delivered series.
    *
    * @param securitycurrency the instrument whose history is reloaded in full
    */
