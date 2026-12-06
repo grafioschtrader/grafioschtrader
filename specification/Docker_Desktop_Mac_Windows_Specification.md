@@ -1,6 +1,6 @@
 # Grafioschtrader on macOS and Windows with Docker Desktop — Specification
 
-**Code baseline:** backend 0.40.5.1, highest Flyway script `V0_40_6__task_daily_claim.sql`.
+**Code baseline:** backend 0.40.6, highest Flyway script `V0_40_6__task_daily_claim.sql`.
 
 A person with a Mac or a Windows PC can run their own Grafioschtrader instance with Docker Desktop. They do not
 need a Linux host, a Linux shell session or Linux knowledge. The containers are the same as on a Linux Docker host
@@ -78,7 +78,7 @@ user's home directory.
 An existing `.env` keeps its value. A missing key means `server`, so every installation made before this feature
 keeps its behaviour without a change to its `.env`.
 
-`desktop_engine_check` (in `gt-portable.sh`, §4.1) runs in desktop mode in `desktop-setup.sh`, in `install.sh` and
+`desktop_engine_check` (in `gt-portable.sh`, §4) runs in desktop mode in `desktop-setup.sh`, in `install.sh` and
 at the start of `update.sh`, `backup.sh`, `restore.sh` and `uninstall.sh`. It stops with a message that names the
 active context (`docker context show`) when:
 
@@ -92,131 +92,20 @@ active context (`docker context show`) when:
 
 ## 4. Portable scripts
 
-The scripts keep their behaviour on Linux. Every construct below either fails on macOS (BSD tools, bash 3.2) or in
-Git Bash, or gives a wrong answer there without failing.
+`docker/gt-portable.sh` holds the helpers that `install.sh`, `update.sh`, `uninstall.sh` and the new `backup.sh` and
+`restore.sh` share: reading and writing `.env` in the quoting Compose expects (`env_get`, `env_set`, `env_quote`),
+hashing, version sorting, archive extraction, timeouts, the port check (`port_in_use`) and the memory the engine gives
+the containers (`container_memory_mb`). It gains two functions:
 
-### 4.1 Shared helpers
+| Function | Purpose |
+|---|---|
+| `desktop_engine_check [install]` | The engine checks of §3; with `install` the check for an existing `mariadb` service is left out. |
+| `gt_backup_set KIND` | Writes a backup set (§8.1) and prints its path. |
 
-A new file `docker/gt-portable.sh` is sourced by `install.sh`, `update.sh`, `uninstall.sh`, `backup.sh` and
-`restore.sh`. It contains only functions:
-
-| Function | Replaces | Implementation |
-|---|---|---|
-| `env_get KEY` | `grep -oP "^KEY=\K.*" .env` | Reads the **last** line of the key, which is the one Compose uses and the one `container_ipv6_setting` already takes (`tail -n 1`). Strips a trailing CR, then decodes the quoting of §4.4. `grep -oP` without `-m1` returns every matching line today, so a duplicated key yields a multi-line value. |
-| `env_set KEY VALUE` | `sed -i "s/^KEY=.*/…/" .env`, `sed -i '/^KEY=/d' .env` | Writes the complete new content into `mktemp .env.XXXXXX` in the same directory (created `0600`), with every earlier line of the key removed and one line in the quoting of §4.4 put in place of the first occurrence, or appended. Then `mv -f` over `.env`. An interruption leaves the old `.env` intact. |
-| `env_check_duplicates` | — | Lists keys that occur more than once in `.env`. `install.sh` and `update.sh` print them as a warning; the last definition counts. |
-| `file_sha256 FILE` / `stream_sha256` | `sha256sum` | `sha256sum` when present, else `shasum -a 256`; the stream variant hashes standard input, for `git show` output. |
-| `with_timeout SECONDS CMD…` | `timeout 120 git …` | `timeout` when present. Otherwise the command runs in the background, a watchdog subshell sends `TERM` after N seconds and `KILL` five seconds later, and the exit status of the command is returned (124 on expiry, as GNU `timeout` reports). |
-| `version_sort` | `sort -V` | `sort -t. -k1,1n -k2,2n -k3,3n -k4,4n`. Release numbers have three or four parts (`0.40.5`, `0.40.5.1`). |
-| `copy_mode SRC DST` | `chmod --reference=SRC DST` | `chmod 755` when SRC is executable, else `chmod 644`. |
-| `tar_extract_members ARCHIVE DIR PATTERN…` | `tar -xz … --wildcards` | Adds `--wildcards` only when `tar --version` reports GNU tar. bsdtar on macOS matches patterns by default and rejects the option. |
-| `desktop_engine_check` | — | §3. |
-| `gt_backup_set KIND` | dump block of `update.sh` | §8. |
-
-### 4.2 Inventory
-
-| Location | Construct | Fails on | Change |
-|---|---|---|---|
-| `install.sh:69`, `:279–281` | `grep -oP` | macOS | `env_get` |
-| `update.sh:52–53`, `:281`, `:296`, `:321` | `grep -oP` | macOS | `env_get` |
-| `update.sh:96` (`resolve_release`) | `grep -m1 -oP` on the GitHub API answer | macOS | §4.3 |
-| `update.sh:164` (`checkout_position`) | PCRE look-ahead | macOS | §4.3 |
-| `update.sh:416` (`build_locally`) | `grep -m1 -oP '<version>\K[^<]+'` | macOS | `sed -n 's/.*<version>\([^<]*\)<\/version>.*/\1/p' \| head -n 1` |
-| `install.sh:248`, `update.sh:316` | `sed -i` without suffix | macOS | `env_set` |
-| `update.sh:86`, `:135`, `:145` | `sha256sum` | macOS | `file_sha256`, `stream_sha256` |
-| `update.sh:112–113` | `timeout` | macOS | `with_timeout` |
-| `update.sh:99` | `sort -V` | older macOS | `version_sort` |
-| `update.sh:122` | `tar --wildcards` | macOS | `tar_extract_members` |
-| `update.sh:264` | `chmod --reference` | macOS | `copy_mode` |
-| `update.sh:344` | `zcat` | macOS (expects `.Z`) | `gzip -dc` |
-| `install.sh:145–152` (`port_in_use`) | `ss`, `netstat -tln` | macOS, Windows | §4.5 |
-| `install.sh:426–428` | `/proc/meminfo` | macOS, Windows | §4.6 |
-| `install.sh:521` | `hostname -I` | macOS | Desktop mode prints `http://localhost[:port]/grafioschtrader/` |
-| `install.sh:28–60` (`ensure_docker_autostart`) | `systemctl` | macOS, Windows | Not called on macOS or Windows (§3) |
-| `install.sh:55` | `"${admin[@]}"` on a possibly empty array under `set -u` | bash 3.2 | `${admin[@]+"${admin[@]}"}` |
-| `install.sh:466–472` (`.env` heredoc) | unquoted `MAIL_PASSWORD=${MAIL_PASSWORD}` and others | all platforms | Every value goes through the quoting of §4.4 |
-| `util/shellscripts/gtcronrandom.sh:173–174` | `date -d` | macOS | On `Darwin` the `date '+%z'` branch is taken directly; `date -d` is not called there |
-| `util/shellscripts/gtcronrandom.sh:220`, `:222` | `sed -i`, GNU address `0,/re/` on `PROP_FILE` | macOS | One `awk` pass that replaces the active line of the weekly key, or else the first commented template line, written to a `mktemp` file beside `PROP_FILE` and moved over it |
-| `util/shellscripts/gtcronrandom.sh:285`, `:288` | same, on `tmp_file` | macOS | The same `awk` pass on the temporary file the chain loop already uses |
-| `docker/test-update.sh`, `docker/test-duckdns.sh` | `sha256sum`, `grep -oP`, `sed -i` in the tests themselves | macOS | Same helpers; the tests source `gt-portable.sh` |
-
-Rule for every later edit to these scripts: an array is expanded as `${a[@]+"${a[@]}"}` unless a length check
-guards it, and no bash-4 feature is used (`declare -A`, `mapfile`, `${v,,}`, negative indices). The macOS CI job
-(§10) runs every script, including the child scripts the tests start, with `/bin/bash`.
-
-### 4.3 Parsing GitHub answers
-
-`resolve_release` keeps its fallback. `grep -oP` ends with status 1 when the answer carries no tag, and that status
-starts the `git ls-remote` branch today. `sed -n … | head -n 1` ends with status 0 even without output, so the
-result goes into a variable and the fallback runs when the variable is empty:
-
-```bash
-tag="$(curl -fsSL "$GT_RELEASE_API" 2>/dev/null \
-  | sed -n 's/.*"tag_name": *"V\([0-9][0-9.]*\)".*/\1/p' | head -n 1)"
-[ -n "$tag" ] || tag="$(git ls-remote --tags --refs "$GT_REPO_URL" 2>/dev/null \
-  | sed -n 's#.*refs/tags/V\([0-9][0-9.]*\)$#\1#p' | version_sort | tail -n 1)"
-```
-
-A rate-limited or HTML answer of `api.github.com` thus still reaches the fallback.
-
-`checkout_position` reads the comparison status with an extended expression, in which `|` is the alternation:
-
-```bash
-curl -fsSL "$GT_COMPARE_API/$tag...$head?per_page=1" 2>/dev/null \
-  | grep -m1 -oE '"status": *"(identical|ahead|behind|diverged)"' \
-  | sed 's/.*"\([a-z]*\)"$/\1/'
-```
-
-### 4.4 Quoting in `.env`
-
-Compose interpolates `$` in unquoted and double-quoted values of `.env` and ends an unquoted value at ` #`. An SMTP
-password with `$`, `#`, a space or a quote reaches the backend altered today. `env_quote VALUE` produces:
-
-- the bare value when it consists only of `A–Z a–z 0–9 _ . / : @ , + -`;
-- otherwise `'value'` when the value contains no `'`;
-- otherwise `"value"` with `\` → `\\`, `"` → `\"` and `$` → `$$`.
-
-`env_get` reverses exactly these three forms. The `.env` heredoc of `install.sh` and `env_set` both use
-`env_quote`. A test (§10) writes a password containing a space, `$`, `#`, `'` and `"` and checks that
-`docker compose config` renders the same string that `env_get` returns.
-
-### 4.5 Listening ports
-
-```bash
-port_in_use() {
-  case "$(uname -s)" in
-    Darwin) lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1 ;;
-    MINGW*|MSYS*|CYGWIN*)
-      netstat -ano -p TCP 2>/dev/null | grep -qE "[:.]$1[[:space:]]+([0-9.]+|\[[^]]*\]):0[[:space:]]" ;;
-    *) # existing ss / netstat -tln branch, unchanged
-  esac
-}
-```
-
-In Git Bash `netstat` is the Windows `netstat.exe`. The current `netstat -tln` call makes it print its usage, so
-every port is reported as free. Windows translates the state column (a German system prints `ABHÖREN`), so the
-pattern does not use it. A listening socket is recognized by its remote address `0.0.0.0:0` or `[::]:0`. Port 80
-is often held by `http.sys` (IIS, the "World Wide Web Publishing" service), so this check matters on Windows.
-
-An alternative port entered at the prompt must be a number from 1024 to 65535, must differ from the other port the
-installation publishes (web and Mailpit), and must pass `port_in_use`. A conflict that appears only at start-up is
-reported from the failed `docker compose up` with the port named.
-
-### 4.6 Memory sizing
-
-`install.sh` reads the memory available to containers from the engine:
-
-```bash
-mem_mb=$(( $(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0) / 1024 / 1024 ))
-[ "$mem_mb" -gt 0 ] || mem_mb=<value from /proc/meminfo, else 4096>
-```
-
-On Linux this is the host memory, which is what `/proc/meminfo` gives today. On Docker Desktop it is the memory
-limit of the VM, and that limit, not the RAM of the Mac or PC, bounds `JAVA_OPTS` and `DB_INNODB_BUFFER_POOL_SIZE`.
-The existing three tiers stay. Below 3000 MB desktop mode adds a warning. On macOS it names *Settings → Resources →
-Memory*. On Windows with the WSL 2 backend it names `memory=` in section `[wsl2]` of `%UserProfile%\.wslconfig`,
-adds that this limit applies to every WSL distribution of the user, not only to Docker, and adds that it takes
-effect after `wsl --shutdown`.
+Every script keeps to `/bin/bash` 3.2 and the BSD tools of macOS: an array is expanded as `${a[@]+"${a[@]}"}` unless
+a length check guards it, no bash-4 feature is used (`declare -A`, `mapfile`, `${v,,}`, negative indices), `.env` is
+read with `env_get` and changed with `env_set`, never with `source`, `grep -P` or `sed -i`. The macOS job of the
+`docker-scripts.yml` workflow (§10) runs every script with `/bin/bash` and without GNU tools in `PATH`.
 
 ## 5. Desktop mode of `install.sh`
 
@@ -232,6 +121,11 @@ effect after `wsl --shutdown`.
 - `ensure_docker_autostart` is not called. Instead `install.sh` tells the person to enable *Start Docker Desktop
   when you sign in* (Settings → General). With `restart: unless-stopped` the stack comes back whenever Docker
   Desktop starts.
+- **Memory.** `container_memory_mb` reports the memory limit of the Docker Desktop VM, not the RAM of the Mac or PC,
+  and that limit sizes `JAVA_OPTS` and `DB_INNODB_BUFFER_POOL_SIZE` through the existing three tiers. Below 3000 MB
+  desktop mode adds a warning. On macOS it names *Settings → Resources → Memory*. On Windows with the WSL 2 backend it
+  names `memory=` in section `[wsl2]` of `%UserProfile%\.wslconfig`, adds that this limit applies to every WSL
+  distribution of the user, not only to Docker, and that it takes effect after `wsl --shutdown`.
 - **No local build.** The offer to build missing images from source (`docker-compose.build.yml`) is not made: a
   desktop installation holds `docker/` and two helper scripts, not the backend and frontend sources. Missing images
   of the pinned release stop the installation with *"The images of V<version> are not published yet. Run the setup
@@ -242,7 +136,7 @@ effect after `wsl --shutdown`.
 | Server mode | Desktop mode |
 |---|---|
 | Domain, LAN address, DuckDNS | Not asked. `GT_SITE_ADDRESS=:80`. |
-| Host ports (only if taken) | Only the web port, plus the Mailpit port when chosen (§4.5). Port 443 is not published (§5.3). |
+| Host ports (only if taken) | Only the web port, plus the Mailpit port when chosen, each through `ask_free_port` with the other as the port to differ from. Port 443 is not published (§5.3). |
 | Admin email | Unchanged. |
 | SMTP | *"Send mail through an SMTP server, or keep it in a local mailbox on this computer?"* (§7). |
 | Maximum number of users | Default `1`. |
@@ -267,7 +161,7 @@ services:
     ports: !override
       - "127.0.0.1:${GT_HTTP_PORT:-80}:80"
   mailpit:
-    image: axllent/mailpit:vX.Y.Z      # the full version tested in stage 2
+    image: axllent/mailpit:v1.34.1
     profiles: ["mailpit"]
     restart: unless-stopped
     environment:
@@ -391,7 +285,8 @@ The script is self-contained: it cannot source `gt-portable.sh`, which it has ye
 own copies of the few helpers it needs.
 
 1. `desktop_engine_check` (its own copy, §3).
-2. Resolves the newest release once (§4.3) and keeps the number for every later step.
+2. Resolves the newest release once, as `resolve_release` of `update.sh` does (GitHub API, with `git ls-remote` as
+   fallback), and keeps the number for every later step.
 3. Target directory `${GT_HOME:-$HOME/Grafioschtrader}`. It must not exist or must be empty. A folder that already
    holds `docker/.env` is pointed to the Update launcher. Any other non-empty folder stops the script, because it
    may hold an edited configuration.
@@ -452,12 +347,11 @@ Shipped in `docker/` and kept current by `update.sh` like every other release fi
   replacing `gt-bash.ps1` during an update is safe. `.gitattributes` already keeps `*.cmd` and `*.ps1` in CRLF.
 
 **Self-replacement of `update.sh` on Windows.** `update.sh` replaces itself with `mv -f update.sh.gt-new update.sh`
-while bash still reads it. Stage 2 starts with a proof on a Windows machine, before any launcher code is written:
-can Git Bash rename over a script that the same process has open, and do `update.cmd` and `gt-bash.ps1` survive
-being replaced by the update they run? If the rename fails, `gt-bash.ps1` runs a copy of `update.sh` from
-`$env:TEMP` and passes `GT_DOCKER_DIR`. `update.sh` then changes into `${GT_DOCKER_DIR:-$(dirname "$0")}` and
-sources `gt-portable.sh` and `container-ipv6.sh` from there. Its re-execution with `GT_DEPLOYMENT_REFRESHED=1` runs
-the newly installed `update.sh` in the installation folder, which does not replace itself a second time.
+while bash still reads it. Git Bash renames over a script that the same process has open, and the running bash goes
+on with the content it opened, as on Linux and macOS. The launchers survive their own replacement too: a
+parenthesized `update.cmd` executes none of the lines of its new file, the replaced `gt-bash.ps1` runs to its end,
+and the exit code of `update.sh` reaches the launcher. No copy of `update.sh` outside the installation folder is
+needed.
 
 ### 6.5 `update.sh` in desktop mode
 
@@ -594,26 +488,17 @@ summer and winter time the chain runs one hour earlier or later in local time. T
 
 ## 10. Tests and CI
 
-The scripts in `docker/test-*.sh` run in no workflow today. New workflow `.github/workflows/docker-scripts.yml`,
-triggered on changes under `docker/**`, `util/shellscripts/gtcronrandom.sh` and the workflow itself:
+The workflow `.github/workflows/docker-scripts.yml` runs every `docker/test-*.sh` as its own step on `ubuntu-latest`,
+`macos-latest` (`/bin/bash` 3.2, GNU tools removed from `PATH`) and `windows-latest` (Git Bash with
+`MSYS_NO_PATHCONV=1`), `shellcheck` on Linux, and on Linux `test-compose.sh`, which renders the real Compose
+configuration with a synthetic `.env` without starting anything. The new `test-backup.sh` and `test-restore.sh` become
+steps of all three jobs. The stubs simulate `docker` and `systemctl` through `PATH` and never contact a real engine.
+They exit with 99 on an unexpected command, so every new `docker` call needs a stub entry; that is intended. Fixtures
+copy `gt-portable.sh` and `docker-compose.desktop.yml` along with the script under test. Server-mode cases stub
+`uname` as `Linux` on every runner, so the systemd paths are exercised on macOS and Windows too.
 
-| Job | Runner | Shell |
-|---|---|---|
-| linux | `ubuntu-latest` | `bash` |
-| macos | `macos-latest` | `/bin/bash` 3.2, first in `PATH`, with GNU coreutils/grep/sed removed from `PATH` if the runner image provides them |
-| windows | `windows-latest` | `C:\Program Files\Git\bin\bash.exe`, with `MSYS_NO_PATHCONV=1` |
-
-Each job runs `test-install.sh`, `test-update.sh`, `test-uninstall.sh`, `test-duckdns.sh`, `test-container-ipv6.sh`
-and the new `test-backup.sh`, `test-restore.sh` and `test-gtcronrandom.sh`, each as its own named step. `shellcheck`
-runs on Linux. The stubs simulate `docker` and `systemctl` through `PATH` and never contact a real engine. They exit
-with 99 on an unexpected command, so every new `docker` call needs a stub entry; that is intended. Fixtures copy
-`gt-portable.sh` and `docker-compose.desktop.yml` along with the script under test. Server-mode cases stub `uname`
-as `Linux` on every runner, so the systemd paths are exercised on macOS and Windows too.
-
-An additional Linux step renders the real Compose configuration with the real Compose binary and a synthetic `.env`,
-without starting anything, once for server mode and once for desktop mode with and without the `mailpit` profile.
-It asserts services, networks, the declared volumes (including `mailpit_data`) and the host IP and count of the
-published ports. Missing top-level declarations, which the stubs let through, fail here.
+`test-compose.sh` renders desktop mode as well, with and without the `mailpit` profile, and asserts the declared
+volumes (including `mailpit_data`) and that `web` and `mailpit` publish exactly one port each, on `127.0.0.1`.
 
 New cases:
 
@@ -622,19 +507,16 @@ New cases:
   `.env` contains `GT_PLATFORM=desktop`, `COMPOSE_FILE`, `COMPOSE_PATH_SEPARATOR=:`, `GT_CONTAINER_IPV6=off`,
   `GT_ALLOWED_USERS=1`, a numeric `GT_VERSION`; with the local mailbox, the lines of §7 exactly once each; no build
   offer when an image is missing; a stop when project volumes exist and the folder has no `.env`; a stop when
-  `OSType` is `windows`. The `.env` mode is `0600` after `env_set` (not on Windows). The quoting round trip of §4.4.
-  The `g.public.base.url` update and backend restart for port 80 and for 8080.
+  `OSType` is `windows`. The `g.public.base.url` update and backend restart for port 80 and for 8080.
 - `test-update.sh`: a non-git installation with the manifest written by `desktop-setup.sh` takes a changed release
-  file without a conflict. `env_set` of `GT_VERSION` keeps all other lines byte for byte. `gt_to_g_rename.sh` is
-  not called with `GT_PLATFORM=desktop`. An archive without `docker-compose.desktop.yml` and a missing image manifest
+  file without a conflict. `gt_to_g_rename.sh` is not called with `GT_PLATFORM=desktop`. An archive without `docker-compose.desktop.yml` and a missing image manifest
   both stop before any file changes. The pre-update set records the old version.
 - `test-backup.sh`: two runs in the same second yield two sets; `--keep 1` removes the older `manual-*` set
   including its `env` but never a `pre-*` set; a failing dump leaves only an `.incomplete-*` directory.
 - `test-restore.sh`: version mismatch stops; a differing `JASYPT_ENCRYPTOR_PASSWORD` asks; the SQL sent to the stub
   contains the drop/create/grant sequence and `mariadb-check -a`.
-- `test-gtcronrandom.sh`: `--window-start 09:00` places the anchor in 09:00–10:53 local; on a stubbed `Darwin` no
-  `date -d` call is made; the `awk` rewrite gives the same file as the former `sed -i` version for an active key, a
-  commented template line and a missing key, both for the weekly key and for the chain.
+- `test-gtcronrandom.sh`: `--window-start 09:00` places the anchor in 09:00–10:53 local; an invalid value stops
+  the script without a change to the file.
 
 There is no CI job that starts the real stack on Docker Desktop: the Apple Silicon macOS runners offer no nested
 virtualization, so Docker Desktop cannot run there, and Windows runners run Windows containers. The end-to-end check is the manual acceptance of stage 2.
@@ -655,20 +537,9 @@ virtualization, so Docker Desktop cannot run there, and Windows runners run Wind
 
 ## 12. Stages
 
-### Stage 1 — portable scripts
-
-§4 complete, with the `docker-scripts.yml` workflow for the existing test scripts on all three runners and
-`test-gtcronrandom.sh`.
-
-Acceptance:
-- The workflow is green on `ubuntu-latest`, `macos-latest` (`/bin/bash` 3.2) and `windows-latest` (Git Bash).
-- On an isolated copy of an existing Linux server installation with test data: install re-run with the kept
-  configuration, an update and an uninstall with `--dry-run` behave as before (same `.env` content apart from the
-  quoting of values that need it, same report).
-
 ### Stage 2 — desktop mode, backup sets and restore
 
-§3, §5, §6, §7, §8, §9 and §11, with the new test cases of §10. It starts with the Windows proof of §6.4.
+§3, §5, §6, §7, §8, §9 and §11, with the new test cases of §10.
 
 Acceptance, by hand, on **Windows 11 (WSL 2)** and on a **rented Apple Silicon Mac** (decision 1), each with a fresh
 Docker Desktop:
