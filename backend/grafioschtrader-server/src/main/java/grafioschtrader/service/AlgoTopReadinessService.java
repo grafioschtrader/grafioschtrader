@@ -31,6 +31,7 @@ import grafioschtrader.entities.AlgoAssetclass;
 import grafioschtrader.entities.AlgoSecurity;
 import grafioschtrader.entities.AlgoStrategy;
 import grafioschtrader.entities.AlgoTop;
+import grafioschtrader.entities.AlgoTopAssetSecurity;
 import grafioschtrader.repository.AlgoAssetclassJpaRepository;
 import grafioschtrader.repository.AlgoStrategyJpaRepository;
 import grafioschtrader.repository.WatchlistJpaRepository;
@@ -70,6 +71,8 @@ public class AlgoTopReadinessService {
   public static final String ASSETCLASS_NO_INSTRUMENT = "algo.readiness.assetclass.no.instrument";
   public static final String INSTRUMENT_UNSUITABLE = "algo.readiness.instrument.unsuitable";
   public static final String BOND_COUPON_MISSING = "algo.readiness.bond.coupon.missing";
+  public static final String RANGE_ORDER = "algo.readiness.range.order";
+  public static final String TOP_FULLY_INVESTED = "algo.readiness.top.fully.invested";
 
   /**
    * Column of the hierarchy view that shows the distribution icon or the coupon rate of an instrument. The path does
@@ -169,6 +172,8 @@ public class AlgoTopReadinessService {
         .collect(Collectors.groupingBy(AlgoStrategy::getIdAlgoAssetclassSecurity));
     boolean rebalancing = checkRebalancing(issues, top, strategiesByNode.getOrDefault(idTop, List.of()), locale);
     checkMeanReversion(issues, top, buckets, membersByBucket, strategiesByNode, locale);
+    checkRanges(issues, top, buckets, membersByBucket, strategiesByNode, locale);
+    checkTopCashReserve(issues, top, locale);
     boolean readyForRebalancing = rebalancing && issues.stream().noneMatch(Issue::blocking);
     checkExposureSignal(issues, top, buckets, membersByBucket, strategiesByNode, locale);
 
@@ -392,6 +397,58 @@ public class AlgoTopReadinessService {
       return user.createAndGetJavaLocale();
     }
     return Locale.ROOT;
+  }
+
+  /**
+   * A top level that may invest all of net equity leaves no cash for transaction and custody fees: a replay then fails
+   * at the first charge its cash cannot cover, and a real account would be overdrawn. Only reported, because a strategy
+   * may deliberately rely on an overdraft facility; the percentage cell is highlighted so the finding is not overlooked.
+   */
+  private void checkTopCashReserve(List<Issue> issues, AlgoTop top, Locale locale) {
+    if (top.getPercentage() != null
+        && AlgoAllocationRange.top(top).upper() >= 100 - AlgoAllocationRange.RANGE_EPSILON) {
+      issues.add(issue(TOP_FULLY_INVESTED, top.getIdAlgoAssetclassSecurity(), FIELD_PERCENTAGE, false, locale,
+          top.getName(), String.valueOf(Math.round(AlgoTop.DEFAULT_PERCENTAGE))));
+    }
+  }
+
+  /**
+   * Explicit allocation limits must keep the order the role of their node requires: a strategic node its target inside
+   * the range, an owned node its target as the ceiling. The role follows from the strategies of the tree, so it can
+   * change without the node being saved, which is why this is checked here rather than on save.
+   */
+  private void checkRanges(List<Issue> issues, AlgoTop top, List<AlgoAssetclass> buckets,
+      Map<Integer, List<AlgoSecurity>> membersByBucket, Map<Integer, List<AlgoStrategy>> strategiesByNode,
+      Locale locale) {
+    addRangeIssue(issues, top, top.getName(), AlgoAllocationRange.Role.STRATEGIC, locale);
+    for (AlgoAssetclass bucket : buckets) {
+      List<AlgoSecurity> members = membersByBucket.getOrDefault(bucket.getIdAlgoAssetclassSecurity(), List.of());
+      boolean owned = carriesEntryStrategy(strategiesByNode, bucket.getIdAlgoAssetclassSecurity())
+          || members.stream().anyMatch(m -> carriesEntryStrategy(strategiesByNode, m.getIdAlgoAssetclassSecurity()));
+      AlgoAllocationRange.Role role = owned ? AlgoAllocationRange.Role.OWNED : AlgoAllocationRange.Role.STRATEGIC;
+      addRangeIssue(issues, bucket, AlgoRebalancingService.label(bucket, locale, messageSource), role, locale);
+      for (AlgoSecurity member : members) {
+        addRangeIssue(issues, member, member.getSecurity() == null ? String.valueOf(member.getIdAlgoAssetclassSecurity())
+            : member.getSecurity().getName(), role, locale);
+      }
+    }
+  }
+
+  private static boolean carriesEntryStrategy(Map<Integer, List<AlgoStrategy>> strategiesByNode, Integer idNode) {
+    return strategiesByNode.getOrDefault(idNode, List.of()).stream()
+        .anyMatch(s -> AlgoAllocationRange.isEntryStrategy(s.getAlgoStrategyImplementations()));
+  }
+
+  private void addRangeIssue(List<Issue> issues, AlgoTopAssetSecurity node, String label, AlgoAllocationRange.Role role,
+      Locale locale) {
+    String violated = AlgoAllocationRange.violation(node, role);
+    if (violated != null) {
+      Object[] args = { label, messageSource.getMessage("ALLOCATION_ROLE_" + role.name(), null, role.name(), locale),
+          violated };
+      issues.add(new Issue(RANGE_ORDER, node.getIdAlgoAssetclassSecurity(),
+          node.getLowerPercentage() != null ? "lowerPercentage" : "upperPercentage", args,
+          messageSource.getMessage(RANGE_ORDER, args, RANGE_ORDER, locale), true));
+    }
   }
 
   private Issue issue(String code, Integer idNode, String field, boolean blocking, Locale locale, String label,

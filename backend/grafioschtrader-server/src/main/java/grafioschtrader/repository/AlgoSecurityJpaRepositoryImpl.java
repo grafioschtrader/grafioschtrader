@@ -19,6 +19,7 @@ import grafioschtrader.algo.strategy.model.AlgoStrategyImplementationType;
 import grafioschtrader.algo.strategy.model.StrategyHelper;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.entities.AlgoSecurity;
+import grafioschtrader.service.AlgoAllocationRange;
 
 public class AlgoSecurityJpaRepositoryImpl extends BaseRepositoryImpl<AlgoSecurity>
     implements AlgoSecurityJpaRepositoryCustom {
@@ -54,6 +55,7 @@ public class AlgoSecurityJpaRepositoryImpl extends BaseRepositoryImpl<AlgoSecuri
       hierarchyWriteGuard.assertCreateWithinLimit(LimitKeyConfig.KEY_ALGO_SECURITY, 1);
     }
     securityEligibility.validateAssignment(algoSecurity, existingEntity);
+    AlgoAllocationRange.validateLimits(algoSecurity);
     if (algoSecurity.getIdSecurityaccount1() != null || algoSecurity.getIdSecurityaccount2() != null) {
       accountPriority.validate(algoSecurity, accountPriority.assetclassOf(algoSecurity));
     }

@@ -23,8 +23,10 @@ import grafioschtrader.entities.AlgoAssetclassSecurity;
 import grafioschtrader.entities.AlgoEventLog;
 import grafioschtrader.entities.AlgoSimulationResult;
 import grafioschtrader.entities.AlgoTop;
+import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securityaccount;
+import grafioschtrader.entities.Securitycashaccount;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.entities.Transaction;
@@ -72,6 +74,12 @@ class AlgoReplayState {
   /** Sparse pre-order snapshots preserve the equity used by fees before same-day funding transfers. */
   final Map<LocalDate, AlgoHistoricalValuationService.Snapshot> decisionEquity = new LinkedHashMap<>();
   private Supplier<AlgoHistoricalValuationService.Snapshot> currentValuation;
+  /** Portfolio of every security and cash account of the environment; both share one id space. */
+  private final Map<Integer, Integer> portfolioByAccount = new HashMap<>();
+  /** Currency of every portfolio of the environment, the currency a fee model reads portfolioTotal in. */
+  private final Map<Integer, String> portfolioCurrency = new HashMap<>();
+  /** Currency of every cash account, to convert its balance of the valuation snapshot. */
+  private final Map<Integer, String> cashaccountCurrency = new HashMap<>();
   final Map<Integer, Security> securities = new LinkedHashMap<>();
   final AlgoReplayTerminalSchedule terminalSchedule = new AlgoReplayTerminalSchedule();
   /** Dated external flows are consumed in order when the final daily report is calculated. */
@@ -192,8 +200,14 @@ class AlgoReplayState {
     if (!standingOrderSecurities.isEmpty()) {
       securityLoader.apply(standingOrderSecurities).forEach(security -> securities.put(security.getId(), security));
     }
-    this.accounts = new AlgoReplayAccounts(securityaccounts, source.cashaccounts(run.getIdTenant()), openingLedger,
-        tenant.getCurrency(), priorities);
+    List<Cashaccount> cashaccounts = source.cashaccounts(run.getIdTenant());
+    securityaccounts.forEach(this::registerPortfolio);
+    cashaccounts.forEach(account -> {
+      registerPortfolio(account);
+      cashaccountCurrency.put(account.getId(), account.getCurrency());
+    });
+    this.accounts = new AlgoReplayAccounts(securityaccounts, cashaccounts, openingLedger, tenant.getCurrency(),
+        priorities);
     securities.keySet().forEach(this::registerExpiry);
     this.dividends = incomeService.open(
         new AlgoReplayIncomeBookingService.Context(run.getIdSimulationResult(), run.getIdTenant(), tenant.getCurrency(),
@@ -209,8 +223,71 @@ class AlgoReplayState {
    * account. Calculated only if an order needs it, then retained before any funding movement that order makes.
    */
   double equityNow() {
-    return currentValuation == null ? 0
-        : decisionEquity.computeIfAbsent(lastValuationDate(), _ -> currentValuation.get()).equity();
+    return currentValuation == null ? 0 : decisionSnapshot().equity();
+  }
+
+  /**
+   * The fee model variable tenantTotal: what the whole environment is worth, in its currency, on the same valuation
+   * {@link #equityNow()} uses. That is the close of the day the order is decided on, the last day before its fill.
+   *
+   * @return the total, or null before the first valuation, so a rule using it is not evaluated with 0
+   */
+  Double tenantTotal() {
+    return currentValuation == null ? null : decisionSnapshot().equity();
+  }
+
+  /**
+   * The fee model variable portfolioTotal: what the portfolio of the given security account is worth, in the currency
+   * of that portfolio, on the valuation {@link #equityNow()} uses. With a single portfolio that is the whole environment.
+   * With several, the portfolio holds the positions of its security accounts and the balances of its cash accounts;
+   * dividends receivable are kept per currency only and belong to no portfolio, so they are left out.
+   *
+   * @param idSecurityaccount the security account the order settles in
+   * @return the total, or null when it cannot be valued, so a rule using it is not evaluated with 0
+   */
+  Double portfolioTotal(Integer idSecurityaccount) {
+    Integer idPortfolio = portfolioByAccount.get(idSecurityaccount);
+    if (currentValuation == null || idPortfolio == null) {
+      return null;
+    }
+    AlgoHistoricalValuationService.Snapshot snapshot = decisionSnapshot();
+    double value = portfolioCurrency.size() == 1 ? snapshot.equity() : portfolioValue(snapshot, idPortfolio);
+    String currency = portfolioCurrency.get(idPortfolio);
+    if (currency == null || currency.equals(snapshot.currency())) {
+      return value;
+    }
+    Double rate = snapshot.fx().get(currency);
+    return rate == null || !(rate > 0) ? null : value / rate;
+  }
+
+  /** Positions and cash of one portfolio in the currency of the snapshot. */
+  private double portfolioValue(AlgoHistoricalValuationService.Snapshot snapshot, Integer idPortfolio) {
+    double value = 0;
+    for (var position : snapshot.positions()) {
+      Double rate = snapshot.fx().get(position.security().getCurrency());
+      if (rate != null && idPortfolio.equals(portfolioByAccount.get(position.idSecurityaccount()))) {
+        value += position.closingValue() * rate;
+      }
+    }
+    for (var balance : snapshot.cashBalances().entrySet()) {
+      Double rate = snapshot.fx().get(cashaccountCurrency.get(balance.getKey()));
+      if (rate != null && idPortfolio.equals(portfolioByAccount.get(balance.getKey()))) {
+        value += balance.getValue() * rate;
+      }
+    }
+    return value;
+  }
+
+  /** The valuation the orders of the current day are sized and charged on, taken once before any funding movement. */
+  private AlgoHistoricalValuationService.Snapshot decisionSnapshot() {
+    return decisionEquity.computeIfAbsent(lastValuationDate(), _ -> currentValuation.get());
+  }
+
+  private void registerPortfolio(Securitycashaccount account) {
+    if (account.getPortfolio() != null) {
+      portfolioByAccount.put(account.getId(), account.getPortfolio().getId());
+      portfolioCurrency.put(account.getPortfolio().getId(), account.getPortfolio().getCurrency());
+    }
   }
 
   void observeEquity(LocalDate date, Supplier<AlgoHistoricalValuationService.Snapshot> valuation) {

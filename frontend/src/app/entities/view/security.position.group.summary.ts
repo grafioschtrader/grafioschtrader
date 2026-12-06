@@ -6,6 +6,12 @@ export interface SecurityPositionGroupSummary {
   groupTargetPercentage: number | null;
   groupParentDeviation: number | null;
   groupSecurityDeviationPercentage: number | null;
+  /** Lower limit of the allocation range of the group as a share of net equity; for cash the AlgoTop complement. */
+  groupLowerPercentage: number | null;
+  /** Upper limit of the allocation range of the group as a share of net equity; for cash the AlgoTop complement. */
+  groupUpperPercentage: number | null;
+  /** The group lies outside its allocation range. */
+  groupOutsideRange: boolean;
   groupMaxTradedSecuritiesPerAssetclass: number | null;
   groupRequestedAdjustment: number | null;
   groupResidual: number | null;

@@ -32,6 +32,7 @@ import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Security;
 import grafioschtrader.service.AlgoAlertScopeLifecycle;
 import grafioschtrader.service.AlgoAllocationWeights;
+import grafioschtrader.service.AlgoAllocationRange;
 import grafioschtrader.service.AlgoHierarchyWriteGuard;
 import grafioschtrader.service.AlgoHistoricalValuationService;
 
@@ -93,6 +94,7 @@ public class AlgoTopJpaRepositoryImpl extends BaseRepositoryImpl<AlgoTop> implem
       if (existingEntity == null) {
         hierarchyWriteGuard.assertCreateWithinLimit(LimitKeyConfig.KEY_ALGO_TOP, 1);
       }
+      AlgoAllocationRange.validateLimits(algoTopOrAlgoTopCreate);
       var before = alertScopeLifecycle.snapshot(algoTopOrAlgoTopCreate.getIdTenant());
       AlgoTop saved = algoTopJpaRepository.save(algoTopOrAlgoTopCreate);
       alertScopeLifecycle.changed(saved.getIdTenant(), before);
@@ -150,8 +152,8 @@ public class AlgoTopJpaRepositoryImpl extends BaseRepositoryImpl<AlgoTop> implem
   /**
    * Creates a complete AlgoTop hierarchy from the instruments of the linked watchlist. A watchlist carries no amounts,
    * so nothing can be read off it the way the portfolio variant reads exposures: both generated levels are weighted
-   * equally, the asset classes among themselves and the instruments within their asset class. The AlgoTop itself is
-   * fully invested, and the reference date stays empty because it is the provenance of derived weights and equal
+   * equally, the asset classes among themselves and the instruments within their asset class. The AlgoTop gets
+   * {@link AlgoTop#DEFAULT_PERCENTAGE}, which leaves cash for fees, and the reference date stays empty because it is the provenance of derived weights and equal
    * weights have none.
    */
   private AlgoTop createFromWatchlist(AlgoTopCreateFromWatchlist dto) {
@@ -177,7 +179,7 @@ public class AlgoTopJpaRepositoryImpl extends BaseRepositoryImpl<AlgoTop> implem
       throw AlgoHistoricalValuationService.invalid("algo.allocation.limit", "");
     AlgoTop top = new AlgoTop();
     BeanUtils.copyProperties(dto, top);
-    top.setPercentage(100f);
+    top.setPercentage(AlgoTop.DEFAULT_PERCENTAGE);
     top = algoTopJpaRepository.save(top);
     persistBucketsAndMembers(idTenant, top, groups, AlgoAllocationWeights.normalize(equalValues(groups.keySet())),
         group -> AlgoAllocationWeights.normalize(equalValues(group.stream().map(Security::getId).toList())));
@@ -280,6 +282,9 @@ public class AlgoTopJpaRepositoryImpl extends BaseRepositoryImpl<AlgoTop> implem
         runningTotal += normalized;
       } else {
         child.setPercentage((float) DataBusinessHelper.roundPercentage(100.0 - runningTotal));
+      }
+      if (oldPct > 0) {
+        AlgoAllocationRange.rescaleLimits(child, child.getPercentage() / oldPct);
       }
     }
   }

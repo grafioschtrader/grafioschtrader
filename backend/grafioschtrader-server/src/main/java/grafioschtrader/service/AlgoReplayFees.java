@@ -102,6 +102,19 @@ public class AlgoReplayFees {
    */
   public double cost(Integer idSecurityaccount, Security security, double units, double quotation, TransactionType type,
       LocalDate date, double fixedAssets, String settlementCurrency) {
+    return cost(idSecurityaccount, security, units, quotation, type, date, fixedAssets, settlementCurrency, null, null);
+  }
+
+  /**
+   * What the given order costs, for a fee model that may also grade its fee by the size of the portfolio or of the whole
+   * environment.
+   *
+   * @param portfolioTotal value of the portfolio of the security account in its currency, null when unknown
+   * @param tenantTotal    value of the whole environment in its currency, null when unknown
+   * @see #cost(Integer, Security, double, double, TransactionType, LocalDate, double, String)
+   */
+  public double cost(Integer idSecurityaccount, Security security, double units, double quotation, TransactionType type,
+      LocalDate date, double fixedAssets, String settlementCurrency, Double portfolioTotal, Double tenantTotal) {
     String yaml = modelByAccount.get(idSecurityaccount);
     if (yaml == null) {
       return 0;
@@ -109,6 +122,8 @@ public class AlgoReplayFees {
     TransactionCostEstimateRequest request = TransactionCostEvalExEstimator.buildRequest(security, Math.abs(units),
         quotation, type, date, planByAccount.get(idSecurityaccount), fixedAssets, settlementCurrency,
         tradeCounter.counts(idSecurityaccount, security.getId(), date));
+    request.setPortfolioTotal(portfolioTotal);
+    request.setTenantTotal(tenantTotal);
     TransactionCostEstimateResult result = estimator.evaluateYaml(yaml, request);
     if (result.getError() != null || result.getEstimatedCost() == null || !Double.isFinite(result.getEstimatedCost())) {
       throw new IllegalArgumentException(

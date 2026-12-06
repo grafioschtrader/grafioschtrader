@@ -210,7 +210,8 @@ class AlgoReplayFxSettlementTest {
         List.of(new FeeRule("net", "amount >= 89", "2"), new FeeRule("gross only", "true", "1")), null);
     configure(Map.of(30, model), List.of(securities(30)), List.of(chf));
     var fees = mock(AlgoReplayFees.class);
-    when(fees.cost(any(), any(), anyDouble(), anyDouble(), any(), any(), anyDouble(), any())).thenReturn(12.0);
+    when(fees.cost(any(), any(), anyDouble(), anyDouble(), any(), any(), anyDouble(), any(), any(), any()))
+        .thenReturn(12.0);
     ReflectionTestUtils.setField(state, "costs", new AlgoReplayCosts(fees, state.taxes, state.inputs));
     var buy = booking.book(state, security, null, 1, TransactionType.ACCUMULATE, DAY);
     assertThat(buy.getCurrencyExRate()).isCloseTo(.816, within(1e-12));

@@ -254,7 +254,9 @@ public class AlgoExposureSignalService {
       }
     double deficits = orders.stream().filter(o -> o.pending.regime == ExposureRegime.INVESTED)
         .mapToDouble(o -> o.pending.remaining).sum();
-    double share = deficits > 0 ? Math.min(1, targets.cash() / deficits) : 1;
+    // Purchases share what may be spent: the cash, capped by the upper limit of the AlgoTop. Without that cap the
+    // signal would invest the cash reserve of a top level below 100 %, and a later custody fee could not be paid.
+    double share = deficits > 0 ? Math.min(1, targets.buyable() / deficits) : 1;
     orders.sort(Comparator.comparing((Order o) -> o.pending.regime == ExposureRegime.INVESTED)
         .thenComparing(o -> o.pending.security));
     for (var order : orders)

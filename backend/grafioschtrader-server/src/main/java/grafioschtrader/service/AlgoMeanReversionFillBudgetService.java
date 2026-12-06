@@ -118,10 +118,9 @@ public class AlgoMeanReversionFillBudgetService {
         .mapToDouble(p -> p.grossExposure() * snapshot.fx().get(p.security().getCurrency())).sum();
     double exposure = snapshot.positions().stream().filter(p -> p.security().getId().equals(context.security()))
         .mapToDouble(p -> p.grossExposure() * snapshot.fx().get(p.security().getCurrency())).sum();
-    double topBudget = AlgoExposureBudget.amount(snapshot.equity(), top.getPercentage());
-    double bucketBudget = AlgoExposureBudget.amount(topBudget, bucket.getPercentage());
-    double capacity = Math.min(Math.min(topBudget - snapshot.grossExposure(), bucketBudget - bucketExposure),
-        Math.min(AlgoExposureBudget.amount(bucketBudget, member.getPercentage()) - exposure,
+    var caps = AlgoAllocationRange.meanReversionCaps(snapshot.equity(), top, bucket, member);
+    double capacity = Math.min(Math.min(caps.top() - snapshot.grossExposure(), caps.bucket() - bucketExposure),
+        Math.min(caps.member() - exposure,
             snapshot.equity() * config.risk_controls.max_position_exposure_pct - exposure));
     double amount = Math.abs(fill.getUnits()) * fill.getQuotation() * fill.getValuePerPoint()
         * snapshot.fx().get(fill.getSecurity().getCurrency());

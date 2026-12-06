@@ -13,6 +13,12 @@ export interface SecurityPositionSummary {
   targetPercentage: number | null;
   parentDeviation: number | null;
   securityDeviationPercentage: number | null;
+  /** Lower limit of the allocation range of the instrument as a share of net equity. */
+  lowerPercentage: number | null;
+  /** Upper limit of the allocation range of the instrument as a share of net equity. */
+  upperPercentage: number | null;
+  /** The instrument lies outside its allocation range, as the server decided it. */
+  outsideRange: boolean;
   actualPercentage: number | null;
   deviationPercentage: number | null;
   recommendedAction: string | null;

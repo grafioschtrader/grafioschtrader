@@ -52,7 +52,25 @@ public record RebalancingPlan(Integer idTenant, Integer idAlgoTop, Integer idAlg
         which makes this day a checkpoint""") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate lastCheckpointDate,
     @Schema(description = """
         First valuation day on which the next periodic checkpoint is due; null when no checkpoint has been
-        recorded""") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate nextCheckpointDate) {
+        recorded""") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate nextCheckpointDate,
+    @Schema(description = """
+        Gross exposure is below the explicit lower limit of the AlgoTop. Nothing is blocked; at a checkpoint the
+        strategic classes below their target are traded back to it.""") boolean topBelowLowerLimit,
+    @Schema(description = "Target cash share in percentage points of net equity: 100 minus the AlgoTop target") Double cashTargetPercentage,
+    @Schema(description = "Lowest intended cash share: 100 minus the upper limit of the AlgoTop") Double cashLowerPercentage,
+    @Schema(description = "Highest intended cash share: 100 minus the lower limit of the AlgoTop") Double cashUpperPercentage) {
+
+  /** Compatibility constructor for callers that report neither the lower AlgoTop limit nor the cash range. */
+  public RebalancingPlan(Integer idTenant, Integer idAlgoTop, Integer idAlgoStrategy, String algoTopName,
+      LocalDate valuationDate, String currency, double netEquity, double actualCash, double grossExposure,
+      double investmentBudget, double unusedTacticalBudget, double topPercentage, double tolerancePercentage,
+      boolean exposureBreach, boolean periodicDue, boolean driftDue, List<Line> lines,
+      List<ClassAdjustment> classAdjustments, LocalDate lastCheckpointDate, LocalDate nextCheckpointDate) {
+    this(idTenant, idAlgoTop, idAlgoStrategy, algoTopName, valuationDate, currency, netEquity, actualCash,
+        grossExposure, investmentBudget, unusedTacticalBudget, topPercentage, tolerancePercentage, exposureBreach,
+        periodicDue, driftDue, lines, classAdjustments, lastCheckpointDate, nextCheckpointDate, false,
+        100.0 - topPercentage, 100.0 - topPercentage, 100.0);
+  }
 
   /** Compatibility constructor for callers that do not report the checkpoint dates. */
   public RebalancingPlan(Integer idTenant, Integer idAlgoTop, Integer idAlgoStrategy, String algoTopName,
@@ -132,15 +150,16 @@ public record RebalancingPlan(Integer idTenant, Integer idAlgoTop, Integer idAlg
   }
 
   /**
-   * The lines an execution can actually turn into an order: selected instruments not reserved for an entry strategy,
-   * with a usable unit value. This is the single definition of that set, so what makes a plan actionable and what a
+   * The lines an execution can actually turn into an order: selected instruments with a usable unit value. A line of a
+   * class owned by an entry strategy is only a trade when it left an explicit limit; otherwise it reads HOLD, so no
+   * separate filter is needed. This is the single definition of that set, so what makes a plan actionable and what a
    * replay books cannot disagree.
    *
    * @return those lines in hierarchy order, empty when the plan asks for nothing executable
    */
   public List<Line> executableLines() {
     return lines.stream().filter(line -> StrategyHelper.SECURITY_LEVEL_LETTER.equals(line.levelType())
-        && line.actionable() && !line.tactical() && line.recommendedUnits() != null).toList();
+        && line.actionable() && line.recommendedUnits() != null).toList();
   }
 
   /**
@@ -164,11 +183,32 @@ public record RebalancingPlan(Integer idTenant, Integer idAlgoTop, Integer idAlg
    * @param rationale          why the line reads as it does; also the text of the notification
    * @param parentDeviation    deviation in percentage points of the parent target budget, when applicable
    * @param exposureChange     signed selected exposure adjustment; independent of the long/short trade direction
+   * @param lowerPercentage    lower limit of the allocation range as a share of net equity, null when not resolved
+   * @param upperPercentage    upper limit of the allocation range as a share of net equity, null when not resolved
+   * @param rangeBreach        -1 below, 1 above the allocation range, 0 inside it or not compared; a class or an
+   *                           instrument owned by an entry strategy only breaches a limit the user set explicitly
    */
   public record Line(String levelType, Integer idNode, Integer idParentNode, Integer idSecuritycurrency, String label,
       boolean tactical, Double targetPercentage, Double actualPercentage, Double deviation, Double targetAmount,
       Double actualAmount, AlgoRecommendationAction action, Double recommendedAmount, Double recommendedUnits,
-      String rationale, Double parentDeviation, Double exposureChange) {
+      String rationale, Double parentDeviation, Double exposureChange, Double lowerPercentage,
+      Double upperPercentage, byte rangeBreach) {
+
+    public Line(String levelType, Integer idNode, Integer idParentNode, Integer idSecuritycurrency, String label,
+        boolean tactical, Double targetPercentage, Double actualPercentage, Double deviation, Double targetAmount,
+        Double actualAmount, AlgoRecommendationAction action, Double recommendedAmount, Double recommendedUnits,
+        String rationale, Double parentDeviation, Double exposureChange) {
+      this(levelType, idNode, idParentNode, idSecuritycurrency, label, tactical, targetPercentage, actualPercentage,
+          deviation, targetAmount, actualAmount, action, recommendedAmount, recommendedUnits, rationale,
+          parentDeviation, exposureChange, null, null, (byte) 0);
+    }
+
+    /** The same line with its allocation range and the side it breaches attached. */
+    public Line withRange(Double lower, Double upper, byte breach) {
+      return new Line(levelType, idNode, idParentNode, idSecuritycurrency, label, tactical, targetPercentage,
+          actualPercentage, deviation, targetAmount, actualAmount, action, recommendedAmount, recommendedUnits,
+          rationale, parentDeviation, exposureChange, lower, upper, breach);
+    }
 
     public Line(String levelType, Integer idNode, Integer idParentNode, Integer idSecuritycurrency, String label,
         boolean tactical, Double targetPercentage, Double actualPercentage, Double deviation, Double targetAmount,

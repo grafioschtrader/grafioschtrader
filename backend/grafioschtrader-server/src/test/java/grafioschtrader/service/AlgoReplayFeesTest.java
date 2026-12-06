@@ -85,6 +85,20 @@ class AlgoReplayFeesTest {
           expression: "25.0"
       """;
 
+  /** Graded like a broker tariff by portfolio size, with a tenant-wide tier on top. */
+  private static final String BY_PORTFOLIO_SIZE = """
+      rules:
+        - name: "Tenant above 1M"
+          condition: "tenantTotal >= 1000000"
+          expression: "1.0"
+        - name: "Portfolio above 250k"
+          condition: "portfolioTotal >= 250000"
+          expression: "5.0"
+        - name: "Small"
+          condition: "true"
+          expression: "25.0"
+      """;
+
   private final TransactionCostEvalExEstimator estimator = new TransactionCostEvalExEstimator();
 
   private Security security() {
@@ -229,5 +243,27 @@ class AlgoReplayFeesTest {
     AlgoReplayFees fees = new AlgoReplayFees(List.of(sa), estimator);
     assertThat(fees.cost(1, security(), 10, 100, TransactionType.ACCUMULATE, FILL, 1_000_000, null)).isEqualTo(5.0);
     assertThat(fees.cost(1, security(), 10, 100, TransactionType.ACCUMULATE, FILL, 50_000, null)).isEqualTo(25.0);
+  }
+
+  @Test
+  @DisplayName("A model graded by portfolio and tenant size is given both totals")
+  void portfolioAndTenantTotalsReachTheModel() {
+    Securityaccount sa = account(1, BY_PORTFOLIO_SIZE, null);
+    AlgoReplayFees fees = new AlgoReplayFees(List.of(sa), estimator);
+    assertThat(fees.cost(1, security(), 10, 100, TransactionType.ACCUMULATE, FILL, 0, null, 300_000.0, 300_000.0))
+        .isEqualTo(5.0);
+    assertThat(fees.cost(1, security(), 10, 100, TransactionType.ACCUMULATE, FILL, 0, null, 100_000.0, 2_000_000.0))
+        .isEqualTo(1.0);
+    assertThat(fees.cost(1, security(), 10, 100, TransactionType.ACCUMULATE, FILL, 0, null, 100_000.0, 100_000.0))
+        .isEqualTo(25.0);
+  }
+
+  @Test
+  @DisplayName("An unknown portfolio total stops the order instead of grading it as 0")
+  void unknownPortfolioTotalFails() {
+    Securityaccount sa = account(1, BY_PORTFOLIO_SIZE, null);
+    AlgoReplayFees fees = new AlgoReplayFees(List.of(sa), estimator);
+    assertThatThrownBy(() -> fees.cost(1, security(), 10, 100, TransactionType.ACCUMULATE, FILL, 0, null))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("REPLAY_FEE_MODEL_FAILED");
   }
 }

@@ -23,6 +23,22 @@ public final class AlgoReplayCosts {
 
   private AlgoReplayCustodyService.Session custody;
 
+  /**
+   * The two totals a fee model may grade its fee by, portfolioTotal and tenantTotal. Each is null where it is unknown,
+   * so a rule using it stays unevaluated instead of being graded as 0.
+   */
+  public interface Totals {
+    Double portfolio(Integer idSecurityaccount);
+
+    Double tenant();
+  }
+
+  private Totals totals;
+
+  public void setTotals(Totals totals) {
+    this.totals = totals;
+  }
+
   public void setCustody(AlgoReplayCustodyService.Session custody) {
     this.custody = custody;
   }
@@ -44,7 +60,8 @@ public final class AlgoReplayCosts {
 
   public Estimate estimate(Integer account, Security security, double units, double quotation, TransactionType type,
       LocalDate date, double equity, String settlementCurrency, boolean useTradingCredits) {
-    double fee = fees.cost(account, security, units, quotation, type, date, equity, settlementCurrency);
+    double fee = fees.cost(account, security, units, quotation, type, date, equity, settlementCurrency,
+        totals == null ? null : totals.portfolio(account), totals == null ? null : totals.tenant());
     double credit = 0;
     if (custody != null && useTradingCredits) {
       var discounted = custody.discount(account, security, type, date, fee);

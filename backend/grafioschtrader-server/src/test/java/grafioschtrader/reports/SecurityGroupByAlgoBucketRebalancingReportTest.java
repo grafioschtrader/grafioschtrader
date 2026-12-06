@@ -46,7 +46,8 @@ class SecurityGroupByAlgoBucketRebalancingReportTest {
 
     assertEquals(100.0, grand.overallAllocationMismatchPercentage);
     assertEquals(100.0, grand.grandAccountValueSecurityMC);
-    assertEquals(List.of("First", "Second", "Empty", "Unallocated"), grand.securityPositionGroupSummaryList.stream()
+    // The cash line of the AlgoTop is a planned group of its own, so it is listed even without a cash position.
+    assertEquals(List.of("First", "Second", "Empty", "Cash", "Unallocated"), grand.securityPositionGroupSummaryList.stream()
         .map(group -> ((SecurityPositionDynamicGroupSummary<?>) group).groupField).toList());
     for (int index = 0; index < 2; index++) {
       var group = grand.securityPositionGroupSummaryList.get(index);

@@ -57,15 +57,18 @@ class AlgoMeanReversionEvaluationServiceTest {
     when(top.getId()).thenReturn(10);
     when(top.getIdWatchlist()).thenReturn(20);
     when(top.getPercentage()).thenReturn(100f);
+    derivedLimits(top);
     when(tops.findByIdTenantOrderByName(1)).thenReturn(List.of(top));
     AlgoAssetclass bucket = mock(AlgoAssetclass.class);
     when(bucket.getId()).thenReturn(11);
     when(bucket.getPercentage()).thenReturn(100f);
+    derivedLimits(bucket);
     when(buckets.findByIdTenantAndIdAlgoAssetclassParent(1, 10)).thenReturn(List.of(bucket));
     AlgoSecurity member = mock(AlgoSecurity.class);
     when(member.getId()).thenReturn(12);
     when(member.getSecurity()).thenReturn(security);
     when(member.getPercentage()).thenReturn(100f);
+    derivedLimits(member);
     when(members.findByIdAlgoSecurityParentAndIdTenant(11, 1)).thenReturn(List.of(member));
     when(security.getId()).thenReturn(3);
     when(security.getCurrency()).thenReturn("CHF");
@@ -207,5 +210,14 @@ class AlgoMeanReversionEvaluationServiceTest {
         List.of(), Map.of(), Map.of("CHF", 1.0), 1000, 500, List.of()));
     assertThrows(IllegalArgumentException.class,
         () -> budgets.validate(1, context, decision, fill, context.position(), 0));
+  }
+
+  /**
+   * A mock answers 0.0 for an unstubbed Double getter, which would read as an explicit limit of 0 %; the hierarchy of
+   * these tests has no explicit limits, so the caps are the target amounts.
+   */
+  private static void derivedLimits(AlgoTopAssetSecurity node) {
+    when(node.getLowerPercentage()).thenReturn(null);
+    when(node.getUpperPercentage()).thenReturn(null);
   }
 }

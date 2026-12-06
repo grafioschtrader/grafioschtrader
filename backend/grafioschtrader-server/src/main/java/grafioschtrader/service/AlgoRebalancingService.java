@@ -77,8 +77,10 @@ public class AlgoRebalancingService {
   public static final String REASON_ABOVE_TARGET = "REBALANCE_ABOVE_TARGET";
   /** The position holds less exposure than its target allows. */
   public static final String REASON_BELOW_TARGET = "REBALANCE_BELOW_TARGET";
-  /** A tactical bucket is below its target; only its own entry strategy may open that position. */
+  /** An owned bucket is inside its explicit limits; only its own entry strategy may open or close a position. */
   public static final String REASON_TACTICAL_CEILING = "REBALANCE_TACTICAL_CEILING";
+  /** Gross exposure is below the explicit lower limit of the AlgoTop; strategic classes below target are traded. */
+  public static final String REASON_BELOW_LOWER_LIMIT = "REBALANCE_BELOW_LOWER_LIMIT";
   /** The class is inside its tolerance but is reduced to pay for the purchase of an underweight class. */
   public static final String REASON_FUNDING_SOURCE = "REBALANCE_FUNDING_SOURCE";
   /** Gross exposure is already above the permitted ceiling, so no increase is proposed. */
@@ -473,7 +475,12 @@ public class AlgoRebalancingService {
     double topPercentage = requiredWeight(algoTop.getPercentage(), algoTop.getName());
     double budget = AlgoExposureBudget.amount(equity, topPercentage);
     double tolerance = config.getThresholdPercentage();
-    boolean breach = equity <= 0 || gross > budget + Math.abs(equity) * WEIGHT_EPSILON / 100.0;
+    AlgoAllocationRange.Range topRange = AlgoAllocationRange.top(algoTop);
+    double margin = Math.abs(equity) * WEIGHT_EPSILON / 100.0;
+    double ceiling = topRange.upperExplicit() ? AlgoExposureBudget.amount(equity, topRange.upper()) : budget;
+    boolean breach = equity <= 0 || gross > ceiling + margin;
+    boolean belowLower = !breach && topRange.lowerExplicit()
+        && gross < AlgoExposureBudget.amount(equity, topRange.lower()) - margin;
 
     Map<Integer, Double> exposure = exposureBySecurity(snapshot);
     Map<Integer, Double> signed = signedValueBySecurity(snapshot);
@@ -485,37 +492,30 @@ public class AlgoRebalancingService {
 
     List<RebalancingPlan.Line> lines = new ArrayList<>();
     List<RebalancingPlan.ClassAdjustment> adjustments = new ArrayList<>();
-    lines.add(topLine(algoTop, topPercentage, equity, gross, breach));
+    lines.add(topLine(algoTop, topPercentage, topRange, equity, gross, breach, belowLower));
     double cash = equity - snapshot.positions().stream().mapToDouble(p -> p.closingValue() * fx(snapshot, p)).sum();
     List<RebalancingPlan.Line> frozenLines = new ArrayList<>();
-    List<BucketInput> inputs = bucketInputs(algoTop, buckets, topPercentage, exposure, locale, market, scales,
+    List<BucketInput> inputs = bucketInputs(algoTop, buckets, topPercentage, config, exposure, locale, market, scales,
         frozenLines, equity);
     Map<Integer, Double> funding = initial || breach ? Map.of()
-        : fundingSales(inputs, equity, budget, config, committed, cash);
+        : fundingSales(inputs, equity, budget, config, committed, cash, belowLower);
     double unusedTactical = 0;
     for (BucketInput input : inputs) {
       AlgoAssetclass bucket = input.bucket();
-      List<AlgoSecurity> members = input.members();
-      boolean tactical = input.tactical();
-      double bucketTargetPercentage = input.targetPercentage();
-      double bucketActual = input.actual();
-      boolean bucketShort = classExposure(members, signed) < 0;
+      boolean owned = input.tactical();
+      boolean bucketShort = classExposure(input.members(), signed) < 0;
       lines.add(line(StrategyHelper.ASSET_CLASS_LEVEL_LETTER, bucket.getIdAlgoAssetclassSecurity(),
-          algoTop.getIdAlgoAssetclassSecurity(), null, label(bucket, locale), tactical, bucketTargetPercentage,
-          bucketActual, equity, tolerance * topPercentage / 100, breach, bucketShort, null));
-      if (tactical) {
-        unusedTactical += Math.max(0, equity * bucketTargetPercentage / 100.0 - bucketActual);
+          algoTop.getIdAlgoAssetclassSecurity(), null, label(bucket, locale), owned, input.targetPercentage(),
+          input.actual(), equity, input.range(config).onBase(topPercentage), breach, bucketShort, null));
+      if (owned) {
+        unusedTactical += Math.max(0, equity * input.targetPercentage() / 100.0 - input.actual());
       }
       if (initial) {
-        // The band is set in percentage points of the class target; line() compares against equity.
-        double band = construction == Construction.INITIAL_BANDED
-            ? securityBand(bucket, config) * bucketTargetPercentage / 100
-            : 0;
-        lines.addAll(securityLines(algoTop, bucket, members, bucketTargetPercentage, equity, band, breach, tactical,
-            exposure, signed, unitValue, valuationDate, locale));
+        lines.addAll(securityLines(input, config, topPercentage, equity, construction == Construction.INITIAL_BANDED,
+            breach, exposure, signed, unitValue, valuationDate, locale));
       } else {
-        allocateClass(algoTop, bucket, members, config, bucketTargetPercentage, bucketActual, equity, budget, breach,
-            tactical, committed.contains(bucket.getId()), funding.getOrDefault(bucket.getId(), 0.0), bucketShort,
+        allocateClass(algoTop, input, config, equity, budget, breach,
+            committed.contains(bucket.getId()), belowLower, funding.getOrDefault(bucket.getId(), 0.0), bucketShort,
             exposure, signed, unitValue, valuationDate, locale, market, lines, adjustments);
       }
     }
@@ -526,17 +526,41 @@ public class AlgoRebalancingService {
     boolean periodicDue = nextCheckpoint == null || !valuationDate.isBefore(nextCheckpoint);
     return new RebalancingPlan(idTenant, algoTop.getIdAlgoAssetclassSecurity(), strategy.getIdAlgoRuleStrategy(),
         algoTop.getName(), valuationDate, snapshot.currency(), equity, cash, gross, budget, unusedTactical,
-        topPercentage, tolerance, breach, periodicDue, driftDue, lines, adjustments, lastCheckpoint, nextCheckpoint);
+        topPercentage, tolerance, breach, periodicDue, driftDue, lines, adjustments, lastCheckpoint, nextCheckpoint,
+        belowLower, 100.0 - topPercentage, 100.0 - topRange.upper(), 100.0 - topRange.lower());
   }
 
-  /** One bucket of the hierarchy with its members and its resolved target and actual exposure. */
+  /**
+   * One bucket of the hierarchy with its members and its resolved target and actual exposure.
+   *
+   * @param tactical         the class is owned by an entry strategy
+   * @param targetPercentage effective class target in percent of net equity
+   * @param range            class range in percent of the investment budget; of it only the widths below and above the
+   *                         target and the explicit flags are read. Null derives it from the rebalancing configuration.
+   */
   record BucketInput(AlgoAssetclass bucket, List<AlgoSecurity> members, boolean tactical, double targetPercentage,
-      double actual) {
+      double actual, AlgoAllocationRange.Range range) {
+
+    BucketInput(AlgoAssetclass bucket, List<AlgoSecurity> members, boolean tactical, double targetPercentage,
+        double actual) {
+      this(bucket, members, tactical, targetPercentage, actual, null);
+    }
+
+    /** The class range, derived from the configuration when none was resolved for this input. */
+    AlgoAllocationRange.Range range(RebalancingTop config) {
+      if (range != null) {
+        return range;
+      }
+      double threshold = config.getThresholdPercentage();
+      return tactical ? new AlgoAllocationRange.Range(0, 0, 0, false, false)
+          : new AlgoAllocationRange.Range(0, threshold, threshold, false, false);
+    }
   }
 
   private List<BucketInput> bucketInputs(AlgoTop algoTop, List<AlgoAssetclass> buckets, double topPercentage,
-      Map<Integer, Double> exposure, Locale locale, AlgoHistoricalValuationService.ClosingPrices market,
-      ExposureScales scales, List<RebalancingPlan.Line> frozenLines, double equity) {
+      RebalancingTop config, Map<Integer, Double> exposure, Locale locale,
+      AlgoHistoricalValuationService.ClosingPrices market, ExposureScales scales, List<RebalancingPlan.Line> frozenLines,
+      double equity) {
     List<BucketInput> inputs = new ArrayList<>();
     for (AlgoAssetclass bucket : buckets) {
       List<AlgoSecurity> members = algoSecurityJpaRepository
@@ -544,8 +568,9 @@ public class AlgoRebalancingService {
       if (market.allocation() != null)
         members = market.allocation().securities(members);
       requireWeightsComplete(members.stream().map(AlgoSecurity::getPercentage).toList(), label(bucket, locale));
-      boolean tactical = isTactical(bucket, members, algoTop.getIdTenant());
-      double classTarget = topPercentage * requiredWeight(bucket.getPercentage(), label(bucket, locale)) / 100;
+      boolean owned = isOwned(bucket, members, algoTop.getIdTenant());
+      double bucketWeight = requiredWeight(bucket.getPercentage(), label(bucket, locale));
+      double classTarget = topPercentage * bucketWeight / 100;
       for (AlgoSecurity member : members) {
         if (member.getSecurity() != null && scales.frozen().contains(member.getSecurity().getId())) {
           double actual = actualOf(member, exposure);
@@ -556,8 +581,10 @@ public class AlgoRebalancingService {
         }
       }
       var scaled = scaleMembers(members, scales);
-      inputs.add(new BucketInput(bucket, scaled.members(), tactical, classTarget * scaled.fraction(),
-          classExposure(scaled.members(), exposure)));
+      inputs.add(new BucketInput(bucket, scaled.members(), owned, classTarget * scaled.fraction(),
+          classExposure(scaled.members(), exposure),
+          AlgoAllocationRange.classRange(bucket, bucketWeight * scaled.fraction(), scaled.fraction(), owned,
+              config.getThresholdPercentage())));
     }
     return inputs;
   }
@@ -582,6 +609,9 @@ public class AlgoRebalancingService {
       double scale = member.getSecurity() == null ? 1 : scales.scale().getOrDefault(member.getSecurity().getId(), 1.0);
       copy.setPercentage((float) (total > 0 ? member.getPercentage() * scale / total * 100
           : raw > 0 ? member.getPercentage() / raw * 100 : 100.0 / active.size()));
+      if (member.getPercentage() > 0) {
+        AlgoAllocationRange.rescaleLimits(copy, copy.getPercentage() / member.getPercentage());
+      }
       result.add(copy);
     }
     return new ScaledMembers(result, total / 100);
@@ -590,7 +620,15 @@ public class AlgoRebalancingService {
   public record ExposureTarget(Security security, double strategicTarget, double exposure, Double unitValue) {
   }
 
-  public record ExposureTargets(Map<Integer, ExposureTarget> securities, double cash) {
+  /**
+   * Strategic amounts of the instruments an exposure signal moves, with the money it may spend on them.
+   *
+   * @param securities strategic target, current exposure and unit value per instrument
+   * @param cash       cash of the environment, receivables excluded, never negative
+   * @param buyable    what purchases may spend in total: the cash, but no more than the room left below the upper limit
+   *                   of the AlgoTop, so a top level below 100 % keeps its cash reserve for fees
+   */
+  public record ExposureTargets(Map<Integer, ExposureTarget> securities, double cash, double buyable) {
   }
 
   /** Unscaled strategic amounts from the same closing valuation and allocation as the rebalancing plan. */
@@ -625,17 +663,68 @@ public class AlgoRebalancingService {
                 exposure.getOrDefault(security.getId(), 0.0), units.of(security, date)));
       }
     }
-    double cash = snapshot.equity()
-        - snapshot.positions().stream().mapToDouble(p -> p.closingValue() * fx(snapshot, p)).sum();
+    double invested = snapshot.positions().stream().mapToDouble(p -> p.closingValue() * fx(snapshot, p)).sum();
+    double cash = snapshot.equity() - invested;
     cash -= market.receivables(date).entrySet().stream()
         .mapToDouble(e -> e.getValue() * snapshot.fx().getOrDefault(e.getKey(), 0.0)).sum();
-    return new ExposureTargets(result, Math.max(0, cash));
+    cash = Math.max(0, cash);
+    return new ExposureTargets(result, cash,
+        buyable(snapshot.equity(), invested, cash, AlgoAllocationRange.top(algoTop).upper()));
   }
 
-  /** Whether a class gap is large enough to be traded: beyond the tolerance, or committed by an earlier checkpoint. */
-  private static boolean isTriggered(double gap, double budget, RebalancingTop config, boolean committed) {
-    return Math.abs(gap) > 1e-8
-        && (committed || budget <= 0 || Math.abs(gap) > budget * config.getThresholdPercentage() / 100 + 1e-8);
+  /**
+   * What purchases of an exposure signal may spend: the cash, but no more than the room left below the upper limit of
+   * the AlgoTop.
+   *
+   * @param equity   net equity of the environment in tenant currency
+   * @param invested value of all positions in tenant currency
+   * @param cash     cash of the environment, receivables excluded, not negative
+   * @param topUpper upper limit of the AlgoTop in percent of net equity
+   * @return the amount, never negative
+   */
+  static double buyable(double equity, double invested, double cash, double topUpper) {
+    double room = Math.max(0, equity) * topUpper / 100 - invested;
+    return Math.max(0, Math.min(cash, room));
+  }
+
+  /**
+   * Whether a class gap is large enough to be traded: the actual exposure lies outside the class range, or an earlier
+   * checkpoint committed the class. The range widths are in percent of the investment budget; with derived limits both
+   * equal the class tolerance, which is the test the rebalancing used before ranges existed.
+   */
+  private static boolean isTriggered(double gap, double budget, AlgoAllocationRange.Range range, boolean committed) {
+    return Math.abs(gap) > 1e-8 && (committed || budget <= 0 || gap > budget * range.below() / 100 + 1e-8
+        || -gap > budget * range.above() / 100 + 1e-8);
+  }
+
+  /**
+   * The exposure change a class asks for at a checkpoint, or null when it is not traded. A strategic class outside its
+   * range, or committed, is moved back to its target. An owned class is moved only when it left a limit the user set
+   * explicitly, and then only to that limit; within its limits the entry strategy alone decides.
+   *
+   * @param input     the class
+   * @param equity    net equity of the portfolio
+   * @param budget    investment budget the class range is measured against
+   * @param config    the rebalancing configuration
+   * @param committed  an earlier checkpoint decided the class, so it counts as triggered in either direction
+   * @param belowLower the AlgoTop is below its explicit lower limit, so a strategic class below its target counts as
+   *                   triggered
+   * @return the signed requested adjustment, positive to increase exposure, or null
+   */
+  static Double classRequest(BucketInput input, double equity, double budget, RebalancingTop config,
+      boolean committed, boolean belowLower) {
+    double target = Math.max(0, equity * input.targetPercentage() / 100);
+    double gap = target - input.actual();
+    AlgoAllocationRange.Range range = input.range(config);
+    if (input.tactical()) {
+      double below = budget * range.below() / 100;
+      double above = budget * range.above() / 100;
+      if (range.lowerExplicit() && gap > below + 1e-8) {
+        return gap - below;
+      }
+      return range.upperExplicit() && -gap > above + 1e-8 ? gap + above : null;
+    }
+    return isTriggered(gap, budget, range, committed || belowLower && gap > 1e-8) ? gap : null;
   }
 
   /**
@@ -643,30 +732,34 @@ public class AlgoRebalancingService {
    * rebalancing redistributes what is invested rather than bringing in new money, so the purchase of an underweight
    * class is financed out of the overweight ones - also when each of them is still inside its own tolerance, which is
    * the usual case in a fully invested portfolio: the overweight that mirrors one large underweight is spread over
-   * several classes. The missing amount is taken from every overweight class in proportion to its overweight, and never
-   * more than that overweight, so no class is pushed below its own target.
+   * several classes. The missing amount is taken from every overweight strategic class in proportion to its overweight,
+   * and never more than that overweight, so no class is pushed below its own target. An owned class asks for funding
+   * when it is bought to its explicit lower limit, but is never a source.
    *
-   * @param inputs    the buckets of the hierarchy
-   * @param equity    net equity of the portfolio
-   * @param budget    investment budget the tolerance is measured against
-   * @param config    the rebalancing configuration
-   * @param committed classes an earlier checkpoint already decided, which count as triggered
-   * @param cash      cash of the portfolio in tenant currency, available to the purchases first
+   * @param inputs     the buckets of the hierarchy
+   * @param equity     net equity of the portfolio
+   * @param budget     investment budget the class ranges are measured against
+   * @param config     the rebalancing configuration
+   * @param committed  classes an earlier checkpoint already decided, which count as triggered
+   * @param cash       cash of the portfolio in tenant currency, available to the purchases first
+   * @param belowLower the AlgoTop is below its explicit lower limit, so every strategic class below its target counts as
+   *                   triggered
    * @return the exposure reduction per AlgoAssetclass id, empty when the cash suffices or nothing is overweight
    */
   static Map<Integer, Double> fundingSales(List<BucketInput> inputs, double equity, double budget,
-      RebalancingTop config, Set<Integer> committed, double cash) {
+      RebalancingTop config, Set<Integer> committed, double cash, boolean belowLower) {
     double net = 0;
     Map<Integer, Double> overweight = new HashMap<>();
     for (BucketInput input : inputs) {
-      if (input.tactical()) {
-        continue;
-      }
-      double gap = Math.max(0, equity * input.targetPercentage() / 100) - input.actual();
-      if (isTriggered(gap, budget, config, committed.contains(input.bucket().getId()))) {
-        net += gap;
-      } else if (gap < -1e-8) {
-        overweight.put(input.bucket().getId(), -gap);
+      Double requested = classRequest(input, equity, budget, config, committed.contains(input.bucket().getId()),
+          belowLower);
+      if (requested != null) {
+        net += requested;
+      } else if (!input.tactical()) {
+        double gap = Math.max(0, equity * input.targetPercentage() / 100) - input.actual();
+        if (gap < -1e-8) {
+          overweight.put(input.bucket().getId(), -gap);
+        }
       }
     }
     double shortfall = net - Math.max(0, cash);
@@ -680,42 +773,69 @@ public class AlgoRebalancingService {
     return sales;
   }
 
+  /** Funding without a lower AlgoTop limit, the case of every hierarchy that sets none. */
+  static Map<Integer, Double> fundingSales(List<BucketInput> inputs, double equity, double budget,
+      RebalancingTop config, Set<Integer> committed, double cash) {
+    return fundingSales(inputs, equity, budget, config, committed, cash, false);
+  }
+
   /** The parent decides the adjustment; securities only decide where that adjustment can be placed. */
-  private void allocateClass(AlgoTop top, AlgoAssetclass bucket, List<AlgoSecurity> members, RebalancingTop config,
-      double targetPercentage, double actual, double equity, double budget, boolean breach, boolean tactical,
-      boolean committed, double funding, boolean shortClass, Map<Integer, Double> exposure, Map<Integer, Double> signed,
-      UnitValues unitValues, LocalDate date, Locale locale, AlgoHistoricalValuationService.ClosingPrices market,
-      List<RebalancingPlan.Line> lines, List<RebalancingPlan.ClassAdjustment> adjustments) {
-    requireWeightsComplete(members.stream().map(AlgoSecurity::getPercentage).toList(), label(bucket, locale));
-    double target = Math.max(0, equity * targetPercentage / 100);
-    double gap = target - actual;
-    double drift = budget > 0 ? -gap / budget * 100 : actual > 0 ? 100 : 0;
+  private void allocateClass(AlgoTop top, BucketInput input, RebalancingTop config, double equity, double budget,
+      boolean breach, boolean committed, boolean belowLower, double funding, boolean shortClass, Map<Integer, Double> exposure,
+      Map<Integer, Double> signed, UnitValues unitValues, LocalDate date, Locale locale,
+      AlgoHistoricalValuationService.ClosingPrices market, List<RebalancingPlan.Line> lines,
+      List<RebalancingPlan.ClassAdjustment> adjustments) {
+    AlgoAssetclass bucket = input.bucket();
+    boolean owned = input.tactical();
+    requireWeightsComplete(input.members().stream().map(AlgoSecurity::getPercentage).toList(), label(bucket, locale));
+    double target = Math.max(0, equity * input.targetPercentage() / 100);
+    double gap = target - input.actual();
+    double drift = budget > 0 ? -gap / budget * 100 : input.actual() > 0 ? 100 : 0;
     double band = securityBand(bucket, config);
     int limit = bucket.getMaxTradedSecuritiesPerAssetclass() == null ? config.getMaxTradedSecuritiesPerAssetclass()
         : bucket.getMaxTradedSecuritiesPerAssetclass();
-    boolean triggered = isTriggered(gap, budget, config, committed);
-    boolean funds = !triggered && !tactical && funding > 1e-8;
-    String blocked = tactical ? REASON_TACTICAL_CEILING
-        : gap > 0 && breach ? (equity <= 0 ? REASON_NON_POSITIVE_EQUITY : REASON_EXPOSURE_BREACH) : null;
+    Double request = classRequest(input, equity, budget, config, committed, belowLower);
+    boolean triggered = request != null;
+    boolean funds = !triggered && !owned && funding > 1e-8;
+    String breachReason = equity <= 0 ? REASON_NON_POSITIVE_EQUITY : REASON_EXPOSURE_BREACH;
+    String blocked = owned ? !triggered ? REASON_TACTICAL_CEILING : request > 0 && breach ? breachReason : null
+        : gap > 0 && breach ? breachReason : null;
     boolean trades = (triggered || funds) && blocked == null;
-    ClassMembers prepared = classMembers(members, exposure, unitValues, date, market, trades);
-    List<AlgoClassRebalancingAllocator.Candidate> candidates = prepared.candidates();
-    double requested = triggered ? gap : funds ? -funding : 0;
+    ClassMembers prepared = classMembers(input.members(), owned, band, exposure, unitValues, date, market, trades);
+    double requested = triggered ? request : funds ? -funding : 0;
     var allocation = trades
-        ? AlgoClassRebalancingAllocator.allocateAmount(target, requested, band, limit, candidates, top.getId(),
+        ? AlgoClassRebalancingAllocator.allocateAmount(target, requested, limit, prepared.candidates(), top.getId(),
             bucket.getId(), date)
         : new AlgoClassRebalancingAllocator.Selection(Map.of(), requested, blocked);
     adjustments.add(new RebalancingPlan.ClassAdjustment(bucket.getId(), drift, band, limit, requested,
         requested - allocation.residual(), allocation.residual(), allocation.reason()));
     replaceClassLine(lines, drift, requested - allocation.residual(),
-        allocation.reason() == null && funds ? REASON_FUNDING_SOURCE : allocation.reason(), shortClass);
-    for (var candidate : candidates) {
+        allocation.reason() == null && funds ? REASON_FUNDING_SOURCE : allocation.reason(), shortClass,
+        rangeSide(drift, input.range(config), owned));
+    String holdReason = owned && !triggered ? REASON_TACTICAL_CEILING
+        : !triggered && !funds ? REASON_WITHIN_TOLERANCE : blocked != null ? blocked : "REBALANCE_NOT_SELECTED";
+    for (var candidate : prepared.candidates()) {
       AlgoSecurity member = prepared.byId().get(candidate.idSecurity());
-      lines.add(selectedLine(bucket, member, targetPercentage * candidate.weight() / 100, target, equity, candidate,
-          signed.getOrDefault(candidate.idSecurity(), 0.0) < 0, unitValues.of(member.getSecurity(), date),
-          allocation.changes().get(candidate.idSecurity()), tactical,
-          !triggered && !funds ? REASON_WITHIN_TOLERANCE : blocked != null ? blocked : "REBALANCE_NOT_SELECTED"));
+      lines.add(selectedLine(bucket, member, input.targetPercentage(), target, equity, candidate,
+          prepared.ranges().get(candidate.idSecurity()), owned, signed.getOrDefault(candidate.idSecurity(), 0.0) < 0,
+          unitValues.of(member.getSecurity(), date), allocation.changes().get(candidate.idSecurity()), holdReason));
     }
+  }
+
+  /**
+   * Which side of its range a measure lies on, for the breach alarm. An owned node breaches only a limit the user set
+   * explicitly; its derived range is the room of its entry strategy.
+   *
+   * @param measure deviation from the target, on the same base as the range widths
+   * @param range   the resolved range
+   * @param owned   the node is owned by an entry strategy
+   * @return 1 above, -1 below, 0 inside
+   */
+  private static byte rangeSide(double measure, AlgoAllocationRange.Range range, boolean owned) {
+    if ((!owned || range.upperExplicit()) && measure > range.above() + 1e-8) {
+      return 1;
+    }
+    return (byte) ((!owned || range.lowerExplicit()) && measure < -range.below() - 1e-8 ? -1 : 0);
   }
 
   /** Security band of a class in percentage points of its target: the class override, else the strategy default. */
@@ -725,32 +845,62 @@ public class AlgoRebalancingService {
   }
 
   private record ClassMembers(Map<Integer, AlgoSecurity> byId,
-      List<AlgoClassRebalancingAllocator.Candidate> candidates) {
+      List<AlgoClassRebalancingAllocator.Candidate> candidates, Map<Integer, AlgoAllocationRange.Range> ranges) {
   }
 
-  /** Multiple account assignments of an instrument share one exposure, target weight and selection slot. */
-  private ClassMembers classMembers(List<AlgoSecurity> members, Map<Integer, Double> exposure, UnitValues unitValues,
-      LocalDate date, AlgoHistoricalValuationService.ClosingPrices market, boolean needVolume) {
+  /**
+   * Multiple account assignments of an instrument share one exposure, target weight, range and selection slot. Their
+   * weights are summed; a limit set explicitly on one of the rows makes that side the sum of the resolved limits of all
+   * rows, clamped to 0..100, while a side no row sets is derived from the summed weight.
+   */
+  private ClassMembers classMembers(List<AlgoSecurity> members, boolean owned, double band,
+      Map<Integer, Double> exposure, UnitValues unitValues, LocalDate date,
+      AlgoHistoricalValuationService.ClosingPrices market, boolean needVolume) {
     Map<Integer, AlgoSecurity> distinct = new LinkedHashMap<>();
-    Map<Integer, Double> weights = new LinkedHashMap<>();
+    Map<Integer, List<AlgoSecurity>> rows = new LinkedHashMap<>();
     for (AlgoSecurity member : members) {
       if (member.getSecurity() != null) {
         int id = member.getSecurity().getIdSecuritycurrency();
         distinct.putIfAbsent(id, member);
-        weights.merge(id, requiredWeight(member.getPercentage(), member.getSecurity().getName()), Double::sum);
+        rows.computeIfAbsent(id, _ -> new ArrayList<>()).add(member);
       }
     }
     List<AlgoClassRebalancingAllocator.Candidate> candidates = new ArrayList<>();
+    Map<Integer, AlgoAllocationRange.Range> ranges = new HashMap<>();
     distinct.forEach((id, member) -> {
       Security security = member.getSecurity();
+      AlgoAllocationRange.Range range = mergedLeafRange(rows.get(id), owned, band);
+      ranges.put(id, range);
       Double unit = unitValues.of(security, date);
       boolean eligible = unit != null && Double.isFinite(unit) && unit > 0
           && (security.getActiveFromDate() == null || !date.isBefore(security.getActiveFromDate()))
           && (security.getActiveToDate() == null || !date.isAfter(security.getActiveToDate()));
-      candidates.add(new AlgoClassRebalancingAllocator.Candidate(id, weights.get(id), exposure.getOrDefault(id, 0.0),
-          needVolume && eligible ? market.volume(id, date) : null, eligible));
+      candidates.add(new AlgoClassRebalancingAllocator.Candidate(id, range.target(), exposure.getOrDefault(id, 0.0),
+          needVolume && eligible ? market.volume(id, date) : null, eligible, range.lower(), range.upper()));
     });
-    return new ClassMembers(distinct, candidates);
+    return new ClassMembers(distinct, candidates, ranges);
+  }
+
+  private static AlgoAllocationRange.Range mergedLeafRange(List<AlgoSecurity> rows, boolean owned, double band) {
+    double weight = 0;
+    for (AlgoSecurity row : rows) {
+      weight += requiredWeight(row.getPercentage(), row.getSecurity().getName());
+    }
+    Double lower = null;
+    Double upper = null;
+    if (rows.stream().anyMatch(r -> r.getLowerPercentage() != null || r.getUpperPercentage() != null)) {
+      double lowerSum = 0;
+      double upperSum = 0;
+      for (AlgoSecurity row : rows) {
+        var range = AlgoAllocationRange.leafRange(row, requiredWeight(row.getPercentage(), row.getSecurity().getName()),
+            1, owned, band);
+        lowerSum += range.lower();
+        upperSum += range.upper();
+      }
+      lower = rows.stream().anyMatch(r -> r.getLowerPercentage() != null) ? AlgoAllocationRange.clamp(lowerSum) : null;
+      upper = rows.stream().anyMatch(r -> r.getUpperPercentage() != null) ? AlgoAllocationRange.clamp(upperSum) : null;
+    }
+    return AlgoAllocationRange.leafRange(weight, lower, upper, owned, band);
   }
 
   private static double classExposure(List<AlgoSecurity> members, Map<Integer, Double> exposure) {
@@ -761,7 +911,7 @@ public class AlgoRebalancingService {
 
   /** Class recommendations show what the selected instruments can accomplish, with any residual reported separately. */
   private void replaceClassLine(List<RebalancingPlan.Line> lines, double drift, double change, String limitReason,
-      boolean shortClass) {
+      boolean shortClass, byte rangeSide) {
     int index = lines.size() - 1;
     var line = lines.get(index);
     boolean selected = Math.abs(change) > 1e-8;
@@ -774,101 +924,169 @@ public class AlgoRebalancingService {
         new RebalancingPlan.Line(line.levelType(), line.idNode(), line.idParentNode(), null, line.label(),
             line.tactical(), line.targetPercentage(), line.actualPercentage(), line.deviation(), line.targetAmount(),
             line.actualAmount(), action, selected ? Math.abs(change) : null, null,
-            limitReason == null ? line.rationale() : limitReason, drift, change));
+            limitReason == null ? line.rationale() : limitReason, drift, change, line.lowerPercentage(),
+            line.upperPercentage(), rangeSide));
   }
 
-  private RebalancingPlan.Line selectedLine(AlgoAssetclass bucket, AlgoSecurity member, double targetPercentage,
-      double classTarget, double equity, AlgoClassRebalancingAllocator.Candidate candidate, boolean shortPosition,
-      Double unitValue, Double change, boolean tactical, String holdReason) {
+  /**
+   * One instrument of a class at a checkpoint. Its range is the capacity the allocator worked with, shown as a share of
+   * net equity: never below 0, never above the whole class, and nothing for an instrument weighted 0.
+   */
+  private RebalancingPlan.Line selectedLine(AlgoAssetclass bucket, AlgoSecurity member, double classPercentage,
+      double classTarget, double equity, AlgoClassRebalancingAllocator.Candidate candidate,
+      AlgoAllocationRange.Range range, boolean owned, boolean shortPosition, Double unitValue, Double change,
+      String holdReason) {
     Security security = member.getSecurity();
+    double targetPercentage = classPercentage * candidate.weight() / 100;
     double actualPercentage = equity == 0 ? 0 : candidate.exposure() / equity * 100;
     double parentDeviation = classTarget > 0 ? candidate.exposure() / classTarget * 100 - candidate.weight() : 0;
     boolean selected = change != null;
     boolean sell = selected && ((change < 0) != shortPosition);
     String reason = selected ? change < 0 ? "REBALANCE_CLASS_REDUCTION" : "REBALANCE_CLASS_INCREASE"
         : !candidate.eligible() ? "REBALANCE_INELIGIBLE" : holdReason;
+    double lowerShare = Math.max(0, candidate.lowerShare());
+    double upperShare = candidate.weight() == 0 ? 0 : Math.min(100, candidate.upperShare());
+    byte side = classTarget > 0 ? rangeSide(parentDeviation, new AlgoAllocationRange.Range(candidate.weight(),
+        candidate.weight() - lowerShare, upperShare - candidate.weight(), range.lowerExplicit(),
+        range.upperExplicit()), owned) : 0;
     return new RebalancingPlan.Line(StrategyHelper.SECURITY_LEVEL_LETTER, member.getId(), bucket.getId(),
-        security.getId(), security.getName(), tactical, targetPercentage, actualPercentage,
+        security.getId(), security.getName(), owned, targetPercentage, actualPercentage,
         actualPercentage - targetPercentage, classTarget * candidate.weight() / 100, candidate.exposure(),
         selected ? sell ? AlgoRecommendationAction.REBALANCE_SELL : AlgoRecommendationAction.REBALANCE_BUY
             : REASON_EXPOSURE_BREACH.equals(reason) || REASON_NON_POSITIVE_EQUITY.equals(reason)
                 ? AlgoRecommendationAction.REBALANCE_BLOCKED
                 : AlgoRecommendationAction.REBALANCE_HOLD,
         selected ? Math.abs(change) : null, selected ? Math.abs(change) / unitValue : null, reason, parentDeviation,
-        change);
+        change, classPercentage * lowerShare / 100, classPercentage * upperShare / 100, side);
   }
 
-  private List<RebalancingPlan.Line> securityLines(AlgoTop algoTop, AlgoAssetclass bucket, List<AlgoSecurity> members,
-      double bucketTargetPercentage, double equity, double tolerance, boolean breach, boolean tactical,
-      Map<Integer, Double> exposure, Map<Integer, Double> signed, UnitValues unitValue, LocalDate valuationDate,
-      Locale locale) {
-    requireWeightsComplete(members.stream().map(AlgoSecurity::getPercentage).toList(), label(bucket, locale));
+  /**
+   * Instrument lines of the initial plan. A strategic instrument is sized to its target, exactly or within its range;
+   * one not held yet is always due, because with a small weight its whole target may lie inside the band. An owned
+   * instrument is only brought into the limits set explicitly on it or on its class, a class limit applying to each
+   * instrument in proportion to its weight.
+   */
+  private List<RebalancingPlan.Line> securityLines(BucketInput input, RebalancingTop config, double topPercentage,
+      double equity, boolean banded, boolean breach, Map<Integer, Double> exposure, Map<Integer, Double> signed,
+      UnitValues unitValue, LocalDate valuationDate, Locale locale) {
+    AlgoAssetclass bucket = input.bucket();
+    double bucketTargetPercentage = input.targetPercentage();
+    double band = securityBand(bucket, config);
+    requireWeightsComplete(input.members().stream().map(AlgoSecurity::getPercentage).toList(), label(bucket, locale));
     List<RebalancingPlan.Line> lines = new ArrayList<>();
-    for (AlgoSecurity member : members) {
+    for (AlgoSecurity member : input.members()) {
       Security security = member.getSecurity();
       if (security == null) {
         continue;
       }
-      double targetPercentage = bucketTargetPercentage * requiredWeight(member.getPercentage(), security.getName())
-          / 100.0;
+      double weight = requiredWeight(member.getPercentage(), security.getName());
+      double targetPercentage = bucketTargetPercentage * weight / 100.0;
       double actual = actualOf(member, exposure);
-      // An instrument not held yet is always due: with a small weight its whole target may lie inside the band.
-      lines.add(line(StrategyHelper.SECURITY_LEVEL_LETTER, member.getIdAlgoAssetclassSecurity(),
-          bucket.getIdAlgoAssetclassSecurity(), security.getIdSecuritycurrency(), security.getName(), tactical,
-          targetPercentage, actual, equity, actual > 0 ? tolerance : 0, breach, actualOf(member, signed) < 0,
-          unitValue.of(security, valuationDate)));
+      var leaf = AlgoAllocationRange.leafRange(member, weight, 1, input.tactical(), band);
+      AlgoAllocationRange.Range sizing = input.tactical()
+          ? ownedLeafLimits(leaf, input.range(config).onBase(topPercentage), weight, bucketTargetPercentage)
+          : banded && actual > 0 ? leaf.onBase(bucketTargetPercentage)
+              : new AlgoAllocationRange.Range(targetPercentage, 0, 0, false, false);
+      var line = line(StrategyHelper.SECURITY_LEVEL_LETTER, member.getIdAlgoAssetclassSecurity(),
+          bucket.getIdAlgoAssetclassSecurity(), security.getIdSecuritycurrency(), security.getName(), input.tactical(),
+          targetPercentage, actual, equity, sizing, breach, actualOf(member, signed) < 0,
+          unitValue.of(security, valuationDate));
+      lines.add(input.tactical() ? line
+          : line.withRange(bucketTargetPercentage * Math.max(0, leaf.lower()) / 100,
+              weight == 0 ? 0 : bucketTargetPercentage * Math.min(100, leaf.upper()) / 100, (byte) 0));
     }
     return lines;
   }
 
-  private RebalancingPlan.Line topLine(AlgoTop algoTop, double topPercentage, double equity, double gross,
-      boolean breach) {
+  /**
+   * The limits of an owned instrument in percent of net equity: its own explicit limit, or the explicit limit of its
+   * class in proportion to its weight, the tighter one where both are set. A side neither sets stays derived.
+   */
+  private static AlgoAllocationRange.Range ownedLeafLimits(AlgoAllocationRange.Range leaf,
+      AlgoAllocationRange.Range classRange, double weight, double bucketTargetPercentage) {
+    double target = bucketTargetPercentage * weight / 100;
+    Double lower = null;
+    Double upper = null;
+    if (leaf.lowerExplicit() || classRange.lowerExplicit()) {
+      lower = Math.max(leaf.lowerExplicit() ? bucketTargetPercentage * leaf.lower() / 100 : 0,
+          classRange.lowerExplicit() ? classRange.lower() * weight / 100 : 0);
+    }
+    if (leaf.upperExplicit() || classRange.upperExplicit()) {
+      upper = Math.min(leaf.upperExplicit() ? bucketTargetPercentage * leaf.upper() / 100 : target,
+          classRange.upperExplicit() ? classRange.upper() * weight / 100 : target);
+    }
+    return new AlgoAllocationRange.Range(target, lower == null ? target : target - lower,
+        upper == null ? 0 : upper - target, lower != null, upper != null);
+  }
+
+  private RebalancingPlan.Line topLine(AlgoTop algoTop, double topPercentage, AlgoAllocationRange.Range range,
+      double equity, double gross, boolean breach, boolean belowLower) {
     double actualPercentage = equity == 0 ? 0 : gross / equity * 100.0;
     return new RebalancingPlan.Line(StrategyHelper.TOP_LEVEL_LETTER, algoTop.getIdAlgoAssetclassSecurity(), null, null,
         algoTop.getName(), false, topPercentage, actualPercentage, actualPercentage - topPercentage,
         equity * topPercentage / 100.0, gross,
         breach ? AlgoRecommendationAction.REBALANCE_SELL : AlgoRecommendationAction.REBALANCE_HOLD, null, null,
-        breach ? REASON_EXPOSURE_BREACH : REASON_WITHIN_TOLERANCE);
+        breach ? REASON_EXPOSURE_BREACH : belowLower ? REASON_BELOW_LOWER_LIMIT : REASON_WITHIN_TOLERANCE)
+        .withRange(range.lower(), range.upper(), (byte) (breach ? 1 : belowLower ? -1 : 0));
   }
 
   /**
    * Turns one target and one actual exposure into a line. This is the single place where the direction of the trade,
    * the blocking rules and the units are decided, so that a bucket line and an instrument line cannot disagree.
+   *
+   * @param owned the node is owned by an entry strategy: it is traded only out of an explicit limit, and then to that
+   *              limit rather than to its target
+   * @param range the range in percent of net equity; a strategic line inside it holds
    */
   private RebalancingPlan.Line line(String levelType, Integer idNode, Integer idParent, Integer idSecuritycurrency,
-      String label, boolean tactical, double targetPercentage, double actual, double equity, double tolerance,
-      boolean breach, boolean shortPosition, Double unitValue) {
+      String label, boolean owned, double targetPercentage, double actual, double equity,
+      AlgoAllocationRange.Range range, boolean breach, boolean shortPosition, Double unitValue) {
     double targetAmount = equity * targetPercentage / 100.0;
     double actualPercentage = equity == 0 ? 0 : actual / equity * 100.0;
     double deviation = actualPercentage - targetPercentage;
+    double lower = targetPercentage - range.below();
+    double upper = targetPercentage + range.above();
     double difference = actual - targetAmount;
-    if (Math.abs(deviation) <= tolerance) {
-      return new RebalancingPlan.Line(levelType, idNode, idParent, idSecuritycurrency, label, tactical,
-          targetPercentage, actualPercentage, deviation, targetAmount, actual, AlgoRecommendationAction.REBALANCE_HOLD,
-          null, null, REASON_WITHIN_TOLERANCE);
+    String holdReason = REASON_WITHIN_TOLERANCE;
+    if (owned) {
+      boolean underLower = range.lowerExplicit() && deviation < -range.below();
+      boolean overUpper = range.upperExplicit() && deviation > range.above();
+      holdReason = underLower || overUpper ? null : REASON_TACTICAL_CEILING;
+      difference = actual - equity * (underLower ? lower : upper) / 100.0;
+    } else if (deviation >= -range.below() && deviation <= range.above()) {
+      holdReason = REASON_WITHIN_TOLERANCE;
+    } else {
+      holdReason = null;
     }
     boolean reducing = difference > 0;
-    if (!reducing && tactical) {
-      return new RebalancingPlan.Line(levelType, idNode, idParent, idSecuritycurrency, label, tactical,
-          targetPercentage, actualPercentage, deviation, targetAmount, actual, AlgoRecommendationAction.REBALANCE_HOLD,
-          null, null, REASON_TACTICAL_CEILING);
+    if (holdReason != null) {
+      return hold(levelType, idNode, idParent, idSecuritycurrency, label, owned, targetPercentage, actualPercentage,
+          deviation, targetAmount, actual, AlgoRecommendationAction.REBALANCE_HOLD, holdReason, lower, upper);
     }
     if (!reducing && breach) {
-      return new RebalancingPlan.Line(levelType, idNode, idParent, idSecuritycurrency, label, tactical,
-          targetPercentage, actualPercentage, deviation, targetAmount, actual,
-          AlgoRecommendationAction.REBALANCE_BLOCKED, null, null,
-          equity <= 0 ? REASON_NON_POSITIVE_EQUITY : REASON_EXPOSURE_BREACH);
+      return hold(levelType, idNode, idParent, idSecuritycurrency, label, owned, targetPercentage, actualPercentage,
+          deviation, targetAmount, actual, AlgoRecommendationAction.REBALANCE_BLOCKED,
+          equity <= 0 ? REASON_NON_POSITIVE_EQUITY : REASON_EXPOSURE_BREACH, lower, upper);
     }
     double amount = Math.abs(difference);
     Double units = unitValue == null || unitValue <= 0 ? null : amount / unitValue;
     // The action is the trade, not the exposure. Reducing a long position sells; reducing a short one buys it back,
     // and a report that told the user to sell more of what is already too short would be exactly wrong.
     boolean sell = reducing != shortPosition;
-    return new RebalancingPlan.Line(levelType, idNode, idParent, idSecuritycurrency, label, tactical, targetPercentage,
+    return new RebalancingPlan.Line(levelType, idNode, idParent, idSecuritycurrency, label, owned, targetPercentage,
         actualPercentage, deviation, targetAmount, actual,
         sell ? AlgoRecommendationAction.REBALANCE_SELL : AlgoRecommendationAction.REBALANCE_BUY, amount, units,
         units == null && idSecuritycurrency != null ? REASON_NO_PRICE
-            : reducing ? REASON_ABOVE_TARGET : REASON_BELOW_TARGET);
+            : reducing ? REASON_ABOVE_TARGET : REASON_BELOW_TARGET).withRange(lower, upper, (byte) 0);
+  }
+
+  private static RebalancingPlan.Line hold(String levelType, Integer idNode, Integer idParent,
+      Integer idSecuritycurrency, String label, boolean owned, double targetPercentage, double actualPercentage,
+      double deviation, double targetAmount, double actual, AlgoRecommendationAction action, String reason,
+      double lower, double upper) {
+    return new RebalancingPlan.Line(levelType, idNode, idParent, idSecuritycurrency, label, owned, targetPercentage,
+        actualPercentage, deviation, targetAmount, actual, action, null, null, reason).withRange(lower, upper,
+            (byte) 0);
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -972,11 +1190,11 @@ public class AlgoRebalancingService {
   }
 
   /**
-   * A bucket is tactical when something other than the rebalancing itself decides when its positions are opened. Its
+   * A bucket is owned when something other than the rebalancing itself decides when its positions are opened. Its
    * allocated amount is then a ceiling: filling it here would open a position the entry strategy has not asked for, and
-   * the two would then fight over the same budget.
+   * the two would then fight over the same budget. Only limits set explicitly on it are enforced by the rebalancing.
    */
-  private boolean isTactical(AlgoAssetclass bucket, List<AlgoSecurity> members, Integer idOwnerTenant) {
+  boolean isOwned(AlgoAssetclass bucket, List<AlgoSecurity> members, Integer idOwnerTenant) {
     if (carriesEntryStrategy(bucket.getIdAlgoAssetclassSecurity(), idOwnerTenant)) {
       return true;
     }
@@ -985,9 +1203,7 @@ public class AlgoRebalancingService {
 
   private boolean carriesEntryStrategy(Integer idNode, Integer idOwnerTenant) {
     return algoStrategyJpaRepository.findByIdAlgoAssetclassSecurityAndIdTenant(idNode, idOwnerTenant).stream()
-        .anyMatch(s -> s.getAlgoStrategyImplementations() != AlgoStrategyImplementationType.AS_HOLDING_TOP_REBALANCING
-            && s.getAlgoStrategyImplementations() != AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL
-            && !AlgoAlertEvaluationCoordinator.isAlertType(s.getAlgoStrategyImplementations()));
+        .anyMatch(s -> AlgoAllocationRange.isEntryStrategy(s.getAlgoStrategyImplementations()));
   }
 
   private String label(AlgoAssetclass bucket, Locale locale) {
@@ -1186,23 +1402,21 @@ public class AlgoRebalancingService {
   }
 
   /**
-   * A line of a plan outside its tolerance band.
+   * A line of a plan outside its allocation range.
    *
-   * @param line    the plan line
-   * @param measure the signed figure compared with the band: for the AlgoTop the gross exposure minus the ceiling in
-   *                percentage points of net equity, for a class its drift in percent of the investment budget, for an
-   *                instrument its deviation in percentage points of the class target
-   * @param band    the tolerance the measure exceeds, 0 for the exposure ceiling
+   * @param line  the plan line
+   * @param lower lower limit of the range as a share of net equity
+   * @param upper upper limit of the range as a share of net equity
    */
-  record AllocationBreach(RebalancingPlan.Line line, double measure, double band) {
+  record AllocationBreach(RebalancingPlan.Line line, Double lower, Double upper) {
 
     String key() {
       return lineKey(line.levelType(), line.idNode());
     }
 
-    /** The AlgoTop can only breach upwards; a class or an instrument is above or below its band. */
+    /** 1 above the range, -1 below it. */
     byte direction() {
-      return (byte) (StrategyHelper.TOP_LEVEL_LETTER.equals(line.levelType()) || measure > 0 ? 1 : -1);
+      return line.rangeBreach();
     }
   }
 
@@ -1212,42 +1426,22 @@ public class AlgoRebalancingService {
   }
 
   /**
-   * The lines of a plan that are outside their tolerance band, independent of whether a checkpoint is due. The AlgoTop
-   * breaches when its gross exposure exceeds the ceiling or net equity is not positive; a class when its drift exceeds
-   * the class tolerance, the same test that makes it traded at a checkpoint; an instrument when its deviation within
-   * the class exceeds the security band. A tactical node has a ceiling rather than a target and never breaches.
+   * The lines of a plan that are outside their allocation range, independent of whether a checkpoint is due. The AlgoTop
+   * breaches above its upper limit, when net equity is not positive, and below an explicit lower limit; a class when it
+   * lies outside its range, the same test that makes it traded at a checkpoint; an instrument when it lies outside the
+   * range of its capacity within the class. An owned node breaches only a limit set explicitly on it.
    *
    * @param plan the evaluated plan
    * @return the breached lines in plan order
    */
   static List<AllocationBreach> allocationBreaches(RebalancingPlan plan) {
-    Map<Integer, RebalancingPlan.ClassAdjustment> adjustments = new HashMap<>();
-    plan.classAdjustments().forEach(a -> adjustments.put(a.idNode(), a));
     List<AllocationBreach> breaches = new ArrayList<>();
     for (RebalancingPlan.Line line : plan.lines()) {
-      if (line.tactical()) {
-        continue;
-      }
-      if (StrategyHelper.TOP_LEVEL_LETTER.equals(line.levelType())) {
-        if (plan.exposureBreach()) {
-          breaches.add(new AllocationBreach(line, line.deviation() == null ? 0 : line.deviation(), 0));
-        }
-      } else if (StrategyHelper.ASSET_CLASS_LEVEL_LETTER.equals(line.levelType())) {
-        addBeyondBand(breaches, line, plan.tolerancePercentage());
-      } else {
-        RebalancingPlan.ClassAdjustment parent = adjustments.get(line.idParentNode());
-        if (parent != null) {
-          addBeyondBand(breaches, line, parent.securityDeviationPercentage());
-        }
+      if (line.rangeBreach() != 0) {
+        breaches.add(new AllocationBreach(line, line.lowerPercentage(), line.upperPercentage()));
       }
     }
     return breaches;
-  }
-
-  private static void addBeyondBand(List<AllocationBreach> breaches, RebalancingPlan.Line line, double band) {
-    if (line.parentDeviation() != null && Math.abs(line.parentDeviation()) > band + 1e-8) {
-      breaches.add(new AllocationBreach(line, line.parentDeviation(), band));
-    }
   }
 
   /**
@@ -1273,7 +1467,7 @@ public class AlgoRebalancingService {
           line.idSecuritycurrency() == null ? 0 : line.idSecuritycurrency(), line.label(),
           AlgoSignalKind.ALLOCATION_BREACH, breach.direction(), breach.key(),
           AlgoAlarmDetails.of("level", line.levelType(), "target", round2(line.targetPercentage()), "actual",
-              round2(line.actualPercentage()), "measure", round2(breach.measure()), "band", round2(breach.band())),
+              round2(line.actualPercentage()), "lower", round2(breach.lower()), "upper", round2(breach.upper())),
           today);
     }
   }

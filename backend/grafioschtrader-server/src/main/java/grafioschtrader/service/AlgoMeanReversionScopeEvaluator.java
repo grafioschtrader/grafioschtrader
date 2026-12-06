@@ -226,13 +226,11 @@ public class AlgoMeanReversionScopeEvaluator {
             unit *= marginValuePerPoint(idTenant, scope, date);
           }
           boolean assigned = positions.assignmentResolved(idTenant, scope.security(), date);
-          double topBudget = AlgoExposureBudget.amount(snapshot.equity(), top.getPercentage());
-          double bucketBudget = AlgoExposureBudget.amount(topBudget, bucket.getPercentage());
-          double securityBudget = AlgoExposureBudget.amount(bucketBudget, member.getPercentage());
+          var caps = AlgoAllocationRange.meanReversionCaps(snapshot.equity(), top, bucket, member);
           double reservedBucket = bucketIds.stream().mapToDouble(id -> reservedSecurity.getOrDefault(id, 0.0)).sum();
           context = new Context(idTenant, scope.strategy().getId(), scope.security().getId(), date, market, p,
-              snapshot.equity(), topBudget - snapshot.grossExposure(), bucketBudget - bucketExposure,
-              securityBudget - exposure, exposure, unit, assigned, reservedTotal, reservedBucket,
+              snapshot.equity(), caps.top() - snapshot.grossExposure(), caps.bucket() - bucketExposure,
+              caps.member() - exposure, exposure, unit, assigned, reservedTotal, reservedBucket,
               reservedSecurity.getOrDefault(scope.security().getId(), 0.0));
           decision = decisions.evaluate(config, context);
           if (decision.increasesExposure() && decision.direction() < 0 && !scope.security().isMarginInstrument()) {

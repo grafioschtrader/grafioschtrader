@@ -14,6 +14,7 @@ import { AppSettings } from '../../shared/app.settings';
 import { AlgoAssetclass } from '../model/algo.assetclass';
 import { AlgoSecurity } from '../model/algo.security';
 import { AlgoTop } from '../model/algo.top';
+import { AlgoTopAssetSecurity } from '../model/algo.top.asset.security';
 import { SimulationRunSettings } from '../model/simulation.run';
 import { AlgoSimulationRunService } from '../service/algo-simulation-run.service';
 import { AlgoTreeViewBase } from './algo.tree.view.base';
@@ -109,6 +110,7 @@ export class AlgoSimulationRunSettingsComponent extends AlgoTreeViewBase impleme
       maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       fieldValueFN: this.getUsedPercentage.bind(this)
     });
+    this.addRangeColumns((row, lower) => this.lookupUsedLimit(row, lower));
     this.addTotalDateAndIdColumns();
     this.submittedAtField = ShowRecordConfigBase.createColumnConfig(
       DataType.DateTimeString,
@@ -154,6 +156,26 @@ export class AlgoSimulationRunSettingsComponent extends AlgoTreeViewBase impleme
     return usedPercentage == null
       ? null
       : AppHelper.getValueByPathWithField(this.gps, this.translateService, { usedPercentage }, field, field.field);
+  }
+
+  /**
+   * Looks up the explicit allocation limit the replay worked with. A node without one used a derived limit, which the
+   * stored run does not record, so its cell stays empty.
+   */
+  private lookupUsedLimit(dataobject: unknown, lower: boolean): number | null {
+    const a = this.allocation();
+    if (!a || !(dataobject instanceof AlgoTopAssetSecurity) || dataobject.idAlgoAssetclassSecurity == null) {
+      return null;
+    }
+    const id = dataobject.idAlgoAssetclassSecurity;
+    if (dataobject instanceof AlgoTop) {
+      return (lower ? a.topLowerPercentage : a.topUpperPercentage) ?? null;
+    } else if (dataobject instanceof AlgoAssetclass) {
+      return (lower ? a.classLower : a.classUpper)?.[id] ?? null;
+    } else if (dataobject instanceof AlgoSecurity) {
+      return (lower ? a.memberLower : a.memberUpper)?.[id] ?? null;
+    }
+    return null;
   }
 
   /**

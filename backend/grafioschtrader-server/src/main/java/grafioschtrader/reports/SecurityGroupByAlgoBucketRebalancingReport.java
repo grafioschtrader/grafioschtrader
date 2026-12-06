@@ -108,7 +108,10 @@ public class SecurityGroupByAlgoBucketRebalancingReport extends SecurityGroupByB
       group.securityPositionSummaryList
           .forEach(position -> present.add(position.getSecurity().getIdSecuritycurrency()));
     }
-    for (String bucket : lineOfBucket.keySet()) {
+    List<String> planned = new ArrayList<>(lineOfBucket.keySet());
+    // Cash has a target and a range of its own, the complement of the AlgoTop, also when no cash account is valued.
+    planned.add(cashLabel);
+    for (String bucket : planned) {
       if (!groups.containsKey(bucket)) {
         var group = new SecurityPositionDynamicGroupSummary<>(bucket);
         groups.put(bucket, group);
@@ -165,6 +168,12 @@ public class SecurityGroupByAlgoBucketRebalancingReport extends SecurityGroupByB
     grand.topDeviationPercentage = grand.topActualPercentage == null ? null
         : grand.topActualPercentage - plan.topPercentage();
     grand.exposureBreach = plan.exposureBreach();
+    grand.topBelowLowerLimit = plan.topBelowLowerLimit();
+    plan.lines().stream().filter(line -> StrategyHelper.TOP_LEVEL_LETTER.equals(line.levelType())).findFirst()
+        .ifPresent(top -> {
+          grand.topLowerPercentage = top.lowerPercentage();
+          grand.topUpperPercentage = top.upperPercentage();
+        });
     grand.valuationDate = plan.valuationDate();
     grand.periodicDue = plan.periodicDue();
     grand.lastCheckpointDate = plan.lastCheckpointDate();
@@ -177,6 +186,9 @@ public class SecurityGroupByAlgoBucketRebalancingReport extends SecurityGroupByB
       if (line != null) {
         position.targetPercentage = line.targetPercentage();
         position.parentDeviation = line.parentDeviation();
+        position.lowerPercentage = line.lowerPercentage();
+        position.upperPercentage = line.upperPercentage();
+        position.outsideRange = line.rangeBreach() != 0;
         plan.classAdjustments().stream().filter(a -> a.idNode().equals(line.idParentNode())).findFirst()
             .ifPresent(a -> position.securityDeviationPercentage = a.securityDeviationPercentage());
         position.actualPercentage = line.actualPercentage();
@@ -192,6 +204,9 @@ public class SecurityGroupByAlgoBucketRebalancingReport extends SecurityGroupByB
       group.groupTargetPercentage = bucket.targetPercentage();
       group.groupActualPercentage = bucket.actualPercentage();
       group.groupDeviationPercentage = bucket.deviation();
+      group.groupLowerPercentage = bucket.lowerPercentage();
+      group.groupUpperPercentage = bucket.upperPercentage();
+      group.groupOutsideRange = bucket.rangeBreach() != 0;
       group.groupRecommendedAction = bucket.action();
       group.groupRecommendedAmount = bucket.recommendedAmount();
       group.groupRecommendationReason = bucket.rationale();
@@ -208,11 +223,12 @@ public class SecurityGroupByAlgoBucketRebalancingReport extends SecurityGroupByB
           group.groupRecommendedAction = grafioschtrader.types.AlgoRecommendationAction.REBALANCE_HOLD;
       });
     } else if (cashLabel.equals(group.groupField)) {
-      // The AlgoTop ceiling bounds the exposure and leaves the rest as cash, so its complement is a lower bound for
-      // cash: a negative deviation means less cash than the ceiling leaves over.
+      // Cash is the complement of the invested share: its target and range mirror those of the AlgoTop.
+      group.groupTargetPercentage = plan.cashTargetPercentage();
+      group.groupLowerPercentage = plan.cashLowerPercentage();
+      group.groupUpperPercentage = plan.cashUpperPercentage();
       group.groupActualPercentage = share(plan.actualCash());
-      if (group.groupActualPercentage != null) {
-        group.groupTargetPercentage = 100.0 - plan.topPercentage();
+      if (group.groupActualPercentage != null && group.groupTargetPercentage != null) {
         group.groupDeviationPercentage = group.groupActualPercentage - group.groupTargetPercentage;
       }
     } else if (unallocatedLabel.equals(group.groupField)) {

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import grafiosch.types.OperationType;
+import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitysplit;
@@ -20,6 +21,7 @@ import grafioschtrader.entities.Transaction;
 import grafioschtrader.instrument.SecurityGeneralUnitsCheck;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.types.CreateType;
+import grafioschtrader.types.SpecialInvestmentInstruments;
 import grafioschtrader.types.TransactionType;
 
 @DisplayName("Replay terminal positions across settlement accounts")
@@ -144,6 +146,10 @@ class AlgoReplayTerminalHoldingsTest {
     Security security = new Security();
     security.setIdSecuritycurrency(id);
     security.setCurrency("USD");
+    // The units check orders the ledger by Transaction.calcRank, which asks the asset class for a margin instrument.
+    Assetclass assetclass = new Assetclass();
+    assetclass.setSpecialInvestmentInstrument(SpecialInvestmentInstruments.DIRECT_INVESTMENT);
+    security.setAssetClass(assetclass);
     return security;
   }
 

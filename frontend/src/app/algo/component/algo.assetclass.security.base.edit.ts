@@ -44,6 +44,13 @@ export abstract class AlgoAssetclassSecurityBaseEdit<T extends object> extends S
       DynamicFieldHelper.createFieldMinMaxNumber(DataType.Numeric, 'percentage', 'ALGO_PERCENTAGE', true, 0.1, 100, {
         fieldSuffix: '%'
       }),
+      // Optional allocation limits; an empty one is derived from the rebalancing configuration by the server.
+      DynamicFieldHelper.createFieldMinMaxNumberHeqF(DataType.Numeric, 'lowerPercentage', false, 0, 100, {
+        fieldSuffix: '%'
+      }),
+      DynamicFieldHelper.createFieldMinMaxNumberHeqF(DataType.Numeric, 'upperPercentage', false, 0, 100, {
+        fieldSuffix: '%'
+      }),
       DynamicFieldHelper.createSubmitButton()
     ];
   }

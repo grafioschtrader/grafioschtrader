@@ -100,7 +100,7 @@ public class AlgoAlarmTextRenderer {
     case EXPRESSION -> new Object[] { text(node, "expression"), number(node, "price") };
     case ALLOCATION_BREACH -> new Object[] {
         translate("algo.alarm.level." + text(node, "level").toLowerCase(Locale.ROOT), locale), number(node, "target"),
-        number(node, "actual"), number(node, "measure"), number(node, "band") };
+        number(node, "actual"), number(node, "lower"), number(node, "upper") };
     };
   }
 

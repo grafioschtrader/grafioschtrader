@@ -106,6 +106,64 @@ export abstract class AlgoTreeViewBase extends TreeTableConfigBase {
   }
 
   /**
+   * Adds the two columns of the allocation range after the percentage. Each shows the effective limit; a limit derived
+   * from the rebalancing configuration is styled muted through {@link rangeCellClass}, an explicit one normally.
+   *
+   * @param valueFn - Produces the shown value of a node and side; the default reads the range the server resolved
+   * @returns The lower and the upper column, so that a subclass can make them editable
+   */
+  protected addRangeColumns(
+    valueFn: (row: unknown, lower: boolean) => number | null | undefined = (row, lower) =>
+      row instanceof AlgoTopAssetSecurity ? (lower ? row.resolvedRange?.lower : row.resolvedRange?.upper) : null
+  ): ColumnConfig[] {
+    return [true, false].map((lower) =>
+      this.addColumnFeqH(DataType.Numeric, lower ? 'lowerPercentage' : 'upperPercentage', true, false, {
+        maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+        width: 80,
+        fieldValueFN: (row: unknown) => this.formatRangeValue(valueFn(row, lower))
+      })
+    );
+  }
+
+  /** Formats a limit through the numeric column formatting; an absent limit stays blank. */
+  private formatRangeValue(value: number | null | undefined): string | null {
+    return value == null
+      ? null
+      : AppHelper.getValueByPathWithField(this.gps, this.translateService, { value }, this.rangeValueField, 'value');
+  }
+
+  private readonly rangeValueField = ShowRecordConfigBase.createColumnConfig(
+    DataType.Numeric,
+    'value',
+    'VALUE',
+    true,
+    false,
+    {
+      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+    }
+  );
+
+  /**
+   * Mutes a derived limit, so that an explicit limit the user set stands out.
+   *
+   * @param rowData - The row data object of the tree
+   * @param field - The column configuration
+   * @returns The CSS class of a derived limit, or null
+   */
+  protected rangeCellClass(rowData: unknown, field: ColumnConfig): string | null {
+    if (!(rowData instanceof AlgoTopAssetSecurity) || !rowData.resolvedRange) {
+      return null;
+    }
+    if (field.field === 'lowerPercentage') {
+      return rowData.resolvedRange.lowerExplicit ? null : 'algo-value-derived';
+    }
+    if (field.field === 'upperPercentage') {
+      return rowData.resolvedRange.upperExplicit ? null : 'algo-value-derived';
+    }
+    return null;
+  }
+
+  /**
    * Adds the columns that follow the percentage: the child total, the activity dates of an instrument, its
    * distribution, optionally its current holdings, and the ID. The distribution column shows the watchlist's
    * distribution icon for an instrument that pays out, and the coupon rate for a bond, since a simulation pays a bond's

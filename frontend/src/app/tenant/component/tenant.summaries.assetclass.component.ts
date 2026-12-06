@@ -196,19 +196,17 @@ export class TenantSummariesAssetclassComponent extends SecurityaccountBaseTable
   }
 
   /**
-   * Marks a deviation that left the configured tolerance, which is the whole point of the comparison and would
-   * otherwise be one number among many.
+   * Marks an instrument outside its own allocation range, which is the whole point of the comparison and would
+   * otherwise be one number among many. The server decides it, because an instrument owned by an entry strategy is
+   * only outside a limit set explicitly on it.
    */
   public override getCellStyle(
     positionSummary: SecurityPositionSummary,
     field: ColumnConfig
   ): { [key: string]: string } {
     const style = super.getCellStyle(positionSummary, field);
-    return field.field === 'parentDeviation' &&
-      positionSummary?.parentDeviation != null &&
-      positionSummary.securityDeviationPercentage != null &&
-      Math.abs(positionSummary.parentDeviation) > positionSummary.securityDeviationPercentage
-      ? { ...style, 'font-weight': 'bold', 'background-color': 'rgba(234, 179, 8, 0.30)' }
+    return (field.field === 'parentDeviation' || field.field === 'actualPercentage') && positionSummary?.outsideRange
+      ? { ...style, 'font-weight': 'bold', 'background-color': 'var(--gt-cell-warning-bg)' }
       : style;
   }
 
@@ -328,6 +326,14 @@ export class TenantSummariesAssetclassComponent extends SecurityaccountBaseTable
       width: 70,
       columnGroupConfigs: [new ColumnGroupConfig('groupTargetPercentage')]
     });
+    this.addColumnFeqH(DataType.NumericRaw, 'lowerPercentage', true, false, {
+      width: 70,
+      columnGroupConfigs: [new ColumnGroupConfig('groupLowerPercentage')]
+    });
+    this.addColumnFeqH(DataType.NumericRaw, 'upperPercentage', true, false, {
+      width: 70,
+      columnGroupConfigs: [new ColumnGroupConfig('groupUpperPercentage')]
+    });
     this.addColumnFeqH(DataType.NumericRaw, 'actualPercentage', true, false, {
       width: 70,
       columnGroupConfigs: [new ColumnGroupConfig('groupActualPercentage')]
@@ -398,6 +404,8 @@ export class TenantSummariesAssetclassComponent extends SecurityaccountBaseTable
         'OVERALL_ALLOCATION_MISMATCH_PERCENTAGE'
       ),
       ShowRecordConfigBase.createColumnConfig(DataType.NumericRaw, 'topTargetPercentage', 'TOP_TARGET_PERCENTAGE'),
+      ShowRecordConfigBase.createColumnConfig(DataType.NumericRaw, 'topLowerPercentage', 'TOP_LOWER_PERCENTAGE'),
+      ShowRecordConfigBase.createColumnConfig(DataType.NumericRaw, 'topUpperPercentage', 'TOP_UPPER_PERCENTAGE'),
       ShowRecordConfigBase.createColumnConfig(DataType.NumericRaw, 'topActualPercentage', 'TOP_ACTUAL_PERCENTAGE'),
       ShowRecordConfigBase.createColumnConfig(
         DataType.NumericRaw,

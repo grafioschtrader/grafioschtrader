@@ -13,13 +13,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.BaseConstants;
 import grafiosch.common.ClientClock;
+import grafioschtrader.algo.strategy.model.AlgoStrategyImplementationType;
+import grafioschtrader.algo.strategy.model.alerts.AlertConfigAdapter;
+import grafioschtrader.algo.strategy.model.rebalacing.RebalancingTop;
 import grafioschtrader.dto.AlgoHierarchyDto;
 import grafioschtrader.entities.AlgoAssetclass;
 import grafioschtrader.entities.AlgoSecurity;
+import grafioschtrader.entities.AlgoStrategy;
 import grafioschtrader.entities.AlgoTop;
 import grafioschtrader.entities.AlgoTopAssetSecurity;
 import grafioschtrader.entities.HoldSecurityaccountSecurity;
 import grafioschtrader.repository.AlgoAssetclassJpaRepository;
+import grafioschtrader.repository.AlgoStrategyJpaRepository;
 import grafioschtrader.repository.AlgoTopJpaRepository;
 import grafioschtrader.repository.HoldSecurityaccountSecurityJpaRepository;
 
@@ -35,6 +40,9 @@ public class AlgoHierarchyViewService {
 
   @org.springframework.beans.factory.annotation.Autowired
   private HoldSecurityaccountSecurityJpaRepository holdSecurityaccountSecurityJpaRepository;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  private AlgoStrategyJpaRepository strategies;
 
   /** Uses tenant-scoped repositories so simulation viewers read only their home tenant's hierarchy. */
   public AlgoHierarchyViewService(AlgoTopJpaRepository tops, AlgoAssetclassJpaRepository assetclasses,
@@ -63,6 +71,7 @@ public class AlgoHierarchyViewService {
     Map<Integer, Set<String>> warningFields = new HashMap<>();
     LocalDate today = LocalDate.now();
     children.forEach(assetclass -> markExpired(assetclass, today, warningFields));
+    resolveRanges(top, children);
     boolean assigned = monitoring.isAssigned(idTenant, idAlgoTop);
     if (assigned) {
       setHoldings(idTenant, children);
@@ -104,6 +113,80 @@ public class AlgoHierarchyViewService {
         warningFields.computeIfAbsent(member.getId(), _ -> new HashSet<>()).add("security.activeToDate");
       }
     }
+  }
+
+  /**
+   * Attaches to every node the allocation range the rebalancing works with, so the tree can show a derived limit next to
+   * an explicit one. The client cannot derive it itself: it needs the class tolerance, the security band and whether an
+   * entry strategy owns the class. Without a readable rebalancing configuration a derived strategic limit stays empty.
+   */
+  private void resolveRanges(AlgoTop top, List<AlgoAssetclass> children) {
+    Set<Integer> nodeIds = new HashSet<>(Set.of(top.getId()));
+    children.forEach(bucket -> {
+      nodeIds.add(bucket.getId());
+      members(bucket).forEach(member -> nodeIds.add(member.getId()));
+    });
+    Map<Integer, List<AlgoStrategy>> byNode = strategies
+        .findByIdTenantAndIdAlgoAssetclassSecurityInOrderByIdAlgoRuleStrategy(top.getIdTenant(), nodeIds).stream()
+        .collect(Collectors.groupingBy(AlgoStrategy::getIdAlgoAssetclassSecurity));
+    RebalancingTop config = rebalancingConfig(byNode.getOrDefault(top.getId(), List.of()));
+    attach(top, AlgoAllocationRange.top(top), AlgoAllocationRange.Role.STRATEGIC);
+    for (AlgoAssetclass bucket : children) {
+      boolean owned = isEntry(byNode, bucket.getId())
+          || members(bucket).stream().anyMatch(member -> isEntry(byNode, member.getId()));
+      AlgoAllocationRange.Role role = owned ? AlgoAllocationRange.Role.OWNED : AlgoAllocationRange.Role.STRATEGIC;
+      boolean derivable = owned || config != null;
+      double threshold = config == null || config.getThresholdPercentage() == null ? 0 : config.getThresholdPercentage();
+      attach(bucket, derivable ? AlgoAllocationRange.classRange(bucket, percentage(bucket), 1, owned, threshold) : null,
+          role);
+      double band = bucket.getSecurityDeviationPercentage() != null ? bucket.getSecurityDeviationPercentage()
+          : config == null || config.getSecurityDeviationPercentage() == null ? 0 : config.getSecurityDeviationPercentage();
+      for (AlgoSecurity member : members(bucket)) {
+        if (member.getPercentage() != null) {
+          var range = derivable ? AlgoAllocationRange.leafRange(member, percentage(member), 1, owned, band) : null;
+          attach(member, range == null || owned ? range : clampedLeaf(range), role);
+        }
+      }
+    }
+  }
+
+  /** A strategic leaf shows the capacity the allocator works with: never below 0 or above 100, nothing at weight 0. */
+  private static AlgoAllocationRange.Range clampedLeaf(AlgoAllocationRange.Range range) {
+    double lower = Math.max(0, range.lower());
+    double upper = range.target() == 0 ? 0 : Math.min(100, range.upper());
+    return new AlgoAllocationRange.Range(range.target(), range.target() - lower, upper - range.target(),
+        range.lowerExplicit(), range.upperExplicit());
+  }
+
+  private static void attach(AlgoTopAssetSecurity node, AlgoAllocationRange.Range range,
+      AlgoAllocationRange.Role role) {
+    boolean lowerExplicit = node.getLowerPercentage() != null;
+    boolean upperExplicit = node.getUpperPercentage() != null;
+    node.setResolvedRange(new AlgoTopAssetSecurity.ResolvedRange(
+        lowerExplicit ? node.getLowerPercentage() : range == null ? null : range.lower(),
+        upperExplicit ? node.getUpperPercentage() : range == null ? null : range.upper(), lowerExplicit, upperExplicit,
+        role.name()));
+  }
+
+  private static RebalancingTop rebalancingConfig(List<AlgoStrategy> topStrategies) {
+    return topStrategies.stream()
+        .filter(s -> s.getAlgoStrategyImplementations() == AlgoStrategyImplementationType.AS_HOLDING_TOP_REBALANCING)
+        .findFirst().map(s -> {
+          try {
+            return AlertConfigAdapter.read(s, RebalancingTop.class);
+          } catch (RuntimeException e) {
+            return null;
+          }
+        }).orElse(null);
+  }
+
+  private static boolean isEntry(Map<Integer, List<AlgoStrategy>> byNode, Integer idNode) {
+    return byNode.getOrDefault(idNode, List.of()).stream()
+        .anyMatch(s -> AlgoAllocationRange.isEntryStrategy(s.getAlgoStrategyImplementations()));
+  }
+
+  private static List<AlgoSecurity> members(AlgoAssetclass bucket) {
+    return bucket.getAlgoSecurityList() == null ? List.of() : bucket.getAlgoSecurityList();
   }
 
   private static double percentage(AlgoTopAssetSecurity node) {

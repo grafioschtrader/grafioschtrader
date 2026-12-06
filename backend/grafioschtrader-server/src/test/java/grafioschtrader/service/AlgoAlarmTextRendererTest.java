@@ -61,7 +61,7 @@ class AlgoAlarmTextRendererTest {
                 "crossDirection", "ABOVE") },
         { "RSI_THRESHOLD", AlgoAlarmDetails.of("rsiValue", 28.4, "threshold", 30.0, "direction", "OVERSOLD") },
         { "ALLOCATION_BREACH",
-            AlgoAlarmDetails.of("level", "A", "target", 24.1, "actual", 20.0, "measure", -17.0, "band", 5.0) },
+            AlgoAlarmDetails.of("level", "A", "target", 24.1, "actual", 20.0, "lower", 21.6, "upper", 26.6) },
         { "EXPRESSION",
             AlgoAlarmDetails.of("expression", "price < SMA(200) && \"x\" != 'y'", "result", true, "price", 95.0) } };
     for (String[] c : cases) {

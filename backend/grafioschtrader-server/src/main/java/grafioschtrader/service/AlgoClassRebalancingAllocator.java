@@ -10,8 +10,23 @@ public final class AlgoClassRebalancingAllocator {
   private AlgoClassRebalancingAllocator() {
   }
 
-  /** Exposure and weight refer to one distinct security, aggregated across its accounts. */
-  public record Candidate(int idSecurity, double weight, double exposure, Long volume, boolean eligible) {
+  /**
+   * Exposure and weight refer to one distinct security, aggregated across its accounts.
+   *
+   * @param lowerShare lower limit of the security in percent of the class target amount
+   * @param upperShare upper limit of the security in percent of the class target amount
+   */
+  public record Candidate(int idSecurity, double weight, double exposure, Long volume, boolean eligible,
+      double lowerShare, double upperShare) {
+
+    /** A candidate whose limits are the weight plus and minus one class-wide band, filled in by the allocation. */
+    public Candidate(int idSecurity, double weight, double exposure, Long volume, boolean eligible) {
+      this(idSecurity, weight, exposure, volume, eligible, Double.NaN, Double.NaN);
+    }
+
+    private Candidate withBand(double deviation) {
+      return new Candidate(idSecurity, weight, exposure, volume, eligible, weight - deviation, weight + deviation);
+    }
   }
 
   /** Positive amounts increase exposure; negative amounts reduce it, regardless of long/short transaction direction. */
@@ -24,7 +39,7 @@ public final class AlgoClassRebalancingAllocator {
    */
   public static Selection allocate(double target, double actual, double deviation, int limit,
       List<Candidate> candidates, int idTop, int idClass, LocalDate date) {
-    return place(target, target - actual, deviation, limit, candidates, idTop, idClass, date);
+    return allocateAmount(target, target - actual, deviation, limit, candidates, idTop, idClass, date);
   }
 
   /**
@@ -40,12 +55,26 @@ public final class AlgoClassRebalancingAllocator {
    */
   public static Selection allocateAmount(double target, double requested, double deviation, int limit,
       List<Candidate> candidates, int idTop, int idClass, LocalDate date) {
-    return place(target, requested, deviation, limit, candidates, idTop, idClass, date);
+    if (!Double.isFinite(deviation) || deviation < 0 || deviation > 100)
+      throw new IllegalArgumentException("Invalid security band or trade limit");
+    return allocateAmount(target, requested, limit, candidates.stream().map(c -> c.withBand(deviation)).toList(), idTop,
+        idClass, date);
   }
 
-  private static Selection place(double target, double requested, double deviation, int limit,
-      List<Candidate> candidates, int idTop, int idClass, LocalDate date) {
-    if (!Double.isFinite(deviation) || deviation < 0 || deviation > 100 || limit < 1)
+  /**
+   * Places a class adjustment within the limits each candidate carries. The capacity of a candidate runs from its lower
+   * to its upper limit, measured against the class target amount, never above the whole class target, and a candidate
+   * weighted 0 is never bought.
+   *
+   * @param target     target amount of the class, the base of the security limits
+   * @param requested  signed exposure change to place; positive increases, negative reduces
+   * @param limit      maximum number of instruments to trade
+   * @param candidates the instruments of the class with their resolved limits
+   * @return the selected changes and what could not be placed
+   */
+  public static Selection allocateAmount(double target, double requested, int limit, List<Candidate> candidates,
+      int idTop, int idClass, LocalDate date) {
+    if (limit < 1 || candidates.stream().anyMatch(c -> !Double.isFinite(c.lowerShare()) || !Double.isFinite(c.upperShare())))
       throw new IllegalArgumentException("Invalid security band or trade limit");
     boolean increasing = requested > 0;
     Comparator<Candidate> order = Comparator.comparingDouble(c -> {
@@ -60,8 +89,8 @@ public final class AlgoClassRebalancingAllocator {
     for (Candidate candidate : ranked) {
       if (remaining <= EPSILON || changes.size() >= limit)
         break;
-      double lower = target * Math.max(0, candidate.weight() - deviation) / 100;
-      double upper = candidate.weight() == 0 ? 0 : target * Math.min(100, candidate.weight() + deviation) / 100;
+      double lower = target * Math.max(0, candidate.lowerShare()) / 100;
+      double upper = candidate.weight() == 0 ? 0 : target * Math.min(100, candidate.upperShare()) / 100;
       double capacity = Math.max(0, increasing ? upper - candidate.exposure() : candidate.exposure() - lower);
       double amount = Math.min(remaining, capacity);
       if (amount > EPSILON) {

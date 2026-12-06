@@ -41,6 +41,19 @@ public class SecurityPositionSummary extends SecuritycurrencyPositionSummary<Sec
   public Double parentDeviation;
   public Double securityDeviationPercentage;
 
+  @Schema(description = """
+      Lower limit of the allocation range of the instrument as a share of net equity: the lowest exposure the allocator
+      may leave it at within its class. Only set on the rebalancing report.""")
+  public Double lowerPercentage;
+
+  @Schema(description = "Upper limit of the allocation range of the instrument as a share of net equity")
+  public Double upperPercentage;
+
+  @Schema(description = """
+      The instrument lies outside its allocation range. An instrument of a class owned by an entry strategy is only
+      outside a limit set explicitly on it.""")
+  public boolean outsideRange;
+
   @Schema(description = "Actual share of total net equity in percentage points, measured as gross exposure")
   public Double actualPercentage;
 
@@ -383,6 +396,18 @@ public class SecurityPositionSummary extends SecuritycurrencyPositionSummary<Sec
 
   public Double getParentDeviation() {
     return parentDeviation == null ? null : DataBusinessHelper.roundPercentage(parentDeviation);
+  }
+
+  public Double getLowerPercentage() {
+    return lowerPercentage == null ? null : DataBusinessHelper.roundPercentage(lowerPercentage);
+  }
+
+  public Double getUpperPercentage() {
+    return upperPercentage == null ? null : DataBusinessHelper.roundPercentage(upperPercentage);
+  }
+
+  public boolean isOutsideRange() {
+    return outsideRange;
   }
 
   public Double getSecurityDeviationPercentage() {

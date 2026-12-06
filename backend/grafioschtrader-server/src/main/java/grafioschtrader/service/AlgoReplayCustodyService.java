@@ -10,6 +10,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 
 import grafiosch.common.DataHelper;
+import grafiosch.exceptions.DataViolation;
+import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.dto.CustodyOpeningState;
 import grafioschtrader.entities.*;
 import grafioschtrader.exceptions.TransactionLimitExceededException;
@@ -358,22 +360,13 @@ public class AlgoReplayCustodyService {
       Cashaccount target = cash.get(id);
       if (bill.total() > 0) {
         var snapshot = valued.get();
-        double amount = bill.total() * rate(snapshot, bill.currency()) / rate(snapshot, target.getCurrency());
-        Transaction fee = new Transaction();
-        fee.setIdTenant(state.idTenant());
-        fee.setCashaccount(target);
-        fee.setIdSecurityaccount(id);
-        fee.setTransactionType(TransactionType.FEE);
-        fee.setTransactionTime(date.atTime(
-            engine.period(date).collection() == grafioschtrader.dto.CustodyFeeConfig.Collection.START ? 0 : 23, 0));
-        // FEE write requests carry a positive expense; the repository stores its negative cash impact.
-        fee.setCashaccountAmount(DataHelper.round(amount, state.precision(target.getCurrency())));
-        fee.setAlgoFillId(state.run.getIdSimulationResult() + ":C:" + id + ":" + date);
-        fee.setNote("[custody] " + accounts.get(id).getName());
+        double amount = DataHelper.round(
+            bill.total() * rate(snapshot, bill.currency()) / rate(snapshot, target.getCurrency()),
+            state.precision(target.getCurrency()));
         try {
-          booking.fundCustody(state, id, target, date, fee.getCashaccountAmount());
+          booking.fundCustody(state, id, target, date, amount);
           transactions.throwWhenTransactionLimitReached(state.idTenant(), 1);
-          transactions.saveOnlyAttributes(fee, null, Set.of());
+          saveFee(id, engine, target, date, amount, snapshot);
         } catch (TransactionLimitExceededException | AlgoReplayFx.Failure e) {
           throw e;
         } catch (Exception e) {
@@ -384,6 +377,104 @@ public class AlgoReplayCustodyService {
       engine.settled(bill);
       state.write(AlgoEventType.CUSTODY_FEE, date, null, null, null, null, -bill.total(), bill.currency(),
           "REPLAY_CUSTODY_FEE", accounts.get(id).getName() + "; " + bill.details());
+    }
+
+    /**
+     * Books the charge. When the write path refuses it because the cash of the environment cannot pay it, part of a
+     * position of the charged custody account is sold for the missing amount and the charge is booked again. A real
+     * custodian would debit the account anyway, and a fully invested strategy is no reason to end the whole run.
+     */
+    private void saveFee(Integer id, CustodyFeeEngine engine, Cashaccount target, LocalDate date, double amount,
+        AlgoHistoricalValuationService.Snapshot snapshot) throws Exception {
+      try {
+        transactions.saveOnlyAttributes(feeTransaction(id, engine, target, date, amount), null, Set.of());
+      } catch (DataViolationException e) {
+        Double shortfall = overdraftShortfall(e);
+        if (shortfall == null)
+          throw e;
+        coverShortfall(id, target, date, shortfall, snapshot);
+        // A fresh transaction: the refused one already carries the negated cash amount of the write path.
+        transactions.saveOnlyAttributes(feeTransaction(id, engine, target, date, amount), null, Set.of());
+      }
+    }
+
+    private Transaction feeTransaction(Integer id, CustodyFeeEngine engine, Cashaccount target, LocalDate date,
+        double amount) {
+      Transaction fee = new Transaction();
+      fee.setIdTenant(state.idTenant());
+      fee.setCashaccount(target);
+      fee.setIdSecurityaccount(id);
+      fee.setTransactionType(TransactionType.FEE);
+      fee.setTransactionTime(date.atTime(
+          engine.period(date).collection() == grafioschtrader.dto.CustodyFeeConfig.Collection.START ? 0 : 23, 0));
+      // FEE write requests carry a positive expense; the repository stores its negative cash impact.
+      fee.setCashaccountAmount(amount);
+      fee.setAlgoFillId(state.run.getIdSimulationResult() + ":C:" + id + ":" + date);
+      fee.setNote("[custody] " + accounts.get(id).getName());
+      return fee;
+    }
+
+    /** The amount the overdraft refusal of the write path reports as missing, or null for any other refusal. */
+    private static Double overdraftShortfall(DataViolationException e) {
+      for (DataViolation violation : e.getDataViolation())
+        if ("gt.cashaccount.overdraft.not.allowed".equals(violation.getMessageKey()) && violation.getData() != null
+            && violation.getData().length > 0 && violation.getData()[0] instanceof Number projected)
+          return Math.max(-projected.doubleValue(), 0.01);
+      return null;
+    }
+
+    /**
+     * Sells for the missing amount, largest position of the custody account first, each sale paid into the account the
+     * charge is booked on. A position is only used when its proceeds can be converted into that account.
+     */
+    private void coverShortfall(Integer id, Cashaccount target, LocalDate date, double shortfall,
+        AlgoHistoricalValuationService.Snapshot snapshot) throws Exception {
+      double rateTarget = rate(snapshot, target.getCurrency());
+      List<AlgoHistoricalValuationService.Position> candidates = snapshot.positions().stream()
+          .filter(p -> id.equals(p.idSecurityaccount()) && p.units() > 1e-8 && !p.security().isMarginInstrument()
+              && snapshot.fx().containsKey(p.security().getCurrency())
+              && booking.hasLiquidationFx(state, p.security(), target, date))
+          .sorted(Comparator
+              .comparingDouble(
+                  (AlgoHistoricalValuationService.Position p) -> -p.closingValue() * rate(snapshot, p.security().getCurrency()))
+              .thenComparing(p -> p.security().getId()))
+          .toList();
+      double missing = shortfall;
+      for (var position : candidates) {
+        if (missing <= 0)
+          break;
+        Security security = position.security();
+        double units = coverUnits(id, security, position.units(), date,
+            missing * rateTarget / rate(snapshot, security.getCurrency()), target);
+        if (units <= 0)
+          continue;
+        Transaction sale = booking.coverSale(state, security, id, target, units, date);
+        missing -= sale.getCashaccountAmount();
+        committed(sale, 0);
+        state.write(AlgoEventType.FILL, date, null, security.getId(), sale.getUnits(), sale.getQuotation(),
+            sale.getCashaccountAmount(), target.getCurrency(), "REPLAY_CUSTODY_COVER_SALE",
+            Objects.toString(state.fx.details(sale.getAlgoFillId(), null), accounts.get(id).getName()));
+      }
+      state.decisionEquity.remove(date);
+    }
+
+    /**
+     * Units whose proceeds after fee and tax reach the missing amount. The fee of a sale depends on its size, so the
+     * gross amount is refined a few times; one percent on top covers the conversion markup into the charged account.
+     */
+    private double coverUnits(Integer id, Security security, double held, LocalDate date, double missing,
+        Cashaccount target) {
+      Double price = state.market.close(security.getId(), date);
+      if (price == null || !Double.isFinite(price) || price <= 0)
+        return 0;
+      double needed = missing * 1.01;
+      double gross = needed;
+      for (int i = 0; i < 5; i++) {
+        var cost = state.costs.estimate(id, security, gross / price, price, TransactionType.REDUCE, date,
+            state.equityNow(), target.getCurrency(), false);
+        gross = needed + cost.fee() + cost.tax();
+      }
+      return Math.min(held, gross / price);
     }
 
     /**

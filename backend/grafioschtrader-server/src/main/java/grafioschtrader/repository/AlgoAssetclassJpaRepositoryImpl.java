@@ -25,6 +25,7 @@ import grafioschtrader.reportviews.securitycurrency.SecuritycurrencyLists;
 import grafioschtrader.search.AdvancedSearchResult;
 import grafioschtrader.search.SecuritycurrencySearch;
 import grafioschtrader.service.AlgoAccountPriorityService;
+import grafioschtrader.service.AlgoAllocationRange;
 import grafioschtrader.service.AlgoSecurityEligibility;
 
 public class AlgoAssetclassJpaRepositoryImpl extends BaseRepositoryImpl<AlgoAssetclass>
@@ -52,6 +53,7 @@ public class AlgoAssetclassJpaRepositoryImpl extends BaseRepositoryImpl<AlgoAsse
     }
     validateRebalancingOverrides(algoAssetclass);
     validateMutualExclusivity(algoAssetclass);
+    AlgoAllocationRange.validateLimits(algoAssetclass);
     accountPriority.validate(algoAssetclass, algoAssetclass.getAssetclass());
     var before = alertScopeLifecycle.snapshot(algoAssetclass.getIdTenant());
     AlgoAssetclass saved = algoAssetclassJpaRepository.save(algoAssetclass);

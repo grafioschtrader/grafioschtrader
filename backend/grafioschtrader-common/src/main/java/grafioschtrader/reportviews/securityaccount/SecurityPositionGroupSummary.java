@@ -21,6 +21,19 @@ public abstract class SecurityPositionGroupSummary {
   public Double groupTargetPercentage;
   public Double groupParentDeviation;
   public Double groupSecurityDeviationPercentage;
+
+  @Schema(description = """
+      Lower limit of the allocation range of the group as a share of net equity. For the cash group it is 100 minus the
+      upper limit of the AlgoTop.""")
+  public Double groupLowerPercentage;
+
+  @Schema(description = """
+      Upper limit of the allocation range of the group as a share of net equity. For the cash group it is 100 minus the
+      lower limit of the AlgoTop.""")
+  public Double groupUpperPercentage;
+
+  @Schema(description = "The group lies outside its allocation range")
+  public boolean groupOutsideRange;
   public Integer groupMaxTradedSecuritiesPerAssetclass;
   public Double groupRequestedAdjustment;
   public Double groupResidual;
@@ -154,6 +167,18 @@ public abstract class SecurityPositionGroupSummary {
 
   public Double getGroupParentDeviation() {
     return groupParentDeviation == null ? null : DataBusinessHelper.roundPercentage(groupParentDeviation);
+  }
+
+  public Double getGroupLowerPercentage() {
+    return groupLowerPercentage == null ? null : DataBusinessHelper.roundPercentage(groupLowerPercentage);
+  }
+
+  public Double getGroupUpperPercentage() {
+    return groupUpperPercentage == null ? null : DataBusinessHelper.roundPercentage(groupUpperPercentage);
+  }
+
+  public boolean isGroupOutsideRange() {
+    return groupOutsideRange;
   }
 
   public Double getGroupSecurityDeviationPercentage() {

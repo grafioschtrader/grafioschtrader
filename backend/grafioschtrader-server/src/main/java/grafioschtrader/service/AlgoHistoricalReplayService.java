@@ -812,6 +812,17 @@ public class AlgoHistoricalReplayService {
     exposureSignals.profile(state, measurement);
     state.custody = custodyService.open(state, source.securityaccounts(idTenant), source.cashaccounts(idTenant));
     state.costs.setCustody(state.custody);
+    state.costs.setTotals(new AlgoReplayCosts.Totals() {
+      @Override
+      public Double portfolio(Integer idSecurityaccount) {
+        return state.portfolioTotal(idSecurityaccount);
+      }
+
+      @Override
+      public Double tenant() {
+        return state.tenantTotal();
+      }
+    });
     market.setCustodyLiabilities(state.custody::liabilities);
     state.overdraftInterest = overdraftInterest.open(state, source.cashaccounts(idTenant));
     Map<LocalDate, List<AlgoReplayInputs.CashStandingOrder>> cashOrderSchedule = replayStandingOrders

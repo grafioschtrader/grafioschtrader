@@ -309,6 +309,31 @@ public class AlgoReplayBooking {
   Transaction terminalClose(AlgoReplayState state, Security security, Integer idSecurityaccount,
       Cashaccount cashaccount, double units, LocalDate eventDate, LocalDate to) throws Exception {
     LocalDate priceDate = to != null && to.isBefore(eventDate) ? to : eventDate;
+    return sellAtLastClose(state, security, idSecurityaccount, cashaccount, units, eventDate, priceDate,
+        state.run.getIdSimulationResult() + ":T:" + security.getId() + ":" + idSecurityaccount + ":" + eventDate);
+  }
+
+  /**
+   * Sells part of a position at the last close on or before {@code date} to pay a charge the cash of the environment
+   * cannot cover, with ordinary fees and taxes. The proceeds are paid into the account the charge is booked on.
+   *
+   * @param state             the running replay
+   * @param security          the instrument sold
+   * @param idSecurityaccount the custody account holding it
+   * @param cashaccount       the cash account receiving the proceeds
+   * @param units             the units sold, not more than are held
+   * @param date              the day of the charge
+   * @return the saved sale
+   */
+  Transaction coverSale(AlgoReplayState state, Security security, Integer idSecurityaccount, Cashaccount cashaccount,
+      double units, LocalDate date) throws Exception {
+    return sellAtLastClose(state, security, idSecurityaccount, cashaccount, units, date, date,
+        state.run.getIdSimulationResult() + ":K:" + security.getId() + ":" + idSecurityaccount + ":" + date);
+  }
+
+  private Transaction sellAtLastClose(AlgoReplayState state, Security security, Integer idSecurityaccount,
+      Cashaccount cashaccount, double units, LocalDate eventDate, LocalDate priceDate, String algoFillId)
+      throws Exception {
     Double price = state.market.close(security.getId(), priceDate);
     if (price == null || !Double.isFinite(price) || price <= 0) {
       throw new IllegalArgumentException("REPLAY_NO_FILL_PRICE");
@@ -316,8 +341,7 @@ public class AlgoReplayBooking {
     var cost = state.costs.estimate(idSecurityaccount, security, units, price, TransactionType.REDUCE, eventDate,
         state.equityNow(), currency(cashaccount), false);
     Transaction saved = persistTerminal(state, security, idSecurityaccount, cashaccount, units, price, cost.fee(),
-        cost.tax(), cost.accruedInterest(), eventDate,
-        state.run.getIdSimulationResult() + ":T:" + security.getId() + ":" + idSecurityaccount + ":" + eventDate);
+        cost.tax(), cost.accruedInterest(), eventDate, algoFillId);
     state.costs.committed(saved);
     return saved;
   }

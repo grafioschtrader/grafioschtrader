@@ -29,6 +29,13 @@ public class AlgoTop extends AlgoTopAssetSecurity {
 
   public static final String TABNAME = "algo_top";
 
+  /**
+   * Weight a generated hierarchy gives its top level when nothing measured suggests another one. It keeps 2 % of net
+   * equity in cash, because a fully invested strategy has nothing left for transaction and custody fees and a replay
+   * fails at the first charge its cash cannot cover.
+   */
+  public static final float DEFAULT_PERCENTAGE = 98f;
+
   private static final long serialVersionUID = 1L;
 
   @Schema(description = "User-defined name of this algo hierarchy")

@@ -44,6 +44,8 @@ class AlgoHierarchyViewServiceTest {
   void setup() {
     org.springframework.test.util.ReflectionTestUtils.setField(service, "monitoring",
         mock(AlgoMonitoringService.class));
+    org.springframework.test.util.ReflectionTestUtils.setField(service, "strategies",
+        mock(AlgoStrategyJpaRepository.class));
     top.setIdAlgoAssetclassSecurity(1);
     top.setPercentage(100f);
     top.setReferenceDate(LocalDate.of(2020, 2, 5));
@@ -117,6 +119,7 @@ class AlgoHierarchyViewServiceTest {
 
   private AlgoSecurity member(int id, float percentage) {
     Security security = new Security();
+    security.setIdSecuritycurrency(100 + id);
     security.setLeverageFactor(1);
     Assetclass instrument = new Assetclass();
     instrument.setSpecialInvestmentInstrument(SpecialInvestmentInstruments.DIRECT_INVESTMENT);

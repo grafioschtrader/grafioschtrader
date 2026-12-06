@@ -21,6 +21,12 @@ export interface SecurityPositionGrandSummary<S extends SecurityPositionGroupSum
   /** Actual minus ceiling; positive means the gross exposure is above the ceiling. */
   topDeviationPercentage: number | null;
   exposureBreach: boolean;
+  /** Lower limit of the invested share of the AlgoTop in percentage points of net equity. */
+  topLowerPercentage: number | null;
+  /** Upper limit of the invested share of the AlgoTop in percentage points of net equity. */
+  topUpperPercentage: number | null;
+  /** Gross exposure is below the explicit lower limit of the AlgoTop. */
+  topBelowLowerLimit: boolean;
   valuationDate: string | null;
   /** The valuation day is a periodic checkpoint, so deviations beyond the tolerance are traded. */
   periodicDue: boolean | null;

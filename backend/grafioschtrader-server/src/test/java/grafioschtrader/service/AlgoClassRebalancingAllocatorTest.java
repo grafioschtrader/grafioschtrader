@@ -14,6 +14,25 @@ class AlgoClassRebalancingAllocatorTest {
   private static final LocalDate DAY = LocalDate.of(2020, 2, 7);
 
   @Test
+  void eachInstrumentIsBoundedByItsOwnRange() {
+    // Class target 100,000. Instrument 1: range 10..20 %, held 5,000, room 15,000. Instrument 2: range 40..60 %, held
+    // 30,000, room 30,000. A purchase of 50,000 fills both to their upper limit and leaves 5,000 unplaced.
+    var result = AlgoClassRebalancingAllocator.allocateAmount(100_000, 50_000, 2,
+        List.of(new Candidate(1, 15, 5_000, 1L, true, 10, 20), new Candidate(2, 50, 30_000, 1L, true, 40, 60)), 1, 2,
+        DAY);
+    assertThat(result.changes()).containsOnly(entry(1, 15_000.0), entry(2, 30_000.0));
+    assertThat(result.residual()).isCloseTo(5_000, within(1e-6));
+  }
+
+  @Test
+  void leafWeightedZeroHasNoCapacityEvenWithAnExplicitUpperLimit() {
+    var result = AlgoClassRebalancingAllocator.allocateAmount(100_000, 10_000, 2,
+        List.of(new Candidate(1, 0, 0, 999L, true, 0, 10), new Candidate(2, 100, 90_000, 1L, true, 90, 100)), 1, 2,
+        DAY);
+    assertThat(result.changes()).containsExactly(entry(2, 10_000.0));
+  }
+
+  @Test
   void buysMostUnderweightFirstAndUsesItsFullBand() {
     var result = allocate(100_000, 60_000, 5, 1, new Candidate(1, 50, 40_000, 999L, true),
         new Candidate(2, 50, 20_000, 1L, true));

@@ -63,6 +63,17 @@ public class SecurityPositionGrandSummary {
       recommendations are blocked while this holds; reductions remain available.""")
   public boolean exposureBreach;
 
+  @Schema(description = "Lower limit of the invested share of the AlgoTop in percentage points of net equity")
+  public Double topLowerPercentage;
+
+  @Schema(description = "Upper limit of the invested share of the AlgoTop in percentage points of net equity")
+  public Double topUpperPercentage;
+
+  @Schema(description = """
+      Gross exposure is below the explicit lower limit of the AlgoTop. Nothing is blocked; at a checkpoint the strategic
+      groups below their target are bought.""")
+  public boolean topBelowLowerLimit;
+
   @Schema(description = "Closing day the comparison was calculated from")
   @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT)
   public LocalDate valuationDate;
@@ -204,6 +215,14 @@ public class SecurityPositionGrandSummary {
 
   public Double getTopActualPercentage() {
     return topActualPercentage == null ? null : DataBusinessHelper.roundPercentage(topActualPercentage);
+  }
+
+  public Double getTopLowerPercentage() {
+    return topLowerPercentage == null ? null : DataBusinessHelper.roundPercentage(topLowerPercentage);
+  }
+
+  public Double getTopUpperPercentage() {
+    return topUpperPercentage == null ? null : DataBusinessHelper.roundPercentage(topUpperPercentage);
   }
 
   public Double getTopDeviationPercentage() {

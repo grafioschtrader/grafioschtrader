@@ -55,7 +55,7 @@ class AlgoTopReadinessServiceTest {
     top.setIdAlgoAssetclassSecurity(1);
     top.setIdTenant(7);
     top.setName("R");
-    top.setPercentage(100f);
+    top.setPercentage(AlgoTop.DEFAULT_PERCENTAGE);
     bucket = bucket(2, 100f, member(3, 100f, 30));
     strategies.add(strategy(1, AlgoStrategyImplementationType.AS_HOLDING_TOP_REBALANCING, REBALANCING_CONFIG));
     when(strategyRepository.findByIdTenantAndIdAlgoAssetclassSecurityInOrderByIdAlgoRuleStrategy(anyInt(), any()))
@@ -70,6 +70,24 @@ class AlgoTopReadinessServiceTest {
     bucket.getAlgoSecurityList().getFirst().setPercentage(100f);
     top.setPercentage(null);
     assertBlocked(check(bucket), AlgoTopReadinessService.TOP_WEIGHT_INVALID, 1);
+  }
+
+  @Test
+  @DisplayName("A top level that may invest 100 % is reported on its percentage, without blocking")
+  void fullyInvestedTopIsReported() {
+    top.setPercentage(100f);
+    AlgoTopReadiness readiness = check(bucket);
+    assertTrue(readiness.readyForReplay());
+    assertTrue(readiness.readyForRebalancing());
+    assertEquals(List.of(AlgoTopReadinessService.TOP_FULLY_INVESTED), codes(readiness));
+    assertEquals("percentage", readiness.issues().getFirst().field());
+    assertEquals(1, readiness.issues().getFirst().idNode());
+
+    // A target below 100 keeps the reserve, unless an explicit upper limit lets the top level invest all of it again.
+    top.setPercentage(AlgoTop.DEFAULT_PERCENTAGE);
+    assertTrue(check(bucket).issues().isEmpty());
+    top.setUpperPercentage(100.0);
+    assertEquals(List.of(AlgoTopReadinessService.TOP_FULLY_INVESTED), codes(check(bucket)));
   }
 
   @Test
@@ -96,7 +114,6 @@ class AlgoTopReadinessServiceTest {
   @Test
   @DisplayName("A security in two asset classes blocks only when a Mean Reversion Dip decides for it")
   void ambiguousSecurity() {
-    top.setPercentage(100f);
     AlgoAssetclass second = bucket(4, 50f, member(5, 100f, 30));
     bucket.setPercentage(50f);
     AlgoTopReadiness readiness = check(bucket, second);

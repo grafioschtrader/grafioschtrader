@@ -23,6 +23,9 @@ import jakarta.persistence.Inheritance;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 
 /**
  * Entity which is the base class for all levels assignment (tenant portfolio, asset class, security)
@@ -61,6 +64,41 @@ public abstract class AlgoTopAssetSecurity extends TenantBaseID implements Seria
   @Column(name = "percentage")
   protected Float percentage;
 
+  /**
+   * Optional lower limit of the allocation range, parent-relative like {@link #percentage}. Null derives the limit from
+   * the rebalancing configuration and the role of the node (AlgoAllocationRange).
+   */
+  @DecimalMin("0")
+  @DecimalMax("100")
+  @Column(name = "lower_percentage")
+  protected Double lowerPercentage;
+
+  /** Optional upper limit of the allocation range, parent-relative like {@link #percentage}; null derives it. */
+  @DecimalMin("0")
+  @DecimalMax("100")
+  @Column(name = "upper_percentage")
+  protected Double upperPercentage;
+
+  /** Effective allocation range of this node as the server resolves it; filled by the hierarchy view only. */
+  @Transient
+  @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+  private ResolvedRange resolvedRange;
+
+  /**
+   * The allocation range a node actually works with, for display: both limits in parent-relative percent, which side
+   * the user set explicitly, and the role that decided the derived side.
+   *
+   * @param lower         effective lower limit, null when the hierarchy has no rebalancing configuration to derive it
+   *                      from; a derived class tolerance may lie below 0
+   * @param upper         effective upper limit, null like lower; a derived tolerance may lie above 100
+   * @param lowerExplicit the lower limit is stored on the node
+   * @param upperExplicit the upper limit is stored on the node
+   * @param role          STRATEGIC, OWNED or SIGNAL
+   */
+  public record ResolvedRange(Double lower, Double upper, boolean lowerExplicit, boolean upperExplicit, String role)
+      implements Serializable {
+  }
+
   public Integer getIdAlgoAssetclassSecurity() {
     return idAlgoAssetclassSecurity;
   }
@@ -93,6 +131,30 @@ public abstract class AlgoTopAssetSecurity extends TenantBaseID implements Seria
 
   public void setPercentage(Float percentage) {
     this.percentage = percentage;
+  }
+
+  public Double getLowerPercentage() {
+    return lowerPercentage;
+  }
+
+  public void setLowerPercentage(Double lowerPercentage) {
+    this.lowerPercentage = lowerPercentage;
+  }
+
+  public Double getUpperPercentage() {
+    return upperPercentage;
+  }
+
+  public void setUpperPercentage(Double upperPercentage) {
+    this.upperPercentage = upperPercentage;
+  }
+
+  public ResolvedRange getResolvedRange() {
+    return resolvedRange;
+  }
+
+  public void setResolvedRange(ResolvedRange resolvedRange) {
+    this.resolvedRange = resolvedRange;
   }
 
   @Override

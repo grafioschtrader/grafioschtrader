@@ -106,7 +106,9 @@ import { StrategyDetailComponent } from './strategy-detail.component';
           @if (readinessValue.issues.length > 0) {
             <ul>
               @for (issue of readinessValue.issues; track $index) {
-                <li [class.readiness-blocking]="issue.blocking">{{ issue.message }}</li>
+                <li [class.readiness-blocking]="issue.blocking || issue.code === topFullyInvested">
+                  {{ issue.message }}
+                </li>
               }
             </ul>
           }
@@ -196,6 +198,11 @@ export class AlgoTopDataViewComponent extends AlgoTreeViewBase implements IGloba
   private readonly warningFields = signal<Record<number, string[]>>({});
   /** Whether the strategy can be replayed and compared as it stands, refreshed with every hierarchy load. */
   readonly readiness = signal<AlgoTopReadiness | undefined>(undefined);
+  /**
+   * Readiness code of a top level that may invest 100 % of net equity. It does not block, but is shown in red like a
+   * blocking finding, because a replay of such a strategy fails at the first fee its cash cannot cover.
+   */
+  readonly topFullyInvested = 'algo.readiness.top.fully.invested';
 
   // Otherwise enum DialogVisible can't be used in a html template
   AlgoDialogVisible: typeof AlgoDialogVisible = AlgoDialogVisible;
@@ -241,6 +248,10 @@ export class AlgoTopDataViewComponent extends AlgoTreeViewBase implements IGloba
       max: 100,
       maxFractionDigits: 2
     };
+    // An empty limit is derived by the server; the column shows the resolved value until the user sets one.
+    this.addRangeColumns().forEach(
+      (rangeCol) => (rangeCol.cec = { inputType: EditInputType.InputNumber, min: 0, max: 100, maxFractionDigits: 2 })
+    );
     this.addTotalDateAndIdColumns(true);
     this.addColumn(DataType.Boolean, 'alertEnabled', 'ALERT_ENABLED', true, false, {
       templateName: 'editableCheck'
@@ -389,6 +400,10 @@ export class AlgoTopDataViewComponent extends AlgoTreeViewBase implements IGloba
     }
     if (this.warningFields()[rowData.idAlgoAssetclassSecurity]?.includes(field.field)) {
       classes.push('algo-value-warning');
+    }
+    const rangeClass = this.rangeCellClass(rowData, field);
+    if (rangeClass) {
+      classes.push(rangeClass);
     }
     return classes.join(' ') || null;
   }

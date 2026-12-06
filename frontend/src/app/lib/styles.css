@@ -463,6 +463,12 @@ table th .p-inputtext {
   color: var(--gt-loss-color);
 }
 
+/* An allocation limit derived from the rebalancing configuration rather than set by the user. */
+.algo-value-derived {
+  color: var(--p-text-muted-color);
+  font-style: italic;
+}
+
 /* Backend-selected cells that need attention, such as an instrument's expired trading end date. */
 .algo-value-warning {
   background-color: var(--gt-cell-warning-bg);

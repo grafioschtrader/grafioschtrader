@@ -81,6 +81,16 @@ export interface SimulationRunAllocation {
   originalMembers: { [idAlgoSecurity: number]: number };
   classes: { [idAlgoAssetclass: number]: number };
   members: { [idAlgoSecurity: number]: number };
+  /** Explicit lower limit of the AlgoTop the replay worked with; absent when derived. */
+  topLowerPercentage?: number | null;
+  /** Explicit upper limit of the AlgoTop the replay worked with; absent when derived. */
+  topUpperPercentage?: number | null;
+  /** Explicit lower limits of the classes; a class without an entry used a derived limit. */
+  classLower?: { [idAlgoAssetclass: number]: number };
+  classUpper?: { [idAlgoAssetclass: number]: number };
+  /** Explicit lower limits of the instruments; an instrument without an entry used a derived limit. */
+  memberLower?: { [idAlgoSecurity: number]: number };
+  memberUpper?: { [idAlgoSecurity: number]: number };
 }
 
 export interface SimulationFailureMessage {
