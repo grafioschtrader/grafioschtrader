@@ -19,6 +19,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ORIG_ARGS=("$@")
+[ -f gt-portable.sh ] || { printf 'ERROR: gt-portable.sh is missing next to update.sh.\n' >&2; exit 1; }
+# shellcheck source=gt-portable.sh
+. ./gt-portable.sh
 
 bold()  { printf '\033[1m%s\033[0m\n' "$*"; }
 info()  { printf '  %s\n' "$*"; }
@@ -37,7 +40,7 @@ for arg in "$@"; do
     --build) FORCE_BUILD=true ;;
     --replace-modified) REPLACE_MODIFIED=true ;;
     --skip-files) SKIP_FILES=true ;;
-    -h|--help) sed -n '3,17p' "$0" | sed 's/^# \?//'; exit 0 ;;
+    -h|--help) sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) fail "unknown option: $arg" ;;
     *) TARGET="$arg" ;;
   esac
@@ -49,8 +52,9 @@ docker compose version >/dev/null 2>&1 \
   || fail "the 'docker compose' plugin is missing."
 [ -f .env ] || fail "no .env found. Run install.sh first."
 
-DB_ROOT_PASSWORD="$(grep -oP '^DB_ROOT_PASSWORD=\K.*' .env || true)"
-DB_NAME="$(grep -oP '^DB_NAME=\K.*' .env || true)"
+warn_env_duplicates
+DB_ROOT_PASSWORD="$(env_get DB_ROOT_PASSWORD)"
+DB_NAME="$(env_get DB_NAME)"
 DB_NAME="${DB_NAME:-grafioschtrader}"
 [ -n "$DB_ROOT_PASSWORD" ] || fail "DB_ROOT_PASSWORD is missing from .env."
 
@@ -83,21 +87,25 @@ if command -v git >/dev/null 2>&1 \
   IS_GIT=true
 fi
 
-file_hash() { sha256sum < "$1" | cut -d' ' -f1; }
-
 # Release path (docker/..., util/...) -> path seen from this directory / from the parent.
 host_path()   { case "$1" in docker/*) printf '%s\n' "${1#docker/}" ;; *) printf '../%s\n' "$1" ;; esac; }
 parent_path() { case "$1" in docker/*) printf '%s\n' "$DOCKER_DIR/${1#docker/}" ;; *) printf '%s\n' "$1" ;; esac; }
 
 # "latest" is resolved to the newest published release, the one the latest image tag points to.
+# A rate-limited or HTML answer of api.github.com yields no tag, and the tags of the repository
+# decide instead.
 resolve_release() {
+  local tag=""
   if [ "$1" != latest ]; then printf '%s\n' "$1"; return; fi
-  { command -v curl >/dev/null 2>&1 \
-      && curl -fsSL "$GT_RELEASE_API" 2>/dev/null | grep -m1 -oP '"tag_name":\s*"V\K[^"]+'; } \
-    || { command -v git >/dev/null 2>&1 \
-      && git ls-remote --tags --refs "$GT_REPO_URL" 2>/dev/null \
-         | sed -n 's#.*refs/tags/V\([0-9][0-9.]*\)$#\1#p' | sort -V | tail -n1; } \
-    || true
+  if command -v curl >/dev/null 2>&1; then
+    tag="$(curl -fsSL "$GT_RELEASE_API" 2>/dev/null \
+      | sed -n 's/.*"tag_name": *"V\([0-9][0-9.]*\)".*/\1/p' | head -n 1)" || tag=""
+  fi
+  if [ -z "$tag" ] && command -v git >/dev/null 2>&1; then
+    tag="$(git ls-remote --tags --refs "$GT_REPO_URL" 2>/dev/null \
+      | sed -n 's#.*refs/tags/V\([0-9][0-9.]*\)$#\1#p' | version_sort | tail -n 1)" || tag=""
+  fi
+  printf '%s\n' "$tag"
 }
 
 # Extracts docker/ and the two helpers of release V<version> into a directory.
@@ -109,8 +117,8 @@ fetch_release() {
     if ! git -C .. rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null; then
       # Deepening is fine, but a complete clone must not be turned into a shallow one.
       if [ "$(git -C .. rev-parse --is-shallow-repository)" = true ]; then depth=(--depth 1); fi
-      timeout 120 git -C .. fetch -q ${depth[@]+"${depth[@]}"} origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null \
-        || timeout 120 git -C .. fetch -q ${depth[@]+"${depth[@]}"} "$GT_REPO_URL" \
+      with_timeout 120 git -C .. fetch -q ${depth[@]+"${depth[@]}"} origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null \
+        || with_timeout 120 git -C .. fetch -q ${depth[@]+"${depth[@]}"} "$GT_REPO_URL" \
              "refs/tags/$tag:refs/tags/$tag" 2>/dev/null \
         || return 1
     fi
@@ -119,7 +127,7 @@ fetch_release() {
   else
     command -v curl >/dev/null 2>&1 || return 1
     curl -fsSL "$GT_REPO_ARCHIVE/$tag.tar.gz" \
-      | tar -xz -C "$dir" --strip-components=1 --wildcards '*/docker/*' \
+      | tar_extract_members - "$dir" '*/docker/*' \
           '*/util/shellscripts/gt_to_g_rename.sh' '*/util/shellscripts/gtcronrandom.sh' || return 1
   fi
   [ -f "$dir/docker/docker-compose.yml" ]
@@ -132,9 +140,9 @@ baseline_hash() {
   if [ -f "$DEPLOYMENT_MANIFEST" ]; then
     awk -v p="$1" '$2 == p { print $1; exit }' "$DEPLOYMENT_MANIFEST"
   elif $IS_GIT && git -C .. cat-file -e ":$1" 2>/dev/null; then
-    git -C .. show ":$1" | sha256sum | cut -d' ' -f1
+    git -C .. show ":$1" | stream_sha256
   elif [ -n "$OLD_BUNDLE" ] && [ -f "$OLD_BUNDLE/$1" ]; then
-    file_hash "$OLD_BUNDLE/$1"
+    file_sha256 "$OLD_BUNDLE/$1"
   fi
 }
 
@@ -142,7 +150,7 @@ baseline_hash() {
 # not edited here — even after an earlier update recorded other hashes.
 is_checkout_version() {
   $IS_GIT && git -C .. cat-file -e ":$1" 2>/dev/null \
-    && [ "$(git -C .. show ":$1" | sha256sum | cut -d' ' -f1)" = "$2" ]
+    && [ "$(git -C .. show ":$1" | stream_sha256)" = "$2" ]
 }
 
 # Where the checked-out commit stands relative to release V<version>: identical,
@@ -161,7 +169,8 @@ checkout_position() {
     else echo diverged; fi
   elif command -v curl >/dev/null 2>&1; then
     curl -fsSL "$GT_COMPARE_API/$tag...$head?per_page=1" 2>/dev/null \
-      | grep -m1 -oP '"status":\s*"\K(identical|ahead|behind|diverged)(?=")' || true
+      | grep -m1 -oE '"status": *"(identical|ahead|behind|diverged)"' \
+      | sed 's/.*"\([a-z]*\)"$/\1/' || true
   fi
 }
 
@@ -209,13 +218,13 @@ refresh_deployment_files() {
     # The helpers are only kept up to date where the installation has them.
     case "$rel" in util/*) [ -d ../util/shellscripts ] || continue ;; esac
     host="$(host_path "$rel")"
-    delivered="$(file_hash "$work/new/$rel")"
+    delivered="$(file_sha256 "$work/new/$rel")"
     manifest+=("$delivered  $rel")
     if [ ! -f "$host" ]; then
       changes+=("$rel")
       continue
     fi
-    current="$(file_hash "$host")"
+    current="$(file_sha256 "$host")"
     if [ "$current" = "$delivered" ]; then
       continue
     fi
@@ -261,12 +270,12 @@ refresh_deployment_files() {
       host="$(host_path "$rel")"
       mkdir -p "$(dirname "$host")"
       cp "$work/new/$rel" "$host.gt-new"
-      chmod --reference="$work/new/$rel" "$host.gt-new"
+      copy_mode "$work/new/$rel" "$host.gt-new"
       mv -f "$host.gt-new" "$host"
       info "updated: $host"
     done
   fi
-  printf '%s\n' "${manifest[@]}" > "$DEPLOYMENT_MANIFEST"
+  printf '%s\n' ${manifest[@]+"${manifest[@]}"} > "$DEPLOYMENT_MANIFEST"
   rm -rf "$work"
 
   if printf '%s\n' ${changes[@]+"${changes[@]}"} | grep -qx 'docker/update.sh'; then
@@ -278,7 +287,7 @@ refresh_deployment_files() {
 if $SKIP_FILES; then
   warn "--skip-files: the deployment files are left as they are."
 elif [ "${GT_DEPLOYMENT_REFRESHED:-}" != 1 ]; then
-  PREVIOUS_VERSION="$(grep -oP '^GT_VERSION=\K.*' .env || true)"
+  PREVIOUS_VERSION="$(env_get GT_VERSION)"
   RELEASE="$(resolve_release "${TARGET:-${PREVIOUS_VERSION:-latest}}")"
   [ -n "$RELEASE" ] || fail "the newest release could not be determined — nothing was changed.
        Name the version explicitly (./update.sh 0.40.6), or run with --skip-files to update the images alone."
@@ -291,13 +300,8 @@ fi
 # The choice in .env only takes effect through a docker-compose.yml that hands it
 # to duckdns-update.sh. An older file runs the image's own updater, which always
 # sends this host's IPv4 address, so the stack is not restarted with it.
-env_value() {
-  local value
-  value="$(grep -oP "^$1=\K.*" .env || true)"
-  value="${value//\"/}"; printf '%s' "${value//\'/}"
-}
-DUCKDNS_MODE="$(env_value DUCKDNS_UPDATE_IP)"
-case ",$(env_value COMPOSE_PROFILES),:$DUCKDNS_MODE" in
+DUCKDNS_MODE="$(env_get DUCKDNS_UPDATE_IP)"
+case ",$(env_get COMPOSE_PROFILES),:$DUCKDNS_MODE" in
   *,duckdns,*:ipv4|*,duckdns,*:ipv6|*,duckdns,*:both)
     DUCKDNS_CONFIG="$(docker compose config duckdns 2>/dev/null)" \
       || fail "cannot read the DuckDNS service from docker-compose.yml — the stack was not restarted."
@@ -312,13 +316,9 @@ esac
 # 2. Target version
 # --------------------------------------------------------------------------
 if [ -n "$TARGET" ]; then
-  if grep -q '^GT_VERSION=' .env; then
-    sed -i "s/^GT_VERSION=.*/GT_VERSION=$TARGET/" .env
-  else
-    printf 'GT_VERSION=%s\n' "$TARGET" >> .env
-  fi
+  env_set GT_VERSION "$TARGET"
 fi
-GT_VERSION="$(grep -oP '^GT_VERSION=\K.*' .env || true)"
+GT_VERSION="$(env_get GT_VERSION)"
 GT_VERSION="${GT_VERSION:-latest}"
 bold ""
 bold "=== Updating Grafioschtrader to '$GT_VERSION' ==="
@@ -341,7 +341,7 @@ docker compose exec -T mariadb \
   mariadb-dump -uroot -p"$DB_ROOT_PASSWORD" --single-transaction --routines --events "$DB_NAME" \
   | gzip > "$BACKUP"
 gzip -t "$BACKUP" 2>/dev/null || fail "the backup $BACKUP is not readable — aborting before any change."
-[ "$(zcat "$BACKUP" | grep -c '^CREATE TABLE')" -gt 0 ] \
+[ "$(gzip -dc "$BACKUP" | grep -c '^CREATE TABLE')" -gt 0 ] \
   || fail "the backup $BACKUP contains no tables — aborting before any change."
 info "$BACKUP ($(du -h "$BACKUP" | cut -f1))"
 
@@ -413,7 +413,7 @@ build_locally() {
   # only the requested release if the checkout was updated first — otherwise the
   # previous release would be rebuilt and mislabelled with the new version.
   local src
-  src="$(grep -m1 -oP '<version>\K[^<]+' ../backend/pom.xml || true)"
+  src="$(sed -n 's/.*<version>\([^<]*\)<\/version>.*/\1/p' ../backend/pom.xml | head -n 1)"
   if [ "$GT_VERSION" != "latest" ] && [ -n "$src" ] && [ "$src" != "$GT_VERSION" ]; then
     fail "the source here is version $src, but $GT_VERSION was requested.
        Update the source first, then run this script again:

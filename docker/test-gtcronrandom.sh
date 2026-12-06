@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Regression checks of util/shellscripts/gtcronrandom.sh on throw-away properties files. The
+# time zone is UTC, so local and UTC minutes agree; uname and date are wrapped through PATH.
+set -euo pipefail
+docker_dir="$(cd "$(dirname "$0")" && pwd)"
+script="$docker_dir/../util/shellscripts/gtcronrandom.sh"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin"
+REAL_DATE="$(command -v date)"
+export PATH="$work/bin:$PATH" TZ=UTC REAL_DATE DATE_LOG="$work/date-calls" TEST_UNAME=Linux
+unset GT_CRON_RANDOMIZE
+
+cat > "$work/bin/uname" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$TEST_UNAME"
+EOF
+cat > "$work/bin/date" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$DATE_LOG"
+exec "$REAL_DATE" "$@"
+EOF
+chmod +x "$work/bin/"*
+
+fail() { printf 'FAIL: %s\n' "$*" >&2; cat "$work/output" >&2 2>/dev/null || true; exit 1; }
+CHAIN='gt.eod.cron.quotation gt.dividend.update.data gt.standing.order.execution gt.check.inactive.dividend
+  gt.hold.consistency.check gt.hold.daily.total.update'
+OFFSETS='0 6 21 36 51 66'
+WEEKLY=gt.fundamental.load.cron
+
+run() {
+  : > "$DATE_LOG"
+  bash "$script" --file "$1" > "$work/output" 2>&1 || fail "gtcronrandom.sh failed on $1"
+}
+# Value of the last active definition of KEY in FILE.
+value_of() {
+  sed -n "s/^[[:space:]]*${1//./\\.}[[:space:]]*=[[:space:]]*\\(.*\\)\$/\\1/p" "$2" | tail -n 1
+}
+minutes_of() {
+  local -a f
+  read -r -a f <<< "$1"
+  echo $(( 10#${f[2]%%,*} * 60 + 10#${f[1]} ))
+}
+# The chain keeps its gaps, starts inside 05:00-06:53 and keeps the evening hour of the last job.
+check_chain() {
+  local file="$1" anchor key offset value i=0
+  local -a offsets
+  read -r -a offsets <<< "$OFFSETS"
+  anchor="$(minutes_of "$(value_of gt.eod.cron.quotation "$file")")"
+  [ "$anchor" -ge 300 ] && [ "$anchor" -le 413 ] || fail "anchor $anchor outside 05:00-06:53"
+  for key in $CHAIN; do
+    value="$(value_of "$key" "$file")"
+    [[ "$value" =~ ^0\ [0-9]{1,2}\ [0-9]{2}(,22)?\ \*\ \*\ \?$ ]] || fail "$key has the malformed value '$value'"
+    offset=$(( $(minutes_of "$value") - anchor ))
+    [ "$offset" = "${offsets[$i]}" ] || fail "$key is $offset minutes after the anchor, expected ${offsets[$i]}"
+    i=$((i + 1))
+  done
+  [[ "$(value_of gt.hold.daily.total.update "$file")" == *,22\ * ]] || fail 'lost the evening run at 22'
+  [[ "$(value_of "$WEEKLY" "$file")" =~ ^0\ [0-9]{1,2}\ [34]\ \*\ \*\ SAT$ ]] || fail 'weekly load outside 03:00-04:59'
+}
+
+# Active definitions (one indented), commented templates with # and ! and a missing key. A key
+# that only begins with a chain key's name and a key with a space before '=' are present too.
+cat > "$work/mixed.properties" <<'EOF'
+# Grafioschtrader production properties
+spring.datasource.url=jdbc:mariadb://localhost/grafioschtrader
+gt.eod.cron.quotation=0 54 05 * * ?
+gt.eod.cron.quotationExtra=keep me
+   gt.dividend.update.data = 0 0 06 * * ?
+#gt.standing.order.execution=0 15 06 * * ?
+! gt.check.inactive.dividend=0 30 06 * * ?
+# gt.check.inactive.dividend=second template stays
+gt.hold.daily.total.update=0 0 07,22 * * ?
+gt.fundamental.load.cron=0 23 4 * * SAT
+EOF
+run "$work/mixed.properties"
+check_chain "$work/mixed.properties"
+grep -q -- '-d' "$DATE_LOG" || fail 'Linux path did not use date -d'
+f="$work/mixed.properties"
+{
+  printf '%s\n' '# Grafioschtrader production properties' 'spring.datasource.url=jdbc:mariadb://localhost/grafioschtrader'
+  printf 'gt.eod.cron.quotation=%s\n' "$(value_of gt.eod.cron.quotation "$f")"
+  printf '%s\n' 'gt.eod.cron.quotationExtra=keep me'
+  printf '   gt.dividend.update.data=%s\n' "$(value_of gt.dividend.update.data "$f")"
+  printf 'gt.standing.order.execution=%s\n' "$(value_of gt.standing.order.execution "$f")"
+  printf 'gt.check.inactive.dividend=%s\n' "$(value_of gt.check.inactive.dividend "$f")"
+  printf '%s\n' '# gt.check.inactive.dividend=second template stays'
+  printf 'gt.hold.daily.total.update=%s\n' "$(value_of gt.hold.daily.total.update "$f")"
+  printf 'gt.fundamental.load.cron=%s\n' "$(value_of "$WEEKLY" "$f")"
+  printf '\n%s\n%s\n' '# Daily data-fetch schedule, spread over a random slot by gtcronrandom.sh.' \
+    '# The times are UTC. Change a value here and the script leaves all of them alone.'
+  printf 'gt.hold.consistency.check=%s\n' "$(value_of gt.hold.consistency.check "$f")"
+} > "$work/expected"
+cmp -s "$work/expected" "$f" || { diff "$work/expected" "$f" >&2 || true; fail 'unexpected rewrite of the mixed file'; }
+
+# A second run changes nothing: the values differ from the shipped defaults now.
+cp "$f" "$work/after-first"
+run "$f"
+cmp -s "$work/after-first" "$f" || fail 'second run changed the file'
+grep -q 'was adjusted already' "$work/output" || fail 'missing the customized notice'
+
+# An empty file receives the weekly load and the whole chain, appended.
+: > "$work/empty.properties"
+run "$work/empty.properties"
+check_chain "$work/empty.properties"
+[ "$(grep -c '=' "$work/empty.properties")" = 7 ] || fail 'empty file did not receive seven keys'
+
+# Commented templates only, written by the installers: each turns into an active line in place.
+for key in $WEEKLY $CHAIN; do printf '# %s=template\n' "$key"; done > "$work/templates.properties"
+run "$work/templates.properties"
+check_chain "$work/templates.properties"
+if grep -q '^#' "$work/templates.properties"; then fail 'a commented template remained'; fi
+[ "$(wc -l < "$work/templates.properties" | tr -d ' ')" = 7 ] || fail 'templates were appended instead of replaced'
+
+# On macOS date -d sets the kernel's daylight saving value: the Darwin path must not call it.
+: > "$work/darwin.properties"
+TEST_UNAME=Darwin run "$work/darwin.properties"
+check_chain "$work/darwin.properties"
+if grep -q -- '-d' "$DATE_LOG"; then fail "Darwin path called date -d: $(cat "$DATE_LOG")"; fi
+
+printf 'PASS: active, commented and missing keys, idempotence, chain gaps and the Darwin date path\n'

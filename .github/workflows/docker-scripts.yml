@@ -1,0 +1,106 @@
+name: Docker scripts
+# The Docker installation scripts run on Linux servers, on macOS with the system bash 3.2 and the
+# BSD tools, and on Windows in Git Bash. Each job runs the offline test scripts on one of them; the
+# stubs simulate docker and systemctl through PATH and never contact a real engine.
+on:
+  push:
+    paths:
+      - 'docker/**'
+      - 'util/shellscripts/gtcronrandom.sh'
+      - '.github/workflows/docker-scripts.yml'
+  pull_request:
+    paths:
+      - 'docker/**'
+      - 'util/shellscripts/gtcronrandom.sh'
+      - '.github/workflows/docker-scripts.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: shellcheck
+        run: shellcheck -x -P docker -S warning docker/*.sh util/shellscripts/gtcronrandom.sh
+      - name: test-install.sh
+        run: bash docker/test-install.sh
+      - name: test-update.sh
+        run: bash docker/test-update.sh
+      - name: test-uninstall.sh
+        run: bash docker/test-uninstall.sh
+      - name: test-duckdns.sh
+        run: bash docker/test-duckdns.sh
+      - name: test-container-ipv6.sh
+        run: bash docker/test-container-ipv6.sh
+      - name: test-gtcronrandom.sh
+        run: bash docker/test-gtcronrandom.sh
+      - name: Render the Compose configuration
+        run: bash docker/test-compose.sh
+
+  macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: /bin/bash --noprofile --norc -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v5
+      # /bin/bash 3.2 first in PATH, so the scripts, the child scripts the tests start and the
+      # #!/usr/bin/env bash stubs all run with it; GNU tools a runner image may add are removed.
+      - name: Use /bin/bash 3.2 and the BSD tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/bash32"
+          ln -sf /bin/bash "$RUNNER_TEMP/bash32/bash"
+          filtered="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v -E 'gnubin|coreutils|gnu-sed|gnu-tar|findutils|/grep/' \
+            | paste -sd: -)"
+          printf 'PATH=%s:%s\n' "$RUNNER_TEMP/bash32" "$filtered" >> "$GITHUB_ENV"
+      - name: Check the shell and tools
+        run: |
+          bash --version | head -n 1
+          bash -c '[ "${BASH_VERSINFO[0]}" = 3 ]'
+          if sed --version >/dev/null 2>&1; then echo 'GNU sed is still in PATH' >&2; exit 1; fi
+          if command -v timeout >/dev/null 2>&1; then echo "timeout is $(command -v timeout)"; fi
+      - name: test-install.sh
+        run: bash docker/test-install.sh
+      - name: test-update.sh
+        run: bash docker/test-update.sh
+      - name: test-uninstall.sh
+        run: bash docker/test-uninstall.sh
+      - name: test-duckdns.sh
+        run: bash docker/test-duckdns.sh
+      - name: test-container-ipv6.sh
+        run: bash docker/test-container-ipv6.sh
+      - name: test-gtcronrandom.sh
+        run: bash docker/test-gtcronrandom.sh
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        # Git Bash: C:\Program Files\Git\bin\bash.exe on the Windows runners.
+        shell: bash
+    env:
+      MSYS_NO_PATHCONV: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the shell
+        run: |
+          bash --version | head -n 1
+          uname -s
+      - name: test-install.sh
+        run: bash docker/test-install.sh
+      - name: test-update.sh
+        run: bash docker/test-update.sh
+      - name: test-uninstall.sh
+        run: bash docker/test-uninstall.sh
+      - name: test-duckdns.sh
+        run: bash docker/test-duckdns.sh
+      - name: test-container-ipv6.sh
+        run: bash docker/test-container-ipv6.sh
+      - name: test-gtcronrandom.sh
+        run: bash docker/test-gtcronrandom.sh

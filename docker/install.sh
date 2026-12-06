@@ -6,6 +6,9 @@
 #
 set -euo pipefail
 cd "$(dirname "$0")"
+[ -f gt-portable.sh ] || { printf 'ERROR: gt-portable.sh is missing next to install.sh.\n' >&2; exit 1; }
+# shellcheck source=gt-portable.sh
+. ./gt-portable.sh
 
 bold()  { printf '\033[1m%s\033[0m\n' "$*"; }
 info()  { printf '  %s\n' "$*"; }
@@ -52,7 +55,7 @@ ensure_docker_autostart() {
     admin=(sudo)
   fi
   info "Enabling Docker at boot and starting it now (administrator privileges may be required)."
-  "${admin[@]}" systemctl enable --now docker.service \
+  ${admin[@]+"${admin[@]}"} systemctl enable --now docker.service \
     || fail "could not enable/start Docker. Check 'systemctl status docker.service' and retry."
   [ "$(systemctl is-enabled docker.service 2>/dev/null || true)" = enabled ] \
     && systemctl is-active --quiet docker.service \
@@ -63,21 +66,14 @@ ensure_docker_autostart
 docker info >/dev/null 2>&1 \
   || fail "cannot talk to the Docker daemon. Is it running? (You may need to add your user to the 'docker' group.)"
 
-# Value of KEY in .env without the quotes Compose dotenv syntax allows.
-env_value() {
-  local value
-  value="$(grep -oP "^$1=\K.*" .env 2>/dev/null || true)"
-  value="${value//\"/}"; printf '%s' "${value//\'/}"
-}
-
 # The DuckDNS address family only takes effect through a docker-compose.yml that
 # hands it to duckdns-update.sh. An older file (e.g. brought back by an update to
 # an older release) runs the image's own updater, which always sends this host's
 # IPv4 address. Such a file must not start the updater.
 check_duckdns_wiring() {
   local mode config
-  case ",$(env_value COMPOSE_PROFILES)," in *,duckdns,*) ;; *) return 0 ;; esac
-  mode="$(env_value DUCKDNS_UPDATE_IP)"
+  case ",$(env_get COMPOSE_PROFILES)," in *,duckdns,*) ;; *) return 0 ;; esac
+  mode="$(env_get DUCKDNS_UPDATE_IP)"
   # duckdns-update.sh refuses an empty or unknown mode by itself.
   case "$mode" in ipv4|ipv6|both) ;; *) return 0 ;; esac
   config="$(docker compose "$@" config duckdns 2>/dev/null)" \
@@ -139,18 +135,6 @@ randomize_cron() {
   bash "$script" --file "$config" || warn "The cron randomization failed — the default times are kept."
 }
 
-# True if a TCP port already has a listener on this machine. Best-effort: when
-# neither ss nor netstat is available the port is assumed free.
-port_in_use() {
-  if command -v ss >/dev/null 2>&1; then
-    [ -n "$(ss -Htln "sport = :$1" 2>/dev/null)" ]
-  elif command -v netstat >/dev/null 2>&1; then
-    netstat -tln 2>/dev/null | grep -qE "[:.]$1[[:space:]]"
-  else
-    return 1
-  fi
-}
-
 # IPv4 addresses of this host's own interfaces, without loopback, link-local
 # (which some images assign with scope global) and the bridges Docker creates.
 # A host on two networks (Ethernet intranet, WLAN uplink) lists each of them.
@@ -161,6 +145,27 @@ lan_candidates() {
   else
     hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9.]+$'
   fi | grep -v '^169\.254\.' || true
+}
+
+# Asks for a host port until the answer is a number from 1024 to 65535 that differs from OTHER,
+# the other port this installation publishes, and has no listener yet. Prompts go to standard
+# error, the chosen port to standard output. Ends the installation when the input runs out.
+ask_free_port() {
+  local prompt="$1" default="$2" other="$3" answer
+  while true; do
+    read -r -p "$prompt [$default]: " answer || fail "No port was entered."
+    answer="${answer:-$default}"
+    if ! [[ "$answer" =~ ^[0-9]+$ ]] || (( 10#$answer < 1024 || 10#$answer > 65535 )); then
+      warn "Enter a port number from 1024 to 65535." >&2
+    elif (( 10#$answer == 10#$other )); then
+      warn "Port $answer is already the other port of this installation." >&2
+    elif port_in_use "$answer"; then
+      warn "Port $answer is already in use on this machine." >&2
+    else
+      printf '%s\n' "$((10#$answer))"
+      return 0
+    fi
+  done
 }
 
 valid_ipv4() {
@@ -240,13 +245,12 @@ choose_duckdns_mode() {
 # Old installers enabled an IPv4-only updater without asking. On a rerun, ask
 # for its mode without forcing the user to re-enter mail settings or secrets.
 upgrade_duckdns_mode() {
-  case ",$(env_value COMPOSE_PROFILES)," in *,duckdns,*) ;; *) return 0 ;; esac
-  case "$(env_value DUCKDNS_UPDATE_IP)" in ipv4|ipv6|both) return 0 ;; esac
+  case ",$(env_get COMPOSE_PROFILES)," in *,duckdns,*) ;; *) return 0 ;; esac
+  case "$(env_get DUCKDNS_UPDATE_IP)" in ipv4|ipv6|both) return 0 ;; esac
   warn "This configuration has no valid DuckDNS address-family selection."
   choose_duckdns_mode
   cp .env ".env.backup.$(date +%Y%m%d%H%M%S)"
-  sed -i '/^DUCKDNS_UPDATE_IP=/d' .env
-  printf '\nDUCKDNS_UPDATE_IP=%s\n' "$DUCKDNS_UPDATE_IP" >> .env
+  env_set DUCKDNS_UPDATE_IP "$DUCKDNS_UPDATE_IP"
 }
 
 # --------------------------------------------------------------------------
@@ -267,6 +271,7 @@ pull_images() {
 OLD_DB_ROOT_PASSWORD=""; OLD_DB_PASSWORD=""; OLD_JWT_SECRET=""
 if [ -f .env ]; then
   bold "An existing configuration (.env) was found."
+  warn_env_duplicates
   read -r -p "Keep it and just (re)start Grafioschtrader? [Y/n] " keep
   if [ "${keep:-Y}" != "n" ] && [ "${keep:-Y}" != "N" ]; then
     upgrade_duckdns_mode
@@ -276,9 +281,9 @@ if [ -f .env ]; then
     bold "Grafioschtrader is running with the existing configuration."
     exit 0
   fi
-  OLD_DB_ROOT_PASSWORD="$(grep -oP '^DB_ROOT_PASSWORD=\K.*' .env || true)"
-  OLD_DB_PASSWORD="$(grep -oP '^DB_PASSWORD=\K.*' .env || true)"
-  OLD_JWT_SECRET="$(grep -oP '^JWT_SECRET=\K.*' .env || true)"
+  OLD_DB_ROOT_PASSWORD="$(env_get DB_ROOT_PASSWORD)"
+  OLD_DB_PASSWORD="$(env_get DB_PASSWORD)"
+  OLD_JWT_SECRET="$(env_get JWT_SECRET)"
   cp .env ".env.backup.$(date +%Y%m%d%H%M%S)"
   info "The old .env was backed up; database passwords are kept."
 fi
@@ -361,14 +366,12 @@ else
   if port_in_use "$GT_HTTP_PORT"; then
     echo
     warn "Port ${GT_HTTP_PORT} is already in use on this machine."
-    read -r -p "Host HTTP port to publish Grafioschtrader on [8080]: " GT_HTTP_PORT
-    GT_HTTP_PORT="${GT_HTTP_PORT:-8080}"
+    GT_HTTP_PORT="$(ask_free_port "Host HTTP port to publish Grafioschtrader on" 8080 "$GT_HTTPS_PORT")"
   fi
   # In local mode Caddy serves HTTP only, but compose still needs a free host
   # port to map container 443 onto — pick an alternative if 443 is taken.
   if port_in_use "$GT_HTTPS_PORT"; then
-    read -r -p "Host HTTPS port (unused in local mode, must just be free) [8443]: " GT_HTTPS_PORT
-    GT_HTTPS_PORT="${GT_HTTPS_PORT:-8443}"
+    GT_HTTPS_PORT="$(ask_free_port "Host HTTPS port (unused in local mode, must just be free)" 8443 "$GT_HTTP_PORT")"
   fi
 fi
 
@@ -422,10 +425,9 @@ DB_ROOT_PASSWORD="${OLD_DB_ROOT_PASSWORD:-$(gen_secret 24)}"
 DB_PASSWORD="${OLD_DB_PASSWORD:-$(gen_secret 24)}"
 JWT_SECRET="${OLD_JWT_SECRET:-$(gen_secret 48)}"
 
-mem_mb=4096
-if [ -r /proc/meminfo ]; then
-  mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
-fi
+# The memory the engine gives the containers: the host memory on Linux, the limit of the
+# virtual machine on Docker Desktop.
+mem_mb="$(container_memory_mb)"
 if [ "$mem_mb" -lt 3000 ]; then
   JAVA_OPTS="-Xms128m -Xmx896m";  DB_POOL="384M"
 elif [ "$mem_mb" -lt 6000 ]; then
@@ -433,7 +435,7 @@ elif [ "$mem_mb" -lt 6000 ]; then
 else
   JAVA_OPTS="-Xms512m -Xmx2048m"; DB_POOL="2G"
 fi
-info "Detected ~${mem_mb} MB RAM -> Java heap '${JAVA_OPTS}', DB buffer pool ${DB_POOL}"
+info "Detected ~${mem_mb} MB memory for the containers -> Java heap '${JAVA_OPTS}', DB buffer pool ${DB_POOL}"
 
 # --------------------------------------------------------------------------
 # Write .env
@@ -443,39 +445,41 @@ if [ "$use_duckdns" != y ] && [ -f .env ]; then
   docker compose --profile duckdns stop duckdns
 fi
 umask 077
-cat > .env <<EOF
-# Generated by install.sh on $(date -u +%Y-%m-%dT%H:%M:%SZ)
-# You can edit this file and apply changes with: docker compose up -d
-
-DB_ROOT_PASSWORD=${DB_ROOT_PASSWORD}
-DB_PASSWORD=${DB_PASSWORD}
-JWT_SECRET=${JWT_SECRET}
-
-ADMIN_EMAIL=${ADMIN_EMAIL}
-GT_ALLOWED_USERS=${GT_ALLOWED_USERS}
-
-GT_SITE_ADDRESS="${SITE_ADDRESS}"
-GT_HTTP_PORT=${GT_HTTP_PORT}
-GT_HTTPS_PORT=${GT_HTTPS_PORT}
-
-${COMPOSE_PROFILES:+COMPOSE_PROFILES=${COMPOSE_PROFILES}}
-DUCKDNS_SUBDOMAIN=${DUCKDNS_SUBDOMAIN}
-DUCKDNS_TOKEN=${DUCKDNS_TOKEN}
-DUCKDNS_UPDATE_IP=${DUCKDNS_UPDATE_IP}
-
-MAIL_HOST=${MAIL_HOST}
-MAIL_PORT=${MAIL_PORT}
-MAIL_USER=${MAIL_USER}
-MAIL_PASSWORD=${MAIL_PASSWORD}
-MAIL_SMTP_AUTH=true
-MAIL_SMTP_SSL=${MAIL_SMTP_SSL}
-MAIL_SMTP_STARTTLS=${MAIL_SMTP_STARTTLS}
-
-JAVA_OPTS="${JAVA_OPTS}"
-DB_INNODB_BUFFER_POOL_SIZE=${DB_POOL}
-
-GT_VERSION=latest
-EOF
+# Every value goes through env_quote: Compose would alter an SMTP password with '$', '#', a space
+# or a quote in an unquoted value.
+env_line() { printf '%s=%s\n' "$1" "$(env_quote "$2")"; }
+{
+  printf '# Generated by install.sh on %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  printf '# You can edit this file and apply changes with: docker compose up -d\n\n'
+  env_line DB_ROOT_PASSWORD "$DB_ROOT_PASSWORD"
+  env_line DB_PASSWORD "$DB_PASSWORD"
+  env_line JWT_SECRET "$JWT_SECRET"
+  echo
+  env_line ADMIN_EMAIL "$ADMIN_EMAIL"
+  env_line GT_ALLOWED_USERS "$GT_ALLOWED_USERS"
+  echo
+  env_line GT_SITE_ADDRESS "$SITE_ADDRESS"
+  env_line GT_HTTP_PORT "$GT_HTTP_PORT"
+  env_line GT_HTTPS_PORT "$GT_HTTPS_PORT"
+  echo
+  if [ -n "$COMPOSE_PROFILES" ]; then env_line COMPOSE_PROFILES "$COMPOSE_PROFILES"; else echo; fi
+  env_line DUCKDNS_SUBDOMAIN "$DUCKDNS_SUBDOMAIN"
+  env_line DUCKDNS_TOKEN "$DUCKDNS_TOKEN"
+  env_line DUCKDNS_UPDATE_IP "$DUCKDNS_UPDATE_IP"
+  echo
+  env_line MAIL_HOST "$MAIL_HOST"
+  env_line MAIL_PORT "$MAIL_PORT"
+  env_line MAIL_USER "$MAIL_USER"
+  env_line MAIL_PASSWORD "$MAIL_PASSWORD"
+  env_line MAIL_SMTP_AUTH true
+  env_line MAIL_SMTP_SSL "$MAIL_SMTP_SSL"
+  env_line MAIL_SMTP_STARTTLS "$MAIL_SMTP_STARTTLS"
+  echo
+  env_line JAVA_OPTS "$JAVA_OPTS"
+  env_line DB_INNODB_BUFFER_POOL_SIZE "$DB_POOL"
+  echo
+  env_line GT_VERSION latest
+} > .env
 info "Configuration written to .env (file permissions restricted to your user)."
 
 # --------------------------------------------------------------------------

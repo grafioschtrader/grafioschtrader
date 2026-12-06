@@ -3,6 +3,10 @@
 # Never contacts Docker, changes real services or downloads images.
 set -euo pipefail
 docker_dir="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=gt-portable.sh
+. "$docker_dir/gt-portable.sh"
+# The real platform, read before uname is stubbed.
+host_os="$(uname -s)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"
@@ -33,6 +37,7 @@ case "$*" in
     # Like docker.socket, this can start the daemon without enabling boot startup.
     touch "$TEST_STATE/active"
     ;;
+  'info --format {{.MemTotal}}') printf '8227717120\n' ;;
   'compose pull --ignore-pull-failures') exit 0 ;;
   'compose config --images') printf 'test/backend\n' ;;
   'image inspect '*) exit "$TEST_IMAGE_MISSING" ;;
@@ -71,9 +76,18 @@ cat > "$work/bin/sudo" <<'EOF'
 printf 'sudo %s\n' "$*" >> "$TEST_LOG"
 exec "$@"
 EOF
+# A listener on every port listed in TEST_BUSY_PORTS; called as ss -Htln "sport = :PORT".
 cat > "$work/bin/ss" <<'EOF'
 #!/usr/bin/env bash
+args="$*"
+port="${args##*:}"
+case " ${TEST_BUSY_PORTS:-} " in *" $port "*) printf 'LISTEN 0 4096 0.0.0.0:%s 0.0.0.0:*\n' "$port" ;; esac
 exit 0
+EOF
+# Server mode on every runner: the scripts pick their platform branch from uname.
+cat > "$work/bin/uname" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in -s) printf 'Linux\n' ;; *) printf 'Linux\n' ;; esac
 EOF
 cat > "$work/bin/ip" <<'EOF'
 #!/usr/bin/env bash
@@ -88,7 +102,7 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; cat "$work/output" >&2; exit 1; }
 reset_case() {
   install_dir="$work/$1"
   mkdir -p "$install_dir" "$TEST_STATE"
-  cp "$docker_dir/install.sh" "$install_dir/install.sh"
+  cp "$docker_dir/install.sh" "$docker_dir/gt-portable.sh" "$install_dir/"
   printf 'DB_PASSWORD=existing-secret\n' > "$install_dir/.env"
   printf 'disabled\n' > "$TEST_STATE/enabled"
   rm -f "$TEST_STATE/active"
@@ -212,7 +226,7 @@ assert_lan_default() {
   export TEST_ADDRESSES="$1"
   printf 'gt.example.org\n\n\nadmin@example.com\nn\n\n' | bash "$install_dir/install.sh" > "$work/output" 2>&1 \
     || fail "installation with addresses '$1' failed"
-  grep -qx "GT_SITE_ADDRESS=\"$2\"" "$install_dir/.env" \
+  [ "$(env_get GT_SITE_ADDRESS "$install_dir/.env")" = "$2" ] \
     || { grep GT_SITE_ADDRESS "$install_dir/.env" > "$work/output"; fail "addresses '$1' must give '$2'"; }
 }
 assert_lan_default '203.0.113.7' 'gt.example.org'
@@ -220,4 +234,44 @@ assert_lan_default '172.32.0.5' 'gt.example.org'
 assert_lan_default '203.0.113.7 192.168.1.20' 'gt.example.org, http://192.168.1.20'
 assert_lan_default '10.0.0.4' 'gt.example.org, http://10.0.0.4'
 assert_lan_default '172.31.0.5' 'gt.example.org, http://172.31.0.5'
+
+# Alternative ports in local mode: a number from 1024 to 65535, not the other published port and
+# without a listener. The memory comes from the engine, and every value is read back unchanged.
+reset_case busy-ports
+rm "$install_dir/.env"
+export TEST_BUSY_PORTS='80 443 8080'
+printf '\nabc\n80\n8080\n9080\n9080\n\nadmin@example.com\nn\n\n' | bash "$install_dir/install.sh" > "$work/output" 2>&1 \
+  || fail 'installation with busy ports failed'
+[ "$(env_get GT_HTTP_PORT "$install_dir/.env")" = 9080 ] || fail 'wrong alternative HTTP port'
+[ "$(env_get GT_HTTPS_PORT "$install_dir/.env")" = 8443 ] || fail 'wrong alternative HTTPS port'
+for message in 'Enter a port number from 1024 to 65535.' 'Port 8080 is already in use' \
+  'Port 9080 is already the other port of this installation.' 'Detected ~7846 MB memory for the containers'; do
+  grep -qF "$message" "$work/output" || fail "missing '$message'"
+done
+case "$(env_get JAVA_OPTS "$install_dir/.env")" in -Xms*' '-Xmx*) ;; *) fail 'JAVA_OPTS not read back' ;; esac
+reset_case ports-exhausted
+rm "$install_dir/.env"
+export TEST_BUSY_PORTS='80 8080'
+if printf '\n\n' | bash "$install_dir/install.sh" > "$work/output" 2>&1; then fail 'continued without a free port'; fi
+grep -q 'No port was entered.' "$work/output" || fail 'missing end-of-input message'
+unset TEST_BUSY_PORTS
+
+# Quoting of .env: what env_set writes, Compose and env_get read back as the same string.
+quoting="$work/quoting.env"
+printf '# comment\nKEEP=1\n' > "$quoting"
+chmod 644 "$quoting"
+for value in plain-value_1.2/3:4@5,6+7 'a b' 'pa$$ #w"rd' "it's" "it's \$HOME \"x\" \\n #" '' ' '; do
+  env_set SECRET "$value" "$quoting"
+  [ "$(env_get SECRET "$quoting")" = "$value" ] || fail "quoting round trip of '$value' gave '$(env_get SECRET "$quoting")'"
+done
+[ "$(grep -c '^SECRET=' "$quoting")" = 1 ] || fail 'env_set left more than one definition'
+[ "$(head -n 2 "$quoting")" = "$(printf '# comment\nKEEP=1')" ] || fail 'env_set changed other lines'
+[ "$(env_quote 'plain-value')" = 'plain-value' ] || fail 'quoted a plain value'
+[ "$(env_quote 'a $b')" = "'a \$b'" ] || fail 'did not single-quote a value with $'
+[ "$(env_quote "it's \$x")" = '"it'"'"'s $$x"' ] || fail 'wrong double quoting'
+case "$host_os" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  *) case "$(ls -l "$quoting")" in -rw-------*) ;; *) fail '.env is not 0600 after env_set' ;; esac ;;
+esac
 printf 'PASS: persistent autostart, endpoint precedence, service failures, readiness, DuckDNS wiring and LAN default\n'
+printf 'PASS: alternative ports, engine memory and .env quoting\n'

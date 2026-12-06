@@ -4,10 +4,17 @@
 # container, image or remote repository is touched.
 set -euo pipefail
 docker_dir="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=gt-portable.sh
+. "$docker_dir/gt-portable.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"
-export PATH="$work/bin:$PATH" TEST_LOG="$work/commands" TEST_COMPARE=""
+export PATH="$work/bin:$PATH"
+# Git for Windows is a native program: with MSYS_NO_PATHCONV=1 it cannot resolve /tmp/..., so the
+# directory is used in its C:/... form there (PATH above keeps the MSYS form, whose separator is
+# the colon). Elsewhere pwd -W fails and the path stays.
+work="$(cd "$work" && { pwd -W 2>/dev/null || pwd; })"
+export TEST_LOG="$work/commands" TEST_COMPARE=""
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
@@ -48,7 +55,7 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; cat "$work/output" >&2 2>/dev/null || tru
 new_repo() {
   repo="$work/$1"
   mkdir -p "$repo/docker" "$repo/util/shellscripts"
-  cp "$docker_dir/update.sh" "$repo/docker/update.sh"
+  cp "$docker_dir/update.sh" "$docker_dir/gt-portable.sh" "$repo/docker/"
   printf '#!/usr/bin/env bash\n' > "$repo/util/shellscripts/gt_to_g_rename.sh"
   printf '#!/usr/bin/env bash\n' > "$repo/util/shellscripts/gtcronrandom.sh"
   git -C "$repo" init -q -b master
@@ -118,7 +125,7 @@ commit_compose release
 git -C "$repo" tag V1.0.0
 git -C "$repo" checkout -q HEAD~1
 write_env "$repo"
-printf '%s  docker/docker-compose.yml\n' "$(printf 'ancient\n' | sha256sum | cut -d' ' -f1)" \
+printf '%s  docker/docker-compose.yml\n' "$(printf 'ancient\n' | stream_sha256)" \
   > "$repo/docker/.gt-deployment.sha256"
 run_update "$repo" 1.0.0
 compose_is "$repo" release
@@ -170,4 +177,19 @@ commit_compose 'no duckdns service in use'
 run_update "$repo" --skip-files
 expect_stopped_at_backup
 
-printf 'PASS: newer, diverged, older, recorded, edited and shallow checkouts; DuckDNS wiring\n'
+# Setting the target version rewrites only its own line: comments, blank lines, quoting, CRLF
+# endings and the order of every other line stay byte for byte, and a duplicate disappears.
+new_repo version
+commit_compose release
+printf '%s\n' '# kept comment' 'DB_ROOT_PASSWORD=test-root' '' "MAIL_PASSWORD='a \$b #c'" \
+  'GT_VERSION=0.9.0' 'MAIL_HOST=smtp.example.org' 'GT_VERSION=latest' > "$repo/docker/.env"
+printf 'CRLF_LINE=x\r\n' >> "$repo/docker/.env"
+run_update "$repo" --skip-files 1.2.3
+expect_stopped_at_backup
+printf '%s\n' '# kept comment' 'DB_ROOT_PASSWORD=test-root' '' "MAIL_PASSWORD='a \$b #c'" \
+  'GT_VERSION=1.2.3' 'MAIL_HOST=smtp.example.org' > "$work/expected-env"
+printf 'CRLF_LINE=x\r\n' >> "$work/expected-env"
+cmp -s "$work/expected-env" "$repo/docker/.env" || { od -c "$repo/docker/.env" >&2; fail "GT_VERSION rewrote other lines of .env"; }
+expect_output 'GT_VERSION is defined more than once in .env'
+
+printf 'PASS: newer, diverged, older, recorded, edited and shallow checkouts; DuckDNS wiring; .env rewrite\n'

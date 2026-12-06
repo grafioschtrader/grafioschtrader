@@ -122,6 +122,37 @@ has_commented_line() {
   grep -qE "^[[:space:]]*[#!][[:space:]]*${escaped}[[:space:]]*=" "$PROP_FILE"
 }
 
+# Writes KEY=VALUE into FILE. MODE active replaces every active definition of the key in place,
+# keeping its indentation; MODE commented turns the first commented definition (# key=... or
+# ! key=...) into an active one. One awk pass into a temporary file, which is then copied back
+# over FILE, so FILE keeps its owner and mode: sed -i and the GNU address 0,/re/ do not exist on
+# macOS. The key is compared as a plain string, so its dots need no escaping.
+set_key_line() {
+  local file="$1" mode="$2" key="$3" value="$4" tmp
+  tmp="$(mktemp "${TMPDIR:-/tmp}/gtcronrandom.XXXXXX")" || return 1
+  GT_KEY="$key" GT_VALUE="$value" awk -v mode="$mode" '
+    function is_key(s,   rest) {
+      if (substr(s, 1, length(k)) != k) return 0
+      rest = substr(s, length(k) + 1)
+      sub(/^[ \t]*/, "", rest)
+      return substr(rest, 1, 1) == "="
+    }
+    BEGIN { k = ENVIRON["GT_KEY"]; v = ENVIRON["GT_VALUE"] }
+    {
+      match($0, /^[ \t]*/)
+      lead = substr($0, 1, RLENGTH)
+      body = substr($0, RLENGTH + 1)
+      if (mode == "active" && is_key(body)) { print lead k "=" v; next }
+      if (mode == "commented" && !done && body ~ /^[#!]/) {
+        rest = substr(body, 2)
+        sub(/^[ \t]*/, "", rest)
+        if (is_key(rest)) { print k "=" v; done = 1; next }
+      }
+      print
+    }' "$file" > "$tmp" || { rm -f "$tmp"; return 1; }
+  cat "$tmp" > "$file" && rm -f "$tmp"
+}
+
 # Cron fields are "second minute hour ...", so "0 54 05 * * ?" is 05:54. Of an hour
 # list such as "07,22" only the first hour counts, the one belonging to the chain.
 cron_to_minutes() {
@@ -170,7 +201,8 @@ local_minutes_to_utc() {
   local stamp epoch utc offset
   stamp="$(hhmm "$local_min")"
 
-  if epoch="$(date -d "$stamp" '+%s' 2>/dev/null)" && [[ "$epoch" =~ ^[0-9]+$ ]] \
+  # On macOS, date -d sets the kernel's daylight saving value instead of parsing a date.
+  if [[ "$(uname -s)" != Darwin ]] && epoch="$(date -d "$stamp" '+%s' 2>/dev/null)" && [[ "$epoch" =~ ^[0-9]+$ ]] \
       && utc="$(date -u -d "@$epoch" '+%H:%M' 2>/dev/null)" && [[ "$utc" =~ ^[0-9]{2}:[0-9]{2}$ ]]; then
     echo $(( 10#${utc%%:*} * 60 + 10#${utc##*:} ))
     return 0
@@ -203,7 +235,7 @@ WEEKLY_WINDOW_START_MIN=$((3 * 60))
 WEEKLY_WINDOW_SLOTS=120
 
 randomize_weekly() {
-  local current escaped minutes new_value
+  local current minutes new_value
   current="$(active_value "$WEEKLY_KEY")"
   if [[ -n "$current" && "$current" != "$WEEKLY_DEFAULT" && "$FORCE" == false ]]; then
     echo "gtcronrandom.sh: $WEEKLY_KEY is '$current' - left unchanged."
@@ -215,11 +247,10 @@ randomize_weekly() {
   if [[ "$DRY_RUN" == true ]]; then
     return 0
   fi
-  escaped="${WEEKLY_KEY//./\\.}"
   if [[ -n "$current" ]]; then
-    sed -i "s|^\([[:space:]]*\)${escaped}[[:space:]]*=.*\$|\1${WEEKLY_KEY}=${new_value}|" "$PROP_FILE"
+    set_key_line "$PROP_FILE" active "$WEEKLY_KEY" "$new_value"
   elif has_commented_line "$WEEKLY_KEY"; then
-    sed -i "0,/^[[:space:]]*[#!][[:space:]]*${escaped}[[:space:]]*=.*\$/s||${WEEKLY_KEY}=${new_value}|" "$PROP_FILE"
+    set_key_line "$PROP_FILE" commented "$WEEKLY_KEY" "$new_value"
   else
     {
       echo ""
@@ -269,7 +300,6 @@ appended=""
 for i in "${!CRON_KEYS[@]}"; do
   key="${CRON_KEYS[$i]}"
   default="${CRON_DEFAULTS[$i]}"
-  escaped="${key//./\\.}"
 
   offset=$(( $(cron_to_minutes "$default") - anchor_default_min ))
   new_utc=$(( ( anchor_utc + offset + 1440 ) % 1440 ))
@@ -282,10 +312,10 @@ for i in "${!CRON_KEYS[@]}"; do
 
   if [[ -n "$(active_value "$key")" ]]; then
     # Replace the active definition in place, keeping its position in the file.
-    sed -i "s|^\([[:space:]]*\)${escaped}[[:space:]]*=.*\$|\1${key}=${new_value}|" "$tmp_file"
+    set_key_line "$tmp_file" active "$key" "$new_value"
   elif has_commented_line "$key"; then
     # Turn the first commented template line into an active one.
-    sed -i "0,/^[[:space:]]*[#!][[:space:]]*${escaped}[[:space:]]*=.*\$/s||${key}=${new_value}|" "$tmp_file"
+    set_key_line "$tmp_file" commented "$key" "$new_value"
   else
     appended="${appended}${key}=${new_value}
 "

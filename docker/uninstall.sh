@@ -2,6 +2,9 @@
 # Remove this Grafioschtrader Compose installation; keep persistent data by default.
 set -euo pipefail
 cd "$(dirname "$0")"
+[ -f gt-portable.sh ] || { printf 'ERROR: gt-portable.sh is missing next to uninstall.sh.\n' >&2; exit 1; }
+# shellcheck source=gt-portable.sh
+. ./gt-portable.sh
 
 usage() {
   cat <<'EOF'

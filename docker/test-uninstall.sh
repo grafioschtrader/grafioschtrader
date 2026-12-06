@@ -5,7 +5,7 @@ docker_dir="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/installation/config"
-cp "$docker_dir/uninstall.sh" "$work/installation/uninstall.sh"
+cp "$docker_dir/uninstall.sh" "$docker_dir/gt-portable.sh" "$work/installation/"
 printf 'name: grafioschtrader\n' > "$work/installation/docker-compose.yml"
 printf 'DB_PASSWORD=keep-this-secret\n' > "$work/installation/.env"
 printf 'keep configuration\n' > "$work/installation/config/local.properties"
