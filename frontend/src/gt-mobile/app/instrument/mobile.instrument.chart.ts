@@ -55,6 +55,8 @@ export interface MobileChartTexts {
 export interface MobileChartSurface {
   textColor: string;
   gridColor: string;
+  /** Background of the page behind the transparent chart, for the box of the unified hover. */
+  backgroundColor: string;
   gainColor: string;
   lossColor: string;
   separators: string;
@@ -362,6 +364,13 @@ export function mobileChartLayout(
     font: { color: surface.textColor },
     separators: surface.separators,
     hovermode: 'x unified',
+    // Plotly takes the box background from the transparent paper, so the light text of the dark mode would lie on the
+    // line without its own background.
+    hoverlabel: {
+      bgcolor: surface.backgroundColor,
+      bordercolor: surface.gridColor,
+      font: { color: surface.textColor }
+    },
     dragmode: 'pan',
     showlegend: true,
     legend: { orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom' },

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   mobileChart,
   mobileChartFromDate,
+  mobileChartLayout,
   mobileChartPriceRange,
   mobileChartRelayoutWindow
 } from './mobile.instrument.chart';
@@ -11,7 +12,14 @@ const texts = {
   holding: 'Bestand',
   types: { ACCUMULATE: 'Kaufen', REDUCE: 'Verkaufen', DIVIDEND: 'Dividende' }
 };
-const surface = { textColor: '#000', gridColor: '#ccc', gainColor: 'green', lossColor: 'red', separators: ".'" };
+const surface = {
+  textColor: '#000',
+  gridColor: '#ccc',
+  backgroundColor: '#fff',
+  gainColor: 'green',
+  lossColor: 'red',
+  separators: ".'"
+};
 
 describe('mobileChartFromDate', () => {
   it('moves a start on a weekend to the following Monday, as the desktop does', () => {
@@ -99,5 +107,14 @@ describe('mobileChartRelayoutWindow', () => {
 
   it('ignores a relayout of the price axis, so fitting it does not start again', () => {
     expect(mobileChartRelayoutWindow({ 'yaxis.range': [1, 2], 'yaxis.autorange': false }, whole)).toBeNull();
+  });
+});
+
+describe('mobileChartLayout', () => {
+  it('gives the unified hover an opaque background, so the light text of the dark mode stays readable', () => {
+    const dark = { ...surface, textColor: '#ffffff', gridColor: '#333333', backgroundColor: '#121212' };
+    const layout = mobileChartLayout('CHF', 2, false, ['2024-01-01', '2024-06-30'], null, dark);
+    expect(layout.paper_bgcolor).toBe('rgba(0,0,0,0)');
+    expect(layout.hoverlabel).toEqual({ bgcolor: '#121212', bordercolor: '#333333', font: { color: '#ffffff' } });
   });
 });

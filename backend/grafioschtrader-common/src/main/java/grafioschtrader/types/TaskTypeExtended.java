@@ -70,6 +70,13 @@ public enum TaskTypeExtended implements ITaskType {
   FUNDAMENTAL_DATA_LOAD((byte) 56),
   /** Lets a language model propose values of one user-defined security field; started by the user only */
   UDF_USER_SUGGEST_VALUES((byte) 57),
+  /**
+   * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.
+   * The values 70 to 79 are reserved for unofficial tasks that an administrator creates in the task monitor. Their
+   * implementations exist only when the property {@code gt.unofficial.tasks.users} names at least one user, and they
+   * change only the tenants of those users.
+   */
+  UNOFFICIAL_REGENERATE_CUSTODY_FEES((byte) 70),
 
   // Task which used oldValueNumber or oldValueString can not created by the admin
   // ----------------------------------------------------------------------------

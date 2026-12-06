@@ -320,7 +320,7 @@ address as the remote address, so direct untrusted clients' forwarding headers a
 `g.security.login.trusted-proxies` is a comma-separated list of literal IPv4/IPv6 addresses, defaulting to
 `127.0.0.1,::1`. Empty disables forwarding-header trust. Private networks and host names are not implicitly trusted.
 The installer writes this property to `application-production.properties`, adds `TLS_PROXY_FROM` for proxy mode,
-and sets `server.forward-headers-strategy=none` so the container preserves the original peer for this decision.
+and sets `server.request.header.forwarded.strategy=none` so the container preserves the original peer for this decision.
 Do not add a forwarding filter or RemoteIpValve that rewrites that peer before login processing.
 
 The same trust list decides whether a personal access token of the MCP server arrived encrypted: the backend

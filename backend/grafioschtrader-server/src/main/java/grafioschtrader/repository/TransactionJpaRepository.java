@@ -72,6 +72,19 @@ public interface TransactionJpaRepository extends JpaRepository<Transaction, Int
   List<Transaction> findFeesByIdPortfolioBetween(Integer idPortfolio, LocalDate dateFrom, LocalDate dateTo);
 
   /**
+   * Named query Transaction.findGeneratedCustodyFees: the custody fees generated for one securities account, which are
+   * the FEE transactions whose note starts with the marker {@code [custody]}. The simulation replay and the unofficial
+   * regeneration of custody fees both write this marker; a fee entered by hand without it is never returned. Opening
+   * transactions of a simulation are excluded because they are immutable.
+   *
+   * @param idTenant          the tenant of the securities account
+   * @param idSecurityaccount the securities account the fees were charged for
+   * @return the fees with their cash account fetched, ordered by transaction time and id
+   */
+  @Query(name = "Transaction.findGeneratedCustodyFees")
+  List<Transaction> findGeneratedCustodyFees(Integer idTenant, Integer idSecurityaccount);
+
+  /**
    * Named query Transaction.findByIdTenantAndTransactionDateBetweenForReport: all bookings with cash account, security
    * and asset class fetched for PDF rendering; ordered by transaction time and id.
    *

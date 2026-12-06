@@ -52,6 +52,17 @@ public abstract class MinorCurrencyUnit {
   }
 
   /**
+   * Tells whether the exchange quotes its securities in a minor currency unit, whatever the currency of a single
+   * security.
+   *
+   * @param mic the Market Identifier Code of a stock exchange, may be null
+   * @return true for XLON and XJSE
+   */
+  public static boolean isMinorUnitExchange(String mic) {
+    return mic != null && MIC_MINOR_QUOTED.containsKey(mic);
+  }
+
+  /**
    * Determines the price divider for a security listed on the given exchange with the given currency. Exchanges like
    * XLON (GBP) and XJSE (ZAR) quote in the minor unit, requiring division by 100 to reach the security's currency.
    *

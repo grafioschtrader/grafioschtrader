@@ -25,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 import grafiosch.entities.ConnectorApiKey;
+import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 import grafiosch.repository.ConnectorApiKeyJpaRepository;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
@@ -189,6 +190,34 @@ public class EulerpoolFeedConnectorTest {
         SpecialInvestmentInstruments.DIRECT_INVESTMENT));
 
     return dividendCount.stream().map(fixture -> Named.of(fixture.security.getName(), fixture));
+  }
+
+  /**
+   * Eulerpool delivered Canal+ (London, GBP) as 242.6 marked "EUR" although the price is in pence, while Shell and BP
+   * come in pounds marked "GBX". Price and dividend feeds of a London security are therefore refused when saved and
+   * when loaded; the split feed carries no amount and stays allowed.
+   */
+  @Test
+  @DisplayName("Price and dividend feeds of a London security are refused")
+  void minorUnitExchangeIsRefused() {
+    Security security = ConnectorTestHelper.createIntraSecurity("Canal+", "FR001400T0D6",
+        SpecialInvestmentInstruments.DIRECT_INVESTMENT, GlobalConstants.STOCK_EX_MIC_UK, GlobalConstants.MC_GBP);
+    security.setIsin("FR001400T0D6");
+    security.setUrlHistoryExtend("FR001400T0D6");
+    security.setUrlDividendExtend("FR001400T0D6");
+    security.setUrlSplitExtend("FR001400T0D6");
+    Assertions.assertThat(eulerpoolFeedConnector.supports(GlobalConstants.STOCK_EX_MIC_UK, "GB",
+        security.getAssetClass().getCategoryType(), SpecialInvestmentInstruments.DIRECT_INVESTMENT)).isFalse();
+    for (FeedSupport feedSupport : List.of(FeedSupport.FS_INTRA, FeedSupport.FS_HISTORY, FeedSupport.FS_DIVIDEND)) {
+      assertThrows(GeneralNotTranslatedWithArgumentsException.class,
+          () -> eulerpoolFeedConnector.checkAndClearSecuritycurrencyUrlExtend(security, feedSupport), feedSupport.name());
+    }
+    eulerpoolFeedConnector.checkAndClearSecuritycurrencyUrlExtend(security, FeedSupport.FS_SPLIT);
+    assertThrows(IOException.class, () -> eulerpoolFeedConnector.updateSecurityLastPrice(security));
+    assertThrows(IOException.class, () -> eulerpoolFeedConnector.getEodSecurityHistory(security,
+        LocalDate.parse("2026-11-24"), LocalDate.parse("2026-12-03")));
+    assertThrows(IOException.class,
+        () -> eulerpoolFeedConnector.getDividendHistory(security, LocalDate.parse("2025-01-01")));
   }
 
   /**

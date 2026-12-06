@@ -832,10 +832,16 @@ public class TransactionJpaRepositoryImpl extends BaseRepositoryImpl<Transaction
   @Modifying
   public void deleteSingleDoubleTransaction(final Integer idTransaction) {
     final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
-    tenantJpaRepository.lockMonitoringTenant(user.getIdTenant());
+    deleteSingleDoubleTransactionOfTenant(user.getIdTenant(), idTransaction);
+  }
 
-    final Transaction transaction = transactionJpaRepository.findByIdTransactionAndIdTenant(idTransaction,
-        user.getIdTenant());
+  @Override
+  @Transactional
+  @Modifying
+  public void deleteSingleDoubleTransactionOfTenant(final Integer idTenant, final Integer idTransaction) {
+    tenantJpaRepository.lockMonitoringTenant(idTenant);
+
+    final Transaction transaction = transactionJpaRepository.findByIdTransactionAndIdTenant(idTransaction, idTenant);
     if (transaction != null) {
       assertOpeningUnchanged(transaction);
       assertNotSpinOffLeg(transaction);

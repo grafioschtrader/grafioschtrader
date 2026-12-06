@@ -77,6 +77,17 @@ public interface TransactionJpaRepositoryCustom extends BaseRepositoryCustom<Tra
   void deleteSingleDoubleTransaction(Integer idTransaction);
 
   /**
+   * Deletes a transaction of the given tenant with the same guards and holdings maintenance as
+   * {@link #deleteSingleDoubleTransaction(Integer)}. For callers without a user in the security context, such as a
+   * background task; a REST resource always passes the tenant of the requesting user.
+   *
+   * @param idTenant      the tenant the transaction must belong to; a transaction of another tenant is ignored
+   * @param idTransaction the unique identifier of the transaction to delete
+   * @throws grafiosch.exceptions.DataViolationException if deletion would violate unit integrity or cause an overdraft
+   */
+  void deleteSingleDoubleTransactionOfTenant(Integer idTenant, Integer idTransaction);
+
+  /**
    * Rejects a transaction dated on or before the closed period of its portfolio, or of the tenant when the portfolio
    * sets none. {@link #deleteSingleDoubleTransaction(Integer)} does not run this check itself, so a caller removing
    * transactions in bulk, such as the rollback of an import, calls it for every transaction first.

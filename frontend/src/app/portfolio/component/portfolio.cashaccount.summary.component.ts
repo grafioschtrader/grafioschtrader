@@ -2,8 +2,11 @@ import { requireInitialized } from '../../lib/helper/required-state';
 import type { PanelClickEvent } from '../../lib/mainmenubar/component/iglobal.menu.attach';
 import { httpResource } from '@angular/common/http';
 import {
+  AfterViewChecked,
   Component,
   DestroyRef,
+  ElementRef,
+  NgZone,
   OnDestroy,
   effect,
   inject,
@@ -28,6 +31,7 @@ import type { AccountPositionGroupSummary } from '../../entities/view/account.po
 import type { AccountPositionSummary } from '../../entities/view/account.position.summary';
 import { BaseSettings } from '../../lib/base.settings';
 import { ColumnConfig, ColumnGroupConfig } from '../../lib/datashowbase/column.config';
+import { FrozenColumnLayout } from '../../lib/datashowbase/frozen-column-layout';
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { HelpIds } from '../../lib/help/help.ids';
@@ -45,6 +49,8 @@ import { ProcessedActionData } from '../../lib/types/processed.action.data';
 import { PerformanceReportDialogService } from '../../performanceperiod/service/performance-report-dialog.service';
 import { AppSettings } from '../../shared/app.settings';
 import { BusinessHelper } from '../../shared/helper/business.helper';
+import { DisposalCostHelper } from '../../shared/helper/disposal.cost.helper';
+import { GlobalparameterGTService } from '../../gtservice/globalparameter.gt.service';
 import { CallParam } from '../../shared/maintree/types/dialog.visible';
 import { ParentChildRegisterService } from '../../shared/service/parent.child.register.service';
 import { type TenantLimit, TenantLimitTypes } from '../../shared/types/tenant.limit';
@@ -56,10 +62,12 @@ import { TransactionCashaccountTableComponent } from '../../transaction/componen
 import { TransactionCallParam } from '../../transaction/component/transaction.call.parm';
 
 /**
- * Shows all cash accounts of a certain portfolio. Over this view the cash account can be edited.
+ * Shows all cash accounts of a certain portfolio. Over this view the cash account can be edited. The columns can be
+ * switched on and off, and the leading ones can be kept in place while the table is scrolled horizontally.
  */
 @Component({
   templateUrl: '../view/portfolio.cashaccount.table.html',
+  styleUrl: '../../securityaccount/view/securityaccount.table.css',
   imports: [
     FormsModule,
     TranslateModule,
@@ -73,7 +81,10 @@ import { TransactionCallParam } from '../../transaction/component/transaction.ca
     TransactionCashaccountTableComponent
   ]
 })
-export class PortfolioCashaccountSummaryComponent extends TableConfigBase implements OnDestroy, IGlobalMenuAttach {
+export class PortfolioCashaccountSummaryComponent
+  extends TableConfigBase
+  implements OnDestroy, AfterViewChecked, IGlobalMenuAttach
+{
   readonly id = input.required({ transform: numberAttribute });
 
   private parentChildRegisterService: ParentChildRegisterService = inject(ParentChildRegisterService);
@@ -84,6 +95,13 @@ export class PortfolioCashaccountSummaryComponent extends TableConfigBase implem
   private dataChangedService: DataChangedService = inject(DataChangedService);
   private treeNavState: TreeNavigationStateService = inject(TreeNavigationStateService);
   private tenantService: TenantService = inject(TenantService);
+
+  /**
+   * Keeps the leading columns, typically the name and the currency, in place while the table is scrolled horizontally.
+   * The expansion column in front of the data columns is fixed along with them. The number of fixed columns is chosen
+   * in the column visibility dialog and saved with the column settings.
+   */
+  readonly frozenLayout = new FrozenColumnLayout(inject(ElementRef).nativeElement, inject(NgZone), 1);
 
   // @ViewChild('contextMenuPCD', {static: true}) contextMenu: ContextMenu;
   readonly contextMenu = viewChild<any>('contextMenuPCD');
@@ -136,6 +154,15 @@ export class PortfolioCashaccountSummaryComponent extends TableConfigBase implem
   contextMenuItems: MenuItem[] = [];
   private columnConfigs: ColumnConfig[] = [];
   private excludedDivTaxColumn: ColumnConfig;
+
+  /** The disposal cost columns, empty while the estimate is switched off for the tenant. */
+  private disposalColumns: ColumnConfig[] = [];
+
+  /**
+   * Visibility the user chose for the disposal cost columns while they are hidden because the report of this portfolio
+   * carries no estimate, null as long as they are shown.
+   */
+  private disposalColumnsWanted: boolean[] | null = null;
   private tenantLimit: TenantLimit | null = null;
 
   private statementReports = inject(PerformanceReportDialogService);
@@ -166,48 +193,48 @@ export class PortfolioCashaccountSummaryComponent extends TableConfigBase implem
     this.addColumnFeqH(DataType.String, 'cashaccount.currency', true, false, {
       width: 40
     });
-    this.addColumn(DataType.Numeric, 'closePrice', 'CURRENCY_RATE', true, false, {
+    this.addColumn(DataType.Numeric, 'closePrice', 'CURRENCY_RATE', true, true, {
       width: 60,
       maxFractionDigits: this.gps.getMaxFractionDigits()
     });
 
     this.columnConfigs.push(
-      this.addColumnFeqH(DataType.Numeric, 'externalCashTransferMC', true, false, {
+      this.addColumnFeqH(DataType.Numeric, 'externalCashTransferMC', true, true, {
         templateName: 'greenRed',
         columnGroupConfigs: [new ColumnGroupConfig('groupExternalCashTransferMC')]
       })
     );
 
     this.columnConfigs.push(
-      this.addColumnFeqH(DataType.Numeric, 'cashTransferMC', true, false, {
+      this.addColumnFeqH(DataType.Numeric, 'cashTransferMC', true, true, {
         templateName: 'greenRed',
         columnGroupConfigs: [new ColumnGroupConfig('groupCashTransferMC')]
       })
     );
 
     this.columnConfigs.push(
-      this.addColumnFeqH(DataType.Numeric, 'cashAccountTransactionFeeMC', true, false, {
+      this.addColumnFeqH(DataType.Numeric, 'cashAccountTransactionFeeMC', true, true, {
         templateName: 'greenRed',
         columnGroupConfigs: [new ColumnGroupConfig('groupCashAccountTransactionFeeMC')]
       })
     );
 
     this.columnConfigs.push(
-      this.addColumn(DataType.Numeric, 'accountFeesMC', 'FEE', true, false, {
+      this.addColumn(DataType.Numeric, 'accountFeesMC', 'FEE', true, true, {
         templateName: 'greenRed',
         columnGroupConfigs: [new ColumnGroupConfig('groupAccountFeesMC')]
       })
     );
 
     this.columnConfigs.push(
-      this.addColumn(DataType.Numeric, 'accountInterestMC', 'INTEREST_CASHACCOUNT', true, false, {
+      this.addColumn(DataType.Numeric, 'accountInterestMC', 'INTEREST_CASHACCOUNT', true, true, {
         templateName: 'greenRed',
         columnGroupConfigs: [new ColumnGroupConfig('groupAccountInterestMC')]
       })
     );
 
     this.columnConfigs.push(
-      this.addColumnFeqH(DataType.Numeric, 'gainLossCurrencyMC', true, false, {
+      this.addColumnFeqH(DataType.Numeric, 'gainLossCurrencyMC', true, true, {
         gainLossColor: true,
         templateName: 'greenRed',
         columnGroupConfigs: [new ColumnGroupConfig('groupGainLossCurrencyMC')]
@@ -215,7 +242,7 @@ export class PortfolioCashaccountSummaryComponent extends TableConfigBase implem
     );
 
     this.columnConfigs.push(
-      this.addColumnFeqH(DataType.Numeric, 'gainLossSecuritiesMC', true, false, {
+      this.addColumnFeqH(DataType.Numeric, 'gainLossSecuritiesMC', true, true, {
         gainLossColor: true,
         templateName: 'greenRed',
         columnGroupConfigs: [new ColumnGroupConfig('groupGainLossSecuritiesMC')]
@@ -229,31 +256,34 @@ export class PortfolioCashaccountSummaryComponent extends TableConfigBase implem
     this.columnConfigs.push(this.excludedDivTaxColumn);
 
     this.columnConfigs.push(
-      this.addColumn(DataType.Numeric, 'valueSecuritiesMC', AppSettings.SECURITY.toUpperCase(), true, false, {
+      this.addColumn(DataType.Numeric, 'valueSecuritiesMC', AppSettings.SECURITY.toUpperCase(), true, true, {
         templateName: 'greenRed',
         columnGroupConfigs: [new ColumnGroupConfig('groupValueSecuritiesMC')]
       })
     );
 
-    this.addColumnFeqH(DataType.Numeric, 'cashBalance', true, false, {
+    this.addColumnFeqH(DataType.Numeric, 'cashBalance', true, true, {
       templateName: 'greenRed',
       currencyPrecisionField: 'cashaccount.currency'
     });
 
     this.columnConfigs.push(
-      this.addColumnFeqH(DataType.Numeric, 'cashBalanceMC', true, false, {
+      this.addColumnFeqH(DataType.Numeric, 'cashBalanceMC', true, true, {
         templateName: 'greenRed',
         columnGroupConfigs: [new ColumnGroupConfig('groupCashBalanceMC')]
       })
     );
     this.columnConfigs.push(
-      this.addColumn(DataType.Numeric, 'valueMC', 'TOTAL', true, false, {
+      this.addColumn(DataType.Numeric, 'valueMC', 'TOTAL', true, true, {
         templateName: 'greenRed',
         width: 80,
         columnGroupConfigs: [new ColumnGroupConfig('groupValueMC')]
       })
     );
+    this.addDisposalCostColumns(this.injector.get(GlobalparameterGTService));
     this.multiSortMeta.push({ field: 'cashaccount.name', order: 1 });
+    this.frozenColumnsSelectable = true;
+    this.readTableDefinition(AppSettings.PORTFOLIO_CASHACCOUNT_SUMMARY_TABLE_SETTINGS_STORE);
     this.untilDate = BusinessHelper.getUntilDateBySessionStorage();
 
     effect(() => {
@@ -272,6 +302,7 @@ export class PortfolioCashaccountSummaryComponent extends TableConfigBase implem
       untracked(() => {
         this.accountPositionGroupSummary = data;
         this.excludedDivTaxColumn.visible = this.accountPositionGroupSummary.excludeDivTax;
+        this.showDisposalColumns(data.groupDisposalCostMC != null);
         this.expandedAccountPositionSummary = this.accountPositionGroupSummary.accountPositionSummaryList.filter(
           (accountPositionSummary) =>
             accountPositionSummary.cashaccount.idSecuritycashAccount != null &&
@@ -288,9 +319,87 @@ export class PortfolioCashaccountSummaryComponent extends TableConfigBase implem
     });
   }
 
+  /**
+   * Besides marking the view, assigns the fixed columns anew: every change of the visible columns or of the number of
+   * fixed columns, including those made in the column visibility dialog, ends here.
+   */
+  override notifyViewChanged(): void {
+    // Undefined while a base class constructor still runs
+    this.frozenLayout?.update(this.fields, this.frozenColumnCount);
+    super.notifyViewChanged();
+  }
+
+  /**
+   * Saves the column settings with the visibility the user chose for the disposal cost columns, also while they are
+   * hidden because the report of the current portfolio carries no estimate.
+   *
+   * @param key - Unique identifier for this table configuration
+   */
+  override writeTableDefinition(key: string): void {
+    const wanted = this.disposalColumnsWanted;
+    if (wanted == null) {
+      super.writeTableDefinition(key);
+      return;
+    }
+    this.disposalColumns.forEach((column, i) => (column.visible = wanted[i]));
+    try {
+      super.writeTableDefinition(key);
+    } finally {
+      this.disposalColumns.forEach((column) => (column.visible = false));
+    }
+  }
+
+  ngAfterViewChecked(): void {
+    this.frozenLayout.afterViewChecked();
+  }
+
   ngOnDestroy(): void {
     BusinessHelper.saveUntilDateInSessionStorage(this.untilDate);
     this.activePanelService.destroyPanel(this);
+    this.frozenLayout.destroy();
+  }
+
+  /**
+   * Style of a body cell: the column width plus the highlighting of an incomplete disposal cost estimate.
+   *
+   * @param accountPositionSummary - The cash account of the row
+   * @param field - The column
+   * @returns The style of the cell
+   */
+  getCellStyle(accountPositionSummary: AccountPositionSummary, field: ColumnConfig): { [key: string]: string } {
+    const widthStyle: Record<string, string> = field.width ? { 'flex-basis': '0 0 ' + field.width + 'px' } : {};
+    return DisposalCostHelper.DISPOSAL_FIELDS.includes(field.field) &&
+      accountPositionSummary?.disposalComplete === false
+      ? { ...widthStyle, ...DisposalCostHelper.INCOMPLETE_STYLE }
+      : widthStyle;
+  }
+
+  /**
+   * Highlights the disposal cost total of the portfolio when the estimate of any account is incomplete.
+   *
+   * @param field - The column of the footer row
+   * @returns The highlighting style or an empty style
+   */
+  getGrandCellStyle(field: ColumnConfig): { [key: string]: string } {
+    return DisposalCostHelper.DISPOSAL_FIELDS.includes(field.field) &&
+      this.accountPositionGroupSummary?.groupDisposalComplete === false
+      ? DisposalCostHelper.INCOMPLETE_STYLE
+      : {};
+  }
+
+  /**
+   * Tooltip of an account cell: for the disposal cost columns the matched rule or the reason of an unknown conversion
+   * markup into the currency of the portfolio, otherwise the displayed value.
+   *
+   * @param accountPositionSummary - The cash account of the row
+   * @param field - The column
+   * @returns The tooltip text
+   */
+  getCellTooltip(accountPositionSummary: AccountPositionSummary, field: ColumnConfig): string | null {
+    if (DisposalCostHelper.DISPOSAL_FIELDS.includes(field.field) && accountPositionSummary?.disposalDetails) {
+      return DisposalCostHelper.getDetailsText(accountPositionSummary.disposalDetails, this.translateService, this.gps);
+    }
+    return this.getValueByPath(accountPositionSummary, field);
   }
 
   readData(): void {
@@ -518,6 +627,52 @@ export class PortfolioCashaccountSummaryComponent extends TableConfigBase implem
       this.visibleCashaccountDialog = true;
       this.notifyViewChanged();
     });
+  }
+
+  /**
+   * Adds the estimated disposal costs and the value after them, only when gt.disposal.cost.estimate and the switch of
+   * the tenant are both on.
+   *
+   * @param gpsGT - Supplies the switches stored at login
+   */
+  private addDisposalCostColumns(gpsGT: GlobalparameterGTService): void {
+    if (gpsGT.useDisposalCostEstimate()) {
+      this.disposalColumns = [
+        this.addColumnFeqH(DataType.Numeric, 'disposalCostMC', true, true, {
+          templateName: 'greenRed',
+          columnGroupConfigs: [new ColumnGroupConfig('groupDisposalCostMC')]
+        }),
+        this.addColumnFeqH(DataType.Numeric, 'valueAfterDisposalMC', true, true, {
+          templateName: 'greenRed',
+          columnGroupConfigs: [new ColumnGroupConfig('groupValueAfterDisposalMC')]
+        })
+      ];
+      this.columnConfigs.push(...this.disposalColumns);
+    }
+  }
+
+  /**
+   * Shows the disposal cost columns with the visibility the user chose, or hides them and withdraws them from the column
+   * visibility dialog while the report of the portfolio carries no estimate, for example when none of its cash accounts
+   * could be valued.
+   *
+   * @param available - Whether the report delivered a disposal cost estimate
+   */
+  private showDisposalColumns(available: boolean): void {
+    const wanted = this.disposalColumnsWanted;
+    if (available && wanted != null) {
+      this.disposalColumns.forEach((column, i) => {
+        column.visible = wanted[i];
+        column.changeVisibility = true;
+      });
+      this.disposalColumnsWanted = null;
+    } else if (!available && wanted == null && this.disposalColumns.length > 0) {
+      this.disposalColumnsWanted = this.disposalColumns.map((column) => column.visible);
+      this.disposalColumns.forEach((column) => {
+        column.visible = false;
+        column.changeVisibility = false;
+      });
+    }
   }
 
   private resetMenu(selectedAccountPositionSummary: AccountPositionSummary | null): void {

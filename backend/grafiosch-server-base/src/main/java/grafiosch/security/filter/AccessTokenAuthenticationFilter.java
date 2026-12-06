@@ -41,7 +41,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * connection was encrypted, which {@link #isConfidential(HttpServletRequest)} decides from the connection itself (also
  * an AJP connection of an HTTPS Apache), from {@code X-Forwarded-Proto} of a trusted proxy, or for a direct client on
  * the same machine. The proxies are the same ones {@code g.security.login.trusted-proxies} lists for the login lockout,
- * so the installations keep {@code server.forward-headers-strategy=none}. Failed attempts are counted per source
+ * so the installations keep {@code server.request.header.forwarded.strategy=none}. Failed attempts are counted per source
  * address like failed logins, and a blocked address receives 429 until the suspension ends.
  * </p>
  *

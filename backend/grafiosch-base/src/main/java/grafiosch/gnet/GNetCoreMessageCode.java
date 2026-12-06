@@ -127,7 +127,7 @@ public enum GNetCoreMessageCode implements GNetMessageCode {
 
   /**
    * The remote has used up the daily request budget this server grants it. The budget is
-   * {@link grafiosch.entities.GTNet#getDailyRequestLimit()} of the local entry, the consumption is
+   * {@link grafiosch.entities.GNet#getDailyRequestLimit()} of the local entry, the consumption is
    * {@code GNetConfig.dailyRequestLimitCount} of the remote's configuration row. The refusal lasts until the counter
    * rolls over on the first request of the next UTC day.
    */

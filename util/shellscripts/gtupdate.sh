@@ -97,6 +97,24 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
+# Spring Boot 4.2 deprecated server.forward-headers-strategy in favour of
+# server.request.header.forwarded.strategy, removes the old name in 4.4 and refuses to start
+# when both are set. Hosts set up by the Linux installer carry the old name in the saved
+# configuration, so it is renamed there; where both are present the old line is dropped.
+for f in "$GT_PROF" "$GT_PROF_PROD"; do
+    [ -f "$f" ] || continue
+    grep -q '^[[:space:]]*server\.forward-headers-strategy[[:space:]]*=' "$f" || continue
+    if grep -q '^[[:space:]]*server\.request\.header\.forwarded\.strategy[[:space:]]*=' "$f"; then
+        sed -i '/^[[:space:]]*server\.forward-headers-strategy[[:space:]]*=/d' "$f"
+    else
+        sed -i 's/^\([[:space:]]*\)server\.forward-headers-strategy\([[:space:]]*=\)/\1server.request.header.forwarded.strategy\2/' "$f"
+    fi
+    if [ $? -ne 0 ]; then
+        echo "ERROR: server.forward-headers-strategy konnte in $builddir/$f nicht umbenannt werden."
+        exit 1
+    fi
+done
+
 if [ -f $GT_PROF ]; then
    mv $GT_PROF_PATH/$GT_PROF ${GT_PROF}.new
    ~/merger.sh -i $GT_PROF -s ${GT_PROF}.new -o $GT_PROF_PATH/$GT_PROF

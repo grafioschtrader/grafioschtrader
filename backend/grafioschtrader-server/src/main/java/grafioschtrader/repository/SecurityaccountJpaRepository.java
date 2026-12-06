@@ -32,6 +32,17 @@ public interface SecurityaccountJpaRepository extends JpaRepository<Securityacco
   List<Securityaccount> findByPortfolio_IdPortfolioAndIdTenant(Integer idPortfolio, Integer idTenant);
 
   /**
+   * Named query Securityaccount.findForCustodyByIdTenantIn: the securities accounts of the given tenants with their
+   * portfolio and trading platform plan fetched, so the caller can resolve the fee model and build a label without
+   * further queries.
+   *
+   * @param idTenants the tenants whose accounts are read; must not be empty
+   * @return the securities accounts, unordered
+   */
+  @Query(name = "Securityaccount.findForCustodyByIdTenantIn")
+  List<Securityaccount> findForCustodyByIdTenantIn(List<Integer> idTenants);
+
+  /**
    * The portfolio of every security account of a tenant, without loading the accounts as entities.
    *
    * @param idTenant the tenant

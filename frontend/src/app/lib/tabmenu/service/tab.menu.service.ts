@@ -1,10 +1,23 @@
 import { Injectable, inject, DestroyRef, signal } from '@angular/core';
-import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
+import { ActivatedRoute, NavigationEnd, PRIMARY_OUTLET, Router } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
 import { TranslateHelper } from '../../helper/translate.helper';
 import { filter } from 'rxjs/operators';
 import { TabItem } from '../../types/tab.item';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { findTabByChildPath } from './tab.route.match';
+
+/**
+ * Returns the path of the tab host's child route in its own (primary) router outlet, with its URL segments joined by
+ * '/'. Children in named outlets and the routes of other outlets in the URL are ignored.
+ *
+ * @param hostRoute - The activated route of the tab host
+ * @returns The child path such as `depot` or `securityaccountsummary/5`, or null when the host has no primary child
+ */
+export function primaryChildPath(hostRoute: ActivatedRoute): string | null {
+  const child = hostRoute.children.find((route) => route.outlet === PRIMARY_OUTLET);
+  return child ? child.snapshot.url.map((segment) => segment.path).join('/') : null;
+}
 
 /**
  * Service for managing tab menu navigation and state tracking.
@@ -55,7 +68,8 @@ export class TabMenuService {
     const containsHost = (route: ActivatedRoute): boolean =>
       route === activatedRoute || route.children.some(containsHost);
     if (!containsHost(this.router.routerState.root)) return;
-    if (activatedRoute.firstChild) this.updateActiveRoute(tabs);
+    const childPath = primaryChildPath(activatedRoute);
+    if (childPath !== null) this.updateActiveRoute(tabs, childPath);
     else this.navigateTo(defaultRoute, activatedRoute);
   }
 
@@ -71,19 +85,14 @@ export class TabMenuService {
   }
 
   /**
-   * Update active route based on current URL by finding matching tab.
-   * Uses longest match to avoid false matches with substring routes.
+   * Update the active route from the host's primary child route. The whole URL is not searched, because an auxiliary
+   * outlet can contain the route key of another tab.
    *
-   * @param tabs Array of available tabs to match against current URL
+   * @param tabs Array of available tabs
+   * @param childPath The path of the host's primary child route
    */
-  private updateActiveRoute(tabs: TabItem[]): void {
-    const currentUrl = this.router.url;
-
-    // Find the tab with the longest matching route (most specific match)
-    const matchingTab = tabs
-      .filter((tab) => currentUrl.includes(tab.route))
-      .sort((a, b) => b.route.length - a.route.length)[0];
-
+  private updateActiveRoute(tabs: TabItem[], childPath: string): void {
+    const matchingTab = findTabByChildPath(tabs, childPath);
     if (matchingTab) {
       this.activeRouteState.set(matchingTab.route);
     }

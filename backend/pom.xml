@@ -8,11 +8,11 @@
   <groupId>grafioschtrader</groupId>
   <artifactId>grafioschtrader</artifactId>
   <packaging>pom</packaging>
-  <version>0.40.5</version>
+  <version>0.40.6</version>
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>4.1.3</version>
+    <version>4.2.0</version>
     <relativePath/>
   </parent>
   <dependencyManagement>
@@ -74,7 +74,7 @@
       <dependency>
         <groupId>org.springdoc</groupId>
         <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-        <version>3.1.1</version>
+        <version>3.2.1</version>
       </dependency>
       <dependency>
         <groupId>io.hypersistence</groupId>
@@ -85,7 +85,7 @@
         <groupId>com.github.ulisesbocchio</groupId>
         <artifactId>jasypt-spring-boot-starter</artifactId>
         <!--  adjust maven plugin as well -->
-        <version>4.0.4</version>
+        <version>5.0.0</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
@@ -101,8 +101,8 @@
     <zxing.version>3.5.4</zxing.version>
     <!-- Software authenticator of the passkey tests; keep it at the webauthn4j-core release that
          spring-security-webauthn brings in -->
-    <webauthn4j.version>0.31.10.RELEASE</webauthn4j.version>
-    <spring-ai.version>2.0.3</spring-ai.version>
+    <webauthn4j.version>0.31.11.RELEASE</webauthn4j.version>
+    <spring-ai.version>2.1.0</spring-ai.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <java.version>25</java.version>

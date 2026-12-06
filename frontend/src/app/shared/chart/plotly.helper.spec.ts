@@ -49,6 +49,22 @@ describe('PlotlyHelper.applyThemeToLayout', () => {
     expect(layout['yaxis'].linecolor).toBe('#3f3f46');
   });
 
+  it('gives a unified hover an opaque scheme background, so its text does not lie on the bars', () => {
+    const layout: Record<string, any> = { hovermode: 'x unified', hoverlabel: { font: { size: 12 } } };
+    PlotlyHelper.applyThemeToLayout(layout, DARK);
+    expect(layout['hoverlabel']).toEqual({
+      bgcolor: '#18181b',
+      bordercolor: '#3f3f46',
+      font: { size: 12, color: '#ffffff' }
+    });
+  });
+
+  it('leaves per-trace hover labels to Plotly', () => {
+    const layout: Record<string, any> = { hovermode: 'closest' };
+    PlotlyHelper.applyThemeToLayout(layout, DARK);
+    expect(layout['hoverlabel']).toBeUndefined();
+  });
+
   it('leaves the legend color to the layout font', () => {
     expect(PlotlyHelper.getLegendUnderChart(10).font?.color).toBeUndefined();
   });

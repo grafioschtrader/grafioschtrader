@@ -147,7 +147,9 @@ public class StockDataFeedConnector extends BaseFeedApiKeyConnector {
     final QuoteSecurity quote = objectMapper
         .readValue(new URI(getSecurityIntradayDownloadLink(security)).toURL().openStream(), QuoteSecurity.class);
     for (QuoteDataSecurity data : quote.data) {
-      data.setValues(security);
+      if (data.price != null) {
+        data.setValues(security);
+      }
     }
   }
 
@@ -167,7 +169,9 @@ public class StockDataFeedConnector extends BaseFeedApiKeyConnector {
     final QuoteCurrencypair quote = objectMapper.readValue(
         new URI(getCurrencypairIntradayDownloadLink(currencypair)).toURL().openStream(), QuoteCurrencypair.class);
     for (QuoteDataCurrencypair data : quote.data[0]) {
-      data.setValues(currencypair);
+      if (data.price != null) {
+        data.setValues(currencypair);
+      }
     }
   }
 
@@ -201,12 +205,16 @@ public class StockDataFeedConnector extends BaseFeedApiKeyConnector {
     public QuoteDataCurrencypair[][] data;
   }
 
+  /**
+   * Wrapper types because StockData sends explicit JSON nulls outside trading hours (e.g. previous_close_price), and
+   * Jackson 3 fails on null for a primitive. A missing value stays null instead of being stored as 0.
+   */
   private static class QuoteData {
-    public double price;
-    public double day_high;
-    public double day_low;
-    public double day_open;
-    public double previous_close_price;
+    public Double price;
+    public Double day_high;
+    public Double day_low;
+    public Double day_open;
+    public Double previous_close_price;
 
     public void setValues(Securitycurrency<?> securitycurrency) {
       securitycurrency.setSLast(price);
@@ -221,7 +229,7 @@ public class StockDataFeedConnector extends BaseFeedApiKeyConnector {
 
   private static class QuoteDataSecurity extends QuoteData {
     // public String ticker;
-    public double day_change;
+    public Double day_change;
 
     public void setValues(Security securitycurrency) {
       super.setValues(securitycurrency);
@@ -231,7 +239,7 @@ public class StockDataFeedConnector extends BaseFeedApiKeyConnector {
 
   private static class QuoteDataCurrencypair extends QuoteData {
     // public String symbol;
-    public double change_percent;
+    public Double change_percent;
 
     public void setValues(Currencypair currencypair) {
       super.setValues(currencypair);

@@ -34,6 +34,8 @@ import grafioschtrader.types.TransactionType;
  * {@link GtCsvExportDefs#MARGIN_MARKER} in the Marker column and are skipped by the import (securityRisk and the
  * close-to-open link cannot be reconstructed). FINANCE_COST rows are exported without the marker; the import links them
  * to the open margin position or fails the row visibly.</li>
+ * <li><b>Fee sign:</b> FEE amounts are written as a cost, i.e. with the sign of the stored debit reversed, because the
+ * transaction save negates them again.</li>
  * <li><b>Accrued interest</b> is only written for non-margin instruments; on margin transactions assetInvestmentValue1
  * holds the security risk instead.</li>
  * </ul>
@@ -108,13 +110,25 @@ public class TransactionCsvExportGenerator {
     cells[9] = format(amountFormat, transaction.getTransactionCost());
     cells[10] = format(amountFormat, transaction.getTaxCost());
     cells[11] = securityRow ? transaction.getSecurity().getCurrency() : "";
-    cells[12] = format(amountFormat, transaction.getCashaccountAmount());
+    cells[12] = format(amountFormat, exportedCashaccountAmount(transaction));
     cells[13] = transaction.getCashaccount().getCurrency();
     cells[14] = writeExchangeRate(transaction, transferOrders) ? format(amountFormat, transaction.getCurrencyExRate())
         : "";
     cells[15] = marginInstrument && (transaction.getTransactionType() == TransactionType.ACCUMULATE
         || transaction.getTransactionType() == TransactionType.REDUCE) ? GtCsvExportDefs.MARGIN_MARKER : "";
     sb.append(String.join(GtCsvExportDefs.DELIMITER, cells)).append('\n');
+  }
+
+  /**
+   * Returns the cash account amount in the sign the import expects. All types are written as stored, except FEE: the
+   * transaction save negates a FEE amount unconditionally, because a fee is entered as a cost (positive) and stored as
+   * a debit (negative). The stored value is therefore negated here, otherwise every re-imported fee would credit the
+   * account. A refunded fee (stored positive) leaves as a negative cost and is restored as a credit.
+   */
+  private Double exportedCashaccountAmount(Transaction transaction) {
+    Double amount = transaction.getCashaccountAmount();
+    // 0.0 - amount instead of -amount: a zero fee must not be written as "-0"
+    return amount != null && transaction.getTransactionType() == TransactionType.FEE ? 0.0 - amount : amount;
   }
 
   /**

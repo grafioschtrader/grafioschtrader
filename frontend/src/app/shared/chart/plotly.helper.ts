@@ -285,6 +285,7 @@ export class PlotlyHelper {
     target['paper_bgcolor'] = 'rgba(0,0,0,0)';
     target['plot_bgcolor'] = 'rgba(0,0,0,0)';
     target['font'] = { ...(target['font'] ?? {}), color: surface.textColor };
+    PlotlyHelper.applyThemeToUnifiedHoverLabel(target, surface);
     // Without an explicit axis Plotly draws its light default grid, so the two default axes always get the colors.
     target['xaxis'] ??= {};
     target['yaxis'] ??= {};
@@ -303,5 +304,27 @@ export class PlotlyHelper {
       }
     }
     return layout;
+  }
+
+  /**
+   * Gives the box of a unified hover (`x unified`, `y unified`) an opaque background of the active scheme. Plotly takes
+   * its background from `paper_bgcolor`, which is transparent here, and its text color from the layout font: in the
+   * dark scheme the light text would then lie directly on the bars and lines and could not be read. Per-trace hover
+   * labels keep Plotly's trace-colored boxes with their computed contrast color.
+   *
+   * @param target - The Plotly layout; modified in place
+   * @param surface - The colors of the active scheme
+   */
+  private static applyThemeToUnifiedHoverLabel(target: Record<string, any>, surface: PlotlyThemeSurface): void {
+    const hovermode = target['hovermode'];
+    if (typeof hovermode === 'string' && hovermode.endsWith('unified')) {
+      const hoverlabel = target['hoverlabel'] ?? {};
+      target['hoverlabel'] = {
+        ...hoverlabel,
+        bgcolor: surface.surfaceBg,
+        bordercolor: surface.gridColor,
+        font: { ...(hoverlabel.font ?? {}), color: surface.textColor }
+      };
+    }
   }
 }

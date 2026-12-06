@@ -14,7 +14,7 @@ web = config["services"]["web"]
 trust = backend["environment"]["G_SECURITY_LOGIN_TRUSTEDPROXIES"]
 address = web["networks"]["proxy"]["ipv4_address"]
 assert trust.split(",") == ["127.0.0.1", "::1", address]
-assert backend["environment"]["SERVER_FORWARD_HEADERS_STRATEGY"] == "none"
+assert backend["environment"]["SERVER_REQUEST_HEADER_FORWARDED_STRATEGY"] == "none"
 assert "ports" not in backend
 assert set(backend["networks"]) == {"default", "proxy"}
 assert set(web["networks"]) == {"proxy"}

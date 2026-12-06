@@ -62,8 +62,17 @@ test('holdings chart renders the report and replaces its empty treemap hint', as
     })
   );
   await openTenantTab(page, /^(Security asset classes with cash|Anlageklassen mit Cash)$/);
-  await page.getByRole('menuitem', { name: /^(Show|Ansicht)$/ }).click();
-  await page.getByRole('menuitem', { name: /^(Show chart|Zeige Diagramm)$/ }).click();
+  await expect(page.locator('p-table').first()).toContainText(/Grand total|Gesamtsumme/);
+  // The report registers its menu with the menu bar again once its data and translations arrive, which closes a
+  // submenu opened just before; open it again until the entry stays visible.
+  const showChart = page.getByRole('menuitem', { name: /^(Show chart|Zeige Diagramm)$/i });
+  await expect(async () => {
+    if (!(await showChart.isVisible())) {
+      await page.getByRole('menuitem', { name: /^(Show|Ansicht)$/ }).click();
+    }
+    await expect(showChart).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await showChart.click();
   const chart = page.locator('.holdings-chart');
   await expect(chart).toBeVisible();
   await chart.locator('select#chartType').selectOption('HOLDINGS_CHART_TREEMAP');

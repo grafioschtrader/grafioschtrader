@@ -10,7 +10,7 @@
 	<parent>
 		<groupId>grafioschtrader</groupId>
 		<artifactId>grafioschtrader</artifactId>
-		<version>0.40.5</version>
+		<version>0.40.6</version>
 	</parent>
 
 	<artifactId>grafioschtrader-server</artifactId>
@@ -37,13 +37,13 @@
 		 <dependency>
 			<groupId>grafioschtrader</groupId>
 			<artifactId>grafiosch-base</artifactId>
-	        <version>0.40.5</version>
+	        <version>0.40.6</version>
 		</dependency>
 
  		<dependency>
 			<groupId>grafioschtrader</groupId>
 			<artifactId>grafiosch-server-base</artifactId>
-	        <version>0.40.5</version>
+	        <version>0.40.6</version>
 		</dependency>
 
 		<!-- Shared integration test fixture (grafiosch.test.rest): users.json reader, JWT acquisition
@@ -52,7 +52,7 @@
 		<dependency>
 			<groupId>grafioschtrader</groupId>
 			<artifactId>grafiosch-server-base</artifactId>
-			<version>0.40.5</version>
+			<version>0.40.6</version>
 			<type>test-jar</type>
 			<scope>test</scope>
 		</dependency>
@@ -61,7 +61,7 @@
 		<dependency>
 			<groupId>grafioschtrader</groupId>
 			<artifactId>grafioschtrader-common</artifactId>
-			<version>0.40.5</version>
+			<version>0.40.6</version>
 		</dependency>
 
 
@@ -432,7 +432,7 @@
 			<plugin>
 				<groupId>com.github.ulisesbocchio</groupId>
 				<artifactId>jasypt-maven-plugin</artifactId>
-				<version>4.0.4</version>
+				<version>5.0.0</version>
 			</plugin>
 			<plugin>
 			    <!-- see https://springdoc.org/ -->  
@@ -440,11 +440,11 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration>
                     <annotationProcessorPaths>
-                        <!-- Keep at the therapi-runtime-javadoc version that springdoc brings (springdoc 3.1.x: 0.15.0) -->
+                        <!-- Keep at the therapi-runtime-javadoc version that springdoc brings (springdoc 3.2.x: 0.16.0) -->
                         <path>
                             <groupId>com.github.therapi</groupId>
                             <artifactId>therapi-runtime-javadoc-scribe</artifactId>
-                            <version>0.15.0</version>
+                            <version>0.16.0</version>
                         </path>
                     </annotationProcessorPaths>
                 </configuration>

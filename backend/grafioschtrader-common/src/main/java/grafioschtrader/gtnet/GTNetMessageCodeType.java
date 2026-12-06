@@ -26,7 +26,7 @@ import grafiosch.gnet.GNetMessageCode;
  *
  * @see GNetCoreMessageCode for core protocol messages (0-54)
  * @see GTProtocolDescriptors for what each of these codes means
- * @see GTNetMessage for message storage and threading
+ * @see grafiosch.entities.GNetMessage for message storage and threading
  */
 public enum GTNetMessageCodeType implements GNetMessageCode {
 

@@ -104,6 +104,9 @@ removing the host's eager strategy without adding notifications leaves those FX 
 to an aggregate chart, and the holdings chart's empty-treemap hint and subsequent asset-class chart. Both files use
 real login and translations as `alledit`, intercept only report reads and create no database records. The holdings
 report remains eager because its shared securities-account base and template require a separate conversion.
+The holdings test waits for the grand total row before it opens _Show_: the report registers its menu with the menu
+bar again when its data arrives, which closes a submenu opened in the same moment, so the menu is reopened until
+_Show chart_ stays visible.
 
 Run each file separately with `--project=grafioschtrader-e2e --no-deps` against the verified test stack. They need no
 portfolio or transaction fixtures from earlier browser specs.
@@ -1101,6 +1104,12 @@ parent refresh has finished and the history bases are decided, and applies GE He
 (300 → 75, target close from a later day) through `SpinOffApplyDialogComponent`, applying with the plan version of
 the preview. It checks a sale and a repurchase of the parent per application, one purchase per target and the final
 units 300 / 100 / 75. `user` is chosen because no later spec asserts figures of this tenant.
+
+The preview answers 400 (`gt.security.action.spinoff.refresh.pending`) until the parent refresh enqueued by 307 has
+run. The refresh itself takes seconds, but the single-threaded background worker reaches it only after the jobs ahead
+of it; in a full roundtrip the price update of all instruments scheduled by 210 becomes due about when 307 and 312 run
+and holds the queue for several minutes. The poll therefore allows eight minutes. A run against an idle backend passes
+the poll at once.
 
 ```
 npx playwright test e2e/307-create-spin-off.spec.ts --project=grafioschtrader-e2e --no-deps

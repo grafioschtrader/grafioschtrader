@@ -308,6 +308,7 @@ export class InstrumentChartComponent {
     return {
       textColor: read('--ion-text-color', '#222428'),
       gridColor: read('--ion-border-color', '#d7d8da'),
+      backgroundColor: read('--ion-background-color', '#ffffff'),
       gainColor: read('--gt-gain-color', '#1e8e3e'),
       lossColor: read('--gt-loss-color', '#c5221f'),
       separators: this.format.plotlySeparators()

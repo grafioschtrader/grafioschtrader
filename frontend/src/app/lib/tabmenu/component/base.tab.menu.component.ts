@@ -5,6 +5,8 @@ import { TranslateHelper } from '../../helper/translate.helper';
 import { Subscription } from 'rxjs';
 import { filter } from 'rxjs/operators';
 import { TabItem } from '../../types/tab.item';
+import { primaryChildPath } from '../service/tab.menu.service';
+import { findTabByChildPath } from '../service/tab.route.match';
 
 /**
  * Abstract base class for tab menu components using p-tabs
@@ -77,12 +79,11 @@ export abstract class BaseTabMenuComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Update the active route based on current URL
-   * Automatically detects which tab should be active
+   * Update the active route from this host's primary child route. The whole URL is not searched, because an
+   * auxiliary outlet can contain the route key of another tab.
    */
   private updateActiveRoute(): void {
-    const currentUrl = this.router.url;
-    const matchingTab = this.tabs.find((tab) => currentUrl.includes(tab.route));
+    const matchingTab = findTabByChildPath(this.tabs, primaryChildPath(this.activatedRoute));
 
     if (matchingTab) {
       this.activeRoute = matchingTab.route;

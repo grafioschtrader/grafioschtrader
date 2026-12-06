@@ -21,6 +21,7 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriUtils;
 
+import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 import grafioschtrader.common.MinorCurrencyUnit;
 import grafioschtrader.connector.fundamental.FundamentalAnswer;
 import grafioschtrader.connector.fundamental.FundamentalAnswerMapper;
@@ -33,9 +34,12 @@ import grafioschtrader.dto.SecurityBaseDataDto;
 import grafioschtrader.entities.Dividend;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.entities.Securitysplit;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CreateType;
 import grafioschtrader.types.FundamentalSource;
+import grafioschtrader.types.SpecialInvestmentInstruments;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import tools.jackson.databind.DeserializationFeature;
@@ -47,6 +51,13 @@ import tools.jackson.databind.json.JsonMapper;
  * because ticker and ISIN of one company can be two series. Equities only: {@code /charting/ohlcv} answers 404 for ETFs
  * and indices. History is split-adjusted. Last price comes from the multi-exchange quote, never from the ticker-only
  * last-quote endpoint (short tickers collide).
+ *
+ * <p>
+ * Exchanges that quote in a minor currency unit (London, Johannesburg) are not supported. The currency field of the
+ * London quote does not tell pounds from pence: Shell and BP are delivered in pounds marked "GBX", Canal+ in pence
+ * marked "EUR", and the Johannesburg quote of Naspers in cents marked "USD". The OHLCV series of such securities is
+ * converted to US dollars or switches its source in the middle of the series. No divider repairs that.
+ * </p>
  *
  * <p>
  * It is also a source of fundamental base values ({@code equity/metrics}) of the last fiscal year, asked by ISIN;
@@ -87,6 +98,29 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
   @Override
   public Optional<String> deriveUrlExtension(SecurityBaseDataDto baseData, FeedSupport feedSupport) {
     return baseData.isin() == null ? Optional.empty() : Optional.of(baseData.isin());
+  }
+
+  /** Excludes the exchanges that quote in a minor currency unit, see the class comment. */
+  @Override
+  public boolean supports(String mic, String countryCode, AssetclassType assetclassType,
+      SpecialInvestmentInstruments specialInvestmentInstruments) {
+    return !MinorCurrencyUnit.isMinorUnitExchange(mic)
+        && super.supports(mic, countryCode, assetclassType, specialInvestmentInstruments);
+  }
+
+  /**
+   * Rejects a price or dividend feed for a security of an exchange that quotes in a minor currency unit, independent of
+   * the global parameter that enforces {@link #supports}. The split feed stays allowed: a split carries no amount.
+   */
+  @Override
+  protected <S extends Securitycurrency<S>> void extendedCheck(Securitycurrency<S> securitycurrency,
+      FeedSupport feedSupport, String urlExtend, String errorMsgKey, FeedIdentifier feedIdentifier,
+      SpecialInvestmentInstruments specialInvestmentInstruments, AssetclassType assetclassType) {
+    if (feedSupport != FeedSupport.FS_SPLIT && securitycurrency instanceof Security security
+        && isOnMinorUnitExchange(security)) {
+      throw new GeneralNotTranslatedWithArgumentsException("gt.connector.unsupported.assetclass",
+          new Object[] { getReadableName() });
+    }
   }
 
   @Override
@@ -169,6 +203,7 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
 
   @Override
   public List<Historyquote> getEodSecurityHistory(Security security, LocalDate from, LocalDate to) throws Exception {
+    rejectMinorUnitExchange(security);
     Ohlcv ohlcv = OBJECT_MAPPER.readValue(httpGet(historicalUrl(security.getUrlHistoryExtend(), from, to)),
         Ohlcv.class);
     return toHistoryquotes(ohlcv, from, to);
@@ -176,13 +211,14 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
 
   @Override
   public void updateSecurityLastPrice(Security security) throws Exception {
+    rejectMinorUnitExchange(security);
     ExchangeQuotes quotes = OBJECT_MAPPER.readValue(httpGet(exchangesUrl(security.getUrlIntraExtend())),
         ExchangeQuotes.class);
     ExchangeQuote chosen = chooseQuote(quotes, security.getCurrency());
     if (chosen == null || chosen.effectivePrice() == null) {
       throw new IOException("No last price for " + hideApiKeyForError(exchangesUrl(security.getUrlIntraExtend())));
     }
-    security.setSLast(chosen.effectivePrice() / chosen.divider());
+    security.setSLast(chosen.effectivePrice());
     security.setSTimestamp(LocalDateTime.ofInstant(epochToInstant(chosen.epoch()), ZoneId.systemDefault()));
   }
 
@@ -206,6 +242,7 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
 
   @Override
   public List<Dividend> getDividendHistory(Security security, LocalDate fromDate) throws Exception {
+    rejectMinorUnitExchange(security);
     DividendRead[] reads = OBJECT_MAPPER.readValue(httpGet(dividendsUrl(security.getUrlDividendExtend())),
         DividendRead[].class);
     List<Dividend> dividends = new ArrayList<>();
@@ -217,10 +254,43 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
       if (exDate == null || exDate.isBefore(fromDate)) {
         continue;
       }
-      dividends.add(new Dividend(security.getIdSecuritycurrency(), exDate, parseIsoDate(read.payDate), null,
-          read.dividend, security.getCurrency(), CreateType.CONNECTOR_CREATED));
+      dividends.add(toDividend(security, exDate, read));
     }
     return dividends;
+  }
+
+  /**
+   * Builds a dividend in the currency Eulerpool reports for it, which can differ from the trading currency of the
+   * security (Canal+ pays in EUR, Shell's early payments are in NLG). A minor-unit amount is converted to its major
+   * currency; without a reported currency the trading currency of the security is assumed.
+   */
+  private Dividend toDividend(Security security, LocalDate exDate, DividendRead read) {
+    String currency = read.currency == null || read.currency.isBlank() ? security.getCurrency() : read.currency.trim();
+    Double amount = read.dividend;
+    if (MinorCurrencyUnit.isMinorUnit(currency)) {
+      amount = amount == null ? null : amount / MinorCurrencyUnit.MINOR_TO_MAJOR_DIVIDER;
+      currency = MinorCurrencyUnit.getMajorCurrency(currency);
+    } else if (currency != null) {
+      currency = currency.toUpperCase(Locale.ROOT);
+    }
+    return new Dividend(security.getIdSecuritycurrency(), exDate, parseIsoDate(read.payDate), null, amount, currency,
+        CreateType.CONNECTOR_CREATED);
+  }
+
+  private static boolean isOnMinorUnitExchange(Security security) {
+    return security.getStockexchange() != null
+        && MinorCurrencyUnit.isMinorUnitExchange(security.getStockexchange().getMic());
+  }
+
+  /**
+   * Stops a feed of a security whose connector setting was saved before its exchange was excluded, so that no price in
+   * the wrong unit or currency is stored.
+   */
+  private void rejectMinorUnitExchange(Security security) throws IOException {
+    if (isOnMinorUnitExchange(security)) {
+      throw new IOException(getReadableName() + " does not support the exchange "
+          + security.getStockexchange().getMic() + " of " + security.getName());
+    }
   }
 
   private List<Historyquote> toHistoryquotes(Ohlcv ohlcv, LocalDate from, LocalDate to) {
@@ -267,7 +337,7 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
       if (quotes.primary != null && quotes.primary.equalsIgnoreCase(q.exchange)) {
         primary = q;
       }
-      if (currency != null && currency.equals(q.majorCurrency())) {
+      if (currency != null && currency.equalsIgnoreCase(q.currency)) {
         currencyMatch = q;
         if (primary == q) {
           return q;
@@ -364,17 +434,6 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
     public Double ask;
     public Object timestamp;
 
-    /** The ISO currency of the quote: GBP for a quote in pence (GBp, GBX), ZAR for one in cents. */
-    String majorCurrency() {
-      return MinorCurrencyUnit.isMinorUnit(currency) ? MinorCurrencyUnit.getMajorCurrency(currency)
-          : currency == null ? null : currency.toUpperCase(Locale.ROOT);
-    }
-
-    /** 100 when the quote is in a minor currency unit, otherwise 1. */
-    double divider() {
-      return MinorCurrencyUnit.isMinorUnit(currency) ? MinorCurrencyUnit.MINOR_TO_MAJOR_DIVIDER : 1.0;
-    }
-
     Double effectivePrice() {
       if (bid != null && bid > 0) {
         return bid;
@@ -403,5 +462,6 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
     public String payDate;
     public String period;
     public Double dividend;
+    public String currency;
   }
 }

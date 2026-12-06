@@ -153,14 +153,18 @@ class TransactionCsvExportRoundTripTest {
       for (int i = 0; i < 4; i++) {
         ImportProperties ip = parsed.importProperties.get(i);
         Transaction t = transactions.get(i);
+        // TransactionJpaRepositoryImpl.processAndSaveTransaction negates a FEE amount unconditionally, so the
+        // stored debit of -120 must travel as the cost 120 to be restored as -120 and not as a credit of 120.
+        double expectedImportAmount = t.getTransactionType() == TransactionType.FEE ? -t.getCashaccountAmount()
+            : t.getCashaccountAmount();
         assertEquals(t.getTransactionType(), ip.getTransactionType());
-        assertEquals(t.getCashaccountAmount(), ip.getTa());
+        assertEquals(expectedImportAmount, ip.getTa());
         assertEquals("CHF", ip.getCac());
         assertEquals(GtCsvExportDefs.ORDER_NONE, ip.getOrder());
         assertNull(ip.getCex());
         assertNull(ip.getIsin());
         ImportTransactionPos itp = ImportTransactionPos.createFromImportPropertiesSuccess(null, null, null, null, ip);
-        assertEquals(t.getCashaccountAmount(), itp.getCashaccountAmount());
+        assertEquals(expectedImportAmount, itp.getCashaccountAmount());
         assertEquals(t.getTransactionType(), itp.getTransactionType());
       }
     }

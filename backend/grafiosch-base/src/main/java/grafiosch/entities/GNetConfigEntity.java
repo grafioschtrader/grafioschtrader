@@ -104,7 +104,7 @@ public class GNetConfigEntity extends BaseID<Integer> {
 
   /**
    * Attaches this configuration to its parent entity. Normally not called directly -
-   * {@link GNetEntity#setGNetConfigEntity(GNetConfigEntity)} and {@link GNetEntity#getOrCreateConfigEntity()} do it -
+   * {@link GNetEntity#setGnetConfigEntity(GNetConfigEntity)} and {@link GNetEntity#getOrCreateConfigEntity()} do it -
    * but required wherever a configuration is built without going through the parent, such as the upsert of
    * {@code GNetConfigEntityResource}.
    *

@@ -171,13 +171,13 @@ public class AlgoReplayCustodyService {
    * remain, because an account assigned to another securities account belongs to that one.
    *
    * @param account      the securities account whose custody fees are settled
-   * @param cashaccounts all cash accounts of the simulation tenant
+   * @param cashaccounts all cash accounts of the tenant, or of the simulation tenant during a replay
    * @param selected     the cash account ID from the opening YAML, or null when none was stated
    * @param currency     the custody fee currency at the opening date
    * @param until        the last day the account must still be active
    * @return the qualifying cash accounts; the caller requires exactly one
    */
-  private static List<Cashaccount> settlementCandidates(Securityaccount account, List<Cashaccount> cashaccounts,
+  static List<Cashaccount> settlementCandidates(Securityaccount account, List<Cashaccount> cashaccounts,
       Integer selected, String currency, LocalDate until) {
     var active = cashaccounts.stream().filter(c -> c.getPortfolio().getId().equals(account.getPortfolio().getId())
         && (c.getActiveToDate() == null || !c.getActiveToDate().isBefore(until))).toList();
@@ -195,7 +195,7 @@ public class AlgoReplayCustodyService {
    * simulated days, it has no commission credit left, and no fees billed earlier in the year count against an annual
    * cap.
    */
-  private static CustodyOpeningState withDefaults(CustodyOpeningState given) {
+  static CustodyOpeningState withDefaults(CustodyOpeningState given) {
     if (given == null)
       return new CustodyOpeningState(null, 0.0, 0.0, 0.0, ZERO_ASSUMED);
     return new CustodyOpeningState(given.cashaccount(), zeroIfNull(given.accruedFees()),

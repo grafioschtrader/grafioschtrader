@@ -25,6 +25,14 @@ import {
  */
 const APPLICATIONS = loadE2ESpinOffApplications();
 
+/**
+ * How long the preview may stay refused because the parent refresh, enqueued by 307, has not run yet. The refresh itself
+ * takes seconds, but the single-threaded background worker executes it only after the jobs ahead of it, and in a full
+ * roundtrip the price update of all instruments that 210 schedules becomes due at about this point and holds the queue
+ * for several minutes.
+ */
+const PARENT_REFRESH_TIMEOUT = 480_000;
+
 interface ApiNamedAccount {
   idSecuritycashAccount: number;
   name: string;
@@ -53,7 +61,7 @@ for (const fixture of APPLICATIONS) {
     test.use({ viewport: { width: 1600, height: 1200 }, timezoneId: 'Europe/Zurich' });
 
     test(`the tenant applies the spin-offs on ${fixture.units} parent units`, async ({ page }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(PARENT_REFRESH_TIMEOUT + 300_000);
       await loginAsFixtureUser(page, fixture.nickname);
       await openSecurityActions(page);
 
@@ -90,7 +98,11 @@ for (const fixture of APPLICATIONS) {
       await test.step('wait until the parent refresh has decided the history bases', async () => {
         for (const action of actions) {
           await expect
-            .poll(() => spinOffPreviewStatus(page, action), { timeout: 120_000, intervals: [2_000] })
+            .poll(() => spinOffPreviewStatus(page, action), {
+              message: `preview of the spin-off on ${action.actionDate}; 400 while SPIN_OFF_PARENT_REFRESH is queued`,
+              timeout: PARENT_REFRESH_TIMEOUT,
+              intervals: [2_000]
+            })
             .toBe(200);
         }
       });

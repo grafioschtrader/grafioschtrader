@@ -97,6 +97,13 @@ export enum TaskTypeExtended {
   /** Lets a language model propose values of one user-defined security field; started by the user only */
   UDF_USER_SUGGEST_VALUES = 57,
 
+  /**
+   * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.
+   * Values 70 to 79 are reserved for unofficial tasks; the backend offers them only when gt.unofficial.tasks.users
+   * names at least one user.
+   */
+  UNOFFICIAL_REGENERATE_CUSTODY_FEES = 70,
+
   // System tasks (80+ band): use oldValueNumber/oldValueString and cannot be created by a user
 
   /** Reads splits, decides the history basis of the spin-offs and reloads the history of a spin-off parent */

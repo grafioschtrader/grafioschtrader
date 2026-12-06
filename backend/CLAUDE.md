@@ -350,7 +350,13 @@ the dropdown.
 ### Checklist when adding a task type (or any mirrored constant)
 
 1. Add the constant to the Java enum, respecting the value bands (library 1–29, application 30–79,
-   non-user-creatable system tasks 80+ — see GitHub issue #205).
+   non-user-creatable system tasks 80+ — see GitHub issue #205). Within the application band, 70–79 is reserved
+   for **unofficial** administrator tasks: their `ITask` bean and any `EntityIdOptionsProvider` carry
+   `@ConditionalOnExpression(UnofficialTaskScope.ENABLED_EXPRESSION)`, true only when `gt.unofficial.tasks.users` lists
+   at least one e-mail address (default empty). The task monitor offers only task types listed in `taskTypeQueue`, i.e.
+   those with a registered implementation, so a switched-off unofficial task is invisible even to administrators. Such
+   a task offers and accepts only data of the tenants of the listed users (`UnofficialTaskScope.allows`). First one:
+   `UNOFFICIAL_REGENERATE_CUSTODY_FEES`.
 2. Add the **same name with the same numeric value** to the TypeScript mirror.
 3. Add the `UPPER_SNAKE_CASE` NLS key — identical to the constant name — to `messages.properties` **and**
    `messages_de.properties` of the module that owns the enum (see the placement table above).
@@ -641,6 +647,8 @@ taskDataChangeJpaRepository.save(new TaskDataChange(TaskTypeExtended.REBUILD_HOL
 ```
 
 Schedule it, do not call the rebuild inline: it has to run after the current transaction has committed so that it sees the rows that were just written.
+
+A caller without a user in the security context, such as a background task, needs no bypass: it deletes through `deleteSingleDoubleTransactionOfTenant(idTenant, idTransaction)`, which has the same guards and holdings maintenance as `deleteSingleDoubleTransaction`, and `saveOnlyAttributes` already takes the tenant from the transaction.
 
 The daily total value in `hold_daily_total` (GitHub issue #270) is derived from the hold tables and follows them through `HoldDailyTotalMarker`, which is called where they are written — `HoldCashaccountBalanceJpaRepositoryImpl.adjustCashaccountBalance` for every transaction path, and the full rebuild, currency change, split rebuild and changed-exchange-rate deposit tasks. A bypass that schedules the rebuild above is therefore covered without further work; a new path writing the hold tables in some other way must call `HoldDailyTotalMarker.markDirty(idTenant, fromDate)` (or `markDirtyInFull`) itself.
 

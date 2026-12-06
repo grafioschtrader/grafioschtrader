@@ -63,7 +63,18 @@ public abstract class BaseSecuritySearchProvider implements ISecuritySearchProvi
    * @param maxTokenWait   longest wait for a token of the request budget
    */
   protected BaseSecuritySearchProvider(Bandwidth bandwidth, Duration requestTimeout, Duration maxTokenWait) {
-    this.bucket = Bucket.builder().addLimit(bandwidth).build();
+    this(Bucket.builder().addLimit(bandwidth).build(), requestTimeout, maxTokenWait);
+  }
+
+  /**
+   * For a provider whose host is also requested outside the search, so that both draw from one budget.
+   *
+   * @param bucket         request budget shared with other users of the provider's host
+   * @param requestTimeout timeout of a single HTTP request
+   * @param maxTokenWait   longest wait for a token of the request budget
+   */
+  protected BaseSecuritySearchProvider(Bucket bucket, Duration requestTimeout, Duration maxTokenWait) {
+    this.bucket = bucket;
     this.requestTimeout = requestTimeout;
     this.maxTokenWait = maxTokenWait;
   }

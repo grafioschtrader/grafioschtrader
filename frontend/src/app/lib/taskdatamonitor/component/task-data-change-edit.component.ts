@@ -201,7 +201,9 @@ export class TaskDataChangeEditComponent extends SimpleEntityEditBase<TaskDataCh
   }
 
   /**
-   * Builds the selectable task types, restricted to those the user may create.
+   * Builds the selectable task types, restricted to those the user may create and the server can execute.
+   * The server lists every registered task implementation in 'taskTypeQueue', so a constant of the enum without an
+   * implementation on this installation, such as an unofficial task that is switched off, is not offered.
    *
    * The label carries the numeric task type as a suffix, because the task monitor table and the server log
    * identify a job by that number; without it the user cannot relate a listed job to an entry of this list.
@@ -211,10 +213,12 @@ export class TaskDataChangeEditComponent extends SimpleEntityEditBase<TaskDataCh
    * Translation belongs to this dialog session, including when it closes before the texts arrive.
    */
   private loadTaskTypeOptions(): void {
+    const taskTypeQueue = this.tdcFormConstraints().taskTypeQueue;
     const names = Object.keys(this.taskTypeEnum()).filter(
       (key) =>
         this.taskTypeEnum()[key] <= this.tdcFormConstraints().maxUserCreateTask &&
-        (this.tdcFormConstraints().taskTypeQueue?.[key] ?? MAIN_TASK_QUEUE) === this.queue()
+        (!taskTypeQueue || key in taskTypeQueue) &&
+        (taskTypeQueue?.[key] ?? MAIN_TASK_QUEUE) === this.queue()
     );
     this.translateOptions(names.map((name) => new ValueKeyHtmlSelectOptions(name, name)))
       .pipe(this.untilDialogClosed())

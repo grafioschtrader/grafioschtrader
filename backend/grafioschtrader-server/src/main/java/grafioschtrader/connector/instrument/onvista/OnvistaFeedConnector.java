@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -69,10 +70,15 @@ public class OnvistaFeedConnector extends BaseFeedConnector {
   private static final Set<String> PERIOD_PARAMETERS = Set.of("range", "startdate");
   private static final int HTTP_TOO_MANY_REQUESTS = 429;
   private static final String ERROR_TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS";
-  /** Repetitions of a request onvista answered with its rate limit; the waits add up to 5 + 10 + 20 + 40 seconds. */
+  /**
+   * Repetitions of a request onvista answered with its rate limit; the waits add up to 5 + 10 + 20 + 40 seconds, each
+   * lengthened by up to {@link #MAX_JITTER_FRACTION}.
+   */
   private static final int MAX_RATE_LIMIT_RETRIES = 4;
   private static final Duration FIRST_RATE_LIMIT_WAIT = Duration.ofSeconds(5);
   private static final Duration MAX_RATE_LIMIT_WAIT = Duration.ofSeconds(60);
+  /** Largest random share added to a rate-limit wait, so that threads limited together do not repeat together. */
+  private static final double MAX_JITTER_FRACTION = 0.5;
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
   private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().connectTimeout(REQUEST_TIMEOUT)
       .followRedirects(HttpClient.Redirect.NORMAL).build();
@@ -233,9 +239,11 @@ public class OnvistaFeedConnector extends BaseFeedConnector {
   }
 
   /**
-   * Requests one piece of the history. onvista signals its rate limit either with HTTP 429 or with HTTP 200 and the
-   * body {@code {"ERROR": "TOO_MANY_REQUESTS"}}; both are repeated after a wait that doubles each time, or after the
-   * {@code Retry-After} of the answer, at most {@link #MAX_RATE_LIMIT_RETRIES} times.
+   * Requests one piece of the history. Every request, a repetition included, first takes a token of
+   * {@link OnvistaRequestBudget#API}, which spaces the requests of all threads of a catch-up. onvista signals its rate
+   * limit either with HTTP 429 or with HTTP 200 and the body {@code {"ERROR": "TOO_MANY_REQUESTS"}}; both are repeated
+   * after a wait that doubles each time, or after the {@code Retry-After} of the answer, lengthened by a random share,
+   * at most {@link #MAX_RATE_LIMIT_RETRIES} times.
    *
    * @param url the complete request URL
    * @return the quotes of the piece, never with a missing date array
@@ -248,6 +256,7 @@ public class OnvistaFeedConnector extends BaseFeedConnector {
         .header("User-Agent", GlobalConstants.USER_AGENT_HTTPCLIENT).GET().build();
     Duration wait = FIRST_RATE_LIMIT_WAIT;
     for (int attempt = 0;; attempt++) {
+      OnvistaRequestBudget.API.asBlocking().consume(1);
       HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
       Quotes quotes = response.statusCode() == HttpURLConnection.HTTP_OK
           ? objectMapper.readValue(response.body(), Quotes.class)
@@ -261,11 +270,16 @@ public class OnvistaFeedConnector extends BaseFeedConnector {
         throw new IOException("onvista still answers with too many requests after " + MAX_RATE_LIMIT_RETRIES
             + " repetitions for URL: " + url);
       }
-      Duration retryAfter = retryAfter(response).orElse(wait);
+      Duration retryAfter = withJitter(retryAfter(response).orElse(wait));
       log.info("onvista rate limit, request {} repeated in {} s: {}", attempt + 1, retryAfter.toSeconds(), url);
       Thread.sleep(retryAfter);
       wait = wait.multipliedBy(2);
     }
+  }
+
+  /** Lengthens a wait by a random share of up to {@link #MAX_JITTER_FRACTION}; it is never shortened. */
+  static Duration withJitter(Duration wait) {
+    return wait.plusMillis((long) (wait.toMillis() * MAX_JITTER_FRACTION * ThreadLocalRandom.current().nextDouble()));
   }
 
   private static Quotes checkedQuotes(String url, int statusCode, Quotes quotes) throws IOException {

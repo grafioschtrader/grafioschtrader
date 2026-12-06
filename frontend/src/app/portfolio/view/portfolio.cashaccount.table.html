@@ -45,11 +45,18 @@
         </div>
       </ng-template>
 
+      <!-- Fixed columns: see FrozenColumnLayout. The expansion column takes slot 0 as soon as any column is fixed. -->
       <ng-template #header let-fields>
         <tr>
-          <th style="width: 24px"></th>
-          @for (field of fields; track field) { @if (field.visible) {
           <th
+            style="width: 24px"
+            [class.gt-sticky-column]="frozenLayout.leadSlot >= 0"
+            [style.left]="frozenLayout.left(frozenLayout.leadSlot)"></th>
+          @for (field of fields; track field) { @if (field.visible) { @let slot = frozenLayout.slot(field);
+          <th
+            [class.gt-sticky-column]="slot >= 0"
+            [class.gt-sticky-last]="slot >= 0 && slot === frozenLayout.lastSlot"
+            [style.left]="frozenLayout.left(slot)"
             [pSortableColumn]="field.field"
             [pTooltip]="field.headerTooltipTranslated"
             [style.max-width.px]="field.width"
@@ -63,20 +70,25 @@
 
       <ng-template #body let-columns="fields" let-el let-expanded="expanded">
         <tr [pContextMenuRow]="el" [pSelectableRow]="el">
-          <td>
+          <td
+            [class.gt-sticky-column]="frozenLayout.leadSlot >= 0"
+            [style.left]="frozenLayout.left(frozenLayout.leadSlot)">
             <a [pRowToggler]="el" href="#">
               <i [class]="expanded ? 'fa fa-fw fa-chevron-circle-down' : 'fa fa-fw fa-chevron-circle-right'"></i>
             </a>
           </td>
-          @for (field of fields; track field) { @if (field.visible) {
+          @for (field of fields; track field) { @if (field.visible) { @let slot = frozenLayout.slot(field);
           <td
             [class]="(field.dataType===DataType.Numeric || field.dataType===DataType.DateTimeNumeric
                   || field.dataType===DataType.NumericInteger)? 'text-end': ''"
+            [class.gt-sticky-column]="slot >= 0"
+            [class.gt-sticky-last]="slot >= 0 && slot === frozenLayout.lastSlot"
+            [style.left]="frozenLayout.left(slot)"
             [style.max-width.px]="field.width"
-            [style]="field.width? {'flex-basis': '0 0 ' + field.width + 'px'}: {}">
+            [style]="getCellStyle(el, field)">
             @switch (field.templateName) { @case ('greenRed') {
             <span
-              [pTooltip]="getValueByPath(el, field)"
+              [pTooltip]="getCellTooltip(el, field) ?? undefined"
               [class.gt-loss]="isValueByPathMinus(el, field)"
               [class.gt-gain]="isGainByPath(el, field)"
               tooltipPosition="top">
@@ -92,12 +104,18 @@
 
       <ng-template pTemplate="footer">
         <tr>
-          <td></td>
-          @for (field of fields; track field) { @if (field.visible) {
+          <td
+            [class.gt-sticky-column]="frozenLayout.leadSlot >= 0"
+            [style.left]="frozenLayout.left(frozenLayout.leadSlot)"></td>
+          @for (field of fields; track field) { @if (field.visible) { @let slot = frozenLayout.slot(field);
           <td
             [class]="(field.dataType===DataType.Numeric || field.dataType===DataType.DateTimeNumeric
                   || field.dataType===DataType.NumericInteger)? 'text-end': ''"
+            [class.gt-sticky-column]="slot >= 0"
+            [class.gt-sticky-last]="slot >= 0 && slot === frozenLayout.lastSlot"
+            [style.left]="frozenLayout.left(slot)"
             [style.width.px]="field.width"
+            [style]="getGrandCellStyle(field)"
             class="row-total">
             @switch (field.templateName) { @case ('greenRed') {
             <span

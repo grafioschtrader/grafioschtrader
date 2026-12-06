@@ -38,7 +38,7 @@ services:
       G_ALLOWED_USERS: ${GT_ALLOWED_USERS:-20}
       # Only Caddy on the dedicated proxy network may supply client IP headers.
       G_SECURITY_LOGIN_TRUSTEDPROXIES: "127.0.0.1,::1,${GT_PROXY_NETWORK_PREFIX:-172.30.231}.2"
-      SERVER_FORWARD_HEADERS_STRATEGY: none
+      SERVER_REQUEST_HEADER_FORWARDED_STRATEGY: none
       GT_USE_WEBSOCKET: ${GT_USE_WEBSOCKET:-false}
       # Secrets are supplied as plain env vars above, which override the ENC(...) values in
       # application.properties — Jasypt is never used, the value below is a placeholder.

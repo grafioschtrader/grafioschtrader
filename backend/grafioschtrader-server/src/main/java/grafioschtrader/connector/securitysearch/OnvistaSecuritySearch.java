@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import grafioschtrader.GlobalConstants;
+import grafioschtrader.connector.instrument.onvista.OnvistaRequestBudget;
 import grafioschtrader.dto.CurrencypairSearchHit;
 import grafioschtrader.dto.SecurityBaseDataDto;
 import grafioschtrader.dto.SecuritySearchCandidateDto;
@@ -26,7 +27,7 @@ import grafioschtrader.entities.MicProviderMap;
 import grafioschtrader.repository.MicProviderMapRepository;
 import grafioschtrader.types.DistributionFrequency;
 import grafioschtrader.types.IdentityEvidence;
-import io.github.bucket4j.Bandwidth;
+import io.github.bucket4j.Bucket;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -65,18 +66,25 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider implements
 
   @Autowired
   public OnvistaSecuritySearch(MicProviderMapRepository micProviderMapRepository) {
-    this(micProviderMapRepository, DEFAULT_BASE_URL, DEFAULT_REQUEST_TIMEOUT);
+    this(micProviderMapRepository, DEFAULT_BASE_URL, DEFAULT_REQUEST_TIMEOUT, OnvistaRequestBudget.API);
   }
 
   /**
+   * For tests against a local server: they get a budget of their own instead of the one of {@code api.onvista.de}.
+   *
    * @param micProviderMapRepository source of the onvista exchange codes; read once
    * @param baseUrl                  base URL of the onvista API, ending with a slash; tests point it to a local server
    * @param requestTimeout           timeout of a single request
    */
   OnvistaSecuritySearch(MicProviderMapRepository micProviderMapRepository, String baseUrl, Duration requestTimeout) {
-    // onvista answers bursts with HTTP 429, see OnvistaFeedConnector
-    super(Bandwidth.builder().capacity(4).refillGreedy(4, Duration.ofSeconds(10)).build(), requestTimeout,
-        DEFAULT_MAX_TOKEN_WAIT);
+    this(micProviderMapRepository, baseUrl, requestTimeout,
+        Bucket.builder().addLimit(OnvistaRequestBudget.BANDWIDTH).build());
+  }
+
+  private OnvistaSecuritySearch(MicProviderMapRepository micProviderMapRepository, String baseUrl,
+      Duration requestTimeout, Bucket bucket) {
+    // onvista answers bursts with HTTP 429; the history connector draws from the same budget
+    super(bucket, requestTimeout, DEFAULT_MAX_TOKEN_WAIT);
     this.micProviderMapRepository = micProviderMapRepository;
     this.baseUrl = baseUrl;
   }

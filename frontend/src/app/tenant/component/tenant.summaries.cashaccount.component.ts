@@ -1,6 +1,17 @@
 import type { PanelClickEvent } from '../../lib/mainmenubar/component/iglobal.menu.attach';
 import type { AccountPositionSummary } from '../../entities/view/account.position.summary';
-import { computed, signal, DestroyRef, inject, Component, OnDestroy, OnInit } from '@angular/core';
+import {
+  computed,
+  signal,
+  AfterViewChecked,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Component,
+  NgZone,
+  OnDestroy,
+  OnInit
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { PerformanceReportDialogService } from '../../performanceperiod/service/performance-report-dialog.service';
 import { TranslateModule } from '@ngx-translate/core';
@@ -25,6 +36,7 @@ import { BusinessHelper } from '../../shared/helper/business.helper';
 import { BaseSettings } from '../../lib/base.settings';
 import { GlobalparameterGTService } from '../../gtservice/globalparameter.gt.service';
 import { DisposalCostHelper } from '../../shared/helper/disposal.cost.helper';
+import { FrozenColumnLayout } from '../../lib/datashowbase/frozen-column-layout';
 
 import { TableModule } from '@openng/optimus-ui/table';
 import { DatePicker } from '@openng/optimus-ui/datepicker';
@@ -34,15 +46,17 @@ import { TooltipModule } from '@openng/optimus-ui/tooltip';
 
 /**
  * Shows all cash account of a tenants portfolios, it also includes the value of securities. It is grouped by
- * currencies or portfolios.
+ * currencies or portfolios. The columns can be switched on and off, and the leading ones can be kept in place while the
+ * table is scrolled horizontally.
  */
 @Component({
   templateUrl: '../view/tenant.summaries.cashaccount.table.html',
+  styleUrl: '../../securityaccount/view/securityaccount.table.css',
   imports: [TranslateModule, TableModule, DatePicker, FormsModule, SelectModule, TooltipModule]
 })
 export class TenantSummariesCashaccountComponent
   extends TableConfigBase
-  implements OnInit, OnDestroy, IGlobalMenuAttach
+  implements OnInit, OnDestroy, AfterViewChecked, IGlobalMenuAttach
 {
   private portfolioService: PortfolioService = inject(PortfolioService);
   private activatedRoute: ActivatedRoute = inject(ActivatedRoute);
@@ -51,6 +65,12 @@ export class TenantSummariesCashaccountComponent
   private chartDataService: ChartDataService = inject(ChartDataService);
 
   TenantPortfolioSummary: typeof TenantPortfolioSummary = TenantPortfolioSummary;
+
+  /**
+   * Keeps the leading columns, typically the name and the currency, in place while the table is scrolled horizontally.
+   * The number of fixed columns is chosen in the column visibility dialog and saved with the column settings.
+   */
+  readonly frozenLayout = new FrozenColumnLayout(inject(ElementRef).nativeElement, inject(NgZone), 0);
 
   readonly CASHBALANCE_MC = 'cashBalanceMC';
   readonly VALUE_SECURITIES_MAIN_CURRENCY = 'valueSecuritiesMC';
@@ -95,13 +115,13 @@ export class TenantSummariesCashaccountComponent
       width: 40
     });
 
-    this.addColumn(DataType.Numeric, 'closePrice', 'CURRENCY_RATE', true, false, {
+    this.addColumn(DataType.Numeric, 'closePrice', 'CURRENCY_RATE', true, true, {
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       templateName: 'greenRed'
     });
 
     this.columnConfigs.push(
-      this.addColumnFeqH(DataType.Numeric, 'externalCashTransferMC', true, false, {
+      this.addColumnFeqH(DataType.Numeric, 'externalCashTransferMC', true, true, {
         templateName: 'greenRed',
         columnGroupConfigs: [
           new ColumnGroupConfig('groupExternalCashTransferMC'),
@@ -111,14 +131,14 @@ export class TenantSummariesCashaccountComponent
     );
 
     this.columnConfigs.push(
-      this.addColumnFeqH(DataType.Numeric, 'cashTransferMC', true, false, {
+      this.addColumnFeqH(DataType.Numeric, 'cashTransferMC', true, true, {
         templateName: 'greenRed',
         columnGroupConfigs: [new ColumnGroupConfig('groupCashTransferMC'), new ColumnGroupConfig('grandCashTransferMC')]
       })
     );
 
     this.columnConfigs.push(
-      this.addColumnFeqH(DataType.Numeric, 'cashAccountTransactionFeeMC', true, false, {
+      this.addColumnFeqH(DataType.Numeric, 'cashAccountTransactionFeeMC', true, true, {
         width: 70,
         templateName: 'greenRed',
         columnGroupConfigs: [
@@ -129,14 +149,14 @@ export class TenantSummariesCashaccountComponent
     );
 
     this.columnConfigs.push(
-      this.addColumn(DataType.Numeric, 'accountFeesMC', 'FEE', true, false, {
+      this.addColumn(DataType.Numeric, 'accountFeesMC', 'FEE', true, true, {
         width: 80,
         templateName: 'greenRed',
         columnGroupConfigs: [new ColumnGroupConfig('groupAccountFeesMC'), new ColumnGroupConfig('grandAccountFeesMC')]
       })
     );
     this.columnConfigs.push(
-      this.addColumn(DataType.Numeric, 'accountInterestMC', 'INTEREST_CASHACCOUNT', true, false, {
+      this.addColumn(DataType.Numeric, 'accountInterestMC', 'INTEREST_CASHACCOUNT', true, true, {
         templateName: 'greenRed',
         columnGroupConfigs: [
           new ColumnGroupConfig('groupAccountInterestMC'),
@@ -145,7 +165,7 @@ export class TenantSummariesCashaccountComponent
       })
     );
     this.columnConfigs.push(
-      this.addColumnFeqH(DataType.Numeric, 'gainLossCurrencyMC', true, false, {
+      this.addColumnFeqH(DataType.Numeric, 'gainLossCurrencyMC', true, true, {
         gainLossColor: true,
         templateName: 'greenRed',
         columnGroupConfigs: [
@@ -155,7 +175,7 @@ export class TenantSummariesCashaccountComponent
       })
     );
     this.columnConfigs.push(
-      this.addColumnFeqH(DataType.Numeric, 'gainLossSecurities', true, false, {
+      this.addColumnFeqH(DataType.Numeric, 'gainLossSecurities', true, true, {
         gainLossColor: true,
         templateName: 'greenRed',
         columnGroupConfigs: [
@@ -179,7 +199,7 @@ export class TenantSummariesCashaccountComponent
         this.VALUE_SECURITIES_MAIN_CURRENCY,
         AppSettings.SECURITY.toUpperCase(),
         true,
-        false,
+        true,
         {
           templateName: 'greenRed',
           columnGroupConfigs: [
@@ -189,28 +209,29 @@ export class TenantSummariesCashaccountComponent
         }
       )
     );
-    this.addColumnFeqH(DataType.Numeric, 'cashBalance', true, false, {
+    this.addColumnFeqH(DataType.Numeric, 'cashBalance', true, true, {
       currencyPrecisionField: 'cashaccount.currency'
     });
     this.columnConfigs.push(
-      this.addColumn(DataType.Numeric, this.CASHBALANCE_MC, 'CASH_BALANCE', true, false, {
+      this.addColumn(DataType.Numeric, this.CASHBALANCE_MC, 'CASH_BALANCE', true, true, {
         templateName: 'greenRed',
         columnGroupConfigs: [new ColumnGroupConfig('groupCashBalanceMC'), new ColumnGroupConfig('grandCashBalanceMC')]
       })
     );
     this.columnConfigs.push(
-      this.addColumnFeqH(DataType.Numeric, 'valueMC', true, false, {
+      this.addColumnFeqH(DataType.Numeric, 'valueMC', true, true, {
         templateName: 'greenRed',
         columnGroupConfigs: [new ColumnGroupConfig('groupValueMC'), new ColumnGroupConfig('grandValueMC')]
       })
     );
     this.addDisposalCostColumns(this.injector.get(GlobalparameterGTService));
+    this.frozenColumnsSelectable = true;
+    this.readTableDefinition(AppSettings.TENANT_CASHACCOUNT_SUMMARY_TABLE_SETTINGS_STORE);
 
     this.untilDate = BusinessHelper.getUntilDateBySessionStorage();
 
     this.translateService
       .get(['GROUP_BY_CURRENCY', 'GROUP_BY_PORTFOLIO'])
-      .pipe(takeUntilDestroyed(this.reportDestroyRef))
       .pipe(takeUntilDestroyed(this.reportDestroyRef))
       .subscribe((labels) =>
         this.groupOptions.set(
@@ -227,6 +248,20 @@ export class TenantSummariesCashaccountComponent
     this.gps.requireIdTenant();
     this.onComponentClick(null);
     this.readData();
+  }
+
+  /**
+   * Besides marking the view, assigns the fixed columns anew: every change of the visible columns or of the number of
+   * fixed columns, including those made in the column visibility dialog, ends here.
+   */
+  override notifyViewChanged(): void {
+    // Undefined while a base class constructor still runs
+    this.frozenLayout?.update(this.fields, this.frozenColumnCount);
+    super.notifyViewChanged();
+  }
+
+  ngAfterViewChecked(): void {
+    this.frozenLayout.afterViewChecked();
   }
 
   public override filterDate(event: unknown): void {
@@ -304,6 +339,7 @@ export class TenantSummariesCashaccountComponent
     this.activePanelService.destroyPanel(this);
     this.routeSubscribe?.unsubscribe();
     this.subscriptionRequestFromChart?.unsubscribe();
+    this.frozenLayout.destroy();
   }
 
   /**
@@ -407,6 +443,7 @@ export class TenantSummariesCashaccountComponent
           columnConfig.fixedCurrency = result.mainCurrency;
         });
         this.prepareTableAndTranslate();
+        this.notifyViewChanged();
         this.changeToOpenChart();
       });
   }
