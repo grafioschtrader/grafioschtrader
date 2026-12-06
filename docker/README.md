@@ -18,6 +18,9 @@ Requirements: [Docker Engine](https://docs.docker.com/engine/install/) with the
 Compose plugin (both included in Docker Desktop and in the standard
 `get.docker.com` install).
 
+On a Mac or a Windows PC with Docker Desktop, follow
+[macOS and Windows (Docker Desktop)](#macos-and-windows-docker-desktop) instead.
+
 On a fresh Debian 12 or 13, Ubuntu 22.04, 24.04 or 26.04 or Raspberry Pi OS 64-bit
 host based on Debian 12 or 13, `bootstrap.sh` does everything in one step: it
 installs Docker from Docker's package repository, creates the user
@@ -82,6 +85,132 @@ entry in `.env`, `docker-compose.yml` uses the literal `not-used`, which only pr
 Set your own value in `.env` before the first user enables an authenticator app. Changing it later makes the stored
 secrets unreadable: affected users sign in with a recovery code, disable the authenticator app with a second one and
 set it up again.
+
+## macOS and Windows (Docker Desktop)
+
+Grafioschtrader is built for continuous operation: the daily price, dividend,
+standing-order and holding jobs run at fixed times, alarms are evaluated every
+five minutes, and GTNet peers expect an instance that is always reachable. A Mac
+or a PC that sleeps, shuts down or leaves the network does not meet that. Docker
+Desktop is therefore a way **to try Grafioschtrader with your own data**, or to
+run it for yourself on a computer that is on most days. **For permanent use, a
+Raspberry Pi or another small Linux host with `bootstrap.sh` is recommended**,
+used from the Mac or PC through the browser.
+
+A Docker Desktop installation runs the same containers as a Linux host, but:
+
+| Not offered | Reason |
+|---|---|
+| Public domain, Let's Encrypt, DuckDNS | Needs ports 80/443 on a machine that is reachable around the clock |
+| Access from other devices in the network | The ports are published on `127.0.0.1` only |
+| GTNet | Peers cannot reach `localhost`, and the instance is not always online |
+| MCP for AI assistants | Needs HTTPS |
+| Alarms while the computer sleeps | A five-minute scan that falls into sleep is not repeated |
+| Guaranteed daily runs | A daily job missed during sleep or shutdown is made up once within 24 hours; a longer gap is closed by the next regular run |
+
+### Setup
+
+Install [Docker Desktop](https://docs.docker.com/desktop/) and start it. Enable
+*Start Docker Desktop when you sign in* (Settings → General), so that
+Grafioschtrader comes back with your computer.
+
+**macOS**, in Terminal:
+
+```bash
+curl -fsSLo /tmp/gt-desktop-setup.sh https://raw.githubusercontent.com/grafioschtrader/grafioschtrader/master/docker/desktop-setup.sh && bash /tmp/gt-desktop-setup.sh
+```
+
+**Windows**, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/grafioschtrader/grafioschtrader/master/docker/desktop-setup.ps1 | iex
+```
+
+or in two steps, if you want to read the script before running it:
+
+```powershell
+$f = "$env:TEMP\gt-desktop-setup.ps1"
+irm https://raw.githubusercontent.com/grafioschtrader/grafioschtrader/master/docker/desktop-setup.ps1 -OutFile $f
+powershell -NoProfile -ExecutionPolicy Bypass -File $f
+```
+
+The Windows setup needs Git Bash from [Git for Windows](https://git-scm.com/download/win)
+and offers to install it with `winget` when it is missing. No WSL distribution
+is needed.
+
+The setup downloads the newest release into `~/Grafioschtrader` (on Windows
+`%USERPROFILE%\Grafioschtrader`; set `GT_HOME` for another folder), checks that
+its images are published, and runs `install.sh`. It does not ask for a domain. It
+asks for:
+
+| Question | Meaning |
+|----------|---------|
+| Port (only if 80 is taken) | The port of `http://localhost:<port>/grafioschtrader/` |
+| Admin email | The user who registers with this address receives admin rights |
+| Mail | **Local mailbox** (Mailpit, `http://localhost:8025/`) or an SMTP server |
+| Maximum number of users | Default `1`: the first account that confirms its registration takes the place, so register first with the admin address |
+
+Only one installation per Docker Desktop is possible. The installation pins the
+release number in `GT_VERSION`; it never follows `latest`.
+
+### Launchers
+
+In the `docker` folder of the installation, a double click runs:
+
+| Purpose | macOS | Windows |
+|---|---|---|
+| Update to the newest release | `Update.command` | `update.cmd` |
+| Backup | `Backup.command` | `backup.cmd` |
+| Restore a backup | `Restore.command` | `restore.cmd` |
+| Uninstall | `Uninstall.command` | `uninstall.cmd` |
+
+An update while the images of the new release are still being built (for about
+half an hour after a release is published) changes nothing and leaves
+Grafioschtrader running. Uninstall asks whether the data should be deleted too.
+
+### Data, backups and the mailbox
+
+- **Your data lives inside Docker Desktop**, in its Docker volumes. *Reset to
+  factory defaults*, *Clean / Purge data* and uninstalling Docker Desktop delete
+  it. Backup sets are written to `docker/backups/` in the installation folder on
+  your computer and survive that, but not the loss of the computer: copy them to
+  another device. A restore needs an installation of the same release; install
+  afresh with the setup command, then load the set with the Restore launcher.
+- **Mailpit** keeps registration, password-reset and alarm mails in a volume of
+  its own; they survive a restart but are not part of a backup set. Every user of
+  the computer can open `http://localhost:8025/`. Switching to SMTP and back with
+  `bash install.sh` keeps the earlier messages.
+- **Passkeys** work on `http://localhost:<port>/grafioschtrader/`, not on
+  `http://127.0.0.1:…`. The installer points the public address of the instance
+  (password-reset links, passkeys) at `localhost`.
+- **Memory.** The containers get the memory of the Docker Desktop virtual
+  machine, not the RAM of the computer. Below 3 GB the installer warns. On macOS
+  raise it under Settings → Resources → Memory. On Windows with the WSL 2 backend
+  set `memory=` in section `[wsl2]` of `%UserProfile%\.wslconfig`; this limit
+  applies to every WSL distribution of your user and takes effect after
+  `wsl --shutdown`.
+- **Daily schedule.** The morning chain of price and dividend downloads starts
+  between 09:00 and 10:53 local time instead of at dawn. The times are stored in
+  UTC, so after a change between summer and winter time they run one hour
+  earlier or later in local time.
+- **Access on Windows.** The installation folder inherits the access rights of
+  your user profile, which other non-administrator users cannot read. A `GT_HOME`
+  outside the profile carries the rights of its location.
+
+### Supported systems
+
+| System | State |
+|---|---|
+| Windows 11, WSL 2 backend | Supported; the scripts are tested in Git Bash by CI on every change |
+| macOS on Apple Silicon | Supported; the scripts are tested with the system bash 3.2 by CI on every change |
+| Intel Macs, Windows 10 | Expected to work, untested |
+| OrbStack, Colima, Rancher Desktop | Not tested |
+
+The operating-system versions are those Docker supports for Docker Desktop
+([Mac](https://docs.docker.com/desktop/setup/install/mac-install/),
+[Windows](https://docs.docker.com/desktop/setup/install/windows-install/)).
+Docker Desktop has its own
+[subscription terms](https://docs.docker.com/subscription/desktop-license/).
 
 ## The two operating modes
 
@@ -355,7 +484,8 @@ original Compose files and `.env` until removal is complete.
 ```
 
 `update.sh` does the whole update: it brings the deployment files to the target
-release, backs up the database, `.env` and `config/`, migrates renamed
+release, writes a backup set of the database, `.env` and `config/` (see
+[Backup and restore](#backup-and-restore)), migrates renamed
 configuration keys when a release needs it, fetches
 the new images — pulling the published ones, or building them from source with
 `--build` — restarts the stack and waits until the database migrations have
@@ -412,8 +542,8 @@ affected keys in `config/application-production.properties` itself. It only does
 so once `docker-compose.yml` shows that the installation has been updated to the
 release in question, and it stops before pulling anything if it finds both the
 old and the new spelling of a key — decide which value should win, remove the
-other, and run the update again. The `.bak` copies taken next to the database
-dump hold the state from before the change.
+other, and run the update again. The backup set `backups/pre-<version>-*`
+written before the change holds the previous state.
 
 `update.sh` also gives the installation its own daily download times if it still
 runs on the delivered defaults — see *Changing settings* below. An installation
@@ -431,12 +561,8 @@ git -C .. fetch --depth 1 origin master && git -C .. reset --hard FETCH_HEAD
 The same thing by hand:
 
 ```bash
-# 1. Back up the database first — migrations cannot be undone
-source .env
-DB_NAME="${DB_NAME:-grafioschtrader}"
-docker compose exec -T mariadb mariadb-dump -uroot -p"$DB_ROOT_PASSWORD" \
-  --single-transaction --routines --events "$DB_NAME" \
-  | gzip > gt-backup-$(date +%F)-pre-update.sql.gz
+# 1. Back up first — migrations cannot be undone
+bash backup.sh
 
 # 2. Only when GT_VERSION pins a version: set the new one in .env
 #    (with GT_VERSION=latest, skip this step)
@@ -458,34 +584,54 @@ deliberate, reversible step.
 
 To go back, set the previous `GT_VERSION` and run `docker compose up -d` — but
 note that the *database* is not rolled back with it, so an actual downgrade also
-means restoring the dump from step 1 (see [Backup and restore](#backup-and-restore)).
+means loading the backup set written before the update with `restore.sh` (see
+[Backup and restore](#backup-and-restore)).
 
 ### Backup and restore
 
 ```bash
-# Backup (uses DB_ROOT_PASSWORD from .env)
-source .env
-DB_NAME="${DB_NAME:-grafioschtrader}"
-docker compose exec -T mariadb mariadb-dump -uroot -p"$DB_ROOT_PASSWORD" \
-  --single-transaction --routines --events "$DB_NAME" \
-  | gzip > gt-backup-$(date +%F).sql.gz
-
-# Restore into a fresh instance
-gunzip -c gt-backup-YYYY-MM-DD.sql.gz | \
-  docker compose exec -T mariadb mariadb -uroot -p"$DB_ROOT_PASSWORD" "$DB_NAME"
+bash backup.sh              # writes backups/manual-YYYY-MM-DD-HHMMSS
+bash backup.sh --keep 5     # then keeps only the newest five manual sets (default 10)
+bash restore.sh backups/manual-2026-12-06-142233
 ```
 
-`-T` and `--routines` are both load-bearing: without `-T` the pseudo-TTY that
-`docker compose exec` allocates by default corrupts the compressed dump, and
-without `--routines` the stored procedures are silently left out of it.
-`install.sh` does not write `DB_NAME` into `.env`, hence the default above.
-An `.env` written before this note has `JAVA_OPTS` unquoted, on which `source .env`
-reports `-Xmx…: command not found` — harmless, because the line comes after the
-passwords and `source` carries on, but `sed -i 's/^JAVA_OPTS=\(.*\)$/JAVA_OPTS="\1"/' .env`
-silences it. Docker Compose reads the file either way.
+A **backup set** is a folder under `docker/backups/`:
 
-Also back up the `.env` file — it contains the passwords matching the database
-volume.
+| File | Content |
+|---|---|
+| `database.sql.gz` | `mariadb-dump --single-transaction --routines --events`, checked for readability and tables |
+| `env` | Copy of `.env`, with the passwords that match the database volume |
+| `config/` | Copy of `config/` (schedule, `application-production.properties`, own Java truststore) |
+| `VERSION` | Image tag of the running backend and highest database migration |
+
+`backup.sh` writes `manual-*` sets, `update.sh` writes a `pre-<version>-*` set
+before every update, and `restore.sh` a `pre-restore-*` set before it changes
+anything. `--keep` deletes only older `manual-*` sets, and only after the new
+set is complete; the other sets stay until you delete them. A set is assembled in
+a `backups/.incomplete-*` folder and receives its final name only when it is
+complete, so an interrupted backup never leaves a set that looks valid. The sets
+contain the passwords of the installation and are readable only by your user.
+Copy them to another device.
+
+`restore.sh` replaces the whole database with the one in the set. It loads only
+a set of the release the installation runs, and names the update to run first
+otherwise: an older dump in a newer schema leaves the newer tables behind, and a
+newer dump cannot run on older code. It asks before it takes over
+`JASYPT_ENCRYPTOR_PASSWORD` (without the matching value the stored data provider
+API keys and authenticator secrets are unreadable), `JWT_SECRET` (a different
+value only signs everyone out) and `config/` from the set. The database
+passwords stay those of the current `.env`, because they belong to the database
+volume. Then it stops the application, recreates the database with the
+privileges of both accounts, loads the dump as `root`, rebuilds the InnoDB
+statistics (`mariadb-check -a`, MDEV-28327) and starts the stack again. To move
+an installation to a new host, install the same release there, copy the set
+into its `docker/backups/` and run `restore.sh`.
+
+Installations older than these scripts kept loose files next to `update.sh`
+(`gt-backup-*.sql.gz`, `gt-env-*.bak`, `gt-config-*.bak`). They stay where they
+are. Such a dump is loaded with the steps of the import below, the dump
+(`gunzip -c gt-backup-….sql.gz | docker compose exec -T mariadb …`) taking the
+place of `gt_ddl.sql` and `gt_data.sql`, without step 5.
 
 ### Import personal data from another instance
 
