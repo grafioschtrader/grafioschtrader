@@ -87,10 +87,10 @@ grafioschtrader.udffill.ai
 grafioschtrader.rest
 grafioschtrader.tools
 grafioschtrader.test.start
+grafioschtrader.task
 grafioschtrader.task.exec
 grafioschtrader.task.exec.unofficial
 grafioschtrader.task.exec.update
-grafioschtrader.task
 grafioschtrader.reports
 grafioschtrader.reports.udfalluserfields
 grafioschtrader.exportdelete
