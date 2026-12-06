@@ -253,6 +253,11 @@ randomize_weekly() {
     return 0
   fi
   minutes=$(( WEEKLY_WINDOW_START_MIN + RANDOM % WEEKLY_WINDOW_SLOTS ))
+  # The window contains the default. Drawn exactly, the next run would take it for an
+  # untouched value and draw again, so the draw moves on to the following minute.
+  if (( minutes == $(cron_to_minutes "$WEEKLY_DEFAULT") )); then
+    minutes=$(( WEEKLY_WINDOW_START_MIN + (minutes - WEEKLY_WINDOW_START_MIN + 1) % WEEKLY_WINDOW_SLOTS ))
+  fi
   new_value="$(printf '0 %d %d * * SAT' $(( minutes % 60 )) $(( minutes / 60 )))"
   echo "gtcronrandom.sh: weekly $WEEKLY_KEY=$new_value (UTC)"
   if [[ "$DRY_RUN" == true ]]; then
@@ -299,6 +304,12 @@ fi
 anchor_local=$(( WINDOW_START_MIN + RANDOM % WINDOW_SLOTS ))
 anchor_utc=$(local_minutes_to_utc "$anchor_local")
 anchor_default_min=$(cron_to_minutes "${CRON_DEFAULTS[0]}")
+# An anchor on the shipped default would leave every key at its default, and the next run
+# would draw again. Move on to the following minute of the window instead.
+if (( anchor_utc == anchor_default_min )); then
+  anchor_local=$(( WINDOW_START_MIN + (anchor_local - WINDOW_START_MIN + 1) % WINDOW_SLOTS ))
+  anchor_utc=$(local_minutes_to_utc "$anchor_local")
+fi
 
 echo "gtcronrandom.sh: random daily schedule for $PROP_FILE"
 printf '  %-30s %-7s %-7s %s\n' "property" "local" "UTC" "cron"

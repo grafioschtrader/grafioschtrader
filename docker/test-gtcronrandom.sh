@@ -131,4 +131,33 @@ if bash "$script" --file "$work/empty.properties" --force --window-start 9:75 > 
 fi
 cmp -s "$work/before-invalid" "$work/empty.properties" || fail 'an invalid --window-start changed the file'
 
-printf 'PASS: active, commented and missing keys, idempotence, chain gaps, the window start and the Darwin date path\n'
+# A draw that lands exactly on a shipped default must not be kept: the next run would take the
+# value for an untouched one and draw again. The script draws the weekly minute first
+# (120 slots from 03:00 UTC, default 04:23) and the chain anchor second (114 slots from 05:00
+# local = UTC here, default 05:54). The seeds are searched with this bash, whose generator the
+# script then uses.
+find_seed() {
+  local draw="$1" slots="$2" hit="$3" seed=0
+  while (( seed < 50000 )); do
+    if [ "$(bash -c 'RANDOM=$1; a=$RANDOM; b=$RANDOM; if [ "$2" = 1 ]; then echo $((a % $3)); else echo $((b % $3)); fi' \
+      _ "$seed" "$draw" "$slots")" = "$hit" ]; then
+      echo "$seed"
+      return 0
+    fi
+    seed=$(( seed + 1 ))
+  done
+  fail "no seed found for draw $draw"
+}
+for case in "1 120 83 $WEEKLY 0 23 4 * * SAT" "2 114 54 gt.eod.cron.quotation 0 54 05 * * ?"; do
+  read -r draw slots hit key default <<< "$case"
+  seed="$(find_seed "$draw" "$slots" "$hit")"
+  : > "$work/seeded.properties"
+  bash -c 'RANDOM=$1; shift; . "$0" "$@"' "$script" "$seed" --file "$work/seeded.properties" \
+    > "$work/output" 2>&1 || fail "seeded run $draw failed"
+  [ "$(value_of "$key" "$work/seeded.properties")" != "$default" ] || fail "$key kept the drawn default $default"
+  cp "$work/seeded.properties" "$work/after-seeded"
+  run "$work/seeded.properties"
+  cmp -s "$work/after-seeded" "$work/seeded.properties" || fail "a run after a drawn default ($key) changed the file"
+done
+
+printf 'PASS: active, commented and missing keys, idempotence, chain gaps, the window start, drawn defaults and the Darwin date path\n'
