@@ -1,4 +1,5 @@
 #!/usr/bin/with-contenv bash
+# shellcheck shell=bash
 # Called at startup and periodically by the LinuxServer DuckDNS image.
 # Never send an empty address: DuckDNS would interpret it as IPv4 autodetection,
 # including on installations that explicitly selected IPv6 only.

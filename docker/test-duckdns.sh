@@ -88,8 +88,8 @@ assert_line "$REQUEST_LOG" "ip=198.51.100.23"
 assert_line "$REQUEST_LOG" "ipv6=2001:db8::23"
 
 # The regression: empty IPv6 must never reach DuckDNS and trigger IPv4 autodetection.
-TEST_IPV6= no_update ipv6
-TEST_IPV6= no_update both
+TEST_IPV6='' no_update ipv6
+TEST_IPV6='' no_update both
 TEST_IPV6=fe80::23 no_update ipv6
 TEST_IPV6=not-an-address no_update ipv6
 TEST_DIG_STATUS=9 no_update ipv6

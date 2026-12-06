@@ -76,27 +76,27 @@ EOF
 run "$work/mixed.properties"
 check_chain "$work/mixed.properties"
 grep -q -- '-d' "$DATE_LOG" || fail 'Linux path did not use date -d'
-f="$work/mixed.properties"
+mixed="$work/mixed.properties"
 {
   printf '%s\n' '# Grafioschtrader production properties' 'spring.datasource.url=jdbc:mariadb://localhost/grafioschtrader'
-  printf 'gt.eod.cron.quotation=%s\n' "$(value_of gt.eod.cron.quotation "$f")"
+  printf 'gt.eod.cron.quotation=%s\n' "$(value_of gt.eod.cron.quotation "$mixed")"
   printf '%s\n' 'gt.eod.cron.quotationExtra=keep me'
-  printf '   gt.dividend.update.data=%s\n' "$(value_of gt.dividend.update.data "$f")"
-  printf 'gt.standing.order.execution=%s\n' "$(value_of gt.standing.order.execution "$f")"
-  printf 'gt.check.inactive.dividend=%s\n' "$(value_of gt.check.inactive.dividend "$f")"
+  printf '   gt.dividend.update.data=%s\n' "$(value_of gt.dividend.update.data "$mixed")"
+  printf 'gt.standing.order.execution=%s\n' "$(value_of gt.standing.order.execution "$mixed")"
+  printf 'gt.check.inactive.dividend=%s\n' "$(value_of gt.check.inactive.dividend "$mixed")"
   printf '%s\n' '# gt.check.inactive.dividend=second template stays'
-  printf 'gt.hold.daily.total.update=%s\n' "$(value_of gt.hold.daily.total.update "$f")"
-  printf 'gt.fundamental.load.cron=%s\n' "$(value_of "$WEEKLY" "$f")"
+  printf 'gt.hold.daily.total.update=%s\n' "$(value_of gt.hold.daily.total.update "$mixed")"
+  printf 'gt.fundamental.load.cron=%s\n' "$(value_of "$WEEKLY" "$mixed")"
   printf '\n%s\n%s\n' '# Daily data-fetch schedule, spread over a random slot by gtcronrandom.sh.' \
     '# The times are UTC. Change a value here and the script leaves all of them alone.'
-  printf 'gt.hold.consistency.check=%s\n' "$(value_of gt.hold.consistency.check "$f")"
+  printf 'gt.hold.consistency.check=%s\n' "$(value_of gt.hold.consistency.check "$mixed")"
 } > "$work/expected"
-cmp -s "$work/expected" "$f" || { diff "$work/expected" "$f" >&2 || true; fail 'unexpected rewrite of the mixed file'; }
+cmp -s "$work/expected" "$mixed" || { diff "$work/expected" "$mixed" >&2 || true; fail 'unexpected rewrite of the mixed file'; }
 
 # A second run changes nothing: the values differ from the shipped defaults now.
-cp "$f" "$work/after-first"
-run "$f"
-cmp -s "$work/after-first" "$f" || fail 'second run changed the file'
+cp "$mixed" "$work/after-first"
+run "$mixed"
+cmp -s "$work/after-first" "$mixed" || fail 'second run changed the file'
 grep -q 'was adjusted already' "$work/output" || fail 'missing the customized notice'
 
 # An empty file receives the weekly load and the whole chain, appended.

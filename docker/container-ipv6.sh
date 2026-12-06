@@ -98,6 +98,7 @@ networks:
 EOF
   info "This host has IPv6 — $CONTAINER_IPV6_OVERRIDE gives it to the containers as well."
   if docker network inspect "$CONTAINER_IPV6_NETWORK" >/dev/null 2>&1; then
+    # shellcheck disable=SC2034  # read by install.sh and update.sh, which source this file
     CONTAINER_NETWORK_CHANGED=true
   fi
 }
