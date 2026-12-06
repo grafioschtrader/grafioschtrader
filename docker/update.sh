@@ -10,11 +10,12 @@
 #   ./update.sh --skip-files         leave the deployment files as they are
 #
 # The script first brings the deployment files (docker-compose.yml, this script,
-# the helpers) to the target release, then backs up the database, .env and
-# config/, migrates renamed configuration keys if the release needs it, obtains
-# the new images — by pulling the published ones, or by building them from
-# source if pulling is not possible — and finally waits until the backend has
-# finished its database migrations. Safe to re-run; nothing is deleted.
+# the helpers) to the target release, then writes a backup set (database, .env,
+# config/) under backups/, migrates renamed configuration keys if the release
+# needs it, obtains the new images — by pulling the published ones, or by
+# building them from source if pulling is not possible — and finally waits until
+# the backend has finished its database migrations. Safe to re-run; nothing is
+# deleted. On Docker Desktop the target is always pinned to a release number.
 #
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -57,6 +58,12 @@ DB_ROOT_PASSWORD="$(env_get DB_ROOT_PASSWORD)"
 DB_NAME="$(env_get DB_NAME)"
 DB_NAME="${DB_NAME:-grafioschtrader}"
 [ -n "$DB_ROOT_PASSWORD" ] || fail "DB_ROOT_PASSWORD is missing from .env."
+DESKTOP=false
+if is_desktop; then
+  DESKTOP=true
+  desktop_engine_check
+  $FORCE_BUILD && fail "--build is not available on Docker Desktop: the installation holds no source code."
+fi
 
 # --------------------------------------------------------------------------
 # 1b. Deployment files
@@ -106,6 +113,18 @@ resolve_release() {
       | sed -n 's#.*refs/tags/V\([0-9][0-9.]*\)$#\1#p' | version_sort | tail -n 1)" || tag=""
   fi
   printf '%s\n' "$tag"
+}
+
+# A desktop installation runs only published images of a release that supports Docker Desktop. Both
+# are checked before any file changes, so a release whose images are still being built leaves the
+# running stack alone.
+check_desktop_release() {
+  local release="$1" image
+  for image in grafioschtrader-backend grafioschtrader-web; do
+    docker manifest inspect "ghcr.io/grafioschtrader/$image:$release" >/dev/null 2>&1 \
+      || fail "the images of V$release are not published yet — nothing was changed and Grafioschtrader
+       keeps running. Run the update again in about 30 minutes."
+  done
 }
 
 # Extracts docker/ and the two helpers of release V<version> into a directory.
@@ -184,6 +203,10 @@ refresh_deployment_files() {
     rm -rf "$work"
     fail "the deployment files of release V$release could not be fetched — nothing was changed.
        Check the network access to github.com, or run again with --skip-files to update the images alone."
+  fi
+  if $DESKTOP && [ ! -f "$work/new/docker/docker-compose.desktop.yml" ]; then
+    rm -rf "$work"
+    fail "release V$release does not support Docker Desktop — nothing was changed."
   fi
 
   # A checkout newer than the release (install.sh run from master) already has
@@ -284,10 +307,18 @@ refresh_deployment_files() {
   fi
 }
 
+PREVIOUS_VERSION="$(env_get GT_VERSION)"
+if $DESKTOP; then
+  # GT_VERSION=latest would follow a release whose images are not built yet.
+  RELEASE="$(resolve_release "${TARGET:-${PREVIOUS_VERSION:-latest}}")"
+  [ -n "$RELEASE" ] || fail "the newest release could not be determined — nothing was changed.
+       Name the version explicitly, e.g. bash update.sh 0.40.6"
+  TARGET="$RELEASE"
+  check_desktop_release "$RELEASE"
+fi
 if $SKIP_FILES; then
   warn "--skip-files: the deployment files are left as they are."
 elif [ "${GT_DEPLOYMENT_REFRESHED:-}" != 1 ]; then
-  PREVIOUS_VERSION="$(env_get GT_VERSION)"
   RELEASE="$(resolve_release "${TARGET:-${PREVIOUS_VERSION:-latest}}")"
   [ -n "$RELEASE" ] || fail "the newest release could not be determined — nothing was changed.
        Name the version explicitly (./update.sh 0.40.6), or run with --skip-files to update the images alone."
@@ -313,45 +344,23 @@ case ",$(env_get COMPOSE_PROFILES),:$DUCKDNS_MODE" in
 esac
 
 # --------------------------------------------------------------------------
-# 2. Target version
+# 2. Backup set
+# --------------------------------------------------------------------------
+# Database migrations run automatically and cannot be undone, so the set is the
+# only way back to the previous release (restore.sh). It is written before the
+# target goes into .env, so its env and VERSION describe the installation as it was.
+GT_VERSION="${TARGET:-${PREVIOUS_VERSION:-latest}}"
+bold ""
+bold "=== Updating Grafioschtrader to '$GT_VERSION' ==="
+bold ""
+bold "Backing up the database, .env and config/"
+gt_backup_set "pre-$GT_VERSION"
+
+# --------------------------------------------------------------------------
+# 3. Target version
 # --------------------------------------------------------------------------
 if [ -n "$TARGET" ]; then
   env_set GT_VERSION "$TARGET"
-fi
-GT_VERSION="$(env_get GT_VERSION)"
-GT_VERSION="${GT_VERSION:-latest}"
-bold ""
-bold "=== Updating Grafioschtrader to '$GT_VERSION' ==="
-
-# --------------------------------------------------------------------------
-# 3. Database backup
-# --------------------------------------------------------------------------
-# Database migrations run automatically and cannot be undone, so the dump is
-# the only way back to the previous release.
-bold ""
-bold "Backing up the database"
-docker compose up -d mariadb >/dev/null
-for _ in $(seq 1 30); do
-  [ "$(docker inspect -f '{{.State.Health.Status}}' \
-        "$(docker compose ps -q mariadb)" 2>/dev/null)" = "healthy" ] && break
-  sleep 5
-done
-BACKUP="gt-backup-$(date +%F-%H%M)-pre-$GT_VERSION.sql.gz"
-docker compose exec -T mariadb \
-  mariadb-dump -uroot -p"$DB_ROOT_PASSWORD" --single-transaction --routines --events "$DB_NAME" \
-  | gzip > "$BACKUP"
-gzip -t "$BACKUP" 2>/dev/null || fail "the backup $BACKUP is not readable — aborting before any change."
-[ "$(gzip -dc "$BACKUP" | grep -c '^CREATE TABLE')" -gt 0 ] \
-  || fail "the backup $BACKUP contains no tables — aborting before any change."
-info "$BACKUP ($(du -h "$BACKUP" | cut -f1))"
-
-# The host-side configuration is not in the dump, and section 4 may rewrite it.
-STAMP="$(date +%F-%H%M)"
-cp .env "gt-env-$STAMP.bak"
-info "gt-env-$STAMP.bak"
-if [ -f config/application-production.properties ]; then
-  cp config/application-production.properties "gt-config-$STAMP.bak"
-  info "gt-config-$STAMP.bak"
 fi
 
 # --------------------------------------------------------------------------
@@ -362,8 +371,9 @@ fi
 # renamed here — the new code would otherwise ignore the old key and silently
 # fall back to its built-in default. The compose file is the marker: it only
 # passes the G_* container variables once the rename has landed.
+# A desktop installation is newer than the rename, and the script needs bash 4.
 MIGRATE=../util/shellscripts/gt_to_g_rename.sh
-if grep -q 'G_JWT_SECRET' docker-compose.yml; then
+if ! $DESKTOP && grep -q 'G_JWT_SECRET' docker-compose.yml; then
   if [ ! -x "$MIGRATE" ]; then
     warn "gt_to_g_rename.sh was not found next to this installation."
     warn "Check config/application-production.properties for gt.* keys by hand."
@@ -393,7 +403,10 @@ if [ -f config/application-production.properties ]; then
   else
     bold ""
     bold "Daily download schedule"
-    bash "$RANDOMIZE" --file config/application-production.properties \
+    window=()
+    # A desktop computer is often off at dawn: the chain moves to the morning.
+    if $DESKTOP; then window=(--window-start 09:00); fi
+    bash "$RANDOMIZE" --file config/application-production.properties ${window[@]+"${window[@]}"} \
       || warn "The cron randomization failed — the current times are kept."
   fi
 fi
@@ -432,7 +445,9 @@ else
   warn "The images could not be downloaded."
   warn "Usually the GHCR packages are not public, or a proxy blocks ghcr.io."
   warn "See the 'unauthorized / denied when pulling' entry in README.md."
-  if [ -t 0 ]; then
+  if $DESKTOP; then
+    fail "aborted — the images were not changed. Check the internet connection and run the update again."
+  elif [ -t 0 ]; then
     read -r -p "Build the images from source instead? [y/N] " b
     case "${b:-N}" in [yY]*) build_locally ;; *) fail "aborted — nothing was changed." ;; esac
   else
@@ -483,7 +498,7 @@ bold ""
 bold "Grafioschtrader is running."
 info "Images:  $GT_VERSION"
 info "Schema:  ${schema:-unknown}"
-info "Backup:  $BACKUP"
+info "Backup:  $GT_BACKUP_SET"
 info "Log:     docker compose logs -f backend"
 
 # Only a warning: stopping the update would withhold GT's own fixes from such a host as well. Other distributions are

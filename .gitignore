@@ -45,3 +45,7 @@ backend/grafioschtrader-server/src/test/resources/local-seed/
 
 # Installation-specific data of agent skills (hosts, remotes); see .agents/skills/release/SKILL.md
 /.agents/skills/*/site.local.md
+
+# Installation-specific files of a Docker installation: its secrets and its backup sets
+/docker/.env
+/docker/backups/

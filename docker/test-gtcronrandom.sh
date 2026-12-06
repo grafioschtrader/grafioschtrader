@@ -29,8 +29,10 @@ OFFSETS='0 6 21 36 51 66'
 WEEKLY=gt.fundamental.load.cron
 
 run() {
+  local file="$1"
+  shift
   : > "$DATE_LOG"
-  bash "$script" --file "$1" > "$work/output" 2>&1 || fail "gtcronrandom.sh failed on $1"
+  bash "$script" --file "$file" "$@" > "$work/output" 2>&1 || fail "gtcronrandom.sh failed on $file"
 }
 # Value of the last active definition of KEY in FILE.
 value_of() {
@@ -41,13 +43,14 @@ minutes_of() {
   read -r -a f <<< "$1"
   echo $(( 10#${f[2]%%,*} * 60 + 10#${f[1]} ))
 }
-# The chain keeps its gaps, starts inside 05:00-06:53 and keeps the evening hour of the last job.
+# The chain keeps its gaps, starts inside the anchor window (by default 05:00-06:53; LOW is its first
+# minute of the day) and keeps the evening hour of the last job.
 check_chain() {
-  local file="$1" anchor key offset value i=0
+  local file="$1" low="${2:-300}" anchor key offset value i=0
   local -a offsets
   read -r -a offsets <<< "$OFFSETS"
   anchor="$(minutes_of "$(value_of gt.eod.cron.quotation "$file")")"
-  [ "$anchor" -ge 300 ] && [ "$anchor" -le 413 ] || fail "anchor $anchor outside 05:00-06:53"
+  [ "$anchor" -ge "$low" ] && [ "$anchor" -le $((low + 113)) ] || fail "anchor $anchor outside $low-$((low + 113))"
   for key in $CHAIN; do
     value="$(value_of "$key" "$file")"
     [[ "$value" =~ ^0\ [0-9]{1,2}\ [0-9]{2}(,22)?\ \*\ \*\ \?$ ]] || fail "$key has the malformed value '$value'"
@@ -118,4 +121,14 @@ TEST_UNAME=Darwin run "$work/darwin.properties"
 check_chain "$work/darwin.properties"
 if grep -q -- '-d' "$DATE_LOG"; then fail "Darwin path called date -d: $(cat "$DATE_LOG")"; fi
 
-printf 'PASS: active, commented and missing keys, idempotence, chain gaps and the Darwin date path\n'
+# The desktop window starts at 09:00 local time; an invalid start changes nothing.
+: > "$work/desktop.properties"
+run "$work/desktop.properties" --window-start 09:00
+check_chain "$work/desktop.properties" 540
+cp "$work/empty.properties" "$work/before-invalid"
+if bash "$script" --file "$work/empty.properties" --force --window-start 9:75 > "$work/output" 2>&1; then
+  fail 'an invalid --window-start was accepted'
+fi
+cmp -s "$work/before-invalid" "$work/empty.properties" || fail 'an invalid --window-start changed the file'
+
+printf 'PASS: active, commented and missing keys, idempotence, chain gaps, the window start and the Darwin date path\n'

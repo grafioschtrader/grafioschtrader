@@ -40,6 +40,10 @@ jobs:
         run: bash docker/test-container-ipv6.sh
       - name: test-gtcronrandom.sh
         run: bash docker/test-gtcronrandom.sh
+      - name: test-backup.sh
+        run: bash docker/test-backup.sh
+      - name: test-restore.sh
+        run: bash docker/test-restore.sh
       - name: Render the Compose configuration
         run: bash docker/test-compose.sh
 
@@ -77,6 +81,10 @@ jobs:
         run: bash docker/test-container-ipv6.sh
       - name: test-gtcronrandom.sh
         run: bash docker/test-gtcronrandom.sh
+      - name: test-backup.sh
+        run: bash docker/test-backup.sh
+      - name: test-restore.sh
+        run: bash docker/test-restore.sh
 
   windows:
     runs-on: windows-latest
@@ -104,3 +112,7 @@ jobs:
         run: bash docker/test-container-ipv6.sh
       - name: test-gtcronrandom.sh
         run: bash docker/test-gtcronrandom.sh
+      - name: test-backup.sh
+        run: bash docker/test-backup.sh
+      - name: test-restore.sh
+        run: bash docker/test-restore.sh

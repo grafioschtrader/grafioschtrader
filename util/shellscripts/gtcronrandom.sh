@@ -6,15 +6,17 @@
 # every GT instance world-wide queries the free public data providers (Yahoo, Finnhub,
 # Boursorama, ...) within the same minute. This script picks one random anchor between 05:00
 # and 06:53 LOCAL time and moves the whole morning chain there, as long as all of its
-# properties are still at the values Grafioschtrader shipped. A value that somebody changed
+# properties are still at the values Grafioschtrader shipped. --window-start moves that window,
+# for example to 09:00 on a desktop computer that is switched off at night. A value that somebody changed
 # is never overwritten - which also makes the script idempotent, because after the first run
 # the values differ from the defaults.
 #
-#   gtcronrandom.sh --file <properties file> [--force] [--dry-run]
+#   gtcronrandom.sh --file <properties file> [--window-start HH:MM] [--force] [--dry-run]
 #
-#   --file      properties file to patch (required)
-#   --force     draw a new slot even when the values were changed already
-#   --dry-run   print what would be written, change nothing
+#   --file          properties file to patch (required)
+#   --window-start  local start of the 1 h 54 min anchor window (default 05:00)
+#   --force         draw a new slot even when the values were changed already
+#   --dry-run       print what would be written, change nothing
 #
 # Set GT_CRON_RANDOMIZE=off to skip the randomization entirely.
 #
@@ -66,16 +68,25 @@ CRON_DEFAULTS=(
 
 # Anchor window in local time: 05:00 up to and including 06:53. The chain spans
 # 66 minutes, so its last job still starts before 08:00 local time.
+# --window-start moves the beginning; the length stays.
 WINDOW_START_MIN=$((5 * 60))
 WINDOW_SLOTS=114
 
 usage() {
-  sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -f|--file) PROP_FILE="${2:-}"; shift 2 ;;
+    --window-start)
+      if [[ "${2:-}" =~ ^([01]?[0-9]|2[0-3]):([0-5][0-9])$ ]]; then
+        WINDOW_START_MIN=$(( 10#${BASH_REMATCH[1]} * 60 + 10#${BASH_REMATCH[2]} ))
+      else
+        echo "gtcronrandom.sh: --window-start expects HH:MM, got '${2:-}'" >&2
+        exit 2
+      fi
+      shift 2 ;;
     --force)   FORCE=true; shift ;;
     --dry-run) DRY_RUN=true; shift ;;
     -h|--help) usage; exit 0 ;;
