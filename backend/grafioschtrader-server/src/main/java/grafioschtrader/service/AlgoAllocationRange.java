@@ -2,6 +2,7 @@ package grafioschtrader.service;
 
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.algo.strategy.model.AlgoStrategyImplementationType;
+import grafioschtrader.entities.AlgoStrategy;
 import grafioschtrader.entities.AlgoTopAssetSecurity;
 
 /**
@@ -121,6 +122,32 @@ public final class AlgoAllocationRange {
       double threshold) {
     return owned ? of(target, node.getLowerPercentage(), node.getUpperPercentage(), explicitFactor, target, 0)
         : of(target, node.getLowerPercentage(), node.getUpperPercentage(), explicitFactor, threshold, threshold);
+  }
+
+  /**
+   * Range of a leaf an exposure signal controls: derived from 0 up to its weight, like an owned leaf. The signal moves the
+   * leaf to the upper limit when invested and to the lower limit when reduced, so the default range invests the whole
+   * strategic weight and sells everything. The weight is the ceiling: a signal can withhold strategic exposure, never
+   * add to it.
+   *
+   * @param node the leaf, whose explicit limits are read
+   * @return the range in percent of the class target amount
+   */
+  public static Range signalLeafRange(AlgoTopAssetSecurity node) {
+    double target = weight(node.getPercentage());
+    return of(target, node.getLowerPercentage(), node.getUpperPercentage(), 1, target, 0);
+  }
+
+  /**
+   * Whether a strategy is an exposure signal that takes part in an evaluation. A draft (not activatable) controls
+   * nothing, so its leaves keep the role of their class.
+   *
+   * @param strategy the strategy
+   * @return true for an activatable exposure signal
+   */
+  public static boolean isActiveExposureSignal(AlgoStrategy strategy) {
+    return strategy.isActivatable()
+        && strategy.getAlgoStrategyImplementations() == AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL;
   }
 
   /**

@@ -73,6 +73,7 @@ public class AlgoTopReadinessService {
   public static final String BOND_COUPON_MISSING = "algo.readiness.bond.coupon.missing";
   public static final String RANGE_ORDER = "algo.readiness.range.order";
   public static final String TOP_FULLY_INVESTED = "algo.readiness.top.fully.invested";
+  public static final String EXPOSURE_INERT = "algo.readiness.exposure.inert";
 
   /**
    * Column of the hierarchy view that shows the distribution icon or the coupon rate of an instrument. The path does
@@ -386,7 +387,19 @@ public class AlgoTopReadinessService {
         if (weight(leaf.getPercentage()) == 0)
           issues.add(issue("algo.readiness.exposure.weight", leaf.getId(), FIELD_PERCENTAGE, false, locale,
               leaf.getSecurity().getName(), ""));
+        else if (isInert(leaf))
+          issues.add(issue(EXPOSURE_INERT, leaf.getId(), "upperPercentage", false, locale,
+              leaf.getSecurity().getName(), ""));
       }
+  }
+
+  /**
+   * A controlled leaf whose lower limit equals its upper limit is moved to the same amount in both regimes, so the signal
+   * changes nothing. Reported, not blocking: the user may hold a position constant on purpose while keeping the signal.
+   */
+  private static boolean isInert(AlgoSecurity leaf) {
+    var range = AlgoAllocationRange.signalLeafRange(leaf);
+    return range.below() + range.above() <= AlgoAllocationRange.RANGE_EPSILON;
   }
 
   /** @return the language of the requesting user, or the root locale for background work */
@@ -414,13 +427,16 @@ public class AlgoTopReadinessService {
 
   /**
    * Explicit allocation limits must keep the order the role of their node requires: a strategic node its target inside
-   * the range, an owned node its target as the ceiling. The role follows from the strategies of the tree, so it can
-   * change without the node being saved, which is why this is checked here rather than on save.
+   * the range, an owned node and a leaf an exposure signal controls their target as the ceiling. The role follows from
+   * the strategies of the tree, so it can change without the node being saved, which is why this is checked here rather
+   * than on save.
    */
   private void checkRanges(List<Issue> issues, AlgoTop top, List<AlgoAssetclass> buckets,
       Map<Integer, List<AlgoSecurity>> membersByBucket, Map<Integer, List<AlgoStrategy>> strategiesByNode,
       Locale locale) {
     addRangeIssue(issues, top, top.getName(), AlgoAllocationRange.Role.STRATEGIC, locale);
+    Set<Integer> controlled = AlgoExposureScopeResolver.controlledLeaves(top.getIdAlgoAssetclassSecurity(),
+        membersByBucket, strategiesByNode);
     for (AlgoAssetclass bucket : buckets) {
       List<AlgoSecurity> members = membersByBucket.getOrDefault(bucket.getIdAlgoAssetclassSecurity(), List.of());
       boolean owned = carriesEntryStrategy(strategiesByNode, bucket.getIdAlgoAssetclassSecurity())
@@ -429,7 +445,8 @@ public class AlgoTopReadinessService {
       addRangeIssue(issues, bucket, AlgoRebalancingService.label(bucket, locale, messageSource), role, locale);
       for (AlgoSecurity member : members) {
         addRangeIssue(issues, member, member.getSecurity() == null ? String.valueOf(member.getIdAlgoAssetclassSecurity())
-            : member.getSecurity().getName(), role, locale);
+            : member.getSecurity().getName(),
+            controlled.contains(member.getIdAlgoAssetclassSecurity()) ? AlgoAllocationRange.Role.SIGNAL : role, locale);
       }
     }
   }

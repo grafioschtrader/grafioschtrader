@@ -81,6 +81,58 @@ class AlgoRebalancingServiceTest {
     assertThat(split).extracting(AlgoSecurity::getPercentage).containsExactly(50f, 50f);
   }
 
+  @Test
+  @DisplayName("A signal leaf of weight 10 with range 2..8 is moved to 8 % of its class target invested, 2 % reduced")
+  void exposureTargetsCarryTheSignalLimits() {
+    hierarchy(100f, 100f, 10f);
+    AlgoSecurity leaf = memberNode(10f);
+    leaf.setLowerPercentage(2.0);
+    leaf.setUpperPercentage(8.0);
+    when(members.findByIdAlgoSecurityParentAndIdTenant(ID_BUCKET, ID_TENANT)).thenReturn(List.of(leaf));
+    snapshot(100_000, 0, List.of());
+    var target = service.exposureTargets(ID_TENANT, algoTop, VALUATION_DATE, closeAt100(), java.util.Set.of(ID_SECURITY))
+        .securities().get(ID_SECURITY);
+    // Class target amount 100,000: the leaf's strategic target is 10,000, its limits 2,000 and 8,000.
+    assertThat(target.strategicTarget()).isEqualTo(10_000);
+    assertThat(AlgoExposureSignalService.desired(target, grafioschtrader.algo.strategy.model.exposure.ExposureRegime.INVESTED))
+        .isEqualTo(8_000);
+    assertThat(AlgoExposureSignalService.desired(target, grafioschtrader.algo.strategy.model.exposure.ExposureRegime.REDUCED))
+        .isEqualTo(2_000);
+
+    leaf.setLowerPercentage(null);
+    leaf.setUpperPercentage(null);
+    var derived = service
+        .exposureTargets(ID_TENANT, algoTop, VALUATION_DATE, closeAt100(), java.util.Set.of(ID_SECURITY)).securities()
+        .get(ID_SECURITY);
+    assertThat(derived.upperAmount()).as("derived upper is the strategic target itself").isEqualTo(10_000);
+    assertThat(derived.lowerAmount()).isZero();
+  }
+
+  @Test
+  @DisplayName("The rebalancing ignores the regime limits of a signal leaf and keeps the band around its weight")
+  void signalLimitsAreNoRebalancingBand() {
+    hierarchy(100f, 100f, 100f);
+    AlgoSecurity leaf = memberNode(100f);
+    leaf.setUpperPercentage(50.0);
+    when(members.findByIdAlgoSecurityParentAndIdTenant(ID_BUCKET, ID_TENANT)).thenReturn(List.of(leaf));
+    snapshot(100_000, 100_000, List.of(position(security, 1_000, 100_000)));
+    assertThat(lineOf(plan(), StrategyHelper.SECURITY_LEVEL_LETTER).rangeBreach())
+        .as("without a signal the explicit upper limit is the leaf's range").isEqualTo((byte) 1);
+
+    AlgoStrategy signal = strategy(101, AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL, null, null);
+    when(strategies.findByIdAlgoAssetclassSecurityAndIdTenant(ID_BUCKET, ID_TENANT)).thenReturn(List.of(signal));
+    assertThat(lineOf(plan(), StrategyHelper.SECURITY_LEVEL_LETTER).rangeBreach()).isZero();
+    assertThat(leaf.getUpperPercentage()).as("the stored limit is untouched").isEqualTo(50.0);
+  }
+
+  private static AlgoHistoricalValuationService.ClosingPrices closeAt100() {
+    return new AlgoHistoricalValuationService.ClosingPrices() {
+      public Double close(Integer id, LocalDate date) {
+        return 100d;
+      }
+    };
+  }
+
   private static final LocalDate VALUATION_DATE = LocalDate.of(2026, 6, 15);
   private static final int ID_TENANT = 1;
   private static final int ID_ALGO_TOP = 10;

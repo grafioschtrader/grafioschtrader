@@ -1,14 +1,13 @@
-# Allocation Ranges and Exposure Signals in Portfolio Monitoring — Specification
+# Exposure Signal in Portfolio Monitoring — Specification
 
 **Code baseline:** backend 0.40.7, highest Flyway script `V0_40_7__allocation_ranges.sql`.
 **GitHub issue:** #257.
 
 ## 1. Goal
 
-Every node of a strategy hierarchy (`AlgoTop`, `AlgoAssetclass`, `AlgoSecurity`) carries a target `percentage`
-and an allocation range, resolved by `AlgoAllocationRange`. The exposure signal (`AS_EXPOSURE_SIGNAL`) moves a
-controlled leaf between the limits of that range instead of between two percentages of its own configuration,
-and it is evaluated in portfolio monitoring as well, where it produces a recommendation with a quantity.
+The exposure signal (`AS_EXPOSURE_SIGNAL`) moves each controlled leaf between the lower and the upper limit of its
+allocation range, so far only in the historical replay. It is evaluated in portfolio monitoring as well, where it
+produces a recommendation with a quantity. The replay results do not change.
 
 The six alert types (absolute price, holding gain/loss, period gain/loss, moving average crossing, RSI
 threshold, expression) stay notifications. The exposure signal is the one trading signal of a hierarchy: its
@@ -17,59 +16,53 @@ over the shared indicator functions.
 
 Out of scope: forward scenarios (#246).
 
-## 2. Delivery
-
-| Stage | Content | Changes replay results? |
-|---|---|---|
-| 1 | Exposure signal targets the range limits; migration of `investedPercentage` / `reducedPercentage` | No for migrated active configurations |
-| 2 | Exposure signal in portfolio monitoring | No (live only) |
-
-Each stage ships on its own; stage 2 needs stage 1. Every stage that claims unchanged replay results proves it
-with a reference run compared before and after: transactions, event trail and metrics identical.
-
-## 3. Current behaviour the change lands on
+## 2. Current behaviour the change lands on
 
 - **Targets and ranges.** `algo_top_asset_security.percentage` (`FLOAT`) is parent-relative: on the `AlgoTop`
   the share of net equity, on a class the share of the investment budget `equity × top.percentage / 100`, on a
   leaf the share of the class target amount. `lower_percentage` / `upper_percentage` (`DOUBLE`, `null` = derived)
   hold the explicit limits. `AlgoAllocationRange` resolves a node to a `Range(target, below, above,
-  lowerExplicit, upperExplicit)`; the enum `Role` has `STRATEGIC`, `OWNED` and `SIGNAL`, of which `SIGNAL` is not
-  used yet. Derived limits: `AlgoTop` and owned nodes `[0, percentage]`, a strategic class
-  `percentage ± thresholdPercentage`, a leaf of a strategic class `percentage ± band` (upper 0 for a leaf
-  weighted 0). Explicit limits follow the parent's normalisation factor (`rescaleLimits`, clamped to `[0, 100]`).
+  lowerExplicit, upperExplicit)` with the role `STRATEGIC`, `OWNED` or `SIGNAL`. Derived limits: `AlgoTop`, owned
+  nodes and signal-controlled leaves `[0, percentage]` (`signalLeafRange`), a strategic class
+  `percentage ± thresholdPercentage`, a leaf of a strategic class `percentage ± band` (upper 0 for a leaf weighted
+  0). Explicit limits follow the parent's normalisation factor (`rescaleLimits`, clamped to `[0, 100]`).
 - **Roles.** `AlgoRebalancingService.isOwned` (via `carriesEntryStrategy`) makes a class owned when it or one of
   its leaves carries a strategy other than rebalancing, exposure signal or alert; its leaves take the class role.
-  `AlgoTopReadinessService.checkRanges` checks explicit limits per role and reports `algo.readiness.range.order`
-  (blocking): strategic `lower ≤ percentage ≤ upper`, owned `lower ≤ upper ≤ percentage`. A leaf controlled by an
-  exposure signal is checked with the role of its class. `AlgoHierarchyViewService` attaches resolved range and
-  role to every node for the tree.
+  `AlgoExposureScopeResolver.controlledLeaves` gives a leaf under an activatable exposure signal (on the leaf, its
+  class or the `AlgoTop`) the role `SIGNAL`; `AlgoTopReadinessService.checkRanges` and `AlgoHierarchyViewService`
+  use it. `checkRanges` reports `algo.readiness.range.order` (blocking): strategic `lower ≤ percentage ≤ upper`,
+  owned and signal `lower ≤ upper ≤ percentage`. `checkExposureSignal` reports a controlled leaf with
+  `lower == upper` as `algo.readiness.exposure.inert` (not blocking).
 - **Rebalancing.** The top breach compares gross exposure with `equity × top.upper / 100`; a top below an explicit
   lower limit (`belowLower`) triggers the strategic classes below target. `isTriggered` tests the class actual
   against the resolved class range; the allocator gives each leaf the capacity of its own resolved range.
-  `RebalancingPlan` carries `cashTargetPercentage`, `cashLowerPercentage`, `cashUpperPercentage`.
+  `bucketInputs` hands signal-controlled leaves to the allocator as copies without explicit limits
+  (`withoutSignalLimits`): their limits are regime targets, and the rebalancing keeps the derived band around the
+  effective weight. `RebalancingPlan` carries `cashTargetPercentage`, `cashLowerPercentage`, `cashUpperPercentage`.
 - **Exposure signal.** `AlgoExposureSignalService` (replay only) samples an own or reference series
   (`AlgoReplayMarketData.signalHistory`, `SIGNAL_WINDOW = 2600`), decides `INVESTED` / `REDUCED` with
-  `ExposureSignalEvaluator`, and in `evaluate` books each controlled leaf itself to
-  `strategicTarget × investedPercentage / 100` or `× reducedPercentage / 100` (`percentage(series)`).
-  `AlgoRebalancingService.exposureTargets` returns per leaf the strategic target, the exposure and the unit value,
-  plus `cash` and `buyable = min(cash, max(0, equity × top.upper / 100 − invested))`; `complete` shares
-  `buyable` among the pending purchases, so an `AlgoTop` below 100 % keeps its cash reserve.
-- **Exposure scaling.** `scales` puts one fraction per series (`percentage(series) / 100`) on every leaf of the
+  `ExposureSignalEvaluator`, and in `evaluate` books each controlled leaf itself to `desired(target, regime)`:
+  `ExposureTarget.upperAmount` when invested, `lowerAmount` when reduced. `AlgoRebalancingService.exposureTargets`
+  computes both as `max(0, equity) × top / 100 × class / 100 × leaf limit / 100` (a derived upper is the strategic
+  target itself, a derived lower 0), plus `cash` and `buyable = min(cash, max(0, equity × top.upper / 100 −
+  invested))`; `complete` shares `buyable` among the pending purchases, so an `AlgoTop` below 100 % keeps its cash
+  reserve.
+- **Exposure scaling.** `SeriesState.limits` holds per instrument the signal range as fractions of its weight
+  (`LeafLimits`, derived exactly 0 and 1). `scales` puts the fraction of the current regime on every leaf of the
   series and freezes a leaf in regime `UNKNOWN`, on the change day, while an order is pending and while a fill lies
   after the valuation day; `initialScales` also freezes leaves in `REDUCED` during the initial purchase.
   `scaleMembers` removes frozen members, rescales the others together with their explicit limits and leaves the
-  uninvested share in cash; `bucketInputs` resolves the class's explicit limits against the scaled class target
-  (explicit limits times the fraction). An exposure signal does not make its class owned. Readiness blocks a leaf
-  controlled by two signals or by a signal and a Mean Reversion Dip (`algo.readiness.exposure.overlap`) and checks
-  exposure issues only after `readyForRebalancing` is computed.
+  uninvested share in cash. An exposure signal does not make its class owned. Readiness blocks a leaf controlled by
+  two signals or by a signal and a Mean Reversion Dip (`algo.readiness.exposure.overlap`) and checks exposure issues
+  only after `readyForRebalancing` is computed.
 - **Custody fees in the replay.** `AlgoReplayCustodyService.Session.saveFee` books a custody charge; when the
   overdraft guard refuses it, `coverShortfall` sells from the largest position of the custody account for the
   missing amount (`REPLAY_CUSTODY_COVER_SALE`) and books the charge again.
-- **Exposure configuration storage.** `AlertConfigAdapter.read` uses the flat parameters of
+- **Exposure configuration storage.** `ExposureSignalConfig` holds signal binding, reference security, sample
+  frequency and the entry and exit expressions. `AlertConfigAdapter.read` uses the flat parameters of
   `algo_rule_strategy_param` when any of them has a value, otherwise the whole `algo_strategy.strategy_config`
-  JSON; missing keys take the Java defaults (100 / 0). The strategy dialog stores an exposure signal as JSON only.
-  `AlgoStrategyJpaRepositoryImpl` forces `alertEnabled = false` on every exposure strategy, and
-  `AlgoHierarchyAlertOverviewService` lists alert types only.
+  JSON. The strategy dialog stores an exposure signal as JSON only. `AlgoStrategyJpaRepositoryImpl` forces
+  `alertEnabled = false` on every exposure strategy, and `AlgoHierarchyAlertOverviewService` lists alert types only.
 - **Live evaluation.** `AlgoAlarmEvaluationService.evaluateIndicatorAlerts` (task every five minutes) calls
   `AlgoRebalancingService.evaluateAll`; a hierarchy is due once per calendar day (`isDueToday`), only when it is
   assigned to monitoring and carries an activatable rebalancing strategy. `evaluateOne` builds the plan for
@@ -80,76 +73,9 @@ with a reference run compared before and after: transactions, event trail and me
   `BASELINE_ESTABLISHED`. `AlgoAlertEvaluationCoordinator.scopes` calls `discard` for every inactive scope of
   every strategy type, and `AlgoAlertScopeResolver` returns scopes for all strategies of a hierarchy.
 
-## 4. Stage 1 — Exposure signal on range limits
+## 3. Exposure signal in portfolio monitoring
 
-### 4.1 Rule
-
-An exposure signal moves each controlled leaf to its **upper** limit in `INVESTED` and to its **lower** limit in
-`REDUCED`. The derived range of a signal-controlled leaf is `[0, percentage]`, which equals the default
-configuration `investedPercentage = 100`, `reducedPercentage = 0`. The invariant `0 ≤ lower ≤ upper ≤ percentage`
-of `Role.SIGNAL` (§4.2) keeps today's `reduced < invested ≤ 100` meaning: a signal can withhold strategic exposure,
-never exceed it. `lower == upper` makes the signal inert; readiness reports it as a non-blocking issue
-`algo.readiness.exposure.inert`.
-
-### 4.2 Code
-
-- `ExposureSignalConfig` drops `investedPercentage` and `reducedPercentage`; `ExposureSignalConfigValidator` drops
-  their check. `ExposureSignalPreset` drops the `reduced` constructor argument and the preset `SMA_200_HALVE`, the
-  only one with a reduced share. Presets are never persisted. The NLS keys `SMA_200_HALVE`, `invested.percentage`,
-  `reduced.percentage`, `ALGO_F_INVESTED_PERCENTAGE`, `ALGO_F_REDUCED_PERCENTAGE` are removed (EN/DE), and the
-  JSON fixture in `AlgoHistoricalReplayIntegrationTest` loses the two keys.
-- `AlgoExposureSignalService.initialize` stores the resolved range of every leaf in its `SeriesState`, captured
-  once while the hierarchy is locked.
-- `AlgoRebalancingService.ExposureTarget` gains `lowerAmount` and `upperAmount`:
-  `max(0, equity) × top.target / 100 × class.target / 100 × leaf.limit / 100`, from unscaled class targets.
-- `evaluate` sets `desired` to `upperAmount` or `lowerAmount` by regime. The signal books that amount itself, as
-  today; it is the only writer for a controlled leaf. Purchases keep sharing `buyable`, so the upper limit of the
-  `AlgoTop` still bounds what the signal invests.
-- `AlgoAllocationRange` resolves a signal-controlled leaf with `Role.SIGNAL`: derived `[0, percentage]`, explicit
-  limits in the order `lower ≤ upper ≤ percentage`. `checkRanges` and `AlgoHierarchyViewService` give every leaf
-  that `AlgoExposureScopeResolver` returns this role instead of the role of its class.
-- `scales` stores the per-leaf fraction `limit / percentage` (0 when `percentage` is 0) instead of one fraction
-  per series, so the rebalancing's effective target after a fill equals the booked amount. The freeze rules of
-  `scales` and `initialScales` are unchanged, including the freeze of `REDUCED` leaves during the initial purchase.
-- The rebalancing keeps today's band around a controlled leaf's effective weight; the leaf's range only defines
-  the regime limits.
-
-### 4.3 Migration
-
-Idempotent Flyway SQL (next free version after `V0_40_7`, derived from `pom.xml` at implementation start), in
-this order:
-
-1. **Effective values per exposure strategy** (`algo_strategy.algo_strategy_impl = 72`) exactly as
-   `AlertConfigAdapter.read` sees them: if the strategy has any flat parameter with a value in
-   `algo_rule_strategy_param`, the flat values (`CAST(param_value AS DOUBLE)`), each missing key defaulting to
-   100 / 0; otherwise `CAST(JSON_VALUE(strategy_config, '$.investedPercentage') AS DOUBLE)` and
-   `'$.reducedPercentage'`, a missing or JSON-`null` key defaulting to 100 / 0. Values outside
-   `0 ≤ reduced < invested ≤ 100` are treated as 100 / 0.
-2. **Winning strategy per leaf.** Only activatable strategies take part, as in `AlgoExposureScopeResolver`.
-   For every leaf (`algo_top_asset_security.dtype = 'S'`, `percentage IS NOT NULL`) the winner is the strategy on
-   the leaf node, else on its bucket, else on its `AlgoTop`, joined through `algo_rule_strategy.id_algo_assetclass_security`.
-   A winner left at 100 / 0 still blocks a parent strategy.
-3. **Write limits.** `lower_percentage = percentage × reduced / 100` when the winner's `reduced ≠ 0` and
-   `lower_percentage IS NULL`; `upper_percentage = percentage × invested / 100` when `invested ≠ 100` and
-   `upper_percentage IS NULL`. An explicit limit already set on a controlled leaf is kept and from now on governs
-   that side.
-4. **Remove the keys** for every exposure strategy, drafts included: delete the two flat parameters and
-   `JSON_REMOVE` both keys from `strategy_config`. A draft's reduced and invested shares are dropped; when it is
-   activated later its leaves use their ranges. The release notes say so.
-5. A second run finds only defaults and writes nothing.
-
-### 4.4 Acceptance
-
-- Reference replay runs identical before and after the migration, one with `reducedPercentage = 50`, one with
-  `investedPercentage = 80`.
-- An `AlgoExposureSignalService` test: a leaf with target 10 and explicit range `[2, 8]` is booked to 8 % of the
-  class target amount when invested and 2 % when reduced — the signal's own booking, not an allocator band.
-- Readiness: an explicit upper above `percentage` on a controlled leaf is blocking; `lower == upper` is reported.
-- gt-user-manual: the exposure signal page describes the limits as the invested and reduced share.
-
-## 5. Stage 2 — Exposure signal in portfolio monitoring
-
-### 5.1 Rule
+### 3.1 Rule
 
 For the hierarchy assigned to monitoring that carries an activatable rebalancing strategy, the daily evaluation
 decides the regime of every activatable exposure signal from the newest sample available through
@@ -160,7 +86,7 @@ changed configuration, or newly assigned hierarchy) raises one notification only
 otherwise it is recorded silently. The user executes the recommendation through the ordinary transaction path;
 the evaluation books nothing.
 
-### 5.2 Sampling
+### 3.2 Sampling
 
 `ExposureSignalSampling` gains the shared decision of the sample date: for `SAMPLE_DAILY` the newest session
 of the observed instrument with a stored closing quote; for `SAMPLE_WEEK_END` / `SAMPLE_MONTH_END` the last
@@ -170,7 +96,7 @@ without a quote stays silent, a missing weekly or monthly quote stays `EXPOSURE_
 with `lastCompletedDay()` and history from `AlgoTradingRepository.signalHistory` (the replay's query, same
 window), so a server that missed days catches up with the newest sample instead of waiting for the next one.
 
-### 5.3 Regime state
+### 3.3 Regime state
 
 - `algo_alert_state` rows with `bound_key = 'EXPOSURE'`, `id_securitycurrency` = the observed series (own
   instrument or reference), `last_side = 1` for `INVESTED` and `−1` for `REDUCED`, `config_fingerprint` =
@@ -188,7 +114,7 @@ window), so a server that missed days catches up with the newest sample instead 
   (`AlgoMonitoringService.assign`) or the strategy is saved with `activatable = false`; the monitoring service
   deletes rows of a strategy whose `id_securitycurrency` is no longer its observed series.
 
-### 5.4 Plan lines
+### 3.4 Plan lines
 
 - `AlgoExposureMonitoringService` returns, per controlled leaf, the regime and the regime limit amount.
   `evaluateOne` passes them to `plan(...)`. A leaf whose exposure differs from its regime limit by more than
@@ -205,7 +131,7 @@ window), so a server that missed days catches up with the newest sample instead 
   `algo.alarm.exposure.signal` and `algo.alarm.exposure.signal.detail` (EN/DE); `AlgoAlarmTextRendererTest`
   covers it. The notification is subject to `AlgoMonitoringService.permitsAlert`.
 
-### 5.5 Enabling
+### 3.5 Enabling
 
 - `AlgoStrategyJpaRepositoryImpl` no longer forces `alertEnabled = false` on exposure strategies. The migration
   sets `alert_enabled = 1` for every existing exposure strategy: the forced 0 was never the user's choice.
@@ -214,7 +140,7 @@ window), so a server that missed days catches up with the newest sample instead 
   with an invalid or overlapping signal is not monitored. `AlgoTopReadinessServiceTest` changes accordingly.
 - `algo-strategy-edit.component.ts` drops the hint `EXPOSURE_SIMULATION_ONLY`; the key is removed.
 
-### 5.6 Acceptance
+### 3.6 Acceptance
 
 - Integration test against the test database on recorded history: a monitored hierarchy with an exposure signal
   switches to `REDUCED`; the stored plan holds a sell line whose quantity is `(exposure − lowerAmount) / unitValue`;
@@ -225,18 +151,14 @@ window), so a server that missed days catches up with the newest sample instead 
 - Replay results unchanged.
 - gt-user-manual: portfolio monitoring describes exposure signal notifications and recommendations.
 
-## 6. Decisions
+## 4. Decisions
 
 | Question | Decision |
 |---|---|
-| Invariant of a signal-controlled leaf | `lower ≤ upper ≤ target`: a signal can withhold strategic exposure, never exceed it |
-| Purchase cap of the signal | `buyable`: the cash, bounded by the upper limit of the `AlgoTop` |
 | Alerts as trading signals | No. Alerts stay notifications; the exposure signal is the trading signal and gains monitoring |
-| Signal on a bucket or the top | Each controlled leaf is traded to its own limit (unchanged scope resolution) |
-| Signal-controlled leaf and its class | The class stays strategic; the signal is the leaf's only writer |
+| Signal on a bucket or the top | Each controlled leaf gets its own line to its own limit (unchanged scope resolution) |
 | Mean Reversion Dip and signal on one leaf | Stays forbidden by `algo.readiness.exposure.overlap` |
-| Migration of drafts | Only activatable strategies write limits; drafts lose their shares |
 | Live regime state | `algo_alert_state` row with `bound_key = 'EXPOSURE'` plus `sample_date`; own writer, not `observe` |
 | First live determination | Notifies only when it produces a buy/sell line |
 | Lifetime of a live recommendation | Until the leaf reaches its regime limit; the notification fires once |
-| Existing exposure strategies | `alert_enabled` set to 1 in stage 2 |
+| Existing exposure strategies | `alert_enabled` set to 1 by the migration |

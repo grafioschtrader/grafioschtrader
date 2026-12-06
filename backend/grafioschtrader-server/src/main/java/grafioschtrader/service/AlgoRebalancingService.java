@@ -562,11 +562,15 @@ public class AlgoRebalancingService {
       AlgoHistoricalValuationService.ClosingPrices market, ExposureScales scales, List<RebalancingPlan.Line> frozenLines,
       double equity) {
     List<BucketInput> inputs = new ArrayList<>();
+    boolean topSignal = carriesExposureSignal(algoTop.getIdAlgoAssetclassSecurity(), algoTop.getIdTenant());
     for (AlgoAssetclass bucket : buckets) {
       List<AlgoSecurity> members = algoSecurityJpaRepository
           .findByIdAlgoSecurityParentAndIdTenant(bucket.getIdAlgoAssetclassSecurity(), algoTop.getIdTenant());
       if (market.allocation() != null)
         members = market.allocation().securities(members);
+      members = withoutSignalLimits(members,
+          topSignal || carriesExposureSignal(bucket.getIdAlgoAssetclassSecurity(), algoTop.getIdTenant()),
+          algoTop.getIdTenant());
       requireWeightsComplete(members.stream().map(AlgoSecurity::getPercentage).toList(), label(bucket, locale));
       boolean owned = isOwned(bucket, members, algoTop.getIdTenant());
       double bucketWeight = requiredWeight(bucket.getPercentage(), label(bucket, locale));
@@ -590,6 +594,40 @@ public class AlgoRebalancingService {
   }
 
   record ScaledMembers(List<AlgoSecurity> members, double fraction) {
+  }
+
+  /**
+   * The explicit limits of a leaf an exposure signal controls are the signal's regime limits, not a rebalancing band:
+   * the rebalancing keeps the derived band around the effective weight the signal left the leaf with. Such leaves are
+   * therefore handed to the allocator as detached copies without explicit limits; every other leaf is passed unchanged.
+   *
+   * @param members       the leaves of a class
+   * @param classSignal   an exposure signal sits on the class or on the AlgoTop, so it controls every leaf
+   * @param idOwnerTenant tenant owning the hierarchy
+   * @return the leaves, controlled ones without explicit limits
+   */
+  private List<AlgoSecurity> withoutSignalLimits(List<AlgoSecurity> members, boolean classSignal,
+      Integer idOwnerTenant) {
+    List<AlgoSecurity> result = new ArrayList<>(members.size());
+    for (AlgoSecurity member : members) {
+      boolean limited = member.getLowerPercentage() != null || member.getUpperPercentage() != null;
+      if (limited && member.getSecurity() != null
+          && (classSignal || carriesExposureSignal(member.getIdAlgoAssetclassSecurity(), idOwnerTenant))) {
+        AlgoSecurity copy = new AlgoSecurity();
+        org.springframework.beans.BeanUtils.copyProperties(member, copy);
+        copy.setLowerPercentage(null);
+        copy.setUpperPercentage(null);
+        result.add(copy);
+      } else {
+        result.add(member);
+      }
+    }
+    return result;
+  }
+
+  private boolean carriesExposureSignal(Integer idNode, Integer idOwnerTenant) {
+    return algoStrategyJpaRepository.findByIdAlgoAssetclassSecurityAndIdTenant(idNode, idOwnerTenant).stream()
+        .anyMatch(AlgoAllocationRange::isActiveExposureSignal);
   }
 
   /** Detached weights preserve the raw hierarchy while leaving every uninvested share in cash. */
@@ -617,7 +655,18 @@ public class AlgoRebalancingService {
     return new ScaledMembers(result, total / 100);
   }
 
-  public record ExposureTarget(Security security, double strategicTarget, double exposure, Double unitValue) {
+  /**
+   * Amounts of one instrument an exposure signal moves, in tenant currency.
+   *
+   * @param security        the instrument
+   * @param strategicTarget target amount of its weight: {@code equity × top / 100 × class / 100 × leaf / 100}
+   * @param lowerAmount     amount at the lower limit of its signal range, the target of the reduced regime
+   * @param upperAmount     amount at the upper limit of its signal range, the target of the invested regime
+   * @param exposure        current gross exposure
+   * @param unitValue       value of one unit, or null without a usable price
+   */
+  public record ExposureTarget(Security security, double strategicTarget, double lowerAmount, double upperAmount,
+      double exposure, Double unitValue) {
   }
 
   /**
@@ -631,7 +680,9 @@ public class AlgoRebalancingService {
   public record ExposureTargets(Map<Integer, ExposureTarget> securities, double cash, double buyable) {
   }
 
-  /** Unscaled strategic amounts from the same closing valuation and allocation as the rebalancing plan. */
+  /**
+   * Unscaled strategic amounts and signal limits from the same closing valuation and allocation as the rebalancing plan.
+   */
   @Transactional(readOnly = true)
   public ExposureTargets exposureTargets(Integer idTenant, AlgoTop algoTop, LocalDate date,
       AlgoHistoricalValuationService.ClosingPrices market, Set<Integer> securities) {
@@ -655,11 +706,16 @@ public class AlgoRebalancingService {
         Security security = member.getSecurity();
         if (security == null || !securities.contains(security.getId()))
           continue;
-        double target = Math.max(0, snapshot.equity()) * algoTop.getPercentage() * bucket.getPercentage()
-            * member.getPercentage() / 1_000_000;
+        double base = Math.max(0, snapshot.equity()) * algoTop.getPercentage() * bucket.getPercentage();
+        double target = base * member.getPercentage() / 1_000_000;
+        // A derived side is the weight itself or nothing, taken exactly, so a signal without explicit limits books the
+        // same amounts it booked as "invested 100 %, reduced 0 %".
+        double lower = member.getLowerPercentage() == null ? 0 : base * member.getLowerPercentage() / 1_000_000;
+        double upper = member.getUpperPercentage() == null ? target : base * member.getUpperPercentage() / 1_000_000;
         var prior = result.get(security.getId());
         result.put(security.getId(),
             new ExposureTarget(security, target + (prior == null ? 0 : prior.strategicTarget()),
+                lower + (prior == null ? 0 : prior.lowerAmount()), upper + (prior == null ? 0 : prior.upperAmount()),
                 exposure.getOrDefault(security.getId(), 0.0), units.of(security, date)));
       }
     }

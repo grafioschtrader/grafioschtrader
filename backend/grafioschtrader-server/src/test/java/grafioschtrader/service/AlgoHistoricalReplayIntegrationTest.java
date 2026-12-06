@@ -280,7 +280,7 @@ class AlgoHistoricalReplayIntegrationTest {
     strategy.setStrategyConfig("{\"signalBinding\":\"" + (reference == null ? "SIGNAL_OWN" : "SIGNAL_REFERENCE")
         + "\",\"idReferenceSecurity\":" + reference + ",\"sampleFrequency\":\"" + frequency
         + "\",\"enterExpression\":\"" + enter + "\",\"exitExpression\":\"" + exit
-        + "\",\"investedPercentage\":100,\"reducedPercentage\":0}");
+        + "\"}");
     em.persist(strategy);
     em.flush();
     return strategy;

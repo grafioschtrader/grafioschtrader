@@ -117,8 +117,8 @@ public class AlgoHierarchyViewService {
 
   /**
    * Attaches to every node the allocation range the rebalancing works with, so the tree can show a derived limit next to
-   * an explicit one. The client cannot derive it itself: it needs the class tolerance, the security band and whether an
-   * entry strategy owns the class. Without a readable rebalancing configuration a derived strategic limit stays empty.
+   * an explicit one. The client cannot derive it itself: it needs the class tolerance, the security band, whether an
+   * entry strategy owns the class and whether an exposure signal controls the leaf. Without a readable rebalancing configuration a derived strategic limit stays empty.
    */
   private void resolveRanges(AlgoTop top, List<AlgoAssetclass> children) {
     Set<Integer> nodeIds = new HashSet<>(Set.of(top.getId()));
@@ -131,6 +131,9 @@ public class AlgoHierarchyViewService {
         .collect(Collectors.groupingBy(AlgoStrategy::getIdAlgoAssetclassSecurity));
     RebalancingTop config = rebalancingConfig(byNode.getOrDefault(top.getId(), List.of()));
     attach(top, AlgoAllocationRange.top(top), AlgoAllocationRange.Role.STRATEGIC);
+    Map<Integer, List<AlgoSecurity>> membersByBucket = new HashMap<>();
+    children.forEach(bucket -> membersByBucket.put(bucket.getId(), members(bucket)));
+    Set<Integer> controlled = AlgoExposureScopeResolver.controlledLeaves(top.getId(), membersByBucket, byNode);
     for (AlgoAssetclass bucket : children) {
       boolean owned = isEntry(byNode, bucket.getId())
           || members(bucket).stream().anyMatch(member -> isEntry(byNode, member.getId()));
@@ -142,7 +145,9 @@ public class AlgoHierarchyViewService {
       double band = bucket.getSecurityDeviationPercentage() != null ? bucket.getSecurityDeviationPercentage()
           : config == null || config.getSecurityDeviationPercentage() == null ? 0 : config.getSecurityDeviationPercentage();
       for (AlgoSecurity member : members(bucket)) {
-        if (member.getPercentage() != null) {
+        if (member.getPercentage() != null && controlled.contains(member.getId())) {
+          attach(member, AlgoAllocationRange.signalLeafRange(member), AlgoAllocationRange.Role.SIGNAL);
+        } else if (member.getPercentage() != null) {
           var range = derivable ? AlgoAllocationRange.leafRange(member, percentage(member), 1, owned, band) : null;
           attach(member, range == null || owned ? range : clampedLeaf(range), role);
         }

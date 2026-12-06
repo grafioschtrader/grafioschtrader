@@ -40,11 +40,25 @@ public class AlgoExposureSignalService {
     this.reads = new TransactionTemplate(transactions);
   }
 
+  /**
+   * Signal range of an instrument as fractions of its weight: what share of its strategic target it holds when reduced
+   * and when invested. With derived limits these are exactly 0 and 1.
+   */
+  record LeafLimits(double lower, double upper) {
+    static final LeafLimits DERIVED = new LeafLimits(0, 1);
+
+    double of(ExposureRegime regime) {
+      return regime == ExposureRegime.INVESTED ? upper : lower;
+    }
+  }
+
   static final class SeriesState {
     final Integer strategy;
     final Security observed;
     final Set<Integer> leaves;
     final ExposureSignalConfig config;
+    /** Signal range per instrument, captured once while the hierarchy is locked. */
+    final Map<Integer, LeafLimits> limits;
     final Map<Integer, Pending> pending = new LinkedHashMap<>();
     ExposureRegime regime = ExposureRegime.UNKNOWN;
     LocalDate lastSample;
@@ -54,11 +68,17 @@ public class AlgoExposureSignalService {
     boolean evaluable;
     boolean ambiguous;
 
-    SeriesState(Integer strategy, Security observed, Set<Integer> leaves, ExposureSignalConfig config) {
+    SeriesState(Integer strategy, Security observed, Set<Integer> leaves, ExposureSignalConfig config,
+        Map<Integer, LeafLimits> limits) {
       this.strategy = strategy;
       this.observed = observed;
       this.leaves = Set.copyOf(leaves);
       this.config = config;
+      this.limits = Map.copyOf(limits);
+    }
+
+    LeafLimits limits(int security) {
+      return limits.getOrDefault(security, LeafLimits.DERIVED);
     }
   }
 
@@ -88,21 +108,45 @@ public class AlgoExposureSignalService {
         ExposureSignalConfigValidator.executable(config);
         Map<Integer, Security> leaves = new TreeMap<>();
         scope.leaves().forEach(leaf -> leaves.put(leaf.getSecurity().getId(), leaf.getSecurity()));
+        Map<Integer, LeafLimits> limits = leafLimits(scope.leaves());
         if (config.getSignalBinding() == ExposureSignalBinding.SIGNAL_REFERENCE) {
           Security reference = securities.findByIdTenantPrivateIsNullOrIdTenantPrivateAndIdSecuritycurrency(
               config.getIdReferenceSecurity(), state.algoTop.getIdTenant());
           if (reference == null)
             throw new IllegalArgumentException("Reference security unavailable");
           if (!leaves.isEmpty())
-            state.exposure.add(new SeriesState(scope.strategy().getId(), reference, leaves.keySet(), config));
+            state.exposure.add(new SeriesState(scope.strategy().getId(), reference, leaves.keySet(), config, limits));
         } else
           leaves.forEach((id, security) -> state.exposure
-              .add(new SeriesState(scope.strategy().getId(), security, Set.of(id), config)));
+              .add(new SeriesState(scope.strategy().getId(), security, Set.of(id), config, limits)));
       }
     });
     state.exposureConfigured = !state.exposure.isEmpty();
     if (state.exposureConfigured)
       state.run.setConventions(state.run.getConventions() + " REPLAY_EXPOSURE_SIGNAL");
+  }
+
+  /**
+   * Signal range of every controlled instrument as fractions of its weight. The leaves come from the replay allocation,
+   * so weights and limits are the ones the run uses. An instrument listed twice combines its rows, as the strategic
+   * target does; one weighted 0 holds nothing in either regime.
+   *
+   * @param leaves the leaves a signal controls
+   * @return lower and upper fraction per security id
+   */
+  static Map<Integer, LeafLimits> leafLimits(List<AlgoSecurity> leaves) {
+    Map<Integer, double[]> sums = new HashMap<>();
+    for (AlgoSecurity leaf : leaves) {
+      var range = AlgoAllocationRange.signalLeafRange(leaf);
+      double[] sum = sums.computeIfAbsent(leaf.getSecurity().getId(), _ -> new double[3]);
+      sum[0] += range.target();
+      sum[1] += range.lower();
+      sum[2] += range.upper();
+    }
+    Map<Integer, LeafLimits> result = new HashMap<>();
+    sums.forEach((id, sum) -> result.put(id, sum[0] > 0 ? new LeafLimits(sum[1] / sum[0], sum[2] / sum[0])
+        : new LeafLimits(0, 0)));
+    return result;
   }
 
   /**
@@ -213,12 +257,24 @@ public class AlgoExposureSignalService {
     String signal = state.run.getIdSimulationResult() + ":E:" + series.strategy + ":" + series.observed.getId() + ":"
         + sampleDate + ":" + series.regime;
     for (var target : targets.securities().values()) {
-      double desired = target.strategicTarget() * percentage(series) / 100;
+      double desired = desired(target, series.regime);
       if (series.regime == ExposureRegime.INVESTED ? target.exposure() < desired - 1e-8
           : target.exposure() > desired + 1e-8)
         series.pending.put(target.security().getId(),
             new Pending(target.security().getId(), desired, signal, date, series.regime));
     }
+  }
+
+  /**
+   * The amount a regime moves a controlled instrument to: the upper limit of its signal range when invested, the lower
+   * limit when reduced. The signal books this amount itself; it is the only writer for the instrument.
+   *
+   * @param target the instrument's strategic target and limit amounts
+   * @param regime the regime just decided
+   * @return the desired exposure in tenant currency
+   */
+  static double desired(AlgoRebalancingService.ExposureTarget target, ExposureRegime regime) {
+    return regime == ExposureRegime.INVESTED ? target.upperAmount() : target.lowerAmount();
   }
 
   private record Order(SeriesState series, Pending pending, AlgoRebalancingService.ExposureTarget value) {
@@ -345,6 +401,11 @@ public class AlgoExposureSignalService {
         rationale(order.pending.regime), state.fx.details(fill.getAlgoFillId(), null));
   }
 
+  /**
+   * Effective fraction of every controlled leaf's strategic weight for the rebalancing: the limit of its current regime
+   * divided by its weight, so after a fill the rebalancing's target equals what the signal booked. A leaf is frozen in
+   * regime UNKNOWN, on the day its regime changed, while an order is pending and while a fill lies after the day.
+   */
   static ExposureScales scales(AlgoReplayState state, LocalDate date) {
     Map<Integer, Double> scale = new HashMap<>();
     Set<Integer> frozen = new HashSet<>();
@@ -354,7 +415,7 @@ public class AlgoExposureSignalService {
             || state.exposureFills.containsKey(id) && state.exposureFills.get(id).isAfter(date))
           frozen.add(id);
         else
-          scale.put(id, percentage(series) / 100);
+          scale.put(id, series.limits(id).of(series.regime));
       }
     return new ExposureScales(scale, frozen);
   }
@@ -376,11 +437,6 @@ public class AlgoExposureSignalService {
         unavailable(state, series, state.run.getEndDate(), pending.security, "EXPOSURE_TARGET_INCOMPLETE",
             pending.remaining, null);
     }
-  }
-
-  private static double percentage(SeriesState series) {
-    return series.regime == ExposureRegime.INVESTED ? series.config.getInvestedPercentage()
-        : series.config.getReducedPercentage();
   }
 
   private static String rationale(ExposureRegime regime) {

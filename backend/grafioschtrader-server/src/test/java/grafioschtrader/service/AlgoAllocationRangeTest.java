@@ -57,6 +57,19 @@ class AlgoAllocationRangeTest {
   }
 
   @Test
+  @DisplayName("A signal leaf derives 0 up to its weight and keeps explicit limits as its regime targets")
+  void signalLeafRange() {
+    var derived = AlgoAllocationRange.signalLeafRange(node(new AlgoSecurity(), 10f, null, null));
+    assertThat(derived.lower()).isZero();
+    assertThat(derived.upper()).isEqualTo(10);
+    var explicit = AlgoAllocationRange.signalLeafRange(node(new AlgoSecurity(), 10f, 2.0, 8.0));
+    assertThat(explicit.lower()).isEqualTo(2);
+    assertThat(explicit.upper()).isEqualTo(8);
+    assertThat(AlgoAllocationRange.violation(node(new AlgoSecurity(), 10f, 2.0, 12.0), AlgoAllocationRange.Role.SIGNAL))
+        .isEqualTo("lower ≤ upper ≤ percentage");
+  }
+
+  @Test
   @DisplayName("Converting a class range to shares of net equity multiplies target and widths by the top target")
   void onBaseConvertsToEquityShares() {
     var range = AlgoAllocationRange.classRange(node(new AlgoAssetclass(), 50f, 40.0, 70.0), 50, 1, false, 8)

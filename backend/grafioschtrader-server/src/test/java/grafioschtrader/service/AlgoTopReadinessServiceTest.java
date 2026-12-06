@@ -185,6 +185,36 @@ class AlgoTopReadinessServiceTest {
     assertTrue(codes(check(bucket)).contains("algo.readiness.exposure.overlap"));
   }
 
+  @Test
+  @DisplayName("A leaf controlled by a signal keeps lower ≤ upper ≤ weight; equal limits are only reported as inert")
+  void signalLeafRangeOrderAndInertLimits() {
+    String config = "{\"signalBinding\":\"SIGNAL_OWN\",\"sampleFrequency\":\"SAMPLE_DAILY\","
+        + "\"enterExpression\":\"PRICE > 100\",\"exitExpression\":\"PRICE < 100\"}";
+    var signal = strategy(2, AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL, config);
+    signal.setIdAlgoRuleStrategy(20);
+    strategies.add(signal);
+    AlgoSecurity leaf = bucket.getAlgoSecurityList().getFirst();
+    leaf.setLowerPercentage(20.0);
+    leaf.setUpperPercentage(80.0);
+    assertTrue(check(bucket).issues().isEmpty(), "a range below the weight is the signal order");
+
+    leaf.setUpperPercentage(95.0);
+    leaf.setPercentage(90f);
+    assertBlocked(check(bucket), AlgoTopReadinessService.RANGE_ORDER, 3);
+
+    leaf.setPercentage(100f);
+    leaf.setLowerPercentage(60.0);
+    leaf.setUpperPercentage(60.0);
+    var readiness = check(bucket);
+    assertTrue(readiness.readyForReplay());
+    assertTrue(codes(readiness).contains(AlgoTopReadinessService.EXPOSURE_INERT));
+
+    signal.setActivatable(false);
+    leaf.setLowerPercentage(20.0);
+    leaf.setUpperPercentage(80.0);
+    assertBlocked(check(bucket), AlgoTopReadinessService.RANGE_ORDER, 3);
+  }
+
   private static void assertBlocked(AlgoTopReadiness readiness, String code, int idNode) {
     assertFalse(readiness.readyForReplay());
     assertFalse(readiness.readyForRebalancing());

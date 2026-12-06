@@ -22,10 +22,6 @@ public final class ExposureSignalConfigValidator {
     if ((config.getSignalBinding() == ExposureSignalBinding.SIGNAL_REFERENCE) != (config
         .getIdReferenceSecurity() != null))
       throw new IllegalArgumentException("A reference security is required exactly for reference signals");
-    Double invested = config.getInvestedPercentage(), reduced = config.getReducedPercentage();
-    if (invested == null || reduced == null || !Double.isFinite(invested) || !Double.isFinite(reduced) || invested <= 0
-        || invested > 100 || reduced < 0 || reduced >= invested)
-      throw new IllegalArgumentException("Require 0 <= reduced percentage < invested percentage <= 100");
     for (String expression : new String[] { config.getEnterExpression(), config.getExitExpression() }) {
       if (expression == null || expression.length() > 500)
         throw new AlertExpressionException("ALERT_EXPRESSION_LENGTH");

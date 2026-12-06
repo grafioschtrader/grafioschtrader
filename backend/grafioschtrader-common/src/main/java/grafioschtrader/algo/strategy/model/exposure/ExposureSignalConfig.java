@@ -2,7 +2,9 @@ package grafioschtrader.algo.strategy.model.exposure;
 
 /**
  * Historical exposure configuration. Executable validation belongs to ExposureSignalConfigValidator in the server;
- * fields deliberately remain nullable so an inactive draft can be saved.
+ * fields deliberately remain nullable so an inactive draft can be saved. How far a controlled leaf is invested or
+ * reduced is not part of it: the signal moves the leaf to the upper limit of its allocation range when invested and to
+ * the lower limit when reduced (AlgoAllocationRange.signalLeafRange).
  */
 public class ExposureSignalConfig {
   private ExposureSignalBinding signalBinding;
@@ -12,8 +14,6 @@ public class ExposureSignalConfig {
   private String enterExpression;
   @jakarta.validation.constraints.Size(max = 500)
   private String exitExpression;
-  private Double investedPercentage = 100.0;
-  private Double reducedPercentage = 0.0;
 
   public ExposureSignalBinding getSignalBinding() {
     return signalBinding;
@@ -53,21 +53,5 @@ public class ExposureSignalConfig {
 
   public void setExitExpression(String value) {
     exitExpression = value;
-  }
-
-  public Double getInvestedPercentage() {
-    return investedPercentage;
-  }
-
-  public void setInvestedPercentage(Double value) {
-    investedPercentage = value;
-  }
-
-  public Double getReducedPercentage() {
-    return reducedPercentage;
-  }
-
-  public void setReducedPercentage(Double value) {
-    reducedPercentage = value;
   }
 }
