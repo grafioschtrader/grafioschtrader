@@ -44,6 +44,8 @@ done
 [ -f .env ] || fail "The installation's .env is missing. Restore it before uninstalling."
 command -v docker >/dev/null 2>&1 || fail "Docker is not installed."
 docker compose version >/dev/null 2>&1 || fail "The Docker Compose plugin is missing."
+# On Docker Desktop the active context may point to another engine; nothing is removed there.
+if is_desktop; then desktop_engine_check; fi
 
 # All profiles must participate even if .env no longer enables DuckDNS; otherwise
 # an old updater could survive removal and keep changing the domain's address.
@@ -56,7 +58,7 @@ printf 'Services (all profiles):\n'
 command=("${compose[@]}" down --remove-orphans)
 if $purge; then
   command+=(--volumes)
-  printf '\nThis permanently deletes the database and HTTPS certificate volumes.\n'
+  printf '\nThis permanently deletes the database, HTTPS certificate and local mailbox volumes.\n'
   printf 'No automatic backup is made. Host files and existing backups are kept.\n'
 else
   printf '\nDatabase and certificate volumes will be kept.\n'

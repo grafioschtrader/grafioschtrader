@@ -1,0 +1,29 @@
+# Overlay for Docker Desktop on macOS and Windows. install.sh names it in .env
+# (COMPOSE_FILE=docker-compose.yml:docker-compose.desktop.yml), so every plain
+# 'docker compose' call of the scripts uses it without an -f option.
+#
+# Grafioschtrader is reachable from this computer only: the web port and the
+# mailbox are published on 127.0.0.1, which is fixed here on purpose, so that a
+# changed variable cannot make the plain-HTTP login readable from the network.
+# Port 443 serves no purpose without a domain and is not published.
+services:
+  web:
+    ports: !override
+      - "127.0.0.1:${GT_HTTP_PORT:-80}:80"
+
+  # Local mailbox for registration, password-reset and alarm mails, chosen in
+  # install.sh. Only its web interface is published; the backend reaches its
+  # SMTP port 1025 inside the Compose network.
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    profiles: ["mailpit"]
+    restart: unless-stopped
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - mailpit_data:/data
+    ports:
+      - "127.0.0.1:${GT_MAILPIT_PORT:-8025}:8025"
+
+volumes:
+  mailpit_data:

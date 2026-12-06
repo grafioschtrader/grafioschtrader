@@ -62,9 +62,34 @@ ensure_docker_autostart() {
     || fail "Docker must be running and persistently enabled before installation can continue."
 }
 
-ensure_docker_autostart
-docker info >/dev/null 2>&1 \
-  || fail "cannot talk to the Docker daemon. Is it running? (You may need to add your user to the 'docker' group.)"
+# Docker Desktop (macOS, Windows, also Docker Desktop for Linux) gets a local-only installation
+# (README, 'macOS and Windows'). An existing .env keeps its mode; a missing key means a server.
+# On Linux ensure_docker_autostart runs before the docker info probe, see above.
+detect_platform() {
+  case "$(uname -s)" in Darwin|MINGW*|MSYS*|CYGWIN*) PLATFORM=desktop; return 0 ;; esac
+  ensure_docker_autostart
+  if [ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" = "Docker Desktop" ]; then
+    PLATFORM=desktop
+  else
+    PLATFORM=server
+  fi
+}
+
+if [ -f .env ]; then
+  PLATFORM="$(env_get GT_PLATFORM)"
+  PLATFORM="${PLATFORM:-server}"
+  [ "$PLATFORM" = desktop ] || ensure_docker_autostart
+else
+  detect_platform
+fi
+DESKTOP=false
+[ "$PLATFORM" != desktop ] || DESKTOP=true
+if $DESKTOP; then
+  desktop_engine_check install
+else
+  docker info >/dev/null 2>&1 \
+    || fail "cannot talk to the Docker daemon. Is it running? (You may need to add your user to the 'docker' group.)"
+fi
 
 # The DuckDNS address family only takes effect through a docker-compose.yml that
 # hands it to duckdns-update.sh. An older file (e.g. brought back by an update to
@@ -106,6 +131,40 @@ start_stack() {
   if [ -f container-ipv6.sh ]; then verify_container_ipv6; fi
 }
 
+# The desktop overlay must leave web with one published port, on 127.0.0.1. A Compose without the
+# !override merge tag keeps the three ports of docker-compose.yml and fails here, before any start.
+verify_desktop_ports() {
+  local json published local_ip
+  json="$(docker compose config --format json web 2>/dev/null)" \
+    || fail "cannot read the Compose configuration. Check 'docker compose config'."
+  published="$(printf '%s\n' "$json" | { grep -oE '"published": *"?[0-9]' || true; } | wc -l | tr -d ' ')"
+  local_ip="$(printf '%s\n' "$json" | { grep -oE '"host_ip": *"127\.0\.0\.1"' || true; } | wc -l | tr -d ' ')"
+  [ "$published" = 1 ] && [ "$local_ip" = 1 ] \
+    || fail "the web service would publish $published port(s), $local_ip of them on 127.0.0.1, instead of exactly one
+       on 127.0.0.1. Update Docker Desktop (the overlay needs the Compose merge tag !override)."
+}
+
+# Password-reset links and passkeys need the address the browser uses. The backend caches the global
+# parameters, so a changed value takes effect only after a restart.
+desktop_public_base_url() {
+  local changed
+  changed="$(apply_public_base_url)" || { warn "g.public.base.url could not be set; password-reset links stay incomplete."; return 0; }
+  if [ "${changed:-0}" != 0 ]; then
+    info "Restarting the backend so that it uses its new public address."
+    docker compose restart backend >/dev/null || fail "could not restart the backend. Check 'docker compose ps -a'."
+    wait_healthy backend 900 || fail "the backend did not become ready again. Check 'docker compose logs backend'."
+  fi
+}
+
+# Stops the local mailbox when the configuration no longer uses it. Its volume, and the messages in
+# it, stay for a later switch back.
+stop_dropped_mailpit() {
+  case ",$(env_get COMPOSE_PROFILES)," in *,mailpit,*) ;; *) return 0 ;; esac
+  case ",$1," in *,mailpit,*) return 0 ;; esac
+  docker compose --profile mailpit stop mailpit >/dev/null 2>&1 || true
+  docker compose --profile mailpit rm -f mailpit >/dev/null 2>&1 || true
+}
+
 gen_secret() {
   local len="$1"
   if command -v openssl >/dev/null 2>&1; then
@@ -132,7 +191,11 @@ randomize_cron() {
     warn "gt.dividend.update.data in $config by hand."
     return 0
   fi
-  bash "$script" --file "$config" || warn "The cron randomization failed — the default times are kept."
+  local -a window=()
+  # A desktop computer is often off at dawn: the chain moves to the morning.
+  if $DESKTOP; then window=(--window-start 09:00); fi
+  bash "$script" --file "$config" ${window[@]+"${window[@]}"} \
+    || warn "The cron randomization failed — the default times are kept."
 }
 
 # IPv4 addresses of this host's own interfaces, without loopback, link-local
@@ -268,7 +331,7 @@ pull_images() {
 # Secrets carried over from an existing .env on reconfiguration. The database
 # volume keeps the old credentials, so generating new ones would break the
 # connection between backend and database.
-OLD_DB_ROOT_PASSWORD=""; OLD_DB_PASSWORD=""; OLD_JWT_SECRET=""
+OLD_DB_ROOT_PASSWORD=""; OLD_DB_PASSWORD=""; OLD_JWT_SECRET=""; OLD_GT_VERSION=""
 if [ -f .env ]; then
   bold "An existing configuration (.env) was found."
   warn_env_duplicates
@@ -277,16 +340,44 @@ if [ -f .env ]; then
     upgrade_duckdns_mode
     randomize_cron
     pull_images
+    if $DESKTOP; then verify_desktop_ports; fi
     start_stack
+    if $DESKTOP; then desktop_public_base_url; fi
     bold "Grafioschtrader is running with the existing configuration."
     exit 0
   fi
   OLD_DB_ROOT_PASSWORD="$(env_get DB_ROOT_PASSWORD)"
   OLD_DB_PASSWORD="$(env_get DB_PASSWORD)"
   OLD_JWT_SECRET="$(env_get JWT_SECRET)"
+  OLD_GT_VERSION="$(env_get GT_VERSION)"
   cp .env ".env.backup.$(date +%Y%m%d%H%M%S)"
   info "The old .env was backed up; database passwords are kept."
 fi
+
+# --------------------------------------------------------------------------
+# Docker Desktop preflight
+# --------------------------------------------------------------------------
+# docker-compose.yml fixes the project name, so a second installation folder on the same engine
+# would take over the containers and the database volume of the first one.
+desktop_preflight() {
+  local volumes
+  if [ ! -f .env ]; then
+    volumes="$(docker volume ls -q --filter label=com.docker.compose.project=grafioschtrader 2>/dev/null | paste -sd' ' -)"
+    if [ -n "$volumes" ] || [ -n "$(docker ps -a -q --filter label=com.docker.compose.project=grafioschtrader 2>/dev/null)" ]; then
+      fail "Docker Desktop already holds a Grafioschtrader installation (volumes: ${volumes:-none}).
+       Run install.sh in the folder of that installation (the one with docker/.env). If that folder is
+       lost, remove the installation with 'docker compose -p grafioschtrader down --volumes' only after
+       saving what you need, or install afresh elsewhere and load a backup set with restore.sh."
+    fi
+  fi
+  DESKTOP_VERSION="${GT_VERSION:-$OLD_GT_VERSION}"
+  [[ "$DESKTOP_VERSION" =~ ^[0-9]+(\.[0-9]+)+$ ]] \
+    || fail "a Docker Desktop installation needs a release number. Start the installation with desktop-setup.sh,
+       or run: GT_VERSION=<release, e.g. 0.40.6> bash install.sh"
+  info "Enable 'Start Docker Desktop when you sign in' (Docker Desktop: Settings -> General), so that"
+  info "Grafioschtrader starts again with your computer."
+}
+if $DESKTOP; then desktop_preflight; fi
 
 bold ""
 bold "=== Grafioschtrader setup ==="
@@ -295,11 +386,14 @@ echo
 # --------------------------------------------------------------------------
 # Domain / TLS
 # --------------------------------------------------------------------------
-bold "1) Web address"
-info "With a domain, Grafioschtrader gets a free Let's Encrypt HTTPS certificate"
-info "automatically. Without one it runs on plain HTTP in your local network."
-read -r -p "Domain (e.g. myhost.duckdns.org) — leave empty for local HTTP only: " DOMAIN
-DOMAIN="${DOMAIN## }"; DOMAIN="${DOMAIN%% }"
+DOMAIN=""
+if ! $DESKTOP; then
+  bold "1) Web address"
+  info "With a domain, Grafioschtrader gets a free Let's Encrypt HTTPS certificate"
+  info "automatically. Without one it runs on plain HTTP in your local network."
+  read -r -p "Domain (e.g. myhost.duckdns.org) — leave empty for local HTTP only: " DOMAIN
+  DOMAIN="${DOMAIN## }"; DOMAIN="${DOMAIN%% }"
+fi
 
 SITE_ADDRESS=":80"
 LAN_ADDRESS=""
@@ -350,7 +444,13 @@ fi
 # reverse proxy, Home Assistant, ...) already occupies them.
 GT_HTTP_PORT=80
 GT_HTTPS_PORT=443
-if [ -n "$DOMAIN" ]; then
+if $DESKTOP; then
+  # Only the web port is published on Docker Desktop (docker-compose.desktop.yml).
+  if port_in_use "$GT_HTTP_PORT"; then
+    warn "Port ${GT_HTTP_PORT} is already in use on this computer."
+    GT_HTTP_PORT="$(ask_free_port "Port for Grafioschtrader in the browser" 8080 0)"
+  fi
+elif [ -n "$DOMAIN" ]; then
   if port_in_use 80 || port_in_use 443; then
     echo
     warn "Ports 80 and/or 443 are already in use on this machine."
@@ -394,9 +494,31 @@ bold "3) Outgoing mail (SMTP)"
 info "Registration sends a confirmation email. Without SMTP, new users cannot"
 info "complete their registration."
 MAIL_HOST=""; MAIL_PORT="465"; MAIL_USER=""; MAIL_PASSWORD=""
-MAIL_SMTP_SSL="true"; MAIL_SMTP_STARTTLS="false"
-read -r -p "Configure SMTP now? [Y/n] " smtp
-if [ "${smtp:-Y}" != "n" ] && [ "${smtp:-Y}" != "N" ]; then
+MAIL_SMTP_AUTH="true"; MAIL_SMTP_SSL="true"; MAIL_SMTP_STARTTLS="false"
+GT_MAILPIT_PORT=""
+smtp=Y
+if $DESKTOP; then
+  info "On this computer the mails can also stay in a local mailbox that you open in the browser."
+  info "  1) Local mailbox on this computer (Mailpit)"
+  info "  2) An SMTP server, e.g. that of your mail provider"
+  while true; do
+    read -r -p "Send mail through an SMTP server, or keep it in a local mailbox on this computer? [1/2, default 1]: " m
+    case "${m:-1}" in 1) smtp=local; break ;; 2) smtp=Y; break ;; *) warn "Choose 1 or 2." ;; esac
+  done
+else
+  read -r -p "Configure SMTP now? [Y/n] " smtp
+fi
+if [ "$smtp" = local ]; then
+  MAIL_HOST=mailpit; MAIL_PORT=1025; MAIL_USER=grafioschtrader@localhost.invalid; MAIL_PASSWORD=""
+  MAIL_SMTP_AUTH=false; MAIL_SMTP_SSL=false; MAIL_SMTP_STARTTLS=false
+  GT_MAILPIT_PORT=8025
+  if port_in_use "$GT_MAILPIT_PORT" || [ "$GT_MAILPIT_PORT" = "$GT_HTTP_PORT" ]; then
+    warn "Port ${GT_MAILPIT_PORT} is already in use on this computer."
+    GT_MAILPIT_PORT="$(ask_free_port "Port for the local mailbox in the browser" 8026 "$GT_HTTP_PORT")"
+  fi
+  COMPOSE_PROFILES=mailpit
+  info "Every user of this computer can open the mailbox; it holds password-reset mails too."
+elif [ "${smtp:-Y}" != "n" ] && [ "${smtp:-Y}" != "N" ]; then
   read -r -p "SMTP host (e.g. smtp.gmail.com): " MAIL_HOST
   read -r -p "SMTP port [465]: " MAIL_PORT
   MAIL_PORT="${MAIL_PORT:-465}"
@@ -415,8 +537,13 @@ fi
 # --------------------------------------------------------------------------
 echo
 bold "4) Users"
-read -r -p "Maximum number of users [20]: " GT_ALLOWED_USERS
-GT_ALLOWED_USERS="${GT_ALLOWED_USERS:-20}"
+users_default=20
+if $DESKTOP; then
+  users_default=1
+  info "The first account that confirms its registration takes a place."
+fi
+read -r -p "Maximum number of users [${users_default}]: " GT_ALLOWED_USERS
+GT_ALLOWED_USERS="${GT_ALLOWED_USERS:-$users_default}"
 
 # --------------------------------------------------------------------------
 # Secrets + sizing
@@ -436,12 +563,23 @@ else
   JAVA_OPTS="-Xms512m -Xmx2048m"; DB_POOL="2G"
 fi
 info "Detected ~${mem_mb} MB memory for the containers -> Java heap '${JAVA_OPTS}', DB buffer pool ${DB_POOL}"
+if $DESKTOP && [ "$mem_mb" -lt 3000 ]; then
+  warn "Docker Desktop gives the containers less than 3 GB of memory; Grafioschtrader runs slowly with that."
+  case "$(uname -s)" in
+    Darwin) warn "Raise it in Docker Desktop: Settings -> Resources -> Memory." ;;
+    *) warn "With the WSL 2 backend set memory= in section [wsl2] of %UserProfile%\\.wslconfig. The limit"
+       warn "applies to every WSL distribution of your user, not only to Docker, and takes effect after"
+       warn "'wsl --shutdown'." ;;
+  esac
+fi
 
 # --------------------------------------------------------------------------
 # Write .env
 # --------------------------------------------------------------------------
 # Disabling a Compose profile does not stop its already-running containers.
-if [ "$use_duckdns" != y ] && [ -f .env ]; then
+if $DESKTOP; then
+  if [ -f .env ]; then stop_dropped_mailpit "$COMPOSE_PROFILES"; fi
+elif [ "$use_duckdns" != y ] && [ -f .env ]; then
   docker compose --profile duckdns stop duckdns
 fi
 umask 077
@@ -471,14 +609,25 @@ env_line() { printf '%s=%s\n' "$1" "$(env_quote "$2")"; }
   env_line MAIL_PORT "$MAIL_PORT"
   env_line MAIL_USER "$MAIL_USER"
   env_line MAIL_PASSWORD "$MAIL_PASSWORD"
-  env_line MAIL_SMTP_AUTH true
+  env_line MAIL_SMTP_AUTH "$MAIL_SMTP_AUTH"
   env_line MAIL_SMTP_SSL "$MAIL_SMTP_SSL"
   env_line MAIL_SMTP_STARTTLS "$MAIL_SMTP_STARTTLS"
   echo
   env_line JAVA_OPTS "$JAVA_OPTS"
   env_line DB_INNODB_BUFFER_POOL_SIZE "$DB_POOL"
   echo
-  env_line GT_VERSION latest
+  if $DESKTOP; then
+    env_line GT_VERSION "$DESKTOP_VERSION"
+    echo
+    printf '# Docker Desktop: local-only installation, see docker-compose.desktop.yml\n'
+    env_line GT_PLATFORM desktop
+    env_line COMPOSE_FILE docker-compose.yml:docker-compose.desktop.yml
+    env_line COMPOSE_PATH_SEPARATOR :
+    env_line GT_CONTAINER_IPV6 off
+    [ -z "$GT_MAILPIT_PORT" ] || env_line GT_MAILPIT_PORT "$GT_MAILPIT_PORT"
+  else
+    env_line GT_VERSION latest
+  fi
 } > .env
 info "Configuration written to .env (file permissions restricted to your user)."
 
@@ -501,7 +650,9 @@ missing=""
 for img in $(docker compose config --images 2>/dev/null | sort -u); do
   docker image inspect "$img" >/dev/null 2>&1 || missing="${missing} ${img}"
 done
-if [ -n "$missing" ]; then
+if [ -n "$missing" ] && $DESKTOP; then
+  fail "The images of V${DESKTOP_VERSION} are not published yet. Run the setup again in about 30 minutes."
+elif [ -n "$missing" ]; then
   warn "These images are not available locally and could not be downloaded:"
   for img in $missing; do warn "    ${img}"; done
   info "The prebuilt images may not be published yet, or their GHCR packages are"
@@ -515,15 +666,43 @@ if [ -n "$missing" ]; then
     fail "Cannot start without the images. Re-run install.sh once they are published/public, or build locally."
   fi
 else
+  if $DESKTOP; then verify_desktop_ports; fi
   start_stack
+  if $DESKTOP; then desktop_public_base_url; fi
 fi
 
 echo
+port_suffix=""; [ "$GT_HTTP_PORT" != "80" ] && port_suffix=":${GT_HTTP_PORT}"
+if $DESKTOP; then
+  launcher_kind=".cmd files"; launchers="update.cmd, backup.cmd, restore.cmd and uninstall.cmd"
+  if [ "$(uname -s)" = Darwin ]; then
+    launcher_kind=".command files"; launchers="Update.command, Backup.command, Restore.command and Uninstall.command"
+  fi
+  bold "=== Done! ==="
+  info "Open:  http://localhost${port_suffix}/grafioschtrader/"
+  [ -z "$GT_MAILPIT_PORT" ] || info "Mailbox:  http://localhost:${GT_MAILPIT_PORT}/"
+  echo
+  info "Register first with ${ADMIN_EMAIL}: this installation allows ${GT_ALLOWED_USERS} user(s), and the"
+  info "first confirmed account takes a place. That account receives admin rights."
+  [ -z "$GT_MAILPIT_PORT" ] || info "The confirmation mail arrives in the mailbox above."
+  echo
+  info "Your data lives inside Docker Desktop. 'Reset to factory defaults', 'Clean / Purge data' and"
+  info "uninstalling Docker Desktop delete it. Backups are written to"
+  info "    $(mkdir -p backups && display_path backups)"
+  info "on this computer and survive that, but not the loss of the computer. Copy them elsewhere."
+  info "In $(display_path .) the ${launcher_kind}"
+  info "    ${launchers}"
+  info "update, back up, restore and remove the installation with a double click."
+  echo
+  info "Grafioschtrader is built for a computer that runs around the clock: prices and bookings are brought"
+  info "up to date only while this computer is awake. For permanent use, a Raspberry Pi or another small"
+  info "Linux host is recommended."
+  exit 0
+fi
 if [ -n "$DOMAIN" ]; then
   URL="https://${DOMAIN}/grafioschtrader/"
 else
   host_ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
-  port_suffix=""; [ "$GT_HTTP_PORT" != "80" ] && port_suffix=":${GT_HTTP_PORT}"
   URL="http://${host_ip:-localhost}${port_suffix}/grafioschtrader/"
 fi
 bold "=== Done! ==="

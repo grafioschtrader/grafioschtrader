@@ -38,6 +38,25 @@ case "$*" in
     touch "$TEST_STATE/active"
     ;;
   'info --format {{.MemTotal}}') printf '8227717120\n' ;;
+  # Docker Desktop
+  'info --format {{.OperatingSystem}}') printf '%s\n' "$TEST_OS" ;;
+  'info --format {{.OSType}}') printf '%s\n' "$TEST_OSTYPE" ;;
+  'context show') printf 'desktop-linux\n' ;;
+  'compose up --help') printf '      --wait-timeout int   Maximum duration to wait for the project to be running|healthy\n' ;;
+  'volume ls -q --filter label=com.docker.compose.project=grafioschtrader') printf '%s' "$TEST_VOLUMES" ;;
+  'ps -a -q --filter label=com.docker.compose.project=grafioschtrader') ;;
+  'compose config --format json web')
+    if [ "$TEST_OVERRIDE" = no ]; then
+      printf '{"services": {"web": {"ports": [{"target": 80, "published": "80"}, {"target": 443, "published": "443"}]}}}\n'
+    else
+      printf '{\n  "services": {\n    "web": {\n      "ports": [\n        {\n          "mode": "ingress",\n'
+      printf '          "host_ip": "127.0.0.1",\n          "target": 80,\n          "published": "8080"\n        }\n'
+      printf '      ]\n    }\n  }\n}\n'
+    fi ;;
+  'compose exec -T mariadb mariadb -uroot '*) printf '%s\n' "$TEST_ROWS" ;;
+  'compose restart backend'|'compose --profile mailpit stop mailpit'|'compose --profile mailpit rm -f mailpit') ;;
+  'compose ps -q backend') printf 'backend-id\n' ;;
+  'inspect -f {{.State.Health.Status}} backend-id') printf 'healthy\n' ;;
   'compose pull --ignore-pull-failures') exit 0 ;;
   'compose config --images') printf 'test/backend\n' ;;
   'image inspect '*) exit "$TEST_IMAGE_MISSING" ;;
@@ -84,10 +103,30 @@ port="${args##*:}"
 case " ${TEST_BUSY_PORTS:-} " in *" $port "*) printf 'LISTEN 0 4096 0.0.0.0:%s 0.0.0.0:*\n' "$port" ;; esac
 exit 0
 EOF
-# Server mode on every runner: the scripts pick their platform branch from uname.
+# Server mode on every runner unless a case sets TEST_UNAME: the scripts pick their platform branch
+# from uname.
 cat > "$work/bin/uname" <<'EOF'
 #!/usr/bin/env bash
-case "$*" in -s) printf 'Linux\n' ;; *) printf 'Linux\n' ;; esac
+printf '%s\n' "${TEST_UNAME:-Linux}"
+EOF
+# The port checks of macOS (lsof) and Windows (netstat.exe, German state column).
+cat > "$work/bin/lsof" <<'EOF'
+#!/usr/bin/env bash
+port="${2#-iTCP:}"
+case " ${TEST_BUSY_PORTS:-} " in *" $port "*) exit 0 ;; esac
+exit 1
+EOF
+cat > "$work/bin/netstat" <<'EOF'
+#!/usr/bin/env bash
+for port in ${TEST_BUSY_PORTS:-}; do
+  printf '  TCP    0.0.0.0:%s           0.0.0.0:0              ABHÖREN         4\r\n' "$port"
+done
+EOF
+# The schedule randomizer next to the installation folders records how it was called.
+mkdir -p "$work/util/shellscripts"
+cat > "$work/util/shellscripts/gtcronrandom.sh" <<'EOF'
+#!/usr/bin/env bash
+printf 'gtcronrandom %s\n' "$*" >> "$TEST_LOG"
 EOF
 cat > "$work/bin/ip" <<'EOF'
 #!/usr/bin/env bash
@@ -110,7 +149,8 @@ reset_case() {
   unset DOCKER_HOST DOCKER_CONTEXT
   export TEST_ENDPOINT=unix:///var/run/docker.sock TEST_LOAD_STATE=loaded TEST_UID=0
   export TEST_ENABLE_STATUS=0 TEST_ENABLE_EFFECTIVE=yes TEST_START_STATUS=0 TEST_IMAGE_MISSING=0
-  export TEST_WIRED=yes
+  export TEST_WIRED=yes TEST_UNAME=Linux TEST_OS=Ubuntu TEST_OSTYPE=linux TEST_VOLUMES="" TEST_OVERRIDE=yes TEST_ROWS=1
+  unset GT_VERSION TEST_BUSY_PORTS
 }
 run_existing() {
   printf 'y\n' | bash "$install_dir/install.sh" > "$work/output" 2>&1
@@ -273,5 +313,139 @@ case "$host_os" in
   MINGW*|MSYS*|CYGWIN*) ;;
   *) case "$(ls -l "$quoting")" in -rw-------*) ;; *) fail '.env is not 0600 after env_set' ;; esac ;;
 esac
+# --------------------------------------------------------------------------
+# Docker Desktop
+# --------------------------------------------------------------------------
+# A fresh folder on Docker Desktop, selected by uname (Darwin, MINGW64_NT-10.0) or, on Linux, by the
+# engine (Docker Desktop for Linux). desktop-setup.sh passes the release number in GT_VERSION.
+desktop_case() {
+  reset_case "desktop-$1"
+  rm -f "$install_dir/.env"
+  mkdir -p "$install_dir/config"
+  : > "$install_dir/config/application-production.properties"
+  export TEST_UNAME="$2" GT_VERSION=0.40.6
+  case "$2" in
+    Darwin) export TEST_ENDPOINT="unix://$HOME/.docker/run/docker.sock" ;;
+    MINGW*) export TEST_ENDPOINT=npipe:////./pipe/dockerDesktopLinuxEngine ;;
+    *) export TEST_ENDPOINT="unix://$HOME/.docker/desktop/docker.sock" TEST_OS='Docker Desktop' ;;
+  esac
+}
+run_desktop() {
+  printf '%b' "$1" | bash "$install_dir/install.sh" > "$work/output" 2>&1
+}
+expect_env() {
+  [ "$(env_get "$1" "$install_dir/.env")" = "$2" ] || fail "$1 is '$(env_get "$1" "$install_dir/.env")', expected '$2'"
+  [ "$(grep -c "^$1=" "$install_dir/.env")" = 1 ] || fail "$1 is not written exactly once"
+}
+expect_log() { grep -qF -- "$1" "$TEST_LOG" || fail "missing command: $1"; }
+expect_output() { grep -qF -- "$1" "$work/output" || fail "missing output: $1"; }
+expect_desktop_env() {
+  expect_env GT_PLATFORM desktop
+  expect_env COMPOSE_FILE docker-compose.yml:docker-compose.desktop.yml
+  expect_env COMPOSE_PATH_SEPARATOR :
+  expect_env GT_CONTAINER_IPV6 off
+  expect_env GT_ALLOWED_USERS 1
+  expect_env GT_VERSION 0.40.6
+  expect_env GT_SITE_ADDRESS :80
+  assert_no_host_changes
+}
+
+# macOS, port 80 taken, local mailbox: 8080 is chosen, no domain and no DuckDNS question is asked.
+desktop_case mac Darwin
+export TEST_BUSY_PORTS='80'
+run_desktop '8080\nadmin@example.com\n1\n\n' || fail 'the macOS desktop installation failed'
+expect_desktop_env
+expect_env GT_HTTP_PORT 8080
+expect_env GT_MAILPIT_PORT 8025
+for line in COMPOSE_PROFILES=mailpit MAIL_HOST=mailpit MAIL_PORT=1025 MAIL_USER=grafioschtrader@localhost.invalid \
+    MAIL_PASSWORD= MAIL_SMTP_AUTH=false MAIL_SMTP_SSL=false MAIL_SMTP_STARTTLS=false; do
+  expect_env "${line%%=*}" "${line#*=}"
+done
+expect_log "property_string = 'http://localhost:8080' WHERE property_name = 'g.public.base.url'"
+expect_log 'docker compose restart backend'
+expect_log 'gtcronrandom --file config/application-production.properties --window-start 09:00'
+expect_output 'Open:  http://localhost:8080/grafioschtrader/'
+expect_output 'Mailbox:  http://localhost:8025/'
+expect_output 'Register first with admin@example.com: this installation allows 1 user(s)'
+expect_output 'Update.command'
+case "$host_os" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  *) case "$(ls -l "$install_dir/.env")" in -rw-------*) ;; *) fail '.env is not 0600' ;; esac ;;
+esac
+unset TEST_BUSY_PORTS
+
+# Windows, port 80 free, SMTP: the address carries no port, an unchanged value needs no restart.
+desktop_case windows MINGW64_NT-10.0-26100
+export TEST_ROWS=0 TEST_BUSY_PORTS='8025'
+run_desktop 'admin@example.com\n2\nsmtp.example.org\n587\nuser@example.org\np w$#\n\n' \
+  || fail 'the Windows desktop installation failed'
+expect_desktop_env
+expect_env GT_HTTP_PORT 80
+expect_env MAIL_SMTP_AUTH true
+expect_env MAIL_SMTP_STARTTLS true
+expect_env MAIL_PASSWORD 'p w$#'
+if grep -q '^COMPOSE_PROFILES=mailpit' "$install_dir/.env"; then fail 'the mailbox profile is set with SMTP'; fi
+if grep -q '^GT_MAILPIT_PORT=' "$install_dir/.env"; then fail 'a mailbox port is written with SMTP'; fi
+expect_log "property_string = 'http://localhost' WHERE"
+if grep -q 'compose restart backend' "$TEST_LOG"; then fail 'restarted the backend for an unchanged address'; fi
+expect_output 'update.cmd'
+unset TEST_BUSY_PORTS
+
+# Docker Desktop for Linux is recognised by the engine; the local mailbox moves off a taken 8025.
+desktop_case linux Linux
+export TEST_BUSY_PORTS='8025'
+run_desktop 'admin@example.com\n\n8026\n\n' || fail 'the Docker Desktop for Linux installation failed'
+expect_desktop_env
+expect_env GT_MAILPIT_PORT 8026
+
+# Missing images: no offer to build from source.
+desktop_case images Darwin
+export TEST_IMAGE_MISSING=1
+if run_desktop 'admin@example.com\n1\n\n'; then fail 'installed without the images'; fi
+expect_output 'The images of V0.40.6 are not published yet'
+if grep -q 'docker-compose.build.yml' "$TEST_LOG"; then fail 'built images on Docker Desktop'; fi
+
+# The overlay must leave one published port on 127.0.0.1, checked before anything starts.
+desktop_case override Darwin
+export TEST_OVERRIDE=no
+if run_desktop 'admin@example.com\n1\n\n'; then fail 'started with the ports of docker-compose.yml'; fi
+expect_output 'would publish 2 port(s), 0 of them on 127.0.0.1'
+if grep -q '^docker compose up -d --wait' "$TEST_LOG"; then fail 'started the stack'; fi
+
+# A second installation on the same engine, Windows containers and a missing release number stop
+# before .env is written.
+desktop_case second Darwin
+export TEST_VOLUMES=$'grafioschtrader_db_data\ngrafioschtrader_caddy_data\n'
+if run_desktop 'admin@example.com\n1\n\n'; then fail 'installed over an existing installation'; fi
+expect_output 'already holds a Grafioschtrader installation (volumes: grafioschtrader_db_data grafioschtrader_caddy_data)'
+[ ! -f "$install_dir/.env" ] || fail '.env written next to another installation'
+desktop_case wincontainers MINGW64_NT-10.0-26100
+export TEST_OSTYPE=windows
+if run_desktop 'admin@example.com\n1\n\n'; then fail 'installed on Windows containers'; fi
+expect_output 'runs Windows containers'
+[ ! -f "$install_dir/.env" ] || fail '.env written with Windows containers'
+desktop_case noversion Darwin
+unset GT_VERSION
+if run_desktop 'admin@example.com\n1\n\n'; then fail 'installed without a release number'; fi
+expect_output 'needs a release number'
+[ ! -f "$install_dir/.env" ] || fail '.env written without a release number'
+
+# Re-running with the kept configuration checks the overlay and the public address again; switching
+# from the mailbox to SMTP stops the Mailpit container and keeps the release number of .env.
+desktop_case keep Darwin
+run_desktop 'admin@example.com\n1\n\n' || fail 'the first desktop installation failed'
+unset GT_VERSION
+: > "$TEST_LOG"
+run_desktop 'y\n' || fail 'the re-run with the kept configuration failed'
+expect_log 'docker compose config --format json web'
+expect_log "property_string = 'http://localhost' WHERE"
+: > "$TEST_LOG"
+run_desktop 'n\nadmin@example.com\n2\nsmtp.example.org\n465\nuser@example.org\npw\n\n' || fail 'the switch to SMTP failed'
+expect_log 'docker compose --profile mailpit stop mailpit'
+expect_log 'docker compose --profile mailpit rm -f mailpit'
+expect_env GT_VERSION 0.40.6
+expect_env MAIL_HOST smtp.example.org
+
 printf 'PASS: persistent autostart, endpoint precedence, service failures, readiness, DuckDNS wiring and LAN default\n'
 printf 'PASS: alternative ports, engine memory and .env quoting\n'
+printf 'PASS: Docker Desktop on macOS, Windows and Linux: overlay, mailbox, public address, preflight stops\n'

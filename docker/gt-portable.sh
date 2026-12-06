@@ -350,6 +350,7 @@ gt_backup_set() {
   while [ -e "$final" ]; do final="backups/$name-$n"; n=$((n + 1)); done
   mv "$tmp" "$final" || fail "cannot rename $tmp to $final."
   umask "$old_umask"
+  # shellcheck disable=SC2034  # read by the scripts that call this function
   GT_BACKUP_SET="$final"
   info "Backup set $final ($(du -sh "$final" | cut -f1), $tables tables)"
 }

@@ -64,4 +64,31 @@ expect '.services | keys | join(" ")' 'backend duckdns mariadb web'
 expect '.services.duckdns.environment.UPDATE_IP' 'ipv6'
 [ -z "$(env_check_duplicates)" ] || fail "duplicate keys in the synthetic .env: $(env_check_duplicates)"
 
-printf 'PASS: services, networks, volumes, published ports and .env values as Compose renders them\n'
+# Docker Desktop: the overlay from .env, without -f, leaves one web port on 127.0.0.1 and adds the
+# mailbox with its volume only under its profile.
+cp "$docker_dir/docker-compose.desktop.yml" "$work/"
+env_set COMPOSE_PROFILES ''
+env_set DUCKDNS_UPDATE_IP ''
+env_set GT_PLATFORM desktop
+env_set COMPOSE_FILE docker-compose.yml:docker-compose.desktop.yml
+env_set COMPOSE_PATH_SEPARATOR :
+render
+expect '.services | keys | join(" ")' 'backend mariadb web'
+expect '.volumes | keys | join(" ")' 'caddy_config caddy_data db_data'
+expect '.services.web.ports | length' 1
+expect '.services.web.ports[0].host_ip' '127.0.0.1'
+expect '.services.web.ports[0].published' '8080'
+expect '.services.web.ports[0].target' '80'
+env_set COMPOSE_PROFILES mailpit
+env_set GT_MAILPIT_PORT 8026
+render
+expect '.services | keys | join(" ")' 'backend mailpit mariadb web'
+expect '.volumes | keys | join(" ")' 'caddy_config caddy_data db_data mailpit_data'
+expect '[.services[].ports // [] | .[]] | length' 2
+expect '[.services[].ports // [] | .[] | .host_ip] | unique | join(" ")' '127.0.0.1'
+expect '.services.mailpit.ports[0].published' '8026'
+expect '.services.mailpit.ports[0].target' '8025'
+expect '.services.mailpit.volumes[0].source' 'mailpit_data'
+
+printf 'PASS: services, networks, volumes, published ports and .env values as Compose renders them,\n'
+printf '      for a server and for Docker Desktop with and without the local mailbox\n'
