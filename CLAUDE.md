@@ -987,6 +987,18 @@ Before committing documented code, verify:
 - **Maven**: 3.6+ recommended
 - **Angular**: 22.x
 
+### Docker deployment scripts
+
+The scripts in `docker/` (and `util/shellscripts/gtcronrandom.sh`, which `update.sh` calls) run on Linux hosts, on
+macOS with the system `/bin/bash` 3.2 and BSD tools, and on Windows in Git Bash — one code base, no PowerShell port;
+the `.ps1` / `.cmd` / `.command` files only locate bash and start a script. So no bash 4 features (`declare -A`,
+`${x,,}`, `mapfile`), no GNU-only options (`readlink -f`, `sed -i` without suffix, `date -d` on the Darwin path), and
+no `/tmp` path handed to a native Windows program. `.github/workflows/docker-scripts.yml` runs every
+`docker/test-*.sh` on all three runners plus `shellcheck`; the tests stub `docker` through `PATH` and exit 99 on a
+call the stub does not know, so every new `docker` call needs a stub entry. `docker compose exec -T` forwards stdin:
+an exec that needs no input gets `< /dev/null`, otherwise it swallows the answers of the next `read`. Backup sets are
+written only by `gt_backup_set` in `gt-portable.sh`.
+
 ### Related Projects
 - **gt-import-transaction-template**: CSV transaction import templates
 - **gt-pdf-transform**: PDF transaction parsing
