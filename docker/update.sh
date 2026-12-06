@@ -493,7 +493,7 @@ if [ -f container-ipv6.sh ]; then verify_container_ipv6; fi
 schema="$(docker compose exec -T mariadb \
   mariadb -uroot -p"$DB_ROOT_PASSWORD" -N -B "$DB_NAME" \
   -e 'select version from flyway_schema_history where success = 1 order by installed_rank desc limit 1' \
-  2>/dev/null || true)"
+  < /dev/null 2>/dev/null || true)"
 bold ""
 bold "Grafioschtrader is running."
 info "Images:  $GT_VERSION"

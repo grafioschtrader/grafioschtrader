@@ -20,9 +20,11 @@ case "$*" in
   'compose ps -a -q backend') echo backend-id ;;
   'inspect -f {{.State.Health.Status}} db-id') echo healthy ;;
   'inspect -f {{.Config.Image}} backend-id') echo "ghcr.io/grafioschtrader/grafioschtrader-backend:$TEST_IMAGE" ;;
-  'compose exec -T mariadb mariadb-dump '*) printf 'CREATE TABLE `current` (`id` int);\n' ;;
-  'compose exec -T mariadb mariadb-check '*) ;;
-  *'select version from flyway_schema_history'*) echo "$TEST_SCHEMA" ;;
+  # Like the real 'docker compose exec -T', every exec reads the standard input it is given; a call
+  # that does not redirect it swallows the answers restore.sh still has to read.
+  'compose exec -T mariadb mariadb-dump '*) cat > /dev/null; printf 'CREATE TABLE `current` (`id` int);\n' ;;
+  'compose exec -T mariadb mariadb-check '*) cat > /dev/null ;;
+  *'select version from flyway_schema_history'*) cat > /dev/null; echo "$TEST_SCHEMA" ;;
   'compose exec -T mariadb mariadb -uroot '*) cat >> "$TEST_SQL" ;;
   *) printf 'Unexpected Docker command: %s\n' "$*" >&2; exit 99 ;;
 esac

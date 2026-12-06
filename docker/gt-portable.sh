@@ -281,6 +281,8 @@ desktop_engine_check() {
 # --------------------------------------------------------------------------
 # Containers and backup sets
 # --------------------------------------------------------------------------
+# 'docker compose exec -T' forwards standard input to the container. Every call that needs no input
+# reads /dev/null, or it would swallow the answers a script still has to read.
 # Waits until SERVICE reports the health status healthy, at most SECONDS (default 150).
 wait_healthy() {
   local service="$1" seconds="${2:-150}" deadline id status
@@ -315,7 +317,7 @@ schema_version() {
   db="$(env_get DB_NAME)"
   docker compose exec -T mariadb mariadb -uroot -p"$(env_get DB_ROOT_PASSWORD)" -N -B "${db:-grafioschtrader}" \
     -e 'select version from flyway_schema_history where success = 1 order by installed_rank desc limit 1' \
-    2>/dev/null | tr -d '\r' || true
+    < /dev/null 2>/dev/null | tr -d '\r' || true
 }
 
 # Writes a backup set backups/KIND-YYYY-MM-DD-HHMMSS: the verified database dump, .env, config/ and
@@ -336,7 +338,7 @@ gt_backup_set() {
   docker compose up -d mariadb >/dev/null || fail "could not start the database container."
   wait_healthy mariadb 150 || fail "the database did not become healthy — no backup was written."
   docker compose exec -T mariadb \
-    mariadb-dump -uroot -p"$root_pw" --single-transaction --routines --events "$db" \
+    mariadb-dump -uroot -p"$root_pw" --single-transaction --routines --events "$db" < /dev/null \
     | gzip > "$tmp/database.sql.gz" \
     || fail "the database dump failed — nothing was changed. The partial files are in $tmp."
   gzip -t "$tmp/database.sql.gz" 2>/dev/null || fail "the database dump is not readable — nothing was changed."
@@ -368,7 +370,7 @@ apply_public_base_url() {
   docker compose exec -T mariadb mariadb -uroot -p"$(env_get DB_ROOT_PASSWORD)" -N -B "${db:-grafioschtrader}" \
     -e "UPDATE globalparameters SET property_string = '$url' WHERE property_name = 'g.public.base.url'
           AND (property_string IS NULL OR property_string = 'none' OR property_string LIKE 'http://localhost%');
-        SELECT ROW_COUNT();" | tr -d '\r'
+        SELECT ROW_COUNT();" < /dev/null | tr -d '\r'
 }
 
 # Absolute path of DIR for messages, in the C:/... form on Windows.

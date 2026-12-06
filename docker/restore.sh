@@ -168,7 +168,7 @@ gzip -dc "$SET/database.sql.gz" \
   | docker compose exec -T mariadb mariadb -uroot -p"$DB_ROOT_PASSWORD" --default-character-set=utf8mb4 "$DB_NAME" \
   || fail "loading the dump failed. The previous state is in $GT_BACKUP_SET (bash restore.sh $GT_BACKUP_SET)."
 # MDEV-28327: rebuild the InnoDB statistics after a bulk load.
-docker compose exec -T mariadb mariadb-check -uroot -p"$DB_ROOT_PASSWORD" -a "$DB_NAME" >/dev/null \
+docker compose exec -T mariadb mariadb-check -uroot -p"$DB_ROOT_PASSWORD" -a "$DB_NAME" < /dev/null >/dev/null \
   || warn "mariadb-check -a reported a problem; the data was loaded."
 if is_desktop; then apply_public_base_url >/dev/null || warn "g.public.base.url could not be updated."; fi
 
