@@ -87,6 +87,19 @@ public interface TaskDataChangeJpaRepository extends JpaRepository<TaskDataChang
 
   boolean existsByIdTaskAndProgressStateType(byte idTask, byte progressStateType);
 
+  /**
+   * Returns the latest earliest start time among the tasks of one type that are in the given state and target no
+   * entity. A scheduler uses it to place work that depends on such a task behind it.
+   *
+   * @param idTask            the task type
+   * @param progressStateType the progress state, usually waiting
+   * @return the latest earliest start time, or null when there is no such task
+   */
+  @Query("""
+      SELECT MAX(t.earliestStartTime) FROM TaskDataChange t
+      WHERE t.idTask = ?1 AND t.idEntity IS NULL AND t.progressStateType = ?2""")
+  LocalDateTime findLatestEarliestStartOfUntargeted(byte idTask, byte progressStateType);
+
   long removeByExecEndTimeBefore(LocalDateTime dateTime);
 
   @Modifying

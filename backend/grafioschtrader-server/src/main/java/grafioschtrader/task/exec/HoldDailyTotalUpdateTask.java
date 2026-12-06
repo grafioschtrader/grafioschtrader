@@ -15,12 +15,13 @@ import org.springframework.stereotype.Component;
 import grafiosch.BaseConstants;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.exceptions.TaskBackgroundException;
-import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.task.ITask;
 import grafiosch.types.ITaskType;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.service.HoldDailyTotalService;
+import grafioschtrader.task.DailyRunGuard;
+import grafioschtrader.task.DailyScheduledTrigger;
 import grafioschtrader.types.TaskTypeExtended;
 
 /**
@@ -41,15 +42,18 @@ import grafioschtrader.types.TaskTypeExtended;
  * </p>
  */
 @Component
-public class HoldDailyTotalUpdateTask implements ITask {
+public class HoldDailyTotalUpdateTask implements ITask, DailyScheduledTrigger {
+
+  /** Property that holds the cron expression of this daily job; see {@link DailyScheduledTrigger}. */
+  static final String CRON_PROPERTY = "gt.hold.daily.total.update";
+
+  @Autowired
+  private DailyRunGuard dailyRunGuard;
 
   private static final Logger log = LoggerFactory.getLogger(HoldDailyTotalUpdateTask.class);
 
   @Autowired
   private HoldDailyTotalService holdDailyTotalService;
-
-  @Autowired
-  private TaskDataChangeJpaRepository taskDataChangeJpaRepository;
 
   @Override
   public ITaskType getTaskType() {
@@ -61,9 +65,19 @@ public class HoldDailyTotalUpdateTask implements ITask {
     return Arrays.asList("", Tenant.class.getSimpleName());
   }
 
-  @Scheduled(cron = "${gt.hold.daily.total.update}", zone = BaseConstants.TIME_ZONE)
+  @Scheduled(cron = "${" + CRON_PROPERTY + "}", zone = BaseConstants.TIME_ZONE)
   public void updateHoldDailyTotal() {
-    taskDataChangeJpaRepository.save(new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_LOW));
+    dailyRunGuard.enqueueOnce(this, null);
+  }
+
+  @Override
+  public String getCronProperty() {
+    return CRON_PROPERTY;
+  }
+
+  @Override
+  public TaskDataChange createTaskDataChange() {
+    return new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_LOW);
   }
 
   @Override

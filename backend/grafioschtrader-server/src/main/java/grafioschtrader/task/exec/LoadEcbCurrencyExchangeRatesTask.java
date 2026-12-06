@@ -7,12 +7,13 @@ import org.springframework.stereotype.Component;
 import grafiosch.BaseConstants;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.exceptions.TaskBackgroundException;
-import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.task.ITask;
 import grafiosch.types.ITaskType;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.connector.instrument.ecb.EcbLoader;
 import grafioschtrader.repository.EcbExchangeRatesRepository;
+import grafioschtrader.task.DailyRunGuard;
+import grafioschtrader.task.DailyScheduledTrigger;
 import grafioschtrader.types.TaskTypeExtended;
 
 /**
@@ -23,23 +24,40 @@ import grafioschtrader.types.TaskTypeExtended;
  * pairs that do not contain the EUR.
  */
 @Component
-public class LoadEcbCurrencyExchangeRatesTask implements ITask {
+public class LoadEcbCurrencyExchangeRatesTask implements ITask, DailyScheduledTrigger {
+
+  /** Property that holds the cron expression of this daily job; see {@link DailyScheduledTrigger}. */
+  static final String CRON_PROPERTY = "gt.load.ecb.data";
+
+  @Autowired
+  private DailyRunGuard dailyRunGuard;
 
   @Autowired
   private EcbExchangeRatesRepository ecbExchangeRatesRepository;
-
-  @Autowired
-  private TaskDataChangeJpaRepository taskDataChangeRepository;
 
   @Override
   public ITaskType getTaskType() {
     return TaskTypeExtended.LOAD_ECB_CURRENCY_EXCHANGE_RATES;
   }
 
-  @Scheduled(cron = "${gt.load.ecb.data}", zone = BaseConstants.TIME_ZONE)
+  @Scheduled(cron = "${" + CRON_PROPERTY + "}", zone = BaseConstants.TIME_ZONE)
   public void loadEcbCurrencyHistoryquotes() {
-    TaskDataChange taskDataChange = new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_VERY_LOW);
-    taskDataChangeRepository.save(taskDataChange);
+    dailyRunGuard.enqueueOnce(this, null);
+  }
+
+  @Override
+  public String getCronProperty() {
+    return CRON_PROPERTY;
+  }
+
+  @Override
+  public TaskDataChange createTaskDataChange() {
+    return new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_VERY_LOW);
+  }
+
+  @Override
+  public boolean belongsToMorningChain() {
+    return false;
   }
 
   @Override

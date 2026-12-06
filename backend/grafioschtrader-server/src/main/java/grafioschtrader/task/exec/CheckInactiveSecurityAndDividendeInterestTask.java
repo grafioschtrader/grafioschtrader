@@ -17,7 +17,6 @@ import grafiosch.entities.MailSendRecv;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.exceptions.TaskBackgroundException;
 import grafiosch.repository.MailEntityJpaRepository;
-import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.service.SendMailInternalExternalService;
 import grafiosch.task.ITask;
 import grafiosch.types.IMessageComType;
@@ -27,6 +26,8 @@ import grafioschtrader.GlobalConstants;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository.CheckSecurityTransIntegrity;
 import grafioschtrader.types.MessageGTComType;
+import grafioschtrader.task.DailyRunGuard;
+import grafioschtrader.task.DailyScheduledTrigger;
 import grafioschtrader.types.TaskTypeExtended;
 import jakarta.mail.MessagingException;
 
@@ -36,7 +37,13 @@ import jakarta.mail.MessagingException;
  * no longer traded. There are two different procedures for determining any missing dividend or interest payments.
  */
 @Component
-public class CheckInactiveSecurityAndDividendeInterestTask implements ITask {
+public class CheckInactiveSecurityAndDividendeInterestTask implements ITask, DailyScheduledTrigger {
+
+  /** Property that holds the cron expression of this daily job; see {@link DailyScheduledTrigger}. */
+  static final String CRON_PROPERTY = "gt.check.inactive.dividend";
+
+  @Autowired
+  private DailyRunGuard dailyRunGuard;
 
   @Autowired
   private SendMailInternalExternalService sendMailInternalExternalService;
@@ -50,18 +57,24 @@ public class CheckInactiveSecurityAndDividendeInterestTask implements ITask {
   @Autowired
   private MessageSource messageSource;
 
-  @Autowired
-  private TaskDataChangeJpaRepository taskDataChangeRepository;
-
   @Override
   public ITaskType getTaskType() {
     return TaskTypeExtended.CHECK_INACTIVE_SECURITY_AND_DIVIDEND_INTEREST;
   }
 
-  @Scheduled(cron = "${gt.check.inactive.dividend}", zone = BaseConstants.TIME_ZONE)
+  @Scheduled(cron = "${" + CRON_PROPERTY + "}", zone = BaseConstants.TIME_ZONE)
   public void checkInactiveSecurityAndDivInterest() {
-    TaskDataChange taskDataChange = new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_VERY_LOW);
-    taskDataChangeRepository.save(taskDataChange);
+    dailyRunGuard.enqueueOnce(this, null);
+  }
+
+  @Override
+  public String getCronProperty() {
+    return CRON_PROPERTY;
+  }
+
+  @Override
+  public TaskDataChange createTaskDataChange() {
+    return new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_VERY_LOW);
   }
 
   @Override

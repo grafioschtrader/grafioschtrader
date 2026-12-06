@@ -9,11 +9,12 @@ import org.springframework.stereotype.Component;
 import grafiosch.BaseConstants;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.exceptions.TaskBackgroundException;
-import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.task.ITask;
 import grafiosch.types.ITaskType;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.service.StandingOrderExecutionService;
+import grafioschtrader.task.DailyRunGuard;
+import grafioschtrader.task.DailyScheduledTrigger;
 import grafioschtrader.types.TaskTypeExtended;
 
 /**
@@ -22,23 +23,35 @@ import grafioschtrader.types.TaskTypeExtended;
  * via the existing transaction pipeline.
  */
 @Component
-public class StandingOrderExecutionTask implements ITask {
+public class StandingOrderExecutionTask implements ITask, DailyScheduledTrigger {
+
+  /** Property that holds the cron expression of this daily job; see {@link DailyScheduledTrigger}. */
+  static final String CRON_PROPERTY = "gt.standing.order.execution";
+
+  @Autowired
+  private DailyRunGuard dailyRunGuard;
 
   @Autowired
   private StandingOrderExecutionService standingOrderExecutionService;
-
-  @Autowired
-  private TaskDataChangeJpaRepository taskDataChangeRepository;
 
   @Override
   public ITaskType getTaskType() {
     return TaskTypeExtended.STANDING_ORDER_EXECUTION;
   }
 
-  @Scheduled(cron = "${gt.standing.order.execution}", zone = BaseConstants.TIME_ZONE)
+  @Scheduled(cron = "${" + CRON_PROPERTY + "}", zone = BaseConstants.TIME_ZONE)
   public void triggerStandingOrderExecution() {
-    TaskDataChange taskDataChange = new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_NORMAL);
-    taskDataChangeRepository.save(taskDataChange);
+    dailyRunGuard.enqueueOnce(this, null);
+  }
+
+  @Override
+  public String getCronProperty() {
+    return CRON_PROPERTY;
+  }
+
+  @Override
+  public TaskDataChange createTaskDataChange() {
+    return new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_NORMAL);
   }
 
   @Override

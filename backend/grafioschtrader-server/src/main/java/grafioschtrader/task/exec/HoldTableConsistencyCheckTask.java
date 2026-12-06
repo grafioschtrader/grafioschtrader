@@ -15,7 +15,6 @@ import grafiosch.BaseConstants;
 import grafiosch.entities.MailSendRecv;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.exceptions.TaskBackgroundException;
-import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.service.SendMailInternalExternalService;
 import grafiosch.task.ITask;
 import grafiosch.types.ITaskType;
@@ -25,6 +24,8 @@ import grafioschtrader.repository.HoldCashaccountBalanceJpaRepository;
 import grafioschtrader.repository.HoldCashaccountDepositJpaRepository;
 import grafioschtrader.repository.HoldSecurityaccountSecurityJpaRepository;
 import grafioschtrader.types.MessageGTComType;
+import grafioschtrader.task.DailyRunGuard;
+import grafioschtrader.task.DailyScheduledTrigger;
 import grafioschtrader.types.TaskTypeExtended;
 import jakarta.mail.MessagingException;
 
@@ -51,7 +52,13 @@ import jakarta.mail.MessagingException;
  * </p>
  */
 @Component
-public class HoldTableConsistencyCheckTask implements ITask {
+public class HoldTableConsistencyCheckTask implements ITask, DailyScheduledTrigger {
+
+  /** Property that holds the cron expression of this daily job; see {@link DailyScheduledTrigger}. */
+  static final String CRON_PROPERTY = "gt.hold.consistency.check";
+
+  @Autowired
+  private DailyRunGuard dailyRunGuard;
 
   /**
    * Absolute floor of the tolerance for the cash amount comparisons. Every column of both cash hold tables is stored
@@ -84,9 +91,6 @@ public class HoldTableConsistencyCheckTask implements ITask {
   private SendMailInternalExternalService sendMailInternalExternalService;
 
   @Autowired
-  private TaskDataChangeJpaRepository taskDataChangeJpaRepository;
-
-  @Autowired
   private MessageSource messageSource;
 
   @Override
@@ -105,9 +109,19 @@ public class HoldTableConsistencyCheckTask implements ITask {
   // only member is the empty entity, and the form would offer an enabled but unusable entity select. Creatability is
   // unaffected — it is governed solely by the task type value against maxUserCreateTask.
 
-  @Scheduled(cron = "${gt.hold.consistency.check}", zone = BaseConstants.TIME_ZONE)
+  @Scheduled(cron = "${" + CRON_PROPERTY + "}", zone = BaseConstants.TIME_ZONE)
   public void checkHoldTableConsistency() {
-    taskDataChangeJpaRepository.save(new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_VERY_LOW));
+    dailyRunGuard.enqueueOnce(this, null);
+  }
+
+  @Override
+  public String getCronProperty() {
+    return CRON_PROPERTY;
+  }
+
+  @Override
+  public TaskDataChange createTaskDataChange() {
+    return new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_VERY_LOW);
   }
 
   @Override

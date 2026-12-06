@@ -67,6 +67,7 @@ class ExportDefinitionCoverageTest {
       entry("mail_entity", "duplicate guard of system messages, refers to no user"),
       entry("mail_send_recv_read_del", "read and hide markers of a user, cascade with the user"),
       entry("security_fundamental", "derived data rebuilt by the weekly fundamental data load"),
+      entry("task_daily_claim", "scheduler bookkeeping, rebuilt on demand"),
       entry("tenant_access", "grants to accounts of other users, cascades with user and tenant"),
       entry("verificationtoken", "one-time registration token, cascades with its user"));
 

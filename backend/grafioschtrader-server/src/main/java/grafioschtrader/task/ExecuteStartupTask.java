@@ -16,6 +16,7 @@ import grafiosch.repository.GlobalparametersJpaRepository;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.GlobalParamKeyDefault;
+import grafioschtrader.task.exec.PriceDividendSplitCalendarUpdateTask;
 import grafioschtrader.types.TaskTypeExtended;
 
 /**
@@ -27,6 +28,12 @@ import grafioschtrader.types.TaskTypeExtended;
  * end suite schedules the price update itself, so that it starts at a defined point of the run and only after the
  * connector API keys have been created. Enabled whenever the property is absent, so production is unaffected.
  * </p>
+ *
+ * <p>
+ * The price update is saved through {@link DailyRunGuard#saveClaimingLatestDue}, which claims the latest scheduled
+ * instant of {@code gt.eod.cron.quotation} in the same transaction. {@link DailyRunCatchUp} therefore does not add a
+ * second price update for the morning instant this task already covers.
+ * </p>
  */
 @Component
 @ConditionalOnProperty(name = "gt.startup.price.update.task", havingValue = "true", matchIfMissing = true)
@@ -37,6 +44,12 @@ public class ExecuteStartupTask implements ApplicationListener<ApplicationReadyE
 
   @Autowired
   private GlobalparametersJpaRepository globalparametersJpaRepository;
+
+  @Autowired
+  private DailyRunGuard dailyRunGuard;
+
+  @Autowired
+  private PriceDividendSplitCalendarUpdateTask priceDividendSplitCalendarUpdateTask;
 
   @Override
   public void onApplicationEvent(ApplicationReadyEvent event) {
@@ -55,7 +68,7 @@ public class ExecuteStartupTask implements ApplicationListener<ApplicationReadyE
   private void addDataUpdateTask(int minutes) {
     TaskDataChange taskDataChange = new TaskDataChange(TaskTypeExtended.PRICE_AND_SPLIT_DIV_CALENDAR_UPDATE_THRU,
         TaskDataExecPriority.PRIO_HIGH, LocalDateTime.now().plusMinutes(minutes), null, null);
-    taskDataChangeJpaRepository.save(taskDataChange);
+    dailyRunGuard.saveClaimingLatestDue(priceDividendSplitCalendarUpdateTask, taskDataChange);
   }
 
 }

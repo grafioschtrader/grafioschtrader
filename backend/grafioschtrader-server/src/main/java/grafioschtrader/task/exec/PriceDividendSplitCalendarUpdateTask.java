@@ -9,7 +9,6 @@ import org.springframework.stereotype.Component;
 
 import grafiosch.BaseConstants;
 import grafiosch.entities.TaskDataChange;
-import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.task.ITask;
 import grafiosch.types.ITaskType;
 import grafiosch.types.TaskDataExecPriority;
@@ -20,6 +19,8 @@ import grafioschtrader.repository.HistoryquotePeriodJpaRepository;
 import grafioschtrader.repository.HoldCashaccountDepositJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.service.GlobalparametersService;
+import grafioschtrader.task.DailyRunGuard;
+import grafioschtrader.task.DailyScheduledTrigger;
 import grafioschtrader.types.TaskTypeExtended;
 
 /**
@@ -34,13 +35,16 @@ import grafioschtrader.types.TaskTypeExtended;
  * </p>
  */
 @Component
-public class PriceDividendSplitCalendarUpdateTask implements ITask {
+public class PriceDividendSplitCalendarUpdateTask implements ITask, DailyScheduledTrigger {
+
+  /** Property that holds the cron expression of this daily job; see {@link DailyScheduledTrigger}. */
+  static final String CRON_PROPERTY = "gt.eod.cron.quotation";
+
+  @Autowired
+  private DailyRunGuard dailyRunGuard;
 
   private static final Logger log = LoggerFactory.getLogger(PriceDividendSplitCalendarUpdateTask.class);
   private static long TIMEOUT_IN_SECONDS = 3600;
-
-  @Autowired
-  private TaskDataChangeJpaRepository taskDataChangeRepository;
 
   @Autowired
   private CurrencypairJpaRepository currencypairJpaRepository;
@@ -63,10 +67,24 @@ public class PriceDividendSplitCalendarUpdateTask implements ITask {
   @Autowired
   private BankruptSecurityFillService bankruptSecurityFillService;
 
-  @Scheduled(cron = "${gt.eod.cron.quotation}", zone = BaseConstants.TIME_ZONE)
+  @Scheduled(cron = "${" + CRON_PROPERTY + "}", zone = BaseConstants.TIME_ZONE)
   public void createPriceDividendSplitCalendarUpdateTask() {
-    TaskDataChange taskDataChange = new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_VERY_HIGH);
-    taskDataChangeRepository.save(taskDataChange);
+    dailyRunGuard.enqueueOnce(this, null);
+  }
+
+  @Override
+  public String getCronProperty() {
+    return CRON_PROPERTY;
+  }
+
+  @Override
+  public TaskDataChange createTaskDataChange() {
+    return new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_VERY_HIGH);
+  }
+
+  @Override
+  public boolean isChainAnchor() {
+    return true;
   }
 
   @Override

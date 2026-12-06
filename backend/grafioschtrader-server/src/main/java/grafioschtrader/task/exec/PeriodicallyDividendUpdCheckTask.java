@@ -17,7 +17,6 @@ import grafiosch.BaseConstants;
 import grafiosch.common.NetworkHelper;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.exceptions.TaskBackgroundException;
-import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.repository.UserJpaRepository;
 import grafiosch.repository.UserJpaRepository.IdUserLocale;
 import grafiosch.service.SendMailInternalExternalService;
@@ -27,6 +26,8 @@ import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.entities.Security;
 import grafioschtrader.repository.DividendJpaRepository;
 import grafioschtrader.types.MessageGTComType;
+import grafioschtrader.task.DailyRunGuard;
+import grafioschtrader.task.DailyScheduledTrigger;
 import grafioschtrader.types.TaskTypeExtended;
 import jakarta.mail.MessagingException;
 
@@ -38,13 +39,16 @@ import jakarta.mail.MessagingException;
  *
  */
 @Component
-public class PeriodicallyDividendUpdCheckTask implements ITask {
+public class PeriodicallyDividendUpdCheckTask implements ITask, DailyScheduledTrigger {
+
+  /** Property that holds the cron expression of this daily job; see {@link DailyScheduledTrigger}. */
+  static final String CRON_PROPERTY = "gt.dividend.update.data";
+
+  @Autowired
+  private DailyRunGuard dailyRunGuard;
 
   @Autowired
   private DividendJpaRepository dividendJpaRepository;
-
-  @Autowired
-  private TaskDataChangeJpaRepository taskDataChangeRepository;
 
   @Autowired
   private SendMailInternalExternalService sendMailInternalExternalService;
@@ -55,10 +59,19 @@ public class PeriodicallyDividendUpdCheckTask implements ITask {
   @Autowired
   private UserJpaRepository userJpaRepository;
 
-  @Scheduled(cron = "${gt.dividend.update.data}", zone = BaseConstants.TIME_ZONE)
+  @Scheduled(cron = "${" + CRON_PROPERTY + "}", zone = BaseConstants.TIME_ZONE)
   public void periodicallCheckDividendUpdCheck() {
-    TaskDataChange taskDataChange = new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_VERY_LOW);
-    taskDataChangeRepository.save(taskDataChange);
+    dailyRunGuard.enqueueOnce(this, null);
+  }
+
+  @Override
+  public String getCronProperty() {
+    return CRON_PROPERTY;
+  }
+
+  @Override
+  public TaskDataChange createTaskDataChange() {
+    return new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_VERY_LOW);
   }
 
   @Override
