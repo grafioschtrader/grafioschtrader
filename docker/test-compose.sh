@@ -16,6 +16,13 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 render() { docker compose config --format json > "$work/config.json" || fail 'docker compose config failed'; }
 query() { jq -r "$1" "$work/config.json"; }
 expect() { [ "$(query "$1")" = "$2" ] || fail "$1 is '$(query "$1")', expected '$2'"; }
+# docker compose config writes a literal '$' as '$$' so that its output can be read again; the
+# container receives a single '$'.
+expect_env() {
+  local actual
+  actual="$(query "$1 | gsub(\"[$][$]\"; \"$\")")"
+  [ "$actual" = "$2" ] || fail "$1 is '$actual', expected '$2'"
+}
 
 # Values with a space, '$', '#', both quote characters and a backslash: one of them takes the
 # single-quoted form of env_quote, the other the double-quoted one.
@@ -43,10 +50,10 @@ expect '[.services.web.ports[].published] | join(" ")' '8080 8443 8443'
 expect '[.services.web.ports[] | .host_ip // ""] | join("")' ''
 expect '.services.backend.image' 'ghcr.io/grafioschtrader/grafioschtrader-backend:0.40.6'
 # What Compose hands to the containers equals what the scripts read with env_get.
-expect '.services.backend.environment.SPRING_MAIL_PASSWORD' "$(env_get MAIL_PASSWORD)"
-expect '.services.backend.environment.SPRING_DATASOURCE_PASSWORD' "$(env_get DB_PASSWORD)"
-expect '.services.mariadb.environment.MARIADB_PASSWORD' "$DOUBLE"
-expect '.services.backend.environment.SPRING_MAIL_PASSWORD' "$SINGLE"
+expect_env '.services.backend.environment.SPRING_MAIL_PASSWORD' "$(env_get MAIL_PASSWORD)"
+expect_env '.services.backend.environment.SPRING_DATASOURCE_PASSWORD' "$(env_get DB_PASSWORD)"
+expect_env '.services.mariadb.environment.MARIADB_PASSWORD' "$DOUBLE"
+expect_env '.services.backend.environment.SPRING_MAIL_PASSWORD' "$SINGLE"
 expect '.services.backend.environment.JAVA_OPTS' '-Xms512m -Xmx2048m'
 expect '.services.web.environment.GT_SITE_ADDRESS' 'example.org, http://192.168.1.10'
 
