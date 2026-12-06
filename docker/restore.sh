@@ -35,7 +35,32 @@ for arg in "$@"; do
     *) [ -z "$SET" ] || fail "name exactly one backup set."; SET="${arg%/}" ;;
   esac
 done
-[ -n "$SET" ] || fail "name the backup set to load, e.g.: bash restore.sh backups/manual-2026-12-06-142233"
+# Without an argument, as from the Restore launcher, the sets under backups/ are offered, newest first.
+choose_set() {
+  local -a sets=()
+  local set choice i
+  # shellcheck disable=SC2012  # the names are written by gt_backup_set and carry no newlines
+  while IFS= read -r set; do
+    set="${set%/}"
+    if [ -f "$set/VERSION" ]; then sets+=("$set"); fi
+  done < <(ls -1dt backups/*/ 2>/dev/null || true)
+  [ "${#sets[@]}" -gt 0 ] || fail "no backup set was found under $(display_path .)/backups.
+       Copy the set folder there, or name it: bash restore.sh <set folder>"
+  bold "Backup sets, newest first:"
+  i=1
+  for set in "${sets[@]}"; do
+    info "$i) ${set#backups/}  (release $(env_get image "$set/VERSION"))"
+    i=$((i + 1))
+  done
+  read -r -p "Number of the set to load: " choice || fail "no set was chosen — nothing was changed."
+  [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le "${#sets[@]}" ] \
+    || fail "no set with the number '$choice' — nothing was changed."
+  SET="${sets[$((choice - 1))]}"
+}
+if [ -z "$SET" ]; then
+  [ -t 0 ] || fail "name the backup set to load, e.g.: bash restore.sh backups/manual-2026-12-06-142233"
+  choose_set
+fi
 
 command -v docker >/dev/null 2>&1 || fail "docker is not installed."
 docker compose version >/dev/null 2>&1 || fail "the 'docker compose' plugin is missing."

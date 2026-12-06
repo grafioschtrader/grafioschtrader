@@ -44,6 +44,8 @@ jobs:
         run: bash docker/test-backup.sh
       - name: test-restore.sh
         run: bash docker/test-restore.sh
+      - name: test-desktop-setup.sh
+        run: bash docker/test-desktop-setup.sh
       - name: Render the Compose configuration
         run: bash docker/test-compose.sh
 
@@ -85,6 +87,8 @@ jobs:
         run: bash docker/test-backup.sh
       - name: test-restore.sh
         run: bash docker/test-restore.sh
+      - name: test-desktop-setup.sh
+        run: bash docker/test-desktop-setup.sh
 
   windows:
     runs-on: windows-latest
@@ -116,3 +120,5 @@ jobs:
         run: bash docker/test-backup.sh
       - name: test-restore.sh
         run: bash docker/test-restore.sh
+      - name: test-desktop-setup.sh
+        run: bash docker/test-desktop-setup.sh

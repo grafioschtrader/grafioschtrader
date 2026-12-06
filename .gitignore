@@ -6,6 +6,9 @@
 *.cmd
 # Committed e2e orchestrator wrapper (see scripts/e2e-test.mjs) — must stay tracked
 !/e2eTest.cmd
+# Windows launchers and the setup bootstrapper of a Docker Desktop installation
+!/docker/*.cmd
+!/docker/*.ps1
 /*.sql
 # Claude Code local config stays out; the committed skill stubs under .claude/skills/ stay in.
 # Must be ".claude/*" and not ".claude" — git does not descend into an ignored directory,

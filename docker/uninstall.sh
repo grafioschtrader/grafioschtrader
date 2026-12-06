@@ -12,7 +12,9 @@ Usage: bash uninstall.sh [--purge] [--yes] [--dry-run]
 
 Without options, remove the installation's containers (including DuckDNS),
 networks and orphaned containers belonging to the same Compose project.
-The database and Caddy certificate/configuration volumes are kept.
+The database and Caddy certificate/configuration volumes are kept. On Docker
+Desktop, run without options in a terminal, the script asks whether to delete
+the data as well.
 
   --purge    Also permanently delete the Compose-managed volumes, including
              the database and HTTPS certificates. Requires confirmation.
@@ -44,8 +46,16 @@ done
 [ -f .env ] || fail "The installation's .env is missing. Restore it before uninstalling."
 command -v docker >/dev/null 2>&1 || fail "Docker is not installed."
 docker compose version >/dev/null 2>&1 || fail "The Docker Compose plugin is missing."
-# On Docker Desktop the active context may point to another engine; nothing is removed there.
-if is_desktop; then desktop_engine_check; fi
+# On Docker Desktop the active context may point to another engine; nothing is removed there. The
+# Uninstall launcher passes no option, so there the question about the data is asked here.
+if is_desktop; then
+  desktop_engine_check
+  if ! $purge && ! $dry_run && [ -t 0 ]; then
+    answer=""
+    read -r -p 'Also delete all data of Grafioschtrader (database and local mailbox) permanently? [y/N] ' answer || true
+    case "$answer" in [yY]*) purge=true ;; esac
+  fi
+fi
 
 # All profiles must participate even if .env no longer enables DuckDNS; otherwise
 # an old updater could survive removal and keep changing the domain's address.
