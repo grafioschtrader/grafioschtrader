@@ -152,6 +152,17 @@ export const appConfig: ApplicationConfig = {
       },
       multi: true
     },
+    // Securities traded or held outside their active range, resolved by the administrator
+    {
+      provide: ADMIN_ONLY_TABS,
+      useValue: {
+        label: 'SECURITY_OUTSIDE_ACTIVE_RANGE',
+        route: AppSettings.SECURITY_OUTSIDE_ACTIVE_RANGE_KEY,
+        icon: '',
+        order: 50
+      },
+      multi: true
+    },
     // File name of the personal data export, overrides the neutral default of the lib layer
     { provide: PERSONAL_DATA_ZIP_NAME, useValue: 'gtPersonalData.zip' },
     // Dashboard renderers by backend type code. The token is not multi, so this replaces the library map and has to

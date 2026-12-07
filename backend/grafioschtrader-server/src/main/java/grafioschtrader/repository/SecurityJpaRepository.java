@@ -18,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.rest.UpdateCreateJpaRepository;
 import grafioschtrader.dto.IHistoryquoteQualityFlat;
+import grafioschtrader.dto.IOutsideActiveRangeDetail;
+import grafioschtrader.dto.ISecurityOutsideActiveRange;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.projection.IFormulaSecurityLoad;
 import grafioschtrader.entities.projection.IdSecurityCurrencyPairInfo;
@@ -107,6 +109,37 @@ public interface SecurityJpaRepository extends SecurityCurrencypairJpaRepository
   Security findByName(String name);
 
   List<Security> findByIdSecuritycurrencyInOrderByName(Set<Integer> idSecuritycurrencyIds);
+
+  /**
+   * Lists every security that a main tenant traded outside its active range or still holds after its end. A
+   * transaction counts when the day of its {@code transaction_time} (local wall-clock time) lies before
+   * {@code active_from_date} or after {@code active_to_date}, whatever its type; a holding counts when its period is
+   * still open, its units are not zero and {@code active_to_date} lies before today. Only tenants of kind
+   * {@code TenantKindType.MAIN} are considered, because a simulation copy repeats the data of its source tenant.
+   *
+   * Named query: Security.getSecuritiesOutsideActiveRange
+   *
+   * @param today the client's today, the reference for an open position after the end
+   * @return one row per security, unordered; the first and last outside dates span only the transactions outside the
+   *         range and are null for a security with open positions only
+   */
+  @Query(nativeQuery = true)
+  List<ISecurityOutsideActiveRange> getSecuritiesOutsideActiveRange(LocalDate today);
+
+  /**
+   * Lists the transactions of main tenants outside the active range of one security and their positions still open
+   * after its end, with tenant, portfolio and securities account. A dividend or fee may carry no securities account, so
+   * portfolio and account of a transaction row can be null.
+   *
+   * Named query: Security.getOutsideActiveRangeDetail
+   *
+   * @param idSecuritycurrency the security
+   * @param today              the client's today, the reference for an open position after the end
+   * @return transaction rows (kind {@code T}) and open position rows (kind {@code O}), ordered by tenant name, then by
+   *         transaction time or start of the holding period
+   */
+  @Query(nativeQuery = true)
+  List<IOutsideActiveRangeDetail> getOutsideActiveRangeDetail(Integer idSecuritycurrency, LocalDate today);
 
   Security findByIsinAndCurrency(String isin, String currencySecurity);
 

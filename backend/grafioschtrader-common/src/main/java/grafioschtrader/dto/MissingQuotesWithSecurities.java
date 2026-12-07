@@ -11,6 +11,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import grafiosch.BaseConstants;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Security;
+import grafioschtrader.types.MissingPriceReason;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
@@ -59,6 +60,12 @@ public class MissingQuotesWithSecurities {
   @Schema(description = "Map of instrument IDs to their total count of missing quote days, securities and currency pairs alike")
   public final Map<Integer, Integer> countIdSecurityMissingsMap = new HashMap<>();
 
+  @Schema(description = """
+      Reason per trading day and instrument for every missing price that cannot be loaded from a data provider.
+      Instruments of a day that are absent here miss a price that can still be loaded. A day whose instruments all
+      appear here can only be valued after the tenant or the administrator resolves the reason.""")
+  public final Map<LocalDate, Map<Integer, MissingPriceReason>> dateSecurityReasonMap = new HashMap<>();
+
   @Schema(description = "Securities that have missing historical quotes in the analyzed period")
   public List<Security> securities;
 
@@ -90,6 +97,20 @@ public class MissingQuotesWithSecurities {
    */
   public void addDateSecurity(LocalDate date, Integer idSecuritycurrency) {
     dateSecurityMissingMap.computeIfAbsent(date, (_ -> new ArrayList<>())).add(idSecuritycurrency);
+  }
+
+  /**
+   * Records why the price of an instrument on a trading day cannot be loaded. A price that can still be loaded is not
+   * recorded, so a day without an entry for an instrument means the price is still to come.
+   *
+   * @param date               the trading date missing the price
+   * @param idSecuritycurrency the instrument missing the price on this date
+   * @param reason             why the price is missing
+   */
+  public void addReason(LocalDate date, Integer idSecuritycurrency, MissingPriceReason reason) {
+    if (reason != null && reason != MissingPriceReason.LOADABLE) {
+      dateSecurityReasonMap.computeIfAbsent(date, _ -> new HashMap<>()).put(idSecuritycurrency, reason);
+    }
   }
 
   /**
@@ -128,6 +149,10 @@ public class MissingQuotesWithSecurities {
 
   public Map<Integer, Integer> getCountIdSecurityMissingsMap() {
     return countIdSecurityMissingsMap;
+  }
+
+  public Map<LocalDate, Map<Integer, MissingPriceReason>> getDateSecurityReasonMap() {
+    return dateSecurityReasonMap;
   }
 
   public List<Security> getSecurities() {

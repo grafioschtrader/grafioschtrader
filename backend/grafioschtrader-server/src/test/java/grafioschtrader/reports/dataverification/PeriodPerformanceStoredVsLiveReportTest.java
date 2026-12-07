@@ -206,7 +206,7 @@ class PeriodPerformanceStoredVsLiveReportTest {
   private PerformancePeriod withLiveRows(ReportCall call) throws Exception {
     Object target = AopTestUtils.getUltimateTargetObject(performanceReport);
     PeriodHoldingsLoader liveOnly = new PeriodHoldingsLoader(holdSecurityaccountSecurityJpaRepository,
-        holdDailyTotalJpaRepository, holdDailyTotalStateJpaRepository) {
+        holdDailyTotalJpaRepository, holdDailyTotalStateJpaRepository, tradingDaysPlusJpaRepository) {
       @Override
       public List<IPeriodHolding> load(Integer idTenant, Integer idPortfolio, LocalDate dateFrom, LocalDate dateTo) {
         return idPortfolio == null

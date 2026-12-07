@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -42,9 +43,9 @@ import grafioschtrader.types.TenantKindType;
  * <li>When the marker lies after the latest trading day, nothing is left to do.</li>
  * <li>The rows from the marker up to the latest trading day are deleted on both levels and computed again, with the
  * zero base row added exactly like the performance report adds it.</li>
- * <li>The new marker is the earliest day of that range with a missing quote that is still within the retry window, so
- * that a price arriving late is picked up on the next run, or else the day after the range. A holiday of the holdings
- * is no missing quote day and is never retried. A day outside the window stays a gap until its price arrives, which the
+ * <li>The new marker is the earliest day of that range within the retry window that got no tenant row, so that a price
+ * arriving late is picked up on the next run, or else the day after the range. A holiday of the holdings is never
+ * retried. A day outside the window stays a gap until its price arrives, which the
  * scan of step 1 then notices.</li>
  * </ol>
  *
@@ -241,8 +242,11 @@ public class HoldDailyTotalService {
   }
 
   /**
-   * Determines where the next run has to start. That is the earliest missing quote day of the tenant within the
-   * computed range that still lies in the retry window, otherwise the day after the range.
+   * Determines where the next run has to start. That is the earliest day of the computed range within the retry window
+   * that the rows just written leave out, otherwise the day after the range. A trading day without a tenant row that is
+   * no holiday of the holdings is a day the report cannot value; its price may still arrive. Reading the rows just
+   * written is what the report itself does, so the retry agrees with the days the report refuses, and it avoids a scan
+   * of the missing quotes over the whole holding history on every run.
    *
    * @param idTenant the tenant
    * @param fromDate the first computed day
@@ -252,9 +256,15 @@ public class HoldDailyTotalService {
    */
   private LocalDate getNextRecalcFromDate(Integer idTenant, LocalDate fromDate, LocalDate toDate, LocalDate today) {
     LocalDate retryFromDate = today.minusDays(retryDays);
-    Set<LocalDate> missingQuoteDays = holdSecurityaccountSecurityJpaRepository.getMissingsQuoteDaysByTenant(idTenant);
-    return missingQuoteDays.stream()
-        .filter(d -> !d.isBefore(fromDate) && !d.isAfter(toDate) && !d.isBefore(retryFromDate))
-        .min(Comparator.naturalOrder()).orElse(toDate.plusDays(1));
+    LocalDate windowFrom = fromDate.isAfter(retryFromDate) ? fromDate : retryFromDate;
+    if (windowFrom.isAfter(toDate)) {
+      return toDate.plusDays(1);
+    }
+    Set<LocalDate> holidays = holdSecurityaccountSecurityJpaRepository.getCombinedHolidayOfHoldingsByTenant(idTenant);
+    Set<LocalDate> storedDays = new HashSet<>(
+        holdDailyTotalJpaRepository.getHoldDatesByTenant(idTenant, windowFrom, toDate));
+    return tradingDaysPlusJpaRepository.findByTradingDateBetweenOrderByTradingDate(windowFrom, toDate).stream()
+        .map(TradingDaysPlus::getTradingDate).filter(d -> !holidays.contains(d) && !storedDays.contains(d)).findFirst()
+        .orElse(toDate.plusDays(1));
   }
 }

@@ -68,10 +68,10 @@ gt_message() {
       de='Prüfung beendet: %s blockierende Empfehlungen. Ohne Modus starten, um den Installationsplan zu prüfen.' ;;
     root) en='Run inventory modes as root for a complete inventory.'
       de='Bestandsaufnahme für einen vollständigen Bericht als root ausführen.' ;;
-    mode) en='Use --check, --dry-run, --prepare, --install-core, --install-app, --install-web or --check-mail;'
-      en+=' see --help.'
-      de='--check, --dry-run, --prepare, --install-core, --install-app, --install-web oder --check-mail verwenden;'
-      de+=' siehe --help.' ;;
+    mode) en='Use --check, --dry-run, --list-keys, --prepare, --install-core, --install-app, --install-web,'
+      en+=' --check-mail or --uninstall; see --help.'
+      de='--check, --dry-run, --list-keys, --prepare, --install-core, --install-app, --install-web, --check-mail'
+      de+=' oder --uninstall verwenden; siehe --help.' ;;
     pipe) en='Download the script to a file before running it; piped execution is refused.'
       de='Skript vor dem Ausführen als Datei speichern; Ausführung über eine Pipe wird abgelehnt.' ;;
     lock) en='An installer is running or its existing lock cannot be read.'

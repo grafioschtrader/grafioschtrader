@@ -45,4 +45,9 @@ export interface LastSessionsPerformance {
   benchmarkReturnPercent?: number | null;
   /** Conditions of the benchmark comparison; the code is an NLS key, the parameters its placeholders. */
   notices?: DashboardBenchmarkNotice[];
+  /**
+   * First trading day after the newest listed session that cannot be valued, when at least three trading days in a row
+   * up to the latest possible trading day cannot be valued; null otherwise.
+   */
+  unvaluedSince?: string | null;
 }

@@ -1,8 +1,11 @@
 package grafioschtrader.repository;
 
+import java.time.LocalDate;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 
 import grafioschtrader.dto.MissingQuotesWithSecurities;
+import grafioschtrader.dto.OpenPositionAfterActiveTo;
 import grafioschtrader.entities.Securityaccount;
 
 /**
@@ -145,4 +148,16 @@ public interface HoldSecurityaccountSecurityJpaRepositoryCustom {
    */
   MissingQuotesWithSecurities getMissingQuotesWithSecurities(Integer year)
       throws InterruptedException, ExecutionException;
+
+  /**
+   * Lists the open holdings of the tenant of the current user in securities whose active range ended before today.
+   * Each of them removes every later day from the period performance report, while the calendar of missing prices marks
+   * none of these days, so the tenant has to book the redemption or the sale. Unlike
+   * {@link #getMissingQuotesWithSecurities(Integer)} the result is not bound to a year.
+   *
+   * @param today the client's today, resolved on the request thread
+   * @return the holdings with their complete security, ordered by portfolio name, then securities account name; empty
+   *         when nothing is open after the end
+   */
+  List<OpenPositionAfterActiveTo> getOpenPositionsAfterActiveTo(LocalDate today);
 }

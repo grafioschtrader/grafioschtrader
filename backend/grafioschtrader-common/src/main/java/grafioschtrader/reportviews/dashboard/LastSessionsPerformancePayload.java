@@ -45,7 +45,11 @@ public final class LastSessionsPerformancePayload {
           summed""") Double twrPercent,
       @Schema(description = "Name of the stored benchmark, null without one") String benchmarkName,
       @Schema(description = "Return of the benchmark in percent from baseDate to the last listed session") Double benchmarkReturnPercent,
-      @Schema(description = "Notices of the benchmark comparison; empty without a benchmark") List<BenchmarkNotice> notices) {
+      @Schema(description = "Notices of the benchmark comparison; empty without a benchmark") List<BenchmarkNotice> notices,
+      @Schema(description = """
+          First trading day after the newest listed session that cannot be valued, when at least three trading days in a
+          row up to the latest possible trading day cannot be valued; null otherwise. The card then points the reader to
+          the view of missing end-of-day prices instead of silently showing older sessions.""") @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate unvaluedSince) {
   }
 
   @Schema(description = """

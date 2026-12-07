@@ -72,6 +72,7 @@ gt_mail_answers() {
       unset "ANSWER[$key]"; continue
     fi
     if [[ "$key" == SMTP_PASSWORD ]]; then
+      [[ "${FILE_ANSWERS[$key]-}" != '!generate' ]] || { gt_answers_error generate "$key"; return 2; }
       password=${FILE_ANSWERS[$key]-${SECRET[$key]-}}
       gt_valid_secret "$password" || { gt_core_error 'The SMTP selection needs a valid SMTP_PASSWORD.'; return 2; }
       continue

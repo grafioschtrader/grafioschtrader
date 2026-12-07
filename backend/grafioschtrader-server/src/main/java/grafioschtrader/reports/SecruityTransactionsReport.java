@@ -363,7 +363,9 @@ public class SecruityTransactionsReport {
    * Groups transactions by security account for separate position analysis. The transaction list of the summary reaches
    * to the end of the requested day, so a transaction of a later minute of that day, such as the sale following a
    * dividend booked minutes before, is left out. Otherwise it would already have closed the position the requested
-   * transaction relates to, and no security account would be offered for it.
+   * transaction relates to, and no security account would be offered for it. Only stored transactions are grouped: the
+   * accrued interest rows of a bond carry a negative id and no security account, and the calculation per security
+   * account creates them again from the bond trade.
    *
    * @param securityTransactionSummary the transaction summary to process
    * @param excludeIdTransaction       transaction ID to exclude from grouping
@@ -377,6 +379,7 @@ public class SecruityTransactionsReport {
     final Map<Integer, List<Transaction>> securityTransactionMap = new HashMap<>();
     securityTransactionSummary.transactionPositionList.forEach(securityTransactionPosition -> {
       if (securityTransactionPosition.transaction.getIdTransaction() != null
+          && securityTransactionPosition.transaction.getIdTransaction() > 0
           && !securityTransactionPosition.transaction.getIdTransaction().equals(excludeIdTransaction)
           && !securityTransactionPosition.transaction.getTransactionTime().truncatedTo(ChronoUnit.MINUTES)
               .isAfter(requestedMinute)) {

@@ -53,6 +53,35 @@ public interface HoldDailyTotalJpaRepository
   /** The first stored day of a portfolio, where the computation of the task started. */
   Optional<HoldDailyTotal> findFirstByIdTenantAndIdPortfolioOrderByHoldDate(Integer idTenant, Integer idPortfolio);
 
+  /**
+   * The stored days of the tenant total within a range. A trading day of the range that is neither a holiday of the
+   * holdings nor among these days is a day the period performance report cannot value.
+   *
+   * @param idTenant the tenant
+   * @param fromDate the first day, inclusive
+   * @param toDate   the last day, inclusive
+   * @return the stored days, unordered
+   */
+  @Query(value = "SELECT hold_date FROM hold_daily_total WHERE id_tenant = ?1 AND id_portfolio IS NULL "
+      + "AND hold_date BETWEEN ?2 AND ?3", nativeQuery = true)
+  List<LocalDate> getHoldDatesByTenant(Integer idTenant, LocalDate fromDate, LocalDate toDate);
+
+  /**
+   * The stored days of a portfolio within a range, see
+   * {@link #getHoldDatesByTenant(Integer, LocalDate, LocalDate)}. The tenant is part of the condition so that the index
+   * on tenant, portfolio and day is used.
+   *
+   * @param idTenant    the tenant the portfolio belongs to
+   * @param idPortfolio the portfolio
+   * @param fromDate    the first day, inclusive
+   * @param toDate      the last day, inclusive
+   * @return the stored days, unordered
+   */
+  @Query(value = "SELECT hold_date FROM hold_daily_total WHERE id_tenant = ?1 AND id_portfolio = ?2 "
+      + "AND hold_date BETWEEN ?3 AND ?4", nativeQuery = true)
+  List<LocalDate> getHoldDatesByPortfolio(Integer idTenant, Integer idPortfolio, LocalDate fromDate,
+      LocalDate toDate);
+
   Optional<HoldDailyTotal> findFirstByIdTenantAndIdPortfolioIsNullAndHoldDateLessThanEqualOrderByHoldDateDesc(
       Integer idTenant, LocalDate date);
 

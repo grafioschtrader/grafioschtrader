@@ -554,29 +554,85 @@ gt_ask_secret() {
   done
 }
 
+# Says why an answers file or one of its answers was refused; gt_secret_error stays for credentials that fail to
+# verify. Only a line number and a key matching ^[A-Z_]+$ are printed, never a value, so a mistyped line cannot leak
+# a password. Arguments: the reason, then the key (for owner the found owner and mode, for webserver the required
+# web server, both taken from the host), then the line number.
+gt_answers_error() {
+  local reason=$1 key=${2:-} line=${3:-} en de
+  [[ "$reason" == owner || "$reason" == webserver || -z "$key" || "$key" =~ ^[A-Z_]+$ ]] || key='?'
+  case "$reason" in
+    file) en='it is not a regular file, or it is a symbolic link'
+      de='sie ist keine reguläre Datei oder ein symbolischer Link' ;;
+    unreadable) en='it cannot be read'; de='sie kann nicht gelesen werden' ;;
+    owner) en="owner and mode must be root and 600, found $key"
+      de="Eigentümer und Modus müssen root und 600 sein, vorhanden: $key" ;;
+    changed) en='it changed while it was opened'; de='sie wurde beim Öffnen verändert' ;;
+    nul) en='it contains a NUL byte'; de='sie enthält ein NUL-Byte' ;;
+    malformed) en="line $line is not KEY=value"; de="Zeile $line hat nicht die Form KEY=Wert" ;;
+    unknown) en="line $line: key $key is unknown"; de="Zeile $line: Schlüssel $key ist unbekannt" ;;
+    duplicate) en="line $line: key $key appears more than once"
+      de="Zeile $line: Schlüssel $key kommt mehrfach vor" ;;
+    control) en="line $line: the value of $key contains a control character, such as a Windows line ending"
+      de="Zeile $line: der Wert von $key enthält ein Steuerzeichen, etwa ein Windows-Zeilenende" ;;
+    inapplicable) en="key $key does not apply on this host with these answers; see --list-keys"
+      de="Schlüssel $key gilt auf diesem Host mit diesen Antworten nicht; siehe --list-keys" ;;
+    missing) en="secret $key is missing"; de="Geheimnis $key fehlt" ;;
+    invalid) en="secret $key is invalid: $(gt_secret_hint "$key")"
+      de="Geheimnis $key ist ungültig: $(gt_secret_hint "$key")" ;;
+    generate) en="secret $key is !generate; an unattended run cannot show a generated password,"
+      en+=' so write the password itself'
+      de="Geheimnis $key ist !generate; ein unbeaufsichtigter Lauf kann kein erzeugtes Passwort anzeigen,"
+      de+=' daher das Passwort selbst eintragen' ;;
+    webserver) en="WEBSERVER must be $key, the web server that already serves this host"
+      de="WEBSERVER muss $key sein, der Webserver, der diesen Host bereits bedient" ;;
+    differs) en="key $key differs from the saved installation; saved answers cannot change"
+      de="Schlüssel $key weicht von der gespeicherten Installation ab; gespeicherte Antworten bleiben unverändert" ;;
+  esac
+  printf '%s: %s\n' "$(gt_text 'Answers file refused' 'Antwortdatei abgelehnt')" "$(gt_text "$en" "$de")" >&2
+  return 2
+}
+
+# What gt_secret_valid_for expects of a secret, for a refusal message; the value itself is never inspected here.
+gt_secret_hint() {
+  case "$1" in
+    DUCKDNS_TOKEN) gt_text 'a DuckDNS token is a UUID' 'ein DuckDNS-Token ist eine UUID' ;;
+    JASYPT_PASSWORD) gt_text 'it is empty or contains "${"' 'es ist leer oder enthält "${"' ;;
+    *) gt_text 'it is empty' 'es ist leer' ;;
+  esac
+}
+
 gt_answers_file() {
   set +vx
-  local file=$1 fd metadata opened contents line key value
+  local file=$1 fd metadata opened contents line key value number=0
   FILE_ANSWERS=()
-  [[ -f "$file" && ! -L "$file" ]] || { gt_secret_error; return 2; }
-  metadata=$(stat -c '%u:%a:%d:%i' -- "$file") || return 2
-  [[ "$metadata" == 0:600:* ]] || { gt_secret_error; return 2; }
-  exec {fd}<"$file" || return 2
+  [[ -f "$file" && ! -L "$file" ]] || { gt_answers_error file; return 2; }
+  metadata=$(stat -c '%u:%a:%d:%i' -- "$file") || { gt_answers_error unreadable; return 2; }
+  [[ "$metadata" == 0:600:* ]] || {
+    value=${metadata#*:}; gt_answers_error owner "uid ${metadata%%:*}, mode ${value%%:*}"; return 2;
+  }
+  { exec {fd}<"$file"; } 2>/dev/null || { gt_answers_error unreadable; return 2; }
   opened=$(stat -Lc '%u:%a:%d:%i' "/dev/fd/$fd")
-  if [[ "$metadata" != "$opened" || -L "$file" ]] || IFS= read -r -d '' contents <&"$fd"; then
-    exec {fd}<&-; gt_secret_error; return 2
-  fi
+  if [[ "$metadata" != "$opened" || -L "$file" ]]; then exec {fd}<&-; gt_answers_error changed; return 2; fi
+  if IFS= read -r -d '' contents <&"$fd"; then exec {fd}<&-; gt_answers_error nul; return 2; fi
   exec {fd}<&-
   # Every byte after the first '=' is literal data, including quotes and whitespace.
   while IFS= read -r line || [[ -n "$line" ]]; do
+    number=$((number+1))
     [[ -n "$line" && "$line" != \#* ]] || continue
     key=${line%%=*}; value=${line#*=}
-    if [[ "$line" != *=* || ! "$key" =~ ^[A-Z_]+$ || -z "${Q_TYPE[$key]:-}" || -n "${FILE_ANSWERS[$key]+present}" ||
-        "$value" == *[$'\001'-$'\037'$'\177']* ]]; then
-      FILE_ANSWERS=(); gt_secret_error; return 2
-    fi
-    FILE_ANSWERS[$key]=$value
+    if [[ "$line" != *=* || ! "$key" =~ ^[A-Z_]+$ ]]; then gt_answers_error malformed '' "$number"
+    elif [[ -z "${Q_TYPE[$key]:-}" ]]; then gt_answers_error unknown "$key" "$number"
+    elif [[ -n "${FILE_ANSWERS[$key]+present}" ]]; then gt_answers_error duplicate "$key" "$number"
+    elif [[ "$value" == *[$'\001'-$'\037'$'\177']* ]]; then gt_answers_error control "$key" "$number"
+    else FILE_ANSWERS[$key]=$value; continue; fi
+    FILE_ANSWERS=(); return 2
   done <<< "$contents"
+}
+
+# The web server already serving the host, which WEBSERVER must name; empty when the host has none of both.
+gt_webserver_fixed() {
+  [[ "${REASON[web]:-}" != nginx && "${REASON[web]:-}" != apache2 ]] || printf '%s' "${REASON[web]}"
 }
 
 gt_file_questions() {
@@ -590,14 +646,23 @@ gt_file_questions() {
     if ! gt_validate_answer "$key" "${ANSWER[$key]}"; then
       printf '%s: %s\n' "$(gt_text 'Invalid/missing answer' 'Ungültige/fehlende Antwort')" "$key" >&2; return 2
     fi
-    if [[ "$key" == WEBSERVER && ( "${REASON[web]:-}" == nginx || "${REASON[web]:-}" == apache2 ) &&
-        "${ANSWER[$key]}" != "${REASON[web]}" ]]; then
-      gt_secret_error; return 2
+    if [[ "$key" == WEBSERVER && -n "$(gt_webserver_fixed)" && "${ANSWER[$key]}" != "$(gt_webserver_fixed)" ]]; then
+      gt_answers_error webserver "$(gt_webserver_fixed)"; return 2
     fi
   done
-  for key in "${!FILE_ANSWERS[@]}"; do
-    gt_question_applies "$key" || { gt_secret_error; return 2; }
+  for key in "${QUESTIONS[@]}"; do
+    [[ -z "${FILE_ANSWERS[$key]+present}" ]] || gt_question_applies "$key" ||
+      { gt_answers_error inapplicable "$key"; return 2; }
   done
+}
+
+# A secret of the answers file: present, not the prompt's generate request, and in the key's format. Prints the
+# refusal and returns 2 otherwise.
+gt_file_secret_check() {
+  local key=$1
+  [[ -n "${FILE_ANSWERS[$key]+present}" ]] || { gt_answers_error missing "$key"; return 2; }
+  [[ "${FILE_ANSWERS[$key]}" != '!generate' ]] || { gt_answers_error generate "$key"; return 2; }
+  gt_secret_valid_for "$key" "${FILE_ANSWERS[$key]}" || { gt_answers_error invalid "$key"; return 2; }
 }
 
 # twice=yes marks a new password: entered twice, or generated on explicit request. back=no turns Back of the
@@ -605,10 +670,70 @@ gt_file_questions() {
 gt_collect_secret() {
   local key=$1 twice=${2:-no} back=${3:-yes}
   if [[ -n "$ANSWERS_FILE" ]]; then
-    gt_secret_valid_for "$key" "${FILE_ANSWERS[$key]:-}" || { gt_secret_error; return 2; }
+    gt_file_secret_check "$key" || return 2
     SECRET[$key]=${FILE_ANSWERS[$key]} SECRET_STATUS[$key]=collected
   elif [[ "$FRONTEND" == whiptail ]]; then gt_wt_secret "$key" "$twice" "$back"
   else gt_ask_secret "$key" "$twice"; fi
+}
+
+# --list-keys: the keys an answers file needs on this fresh host, without a terminal and without changing anything.
+# An optional answers file supplies the answers known so far, because later keys depend on earlier answers.
+gt_list_keys() {
+  gt_require_supported_platform || return $?
+  gt_inventory; gt_compatibility
+  if [[ "${FACT[host.class]}" != fresh ]]; then
+    gt_text "--list-keys needs a fresh host; this one is ${FACT[host.class]}." \
+      "--list-keys benötigt einen frischen Host; dieser ist ${FACT[host.class]}." >&2
+    return 2
+  fi
+  gt_question_model
+  if [[ -n "$ANSWERS_FILE" ]]; then gt_answers_file "$ANSWERS_FILE" || return 2; fi
+  gt_list_keys_table
+}
+
+# Evaluates the questions in order like gt_file_questions, but reports every key instead of stopping at the first
+# problem. One line per applicable key: key, type, state and the value that would be used. The state is set (from the
+# file), default (not in the file, the valid proposal applies), missing (not in the file, no valid proposal) or
+# invalid; a key of the file that does not apply follows as not-applicable. A secret value is never printed.
+# Returns 0 when an unattended run would accept the file, 2 otherwise.
+gt_list_keys_table() {
+  set +vx
+  local key state value row incomplete=no
+  ANSWER=()
+  printf '%-22s %-9s %-14s %s\n' KEY TYPE STATE VALUE
+  for key in "${QUESTIONS[@]}"; do
+    gt_question_applies "$key" || continue
+    value=''
+    if [[ "${Q_TYPE[$key]}" == secret ]]; then
+      if [[ -z "${FILE_ANSWERS[$key]+present}" ]]; then state=missing
+      elif [[ "${FILE_ANSWERS[$key]}" != '!generate' ]] && gt_secret_valid_for "$key" "${FILE_ANSWERS[$key]}"; then
+        state=set
+      else state=invalid; fi
+    else
+      if [[ -n "${FILE_ANSWERS[$key]+present}" ]]; then value=${FILE_ANSWERS[$key]} state=set
+      else value=$(gt_default "$key") state=default; fi
+      [[ "$key" != WEBSERVER || -z "$(gt_webserver_fixed)" || "$state" == set ]] || value=$(gt_webserver_fixed)
+      ANSWER[$key]=$value
+      if ! gt_validate_answer "$key" "$value" ||
+          [[ "$key" == WEBSERVER && -n "$(gt_webserver_fixed)" && "$value" != "$(gt_webserver_fixed)" ]]; then
+        if [[ "$state" == set ]]; then state=invalid value=''; else state=missing; fi
+      fi
+    fi
+    [[ "$state" == set || "$state" == default ]] || incomplete=yes
+    row=$(printf '%-22s %-9s %-14s %s' "$key" "${Q_TYPE[$key]}" "$state" "$(gt_safe "$value")")
+    printf '%s\n' "${row%"${row##*[! ]}"}"
+  done
+  for key in "${QUESTIONS[@]}"; do
+    if [[ -n "${FILE_ANSWERS[$key]+present}" ]] && ! gt_question_applies "$key"; then
+      incomplete=yes
+      printf '%-22s %-9s %s\n' "$key" "${Q_TYPE[$key]}" not-applicable
+    fi
+  done
+  if [[ "${FACT[database.vendor]:-absent}" != absent ]] && gt_question_applies DB_ROOT_PASSWORD; then
+    gt_text 'DB_ROOT_PASSWORD is verified first; the database keys can change once the root login succeeds.' \
+      'DB_ROOT_PASSWORD wird zuerst geprüft; die Datenbank-Schlüssel können sich nach der Root-Anmeldung ändern.' >&2
+  fi
+  [[ "$incomplete" == no ]] || return 2
 }
 
 gt_db_options() {

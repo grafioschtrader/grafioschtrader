@@ -116,6 +116,70 @@ class HoldingsNamedQueryGuardTest {
         .as("Missing currency pair report violations:%n%s", String.join(System.lineSeparator(), violations)).isEmpty();
   }
 
+  /**
+   * A trading calendar generated from a rule set stores the end of its generated period in
+   * {@code stockexchange.max_calendar_upd_date}, which lies years in the future. Bounded by that date alone, the
+   * missing-day queries reported every future session as a day without a quote.
+   */
+  @Test
+  @DisplayName("The missing end-of-day price queries stop at yesterday even when the exchange calendar reaches further")
+  void theMissingDayQueriesStopAtYesterday() throws IOException {
+    Properties queries = readAllNamedQueries();
+    List<String> violations = new ArrayList<>();
+
+    for (String name : new String[] { "getMissingsQuoteDaysByTenant", "getMissingsQuoteDaysByPortfolio" }) {
+      String sql = required(queries, name, violations);
+      if (sql != null) {
+        expect(violations, name,
+            sql.contains("LEAST(s.active_to_date, IFNULL(se.max_calendar_upd_date, NOW() - INTERVAL 1 DAY), "
+                + "NOW() - INTERVAL 1 DAY)"),
+            "limits the security sessions to yesterday");
+      }
+    }
+    String name = "getMissingQuotesForSecurityByTenantAndPeriod";
+    String sql = required(queries, name, violations);
+    if (sql != null) {
+      expect(violations, name,
+          sql.contains("hqp.id_securitycurrency IS NULL AND tdp.trading_date <= NOW() - INTERVAL 1 DAY"),
+          "limits the security sessions to yesterday");
+    }
+
+    assertThat(violations)
+        .as("Missing day upper bound violations:%n%s", String.join(System.lineSeparator(), violations)).isEmpty();
+  }
+
+  /**
+   * The view of missing end-of-day prices has to name an instrument for every day the period performance report
+   * refuses. It therefore takes a security as priced exactly when the period holdings query does: a historyquote of the
+   * day or a covering historyquote_period. A narrower condition would leave a refused day without a named instrument.
+   */
+  @Test
+  @DisplayName("The missing price view uses the price condition of the period holdings query")
+  void theMissingPriceViewUsesThePriceConditionOfTheReport() throws IOException {
+    Properties queries = readAllNamedQueries();
+    List<String> violations = new ArrayList<>();
+    String periodPrice = "(tdp.trading_date >= hqp.from_date AND tdp.trading_date <= hqp.to_date "
+        + "OR hqp.to_date IS NULL)";
+    for (String name : new String[] { "getPeriodHoldingsByTenant", "getPeriodHoldingsByPortfolio",
+        "getMissingQuotesForSecurityByTenantAndPeriod" }) {
+      String sql = required(queries, name, violations);
+      if (sql != null) {
+        expect(violations, name, sql.contains(periodPrice), "covers a day by a periodic price");
+      }
+    }
+    String sql = required(queries, "getMissingQuotesForSecurityByTenantAndPeriod", violations);
+    if (sql != null) {
+      expect(violations, "getMissingQuotesForSecurityByTenantAndPeriod",
+          sql.contains("hq.date IS NULL AND hqp.id_securitycurrency IS NULL"), "requires both prices to be absent");
+      expect(violations, "getMissingQuotesForSecurityByTenantAndPeriod",
+          !sql.contains("se.no_market_value = 0") && !sql.contains("s.active_from_date <= tdp.trading_date"),
+          "does not hide securities outside the active range or without market value");
+    }
+
+    assertThat(violations)
+        .as("Missing price condition violations:%n%s", String.join(System.lineSeparator(), violations)).isEmpty();
+  }
+
   private void assertCurrencypairBranches(Properties queries, String name, String scope, List<String> violations) {
     String sql = required(queries, name, violations);
     if (sql == null) {

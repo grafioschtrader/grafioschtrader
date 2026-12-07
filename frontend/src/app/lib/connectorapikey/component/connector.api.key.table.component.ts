@@ -37,6 +37,7 @@ import { ValueKeyHtmlSelectOptions } from '../../dynamic-form/models/value.key.h
       }"
       [showContextMenu]="!!contextMenuItems()"
       [contextMenuItems]="contextMenuItems()"
+      [contextMenuAppendTo]="'body'"
       [valueGetterFn]="valueGetter"
       (componentClick)="onComponentClick($event)">
       <h4 caption>{{ entityNameUpper | translate }}</h4>

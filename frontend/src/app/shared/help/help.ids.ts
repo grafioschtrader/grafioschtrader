@@ -21,6 +21,7 @@ export const AppHelpIds: Record<string, string> = {
   HELP_PORTFOLIOS: 'reportportfolio',
   HELP_PORTFOLIOS_PORTFOLIOS: 'reportportfolio/portfolios',
   HELP_PORTFOLIOS_PERIODPERFORMANCE: 'reportportfolio/periodperformance',
+  HELP_PORTFOLIOS_MISSING_EOD: 'reportportfolio/periodperformance/missingeod',
   /** Period performance per security, the tab beside the period performance. */
   HELP_PORTFOLIOS_SECURITY_PERIODPERFORMANCE: 'reportportfolio/securityperiodperformance',
   HELP_PORTFOLIOS_SECURITY_ACCOUNT_REPORT: 'reportportfolio/securityaccountreport',
@@ -50,6 +51,8 @@ export const AppHelpIds: Record<string, string> = {
   HELP_ALGO_HISTORICAL_RUN_TAX_MODEL: 'algoalert/historicalrun/taxmodel/',
   /** The simulation run log of the administrator view: runtime statistics of every replay request. */
   HELP_ALGO_SIMULATION_RUN_LOG: 'admindata/simulationrunlog',
+  /** Securities traded or held outside their active range, a tab of the administrator view. */
+  HELP_SECURITY_OUTSIDE_ACTIVE_RANGE: 'admindata/securityoutsideactiverange',
   /** The alert overview and how alerts are evaluated, deduplicated and delivered. */
   HELP_ALGO_ALERT: 'algoalert/alert',
 

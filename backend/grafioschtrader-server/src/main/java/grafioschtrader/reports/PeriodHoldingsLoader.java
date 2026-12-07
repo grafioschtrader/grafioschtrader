@@ -3,18 +3,22 @@ package grafioschtrader.reports;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.entities.HoldDailyTotal;
 import grafioschtrader.entities.HoldDailyTotalState;
+import grafioschtrader.entities.TradingDaysPlus;
 import grafioschtrader.reportviews.performance.IPeriodHolding;
 import grafioschtrader.repository.HoldDailyTotalJpaRepository;
 import grafioschtrader.repository.HoldDailyTotalStateJpaRepository;
 import grafioschtrader.repository.HoldSecurityaccountSecurityJpaRepository;
+import grafioschtrader.repository.TradingDaysPlusJpaRepository;
 
 //@formatter:off
 /**
@@ -60,13 +64,16 @@ public class PeriodHoldingsLoader {
   private final HoldSecurityaccountSecurityJpaRepository holdSecurityaccountSecurityJpaRepository;
   private final HoldDailyTotalJpaRepository holdDailyTotalJpaRepository;
   private final HoldDailyTotalStateJpaRepository holdDailyTotalStateJpaRepository;
+  private final TradingDaysPlusJpaRepository tradingDaysPlusJpaRepository;
 
   public PeriodHoldingsLoader(HoldSecurityaccountSecurityJpaRepository holdSecurityaccountSecurityJpaRepository,
       HoldDailyTotalJpaRepository holdDailyTotalJpaRepository,
-      HoldDailyTotalStateJpaRepository holdDailyTotalStateJpaRepository) {
+      HoldDailyTotalStateJpaRepository holdDailyTotalStateJpaRepository,
+      TradingDaysPlusJpaRepository tradingDaysPlusJpaRepository) {
     this.holdSecurityaccountSecurityJpaRepository = holdSecurityaccountSecurityJpaRepository;
     this.holdDailyTotalJpaRepository = holdDailyTotalJpaRepository;
     this.holdDailyTotalStateJpaRepository = holdDailyTotalStateJpaRepository;
+    this.tradingDaysPlusJpaRepository = tradingDaysPlusJpaRepository;
   }
 
   /**
@@ -101,6 +108,89 @@ public class PeriodHoldingsLoader {
       holdings.addAll(live(idTenant, idPortfolio, currentBefore, dateTo));
     }
     return holdings;
+  }
+
+  //@formatter:off
+  /**
+   * The trading days the period performance report cannot value, from the day after the first selectable day through
+   * yesterday of the client. These are the gaps of the period holdings: a trading day that is no holiday and for which
+   * the report would return no row, because a held instrument has no price or a currency pair no rate.
+   *
+   * <p>
+   * The days are split like in {@link #load(Integer, Integer, LocalDate, LocalDate)}. Between the first stored day and
+   * the first day that may be outdated, a gap of {@code hold_daily_total} is such a day. Before the first stored day
+   * and from the first possibly outdated day on, the live period holdings query decides. That live part normally spans a
+   * few days; after a booking far back it spans until the task has caught up and costs what the report pays for the
+   * same range.
+   * </p>
+   *
+   * <p>
+   * The first selectable day itself is never reported: it is normally the zero base day, whose row the report adds
+   * itself because nothing is held yet.
+   * </p>
+   *
+   * @param idTenant            the tenant; for a portfolio the tenant it belongs to
+   * @param idPortfolio         the portfolio, or null for the total of the tenant
+   * @param firstEverTradingDay the first selectable day of the scope, the zero base day or else the first hold day
+   * @param today               today of the client; the result ends on the day before
+   * @param holidays            the global holidays and the combined holidays of the holdings of the scope
+   * @return the days the report cannot value, or null when the scope has never been computed by the task or has no
+   *         stored row; the caller then needs another source
+   */
+  //@formatter:on
+  @Transactional(readOnly = true)
+  public Set<LocalDate> loadUnvaluedTradingDays(Integer idTenant, Integer idPortfolio, LocalDate firstEverTradingDay,
+      LocalDate today, Set<LocalDate> holidays) {
+    LocalDate firstStored = firstStoredDay(idTenant, idPortfolio);
+    LocalDate currentBefore = firstStored == null ? null : currentBefore(idTenant);
+    if (currentBefore == null || firstEverTradingDay == null) {
+      return null;
+    }
+    Set<LocalDate> unvalued = new HashSet<>();
+    LocalDate from = firstEverTradingDay.plusDays(1);
+    LocalDate yesterday = today.minusDays(1);
+    if (from.isAfter(yesterday)) {
+      return unvalued;
+    }
+    LocalDate storedFrom = from.isBefore(firstStored) ? firstStored : from;
+    if (from.isBefore(storedFrom)) {
+      LocalDate liveTo = storedFrom.minusDays(1);
+      unvalued.addAll(liveUnvalued(idTenant, idPortfolio, from, liveTo.isAfter(yesterday) ? yesterday : liveTo,
+          holidays));
+    }
+    LocalDate storedTo = currentBefore.minusDays(1).isAfter(yesterday) ? yesterday : currentBefore.minusDays(1);
+    if (!storedTo.isBefore(storedFrom)) {
+      List<LocalDate> storedDays = idPortfolio == null
+          ? holdDailyTotalJpaRepository.getHoldDatesByTenant(idTenant, storedFrom, storedTo)
+          : holdDailyTotalJpaRepository.getHoldDatesByPortfolio(idTenant, idPortfolio, storedFrom, storedTo);
+      unvalued.addAll(gaps(storedFrom, storedTo, holidays, new HashSet<>(storedDays)));
+    }
+    LocalDate liveFrom = currentBefore.isAfter(storedFrom) ? currentBefore : storedFrom;
+    if (!liveFrom.isAfter(yesterday)) {
+      unvalued.addAll(liveUnvalued(idTenant, idPortfolio, liveFrom, yesterday, holidays));
+    }
+    return unvalued;
+  }
+
+  /** The trading days of a range that are no holiday and for which the live period holdings query returns no row. */
+  private Set<LocalDate> liveUnvalued(Integer idTenant, Integer idPortfolio, LocalDate fromDate, LocalDate toDate,
+      Set<LocalDate> holidays) {
+    Set<LocalDate> valued = new HashSet<>();
+    live(idTenant, idPortfolio, fromDate, toDate).forEach(holding -> valued.add(holding.getDate()));
+    return gaps(fromDate, toDate, holidays, valued);
+  }
+
+  /** The trading days of a range that are neither a holiday nor a valued day. */
+  private Set<LocalDate> gaps(LocalDate fromDate, LocalDate toDate, Set<LocalDate> holidays, Set<LocalDate> valued) {
+    Set<LocalDate> gaps = new HashSet<>();
+    for (TradingDaysPlus tradingDay : tradingDaysPlusJpaRepository.findByTradingDateBetweenOrderByTradingDateDesc(
+        fromDate, toDate)) {
+      LocalDate day = tradingDay.getTradingDate();
+      if (!holidays.contains(day) && !valued.contains(day)) {
+        gaps.add(day);
+      }
+    }
+    return gaps;
   }
 
   /**

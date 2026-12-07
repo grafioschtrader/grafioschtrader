@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.within;
 
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.ToDoubleFunction;
 
 import org.junit.jupiter.api.AfterAll;
@@ -24,10 +26,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import grafioschtrader.entities.HoldDailyTotalState;
 import grafioschtrader.entities.Portfolio;
+import grafioschtrader.entities.TradingDaysPlus;
 import grafioschtrader.reportviews.performance.IPeriodHolding;
 import grafioschtrader.repository.HoldDailyTotalStateJpaRepository;
 import grafioschtrader.repository.HoldSecurityaccountSecurityJpaRepository;
 import grafioschtrader.repository.PortfolioJpaRepository;
+import grafioschtrader.repository.TradingDaysPlusJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
 import grafioschtrader.service.HoldDailyTotalService;
 
@@ -43,6 +47,12 @@ import grafioschtrader.service.HoldDailyTotalService;
  * return the changed row, which proves that the table is read at all; once the marker is lowered, or once a price of
  * that day is younger than the last scan of the task, it must return the live value again. The task is run afterwards,
  * which recomputes the changed row.
+ * </p>
+ *
+ * <p>
+ * The last two tests do the same for the days the report cannot value: for every tenant and portfolio they must be
+ * exactly the gaps of the live query, and a stored gap must be reopened by a back-filled price before the task runs
+ * again.
  * </p>
  *
  * <p>
@@ -85,6 +95,9 @@ class PeriodHoldingsLoaderIntegrationTest {
 
   @Autowired
   private PortfolioJpaRepository portfolioJpaRepository;
+
+  @Autowired
+  private TradingDaysPlusJpaRepository tradingDaysPlusJpaRepository;
 
   @Autowired
   private JdbcTemplate jdbcTemplate;
@@ -179,6 +192,101 @@ class PeriodHoldingsLoaderIntegrationTest {
           quote.get("create_modify_time"), quote.get("id_history_quote"));
     }
     assertThat(loadedGain(tamperedDay)).isCloseTo(live, within(TOLERANCE));
+  }
+
+  @Test
+  @Order(4)
+  @DisplayName("The days the report cannot value equal the gaps of the live query for every tenant and portfolio")
+  void unvaluedDaysEqualTheGapsOfTheLiveQuery() {
+    Set<LocalDate> globalHolidays = tradingDaysPlusJpaRepository.getGlobalHolidays();
+    for (Integer idTenant : computedTenants()) {
+      LocalDate zeroBase = holdSecurityaccountSecurityJpaRepository.getZeroBaseDateByTenant(idTenant);
+      LocalDate first = zeroBase != null ? zeroBase
+          : holdSecurityaccountSecurityJpaRepository.findByIdTenantMinFromHoldDate(idTenant);
+      if (first != null) {
+        Set<LocalDate> holidays = union(globalHolidays,
+            holdSecurityaccountSecurityJpaRepository.getCombinedHolidayOfHoldingsByTenant(idTenant));
+        Set<LocalDate> unvalued = periodHoldingsLoader.loadUnvaluedTradingDays(idTenant, null, first, today, holidays);
+        assertThat(unvalued).as("tenant " + idTenant).isEqualTo(liveGaps(holdSecurityaccountSecurityJpaRepository
+            .getPeriodHoldingsByTenant(idTenant, first.plusDays(1), today.minusDays(1)), first, holidays));
+      }
+      for (Portfolio portfolio : portfolioJpaRepository.findByIdTenantOrderByName(idTenant)) {
+        assertPortfolioGaps(idTenant, portfolio.getIdPortfolio(), globalHolidays);
+      }
+    }
+  }
+
+  @Test
+  @Order(5)
+  @DisplayName("A stored gap is reopened by a price younger than the last scan before the task runs again")
+  void backFilledPriceReopensAStoredGap() {
+    LocalDate first = holdSecurityaccountSecurityJpaRepository.getZeroBaseDateByTenant(idAlledit);
+    Set<LocalDate> holidays = union(tradingDaysPlusJpaRepository.getGlobalHolidays(),
+        holdSecurityaccountSecurityJpaRepository.getCombinedHolidayOfHoldingsByTenant(idAlledit));
+    assertThat(periodHoldingsLoader.loadUnvaluedTradingDays(idAlledit, null, first, today, holidays))
+        .doesNotContain(tamperedDay);
+    int rows = jdbcTemplate.update(
+        "DELETE FROM hold_daily_total WHERE id_tenant = ? AND id_portfolio IS NULL AND hold_date = ?", idAlledit,
+        tamperedDay);
+    assertThat(rows).isEqualTo(1);
+    assertThat(periodHoldingsLoader.loadUnvaluedTradingDays(idAlledit, null, first, today, holidays))
+        .contains(tamperedDay);
+
+    HoldDailyTotalState state = holdDailyTotalStateJpaRepository.findById(idAlledit).orElseThrow();
+    Map<String, Object> quote = jdbcTemplate.queryForMap("""
+        SELECT q.id_history_quote, q.create_modify_time FROM historyquote q JOIN hold_securityaccount_security hss
+        ON q.id_securitycurrency = hss.id_securitycurrency WHERE hss.id_tenant = ? AND q.date = ?
+        AND hss.from_hold_date <= q.date AND (hss.to_hold_date IS NULL OR hss.to_hold_date >= q.date) LIMIT 1""",
+        idAlledit, tamperedDay);
+    jdbcTemplate.update("UPDATE historyquote SET create_modify_time = ? WHERE id_history_quote = ?",
+        state.getQuoteCheckedTime().plusMinutes(1), quote.get("id_history_quote"));
+    try {
+      assertThat(periodHoldingsLoader.loadUnvaluedTradingDays(idAlledit, null, first, today, holidays))
+          .doesNotContain(tamperedDay);
+    } finally {
+      jdbcTemplate.update("UPDATE historyquote SET create_modify_time = ? WHERE id_history_quote = ?",
+          quote.get("create_modify_time"), quote.get("id_history_quote"));
+    }
+  }
+
+  private void assertPortfolioGaps(Integer idTenant, Integer idPortfolio, Set<LocalDate> globalHolidays) {
+    LocalDate zeroBase = holdSecurityaccountSecurityJpaRepository.getZeroBaseDateByPortfolio(idPortfolio);
+    LocalDate first = zeroBase != null ? zeroBase
+        : holdSecurityaccountSecurityJpaRepository.findByIdPortfolioMinFromHoldDate(idPortfolio);
+    if (first == null) {
+      return;
+    }
+    Set<LocalDate> holidays = union(globalHolidays,
+        holdSecurityaccountSecurityJpaRepository.getCombinedHolidayOfHoldingsByPortfolio(idPortfolio));
+    Set<LocalDate> unvalued = periodHoldingsLoader.loadUnvaluedTradingDays(idTenant, idPortfolio, first, today,
+        holidays);
+    if (unvalued != null) {
+      assertThat(unvalued).as("portfolio " + idPortfolio).isEqualTo(liveGaps(holdSecurityaccountSecurityJpaRepository
+          .getPeriodHoldingsByPortfolio(idPortfolio, first.plusDays(1), today.minusDays(1)), first, holidays));
+    }
+  }
+
+  /** The trading days after the first selectable day through yesterday that are no holiday and have no live row. */
+  private Set<LocalDate> liveGaps(List<IPeriodHolding> live, LocalDate first, Set<LocalDate> holidays) {
+    Set<LocalDate> valued = new HashSet<>();
+    live.forEach(holding -> valued.add(holding.getDate()));
+    Set<LocalDate> gaps = new HashSet<>();
+    if (first.plusDays(1).isAfter(today.minusDays(1))) {
+      return gaps;
+    }
+    for (TradingDaysPlus tradingDay : tradingDaysPlusJpaRepository
+        .findByTradingDateBetweenOrderByTradingDate(first.plusDays(1), today.minusDays(1))) {
+      if (!holidays.contains(tradingDay.getTradingDate()) && !valued.contains(tradingDay.getTradingDate())) {
+        gaps.add(tradingDay.getTradingDate());
+      }
+    }
+    return gaps;
+  }
+
+  private static Set<LocalDate> union(Set<LocalDate> a, Set<LocalDate> b) {
+    Set<LocalDate> union = new HashSet<>(a);
+    union.addAll(b);
+    return union;
   }
 
   private List<Integer> computedTenants() {

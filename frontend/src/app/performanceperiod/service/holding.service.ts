@@ -11,6 +11,7 @@ import { PerformancePeriod } from '../model/performance.period';
 import type { SecurityPeriodPerformance } from '../model/security-period-performance';
 import type { SecurityPositionSeries } from '../model/security-position-series';
 import { MissingQuotesWithSecurities } from '../../tenant/model/missing.quotes.with.securities';
+import type { OpenPositionAfterActiveTo } from '../../tenant/model/open-position-after-active-to';
 import { BaseSettings } from '../../lib/base.settings';
 import { PerformanceReportOptions, PerformanceReportRequest } from '../model/performance-report';
 import {
@@ -93,6 +94,21 @@ export class HoldingService extends AuthServiceWithLogout<Tenant> {
     return this.httpClient
       .get<MissingQuotesWithSecurities>(
         `${BaseSettings.API_ENDPOINT}${AppSettings.HOLDING_KEY}/missingquotes/${year}`,
+        this.getHeaders()
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Loads the open holdings of the client in securities whose active range has already ended. Each of them makes every
+   * later day unusable for the period performance without the calendar marking it. Not bound to a year.
+   *
+   * @returns the open holdings, empty when nothing is open after the end
+   */
+  getOpenPositionsAfterActiveTo(): Observable<OpenPositionAfterActiveTo[]> {
+    return this.httpClient
+      .get<OpenPositionAfterActiveTo[]>(
+        `${BaseSettings.API_ENDPOINT}${AppSettings.HOLDING_KEY}/openafteractiveto`,
         this.getHeaders()
       )
       .pipe(catchError(this.handleError.bind(this)));

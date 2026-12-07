@@ -48,6 +48,8 @@ export class TenantPerformanceEodMissingTableComponent extends TableConfigBase i
   }>({});
   readonly securities = input.required<Security[]>();
   readonly selectedDayIdSecurities = input.required<number[]>();
+  /** Each new value clears the selection, because the parent keeps only one selected security across its tables. */
+  readonly selectionReset = input(0);
   readonly changedSecurity = output<Security | null>();
 
   selectedSecurity: Security | null = null;
@@ -78,6 +80,14 @@ export class TenantPerformanceEodMissingTableComponent extends TableConfigBase i
       this.countIdSecurityMissingsMap();
       untracked(() => {
         if (this.selectedDayIdSecurities().length > 0) this.selectedSecurity = null;
+      });
+    });
+
+    effect(() => {
+      this.selectionReset();
+      untracked(() => {
+        this.selectedSecurity = null;
+        this.notifyViewChanged();
       });
     });
   }

@@ -90,6 +90,8 @@ export class AppSettings {
   public static readonly TAX_DATA_KEY = 'taxdata';
   /** Route of the simulation run log tab in the administrator view and the path of its REST resource. */
   public static readonly ALGO_SIMULATION_RUN_LOG_KEY = 'algosimulationrunlog';
+  /** Route of the tab of securities traded outside their active range in the administrator view and of its REST path. */
+  public static readonly SECURITY_OUTSIDE_ACTIVE_RANGE_KEY = 'securityoutsideactiverange';
   public static readonly TAX_YEAR_CORRECTION_KEY = 'taxyearcorrection';
   public static readonly USER_CHART_SHAPE_KEY = 'userchartshape';
 

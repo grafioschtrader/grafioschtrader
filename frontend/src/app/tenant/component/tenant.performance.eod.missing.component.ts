@@ -26,7 +26,10 @@ import { HoldingService } from '../../performanceperiod/service/holding.service'
 import { BusinessHelper } from '../../shared/helper/business.helper';
 import { CalendarNavigation } from '../../tradingcalendar/component/calendar.navigation';
 import { MissingQuotesWithSecurities } from '../model/missing.quotes.with.securities';
+import type { MissingPriceReasonName } from '../../shared/types/missing.price.reason';
 import { TenantPerformanceEodMissingTableComponent } from './tenant-performance-eod-missing-table.component';
+import type { OpenPositionAfterActiveTo } from '../model/open-position-after-active-to';
+import { TenantOpenPositionAfterActiveToTableComponent } from './tenant-open-position-after-active-to-table.component';
 
 /**
  * Displays an annual calendar with a table of missing EOD courses.
@@ -74,7 +77,14 @@ import { TenantPerformanceEodMissingTableComponent } from './tenant-performance-
         [securities]="securities()"
         [selectedDayIdSecurities]="selectedDayIdSecurities()"
         [countIdSecurityMissingsMap]="missingQuotesWithSecurities()?.countIdSecurityMissingsMap ?? {}"
-        (changedSecurity)="handleChangedSecurity($event)" />
+        [selectionReset]="missingTableSelectionReset()"
+        (changedSecurity)="handleChangedMissingSecurity($event)" />
+      @if (openPositionsAfterActiveTo().length) {
+        <tenant-open-position-after-active-to-table
+          [openPositions]="openPositionsAfterActiveTo()"
+          [selectionReset]="openTableSelectionReset()"
+          (changedOpenPosition)="handleChangedOpenPosition($event)" />
+      }
 
       @if (contextMenuItems().length) {
         <p-contextMenu #contextMenu [model]="contextMenuItems()" [target]="cmDiv" appendTo="body" />
@@ -89,7 +99,8 @@ import { TenantPerformanceEodMissingTableComponent } from './tenant-performance-
     ButtonModule,
     ContextMenuModule,
     FullyearcalendarLibComponent,
-    TenantPerformanceEodMissingTableComponent
+    TenantPerformanceEodMissingTableComponent,
+    TenantOpenPositionAfterActiveToTableComponent
   ]
 })
 export class TenantPerformanceEodMissingComponent extends CalendarNavigation implements IGlobalMenuAttach, OnInit {
@@ -113,6 +124,14 @@ export class TenantPerformanceEodMissingComponent extends CalendarNavigation imp
   readonly selectedDayIdSecurities = signal<number[]>([]);
   foundDayMarkedRange = false;
   selectedSecurity: Security | null = null;
+  /**
+   * Holdings still open after the end of their security, listed in a table of their own so the redemption or sale to
+   * book is named; the calendar marks their days orange. Read once, because they do not depend on the selected year.
+   */
+  readonly openPositionsAfterActiveTo = signal<OpenPositionAfterActiveTo[]>([]);
+  /** Counters that clear the selection of one table when a row of the other one is selected. */
+  readonly missingTableSelectionReset = signal(0);
+  readonly openTableSelectionReset = signal(0);
 
   private readDataSub?: Subscription;
 
@@ -127,6 +146,10 @@ export class TenantPerformanceEodMissingComponent extends CalendarNavigation imp
       }
     });
     this.readData(false);
+    this.holdingService
+      .getOpenPositionsAfterActiveTo()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((openPositions) => this.openPositionsAfterActiveTo.set(openPositions));
   }
 
   readData(yearChange: boolean): void {
@@ -151,18 +174,44 @@ export class TenantPerformanceEodMissingComponent extends CalendarNavigation imp
       });
   }
 
+  /**
+   * Marks the days on which a held instrument has no price. Red: at least one of these prices can still be loaded.
+   * Orange: none can, because the instrument is held outside its active range, has no period price or its exchange
+   * calendar is not updated; the tooltip names each such instrument with its reason. Both kinds can be selected, so
+   * the table marks the instruments of the day.
+   */
   markGroundDays(days: Date[]): void {
+    const report = this.missingQuotesWithSecurities();
     const dates = days.map((day, i): RangeSelectDays => {
       const date = this.getZeroTimeDate(day);
+      const key = moment(date).format(BaseSettings.FORMAT_DATE_SHORT_NATIVE);
+      const reasons = report?.dateSecurityReasonMap?.[key] ?? {};
+      const ids = report?.dateSecurityMissingMap[key] ?? [];
       return {
         id: i,
         start: date,
         end: date,
-        color: 'red',
+        color: ids.every((id) => reasons[id] != null) ? 'orange' : 'red',
+        tooltip: this.getReasonTooltip(reasons),
         select: (range: RangeSelectDays, ranges: RangeSelectDays[]) => this.onDayPlusSelect(range, ranges)
       };
     });
     this.yearCalendarData.update((data) => ({ ...data, dates }));
+  }
+
+  /**
+   * Names every instrument of a day whose price cannot be loaded, with the translated reason.
+   *
+   * @param reasons - the reasons of one day, keyed by instrument id
+   * @returns the tooltip text, or undefined when every price of the day can still be loaded
+   */
+  private getReasonTooltip(reasons: { [idSecuritycurrency: number]: MissingPriceReasonName }): string | undefined {
+    const securities = this.securities();
+    const texts = Object.entries(reasons).map(([id, reason]) => {
+      const name = securities.find((security) => security.idSecuritycurrency === Number(id))?.name ?? id;
+      return `${name}: ${this.translateService.instant(reason)}`;
+    });
+    return texts.length ? texts.join('; ') : undefined;
   }
 
   override getEditMenu(): MenuItem[] | null {
@@ -196,6 +245,22 @@ export class TenantPerformanceEodMissingComponent extends CalendarNavigation imp
     }
   }
 
+  /** A row of the missing-quote table was selected or unselected; only one table keeps a selection. */
+  handleChangedMissingSecurity(security: Security | null): void {
+    if (security) {
+      this.openTableSelectionReset.update((counter) => counter + 1);
+    }
+    this.handleChangedSecurity(security);
+  }
+
+  /** A row of the table of open positions after the end was selected or unselected. */
+  handleChangedOpenPosition(openPosition: OpenPositionAfterActiveTo | null): void {
+    if (openPosition) {
+      this.missingTableSelectionReset.update((counter) => counter + 1);
+    }
+    this.handleChangedSecurity(openPosition?.security ?? null);
+  }
+
   handleChangedSecurity(security: Security | null): void {
     this.selectedSecurity = security;
     this.resetMenu();
@@ -222,7 +287,7 @@ export class TenantPerformanceEodMissingComponent extends CalendarNavigation imp
   }
 
   getHelpContextId(): string {
-    return HelpIds.HELP_PORTFOLIOS_PERIODPERFORMANCE;
+    return HelpIds.HELP_PORTFOLIOS_MISSING_EOD;
   }
 
   protected override getMenuShowOptions(): MenuItem[] {

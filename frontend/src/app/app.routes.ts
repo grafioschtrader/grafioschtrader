@@ -778,6 +778,14 @@ export const APP_ROUTES: Routes = [
                 (m) => m.AlgoSimulationRunLogTableComponent
               ),
             canActivate: [adminGuard]
+          },
+          {
+            path: AppSettings.SECURITY_OUTSIDE_ACTIVE_RANGE_KEY,
+            loadComponent: () =>
+              import('./securitycurrency/component/security-outside-active-range.component').then(
+                (m) => m.SecurityOutsideActiveRangeComponent
+              ),
+            canActivate: [adminGuard]
           }
         ]
       }

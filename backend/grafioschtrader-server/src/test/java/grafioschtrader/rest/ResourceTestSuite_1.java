@@ -14,12 +14,15 @@ import org.junit.platform.suite.api.Suite;
  * <p>
  * {@link SimulationContextResourceTest} follows {@link TenantResourceTest}: it needs nothing but the registered users
  * and builds the tenants it examines itself, so it is placed as early as its prerequisites allow.
+ *
+ * <p>
+ * {@link SecurityOutsideActiveRangeResourceTest} needs only the promoted administrator and the users with a tenant.
  */
 @Suite
 @SelectClasses({ UserResourceTest.class, EntityLimitResourceTest.class, ImportTransactionPlatformResourceTest.class,
     TenantResourceTest.class, SimulationContextResourceTest.class, TradingPlatformPlanResourceTest.class,
     StockexchangeResourceTest.class, TradingCalendarRuleSetResourceTest.class, AssetclassResourceTest.class,
-    SecurityResourceTest.class, GTNetExchangeAuthorizationTest.class })
+    SecurityResourceTest.class, GTNetExchangeAuthorizationTest.class, SecurityOutsideActiveRangeResourceTest.class })
 public class ResourceTestSuite_1 {
 
 }

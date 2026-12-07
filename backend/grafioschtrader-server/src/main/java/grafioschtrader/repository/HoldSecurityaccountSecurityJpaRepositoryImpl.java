@@ -21,9 +21,12 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 
+import grafiosch.common.ClientClock;
 import grafiosch.entities.User;
 import grafioschtrader.common.DataBusinessHelper;
+import grafioschtrader.dto.IOpenPositionAfterActiveTo;
 import grafioschtrader.dto.MissingQuotesWithSecurities;
+import grafioschtrader.dto.OpenPositionAfterActiveTo;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.HoldSecurityaccountSecurity;
 import grafioschtrader.entities.Portfolio;
@@ -40,6 +43,7 @@ import grafioschtrader.repository.HoldSecurityaccountSecurityJpaRepository.ITran
 import grafioschtrader.repository.HoldSecurityaccountSecurityJpaRepository.TransactionSecuritySplit;
 import grafioschtrader.repository.helper.HoldingsHelper;
 import grafioschtrader.repository.helper.TenantHoldRebuildRunner;
+import grafioschtrader.types.MissingPriceReason;
 import grafioschtrader.types.TransactionType;
 
 /**
@@ -829,7 +833,8 @@ public class HoldSecurityaccountSecurityJpaRepositoryImpl implements HoldSecurit
     final CompletableFuture<LocalDate> firstEverTradingDayCF = CompletableFuture
         .supplyAsync(() -> holdSecurityaccountSecurityRepository.findByIdTenantMinFromHoldDate(idTenant));
     LocalDate lastDayOfYear = LocalDate.of(year, 12, 31);
-    LocalDate yesterday = LocalDate.now().minusDays(1);
+    // The client's yesterday, so the calendar ends on the same day as the blocked days of the performance report
+    LocalDate yesterday = ClientClock.today().minusDays(1);
     final CompletableFuture<List<DateSecurityQuoteMissing>> dateSecurityQuoteMissingListCF = CompletableFuture
         .supplyAsync(() -> holdSecurityaccountSecurityRepository.getMissingQuotesForSecurityByTenantAndPeriod(idTenant,
             LocalDate.of(year, 1, 1), yesterday.isBefore(lastDayOfYear) ? yesterday : lastDayOfYear));
@@ -845,6 +850,11 @@ public class HoldSecurityaccountSecurityJpaRepositoryImpl implements HoldSecurit
         missingQuotesWithSecurities.addDateSecurity(dateSecurityQuoteMissing.getTradingDate(),
             dateSecurityQuoteMissing.getIdSecuritycurrency());
         missingQuotesWithSecurities.addMissingIdSecurity(dateSecurityQuoteMissing.getIdSecuritycurrency());
+        if (dateSecurityQuoteMissing.getReason() != null) {
+          missingQuotesWithSecurities.addReason(dateSecurityQuoteMissing.getTradingDate(),
+              dateSecurityQuoteMissing.getIdSecuritycurrency(),
+              MissingPriceReason.getMissingPriceReasonByValue(dateSecurityQuoteMissing.getReason()));
+        }
       });
       // The query reports securities and currency pairs in one result, because a day is equally unusable when the
       // exchange rate into the reporting currency is missing. Both kinds are resolved from the same set of ids, which
@@ -858,6 +868,24 @@ public class HoldSecurityaccountSecurityJpaRepositoryImpl implements HoldSecurit
     }
 
     return missingQuotesWithSecurities;
+  }
+
+  @Override
+  public List<OpenPositionAfterActiveTo> getOpenPositionsAfterActiveTo(LocalDate today) {
+    final Integer idTenant = ((User) SecurityContextHolder.getContext().getAuthentication().getDetails()).getIdTenant();
+    List<IOpenPositionAfterActiveTo> rows = holdSecurityaccountSecurityRepository
+        .getOpenPositionsAfterActiveToByTenant(idTenant, today);
+    if (rows.isEmpty()) {
+      return Collections.emptyList();
+    }
+    Map<Integer, Security> securityMap = securityJpaRepository
+        .findByIdSecuritycurrencyInOrderByName(
+            rows.stream().map(IOpenPositionAfterActiveTo::getIdSecuritycurrency).collect(Collectors.toSet()))
+        .stream().collect(Collectors.toMap(Security::getIdSecuritycurrency, Function.identity()));
+    return rows.stream()
+        .map(row -> new OpenPositionAfterActiveTo(securityMap.get(row.getIdSecuritycurrency()), row.getIdPortfolio(),
+            row.getPortfolioName(), row.getIdSecuritycashAccount(), row.getSecurityaccountName(), row.getHoldings()))
+        .toList();
   }
 
   /**

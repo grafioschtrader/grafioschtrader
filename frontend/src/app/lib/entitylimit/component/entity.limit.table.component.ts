@@ -49,6 +49,7 @@ import { TranslateHelper } from '../../helper/translate.helper';
       }"
       [showContextMenu]="!!contextMenuItems()"
       [contextMenuItems]="contextMenuItems()"
+      [contextMenuAppendTo]="'body'"
       [valueGetterFn]="valueGetter"
       (componentClick)="onComponentClick($event)">
       <h4 caption>{{ entityNameUpper | translate }}</h4>

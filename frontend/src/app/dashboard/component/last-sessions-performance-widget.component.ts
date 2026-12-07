@@ -77,6 +77,9 @@ import { LastSessionsPerformanceTableComponent } from './last-sessions-performan
         }
         <small class="d-block">{{ 'DASHBOARD_LAST_SESSIONS_NOTE' | translate }}</small>
       }
+      @if (unvaluedSinceText(); as unvaluedSinceText) {
+        <small class="d-block fw-bold">{{ unvaluedSinceText }}</small>
+      }
     }
   `
 })
@@ -113,6 +116,18 @@ export class LastSessionsPerformanceWidgetComponent
     )
   );
   private readonly dateField = ShowRecordConfigBase.createColumnConfig(DataType.DateString, 'date', null);
+  /**
+   * Notice that the recent trading days cannot be valued, with the first of them formatted like the other dates of the
+   * card; empty when the backend reports no such gap.
+   */
+  readonly unvaluedSinceText = computed(() => {
+    const unvaluedSince = this.performance()?.unvaluedSince;
+    return unvaluedSince
+      ? this.translateService.instant('DASHBOARD_LAST_SESSIONS_UNVALUED_SINCE', {
+          date: this.getValueByPath({ date: unvaluedSince }, this.dateField)
+        })
+      : null;
+  });
   config: FieldConfig[];
   configObject: { [name: string]: FieldConfig };
   formConfig: FormConfig = { labelColumns: 3, nonModal: true };

@@ -5,6 +5,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import grafiosch.common.ClientClock;
 import grafiosch.entities.User;
 import grafioschtrader.dto.MissingQuotesWithSecurities;
+import grafioschtrader.dto.OpenPositionAfterActiveTo;
 import grafioschtrader.dto.PerformanceReportRequest;
 import grafioschtrader.report.pdf.PerformanceReportPdfService;
 import grafioschtrader.report.pdf.ReportContext;
@@ -160,6 +162,17 @@ public class HoldingResource {
   public ResponseEntity<MissingQuotesWithSecurities> getMissingQuotesWithSecurities(@PathVariable() final Integer year)
       throws InterruptedException, ExecutionException {
     return new ResponseEntity<>(holdSecurityaccountSecurityRepository.getMissingQuotesWithSecurities(year),
+        HttpStatus.OK);
+  }
+
+  @Operation(summary = "Returns the open holdings in securities whose active range has already ended", description = """
+      Positions of the tenant that are still open although the security ended before the client's today. The period
+      performance report cannot value any day after that end while the position is open, and the calendar of missing
+      quotes marks none of these days. Not bound to a year; empty when nothing is open after the end.""", tags = {
+      RequestGTMappings.HOLDING })
+  @GetMapping(value = "/openafteractiveto", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<List<OpenPositionAfterActiveTo>> getOpenPositionsAfterActiveTo() {
+    return new ResponseEntity<>(holdSecurityaccountSecurityRepository.getOpenPositionsAfterActiveTo(ClientClock.today()),
         HttpStatus.OK);
   }
 

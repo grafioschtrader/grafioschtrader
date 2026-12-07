@@ -126,6 +126,9 @@ public interface RequestGTMappings {
 
   public static final String SECURITY_MAP = RequestMappings.API + Security.TABNAME;
 
+  public static final String SECURITY_OUTSIDE_ACTIVE_RANGE = "securityoutsideactiverange";
+  public static final String SECURITY_OUTSIDE_ACTIVE_RANGE_MAP = RequestMappings.API + SECURITY_OUTSIDE_ACTIVE_RANGE;
+
   public static final String SECURITYSPLIT_MAP = RequestMappings.API + Securitysplit.TABNAME;
 
   public static final String TRADINGDAYSMINUS = "tradingdaysminus";

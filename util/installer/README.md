@@ -54,6 +54,7 @@ sudo bash util/installer/gt-install.sh --answers /root/gt-answers --yes
 sudo bash util/installer/gt-install.sh --check
 sudo bash util/installer/gt-install.sh --check --plain
 sudo bash util/installer/gt-install.sh --dry-run --plain
+sudo bash util/installer/gt-install.sh --list-keys --answers /root/gt-answers
 sudo bash util/installer/gt-install.sh --prepare --plain
 sudo bash util/installer/gt-install.sh --prepare --answers /root/gt-answers
 sudo bash util/installer/gt-install.sh --install-core --plain
@@ -68,7 +69,7 @@ sudo bash util/installer/gt-install.sh --uninstall --remove-database --remove-pa
 
 The script is self-contained and can be copied to a Debian/Ubuntu host. Save it as a file before running it;
 execution through `curl | bash` is refused. `--help` works without root. Modes cannot be combined; `--answers` is
-accepted without a mode, with `--prepare`, `--install-core`, `--check-mail` and `--uninstall`. The three `--install-*` modes make
+accepted without a mode, with `--list-keys`, `--prepare`, `--install-core`, `--check-mail` and `--uninstall`. The three `--install-*` modes make
 installation changes;
 `--check-mail` records verification, can send the previously selected test message and, with `--answers FILE`,
 changes the SMTP selection until mail is verified. Each accepts `--yes`
@@ -203,7 +204,8 @@ buttons, as the header line says. Dialog texts, help texts and buttons are Germa
 New passwords (`DB_ROOT_PASSWORD` for a new server, `DB_PASSWORD` for a new account, `JASYPT_PASSWORD`) can be
 generated instead of typed: in the dialogs by choosing *Generate a password*, in the plain prompts by typing
 `!generate`. Empty input never generates, and credentials of existing accounts, the SMTP password and the DuckDNS
-token cannot be generated. A generated password has 24 characters of the `gen_secret` alphabet of
+token cannot be generated. An answers file cannot request one: it refuses `!generate` as the value of any secret,
+because a generated password is shown once on a terminal that an unattended run does not have. A generated password has 24 characters of the `gen_secret` alphabet of
 `docker/install.sh` (`openssl rand -base64` without `/`, `+`, `=`). Typed secrets may hold any printable
 character. Spring resolves `${…}` placeholders even in decrypted values, so the installer escapes `${` in every secret
 it encrypts; the Jasypt password itself is read through `${JASYPT_ENCRYPTOR_PASSWORD:}`, where an escape would change
@@ -831,7 +833,8 @@ external command arguments.
 actions, in dialogs or plain prompts as described under [Front ends](#front-ends); German locales select German
 texts. In the plain prompts Enter accepts a default, `!quit` or end-of-input cancels with exit code `130`; a rejected
 value is followed by the expected form. Questions read from `/dev/tty`, so redirecting the report to a file does not
-consume answers from stdin. A fresh host needs an attached terminal.
+consume answers from stdin. A fresh host needs an attached terminal; `--list-keys` (see
+[Answers file](#answers-file)) lists the applicable keys without one.
 
 The shared question model covers domain and DNS families, TLS provider, web server, backend ports, administrator,
 mail, database reuse, Java heap, document root, time zone, swap, shared Node replacement and firewall changes.
@@ -877,7 +880,7 @@ An inactive database is never started by an authentication probe. Failed authent
 
 New passwords require matching confirmation or an explicit request to generate them (see [Front ends](#front-ends));
 empty input retries and never generates a replacement. Existing credentials are entered once. In the plain prompts a
-new password that is literally `!generate` cannot be typed; use the dialogs or the answers file for it. Plain input
+new password that is literally `!generate` cannot be typed and the answers file refuses it; use the dialogs for it. Plain input
 is hidden and preserves spaces, quotes, backslashes, dollar signs and equals
 signs literally. NUL and control characters are rejected. Ctrl-C or end-of-input cancels; while a password is
 entered the terminal runs with `-echo -isig`, so Ctrl-C arrives as an input byte and cancels without depending on
@@ -901,14 +904,33 @@ registration; no Linux login password or data-provider API key is collected.
 For unattended preparation or core installation, supply a root-owned regular file with mode **600**, never a symlink. The file contains
 one `KEY=value` per line using keys in `gt_question_model`. Blank lines and lines starting with `#` are ignored.
 Everything after the first `=` is literal, including leading/trailing spaces and quotes; do not shell-quote values.
-Unknown/duplicate keys, malformed lines, control characters and NUL are rejected without echoing values.
 Defaults apply to omitted configuration fields; required fields without defaults and every applicable secret must
 be supplied. A new password has one field, without a second confirmation field. Inactive fields are rejected;
 `JWT_SECRET` is internal and is not an accepted input key. The parser never sources or evaluates the file.
 
+A refused file stops the run with exit code `2` and one line `Answers file refused: <reason>` (German:
+`Antwortdatei abgelehnt:`): not a regular file or a symlink, owner and mode other than root and `600` (the found
+values are named), a NUL byte, a line that is not `KEY=value`, an unknown or repeated key, a control character in a
+value (typically a Windows line ending), a key that does not apply on this host with these answers, a secret that is
+missing, invalid or `!generate`, a `WEBSERVER` other than the nginx or Apache already serving the host, and on a
+resumed run a key that differs from the saved installation. The message names the line number and the key, never a
+value; a key is printed only when it consists of capital letters and underscores, so a mistyped line cannot leak a
+password. `Credentials could not be read or verified` remains the message of credentials that fail to verify, such
+as a rejected database login.
+
+`--list-keys [--answers FILE]` lists the keys of this host without a terminal and without changing anything. It
+works only on a fresh host and exits `2` on any other. Keys depend on earlier answers (`TLS_SOURCE` applies only with
+a `DOMAIN`), so the optional file supplies the answers known so far; the questions are evaluated in order with its
+values, otherwise with the defaults. Each applicable key gets one line with its type and state, `set` (from the
+file), `default` (not in the file, the shown proposal applies), `missing` (not in the file and no valid proposal) or
+`invalid`, followed by the value that would be used. Keys of the file that do not apply follow as `not-applicable`.
+Secret values are never printed. The exit code is `0` when no key is `missing`, `invalid` or `not-applicable`,
+otherwise `2`. Where an existing MariaDB needs `DB_ROOT_PASSWORD`, the database keys can still change once
+`--prepare` has logged in as root.
+
 For a fresh LAN host, mandatory fields without defaults include `ADMIN_EMAIL`, `DB_ROOT_PASSWORD`, `DB_PASSWORD`,
 `JASYPT_PASSWORD`, and SMTP host/sender/password unless `SMTP_CONFIGURE=no`. Supply `TIMEZONE` if inventory cannot
-detect it. Domain/TLS choices introduce further required fields shown by `--dry-run`.
+detect it. Domain/TLS choices introduce further required fields shown by `--list-keys`.
 The caller's file is never modified, copied into installer state or removed. Protect and remove it yourself when
 no longer needed. `--check` and `--dry-run` reject `--answers` before reading any file.
 

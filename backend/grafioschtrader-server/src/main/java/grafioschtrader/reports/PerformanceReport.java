@@ -108,6 +108,19 @@ public class PerformanceReport {
   /** The sessions exist, but the client held nothing over them; an account that has not started yet. */
   private static final String REASON_NO_HOLDINGS = "DASHBOARD_LAST_SESSIONS_NO_HOLDINGS";
 
+  /**
+   * Trading days the card searches for usable sessions beyond the number it asks for, counted back from the latest
+   * possible trading day. With a position still open after the end of its security every later day is blocked; an
+   * unbounded search would walk back months and present those sessions as the last ones.
+   */
+  static final int LAST_SESSIONS_SEARCH_TRADING_DAYS = 20;
+
+  /**
+   * Blocked trading days in a row up to the latest possible trading day from which the card names the gap. A single
+   * blocked yesterday is the usual state before the morning price load and must not raise it.
+   */
+  static final int LAST_SESSIONS_UNVALUED_NOTICE_DAYS = 3;
+
   @Autowired
   private HoldSecurityaccountSecurityJpaRepository holdSecurityaccountSecurityRepository;
 
@@ -189,11 +202,10 @@ public class PerformanceReport {
           .supplyAsync(() -> holdSecurityaccountSecurityRepository.findByIdTenantMinFromHoldDate(idTenant));
       final CompletableFuture<LocalDate> zeroBaseDayCF = CompletableFuture
           .supplyAsync(() -> holdSecurityaccountSecurityRepository.getZeroBaseDateByTenant(idTenant));
-      final CompletableFuture<Set<LocalDate>> missingQuoteDaysCF = CompletableFuture
-          .supplyAsync(() -> holdSecurityaccountSecurityRepository.getMissingsQuoteDaysByTenant(idTenant));
       final CompletableFuture<Set<LocalDate>> combinedHolidayOfHoldingsCF = CompletableFuture
           .supplyAsync(() -> holdSecurityaccountSecurityRepository.getCombinedHolidayOfHoldingsByTenant(idTenant));
-      return getFirstAndMissingTradingDays(portfolioOrTenantKey, firstEverHoldDayCF, zeroBaseDayCF, missingQuoteDaysCF,
+      return getFirstAndMissingTradingDays(portfolioOrTenantKey, idTenant, null, firstEverHoldDayCF, zeroBaseDayCF,
+          () -> holdSecurityaccountSecurityRepository.getMissingsQuoteDaysByTenant(idTenant),
           combinedHolidayOfHoldingsCF);
     } else {
       return firstAndMissingTradingDays;
@@ -245,12 +257,11 @@ public class PerformanceReport {
             .supplyAsync(() -> holdSecurityaccountSecurityRepository.findByIdPortfolioMinFromHoldDate(idPortfolio));
         final CompletableFuture<LocalDate> zeroBaseDayCF = CompletableFuture
             .supplyAsync(() -> holdSecurityaccountSecurityRepository.getZeroBaseDateByPortfolio(idPortfolio));
-        final CompletableFuture<Set<LocalDate>> missingQuoteDaysCF = CompletableFuture
-            .supplyAsync(() -> holdSecurityaccountSecurityRepository.getMissingsQuoteDaysByPortfolio(idPortfolio));
         final CompletableFuture<Set<LocalDate>> combinedHolidayOfHoldingsCF = CompletableFuture.supplyAsync(
             () -> holdSecurityaccountSecurityRepository.getCombinedHolidayOfHoldingsByPortfolio(idPortfolio));
-        return getFirstAndMissingTradingDays(portfolioOrTenantKey, firstEverHoldDayCF, zeroBaseDayCF,
-            missingQuoteDaysCF, combinedHolidayOfHoldingsCF);
+        return getFirstAndMissingTradingDays(portfolioOrTenantKey, idTenant, idPortfolio, firstEverHoldDayCF,
+            zeroBaseDayCF, () -> holdSecurityaccountSecurityRepository.getMissingsQuoteDaysByPortfolio(idPortfolio),
+            combinedHolidayOfHoldingsCF);
       } else {
         return firstAndMissingTradingDays;
       }
@@ -263,22 +274,31 @@ public class PerformanceReport {
    * Orchestrates concurrent loading and combination of trading day metadata from multiple sources.
    *
    * <p>
-   * Combines data from holdings history, global holidays, security-specific holidays, missing quote data, and trading
-   * calendar information. Results are automatically cached for future use.
+   * Combines data from holdings history, global holidays, security-specific holidays, the days the report cannot value
+   * and trading calendar information. Results are automatically cached for future use.
+   * </p>
+   *
+   * <p>
+   * The days the report cannot value are the gaps of the stored daily totals in {@code hold_daily_total}, which are
+   * copies of the report's own period holdings, see {@link PeriodHoldingsLoader#loadUnvaluedTradingDays}. They need
+   * the holidays, which are therefore awaited first. A scope the task has never computed falls back to the query of
+   * missing quote days.
    * </p>
    *
    * @param portfolioOrTenantKey        cache key for portfolio or tenant-level data
+   * @param idTenant                    the tenant, also the owner of the portfolio
+   * @param idPortfolio                 the portfolio, or null for the tenant
    * @param firstEverHoldDayCF          CompletableFuture providing the day the first security position was opened
    * @param zeroBaseDayCF               CompletableFuture providing the last trading day before that first holding
-   * @param missingQuoteDaysCF          CompletableFuture providing days with missing quotes
+   * @param missingQuoteDaysFallback    supplies the days with missing quotes for a scope without stored daily totals
    * @param combinedHolidayOfHoldingsCF CompletableFuture providing holidays affecting holdings
    * @return comprehensive trading day metadata
    * @throws InterruptedException if concurrent operations are interrupted
    * @throws ExecutionException   if data retrieval operations fail
    */
   private FirstAndMissingTradingDays getFirstAndMissingTradingDays(PortfolioOrTenantKey portfolioOrTenantKey,
-      final CompletableFuture<LocalDate> firstEverHoldDayCF, final CompletableFuture<LocalDate> zeroBaseDayCF,
-      final CompletableFuture<Set<LocalDate>> missingQuoteDaysCF,
+      Integer idTenant, Integer idPortfolio, final CompletableFuture<LocalDate> firstEverHoldDayCF,
+      final CompletableFuture<LocalDate> zeroBaseDayCF, Supplier<Set<LocalDate>> missingQuoteDaysFallback,
       final CompletableFuture<Set<LocalDate>> combinedHolidayOfHoldingsCF)
       throws InterruptedException, ExecutionException {
     int actYear = portfolioOrTenantKey.today.getYear();
@@ -288,9 +308,20 @@ public class PerformanceReport {
         .supplyAsync(() -> tradingDaysPlusJpaRepository.getGlobalHolidays());
     final CompletableFuture<List<TradingDaysPlus>> tradingDaysOfLastYearCF = CompletableFuture.supplyAsync(
         () -> tradingDaysPlusJpaRepository.findByTradingDateBetweenOrderByTradingDateDesc(fromDate, toDate));
-    FirstAndMissingTradingDays firstAndMissingTradingDays = combineFirstAndMissingTradingDays(firstEverHoldDayCF.get(),
-        zeroBaseDayCF.get(), globalHolidaysCF.get(), missingQuoteDaysCF.get(), combinedHolidayOfHoldingsCF.get(),
-        tradingDaysOfLastYearCF.get(), actYear - 1, portfolioOrTenantKey.today);
+    LocalDate firstEverHoldDay = firstEverHoldDayCF.get();
+    LocalDate zeroBaseDay = zeroBaseDayCF.get();
+    Set<LocalDate> globalHolidays = globalHolidaysCF.get();
+    Set<LocalDate> combinedHolidayOfHoldings = combinedHolidayOfHoldingsCF.get();
+    Set<LocalDate> holidays = new HashSet<>(combinedHolidayOfHoldings);
+    holidays.addAll(globalHolidays);
+    Set<LocalDate> missingQuoteDays = periodHoldingsLoader.loadUnvaluedTradingDays(idTenant, idPortfolio,
+        zeroBaseDay != null ? zeroBaseDay : firstEverHoldDay, portfolioOrTenantKey.today, holidays);
+    if (missingQuoteDays == null) {
+      missingQuoteDays = missingQuoteDaysFallback.get();
+    }
+    FirstAndMissingTradingDays firstAndMissingTradingDays = combineFirstAndMissingTradingDays(firstEverHoldDay,
+        zeroBaseDay, globalHolidays, missingQuoteDays, combinedHolidayOfHoldings, tradingDaysOfLastYearCF.get(),
+        actYear - 1, portfolioOrTenantKey.today);
     firstAndMissingTradingDaysMap.put(portfolioOrTenantKey, firstAndMissingTradingDays);
     return firstAndMissingTradingDays;
   }
@@ -313,7 +344,7 @@ public class PerformanceReport {
    * @param firstEverHoldDay             the day the first security position was opened
    * @param zeroBaseDay                  the last trading day before the first holding, may be null
    * @param globalHolidays               universal holidays affecting all markets
-   * @param missingQuoteDays             days where historical price quotes are unavailable
+   * @param missingQuoteDays             days the report cannot value, because a price or a rate is missing
    * @param combinedHolidayOfHoldings    holidays specific to currently held securities
    * @param tradingDaysOfLastYearReverse trading days from previous year in descending order
    * @param lastYear                     reference year for calculations
@@ -744,7 +775,9 @@ public class PerformanceReport {
    * Unlike the period performance report this picks its own dates. A card carries no date fields the reader could
    * correct, so refusing a range because one of its ends happens to be a day without complete prices would only produce
    * an error nobody asked for. The sessions are therefore taken from the same set of blocked days the date picker of
-   * the report offers, walking back from the newest usable one, and the card reports how far it actually got.
+   * the report offers, walking back from the newest usable one, and the card reports how far it actually got. The walk
+   * stays within {@link #LAST_SESSIONS_SEARCH_TRADING_DAYS} trading days beyond the requested count; when the recent
+   * days cannot be valued, the card names the first of them rather than presenting old sessions as the last ones.
    * </p>
    *
    * <p>
@@ -773,15 +806,19 @@ public class PerformanceReport {
         : portfolioJpaRepository.findByIdTenantAndIdPortfolio(idTenant, idPortfolio);
     String currency = portfolio == null ? tenant.getCurrency() : portfolio.getCurrency();
 
-    List<LocalDate> usableSessions = lastUsableSessions(firstAndMissingTradingDays, sessions + 1);
+    LocalDate searchFrom = lastSessionsSearchFrom(firstAndMissingTradingDays,
+        sessions + 1 + LAST_SESSIONS_SEARCH_TRADING_DAYS);
+    List<LocalDate> usableSessions = lastUsableSessions(firstAndMissingTradingDays, sessions + 1, searchFrom);
+    LocalDate unvaluedSince = unvaluedSince(firstAndMissingTradingDays,
+        usableSessions.isEmpty() ? null : usableSessions.getLast(), searchFrom);
     if (usableSessions.size() < 2) {
-      return emptyLastSessions(currency, idPortfolio, REASON_NO_USABLE_SESSION);
+      return emptyLastSessions(currency, idPortfolio, REASON_NO_USABLE_SESSION, unvaluedSince);
     }
     LocalDate dateFrom = usableSessions.getFirst();
     LocalDate dateTo = usableSessions.getLast();
     List<IPeriodHolding> periodHoldings = periodHoldingsLoader.load(idTenant, idPortfolio, dateFrom, dateTo);
     if (periodHoldings.size() < 2) {
-      return emptyLastSessions(currency, idPortfolio, REASON_NO_HOLDINGS);
+      return emptyLastSessions(currency, idPortfolio, REASON_NO_HOLDINGS, unvaluedSince);
     }
     Set<LocalDate> filledQuoteDays = idPortfolio == null
         ? holdSecurityaccountSecurityRepository.getFilledQuoteDaysByTenant(idTenant, dateFrom, dateTo)
@@ -816,7 +853,7 @@ public class PerformanceReport {
         PerformancePeriodMetrics.percent(series.linked(baseIndex, lastIndex)),
         benchmark == null ? null : benchmark.descriptor().name(),
         PerformancePeriodMetrics.percent(levelReturn(benchmark, baseIndex, lastIndex)),
-        benchmark == null ? List.of() : benchmark.allNotices());
+        benchmark == null ? List.of() : benchmark.allNotices(), unvaluedSince);
   }
 
   /**
@@ -882,9 +919,10 @@ public class PerformanceReport {
     return DataBusinessHelper.roundStandard(sessions.stream().mapToDouble(value).sum());
   }
 
-  private static LastSessions emptyLastSessions(String currency, Integer idPortfolio, String reasonKey) {
+  private static LastSessions emptyLastSessions(String currency, Integer idPortfolio, String reasonKey,
+      LocalDate unvaluedSince) {
     return new LastSessions(currency, idPortfolio, null, 0d, 0d, 0d, 0d, 0d, reasonKey, List.of(), null, null, null,
-        List.of());
+        List.of(), unvaluedSince);
   }
 
   /**
@@ -893,24 +931,83 @@ public class PerformanceReport {
    * <p>
    * It walks back from the newest usable session over the same set of holidays and days with missing quotes that the
    * date picker of the period performance report blocks, so the card and that report always agree about which days can
-   * be valued at all. Fewer days than asked for are returned when the history does not reach that far.
+   * be valued at all. Fewer days than asked for are returned when the history does not reach that far, or when the
+   * older sessions lie before the search window.
    * </p>
    *
    * @param firstAndMissingTradingDays trading day metadata of the client or portfolio
    * @param count                      how many sessions are wanted
+   * @param searchFrom                 the oldest day a session may have, null for no bound
    * @return the sessions in ascending order, empty when not a single one is usable
    */
-  private List<LocalDate> lastUsableSessions(FirstAndMissingTradingDays firstAndMissingTradingDays, int count) {
+  private List<LocalDate> lastUsableSessions(FirstAndMissingTradingDays firstAndMissingTradingDays, int count,
+      LocalDate searchFrom) {
     Set<LocalDate> blocked = new HashSet<>(firstAndMissingTradingDays.allHolydays);
     blocked.addAll(firstAndMissingTradingDays.missingQuoteDays);
     List<LocalDate> sessions = new ArrayList<>();
     LocalDate session = firstAndMissingTradingDays.latestTradingDay;
-    while (session != null && sessions.size() < count) {
+    while (session != null && sessions.size() < count && (searchFrom == null || !session.isBefore(searchFrom))) {
       sessions.add(session);
       session = getLatestTradingDayBeforeDate(blocked, session, firstAndMissingTradingDays.firstEverTradingDay);
     }
     Collections.reverse(sessions);
     return sessions;
+  }
+
+  /**
+   * The oldest day of the window in which the card searches for usable sessions: the given number of trading days that
+   * are no holiday of the holdings, counted back from the latest possible trading day.
+   *
+   * @param firstAndMissingTradingDays trading day metadata of the client or portfolio
+   * @param tradingDays                the size of the window in trading days
+   * @return the first day of the window, null when there is no latest possible trading day
+   */
+  private LocalDate lastSessionsSearchFrom(FirstAndMissingTradingDays firstAndMissingTradingDays, int tradingDays) {
+    LocalDate day = firstAndMissingTradingDays.leatestPossibleTradingDay;
+    for (int i = 1; i < tradingDays && day != null; i++) {
+      LocalDate before = getLatestTradingDayBeforeDate(firstAndMissingTradingDays.allHolydays, day,
+          firstAndMissingTradingDays.firstEverTradingDay);
+      if (before == null) {
+        break;
+      }
+      day = before;
+    }
+    return day;
+  }
+
+  /**
+   * The first of the blocked trading days that run without interruption up to the latest possible trading day, when
+   * there are at least {@link #LAST_SESSIONS_UNVALUED_NOTICE_DAYS} of them. The card then tells the reader that no
+   * recent day can be valued instead of silently listing older sessions.
+   *
+   * @param firstAndMissingTradingDays trading day metadata of the client or portfolio
+   * @param newestSession              the newest usable session, null when there is none in the window
+   * @param searchFrom                 the first day of the search window, used when there is no usable session
+   * @return the first blocked day of that run, or null when the run is shorter
+   */
+  private LocalDate unvaluedSince(FirstAndMissingTradingDays firstAndMissingTradingDays, LocalDate newestSession,
+      LocalDate searchFrom) {
+    LocalDate latestPossible = firstAndMissingTradingDays.leatestPossibleTradingDay;
+    LocalDate from = newestSession != null ? newestSession.plusDays(1) : searchFrom;
+    if (latestPossible == null || from == null) {
+      return null;
+    }
+    LocalDate first = null;
+    int count = 0;
+    for (LocalDate day = from; !day.isAfter(latestPossible); day = day.plusDays(1)) {
+      if (day.getDayOfWeek() == DayOfWeek.SATURDAY || day.getDayOfWeek() == DayOfWeek.SUNDAY
+          || firstAndMissingTradingDays.allHolydays.contains(day)) {
+        continue;
+      }
+      if (firstAndMissingTradingDays.missingQuoteDays.contains(day)) {
+        first = first == null ? day : first;
+        count++;
+      } else {
+        first = null;
+        count = 0;
+      }
+    }
+    return count >= LAST_SESSIONS_UNVALUED_NOTICE_DAYS ? first : null;
   }
 
   /**

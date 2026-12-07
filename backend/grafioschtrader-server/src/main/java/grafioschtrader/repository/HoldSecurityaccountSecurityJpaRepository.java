@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import grafiosch.common.UpdateQuery;
 import grafioschtrader.dto.HoldConsistencyDefect;
 import grafioschtrader.dto.IHeldInstrumentIntraday;
+import grafioschtrader.dto.IOpenPositionAfterActiveTo;
 import grafioschtrader.entities.HoldSecurityaccountSecurity;
 import grafioschtrader.entities.HoldSecurityaccountSecurityKey;
 import grafioschtrader.reportviews.performance.IPeriodHolding;
@@ -491,27 +492,51 @@ public interface HoldSecurityaccountSecurityJpaRepository
 
   //@formatter:off
   /**
-   * Retrieves all trading dates and security IDs for which no end-of-day quote exists
-   * for securities held by the specified tenant within the given period.
+   * Retrieves all trading dates and instrument IDs for which a security held by the specified tenant has no price, or a
+   * currency pair of a holding or a cash balance no rate, within the given period. These are exactly the instruments
+   * that make the period performance report refuse a day, so every day it cannot value has at least one row here.
    * <ul>
-   *   <li>Scans official trading days (excluding shifted days) per security’s exchange.</li>
-   *   <li>Filters to securities actively held by the tenant in their security accounts.</li>
-   *   <li>Excludes exchanges with no market value and securities outside their active date range.</li>
-   *   <li>Identifies missing quotes where no historyquote record exists for that date.</li>
+   *   <li>Scans official trading days per security, skipping the holidays of its exchange.</li>
+   *   <li>A security has a price when a historyquote exists for the day or a historyquote_period covers it, with the
+   *       same condition the period holdings query uses.</li>
+   *   <li>Reports every held security without a price, also outside its active range, of an exchange without market
+   *       value or after the last calendar update of its exchange; the column reason tells these cases apart, see
+   *       {@link grafioschtrader.types.MissingPriceReason}. A currency pair always has reason 0.</li>
+   *   <li>Stops at yesterday even when the calendar of the exchange reaches further. A calendar generated from a rule
+   *       set carries an end of period years ahead in {@code max_calendar_upd_date}, and its future sessions have no
+   *       quote yet without missing one.</li>
    *   <li>Reports the currency pairs of the holdings and cash balances in the same way, since a day without an
    *       exchange rate into the tenant currency is just as unusable as one without a security quote.</li>
    * </ul>
    *
+   * Named query: HoldSecurityaccountSecurity.getMissingQuotesForSecurityByTenantAndPeriod
+   *
    * @param idTenant the tenant ID to scope held securities
    * @param dateFrom the start date of the period (inclusive)
    * @param dateTo   the end date of the period (inclusive)
-   * @return a list of DateSecurityQuoteMissing projections containing tradingDate and idSecuritycurrency, where the
-   *         id addresses either a security or a currency pair
+   * @return a list of DateSecurityQuoteMissing projections containing tradingDate, idSecuritycurrency and reason,
+   *         where the id addresses either a security or a currency pair
    */
   //@formatter:on
   @Query(nativeQuery = true)
   List<DateSecurityQuoteMissing> getMissingQuotesForSecurityByTenantAndPeriod(Integer idTenant, LocalDate dateFrom,
       LocalDate dateTo);
+
+  /**
+   * Lists the open holdings of a tenant in securities whose active range ended before today. The period performance
+   * report requires a price for every held instrument on every day, so each of these holdings removes every day after
+   * the end of its security from the report, while the missing-day queries stop at {@code active_to_date} and never
+   * mark those days. Instruments of an exchange without market value are included, because a fixed-term deposit whose
+   * last period price ends at its maturity blocks the report in the same way. A short position counts as open.
+   *
+   * Named query: HoldSecurityaccountSecurity.getOpenPositionsAfterActiveToByTenant
+   *
+   * @param idTenant the tenant of the holdings
+   * @param today    the client's today; a security counts as ended when its {@code active_to_date} lies before it
+   * @return one row per securities account and security, ordered by portfolio name, then securities account name
+   */
+  @Query(nativeQuery = true)
+  List<IOpenPositionAfterActiveTo> getOpenPositionsAfterActiveToByTenant(Integer idTenant, LocalDate today);
 
   //@formatter:off
   /**
@@ -541,6 +566,8 @@ public interface HoldSecurityaccountSecurityJpaRepository
    * - Scans official trading days for each held security’s exchange, excluding shifted days.<br>
    * - Joins to tenant’s held securities and filters by active hold periods.<br>
    * - Excludes exchanges flagged as having no market value and securities outside their active date range.<br>
+   * - Stops at yesterday, also for an exchange whose calendar generated from a rule set reaches years ahead, because a
+   *   future session has no quote yet without missing one.<br>
    * - Selects dates where no Historyquote record exists for the security on that trading day.<br>
    * - Adds the days on which a currency pair used to convert a holding or a cash balance into the tenant currency has
    *   no rate, because such a day cannot be valued either and would otherwise be converted at a rate of one.
@@ -604,6 +631,7 @@ public interface HoldSecurityaccountSecurityJpaRepository
    * - Scans official trading days for each security’s exchange, excluding shifted days.<br>
    * - Joins to the portfolio’s held securities and filters by active hold periods.<br>
    * - Excludes exchanges without market value and securities outside their active date range.<br>
+   * - Stops at yesterday, like {@link #getMissingsQuoteDaysByTenant(Integer)}.<br>
    * - Selects dates where no Historyquote record exists for a held security on that trading day.<br>
    * - Adds the days on which a currency pair used to convert a holding or a cash balance into the portfolio currency
    *   has no rate, because such a day cannot be valued either.
@@ -829,7 +857,7 @@ public interface HoldSecurityaccountSecurityJpaRepository
    * Projection interface representing a missing end-of-day quote for a security on a specific trading date.<p>
    * Corresponds to rows returned by the native query in
    * {@link #getMissingQuotesForSecurityByTenantAndPeriod(Integer, LocalDate, LocalDate)},
-   * which identifies trading dates where no Historyquote record exists for securities held by a tenant.
+   * which identifies trading dates on which an instrument held by a tenant has no price.
    */
   public static interface DateSecurityQuoteMissing {
 
@@ -846,6 +874,13 @@ public interface HoldSecurityaccountSecurityJpaRepository
        * @return the securitycurrency ID
        */
       Integer getIdSecuritycurrency();
+
+      /**
+       * Why the price is missing, the value of a {@link grafioschtrader.types.MissingPriceReason}.
+       *
+       * @return the value of the reason, 0 when the price can still be loaded
+       */
+      Byte getReason();
   }
 
   public static class TransactionSecuritySplit implements ITransactionSecuritySplit {

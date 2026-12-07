@@ -136,19 +136,26 @@ file_fixture() {
   [ "${SECRET[DB_PASSWORD]}" = "$literal" ]
 }
 
-@test "answers parser rejects unknown duplicate malformed control and NUL input without printing values" {
+@test "answers parser names the line, key and reason of a refusal without printing values" {
   file_fixture
-  for content in $'UNKNOWN=TOP_SECRET' $'DB_PASSWORD=TOP_SECRET\nDB_PASSWORD=again' \
-      'TOP_SECRET' $' DB_PASSWORD=TOP_SECRET' $'DB_PASSWORD=TOP_SECRET\r' 'JWT_SECRET=TOP_SECRET'; do
-    printf '%s\n' "$content" > "$ANSWERS_FILE"
+  local content reason
+  for content in $'UNKNOWN=TOP_SECRET\tline 1: key UNKNOWN is unknown' \
+      $'# comment\nDB_PASSWORD=TOP_SECRET\nDB_PASSWORD=again\tline 3: key DB_PASSWORD appears more than once' \
+      $'TOP_SECRET\tline 1 is not KEY=value' $' DB_PASSWORD=TOP_SECRET\tline 1 is not KEY=value' \
+      $'TOP_SECRET_PASSWORD\tline 1 is not KEY=value' \
+      $'SMTP_CONFIGURE=no\n\nDB_PASSWORD=TOP_SECRET\r\tline 3: the value of DB_PASSWORD contains a control' \
+      $'JWT_SECRET=TOP_SECRET\tline 1: key JWT_SECRET is unknown'; do
+    reason=${content##*$'\t'}
+    printf '%s\n' "${content%$'\t'*}" > "$ANSWERS_FILE"
     run gt_answers_file "$ANSWERS_FILE"
     [ "$status" -eq 2 ]
-    [[ "$output" != *TOP_SECRET* ]]
+    [[ "$output" == *"Answers file refused: $reason"* ]]
+    [[ "$output" != *TOP_SECRET* && "$output" != *Credentials* ]]
   done
   printf 'DB_PASSWORD=TOP\0SECRET\n' > "$ANSWERS_FILE"
   run gt_answers_file "$ANSWERS_FILE"
   [ "$status" -eq 2 ]
-  [[ "$output" != *SECRET* ]]
+  [[ "$output" == *'NUL byte'* && "$output" != *SECRET* ]]
 }
 
 @test "answers file must be a root-owned mode 600 regular file, not a symlink" {
@@ -157,14 +164,21 @@ file_fixture() {
   chmod 644 "$file"
   run gt_answers_file "$file"
   [ "$status" -eq 2 ]
+  [[ "$output" == *"owner and mode must be root and 600, found uid $EUID, mode 644"* ]]
   chmod 600 "$file"
   ln -s "$file" "$SCRATCH/link"
   run gt_answers_file "$SCRATCH/link"
   [ "$status" -eq 2 ]
+  [[ "$output" == *'symbolic link'* ]]
+  run gt_answers_file "$SCRATCH/absent"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'not a regular file'* ]]
   if (( EUID != 0 )); then
     run gt_answers_file "$file"
     [ "$status" -eq 2 ]
+    [[ "$output" == *"found uid $EUID, mode 600"* ]]
   fi
+  [[ "$output" != *TOP_SECRET* ]]
 }
 
 @test "unattended fresh preparation needs every secret and never silently generates passwords" {
@@ -182,6 +196,23 @@ file_fixture() {
   unset 'FILE_ANSWERS[DB_PASSWORD]'
   run gt_prepare_secrets
   [ "$status" -eq 2 ]
+  [[ "$output" == *'secret DB_PASSWORD is missing'* ]]
+}
+
+@test "an answers file cannot request a generated password, which only the prompt can show" {
+  ANSWERS_FILE="$SCRATCH/answers"
+  FILE_ANSWERS[DB_PASSWORD]='!generate' FILE_ANSWERS[JASYPT_PASSWORD]='key ${x}'
+  run gt_collect_secret DB_PASSWORD yes
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'secret DB_PASSWORD is !generate'* ]]
+  run gt_collect_secret JASYPT_PASSWORD yes
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'secret JASYPT_PASSWORD is invalid'* && "$output" != *'key ${x}'* ]]
+  # Back at the prompt the same request still generates a password.
+  ANSWERS_FILE='' FRONTEND=plain QUESTION_OUTPUT=3
+  input $'!generate\n'
+  gt_ask_secret DB_PASSWORD yes 3> "$SCRATCH/out"
+  [[ "${SECRET[DB_PASSWORD]}" =~ ^[a-zA-Z0-9]{24}$ ]]
 }
 
 @test "unattended questions reject inactive secrets and missing mandatory SMTP details" {
@@ -190,6 +221,7 @@ file_fixture() {
   FILE_ANSWERS[DUCKDNS_TOKEN]=TOP_SECRET
   run gt_file_questions
   [ "$status" -eq 2 ]
+  [[ "$output" == *'key DUCKDNS_TOKEN does not apply on this host'* ]]
   [[ "$output" != *TOP_SECRET* ]]
   unset 'FILE_ANSWERS[DUCKDNS_TOKEN]'
   FILE_ANSWERS[SMTP_CONFIGURE]=yes
@@ -279,6 +311,48 @@ file_fixture() {
   [ -z "$SECRET_INPUT" ]
 }
 
+@test "an answer for another web server names the one that already serves the host" {
+  REASON[web]=apache2
+  FILE_ANSWERS=([ADMIN_EMAIL]=admin@example.org [SMTP_CONFIGURE]=no [TIMEZONE]=UTC [WEBSERVER]=nginx)
+  run gt_file_questions
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'WEBSERVER must be apache2'* ]]
+}
+
+@test "list-keys reports the keys of a LAN file with their state and never a secret value" {
+  FACT[database.vendor]=absent FACT[timezone]=UTC
+  FILE_ANSWERS=([ADMIN_EMAIL]=admin@example.org [SMTP_CONFIGURE]=no [DB_PASSWORD]=TOP_SECRET
+    [JASYPT_PASSWORD]=OTHER_SECRET)
+  run gt_list_keys_table
+  [ "$status" -eq 2 ]
+  [[ "$output" != *TOP_SECRET* && "$output" != *OTHER_SECRET* ]]
+  [[ "$output" =~ ADMIN_EMAIL\ +email\ +set\ +admin@example.org ]]
+  [[ "$output" =~ DB_PASSWORD\ +secret\ +set ]]
+  [[ "$output" =~ DB_ROOT_PASSWORD\ +secret\ +missing ]]
+  [[ "$output" =~ TIMEZONE\ +timezone\ +default\ +UTC ]]
+  [[ "$output" =~ DOMAIN\ +domain\ +default ]]
+  [[ "$output" != *TLS_SOURCE* && "$output" != *SMTP_HOST* && "$output" != *DUCKDNS* ]]
+  FILE_ANSWERS[DB_ROOT_PASSWORD]=ROOT_SECRET
+  run gt_list_keys_table
+  [ "$status" -eq 0 ]
+  [[ "$output" != *ROOT_SECRET* && "$output" != *missing* ]]
+}
+
+@test "list-keys follows the answers of a DuckDNS file and lists keys that do not apply" {
+  FACT[database.vendor]=absent
+  FILE_ANSWERS=([DOMAIN]=example.duckdns.org [DUCKDNS_UPDATER]=yes [DUCKDNS_TOKEN]='!generate'
+    [SMTP_CONFIGURE]=no [TLS_PROXY_LISTEN]=8081 [SMTP_PASSWORD]=TOP_SECRET [WEBSERVER]=caddy)
+  run gt_list_keys_table
+  [ "$status" -eq 2 ]
+  [[ "$output" =~ DUCKDNS_TOKEN\ +secret\ +invalid ]]
+  [[ "$output" =~ TLS_SOURCE\ +choice\ +default\ +letsencrypt ]]
+  [[ "$output" =~ LETSENCRYPT_EMAIL\ +email\ +missing ]]
+  [[ "$output" =~ WEBSERVER\ +choice\ +invalid ]]
+  [[ "$output" =~ TLS_PROXY_LISTEN\ +port\ +not-applicable ]]
+  [[ "$output" =~ SMTP_PASSWORD\ +secret\ +not-applicable ]]
+  [[ "$output" != *TOP_SECRET* && "$output" != *caddy* && "$output" != *'!generate'* ]]
+}
+
 @test "check and dry-run refuse answer files and contradictory preparation modes" {
   run env GT_INSTALL_SOURCE_ONLY=0 bash "$REPO/util/installer/gt-install.sh" --prepare --answers ''
   [ "$status" -eq 2 ]
@@ -288,4 +362,8 @@ file_fixture() {
     run env GT_INSTALL_SOURCE_ONLY=0 bash "$REPO/util/installer/gt-install.sh" "$mode" --prepare
     [ "$status" -eq 2 ]
   done
+  run env GT_INSTALL_SOURCE_ONLY=0 bash "$REPO/util/installer/gt-install.sh" --list-keys --yes
+  [ "$status" -eq 2 ]
+  run env GT_INSTALL_SOURCE_ONLY=0 bash "$REPO/util/installer/gt-install.sh" --list-keys --check
+  [ "$status" -eq 2 ]
 }

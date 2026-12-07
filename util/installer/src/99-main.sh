@@ -1,5 +1,5 @@
 gt_install_core() {
-  local key resume=no before after file state_dir status=0 confirmation=install-core
+  local key value resume=no before after file state_dir status=0 confirmation=install-core
   [[ "$MODE" != --bootstrap ]] || confirmation=install
   local completed_status
   completed_status=0
@@ -34,8 +34,8 @@ gt_install_core() {
     # Configuration and application secrets are immutable in this core stage. Never rotate them.
     for key in "${!FILE_ANSWERS[@]}"; do
       [[ "$key" != DB_ROOT_PASSWORD ]] || continue
-      if [[ "${Q_TYPE[$key]}" == secret ]]; then [[ "${FILE_ANSWERS[$key]}" == "${SECRET[$key]:-}" ]] || return 2
-      else [[ "${FILE_ANSWERS[$key]}" == "${ANSWER[$key]:-}" ]] || return 2; fi
+      if [[ "${Q_TYPE[$key]}" == secret ]]; then value=${SECRET[$key]:-}; else value=${ANSWER[$key]:-}; fi
+      [[ "${FILE_ANSWERS[$key]}" == "$value" ]] || { gt_answers_error differs "$key"; return 2; }
     done
     if [[ "$MODE" != --bootstrap || "${STATE[step.core]:-}" != complete ]]; then
       if [[ "${STATE[new_database_server]}" == yes || "${FACT[database.query]}" != ok ]]; then
@@ -109,7 +109,7 @@ main() {
   while (( $# )); do
     arg=$1; shift
     case "$arg" in
-      --check|--dry-run|--prepare|--install-core|--install-app|--install-web|--check-mail|--uninstall)
+      --check|--dry-run|--list-keys|--prepare|--install-core|--install-app|--install-web|--check-mail|--uninstall)
         [[ -z "$MODE" || "$MODE" == "$arg" ]] || { gt_message mode >&2; return 2; }
         MODE=$arg ;;
       --answers)
@@ -128,7 +128,9 @@ main() {
 Without a mode: review and confirm the full bootstrap, or resume its journal.
 Questions use whiptail dialogs in a terminal of at least 80x24; --plain asks them as single lines.
 Optional stages (all accept --plain):
-  --check | --dry-run | --prepare [--answers FILE]
+  --check | --dry-run                     read-only inventory and plan; no answers file
+  --list-keys [--answers FILE]            keys an answers file needs on this fresh host; no terminal
+  --prepare [--answers FILE]
   --install-core [--answers FILE] [--yes]
   --install-app [--yes] | --install-web [--yes]
   --check-mail [--answers FILE] [--yes]   FILE may change the SMTP answers until mail is verified
@@ -140,8 +142,8 @@ USAGE
     esac
   done
   [[ -n "$MODE" ]] || MODE=--bootstrap
-  [[ ( -z "$ANSWERS_FILE" || "$MODE" == --bootstrap || "$MODE" == --prepare || "$MODE" == --install-core ||
-      "$MODE" == --check-mail || "$MODE" == --uninstall ) &&
+  [[ ( -z "$ANSWERS_FILE" || "$MODE" == --bootstrap || "$MODE" == --list-keys || "$MODE" == --prepare ||
+      "$MODE" == --install-core || "$MODE" == --check-mail || "$MODE" == --uninstall ) &&
     ( "$CORE_CONFIRM" == no || "$MODE" == --bootstrap || "$MODE" == --install-core || "$MODE" == --install-app ||
       "$MODE" == --install-web || "$MODE" == --check-mail || "$MODE" == --uninstall ) &&
     ( "$UNINSTALL_DATABASE$UNINSTALL_PACKAGES" == nono || "$MODE" == --uninstall ) ]] ||
@@ -171,6 +173,7 @@ USAGE
   fi
   case "$MODE" in
     --dry-run) gt_dry_run || status=$? ;;
+    --list-keys) gt_list_keys || status=$? ;;
     --prepare) gt_prepare || status=$? ;;
     --bootstrap|--install-core) gt_install_core || status=$? ;;
     --install-app) gt_install_app || status=$? ;;

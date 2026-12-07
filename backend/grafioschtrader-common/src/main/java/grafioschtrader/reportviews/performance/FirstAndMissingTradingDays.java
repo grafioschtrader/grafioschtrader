@@ -92,13 +92,13 @@ public class FirstAndMissingTradingDays {
   public final Set<LocalDate> allHolydays;
 
   /**
-   * Set of trading days where end-of-day price quotes are missing for held securities.
+   * Set of trading days the period performance report cannot value, holidays not included.
    *
    * <p>
-   * Identifies specific dates where historical price data is incomplete or unavailable, preventing accurate performance
-   * calculations. Missing quotes can result from data provider issues, market disruptions, trading halts, or incomplete
-   * data loading processes. This set is used internally for data quality validation and is excluded from JSON
-   * serialization.
+   * On such a day a held instrument has no price or a currency pair of a holding or a cash balance has no rate. Besides
+   * gaps of the price history this covers a holding outside the active range of its security, an instrument without
+   * market value lacking a period price and a session after the last calendar update of an exchange. This set is used
+   * internally for data quality validation and is excluded from JSON serialization.
    * </p>
    */
   @JsonIgnore
@@ -115,7 +115,7 @@ public class FirstAndMissingTradingDays {
    * @param latestTradingDay          the most recent trading day with complete quote data
    * @param secondLatestTradingDay    the second most recent trading day with complete data
    * @param allHolydays               set of all holidays affecting the holdings
-   * @param missingQuoteDays          set of days with missing price quotes
+   * @param missingQuoteDays          set of days the report cannot value
    */
   public FirstAndMissingTradingDays(LocalDate firstEverTradingDay, LocalDate firstEverHoldDay,
       LocalDate secondEverTradingDay, LocalDate lastTradingDayOfLastYear, LocalDate leatestPossibleTradingDay,
