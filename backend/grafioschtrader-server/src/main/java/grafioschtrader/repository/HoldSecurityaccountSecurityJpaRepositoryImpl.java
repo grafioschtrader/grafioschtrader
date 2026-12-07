@@ -145,8 +145,13 @@ public class HoldSecurityaccountSecurityJpaRepositoryImpl implements HoldSecurit
       return;
     }
     Tenant tenant = tenantJpaRepository.getReferenceById(securityaccount.getIdTenant());
+    // Runs on every security booking. The rebuild touches one security only, so it needs only that security's splits
+    // and its currency pairs to the tenant and portfolio currency, which HoldingsHelper.getCurrency looks up on demand.
+    // The tenant-wide loadCurrencypairSecuritySplit would read every pair and split of the tenant each time.
+    CurrencypairSecuritySplit css = new CurrencypairSecuritySplit(new HashMap<>(),
+        securitysplitJpaRepository.getSecuritysplitMapByIdSecuritycurrency(idSecuritycurrency));
     loadForSecurityHoldingsBySecurityaccountAndSecurity(securityaccount, securityOpt.get(), tenant.getCurrency(),
-        securityaccount.getPortfolio().getCurrency(), loadCurrencypairSecuritySplit(securityaccount.getIdTenant()));
+        securityaccount.getPortfolio().getCurrency(), css);
     log.debug("End - HoldSecurityaccountSecurity: {}", System.currentTimeMillis() - startTime);
   }
 
@@ -660,8 +665,8 @@ public class HoldSecurityaccountSecurityJpaRepositoryImpl implements HoldSecurit
 
         if (tss.getCurrency() != null) {
           if (!tss.getCurrency().equals(tenantCurrency)) {
-            idCurrencypairTenant = css.currencypairFromToCurrencyMap
-                .get(new FromToCurrency(tss.getCurrency(), tenantCurrency)).getIdSecuritycurrency();
+            idCurrencypairTenant = HoldingsHelper.getCurrency(currencypairJpaRepository,
+                css.currencypairFromToCurrencyMap, tss.getCurrency(), tenantCurrency).getIdSecuritycurrency();
           }
           if (!tss.getCurrency().equals(portfolioCurrency)) {
             idCurrencypairPortfolio = HoldingsHelper.getCurrency(currencypairJpaRepository,

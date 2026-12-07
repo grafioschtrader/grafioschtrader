@@ -3,6 +3,7 @@ package grafioschtrader.repository;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -169,8 +170,9 @@ public class HoldCashaccountBalanceJpaRepositoryImpl implements HoldCashaccountB
       youngestValidBalance.setToHoldDate(null);
     }
 
-    Map<FromToCurrency, Currencypair> currencypairFromToCurrencyMap = HoldingsHelper
-        .getUsedCurrencypiarsByIdTenant(tenant.getIdTenant(), currencypairJpaRepository);
+    // One account needs at most two pairs, account currency to tenant and to portfolio currency. getCurrencypair looks
+    // each up once on demand, which is cheaper than the union over every transaction of the tenant on every booking.
+    Map<FromToCurrency, Currencypair> currencypairFromToCurrencyMap = new HashMap<>();
     List<CashaccountBalanceChangeTransaction> cashaccountBalanceChangeTransactionList = holdCashaccountBalanceJpaRepository
         .getCashaccountBalanceByCashaccountAndDate(idCashaccount, fromDate);
     CashaccountSum cashaccountSum = new CashaccountSum(youngestValidBalance);

@@ -18,7 +18,7 @@ What remains is spread over several places, none of them dominant. This specific
 their expected gain. **Each change is kept only if the measurement of §2 shows a clear gain**, and every change must
 leave the output of a replay identical (§2.4).
 
-The booking path change of §3.4 is not replay-specific: it shortens every transaction save of every tenant.
+The deposit change of §3.4 is not replay-specific: it shortens every deposit and withdrawal of every tenant.
 
 ## 2. Measurement
 
@@ -129,35 +129,22 @@ for `LimitKeyConfig.KEY_ALGO_EVENT_LOG` (`eventLimit != null`), and saves each e
 and keep it in `AlgoReplayState`, incremented after each `events.save`. The environment tenant is locked for the run
 (`data.lockTenant`), so no other writer can add rows. The per-entry save stays as it is (§4).
 
-### 3.4 Currency pairs and splits on the booking path
+### 3.4 Deposit holdings on the booking path
 
-Every transaction write rebuilds holding rows, and each rebuild reads tenant-wide data it only partly needs:
+The cash balance and security holding rebuilds of one booking resolve only the currency pairs and splits of that
+account or security (`HoldCashaccountBalanceJpaRepositoryImpl.replayFrom`,
+`HoldSecurityaccountSecurityJpaRepositoryImpl.rebuildHoldingsForSecurityaccountAndSecurity`, both through
+`HoldingsHelper.getCurrency`). The deposit rebuild of a deposit or withdrawal,
+`HoldCashaccountDepositJpaRepositoryImpl.adjustCashaccountDepositOrWithdrawal`, still calls
+`HoldDepositForTenant.loadDataForTenant`, which reads the union
+`Currencypair.getAllCurrencypairsByTenantInPortfolioAndAccounts` and every foreign-exchange rate of the tenant (`getCashaccountForeignExChangeRateByIdTenant`) for each booking.
 
-| Path | Tenant-wide read | Actually needed |
-|---|---|---|
-| `HoldCashaccountBalanceJpaRepositoryImpl.replayFrom` (from `adjustCashaccountBalance`, every booking) | `HoldingsHelper.getUsedCurrencypiarsByIdTenant` → named query `Currencypair.getAllCurrencypairsByTenantInPortfolioAndAccounts`, a union over all transactions of the tenant | account currency → tenant currency and account currency → portfolio currency of one cash account |
-| `HoldSecurityaccountSecurityJpaRepositoryImpl.rebuildHoldingsForSecurityaccountAndSecurity` (every security booking) | `loadCurrencypairSecuritySplit`: the same union plus `securitysplitJpaRepository.getSecuritysplitMapByIdTenant` | security currency → tenant / portfolio currency, splits of that one security |
-
-**Rule.**
-
-- `replayFrom` starts with an empty `HashMap` instead of `getUsedCurrencypiarsByIdTenant`. `getCurrencypair` already
-  goes through `HoldingsHelper.getCurrency`, which looks a missing key up with `findByFromCurrencyAndToCurrency` and
-  creates the pair only when none exists, exactly the pairs the union would have returned. At most two point lookups
-  replace the union.
-- `rebuildHoldingsForSecurityaccountAndSecurity` builds its `CurrencypairSecuritySplit` from an empty map and
-  `securitysplitJpaRepository.getSecuritysplitMapByIdSecuritycurrency(idSecuritycurrency)`. Every split lookup of
-  that path is keyed by the rebuilt security (`createSecurityHoldingsForSecurityaccountAndSecurity`). The tenant-pair
-  lookup in that method (`css.currencypairFromToCurrencyMap.get(...)` on the security currency) changes to
-  `HoldingsHelper.getCurrency`, as the portfolio-pair lookup beside it already does.
-- The full rebuilds (`createCashaccountBalanceEntireByTenant`, `createSecurityHoldingsEntireByTenant`) keep the
-  tenant-wide reads; there the map serves many rows.
-- `HoldCashaccountDepositJpaRepositoryImpl.adjustCashaccountDepositOrWithdrawal` also loads the union and every
-  foreign-exchange rate of the tenant (`getCashaccountForeignExChangeRateByIdTenant`) per deposit or withdrawal.
-  Measure it with a normal request mix; narrowing the rate map is a separate change.
-
-Verify with a normal user booking as well as the replay: the holding tables of a tenant must equal those of a full
-rebuild (`createSecurityHoldingsEntireByTenant`, `createCashaccountBalanceEntireByTenant`) after a sequence of
-bookings in foreign-currency accounts and a security with a split.
+**Rule.** Measure the two reads with a normal request mix and with the replay (fee funding and standing orders book
+transfers). If they matter, the currency map starts empty as in `replayFrom`, and the rate map is restricted to the
+currencies of the affected account and the date range the adjustment replays. The full rebuild
+`createCashaccountDepositTimeFrameByTenant` keeps the tenant-wide reads. Verify as `HoldCashaccountReplayRebuildTest`
+does: the deposit rows after the incremental path equal those of a full rebuild, including a cross-currency
+transfer.
 
 ### 3.5 Commits per trading day
 
@@ -202,11 +189,11 @@ shared `ASTNode` is not mutated during evaluation.
 
 | Topic | Decision |
 |---|---|
-| Order | §3.1 → §3.2 → §3.3 → §3.4, then §3.5–§3.9 as investigations; §3.4 may go first because it is independent of the replay and benefits every tenant |
+| Order | §3.1 → §3.2 → §3.3, then §3.4–§3.9 as investigations |
 | Acceptance | a change is kept only with an empty identity diff (§2.4) and a measured gain in the run log (§2.2) |
 | Event entries | the counter is kept in memory; entries are not buffered into one `saveAll` per day. About 900 events over 1720 days make the gain small, and a buffer would lose the entries of a day whose run fails |
 | Memo scope | bound to the `SimulationLedgerCache` scope, never shared across runs, threads or tenants |
-| Missing currency pairs | never cached in a run (§3.2) and looked up on demand on the booking path (§3.4) |
+| Missing currency pairs | never cached in a run (§3.2); the booking path looks them up on demand and may create them |
 | Server settings | §3.7 is documented, not changed in the repository |
 
 ## 5. Verification
@@ -217,5 +204,5 @@ shared `ASTNode` is not mutated during evaluation.
   `AlgoReplayCustodyServiceTest`, `AlgoHistoricalValuationServiceTest`, `AlgoReplayStateTest` and the other
   `AlgoReplay*Test` classes in `grafioschtrader-server/src/test/java/grafioschtrader/service/`.
 - `AlgoHistoricalReplayIntegrationTest` (`@GTIntegrationTestContext`, isolated fixture) for §3.1 and §3.3.
-- §3.4: a regression test against the test database that books into a foreign-currency cash account and a security
-  with a split, then compares the incrementally maintained holding rows with a full rebuild.
+- `HoldingsIncrementalRebuildIntegrationTest` and `HoldCashaccountReplayRebuildTest` for every change on the booking
+  path: the incrementally maintained hold rows must equal a full rebuild.
