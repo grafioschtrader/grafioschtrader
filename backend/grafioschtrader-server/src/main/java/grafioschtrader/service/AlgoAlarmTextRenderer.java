@@ -101,6 +101,8 @@ public class AlgoAlarmTextRenderer {
     case ALLOCATION_BREACH -> new Object[] {
         translate("algo.alarm.level." + text(node, "level").toLowerCase(Locale.ROOT), locale), number(node, "target"),
         number(node, "actual"), number(node, "lower"), number(node, "upper") };
+    case EXPOSURE_SIGNAL -> new Object[] { translate("EXPOSURE_SIGNAL_" + text(node, "regime"), locale),
+        text(node, "observed"), number(node, "price"), text(node, "sampleDate") };
     };
   }
 

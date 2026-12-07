@@ -125,6 +125,53 @@ class AlgoRebalancingServiceTest {
     assertThat(leaf.getUpperPercentage()).as("the stored limit is untouched").isEqualTo(50.0);
   }
 
+  @Test
+  @DisplayName("A live REDUCED regime sells the leaf down to its lower limit on a signal line that triggers nothing")
+  void liveRegimeMovesTheLeafToItsLimitOnASignalLine() {
+    hierarchy(100f, 100f, 50f);
+    AlgoSecurity controlled = memberNode(50f);
+    controlled.setLowerPercentage(10.0);
+    AlgoSecurity other = otherMember(50f);
+    when(members.findByIdAlgoSecurityParentAndIdTenant(ID_BUCKET, ID_TENANT)).thenReturn(List.of(controlled, other));
+    snapshot(100_000, 100_000,
+        List.of(position(security, 500, 50_000), position(other.getSecurity(), 500, 50_000)));
+    var regimes = new java.util.HashMap<Integer, grafioschtrader.algo.strategy.model.exposure.ExposureRegime>();
+    regimes.put(ID_SECURITY, grafioschtrader.algo.strategy.model.exposure.ExposureRegime.REDUCED);
+
+    var reduced = service.plan(ID_TENANT, algoTop, VALUATION_DATE, Locale.ROOT, null, closeAt100(),
+        ExposureScales.live(regimes));
+    // Lower limit 10 % of the class target of 100,000 is 10,000: 40,000 or 400 units at 100 are sold.
+    assertThat(reduced.lines()).filteredOn(RebalancingPlan.Line::signal).singleElement().satisfies(line -> {
+      assertThat(line.idSecuritycurrency()).isEqualTo(ID_SECURITY);
+      assertThat(line.action()).isEqualTo(AlgoRecommendationAction.REBALANCE_SELL);
+      assertThat(line.recommendedAmount()).isEqualTo(40_000);
+      assertThat(line.recommendedUnits()).isEqualTo(400);
+      assertThat(line.targetAmount()).isEqualTo(10_000);
+      assertThat(line.rationale()).isEqualTo(AlgoRebalancingService.REASON_EXPOSURE_REDUCED);
+    });
+    assertThat(reduced.lines()).filteredOn(line -> Integer.valueOf(ID_SECURITY).equals(line.idSecuritycurrency()) && !line.signal())
+        .as("the leaf left its class and has no second line").isEmpty();
+    assertThat(reduced.executableLines()).extracting(RebalancingPlan.Line::idSecuritycurrency)
+        .containsExactly(ID_SECURITY);
+    assertThat(reduced.trigger()).as("the other leaf is at its target and a signal line waits for no checkpoint")
+        .isEqualTo(AlgoRebalancingTrigger.NONE);
+    assertThat(reduced.driftDue()).isFalse();
+
+    regimes.put(ID_SECURITY, grafioschtrader.algo.strategy.model.exposure.ExposureRegime.UNKNOWN);
+    var unknown = service.plan(ID_TENANT, algoTop, VALUATION_DATE, Locale.ROOT, null, closeAt100(),
+        ExposureScales.live(regimes));
+    assertThat(unknown.lines()).noneMatch(RebalancingPlan.Line::signal);
+    assertThat(unknown.lines()).filteredOn(line -> "REBALANCE_EXPOSURE_FROZEN".equals(line.rationale()))
+        .singleElement().satisfies(line -> assertThat(line.idSecuritycurrency()).isEqualTo(ID_SECURITY));
+
+    regimes.put(ID_SECURITY, grafioschtrader.algo.strategy.model.exposure.ExposureRegime.INVESTED);
+    var invested = service.plan(ID_TENANT, algoTop, VALUATION_DATE, Locale.ROOT, null, closeAt100(),
+        ExposureScales.live(regimes));
+    assertThat(invested.lines()).as("at its upper limit of 50 % the leaf takes part in its class again")
+        .noneMatch(RebalancingPlan.Line::signal);
+    assertThat(invested.executableLines()).isEmpty();
+  }
+
   private static AlgoHistoricalValuationService.ClosingPrices closeAt100() {
     return new AlgoHistoricalValuationService.ClosingPrices() {
       public Double close(Integer id, LocalDate date) {

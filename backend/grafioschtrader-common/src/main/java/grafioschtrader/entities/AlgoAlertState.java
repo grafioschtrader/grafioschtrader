@@ -1,9 +1,12 @@
 package grafioschtrader.entities;
 
 import java.io.Serializable;
+import java.time.LocalDate;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
+import grafiosch.BaseConstants;
 import grafiosch.entities.TenantBaseID;
 import jakarta.persistence.Basic;
 import jakarta.persistence.Column;
@@ -78,10 +81,21 @@ public class AlgoAlertState extends TenantBaseID implements Serializable {
   @Column(name = "config_fingerprint")
   private String configFingerprint;
 
-  /** -1 below the bound, 0 exactly at it, 1 above it. */
+  /**
+   * -1 below the bound, 0 exactly at it, 1 above it. For the regime of an exposure signal (bound key
+   * {@code EXPOSURE}): 1 invested, -1 reduced, 0 not determined yet.
+   */
   @Basic(optional = false)
   @Column(name = "last_side")
   private byte lastSide;
+
+  /**
+   * Only for the regime of an exposure signal: the sample the stored side was decided on. Portfolio monitoring evaluates
+   * the series again only for a newer sample; null for every crossing state.
+   */
+  @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT)
+  @Column(name = "sample_date")
+  private LocalDate sampleDate;
 
   public AlgoAlertState() {
   }
@@ -146,6 +160,14 @@ public class AlgoAlertState extends TenantBaseID implements Serializable {
 
   public void setConfigFingerprint(String configFingerprint) {
     this.configFingerprint = configFingerprint;
+  }
+
+  public LocalDate getSampleDate() {
+    return sampleDate;
+  }
+
+  public void setSampleDate(LocalDate sampleDate) {
+    this.sampleDate = sampleDate;
   }
 
   public byte getLastSide() {

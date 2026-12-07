@@ -81,7 +81,6 @@ public class AlgoStrategyJpaRepositoryImpl extends BaseRepositoryImpl<AlgoStrate
             new Object[] { configMessage(e) });
       }
     } else if (algoStrategy.getAlgoStrategyImplementations() == AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL) {
-      algoStrategy.setAlertEnabled(false);
       try {
         var config = AlertConfigAdapter.read(algoStrategy,
             grafioschtrader.algo.strategy.model.exposure.ExposureSignalConfig.class);

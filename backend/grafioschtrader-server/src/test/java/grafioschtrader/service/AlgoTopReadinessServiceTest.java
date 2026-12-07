@@ -157,7 +157,7 @@ class AlgoTopReadinessServiceTest {
   }
 
   @Test
-  void exposureDraftDoesNotBlockButInvalidActiveConfigBlocksOnlyReplay() {
+  void exposureDraftDoesNotBlockButInvalidActiveConfigBlocksReplayAndMonitoring() {
     var exposure = strategy(top.getId(), AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL, "{}");
     exposure.setIdAlgoRuleStrategy(20);
     exposure.setActivatable(false);
@@ -166,7 +166,7 @@ class AlgoTopReadinessServiceTest {
     exposure.setActivatable(true);
     var readiness = check(bucket);
     assertFalse(readiness.readyForReplay());
-    assertTrue(readiness.readyForRebalancing());
+    assertFalse(readiness.readyForRebalancing(), "portfolio monitoring trades the signal, so it is blocked as well");
     assertTrue(codes(readiness).contains("algo.readiness.exposure.config"));
   }
 

@@ -29,12 +29,17 @@ public class AlgoAlertScopeLifecycle {
         .collect(Collectors.toMap(this::key, Function.identity(), (first, _) -> first));
   }
 
-  /** Removes scheduling and crossing state only for pairs whose effective scope changed. */
+  /**
+   * Removes scheduling and crossing state only for pairs whose effective scope changed. Only alert types are reset: the
+   * regime of an exposure signal is no crossing baseline, and muting its notification must not make the next
+   * evaluation a first determination.
+   */
   public void changed(Integer tenant, Map<String, AlgoAlertScope> before) {
     Map<String, AlgoAlertScope> after = snapshot(tenant);
     before.forEach((key, old) -> {
       AlgoAlertScope current = after.get(key);
-      if (current == null || old.active() != current.active()) {
+      if (AlgoAlertEvaluationCoordinator.isAlertType(old.strategy().getAlgoStrategyImplementations())
+          && (current == null || old.active() != current.active())) {
         crossings.discard(old.strategy().getIdAlgoRuleStrategy(), old.security().getIdSecuritycurrency());
         repository.findByIdTenantAndIdAlgoStrategyAndIdSecuritycurrency(tenant, old.strategy().getIdAlgoRuleStrategy(),
             old.security().getIdSecuritycurrency()).ifPresent(repository::delete);

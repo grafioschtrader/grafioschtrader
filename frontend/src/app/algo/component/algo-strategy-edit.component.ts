@@ -126,7 +126,6 @@ risk_controls:
     (onHide)="onHide($event)"
     [modal]="true">
     @if (isExposureSignal()) {
-      <p>{{ 'EXPOSURE_SIMULATION_ONLY' | translate }}</p>
       <label for="exposure-preset">{{ 'EXPOSURE_PRESET' | translate }}</label>
       <select id="exposure-preset" class="form-select mb-2" (change)="applyExposurePreset($event)">
         <option value="">{{ 'EXPOSURE_PRESET_SELECT' | translate }}</option>

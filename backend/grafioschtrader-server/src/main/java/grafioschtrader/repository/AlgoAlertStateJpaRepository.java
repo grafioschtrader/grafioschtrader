@@ -1,5 +1,6 @@
 package grafioschtrader.repository;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -36,6 +37,28 @@ public interface AlgoAlertStateJpaRepository extends JpaRepository<AlgoAlertStat
    * @param idAlgoStrategy strategy whose baselines are dropped
    * @return number of removed rows
    */
+  /**
+   * The stored regimes of one exposure signal, one row per observed series.
+   *
+   * @param idAlgoStrategy the exposure signal strategy
+   * @param boundKey       {@code EXPOSURE}
+   * @return its rows
+   */
+  List<AlgoAlertState> findByIdAlgoStrategyAndBoundKey(Integer idAlgoStrategy, String boundKey);
+
+  /**
+   * Removes the stored exposure regimes of a tenant. Only the hierarchy assigned to monitoring carries such rows, so a
+   * change of the assignment removes all of them and a hierarchy assigned later starts with a first determination.
+   *
+   * @param idTenant the main tenant
+   * @param boundKey {@code EXPOSURE}
+   * @return number of removed rows
+   */
+  @Transactional
+  @Modifying
+  @Query("DELETE FROM AlgoAlertState s WHERE s.idTenant = ?1 AND s.boundKey = ?2")
+  int deleteByIdTenantAndBoundKey(Integer idTenant, String boundKey);
+
   @Transactional
   @Modifying
   @Query("DELETE FROM AlgoAlertState s WHERE s.idAlgoStrategy = ?1")

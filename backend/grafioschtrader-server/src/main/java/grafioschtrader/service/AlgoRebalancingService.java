@@ -89,6 +89,10 @@ public class AlgoRebalancingService {
   public static final String REASON_NON_POSITIVE_EQUITY = "REBALANCE_NON_POSITIVE_EQUITY";
   /** The monetary difference is known but the instrument has no usable price to turn it into units. */
   public static final String REASON_NO_PRICE = "REBALANCE_NO_PRICE";
+  /** An exposure signal in regime INVESTED moves the leaf to its upper limit. */
+  public static final String REASON_EXPOSURE_INVESTED = "EXPOSURE_SIGNAL_INVESTED";
+  /** An exposure signal in regime REDUCED moves the leaf to its lower limit. */
+  public static final String REASON_EXPOSURE_REDUCED = "EXPOSURE_SIGNAL_REDUCED";
 
   /** Percentage points below which a deviation is treated as rounding rather than as drift. */
   private static final double WEIGHT_EPSILON = 0.01;
@@ -125,6 +129,9 @@ public class AlgoRebalancingService {
 
   @Autowired
   private AlgoTopReadinessService readinessService;
+
+  @Autowired
+  private AlgoExposureMonitoringService exposureMonitoring;
 
   @Autowired
   private MessageSource messageSource;
@@ -181,17 +188,21 @@ public class AlgoRebalancingService {
   @Transactional(readOnly = true)
   public RebalancingPlan plan(Integer idTenant, AlgoTop algoTop, LocalDate valuationDate, Locale locale,
       LocalDate lastRebalancedOn) {
-    return plan(idTenant, algoTop, valuationDate, locale, lastRebalancedOn,
-        new AlgoHistoricalValuationService.ClosingPrices() {
-          public Double close(Integer id, LocalDate date) {
-            return closingPrice(id, date);
-          }
+    return plan(idTenant, algoTop, valuationDate, locale, lastRebalancedOn, repositoryPrices());
+  }
 
-          public Long volume(Integer id, LocalDate date) {
-            return historyquoteJpaRepository.findFirstByIdSecuritycurrencyAndDateLessThanEqualOrderByDateDesc(id, date)
-                .map(grafioschtrader.entities.Historyquote::getVolume).orElse(null);
-          }
-        });
+  /** Closing prices and volumes of the historical repository, for the live plan and the report. */
+  private AlgoHistoricalValuationService.ClosingPrices repositoryPrices() {
+    return new AlgoHistoricalValuationService.ClosingPrices() {
+      public Double close(Integer id, LocalDate date) {
+        return closingPrice(id, date);
+      }
+
+      public Long volume(Integer id, LocalDate date) {
+        return historyquoteJpaRepository.findFirstByIdSecuritycurrencyAndDateLessThanEqualOrderByDateDesc(id, date)
+            .map(grafioschtrader.entities.Historyquote::getVolume).orElse(null);
+      }
+    };
   }
 
   /** Replay variant includes the run's unpaid income and bounded historical observations. */
@@ -336,7 +347,12 @@ public class AlgoRebalancingService {
     }
     // Refused before anything is valued, with the finding named, rather than failing inside the plan.
     readinessService.requireReadyForRebalancing(algoTop, locale);
-    return plan(idTenant, algoTop, valuationDate, locale);
+    // The monitored hierarchy shows the trades of its exposure signals as the stored plan does; any other comparison
+    // has no live regime.
+    ExposureScales scales = idTenant.equals(idOwnerTenant) && isMonitored(algoTop)
+        ? exposureMonitoring.storedScales(algoTop)
+        : ExposureScales.NONE;
+    return plan(idTenant, algoTop, valuationDate, locale, null, repositoryPrices(), scales);
   }
 
   private Double closingPrice(Integer idSecuritycurrency, LocalDate asOf) {
@@ -489,6 +505,10 @@ public class AlgoRebalancingService {
     if (market.allocation() != null)
       buckets = market.allocation().buckets(buckets);
     requireWeightsComplete(buckets.stream().map(AlgoAssetclass::getPercentage).toList(), algoTop.getName());
+    List<RebalancingPlan.Line> signalLines = new ArrayList<>();
+    if (!scales.live().isEmpty())
+      scales = liveSignals(algoTop, buckets, topPercentage, equity, breach, exposure, signed, unitValue, valuationDate,
+          scales, signalLines);
 
     List<RebalancingPlan.Line> lines = new ArrayList<>();
     List<RebalancingPlan.ClassAdjustment> adjustments = new ArrayList<>();
@@ -520,7 +540,8 @@ public class AlgoRebalancingService {
       }
     }
     lines.addAll(frozenLines);
-    boolean driftDue = lines.stream().anyMatch(RebalancingPlan.Line::actionable);
+    lines.addAll(signalLines);
+    boolean driftDue = lines.stream().anyMatch(line -> line.actionable() && !line.signal());
     LocalDate lastCheckpoint = lastCheckpoint(idTenant, algoTop, lastRebalancedOn);
     LocalDate nextCheckpoint = lastCheckpoint == null ? null : lastCheckpoint.plusDays(checkpointInterval(config));
     boolean periodicDue = nextCheckpoint == null || !valuationDate.isBefore(nextCheckpoint);
@@ -597,6 +618,98 @@ public class AlgoRebalancingService {
   }
 
   /**
+   * Turns the regimes portfolio monitoring decided into the plan. A controlled leaf in regime UNKNOWN is frozen. A leaf
+   * away from the limit of its regime by more than {@code 1e-8} of equity leaves its class and gets a line of its own
+   * with the full gap to that limit, so the user sees the quantity the signal asks for. A leaf at its limit takes part
+   * in its class with the effective weight the limit leaves it, as in the replay after a fill.
+   *
+   * @param algoTop       the monitored hierarchy
+   * @param buckets       its classes
+   * @param topPercentage the AlgoTop weight
+   * @param equity        net equity
+   * @param breach        increases are blocked
+   * @param exposure      gross exposure per security
+   * @param signed        signed value per security, which tells a short position
+   * @param unitValue     value of one unit per security
+   * @param valuationDate the valued day
+   * @param scales        carries the live regimes
+   * @param signalLines   receives the signal lines
+   * @return the scales the class allocation uses
+   */
+  private ExposureScales liveSignals(AlgoTop algoTop, List<AlgoAssetclass> buckets, double topPercentage,
+      double equity, boolean breach, Map<Integer, Double> exposure, Map<Integer, Double> signed, UnitValues unitValue,
+      LocalDate valuationDate, ExposureScales scales, List<RebalancingPlan.Line> signalLines) {
+    Map<Integer, Double> scale = new HashMap<>(scales.scale());
+    Set<Integer> frozen = new java.util.HashSet<>(scales.frozen());
+    Set<Integer> excluded = new java.util.HashSet<>(scales.excluded());
+    double margin = Math.abs(equity) * 1e-8;
+    for (AlgoAssetclass bucket : buckets) {
+      double classPercentage = topPercentage * (bucket.getPercentage() == null ? 0 : bucket.getPercentage()) / 100;
+      for (AlgoSecurity member : algoSecurityJpaRepository
+          .findByIdAlgoSecurityParentAndIdTenant(bucket.getIdAlgoAssetclassSecurity(), algoTop.getIdTenant())) {
+        Security security = member.getSecurity();
+        var regime = security == null ? null : scales.live().get(security.getId());
+        if (regime == null)
+          continue;
+        if (regime == grafioschtrader.algo.strategy.model.exposure.ExposureRegime.UNKNOWN) {
+          frozen.add(security.getId());
+          continue;
+        }
+        var range = AlgoAllocationRange.signalLeafRange(member);
+        double limit = regime == grafioschtrader.algo.strategy.model.exposure.ExposureRegime.INVESTED ? range.upper()
+            : range.lower();
+        double limitAmount = Math.max(0, equity) * classPercentage * limit / 10_000;
+        double actual = exposure.getOrDefault(security.getId(), 0.0);
+        if (Math.abs(actual - limitAmount) > margin) {
+          excluded.add(security.getId());
+          signalLines.add(signalLine(bucket, member, regime, limitAmount, actual, equity,
+              classPercentage * range.lower() / 100, classPercentage * range.upper() / 100, breach,
+              signed.getOrDefault(security.getId(), 0.0) < 0, unitValue.of(security, valuationDate)));
+        } else {
+          scale.put(security.getId(), range.target() > 0 ? limit / range.target() : 0);
+        }
+      }
+    }
+    return new ExposureScales(scale, frozen, excluded, Map.of());
+  }
+
+  /**
+   * The trade that moves a controlled leaf to the limit of its regime. As every other line it names the trade, not the
+   * exposure: reducing a short position buys it back. An increase is blocked while the investment ceiling is exceeded.
+   *
+   * @param lowerPercentage lower limit of the signal range as a share of net equity
+   * @param upperPercentage upper limit of the signal range as a share of net equity
+   */
+  private RebalancingPlan.Line signalLine(AlgoAssetclass bucket, AlgoSecurity member,
+      grafioschtrader.algo.strategy.model.exposure.ExposureRegime regime, double limitAmount, double actual,
+      double equity, double lowerPercentage, double upperPercentage, boolean breach, boolean shortPosition,
+      Double unitValue) {
+    Security security = member.getSecurity();
+    double targetPercentage = equity == 0 ? 0 : limitAmount / equity * 100;
+    double actualPercentage = equity == 0 ? 0 : actual / equity * 100;
+    double difference = actual - limitAmount;
+    boolean reducing = difference > 0;
+    if (!reducing && breach) {
+      return hold(StrategyHelper.SECURITY_LEVEL_LETTER, member.getId(), bucket.getId(), security.getId(),
+          security.getName(), false, targetPercentage, actualPercentage, actualPercentage - targetPercentage,
+          limitAmount, actual, AlgoRecommendationAction.REBALANCE_BLOCKED,
+          equity <= 0 ? REASON_NON_POSITIVE_EQUITY : REASON_EXPOSURE_BREACH, lowerPercentage, upperPercentage)
+              .asSignal();
+    }
+    double amount = Math.abs(difference);
+    Double units = unitValue == null || unitValue <= 0 ? null : amount / unitValue;
+    String reason = regime == grafioschtrader.algo.strategy.model.exposure.ExposureRegime.INVESTED
+        ? REASON_EXPOSURE_INVESTED
+        : REASON_EXPOSURE_REDUCED;
+    return new RebalancingPlan.Line(StrategyHelper.SECURITY_LEVEL_LETTER, member.getId(), bucket.getId(),
+        security.getId(), security.getName(), false, targetPercentage, actualPercentage,
+        actualPercentage - targetPercentage, limitAmount, actual,
+        reducing != shortPosition ? AlgoRecommendationAction.REBALANCE_SELL : AlgoRecommendationAction.REBALANCE_BUY,
+        amount, units, units == null ? REASON_NO_PRICE : reason).withRange(lowerPercentage, upperPercentage, (byte) 0)
+            .asSignal();
+  }
+
+  /**
    * The explicit limits of a leaf an exposure signal controls are the signal's regime limits, not a rebalancing band:
    * the rebalancing keeps the derived band around the effective weight the signal left the leaf with. Such leaves are
    * therefore handed to the allocator as detached copies without explicit limits; every other leaf is passed unchanged.
@@ -633,10 +746,10 @@ public class AlgoRebalancingService {
   /** Detached weights preserve the raw hierarchy while leaving every uninvested share in cash. */
   static ScaledMembers scaleMembers(List<AlgoSecurity> members, ExposureScales scales) {
     if (members.stream().noneMatch(m -> m.getSecurity() != null
-        && (scales.scale().containsKey(m.getSecurity().getId()) || scales.frozen().contains(m.getSecurity().getId()))))
+        && (scales.scale().containsKey(m.getSecurity().getId()) || scales.removes(m.getSecurity().getId()))))
       return new ScaledMembers(members, 1);
     List<AlgoSecurity> active = members.stream()
-        .filter(m -> m.getSecurity() == null || !scales.frozen().contains(m.getSecurity().getId())).toList();
+        .filter(m -> m.getSecurity() == null || !scales.removes(m.getSecurity().getId())).toList();
     double total = active.stream().mapToDouble(m -> m.getPercentage()
         * (m.getSecurity() == null ? 1 : scales.scale().getOrDefault(m.getSecurity().getId(), 1.0))).sum();
     double raw = active.stream().mapToDouble(m -> m.getPercentage()).sum();
@@ -1314,7 +1427,8 @@ public class AlgoRebalancingService {
    * Whether any AlgoTop still owes an evaluation today. Deliberately cheap: it reads the run day of the stored plans
    * and values nothing, because it runs on the five minute scan that only decides whether to enqueue the real work.
    *
-   * @return true when the assigned monitoring hierarchy of a tenant has a rebalancing strategy and no plan of today
+   * @return true when the assigned monitoring hierarchy of a tenant has a rebalancing strategy and no plan of today,
+   *         or an exposure signal of it has a sample newer than its stored regime
    */
   @Transactional(readOnly = true)
   public boolean hasDueRebalancing() {
@@ -1377,7 +1491,7 @@ public class AlgoRebalancingService {
       return false;
     }
     return algoRecommendationJpaRepository.findLastRunDate(algoTop.getIdTenant(), algoTop.getIdAlgoAssetclassSecurity())
-        .filter(LocalDate.now()::equals).isEmpty();
+        .filter(LocalDate.now()::equals).isEmpty() || exposureMonitoring.hasNewSample(algoTop, lastCompletedDay());
   }
 
   /**
@@ -1390,13 +1504,19 @@ public class AlgoRebalancingService {
       return;
     }
     RebalancingPlan plan;
+    AlgoExposureMonitoringService.Evaluation exposure = exposureMonitoring.evaluate(algoTop, lastCompletedDay());
     try {
-      plan = plan(idTenant, algoTop, lastCompletedDay(), Locale.ROOT);
+      // An invalid or overlapping exposure signal blocks the readiness for rebalancing, so such a hierarchy is not
+      // monitored rather than traded on a regime of the wrong signal.
+      readinessService.requireReadyForRebalancing(algoTop, Locale.ROOT);
+      plan = plan(idTenant, algoTop, lastCompletedDay(), Locale.ROOT, null, repositoryPrices(), exposure.scales());
     } catch (DataViolationException e) {
       // A hierarchy that cannot be compared is not a failure of the run: the other hierarchies are still evaluated,
       // and the user is told the reason when opening the report. It is logged so that a configuration nobody looks at
-      // does not stay quietly unevaluated forever.
+      // does not stay quietly unevaluated forever. The regimes are still stored, silently, so the samples count as seen
+      // and the five minute scan does not evaluate the same hierarchy again and again.
       log.info("Rebalancing of AlgoTop {} was skipped: {}", algoTop.getIdAlgoAssetclassSecurity(), e.getMessage());
+      exposureMonitoring.store(idTenant, exposure);
       return;
     }
     // The breaches of the plan being replaced tell which ones are already known; read them before replacing it.
@@ -1410,6 +1530,40 @@ public class AlgoRebalancingService {
       notifyActionable(plan, algoTop);
     }
     notifyAllocationBreaches(plan, algoTop, knownBreaches);
+    exposureMonitoring.store(idTenant, exposure);
+    notifyExposureSignals(plan, algoTop, exposure);
+  }
+
+  /**
+   * Raises one notification per regime change of an exposure signal. The first determination of a regime - no stored
+   * regime, a changed configuration or a newly assigned hierarchy - notifies only when it produces a trade for one of
+   * its leaves; otherwise it is recorded silently. A trade still open on later evaluations raises nothing more.
+   *
+   * @param plan     the stored plan
+   * @param algoTop  the monitored hierarchy
+   * @param exposure the decisions the plan was built with
+   */
+  private void notifyExposureSignals(RebalancingPlan plan, AlgoTop algoTop,
+      AlgoExposureMonitoringService.Evaluation exposure) {
+    Set<Integer> traded = plan.lines().stream().filter(line -> line.signal() && line.actionable())
+        .map(RebalancingPlan.Line::idSecuritycurrency).collect(Collectors.toSet());
+    LocalDate today = LocalDate.now();
+    for (var decision : exposure.decisions()) {
+      if (!decision.changed() || decision.first() && decision.leaves().stream().noneMatch(traded::contains))
+        continue;
+      List<Object> details = new ArrayList<>(List.of("strategy", decision.strategy().getIdAlgoRuleStrategy(),
+          "observed", decision.observed().getName(), "regime", decision.regime(), "sampleDate", decision.sampleDate(),
+          "price", decision.price()));
+      decision.indicators().forEach((name, value) -> {
+        details.add(name);
+        details.add(value);
+      });
+      algoAlarmRecorder.record(
+          new AlgoAlertScope(plan.idTenant(), decision.strategy(), decision.observed(), algoTop.getName(), true),
+          AlgoSignalKind.EXPOSURE_SIGNAL,
+          (byte) (decision.regime() == grafioschtrader.algo.strategy.model.exposure.ExposureRegime.INVESTED ? 1 : -1),
+          AlgoAlarmDetails.of(details.toArray()), today);
+    }
   }
 
   /**
@@ -1536,7 +1690,7 @@ public class AlgoRebalancingService {
     AlgoStrategy strategy = requireRebalancingStrategy(algoTop);
     LocalDate today = LocalDate.now();
     Map<Integer, Security> securities = securitiesOf(algoTop);
-    plan.lines().stream().filter(line -> line.actionable() && line.idSecuritycurrency() != null)
+    plan.lines().stream().filter(line -> line.actionable() && !line.signal() && line.idSecuritycurrency() != null)
         .sorted(Comparator.comparing((RebalancingPlan.Line line) -> !line.reducesExposure())).forEach(line -> {
           Security security = securities.get(line.idSecuritycurrency());
           if (security != null) {

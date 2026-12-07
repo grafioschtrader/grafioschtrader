@@ -175,8 +175,9 @@ public class AlgoTopReadinessService {
     checkMeanReversion(issues, top, buckets, membersByBucket, strategiesByNode, locale);
     checkRanges(issues, top, buckets, membersByBucket, strategiesByNode, locale);
     checkTopCashReserve(issues, top, locale);
-    boolean readyForRebalancing = rebalancing && issues.stream().noneMatch(Issue::blocking);
+    // Portfolio monitoring trades the exposure signals, so an invalid or overlapping one keeps it from monitoring.
     checkExposureSignal(issues, top, buckets, membersByBucket, strategiesByNode, locale);
+    boolean readyForRebalancing = rebalancing && issues.stream().noneMatch(Issue::blocking);
 
     issues.sort(Comparator.comparing(Issue::blocking).reversed());
     boolean readyForReplay = issues.stream().noneMatch(Issue::blocking);

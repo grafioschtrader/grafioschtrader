@@ -42,7 +42,7 @@ class AlgoMonitoringServiceTest {
   private final AlgoRecommendationJpaRepository recommendations = mock(AlgoRecommendationJpaRepository.class);
   private final AlgoAlertScopeLifecycle lifecycle = mock(AlgoAlertScopeLifecycle.class);
   private final AlgoMonitoringService service = new AlgoMonitoringService(tenants, tops, buckets, members, strategies,
-      alarms, recommendations, lifecycle);
+      alarms, recommendations, lifecycle, mock(grafioschtrader.repository.AlgoAlertStateJpaRepository.class));
   private final Tenant tenant = new Tenant();
   private final AlgoTop top = new AlgoTop();
   private final AlgoStrategy strategy = new AlgoStrategy();

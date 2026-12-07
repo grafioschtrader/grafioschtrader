@@ -68,3 +68,11 @@ WHERE algo_strategy_impl = 72 AND strategy_config IS NOT NULL
 
 DROP TABLE IF EXISTS migr_exposure_leaf;
 DROP TABLE IF EXISTS migr_exposure_share;
+
+-- Portfolio monitoring evaluates exposure signals: their regime is stored in algo_alert_state under the bound key
+-- 'EXPOSURE', together with the sample it was decided on.
+ALTER TABLE algo_alert_state ADD COLUMN IF NOT EXISTS sample_date DATE DEFAULT NULL;
+
+-- An exposure signal used to be saved with alert_enabled = 0 by force, which was never the user's choice; its
+-- notifications now follow the switch of the monitoring overview like those of an alert.
+UPDATE algo_strategy SET alert_enabled = 1 WHERE algo_strategy_impl = 72 AND alert_enabled = 0;

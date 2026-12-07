@@ -145,8 +145,10 @@ public class AlgoAlertEvaluationCoordinator {
         repository.deleteById(state.getId());
       }
     }
+    // Only alert types keep crossings here. The regime of a muted exposure signal is kept, so switching its
+    // notification on again does not report the regime as a change.
     for (AlgoAlertScope s : all) {
-      if (!s.active())
+      if (!s.active() && TYPES.contains(s.strategy().getAlgoStrategyImplementations()))
         crossings.discard(s.strategy().getIdAlgoRuleStrategy(), s.security().getIdSecuritycurrency());
     }
     return active;

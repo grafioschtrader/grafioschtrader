@@ -142,11 +142,17 @@ public record RebalancingPlan(Integer idTenant, Integer idAlgoTop, Integer idAlg
    * diagnostics; replay records that residual and advances the checkpoint without attempting an order.
    * </p>
    *
+   * <p>
+   * Lines of an exposure signal ({@link Line#signal()}) do not count: they stand on every evaluation until the leaf
+   * reaches its regime limit and wait for no checkpoint.
+   * </p>
+   *
    * @return {@link AlgoRebalancingTrigger#PERIODIC} when the plan is to be executed, otherwise
    *         {@link AlgoRebalancingTrigger#NONE}
    */
   public AlgoRebalancingTrigger trigger() {
-    return periodicDue && !executableLines().isEmpty() ? AlgoRebalancingTrigger.PERIODIC : AlgoRebalancingTrigger.NONE;
+    return periodicDue && executableLines().stream().anyMatch(line -> !line.signal()) ? AlgoRebalancingTrigger.PERIODIC
+        : AlgoRebalancingTrigger.NONE;
   }
 
   /**
@@ -187,12 +193,31 @@ public record RebalancingPlan(Integer idTenant, Integer idAlgoTop, Integer idAlg
    * @param upperPercentage    upper limit of the allocation range as a share of net equity, null when not resolved
    * @param rangeBreach        -1 below, 1 above the allocation range, 0 inside it or not compared; a class or an
    *                           instrument owned by an entry strategy only breaches a limit the user set explicitly
+   * @param signal             the trade of an exposure signal in portfolio monitoring, which moves the leaf to the
+   *                           limit of its regime; never produced by the replay
    */
   public record Line(String levelType, Integer idNode, Integer idParentNode, Integer idSecuritycurrency, String label,
       boolean tactical, Double targetPercentage, Double actualPercentage, Double deviation, Double targetAmount,
       Double actualAmount, AlgoRecommendationAction action, Double recommendedAmount, Double recommendedUnits,
       String rationale, Double parentDeviation, Double exposureChange, Double lowerPercentage,
-      Double upperPercentage, byte rangeBreach) {
+      Double upperPercentage, byte rangeBreach, boolean signal) {
+
+    public Line(String levelType, Integer idNode, Integer idParentNode, Integer idSecuritycurrency, String label,
+        boolean tactical, Double targetPercentage, Double actualPercentage, Double deviation, Double targetAmount,
+        Double actualAmount, AlgoRecommendationAction action, Double recommendedAmount, Double recommendedUnits,
+        String rationale, Double parentDeviation, Double exposureChange, Double lowerPercentage,
+        Double upperPercentage, byte rangeBreach) {
+      this(levelType, idNode, idParentNode, idSecuritycurrency, label, tactical, targetPercentage, actualPercentage,
+          deviation, targetAmount, actualAmount, action, recommendedAmount, recommendedUnits, rationale,
+          parentDeviation, exposureChange, lowerPercentage, upperPercentage, rangeBreach, false);
+    }
+
+    /** The same line marked as the trade of an exposure signal. */
+    public Line asSignal() {
+      return new Line(levelType, idNode, idParentNode, idSecuritycurrency, label, tactical, targetPercentage,
+          actualPercentage, deviation, targetAmount, actualAmount, action, recommendedAmount, recommendedUnits,
+          rationale, parentDeviation, exposureChange, lowerPercentage, upperPercentage, rangeBreach, true);
+    }
 
     public Line(String levelType, Integer idNode, Integer idParentNode, Integer idSecuritycurrency, String label,
         boolean tactical, Double targetPercentage, Double actualPercentage, Double deviation, Double targetAmount,
@@ -207,7 +232,7 @@ public record RebalancingPlan(Integer idTenant, Integer idAlgoTop, Integer idAlg
     public Line withRange(Double lower, Double upper, byte breach) {
       return new Line(levelType, idNode, idParentNode, idSecuritycurrency, label, tactical, targetPercentage,
           actualPercentage, deviation, targetAmount, actualAmount, action, recommendedAmount, recommendedUnits,
-          rationale, parentDeviation, exposureChange, lower, upper, breach);
+          rationale, parentDeviation, exposureChange, lower, upper, breach, signal);
     }
 
     public Line(String levelType, Integer idNode, Integer idParentNode, Integer idSecuritycurrency, String label,

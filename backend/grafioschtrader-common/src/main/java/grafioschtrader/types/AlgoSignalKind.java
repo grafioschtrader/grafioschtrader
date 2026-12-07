@@ -41,7 +41,12 @@ public enum AlgoSignalKind {
    * A class, an instrument or the exposure of the monitored hierarchy left its tolerance band between two checkpoints;
    * produced by AlgoRebalancingService. A notification only: unlike {@link #REBALANCE_DRIFT} it asks for no trade.
    */
-  ALLOCATION_BREACH((byte) 12);
+  ALLOCATION_BREACH((byte) 12),
+  /**
+   * The regime of an exposure signal of the monitored hierarchy changed, or its first determination asks for a trade;
+   * produced by AlgoRebalancingService from AlgoExposureMonitoringService.
+   */
+  EXPOSURE_SIGNAL((byte) 13);
 
   private final Byte value;
 

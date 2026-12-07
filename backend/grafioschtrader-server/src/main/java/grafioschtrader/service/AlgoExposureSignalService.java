@@ -197,24 +197,12 @@ public class AlgoExposureSignalService {
       series.firstRunDate = date;
     var frequency = series.config.getSampleFrequency();
     var history = state.market.signalHistory(series.observed.getId(), date);
-    LocalDate sampleDate;
-    if (frequency == ExposureSampleFrequency.SAMPLE_DAILY) {
-      if (history.isEmpty() || !history.getLast().getDate().equals(date)
-          || calendar.lastSession(series.observed, date, date).isEmpty())
-        return;
-      sampleDate = date;
-    } else {
-      LocalDate period = ExposureSignalSampling.start(date, frequency);
-      Optional<LocalDate> last = calendar.lastSession(series.observed, period,
-          ExposureSignalSampling.end(period, frequency));
-      if (last.isEmpty() || last.get().isAfter(date)) {
-        period = ExposureSignalSampling.start(period.minusDays(1), frequency);
-        last = calendar.lastSession(series.observed, period, ExposureSignalSampling.end(period, frequency));
-      }
-      if (last.isEmpty())
-        return;
-      sampleDate = last.get();
-    }
+    Optional<LocalDate> sample = ExposureSignalSampling.sampleDate(series.observed, history, frequency, date, calendar);
+    // A replayed day samples only its own session: a daily session without a quote stays silent instead of catching up
+    // on an earlier one, as monitoring does after missed days.
+    if (sample.isEmpty() || frequency == ExposureSampleFrequency.SAMPLE_DAILY && !sample.get().equals(date))
+      return;
+    LocalDate sampleDate = sample.get();
     if (sampleDate.isBefore(series.firstRunDate) || series.lastSample != null && !sampleDate.isAfter(series.lastSample))
       return;
     series.lastSample = sampleDate;

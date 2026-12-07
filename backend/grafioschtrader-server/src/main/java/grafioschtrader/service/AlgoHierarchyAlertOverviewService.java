@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.types.Language;
+import grafioschtrader.algo.strategy.model.AlgoStrategyImplementationType;
 import grafioschtrader.dto.AlgoTopAlertGroupDto;
 import grafioschtrader.dto.AlgoTopAlertGroupDto.NodeAlerts;
 import grafioschtrader.dto.AlgoTopAlertGroupDto.NodeLevel;
@@ -19,8 +20,8 @@ import grafioschtrader.repository.AlgoTopJpaRepository;
 import grafioschtrader.service.AlgoAlertScopeResolver.Hierarchy;
 
 /**
- * Lists the alerts of every AlgoTop hierarchy of a tenant, so that the user can see which of them the live evaluation
- * actually considers.
+ * Lists the alerts and the exposure signals of every AlgoTop hierarchy of a tenant, so that the user can see which of
+ * them the live evaluation actually considers and mute their notifications.
  *
  * <p>
  * An alert may be configured on any hierarchy, but only the one referenced by the main tenant's monitoring assignment
@@ -84,7 +85,8 @@ public class AlgoHierarchyAlertOverviewService {
   private void addNode(List<NodeAlerts> nodes, Hierarchy hierarchy, Integer idNode, String nodeName,
       NodeLevel nodeLevel, boolean assigned) {
     List<StrategyAlert> alerts = hierarchy.strategiesByNode().getOrDefault(idNode, List.of()).stream()
-        .filter(strategy -> AlgoAlertEvaluationCoordinator.isAlertType(strategy.getAlgoStrategyImplementations()))
+        .filter(strategy -> AlgoAlertEvaluationCoordinator.isAlertType(strategy.getAlgoStrategyImplementations())
+            || strategy.getAlgoStrategyImplementations() == AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL)
         .map(strategy -> toAlert(strategy, assigned)).toList();
     if (!alerts.isEmpty()) {
       nodes.add(new NodeAlerts(idNode, nodeName, nodeLevel, alerts));

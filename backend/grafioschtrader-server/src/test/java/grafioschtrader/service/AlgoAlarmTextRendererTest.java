@@ -62,6 +62,9 @@ class AlgoAlarmTextRendererTest {
         { "RSI_THRESHOLD", AlgoAlarmDetails.of("rsiValue", 28.4, "threshold", 30.0, "direction", "OVERSOLD") },
         { "ALLOCATION_BREACH",
             AlgoAlarmDetails.of("level", "A", "target", 24.1, "actual", 20.0, "lower", 21.6, "upper", 26.6) },
+        { "EXPOSURE_SIGNAL",
+            AlgoAlarmDetails.of("strategy", 7, "observed", "SPI", "regime", "REDUCED", "sampleDate", "2026-11-30",
+                "price", 16_250.5, "SMA(200)", 16_400.0) },
         { "EXPRESSION",
             AlgoAlarmDetails.of("expression", "price < SMA(200) && \"x\" != 'y'", "result", true, "price", 95.0) } };
     for (String[] c : cases) {
@@ -89,6 +92,10 @@ class AlgoAlarmTextRendererTest {
     String holding = AlgoAlarmDetails.of("positionGainLossPercent", 26.5, "gainThreshold", 25.0, "loseThreshold", null,
         "price", 120.0);
     assertThat(render(AlgoSignalKind.HOLDING_GAIN_LOSS, holding, EN)).contains("loss threshold – %");
+    String exposure = AlgoAlarmDetails.of("strategy", 7, "observed", "SPI", "regime", "INVESTED", "sampleDate",
+        "2026-11-30", "price", 16_250.5);
+    assertThat(render(AlgoSignalKind.EXPOSURE_SIGNAL, exposure, EN)).startsWith("Exposure signal: Nestlé")
+        .contains("SPI closed at 16,250.5 on 2026-11-30");
   }
 
   @Test

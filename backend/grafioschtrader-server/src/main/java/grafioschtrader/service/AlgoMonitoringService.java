@@ -12,6 +12,7 @@ import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.entities.AlgoStrategy;
 import grafioschtrader.entities.Tenant;
+import grafioschtrader.repository.AlgoAlertStateJpaRepository;
 import grafioschtrader.repository.AlgoAssetclassJpaRepository;
 import grafioschtrader.repository.AlgoMessageAlertJpaRepository;
 import grafioschtrader.repository.AlgoRecommendationJpaRepository;
@@ -36,11 +37,13 @@ public class AlgoMonitoringService {
   private final AlgoMessageAlertJpaRepository alarms;
   private final AlgoRecommendationJpaRepository recommendations;
   private final AlgoAlertScopeLifecycle lifecycle;
+  private final AlgoAlertStateJpaRepository alertStates;
 
   public AlgoMonitoringService(TenantJpaRepository tenants, AlgoTopJpaRepository tops,
       AlgoAssetclassJpaRepository buckets, AlgoSecurityJpaRepository securities, AlgoStrategyJpaRepository strategies,
       AlgoMessageAlertJpaRepository alarms, AlgoRecommendationJpaRepository recommendations,
-      @Lazy AlgoAlertScopeLifecycle lifecycle) {
+      @Lazy AlgoAlertScopeLifecycle lifecycle, AlgoAlertStateJpaRepository alertStates) {
+    this.alertStates = alertStates;
     this.tenants = tenants;
     this.tops = tops;
     this.buckets = buckets;
@@ -117,7 +120,8 @@ public class AlgoMonitoringService {
 
   /**
    * Replaces or clears the main tenant's assignment without changing any simulation association. The live plan of the
-   * previously assigned hierarchy is removed, so a hierarchy assigned later starts with a fresh checkpoint.
+   * previously assigned hierarchy is removed, so a hierarchy assigned later starts with a fresh checkpoint, and so are
+   * the stored regimes of its exposure signals, so it also starts with a first determination.
    */
   @Transactional
   public Tenant assign(Integer idAlgoTop) {
@@ -128,6 +132,7 @@ public class AlgoMonitoringService {
       var before = lifecycle.snapshot(tenant.getId());
       if (tenant.getIdAlgoTop() != null)
         recommendations.deleteAllKindsByIdTenantAndIdAlgoTop(tenant.getId(), tenant.getIdAlgoTop());
+      alertStates.deleteByIdTenantAndBoundKey(tenant.getId(), AlgoExposureMonitoringService.BOUND_KEY);
       tenant.setIdAlgoTop(idAlgoTop);
       tenants.saveAndFlush(tenant);
       lifecycle.changed(tenant.getId(), before);
