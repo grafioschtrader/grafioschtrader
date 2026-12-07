@@ -80,3 +80,15 @@ UPDATE algo_strategy SET alert_enabled = 1 WHERE algo_strategy_impl = 72 AND ale
 -- Logo of the PDF report, one per tenant. Not mapped on the Tenant entity, so it never travels with a tenant load or
 -- response; ReportLogoService reads and writes it.
 ALTER TABLE tenant ADD COLUMN IF NOT EXISTS report_logo MEDIUMBLOB NULL;
+
+-- Give every active instrument a fresh start for loading prices: the retry counters of intraday and historical prices
+-- are reset for securities still active today and for all currency pairs, in each case only where a connector is set.
+UPDATE securitycurrency sc JOIN security s ON sc.id_securitycurrency = s.id_securitycurrency
+  SET sc.retry_history_load = 0 WHERE sc.id_connector_history IS NOT NULL
+  AND s.active_to_date >= CURDATE() AND sc.retry_history_load > 0;
+UPDATE securitycurrency sc JOIN security s ON sc.id_securitycurrency = s.id_securitycurrency SET sc.retry_intra_load = 0
+  WHERE sc.id_connector_intra IS NOT NULL AND s.active_to_date >= CURDATE() AND sc.retry_intra_load > 0;
+UPDATE securitycurrency sc JOIN currencypair c ON sc.id_securitycurrency = c.id_securitycurrency
+  SET sc.retry_history_load = 0 WHERE sc.id_connector_history IS NOT NULL AND sc.retry_history_load > 0;
+UPDATE securitycurrency sc JOIN currencypair c ON sc.id_securitycurrency = c.id_securitycurrency
+  SET sc.retry_intra_load = 0 WHERE sc.id_connector_intra IS NOT NULL AND sc.retry_intra_load > 0;
