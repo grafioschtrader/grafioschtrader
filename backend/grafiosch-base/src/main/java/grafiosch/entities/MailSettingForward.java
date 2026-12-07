@@ -60,6 +60,14 @@ public class MailSettingForward extends UserBaseID {
   @PropertyAlwaysUpdatable
   private Integer idUserRedirect;
 
+  @Schema(description = """
+      Whether messages of this type are also sent as Web Push notification to the registered devices of the user. Null
+      means the default of the message type (pushDefault), which keeps rows from before the push channel on the
+      default.""")
+  @Column(name = "push_notification")
+  @PropertyAlwaysUpdatable
+  private Boolean pushNotification;
+
   public MailSettingForward() {
     super();
   }
@@ -114,6 +122,14 @@ public class MailSettingForward extends UserBaseID {
 
   public void setIdUserRedirect(Integer idUserRedirect) {
     this.idUserRedirect = idUserRedirect;
+  }
+
+  public Boolean getPushNotification() {
+    return pushNotification;
+  }
+
+  public void setPushNotification(Boolean pushNotification) {
+    this.pushNotification = pushNotification;
   }
 
   @JsonIgnore

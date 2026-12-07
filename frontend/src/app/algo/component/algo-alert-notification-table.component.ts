@@ -75,6 +75,10 @@ export class AlgoAlertNotificationTableComponent extends TableConfigBase {
     this.addColumnFeqH(DataType.NumericInteger, 'deliveryAttempts');
     for (const field of ['nextAttemptAt', 'internalCompletedAt', 'externalCompletedAt'])
       this.addColumnFeqH(DataType.DateTimeString, field);
+    this.addColumnFeqH(DataType.String, 'pushOutcome', true, false, {
+      translateValues: TranslateValue.NORMAL,
+      filterType: FilterType.withOptions
+    });
     this.addColumnFeqH(DataType.String, 'deliveryError');
     this.addColumnFeqH(DataType.String, 'alarmDetails');
     this.multiSortMeta.push({ field: 'alertTime', order: -1 });

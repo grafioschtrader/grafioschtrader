@@ -32,12 +32,14 @@ public class MailSendForwardDefaultBase {
 
   public static void initialize() {
     mailSendForwardDefaultMap.put(MessageComType.USER_ADMIN_ANNOUNCEMENT,
-        new MailSendForwardDefaultConfig(MessageTargetType.INTERNAL_AND_EXTERNAL_MAIL, standardTargetTypeSet, false));
+        new MailSendForwardDefaultConfig(MessageTargetType.INTERNAL_AND_EXTERNAL_MAIL, standardTargetTypeSet, false,
+            true, false, false));
     mailSendForwardDefaultMap.put(MessageComType.USER_ADMIN_PERSONAL_TO_USER,
-        new MailSendForwardDefaultConfig(MessageTargetType.INTERNAL_AND_EXTERNAL_MAIL, intExtTargetTypeSet, false));
+        new MailSendForwardDefaultConfig(MessageTargetType.INTERNAL_AND_EXTERNAL_MAIL, intExtTargetTypeSet, false, true,
+            false, false));
     mailSendForwardDefaultMap.put(MessageComType.MAIN_ADMIN_RELEASE_LOGOUT,
         new MailSendForwardDefaultConfig(MessageTargetType.NO_MAIL,
-            EnumHelper.cloneSetAndAddEnum(standardTargetTypeSet, MessageTargetType.NO_MAIL), true));
+            EnumHelper.cloneSetAndAddEnum(standardTargetTypeSet, MessageTargetType.NO_MAIL), true, true, false, false));
   }
 
   public MailSendForwardDefaultBase(List<ValueKeyHtmlSelectOptions> canRedirectToUsers, boolean isAdmin) {
@@ -46,6 +48,22 @@ public class MailSendForwardDefaultBase {
         .filter(es -> es.getKey().getValue() < MailSettingForward.MAIN_ADMIN_BASE_VALUE
             || es.getKey().getValue() >= MailSettingForward.MAIN_ADMIN_BASE_VALUE && isAdmin)
         .collect(Collectors.toMap(Entry::getKey, Entry::getValue));
+  }
+
+  /**
+   * The effective push flag of a message type for a user: the stored value of the forward setting when there is one,
+   * otherwise the default of the type. A type without a default configuration is never pushed.
+   *
+   * @param messageComType the message type
+   * @param stored         {@code push_notification} of the user's forward setting, null when no row or no value
+   * @return whether messages of this type are pushed to the user's devices
+   */
+  public static boolean effectivePush(IMessageComType messageComType, Boolean stored) {
+    MailSendForwardDefaultConfig config = mailSendForwardDefaultMap.get(messageComType);
+    if (config == null || !config.pushPossible) {
+      return false;
+    }
+    return stored == null ? config.pushDefault : stored;
   }
 
   public static class MailSendForwardDefaultConfig {
@@ -59,11 +77,25 @@ public class MailSendForwardDefaultBase {
     @Schema(description = "Can the message be forwarded to another user?")
     public final boolean canRedirect;
 
+    @Schema(description = "Whether messages of this type may be sent as Web Push notification.")
+    public final boolean pushPossible;
+
+    @Schema(description = "The push flag in effect when the user's forward setting stores none.")
+    public final boolean pushDefault;
+
+    @Schema(description = """
+        At least one channel must remain: NO_MAIL is accepted only while the effective push flag is true.""")
+    public final boolean requiresChannel;
+
     public MailSendForwardDefaultConfig(MessageTargetType messageTargetType,
-        EnumSet<MessageTargetType> mttPossibleTypeSet, boolean canRedirect) {
+        EnumSet<MessageTargetType> mttPossibleTypeSet, boolean canRedirect, boolean pushPossible, boolean pushDefault,
+        boolean requiresChannel) {
       this.messageTargetDefaultType = messageTargetType;
       this.mttPossibleTypeSet = mttPossibleTypeSet;
       this.canRedirect = canRedirect;
+      this.pushPossible = pushPossible;
+      this.pushDefault = pushDefault;
+      this.requiresChannel = requiresChannel;
     }
   }
 }

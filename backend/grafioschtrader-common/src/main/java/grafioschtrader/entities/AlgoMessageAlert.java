@@ -272,6 +272,98 @@ public class AlgoMessageAlert extends TenantBaseID implements Serializable {
     this.deliveryLeaseUntil = value;
   }
 
+  /**
+   * Snapshot of the effective push flag, set together with {@code deliveryChannels}. Null for an alarm resolved before
+   * the push channel existed; such an alarm is not pushed.
+   */
+  @Column(name = "delivery_push")
+  private Boolean deliveryPush;
+
+  public Boolean getDeliveryPush() {
+    return deliveryPush;
+  }
+
+  public void setDeliveryPush(Boolean value) {
+    this.deliveryPush = value;
+  }
+
+  /** Full title of the push notification. */
+  @JsonIgnore
+  @Column(name = "delivery_push_title")
+  private String deliveryPushTitle;
+
+  public String getDeliveryPushTitle() {
+    return deliveryPushTitle;
+  }
+
+  public void setDeliveryPushTitle(String value) {
+    this.deliveryPushTitle = value;
+  }
+
+  /** Full text of the push notification. */
+  @JsonIgnore
+  @Column(name = "delivery_push_body")
+  private String deliveryPushBody;
+
+  public String getDeliveryPushBody() {
+    return deliveryPushBody;
+  }
+
+  public void setDeliveryPushBody(String value) {
+    this.deliveryPushBody = value;
+  }
+
+  /** Short text of the push notification, for devices without full content. */
+  @JsonIgnore
+  @Column(name = "delivery_push_short")
+  private String deliveryPushShort;
+
+  public String getDeliveryPushShort() {
+    return deliveryPushShort;
+  }
+
+  public void setDeliveryPushShort(String value) {
+    this.deliveryPushShort = value;
+  }
+
+  /** Per-device progress of the push step: subscription ids pending, accepted and dropped, as JSON. */
+  @JsonIgnore
+  @Column(name = "push_progress", columnDefinition = "JSON")
+  private String pushProgress;
+
+  public String getPushProgress() {
+    return pushProgress;
+  }
+
+  public void setPushProgress(String value) {
+    this.pushProgress = value;
+  }
+
+  /** Outcome of the push step: ACCEPTED, PARTIAL, REJECTED, NO_DEVICE, DISABLED or EXPIRED. */
+  @Column(name = "push_outcome")
+  private String pushOutcome;
+
+  public String getPushOutcome() {
+    return pushOutcome;
+  }
+
+  public void setPushOutcome(String value) {
+    this.pushOutcome = value;
+  }
+
+  /** Time at which the push step finished. */
+  @Column(name = "push_completed_at")
+  @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME_SECOND)
+  private LocalDateTime pushCompletedAt;
+
+  public LocalDateTime getPushCompletedAt() {
+    return pushCompletedAt;
+  }
+
+  public void setPushCompletedAt(LocalDateTime value) {
+    this.pushCompletedAt = value;
+  }
+
   /** Display name of the context captured when the notification was created. */
   @Column(name = "context_name")
   private String contextName;

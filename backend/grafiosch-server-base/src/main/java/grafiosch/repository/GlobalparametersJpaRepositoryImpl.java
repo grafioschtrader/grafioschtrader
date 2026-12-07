@@ -137,6 +137,13 @@ public class GlobalparametersJpaRepositoryImpl implements GlobalparametersJpaRep
         .orElse(GlobalParamKeyBaseDefault.DEFAULT_GTNET_USE) != 0;
   }
 
+  @Override
+  public boolean isWebPushEnabled() {
+    return globalparametersJpaRepository.findById(GlobalParamKeyBaseDefault.GLOB_KEY_WEBPUSH_USE)
+        .flatMap(g -> Optional.ofNullable(g.getPropertyInt()))
+        .orElse(GlobalParamKeyBaseDefault.DEFAULT_WEBPUSH_USE) != 0;
+  }
+
   /**
    * Checks whether GTNet is not only enabled but also operable on this instance.
    *

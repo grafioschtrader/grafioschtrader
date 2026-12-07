@@ -29,6 +29,7 @@ import grafiosch.repository.UserPasskeyJpaRepository;
 import grafiosch.repository.UserPasswordResetJpaRepository;
 import grafiosch.repository.UserRecoveryCodeJpaRepository;
 import grafiosch.repository.UserTotpJpaRepository;
+import grafiosch.repository.WebPushSubscriptionJpaRepository;
 import grafiosch.security.totp.SecondFactorCode;
 import grafiosch.types.OperationType;
 import jakarta.persistence.EntityManager;
@@ -43,6 +44,7 @@ public class CredentialChangeService {
   private final UserTotpJpaRepository totps;
   private final UserRecoveryCodeJpaRepository recoveryCodes;
   private final UserPasskeyJpaRepository passkeys;
+  private final WebPushSubscriptionJpaRepository pushSubscriptions;
   private final DailyLimitService dailyLimits;
   private final EntityLimitService entityLimits;
   private final GlobalparametersJpaRepository parameters;
@@ -53,7 +55,8 @@ public class CredentialChangeService {
 
   public CredentialChangeService(UserJpaRepository users, UserPasswordResetJpaRepository resets,
       UserAccessTokenJpaRepository tokens, OAuthAuthorizationJpaRepository authorizations, UserTotpJpaRepository totps,
-      UserRecoveryCodeJpaRepository recoveryCodes, UserPasskeyJpaRepository passkeys, DailyLimitService dailyLimits,
+      UserRecoveryCodeJpaRepository recoveryCodes, UserPasskeyJpaRepository passkeys,
+      WebPushSubscriptionJpaRepository pushSubscriptions, DailyLimitService dailyLimits,
       EntityLimitService entityLimits, GlobalparametersJpaRepository parameters, SecurityNoticeService notices,
       EntityManager entityManager, DemoAccountService demoAccounts) {
     this.users = users;
@@ -63,6 +66,7 @@ public class CredentialChangeService {
     this.totps = totps;
     this.recoveryCodes = recoveryCodes;
     this.passkeys = passkeys;
+    this.pushSubscriptions = pushSubscriptions;
     this.dailyLimits = dailyLimits;
     this.entityLimits = entityLimits;
     this.parameters = parameters;
@@ -96,7 +100,8 @@ public class CredentialChangeService {
 
   /**
    * Null means unknown, expired, spent or ineligible. A failed policy check leaves the token intact. TOTP, recovery
-   * codes and passkeys are not touched: a mailbox proof revokes bearer credentials only.
+   * codes and passkeys are not touched: a mailbox proof revokes bearer credentials only. The push devices are deleted:
+   * a reset by mail is the path of someone who lost control of the account, and a foreign device must stop receiving.
    */
   @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
   public Integer resetPassword(String token, String passwordNew) throws Exception {
@@ -112,6 +117,8 @@ public class CredentialChangeService {
     if (user == null || !isResetEligible(user) || resets.consume(hash, LocalDateTime.now(ZoneOffset.UTC)) != 1) {
       return null;
     }
+    // Before the notice is built, so it lists no device that was just removed
+    pushSubscriptions.deleteByIdUser(idUser);
     int version = writePassword(user, passwordNew, "security.event.password.reset");
     tokens.deleteByIdUser(idUser);
     authorizations.deleteByIdUser(idUser);

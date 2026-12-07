@@ -63,6 +63,14 @@ public class GlobalParamKeyBaseDefault {
   /** Default value for GTNet enabled flag (disabled by default). */
   public static final int DEFAULT_GTNET_USE = 0;
 
+  /**
+   * Switch of the Web Push notifications. 0 stops all sending while the subscriptions of the devices are kept; any other
+   * value, and a missing row, allows sending when the remaining preconditions hold.
+   */
+  public static final String GLOB_KEY_WEBPUSH_USE = BaseConstants.G_PREFIX + "webpush.use";
+  /** Default of the Web Push switch (enabled). */
+  public static final int DEFAULT_WEBPUSH_USE = 1;
+
   /** Flag to enable/disable GTNet exchange logging. 0 = disabled, non-zero = enabled. */
   public static final String GLOB_KEY_GTNET_USE_LOG = GNET + "use.log";
   /** Default value for GTNet logging enabled flag (disabled by default). */

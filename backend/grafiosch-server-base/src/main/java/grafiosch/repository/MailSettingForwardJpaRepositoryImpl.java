@@ -17,6 +17,7 @@ import grafiosch.entities.MailSettingForward;
 import grafiosch.entities.Role;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
+import grafiosch.types.MessageTargetType;
 
 public class MailSettingForwardJpaRepositoryImpl extends BaseRepositoryImpl<MailSettingForward>
     implements MailSettingForwardJpaRepositoryCustom {
@@ -39,8 +40,25 @@ public class MailSettingForwardJpaRepositoryImpl extends BaseRepositoryImpl<Mail
       throw new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH);
     }
     checkForRedirectCycle(mailSettingForward);
+    checkRemainingChannel(mailSettingForward);
     return RepositoryHelper.saveOnlyAttributes(mailSettingForwardJpaRepository, mailSettingForward, existingEntity,
         updatePropertyLevelClasses);
+  }
+
+  /**
+   * For a message type that requires a channel, "no mail" is accepted only while the message is pushed: otherwise the
+   * user would never learn of it.
+   *
+   * @param mailSettingForward the setting being saved
+   * @throws DataViolationException if neither a mail channel nor push remains
+   */
+  private void checkRemainingChannel(MailSettingForward mailSettingForward) {
+    var config = MailSendForwardDefaultBase.mailSendForwardDefaultMap.get(mailSettingForward.getMessageComType());
+    if (config != null && config.requiresChannel
+        && mailSettingForward.getMessageTargetType() == MessageTargetType.NO_MAIL && !MailSendForwardDefaultBase
+            .effectivePush(mailSettingForward.getMessageComType(), mailSettingForward.getPushNotification())) {
+      throw new DataViolationException("message.target.type", "mail.forward.no.channel", null);
+    }
   }
 
   /**

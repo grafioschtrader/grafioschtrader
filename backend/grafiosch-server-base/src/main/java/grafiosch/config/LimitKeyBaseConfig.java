@@ -11,6 +11,7 @@ import grafiosch.entities.UDFMetadataSubscription;
 import grafiosch.entities.User;
 import grafiosch.entities.UserAccessToken;
 import grafiosch.entities.UserPasskey;
+import grafiosch.entities.WebPushSubscription;
 import grafiosch.limit.LimitCounters;
 import grafiosch.limit.LimitKeyRegistration;
 import grafiosch.limit.LimitKeyRegistry;
@@ -92,6 +93,12 @@ public abstract class LimitKeyBaseConfig {
    * completions cannot exceed it; a sign-in updates a passkey and is no such operation.
    */
   public static final LimitKey KEY_USER_PASSKEY = LimitKey.max(UserPasskey.class.getSimpleName(), OwnerScope.CREATOR);
+  /**
+   * Bounds how many devices one user may activate for Web Push. Checked by the activation under the lock of the user,
+   * so parallel activations cannot exceed it; refreshing an own device is no such operation.
+   */
+  public static final LimitKey KEY_WEB_PUSH_SUBSCRIPTION = LimitKey.max(WebPushSubscription.class.getSimpleName(),
+      OwnerScope.CREATOR);
 
   public static final LimitKey KEY_UDF_METADATA_SUBSCRIPTION = LimitKey
       .max(UDFMetadataSubscription.class.getSimpleName(), OwnerScope.CREATOR);
@@ -164,5 +171,8 @@ public abstract class LimitKeyBaseConfig {
     LimitKeyRegistry.register(new LimitKeyRegistration(KEY_USER_PASSKEY, UserPasskey.class,
         LimitCounters.userCount(UserPasskey.class.getSimpleName(), "idUser"), 10, "min:1,max:20", "MAX_USER_PASSKEY",
         false));
+    LimitKeyRegistry.register(new LimitKeyRegistration(KEY_WEB_PUSH_SUBSCRIPTION, WebPushSubscription.class,
+        LimitCounters.userCount(WebPushSubscription.class.getSimpleName(), "idUser"), 10, "min:1,max:20",
+        "MAX_WEB_PUSH_SUBSCRIPTION", false));
   }
 }

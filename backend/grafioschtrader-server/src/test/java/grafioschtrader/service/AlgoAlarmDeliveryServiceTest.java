@@ -35,6 +35,8 @@ class AlgoAlarmDeliveryServiceTest {
   final SendMailInternalExternalService mail = mock(SendMailInternalExternalService.class);
   final MailExternalService smtp = mock(MailExternalService.class);
   final MessageSource messages = mock(MessageSource.class);
+  final grafiosch.webpush.WebPushService webPush = mock(grafiosch.webpush.WebPushService.class);
+  final WebPushSubscriptionJpaRepository pushSubscriptions = mock(WebPushSubscriptionJpaRepository.class);
   final FeatureConfig features = new FeatureConfig();
   final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
   final AlgoMonitoringService monitoring = mock(AlgoMonitoringService.class);
@@ -81,7 +83,7 @@ class AlgoAlarmDeliveryServiceTest {
 
   AlgoAlarmDeliveryService makeService(long minutes) {
     var result = new AlgoAlarmDeliveryService(alarms, tenants, strategies, users, access, settings, links, mail, smtp,
-        messages, features, manager);
+        messages, webPush, pushSubscriptions, features, manager);
     ReflectionTestUtils.setField(result, "monitoring", monitoring);
     ReflectionTestUtils.setField(result, "clock", Clock.fixed(origin.plusSeconds(minutes * 60), ZoneOffset.UTC));
     return result;

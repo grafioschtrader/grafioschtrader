@@ -32,6 +32,7 @@ import grafiosch.entities.UserPasskey;
 import grafiosch.entities.UserPasswordReset;
 import grafiosch.entities.UserRecoveryCode;
 import grafiosch.entities.UserTotp;
+import grafiosch.entities.WebPushSubscription;
 import grafiosch.exportdelete.ExportDefinition.TENANT_USER;
 
 /**
@@ -148,7 +149,9 @@ public abstract class ExportDeleteHelper {
       // Sign-in methods have no value in another database, and a secret does not belong in a download
       new ExportDefinition(UserTotp.TABNAME, TENANT_USER.ID_USER, null, ExportDefinition.DELETE_USE),
       new ExportDefinition(UserRecoveryCode.TABNAME, TENANT_USER.ID_USER, null, ExportDefinition.DELETE_USE),
-      new ExportDefinition(UserPasskey.TABNAME, TENANT_USER.ID_USER, null, ExportDefinition.DELETE_USE), };
+      new ExportDefinition(UserPasskey.TABNAME, TENANT_USER.ID_USER, null, ExportDefinition.DELETE_USE),
+      // A push subscription is bound to one browser installation and to the key pair of this instance
+      new ExportDefinition(WebPushSubscription.TABNAME, TENANT_USER.ID_USER, null, ExportDefinition.DELETE_USE), };
 
   /**
    * Adds additional {@link ExportDefinition}s to the existing list.

@@ -152,6 +152,10 @@ public class AlgoAlertResource {
       String deliveryStatus, String deliveryChannels, int deliveryAttempts, String nextAttemptAt,
       String internalCompletedAt, String externalCompletedAt, String deliveryError, String alarmDetails,
       @Schema(description = """
+          Outcome of the push step as translation key: PUSH_ACCEPTED, PUSH_PARTIAL, PUSH_REJECTED, PUSH_NO_DEVICE,
+          PUSH_DISABLED or PUSH_EXPIRED; null while it is open or when the alarm is not pushed. Accepted means accepted
+          by the push service, not shown on the device.""") String pushOutcome,
+      @Schema(description = """
           Whether the user may delete the notification now: its delivery has finished and it is older than the window in
           which it still guards against the same alarm being sent again""") boolean deletable) {
   }
@@ -168,7 +172,9 @@ public class AlgoAlertResource {
         .map(a -> new NotificationDto(a.getIdAlgoMessageAlert(), a.getContextName(), a.getSecurityName(),
             text(a.getAlertTime()), a.getDeliveryStatus(), a.getDeliveryChannels(), a.getDeliveryAttempts(),
             text(a.getNextAttemptAt()), text(a.getInternalCompletedAt()), text(a.getExternalCompletedAt()),
-            a.getDeliveryError(), a.getAlarmDetails(), AlgoMessageAlertRetentionService.isDeletable(a, today)))
+            a.getDeliveryError(), a.getAlarmDetails(),
+            a.getPushOutcome() == null ? null : "PUSH_" + a.getPushOutcome(),
+            AlgoMessageAlertRetentionService.isDeletable(a, today)))
         .toList();
   }
 

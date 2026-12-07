@@ -128,7 +128,7 @@ class AlgoAlertAccessTest {
     private Integer alertId;
 
     private RecordingDelivery() {
-      super(null, null, null, null, null, null, null, null, null, null, new FeatureConfig(),
+      super(null, null, null, null, null, null, null, null, null, null, null, null, new FeatureConfig(),
           mock(PlatformTransactionManager.class));
     }
 

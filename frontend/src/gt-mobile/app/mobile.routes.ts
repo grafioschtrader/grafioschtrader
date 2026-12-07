@@ -34,5 +34,10 @@ export const MOBILE_ROUTES: Routes = [
     canActivate: [mobileAuthGuard],
     loadComponent: () => import('./page/widget.page').then((m) => m.WidgetPage)
   },
+  {
+    path: 'settings/notifications',
+    canActivate: [mobileAuthGuard],
+    loadComponent: () => import('./page/notification-settings.page').then((m) => m.NotificationSettingsPage)
+  },
   { path: '**', redirectTo: 'tabs/dashboard' }
 ];

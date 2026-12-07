@@ -18,6 +18,8 @@ export interface AlertNotification {
   nextAttemptAt: string;
   internalCompletedAt: string;
   externalCompletedAt: string;
+  /** Outcome of the push step as translation key (`PUSH_ACCEPTED`, …), null when no push was requested. */
+  pushOutcome: string | null;
   deliveryError: string;
   alarmDetails: string;
   /**

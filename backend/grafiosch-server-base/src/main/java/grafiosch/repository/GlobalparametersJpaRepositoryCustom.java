@@ -124,6 +124,11 @@ public interface GlobalparametersJpaRepositoryCustom {
   boolean isGNetEnabled();
 
   /**
+   * Whether the global parameter {@code g.webpush.use} allows Web Push; a missing row or value counts as enabled.
+   */
+  boolean isWebPushEnabled();
+
+  /**
    * Checks whether GTNet is not only enabled but also operable on this instance.
    *
    * In addition to {@link #isGNetEnabled()} the global parameter 'g.gnet.my.entry.id' must name this instance's own

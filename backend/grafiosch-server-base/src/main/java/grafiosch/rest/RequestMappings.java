@@ -45,6 +45,8 @@ public class RequestMappings {
 
   public static final String USER_MAP = API + User.TABNAME;
 
+  public static final String WEBPUSH_MAP = API + "webpush";
+
   public static final String USER_ACCESS_TOKEN = "useraccesstoken";
   public static final String USER_ACCESS_TOKEN_MAP = API + USER_ACCESS_TOKEN;
 

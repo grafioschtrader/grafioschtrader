@@ -16,6 +16,7 @@ import {
 import { TranslatePipe } from '@ngx-translate/core';
 import { catchError, EMPTY, finalize, from, of, switchMap } from 'rxjs';
 import { MOBILE_HOME } from '../mobile.routes';
+import { MobilePushService } from '../push/mobile.push.service';
 import { MobileLoginService } from '../service/mobile.login.service';
 import { TransformedError } from '../../../app/lib/login/service/transformed.error';
 import { InfoLevelType } from '../../../app/lib/message/info.leve.type';
@@ -129,6 +130,7 @@ export class LoginPage {
   private readonly loginService = inject(MobileLoginService);
   private readonly messageToastService = inject(MessageToastService);
   private readonly router = inject(Router);
+  private readonly pushService = inject(MobilePushService);
   private readonly destroyRef = inject(DestroyRef);
 
   /** Whether the server offers passkeys for this page and the browser supports them. */
@@ -227,7 +229,8 @@ export class LoginPage {
   }
 
   /**
-   * Stores the session of a successful sign-in and opens the home page. Shared by the password and the passkey sign-in.
+   * Stores the session of a successful sign-in, opens the home page and then confirms the push subscription of this
+   * browser. Shared by the password and the passkey sign-in.
    *
    * @param response - Answer of the sign-in with the token header and the configuration body
    */
@@ -236,7 +239,8 @@ export class LoginPage {
     if (token && response.body) {
       this.loginService.afterSuccessfulLogin(token, response.body);
       this.discardSecondFactor();
-      this.router.navigate([MOBILE_HOME], { replaceUrl: true });
+      // The confirmation of the push subscription must neither delay the navigation nor depend on its result
+      this.router.navigate([MOBILE_HOME], { replaceUrl: true }).finally(() => this.pushService.confirmAfterSignIn());
     }
   }
 }

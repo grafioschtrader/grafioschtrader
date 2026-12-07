@@ -69,7 +69,8 @@ class ExportDefinitionCoverageTest {
       entry("security_fundamental", "derived data rebuilt by the weekly fundamental data load"),
       entry("task_daily_claim", "scheduler bookkeeping, rebuilt on demand"),
       entry("tenant_access", "grants to accounts of other users, cascades with user and tenant"),
-      entry("verificationtoken", "one-time registration token, cascades with its user"));
+      entry("verificationtoken", "one-time registration token, cascades with its user"),
+      entry("web_push_vapid_key", "instance key, regenerated on demand"));
 
   private static final String TABLES = """
       SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'""";
