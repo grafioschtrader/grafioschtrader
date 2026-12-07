@@ -380,7 +380,7 @@ test.describe.serial('time-series chart interaction', () => {
     await expect(fromDate).toHaveValue(manualDate);
     await expect.poll(async () => (await plotState(page)).xStart, { timeout: 15_000 }).toContain(manualIso);
 
-    await page.locator('.fullChart .input-row .fa-undo').first().click();
+    await page.locator('.fullChart .input-row .pi-undo').first().click();
     await expect(fromDate).toHaveValue(originalDate);
 
     const presetButtons = page.locator('.fullChart .input-row').first().locator('button');

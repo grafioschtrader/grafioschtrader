@@ -202,7 +202,7 @@ export class WatchlistIndicatorComponent extends WatchlistTable implements OnIni
   override cellMark(position: SecuritycurrencyPosition<Security | Currencypair>, field: ColumnConfig): CellMark | null {
     const column = this.definitions.get(field.field);
     return column && indicatorNeedsMark(this.indicatorGroup(), column, position.securitycurrency.idSecuritycurrency)
-      ? { iconClass: 'fa fa-info-circle', tooltip: this.indicatorTooltip(position, column) }
+      ? { iconClass: 'pi pi-info-circle gt-icon', tooltip: this.indicatorTooltip(position, column) }
       : null;
   }
   override priceCellStyle(

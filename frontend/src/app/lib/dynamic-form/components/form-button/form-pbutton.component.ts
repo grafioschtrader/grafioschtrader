@@ -26,7 +26,7 @@ import { AngularSvgIconModule } from 'angular-svg-icon';
     @if (!config.buttonFN) {
       <button
         pButton
-        class="btn btn-primary ms-1"
+        class="ms-1"
         [loading]="config.groupItemUseOrLoading ?? false"
         type="submit"
         [label]="config.labelKey | translate"
@@ -40,7 +40,7 @@ import { AngularSvgIconModule } from 'angular-svg-icon';
     @if (config.buttonFN && !config.labelKey?.endsWith('_')) {
       <button
         pButton
-        class="btn btn-primary ms-1"
+        class="ms-1"
         [attr.id]="config.field"
         [disabled]="config.disabled"
         pTooltip="{{ config.labelKey + '_TOOLTIP' | translate | filterOut: config.labelKey + '_TOOLTIP' }}"
@@ -55,7 +55,7 @@ import { AngularSvgIconModule } from 'angular-svg-icon';
     @if (config.buttonFN && config.labelKey?.endsWith('_')) {
       <button
         pButton
-        class="btn btn-primary ms-1 button-no-label"
+        class="ms-1 button-no-label"
         pTooltip="{{ config.labelKey + '_TOOLTIP' | translate | filterOut: config.labelKey + '_TOOLTIP' }}"
         [disabled]="config.disabled"
         type="button"

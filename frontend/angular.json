@@ -33,10 +33,9 @@
               }
             ],
             "styles": [
-              "node_modules/bootstrap/dist/css/bootstrap.min.css",
+              "src/app/lib/base.css",
               "node_modules/normalize.css/normalize.css",
               "node_modules/@openng/icons/openng-icons.css",
-              "node_modules/font-awesome/css/font-awesome.min.css",
               "node_modules/flag-icons/css/flag-icons.min.css",
               "src/styles.css",
               "src/app/lib/styles.css"
@@ -50,8 +49,14 @@
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "2.75mb",
-                  "maximumError": "3.25mb"
+                  "maximumWarning": "2.50mb",
+                  "maximumError": "3.00mb"
+                },
+                {
+                  "type": "bundle",
+                  "name": "styles",
+                  "maximumWarning": "80kb",
+                  "maximumError": "92kb"
                 },
                 {
                   "type": "anyComponentStyle",
@@ -130,10 +135,9 @@
               }
             ],
             "styles": [
-              "node_modules/bootstrap/dist/css/bootstrap.min.css",
+              "src/app/lib/base.css",
               "node_modules/normalize.css/normalize.css",
               "node_modules/@openng/icons/openng-icons.css",
-              "node_modules/font-awesome/css/font-awesome.min.css",
               "src/styles.css",
               "src/app/lib/styles.css",
               "src/grafiosch-host/styles.css"

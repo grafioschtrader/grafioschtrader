@@ -55,7 +55,7 @@ test('statistics tables render their delayed data with translated headers and re
   page
 }) => {
   const held = await holdStatistics(page);
-  await page.locator('configurable-table tbody tr a .fa-chevron-circle-right').first().click();
+  await page.locator('configurable-table tbody tr a .pi-chevron-circle-right').first().click();
   const expanded = page.locator('watchlist-price-feed-expanded').first();
   await expanded.locator('p-accordion-header').nth(1).click();
   await held.arrived;

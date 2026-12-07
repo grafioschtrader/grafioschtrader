@@ -90,7 +90,7 @@ test('the client tab calculates, totals, sorts and expands, and shares its start
 
   const transactions = page.waitForRequest(/security\/tenantsecurity\/900002\?.*untilDate=2026-03-31/);
   await page.route('**/api/security/tenantsecurity/900002?*', (route) => route.abort());
-  await firstRow(page).locator('i.fa-chevron-circle-right').click();
+  await firstRow(page).locator('i.pi-chevron-circle-right').click();
   await transactions;
 
   await page.getByRole('tab', { name: PERIOD_TAB }).click();

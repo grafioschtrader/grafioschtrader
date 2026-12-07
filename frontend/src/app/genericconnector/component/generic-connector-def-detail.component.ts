@@ -29,8 +29,9 @@ import { TranslateValue } from '../../lib/datashowbase/column.config';
                   @case ('check') {
                     <span
                       ><i
-                        [class.fa]="getValueByPath(connectorDefValue, field)"
-                        [class.fa-check]="getValueByPath(connectorDefValue, field)"></i
+                        class="gt-icon"
+                        [class.pi]="getValueByPath(connectorDefValue, field)"
+                        [class.pi-check]="getValueByPath(connectorDefValue, field)"></i
                     ></span>
                   }
                   @case ('yaml') {

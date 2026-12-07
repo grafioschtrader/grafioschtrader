@@ -39,7 +39,7 @@ import { GainLossColor } from './gain-loss-color';
  * A small mark shown before the content of a table cell.
  */
 export interface CellMark {
-  /** CSS classes of the icon, for example 'fa fa-magic' */
+  /** CSS classes of the icon, for example 'pi pi-sparkles gt-icon' */
   iconClass: string;
   /** Already translated tooltip of the mark */
   tooltip: string;
@@ -490,8 +490,9 @@ export interface CellMark {
                   } @else if (field.templateName === 'check') {
                     <span
                       ><i
-                        [class.fa]="getValue(rowData, field)"
-                        [class.fa-check]="getValue(rowData, field)"
+                        class="gt-icon"
+                        [class.pi]="getValue(rowData, field)"
+                        [class.pi-check]="getValue(rowData, field)"
                         aria-hidden="true"></i
                     ></span>
                   } @else if (field.templateName === 'icon') {
@@ -529,7 +530,7 @@ export interface CellMark {
                           <ng-container
                             *ngTemplateOutlet="linkIconTemplateValue; context: { $implicit: rowData, field: field }" />
                         } @else {
-                          <i class="fa fa-external-link"></i>
+                          <i class="pi pi-external-link gt-icon"></i>
                         }
                       </a>
                     }
@@ -873,12 +874,12 @@ export class ConfigurableTableComponent<T = any> implements AfterViewChecked, On
   /**
    * CSS class for the expanded row icon (default: Font Awesome chevron down).
    */
-  readonly expandedIcon = input('fa fa-fw fa-chevron-circle-down');
+  readonly expandedIcon = input('pi pi-fw gt-icon pi-chevron-circle-down');
 
   /**
    * CSS class for the collapsed row icon (default: Font Awesome chevron right).
    */
-  readonly collapsedIcon = input('fa fa-fw fa-chevron-circle-right');
+  readonly collapsedIcon = input('pi pi-fw gt-icon pi-chevron-circle-right');
 
   /**
    * Object tracking which rows are currently expanded. Keys are the dataKey values.

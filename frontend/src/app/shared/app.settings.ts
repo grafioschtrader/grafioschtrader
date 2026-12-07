@@ -204,10 +204,8 @@ export class AppSettings {
    */
   public static readonly HELP_URL_BASE = '//grafioschtrader.github.io/gt-user-manual';
 
-  public static readonly ICONNAME_CHECK = 'fa fa-check';
-
-  public static readonly ICONNAME_CIRCLE_EMTPY = 'fa fa-circle-o';
-  public static readonly ICONNAME_CIRCLE_CHECK = 'fa fa-dot-circle-o';
+  public static readonly ICONNAME_CIRCLE_EMTPY = 'pi pi-circle gt-icon';
+  public static readonly ICONNAME_CIRCLE_CHECK = 'pi pi-circle-on gt-icon';
 
   // Save table configuration in local storage
   public static readonly WATCHLIST_PERFORMANCE_TABLE_SETTINGS_STORE = 'u_watchlist_performance_3';

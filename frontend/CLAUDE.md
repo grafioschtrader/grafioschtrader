@@ -491,9 +491,20 @@ periodic `ApplicationRef.tick()`.
 
 ## Color schemes (light, dark, system)
 
-Both desktop hosts switch the scheme with one attribute, `data-bs-theme="light" | "dark"` on `<html>`, written by
-`ThemeService` (`lib/theme/theme.service.ts`); Bootstrap, Optimus (`darkModeSelector`) and every custom dark rule key
-on it. `gt-mobile` follows the device and is not affected.
+Both desktop hosts switch the scheme with one attribute, `data-theme="light" | "dark"` on `<html>`, written by
+`ThemeService` (`lib/theme/theme.service.ts`); Optimus (`darkModeSelector`), the `--gt-*` tokens of `lib/styles.css`
+and every custom dark rule key on it. `gt-mobile` follows the device and is not affected.
+
+- **Element defaults, layout and form classes come from `lib/base.css`**, a reduced copy of Bootstrap 5.3 (Reboot, the
+  grid `row` / `col-*` / `col-md-*`, spacing, flex and text utilities, `alert-*`, `card`, `table`, `form-control`,
+  `form-select`, `form-check-input`). Bootstrap itself is not loaded. A class a template needs and `base.css` lacks is
+  added there with Bootstrap's declarations and the `--gt-*` tokens, never by loading Bootstrap again. `btn` classes
+  are not part of it: buttons are Optimus buttons (`pButton`, `<p-button>`).
+- **Icons come from `@openng/icons` only** (`pi pi-…`); no second icon font is loaded. `lib/styles.css` sets
+  `.pi { font-size: 1rem }`, so an icon inside smaller text — a table cell, a context menu entry, a form label, a
+  select option — also carries `gt-icon`, which keeps the size of the surrounding text. Button icons (`pButtonIcon`),
+  the confirm dialog icon and the top-level menu bar entries stay without it. A check-mark column binds
+  `<i class="gt-icon" [class.pi]="value" [class.pi-check]="value">`.
 
 - **No hard-coded color in a style, template or style object.** Use the Optimus custom properties
   (`--p-text-color`, `--p-text-muted-color`, `--p-content-background`, `--p-content-border-color`, …) or the semantic
@@ -849,7 +860,7 @@ When you need a native `<button>` element (e.g., for form submission), project t
 <button pButton type="button" (click)="save()">{{ 'SAVE' | translate }}</button>
 
 <!-- With icon - use a pButtonIcon child element -->
-<button pButton type="submit" class="btn">
+<button pButton type="submit">
   <i class="pi pi-check" pButtonIcon></i>
   {{ 'SAVE' | translate }}
 </button>
@@ -1696,8 +1707,9 @@ The application bootstraps standalone (`src/main.ts` → `bootstrapApplication(A
   `plotly.min.js` as a lazy chunk once. Never `declare let Plotly`, never put Plotly back into the `scripts` of
   `angular.json`. Keep the loaded instance in a field for `resize` / `purge`, so cleanup never triggers the import,
   and drop a draw whose data was replaced while the library loaded.
-- **The `initial` budget in `angular.json` is the regression guard** (2.75 MB warning, 3.25 MB error). When a build
-  exceeds it, find the new static import edge with `ng build --stats-json` instead of raising the budget.
+- **The `initial` budget in `angular.json` is the regression guard** (2.50 MB warning, 3.00 MB error), together
+  with a `bundle` budget for the global `styles` (80 kB warning, 92 kB error). When a build exceeds it, find the new
+  static import edge with `ng build --stats-json` instead of raising the budget.
 - **Use `@defer` only after measuring the production build and Chrome rendering.** Defer an initially hidden
   section only when it produces a separate chunk of at least 50 kB or measurably improves first rendering. Keep
   visible tables, routed tabs, lazy dialogs and Plotly on their existing loading boundaries. A dependency referenced

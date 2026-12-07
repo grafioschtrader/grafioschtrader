@@ -2,6 +2,7 @@ import { Component, DestroyRef, inject, OnInit, signal, viewChild } from '@angul
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { SchemaPathTree, pattern, validate } from '@angular/forms/signals';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { ButtonModule } from '@openng/optimus-ui/button';
 import { NavigationEnd, Router } from '@angular/router';
 import { combineLatest, filter } from 'rxjs';
 import { FormBase } from '../../edit/form.base';
@@ -24,7 +25,7 @@ interface ResetFormModel {
 
 /** Public recovery form shared by both desktop hosts. Secrets stay in the form and are cleared on completion. */
 @Component({
-  imports: [SignalDynamicFormComponent, TranslateModule],
+  imports: [ButtonModule, SignalDynamicFormComponent, TranslateModule],
   template: `
     <div class="container">
       <div class="login jumbotron-replacement mx-auto">
@@ -40,7 +41,7 @@ interface ResetFormModel {
             #form="signalDynamicForm"
             (submitBt)="submit($event)" />
         }
-        <button type="button" class="btn btn-link" (click)="backToLogin()">{{ 'SIGN_IN' | translate }}</button>
+        <p-button type="button" [link]="true" [label]="'SIGN_IN' | translate" (onClick)="backToLogin()" />
       </div>
     </div>
   `

@@ -100,7 +100,10 @@ import { HeatmapColors } from '../../shared/helper/heatmap.colors';
         <tr [pSelectableRow]="el">
           <td>
             <a href="#" [pRowToggler]="el">
-              <i [class]="expanded ? 'fa fa-fw fa-chevron-circle-down' : 'fa fa-fw fa-chevron-circle-right'"></i>
+              <i
+                [class]="
+                  expanded ? 'pi pi-fw gt-icon pi-chevron-circle-down' : 'pi pi-fw gt-icon pi-chevron-circle-right'
+                "></i>
             </a>
           </td>
           @for (field of fields; track field.field) {
@@ -114,8 +117,9 @@ import { HeatmapColors } from '../../shared/helper/heatmap.colors';
                 @case ('check') {
                   <span
                     ><i
-                      [class.fa]="getValueByPath(el, field)"
-                      [class.fa-check]="getValueByPath(el, field)"
+                      class="gt-icon"
+                      [class.pi]="getValueByPath(el, field)"
+                      [class.pi-check]="getValueByPath(el, field)"
                       aria-hidden="true"></i
                   ></span>
                 }

@@ -144,7 +144,7 @@ export abstract class TableTreetableTotalBase extends ShowRecordConfigBase {
       return [
         {
           label: 'ON_OFF_COLUMNS' + BaseSettings.DIALOG_MENU_SUFFIX,
-          icon: 'fa fa-columns',
+          icon: 'pi pi-objects-column gt-icon',
           command: () => this.openColumnVisibilityDialog()
         }
       ];

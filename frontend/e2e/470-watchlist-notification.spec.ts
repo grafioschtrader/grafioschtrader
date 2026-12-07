@@ -152,7 +152,7 @@ test('watchlist forms, delayed reads, persisted filters and expanded feed tables
     .getByRole('button', { name: /close|schlie/i })
     .click();
 
-  await table.locator('tbody tr a .fa-chevron-circle-right').first().click();
+  await table.locator('tbody tr a .pi-chevron-circle-right').first().click();
   const expanded = page.locator('watchlist-price-feed-expanded');
   await expanded.locator('p-accordion-header').first().click();
   await expect(expanded.locator('securitycurrency-extended-info')).toContainText('Banco Santander');
@@ -162,7 +162,7 @@ test('watchlist forms, delayed reads, persisted filters and expanded feed tables
   await udf.arrived();
   udf.release();
   await expect(table.locator('tbody tr').filter({ hasText: 'Banco Santander' })).toHaveCount(1);
-  await table.locator('tbody tr a .fa-chevron-circle-right').first().click();
+  await table.locator('tbody tr a .pi-chevron-circle-right').first().click();
   await expect(page.locator('securitycurrency-udf')).toContainText('Banco Santander');
 
   const dividends = await hold(page, /\/api\/dividend\/\d+$/, () => [
@@ -181,7 +181,7 @@ test('watchlist forms, delayed reads, persisted filters and expanded feed tables
   ]);
   await page.getByRole('tab', { name: /Dividend.*Split/ }).click();
   await expect(table.locator('tbody tr').filter({ hasText: 'Banco Santander' })).toHaveCount(1);
-  await table.locator('tbody tr a .fa-chevron-circle-right').first().click();
+  await table.locator('tbody tr a .pi-chevron-circle-right').first().click();
   await Promise.all([dividends.arrived(), splits.arrived()]);
   dividends.release();
   splits.release();

@@ -17,6 +17,7 @@ import {
 import * as yaml from 'js-yaml';
 import { HttpClient } from '@angular/common/http';
 import { TranslateModule } from '@ngx-translate/core';
+import { ButtonModule } from '@openng/optimus-ui/button';
 import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { BaseService } from '../../lib/login/service/base.service';
 import { BaseSettings } from '../../lib/base.settings';
@@ -40,14 +41,20 @@ export interface YamlDiagnostic {
  */
 @Component({
   selector: 'yaml-editor',
-  imports: [TranslateModule],
+  imports: [ButtonModule, TranslateModule],
   template: `
     <div
       #editorContainer
       [style.height]="height()"
       style="border: 1px solid var(--p-content-border-color); border-radius: 4px;"></div>
     @if (format()) {
-      <button type="button" class="btn btn-secondary mt-2" [disabled]="validating" (click)="validateForSubmit()">
+      <button
+        type="button"
+        pButton
+        severity="secondary"
+        class="mt-2"
+        [disabled]="validating"
+        (click)="validateForSubmit()">
         {{ 'YAML_VALIDATE' | translate }}
       </button>
     }

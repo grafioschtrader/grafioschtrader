@@ -125,12 +125,12 @@ test('indicator editor persists columns for selected watchlists, table and expan
   ).toBeVisible();
   // The missing-data column is shown in the expanded row only, grouped as a fundamental indicator.
   expect(report.columnCategories[missing.idWatchlistIndicatorColumn]).toBe('FUNDAMENTAL');
-  await expect(table.locator('tbody .fa-info-circle')).toHaveCount(0);
-  await table.locator('tbody tr a .fa-chevron-circle-right').first().click();
+  await expect(table.locator('tbody .pi-info-circle')).toHaveCount(0);
+  await table.locator('tbody tr a .pi-chevron-circle-right').first().click();
   const expanded = table.locator('watchlist-indicator-expanded');
   const fundamental = expanded.locator('fieldset', { hasText: /Fundamental indicators|Fundamentale Indikatoren/ });
   await expect(fundamental).toContainText(fixture.columns[2].label);
-  await expect(fundamental.locator('.fa-info-circle')).toHaveCount(1);
+  await expect(fundamental.locator('.pi-info-circle')).toHaveCount(1);
   await expect(expanded.locator('fieldset')).toHaveCount(1);
   await table.getByRole('columnheader', { name: fixture.columns[0].label, exact: true }).click();
   await page.reload();

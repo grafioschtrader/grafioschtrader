@@ -24,7 +24,7 @@ import { StepComponent } from './step.component';
     <div class="flex pt-6 justify-between">
       @if (activeIndex() > 0) {
         <p-button type="button" (click)="previous()" severity="secondary">
-          <i class="pi pi-chevron-left mr-2"></i>
+          <i class="pi pi-chevron-left me-2"></i>
           Previous
         </p-button>
       }
@@ -32,7 +32,7 @@ import { StepComponent } from './step.component';
       @if (activeIndex() < steps().length - 1) {
         <p-button type="button" (click)="next()">
           Next
-          <i class="pi pi-chevron-right ml-2"></i>
+          <i class="pi pi-chevron-right ms-2"></i>
         </p-button>
       }
     </div>

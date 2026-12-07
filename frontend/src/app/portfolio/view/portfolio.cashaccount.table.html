@@ -74,7 +74,8 @@
             [class.gt-sticky-column]="frozenLayout.leadSlot >= 0"
             [style.left]="frozenLayout.left(frozenLayout.leadSlot)">
             <a [pRowToggler]="el" href="#">
-              <i [class]="expanded ? 'fa fa-fw fa-chevron-circle-down' : 'fa fa-fw fa-chevron-circle-right'"></i>
+              <i
+                [class]="expanded ? 'pi pi-fw gt-icon pi-chevron-circle-down' : 'pi pi-fw gt-icon pi-chevron-circle-right'"></i>
             </a>
           </td>
           @for (field of fields; track field) { @if (field.visible) { @let slot = frozenLayout.slot(field);

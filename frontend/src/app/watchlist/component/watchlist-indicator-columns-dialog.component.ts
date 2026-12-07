@@ -50,7 +50,13 @@ import { HelpIds } from '../../lib/help/help.ids';
           <td><span class="pi pi-bars" pReorderableRowHandle></span></td>
           @for (field of tableFields(); track field.field) {
             @if (field.templateName === 'check') {
-              <td><i [class.fa]="row[field.field]" [class.fa-check]="row[field.field]" aria-hidden="true"></i></td>
+              <td>
+                <i
+                  class="gt-icon"
+                  [class.pi]="row[field.field]"
+                  [class.pi-check]="row[field.field]"
+                  aria-hidden="true"></i>
+              </td>
             } @else {
               <td>{{ getValueByPath(row, field) }}</td>
             }

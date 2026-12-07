@@ -94,12 +94,16 @@ interface ExpandedIndicatorGroup {
                   [pTooltip]="tooltip(indicator)"
                   tooltipPosition="top">
                   @if (indicator.column.resultType === 'BOOLEAN') {
-                    <i [class.fa]="value(indicator)" [class.fa-check]="value(indicator)" aria-hidden="true"></i>
+                    <i
+                      class="gt-icon"
+                      [class.pi]="value(indicator)"
+                      [class.pi-check]="value(indicator)"
+                      aria-hidden="true"></i>
                   } @else {
                     {{ getValueByPath(position(), indicator.cc) }}
                   }
                   @if (needsMark(indicator)) {
-                    <i class="fa fa-info-circle" aria-hidden="true"></i>
+                    <i class="pi pi-info-circle gt-icon" aria-hidden="true"></i>
                   }
                 </span>
               </div>

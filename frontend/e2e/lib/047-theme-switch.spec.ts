@@ -26,14 +26,16 @@ async function selectTheme(page: Page, entry: RegExp): Promise<void> {
 }
 
 function currentTheme(page: Page): Promise<string | null> {
-  return page.evaluate(() => document.documentElement.getAttribute('data-bs-theme'));
+  return page.evaluate(() => document.documentElement.getAttribute('data-theme'));
 }
 
 test.afterEach(async ({ page }) => {
   await page.evaluate(() => localStorage.removeItem('gt.theme')).catch(() => undefined);
 });
 
-test('Dark from the menu applies the dark scheme to Bootstrap and Optimus and survives a reload', async ({ page }) => {
+test('Dark from the menu applies the dark scheme to the base styles and Optimus and survives a reload', async ({
+  page
+}) => {
   await libHelpers.loginAsFixtureUser(page, 'admin');
   await page.evaluate(() => localStorage.removeItem('gt.theme'));
   await expect(page.locator('p-tree')).toBeVisible();
@@ -42,11 +44,14 @@ test('Dark from the menu applies the dark scheme to Bootstrap and Optimus and su
   await expect.poll(() => currentTheme(page)).toBe('dark');
   expect(await page.evaluate(() => localStorage.getItem('gt.theme'))).toBe('dark');
 
-  // Bootstrap reads data-bs-theme for its body color, Optimus resolves its dark tokens through the same attribute.
-  const bootstrapBg = await page.evaluate(() =>
-    getComputedStyle(document.documentElement).getPropertyValue('--bs-body-bg').trim()
+  // The --gt-* tokens of the base styles and the dark tokens of Optimus switch on the same attribute. An unknown
+  // custom property reads as an empty string, so the token is compared with its dark value, not with the light one.
+  const surfaceBg = await page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue('--gt-surface-bg').trim()
   );
-  expect(bootstrapBg.toLowerCase()).not.toBe('#fff');
+  expect(surfaceBg.toLowerCase(), 'form field surface token in the dark scheme').toBe('#212529');
+  const bodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(bodyBg, 'page background in the dark scheme').not.toBe('rgb(255, 255, 255)');
   await openThemeMenu(page);
   const submenuBg = await page
     .locator('.p-menubar-submenu:visible')

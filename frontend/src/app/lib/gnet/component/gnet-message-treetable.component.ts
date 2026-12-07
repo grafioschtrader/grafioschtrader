@@ -202,8 +202,9 @@ export type GNetMessageState = 'failed' | 'awaitingOwn' | 'awaitingRemote';
                       @case ('check') {
                         <span
                           ><i
-                            [class.fa]="getValueByPath(rowData, field)"
-                            [class.fa-check]="getValueByPath(rowData, field)"
+                            class="gt-icon"
+                            [class.pi]="getValueByPath(rowData, field)"
+                            [class.pi-check]="getValueByPath(rowData, field)"
                             aria-hidden="true"></i
                         ></span>
                       }

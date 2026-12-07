@@ -268,8 +268,9 @@ export interface ValidationErrorEvent<T> {
                         } @else if (field.templateName === 'check') {
                           <span
                             ><i
-                              [class.fa]="getValue(rowData, field)"
-                              [class.fa-check]="getValue(rowData, field)"
+                              class="gt-icon"
+                              [class.pi]="getValue(rowData, field)"
+                              [class.pi-check]="getValue(rowData, field)"
                               aria-hidden="true"></i
                           ></span>
                         } @else {
@@ -316,7 +317,7 @@ export interface ValidationErrorEvent<T> {
                       type="button"
                       pSaveEditableRow
                       (click)="onRowEditSave(rowData, ri)"
-                      class="p-button-rounded p-button-text p-button-success mr-2">
+                      class="p-button-rounded p-button-text p-button-success me-2">
                       <i class="pi pi-check" pButtonIcon></i>
                     </button>
                     <button
@@ -662,10 +663,10 @@ export class EditableTableComponent<T extends object = any> {
   readonly expansionColumnWidth = input(24);
 
   /** CSS class for the expanded row icon. */
-  readonly expandedIcon = input('fa fa-fw fa-chevron-circle-down');
+  readonly expandedIcon = input('pi pi-fw gt-icon pi-chevron-circle-down');
 
   /** CSS class for the collapsed row icon. */
-  readonly collapsedIcon = input('fa fa-fw fa-chevron-circle-right');
+  readonly collapsedIcon = input('pi pi-fw gt-icon pi-chevron-circle-right');
 
   // ============================================================================
   // Template Customization

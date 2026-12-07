@@ -27,7 +27,10 @@
         <span>{{getValueByPath(content, field)}}</span>
         } } @case ('check') {
         <span
-          ><i [class.fa]="getValueByPath(content, field)" [class.fa-check]="getValueByPath(content, field)"></i
+          ><i
+            class="gt-icon"
+            [class.pi]="getValueByPath(content, field)"
+            [class.pi-check]="getValueByPath(content, field)"></i
         ></span>
         } @default { {{getValueByPath(content, field)}} } } @if (field.dataType === DataType.URLString &&
         getValueByPath(content, field) === 'lazy') {

@@ -65,7 +65,7 @@ import { GNetMessageAttemptTableComponent } from './gnet-message-attempt-table.c
           @if (isOpen(PANEL_MESSAGES)) {
             @if (loading()) {
               <div style="padding: 1rem; text-align: center;">
-                <i class="fa fa-spinner fa-spin"></i> {{ 'LOADING' | translate }}...
+                <i class="pi pi-spinner pi-spin gt-icon"></i> {{ 'LOADING' | translate }}...
               </div>
             } @else if (gnetMessagesValue?.length) {
               <gnet-message-treetable
@@ -88,7 +88,7 @@ import { GNetMessageAttemptTableComponent } from './gnet-message-attempt-table.c
             @if (isOpen(PANEL_ATTEMPTS)) {
               @if (loading()) {
                 <div style="padding: 1rem; text-align: center;">
-                  <i class="fa fa-spinner fa-spin"></i> {{ 'LOADING' | translate }}...
+                  <i class="pi pi-spinner pi-spin gt-icon"></i> {{ 'LOADING' | translate }}...
                 </div>
               } @else if (messageAttemptsValue?.length) {
                 <gnet-message-attempt-table [messageAttempts]="messageAttemptsValue" />
@@ -106,7 +106,7 @@ import { GNetMessageAttemptTableComponent } from './gnet-message-attempt-table.c
           @if (isOpen(PANEL_WINDOWS)) {
             @if (loading()) {
               <div style="padding: 1rem; text-align: center;">
-                <i class="fa fa-spinner fa-spin"></i> {{ 'LOADING' | translate }}...
+                <i class="pi pi-spinner pi-spin gt-icon"></i> {{ 'LOADING' | translate }}...
               </div>
             } @else if (maintenanceWindowsValue?.length) {
               <gnet-maintenance-window-table [maintenanceWindows]="maintenanceWindowsValue" />

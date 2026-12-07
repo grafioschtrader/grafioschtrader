@@ -52,7 +52,7 @@ async function selectTheme(page: Page, entry: RegExp): Promise<void> {
 }
 
 async function currentTheme(page: Page): Promise<string | null> {
-  return page.evaluate(() => document.documentElement.getAttribute('data-bs-theme'));
+  return page.evaluate(() => document.documentElement.getAttribute('data-theme'));
 }
 
 async function openWatchlist(page: Page): Promise<void> {

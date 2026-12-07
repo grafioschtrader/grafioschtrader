@@ -217,7 +217,7 @@ export class EntityLimitEditComponent extends SimpleEntityEditBase<EntityLimit> 
 
   /** The icons of the data scope column: a globe for data shared between all tenants, a lock for private data. */
   private toDataScopeIcon(sharedData: boolean | null | undefined): string | null {
-    return sharedData == null ? null : sharedData ? 'fa fa-globe' : 'fa fa-lock';
+    return sharedData == null ? null : sharedData ? 'pi pi-globe gt-icon' : 'pi pi-lock gt-icon';
   }
 
   /**

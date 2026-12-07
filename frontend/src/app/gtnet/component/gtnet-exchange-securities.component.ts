@@ -85,7 +85,7 @@ import { HelpIds } from '../../lib/help/help.ids';
           <gtnet-exchange-checkboxes [disabled]="!isUserAllowedToMultiSelect()" (toggle)="onCheckboxToggle($event)" />
         </div>
         <div class="flex align-items-center gap-2 w-full" style="display: flex; width: 100%; margin-bottom: 0.75rem">
-          <div class="flex align-items-center gap-2 mr-3 surface-border w-full" style="display: flex; width: 100%">
+          <div class="flex align-items-center gap-2 surface-border w-full" style="display: flex; width: 100%">
             <i class="pi pi-search"></i>
             <input
               pInputText

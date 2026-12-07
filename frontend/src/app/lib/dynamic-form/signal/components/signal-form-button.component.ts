@@ -43,7 +43,7 @@ abstract class SignalButtonBase {
     @if (!config.buttonFN) {
       <button
         pButton
-        class="btn btn-primary ms-1"
+        class="ms-1"
         [loading]="loading()"
         type="submit"
         [label]="labelKey() | translate"
@@ -56,7 +56,7 @@ abstract class SignalButtonBase {
     } @else {
       <button
         pButton
-        class="btn btn-primary ms-1"
+        class="ms-1"
         [class.button-no-label]="labelKey()?.endsWith('_')"
         [disabled]="disabled()"
         pTooltip="{{ labelKey() + '_TOOLTIP' | translate | filterOut: labelKey() + '_TOOLTIP' }}"

@@ -52,7 +52,7 @@ import { TenantAccessInfo } from '../model/tenant-access-info';
                 class="p-button-text"
                 [pTooltip]="'SWITCH_TO_CLIENT' | translate"
                 (click)="switchTo(el)">
-                <i class="fa fa-sign-in" pButtonIcon></i>
+                <i class="pi pi-sign-in" pButtonIcon></i>
               </button>
               @if (el.accessLevel === 'MANAGE') {
                 <button
@@ -62,7 +62,7 @@ import { TenantAccessInfo } from '../model/tenant-access-info';
                   [pTooltip]="'DELETE' | translate"
                   [disabled]="el.idTenant === currentIdTenant"
                   (click)="deleteClient(el)">
-                  <i class="fa fa-trash" pButtonIcon></i>
+                  <i class="pi pi-trash" pButtonIcon></i>
                 </button>
               }
             </td>

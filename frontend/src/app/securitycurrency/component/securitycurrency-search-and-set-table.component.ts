@@ -72,7 +72,7 @@ import { ButtonModule } from '@openng/optimus-ui/button';
     </div>
 
     <div class="ui-dialog-buttonpane ui-widget-content ui-helper-clearfix">
-      <button pButton [disabled]="!selectedSecurity()" class="btn float-end" (click)="chooseSecurity()" type="button">
+      <button pButton [disabled]="!selectedSecurity()" class="float-end" (click)="chooseSecurity()" type="button">
         {{ 'ASSIGN_SELECTED' | translate }}
       </button>
     </div>

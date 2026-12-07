@@ -83,8 +83,9 @@ import { TaskFilterDialogComponent } from './task-filter-dialog.component';
           @case ('check') {
             <span
               ><i
-                [class.fa]="getValueByPath(row, field)"
-                [class.fa-check]="getValueByPath(row, field)"
+                class="gt-icon"
+                [class.pi]="getValueByPath(row, field)"
+                [class.pi-check]="getValueByPath(row, field)"
                 aria-hidden="true"></i
             ></span>
           }

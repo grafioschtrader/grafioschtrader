@@ -110,7 +110,7 @@ import { GNetMessageAttemptView } from '../model/gnet-message-attempt';
             [pTooltip]="'GT_NET_RECONNECT_REQUESTED_TOOLTIP' | translate: { date: value }"
             tooltipPosition="top"
             (click)="resetHandshake(row)">
-            <i class="fa fa-handshake-o" aria-hidden="true"></i>
+            <i class="pi pi-arrow-right-arrow-left gt-icon" aria-hidden="true"></i>
           </button>
         }
       </ng-template>

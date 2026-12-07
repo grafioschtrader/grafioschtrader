@@ -405,7 +405,7 @@ test.describe('UDF metadata notification', () => {
         has: page.locator('td:first-child').filter({ hasText: new RegExp(`^\\s*${system.uiOrder}\\s*$`) })
       });
       await expect(target).toHaveCount(1);
-      const check = target.locator('td').nth(2).locator('.fa-check');
+      const check = target.locator('td').nth(2).locator('.pi-check');
       let menu = await rowMenu(page, target);
       await expect(menu.getByRole('menuitem', { name: /^(Edit|Bearbeiten)\b/ })).toBeDisabled();
       await expect(menu.getByRole('menuitem', { name: /^(Delete|Löschen)\b/ })).toBeDisabled();

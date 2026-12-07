@@ -53,7 +53,7 @@ import { SharedViewerInfo } from '../model/shared-viewer-info';
                 class="p-button-text p-button-danger"
                 [pTooltip]="'REVOKE_READ_ACCESS' | translate"
                 (click)="revoke(el)">
-                <i class="fa fa-trash" pButtonIcon></i>
+                <i class="pi pi-trash" pButtonIcon></i>
               </button>
             </td>
           </tr>

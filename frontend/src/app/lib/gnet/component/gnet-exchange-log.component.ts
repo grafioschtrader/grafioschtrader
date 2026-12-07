@@ -102,9 +102,6 @@ import { GNetExchangeLogService } from '../service/gnet-exchange-log.service';
         color: var(--p-text-muted-color);
         font-style: italic;
       }
-      .mt-3 {
-        margin-top: 1rem;
-      }
       .p-3 {
         padding: 1rem;
       }

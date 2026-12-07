@@ -32,9 +32,36 @@
   --gt-tint-pink-bg: #ffb6c1;
   --gt-tint-red-bg: hsl(0, 70%, 80%);
   --gt-chart-rangeslider-bg: #ffffff;
+  /* Element and form defaults of lib/base.css; the values are those Bootstrap 5.3 used in both schemes. */
+  --gt-link-color: #0d6efd;
+  --gt-link-hover-color: #0a58ca;
+  --gt-code-color: #d63384;
+  --gt-surface-bg: #fff;
+  --gt-surface-color: #212529;
+  --gt-emphasis-color: #000;
+  --gt-surface-disabled-bg: #e9ecef;
+  --gt-border-color: #dee2e6;
+  --gt-border-translucent-color: rgba(0, 0, 0, 0.175);
+  --gt-muted-color: rgba(33, 37, 41, 0.75);
+  --gt-focus-border-color: #86b7fe;
+  --gt-focus-ring: 0 0 0 0.25rem rgba(13, 110, 253, 0.25);
+  --gt-check-checked-bg: #0d6efd;
+  --gt-select-arrow: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23343a40' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+  --gt-alert-success-bg: #d1e7dd;
+  --gt-alert-success-border: #a3cfbb;
+  --gt-alert-success-text: #0a3622;
+  --gt-alert-info-bg: #cff4fc;
+  --gt-alert-info-border: #9eeaf9;
+  --gt-alert-info-text: #055160;
+  --gt-alert-warning-bg: #fff3cd;
+  --gt-alert-warning-border: #ffe69c;
+  --gt-alert-warning-text: #664d03;
+  --gt-alert-danger-bg: #f8d7da;
+  --gt-alert-danger-border: #f1aeb5;
+  --gt-alert-danger-text: #58151c;
 }
 
-[data-bs-theme='dark'] {
+[data-theme='dark'] {
   --gt-gain-color: #81c995;
   --gt-loss-color: #f28b82;
   --gt-warning-color: #fbbf24;
@@ -64,6 +91,29 @@
   /* Plotly darkens the part of the range slider outside the selection with a fixed black mask; on a lighter strip
      than the page that mask stays visible. */
   --gt-chart-rangeslider-bg: #52525b;
+  --gt-link-color: #6ea8fe;
+  --gt-link-hover-color: #8bb9fe;
+  --gt-code-color: #e685b5;
+  --gt-surface-bg: #212529;
+  --gt-surface-color: #dee2e6;
+  --gt-emphasis-color: #fff;
+  --gt-surface-disabled-bg: #343a40;
+  --gt-border-color: #495057;
+  --gt-border-translucent-color: rgba(255, 255, 255, 0.15);
+  --gt-muted-color: rgba(222, 226, 230, 0.75);
+  --gt-select-arrow: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23dee2e6' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+  --gt-alert-success-bg: #051b11;
+  --gt-alert-success-border: #0f5132;
+  --gt-alert-success-text: #75b798;
+  --gt-alert-info-bg: #032830;
+  --gt-alert-info-border: #087990;
+  --gt-alert-info-text: #6edff6;
+  --gt-alert-warning-bg: #332701;
+  --gt-alert-warning-border: #997404;
+  --gt-alert-warning-text: #ffda6a;
+  --gt-alert-danger-bg: #2c0b0e;
+  --gt-alert-danger-border: #842029;
+  --gt-alert-danger-text: #ea868f;
 }
 
 .gt-admin-icon {
@@ -126,7 +176,7 @@ tr.p-treetable-row-selected .gt-loss {
 
 /**
  * Base rules of the Optimus components, independent of the color scheme. The page follows the scheme selected by the
- * attribute data-bs-theme on <html>; Optimus and Bootstrap switch on the same attribute.
+ * attribute data-theme on <html>; Optimus and the tokens above switch on the same attribute.
  */
 body {
   background-color: var(--p-content-background);
@@ -158,22 +208,25 @@ body .p-menubar {
   font-size: 1rem;
 }
 
+/* An icon inside smaller text, for example a table cell or a context menu entry, keeps the size of that text.
+   Two classes, because Optimus injects `.pi { font-size: var(--p-icon-size) }` at runtime after this stylesheet, and
+   that rule would win over a single class of equal specificity. */
+.pi.gt-icon {
+  font-size: inherit;
+}
+
 .p-disabled,
 .p-component:disabled {
   opacity: 0.65;
 }
 
 .p-error {
-  color: var(--bs-danger-text-emphasis);
+  color: var(--gt-alert-danger-text);
 }
 
-/* Bootstrap 5 form styling adjustments */
+/* A form row of the dynamic form centers its label and input vertically; mb-3 itself is in base.css. */
 .mb-3.row {
   align-items: center;
-}
-
-.mb-3 {
-  margin-bottom: 4px !important;
 }
 
 /**
@@ -347,7 +400,7 @@ legend {
 }
 
 /**
-* Bootstrap Form-Control
+* Native form fields of the dynamic form
  */
 .form-group-sm .form-control,
 .form-group-sm select.form-control {
@@ -433,7 +486,7 @@ table th .p-inputtext {
 }
 
 /**
- * Jumbotron replacement for Bootstrap 5
+ * Highlighted introduction box, for example on the login page
  */
 .jumbotron-replacement {
   background-color: var(--gt-jumbotron-bg);

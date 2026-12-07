@@ -139,7 +139,7 @@ interface Data {
           (onSelect)="onBlurFromDate($event)"
           [minDate]="startDate"
           [maxDate]="endDate" />
-        <i class="fa fa-undo fa-border fa-lg" (click)="onResetOldestDate($event)"></i>
+        <i class="pi pi-undo reset-oldest-date" (click)="onResetOldestDate($event)"></i>
         <button type="button" (click)="fiveDays($event)">5{{ 'D' | translate }}</button>
         <button type="button" (click)="oneMonth($event)">1M</button>
         <button type="button" (click)="threeMonth($event)">3M</button>
@@ -205,7 +205,8 @@ interface Data {
     }
   `,
   styles: [
-    'button { border: 0; margin-left: 3px} .input-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }'
+    'button { border: 0; margin-left: 3px} .input-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }',
+    '.reset-oldest-date { font-size: 1.33333333em; line-height: 0.75em; padding: 0.2em 0.25em 0.15em; border: 0.08em solid var(--p-content-border-color); border-radius: 0.1em; }'
   ],
   imports: [FormsModule, DatePicker, Select, ContextMenu, TranslatePipe, IndicatorEditComponent],
   // The dialog of the PDF export lives and dies with the chart.
@@ -1327,7 +1328,7 @@ export class TimeSeriesChartComponent implements AfterViewInit, OnDestroy, IGlob
     menuItems.push({ separator: true });
     menuItems.push({
       label: 'CHART_PDF' + BaseSettings.DIALOG_MENU_SUFFIX,
-      icon: 'fa fa-file-pdf-o',
+      icon: 'pi pi-file-pdf gt-icon',
       disabled: !this.canExportPdf(),
       command: () => this.openChartPdfDialog()
     });

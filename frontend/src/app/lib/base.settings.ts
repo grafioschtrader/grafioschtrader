@@ -15,8 +15,8 @@ export class BaseSettings {
   public static readonly FORMAT_DATE_SHORT_US: string = 'YYYYMMDD';
 
   // Name for Icons
-  public static readonly ICONNAME_SQUARE_EMTPY = 'fa fa-square-o';
-  public static readonly ICONNAME_SQUARE_CHECK = 'fa fa-check-square-o';
+  public static readonly ICONNAME_SQUARE_EMTPY = 'pi pi-stop gt-icon';
+  public static readonly ICONNAME_SQUARE_CHECK = 'pi pi-check-square gt-icon';
 
   /** Some menu items reference a dialog. If this is the case, the menu item should end with "...". */
   public static readonly DIALOG_MENU_SUFFIX = '...';

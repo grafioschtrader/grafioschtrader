@@ -227,7 +227,8 @@ registered client and creates no authorization. Run with
 ## Color schemes (507-* and lib/047-*)
 
 `lib/047-theme-switch.spec.ts` switches the library host through `Settings → Theme`: `Dark` sets
-`data-bs-theme="dark"`, stores `gt.theme` in `localStorage`, darkens Bootstrap and the Optimus menu overlay and
+`data-theme="dark"`, stores `gt.theme` in `localStorage`, switches the `--gt-*` tokens of the base styles, darkens the
+page background and the Optimus menu overlay and
 survives a reload; `System` with an emulated dark color scheme yields dark, stays the marked entry and follows a
 change of the emulated scheme without a reload.
 

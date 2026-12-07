@@ -80,8 +80,8 @@ test.describe.serial('Manage clients (issue #200)', () => {
     await expect(row).toHaveCount(1);
     // The advisor holds a MANAGE grant → the row offers a delete action (not exercised: the
     // client must survive this test) and the switch action.
-    await expect(row.locator('button:has(i.fa-trash)')).toHaveCount(1);
-    await row.locator('button:has(i.fa-sign-in)').click();
+    await expect(row.locator('button:has(i.pi-trash)')).toHaveCount(1);
+    await row.locator('button:has(i.pi-sign-in)').click();
 
     // switchAndReload: new JWT + navigation to /mainview + full page reload into the client tenant.
     await expect(tenantRootNode(page)).toContainText(CLIENT_TENANT_NAME, { timeout: 30_000 });

@@ -89,8 +89,9 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
                   @switch (field.templateName) {
                     @case ('check') {
                       <i
-                        [class.fa]="getValueByPath(rowData, field)"
-                        [class.fa-check]="getValueByPath(rowData, field)"
+                        class="gt-icon"
+                        [class.pi]="getValueByPath(rowData, field)"
+                        [class.pi-check]="getValueByPath(rowData, field)"
                         aria-hidden="true"></i>
                     }
                     @case ('greenRed') {

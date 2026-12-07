@@ -81,7 +81,10 @@ import { ProductIconService } from '../../securitycurrency/service/product.icon.
           <tr [pSelectableRow]="el" [pContextMenuRow]="el">
             <td>
               <a href="#" [pRowToggler]="el">
-                <i [class]="expanded ? 'fa fa-fw fa-chevron-circle-down' : 'fa fa-fw fa-chevron-circle-right'"></i>
+                <i
+                  [class]="
+                    expanded ? 'pi pi-fw gt-icon pi-chevron-circle-down' : 'pi pi-fw gt-icon pi-chevron-circle-right'
+                  "></i>
               </a>
             </td>
             <td style="text-align:center">

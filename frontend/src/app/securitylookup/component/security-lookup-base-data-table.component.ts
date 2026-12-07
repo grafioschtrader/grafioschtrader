@@ -46,7 +46,12 @@ import { Helper } from '../../lib/helper/helper';
               (onChange)="onNameCandidateChange(row)" />
           </span>
         } @else if (field.templateName === 'check') {
-          <span><i [class.fa]="getValueByPath(row, field)" [class.fa-check]="getValueByPath(row, field)"></i></span>
+          <span
+            ><i
+              class="gt-icon"
+              [class.pi]="getValueByPath(row, field)"
+              [class.pi-check]="getValueByPath(row, field)"></i
+          ></span>
         } @else {
           <span [pTooltip]="getValueByPath(row, field)" tooltipPosition="top">{{ getValueByPath(row, field) }}</span>
         }

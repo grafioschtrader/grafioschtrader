@@ -24,19 +24,19 @@
       [underline]="underline()"
       [yearCalendarData]="yearCalendarData()" />
     <p-footer>
-      <div class="ui-dialog-buttonpane ui-widget-content flexRight">
+      <div class="ui-dialog-buttonpane ui-widget-content flexRight gap-2">
         @if (containsYear(yearCalendarData().year - 1)) {
-        <p-button (click)="addMinusYear(-1)" [disabled]="addRemoveDaysMap().size > 0" class="btn">
+        <p-button (click)="addMinusYear(-1)" [disabled]="addRemoveDaysMap().size > 0">
           <i class="pi pi-angle-left"></i>
           {{yearCalendarData().year-1}}
         </p-button>
         } @if (containsYear(yearCalendarData().year + 1)) {
-        <p-button (click)="addMinusYear(1)" [disabled]="addRemoveDaysMap().size > 0" class="btn">
+        <p-button (click)="addMinusYear(1)" [disabled]="addRemoveDaysMap().size > 0">
           {{yearCalendarData().year+1}}
           <i class="pi pi-angle-right"></i>
         </p-button>
         } @if (hasRightsToModify()) {
-        <p-button (click)="submit()" [disabled]="addRemoveDaysMap().size === 0" class="btn">
+        <p-button (click)="submit()" [disabled]="addRemoveDaysMap().size === 0">
           <i class="pi pi-save"></i>
           {{'SAVE' | translate }}
         </p-button>

@@ -83,7 +83,7 @@ export interface FieldTemplateContext {
             }}
             {{ configValue.labelSuffix }}
             @if (configValue.labelHelpText && !configValue.labelHelpText.startsWith('*')) {
-              <i class="fa fa-question-circle-o" (click)="onHelpClick($event)"></i>
+              <i class="pi pi-question-circle gt-icon" (click)="onHelpClick($event)"></i>
             }
           </label>
         } @else if (shouldReserveLabelSpace(configValue)) {

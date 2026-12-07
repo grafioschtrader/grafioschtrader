@@ -58,7 +58,7 @@ import { TranslateHelper } from '../../helper/translate.helper';
       <ng-template #iconCell let-row let-value="value">
         @if (isSharedData(row) !== undefined) {
           <i
-            [class]="isSharedData(row) ? 'fa fa-globe' : 'fa fa-lock'"
+            [class]="isSharedData(row) ? 'pi pi-globe gt-icon' : 'pi pi-lock gt-icon'"
             [pTooltip]="value"
             tooltipPosition="top"
             aria-hidden="true"></i>

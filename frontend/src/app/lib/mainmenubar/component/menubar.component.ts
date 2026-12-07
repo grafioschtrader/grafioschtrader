@@ -95,12 +95,12 @@ export class MenubarComponent implements OnInit, OnDestroy {
     this.toggleMainTree(true);
     this.menuItems[TopMenuTypes.SHOW] = {
       label: 'SHOW',
-      icon: 'fa fa-fw fa-list',
+      icon: 'pi pi-fw pi-list',
       visible: true
     };
     this.menuItems[TopMenuTypes.EDIT] = {
       label: 'EDIT',
-      icon: 'fa fa-fw fa-edit',
+      icon: 'pi pi-fw pi-pencil',
       visible: true
     };
     // Password and nickname belong to the user, exporting and deleting the account to their own portfolio. Switched
@@ -140,18 +140,18 @@ export class MenubarComponent implements OnInit, OnDestroy {
     }
     this.menuItems[TopMenuTypes.SETTINGS] = {
       label: 'SETTINGS',
-      icon: 'fa fa-fw fa-wrench',
+      icon: 'pi pi-fw pi-wrench',
       visible: true,
       items: settingsItems
     };
     this.menuItems[TopMenuTypes.LOGOUT] = {
       label: 'LOGOUT',
-      icon: 'fa fa-fw fa-sign-out',
+      icon: 'pi pi-fw pi-sign-out',
       visible: true,
       command: (event) => this.loginService.logoutWithLoginView()
     };
     this.menuItems[TopMenuTypes.CONTEXT_HELP] = {
-      icon: 'fa fa-fw fa-question-circle',
+      icon: 'pi pi-fw pi-question-circle',
       visible: true,
       command: (event) => this.contextHelp()
     };
@@ -222,7 +222,7 @@ export class MenubarComponent implements OnInit, OnDestroy {
     }
     const clientMenu: MenuItem = {
       label: 'MANAGE_CLIENT',
-      icon: 'fa fa-fw fa-users',
+      icon: 'pi pi-fw pi-users',
       visible: true,
       items
     };

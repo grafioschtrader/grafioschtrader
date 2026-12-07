@@ -54,17 +54,17 @@ import { TenantPerformanceEodMissingTableComponent } from './tenant-performance-
           (onChange)="yearChanged($event)" />
         <ng-fullyearcalendar-lib [locale]="locale" [underline]="underline()" [yearCalendarData]="yearCalendarData()" />
         <p-footer>
-          <div class="ui-dialog-buttonpane ui-widget-content flexRight">
+          <div class="ui-dialog-buttonpane ui-widget-content flexRight gap-2">
             @if (containsYear(yearCalendarData().year - 1)) {
-              <p-button class="btn" (click)="addMinusYear(-1)">
-                <i class="pi pi-angle-left mr-2"></i>
+              <p-button (click)="addMinusYear(-1)">
+                <i class="pi pi-angle-left me-2"></i>
                 {{ yearCalendarData().year - 1 }}
               </p-button>
             }
             @if (containsYear(yearCalendarData().year + 1)) {
-              <p-button class="btn" (click)="addMinusYear(1)">
+              <p-button (click)="addMinusYear(1)">
                 {{ yearCalendarData().year + 1 }}
-                <i class="pi pi-angle-right ml-2"></i>
+                <i class="pi pi-angle-right ms-2"></i>
               </p-button>
             }
           </div>

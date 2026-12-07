@@ -43,7 +43,7 @@ const NLS_FAILURE_PALETTES: Record<'light' | 'dark', NlsFailurePalette> = {
  */
 export function showNlsBootstrapFailure(onRetry?: () => void): void {
   // The pre-paint script of index.html has already set the scheme on <html>.
-  const p = NLS_FAILURE_PALETTES[document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'dark' : 'light'];
+  const p = NLS_FAILURE_PALETTES[document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'];
   const overlay = document.createElement('div');
   overlay.id = 'gt-nls-failure';
   overlay.setAttribute('role', 'alertdialog');

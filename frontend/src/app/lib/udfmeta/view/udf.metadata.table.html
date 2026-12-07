@@ -46,8 +46,9 @@
           } @case ('check') {
           <span
             ><i
-              [class.fa]="getValueByPath(el, field)"
-              [class.fa-check]="getValueByPath(el, field)"
+              class="gt-icon"
+              [class.pi]="getValueByPath(el, field)"
+              [class.pi-check]="getValueByPath(el, field)"
               aria-hidden="true"></i
           ></span>
           } @default {

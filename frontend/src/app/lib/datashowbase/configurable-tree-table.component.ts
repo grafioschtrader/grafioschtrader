@@ -341,8 +341,9 @@ export interface TreeTableCellEditEvent {
                     } @else if (field.templateName === 'check') {
                       <span
                         ><i
-                          [class.fa]="getValue(rowData, field)"
-                          [class.fa-check]="getValue(rowData, field)"
+                          class="gt-icon"
+                          [class.pi]="getValue(rowData, field)"
+                          [class.pi-check]="getValue(rowData, field)"
                           aria-hidden="true"></i
                       ></span>
                     } @else if (field.templateName === 'editableCheck') {
@@ -777,10 +778,10 @@ export class ConfigurableTreeTableComponent implements AfterViewChecked, OnDestr
   readonly canExpandFn = input<(rowData: any) => boolean>();
 
   /** Icon class of the toggle while the detail row is open. */
-  readonly expandedIcon = input('fa fa-chevron-down');
+  readonly expandedIcon = input('pi gt-icon pi-chevron-down');
 
   /** Icon class of the toggle while the detail row is closed. */
-  readonly collapsedIcon = input('fa fa-chevron-right');
+  readonly collapsedIcon = input('pi gt-icon pi-chevron-right');
 
   /** Width in pixels of the leading toggle column. */
   readonly expansionColumnWidth = input(40);

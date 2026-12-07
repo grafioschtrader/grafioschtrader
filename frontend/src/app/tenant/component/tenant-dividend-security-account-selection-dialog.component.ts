@@ -53,7 +53,6 @@ import { TranslateModule } from '@ngx-translate/core';
         <div class="float-end ui-dialog-buttonpane  ui-helper-clearfix">
           <button
             pButton
-            class="btn"
             type="submit"
             [disabled]="disableButton"
             label="{{ 'APPLY' | translate }}"

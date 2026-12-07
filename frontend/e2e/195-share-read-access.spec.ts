@@ -117,8 +117,8 @@ test.describe.serial('Share read access (issue #201)', () => {
     const myClients = await openManageClientDialog(page, RX.switchToClientItem, RX.myClientsHeader);
     const row = myClients.locator('tbody tr', { hasText: owner.email });
     await expect(row).toHaveCount(1);
-    await expect(row.locator('button:has(i.fa-trash)')).toHaveCount(0);
-    await row.locator('button:has(i.fa-sign-in)').click();
+    await expect(row.locator('button:has(i.pi-trash)')).toHaveCount(0);
+    await row.locator('button:has(i.pi-sign-in)').click();
 
     // Full reload into the owner's tenant.
     await expect(tenantRootNode(page)).toContainText(ownerRootText, { timeout: 30_000 });

@@ -133,8 +133,9 @@ import { AlgoSimulationRunTableComponent } from './algo-simulation-run-table.com
                         @case ('check') {
                           <span
                             ><i
-                              [class.fa]="getValueByPath(runValue, field)"
-                              [class.fa-check]="getValueByPath(runValue, field)"></i
+                              class="gt-icon"
+                              [class.pi]="getValueByPath(runValue, field)"
+                              [class.pi-check]="getValueByPath(runValue, field)"></i
                           ></span>
                         }
                         @default {

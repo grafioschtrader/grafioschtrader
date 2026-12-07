@@ -29,8 +29,9 @@ import { GenericConnectorFieldMappingTableComponent } from './generic-connector-
                   @case ('check') {
                     <span
                       ><i
-                        [class.fa]="getValueByPath(endpoint(), field)"
-                        [class.fa-check]="getValueByPath(endpoint(), field)"></i
+                        class="gt-icon"
+                        [class.pi]="getValueByPath(endpoint(), field)"
+                        [class.pi-check]="getValueByPath(endpoint(), field)"></i
                     ></span>
                   }
                   @default {

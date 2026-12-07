@@ -6,9 +6,9 @@ import { EffectiveTheme, ThemeHelper, ThemeMode } from './theme.helper';
  * Owns the color scheme of the desktop hosts. The chosen mode is a browser preference stored in `localStorage`, so it
  * applies before login and in the pre-paint script of `index.html`, which reads the same key.
  *
- * The scheme is activated by the attribute `data-bs-theme` on `<html>` together with `style.colorScheme`: Bootstrap
- * switches natively on it, Optimus is configured with `darkModeSelector: '[data-bs-theme="dark"]'`, and every custom
- * dark rule uses the same selector. The attribute is written before the signals change, so an effect reading CSS
+ * The scheme is activated by the attribute `data-theme` on `<html>` together with `style.colorScheme`: Optimus is
+ * configured with `darkModeSelector: '[data-theme="dark"]'`, and the `--gt-*` tokens of `lib/styles.css` and every
+ * custom dark rule use the same selector. The attribute is written before the signals change, so an effect reading CSS
  * custom properties always sees the values of the new scheme.
  */
 @Service()
@@ -17,7 +17,7 @@ export class ThemeService {
   static readonly STORAGE_KEY = 'gt.theme';
 
   /** Selector both hosts pass to Optimus as `darkModeSelector`; it matches the attribute this service writes. */
-  static readonly DARK_MODE_SELECTOR = '[data-bs-theme="dark"]';
+  static readonly DARK_MODE_SELECTOR = '[data-theme="dark"]';
 
   private static readonly DARK_QUERY = '(prefers-color-scheme: dark)';
 
@@ -68,7 +68,7 @@ export class ThemeService {
 
   private applyToDocument(theme: EffectiveTheme): void {
     const root = this.document.documentElement;
-    root.setAttribute('data-bs-theme', theme);
+    root.setAttribute('data-theme', theme);
     root.style.colorScheme = theme;
   }
 

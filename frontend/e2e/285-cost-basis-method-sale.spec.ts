@@ -98,7 +98,7 @@ test('a FIFO sale names the purchase it consumed', async ({ page }) => {
     const saleRow = table.locator('tbody > tr').filter({ hasText: toShortDate(sell.date, locale) });
     await expect(saleRow).toHaveCount(1);
     // Only the sale offers the expansion, the purchase and the dividend have nothing to show.
-    await expect(table.locator('a[href="#"]:has(i.fa)')).toHaveCount(1);
+    await expect(table.locator('a[href="#"]:has(i.pi-chevron-circle-right)')).toHaveCount(1);
     await saleRow.locator('td').first().locator('a').click();
 
     const lots = table.locator('transaction-consumed-lots-table');

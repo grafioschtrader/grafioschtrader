@@ -311,7 +311,7 @@ export abstract class TableConfigBase extends TableTreetableTotalBase {
       return [
         {
           label: 'ON_OFF_FILTER',
-          icon: 'fa fa-filter',
+          icon: 'pi pi-filter gt-icon',
           command: () => this.toggleFilterRow()
         }
       ];

@@ -9,8 +9,8 @@ describe('table container classes', () => {
   });
 
   it('preserves space-separated class names in object keys and array entries', () => {
-    expect(toClassString({ 'fa fa-check': true, 'fa fa-times': false }, ['small-padding col-md-12', 'text-end'])).toBe(
-      'fa fa-check small-padding col-md-12 text-end'
+    expect(toClassString({ 'pi pi-check': true, 'pi pi-times': false }, ['small-padding col-md-12', 'text-end'])).toBe(
+      'pi pi-check small-padding col-md-12 text-end'
     );
   });
 

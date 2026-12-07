@@ -1335,7 +1335,7 @@ export abstract class WatchlistTable extends TableConfigBase implements AfterVie
       ...(this.getMenuShowOptions() ?? []),
       {
         label: 'FILTER_SORT_SETTINGS' + BaseSettings.DIALOG_MENU_SUFFIX,
-        icon: 'fa fa-sliders',
+        icon: 'pi pi-sliders-h gt-icon',
         command: () => this.openFilterSortSettingsDialog()
       }
     ];

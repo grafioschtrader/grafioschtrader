@@ -267,19 +267,19 @@ export class WatchlistUdfComponent extends WatchlistTable implements OnInit, OnD
   private createCellMark(info: UDFFillInfo): CellMark {
     if (info.fillState === UDFFillState.PROPOSED) {
       return {
-        iconClass: 'fa fa-lightbulb-o',
+        iconClass: 'pi pi-lightbulb gt-icon',
         tooltip: this.translateService.instant('UDF_FILL_PROPOSAL_TOOLTIP', { evidence: info.evidence ?? '' }),
         text: info.proposedValue
       };
     }
     if (info.fillState === UDFFillState.LOCKED) {
-      return { iconClass: 'fa fa-lock', tooltip: this.translateService.instant('UDF_FILL_LOCKED_TOOLTIP') };
+      return { iconClass: 'pi pi-lock gt-icon', tooltip: this.translateService.instant('UDF_FILL_LOCKED_TOOLTIP') };
     }
     const tooltip: string = this.translateService.instant('UDF_FILL_AUTOMATIC_TOOLTIP', {
       source: this.translateService.instant(info.fillSource),
       checkedTime: info.checkedTime ? new Date(info.checkedTime).toLocaleString(this.gps.getUserLang()) : ''
     });
-    return { iconClass: 'fa fa-magic', tooltip: info.sourceUrl ? tooltip + ' ' + info.sourceUrl : tooltip };
+    return { iconClass: 'pi pi-sparkles gt-icon', tooltip: info.sourceUrl ? tooltip + ' ' + info.sourceUrl : tooltip };
   }
 
   /**
