@@ -102,6 +102,8 @@ public final class ReturnSeries {
   private final int[] zeroCount;
   /** P_i: product of the non-zero factors up to and including i. */
   private final double[] product;
+  /** Running high of the wealth index, max(W_0..W_i). */
+  private final double[] runningHigh;
 
   private ReturnSeries(List<ValuationPoint> points, Convention convention) {
     this.points = List.copyOf(points);
@@ -112,15 +114,18 @@ public final class ReturnSeries {
     usableCount = new int[size];
     zeroCount = new int[size];
     product = new double[size];
+    runningHigh = new double[size];
     if (size > 0) {
       factor[0] = 1;
       product[0] = 1;
+      runningHigh[0] = 1;
     }
     for (int i = 1; i < size; i++) {
       calculateFactor(i, convention);
       usableCount[i] = usableCount[i - 1] + (usable[i] ? 1 : 0);
       zeroCount[i] = zeroCount[i - 1] + (factor[i] == 0 ? 1 : 0);
       product[i] = factor[i] == 0 ? product[i - 1] : product[i - 1] * factor[i];
+      runningHigh[i] = Math.max(runningHigh[i - 1], wealth(i));
     }
   }
 
@@ -207,6 +212,18 @@ public final class ReturnSeries {
    */
   public double wealth(int index) {
     return zeroCount[index] > 0 ? 0 : product[index];
+  }
+
+  /**
+   * Distance of a valuation point from the running high of the wealth index, {@code W_i / max(W_0..W_i) - 1}. It
+   * measures against the same high as {@link #drawdown()}, so the minimum over the series equals the depth of the
+   * largest drawdown, and the drawdown chart of the report cannot disagree with its metrics.
+   *
+   * @param index index of the valuation point
+   * @return the decline as a ratio (at most 0), null while the running high is not positive
+   */
+  public Double underwater(int index) {
+    return runningHigh[index] > 0 ? wealth(index) / runningHigh[index] - 1 : null;
   }
 
   /**

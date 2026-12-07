@@ -162,7 +162,8 @@ class PerformanceReportSampleWriterTest {
     when(parameters.getCurrencyPrecision()).thenReturn(Map.of("CHF", 2));
     return new PerformanceReportPdfService(tenants, portfolios, tasks, performance, parameters, messages(),
         new PerformanceReportValidation(Validation.buildDefaultValidatorFactory().getValidator()), renderers(),
-        mock(grafioschtrader.reports.SecurityGroupByAssetclassWithCashReport.class), mock(BookingDataLoader.class));
+        mock(grafioschtrader.reports.SecurityGroupByAssetclassWithCashReport.class), mock(BookingDataLoader.class),
+        mock(ReportLogoService.class));
   }
 
   static byte[] generate(PerformancePeriod period, PerformanceReportRequest request) throws Exception {
@@ -178,6 +179,14 @@ class PerformanceReportSampleWriterTest {
       grafioschtrader.reportviews.securityaccount.SecurityPositionGrandSummary statement,
       grafioschtrader.reportviews.securityaccount.SecurityPositionGrandSummary opening, BookingData bookings)
       throws Exception {
+    return generate(period, request, statement, opening, bookings, null);
+  }
+
+  /** Like {@link #generate(PerformancePeriod, PerformanceReportRequest)}, with a stored tenant logo. */
+  static byte[] generate(PerformancePeriod period, PerformanceReportRequest request,
+      grafioschtrader.reportviews.securityaccount.SecurityPositionGrandSummary statement,
+      grafioschtrader.reportviews.securityaccount.SecurityPositionGrandSummary opening, BookingData bookings,
+      byte[] logo) throws Exception {
     var performance = mock(PerformanceReport.class);
     var tenants = mock(TenantJpaRepository.class);
     var tenant = new Tenant();
@@ -206,6 +215,11 @@ class PerformanceReportSampleWriterTest {
             .thenReturn(opening);
       }
       org.springframework.test.util.ReflectionTestUtils.setField(service, "holdings", loader);
+    }
+    if (logo != null) {
+      var logos = mock(ReportLogoService.class);
+      when(logos.get(7)).thenReturn(logo);
+      org.springframework.test.util.ReflectionTestUtils.setField(service, "logos", logos);
     }
     if (bookings != null) {
       var loader = mock(BookingDataLoader.class);

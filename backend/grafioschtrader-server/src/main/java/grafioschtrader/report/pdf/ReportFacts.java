@@ -44,6 +44,9 @@ final class ReportFacts {
         }
       }
     }
+    if (writer.logoUnreadable()) {
+      writer.paragraph(f.text("gt.report.logo.unreadable"));
+    }
     if (data.bookings() != null && data.bookings().missingRates() > 0) {
       writer.paragraph(f.text("gt.report.missing.booking.rates", data.bookings().missingRates()));
     }

@@ -28,8 +28,8 @@ public class PerformanceReportValidation {
         || !PerformanceReportSettings.NUMBER_FORMATS.contains(settings.numberFormat)) {
       throw invalid("gt.report.settings.invalid");
     }
-    if (!settings.preset.isAvailable() || settings.sections == null || settings.sections.isEmpty()
-        || settings.sections.stream().anyMatch(s -> s == null || !s.isAvailable())) {
+    if (settings.sections == null || settings.sections.isEmpty()
+        || settings.sections.stream().anyMatch(s -> s == null)) {
       throw invalid("gt.report.section.not.available");
     }
     // A named preset stands for its exact sections, because it may shape their content (the short report).

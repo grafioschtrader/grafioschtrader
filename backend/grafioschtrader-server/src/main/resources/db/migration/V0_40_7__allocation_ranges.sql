@@ -76,3 +76,7 @@ ALTER TABLE algo_alert_state ADD COLUMN IF NOT EXISTS sample_date DATE DEFAULT N
 -- An exposure signal used to be saved with alert_enabled = 0 by force, which was never the user's choice; its
 -- notifications now follow the switch of the monitoring overview like those of an alert.
 UPDATE algo_strategy SET alert_enabled = 1 WHERE algo_strategy_impl = 72 AND alert_enabled = 0;
+
+-- Logo of the PDF report, one per tenant. Not mapped on the Tenant entity, so it never travels with a tenant load or
+-- response; ReportLogoService reads and writes it.
+ALTER TABLE tenant ADD COLUMN IF NOT EXISTS report_logo MEDIUMBLOB NULL;

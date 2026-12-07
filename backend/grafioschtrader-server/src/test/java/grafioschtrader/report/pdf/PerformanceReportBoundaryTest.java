@@ -168,7 +168,7 @@ class PerformanceReportBoundaryTest {
   }
 
   @Test
-  @DisplayName("Read-only clients may generate PDFs but cannot persist report settings")
+  @DisplayName("Read-only clients may generate PDFs and read the logo but cannot persist report settings or the logo")
   void readOnlyBoundary() throws Exception {
     User user = new User();
     user.setTenantAccessReadOnly(true);
@@ -190,5 +190,19 @@ class PerformanceReportBoundaryTest {
     filter.doFilter(settings, response, (_, _) -> called.set(true));
     assertFalse(called.get());
     assertEquals(403, response.getStatus());
+    for (String method : new String[] { "PUT", "DELETE" }) {
+      var logo = new MockHttpServletRequest(method, "/api/tenant/reportlogo");
+      logo.setServletPath(logo.getRequestURI());
+      var logoResponse = new MockHttpServletResponse();
+      called.set(false);
+      filter.doFilter(logo, logoResponse, (_, _) -> called.set(true));
+      assertFalse(called.get(), method + " of the logo");
+      assertEquals(403, logoResponse.getStatus());
+    }
+    var readLogo = new MockHttpServletRequest("GET", "/api/tenant/reportlogo");
+    readLogo.setServletPath(readLogo.getRequestURI());
+    called.set(false);
+    filter.doFilter(readLogo, new MockHttpServletResponse(), (_, _) -> called.set(true));
+    assertTrue(called.get(), "a read-only client still sees the stored logo");
   }
 }

@@ -4,7 +4,7 @@ import static grafioschtrader.types.PerformanceReportSection.*;
 
 import java.util.Set;
 
-/** Starting selections offered by the server; unavailable presets are not offered. */
+/** Starting selections offered by the server. */
 public enum PerformanceReportPreset {
   SHORT_REPORT(PERFORMANCE_SUMMARY, PERFORMANCE_CHARTS, GLOSSARY),
   PERFORMANCE_DETAIL(COVER, PERFORMANCE_SUMMARY, PERFORMANCE_CHARTS, ANNUAL_RETURNS, PERIOD_WINDOWS, RISK_COST_METRICS,
@@ -20,9 +20,5 @@ public enum PerformanceReportPreset {
 
   public Set<PerformanceReportSection> getSections() {
     return sections;
-  }
-
-  public boolean isAvailable() {
-    return sections.stream().allMatch(PerformanceReportSection::isAvailable);
   }
 }

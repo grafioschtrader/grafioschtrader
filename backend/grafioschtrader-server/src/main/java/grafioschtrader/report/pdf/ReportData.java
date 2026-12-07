@@ -7,11 +7,14 @@ import grafioschtrader.dto.PerformanceReportRequest;
 import grafioschtrader.reportviews.performance.FirstAndMissingTradingDays;
 import grafioschtrader.reportviews.performance.PerformancePeriod;
 
-/** All data loaded before rendering starts; renderers have no repository or request dependencies. */
+/**
+ * All data loaded before rendering starts; renderers have no repository or request dependencies. The logo is the PNG or
+ * JPEG of the tenant, null without one.
+ */
 public record ReportData(ReportContext context, PerformanceReportRequest request, String scope, String currency,
     List<String> portfolios, boolean excludeDivTax, boolean feeInterestFxAtCutOffDate, ZonedDateTime created,
     FirstAndMissingTradingDays tradingDays, PerformancePeriod period, PerformancePeriod annualPeriod,
-    HoldingsData holdings, HoldingsData openingHoldings, BookingData bookings) {
+    HoldingsData holdings, HoldingsData openingHoldings, BookingData bookings, byte[] logo) {
   public ReportData {
     portfolios = List.copyOf(portfolios);
   }

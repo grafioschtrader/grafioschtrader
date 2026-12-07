@@ -31,6 +31,10 @@ public final class PdfChartDrawer {
   public record Slice(String label, double value) {
   }
 
+  /** A date singled out on a line chart, drawn as a thin vertical line with a short label above the plot area. */
+  public record Marker(LocalDate date, String label) {
+  }
+
   private PdfChartDrawer() {
   }
 
@@ -96,12 +100,32 @@ public final class PdfChartDrawer {
 
   public static void lineChart(PdfDocumentWriter writer, Rect r, List<LocalDate> dates, List<Series> series,
       Function<Double, String> format, ReportFormatter formatter) throws IOException {
-    Scale scale = scale(series.stream().flatMap(s -> s.values().stream()).toList(), false);
+    lineChart(writer, r, dates, series, format, formatter, false, List.of());
+  }
+
+  /**
+   * Line chart over dated values; a null or non-finite value is a gap and a non-regular interval a dotted segment.
+   *
+   * @param writer      the document
+   * @param r           the plot area
+   * @param dates       the date of every value, ascending
+   * @param series      the lines, each with one value per date
+   * @param format      label of a tick of the value axis
+   * @param formatter   locale of the date axis
+   * @param includeZero whether the value axis must reach zero, as for a series that never rises above it
+   * @param markers     dates drawn as vertical lines; one with a null date or outside the dates is left out
+   * @throws IOException when the content stream cannot be written
+   */
+  public static void lineChart(PdfDocumentWriter writer, Rect r, List<LocalDate> dates, List<Series> series,
+      Function<Double, String> format, ReportFormatter formatter, boolean includeZero, List<Marker> markers)
+      throws IOException {
+    Scale scale = scale(series.stream().flatMap(s -> s.values().stream()).toList(), includeZero);
     axes(writer, r, scale, format);
     if (dates.isEmpty()) {
       return;
     }
     long span = Math.max(1, ChronoUnit.DAYS.between(dates.getFirst(), dates.getLast()));
+    markers(writer, r, dates, span, markers);
     PDPageContentStream stream = writer.stream();
     stream.saveGraphicsState();
     for (int s = 0; s < series.size(); s++) {
@@ -152,6 +176,37 @@ public final class PdfChartDrawer {
         next = span > 60 ? date.withDayOfMonth(1).plusMonths(1) : date.plusWeeks(1);
       }
     }
+  }
+
+  /**
+   * Draws the markers behind the lines. Labels sit just above the plot area, below the legend, where no line can run
+   * through them; a label that would run into the previous one moves one line down into the plot, so close dates such
+   * as a peak and a trough a few days apart stay readable.
+   */
+  private static void markers(PdfDocumentWriter writer, Rect r, List<LocalDate> dates, long span, List<Marker> markers)
+      throws IOException {
+    PDPageContentStream stream = writer.stream();
+    stream.saveGraphicsState();
+    stream.setStrokingColor(Color.GRAY);
+    stream.setLineWidth(.5f);
+    stream.setLineDashPattern(new float[] { 2, 2 }, 0);
+    float previousLabelEnd = -Float.MAX_VALUE;
+    int line = 0;
+    for (Marker marker : markers) {
+      if (marker.date() == null || marker.date().isBefore(dates.getFirst()) || marker.date().isAfter(dates.getLast())) {
+        continue;
+      }
+      float x = r.x() + (float) ChronoUnit.DAYS.between(dates.getFirst(), marker.date()) / span * r.width();
+      stream.moveTo(x, r.y());
+      stream.lineTo(x, r.y() + r.height());
+      stream.stroke();
+      float width = writer.measure(marker.label(), 7, false);
+      float labelX = Math.min(x + 2, r.x() + r.width() - width);
+      line = labelX < previousLabelEnd + 4 ? line + 1 : 0;
+      writer.text(marker.label(), labelX, r.y() + r.height() + 3 - line * 9, 7, false);
+      previousLabelEnd = labelX + width;
+    }
+    stream.restoreGraphicsState();
   }
 
   public static void barChart(PdfDocumentWriter writer, Rect r, List<String> labels, List<Double> values,

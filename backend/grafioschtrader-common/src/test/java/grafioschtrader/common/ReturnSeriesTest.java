@@ -162,4 +162,30 @@ class ReturnSeriesTest {
         Convention.REPORT);
     assertEquals((100.0 * 1 + 210.0 * 2) / 3, series.averageCapital(), EPS);
   }
+
+  @Test
+  @DisplayName("Underwater: decline, recovery, a shallower second decline over a gap; its minimum is the drawdown depth")
+  void underwaterFollowsTheRunningHigh() {
+    // Wealth 1, 1.2, 0.9, 1.25, 1.15, 1.2 (after a data gap), 1.25.
+    List<ValuationPoint> points = List.of(point(1, 100), point(2, 120), point(3, 90), point(4, 125), point(5, 115),
+        new ValuationPoint(DAY_1.plusDays(9), 120, 0, 0, false), point(11, 125));
+    ReturnSeries series = ReturnSeries.of(points, Convention.REPORT);
+    double[] expected = { 0, 0, 0.9 / 1.2 - 1, 0, 1.15 / 1.25 - 1, 1.2 / 1.25 - 1, 0 };
+    double minimum = 0;
+    for (int i = 0; i < expected.length; i++) {
+      assertEquals(expected[i], series.underwater(i), EPS, "point " + i);
+      minimum = Math.min(minimum, series.underwater(i));
+    }
+    assertEquals(-0.25, minimum, EPS);
+    assertEquals(series.drawdown().depth(), minimum, EPS);
+    assertEquals(false, series.isRegular(5), "the gap interval stays marked for the dotted segment");
+  }
+
+  @Test
+  @DisplayName("Underwater after a total loss is -100 %")
+  void underwaterAfterTotalLoss() {
+    ReturnSeries series = ReturnSeries.of(List.of(point(1, 100), point(2, 110), point(3, 0)), Convention.REPORT);
+    assertEquals(-1.0, series.underwater(2), EPS);
+    assertEquals(series.drawdown().depth(), series.underwater(2), EPS);
+  }
 }

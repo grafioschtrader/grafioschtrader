@@ -17,6 +17,7 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionGoTo;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination;
@@ -33,6 +34,12 @@ public final class PdfDocumentWriter implements AutoCloseable {
   }
 
   public static final float MARGIN = 40;
+  /** Logo box of the page header: width and height in points, and the gap to the title beside it. */
+  static final float HEADER_LOGO_WIDTH = 70;
+  static final float HEADER_LOGO_HEIGHT = 26;
+  static final float HEADER_LOGO_ADVANCE = 78;
+  /** Resolution at which a logo reaches its largest size; it is never enlarged beyond its pixels at this density. */
+  private static final float LOGO_DPI = 150;
   public static final float BOTTOM = 68;
   public static final Color INK = new Color(31, 48, 65);
   public static final Color PALE = new Color(235, 240, 244);
@@ -54,6 +61,9 @@ public final class PdfDocumentWriter implements AutoCloseable {
   private Orientation orientation = Orientation.PORTRAIT;
   private float y;
   private boolean cover;
+  /** One image object per document, reused on every page; null without logo or when its bytes could not be read. */
+  private final PDImageXObject logo;
+  private final boolean logoUnreadable;
 
   private record Anchor(PDPage page, float y, int number) {
   }
@@ -74,6 +84,18 @@ public final class PdfDocumentWriter implements AutoCloseable {
    */
   public PdfDocumentWriter(String title, String scope, String sender, String created, ReportFormatter formatter,
       PDRectangle paper) throws IOException {
+    this(title, scope, sender, created, formatter, paper, null);
+  }
+
+  /**
+   * Creates a document on the given paper size with the logo of the tenant on the cover and in every page header.
+   *
+   * @param paper the portrait size of a page
+   * @param logo  PNG or JPEG bytes, null without logo; bytes PDFBox cannot decode leave the logo out, which
+   *              {@link #logoUnreadable()} reports so that the document can say so
+   */
+  public PdfDocumentWriter(String title, String scope, String sender, String created, ReportFormatter formatter,
+      PDRectangle paper, byte[] logo) throws IOException {
     this.paper = paper;
     this.title = title;
     this.scope = scope;
@@ -81,6 +103,16 @@ public final class PdfDocumentWriter implements AutoCloseable {
     this.created = created;
     this.formatter = formatter;
     fonts = PdfFonts.load(document);
+    PDImageXObject image = null;
+    if (logo != null) {
+      try {
+        image = PDImageXObject.createFromByteArray(document, logo, "logo");
+      } catch (IOException | IllegalArgumentException e) {
+        image = null;
+      }
+    }
+    this.logo = image;
+    this.logoUnreadable = logo != null && image == null;
     document.getDocumentCatalog().setDocumentOutline(outline);
     document.getDocumentInformation().setTitle(title);
     document.getDocumentInformation().setCreator("Grafioschtrader");
@@ -126,10 +158,48 @@ public final class PdfDocumentWriter implements AutoCloseable {
     stream = new PDPageContentStream(document, page);
     y = top();
     if (!cover) {
-      headerText(title, MARGIN, size.getHeight() - 39, width() * 0.47f);
+      float titleShift = 0;
+      if (logo != null) {
+        drawLogo(MARGIN, size.getHeight() - 26, HEADER_LOGO_WIDTH, HEADER_LOGO_HEIGHT);
+        titleShift = HEADER_LOGO_ADVANCE;
+      }
+      headerText(title, MARGIN + titleShift, size.getHeight() - 39, width() * 0.47f - titleShift);
       headerText(scope, MARGIN + width() * 0.51f, size.getHeight() - 39, width() * 0.49f);
       hairline(MARGIN, size.getHeight() - 58, width());
     }
+  }
+
+  /** Whether a logo was given but could not be decoded, so the document is produced without it. */
+  public boolean logoUnreadable() {
+    return logoUnreadable;
+  }
+
+  /**
+   * Draws the logo proportionally scaled into a box, anchored at the top left corner of the box. It is never enlarged
+   * beyond its pixel size at 150 dpi, so a small logo stays sharp rather than filling the box.
+   *
+   * @param x      left edge of the box
+   * @param top    upper edge of the box
+   * @param width  width of the box
+   * @param height height of the box
+   * @return the drawn rectangle as x, y, width, height, or null without logo
+   * @throws IOException when the content stream cannot be written
+   */
+  public float[] drawLogo(float x, float top, float width, float height) throws IOException {
+    if (logo == null) {
+      return null;
+    }
+    float[] size = logoSize(logo.getWidth(), logo.getHeight(), width, height);
+    stream.drawImage(logo, x, top - size[1], size[0], size[1]);
+    return new float[] { x, top - size[1], size[0], size[1] };
+  }
+
+  /** Width and height in points of an image of the given pixels fitted into a box, see {@link #drawLogo}. */
+  static float[] logoSize(int pixelWidth, int pixelHeight, float boxWidth, float boxHeight) {
+    float naturalWidth = pixelWidth * 72f / LOGO_DPI;
+    float naturalHeight = pixelHeight * 72f / LOGO_DPI;
+    float scale = Math.min(1, Math.min(boxWidth / naturalWidth, boxHeight / naturalHeight));
+    return new float[] { naturalWidth * scale, naturalHeight * scale };
   }
 
   private void headerText(String value, float x, float baseline, float width) throws IOException {

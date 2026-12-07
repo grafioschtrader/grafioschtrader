@@ -2,6 +2,7 @@ package grafioschtrader.rest;
 
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
+import java.io.IOException;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -10,6 +11,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.format.annotation.DateTimeFormat.ISO;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import grafiosch.entities.TenantBase;
 import grafiosch.entities.User;
@@ -40,6 +43,7 @@ import grafioschtrader.entities.AlgoEventLog;
 import grafioschtrader.entities.AlgoSimulationResult;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.report.pdf.PerformanceReportSettingsService;
+import grafioschtrader.report.pdf.ReportLogoService;
 import grafioschtrader.repository.SimulationTenantService;
 import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.service.AlgoHistoricalReplayService;
@@ -280,6 +284,38 @@ public class TenantResource extends TenantBaseResource<Tenant> {
     final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     reportSettingsService.save(user.getIdTenant(), settings);
     return ResponseEntity.ok().build();
+  }
+
+  @Autowired
+  private ReportLogoService reportLogoService;
+
+  @Operation(summary = "Returns the logo of the PDF report of the current tenant", description = """
+      The image is returned with the content type of its magic bytes, PNG or JPEG; without a logo the answer is 204.""",
+      tags = { TenantBase.TABNAME })
+  @GetMapping(value = "/reportlogo")
+  public ResponseEntity<byte[]> getReportLogo() {
+    final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    byte[] logo = reportLogoService.get(user.getIdTenant());
+    return logo == null ? ResponseEntity.noContent().build()
+        : ResponseEntity.ok().contentType(ReportLogoService.mediaType(logo)).body(logo);
+  }
+
+  @Operation(summary = "Stores the logo of the PDF report of the current tenant", description = """
+      A PNG or JPEG of at most 200 KB and between 32 and 2000 pixels in each dimension; it replaces a previous logo.
+      Read-only tenant access is refused by the tenant read-only filter.""", tags = { TenantBase.TABNAME })
+  @PutMapping(value = "/reportlogo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ResponseEntity<Void> saveReportLogo(@RequestParam("file") MultipartFile file) throws IOException {
+    final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    reportLogoService.save(user.getIdTenant(), file.getBytes());
+    return ResponseEntity.ok().build();
+  }
+
+  @Operation(summary = "Removes the logo of the PDF report of the current tenant", tags = { TenantBase.TABNAME })
+  @DeleteMapping(value = "/reportlogo")
+  public ResponseEntity<Void> deleteReportLogo() {
+    final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    reportLogoService.delete(user.getIdTenant());
+    return ResponseEntity.noContent().build();
   }
 
   @Override

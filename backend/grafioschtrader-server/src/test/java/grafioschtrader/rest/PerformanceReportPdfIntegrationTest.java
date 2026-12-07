@@ -15,11 +15,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.MessageSource;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.MultipartBodyBuilder;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestContextHolder;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import grafiosch.exportdelete.MySqlInsertStatementGenerator;
 import grafiosch.repository.UserJpaRepository;
 import grafioschtrader.dto.PerformanceReportRequest;
 import grafioschtrader.report.pdf.PerformanceReportPdfService;
@@ -53,6 +58,8 @@ class PerformanceReportPdfIntegrationTest extends BaseIntegrationTest {
   private MessageSource messages;
   @Autowired
   private GlobalparametersService parameters;
+  @Autowired
+  private JdbcTemplate jdbcTemplate;
 
   @Test
   @DisplayName("Historical foreign-currency PDF generated without request/security context agrees with the REST screen")
@@ -128,5 +135,55 @@ class PerformanceReportPdfIntegrationTest extends BaseIntegrationTest {
     request.sections = Set.of(PerformanceReportSection.TRANSACTIONS);
     authenticatedClient(RestTestHelper.ADMIN).post().uri(RequestGTMappings.HOLDING_MAP + "/report/pdf").body(request)
         .exchange().expectStatus().isBadRequest();
+  }
+
+  @Test
+  @DisplayName("Report logo: upload, served by its magic bytes, drawn into the PDF, exported with the tenant, deleted")
+  void reportLogoRoundTrip() throws Exception {
+    RestTestHelper.inizializeUserTokens(restTestClient, jwtTokenHandler);
+    var user = users.findById(RestTestHelper.getUserByNickname(RestTestHelper.ADMIN).idUser).orElseThrow();
+    var out = new java.io.ByteArrayOutputStream();
+    javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(300, 90, java.awt.image.BufferedImage.TYPE_INT_RGB),
+        "png", out);
+    byte[] png = out.toByteArray();
+    var parts = new MultipartBodyBuilder();
+    parts.part("file", new ByteArrayResource(png) {
+      @Override
+      public String getFilename() {
+        return "logo.png";
+      }
+    }).contentType(MediaType.IMAGE_PNG);
+    try {
+      authenticatedClient(RestTestHelper.ADMIN).put().uri(RequestGTMappings.TENANT_MAP + "/reportlogo")
+          .contentType(MediaType.MULTIPART_FORM_DATA).body(parts.build()).exchange().expectStatus().isOk();
+      byte[] served = authenticatedClient(RestTestHelper.ADMIN).get().uri(RequestGTMappings.TENANT_MAP + "/reportlogo")
+          .exchange().expectStatus().isOk().expectHeader().contentType(MediaType.IMAGE_PNG).expectBody(byte[].class)
+          .returnResult().getResponseBody();
+      assertArrayEquals(png, served);
+
+      String export = MySqlInsertStatementGenerator.generateInsertStatements(jdbcTemplate, "tenant").toString();
+      assertTrue(export.contains("report_logo"), "the exported tenant INSERT names the column");
+      assertTrue(export.contains("0x89504e470d0a1a0a"), "and carries the logo as a hex literal");
+
+      var request = new PerformanceReportRequest();
+      request.preset = PerformanceReportPreset.CUSTOM;
+      request.sections = Set.of(PerformanceReportSection.COVER, PerformanceReportSection.HOLDINGS);
+      request.reportDate = LocalDate.now(ZoneId.of("UTC")).minusDays(1);
+      request.language = "en";
+      request.numberFormat = "de-CH";
+      SecurityContextHolder.clearContext();
+      RequestContextHolder.resetRequestAttributes();
+      var context = new ReportContext(user.getIdTenant(), null, Locale.ENGLISH, Locale.forLanguageTag("de-CH"),
+          LocalDate.now(ZoneId.of("UTC")), ZoneId.of("UTC"));
+      try (var document = Loader.loadPDF(pdfService.generate(context, request))) {
+        assertFalse(new PDFTextStripper().getText(document).contains("could not be read"));
+        assertTrue(document.getPage(0).getResources().getXObjectNames().iterator().hasNext(), "logo on the cover");
+      }
+    } finally {
+      authenticatedClient(RestTestHelper.ADMIN).delete().uri(RequestGTMappings.TENANT_MAP + "/reportlogo").exchange()
+          .expectStatus().isNoContent();
+    }
+    authenticatedClient(RestTestHelper.ADMIN).get().uri(RequestGTMappings.TENANT_MAP + "/reportlogo").exchange()
+        .expectStatus().isNoContent();
   }
 }

@@ -10,6 +10,7 @@ import java.util.stream.IntStream;
 import org.springframework.stereotype.Component;
 
 import grafioschtrader.common.ReturnSeries;
+import grafioschtrader.reportviews.performance.PerformancePeriodMetrics;
 import grafioschtrader.reportviews.performance.PeriodStep;
 import grafioschtrader.reportviews.performance.WeekYear;
 import grafioschtrader.types.PerformanceReportPreset;
@@ -52,6 +53,9 @@ public class PerformanceChartsRenderer implements SectionRenderer {
                             .mapToObj(i -> series.value(0) + flows.get(i) - flows.getFirst()).toList(),
                         true, regular)),
             v -> f.money(v, data.currency()), f);
+    if (data.period().getMetrics().twrPercent() != null) {
+      drawdown(data, writer, f, series, dates, regular);
+    }
     List<String> labels = new ArrayList<>();
     List<Double> values = new ArrayList<>();
     var windows = data.period().getPeriodWindows().stream()
@@ -78,6 +82,33 @@ public class PerformanceChartsRenderer implements SectionRenderer {
     writer.heading(f.text("gt.report.window.twr"));
     PdfChartDrawer.barChart(writer, rectangle(writer), labels, values, f::percent);
     writer.paragraph(f.text("gt.report.chart.gaps"));
+  }
+
+  /**
+   * Course of the decline from the running high of the time-weighted value. The markers and the caption take peak,
+   * trough and recovery from the metrics of the period, which measure against the same high
+   * ({@link ReturnSeries#underwater}), so chart and metrics table cannot disagree.
+   */
+  private static void drawdown(ReportData data, PdfDocumentWriter writer, ReportFormatter f, ReturnSeries series,
+      List<LocalDate> dates, List<Boolean> regular) throws IOException {
+    PerformancePeriodMetrics metrics = data.period().getMetrics();
+    writer.ensureSpace(265);
+    writer.heading(f.text("gt.report.drawdown"));
+    List<Double> underwater = IntStream.range(0, series.size()).mapToObj(series::underwater)
+        .map(v -> v == null ? null : v * 100).toList();
+    List<PdfChartDrawer.Marker> markers = new ArrayList<>();
+    markers.add(new PdfChartDrawer.Marker(metrics.drawdownPeakDate(), f.text("gt.report.drawdown.peak")));
+    markers.add(new PdfChartDrawer.Marker(metrics.drawdownTroughDate(), f.text("gt.report.drawdown.trough")));
+    markers.add(new PdfChartDrawer.Marker(metrics.drawdownRecoveryDate(), f.text("gt.report.drawdown.recovery")));
+    PdfChartDrawer.lineChart(writer, rectangle(writer), dates,
+        List.of(new PdfChartDrawer.Series(f.text("gt.report.drawdown"), underwater, false, regular)), f::percent, f,
+        true, markers);
+    if (metrics.maxDrawdownPercent() != null && metrics.drawdownPeakDate() != null) {
+      String recovery = metrics.drawdownRecoveryDate() == null ? f.text("gt.report.drawdown.not.recovered")
+          : f.text("gt.report.drawdown.recovered", f.date(metrics.drawdownRecoveryDate()));
+      writer.paragraph(f.text("gt.report.drawdown.caption", f.percent(metrics.maxDrawdownPercent()),
+          f.date(metrics.drawdownPeakDate()), f.date(metrics.drawdownTroughDate()), recovery));
+    }
   }
 
   static PdfChartDrawer.Rect rectangle(PdfDocumentWriter writer) throws IOException {

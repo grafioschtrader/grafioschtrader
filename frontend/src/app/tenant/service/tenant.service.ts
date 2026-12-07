@@ -3,7 +3,7 @@ import { FxObservationReport } from '../../entities/fx.observation';
 
 import { HttpParams, HttpResourceRequest } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { catchError, map } from 'rxjs/operators';
 import {
   SimulationDateBounds,
   SimulationPreviewDto,
@@ -38,6 +38,47 @@ export class TenantService extends AuthServiceWithLogout<Tenant> {
   saveReportSettings(settings: PerformanceReportSettings): Observable<void> {
     return this.httpClient
       .patch<void>(`${BaseSettings.API_ENDPOINT}${BaseSettings.TENANT_KEY}/reportsettings`, settings, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Loads the logo of the PDF report of the current tenant.
+   *
+   * @returns the PNG or JPEG image, null when the tenant has no logo (HTTP 204)
+   */
+  getReportLogo(): Observable<Blob | null> {
+    return this.httpClient
+      .get(`${BaseSettings.API_ENDPOINT}${BaseSettings.TENANT_KEY}/reportlogo`, {
+        observe: 'response',
+        responseType: 'blob'
+      })
+      .pipe(
+        map((response) => (response.status === 204 ? null : response.body)),
+        catchError(this.handleError.bind(this))
+      );
+  }
+
+  /**
+   * Stores the logo of the PDF report; the server checks format, size and dimensions and replaces a previous logo.
+   *
+   * @param file - the selected PNG or JPEG file
+   */
+  saveReportLogo(file: File): Observable<void> {
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+    return this.httpClient
+      .put<void>(
+        `${BaseSettings.API_ENDPOINT}${BaseSettings.TENANT_KEY}/reportlogo`,
+        formData,
+        this.getMultipartHeaders()
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Removes the logo of the PDF report; later reports are produced without one. */
+  deleteReportLogo(): Observable<void> {
+    return this.httpClient
+      .delete<void>(`${BaseSettings.API_ENDPOINT}${BaseSettings.TENANT_KEY}/reportlogo`, this.getHeaders())
       .pipe(catchError(this.handleError.bind(this)));
   }
 

@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,11 +52,12 @@ public class PerformanceReportPdfService {
   private final MessageSource messages;
   private final PerformanceReportValidation validation;
   private final Map<PerformanceReportSection, SectionRenderer> renderers;
+  private final ReportLogoService logos;
 
   public PerformanceReportPdfService(TenantJpaRepository tenants, PortfolioJpaRepository portfolios,
       TaskDataChangeJpaRepository tasks, PerformanceReport performance, GlobalparametersService parameters,
       MessageSource messages, PerformanceReportValidation validation, List<SectionRenderer> renderers,
-      SecurityGroupByAssetclassWithCashReport holdings, BookingDataLoader bookings) {
+      SecurityGroupByAssetclassWithCashReport holdings, BookingDataLoader bookings, ReportLogoService logos) {
     this.tenants = tenants;
     this.portfolios = portfolios;
     this.tasks = tasks;
@@ -65,6 +67,7 @@ public class PerformanceReportPdfService {
     this.parameters = parameters;
     this.messages = messages;
     this.validation = validation;
+    this.logos = logos;
     this.renderers = renderers.stream().collect(Collectors.toUnmodifiableMap(SectionRenderer::section, r -> r));
   }
 
@@ -78,7 +81,7 @@ public class PerformanceReportPdfService {
         currency -> precision.getOrDefault(currency, 2));
     try (PdfDocumentWriter writer = new PdfDocumentWriter(data.title(formatter),
         data.scope() + " · " + formatter.text("gt.report.valued.in", data.currency()), request.sender,
-        formatter.date(data.created().toLocalDate()), formatter)) {
+        formatter.date(data.created().toLocalDate()), formatter, PDRectangle.A4, data.logo())) {
       if (request.sections.contains(PerformanceReportSection.COVER)) {
         renderers.get(PerformanceReportSection.COVER).render(data, writer, formatter);
       }
@@ -168,7 +171,7 @@ public class PerformanceReportPdfService {
             ? tenant.getPortfolioList().stream().map(p -> p.getName() + " (" + p.getCurrency() + ")").toList()
             : List.of(),
         tenant.isExcludeDivTax(), tenant.isFeeInterestFxAtCutOffDate(), ZonedDateTime.now(context.zone()), days, period,
-        annual, statement, opening, bookingData);
+        annual, statement, opening, bookingData, logos.get(context.idTenant()));
   }
 
   private HoldingsData valuation(ReportContext context, LocalDate date) throws Exception {
@@ -235,14 +238,13 @@ public class PerformanceReportPdfService {
   }
 
   public Options options() {
-    List<PerformanceReportPreset> presets = Arrays.stream(PerformanceReportPreset.values())
-        .filter(PerformanceReportPreset::isAvailable).toList();
+    List<PerformanceReportPreset> presets = Arrays.asList(PerformanceReportPreset.values());
     return new Options(presets.stream().map(p -> new ValueKeyHtmlSelectOptions(p.name(), p.name())).toList(),
         presets.stream().collect(Collectors.toMap(p -> p, PerformanceReportPreset::getSections)),
-        Arrays.stream(PerformanceReportSection.values()).filter(PerformanceReportSection::isAvailable)
-            .map(s -> new ValueKeyHtmlSelectOptions(s.name(), s.name())).toList(),
+        Arrays.stream(PerformanceReportSection.values()).map(s -> new ValueKeyHtmlSelectOptions(s.name(), s.name()))
+            .toList(),
         UiLanguages.codes().stream().map(l -> new ValueKeyHtmlSelectOptions(l, l)).toList(),
         PerformanceReportSettings.NUMBER_FORMATS.stream().map(l -> new ValueKeyHtmlSelectOptions(l, l)).toList(),
-        Arrays.stream(PerformanceReportSection.values()).filter(s -> s.isAvailable() && !s.needsPeriod()).toList());
+        Arrays.stream(PerformanceReportSection.values()).filter(s -> !s.needsPeriod()).toList());
   }
 }

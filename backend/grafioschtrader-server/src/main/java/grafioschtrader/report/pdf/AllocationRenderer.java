@@ -18,6 +18,8 @@ import grafioschtrader.types.PerformanceReportSection;
 /** Allocation uses signed account values, including cash, from the same snapshot as the statement. */
 @Component
 public class AllocationRenderer implements SectionRenderer {
+  static final int TOP_POSITIONS = 5;
+
   public PerformanceReportSection section() {
     return PerformanceReportSection.ALLOCATION;
   }
@@ -33,7 +35,41 @@ public class AllocationRenderer implements SectionRenderer {
     data.holdings().assetClasses().forEach((type, value) -> classes.put(f.text(type.name()), value));
     block(f.text("gt.report.by.asset.class"), classes, data, writer, f);
     block(f.text("gt.report.by.currency"), data.holdings().currencies(), data, writer, f);
+    topPositions(data, writer, f);
     matrix(data, writer, f);
+  }
+
+  /**
+   * The largest single securities beside the grouped view, so a concentration hidden in a broad asset class shows.
+   * Weights relate to the total including cash, like every weight of this section.
+   */
+  private void topPositions(ReportData data, PdfDocumentWriter writer, ReportFormatter f) throws IOException {
+    HoldingsData.TopPositions top = data.holdings().topPositions(TOP_POSITIONS);
+    if (top.ranked().isEmpty() && top.unranked().isEmpty()) {
+      return;
+    }
+    writer.ensureSpace(160);
+    writer.heading(f.text("gt.report.top.positions"));
+    if (!top.ranked().isEmpty()) {
+      List<PdfTable.Row> rows = new ArrayList<>();
+      double combined = 0;
+      for (int i = 0; i < top.ranked().size(); i++) {
+        HoldingsData.RankedPosition position = top.ranked().get(i);
+        combined += position.value();
+        rows.add(new PdfTable.Row(List.of(String.valueOf(i + 1), position.name(), money(position.value(), data, f),
+            weight(position.value(), data, f))));
+      }
+      rows.add(new PdfTable.Row(List.of("", f.text("gt.report.top.combined", top.ranked().size()),
+          money(combined, data, f), weight(combined, data, f)), PdfTable.Kind.TOTAL));
+      var columns = List.of(new PdfTable.Column(f.text("gt.report.rank"), .5f, RIGHT, false),
+          new PdfTable.Column(f.text("gt.report.top.instrument"), 4f, LEFT, true),
+          new PdfTable.Column(f.text("gt.report.value.mc"), 1.5f, RIGHT, false),
+          new PdfTable.Column(f.text("gt.report.weight"), 1.2f, RIGHT, false));
+      new PdfTable(writer, columns, 8, f.text("gt.report.continued")).draw(rows);
+    }
+    if (!top.unranked().isEmpty()) {
+      writer.paragraph(f.text("gt.report.top.unranked", String.join(", ", top.unranked())));
+    }
   }
 
   private void block(String title, Map<String, Double> groups, ReportData data, PdfDocumentWriter writer,

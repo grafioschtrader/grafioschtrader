@@ -4,6 +4,7 @@ import java.io.IOException;
 
 import org.springframework.stereotype.Component;
 
+import grafioschtrader.types.PerformanceReportPreset;
 import grafioschtrader.types.PerformanceReportSection;
 
 /** Terms used by the selected content sections only; essential methodology also remains beside the figures. */
@@ -33,8 +34,13 @@ public class GlossaryRenderer implements SectionRenderer {
       writer.paragraph(f.text("gt.report.glossary.mwr"));
       writer.paragraph(f.text("gt.report.glossary.result"));
     }
-    if (sections.contains(PerformanceReportSection.RISK_COST_METRICS)) {
+    // The risk paragraph explains the drawdown, which the charts of every selection but the short report draw as well.
+    boolean drawdownChart = sections.contains(PerformanceReportSection.PERFORMANCE_CHARTS)
+        && data.request().preset != PerformanceReportPreset.SHORT_REPORT;
+    if (sections.contains(PerformanceReportSection.RISK_COST_METRICS) || drawdownChart) {
       writer.paragraph(f.text("gt.report.glossary.risk"));
+    }
+    if (sections.contains(PerformanceReportSection.RISK_COST_METRICS)) {
       writer.paragraph(f.text("gt.report.glossary.fees"));
     }
     if (data.period() != null && data.period().getBenchmark() != null

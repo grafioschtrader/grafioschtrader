@@ -68,6 +68,21 @@ export interface PerformanceReportDialogData {
       [formConfig]="formConfig"
       [translateService]="translateService"
       (submitBt)="submit()" />
+    <div class="report-logo">
+      <strong>{{ 'REPORT_LOGO' | translate }}</strong>
+      @if (logoUrl(); as url) {
+        <img [src]="url" alt="" class="report-logo-thumbnail" />
+      } @else {
+        <span>{{ 'REPORT_LOGO_NONE' | translate }}</span>
+      }
+      @if (!readOnly) {
+        <input #logoFile type="file" accept="image/png,image/jpeg" hidden (change)="uploadLogo(logoFile)" />
+        <p-button [label]="'UPLOAD' | translate" [disabled]="logoBusy()" (click)="logoFile.click()" />
+        @if (logoUrl()) {
+          <p-button [label]="'DELETE' | translate" [disabled]="logoBusy()" (click)="deleteLogo()" />
+        }
+      }
+    </div>
     @if (transactionsSelected()) {
       <p role="status">{{ 'gt.report.transactions.length.warning' | translate }}</p>
     }
@@ -84,6 +99,20 @@ export interface PerformanceReportDialogData {
       <p-progressBar mode="indeterminate" [style]="{ height: '6px' }" />
     }
     <p-button [label]="'REPORT_CANCEL' | translate" [disabled]="downloading()" (click)="close()" />
+  `,
+  styles: `
+    .report-logo {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      margin: 0.5rem 0;
+    }
+    .report-logo-thumbnail {
+      max-width: 160px;
+      max-height: 56px;
+      object-fit: contain;
+    }
   `,
   imports: [TranslateModule, ...DYNAMIC_FORM_IMPORTS, ButtonModule, ProgressBarModule]
 })
@@ -106,13 +135,20 @@ export class PerformanceReportDialogComponent extends FormBase implements OnInit
   private readonly selectedSections = signal<string[]>([]);
   readonly transactionsSelected = computed(() => this.selectedSections().includes('TRANSACTIONS'));
   private subscriptions = new Subscription();
+  /** Object URL of the stored logo for the thumbnail, null without logo; revoked when replaced or on close. */
+  readonly logoUrl = signal<string | null>(null);
+  readonly logoBusy = signal(false);
+  /** Read-only tenant access may generate reports with the stored logo but cannot change it. */
+  readonly readOnly: boolean;
 
   constructor() {
     super();
     this.data = this.dialog.data;
+    this.readOnly = this.gps.isReadOnlyUser();
   }
 
   ngOnInit(): void {
+    this.loadLogo();
     this.data.options = reportOptionsForScope(this.data.options, !!this.data.window.reportDate);
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 5, null, false);
     this.config = DynamicFieldModelHelper.createFieldsFromClassDescriptorInputAndShow(
@@ -205,6 +241,56 @@ export class PerformanceReportDialogComponent extends FormBase implements OnInit
     );
   }
 
+  /** Uploads the chosen file at once, independent of the remembered settings and of the PDF generation. */
+  uploadLogo(input: HTMLInputElement): void {
+    const file = input.files?.item(0);
+    input.value = '';
+    if (!file) {
+      return;
+    }
+    this.logoBusy.set(true);
+    this.subscriptions.add(
+      this.tenantService.saveReportLogo(file).subscribe({
+        next: () => this.loadLogo(),
+        error: () => this.logoBusy.set(false)
+      })
+    );
+  }
+
+  deleteLogo(): void {
+    this.logoBusy.set(true);
+    this.subscriptions.add(
+      this.tenantService.deleteReportLogo().subscribe({
+        next: () => {
+          this.showLogo(null);
+          this.logoBusy.set(false);
+        },
+        error: () => this.logoBusy.set(false)
+      })
+    );
+  }
+
+  private loadLogo(): void {
+    this.logoBusy.set(true);
+    this.subscriptions.add(
+      this.tenantService.getReportLogo().subscribe({
+        next: (logo) => {
+          this.showLogo(logo);
+          this.logoBusy.set(false);
+        },
+        error: () => this.logoBusy.set(false)
+      })
+    );
+  }
+
+  private showLogo(logo: Blob | null): void {
+    const previous = this.logoUrl();
+    if (previous) {
+      URL.revokeObjectURL(previous);
+    }
+    this.logoUrl.set(logo ? URL.createObjectURL(logo) : null);
+  }
+
   ngAfterViewInit(): void {
     this.subscriptions.add(
       requireFormControl(this.configObject.preset).valueChanges.subscribe((preset) => {
@@ -272,5 +358,6 @@ export class PerformanceReportDialogComponent extends FormBase implements OnInit
   }
   ngOnDestroy(): void {
     this.subscriptions.unsubscribe();
+    this.showLogo(null);
   }
 }
