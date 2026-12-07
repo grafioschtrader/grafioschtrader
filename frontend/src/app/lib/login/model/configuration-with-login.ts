@@ -64,6 +64,13 @@ export interface ConfigurationWithLogin {
   tenantReadOnly: boolean;
 
   /**
+   * Whether the user is a shared demo account, whose password is public. When true the frontend hides the functions the
+   * backend refuses for such an account: password and nickname change, sign-in security, account deletion, creating
+   * clients, sharing and access tokens.
+   */
+  demoAccount: boolean;
+
+  /**
    * Current password policy compliance status.
    * Regular expression to check the password for the security aspect.
    * For example, minimum length of required characters.

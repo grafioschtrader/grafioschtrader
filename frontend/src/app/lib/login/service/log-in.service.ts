@@ -163,6 +163,7 @@ export class LoginService extends BaseAuthService<User> {
     sessionStorage.setItem(GlobalSessionNames.ENTITY_KEY_MAPPING, JSON.stringify(entityNameWithKeyNameMap));
     sessionStorage.setItem(GlobalSessionNames.MOST_PRIVILEGED_ROLE, configurationWithLogin.mostPrivilegedRole);
     sessionStorage.setItem(GlobalSessionNames.TENANT_READ_ONLY, JSON.stringify(configurationWithLogin.tenantReadOnly));
+    sessionStorage.setItem(GlobalSessionNames.DEMO_ACCOUNT, JSON.stringify(configurationWithLogin.demoAccount));
     sessionStorage.setItem(GlobalSessionNames.UDF_CONFIG, JSON.stringify(configurationWithLogin.udfConfig));
 
     // Switch the user interface to the language of the user that just signed in. Until here the

@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
 
 import grafiosch.entities.TenantAccess;
 
@@ -44,4 +46,17 @@ public interface TenantAccessJpaRepository extends JpaRepository<TenantAccess, I
    * @return the grant if one exists, otherwise empty
    */
   Optional<TenantAccess> findByIdUserAndIdTenant(Integer idUser, Integer idTenant);
+
+  /**
+   * Deletes every grant held by the given user and every grant on the given tenant. Used by the nightly reset of a demo
+   * account: neither the grants it gave to others nor the grants others gave to its address may survive, because every
+   * visitor of the shared account would otherwise read a foreign portfolio or share the demo portfolio.
+   *
+   * @param idUser   the user whose grants are deleted
+   * @param idTenant the tenant whose grants are deleted
+   * @return the number of deleted grants
+   */
+  @Modifying
+  @Query("DELETE FROM TenantAccess t WHERE t.idUser = ?1 OR t.idTenant = ?2")
+  int deleteByIdUserOrIdTenant(Integer idUser, Integer idTenant);
 }

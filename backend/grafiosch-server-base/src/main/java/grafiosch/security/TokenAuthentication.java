@@ -23,6 +23,7 @@ import grafiosch.dto.ConfigurationWithLogin.EntityNameWithKeyName;
 import grafiosch.dto.ConfigurationWithLogin.FeatureType;
 import grafiosch.entities.User;
 import grafiosch.repository.GlobalparametersJpaRepository;
+import grafiosch.service.DemoAccountService;
 import grafiosch.types.FeatureTypeBase;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.metamodel.EntityType;
@@ -89,6 +90,9 @@ public abstract class TokenAuthentication {
   @Autowired
   private BaseFeatureConfig baseFeatureConfig;
 
+  @Autowired
+  private DemoAccountService demoAccountService;
+
   /**
    * Creates configuration data for successful login responses.
    *
@@ -146,6 +150,7 @@ public abstract class TokenAuthentication {
           userEntity.getMostPrivilegedRole(), passwordRegexOk, userEntity.getIdTenant());
       // At login the user is in their home tenant, so read-only depends on the home-tenant flag (client accounts).
       configuration.tenantReadOnly = userEntity.isHomeTenantReadOnly();
+      configuration.demoAccount = demoAccountService.isDemo(userEntity);
       // Merge the library-level features (g.use.*) into the application's feature set so they reach the frontend
       // regardless of the application; each FeatureType is serialized by its enum name.
       Set<FeatureType> mergedFeatures = new HashSet<>();

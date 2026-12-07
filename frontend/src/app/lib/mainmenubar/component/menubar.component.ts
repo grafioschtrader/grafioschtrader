@@ -1,5 +1,6 @@
 import { Component, OnDestroy, OnInit, effect, inject, signal, untracked } from '@angular/core';
 import { SETTINGS_MENU_EXTENSIONS } from '../service/settings-menu-extensions';
+import { withoutDemoRefusedEntries } from '../service/demo-account-menu';
 import { LoginService } from '../../login/service/log-in.service';
 import { ActivePanelService } from '../service/active.panel.service';
 import { TopMenuTypes } from './top.menu.types';
@@ -127,6 +128,7 @@ export class MenubarComponent implements OnInit, OnDestroy {
         ...extension({
           accountOperationsAvailable,
           useMcp: this.gps.useMcp(),
+          demoAccount: this.gps.isDemoAccount(),
           dialogService: this.dialogService,
           translateService: this.translateService
         })
@@ -138,11 +140,12 @@ export class MenubarComponent implements OnInit, OnDestroy {
         command: () => this.deleteMyDataAndUserAccount()
       });
     }
+    // A demo account is shared by visitors with a public password; it does not see what the backend refuses for it.
     this.menuItems[TopMenuTypes.SETTINGS] = {
       label: 'SETTINGS',
       icon: 'pi pi-fw pi-wrench',
       visible: true,
-      items: settingsItems
+      items: withoutDemoRefusedEntries(settingsItems, this.gps.isDemoAccount())
     };
     this.menuItems[TopMenuTypes.LOGOUT] = {
       label: 'LOGOUT',
@@ -185,7 +188,7 @@ export class MenubarComponent implements OnInit, OnDestroy {
     if (!this.gps.useManageClient()) {
       return;
     }
-    const items: MenuItem[] = [];
+    let items: MenuItem[] = [];
     if (this.gps.isReadOnlyUser()) {
       // A read-only user who switched into a portfolio shared with them only needs the way back.
       if (this.isInManagedClient()) {
@@ -217,6 +220,7 @@ export class MenubarComponent implements OnInit, OnDestroy {
         });
       }
     }
+    items = withoutDemoRefusedEntries(items, this.gps.isDemoAccount());
     if (items.length === 0) {
       return;
     }

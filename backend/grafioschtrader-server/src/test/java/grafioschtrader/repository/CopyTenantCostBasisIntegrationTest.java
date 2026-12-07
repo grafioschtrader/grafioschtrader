@@ -8,9 +8,12 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.entities.User;
+import grafiosch.exportdelete.DeleteScope;
+import grafiosch.exportdelete.MySqlDeleteMyData;
 import grafioschtrader.entities.Portfolio;
 import grafioschtrader.entities.Securityaccount;
 import grafioschtrader.entities.Tenant;
@@ -40,6 +43,8 @@ class CopyTenantCostBasisIntegrationTest {
   private CopyTenantService copyTenantService;
   @Autowired
   private CostBasisMethodService costBasisMethods;
+  @Autowired
+  private JdbcTemplate jdbcTemplate;
 
   @Test
   @DisplayName("The copy takes over the method of the source tenant and the override of a portfolio")
@@ -61,6 +66,8 @@ class CopyTenantCostBasisIntegrationTest {
     User targetUser = new User(target.getId());
     targetUser.setIdUser(-1002);
 
+    // The copy requires an empty target, as the demo reset leaves it
+    new MySqlDeleteMyData(jdbcTemplate, targetUser, DeleteScope.TENANT_DATA).deleteMyData();
     copyTenantService.copyTenant(sourceUser, targetUser);
     em.flush();
     em.clear();

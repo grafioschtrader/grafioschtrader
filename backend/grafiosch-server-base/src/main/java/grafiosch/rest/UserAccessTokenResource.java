@@ -34,6 +34,7 @@ import grafiosch.repository.UserAccessTokenJpaRepository;
 import grafiosch.security.AccessTokenAuthenticationService;
 import grafiosch.security.AccessTokenClientInfoProvider;
 import grafiosch.service.DailyLimitService;
+import grafiosch.service.DemoAccountService;
 import grafiosch.types.AccessTokenKind;
 import grafiosch.types.OperationType;
 import io.swagger.v3.oas.annotations.Operation;
@@ -61,16 +62,18 @@ public class UserAccessTokenResource {
   private final DailyLimitService dailyLimitService;
   private final AccessTokenAuthenticationService accessTokenAuthenticationService;
   private final ObjectProvider<AccessTokenClientInfoProvider> clientInfoProvider;
+  private final DemoAccountService demoAccountService;
 
   public UserAccessTokenResource(UserAccessTokenJpaRepository userAccessTokenJpaRepository,
       OAuthAuthorizationJpaRepository oAuthAuthorizationJpaRepository, DailyLimitService dailyLimitService,
       AccessTokenAuthenticationService accessTokenAuthenticationService,
-      ObjectProvider<AccessTokenClientInfoProvider> clientInfoProvider) {
+      ObjectProvider<AccessTokenClientInfoProvider> clientInfoProvider, DemoAccountService demoAccountService) {
     this.userAccessTokenJpaRepository = userAccessTokenJpaRepository;
     this.oAuthAuthorizationJpaRepository = oAuthAuthorizationJpaRepository;
     this.dailyLimitService = dailyLimitService;
     this.accessTokenAuthenticationService = accessTokenAuthenticationService;
     this.clientInfoProvider = clientInfoProvider;
+    this.demoAccountService = demoAccountService;
     FormDefinitionRegistry.register(UserAccessTokenCreateRequest.class);
   }
 
@@ -112,6 +115,7 @@ public class UserAccessTokenResource {
   @PostMapping(produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<UserAccessTokenCreatedDto> createToken(
       @Valid @RequestBody UserAccessTokenCreateRequest request) {
+    demoAccountService.assertNotDemo(getUser());
     if (!accessTokenAuthenticationService.isAccessTokenAllowed()) {
       // Listing and revoking stay possible, so a user can still clean up after the administrator closed the access
       throw new DataViolationException("token.name", "g.access.token.disabled", null);

@@ -39,6 +39,33 @@ public interface UserJpaRepository
   void updateTimezoneOffset(Integer idUser, Integer timezoneOffset);
 
   /**
+   * Writes the own profile settings of a user and nothing else. Unlike saving the request's user object, this never
+   * writes {@code id_tenant}, which a tenant switch replaces in that object by the switched tenant, nor the roles, the
+   * password or {@code auth_version}.
+   *
+   * @param idUser           the authenticated user
+   * @param nickname         the nickname
+   * @param localeStr        the validated locale
+   * @param uiShowMyProperty whether the user interface shows the own-property marker
+   */
+  @Modifying(clearAutomatically = true)
+  @Transactional
+  @Query("UPDATE User u SET u.nickname = ?2, u.localeStr = ?3, u.uiShowMyProperty = ?4, u.version = u.version + 1 WHERE u.idUser = ?1")
+  void updateNicknameLocale(Integer idUser, String nickname, String localeStr, boolean uiShowMyProperty);
+
+  /**
+   * Restores the settings of a demo account during its nightly reset: the language and the own-property marker of its
+   * source, and both lockout counters at zero.
+   *
+   * @param idUser           the demo user
+   * @param localeStr        the locale of the source owner
+   * @param uiShowMyProperty the own-property marker of the source owner
+   */
+  @Modifying(clearAutomatically = true)
+  @Query("UPDATE User u SET u.localeStr = ?2, u.uiShowMyProperty = ?3, u.securityBreachCount = 0, u.limitRequestExceedCount = 0, u.version = u.version + 1 WHERE u.idUser = ?1")
+  void resetDemoSettings(Integer idUser, String localeStr, boolean uiShowMyProperty);
+
+  /**
    * Gives the user a WebAuthn user handle unless one exists. Of parallel first registrations exactly one writes; every
    * caller reads the handle back afterwards with {@link #findPasskeyUserHandle(Integer)}.
    *

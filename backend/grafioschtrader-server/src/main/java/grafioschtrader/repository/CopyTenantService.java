@@ -7,7 +7,6 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,13 +20,12 @@ import grafiosch.entities.UDFMetadataGeneral;
 import grafiosch.entities.User;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.CorrelationSet;
-import grafioschtrader.entities.ImportTransactionHead;
-import grafioschtrader.entities.ImportTransactionPos;
 import grafioschtrader.entities.Portfolio;
 import grafioschtrader.entities.SecaccountTradingPeriod;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.SecurityActionApplication;
+import grafioschtrader.entities.SecurityTransfer;
 import grafioschtrader.entities.Securityaccount;
-import grafioschtrader.entities.Securitycashaccount;
 import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.entities.StandingOrder;
 import grafioschtrader.entities.StandingOrderCashaccount;
@@ -45,13 +43,15 @@ import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.TypedQuery;
 
 /**
- * Copies all tenant-owned data from a source tenant to a target tenant. Used by
- * {@link grafioschtrader.task.exec.CopyTenantToDemoAccountsTask} to refresh demo accounts daily.
+ * Writes the demo copy of a source tenant into an empty target tenant. Its caller is {@link DemoAccountResetService},
+ * which empties the demo tenant in the same transaction before, so this class never deletes anything.
  *
  * <p>
- * The copy runs inside a single transaction. It first deletes all existing data in the target tenant (respecting FK
- * ordering), then copies entities one by one from the source, remapping all tenant-specific foreign keys to the newly
- * persisted target entities. Global references (securities, currency pairs) are shared and left unchanged.
+ * Entities are copied one by one from the source, remapping all tenant-specific foreign keys to the newly persisted
+ * target entities. Global references (securities, currency pairs) are shared and left unchanged. Left out are
+ * algorithmic data, simulation environments, imports, tenant-private instruments, chart shapes, mail, tax year
+ * corrections, the AI provider, the daily change counters and the dashboard layout, for which the target falls back to
+ * the default layout.
  *
  * <p>
  * Entity copy order follows FK dependencies:
@@ -62,6 +62,8 @@ import jakarta.persistence.TypedQuery;
  * <li>StandingOrder (FK to Cashaccount, StandingOrderSecurity FK to Securityaccount)</li>
  * <li>Watchlist (no tenant-internal FK dependencies)</li>
  * <li>Transaction (FK to Cashaccount, Securityaccount, StandingOrder, self-referential connectedIdTransaction)</li>
+ * <li>SecurityTransfer and SecurityActionApplication (FK to the transactions they booked, which point back to
+ * them)</li>
  * <li>CorrelationSet (references global securities only)</li>
  * <li>UDF metadata and data (keyed by user ID, not tenant ID)</li>
  * </ol>
@@ -74,21 +76,19 @@ public class CopyTenantService {
   private EntityManager em;
 
   @Autowired
-  private JdbcTemplate jdbcTemplate;
-
-  @Autowired
   private PerformanceBenchmarkService performanceBenchmarkService;
 
+  @Autowired
+  private TenantJpaRepository tenantJpaRepository;
+
   /**
-   * Copies all data from the source user's tenant to the target user's tenant. Existing data in the target tenant is
-   * deleted first. Each entity type is copied with its tenant-specific FKs remapped via ID maps built during earlier
-   * copy steps.
+   * Copies all data from the source user's tenant to the target user's tenant, which must be empty. Each entity type is
+   * copied with its tenant-specific FKs remapped via ID maps built during earlier copy steps.
    *
    * @param sourceUser the user whose tenant data is copied from
-   * @param targetUser the user whose tenant data is replaced
+   * @param targetUser the user whose emptied tenant receives the copy
    */
   public void copyTenant(User sourceUser, User targetUser) {
-    deleteData(targetUser.getIdTenant(), targetUser.getIdUser());
     Map<Integer, Portfolio> portfolioMap = copyPortfolio(sourceUser.getIdTenant(), targetUser.getIdTenant());
     Map<Integer, Securityaccount> securityaccountMap = copySecurityAccount(sourceUser.getIdTenant(),
         targetUser.getIdTenant(), portfolioMap);
@@ -97,8 +97,10 @@ public class CopyTenantService {
     Map<Integer, StandingOrder> standingOrderMap = copyStandingOrder(sourceUser.getIdTenant(), targetUser.getIdTenant(),
         securityaccountMap, cashaccoutMap);
     Map<Integer, Watchlist> watchlistMap = copyWatchlist(sourceUser.getIdTenant(), targetUser.getIdTenant());
-    copyTransaction(sourceUser.getIdTenant(), targetUser.getIdTenant(), securityaccountMap, cashaccoutMap,
-        standingOrderMap);
+    Map<Integer, Transaction> transactionMap = copyTransaction(sourceUser.getIdTenant(), targetUser.getIdTenant(),
+        securityaccountMap, cashaccoutMap, standingOrderMap);
+    copySecurityTransfer(sourceUser.getIdTenant(), targetUser.getIdTenant(), securityaccountMap, transactionMap);
+    copySecurityActionApplication(sourceUser.getIdTenant(), targetUser.getIdTenant(), transactionMap);
     copyWatchlistIndicatorColumn(sourceUser.getIdTenant(), targetUser.getIdTenant(), watchlistMap);
     copyCorrelationSet(sourceUser.getIdTenant(), targetUser.getIdTenant());
     Map<Integer, Integer> fieldMap = copyUDFMetadataGeneral(sourceUser.getIdUser(), targetUser.getIdUser());
@@ -106,30 +108,6 @@ public class CopyTenantService {
     copyUDFData(fieldMap, sourceUser.getIdUser(), targetUser.getIdUser());
     copyUDFDataFill(fieldMap, sourceUser.getIdUser());
     updateTenantReference(sourceUser.getIdTenant(), targetUser.getIdTenant(), watchlistMap);
-  }
-
-  /**
-   * Deletes all tenant-owned data from the target tenant in FK-safe order. Child rows (import positions, transactions)
-   * are deleted before parent rows (accounts, portfolios). Standing order child tables
-   * ({@code standing_order_cashaccount}, {@code standing_order_security}, {@code standing_order_failure})
-   * cascade-delete automatically via {@code ON DELETE CASCADE} when the parent {@code standing_order} row is removed.
-   * UDF tables use {@code id_user} instead of {@code id_tenant}.
-   *
-   * @param targetIdTenant the tenant ID whose data is deleted
-   * @param targetIdUser   the user ID for UDF-related tables
-   */
-  private void deleteData(Integer targetIdTenant, Integer targetIdUser) {
-    DelTab[] tables = new DelTab[] { new DelTab(ImportTransactionPos.TABNAME, true),
-        new DelTab(ImportTransactionHead.TABNAME, true), new DelTab(Transaction.TABNAME, true),
-        new DelTab(StandingOrder.TABNAME, true), new DelTab(WatchlistIndicatorColumn.TABNAME, true),
-        new DelTab(Watchlist.TABNAME, true), new DelTab(Securitycashaccount.TABNAME, true),
-        new DelTab(Portfolio.TABNAME, true), new DelTab(CorrelationSet.TABNAME, true),
-        new DelTab(UDFData.TABNAME, false), new DelTab(UDFMetadata.TABNAME, false) };
-    for (DelTab delTab : tables) {
-      String deleteSQL = "DELETE FROM " + delTab.tabName + " WHERE " + (delTab.useIdTenant ? "id_tenant" : "id_user")
-          + "=?";
-      jdbcTemplate.update(deleteSQL, delTab.useIdTenant ? targetIdTenant : targetIdUser);
-    }
   }
 
   /**
@@ -281,8 +259,9 @@ public class CopyTenantService {
 
   /**
    * Copies all watchlists from the source tenant. Creates new Watchlist instances for the target tenant and copies the
-   * security/currency-pair associations. Does not use {@code em.clear()} because the security list must remain managed
-   * for the many-to-many join table insert.
+   * security/currency-pair associations, without the instruments the target tenant cannot read, such as instruments
+   * private to the source tenant. Does not use {@code em.clear()} because the security list must remain managed for the
+   * many-to-many join table insert.
    *
    * @param sourceIdTenant the source tenant ID
    * @param targetIdTenant the target tenant ID
@@ -296,7 +275,9 @@ public class CopyTenantService {
       Integer id = watchlist.getId();
       Watchlist watchlistNew = new Watchlist(targetIdTenant, watchlist.getName());
       List<Securitycurrency<?>> securities = new ArrayList<>();
-      securities.addAll(watchlist.getSecuritycurrencyList());
+      watchlist.getSecuritycurrencyList().stream()
+          .filter(sc -> performanceBenchmarkService.isReadable(sc.getIdSecuritycurrency(), targetIdTenant))
+          .forEach(securities::add);
       watchlistNew.setSecuritycurrencyList(securities);
       em.persist(watchlistNew);
       watchlistMap.put(id, watchlistNew);
@@ -483,15 +464,19 @@ public class CopyTenantService {
    * <li>{@code connectedIdTransaction} — remapped using a two-pass algorithm: the first pass resolves backward
    * references (connected transaction already copied), while forward references are deferred to the second pass</li>
    * </ul>
-   * Global references ({@code security}, {@code idCurrencypair}) are left unchanged.
+   * Global references ({@code security}, {@code idCurrencypair}) are left unchanged. The references to a security
+   * transfer and a security-action application are persisted as null; {@link #copySecurityTransfer} and
+   * {@link #copySecurityActionApplication} set them once the copied rows exist.
    *
    * @param sourceIdTenant     the source tenant ID
    * @param targetIdTenant     the target tenant ID
    * @param securityaccountMap mapping from source security account IDs to target Securityaccount entities
    * @param cashaccoutMap      mapping from source cash account IDs to target Cashaccount entities
    * @param standingOrderMap   mapping from source standing order IDs to target StandingOrder entities
+   * @return map from source transaction ID to the persisted target Transaction, with the source references to a
+   *         transfer and an application kept in {@link #sourceTransferAndApplication}
    */
-  private void copyTransaction(Integer sourceIdTenant, Integer targetIdTenant,
+  private Map<Integer, Transaction> copyTransaction(Integer sourceIdTenant, Integer targetIdTenant,
       Map<Integer, Securityaccount> securityaccountMap, Map<Integer, Cashaccount> cashaccoutMap,
       Map<Integer, StandingOrder> standingOrderMap) {
     Map<Integer, Transaction> transactionReMap = new HashMap<>();
@@ -501,8 +486,13 @@ public class CopyTenantService {
         .createQuery("SELECT t from Transaction t where t.idTenant = ?1 ORDER BY t.transactionTime", Transaction.class);
     List<Transaction> transactionList = q.setParameter(1, sourceIdTenant).getResultList();
     em.clear();
+    sourceTransferAndApplication.clear();
     for (Transaction transaction : transactionList) {
       Integer idSource = transaction.getId();
+      sourceTransferAndApplication.put(idSource,
+          new Integer[] { transaction.getIdSecurityTransfer(), transaction.getIdSecurityActionApp() });
+      transaction.setIdSecurityTransfer(null);
+      transaction.setIdSecurityActionApp(null);
       transaction.setIdTenant(targetIdTenant);
       transaction.setIdTransaction(null);
       transaction.setCashaccount(cashaccoutMap.get(transaction.getCashaccount().getIdSecuritycashAccount()));
@@ -537,11 +527,112 @@ public class CopyTenantService {
       transaction.setConnectedIdTransaction(connectIdToIdMap.get(transaction.getIdTransaction()));
       em.persist(transaction);
     }
+    em.flush();
+    return transactionReMap;
   }
 
   /**
-   * Updates the target tenant's performance watchlist reference to point to the copied watchlist that corresponds to
-   * the source tenant's performance watchlist.
+   * Source references of the copied transactions to a security transfer (index 0) and a security-action application
+   * (index 1), keyed by source transaction ID. Filled by {@link #copyTransaction}, read by the two following steps.
+   */
+  private final Map<Integer, Integer[]> sourceTransferAndApplication = new HashMap<>();
+
+  /**
+   * Copies the security transfers of the source tenant. Accounts and the two booked transactions are remapped; the
+   * security, date, units, quotation and note stay. The copied transactions of each transfer then point to the copy.
+   *
+   * @param sourceIdTenant     the source tenant ID
+   * @param targetIdTenant     the target tenant ID
+   * @param securityaccountMap mapping from source security account IDs to target Securityaccount entities
+   * @param transactionMap     mapping from source transaction IDs to target Transaction entities
+   */
+  private void copySecurityTransfer(Integer sourceIdTenant, Integer targetIdTenant,
+      Map<Integer, Securityaccount> securityaccountMap, Map<Integer, Transaction> transactionMap) {
+    List<SecurityTransfer> transfers = em
+        .createQuery("SELECT t FROM SecurityTransfer t WHERE t.idTenant = ?1", SecurityTransfer.class)
+        .setParameter(1, sourceIdTenant).getResultList();
+    Map<Integer, Integer> transferMap = new HashMap<>();
+    for (SecurityTransfer source : transfers) {
+      SecurityTransfer copy = new SecurityTransfer();
+      copy.setIdTenant(targetIdTenant);
+      copy.setSecurity(source.getSecurity());
+      copy.setIdSecurityaccountSource(
+          securityaccountMap.get(source.getIdSecurityaccountSource()).getIdSecuritycashAccount());
+      copy.setIdSecurityaccountTarget(
+          securityaccountMap.get(source.getIdSecurityaccountTarget()).getIdSecuritycashAccount());
+      copy.setTransferDate(source.getTransferDate());
+      copy.setUnits(source.getUnits());
+      copy.setQuotation(source.getQuotation());
+      copy.setIdTransactionSell(mappedTransactionId(transactionMap, source.getIdTransactionSell()));
+      copy.setIdTransactionBuy(mappedTransactionId(transactionMap, source.getIdTransactionBuy()));
+      copy.setNote(source.getNote());
+      copy.setCreationTime(source.getCreationTime());
+      em.persist(copy);
+      transferMap.put(source.getIdSecurityTransfer(), copy.getIdSecurityTransfer());
+    }
+    em.flush();
+    linkCopiedTransactions(transactionMap, 0, transferMap);
+  }
+
+  /**
+   * Copies the security-action applications of the source tenant. The booked transactions are remapped; the action,
+   * the time of application and the reversal flag stay. The copied transactions of each application, including the
+   * legs of a spin-off, then point to the copy.
+   *
+   * @param sourceIdTenant the source tenant ID
+   * @param targetIdTenant the target tenant ID
+   * @param transactionMap mapping from source transaction IDs to target Transaction entities
+   */
+  private void copySecurityActionApplication(Integer sourceIdTenant, Integer targetIdTenant,
+      Map<Integer, Transaction> transactionMap) {
+    List<SecurityActionApplication> applications = em
+        .createQuery("SELECT a FROM SecurityActionApplication a WHERE a.idTenant = ?1", SecurityActionApplication.class)
+        .setParameter(1, sourceIdTenant).getResultList();
+    Map<Integer, Integer> applicationMap = new HashMap<>();
+    for (SecurityActionApplication source : applications) {
+      SecurityActionApplication copy = new SecurityActionApplication();
+      copy.setIdTenant(targetIdTenant);
+      copy.setSecurityAction(source.getSecurityAction());
+      copy.setIdTransactionSell(mappedTransactionId(transactionMap, source.getIdTransactionSell()));
+      copy.setIdTransactionBuy(mappedTransactionId(transactionMap, source.getIdTransactionBuy()));
+      copy.setAppliedTime(source.getAppliedTime());
+      copy.setReversed(source.isReversed());
+      em.persist(copy);
+      applicationMap.put(source.getIdSecurityActionApp(), copy.getIdSecurityActionApp());
+    }
+    em.flush();
+    linkCopiedTransactions(transactionMap, 1, applicationMap);
+  }
+
+  private static Integer mappedTransactionId(Map<Integer, Transaction> transactionMap, Integer idSourceTransaction) {
+    Transaction copy = idSourceTransaction == null ? null : transactionMap.get(idSourceTransaction);
+    return copy == null ? null : copy.getIdTransaction();
+  }
+
+  /**
+   * Sets the reference of every copied transaction whose source referenced a transfer (index 0) or an application
+   * (index 1) to the copy of that row. The transactions are still managed, so the change is flushed as an update.
+   */
+  private void linkCopiedTransactions(Map<Integer, Transaction> transactionMap, int index,
+      Map<Integer, Integer> rowMap) {
+    for (Map.Entry<Integer, Integer[]> entry : sourceTransferAndApplication.entrySet()) {
+      Integer idSourceRow = entry.getValue()[index];
+      if (idSourceRow != null) {
+        Transaction copy = transactionMap.get(entry.getKey());
+        if (index == 0) {
+          copy.setIdSecurityTransfer(rowMap.get(idSourceRow));
+        } else {
+          copy.setIdSecurityActionApp(rowMap.get(idSourceRow));
+        }
+      }
+    }
+    em.flush();
+  }
+
+  /**
+   * Gives the target tenant the settings of the source tenant: name, currency, tax and report settings, closing date,
+   * cost basis method and report logo. The benchmark is taken when the target may read it. The performance watchlist is
+   * always written, as the copy of the source's watchlist or as null, and the algorithmic top level becomes null.
    *
    * @param sourceIdTenant the source tenant ID
    * @param targetIdTenant the target tenant ID
@@ -550,33 +641,13 @@ public class CopyTenantService {
   private void updateTenantReference(Integer sourceIdTenant, Integer targetIdTenant,
       Map<Integer, Watchlist> watchlistMap) {
     Tenant sourceTenant = em.find(Tenant.class, sourceIdTenant);
-    Tenant targetTenant = em.find(Tenant.class, targetIdTenant);
-    // The copy must calculate as its source does, whether or not there is a performance watchlist
-    targetTenant.setCostBasisMethod(sourceTenant.getCostBasisMethod());
-    targetTenant.setIdBenchmark(performanceBenchmarkService.isReadable(sourceTenant.getIdBenchmark(), targetIdTenant)
+    Integer idBenchmark = performanceBenchmarkService.isReadable(sourceTenant.getIdBenchmark(), targetIdTenant)
         ? sourceTenant.getIdBenchmark()
-        : null);
+        : null;
     Watchlist watchlist = watchlistMap.get(sourceTenant.getIdWatchlistPerformance());
-    if (watchlist != null) {
-      targetTenant.setIdWatchlistPerformance(watchlist.getIdWatchlist());
-    }
-    em.persist(targetTenant);
     em.flush();
-  }
-
-  /**
-   * Helper record for the deletion table list. Each entry specifies a table name and whether to filter by
-   * {@code id_tenant} (true) or {@code id_user} (false).
-   */
-  private static class DelTab {
-    public String tabName;
-    public boolean useIdTenant;
-
-    public DelTab(String tabName, boolean useIdTenant) {
-      this.tabName = tabName;
-      this.useIdTenant = useIdTenant;
-    }
-
+    tenantJpaRepository.copyDemoSettings(sourceIdTenant, targetIdTenant, idBenchmark,
+        watchlist == null ? null : watchlist.getIdWatchlist());
   }
 
 }

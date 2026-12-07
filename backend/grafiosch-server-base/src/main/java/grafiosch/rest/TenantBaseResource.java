@@ -46,6 +46,7 @@ import grafiosch.repository.UserJpaRepository;
 import grafiosch.security.JwtTokenHandler;
 import grafiosch.security.TenantAccessDecision;
 import grafiosch.security.TenantAccessResolver;
+import grafiosch.service.DemoAccountService;
 import grafiosch.service.EntityLimitService;
 import grafiosch.service.MailExternalService;
 import grafiosch.types.TenantAccessLevel;
@@ -85,6 +86,9 @@ public abstract class TenantBaseResource<T extends BaseID<Integer>> extends Upda
 
   @Autowired
   protected org.springframework.context.MessageSource messages;
+
+  @Autowired
+  protected DemoAccountService demoAccountService;
 
   protected abstract TenantBaseCustom getTenantRepository();
 
@@ -166,6 +170,8 @@ public abstract class TenantBaseResource<T extends BaseID<Integer>> extends Upda
   @PostMapping(value = "/createclient", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<Void> createClient(@Valid @RequestBody CreateClientRequest request) throws MessagingException {
     final User advisor = getCurrentUser();
+    // A demo account would create an enabled login for an arbitrary address and mail it a visitor's password
+    demoAccountService.assertNotDemo(advisor);
     // Managing clients is an account-level action of the advisor and therefore only available in their own home
     // tenant; switched into a client or a simulation environment it would act on behalf of the wrong tenant.
     if (advisor.isTenantAccessReadOnly() || advisor.isHomeTenantReadOnly()
@@ -235,6 +241,8 @@ public abstract class TenantBaseResource<T extends BaseID<Integer>> extends Upda
   public ResponseEntity<Void> shareReadAccess(@Valid @RequestBody ShareReadAccessRequest request)
       throws MessagingException {
     final User owner = getCurrentUser();
+    // A demo account would create enabled logins for arbitrary addresses and share the shared demo portfolio
+    demoAccountService.assertNotDemo(owner);
     final Integer homeIdTenant = owner.getActualIdTenant();
     // Only a writable owner operating in their own home tenant may share it.
     if (owner.isTenantAccessReadOnly() || owner.isHomeTenantReadOnly() || !homeIdTenant.equals(owner.getIdTenant())) {
@@ -243,6 +251,10 @@ public abstract class TenantBaseResource<T extends BaseID<Integer>> extends Upda
     final String email = request.getEmail().trim();
     if (email.equalsIgnoreCase(owner.getUsername())) {
       throw new DataViolationException("email", "g.share.self", null);
+    }
+    // Every visitor of a demo account would read the shared portfolio
+    if (demoAccountService.isDemo(email)) {
+      throw new DataViolationException("email", "g.share.demo.recipient", null);
     }
     Optional<User> existing = userJpaRepository.findByEmail(email);
     if (existing.isPresent()) {
@@ -341,10 +353,11 @@ public abstract class TenantBaseResource<T extends BaseID<Integer>> extends Upda
       tenantAccessJpaRepository.delete(grant.get());
       return new ResponseEntity<>(HttpStatus.NO_CONTENT);
     }
-    // Pure read-only viewer login co-resident on this tenant: delete the viewer entirely (user_role cascades).
+    // Pure read-only viewer login co-resident on this tenant: delete the viewer entirely, including the references
+    // other users hold on it, which would otherwise block the deletion.
     User viewer = userJpaRepository.findById(idUser).orElse(null);
     if (viewer != null && homeIdTenant.equals(viewer.getIdTenant()) && viewer.isHomeTenantReadOnly()) {
-      userJpaRepository.delete(viewer);
+      getTenantRepository().deleteViewerLogin(viewer);
       return new ResponseEntity<>(HttpStatus.NO_CONTENT);
     }
     return new ResponseEntity<>(HttpStatus.FORBIDDEN);

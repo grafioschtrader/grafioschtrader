@@ -143,7 +143,7 @@ public class StatelessLoginFilter extends AbstractAuthenticationProcessingFilter
       UserDTO user = toUser(request);
       boolean passwordRegexOk = true;
       try {
-        passwordRegexOk = userService.isPasswordAccepted(user.getPassword());
+        passwordRegexOk = userService.isPasswordAcceptedAtLogin(user.getEmail().orElse(null), user.getPassword());
       } catch (Exception e) {
         log.error("Could not check password against regular expression", e);
       }

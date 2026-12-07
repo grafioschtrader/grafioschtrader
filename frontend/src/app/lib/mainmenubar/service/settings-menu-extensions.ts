@@ -8,6 +8,8 @@ export interface SettingsMenuContext {
   accountOperationsAvailable: boolean;
   /** True when the administrator has opened the MCP server for AI assistants (gt.mcp.use). */
   useMcp: boolean;
+  /** True for a shared demo account, for which the backend refuses tokens and credential changes. */
+  demoAccount: boolean;
   dialogService: DialogService;
   translateService: TranslateService;
 }

@@ -10,11 +10,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -24,14 +26,19 @@ import org.springframework.transaction.annotation.Transactional;
 import grafiosch.BaseConstants;
 import grafiosch.dto.AccountDeletionEligibility;
 import grafiosch.dto.AccountDeletionEligibility.DeletionEligibility;
+import grafiosch.entities.TenantAccess;
+import grafiosch.entities.TenantBase;
 import grafiosch.entities.User;
 import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 import grafiosch.exportdelete.AdditionalExportQuery;
+import grafiosch.exportdelete.DeleteScope;
 import grafiosch.exportdelete.IExportMyDataAddon;
 import grafiosch.exportdelete.MySqlDeleteMyData;
 import grafiosch.exportdelete.MySqlExportMyData;
-import grafiosch.rest.helper.RestHelper;
+import grafiosch.service.DemoAccountService;
 import grafiosch.types.TenantAccessLevel;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
@@ -42,14 +49,16 @@ import jakarta.servlet.http.HttpServletResponse;
  */
 public abstract class TenantBaseImpl<T> extends BaseRepositoryImpl<T> implements TenantBaseCustom {
 
+  private static final Logger log = LoggerFactory.getLogger(TenantBaseImpl.class);
+
   @Autowired
   private JdbcTemplate jdbcTemplate;
 
-  @Value("${g.demo.account.pattern.de}")
-  private String demoAccountPatternDE;
+  @Autowired
+  private DemoAccountService demoAccountService;
 
-  @Value("${g.demo.account.pattern.en}")
-  private String demoAccountPatternEN;
+  @PersistenceContext
+  private EntityManager entityManager;
 
   @Autowired
   private ResourceLoader resourceLoader;
@@ -81,8 +90,7 @@ public abstract class TenantBaseImpl<T> extends BaseRepositoryImpl<T> implements
   public void deleteMyDataAndUserAccount() throws Exception {
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     assertHomeTenant(user);
-    RestHelper.isDemoAccount(demoAccountPatternDE, user.getUsername());
-    RestHelper.isDemoAccount(demoAccountPatternEN, user.getUsername());
+    demoAccountService.assertNotDemo(user);
     assertNoDependentClientsOrViewers(user);
 
     beforeDeleteTenantData(user.getActualIdTenant());
@@ -136,11 +144,96 @@ public abstract class TenantBaseImpl<T> extends BaseRepositoryImpl<T> implements
   @Override
   @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
   public void deleteManagedClientData(User clientUser) throws Exception {
-    RestHelper.isDemoAccount(demoAccountPatternDE, clientUser.getUsername());
-    RestHelper.isDemoAccount(demoAccountPatternEN, clientUser.getUsername());
+    demoAccountService.assertNotDemo(clientUser);
 
     beforeDeleteTenantData(clientUser.getActualIdTenant());
     new MySqlDeleteMyData(jdbcTemplate, clientUser).deleteMyData();
+  }
+
+  /**
+   * {@inheritDoc}
+   * <p>
+   * A managed client tenant is deleted only when the demo account demonstrably created it: its {@code create_id_user}
+   * is the demo user, it is no protected tenant, and its only user is a read-only client login. Any other tenant the
+   * demo account manages keeps its data; only the grant goes, and the tenant is logged for clarification.
+   */
+  @Override
+  @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+  public void resetDemoAccountRelations(User demo, Set<Integer> protectedTenants) throws Exception {
+    assertDemoResetTarget(demo, protectedTenants);
+    for (TenantAccess grant : tenantAccessJpaRepository.findByIdUser(demo.getIdUser())) {
+      if (grant.getAccessLevel() == TenantAccessLevel.MANAGE) {
+        deleteDemoClient(demo, grant.getIdTenant(), protectedTenants);
+      }
+    }
+    tenantAccessJpaRepository.deleteByIdUserOrIdTenant(demo.getIdUser(), demo.getIdTenant());
+    for (User viewer : userJpaRepository.findByIdTenantAndHomeTenantReadOnlyTrue(demo.getIdTenant())) {
+      deleteViewerLogin(viewer);
+    }
+  }
+
+  private void deleteDemoClient(User demo, Integer idClientTenant, Set<Integer> protectedTenants) throws Exception {
+    List<Integer> creators = jdbcTemplate.queryForList(
+        "SELECT create_id_user FROM " + TenantBase.TABNAME + " WHERE id_tenant = ?", Integer.class, idClientTenant);
+    List<User> clientLogins = userJpaRepository.findByIdTenantAndHomeTenantReadOnlyTrue(idClientTenant);
+    boolean createdByDemo = creators.size() == 1 && demo.getIdUser().equals(creators.getFirst());
+    if (createdByDemo && !protectedTenants.contains(idClientTenant) && clientLogins.size() == 1
+        && userJpaRepository.findByIdTenantAndHomeTenantReadOnlyFalse(idClientTenant).isEmpty()) {
+      deleteManagedClientData(clientLogins.getFirst());
+    } else {
+      log.warn("Demo account {} manages tenant {} that it did not demonstrably create; only the grant is removed",
+          demo.getIdUser(), idClientTenant);
+    }
+  }
+
+  /**
+   * {@inheritDoc}
+   * <p>
+   * The user-scoped definitions also clear the references other users hold on the viewer, such as a mail forwarding
+   * to it, and hand rows it created to the system user, so the final delete of the user row cannot be blocked.
+   */
+  @Override
+  @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+  public void deleteViewerLogin(User viewer) {
+    if (!viewer.isHomeTenantReadOnly()) {
+      throw new IllegalArgumentException("User " + viewer.getIdUser() + " is not a read-only viewer login");
+    }
+    new MySqlDeleteMyData(jdbcTemplate, viewer, DeleteScope.USER).deleteMyData();
+    jdbcTemplate.update("DELETE FROM " + User.TABNAME + " WHERE id_user = ?", viewer.getIdUser());
+  }
+
+  /** Runs under READ COMMITTED for the reason given at {@link #deleteMyDataAndUserAccount()}. */
+  @Override
+  @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+  public void deleteDemoTenantData(User demo, Set<Integer> protectedTenants) throws Exception {
+    assertDemoResetTarget(demo, protectedTenants);
+    entityManager.flush();
+    beforeDeleteTenantData(demo.getIdTenant());
+    new MySqlDeleteMyData(jdbcTemplate, demo, DeleteScope.TENANT_DATA).deleteMyData();
+    // No entity still managed from before the JDBC deletions may be flushed over the copy that follows
+    entityManager.flush();
+    entityManager.clear();
+  }
+
+  /**
+   * Guards every destructive demo reset method, so that it can never run on a real account: the user must be a demo
+   * account and the sole writable owner of its home tenant, and that tenant must not be one of the protected source
+   * tenants.
+   *
+   * @param demo             the freshly loaded demo user, whose {@code idTenant} is its home tenant
+   * @param protectedTenants the tenants no reset may touch
+   * @throws IllegalArgumentException before any statement when a condition fails
+   */
+  private void assertDemoResetTarget(User demo, Set<Integer> protectedTenants) {
+    Integer idTenant = demo.getIdTenant();
+    if (!demoAccountService.isDemo(demo) || demo.isHomeTenantReadOnly() || idTenant == null
+        || protectedTenants.contains(idTenant)) {
+      throw new IllegalArgumentException("User " + demo.getIdUser() + " is no resettable demo account");
+    }
+    List<User> writable = userJpaRepository.findByIdTenantAndHomeTenantReadOnlyFalse(idTenant);
+    if (writable.size() != 1 || !writable.getFirst().getIdUser().equals(demo.getIdUser())) {
+      throw new IllegalArgumentException("User " + demo.getIdUser() + " is not the sole owner of tenant " + idTenant);
+    }
   }
 
   /**

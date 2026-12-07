@@ -228,6 +228,29 @@ public interface UserService extends UserDetailsService {
   boolean isPasswordAccepted(String password) throws Exception;
 
   /**
+   * Decides at login whether the user must be sent to the password dialog because the stored password no longer
+   * satisfies an enforced password rule. A demo account is never sent there: it may not change its password, so the
+   * dialog could not be completed and the published password would stop working.
+   *
+   * @param username the e-mail address used to log in
+   * @param password the password in clear text as entered
+   * @return true when the login needs no password change
+   * @throws Exception if the password rule cannot be read
+   */
+  boolean isPasswordAcceptedAtLogin(String username, String password) throws Exception;
+
+  /**
+   * Restores the account settings of a demo account during its nightly reset: language and own-property marker from
+   * the owner of its source, both lockout counters at zero. Nickname, home tenant, password, roles and
+   * {@code auth_version} stay.
+   *
+   * @param demo   the demo user
+   * @param source the owner of the source tenant
+   * @throws IllegalArgumentException when the user is no demo account
+   */
+  void resetDemoAccountSettings(User demo, User source);
+
+  /**
    * Increments violation counters for security monitoring and limit enforcement.
    *
    * <p>

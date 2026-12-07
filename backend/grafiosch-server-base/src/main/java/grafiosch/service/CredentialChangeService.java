@@ -4,9 +4,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AccountStatusUserDetailsChecker;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.webauthn.api.CredentialRecord;
@@ -31,7 +29,6 @@ import grafiosch.repository.UserPasskeyJpaRepository;
 import grafiosch.repository.UserPasswordResetJpaRepository;
 import grafiosch.repository.UserRecoveryCodeJpaRepository;
 import grafiosch.repository.UserTotpJpaRepository;
-import grafiosch.rest.helper.RestHelper;
 import grafiosch.security.totp.SecondFactorCode;
 import grafiosch.types.OperationType;
 import jakarta.persistence.EntityManager;
@@ -51,16 +48,14 @@ public class CredentialChangeService {
   private final GlobalparametersJpaRepository parameters;
   private final SecurityNoticeService notices;
   private final EntityManager entityManager;
-  private final Pattern demoDE;
-  private final Pattern demoEN;
+  private final DemoAccountService demoAccounts;
   private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
   public CredentialChangeService(UserJpaRepository users, UserPasswordResetJpaRepository resets,
       UserAccessTokenJpaRepository tokens, OAuthAuthorizationJpaRepository authorizations, UserTotpJpaRepository totps,
       UserRecoveryCodeJpaRepository recoveryCodes, UserPasskeyJpaRepository passkeys, DailyLimitService dailyLimits,
       EntityLimitService entityLimits, GlobalparametersJpaRepository parameters, SecurityNoticeService notices,
-      EntityManager entityManager, @Value("${g.demo.account.pattern.de}") String demoDE,
-      @Value("${g.demo.account.pattern.en}") String demoEN) {
+      EntityManager entityManager, DemoAccountService demoAccounts) {
     this.users = users;
     this.resets = resets;
     this.tokens = tokens;
@@ -73,13 +68,11 @@ public class CredentialChangeService {
     this.parameters = parameters;
     this.notices = notices;
     this.entityManager = entityManager;
-    this.demoDE = Pattern.compile(demoDE);
-    this.demoEN = Pattern.compile(demoEN);
+    this.demoAccounts = demoAccounts;
   }
 
   public boolean isResetEligible(User user) {
-    return user.isEnabled() && !demoDE.matcher(user.getUsername()).matches()
-        && !demoEN.matcher(user.getUsername()).matches();
+    return user.isEnabled() && !demoAccounts.isDemo(user);
   }
 
   private void checkPassword(String password) throws Exception {
@@ -147,8 +140,7 @@ public class CredentialChangeService {
 
   /** Demo accounts may neither change their sign-in nor enable a second factor. */
   public void checkNotDemo(User user) {
-    RestHelper.isDemoAccount(demoDE.pattern(), user.getUsername());
-    RestHelper.isDemoAccount(demoEN.pattern(), user.getUsername());
+    demoAccounts.assertNotDemo(user);
   }
 
   /** A fresh, locked snapshot of the user; the request's own user object may carry a switched tenant. */

@@ -98,6 +98,13 @@ public class ConfigurationWithLogin {
   public boolean tenantReadOnly;
 
   /**
+   * Whether the user is a shared demo account, whose password is public. The frontend then hides the functions the
+   * backend refuses for such an account, such as changing the password or the nickname, deleting the account, creating
+   * clients, sharing and access tokens; the backend refusal is the actual guarantee.
+   */
+  public boolean demoAccount;
+
+  /**
    * Standard precision configuration for numeric field formatting.
    *
    * <p>

@@ -1,7 +1,6 @@
 package grafiosch.rest.helper;
 
 import java.util.Locale;
-import java.util.regex.Pattern;
 
 import org.springframework.context.MessageSource;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -10,7 +9,6 @@ import grafiosch.entities.User;
 import grafiosch.error.ValidationError;
 import grafiosch.exceptions.DataViolation;
 import grafiosch.exceptions.DataViolationException;
-import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 
 /**
  * Utility interface providing static helper methods for REST API operations.
@@ -22,26 +20,6 @@ import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
  * </p>
  */
 public interface RestHelper {
-
-  /**
-   * Validates that a username does not match a demo account pattern and throws exception if it does.
-   *
-   * <p>
-   * This method protects demo accounts from certain operations that could compromise the demonstration environment or
-   * expose security vulnerabilities. Demo accounts are typically used for evaluation purposes and should not be able to
-   * perform sensitive operations like password changes, account modifications, or data exports.
-   * </p>
-   *
-   * @param demoAccountPattern regular expression pattern to match demo account usernames
-   * @param userName           the username to validate against the demo account pattern
-   * @throws GeneralNotTranslatedWithArgumentsException if the username matches the demo pattern
-   */
-  public static void isDemoAccount(String demoAccountPattern, String userName) {
-    Pattern pattern = Pattern.compile(demoAccountPattern);
-    if (pattern.matcher(userName).matches()) {
-      throw new GeneralNotTranslatedWithArgumentsException("g.demo.func.not.available", null);
-    }
-  }
 
   /**
    * Converts a DataViolationException into a localized ValidationError for REST API responses.

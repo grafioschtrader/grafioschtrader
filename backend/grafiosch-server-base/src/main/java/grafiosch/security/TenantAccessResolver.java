@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import grafiosch.entities.TenantAccess;
 import grafiosch.entities.User;
 import grafiosch.repository.TenantAccessJpaRepository;
+import grafiosch.service.DemoAccountService;
 import grafiosch.types.TenantAccessLevel;
 
 /**
@@ -27,6 +28,9 @@ public class TenantAccessResolver {
 
   @Autowired
   private TenantAccessJpaRepository tenantAccessJpaRepository;
+
+  @Autowired
+  private DemoAccountService demoAccountService;
 
   /**
    * Application-specific targets and vetoes, supplied by the application layer. Optional: without it only the home
@@ -72,8 +76,11 @@ public class TenantAccessResolver {
       return TenantAccessDecision
           .allow(user.isHomeTenantReadOnly() ? TenantAccessLevel.READ : TenantAccessLevel.MANAGE);
     }
-    TenantAccessLevel grantedLevel = tenantAccessJpaRepository.findByIdUserAndIdTenant(user.getIdUser(), idTarget)
-        .map(TenantAccess::getAccessLevel).orElse(null);
+    // A grant held by a demo account gives no access: every visitor of the shared account would read the foreign
+    // tenant. Targets the extension allows without a grant, such as an own simulation environment, stay reachable.
+    TenantAccessLevel grantedLevel = demoAccountService.isDemo(user) ? null
+        : tenantAccessJpaRepository.findByIdUserAndIdTenant(user.getIdUser(), idTarget)
+            .map(TenantAccess::getAccessLevel).orElse(null);
     if (tenantAccessExtension == null) {
       return grantedLevel == null ? TenantAccessDecision.refuse() : TenantAccessDecision.allow(grantedLevel);
     }

@@ -131,6 +131,13 @@ export class GlobalparameterService
     return sessionStorage.getItem(GlobalSessionNames.TENANT_READ_ONLY) === 'true';
   }
 
+  /**
+   * Whether the user is a shared demo account. Used to hide the functions the backend refuses for such an account.
+   */
+  public isDemoAccount(): boolean {
+    return sessionStorage.getItem(GlobalSessionNames.DEMO_ACCOUNT) === 'true';
+  }
+
   public isEntityCreatedByUser(entity: Auditable): boolean {
     return entity.createdBy === this.getIdUser();
   }

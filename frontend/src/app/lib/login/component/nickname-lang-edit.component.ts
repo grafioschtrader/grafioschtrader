@@ -19,7 +19,8 @@ import { DialogModule } from '@openng/optimus-ui/dialog';
 import { DYNAMIC_FORM_IMPORTS } from '../../dynamic-form/dynamic-form.imports';
 
 /**
- * Change nickname and locale of a user
+ * Change nickname and locale of a user. A demo account keeps its nickname, which is unique and visible to other users;
+ * it can still change the language, which the nightly reset restores.
  */
 @Component({
   selector: 'nickname-lang-edit',
@@ -62,6 +63,7 @@ export class NicknameLangEditComponent extends SimpleFormEditBase implements OnI
       DynamicFieldHelper.createSubmitButton()
     ];
     this.configObject = TranslateHelper.prepareFieldsAndErrors(this.translateService, this.config);
+    this.configObject.nickname.readonly = this.gps.isDemoAccount();
   }
 
   submit(value: { [name: string]: any }): void {
@@ -87,7 +89,9 @@ export class NicknameLangEditComponent extends SimpleFormEditBase implements OnI
       .subscribe(([locales, user]: [ValueKeyHtmlSelectOptions[], UserOwnProjection]) => {
         this.configObject.localeStr.valueKeyHtmlOptions = locales;
         this.form().transferBusinessObjectToForm(user);
-        this.configObject.nickname.elementRef?.nativeElement.focus();
+        if (!this.gps.isDemoAccount()) {
+          this.configObject.nickname.elementRef?.nativeElement.focus();
+        }
       });
   }
 }

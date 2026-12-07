@@ -3,6 +3,7 @@ package grafiosch.service;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -83,11 +84,8 @@ public class UserServiceImpl implements UserService {
   @Value("${g.allowed.users}")
   private int allowedUsers;
 
-  @Value("${g.demo.account.pattern.de}")
-  private String demoAccountPatternDE;
-
-  @Value("${g.demo.account.pattern.en}")
-  private String demoAccountPatternEN;
+  @Autowired
+  private DemoAccountService demoAccountService;
 
   @Autowired
   private VerificationTokenJpaRepository verificationTokenJpaRepository;
@@ -141,6 +139,11 @@ public class UserServiceImpl implements UserService {
 
   @Override
   public void checkUserLimits(User user) throws RequestLimitAndSecurityBreachException {
+    // A shared, publicly known account cannot attribute misuse to a person, and a permanent lock would shut out every
+    // later visitor. The rejection of each single request stays with its own check.
+    if (demoAccountService.isDemo(user)) {
+      return;
+    }
     if (user.getLimitRequestExceedCount() > globalparametersJpaRepository.getMaxLimitExceededCount()) {
       throw new RequestLimitAndSecurityBreachException(
           messages.getMessage("limit.request.exceeded", null, user.createAndGetJavaLocale()),
@@ -292,13 +295,20 @@ public class UserServiceImpl implements UserService {
 
   @Override
   public SuccessfullyChanged updateNicknameLocal(UserOwnProjection userOwnProjection) {
-    final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
-    user.setNickname(userOwnProjection.nickname);
-    user.checkAndSetLocaleStr(userOwnProjection.localeStr);
-    user.setUiShowMyProperty(userOwnProjection.uiShowMyProperty);
-    userJpaRepository.save(user);
-    return new SuccessfullyChanged(true,
-        messages.getMessage("locale.nickname.success", null, user.createAndGetJavaLocale()));
+    // The request's user object carries the switched tenant in idTenant after a tenant switch; saving it would make
+    // that tenant the home tenant. Only the profile columns are written, by the authenticated id.
+    final Integer idUser = ((User) SecurityContextHolder.getContext().getAuthentication().getDetails()).getIdUser();
+    final User stored = userJpaRepository.findById(idUser)
+        .orElseThrow(() -> new UsernameNotFoundException("user not found."));
+    if (!stored.getNickname().equals(userOwnProjection.nickname)) {
+      // Unique and visible to other users, so a visitor of a demo account could publish any name under it
+      demoAccountService.assertNotDemo(stored);
+    }
+    User.checkLocaleStr(userOwnProjection.localeStr);
+    userJpaRepository.updateNicknameLocale(idUser, userOwnProjection.nickname, userOwnProjection.localeStr,
+        userOwnProjection.uiShowMyProperty);
+    return new SuccessfullyChanged(true, messages.getMessage("locale.nickname.success", null,
+        Locale.forLanguageTag(userOwnProjection.localeStr)));
   }
 
   @Override
@@ -329,14 +339,35 @@ public class UserServiceImpl implements UserService {
   }
 
   @Override
+  public boolean isPasswordAcceptedAtLogin(String username, String password) throws Exception {
+    // A demo account may not change its password, so the forced password dialog could never be completed and the
+    // published password would stop working after a stricter rule.
+    return demoAccountService.isDemo(username) || isPasswordAccepted(password);
+  }
+
+  @Override
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public User incrementRightsLimitCount(Integer userId, UserRightLimitCounter userRightLimitCounter) {
+    User user = userJpaRepository.findById(userId).orElseThrow(() -> new UsernameNotFoundException("user not found."));
+    if (demoAccountService.isDemo(user)) {
+      // The counters lead to a permanent lock, which for a shared demo account would shut out every visitor
+      return user;
+    }
     // A violation must survive rollback of the rejected operation and must not flush its request-scoped user.
     switch (userRightLimitCounter) {
     case SECURITY_BREACH -> userJpaRepository.incrementSecurityBreachCount(userId);
     case LIMIT_EXCEEDED_TENANT_DATA -> userJpaRepository.incrementLimitRequestExceedCount(userId);
     }
     return userJpaRepository.findById(userId).orElseThrow(() -> new UsernameNotFoundException("user not found."));
+  }
+
+  @Override
+  @Transactional
+  public void resetDemoAccountSettings(User demo, User source) {
+    if (!demoAccountService.isDemo(demo)) {
+      throw new IllegalArgumentException("User " + demo.getIdUser() + " is no demo account");
+    }
+    userJpaRepository.resetDemoSettings(demo.getIdUser(), source.getLocaleStr(), source.isUiShowMyProperty());
   }
 
   @Override

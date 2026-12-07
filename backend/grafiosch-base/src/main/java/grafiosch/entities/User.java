@@ -480,11 +480,18 @@ public class User extends Auditable implements Serializable, UserDetails, AdminE
 
   @JsonIgnore
   public void checkAndSetLocaleStr(String localeStr) {
-    Locale locale = Locale.forLanguageTag(localeStr);
+    checkLocaleStr(localeStr);
+    setLocaleStr(localeStr);
+  }
 
-    if (LocaleUtils.isAvailableLocale(locale)) {
-      setLocaleStr(localeStr);
-    } else {
+  /**
+   * Checks that a locale string names a locale available in this JVM.
+   *
+   * @param localeStr the locale as language tag, such as {@code de-CH}
+   * @throws DataViolationException with {@code locale.not.exists} when the locale is not available
+   */
+  public static void checkLocaleStr(String localeStr) {
+    if (localeStr == null || !LocaleUtils.isAvailableLocale(Locale.forLanguageTag(localeStr))) {
       throw new DataViolationException("locale", "locale.not.exists", null);
     }
   }

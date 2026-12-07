@@ -93,6 +93,12 @@ export enum GlobalSessionNames {
    */
   TENANT_READ_ONLY = 'tenantReadOnly',
 
+  /**
+   * Whether the user is a shared demo account, whose password is public. When 'true' the frontend hides the functions
+   * the backend refuses for such an account. Set at login; the backend refusal is the actual guarantee.
+   */
+  DEMO_ACCOUNT = 'demoAccount',
+
   /** Earliest trading day that GT supports for transactions and historical prices (e.g. "2000-01-03"). */
   OLDEST_TRADING_DAY = 'oldestTradingDay',
 

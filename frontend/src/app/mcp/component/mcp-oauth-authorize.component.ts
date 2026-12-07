@@ -55,8 +55,13 @@ type PageState = 'checking' | 'consent' | 'error' | 'redirecting';
               <li>{{ 'ACCESS_TOKEN_NOTICE_SHARED' | translate }}</li>
               <li>{{ 'ACCESS_TOKEN_NOTICE_HOME_TENANT' | translate }}</li>
             </ul>
+            @if (demoAccount) {
+              <p-message severity="info" [text]="'g.demo.func.not.available' | translate" />
+            }
             <div style="display: flex; gap: 0.5rem">
-              <p-button [label]="'MCP_OAUTH_APPROVE' | translate" [disabled]="deciding()" (onClick)="decide(true)" />
+              @if (!demoAccount) {
+                <p-button [label]="'MCP_OAUTH_APPROVE' | translate" [disabled]="deciding()" (onClick)="decide(true)" />
+              }
               <p-button
                 [label]="'MCP_OAUTH_DENY' | translate"
                 severity="secondary"
@@ -79,6 +84,11 @@ export class McpOAuthAuthorizeComponent implements OnInit {
   readonly errorKey = signal<string | null>(null);
   readonly validation = signal<OAuthValidationResponse | null>(null);
   readonly deciding = signal(false);
+  /**
+   * A demo account is offered only the refusal, which returns to the client. The backend answers an approval of a demo
+   * account with access_denied anyway.
+   */
+  protected readonly demoAccount = sessionStorage.getItem(GlobalSessionNames.DEMO_ACCOUNT) === 'true';
 
   private readonly destroyRef = inject(DestroyRef);
 

@@ -21,6 +21,7 @@ import grafiosch.config.LimitKeyBaseConfig;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafiosch.repository.OAuthAuthorizationJpaRepository;
+import grafiosch.service.DemoAccountService;
 import grafiosch.service.EntityLimitService;
 import grafiosch.types.AccessTokenScope;
 import grafioschtrader.mcp.oauth.ClientMetadataService.ClientMetadata;
@@ -54,16 +55,19 @@ public class OAuthAuthorizeResource {
   private final OAuthValidateRateLimiter rateLimiter;
   private final OAuthAuthorizationJpaRepository oAuthAuthorizationJpaRepository;
   private final EntityLimitService entityLimitService;
+  private final DemoAccountService demoAccountService;
 
   public OAuthAuthorizeResource(McpOAuthEndpoints endpoints, ClientMetadataService clientMetadataService,
       OAuthRequestStore requestStore, OAuthValidateRateLimiter rateLimiter,
-      OAuthAuthorizationJpaRepository oAuthAuthorizationJpaRepository, EntityLimitService entityLimitService) {
+      OAuthAuthorizationJpaRepository oAuthAuthorizationJpaRepository, EntityLimitService entityLimitService,
+      DemoAccountService demoAccountService) {
     this.endpoints = endpoints;
     this.clientMetadataService = clientMetadataService;
     this.requestStore = requestStore;
     this.rateLimiter = rateLimiter;
     this.oAuthAuthorizationJpaRepository = oAuthAuthorizationJpaRepository;
     this.entityLimitService = entityLimitService;
+    this.demoAccountService = demoAccountService;
   }
 
   @Schema(description = "The query parameters of an OAuth authorization request, as the authorization page received them")
@@ -155,7 +159,9 @@ public class OAuthAuthorizeResource {
     if (pending == null) {
       throw new DataViolationException("oauth.client", "gt.mcp.oauth.request.expired", null);
     }
-    if (!consent.approve()) {
+    // A demo account gets no authorization: anybody holding the public password would hand an MCP client a
+    // long-lived bearer access. The client learns this the regular OAuth way, as a refusal.
+    if (!consent.approve() || demoAccountService.isDemo(user)) {
       return ResponseEntity
           .ok(new RedirectResponse(redirectWithError(pending.redirectUri(), "access_denied", pending.state())));
     }

@@ -38,4 +38,35 @@ public interface TenantJpaRepository
   @org.springframework.data.jpa.repository.Query("UPDATE Tenant t SET t.idBenchmark = ?2 WHERE t.idTenant = ?1")
   int updateIdBenchmark(Integer idTenant, Integer idBenchmark);
 
+  /**
+   * Gives a demo tenant the settings of its source tenant during the nightly demo reset. Copies name, currency, tax and
+   * report settings, closing date, cost basis method and the report logo, which the JPA mapping deliberately leaves
+   * out; the algorithmic top level becomes NULL because algorithmic data is never copied. Identity, creator, kind,
+   * parent and simulation columns stay.
+   *
+   * Named query: Tenant.copyDemoSettings
+   *
+   * @param sourceIdTenant         the source tenant
+   * @param targetIdTenant         the demo tenant
+   * @param idBenchmark            the benchmark of the source when the demo tenant may read it, otherwise null
+   * @param idWatchlistPerformance the copy of the source's performance watchlist, or null when it has none
+   * @return the number of updated rows, 1 for an existing pair
+   */
+  @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
+  @org.springframework.data.jpa.repository.Query(nativeQuery = true)
+  int copyDemoSettings(Integer sourceIdTenant, Integer targetIdTenant, Integer idBenchmark,
+      Integer idWatchlistPerformance);
+
+  /**
+   * Counts the transactions of a tenant on instruments private to that same tenant. A demo source must have none: the
+   * demo account cannot read such an instrument, so its copied transactions would refer to something it cannot see.
+   *
+   * Named query: Tenant.countTransactionsOnOwnPrivateInstruments
+   *
+   * @param idTenant the source tenant
+   * @return the number of such transactions
+   */
+  @org.springframework.data.jpa.repository.Query(nativeQuery = true)
+  int countTransactionsOnOwnPrivateInstruments(Integer idTenant);
+
 }

@@ -3,10 +3,11 @@ import { BaseSettings } from '../lib/base.settings';
 
 /**
  * Access of AI assistants through the MCP server. Offered in the home-tenant context of export and account deletion,
- * because a token always reads the home tenant, and only when the instance runs the MCP server.
+ * because a token always reads the home tenant, and only when the instance runs the MCP server. A demo account gets no
+ * token, so the entry is not offered there.
  */
 export const mcpSettingsMenu: SettingsMenuExtension = (context) =>
-  context.accountOperationsAvailable && context.useMcp
+  context.accountOperationsAvailable && context.useMcp && !context.demoAccount
     ? [
         {
           label: 'MCP_ACCESS' + BaseSettings.DIALOG_MENU_SUFFIX,

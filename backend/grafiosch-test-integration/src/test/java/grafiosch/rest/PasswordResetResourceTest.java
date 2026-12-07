@@ -55,7 +55,8 @@ import jakarta.mail.internet.MimeMessage;
 import jakarta.persistence.EntityManagerFactory;
 
 /** Real MariaDB transactions and HTTP security chain, with a separate account per test. */
-@TestPropertySource(properties = "g.demo.account.pattern.en=^reset-demo@test[.]local$")
+// Shared with DemoAccountGuardTest, so that both classes run in one application context
+@TestPropertySource(properties = "g.demo.account.pattern.en=" + DemoAccountGuardTest.DEMO_PATTERN)
 class PasswordResetResourceTest extends BaseIntegrationTest {
   private static final String PASSWORD = "A123abcd";
   private static final String NEW_PASSWORD = "B456defg";

@@ -11,6 +11,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Limit;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -19,6 +20,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import grafiosch.entities.EntityLimit;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
+import grafiosch.exportdelete.DeleteScope;
+import grafiosch.exportdelete.MySqlDeleteMyData;
 import grafiosch.service.EntityLimitService;
 import grafioschtrader.entities.*;
 import grafioschtrader.exportdelete.MyDataExportDeleteDefinition;
@@ -46,6 +49,8 @@ class WatchlistIndicatorIntegrationTest {
   private CopyTenantService copyTenant;
   @Autowired
   private WatchlistJpaRepository watchlists;
+  @Autowired
+  private JdbcTemplate jdbcTemplate;
   private TransactionTemplate tx;
   private Integer tenant, other, watchlist, otherWatchlist, limitId, previousLimit;
   private User user;
@@ -236,6 +241,8 @@ class WatchlistIndicatorIntegrationTest {
     source.setIdUser(-1001);
     var target = new User(other);
     target.setIdUser(-1002);
+    // The copy requires an empty target, as the demo reset leaves it
+    tx.executeWithoutResult(_ -> new MySqlDeleteMyData(jdbcTemplate, target, DeleteScope.TENANT_DATA).deleteMyData());
     copyTenant.copyTenant(source, target);
     var copied = columns.findByIdTenantOrderByUiOrder(other);
     assertThat(copied).hasSize(1);

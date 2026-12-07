@@ -12,10 +12,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.entities.OAuthAuthorization;
+import grafiosch.entities.User;
 import grafiosch.entities.UserAccessToken;
 import grafiosch.repository.OAuthAuthorizationJpaRepository;
 import grafiosch.repository.UserAccessTokenJpaRepository;
 import grafiosch.repository.UserJpaRepository;
+import grafiosch.service.DemoAccountService;
 import grafiosch.types.AccessTokenKind;
 import grafioschtrader.mcp.oauth.OAuthRequestStore.CodeGrant;
 
@@ -65,12 +67,15 @@ public class OAuthTokenService {
   private final OAuthAuthorizationJpaRepository oAuthAuthorizationJpaRepository;
   private final UserAccessTokenJpaRepository userAccessTokenJpaRepository;
   private final UserJpaRepository userJpaRepository;
+  private final DemoAccountService demoAccountService;
 
   public OAuthTokenService(OAuthAuthorizationJpaRepository oAuthAuthorizationJpaRepository,
-      UserAccessTokenJpaRepository userAccessTokenJpaRepository, UserJpaRepository userJpaRepository) {
+      UserAccessTokenJpaRepository userAccessTokenJpaRepository, UserJpaRepository userJpaRepository,
+      DemoAccountService demoAccountService) {
     this.oAuthAuthorizationJpaRepository = oAuthAuthorizationJpaRepository;
     this.userAccessTokenJpaRepository = userAccessTokenJpaRepository;
     this.userJpaRepository = userJpaRepository;
+    this.demoAccountService = demoAccountService;
   }
 
   /**
@@ -79,8 +84,12 @@ public class OAuthTokenService {
    */
   @Transactional
   public TokenResult issueForCode(CodeGrant grant) {
-    if (!userJpaRepository.existsById(grant.idUser())) {
+    Optional<User> user = userJpaRepository.findById(grant.idUser());
+    if (user.isEmpty()) {
       return new Failure("invalid_grant", "the user no longer exists");
+    }
+    if (demoAccountService.isDemo(user.get())) {
+      return new Failure("invalid_grant", "a demo account cannot authorize a client");
     }
     LocalDateTime nowUtc = now();
     oAuthAuthorizationJpaRepository.findByIdUserAndClientId(grant.idUser(), grant.clientId()).ifPresent(previous -> {
@@ -112,6 +121,10 @@ public class OAuthTokenService {
     OAuthAuthorization family = oAuthAuthorizationJpaRepository.lockById(token.getIdOAuthAuthorization()).orElse(null);
     if (family == null || !family.isActive(nowUtc)) {
       return new Failure("invalid_grant", "the authorization was revoked or has ended");
+    }
+    // A family created before demo accounts were refused must not be kept alive by rotation
+    if (demoAccountService.isDemo(userJpaRepository.findById(family.getIdUser()).orElse(null))) {
+      return new Failure("invalid_grant", "a demo account cannot authorize a client");
     }
     if (token.getConsumedAt() != null) {
       revoke(family, nowUtc);

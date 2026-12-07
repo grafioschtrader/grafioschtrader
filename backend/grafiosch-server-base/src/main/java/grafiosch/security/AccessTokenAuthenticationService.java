@@ -16,6 +16,7 @@ import grafiosch.entities.UserAccessToken;
 import grafiosch.repository.OAuthAuthorizationJpaRepository;
 import grafiosch.repository.UserAccessTokenJpaRepository;
 import grafiosch.repository.UserJpaRepository;
+import grafiosch.service.DemoAccountService;
 import grafiosch.service.UserService;
 import grafiosch.types.TenantAccessLevel;
 
@@ -42,11 +43,12 @@ public class AccessTokenAuthenticationService {
   private final TenantAccessResolver tenantAccessResolver;
   private final BaseFeatureConfig baseFeatureConfig;
   private final ObjectProvider<AccessTokenAvailability> availability;
+  private final DemoAccountService demoAccountService;
 
   public AccessTokenAuthenticationService(UserAccessTokenJpaRepository userAccessTokenJpaRepository,
       OAuthAuthorizationJpaRepository oAuthAuthorizationJpaRepository, UserJpaRepository userJpaRepository,
       UserService userService, TenantAccessResolver tenantAccessResolver, BaseFeatureConfig baseFeatureConfig,
-      ObjectProvider<AccessTokenAvailability> availability) {
+      ObjectProvider<AccessTokenAvailability> availability, DemoAccountService demoAccountService) {
     this.userAccessTokenJpaRepository = userAccessTokenJpaRepository;
     this.oAuthAuthorizationJpaRepository = oAuthAuthorizationJpaRepository;
     this.userJpaRepository = userJpaRepository;
@@ -54,6 +56,7 @@ public class AccessTokenAuthenticationService {
     this.tenantAccessResolver = tenantAccessResolver;
     this.baseFeatureConfig = baseFeatureConfig;
     this.availability = availability;
+    this.demoAccountService = demoAccountService;
   }
 
   /**
@@ -102,7 +105,9 @@ public class AccessTokenAuthenticationService {
       return Optional.empty();
     }
     User user = userJpaRepository.findById(token.getIdUser()).orElse(null);
-    if (user == null) {
+    // A token of a demo account, personal or issued to an MCP client, would turn the shared account into a bearer API
+    // endpoint for anybody who holds it; one created before demo accounts refused tokens is refused here.
+    if (user == null || demoAccountService.isDemo(user)) {
       return Optional.empty();
     }
     new AccountStatusUserDetailsChecker().check(user);
