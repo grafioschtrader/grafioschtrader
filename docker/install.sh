@@ -501,7 +501,7 @@ if $DESKTOP; then
   info "  1) A local mailbox on this computer, opened in the browser (Mailpit, no mail account needed)"
   info "  2) Your mail provider's server (SMTP), so that they reach your normal inbox"
   while true; do
-    read -r -p "Your choice [1/2, default 1]: " m
+    read -r -p "Keep mail in a local mailbox (1) or send it through an SMTP server (2)? [default 1]: " m
     case "${m:-1}" in 1) smtp=local; break ;; 2) smtp=Y; break ;; *) warn "Choose 1 or 2." ;; esac
   done
 else
