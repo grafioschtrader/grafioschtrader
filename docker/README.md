@@ -527,13 +527,17 @@ listed files are replaced by the release version, your edited copies are in the
 alone and updates the images only.
 
 **Once, on installations of 0.37.1 or older:** their `update.sh` does not refresh
-itself yet. Fetch the new `update.sh` by hand, then update as usual:
+itself yet. Fetch the new `update.sh` by hand together with `gt-portable.sh`,
+which it needs since 0.40.7, then update as usual:
 
 ```bash
 git -C .. fetch --depth 1 origin tag V0.40.7
-git -C .. checkout V0.40.7 -- docker/update.sh
+git -C .. checkout V0.40.7 -- docker/update.sh docker/gt-portable.sh
 ./update.sh 0.40.7
 ```
+
+Newer installations need none of this: their `update.sh` fetches the deployment
+files of the release itself.
 
 A release may rename a setting, for example when a key moves from the
 application prefix `gt.` to the library prefix `g.`. Since `config/` lives on

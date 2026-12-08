@@ -20,7 +20,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ORIG_ARGS=("$@")
-[ -f gt-portable.sh ] || { printf 'ERROR: gt-portable.sh is missing next to update.sh.\n' >&2; exit 1; }
+[ -f gt-portable.sh ] || {
+  printf 'ERROR: gt-portable.sh is missing next to update.sh. Fetch both from the release tag:\n' >&2
+  printf '       git -C .. checkout V<version> -- docker/update.sh docker/gt-portable.sh\n' >&2
+  exit 1
+}
 # shellcheck source=gt-portable.sh
 . ./gt-portable.sh
 
