@@ -38,11 +38,16 @@ chmod +x "$work/bin/"*
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; cat "$work/output" >&2 2>/dev/null || true; exit 1; }
 
-# Release V1.2.3 with or without Docker Desktop support.
+# Release V1.2.3 with or without Docker Desktop support. A second argument adds that many files
+# under backend/, archived after docker/, so that the list of members is as long as a real one.
 build_release() {
-  local tree="$work/rel/grafioschtrader-1.2.3"
+  local tree="$work/rel/grafioschtrader-1.2.3" i names=""
   rm -rf "$work/rel"
   mkdir -p "$tree/docker/config" "$tree/util/shellscripts" "$tree/backend"
+  i=0
+  while [ "$i" -lt "${2:-0}" ]; do names="$names filler-file-of-a-long-release-listing-$i.java"; i=$((i + 1)); done
+  # shellcheck disable=SC2086  # one word per file name
+  if [ -n "$names" ]; then (cd "$tree/backend" && touch $names); fi
   cp "$docker_dir/gt-portable.sh" "$tree/docker/"
   printf 'services: {}\n' > "$tree/docker/docker-compose.yml"
   if $1; then printf 'services: {}\n' > "$tree/docker/docker-compose.desktop.yml"; fi
@@ -52,7 +57,8 @@ build_release() {
   printf '#!/usr/bin/env bash\n' > "$tree/util/shellscripts/gtcronrandom.sh"
   printf '#!/usr/bin/env bash\n' > "$tree/util/shellscripts/gt_to_g_rename.sh"
   printf 'not part of an installation\n' > "$tree/backend/pom.xml"
-  (cd "$work/rel" && tar -czf - grafioschtrader-1.2.3) > "$TEST_ARCHIVE"
+  (cd "$work/rel" && tar -czf - grafioschtrader-1.2.3/docker grafioschtrader-1.2.3/util \
+    grafioschtrader-1.2.3/backend) > "$TEST_ARCHIVE"
 }
 run_setup() {
   : > "$TEST_LOG"
@@ -98,8 +104,15 @@ if TEST_MANIFEST=missing run_setup early; then fail 'set up without published im
 expect_output 'The images of V1.2.3 are not published yet'
 [ ! -e "$work/early" ] || fail 'the folder was created without images'
 
+# A real release lists thousands of members after docker/. The check must still find the overlay:
+# grep -q stopped at the first match, printf died of SIGPIPE and pipefail reported the release as
+# one without Docker Desktop support.
+build_release true 3000
+run_setup large || fail "a long release was rejected: $(cat "$work/output")"
+[ -f "$work/large/docker/docker-compose.desktop.yml" ] || fail 'a long release was not installed'
+
 # Another engine stops the setup.
 if TEST_ENDPOINT=tcp://remote.invalid:2376 run_setup remote; then fail 'set up on a remote engine'; fi
 expect_output 'not to Docker Desktop on this'
 
-printf 'PASS: layout, manifest, release number, folder guards, release and image checks, engine check\n'
+printf 'PASS: layout, manifest, release number, folder guards, release and image checks, long release, engine check\n'

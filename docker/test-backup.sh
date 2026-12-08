@@ -55,7 +55,7 @@ done
 cmp -s "$inst/.env" "$set_dir/env" || fail 'env is not a copy of .env'
 [ "$(env_get image "$set_dir/VERSION")" = 0.9.0 ] || fail 'VERSION lacks the image tag'
 [ "$(env_get schema "$set_dir/VERSION")" = 0.9.0 ] || fail 'VERSION lacks the schema version'
-gzip -dc "$set_dir/database.sql.gz" | grep -q '^INSERT INTO `t`' || fail 'the dump is not in the set'
+gzip -dc "$set_dir/database.sql.gz" | grep '^INSERT INTO `t`' >/dev/null || fail 'the dump is not in the set'
 grep -q 'Backup written to ' "$work/output" || fail 'missing the closing line with the path'
 case "$host_os" in
   MINGW*|MSYS*|CYGWIN*) ;;   # the folder inherits the ACL of the user profile there

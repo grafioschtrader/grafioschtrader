@@ -48,7 +48,7 @@ engine_check() {
     *) fail "Docker context '$context' points to ${endpoint:-an unknown engine}, not to Docker Desktop on this
        computer. Select it with 'docker context use desktop-linux' (and unset DOCKER_HOST) and try again." ;;
   esac
-  docker compose up --help 2>/dev/null | grep -q -- '--wait-timeout' \
+  docker compose up --help 2>/dev/null | grep -- '--wait-timeout' >/dev/null \
     || fail "this Docker Compose is too old (no 'up --wait-timeout'). Update Docker Desktop and try again."
   command -v curl >/dev/null 2>&1 || fail "curl was not found."
 }
@@ -98,8 +98,10 @@ info "Downloading release V$VERSION ..."
 curl -fsSL "$GT_REPO_ARCHIVE/V$VERSION.tar.gz" > "$WORK/release.tar.gz" \
   || fail "the download of release V$VERSION failed. Check the internet connection and try again."
 members="$(tar -tzf "$WORK/release.tar.gz" 2>/dev/null)" || fail "the downloaded release is damaged. Try again."
+# grep reads the whole list: grep -q would stop at the first match, printf would then die of
+# SIGPIPE on a long list, and pipefail would turn the hit into a failure.
 for needed in docker/docker-compose.desktop.yml docker/gt-portable.sh; do
-  printf '%s\n' "$members" | grep -q "^[^/]*/$needed\$" \
+  printf '%s\n' "$members" | grep "^[^/]*/$needed\$" >/dev/null \
     || fail "The newest release does not support Docker Desktop yet."
 done
 for image in $GT_IMAGES; do
@@ -113,7 +115,7 @@ done
 # The layout update.sh expects: docker/ with the two helpers in ../util/shellscripts.
 mkdir "$WORK/tree"
 wildcards=""
-if tar --version 2>/dev/null | grep -q 'GNU tar'; then wildcards=--wildcards; fi
+if tar --version 2>/dev/null | grep 'GNU tar' >/dev/null; then wildcards=--wildcards; fi
 # shellcheck disable=SC2086  # an empty $wildcards must vanish
 tar -xzf "$WORK/release.tar.gz" -C "$WORK/tree" --strip-components=1 $wildcards '*/docker/*' \
   '*/util/shellscripts/gt_to_g_rename.sh' '*/util/shellscripts/gtcronrandom.sh' \

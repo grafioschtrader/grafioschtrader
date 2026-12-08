@@ -217,7 +217,7 @@ set_dir="$(ls -d "$repo"/docker/backups/pre-1.2.3-* 2>/dev/null | head -n 1)"
 [ "$(env_get GT_VERSION "$set_dir/env")" = latest ] || fail 'the backup set holds the new GT_VERSION'
 [ "$(env_get image "$set_dir/VERSION")" = 0.9.0 ] || fail 'VERSION does not record the running image'
 [ "$(env_get schema "$set_dir/VERSION")" = 0.9.0 ] || fail 'VERSION does not record the schema'
-gzip -dc "$set_dir/database.sql.gz" | grep -q '^CREATE TABLE' || fail 'the set holds no dump'
+gzip -dc "$set_dir/database.sql.gz" | grep '^CREATE TABLE' >/dev/null || fail 'the set holds no dump'
 if ls -d "$repo"/docker/backups/.incomplete-* >/dev/null 2>&1; then fail 'an incomplete set was left'; fi
 if ls "$repo"/docker/gt-backup-* "$repo"/docker/gt-env-* >/dev/null 2>&1; then fail 'loose backup files were written'; fi
 

@@ -58,7 +58,7 @@ docker_is_ready() {
 }
 
 package_installed() {
-  dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'ok installed'
+  dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep 'ok installed' >/dev/null
 }
 
 # These packages conflict with Docker's own. They may carry the containers of
