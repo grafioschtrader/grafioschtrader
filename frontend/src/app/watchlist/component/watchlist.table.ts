@@ -1390,7 +1390,10 @@ export abstract class WatchlistTable extends TableConfigBase implements AfterVie
           ),
         disabled: !securitycurrencyPosition.historicalUrl
       });
-      menuItems.push(...this.alarmSetupService.getMenuItem(securitycurrencyPosition.securitycurrency));
+      if (!isCurrencypair) {
+        // An alert node references a security; the backend refuses currency pairs.
+        menuItems.push(...this.alarmSetupService.getMenuItem(securitycurrencyPosition.securitycurrency));
+      }
       menuItems.push({ separator: true });
       menuItems.push({
         label: '_MAIL_TO_CREATOR' + BaseSettings.DIALOG_MENU_SUFFIX,
