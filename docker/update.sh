@@ -192,8 +192,8 @@ checkout_position() {
     else echo diverged; fi
   elif command -v curl >/dev/null 2>&1; then
     curl -fsSL "$GT_COMPARE_API/$tag...$head?per_page=1" 2>/dev/null \
-      | grep -m1 -oE '"status": *"(identical|ahead|behind|diverged)"' \
-      | sed 's/.*"\([a-z]*\)"$/\1/' || true
+      | grep -oE '"status": *"(identical|ahead|behind|diverged)"' \
+      | sed -n '1s/.*"\([a-z]*\)"$/\1/p' || true
   fi
 }
 
@@ -305,7 +305,8 @@ refresh_deployment_files() {
   printf '%s\n' ${manifest[@]+"${manifest[@]}"} > "$DEPLOYMENT_MANIFEST"
   rm -rf "$work"
 
-  if printf '%s\n' ${changes[@]+"${changes[@]}"} | grep -qx 'docker/update.sh'; then
+  # Without -q, so that grep reads the whole list and printf never dies of SIGPIPE under pipefail.
+  if printf '%s\n' ${changes[@]+"${changes[@]}"} | grep -x 'docker/update.sh' >/dev/null; then
     info "update.sh itself was updated — continuing with the new version."
     exec env GT_DEPLOYMENT_REFRESHED=1 bash ./update.sh ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
   fi
