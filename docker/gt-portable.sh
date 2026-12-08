@@ -153,7 +153,7 @@ tar_extract_members() {
   local archive="$1" dir="$2"
   local -a wildcards=()
   shift 2
-  if tar --version 2>/dev/null | grep -q 'GNU tar'; then wildcards=(--wildcards); fi
+  if tar --version 2>/dev/null | grep 'GNU tar' >/dev/null; then wildcards=(--wildcards); fi
   tar -xzf "$archive" -C "$dir" --strip-components=1 ${wildcards[@]+"${wildcards[@]}"} "$@"
 }
 
@@ -202,17 +202,19 @@ watchdog_timeout() {
 # the port is assumed free. In Git Bash, netstat is the Windows netstat.exe, whose state column
 # is translated (a German system prints ABHÖREN); a listening socket is recognized by its remote
 # address 0.0.0.0:0 or [::]:0 instead.
+# grep reads the whole netstat output: grep -q would stop at the first match, netstat would then die
+# of SIGPIPE on a long connection list, and pipefail would report a taken port as free.
 port_in_use() {
   case "$(uname -s)" in
     Darwin)
       lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1 ;;
     MINGW*|MSYS*|CYGWIN*)
-      netstat -ano -p TCP 2>/dev/null | grep -qE "[:.]$1[[:space:]]+([0-9.]+|\[[^]]*\]):0[[:space:]]" ;;
+      netstat -ano -p TCP 2>/dev/null | grep -E "[:.]$1[[:space:]]+([0-9.]+|\[[^]]*\]):0[[:space:]]" >/dev/null ;;
     *)
       if command -v ss >/dev/null 2>&1; then
         [ -n "$(ss -Htln "sport = :$1" 2>/dev/null)" ]
       elif command -v netstat >/dev/null 2>&1; then
-        netstat -tln 2>/dev/null | grep -qE "[:.]$1[[:space:]]"
+        netstat -tln 2>/dev/null | grep -E "[:.]$1[[:space:]]" >/dev/null
       else
         return 1
       fi ;;
@@ -269,10 +271,10 @@ desktop_engine_check() {
     *) fail "Docker context '$context' points to ${endpoint:-an unknown engine}, not to Docker Desktop on this
        computer. Select it with 'docker context use desktop-linux' (and unset DOCKER_HOST) and try again." ;;
   esac
-  docker compose up --help 2>/dev/null | grep -q -- '--wait-timeout' \
+  docker compose up --help 2>/dev/null | grep -- '--wait-timeout' >/dev/null \
     || fail "this Docker Compose is too old (no 'up --wait-timeout'). Update Docker Desktop and try again."
   if [ "$mode" != install ]; then
-    docker compose ps -a --format '{{.Service}}' 2>/dev/null | grep -qx mariadb \
+    docker compose ps -a --format '{{.Service}}' 2>/dev/null | grep -x mariadb >/dev/null \
       || fail "the engine of Docker context '$context' holds no Grafioschtrader database. If Docker Desktop
        was reset, install afresh and load a backup set with restore.sh."
   fi
