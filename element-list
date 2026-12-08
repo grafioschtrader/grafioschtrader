@@ -44,6 +44,7 @@ grafiosch.types
 grafiosch.udfalluserfields
 grafiosch.usertask
 grafiosch.validation
+grafiosch.webpush
 grafioschtrader
 grafioschtrader.alert
 grafioschtrader.algo
