@@ -168,6 +168,37 @@ An update while the images of the new release are still being built (for about
 half an hour after a release is published) changes nothing and leaves
 Grafioschtrader running. Uninstall asks whether the data should be deleted too.
 
+### Removing Grafioschtrader completely
+
+The Uninstall launcher removes the containers. Answer `y` to its question and
+type `DELETE` to delete the database and the local mailbox as well; no backup is
+made first. Either way, the downloaded images and the installation folder stay.
+The folder holds `.env`, `config/` and the backup sets in `docker/backups/`,
+which contain the passwords of the installation: copy the sets to another device
+first if you want to keep them. Then remove the images and the folder.
+
+**macOS**, in Terminal:
+
+```bash
+docker image ls --format '{{.Repository}}:{{.Tag}}' \
+  | grep -E '^(ghcr\.io/grafioschtrader/|mariadb:|axllent/mailpit:)' | xargs docker image rm
+rm -rf ~/Grafioschtrader
+```
+
+**Windows**, in PowerShell:
+
+```powershell
+docker image ls --format "{{.Repository}}:{{.Tag}}" |
+  Where-Object { $_ -match '^(ghcr\.io/grafioschtrader/|mariadb:|axllent/mailpit:)' } |
+  ForEach-Object { docker image rm $_ }
+Remove-Item -Recurse -Force "$env:USERPROFILE\Grafioschtrader"
+```
+
+Leave out `mariadb` and `axllent/mailpit` if other projects use them; Docker
+refuses to remove an image that a container still uses. With `GT_HOME` set at
+setup, delete that folder instead. Docker Desktop and Git for Windows stay
+installed; uninstall them like any other program if you no longer need them.
+
 ### Data, backups and the mailbox
 
 - **Your data lives inside Docker Desktop**, in its Docker volumes. *Reset to
