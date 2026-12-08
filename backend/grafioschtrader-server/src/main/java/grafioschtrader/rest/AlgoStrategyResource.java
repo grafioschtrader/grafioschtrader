@@ -44,6 +44,18 @@ public class AlgoStrategyResource extends AlgoBaseResource<AlgoStrategy> {
     return ResponseEntity.ok(monitoring.setAlertEnabled(id, request.alertEnabled()));
   }
 
+  @io.swagger.v3.oas.annotations.media.Schema(description = """
+      Whether an alert notifies only once and then switches itself off; changing it keeps the crossing baselines""")
+  public record NotifyOnceDto(@jakarta.validation.constraints.NotNull Boolean notifyOnce) {
+  }
+
+  @Operation(summary = "Change whether an alert notifies only once, without touching its condition or baselines")
+  @org.springframework.web.bind.annotation.PatchMapping(value = "/{id}/notify-once", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<AlgoStrategy> setNotifyOnce(@PathVariable Integer id,
+      @jakarta.validation.Valid @org.springframework.web.bind.annotation.RequestBody NotifyOnceDto request) {
+    return ResponseEntity.ok(monitoring.setNotifyOnce(id, request.notifyOnce()));
+  }
+
   public AlgoStrategyResource() {
     super(AlgoStrategy.class);
   }

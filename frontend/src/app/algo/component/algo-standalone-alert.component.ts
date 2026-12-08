@@ -136,6 +136,8 @@ export class AlgoStandaloneAlertComponent extends TreeTableConfigBase implements
       translateValues: TranslateValue.NORMAL
     });
     this.addColumnFeqH(DataType.Boolean, 'alertEnabled', true, false, { templateName: 'editableCheck' });
+    this.addColumnFeqH(DataType.Boolean, 'notifyOnce', true, true, { templateName: 'editableCheck' });
+    this.addColumnFeqH(DataType.DateTimeSecondString, 'notifiedOnceAt', true, true);
   }
 
   ngOnInit(): void {
@@ -205,15 +207,11 @@ export class AlgoStandaloneAlertComponent extends TreeTableConfigBase implements
     if (this.isActivated()) this.resetMenu();
   }
 
-  private patchAlert(strategy: AlgoStrategy, enabled: boolean): void {
+  private patchAlert(strategy: AlgoStrategy, patch: Partial<AlgoStrategy>): void {
     this.algoSecurities = this.algoSecurities.map((security) =>
       Object.assign(new AlgoSecurity(), security, {
         algoStrategyList: (security.algoStrategyList ?? []).map((row) =>
-          Object.assign(
-            new AlgoStrategy(),
-            row,
-            row.idAlgoRuleStrategy === strategy.idAlgoRuleStrategy ? { alertEnabled: enabled } : {}
-          )
+          Object.assign(new AlgoStrategy(), row, row.idAlgoRuleStrategy === strategy.idAlgoRuleStrategy ? patch : {})
         )
       })
     );
@@ -232,33 +230,48 @@ export class AlgoStandaloneAlertComponent extends TreeTableConfigBase implements
     return rowData.algoStrategyImplementations !== undefined && rowData.algoStrategyImplementations !== null;
   }
 
-  /** Only strategy rows carry the alert preference; security rows show no checkbox. */
+  /** Only strategy rows carry the alert preference; notifyOnce exists for the alert types only. */
   isCheckboxVisible(rowData: any, field: ColumnConfig): boolean {
-    return this.isStrategyRow(rowData);
+    return (
+      this.isStrategyRow(rowData) &&
+      (field.field !== 'notifyOnce' || AlgoStrategy.isAlertType(rowData.algoStrategyImplementations))
+    );
   }
 
   isCheckboxDisabled(rowData: any, field: ColumnConfig): boolean {
     return !this.canWrite() || this.savingAlerts().has(rowData.idAlgoRuleStrategy);
   }
 
-  /** Persists the alert preference through its dedicated endpoint and rolls back when the backend refuses it. */
+  /**
+   * Persists the alert preference or notifyOnce through its dedicated endpoint and rolls back when the backend refuses
+   * it. The answer also carries notifiedOnceAt, which switching an alert on clears.
+   */
   onCheckboxChange(event: { rowData: any; field: ColumnConfig; value: boolean }): void {
     const { rowData, value } = event;
-    if (!this.isStrategyRow(rowData) || this.isCheckboxDisabled(rowData, event.field)) {
+    if (!this.isCheckboxVisible(rowData, event.field) || this.isCheckboxDisabled(rowData, event.field)) {
       return;
     }
     const strategy: AlgoStrategy = rowData;
     const idAlgoRuleStrategy = strategy.idAlgoRuleStrategy;
     if (idAlgoRuleStrategy == null) return;
-    const previous = strategy.alertEnabled;
-    this.patchAlert(strategy, value);
+    const notifyOnce = event.field.field === 'notifyOnce';
+    const previous: Partial<AlgoStrategy> = notifyOnce
+      ? { notifyOnce: strategy.notifyOnce }
+      : { alertEnabled: strategy.alertEnabled };
+    this.patchAlert(strategy, notifyOnce ? { notifyOnce: value } : { alertEnabled: value });
     this.savingAlerts.update((pending) => new Set([...pending, idAlgoRuleStrategy]));
-    this.algoStrategyService
-      .setAlertEnabled(idAlgoRuleStrategy, value)
+    (notifyOnce
+      ? this.algoStrategyService.setNotifyOnce(idAlgoRuleStrategy, value)
+      : this.algoStrategyService.setAlertEnabled(idAlgoRuleStrategy, value)
+    )
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (saved) => {
-          this.patchAlert(strategy, saved.alertEnabled);
+          this.patchAlert(strategy, {
+            alertEnabled: saved.alertEnabled,
+            notifyOnce: saved.notifyOnce,
+            notifiedOnceAt: saved.notifiedOnceAt
+          });
           this.savingAlerts.update((pending) => new Set([...pending].filter((id) => id !== idAlgoRuleStrategy)));
         },
         error: () => {

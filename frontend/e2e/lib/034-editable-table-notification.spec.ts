@@ -37,6 +37,8 @@ test('a new inline row starts editing and cancelling removes it on every opening
     await editingRow.locator('button[pCancelEditableRow]').click();
     await expect(editingRow).toHaveCount(0);
     await expect(rows).toHaveCount(count);
+    // Optimus removes the context menu after its leave animation finishes.
+    await expect(page.locator('.p-contextmenu')).toHaveCount(0);
   }
   expect(errors).toEqual([]);
 });

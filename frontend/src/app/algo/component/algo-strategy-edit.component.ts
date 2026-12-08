@@ -195,6 +195,8 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
   ignoreValueChanged = false;
   readonly isComplexStrategy = signal(false);
   readonly isExposureSignal = signal(false);
+  /** The selected type is one of the alert types, which can notify once. */
+  readonly isAlertType = signal(false);
   readonly exposurePresetKeys = signal<string[]>([]);
   private exposurePresets: Record<string, Record<string, string | number>> = {};
 
@@ -360,6 +362,7 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
     this.isExposureSignal.set(
       asi === 'AS_EXPOSURE_SIGNAL' || asi === AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL
     );
+    this.isAlertType.set(AlgoStrategy.isAlertType(asi));
     this.exposurePresets = {};
     this.exposurePresetKeys.set([]);
     const request = this.replaceAlgoRequest('strategy');
@@ -499,6 +502,10 @@ export class AlgoStrategyEditComponent extends SimpleEntityEditBase<AlgoStrategy
       this.config[0],
       ...(this.isExposureSignal()
         ? [DynamicFieldHelper.createFieldCheckboxHeqF('activatable', { defaultValue: true })]
+        : []),
+      // Chosen when an alert is created; afterwards it is switched in the alert overviews, which keep the baselines
+      ...(this.isAlertType() && !this.algoCallParam().thisObject
+        ? [DynamicFieldHelper.createFieldCheckboxHeqF('notifyOnce', { defaultValue: false })]
         : []),
       ...fieldConfig,
       submitButton

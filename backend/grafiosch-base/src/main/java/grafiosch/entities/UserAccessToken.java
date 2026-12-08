@@ -56,6 +56,22 @@ public class UserAccessToken extends UserBaseID {
   /** Longest lifetime of a token; there are no tokens without expiry. */
   public static final int MAX_EXPIRES_IN_DAYS = 365;
 
+  /**
+   * Longest lifetime of a token with {@link grafiosch.types.AccessTokenScope#WRITE}, as long as an OAuth authorization:
+   * a permission to write should not stay unnoticed for a year.
+   */
+  public static final int MAX_WRITE_EXPIRES_IN_DAYS = 90;
+
+  /**
+   * The longest lifetime a token of the given scope may have.
+   *
+   * @param scope the scope of the token
+   * @return {@link #MAX_WRITE_EXPIRES_IN_DAYS} for writing, otherwise {@link #MAX_EXPIRES_IN_DAYS}
+   */
+  public static int maxExpiresInDays(grafiosch.types.AccessTokenScope scope) {
+    return scope == grafiosch.types.AccessTokenScope.WRITE ? MAX_WRITE_EXPIRES_IN_DAYS : MAX_EXPIRES_IN_DAYS;
+  }
+
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   @Basic(optional = false)

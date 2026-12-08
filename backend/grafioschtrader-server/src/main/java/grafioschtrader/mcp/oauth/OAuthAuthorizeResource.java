@@ -87,8 +87,10 @@ public class OAuthAuthorizeResource {
       String error, String redirect) {
   }
 
-  @Schema(description = "The user's decision on a validated authorization request")
-  public record ConsentRequest(String authorizationRequestId, boolean approve) {
+  @Schema(description = """
+      The user's decision on a validated authorization request. allowWrite is the user's explicit permission to create
+      and delete alerts; it only takes effect when the client asked for mcp.write and the home tenant is writable.""")
+  public record ConsentRequest(String authorizationRequestId, boolean approve, Boolean allowWrite) {
   }
 
   @Schema(description = "Where the browser goes next: back to the client, with a code or with an error")
@@ -170,13 +172,26 @@ public class OAuthAuthorizeResource {
       throw new DataViolationException("oauth.client", "MAX_OAUTH_AUTHORIZATION", null);
     }
     String code = requestStore.putCode(new CodeGrant(user.getIdUser(), pending.clientId(), pending.clientName(),
-        pending.redirectUri(), pending.codeChallenge(), pending.scope(), pending.resource(), System.nanoTime()));
+        pending.redirectUri(), pending.codeChallenge(), grantedScope(pending, consent, user), pending.resource(),
+        System.nanoTime()));
     if (code == null) {
       return ResponseEntity.ok(
           new RedirectResponse(redirectWithError(pending.redirectUri(), "temporarily_unavailable", pending.state())));
     }
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
         .body(new RedirectResponse(redirect(pending.redirectUri(), "code", code, pending.state())));
+  }
+
+  /**
+   * The scope the user actually grants. A client asks for every scope it was told about, so a request for
+   * {@code mcp.write} alone does not grant writing: the user has to tick it, and a user whose home tenant is read-only
+   * cannot grant it at all. Everything else receives reading.
+   */
+  static AccessTokenScope grantedScope(PendingRequest pending, ConsentRequest consent, User user) {
+    return pending.scope() == AccessTokenScope.WRITE && Boolean.TRUE.equals(consent.allowWrite())
+        && !user.isHomeTenantReadOnly()
+        ? AccessTokenScope.WRITE
+        : AccessTokenScope.READ;
   }
 
   private String redirectWithError(String redirectUri, String error, String state) {

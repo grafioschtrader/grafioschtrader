@@ -96,7 +96,8 @@ public class AlgoHierarchyAlertOverviewService {
   /** Same activation rule as the live scopes of {@link AlgoAlertScopeResolver}. */
   private static StrategyAlert toAlert(AlgoStrategy strategy, boolean assigned) {
     return new StrategyAlert(strategy.getIdAlgoRuleStrategy(), strategy.getAlgoStrategyImplementations().name(),
-        strategy.isAlertEnabled(), assigned && strategy.isActivatable() && strategy.isAlertEnabled());
+        strategy.isAlertEnabled(), assigned && strategy.isActivatable() && strategy.isAlertEnabled(),
+        strategy.isNotifyOnce(), strategy.getNotifiedOnceAt());
   }
 
   /** A custom category carries its own name, otherwise the bucket is named by its asset class subcategory. */

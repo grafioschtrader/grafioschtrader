@@ -43,7 +43,7 @@ public class OAuthMetadataController {
     Map<String, Object> metadata = new LinkedHashMap<>();
     metadata.put("resource", endpoints.getResource());
     metadata.put("authorization_servers", List.of(endpoints.getIssuer()));
-    metadata.put("scopes_supported", List.of(McpOAuthEndpoints.SCOPE_READ));
+    metadata.put("scopes_supported", List.of(McpOAuthEndpoints.SCOPE_READ, McpOAuthEndpoints.SCOPE_WRITE));
     metadata.put("bearer_methods_supported", List.of("header"));
     return ResponseEntity.ok(metadata);
   }
@@ -62,7 +62,7 @@ public class OAuthMetadataController {
     metadata.put("grant_types_supported", List.of("authorization_code", "refresh_token"));
     metadata.put("code_challenge_methods_supported", List.of("S256"));
     metadata.put("token_endpoint_auth_methods_supported", List.of("none"));
-    metadata.put("scopes_supported", List.of(McpOAuthEndpoints.SCOPE_READ));
+    metadata.put("scopes_supported", List.of(McpOAuthEndpoints.SCOPE_READ, McpOAuthEndpoints.SCOPE_WRITE));
     metadata.put("client_id_metadata_document_supported", true);
     metadata.put("authorization_response_iss_parameter_supported", true);
     return ResponseEntity.ok(metadata);

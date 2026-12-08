@@ -602,7 +602,7 @@ public class McpReadToolService {
         more ? "More currency pairs match. Pass both currencies, for example EUR/CHF." : null);
   }
 
-  private static InstrumentItem toInstrumentItem(McpCaller caller, Security s) {
+  static InstrumentItem toInstrumentItem(McpCaller caller, Security s) {
     return new InstrumentItem(s.getIdSecuritycurrency(), cap(s.getName()), s.getIsin(), cap(s.getTickerSymbol()),
         s.getCurrency(), s.getStockexchange() == null ? null : s.getStockexchange().getMic(),
         s.getAssetClass() == null ? null : String.valueOf(s.getAssetClass().getCategoryType()), s.getActiveToDate(),

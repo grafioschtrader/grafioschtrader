@@ -232,7 +232,8 @@ test('standalone alerts show delayed rows and roll back a refused preference cha
       await route.fulfill({ json: { ...strategy, alertEnabled: false } });
     } else await route.fulfill({ status: 400, json: { message: 'Refused preference change' } });
   });
-  const checkbox = tree(page).locator('tbody input[type="checkbox"]');
+  // A price alert row carries two checkboxes: alertEnabled first, then notifyOnce.
+  const checkbox = tree(page).locator('tbody input[type="checkbox"]').first();
   await expect(checkbox).toBeChecked();
   await checkbox.uncheck();
   await expect.poll(() => patchArrived).toBe(true);

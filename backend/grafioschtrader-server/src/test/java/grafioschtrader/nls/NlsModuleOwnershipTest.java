@@ -28,7 +28,7 @@ class NlsModuleOwnershipTest {
    * the user-facing one in the application; overriding it is exactly what the basename order exists for, and
    * {@link NlsModulePrecedenceTest} asserts the application copy wins.
    */
-  private static final Set<String> INTENTIONAL_OVERRIDES = Set.of("id.user.redirect");
+  private static final Set<String> INTENTIONAL_OVERRIDES = Set.of("id.user.redirect", "ACCESS_TOKEN_WRITE_HINT");
 
   @Test
   @DisplayName("No key is defined in both modules unless the override is intentional")

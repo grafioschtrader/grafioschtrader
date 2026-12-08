@@ -18,5 +18,10 @@ public enum McpErrorCode {
   /** A heavy report of the same user is still running. */
   BUSY,
   /** Unexpected failure, logged with a correlation id; extra field {@code correlationId}. */
-  INTERNAL
+  INTERNAL,
+  /**
+   * The tool needs a scope the token does not have: a writing tool called with a token or connector that may only read.
+   * Checked before any limit is consumed.
+   */
+  INSUFFICIENT_SCOPE
 }

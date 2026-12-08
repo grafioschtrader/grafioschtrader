@@ -60,6 +60,17 @@ export class AlgoStrategyService
       .pipe(catchError(this.handleError.bind(this)));
   }
 
+  /** Changes only whether an alert notifies once; its condition and crossing baselines stay as they are. */
+  setNotifyOnce(id: number, notifyOnce: boolean): Observable<AlgoStrategy> {
+    return this.httpClient
+      .patch<AlgoStrategy>(
+        `${BaseSettings.API_ENDPOINT}${AppSettings.ALGO_STRATEGY_KEY}/${id}/notify-once`,
+        { notifyOnce },
+        this.getHeaders()
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
   public deleteEntity(idAlgoStrategy: number): Observable<any> {
     return this.httpClient
       .delete(`${BaseSettings.API_ENDPOINT}${AppSettings.ALGO_STRATEGY_KEY}/${idAlgoStrategy}`, this.getHeaders())

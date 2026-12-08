@@ -256,6 +256,8 @@ export class AlgoTopDataViewComponent extends AlgoTreeViewBase implements IGloba
     this.addColumn(DataType.Boolean, 'alertEnabled', 'ALERT_ENABLED', true, false, {
       templateName: 'editableCheck'
     });
+    this.addColumnFeqH(DataType.Boolean, 'notifyOnce', true, true, { templateName: 'editableCheck' });
+    this.addColumnFeqH(DataType.DateTimeSecondString, 'notifiedOnceAt', true, true);
 
     effect(() => {
       const id = this.id();
@@ -415,13 +417,16 @@ export class AlgoTopDataViewComponent extends AlgoTreeViewBase implements IGloba
     if (field.field === 'alertEnabled') {
       return rowData instanceof AlgoStrategy;
     }
+    if (field.field === 'notifyOnce') {
+      return rowData instanceof AlgoStrategy && AlgoStrategy.isAlertType(rowData.algoStrategyImplementations);
+    }
     return !this.hierarchyReadOnly && rowData instanceof AlgoSecurity;
   }
 
   /** Alert preferences stay visible outside the assigned hierarchy, including simulation sessions. */
   isCheckboxDisabled(rowData: any, field: ColumnConfig): boolean {
     return (
-      field.field === 'alertEnabled' &&
+      (field.field === 'alertEnabled' || field.field === 'notifyOnce') &&
       (!this.alertEditable() || this.hierarchyReadOnly || this.savingAlerts().has(rowData.idAlgoRuleStrategy))
     );
   }
@@ -430,26 +435,36 @@ export class AlgoTopDataViewComponent extends AlgoTreeViewBase implements IGloba
    * Persists alert preferences through their dedicated endpoint, or updates local batch selection.
    */
   onCheckboxChangeHandler(event: { rowData: any; field: ColumnConfig; value: boolean }): void {
-    if (event.field.field === 'alertEnabled') {
+    if (event.field.field === 'alertEnabled' || event.field.field === 'notifyOnce') {
       if (this.isCheckboxDisabled(event.rowData, event.field)) {
         return;
       }
       const strategy: AlgoStrategy = event.rowData;
       const idAlgoRuleStrategy = strategy.idAlgoRuleStrategy;
       if (idAlgoRuleStrategy == null) return;
-      const previous = strategy.alertEnabled;
-      this.patchHierarchyRow(strategy, { alertEnabled: event.value });
+      const notifyOnce = event.field.field === 'notifyOnce';
+      const previous: Partial<AlgoStrategy> = notifyOnce
+        ? { notifyOnce: strategy.notifyOnce }
+        : { alertEnabled: strategy.alertEnabled };
+      this.patchHierarchyRow(strategy, notifyOnce ? { notifyOnce: event.value } : { alertEnabled: event.value });
       this.savingAlerts.update((pending) => new Set([...pending, idAlgoRuleStrategy]));
-      this.algoStrategyService
-        .setAlertEnabled(idAlgoRuleStrategy, event.value)
+      (notifyOnce
+        ? this.algoStrategyService.setNotifyOnce(idAlgoRuleStrategy, event.value)
+        : this.algoStrategyService.setAlertEnabled(idAlgoRuleStrategy, event.value)
+      )
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe({
           next: (saved) => {
-            this.patchHierarchyRow(strategy, { alertEnabled: saved.alertEnabled });
+            // Switching an alert on also clears notifiedOnceAt, so both come from the answer
+            this.patchHierarchyRow(strategy, {
+              alertEnabled: saved.alertEnabled,
+              notifyOnce: saved.notifyOnce,
+              notifiedOnceAt: saved.notifiedOnceAt
+            });
             this.savingAlerts.update((pending) => new Set([...pending].filter((id) => id !== idAlgoRuleStrategy)));
           },
           error: () => {
-            this.patchHierarchyRow(strategy, { alertEnabled: previous });
+            this.patchHierarchyRow(strategy, previous);
             this.savingAlerts.update((pending) => new Set([...pending].filter((id) => id !== idAlgoRuleStrategy)));
             this.readDataWithoutTopLevel();
           }

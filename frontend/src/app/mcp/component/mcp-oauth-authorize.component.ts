@@ -1,10 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { MessageModule } from '@openng/optimus-ui/message';
+import { CheckboxChangeEvent, CheckboxModule } from '@openng/optimus-ui/checkbox';
+import { GlobalparameterService } from '../../lib/services/globalparameter.service';
 import { BaseSettings } from '../../lib/base.settings';
 import { GlobalSessionNames } from '../../lib/global.session.names';
 import { McpOAuthService, OAuthAuthorizationRequest, OAuthValidationResponse } from '../service/mcp-oauth.service';
@@ -21,10 +23,15 @@ type PageState = 'checking' | 'consent' | 'error' | 'redirecting';
  * A request whose client or redirect address cannot be verified is never redirected; the page shows the error itself,
  * so GT cannot be used to send someone to an arbitrary address.
  * </p>
+ *
+ * <p>
+ * A client that asks for mcp.write receives writing only when the user ticks the box, which is never preselected. A
+ * user whose home tenant is read-only is not offered the box and is told that only reading can be granted.
+ * </p>
  */
 @Component({
   selector: 'mcp-oauth-authorize',
-  imports: [TranslateModule, ButtonModule, MessageModule],
+  imports: [TranslateModule, ButtonModule, MessageModule, CheckboxModule],
   template: `
     <div style="max-width: 640px; margin: 2rem auto; padding: 0 16px">
       <h2>{{ 'MCP_OAUTH_TITLE' | translate }}</h2>
@@ -47,6 +54,23 @@ type PageState = 'checking' | 'consent' | 'error' | 'redirecting';
               }}</b>
             </p>
             <p>{{ 'MCP_OAUTH_SCOPE_READ' | translate }}</p>
+            @if (writeRequested()) {
+              @if (readOnlyUser) {
+                <p-message severity="info" [text]="'MCP_OAUTH_WRITE_UNAVAILABLE' | translate" />
+              } @else {
+                <div style="display: flex; gap: 0.5rem; align-items: flex-start; margin-bottom: 0.5rem">
+                  <p-checkbox
+                    [binary]="true"
+                    inputId="mcpAllowWrite"
+                    [disabled]="deciding()"
+                    (onChange)="onAllowWrite($event)" />
+                  <label for="mcpAllowWrite">{{ 'MCP_OAUTH_ALLOW_WRITE' | translate }}</label>
+                </div>
+                @if (!allowWrite()) {
+                  <p>{{ 'MCP_OAUTH_READ_ONLY_HINT' | translate }}</p>
+                }
+              }
+            }
             <p>{{ 'MCP_OAUTH_DURATION' | translate }}</p>
             <ul>
               <li>{{ 'ACCESS_TOKEN_NOTICE_PROVIDER' | translate }}</li>
@@ -84,6 +108,12 @@ export class McpOAuthAuthorizeComponent implements OnInit {
   readonly errorKey = signal<string | null>(null);
   readonly validation = signal<OAuthValidationResponse | null>(null);
   readonly deciding = signal(false);
+  /** The user's choice to grant writing; never preselected. */
+  readonly allowWrite = signal(false);
+  /** Whether the client asked for mcp.write, as the validation reports the requested scope. */
+  readonly writeRequested = computed(() => (this.validation()?.scope ?? '').split(' ').includes('mcp.write'));
+  /** A read-only home tenant can only grant reading; the server enforces it as well. */
+  protected readonly readOnlyUser = inject(GlobalparameterService).isReadOnlyUser();
   /**
    * A demo account is offered only the refusal, which returns to the client. The backend answers an approval of a demo
    * account with access_denied anyway.
@@ -141,13 +171,17 @@ export class McpOAuthAuthorizeComponent implements OnInit {
     this.state.set('error');
   }
 
+  onAllowWrite(event: CheckboxChangeEvent): void {
+    this.allowWrite.set(!!event.checked);
+  }
+
   decide(approve: boolean): void {
     const validation = this.validation();
     const requestId = validation?.authorizationRequestId;
     if (!requestId || this.deciding()) return;
     this.deciding.set(true);
     this.mcpOAuthService
-      .consent(requestId, approve)
+      .consent(requestId, approve, approve && this.writeRequested() && !this.readOnlyUser && this.allowWrite())
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => this.goTo(response.redirect),

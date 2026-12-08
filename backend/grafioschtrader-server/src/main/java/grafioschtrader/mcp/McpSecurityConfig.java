@@ -95,6 +95,9 @@ public class McpSecurityConfig {
     http.addFilterAfter(new AccessTokenAuthenticationFilter(accessTokenAuthenticationService,
         loginAttemptServiceIpAddress, oauthEndpoints::getWwwAuthenticate, oauthEndpoints::getResource),
         McpOriginFilter.class);
+    // A writing tool called with a token that may only read: 403 insufficient_scope, for the step-up authorization
+    http.addFilterAfter(new McpScopeFilter(oauthEndpoints::getInsufficientScopeChallenge),
+        AccessTokenAuthenticationFilter.class);
     return http.build();
   }
 
@@ -121,12 +124,13 @@ public class McpSecurityConfig {
   }
 
   /**
-   * The tools offered by the server. They are registered explicitly from the one tool bean, with the annotation scanner
-   * and the conversion of {@code ToolCallback} beans switched off, so that no other bean can become a public tool.
+   * The tools offered by the server. They are registered explicitly from the two tool beans, the reading tools and the
+   * alert tools, with the annotation scanner and the conversion of {@code ToolCallback} beans switched off, so that no
+   * other bean can become a public tool.
    */
   @Bean
-  List<SyncToolSpecification> gtMcpToolSpecifications(GTMcpReadTools gtMcpReadTools) {
-    return new SyncStatelessMcpToolProvider(List.of(gtMcpReadTools)).getToolSpecifications();
+  List<SyncToolSpecification> gtMcpToolSpecifications(GTMcpReadTools gtMcpReadTools, GTMcpAlertTools gtMcpAlertTools) {
+    return new SyncStatelessMcpToolProvider(List.of(gtMcpReadTools, gtMcpAlertTools)).getToolSpecifications();
   }
 
   /**

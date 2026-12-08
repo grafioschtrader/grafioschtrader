@@ -54,6 +54,11 @@ public class AlgoAlertEvaluationCoordinator {
   private final AlgoAlarmEvaluationService evaluator;
   private Clock clock = Clock.systemUTC();
 
+  /** Lets a test evaluate on a chosen UTC day; production keeps the system clock. */
+  void setClock(Clock clock) {
+    this.clock = clock;
+  }
+
   /** Dependencies retain the existing evaluator for condition calculations and notification delivery. */
   public AlgoAlertEvaluationCoordinator(FeatureConfig features, AlgoAlertScopeResolver resolver,
       AlgoAlertEvaluationStateJpaRepository repository, AlgoAlertEvaluationStateService states,

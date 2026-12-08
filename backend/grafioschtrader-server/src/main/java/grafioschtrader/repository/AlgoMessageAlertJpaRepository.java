@@ -36,11 +36,17 @@ public interface AlgoMessageAlertJpaRepository extends JpaRepository<AlgoMessage
    * The tranche is part of the identity, so two profit taking tranches of one instrument are two alarms on the same
    * day. Every signal that is not a tranche passes {@link AlgoMessageAlert#NO_TRANCHE}.
    * </p>
+   *
+   * <p>
+   * {@code notifyOnceTrigger} marks the notification with which an alert with {@code notifyOnce} switches itself off; a
+   * duplicate identity keeps the value of the row already recorded.
+   * </p>
    */
   @org.springframework.data.jpa.repository.Modifying
   @Query(nativeQuery = true)
   void recordSignal(Integer tenant, Integer strategy, Integer security, byte kind, byte direction, String trancheKey,
-      String details, LocalDate day, java.time.LocalDateTime time, String context, String securityName);
+      String details, LocalDate day, java.time.LocalDateTime time, String context, String securityName,
+      boolean notifyOnceTrigger);
 
   List<AlgoMessageAlert> findByIdTenantAndIdAlgoStrategy(Integer idTenant, Integer idAlgoStrategy);
 
@@ -48,6 +54,20 @@ public interface AlgoMessageAlertJpaRepository extends JpaRepository<AlgoMessage
   @org.springframework.data.jpa.repository.Modifying
   @Query
   int cancelPendingForStrategy(Integer tenant, Integer strategy);
+
+  /**
+   * Like {@link #cancelPendingForStrategy(Integer, Integer)}, but spares the notification that switched an alert with
+   * {@code notifyOnce} off. Used for a strategy that is off only because of that notification.
+   *
+   * Named query: AlgoMessageAlert.cancelPendingForStrategyExceptTrigger
+   *
+   * @param tenant   the owning tenant
+   * @param strategy the strategy whose unfinished deliveries are retired
+   * @return the number of cancelled notifications
+   */
+  @org.springframework.data.jpa.repository.Modifying
+  @Query
+  int cancelPendingForStrategyExceptTrigger(Integer tenant, Integer strategy);
 
   /**
    * The alarm carrying one exact signal identity on one day, if it exists. Used when the unique key has rejected a

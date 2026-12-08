@@ -107,14 +107,16 @@ public class McpOAuthIntegrationTest extends BaseIntegrationTest {
         .expectStatus().isUnauthorized().returnResult(String.class).getResponseHeaders()
         .getFirst(HttpHeaders.WWW_AUTHENTICATE);
     assertThat(header).isEqualTo("Bearer resource_metadata=\"https://host.example/.well-known/"
-        + "oauth-protected-resource/gt/api/mcp\", scope=\"mcp.read\"");
+        + "oauth-protected-resource/gt/api/mcp\", scope=\"mcp.read mcp.write\"");
 
     JsonNode resource = getJson("/.well-known/oauth-protected-resource/gt/api/mcp");
     assertThat(resource.get("resource").asString()).isEqualTo(RESOURCE);
+    assertThat(resource.get("scopes_supported").toString()).isEqualTo("[\"mcp.read\",\"mcp.write\"]");
     assertThat(resource.get("authorization_servers").get(0).asString()).isEqualTo(ISSUER);
 
     JsonNode server = getJson("/.well-known/oauth-authorization-server/gt");
     assertThat(server.get("issuer").asString()).isEqualTo(ISSUER);
+    assertThat(server.get("scopes_supported").toString()).isEqualTo("[\"mcp.read\",\"mcp.write\"]");
     assertThat(server.get("authorization_endpoint").asString()).isEqualTo(ISSUER + "/grafioschtrader/oauth/authorize");
     assertThat(server.get("token_endpoint").asString()).isEqualTo(ISSUER + "/api/oauth/token");
     assertThat(server.get("grant_types_supported").toString()).isEqualTo("[\"authorization_code\",\"refresh_token\"]");
@@ -158,6 +160,8 @@ public class McpOAuthIntegrationTest extends BaseIntegrationTest {
     String code2 = authorize(verifier2);
     tokens = token(codeParams(code2, verifier2));
     assertThat(tokens.get("token_type").asString()).isEqualTo("Bearer");
+    // Consent without allowWrite grants only reading even when the client requested writing.
+    assertThat(tokens.get("scope").asString()).isEqualTo("mcp.read");
     assertThat(tokens.get("access_token").asString()).startsWith(UserAccessToken.TOKEN_PREFIX);
     assertThat(tokens.get("expires_in").asLong()).isBetween(3500L, 3600L);
     assertThat(token(codeParams(code2, verifier2)).get("error").asString()).isEqualTo("invalid_grant");
@@ -292,7 +296,7 @@ public class McpOAuthIntegrationTest extends BaseIntegrationTest {
     request.put("state", "s 1&x");
     request.put("code_challenge", challenge);
     request.put("code_challenge_method", "S256");
-    request.put("scope", "mcp.read");
+    request.put("scope", "mcp.read mcp.write");
     request.put("resource", resource);
     return request;
   }

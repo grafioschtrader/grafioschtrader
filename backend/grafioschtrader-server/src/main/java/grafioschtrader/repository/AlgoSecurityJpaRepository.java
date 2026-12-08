@@ -29,6 +29,17 @@ public interface AlgoSecurityJpaRepository extends JpaRepository<AlgoSecurity, I
   List<AlgoSecurity> findByIdTenantAndIdAlgoSecurityParentIsNull(Integer idTenant);
 
   /**
+   * Whether a node is a standalone alert node of the tenant, without loading it. Loading would put its eagerly fetched
+   * strategies into the persistence context, which then refuses to flush after one of them was deleted.
+   *
+   * @param idAlgoAssetclassSecurity the node
+   * @param idTenant                 the tenant that must own it
+   * @return true for a node of the tenant without a parent
+   */
+  boolean existsByIdAlgoAssetclassSecurityAndIdTenantAndIdAlgoSecurityParentIsNull(Integer idAlgoAssetclassSecurity,
+      Integer idTenant);
+
+  /**
    * All standalone alert nodes, the ones a user added straight from a watchlist or portfolio row rather than inside an
    * AlgoTop hierarchy. Deactivated nodes are included on purpose: the evaluation has to see them in order to discard
    * their crossing baselines, so that switching an alert on again cannot report a price move that happened while it was

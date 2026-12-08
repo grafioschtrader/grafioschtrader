@@ -23,11 +23,15 @@ public class UserAccessTokenCreateRequest {
   @DynamicFormField(uiOrder = "1.1")
   private String tokenName;
 
-  @Schema(description = "What the token may do. Only READ can be created for the time being")
+  @Schema(description = """
+      What the token may do: READ for reading tools, WRITE additionally for writing tools. WRITE is refused for a user
+      whose home tenant is read-only""")
   @NotNull
   private AccessTokenScope scope = AccessTokenScope.READ;
 
-  @Schema(description = "Lifetime of the token in days, counted from now. There are no tokens without expiry")
+  @Schema(description = """
+      Lifetime of the token in days, counted from now. There are no tokens without expiry. At most 365 days for READ
+      and 90 days for WRITE; the annotation can only carry the larger bound, the server checks the one of the scope""")
   @NotNull
   @Min(1)
   @Max(UserAccessToken.MAX_EXPIRES_IN_DAYS)

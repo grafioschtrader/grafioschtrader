@@ -74,8 +74,10 @@ public class AlgoHoldingGainLossService {
    * @param gainLossPercentage the signed percentage against cost basis, positive for a gain in the direction the
    *                           position is held, or {@code null} when there is no open position or when the percentage
    *                           is undefined
+   * @param shortPosition      the open position is a short position (negative units), so a positive percentage is a
+   *                           gain from a falling price
    */
-  public record HoldingObservation(boolean open, Double gainLossPercentage) {
+  public record HoldingObservation(boolean open, Double gainLossPercentage, boolean shortPosition) {
   }
 
   /**
@@ -104,11 +106,11 @@ public class AlgoHoldingGainLossService {
     List<Transaction> transactions = transactionJpaRepository.findByIdTenantAndIdSecurity(idTenant,
         security.getIdSecuritycurrency());
     if (transactions.isEmpty()) {
-      return new HoldingObservation(false, null);
+      return new HoldingObservation(false, null, false);
     }
     Tenant tenant = tenantJpaRepository.findById(idTenant).orElse(null);
     if (tenant == null) {
-      return new HoldingObservation(false, null);
+      return new HoldingObservation(false, null, false);
     }
 
     SecurityTransactionSummary summary = new SecurityTransactionSummary(security, null,
@@ -129,11 +131,12 @@ public class AlgoHoldingGainLossService {
 
     SecurityPositionSummary position = summary.securityPositionSummary;
     if (position.units == 0.0)
-      return new HoldingObservation(false, null);
+      return new HoldingObservation(false, null, false);
     if (position.adjustedCostBase == 0.0)
-      return new HoldingObservation(true, null);
+      return new HoldingObservation(true, null, position.units < 0);
     position.calcGainLossByPrice(price);
     Double percentage = position.getPositionGainLossPercentage();
-    return new HoldingObservation(true, percentage != null && Double.isFinite(percentage) ? percentage : null);
+    return new HoldingObservation(true, percentage != null && Double.isFinite(percentage) ? percentage : null,
+        position.units < 0);
   }
 }

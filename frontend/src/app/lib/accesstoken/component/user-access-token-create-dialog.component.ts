@@ -17,12 +17,19 @@ import { ProcessedActionData } from '../../types/processed.action.data';
 import { ProcessedAction } from '../../types/processed.action';
 import { UserAccessTokenService } from '../service/user-access-token.service';
 import { UserAccessTokenCreated } from '../model/user-access-token';
+import { DynamicFieldHelper } from '../../helper/dynamic.field.helper';
+import { requireFormControl } from '../../dynamic-form/models/form-control-access';
+import { ValueKeyHtmlSelectOptions } from '../../dynamic-form/models/value.key.html.select.options';
 
 /**
  * Creates a personal access token. The form comes from the backend definition of the creation request. After a
  * successful creation the form gives way to the token itself, which is shown this one time only and can be copied.
  * The table is told at once through {@link tokenCreated}, so it shows the new row however the dialog is closed;
  * copying the token closes the dialog.
+ *
+ * The scope is chosen here: READ for the reading tools, WRITE additionally for the writing tools of the application. A
+ * WRITE token lives at most {@link MAX_WRITE_DAYS} days, so choosing WRITE lowers a longer lifetime to that bound; the
+ * server checks the bound of the scope again.
  */
 @Component({
   selector: 'user-access-token-create-dialog',
@@ -42,6 +49,9 @@ import { UserAccessTokenCreated } from '../model/user-access-token';
         [translateService]="translateService"
         #form="dynamicForm"
         (submitBt)="submit($event)" />
+      @if (writeScope()) {
+        <p-message severity="info" [text]="'ACCESS_TOKEN_WRITE_HINT' | translate" />
+      }
     } @else {
       <p-message severity="warn" [text]="'ACCESS_TOKEN_SHOWN_ONCE' | translate" />
       <div style="display: flex; gap: 0.5rem; align-items: center; margin-top: 0.75rem">
@@ -66,6 +76,11 @@ export class UserAccessTokenCreateDialogComponent extends SimpleEditBase impleme
   readonly tokenCreated = output<void>();
   /** Set once the server created the token; it is held only as long as this dialog is open. */
   readonly created = signal<UserAccessTokenCreated | null>(null);
+  /** True while WRITE is selected, which shows what such a token allows. */
+  readonly writeScope = signal(false);
+
+  /** Upper lifetime bound of a WRITE token, the same as UserAccessToken.MAX_WRITE_EXPIRES_IN_DAYS on the server. */
+  static readonly MAX_WRITE_DAYS = 90;
 
   constructor() {
     super(HelpIds.HELP_INTRO_SETTINGS_AI_ASSISTANT);
@@ -74,12 +89,19 @@ export class UserAccessTokenCreateDialogComponent extends SimpleEditBase impleme
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => this.created.set(null));
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 5, this.helpLink.bind(this));
-    this.config = DynamicFieldModelHelper.createFieldsFromClassDescriptorInputAndShow(
+    const fields = DynamicFieldModelHelper.createFieldsFromClassDescriptorInputAndShow(
       this.translateService,
       this.formDefinition(),
       '',
       true
     ) as FieldConfig[];
+    const scope = DynamicFieldHelper.createFieldSelectString('scope', 'SCOPE', true);
+    scope.valueKeyHtmlOptions = ['READ', 'WRITE'].map(
+      (key) => new ValueKeyHtmlSelectOptions(key, this.translateService.instant(key))
+    );
+    // The scope follows the name, before the lifetime it bounds
+    fields.splice(Math.min(1, fields.length - 1), 0, scope);
+    this.config = fields;
     this.configObject = TranslateHelper.prepareFieldsAndErrors(this.translateService, this.config);
   }
 
@@ -92,13 +114,24 @@ export class UserAccessTokenCreateDialogComponent extends SimpleEditBase impleme
     const form = this.form();
     if (form) {
       form.setDefaultValuesAndEnableSubmit();
+      form.setValue('scope', 'READ');
       form.setValue('expiresInDays', 90);
+      this.writeScope.set(false);
+      requireFormControl(this.configObject.scope)
+        .valueChanges.pipe(this.untilDialogClosed())
+        .subscribe((scope: string) => {
+          this.writeScope.set(scope === 'WRITE');
+          const days = requireFormControl(this.configObject.expiresInDays).value;
+          if (scope === 'WRITE' && days > UserAccessTokenCreateDialogComponent.MAX_WRITE_DAYS) {
+            form.setValue('expiresInDays', UserAccessTokenCreateDialogComponent.MAX_WRITE_DAYS);
+          }
+        });
     }
   }
 
   submit(value: { [name: string]: any }): void {
     this.userAccessTokenService
-      .create({ tokenName: value['tokenName'], scope: 'READ', expiresInDays: value['expiresInDays'] })
+      .create({ tokenName: value['tokenName'], scope: value['scope'] || 'READ', expiresInDays: value['expiresInDays'] })
       // The server may already have saved it, but its one-time answer belongs only to this open dialog.
       .pipe(this.untilDialogClosed())
       .subscribe({

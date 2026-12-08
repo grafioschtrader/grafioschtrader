@@ -1,5 +1,10 @@
 package grafioschtrader.entities;
 
+import java.time.LocalDateTime;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+
+import grafiosch.BaseConstants;
 import grafioschtrader.algo.strategy.model.AlgoStrategyImplementationType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.Basic;
@@ -53,8 +58,43 @@ public class AlgoStrategy extends AlgoRuleStrategy {
   @Column(name = "alert_enabled", nullable = false)
   private boolean alertEnabled = true;
 
+  /**
+   * The alert switches itself off after its first notification. Only the six alert types know it; it is changed through
+   * its own write path, never through the generic save, because that save discards the crossing baselines.
+   */
+  @Schema(description = """
+      The alert notifies only once and then switches itself off (alertEnabled false, notifiedOnceAt set). Applies to the
+      alert types; rebalancing plan lines and other strategy types ignore it. Taken from the request when a strategy is
+      created, changed afterwards only through its own endpoint. Defaults to false.""")
+  @Column(name = "notify_once", nullable = false)
+  private boolean notifyOnce;
+
+  /** Set by the server only: the UTC time of the notification that switched the alert off. */
+  @Schema(description = """
+      UTC time of the notification with which an alert with notifyOnce switched itself off; null while the alert is
+      armed. Set by the server only and cleared when the alert is switched on again.""", accessMode = Schema.AccessMode.READ_ONLY)
+  @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME_SECOND)
+  @Column(name = "notified_once_at")
+  private LocalDateTime notifiedOnceAt;
+
   public boolean isAlertEnabled() {
     return alertEnabled;
+  }
+
+  public boolean isNotifyOnce() {
+    return notifyOnce;
+  }
+
+  public void setNotifyOnce(boolean notifyOnce) {
+    this.notifyOnce = notifyOnce;
+  }
+
+  public LocalDateTime getNotifiedOnceAt() {
+    return notifiedOnceAt;
+  }
+
+  public void setNotifiedOnceAt(LocalDateTime notifiedOnceAt) {
+    this.notifiedOnceAt = notifiedOnceAt;
   }
 
   public void setAlertEnabled(boolean alertEnabled) {

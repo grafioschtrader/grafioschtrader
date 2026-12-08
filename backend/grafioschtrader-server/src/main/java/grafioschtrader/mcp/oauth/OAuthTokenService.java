@@ -19,6 +19,7 @@ import grafiosch.repository.UserAccessTokenJpaRepository;
 import grafiosch.repository.UserJpaRepository;
 import grafiosch.service.DemoAccountService;
 import grafiosch.types.AccessTokenKind;
+import grafiosch.types.AccessTokenScope;
 import grafioschtrader.mcp.oauth.OAuthRequestStore.CodeGrant;
 
 /**
@@ -96,8 +97,10 @@ public class OAuthTokenService {
       oAuthAuthorizationJpaRepository.delete(previous);
       oAuthAuthorizationJpaRepository.flush();
     });
+    // The home tenant may have become read-only between the consent and the redemption of the code.
+    AccessTokenScope scope = user.get().isHomeTenantReadOnly() ? AccessTokenScope.READ : grant.scope();
     OAuthAuthorization family = oAuthAuthorizationJpaRepository.save(new OAuthAuthorization(grant.idUser(),
-        grant.clientId(), grant.clientName(), grant.scope(), grant.resource(), nowUtc));
+        grant.clientId(), grant.clientName(), scope, grant.resource(), nowUtc));
     return issuePair(family, nowUtc);
   }
 
@@ -155,9 +158,11 @@ public class OAuthTokenService {
     if (resource != null && !family.getResource().equals(resource)) {
       return new Failure("invalid_target", "resource differs from the authorization");
     }
-    if (scope != null && !scope.isBlank()
-        && !OAuthScopes.toScope(scope).map(s -> s == family.getScope()).orElse(false)) {
-      return new Failure("invalid_scope", "a refresh cannot change the scope");
+    // A client may repeat the scopes of its authorization request on a refresh, and that request can be larger than
+    // what the user granted. Known scopes are therefore accepted and the family keeps its own scope: a refresh never
+    // widens it. Only an unknown scope is refused.
+    if (scope != null && !scope.isBlank() && OAuthScopes.toScope(scope).isEmpty()) {
+      return new Failure("invalid_scope", "unknown scope");
     }
     if (family.getLastRefreshAt() != null && family.getLastRefreshAt().plus(MIN_REFRESH_INTERVAL).isAfter(nowUtc)) {
       return new Failure("invalid_grant", "refreshed less than a minute ago");

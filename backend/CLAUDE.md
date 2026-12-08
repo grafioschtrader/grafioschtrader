@@ -729,14 +729,22 @@ frontend turns into a form. Class-level `@DateRange` is included as a cross-fiel
 
 ## MCP Server for AI Assistants — Tools, Switches and OAuth
 
-The MCP server (`grafioschtrader.mcp`, GitHub issue #284) is **read-only**. Writing through an assistant is planned
-in `specification/MCP_Write_Proposals_Specification.md` and must only ever happen through a proposal the user
-approves in the GT user interface.
+The MCP server (`grafioschtrader.mcp`, GitHub issues #284 and #330) reads, and its only writes are standalone
+security alerts (price, position, price change) and their deletion — an alert sends messages and never books.
+Bookings and every other change of portfolio data stay out of reach of an assistant.
 
+- **Every tool has a scope in `McpToolScopes`** (`READ` / `WRITE`; a name missing from the map requires `WRITE`).
+  `McpScopeFilter` refuses a writing call of a READ token with HTTP 403 `insufficient_scope` before the tool runs, and
+  `McpToolExecutor.execute(name, requiredScope, …)` checks again before any limit is spent. A new tool needs its
+  entry there. A WRITE token lives at most 90 days (`UserAccessToken.MAX_WRITE_EXPIRES_IN_DAYS`); OAuth grants WRITE
+  only when the consent checkbox is ticked (`OAuthAuthorizeResource.grantedScope`), never for a read-only home tenant.
+- **Alert tools go through `McpAlertToolService`**, which locks the tenant (`lockMonitoringTenant`) and runs its
+  create methods under READ COMMITTED, so two identical concurrent calls return one alert. Each call counts against
+  the `AlgoSecurity` / `AlgoStrategy` daily limit like a UI save.
 - **Tools are registered explicitly.** `spring.ai.mcp.server.tool-callback-converter=false` also disables the
   `@McpTool` spec factory, and the annotation scanner is off, so a tool exists only if it is a method of
-  `GTMcpReadTools` — `McpSecurityConfig.gtMcpToolSpecifications` builds the list with `SyncStatelessMcpToolProvider`.
-  No other bean may become a public tool. The stateless endpoint path is
+  `GTMcpReadTools` or `GTMcpAlertTools` — `McpSecurityConfig.gtMcpToolSpecifications` builds the list with
+  `SyncStatelessMcpToolProvider`. No other bean may become a public tool. The stateless endpoint path is
   `spring.ai.mcp.server.streamable-http.mcp-endpoint`, not a `stateless.*` property.
 - **Every tool runs through `McpToolExecutor`** (rate buckets, one heavy report per user, daily budget `McpToolCall`)
   and resolves every instrument id through `McpInstrumentAccess`. A token always reads the user's home tenant; never

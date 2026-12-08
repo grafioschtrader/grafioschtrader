@@ -53,6 +53,10 @@ public class UserAccessTokenJpaRepositoryImpl implements UserAccessTokenJpaRepos
       // A token always reads the home tenant; creating one while working in another tenant would suggest otherwise.
       throw new DataViolationException("token.name", "g.access.token.switched.tenant", null);
     }
+    if (request.getScope() == AccessTokenScope.WRITE && user.isHomeTenantReadOnly()) {
+      // A user who may not write in the home tenant cannot hand writing to a client either.
+      throw new DataViolationException("scope", "g.access.token.scope.not.allowed", null);
+    }
     String entityName = UserAccessToken.class.getSimpleName();
     dailyLimitService.check(user, entityName, 1);
     if (!entityLimitService.fitsWithinLimit(user, LimitKeyBaseConfig.KEY_USER_ACCESS_TOKEN, null, 1)) {
@@ -72,9 +76,10 @@ public class UserAccessTokenJpaRepositoryImpl implements UserAccessTokenJpaRepos
    * Validates and persists a new token. Tokens are never changed, so an existing entity is rejected.
    *
    * <p>
-   * Checked are the uniqueness of the name per user, the lifetime of at most
-   * {@link UserAccessToken#MAX_EXPIRES_IN_DAYS} days, and the scope: {@link AccessTokenScope#WRITE} is not offered yet
-   * and would never be granted to a user whose home tenant is read-only.
+   * Checked are the uniqueness of the name per user and the lifetime: at most
+   * {@link UserAccessToken#MAX_EXPIRES_IN_DAYS} days for {@link AccessTokenScope#READ} and
+   * {@link UserAccessToken#MAX_WRITE_EXPIRES_IN_DAYS} days for {@link AccessTokenScope#WRITE}. A user whose home tenant
+   * is read-only never receives writing; {@link #createToken} refuses it before this point.
    * </p>
    */
   @Override
@@ -94,14 +99,12 @@ public class UserAccessTokenJpaRepositoryImpl implements UserAccessTokenJpaRepos
       throw new DataViolationException("token.name", "g.access.token.name.exists",
           new Object[] { token.getTokenName() });
     }
+    int maxDays = UserAccessToken.maxExpiresInDays(token.getScope());
     if (!token.getExpiresAt().isAfter(token.getCreatedAt())
-        || token.getExpiresAt().isAfter(token.getCreatedAt().plusDays(UserAccessToken.MAX_EXPIRES_IN_DAYS))) {
-      throw new DataViolationException("expires.in.days", "g.access.token.expires.range",
-          new Object[] { UserAccessToken.MAX_EXPIRES_IN_DAYS });
+        || token.getExpiresAt().isAfter(token.getCreatedAt().plusDays(maxDays))) {
+      throw new DataViolationException("expires.in.days", "g.access.token.expires.range", new Object[] { maxDays });
     }
-    if (token.getScope() != AccessTokenScope.READ) {
-      // WRITE becomes available together with proposals that are approved in the user interface; a user with a
-      // read-only home tenant will never receive it.
+    if (token.getScope() == null) {
       throw new DataViolationException("scope", "g.access.token.scope.not.allowed", null);
     }
   }

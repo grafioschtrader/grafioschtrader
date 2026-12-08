@@ -158,7 +158,12 @@ public class McpServerIntegrationTest extends BaseIntegrationTest {
     List<String> names = new ArrayList<>();
     result.get("tools").forEach(t -> names.add(t.get("name").asString()));
     assertThat(names).containsExactlyInAnyOrder("list_portfolios", "account_summary", "holdings", "period_performance",
-        "dividends", "security_transactions", "cashaccount_transactions", "find_instrument");
+        "dividends", "security_transactions", "cashaccount_transactions", "find_instrument", "list_alerts",
+        "create_price_alert", "create_position_alert", "create_price_change_alert", "delete_alert");
+    // Every offered tool has its own entry in the scope mapping: nine reading tools, four writing ones
+    assertThat(McpToolScopes.all().keySet()).containsExactlyInAnyOrderElementsOf(names);
+    assertThat(McpToolScopes.all().values().stream().filter(s -> s == AccessTokenScope.READ).count()).isEqualTo(9);
+    assertThat(McpToolScopes.all().values().stream().filter(s -> s == AccessTokenScope.WRITE).count()).isEqualTo(4);
   }
 
   @Test

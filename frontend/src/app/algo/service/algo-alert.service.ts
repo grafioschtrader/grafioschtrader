@@ -47,6 +47,10 @@ export interface HierarchyStrategyAlert {
   algoStrategyImplementations: string;
   alertEnabled: boolean;
   effectiveActive: boolean;
+  /** The alert switches itself off after its first notification. */
+  notifyOnce: boolean;
+  /** UTC time of the notification with which it switched itself off; null while armed. */
+  notifiedOnceAt: string | null;
 }
 
 /** A hierarchy node carrying alerts; the level decides which instruments its alerts apply to. */

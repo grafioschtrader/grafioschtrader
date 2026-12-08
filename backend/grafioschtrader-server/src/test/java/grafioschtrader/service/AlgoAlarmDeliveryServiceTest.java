@@ -52,7 +52,7 @@ class AlgoAlarmDeliveryServiceTest {
     features.setAlert(true);
     when(manager.getTransaction(any())).thenAnswer(_ -> new SimpleTransactionStatus());
     service = makeService(0);
-    when(monitoring.permitsAlert(anyInt(), anyInt())).thenReturn(true);
+    when(monitoring.permitsDelivery(any())).thenReturn(true);
     Tenant tenant = new Tenant();
     tenant.setIdTenant(42);
     tenant.setCreateIdUser(7);
@@ -101,12 +101,12 @@ class AlgoAlarmDeliveryServiceTest {
 
   @Test
   void disabledMonitoringCancelsPendingDeliveryAndCannotBeRetried() {
-    when(monitoring.permitsAlert(42, 3)).thenReturn(false);
+    when(monitoring.permitsDelivery(alarm)).thenReturn(false);
     service.deliverPending();
     assertThat(alarm.getDeliveryStatus()).isEqualTo("CANCELLED");
     assertThat(alarm.getDeliveryLeaseToken()).isNull();
     assertThat(alarm.getNextAttemptAt()).isNull();
-    when(monitoring.permitsAlert(42, 3)).thenReturn(true);
+    when(monitoring.permitsDelivery(alarm)).thenReturn(true);
     service.retry(42, 1);
     assertThat(alarm.getDeliveryStatus()).isEqualTo("CANCELLED");
     verifyNoInteractions(mail, smtp);

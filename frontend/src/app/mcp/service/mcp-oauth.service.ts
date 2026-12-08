@@ -43,9 +43,13 @@ export class McpOAuthService extends AuthServiceWithLogout<any> {
     return this.plainHttp.post<OAuthValidationResponse>(this.endpoint + 'authorize/validate', request);
   }
 
-  consent(authorizationRequestId: string, approve: boolean): Observable<{ redirect: string }> {
+  consent(authorizationRequestId: string, approve: boolean, allowWrite = false): Observable<{ redirect: string }> {
     return this.httpClient
-      .post<{ redirect: string }>(this.endpoint + 'consent', { authorizationRequestId, approve }, this.getHeaders())
+      .post<{ redirect: string }>(
+        this.endpoint + 'consent',
+        { authorizationRequestId, approve, allowWrite },
+        this.getHeaders()
+      )
       .pipe(catchError(this.handleError.bind(this)));
   }
 }

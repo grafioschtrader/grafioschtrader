@@ -1,7 +1,11 @@
 package grafioschtrader.dto;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+
+import grafiosch.BaseConstants;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = """
@@ -39,6 +43,10 @@ public record AlgoTopAlertGroupDto(@Schema(description = "ID of the AlgoTop node
       @Schema(description = "The user's live alert switch of this strategy") boolean alertEnabled,
       @Schema(description = """
           Whether the live evaluation considers this alert: its hierarchy is the assigned one, the strategy is
-          activatable and its alert switch is on.""") boolean effectiveActive) {
+          activatable and its alert switch is on.""") boolean effectiveActive,
+      @Schema(description = "The alert switches itself off after its first notification") boolean notifyOnce,
+      @Schema(description = """
+          UTC time of the notification with which the alert switched itself off; null while it is armed""")
+      @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME_SECOND) LocalDateTime notifiedOnceAt) {
   }
 }

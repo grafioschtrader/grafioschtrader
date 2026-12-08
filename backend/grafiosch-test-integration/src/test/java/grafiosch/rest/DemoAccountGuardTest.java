@@ -34,6 +34,7 @@ import grafiosch.repository.TenantAccessJpaRepository;
 import grafiosch.repository.UserJpaRepository;
 import grafiosch.types.TenantAccessLevel;
 import jakarta.persistence.EntityManagerFactory;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * A demo account is shared by every visitor through its published password. These tests prove against the real HTTP
@@ -50,6 +51,7 @@ class DemoAccountGuardTest extends BaseIntegrationTest {
   static final String DEMO_PATTERN = "^(reset-demo|guard-demo-[0-9a-f]+)@test[.]local$";
   private static final String PASSWORD = "A123abcd";
   private static final String TENANT = RequestIntegrationMappings.TENANT_MAP;
+  private static final ObjectMapper JSON = new ObjectMapper();
 
   @Autowired
   private UserJpaRepository users;
@@ -106,9 +108,12 @@ class DemoAccountGuardTest extends BaseIntegrationTest {
 
     refused(demoSession.post().uri(TENANT + "/createclient").body(Map.of("email", newAddress, "password", PASSWORD))
         .exchange(), "g.demo.func.not.available");
-    refused(demoSession.post().uri(TENANT + "/share").body(Map.of("email", newAddress, "password", PASSWORD))
-        .exchange(), "g.demo.func.not.available");
-    refused(demoSession.post().uri("/api/useraccesstoken").body(Map.of("tokenName", "guard")).exchange(),
+    refused(
+        demoSession.post().uri(TENANT + "/share").body(Map.of("email", newAddress, "password", PASSWORD)).exchange(),
+        "g.demo.func.not.available");
+    refused(
+        demoSession.post().uri("/api/useraccesstoken")
+            .body(Map.of("tokenName", "guard", "scope", "READ", "expiresInDays", 30)).exchange(),
         "g.demo.func.not.available");
     refused(demoSession.put().uri("/api/user/nicknamelocale")
         .body(Map.of("nickname", "guard-renamed-" + hex(), "localeStr", "en", "uiShowMyProperty", false)).exchange(),
@@ -118,8 +123,8 @@ class DemoAccountGuardTest extends BaseIntegrationTest {
 
     assertThat(count("SELECT COUNT(*) FROM user")).isEqualTo(usersBefore);
     assertThat(count("SELECT COUNT(*) FROM tenant")).isEqualTo(tenantsBefore);
-    assertThat(count("SELECT COUNT(*) FROM tenant_access WHERE id_user IN (?, ?)", demo.getIdUser(),
-        owner.getIdUser())).isZero();
+    assertThat(count("SELECT COUNT(*) FROM tenant_access WHERE id_user IN (?, ?)", demo.getIdUser(), owner.getIdUser()))
+        .isZero();
     assertThat(count("SELECT COUNT(*) FROM user_access_token WHERE id_user = ?", demo.getIdUser())).isZero();
     assertThat(users.findById(demo.getIdUser()).orElseThrow().getNickname()).isEqualTo(demo.getNickname());
     // Mails of earlier tests may still arrive, so only mails to the invited address count
@@ -252,7 +257,7 @@ class DemoAccountGuardTest extends BaseIntegrationTest {
     user.setRoles(List.of(roles.findByRolename(Role.ROLE_USER)));
     user = users.saveAndFlush(user);
     createdUsers.add(user);
-    user.setIdTenant(createTenant("Guard " + localPart, user.getIdUser()));
+    user.setIdTenant(createTenant(localPart, user.getIdUser()));
     return users.saveAndFlush(user);
   }
 
@@ -286,8 +291,9 @@ class DemoAccountGuardTest extends BaseIntegrationTest {
 
   @SuppressWarnings("unchecked")
   private Map<String, Object> loginResponse(User user) {
-    return client(user).post().uri("/api/login").body(loginBody(user)).exchange().expectStatus().isOk()
-        .expectBody(Map.class).returnResult().getResponseBody();
+    String body = client(user).post().uri("/api/login").body(loginBody(user)).exchange().expectStatus().isOk()
+        .expectBody(String.class).returnResult().getResponseBody();
+    return JSON.readValue(body, Map.class);
   }
 
   private int breachCount(User user) {

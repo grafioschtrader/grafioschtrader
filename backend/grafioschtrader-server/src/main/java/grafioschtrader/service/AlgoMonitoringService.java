@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import grafiosch.BaseConstants;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
+import grafioschtrader.entities.AlgoMessageAlert;
 import grafioschtrader.entities.AlgoStrategy;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.repository.AlgoAlertStateJpaRepository;
@@ -89,6 +90,32 @@ public class AlgoMonitoringService {
     return scope.standalone() || (scope.top() != null && isAssigned(tenant, scope.top()));
   }
 
+  /**
+   * Whether a recorded notification may still be delivered. Every notification of a permitted strategy may; in
+   * addition the one notification that switched an alert with {@code notifyOnce} off, as long as the alert stays spent
+   * and its scope is still valid. Older pending notifications of such a strategy are not covered and get cancelled like
+   * those of any switched off strategy.
+   *
+   * @param alarm the recorded notification
+   * @return true when the delivery may go ahead
+   */
+  @Transactional(readOnly = true)
+  public boolean permitsDelivery(AlgoMessageAlert alarm) {
+    if (permitsAlert(alarm.getIdTenant(), alarm.getIdAlgoStrategy()))
+      return true;
+    return alarm.isNotifyOnceTrigger() && strategies.findById(alarm.getIdAlgoStrategy())
+        .filter(s -> alarm.getIdTenant().equals(s.getIdTenant())).map(s -> isSpentAndInScope(alarm.getIdTenant(), s))
+        .orElse(false);
+  }
+
+  /** A strategy that switched itself off with notifyOnce and whose standalone node or assigned hierarchy still holds. */
+  private boolean isSpentAndInScope(Integer tenant, AlgoStrategy strategy) {
+    if (strategy.getNotifiedOnceAt() == null || strategy.isAlertEnabled())
+      return false;
+    Scope scope = scope(strategy);
+    return scope.standalone() || (scope.top() != null && isAssigned(tenant, scope.top()));
+  }
+
   public boolean isAssigned(Integer tenant, Integer top) {
     return top != null && tenants.findById(tenant)
         .filter(t -> t.getTenantKindType() == TenantKindType.MAIN && Objects.equals(top, t.getIdAlgoTop())).isPresent();
@@ -144,28 +171,75 @@ public class AlgoMonitoringService {
   /**
    * Updates only the notification preference, without applying strategy configuration/draft validation. Allowed for a
    * standalone alert and for a strategy of the assigned monitoring hierarchy.
+   *
+   * <p>
+   * Switching on clears {@code notifiedOnceAt} of an alert that switched itself off and deletes the crossing baselines
+   * of the strategy for every instrument, so the next observation starts afresh even when the evaluation has not yet
+   * discarded the baselines of the inactive pairs. A notification of the spent alert that is still waiting for its
+   * delivery then needs the alert to stay on: switching it off again cancels it like any other.
+   * </p>
    */
   @Transactional
   public AlgoStrategy setAlertEnabled(Integer idStrategy, boolean enabled) {
     Tenant tenant = writableTenant();
-    AlgoStrategy strategy = strategies.findById(idStrategy).filter(s -> tenant.getId().equals(s.getIdTenant()))
-        .orElseThrow(() -> new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH));
-    Scope scope = scope(strategy);
-    if (!scope.standalone() && (scope.top() == null || !Objects.equals(scope.top(), tenant.getIdAlgoTop())))
-      throw new DataViolationException("alert.enabled", "algo.monitoring.not.assigned", null);
-    if (strategy.isAlertEnabled() != enabled) {
+    AlgoStrategy strategy = editableStrategy(tenant, idStrategy, "alert.enabled");
+    boolean rearm = enabled && strategy.getNotifiedOnceAt() != null;
+    if (strategy.isAlertEnabled() != enabled || rearm) {
       var before = lifecycle.snapshot(tenant.getId());
       strategy.setAlertEnabled(enabled);
+      if (enabled) {
+        strategy.setNotifiedOnceAt(null);
+      }
       strategies.saveAndFlush(strategy);
+      // The lifecycle discards the baselines of a pair whose activation changed in a transaction of its own; deleting
+      // them here first would hold the row locks that transaction waits for.
       lifecycle.changed(tenant.getId(), before);
+      if (enabled) {
+        alertStates.deleteByIdAlgoStrategy(strategy.getIdAlgoRuleStrategy());
+      }
       cancelIneligible(tenant.getId());
     }
     return strategy;
   }
 
+  /**
+   * Changes only whether an alert notifies once. Unlike the generic save of a strategy it keeps the crossing baselines
+   * and the evaluation state, because the condition itself does not change. Allowed for the alert types, as a standalone
+   * alert or in the assigned monitoring hierarchy.
+   *
+   * @param idStrategy the strategy
+   * @param notifyOnce the new value
+   * @return the strategy with its current state
+   */
+  @Transactional
+  public AlgoStrategy setNotifyOnce(Integer idStrategy, boolean notifyOnce) {
+    Tenant tenant = writableTenant();
+    AlgoStrategy strategy = editableStrategy(tenant, idStrategy, "notify.once");
+    if (!AlgoAlertEvaluationCoordinator.isAlertType(strategy.getAlgoStrategyImplementations()))
+      throw new DataViolationException("notify.once", "algo.notify.once.not.alert", null);
+    if (strategy.isNotifyOnce() != notifyOnce) {
+      strategy.setNotifyOnce(notifyOnce);
+      strategies.saveAndFlush(strategy);
+    }
+    return strategy;
+  }
+
+  private AlgoStrategy editableStrategy(Tenant tenant, Integer idStrategy, String field) {
+    AlgoStrategy strategy = strategies.findById(idStrategy).filter(s -> tenant.getId().equals(s.getIdTenant()))
+        .orElseThrow(() -> new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH));
+    Scope scope = scope(strategy);
+    if (!scope.standalone() && (scope.top() == null || !Objects.equals(scope.top(), tenant.getIdAlgoTop())))
+      throw new DataViolationException(field, "algo.monitoring.not.assigned", null);
+    return strategy;
+  }
+
   private void cancelIneligible(Integer tenant) {
     for (AlgoStrategy strategy : strategies.findByIdTenant(tenant)) {
-      if (!permitsAlert(tenant, strategy.getId()))
+      if (permitsAlert(tenant, strategy.getId()))
+        continue;
+      if (isSpentAndInScope(tenant, strategy))
+        alarms.cancelPendingForStrategyExceptTrigger(tenant, strategy.getId());
+      else
         alarms.cancelPendingForStrategy(tenant, strategy.getId());
     }
   }

@@ -20,6 +20,7 @@ import grafioschtrader.algo.strategy.model.alerts.AlertConfigAdapter;
 import grafioschtrader.algo.strategy.model.complex.StrategyConfigValidator;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.entities.AlgoStrategy;
+import grafioschtrader.service.AlgoAlertEvaluationCoordinator;
 import tools.jackson.databind.ObjectMapper;
 
 public class AlgoStrategyJpaRepositoryImpl extends BaseRepositoryImpl<AlgoStrategy>
@@ -62,6 +63,17 @@ public class AlgoStrategyJpaRepositoryImpl extends BaseRepositoryImpl<AlgoStrate
     }
     // Generic edits and older clients must not overwrite a preference owned by the monitoring overview.
     algoStrategy.setAlertEnabled(existingEntity == null || existingEntity.isAlertEnabled());
+    // notifyOnce is chosen when the strategy is created and changed afterwards only through its own write path, which
+    // keeps the crossing baselines that this save discards. notifiedOnceAt belongs to the server alone.
+    if (existingEntity != null) {
+      algoStrategy.setNotifyOnce(existingEntity.isNotifyOnce());
+      algoStrategy.setNotifiedOnceAt(existingEntity.getNotifiedOnceAt());
+    } else {
+      algoStrategy.setNotifiedOnceAt(null);
+      if (!AlgoAlertEvaluationCoordinator.isAlertType(algoStrategy.getAlgoStrategyImplementations())) {
+        algoStrategy.setNotifyOnce(false);
+      }
+    }
     String algoLevel = algoStrategyJpaRepository.getAlgoLevelType(algoStrategy.getIdAlgoAssetclassSecurity(),
         algoStrategy.getIdTenant());
     if (algoLevel == null)

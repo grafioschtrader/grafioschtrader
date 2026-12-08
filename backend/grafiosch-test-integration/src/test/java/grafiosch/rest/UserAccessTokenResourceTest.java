@@ -18,8 +18,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import grafiosch.dto.UserAccessTokenCreateRequest;
 import grafiosch.dto.UserAccessTokenDto;
+import grafiosch.entities.User;
 import grafiosch.entities.UserAccessToken;
 import grafiosch.types.AccessTokenScope;
+import jakarta.persistence.EntityManagerFactory;
 
 /**
  * The library side of personal access tokens on the portable host: the lifetime cap, the validation of a creation and
@@ -36,6 +38,9 @@ class UserAccessTokenResourceTest extends BaseIntegrationTest {
   @Autowired
   private JdbcTemplate jdbcTemplate;
 
+  @Autowired
+  private EntityManagerFactory entityManagerFactory;
+
   private Integer idUser;
 
   @BeforeAll
@@ -49,19 +54,36 @@ class UserAccessTokenResourceTest extends BaseIntegrationTest {
 
   @Order(1)
   @Test
-  @DisplayName("Creation is refused for an out of range lifetime, the WRITE scope and a duplicate name")
+  @DisplayName("Creation is refused for an out of range READ or WRITE lifetime and a duplicate name")
   void invalidCreationsAreRefused() {
     create("token-range", AccessTokenScope.READ, UserAccessToken.MAX_EXPIRES_IN_DAYS + 1, 400);
-    create("token-write", AccessTokenScope.WRITE, 30, 400);
-    create("token-dup", AccessTokenScope.READ, 30, 200);
+    create("token-write-range", AccessTokenScope.WRITE, UserAccessToken.MAX_WRITE_EXPIRES_IN_DAYS + 1, 400);
+    create("token-dup", AccessTokenScope.WRITE, UserAccessToken.MAX_WRITE_EXPIRES_IN_DAYS, 200);
     create("token-dup", AccessTokenScope.READ, 30, 400);
+    create("token-read-max", AccessTokenScope.READ, UserAccessToken.MAX_EXPIRES_IN_DAYS, 200);
   }
 
   @Order(2)
   @Test
+  @DisplayName("A user whose home tenant is read-only gets no WRITE token")
+  void writeRefusedForReadOnlyHomeTenant() {
+    // User sits in the second-level cache, which a JDBC update does not reach.
+    jdbcTemplate.update("UPDATE user SET home_tenant_read_only = 1 WHERE id_user = ?", idUser);
+    entityManagerFactory.getCache().evict(User.class, idUser);
+    try {
+      create("token-write-read-only", AccessTokenScope.WRITE, 30, 400);
+    } finally {
+      jdbcTemplate.update("UPDATE user SET home_tenant_read_only = 0 WHERE id_user = ?", idUser);
+      entityManagerFactory.getCache().evict(User.class, idUser);
+    }
+  }
+
+  @Order(3)
+  @Test
   @DisplayName("More than MAX_USER_ACCESS_TOKEN tokens are refused; the list never shows a hash or a token")
   void lifetimeCapAndListing() {
-    for (int i = 2; i <= 5; i++) {
+    // token-dup and token-read-max exist already
+    for (int i = 3; i <= 5; i++) {
       create("token-" + i, AccessTokenScope.READ, 30, 200);
     }
     String answer = authenticatedClient(RestTestHelper.USER).post().uri(RequestMappings.USER_ACCESS_TOKEN_MAP)
@@ -75,7 +97,7 @@ class UserAccessTokenResourceTest extends BaseIntegrationTest {
     assertThat(getTokens()).hasSize(5);
   }
 
-  @Order(3)
+  @Order(4)
   @Test
   @DisplayName("A token of another user cannot be revoked; an own token can")
   void revokeOnlyOwnTokens() {

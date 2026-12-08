@@ -22,7 +22,9 @@ import grafiosch.common.ClientClock;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
+import grafiosch.exceptions.LimitEntityTransactionException;
 import grafiosch.security.AccessTokenPrincipal;
+import grafiosch.types.AccessTokenScope;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -32,9 +34,12 @@ import tools.jackson.databind.json.JsonMapper;
  * and writes one line to the operation log.
  *
  * <p>
- * The limits are passed in a fixed order. The request bucket and the check for a running heavy report come first and
- * consume no budget; the daily budget is reserved afterwards and stays consumed even when the report then ends with an
- * error, so that faulty calls cannot be repeated endlessly.
+ * The scope comes first: a tool that needs {@link AccessTokenScope#WRITE}, called with a token that may only read, ends
+ * with {@link McpErrorCode#INSUFFICIENT_SCOPE} before any limit is touched. The scope a tool needs is the one
+ * {@link McpToolScopes} names, the same mapping the scope filter of the security chain uses. The limits are then passed
+ * in a fixed order. The request bucket and the check for a running heavy report come first and consume no budget; the
+ * daily budget is reserved afterwards and stays consumed even when the report then ends with an error, so that faulty
+ * calls cannot be repeated endlessly.
  * </p>
  *
  * <p>
@@ -87,6 +92,20 @@ public class McpToolExecutor {
    * @return the tool result, an error result when the call was refused or failed
    */
   public CallToolResult execute(String toolName, boolean heavy, ToolBody body) {
+    return execute(toolName, McpToolScopes.required(toolName), heavy, body);
+  }
+
+  /**
+   * Executes a tool body with an explicitly named scope. The public entry derives the scope from
+   * {@link McpToolScopes}; this one exists so that a test can show the guarantee behind the scope filter directly.
+   *
+   * @param toolName      the name of the tool, for the operation log
+   * @param requiredScope the scope the tool needs
+   * @param heavy         true for the reports of which only one may run per user at a time
+   * @param body          the tool body
+   * @return the tool result, an error result when the call was refused or failed
+   */
+  CallToolResult execute(String toolName, AccessTokenScope requiredScope, boolean heavy, ToolBody body) {
     long start = System.nanoTime();
     String correlationId = UUID.randomUUID().toString().substring(0, 8);
     User user = currentUser();
@@ -99,6 +118,9 @@ public class McpToolExecutor {
         throw new IllegalStateException("Tool called without access token authentication");
       }
       McpCaller caller = createCaller(user, principal);
+      if (requiredScope == AccessTokenScope.WRITE && caller.scope() != AccessTokenScope.WRITE) {
+        throw new McpToolException(McpErrorCode.INSUFFICIENT_SCOPE, "gt.mcp.insufficient.scope");
+      }
       limitService.consumeRequest(user.getIdUser());
       if (heavy) {
         enteredHeavy = limitService.tryEnterHeavy(user.getIdUser());
@@ -116,6 +138,11 @@ public class McpToolExecutor {
     } catch (DataViolationException e) {
       outcome = McpErrorCode.DOMAIN_ERROR.name();
       return errorResult(McpErrorCode.DOMAIN_ERROR, translate(user, e), Map.of());
+    } catch (LimitEntityTransactionException e) {
+      // The daily limit of changes per entity, the same one the REST path applies
+      outcome = McpErrorCode.DOMAIN_ERROR.name();
+      return errorResult(McpErrorCode.DOMAIN_ERROR,
+          translate(user, "gt.mcp.entity.limit", new Object[] { e.limitEntityTransactionError.entity }), Map.of());
     } catch (GeneralNotTranslatedWithArgumentsException e) {
       outcome = McpErrorCode.DOMAIN_ERROR.name();
       return errorResult(McpErrorCode.DOMAIN_ERROR, translate(user, e.getMessageKey(), e.getArguments()), Map.of());

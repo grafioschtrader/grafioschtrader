@@ -20,6 +20,8 @@ interface HierarchyAlertRow {
   name?: string;
   algoStrategyImplementations?: string;
   alertEnabled?: boolean;
+  notifyOnce?: boolean;
+  notifiedOnceAt?: string | null;
   /** NLS key of the live state, translated through the status column. */
   status?: string;
   /** True for a hierarchy row, which is shown in bold. */
@@ -82,6 +84,8 @@ export class AlgoHierarchyAlertOverviewComponent extends TreeTableConfigBase imp
       translateValues: TranslateValue.NORMAL
     });
     this.addColumnFeqH(DataType.Boolean, 'alertEnabled', true, false, { templateName: 'check' });
+    this.addColumnFeqH(DataType.Boolean, 'notifyOnce', true, true, { templateName: 'check' });
+    this.addColumnFeqH(DataType.DateTimeSecondString, 'notifiedOnceAt', true, true);
     this.addColumn(DataType.String, 'status', 'ALGO_ALERT_STATUS', true, false, {
       translateValues: TranslateValue.NORMAL
     });
@@ -139,6 +143,8 @@ export class AlgoHierarchyAlertOverviewComponent extends TreeTableConfigBase imp
       nodeKey: 's' + alert.idAlgoRuleStrategy,
       algoStrategyImplementations: alert.algoStrategyImplementations,
       alertEnabled: alert.alertEnabled,
+      notifyOnce: alert.notifyOnce,
+      notifiedOnceAt: alert.notifiedOnceAt,
       status: !assigned
         ? AlgoHierarchyAlertOverviewComponent.DORMANT
         : alert.effectiveActive

@@ -4,7 +4,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+
 import grafioschtrader.mcp.McpToolExecutor.RowCount;
+import grafioschtrader.service.AlgoAlarmDeliveryService.NotificationPreview;
 import grafioschtrader.reportviews.performance.BenchmarkMetrics;
 import grafioschtrader.reportviews.performance.BenchmarkNotice;
 import grafioschtrader.reportviews.performance.PerformancePeriodMetrics;
@@ -237,5 +241,71 @@ public final class McpToolResults {
     public int rowCount() {
       return securities.size() + currencypairs.size();
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Alerts
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /**
+   * What every alert result carries, unwrapped into the result of each tool.
+   *
+   * @param idAlgoStrategy the id of the alert, for delete_alert
+   * @param type           price, position or price_change
+   * @param alertEnabled   whether the alert produces notifications
+   * @param notifyOnce     whether the alert switches itself off after its first notification
+   * @param notifiedOnceAt UTC time of the notification with which it switched itself off, otherwise null
+   * @param security       the instrument
+   * @param lastPrice      the last price, null without one
+   * @param lastPriceTime  the time of the last price, null without one
+   * @param intradayPrices whether the price is updated during the day
+   */
+  public record AlertState(Integer idAlgoStrategy, String type, boolean alertEnabled, boolean notifyOnce,
+      LocalDateTime notifiedOnceAt, InstrumentItem security, Double lastPrice, LocalDateTime lastPriceTime,
+      boolean intradayPrices) {
+  }
+
+  /** The outcome of a create tool: whether it created, found or reactivated the alert, and where it would notify. */
+  public record AlertOutcome(boolean created, boolean reactivated, NotificationPreview notification) {
+  }
+
+  /** Result of a create tool; the fields of the other alert types are absent. */
+  public sealed interface Alert permits PriceAlert, PositionAlert, PriceChangeAlert {
+  }
+
+  public record PriceAlert(@JsonUnwrapped AlertState alert, @JsonUnwrapped AlertOutcome outcome, Double lowerValue,
+      Double upperValue, Double baselinePrice, boolean alreadyBeyond) implements Alert {
+  }
+
+  public record PositionAlert(@JsonUnwrapped AlertState alert, @JsonUnwrapped AlertOutcome outcome,
+      Integer gainPercentage, Integer losePercentage, Double currentGainLossPercent, boolean alreadyReached,
+      boolean shortPosition) implements Alert {
+  }
+
+  public record PriceChangeAlert(@JsonUnwrapped AlertState alert, @JsonUnwrapped AlertOutcome outcome, int days,
+      Integer gainPercentage, Integer losePercentage, LocalDate referenceDate, Double referenceClose,
+      Double currentChangePercent, boolean alreadyReached) implements Alert {
+  }
+
+  /**
+   * One alert of list_alerts with every parameter its model holds; a parameter the type does not know is absent.
+   * {@code alreadyBeyond} exists for the price alert only.
+   */
+  public record AlertItem(@JsonUnwrapped AlertState alert, @JsonInclude(JsonInclude.Include.NON_NULL) Double lowerValue,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Double upperValue,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Integer gainPercentage,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Integer losePercentage,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Integer days,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Boolean alreadyBeyond) {
+  }
+
+  public record AlertList(List<AlertItem> alerts, Page page) implements RowCount {
+    @Override
+    public int rowCount() {
+      return alerts.size();
+    }
+  }
+
+  public record AlertDeleted(boolean deleted, Integer idAlgoStrategy) {
   }
 }

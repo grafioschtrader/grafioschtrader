@@ -38,6 +38,7 @@ import grafioschtrader.mcp.McpTestSwitch;
 import grafioschtrader.mcp.oauth.OAuthRequestStore.CodeGrant;
 import grafioschtrader.mcp.oauth.OAuthRequestStore.PendingRequest;
 import grafioschtrader.mcp.oauth.OAuthTokenService.Failure;
+import grafioschtrader.mcp.oauth.OAuthTokenService.Issued;
 import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.rest.BaseIntegrationTest;
 import grafioschtrader.types.TenantKindType;
@@ -145,6 +146,28 @@ class DemoAccountOAuthTest extends BaseIntegrationTest {
     String regularToken = personalToken(regular);
     assertThat(accessTokenAuthenticationService.authenticate(demoToken, null)).isEmpty();
     assertThat(accessTokenAuthenticationService.authenticate(regularToken, null)).isPresent();
+  }
+
+  @Test
+  @DisplayName("A token response names the granted scope, and a refresh never widens READ to WRITE")
+  void grantedScopeInTokenResponse() {
+    Issued read = (Issued) tokenService.issueForCode(grant(regular, AccessTokenScope.READ));
+    assertThat(read.scope()).isEqualTo("mcp.read");
+    Issued refreshed = (Issued) tokenService.refresh(read.refreshToken(), CLIENT_ID, null, "mcp.read mcp.write");
+    assertThat(refreshed.scope()).isEqualTo("mcp.read");
+
+    Issued write = (Issued) tokenService.issueForCode(grant(regular, AccessTokenScope.WRITE));
+    assertThat(write.scope()).isEqualTo("mcp.read mcp.write");
+
+    regular.setHomeTenantReadOnly(true);
+    regular = users.saveAndFlush(regular);
+    Issued readOnly = (Issued) tokenService.issueForCode(grant(regular, AccessTokenScope.WRITE));
+    assertThat(readOnly.scope()).as("a read-only home tenant gets no writing token").isEqualTo("mcp.read");
+  }
+
+  private static CodeGrant grant(User user, AccessTokenScope scope) {
+    return new CodeGrant(user.getIdUser(), CLIENT_ID, "Spike Assistant", REDIRECT_URI, "challenge", scope,
+        ISSUER + "/api/mcp", System.nanoTime());
   }
 
   private String personalToken(User user) {

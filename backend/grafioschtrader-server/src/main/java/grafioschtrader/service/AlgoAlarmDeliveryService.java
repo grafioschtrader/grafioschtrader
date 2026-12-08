@@ -99,14 +99,24 @@ public class AlgoAlarmDeliveryService {
     for (Integer id : alarms.dueDeliveries(now(), PageRequest.of(0, 25))) {
       if (!enabled())
         break;
-      String token = UUID.randomUUID().toString();
-      try {
-        AlgoMessageAlert a = transaction.execute(_ -> claim(id, token));
-        if (a != null)
-          deliverOne(id, token, a);
-      } catch (Exception e) {
-        transaction.executeWithoutResult(_ -> failed(id, token, e, null));
-      }
+      deliverDue(id);
+    }
+  }
+
+  /**
+   * One delivery attempt of one alarm: reserves it, runs its open channels and records a failure for the next attempt.
+   * An alarm that is not due, or is reserved by another pass, is left alone.
+   *
+   * @param id the alarm
+   */
+  void deliverDue(Integer id) {
+    String token = UUID.randomUUID().toString();
+    try {
+      AlgoMessageAlert a = transaction.execute(_ -> claim(id, token));
+      if (a != null)
+        deliverOne(id, token, a);
+    } catch (Exception e) {
+      transaction.executeWithoutResult(_ -> failed(id, token, e, null));
     }
   }
 
@@ -243,6 +253,62 @@ public class AlgoAlarmDeliveryService {
     });
   }
 
+  /**
+   * The channels an alarm notification of the given recipient takes: the recipient's forward setting for
+   * {@link MessageGTComType#USER_ALGO_ALARM_TRIGGERED}, otherwise its default, and whether push applies. The delivery
+   * and the preview of a new alert both use it, so there is one rule.
+   *
+   * @param channels the message target of internal and external mail
+   * @param push     whether the notification is also pushed to the registered devices
+   */
+  public record Channels(MessageTargetType channels, boolean push) {
+    /** The forward setting refuses NO_MAIL without push on save; an older row with it delivers nothing. */
+    public boolean delivers() {
+      return channels != MessageTargetType.NO_MAIL || push;
+    }
+  }
+
+  Channels channelsFor(User owner) {
+    var setting = settings.findByIdUserAndMessageComType(owner.getIdUser(),
+        MessageGTComType.USER_ALGO_ALARM_TRIGGERED.getValue());
+    MessageTargetType channels = setting.map(MailSettingForward::getMessageTargetType)
+        .orElseGet(() -> MailSendForwardDefaultBase.mailSendForwardDefaultMap
+            .get(MessageGTComType.USER_ALGO_ALARM_TRIGGERED).messageTargetDefaultType);
+    boolean push = MailSendForwardDefaultBase.effectivePush(MessageGTComType.USER_ALGO_ALARM_TRIGGERED,
+        setting.map(MailSettingForward::getPushNotification).orElse(null));
+    return new Channels(channels, push);
+  }
+
+  /**
+   * Where a notification of an alert of this tenant would go, with the same recipient resolution and channel rule as
+   * the delivery. The delivery reads the settings again at each attempt, so the preview describes the present state;
+   * whether a notification was delivered is the delivery status of that notification.
+   *
+   * @param recipientResolved false when the tenant has no unambiguous, authorized recipient
+   * @param channels          the message target, null without recipient
+   * @param push              whether push applies
+   * @param pushDevices       the devices registered by the recipient
+   * @param delivers          whether a notification would reach the recipient on any channel; push alone counts only
+   *                          with at least one registered device
+   */
+  public record NotificationPreview(boolean recipientResolved, MessageTargetType channels, boolean push,
+      int pushDevices, boolean delivers) {
+  }
+
+  public NotificationPreview previewNotification(Integer idTenant) {
+    User owner;
+    try {
+      owner = recipient(idTenant);
+    } catch (IllegalStateException e) {
+      return new NotificationPreview(false, null, false, 0, false);
+    }
+    Channels channels = channelsFor(owner);
+    int devices = pushSubscriptions.countByIdUser(owner.getIdUser());
+    // Push alone reaches nobody without a registered device.
+    boolean delivers = channels.channels() != MessageTargetType.NO_MAIL || (channels.push() && devices > 0);
+    return new NotificationPreview(true, channels.channels(), channels.push(), devices, delivers);
+  }
+
   /** Owner resolution never uses a tenant id as a user id and never selects a viewer arbitrarily. */
   User recipient(Integer tenantId) {
     var tenant = tenants.findById(tenantId).orElseThrow(() -> new IllegalStateException("Tenant no longer exists"));
@@ -278,7 +344,7 @@ public class AlgoAlarmDeliveryService {
     if (a == null)
       return null;
     if (!tenants.existsById(a.getIdTenant()) || !strategies.existsById(a.getIdAlgoStrategy())
-        || !monitoring.permitsAlert(a.getIdTenant(), a.getIdAlgoStrategy())) {
+        || !monitoring.permitsDelivery(a)) {
       a.setDeliveryStatus("CANCELLED");
       a.setNextAttemptAt(null);
       clearLease(a);
@@ -293,14 +359,10 @@ public class AlgoAlarmDeliveryService {
       return null;
     }
     if (a.getRecipientUserId() == null) {
-      var setting = settings.findByIdUserAndMessageComType(owner.getIdUser(),
-          MessageGTComType.USER_ALGO_ALARM_TRIGGERED.getValue());
-      MessageTargetType channels = setting.map(MailSettingForward::getMessageTargetType)
-          .orElseGet(() -> MailSendForwardDefaultBase.mailSendForwardDefaultMap
-              .get(MessageGTComType.USER_ALGO_ALARM_TRIGGERED).messageTargetDefaultType);
-      boolean push = MailSendForwardDefaultBase.effectivePush(MessageGTComType.USER_ALGO_ALARM_TRIGGERED,
-          setting.map(MailSettingForward::getPushNotification).orElse(null));
-      if (channels == MessageTargetType.NO_MAIL && !push) {
+      Channels channelRule = channelsFor(owner);
+      MessageTargetType channels = channelRule.channels();
+      boolean push = channelRule.push();
+      if (!channelRule.delivers()) {
         // The forward setting refuses this combination on save; an older row is cancelled, not retried
         a.setDeliveryStatus("CANCELLED");
         a.setDeliveryError("No notification channel selected");
@@ -421,7 +483,7 @@ public class AlgoAlarmDeliveryService {
           .orElseThrow(() -> new grafiosch.exceptions.ResourceNotFoundException(id));
       if (!Set.of("FAILED", "REVIEW_REQUIRED").contains(a.getDeliveryStatus()))
         return;
-      if (!monitoring.permitsAlert(a.getIdTenant(), a.getIdAlgoStrategy())) {
+      if (!monitoring.permitsDelivery(a)) {
         a.setDeliveryStatus("CANCELLED");
         a.setNextAttemptAt(null);
         clearLease(a);

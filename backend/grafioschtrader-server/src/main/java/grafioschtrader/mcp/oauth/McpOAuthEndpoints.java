@@ -134,9 +134,31 @@ public class McpOAuthEndpoints {
    * from which a client discovers the authorization server; without OAuth it is a bare {@code Bearer}.
    */
   public String getWwwAuthenticate() {
+    return challenge(null);
+  }
+
+  /**
+   * The {@code WWW-Authenticate} value of a 403 answer to a tool call that needs {@link #SCOPE_WRITE} from a token that
+   * may only read. With {@code error="insufficient_scope"} a client that knows the step-up authorization of MCP can ask
+   * the user for the missing permission.
+   */
+  public String getInsufficientScopeChallenge() {
+    return challenge("insufficient_scope");
+  }
+
+  private String challenge(String error) {
     String metadataUrl = getProtectedResourceMetadataUrl();
-    return metadataUrl == null ? "Bearer"
-        : "Bearer resource_metadata=\"" + metadataUrl + "\", scope=\"" + SCOPE_READ + "\"";
+    StringBuilder value = new StringBuilder("Bearer");
+    String separator = " ";
+    if (error != null) {
+      value.append(separator).append("error=\"").append(error).append('"');
+      separator = ", ";
+    }
+    if (metadataUrl != null) {
+      value.append(separator).append("resource_metadata=\"").append(metadataUrl).append("\", scope=\"")
+          .append(SCOPE_READ).append(' ').append(SCOPE_WRITE).append('"');
+    }
+    return value.toString();
   }
 
   private static String origin(String url) {

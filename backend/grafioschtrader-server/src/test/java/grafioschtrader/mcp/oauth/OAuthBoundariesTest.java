@@ -8,6 +8,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import grafiosch.entities.User;
 import grafiosch.types.AccessTokenScope;
 import grafioschtrader.mcp.oauth.OAuthRequestStore.PendingRequest;
 import grafioschtrader.udffill.http.UDFFillHttp;
@@ -126,9 +127,32 @@ class OAuthBoundariesTest {
     assertThat(Pkce.verify("short", challenge)).isFalse();
   }
 
+  @Test
+  @DisplayName("Writing is granted only when requested, ticked by the user and allowed by the home tenant")
+  void grantedScope() {
+    User writable = new User();
+    User readOnly = new User();
+    readOnly.setHomeTenantReadOnly(true);
+    PendingRequest write = pending(AccessTokenScope.WRITE);
+    assertThat(OAuthAuthorizeResource.grantedScope(write, consent(false), writable)).isEqualTo(AccessTokenScope.READ);
+    assertThat(OAuthAuthorizeResource.grantedScope(write, consent(null), writable)).isEqualTo(AccessTokenScope.READ);
+    assertThat(OAuthAuthorizeResource.grantedScope(write, consent(true), writable)).isEqualTo(AccessTokenScope.WRITE);
+    assertThat(OAuthAuthorizeResource.grantedScope(pending(AccessTokenScope.READ), consent(true), writable))
+        .as("a reading request stays reading").isEqualTo(AccessTokenScope.READ);
+    assertThat(OAuthAuthorizeResource.grantedScope(write, consent(true), readOnly)).isEqualTo(AccessTokenScope.READ);
+  }
+
+  private static OAuthAuthorizeResource.ConsentRequest consent(Boolean allowWrite) {
+    return new OAuthAuthorizeResource.ConsentRequest("id", true, allowWrite);
+  }
+
   private static PendingRequest pending() {
+    return pending(AccessTokenScope.READ);
+  }
+
+  private static PendingRequest pending(AccessTokenScope scope) {
     return new PendingRequest("https://client.example/meta.json", "Client", "client.example",
-        "https://client.example/cb", "s", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", AccessTokenScope.READ,
+        "https://client.example/cb", "s", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", scope,
         "https://host.example/api/mcp", System.nanoTime());
   }
 }

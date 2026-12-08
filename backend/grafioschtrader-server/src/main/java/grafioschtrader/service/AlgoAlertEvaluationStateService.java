@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.algo.strategy.model.alerts.AlertConfigAdapter;
@@ -64,8 +65,17 @@ public class AlgoAlertEvaluationStateService {
     return token;
   }
 
-  /** Commits the outcome while holding the pair lock. External quote loading happens before this transaction. */
-  @Transactional
+  /**
+   * Commits the outcome while holding the pair lock. External quote loading happens before this transaction.
+   *
+   * <p>
+   * READ COMMITTED, because the recorder locks the strategy of an alert type while its notification is recorded. Under
+   * REPEATABLE READ MariaDB refuses that locking read with "Record has changed since last read" when the user switched
+   * the alert, or an evaluation of the same strategy for another instrument recorded a notification, after this
+   * transaction took its snapshot; the whole evaluation would roll back.
+   * </p>
+   */
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   public void finish(AlgoAlertScope scope, String token, LocalDateTime now, LocalDateTime quote, String unavailable,
       Runnable evaluation) {
     AlgoAlertEvaluationState state = repository

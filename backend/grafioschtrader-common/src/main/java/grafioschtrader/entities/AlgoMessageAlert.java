@@ -476,4 +476,19 @@ public class AlgoMessageAlert extends TenantBaseID implements Serializable {
     this.alarmDetails = alarmDetails;
   }
 
+
+  /**
+   * Marks the notification that switched off an alert with {@code notifyOnce}. Its delivery is still permitted while the
+   * alert is off; every other pending notification of a switched off strategy is cancelled.
+   */
+  @Column(name = "notify_once_trigger", nullable = false)
+  private boolean notifyOnceTrigger;
+
+  public boolean isNotifyOnceTrigger() {
+    return notifyOnceTrigger;
+  }
+
+  public void setNotifyOnceTrigger(boolean notifyOnceTrigger) {
+    this.notifyOnceTrigger = notifyOnceTrigger;
+  }
 }
