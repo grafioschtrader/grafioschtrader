@@ -27,7 +27,7 @@ import grafiosch.dashboard.DashboardPersistenceTest;
 @SelectClasses({ UserResourceTest.class, EntityLimitResourceTest.class, GNetAuthorizationTest.class,
     GNetDeleteResourceTest.class, MailSendRecvResourceTest.class, MailSettingForwardResourceTest.class,
     UserAccessTokenResourceTest.class, PasswordResetResourceTest.class, DemoAccountGuardTest.class,
-    SecondFactorLoginTest.class, PasskeyResourceTest.class, TaskDataChangeResourceTest.class,
+    SecondFactorLoginTest.class, PasskeyResourceTest.class, WebPushResourceTest.class, TaskDataChangeResourceTest.class,
     DashboardPersistenceTest.class, TenantContextAuthorizationTest.class })
 public class ResourceTestSuite {
 
