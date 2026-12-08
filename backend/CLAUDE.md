@@ -774,3 +774,25 @@ its password; passkey and TOTP are additions.
   party comes from `g.public.base.url` (DNS name only); `g.webauthn.additional.origins` accepts only origins on the
   same host, for the Angular dev servers.
 - **Challenge store, proof counters and request buckets are in memory** and assume one JVM per database.
+
+## Web Push — Sending, Keys and Subscriptions
+
+Web Push to the `gt-mobile` PWA (GitHub issue #328) lives in the library package `grafiosch.webpush`; only the alarm
+delivery is application code.
+
+- **No web push library and no BouncyCastle.** RFC 8291 encryption (`WebPushCrypto`) and the VAPID token of RFC 8292
+  (`VapidJwt`) use JDK crypto and the Nimbus library already on the class path.
+- **The VAPID private key lives in `web_push_vapid_key`, encrypted with the Jasypt encryptor**, never in
+  `globalparameters`: `nv.bat` dumps the `g.` rows into the test data and the library baseline, and
+  `GET /api/globalparameters` returns them all. A key that cannot be decrypted pauses push (`KEY_UNAVAILABLE`) and
+  keeps key and subscriptions; only the administrator endpoint `DELETE /api/webpush/admin/vapidkey` rotates it.
+- **Push is a nullable flag beside `MessageTargetType`** (`mail_setting_forward.push_notification`), not a further
+  enum value; resolve it only through `MailSendForwardDefaultBase.effectivePush`. Alarms are pushed by the durable
+  `AlgoAlarmDeliveryService` (per-device progress, retry of pending devices only, topic per alarm, no push after
+  24 h); all other messages by `WebPushAsyncSender` from `SendMailInternalExternalService`, fire and forget.
+- **A subscription is removed only by `404`/`410`, the user, a password reset by mail
+  (`CredentialChangeService`) or a key rotation** — never by a transient failure. A sign-in only confirms a
+  subscription; only an explicit activation on the device creates or takes one over. Demo accounts are refused.
+- **Endpoints must pass `WebPushEndpointPolicy`** (allow-list `g.webpush.allowed.hosts`, host normalised), the guard
+  against server-side request forgery. Tests replace only the network call with `RecordingWebPushTransport` from
+  the shared test fixture, installed with `@TestBean`.
