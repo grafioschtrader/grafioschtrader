@@ -298,6 +298,7 @@ CREATE TABLE `mail_setting_forward` (
   `message_com_type` tinyint(4) NOT NULL,
   `message_target_type` tinyint(4) NOT NULL DEFAULT 0,
   `id_user_redirect` int(11) DEFAULT NULL,
+  `push_notification` tinyint(1) DEFAULT NULL,
   PRIMARY KEY (`id_mail_setting_forward`),
   KEY `FK_MailSettingForward_User` (`id_user`),
   KEY `FK_MailSettingForwardRedirect_User` (`id_user_redirect`),
@@ -456,6 +457,7 @@ CREATE TABLE `tenant` (
   `disposal_cost_estimate` tinyint(1) NOT NULL DEFAULT 1 COMMENT 'Tenant opt-out of the disposal cost estimate; effective only while gt.disposal.cost.estimate is 1',
   `cost_basis_method` tinyint(4) NOT NULL DEFAULT 0,
   `id_benchmark` int(11) DEFAULT NULL COMMENT 'Benchmark of the client view and default of its portfolios',
+  `report_logo` mediumblob DEFAULT NULL,
   PRIMARY KEY (`id_tenant`),
   KEY `FK_Tenant_Benchmark` (`id_benchmark`),
   CONSTRAINT `FK_Tenant_Benchmark` FOREIGN KEY (`id_benchmark`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE SET NULL
@@ -710,6 +712,39 @@ CREATE TABLE `verificationtoken` (
   CONSTRAINT `FK_VerificationToken_User` FOREIGN KEY (`id_user`) REFERENCES `user` (`id_user`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `web_push_subscription` (
+  `id_web_push_subscription` int(11) NOT NULL AUTO_INCREMENT,
+  `id_user` int(11) NOT NULL,
+  `endpoint` varchar(1024) NOT NULL,
+  `endpoint_hash` char(64) NOT NULL,
+  `p256dh` varchar(100) NOT NULL,
+  `auth` varchar(30) NOT NULL,
+  `device_name` varchar(50) NOT NULL,
+  `full_content` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL,
+  `last_seen_at` datetime NOT NULL,
+  `last_success_at` datetime DEFAULT NULL,
+  `last_failure_at` datetime DEFAULT NULL,
+  `last_failure_status` smallint(6) DEFAULT NULL,
+  `failure_count` smallint(6) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id_web_push_subscription`),
+  UNIQUE KEY `UK_WebPushSubscription_EndpointHash` (`endpoint_hash`),
+  KEY `FK_WebPushSubscription_User` (`id_user`),
+  CONSTRAINT `FK_WebPushSubscription_User` FOREIGN KEY (`id_user`) REFERENCES `user` (`id_user`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `web_push_vapid_key` (
+  `id_web_push_vapid_key` int(11) NOT NULL,
+  `public_key` varchar(100) NOT NULL,
+  `private_key` varchar(512) NOT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id_web_push_vapid_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
 
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
@@ -751,6 +786,7 @@ INSERT INTO `globalparameters` (`property_name`, `property_int`, `property_strin
 INSERT INTO `globalparameters` (`property_name`, `property_int`, `property_string`, `property_date`, `property_date_time`, `property_blob`, `changed_by_system`, `input_rule`) VALUES ('g.public.base.url',NULL,'none',NULL,NULL,NULL,0,'pattern:^(none|https://[^ ?#]+|http://(localhost|127[.]0[.]0[.]1)(:[0-9]+)?(/[^ ?#]*)?)$');
 INSERT INTO `globalparameters` (`property_name`, `property_int`, `property_string`, `property_date`, `property_date_time`, `property_blob`, `changed_by_system`, `input_rule`) VALUES ('g.task.data.days.preserve',10,NULL,NULL,NULL,NULL,0,NULL);
 INSERT INTO `globalparameters` (`property_name`, `property_int`, `property_string`, `property_date`, `property_date_time`, `property_blob`, `changed_by_system`, `input_rule`) VALUES ('g.user.nickname.visible',1,NULL,NULL,NULL,NULL,0,'enum:0,1');
+INSERT INTO `globalparameters` (`property_name`, `property_int`, `property_string`, `property_date`, `property_date_time`, `property_blob`, `changed_by_system`, `input_rule`) VALUES ('g.webpush.use',1,NULL,NULL,NULL,NULL,0,'enum:0,1');
 /*!40000 ALTER TABLE `globalparameters` ENABLE KEYS */;
 COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
@@ -811,6 +847,7 @@ INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count
 INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, id_role, limit_value, valid_until, created_by, last_modified_by, version) VALUES (0, 'UDFMetadataSubscription', NULL, NULL, 2, NULL, 50, NULL, 0, 0, 0);
 INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, id_role, limit_value, valid_until, created_by, last_modified_by, version) VALUES (0, 'UserAccessToken', NULL, NULL, 2, NULL, 5, NULL, 0, 0, 0);
 INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, id_role, limit_value, valid_until, created_by, last_modified_by, version) VALUES (0, 'UserPasskey', NULL, NULL, 2, NULL, 10, NULL, 0, 0, 0);
+INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, id_role, limit_value, valid_until, created_by, last_modified_by, version) VALUES (0, 'WebPushSubscription', NULL, NULL, 2, NULL, 10, NULL, 0, 0, 0);
 INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, id_role, limit_value, valid_until, created_by, last_modified_by, version) VALUES (1, 'GNet', NULL, NULL, NULL, 8, 5, NULL, 0, 0, 0);
 INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, id_role, limit_value, valid_until, created_by, last_modified_by, version) VALUES (1, 'GNetConfig', NULL, NULL, NULL, 8, 3, NULL, 0, 0, 0);
 INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, id_role, limit_value, valid_until, created_by, last_modified_by, version) VALUES (1, 'GNetConfigEntity', NULL, NULL, NULL, 8, 10, NULL, 0, 0, 0);
@@ -823,6 +860,7 @@ INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count
 INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, id_role, limit_value, valid_until, created_by, last_modified_by, version) VALUES (1, 'UDFMetadataSubscription', NULL, NULL, NULL, NULL, 20, NULL, 0, 0, 0);
 INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, id_role, limit_value, valid_until, created_by, last_modified_by, version) VALUES (1, 'UserAccessToken', NULL, NULL, NULL, NULL, 10, NULL, 0, 0, 0);
 INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, id_role, limit_value, valid_until, created_by, last_modified_by, version) VALUES (1, 'UserPasskey', NULL, NULL, NULL, NULL, 10, NULL, 0, 0, 0);
+INSERT INTO `entity_limit` (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, id_role, limit_value, valid_until, created_by, last_modified_by, version) VALUES (1, 'WebPushSubscription', NULL, NULL, NULL, NULL, 20, NULL, 0, 0, 0);
 
 -- g.gnet.my.entry.id points at the dumping machine's own GNet entry, but g_net is dumped
 -- structure-only. NULL - not a deleted row - is the fresh-install state: the key stays visible in
