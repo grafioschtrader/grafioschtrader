@@ -3,12 +3,14 @@ import { BaseSettings } from '../../base.settings';
 
 /**
  * Translation keys of the menu entries a demo account does not see. Each of them would change a credential, delete the
- * account or create another account or a grant, which the backend refuses for a demo account. Switching into a client,
- * the list of shared viewers and the export of the own data stay: they create nothing that outlives the session.
+ * account, create another account or a grant, or manage push devices, which the backend refuses for a demo account.
+ * Switching into a client, the list of shared viewers and the export of the own data stay: they create nothing that
+ * outlives the session.
  */
 export const DEMO_ACCOUNT_HIDDEN_MENU_KEYS: ReadonlySet<string> = new Set([
   'PASSWORD_CHANGE',
   'SIGN_IN_SECURITY',
+  'PUSH_DEVICES',
   'DELETE_MY',
   'CREATE_CLIENT',
   'SHARE_READ_ACCESS'

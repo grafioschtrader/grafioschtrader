@@ -6,6 +6,7 @@ export class MailSettingForwardVar {
   public static readonly MESSAGE_COM_TYPE = 'messageComType';
   public static readonly MESSAGE_TARGET_TYPE = 'messageTargetType';
   public static readonly ID_USER_DIRECT = 'idUserRedirect';
+  public static readonly PUSH_NOTIFICATION = 'pushNotification';
 }
 
 export class MailSendRecv implements BaseID {
@@ -38,6 +39,8 @@ export class MailSettingForward implements BaseID {
   messageComType: MessageComType | null = null;
   messageTargetType: MessageTargetType | null = null;
   idUserRedirect: number | null = null;
+  /** Push to the devices of the user; null stands for the default of the message type. */
+  pushNotification: boolean | null = null;
 
   @Exclude()
   getId(): number | undefined {
@@ -104,4 +107,10 @@ export interface MailSendForwardDefaultConfig {
   messageTargetDefaultType: MessageTargetType | string;
   mttPossibleTypeSet: MessageTargetType[];
   canRedirect: boolean;
+  /** Whether messages of this type may be sent as Web Push notification. */
+  pushPossible: boolean;
+  /** The push flag in effect when the forward setting stores none. */
+  pushDefault: boolean;
+  /** At least one channel must remain: no mail is accepted only together with push. */
+  requiresChannel: boolean;
 }

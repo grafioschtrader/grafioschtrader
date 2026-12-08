@@ -23,6 +23,7 @@ import { BaseSettings } from '../../base.settings';
 import { HelpIds } from '../../help/help.ids';
 import { MenubarModule } from '@openng/optimus-ui/menubar';
 import { DialogService } from '@openng/optimus-ui/dynamicdialog';
+import { DynamicDialogHelper } from '../../dynamicdialog/component/dynamicDialogHelper';
 import { ManageClientService } from '../../manageclient/service/manage-client.service';
 import { ClientCreateDynamicDialogComponent } from '../../manageclient/component/client-create-dynamic-dialog.component';
 import { ManagedClientsTableDialogComponent } from '../../manageclient/component/managed-clients-table-dialog.component';
@@ -120,6 +121,10 @@ export class MenubarComponent implements OnInit, OnDestroy {
         label: 'SIGN_IN_SECURITY' + BaseSettings.DIALOG_MENU_SUFFIX,
         command: () => this.mainDialogService.visibleDialog(true, UserSettingsDialogs.SignInSecurity)
       },
+      {
+        label: 'PUSH_DEVICES' + BaseSettings.DIALOG_MENU_SUFFIX,
+        command: () => this.openPushDevices()
+      },
       this.createThemeItem()
     ];
     const accountOperationsAvailable = !this.isInManagedClient();
@@ -171,6 +176,23 @@ export class MenubarComponent implements OnInit, OnDestroy {
     this.refreshTopMenu();
     this.subscriptionViewSizeChanged = this.viewSizeChangedService.viewSizeChanged$.subscribe(() =>
       this.toggleMainTree(true)
+    );
+  }
+
+  /**
+   * Opens the list of the devices that receive push notifications. The dialog is loaded on first use, so the menu bar
+   * does not pull it into the start bundle.
+   */
+  private openPushDevices(): void {
+    import('../../webpush/component/web-push-devices-dialog.component').then((m) =>
+      new DynamicDialogHelper(
+        this.translateService,
+        this.dialogService,
+        m.WebPushDevicesDialogComponent,
+        'PUSH_DEVICES'
+      )
+        .openDynamicDialog(1000)
+        .subscribe()
     );
   }
 

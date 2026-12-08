@@ -47,3 +47,5 @@ OWNER_SCOPE_TENANT
 
 # --- Equal to the English text, which reads "Total" for this key in every language ---
 VALUE
+# --- Deliberate: "Push" is the established term for the notification channel in French too.
+PUSH_NOTIFICATION

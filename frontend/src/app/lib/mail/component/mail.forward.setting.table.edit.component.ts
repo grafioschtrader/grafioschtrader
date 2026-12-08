@@ -120,6 +120,14 @@ export class MailForwardSettingTableEditComponent extends TableEditConfigBase im
     redirectCol.cec.dependsOnField = MailSettingForwardVar.MESSAGE_COM_TYPE;
     redirectCol.cec.optionsProviderFn = (row: MailSettingForward) => this.getRedirectUserOptions(row);
     redirectCol.cec.canEditFn = (row: MailSettingForward) => this.canRedirect(row);
+
+    // Configure PUSH_NOTIFICATION column; a row without a stored value shows the default of its message type
+    const pushCol = this.addEditColumnFeqH(DataType.Boolean, MailSettingForwardVar.PUSH_NOTIFICATION, false, {
+      templateName: 'check',
+      width: 120
+    });
+    pushCol.cec.dependsOnField = MailSettingForwardVar.MESSAGE_COM_TYPE;
+    pushCol.cec.canEditFn = (row: MailSettingForward) => this.isPushPossible(row);
     this.destroyRef.onDestroy(() => this.menuSubscription?.unsubscribe());
   }
 
@@ -166,6 +174,7 @@ export class MailForwardSettingTableEditComponent extends TableEditConfigBase im
           (msf as any).rowKey = msf.idMailSettingForward
             ? `existing_${msf.idMailSettingForward}`
             : `new_${this.newRowCounter++}`;
+          this.applyPushDefault(msf);
           return msf;
         });
         this.mailSettingForwardList.set(rows);
@@ -188,6 +197,7 @@ export class MailForwardSettingTableEditComponent extends TableEditConfigBase im
         if (row.messageTargetType == null && msfdc.messageTargetDefaultType != null) {
           row.messageTargetType = msfdc.messageTargetDefaultType as MessageTargetType;
         }
+        this.applyPushDefault(row);
         return SelectOptionsHelper.createHtmlOptionsFromEnum(
           this.translateService,
           MessageTargetType,
@@ -225,6 +235,28 @@ export class MailForwardSettingTableEditComponent extends TableEditConfigBase im
       (this.initializedMailSendForwardDefault?.canRedirectToUsers?.length ?? 0) > 0 &&
       this.mailSendForwardDefault.mailSendForwardDefaultMapForUser[row.messageComType]?.canRedirect === true
     );
+  }
+
+  /** Whether the message type of the row may be pushed; the backend decides this per type. */
+  private isPushPossible(row: MailSettingForward): boolean {
+    return (
+      row.messageComType != null &&
+      this.initializedMailSendForwardDefault?.mailSendForwardDefaultMapForUser[row.messageComType]?.pushPossible ===
+        true
+    );
+  }
+
+  /**
+   * Replaces a missing push flag with the default of the row's message type, so the table shows the flag in effect and
+   * a save always sends an explicit value. A type that cannot be pushed keeps null.
+   */
+  private applyPushDefault(row: MailSettingForward): void {
+    if (row.pushNotification == null && row.messageComType != null && this.initializedMailSendForwardDefault) {
+      const msfdc = this.mailSendForwardDefault.mailSendForwardDefaultMapForUser[row.messageComType];
+      if (msfdc?.pushPossible) {
+        row.pushNotification = msfdc.pushDefault;
+      }
+    }
   }
 
   /**

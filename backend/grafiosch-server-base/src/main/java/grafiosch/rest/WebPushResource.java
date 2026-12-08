@@ -22,10 +22,12 @@ import org.springframework.web.server.ResponseStatusException;
 import grafiosch.dto.WebPushDeviceDTO;
 import grafiosch.entities.User;
 import grafiosch.entities.WebPushSubscription;
+import grafiosch.service.DemoAccountService;
 import grafiosch.webpush.WebPushOutcome;
 import grafiosch.webpush.WebPushRequestLimiter;
 import grafiosch.webpush.WebPushRequestLimiter.Purpose;
 import grafiosch.webpush.WebPushService;
+import grafiosch.webpush.WebPushService.UnavailableReason;
 import grafiosch.webpush.WebPushService.WebPushConfigDTO;
 import grafiosch.webpush.WebPushSubscriptionService;
 import grafiosch.webpush.WebPushSubscriptionService.Activation;
@@ -50,13 +52,15 @@ public class WebPushResource {
   private final WebPushSubscriptionService subscriptionService;
   private final WebPushVapidKeyService keyService;
   private final WebPushRequestLimiter limiter;
+  private final DemoAccountService demoAccounts;
 
   public WebPushResource(WebPushService webPushService, WebPushSubscriptionService subscriptionService,
-      WebPushVapidKeyService keyService, WebPushRequestLimiter limiter) {
+      WebPushVapidKeyService keyService, WebPushRequestLimiter limiter, DemoAccountService demoAccounts) {
     this.webPushService = webPushService;
     this.subscriptionService = subscriptionService;
     this.keyService = keyService;
     this.limiter = limiter;
+    this.demoAccounts = demoAccounts;
   }
 
   @Schema(description = "Client keys of a push subscription, as PushSubscription.toJSON() returns them")
@@ -93,7 +97,9 @@ public class WebPushResource {
       available, the first unmet condition as reason, and the VAPID public key the browser subscribes with.""")
   @GetMapping(value = "/config", produces = APPLICATION_JSON_VALUE)
   public WebPushConfigDTO config() {
-    return webPushService.config();
+    // Visitors share a demo account's public password; none of them may receive its notifications on a phone
+    return demoAccounts.isDemo(currentUser()) ? new WebPushConfigDTO(false, UnavailableReason.DEMO_ACCOUNT, null)
+        : webPushService.config();
   }
 
   @Operation(summary = "The devices of the user")
@@ -107,8 +113,10 @@ public class WebPushResource {
       same browser.""")
   @PostMapping(value = "/subscription", produces = APPLICATION_JSON_VALUE)
   public WebPushDeviceDTO activate(@RequestBody ActivationRequest request) {
+    User user = currentUser();
+    demoAccounts.assertNotDemo(user);
     SubscriptionKeys keys = request.keys() == null ? new SubscriptionKeys(null, null) : request.keys();
-    return subscriptionService.activate(currentUser().getIdUser(),
+    return subscriptionService.activate(user.getIdUser(),
         new Activation(request.endpoint(), keys.p256dh(), keys.auth(), request.deviceName()));
   }
 
@@ -150,6 +158,7 @@ public class WebPushResource {
   @PostMapping(value = "/subscription/{id}/test", produces = APPLICATION_JSON_VALUE)
   public TestResponse test(@PathVariable Integer id) {
     User user = currentUser();
+    demoAccounts.assertNotDemo(user);
     if (!limiter.tryConsume(Purpose.TEST, user.getIdUser())) {
       throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
     }

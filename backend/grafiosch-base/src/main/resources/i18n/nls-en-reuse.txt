@@ -61,3 +61,5 @@ PASSKEYS
 USER_PASSKEY
 # --- Deliberate: the theme option that follows the operating system is called "System" in German too.
 THEME_SYSTEM
+# --- Deliberate: "Push" is the established term for the notification channel in German too.
+PUSH_NOTIFICATION

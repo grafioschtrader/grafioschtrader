@@ -37,6 +37,7 @@ import grafiosch.types.MessageComType;
 import grafiosch.types.MessageTargetType;
 import grafiosch.types.ReplyToRolePrivateType;
 import grafiosch.types.SendRecvType;
+import grafiosch.webpush.WebPushAsyncSender;
 import jakarta.mail.MessagingException;
 
 /**
@@ -101,6 +102,9 @@ public class SendMailInternalExternalService {
   @Autowired(required = false)
   private List<IMailUserToUserContextVerifier> contextVerifiers;
 
+  @Autowired
+  private WebPushAsyncSender webPushAsyncSender;
+
   /**
    * Processes mail messages received via REST API with validation and routing.
    *
@@ -118,6 +122,8 @@ public class SendMailInternalExternalService {
     boolean isAdmin = checkForSecurityPolice(mailSendRecv);
     if (ROLE_EVERY_USER.equals(mailSendRecv.getRoleNameTo())) {
       sendExternalAdminMessageToEveryUser(mailSendRecv);
+      webPushAsyncSender.sendToEveryUser(MessageComType.USER_ADMIN_ANNOUNCEMENT, mailSendRecv.getSubject(),
+          mailSendRecv.getMessage());
       return sendInternalAdminMessageToEveryUser(mailSendRecv);
     } else {
       MessageComType mct = isAdmin && mailSendRecv.getIdReplyToLocal() == null && mailSendRecv.getIdRoleTo() == null
@@ -502,18 +508,27 @@ public class SendMailInternalExternalService {
 
     MessageTargetType msgTargetType = msfOpt.isPresent() ? msfOpt.get().getMessageTargetType()
         : MailSendForwardDefaultBase.mailSendForwardDefaultMap.get(messageComType).messageTargetDefaultType;
+    // The push flag is read from the setting of the addressed user, like the mail channels
+    boolean push = MailSendForwardDefaultBase.effectivePush(messageComType,
+        msfOpt.map(MailSettingForward::getPushNotification).orElse(null));
+    if (msgTargetType == MessageTargetType.NO_MAIL && !push) {
+      return null;
+    }
+    idUserTo = msfOpt.isPresent() && msfOpt.get().getIdUserRedirect() != null ? msfOpt.get().getIdUserRedirect()
+        : idUserTo;
+    User userTo = userJpaRepository.findById(idUserTo).get();
+    String subject = getSubject(userTo, subjectOrSubjectKey, subjectValues, isSubjectKey);
     if (msgTargetType != MessageTargetType.NO_MAIL) {
-      idUserTo = msfOpt.isPresent() && msfOpt.get().getIdUserRedirect() != null ? msfOpt.get().getIdUserRedirect()
-          : idUserTo;
-      User userTo = userJpaRepository.findById(idUserTo).get();
-      String subject = getSubject(userTo, subjectOrSubjectKey, subjectValues, isSubjectKey);
-
       if (includeInternalMail && (msgTargetType == MessageTargetType.INTERNAL_MAIL
           || msgTargetType == MessageTargetType.INTERNAL_AND_EXTERNAL_MAIL)) {
         idMailSendRecv = sendInternalMail(idUserFrom, idUserTo, subject, message);
       }
       sendExternal(msgTargetType, idUserFrom, subject, message, new String[] { userTo.getUsername() },
           userTo.getLocaleStr());
+    }
+    if (push) {
+      // The devices are those of the resolved recipient; a redirected message is not pushed to the addressed user
+      webPushAsyncSender.send(idUserTo, subject, message, userTo.getLocaleStr());
     }
     return idMailSendRecv;
   }

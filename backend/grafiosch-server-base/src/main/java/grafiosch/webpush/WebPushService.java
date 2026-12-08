@@ -35,14 +35,17 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public class WebPushService {
   private static final Logger log = LoggerFactory.getLogger(WebPushService.class);
 
-  /** Why push is unavailable, in the order the conditions are checked. */
+  /**
+   * Why push is unavailable, in the order the conditions are checked. {@code DEMO_ACCOUNT} concerns only the caller and
+   * is reported by the configuration endpoint for a shared demo account, whose password is public.
+   */
   public enum UnavailableReason {
-    DISABLED, NO_PUBLIC_HTTPS_URL, KEY_UNAVAILABLE
+    DISABLED, NO_PUBLIC_HTTPS_URL, KEY_UNAVAILABLE, DEMO_ACCOUNT
   }
 
   @Schema(description = "Whether Web Push can be used on this instance, and the public key for the subscription")
   public record WebPushConfigDTO(@Schema(description = "True when push is available") boolean available,
-      @Schema(description = "The first unmet condition: DISABLED, NO_PUBLIC_HTTPS_URL or KEY_UNAVAILABLE; null when available") UnavailableReason reason,
+      @Schema(description = "The first unmet condition: DISABLED, NO_PUBLIC_HTTPS_URL, KEY_UNAVAILABLE or DEMO_ACCOUNT; null when available") UnavailableReason reason,
       @Schema(description = "Uncompressed VAPID public key as base64url, the applicationServerKey of the subscription; null when unavailable") String publicKey) {
   }
 

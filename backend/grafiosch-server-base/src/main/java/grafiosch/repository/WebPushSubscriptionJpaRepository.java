@@ -72,6 +72,19 @@ public interface WebPushSubscriptionJpaRepository
   @Query("DELETE FROM WebPushSubscription s WHERE s.idUser = ?1")
   int deleteByIdUser(Integer idUser);
 
+  /**
+   * Selects the recipients of a push sent to every user, such as an administrator announcement: the enabled users
+   * whose effective push flag for the message type is true and who have at least one device. Each user appears once.
+   *
+   * Named query: WebPushSubscription.findPushRecipientsForMessageType
+   *
+   * @param messageComType value of the message type, matched against {@code mail_setting_forward.message_com_type}
+   * @param pushDefault    the push flag in effect for a user without a stored value, 1 or 0
+   * @return rows of {@code id_user} and {@code locale}
+   */
+  @Query(nativeQuery = true)
+  List<Object[]> findPushRecipientsForMessageType(byte messageComType, int pushDefault);
+
   /** Deletes every subscription of the instance, with the rotation of the key pair they are bound to. */
   @Modifying
   @Query(value = "DELETE FROM web_push_subscription", nativeQuery = true)

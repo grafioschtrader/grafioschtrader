@@ -6,7 +6,7 @@
 /** Availability of push on the instance, as `GET /api/webpush/config` answers it. */
 export interface WebPushConfig {
   available: boolean;
-  reason: 'DISABLED' | 'NO_PUBLIC_HTTPS_URL' | 'KEY_UNAVAILABLE' | null;
+  reason: 'DISABLED' | 'NO_PUBLIC_HTTPS_URL' | 'KEY_UNAVAILABLE' | 'DEMO_ACCOUNT' | null;
   publicKey: string | null;
 }
 
