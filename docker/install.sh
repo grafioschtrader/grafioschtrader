@@ -490,22 +490,24 @@ done
 # SMTP
 # --------------------------------------------------------------------------
 echo
-bold "3) Outgoing mail (SMTP)"
-info "Registration sends a confirmation email. Without SMTP, new users cannot"
-info "complete their registration."
 MAIL_HOST=""; MAIL_PORT="465"; MAIL_USER=""; MAIL_PASSWORD=""
 MAIL_SMTP_AUTH="true"; MAIL_SMTP_SSL="true"; MAIL_SMTP_STARTTLS="false"
 GT_MAILPIT_PORT=""
 smtp=Y
 if $DESKTOP; then
-  info "On this computer the mails can also stay in a local mailbox that you open in the browser."
-  info "  1) Local mailbox on this computer (Mailpit)"
-  info "  2) An SMTP server, e.g. that of your mail provider"
+  bold "3) Emails"
+  info "Grafioschtrader sends emails for the registration, a password reset and alarms."
+  info "Where should they go?"
+  info "  1) A local mailbox on this computer, opened in the browser (Mailpit, no mail account needed)"
+  info "  2) Your mail provider's server (SMTP), so that they reach your normal inbox"
   while true; do
-    read -r -p "Send mail through an SMTP server, or keep it in a local mailbox on this computer? [1/2, default 1]: " m
+    read -r -p "Your choice [1/2, default 1]: " m
     case "${m:-1}" in 1) smtp=local; break ;; 2) smtp=Y; break ;; *) warn "Choose 1 or 2." ;; esac
   done
 else
+  bold "3) Outgoing mail (SMTP)"
+  info "Registration sends a confirmation email. Without SMTP, new users cannot"
+  info "complete their registration."
   read -r -p "Configure SMTP now? [Y/n] " smtp
 fi
 if [ "$smtp" = local ]; then
