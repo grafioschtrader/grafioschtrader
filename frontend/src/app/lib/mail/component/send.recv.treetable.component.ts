@@ -40,6 +40,7 @@ import { ConfigurableTreeTableComponent } from '../../datashowbase/configurable-
       [minSizes]="[20, 15]"
       stateKey="gt.mailSendRecv.splitter"
       stateStorage="local"
+      [gutterSize]="8"
       panelStyleClass="mail-split-panel"
       class="mail-splitter">
       <ng-template #panel>

@@ -281,14 +281,18 @@ td {
   height: 100%;
 }
 
-.gutter {
+/* The gutters of the split.js layout and of every Optimus p-splitter look alike. In a horizontal p-splitter the
+   panels sit side by side, like the split.js 'horizontal' direction; a vertical one stacks them. */
+.gutter,
+.p-splitter > .p-splitter-gutter {
   background-color: var(--gt-gutter-bg);
   background-repeat: no-repeat;
   background-position: 50%;
 }
 
 /* Grip of three dots drawn in the muted text color, so it follows the scheme. */
-.gutter.gutter-horizontal {
+.gutter.gutter-horizontal,
+.p-splitter-horizontal > .p-splitter-gutter {
   background-image:
     radial-gradient(circle, var(--p-text-muted-color) 1px, transparent 1.5px),
     radial-gradient(circle, var(--p-text-muted-color) 1px, transparent 1.5px),
@@ -301,7 +305,8 @@ td {
   cursor: ew-resize;
 }
 
-.gutter.gutter-vertical {
+.gutter.gutter-vertical,
+.p-splitter-vertical > .p-splitter-gutter {
   background-image:
     radial-gradient(circle, var(--p-text-muted-color) 1px, transparent 1.5px),
     radial-gradient(circle, var(--p-text-muted-color) 1px, transparent 1.5px),
@@ -312,6 +317,11 @@ td {
     50% 50%,
     calc(50% + 6px) 50%;
   cursor: ns-resize;
+}
+
+/* The p-splitter handle only carries the keyboard focus; it must not cover the dots of its gutter. */
+.p-splitter > .p-splitter-gutter > .p-splitter-gutter-handle {
+  background: transparent;
 }
 
 .split.split-horizontal,

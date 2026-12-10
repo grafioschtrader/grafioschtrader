@@ -112,6 +112,8 @@ export interface CellMark {
   // normal row colour below it, and its text colour, which the global black text of fixed cells in styles.css would
   // otherwise replace. The sticky header and footer are lifted above the fixed body cells, otherwise these
   // would cover them on vertical scrolling. The global rule giving every header cell z-index 0 is outweighed by tr >.
+  // A sorted header cell has the translucent highlight background in the dark scheme, so a fixed one gets the normal
+  // header colour below it as well; otherwise the headers scrolling underneath would show through.
   styles: [
     `
       .p-datatable-frozen-column {
@@ -119,6 +121,14 @@ export interface CellMark {
       }
       tr > th.p-datatable-frozen-column {
         z-index: 1;
+      }
+      th.p-datatable-frozen-column.p-datatable-column-sorted {
+        background:
+          linear-gradient(
+            var(--p-datatable-header-cell-selected-background),
+            var(--p-datatable-header-cell-selected-background)
+          ),
+          var(--p-datatable-header-cell-background);
       }
       td.p-datatable-frozen-column {
         z-index: 1;
