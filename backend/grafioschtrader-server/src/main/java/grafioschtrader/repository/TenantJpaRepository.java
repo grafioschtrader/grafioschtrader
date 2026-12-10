@@ -58,15 +58,98 @@ public interface TenantJpaRepository
       Integer idWatchlistPerformance);
 
   /**
-   * Counts the transactions of a tenant on instruments private to that same tenant. A demo source must have none: the
-   * demo account cannot read such an instrument, so its copied transactions would refer to something it cannot see.
+   * Copies the end-of-day prices of a private instrument of a demo source to its clone in a demo tenant.
    *
-   * Named query: Tenant.countTransactionsOnOwnPrivateInstruments
+   * Named query: Tenant.copyDemoHistoryquotes
    *
-   * @param idTenant the source tenant
-   * @return the number of such transactions
+   * @param idSource the private instrument of the source tenant
+   * @param idClone  the clone in the demo tenant
+   * @return the number of copied rows
    */
+  @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
   @org.springframework.data.jpa.repository.Query(nativeQuery = true)
-  int countTransactionsOnOwnPrivateInstruments(Integer idTenant);
+  int copyDemoHistoryquotes(Integer idSource, Integer idClone);
+
+  /**
+   * Copies the price periods of a private instrument of a demo source, the prices of an instrument without a
+   * connector, to its clone in a demo tenant.
+   *
+   * Named query: Tenant.copyDemoHistoryquotePeriods
+   *
+   * @param idSource the private instrument of the source tenant
+   * @param idClone  the clone in the demo tenant
+   * @return the number of copied rows
+   */
+  @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+  @org.springframework.data.jpa.repository.Query(nativeQuery = true)
+  int copyDemoHistoryquotePeriods(Integer idSource, Integer idClone);
+
+  /**
+   * Copies the splits of a private instrument of a demo source to its clone in a demo tenant.
+   *
+   * Named query: Tenant.copyDemoSecuritysplits
+   *
+   * @param idSource the private instrument of the source tenant
+   * @param idClone  the clone in the demo tenant
+   * @return the number of copied rows
+   */
+  @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+  @org.springframework.data.jpa.repository.Query(nativeQuery = true)
+  int copyDemoSecuritysplits(Integer idSource, Integer idClone);
+
+  /**
+   * Copies the dividends of a private instrument of a demo source to its clone in a demo tenant.
+   *
+   * Named query: Tenant.copyDemoDividends
+   *
+   * @param idSource the private instrument of the source tenant
+   * @param idClone  the clone in the demo tenant
+   * @return the number of copied rows
+   */
+  @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+  @org.springframework.data.jpa.repository.Query(nativeQuery = true)
+  int copyDemoDividends(Integer idSource, Integer idClone);
+
+  /**
+   * Copies the bankruptcy mark of a private instrument of a demo source to its clone in a demo tenant.
+   *
+   * Named query: Tenant.copyDemoBankruptSecurity
+   *
+   * @param idSource the private instrument of the source tenant
+   * @param idClone  the clone in the demo tenant
+   * @return the number of copied rows, 0 or 1
+   */
+  @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+  @org.springframework.data.jpa.repository.Query(nativeQuery = true)
+  int copyDemoBankruptSecurity(Integer idSource, Integer idClone);
+
+  /**
+   * Copies the links of a derived private instrument of a demo source to its clone in a demo tenant. A link keeps its
+   * instrument; one to another private instrument of the source is turned to that instrument's clone afterwards by
+   * {@link #remapDemoSecurityDerivedLink}.
+   *
+   * Named query: Tenant.copyDemoSecurityDerivedLinks
+   *
+   * @param idSource the private instrument of the source tenant
+   * @param idClone  the clone in the demo tenant
+   * @return the number of copied rows
+   */
+  @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+  @org.springframework.data.jpa.repository.Query(nativeQuery = true)
+  int copyDemoSecurityDerivedLinks(Integer idSource, Integer idClone);
+
+  /**
+   * Turns the links of the clones in a demo tenant from a private instrument of the source to its clone.
+   *
+   * Named query: Tenant.remapDemoSecurityDerivedLink
+   *
+   * @param idTargetTenant the demo tenant, owner of the clones whose links change
+   * @param idSource       the private instrument of the source tenant
+   * @param idClone        its clone in the demo tenant
+   * @return the number of changed links
+   */
+  @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+  @org.springframework.data.jpa.repository.Query(nativeQuery = true)
+  int remapDemoSecurityDerivedLink(Integer idTargetTenant, Integer idSource, Integer idClone);
 
 }

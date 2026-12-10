@@ -451,6 +451,7 @@ public class SecruityTransactionsReport {
             }
           }, untilDate);
     }
+    Double reportExchangeRate = null;
     if (dateCurrencyMap != null && !securityTransactionSummary.transactionPositionList.isEmpty()
         && secruityTransactionsReportOptions.contains(SecruityTransactionsReportOptions.CLEAR_TRANSACTION_SECURITY)) {
       // Per-transaction currency result is only returned on the transaction list, which always sets
@@ -459,11 +460,13 @@ public class SecruityTransactionsReport {
       // direction). Without a transaction there is nothing to apply the rate to, and the tenant's currency pairs only
       // cover currencies it holds, so asking for the rate of an instrument that was never traded would fail.
       loadUntilDateRate(security.getCurrency(), dateCurrencyMap);
-      securityTransactionSummary.applyReportRate(
-          ReportHelper.getReportExchangeRate(security.getCurrency(), dateCurrencyMap, tradingDaysPlusJpaRepository));
+      reportExchangeRate = ReportHelper.getReportExchangeRate(security.getCurrency(), dateCurrencyMap,
+          tradingDaysPlusJpaRepository);
+      securityTransactionSummary.applyReportRate(reportExchangeRate);
     }
     if (secruityTransactionsReportOptions.contains(SecruityTransactionsReportOptions.CLEAR_TRANSACTION_SECURITY)) {
       securityTransactionSummary.setSecurityInTransactionToNull();
+      securityTransactionSummary.accumulateGainLossMC(reportExchangeRate);
     }
     if (secruityTransactionsReportOptions.contains(SecruityTransactionsReportOptions.QUTATION_SPLIT_CORRECTION)) {
       quotationSplitCorrection(security.getIdSecuritycurrency(), securityTransactionSummary, securitySplitMap);

@@ -44,7 +44,7 @@ import { LookupFeed, preselectAlternative, preselectNameCandidate } from '../mod
     <p-dialog
       [header]="'SECURITY_LOOKUP_DIALOG' | translate"
       [visible]="visibleDialog()"
-      [style]="{ width: '1150px', minHeight: '400px' }"
+      [style]="{ width: '1150px', maxWidth: '96vw', minHeight: '400px' }"
       [contentStyle]="{ 'max-height': 'calc(100vh - 160px)', 'overflow-y': 'auto' }"
       [modal]="true"
       [resizable]="true"
@@ -77,6 +77,7 @@ import { LookupFeed, preselectAlternative, preselectNameCandidate } from '../mod
                   [alternatives]="alternativesOf(feed.field)"
                   [selectedAlternative]="selection()[feed.key]"
                   [showDistributionFrequency]="feed.key === 'dividend'"
+                  [showOldestDate]="feed.key === 'history'"
                   [disabled]="isFeedDisabled(feed.key)"
                   disabledMessageKey="DIVIDEND_CONNECTOR_NOT_NEEDED"
                   (alternativeSelected)="selectAlternative(feed.key, $event)" />

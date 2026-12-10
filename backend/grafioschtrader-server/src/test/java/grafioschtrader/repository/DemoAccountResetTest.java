@@ -247,21 +247,94 @@ class DemoAccountResetTest {
   }
 
   @Test
-  @DisplayName("A source with a transaction on one of its private instruments is refused before any account")
-  void sourceWithPrivateInstrumentIsRefused() {
+  @DisplayName("A private instrument of the source reaches the demo account as its own clone, replaced at every reset")
+  void privateInstrumentIsClonedForTheDemoAccount() {
     User demo = createUser(DEMO, false, null);
-    Fill demoFill = fillTenant(demo);
-    String demoBefore = snapshot(demo.getIdTenant());
-    jdbc.update("UPDATE security SET id_tenant_private = ? WHERE id_securitycurrency = ?", source.getIdTenant(),
-        idSecurity);
-    try {
-      assertThatThrownBy(this::runScheduled).isInstanceOf(IllegalStateException.class)
-          .hasMessageContaining("private instruments");
-    } finally {
-      jdbc.update("UPDATE security SET id_tenant_private = NULL WHERE id_securitycurrency = ?", idSecurity);
+    Integer idPrivate = privateInstrument(source.getIdTenant());
+    Integer idCa = jdbc.queryForObject("""
+        SELECT id_securitycash_account FROM securitycashaccount WHERE id_tenant = ? AND dtype = 'C'""", Integer.class,
+        source.getIdTenant());
+    Integer idSa = jdbc.queryForObject("""
+        SELECT MIN(id_securitycash_account) FROM securitycashaccount WHERE id_tenant = ? AND dtype = 'S'""",
+        Integer.class, source.getIdTenant());
+    jdbc.update("""
+        INSERT INTO transaction (id_cash_account, id_security_account, id_securitycurrency, id_tenant, units,
+        transaction_time, tt_date, quotation, transaction_type, cashaccount_amount, note)
+        VALUES (?, ?, ?, ?, 10, '2024-01-15 12:00:00', '2024-01-15', 80, ?, -800, ?)""", idCa, idSa, idPrivate,
+        source.getIdTenant(), TransactionType.ACCUMULATE.getValue(), NOTE);
+    jdbc.update("""
+        INSERT INTO watchlist_sec_cur (id_watchlist, id_securitycurrency) SELECT id_watchlist, ? FROM watchlist
+        WHERE id_tenant = ?""", idPrivate, source.getIdTenant());
+    jdbc.update("UPDATE portfolio SET id_benchmark = ? WHERE id_tenant = ?", idPrivate, source.getIdTenant());
+
+    runScheduled();
+    Integer firstClone = cloneOf(demo);
+    runScheduled();
+    Integer idClone = cloneOf(demo);
+
+    assertThat(idClone).isNotEqualTo(idPrivate).isNotEqualTo(firstClone);
+    assertThat(count("SELECT COUNT(*) FROM securitycurrency WHERE id_securitycurrency = ?", firstClone)).isZero();
+    assertThat(count("SELECT COUNT(*) FROM transaction WHERE id_tenant = ? AND id_securitycurrency = ?",
+        demo.getIdTenant(), idPrivate)).isZero();
+    assertThat(count("""
+        SELECT COUNT(*) FROM transaction WHERE id_tenant = ? AND id_securitycurrency = ? AND units = 10
+        AND cashaccount_amount = -800""", demo.getIdTenant(), idClone)).isOne();
+    assertThat(count("""
+        SELECT COUNT(*) FROM watchlist_sec_cur ws JOIN watchlist w ON w.id_watchlist = ws.id_watchlist
+        WHERE w.id_tenant = ? AND ws.id_securitycurrency = ?""", demo.getIdTenant(), idClone)).isOne();
+    assertThat(count("""
+        SELECT COUNT(*) FROM watchlist_sec_cur ws JOIN watchlist w ON w.id_watchlist = ws.id_watchlist
+        WHERE w.id_tenant = ? AND ws.id_securitycurrency = ?""", demo.getIdTenant(), idPrivate)).isZero();
+    assertThat(jdbc.queryForList("SELECT id_benchmark FROM portfolio WHERE id_tenant = ?", Integer.class,
+        demo.getIdTenant())).containsExactly(idClone);
+    assertThat(jdbc.queryForMap("""
+        SELECT s.name, s.currency, sc.id_connector_history, sc.id_connector_intra, s.id_connector_dividend,
+        s.id_connector_split FROM security s JOIN securitycurrency sc ON sc.id_securitycurrency = s.id_securitycurrency
+        WHERE s.id_securitycurrency = ?""", idClone)).containsEntry("name", "Demo reset private")
+        .containsEntry("currency", "CHF").containsEntry("id_connector_history", null)
+        .containsEntry("id_connector_intra", null).containsEntry("id_connector_dividend", null)
+        .containsEntry("id_connector_split", null);
+    for (String table : List.of("historyquote", "historyquote_period", "securitysplit", "dividend")) {
+      assertThat(count("SELECT COUNT(*) FROM " + table + " WHERE id_securitycurrency = ?", idClone)).as(table)
+          .isEqualTo(count("SELECT COUNT(*) FROM " + table + " WHERE id_securitycurrency = ?", idPrivate)).isPositive();
     }
-    assertThat(snapshot(demo.getIdTenant())).isEqualTo(demoBefore);
-    assertThat(count("SELECT COUNT(*) FROM portfolio WHERE id_portfolio = ?", demoFill.idPortfolio)).isOne();
+    assertThat(jdbc.queryForObject("SELECT SUM(close) FROM historyquote WHERE id_securitycurrency = ?", Double.class,
+        idClone)).isEqualTo(181.0);
+    assertThat(count("SELECT COUNT(*) FROM security WHERE id_tenant_private = ?", source.getIdTenant())).isOne();
+  }
+
+  /** The only instrument private to the demo tenant. */
+  private Integer cloneOf(User demo) {
+    return jdbc.queryForObject("SELECT id_securitycurrency FROM security WHERE id_tenant_private = ?", Integer.class,
+        demo.getIdTenant());
+  }
+
+  /**
+   * An instrument private to a tenant, with the stock exchange and asset class of the shared fixture instrument, two
+   * end-of-day prices, a price period, a split and a dividend.
+   */
+  private Integer privateInstrument(Integer idTenant) {
+    Integer id = insert("""
+        INSERT INTO securitycurrency (dtype, created_by, last_modified_by, version) VALUES ('S', ?, ?, 0)""",
+        source.getIdUser(), source.getIdUser());
+    jdbc.update("""
+        INSERT INTO security (id_securitycurrency, name, currency, active_from_date, active_to_date, dist_frequency,
+        denomination, leverage_factor, id_stockexchange, id_asset_class, id_tenant_private)
+        SELECT ?, 'Demo reset private', 'CHF', '2011-01-01', '2036-01-01', 0, 100, 1, id_stockexchange,
+        id_asset_class, ? FROM security WHERE id_securitycurrency = ?""", id, idTenant, idSecurity);
+    jdbc.update("""
+        INSERT INTO historyquote (id_securitycurrency, date, close, create_type) VALUES (?, '2024-01-15', 80, 1),
+        (?, '2024-06-14', 101, 1)""", id, id);
+    jdbc.update("""
+        INSERT INTO historyquote_period (id_securitycurrency, from_date, to_date, price, create_type)
+        VALUES (?, '2011-01-01', '2036-01-01', 80, 1)""", id);
+    jdbc.update("""
+        INSERT INTO securitysplit (id_securitycurrency, split_date, from_factor, to_factor, create_type)
+        VALUES (?, '2024-03-01', 1, 2, 1)""", id);
+    jdbc.update("""
+        INSERT INTO dividend (id_securitycurrency, ex_date, amount, amount_adjusted, currency, create_type)
+        VALUES (?, '2024-05-02', 1.5, 1.5, 'CHF', 1)""", id);
+    return id;
   }
 
   // ---------------------------------------------------------------------------------------------------------------

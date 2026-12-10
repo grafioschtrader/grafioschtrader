@@ -33,7 +33,16 @@ import { hintParams, LookupHintRow } from '../model/security-lookup-hint';
         <h5 caption>{{ titleKey() | translate }}</h5>
       </configurable-table>
     }
-  `
+  `,
+  styles: [
+    `
+      /* A wide table scrolls on its own, with the scrollbar directly below it instead of at the end of the dialog */
+      :host {
+        display: block;
+        overflow-x: auto;
+      }
+    `
+  ]
 })
 export class SecurityLookupHintTableComponent extends TableConfigBase {
   /** Translation key of the table title */

@@ -30,7 +30,6 @@ import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.GlobalParamKeyDefault;
 import grafioschtrader.repository.DemoAccountResetService;
 import grafioschtrader.repository.DemoAccountResetService.DemoSource;
-import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.types.TaskTypeExtended;
 
 /**
@@ -65,18 +64,15 @@ public class CopyTenantToDemoAccountsTask implements ITask {
 
   private final UserJpaRepository userJpaRepository;
   private final GlobalparametersJpaRepository globalparametersJpaRepository;
-  private final TenantJpaRepository tenantJpaRepository;
   private final TaskDataChangeJpaRepository taskDataChangeRepository;
   private final DemoAccountResetService demoAccountResetService;
   private final DemoAccountService demoAccountService;
 
   public CopyTenantToDemoAccountsTask(UserJpaRepository userJpaRepository,
-      GlobalparametersJpaRepository globalparametersJpaRepository, TenantJpaRepository tenantJpaRepository,
-      TaskDataChangeJpaRepository taskDataChangeRepository, DemoAccountResetService demoAccountResetService,
-      DemoAccountService demoAccountService) {
+      GlobalparametersJpaRepository globalparametersJpaRepository, TaskDataChangeJpaRepository taskDataChangeRepository,
+      DemoAccountResetService demoAccountResetService, DemoAccountService demoAccountService) {
     this.userJpaRepository = userJpaRepository;
     this.globalparametersJpaRepository = globalparametersJpaRepository;
-    this.tenantJpaRepository = tenantJpaRepository;
     this.taskDataChangeRepository = taskDataChangeRepository;
     this.demoAccountResetService = demoAccountResetService;
     this.demoAccountService = demoAccountService;
@@ -185,8 +181,6 @@ public class CopyTenantToDemoAccountsTask implements ITask {
         reason = "tenant " + idTenant + " has " + writable.size() + " writable users instead of one";
       } else if (demoAccountService.isDemo(writable.getFirst())) {
         reason = "the owner of tenant " + idTenant + " is itself a demo account";
-      } else if (tenantJpaRepository.countTransactionsOnOwnPrivateInstruments(idTenant) > 0) {
-        reason = "tenant " + idTenant + " has transactions on its own private instruments";
       } else {
         owner = writable.getFirst();
       }

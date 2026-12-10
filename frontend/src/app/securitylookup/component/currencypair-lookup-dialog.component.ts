@@ -40,7 +40,7 @@ import { isUsableAlternative, preselectAlternative } from '../model/security-loo
     <p-dialog
       [header]="'CURRENCYPAIR_LOOKUP_DIALOG' | translate"
       [visible]="visibleDialog()"
-      [style]="{ width: '1000px', minHeight: '400px' }"
+      [style]="{ width: '1000px', maxWidth: '96vw', minHeight: '400px' }"
       [contentStyle]="{ 'max-height': 'calc(100vh - 160px)', 'overflow-y': 'auto' }"
       [modal]="true"
       [resizable]="true"

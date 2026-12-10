@@ -178,6 +178,10 @@ export class AppSettings {
   public static readonly FEE_MODEL_COMPARISON_KEY = 'feemodelcomparison';
   public static readonly STRATEGY_KEY = 'strategy';
   public static readonly ALGO_OVERVIEW_KEY = 'algooverview';
+  /** Tab of the rule-based trading root with the standalone alerts, the default tab. */
+  public static readonly ALGO_ALERT_TAB_KEY = 'algoalerts';
+  /** Tab of the rule-based trading root comparing the replays of all simulation environments. */
+  public static readonly SIMULATION_COMPARISON_KEY = 'simulationcomparison';
   public static readonly SIMULATION_RUN_KEY = 'simulationrun';
   public static readonly SIMULATION_RUN_TAB_MENU_KEY = 'replayTabMenu';
   public static readonly SIMULATION_RUN_SETTINGS_KEY = 'replaysettings';
@@ -218,6 +222,7 @@ export class AppSettings {
   public static readonly HISTORYQUOTE_TABLE_SETTINGS_STORE = 'u_historyquote_01';
   public static readonly FEE_MODEL_COMPARISON_TABLE_SETTINGS_STORE = 'u_fee_model_comparison_1';
   public static readonly SECURITY_ACTION_TREETABLE_SETTINGS_STORE = 'u_security_action_treetable_1';
+  public static readonly TRANSACTION_SECURITY_TABLE_SETTINGS_STORE = 'u_transaction_security_1';
   public static readonly TENANT_CASHACCOUNT_SUMMARY_TABLE_SETTINGS_STORE = 'u_tenant_cashaccount_summary_1';
   public static readonly PORTFOLIO_CASHACCOUNT_SUMMARY_TABLE_SETTINGS_STORE = 'u_portfolio_cashaccount_summary_1';
   public static readonly WATCHLIST_FILTER_SORT_STORE = 'u_watchlist_filter_sort_1';

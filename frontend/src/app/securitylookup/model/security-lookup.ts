@@ -17,7 +17,7 @@ export interface ConnectorAlternative {
   sampleDate: string;
   sampleValue: number;
   sampleCount: number;
-  /** Oldest closing price the connector delivered as 'yyyy-MM-dd'; only set by the currency pair lookup */
+  /** Oldest closing price the connector delivered as 'yyyy-MM-dd'; only set for a history connector */
   oldestDate?: string | null;
   /** Distribution frequency derived from the delivered dividends; only set for a dividend connector */
   distributionFrequency: string | null;

@@ -189,7 +189,7 @@ public class CurrencypairLookupService {
       pending.forEach((feedSupport, feedProbes) -> alternatives.put(feedSupport,
           feedProbes.stream().map(p -> p.await(deadlineNanos)).toList()));
       Map<FeedSupport, List<ConnectorAlternativeDto>> checked = flagScaleMismatches(alternatives);
-      checked.replaceAll((_, feedAlternatives) -> sort(feedAlternatives));
+      checked.replaceAll((_, feedAlternatives) -> ConnectorProbe.sortByReach(feedAlternatives));
       return checked;
     } finally {
       executor.shutdownNow();
@@ -305,17 +305,4 @@ public class CurrencypairLookupService {
         a.distributionFrequency(), detail);
   }
 
-  /**
-   * Puts the connectors that delivered data first and among them the one reaching furthest back; a connector without
-   * oldest date, such as every intraday probe, keeps the alphabetical order.
-   *
-   * @param alternatives the probed connectors in alphabetical order
-   * @return the sorted connectors
-   */
-  static List<ConnectorAlternativeDto> sort(List<ConnectorAlternativeDto> alternatives) {
-    return alternatives.stream()
-        .sorted(Comparator.comparing((ConnectorAlternativeDto a) -> a.probeStatus() != ConnectorProbeStatus.OK)
-            .thenComparing(ConnectorAlternativeDto::oldestDate, Comparator.nullsLast(Comparator.naturalOrder())))
-        .toList();
-  }
 }

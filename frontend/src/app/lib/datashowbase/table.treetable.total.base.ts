@@ -79,8 +79,10 @@ export abstract class TableTreetableTotalBase extends ShowRecordConfigBase {
    */
   writeTableDefinition(key: string): void {
     const visibleColumns: Record<string, boolean>[] = [];
-    this.fields.forEach((field) => {
-      if (field.headerKey != null) visibleColumns.push({ [field.headerKey]: field.visible });
+    const visibilityKeys = this.getVisibilityKeys();
+    this.fields.forEach((field, i) => {
+      const visibilityKey = visibilityKeys[i];
+      if (visibilityKey != null) visibleColumns.push({ [visibilityKey]: field.visible });
     });
     this.usersettingsService.saveArray(key, visibleColumns);
     if (this.frozenColumnsSelectable) {
@@ -101,10 +103,12 @@ export abstract class TableTreetableTotalBase extends ShowRecordConfigBase {
       const readFields: Record<string, boolean>[] = this.usersettingsService.readArray(key);
       if (readFields != null && readFields.length > 0) {
         const fieldObject: Record<string, boolean> = Object.assign({}, ...readFields);
-        this.fields.forEach((field) => {
+        const visibilityKeys = this.getVisibilityKeys();
+        this.fields.forEach((field, i) => {
+          const visibilityKey = visibilityKeys[i];
           // Dynamic columns may be newer than the saved visibility settings.
-          if (field.headerKey != null && Object.hasOwn(fieldObject, field.headerKey))
-            field.visible = fieldObject[field.headerKey];
+          if (visibilityKey != null && Object.hasOwn(fieldObject, visibilityKey))
+            field.visible = fieldObject[visibilityKey];
         });
       }
     }
@@ -115,6 +119,29 @@ export abstract class TableTreetableTotalBase extends ShowRecordConfigBase {
         storedFrozen > 0 ? Math.min(storedFrozen, ColumnVisibilityDialogComponent.MAX_FROZEN_COLUMNS) : 0;
     }
     this.notifyViewChanged();
+  }
+
+  /**
+   * Returns the keys under which the visibility of the columns is saved, in the order of {@link fields}. A key is the
+   * header key of its column. Columns sharing a header key, such as a gain in the instrument currency and the same gain
+   * in the main currency distinguished only by a header suffix, append their field path; under one common key, hiding
+   * one of them would hide both after the settings were read again.
+   *
+   * @returns One key per column, null for a column without header key, which is not saved
+   */
+  private getVisibilityKeys(): (string | null)[] {
+    const occurrences = new Map<string, number>();
+    this.fields.forEach(
+      (field) =>
+        field.headerKey != null && occurrences.set(field.headerKey, (occurrences.get(field.headerKey) ?? 0) + 1)
+    );
+    return this.fields.map((field) =>
+      field.headerKey == null
+        ? null
+        : (occurrences.get(field.headerKey) ?? 0) > 1
+          ? field.headerKey + '|' + field.field
+          : field.headerKey
+    );
   }
 
   /**

@@ -19,6 +19,8 @@ import { StandingOrderSecurityEditComponent } from '../../standingorder/componen
 import { TransactionConsumedLotsTableComponent } from './transaction-consumed-lots-table.component';
 import { DisposalCostHelper } from '../../shared/helper/disposal.cost.helper';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { MenuItem } from '@openng/optimus-ui/api';
+import { AppSettings } from '../../shared/app.settings';
 
 /**
  * Component that displays transaction data for a single security instrument in a tabular format. This component serves as a
@@ -92,7 +94,36 @@ export class TransactionSecurityTableComponent extends TransactionContextMenu im
       this.transactionSecurityOptionalParam(),
       this.gps
     );
+    this.readTableDefinition(this.getSettingsKey());
     this.initialize();
+  }
+
+  /**
+   * Offers the column visibility dialog in the Show menu of the top menu bar. It has no slider for fixed columns: the
+   * table is embedded in a row of another table, which scrolls horizontally as a whole, so fixed columns would move
+   * along with it.
+   *
+   * @returns The menu items of the column options
+   */
+  protected override getTransactionShowMenu(): MenuItem[] | null {
+    return this.getMenuShowOptions();
+  }
+
+  /**
+   * Returns the key of the saved column settings. The cash account and the taxable interest column are not always
+   * part of the table; each column set gets a key of its own, because a changed set discards the saved settings.
+   *
+   * @returns Key in the user settings
+   */
+  private getSettingsKey(): string {
+    const taxable = !!this.transactionSecurityOptionalParam()?.includes(
+      TransactionSecurityOptionalParam.SHOW_TAXABLE_COLUMN
+    );
+    return (
+      AppSettings.TRANSACTION_SECURITY_TABLE_SETTINGS_STORE +
+      (this.idTenant() ? '' : '_noaccount') +
+      (taxable ? '_taxable' : '')
+    );
   }
 
   /**

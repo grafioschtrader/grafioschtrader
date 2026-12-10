@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import grafiosch.BaseConstants;
+import grafiosch.common.DataHelper;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Transaction;
 import grafioschtrader.reportviews.securityaccount.DisposalEstimate;
@@ -99,6 +101,44 @@ public class SecurityTransactionSummary {
       return;
     }
     transactionPositionList.forEach(position -> position.applyReportRate(reportExchangeRate));
+  }
+
+  /**
+   * Sets the running total of the gain or loss in the main currency on every transaction from the first one that has a
+   * gain or loss, so a reader can follow how the result of the security built up over time. The gains are summed in the
+   * security currency and the total is converted at the rate of the reporting date. This is the valuation of the
+   * realized and unrealized gain in the main currency of the position summary, so the last row of a closed position
+   * matches the realized gain shown there; the drift of the invested money against the rates it was booked at stays in
+   * the currency result. The rows therefore do not add up the gain column in the main currency, which converts each
+   * transaction at the rate of its own date.
+   *
+   * <p>
+   * A margin instrument is skipped: its list groups the closing and financing transactions under their opening
+   * position, so a total along the list would not follow time.
+   * </p>
+   *
+   * @param reportExchangeRate rate from the security currency into the main currency at the reporting date; null when
+   *                           it could not be determined, which leaves the totals of a foreign currency security empty
+   */
+  public void accumulateGainLossMC(final Double reportExchangeRate) {
+    if (securityPositionSummary.getSecurity().isMarginInstrument()) {
+      return;
+    }
+    final Double rate = securityPositionSummary.getSecurity().getCurrency().equals(securityPositionSummary.mainCurrency)
+        ? Double.valueOf(1.0)
+        : reportExchangeRate;
+    if (rate == null) {
+      return;
+    }
+    Double totalSC = null;
+    for (SecurityTransactionPosition position : transactionPositionList) {
+      if (position.transactionGainLoss != null) {
+        totalSC = DataHelper.round((totalSC == null ? 0.0 : totalSC) + position.transactionGainLoss,
+            BaseConstants.FID_STANDARD_FRACTION_DIGITS);
+      }
+      position.gainLossCumulativeMC = totalSC == null ? null
+          : DataHelper.round(totalSC * rate, securityPositionSummary.precisionMC);
+    }
   }
 
   /**

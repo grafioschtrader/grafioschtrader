@@ -39,6 +39,15 @@ public class SecurityTransactionPosition {
   @Schema(description = "Gain or loss from this transaction in main currency")
   public Double transactionGainLossMC;
 
+  @Schema(description = """
+      Running total of transactionGainLoss over this and all earlier transactions of the list, including a closing
+      hypothetical sale, converted into the main currency at the rate of the reporting date, like the realized gain in
+      main currency of the position summary; the currency result is not part of it. Null before the first transaction
+      with a gain or loss, on a margin instrument, whose list groups the transactions of a position instead of ordering
+      them by time, and when the reporting date rate is unknown.""")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public Double gainLossCumulativeMC;
+
   @Schema(description = "Exchange rate used for currency conversion")
   public Double transactionExchangeRate;
 

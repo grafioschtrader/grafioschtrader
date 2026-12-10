@@ -28,6 +28,12 @@ export class SecurityTransactionPosition extends TransactionPosition {
   public costBasisIncomplete?: boolean;
   /** Only on a FIFO or LIFO sale: the purchases it consumed, in the order it consumed them. */
   public consumedLots?: CostLot[];
+  /**
+   * Running total of the gain in security currency up to and including this row, converted into the main currency at
+   * the rate of the reporting date, without the currency result. Absent before the first row with a gain or loss, for a
+   * margin instrument and when that rate is unknown.
+   */
+  public gainLossCumulativeMC?: number;
 
   constructor(
     transaction: Transaction,

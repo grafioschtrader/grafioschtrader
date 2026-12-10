@@ -9,7 +9,7 @@ import { TransactionService } from '../service/transaction.service';
 import { MessageToastService } from '../../lib/message/message.toast.service';
 import { DestroyRef, Directive, inject, signal, output, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subscription } from 'rxjs';
+import { forkJoin, Subscription } from 'rxjs';
 import { Security } from '../../entities/security';
 import { AppHelper } from '../../lib/helper/app.helper';
 import { IGlobalMenuAttach } from '../../lib/mainmenubar/component/iglobal.menu.attach';
@@ -44,6 +44,8 @@ export abstract class TransactionContextMenu extends TableConfigBase implements 
   private menuSubscription?: Subscription;
   private menuTransaction?: Transaction | null;
   private menuSignature?: string;
+  /** Translated Show menu last published with the active panel, reused while the edit menu stays unchanged */
+  private showMenuItems: MenuItem[] | null = null;
   protected dataSubscription?: Subscription;
   private editSubscription?: Subscription;
   readonly negativeValue = (row: any, field: ColumnConfig) => this.isValueByPathMinus(row, field);
@@ -243,18 +245,32 @@ export abstract class TransactionContextMenu extends TableConfigBase implements 
     const signature = JSON.stringify(items);
     // Replacing an unchanged model while its context menu is open detaches the clicked menu item.
     if (this.menuTransaction === this.selectedTransaction() && this.menuSignature === signature) {
-      this.activePanelService.activatePanel(this, { editMenu: this.contextMenuItems() });
+      this.activePanelService.activatePanel(this, { showMenu: this.showMenuItems, editMenu: this.contextMenuItems() });
       return;
     }
     this.menuTransaction = this.selectedTransaction();
     this.menuSignature = signature;
     this.menuSubscription?.unsubscribe();
-    this.menuSubscription = TranslateHelper.translateMenuItems$(items, this.translateService)
+    this.menuSubscription = forkJoin({
+      edit: TranslateHelper.translateMenuItems$(items, this.translateService),
+      show: TranslateHelper.translateMenuItems$(this.getTransactionShowMenu(), this.translateService)
+    })
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((items) => {
-        this.contextMenuItems.set(items);
-        this.activePanelService.activatePanel(this, { editMenu: items });
+      .subscribe(({ edit, show }) => {
+        this.contextMenuItems.set(edit);
+        this.showMenuItems = show;
+        this.activePanelService.activatePanel(this, { showMenu: show, editMenu: edit });
       });
+  }
+
+  /**
+   * Untranslated items of the Show menu of the top menu bar while this table is the active panel. Only a table that
+   * persists its column settings offers the column visibility dialog there; the others keep the section disabled.
+   *
+   * @returns The menu items, or null for a disabled Show menu
+   */
+  protected getTransactionShowMenu(): MenuItem[] | null {
+    return null;
   }
 
   /**

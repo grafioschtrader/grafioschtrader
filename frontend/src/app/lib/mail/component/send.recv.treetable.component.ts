@@ -8,6 +8,7 @@ import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { Textarea } from '@openng/optimus-ui/textarea';
+import { Splitter } from '@openng/optimus-ui/splitter';
 import { AngularSvgIconModule } from 'angular-svg-icon';
 import { IGlobalMenuAttach } from '../../mainmenubar/component/iglobal.menu.attach';
 import { ActivePanelService } from '../../mainmenubar/service/active.panel.service';
@@ -27,45 +28,94 @@ import { HelpIds } from '../../help/help.ids';
 import { ConfigurableTreeTableComponent } from '../../datashowbase/configurable-tree-table.component';
 
 /**
- * This component contains a tree structure for displaying sent and received messages. The message text is displayed in a text area.
+ * This component contains a tree structure for displaying sent and received messages. The message text of the selected
+ * row is displayed in a text area below it. A vertical splitter separates the two; its position is kept in the local
+ * storage of the browser.
  */
 @Component({
   template: `
-    <configurable-tree-table
-      [data]="sendRecvRootNode()"
-      [fields]="fields"
-      [fieldsRevision]="fieldsRevision()"
-      dataKey="idMailSendRecv"
-      [(selection)]="selectedNode"
-      (nodeSelect)="nodeSelect($event)"
-      sortField="sendRecvTime"
-      [sortOrder]="sortOrder"
-      [contextMenuItems]="contextMenuItems()"
-      [showContextMenu]="true"
-      [contextMenuAppendTo]="'body'"
-      [containerClass]="{
-        'data-container': true,
-        'active-border': isActivated(),
-        'passiv-border': !isActivated()
-      }"
-      [rowClassFn]="rowClass"
-      [valueGetterFn]="valueGetter"
-      (componentClick)="onComponentClick($event)">
-      <div caption style="text-align:left">
-        <h5>
-          {{ 'MAIL_TO_FROM' | translate }} {{ gps.getIdUser() }}, {{ 'MOST_PRIVILEGED_ROLE' | translate }} :
-          {{ gps.getMostPrivilegedRole() | translate }}
-        </h5>
-      </div>
-      <ng-template #iconCell let-row let-field="field" let-value="value">
-        <svg-icon [name]="value" [svgStyle]="{ 'width.px': 16, 'height.px': 16 }" />
+    <p-splitter
+      layout="vertical"
+      [panelSizes]="[60, 40]"
+      [minSizes]="[20, 15]"
+      stateKey="gt.mailSendRecv.splitter"
+      stateStorage="local"
+      panelStyleClass="mail-split-panel"
+      class="mail-splitter">
+      <ng-template #panel>
+        <configurable-tree-table
+          [data]="sendRecvRootNode()"
+          [fields]="fields"
+          [fieldsRevision]="fieldsRevision()"
+          dataKey="idMailSendRecv"
+          [(selection)]="selectedNode"
+          (nodeSelect)="nodeSelect($event)"
+          sortField="sendRecvTime"
+          [sortOrder]="sortOrder"
+          [scrollable]="true"
+          [scrollHeight]="'flex'"
+          [contextMenuItems]="contextMenuItems()"
+          [showContextMenu]="true"
+          [contextMenuAppendTo]="'body'"
+          [containerClass]="{
+            'data-container': true,
+            'data-container-full': true,
+            'active-border': isActivated(),
+            'passiv-border': !isActivated()
+          }"
+          [rowClassFn]="rowClass"
+          [valueGetterFn]="valueGetter"
+          (componentClick)="onComponentClick($event)">
+          <div caption style="text-align:left">
+            <h5>
+              {{ 'MAIL_TO_FROM' | translate }} {{ gps.getIdUser() }}, {{ 'MOST_PRIVILEGED_ROLE' | translate }} :
+              {{ gps.getMostPrivilegedRole() | translate }}
+            </h5>
+          </div>
+          <ng-template #iconCell let-row let-field="field" let-value="value">
+            <svg-icon [name]="value" [svgStyle]="{ 'width.px': 16, 'height.px': 16 }" />
+          </ng-template>
+        </configurable-tree-table>
       </ng-template>
-    </configurable-tree-table>
-    <textarea [rows]="15" pTextarea readonly="true">{{ selectedNode()?.data.message ?? '' }}</textarea>
+      <ng-template #panel>
+        <textarea pTextarea readonly="true">{{ selectedNode()?.data.message ?? '' }}</textarea>
+      </ng-template>
+    </p-splitter>
   `,
-  styles: ['textarea { width:100%; }'],
+  // The tab menu gives the routed host the remaining height. The splitter fills it, and each panel passes its own
+  // height on to its single child: the tree table scrolls inside the upper panel, so the selected row and the message
+  // text below stay close together however long the list is, and the textarea takes the whole lower panel.
+  styles: [
+    `
+      :host {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .mail-splitter {
+        flex: 1;
+        min-height: 0;
+      }
+      :host ::ng-deep .mail-split-panel {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      configurable-tree-table {
+        display: block;
+        flex: 1;
+        min-height: 0;
+      }
+      textarea {
+        flex: 1;
+        width: 100%;
+        min-height: 0;
+        resize: none;
+      }
+    `
+  ],
   providers: [DialogService],
-  imports: [Textarea, AngularSvgIconModule, TranslateModule, ConfigurableTreeTableComponent]
+  imports: [Textarea, Splitter, AngularSvgIconModule, TranslateModule, ConfigurableTreeTableComponent]
 })
 export class SendRecvTreetableComponent extends TreeTableConfigBase implements OnInit, IGlobalMenuAttach {
   private sendRecvService: MailSendRecvService = inject(MailSendRecvService);
@@ -212,7 +262,9 @@ export class SendRecvTreetableComponent extends TreeTableConfigBase implements O
     const id = mailSendRecv.idMailSendRecv;
     if (id != null && !this.hasBeenRead(mailSendRecv)) {
       this.sendRecvService.markForRead(id).subscribe((mailSendRecvRc) => {
-        event.node.data = mailSendRecvRc;
+        // Merge instead of replace: the row object also holds what only the client adds, the translated role name
+        // (roleNameTo$) and the number of answers of a group row. Replacing it showed "null" as recipient.
+        Object.assign(mailSendRecv, mailSendRecvRc);
         this.notifyViewChanged();
       });
     }
@@ -233,7 +285,7 @@ export class SendRecvTreetableComponent extends TreeTableConfigBase implements O
   }
 
   getRollOrUser(entity: MailSendRecv, field: ColumnConfig, valueField: any): string {
-    return valueField ? valueField : '' + entity.idUserTo;
+    return valueField ? valueField : entity.idUserTo == null ? '' : '' + entity.idUserTo;
   }
 
   reply(): void {

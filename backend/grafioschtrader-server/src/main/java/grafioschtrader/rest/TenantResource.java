@@ -50,6 +50,8 @@ import grafioschtrader.service.AlgoHistoricalReplayService;
 import grafioschtrader.service.FxObservationService;
 import grafioschtrader.service.ReplayBenchmarkComparison;
 import grafioschtrader.service.ReplayBenchmarkService;
+import grafioschtrader.service.SimulationComparisonRow;
+import grafioschtrader.service.SimulationComparisonService;
 import grafioschtrader.service.SimulationRunEquityPoint;
 import grafioschtrader.service.SimulationRunEventWindow;
 import grafioschtrader.service.SimulationRunSettingsDto;
@@ -87,6 +89,9 @@ public class TenantResource extends TenantBaseResource<Tenant> {
 
   @Autowired
   private ReplayBenchmarkService replayBenchmarkService;
+
+  @Autowired
+  private SimulationComparisonService simulationComparisonService;
 
   @Autowired
   private grafioschtrader.service.AlgoMonitoringService monitoring;
@@ -172,6 +177,15 @@ public class TenantResource extends TenantBaseResource<Tenant> {
   @GetMapping(value = "/simulations", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<SimulationTenantInfo>> getSimulationTenants() {
     return new ResponseEntity<>(simulationTenantService.getSimulationTenants(), HttpStatus.OK);
+  }
+
+  @Operation(summary = "Latest replay of every simulation environment of the main tenant, for a comparison", description = """
+      One row per environment that has been replayed at least once, with the metrics of its latest run and the figures
+      derived from them: opening and end equity, gain, Calmar ratio and win rate. Returns are in percent already.
+      Empty inside a simulation environment.""", tags = { TenantBase.TABNAME })
+  @GetMapping(value = "/simulations/comparison", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<List<SimulationComparisonRow>> getSimulationComparison() {
+    return ResponseEntity.ok(simulationComparisonService.getComparison());
   }
 
   @Operation(summary = "Start a historical replay of a simulation environment", description = "Replays the environment from the day after its immutable opening date to the requested end "

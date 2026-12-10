@@ -26,6 +26,14 @@ export class TenantService extends AuthServiceWithLogout<Tenant> {
     } satisfies HttpResourceRequest;
   }
 
+  /** The latest replay of every simulation environment of the main tenant, for their comparison. */
+  getSimulationComparisonRequest() {
+    return {
+      url: `${BaseSettings.API_ENDPOINT}${BaseSettings.TENANT_KEY}/simulations/comparison`,
+      headers: this.prepareHeaders()
+    } satisfies HttpResourceRequest;
+  }
+
   getReportSettings(): Observable<PerformanceReportSettings | null> {
     return this.httpClient
       .get<PerformanceReportSettings | null>(

@@ -395,8 +395,24 @@ export const APP_ROUTES: Routes = [
       {
         path: AppSettings.ALGO_OVERVIEW_KEY,
         loadComponent: () =>
-          import('./algo/component/algo-standalone-alert.component').then((m) => m.AlgoStandaloneAlertComponent),
-        canActivate: [authGuard]
+          import('./algo/component/algo-overview-tab-menu.component').then((m) => m.AlgoOverviewTabMenuComponent),
+        canActivate: [authGuard],
+        children: [
+          {
+            path: AppSettings.ALGO_ALERT_TAB_KEY,
+            loadComponent: () =>
+              import('./algo/component/algo-standalone-alert.component').then((m) => m.AlgoStandaloneAlertComponent),
+            canActivate: [authGuard]
+          },
+          {
+            path: AppSettings.SIMULATION_COMPARISON_KEY,
+            loadComponent: () =>
+              import('./algo/component/simulation-comparison-table.component').then(
+                (m) => m.SimulationComparisonTableComponent
+              ),
+            canActivate: [authGuard]
+          }
+        ]
       },
       {
         path: AppSettings.ALGO_TOP_KEY + '/:id',

@@ -48,6 +48,11 @@ import { Helper } from '../../lib/helper/helper';
   `,
   styles: [
     `
+      /* A wide table scrolls on its own, with the scrollbar directly below it instead of at the end of the dialog */
+      :host {
+        display: block;
+        overflow-x: auto;
+      }
       .lookup-table-disabled configurable-table {
         opacity: 0.5;
         pointer-events: none;
@@ -79,7 +84,7 @@ export class SecurityLookupConnectorTableComponent extends TableConfigBase {
   /** Shows the distribution frequency derived from the dividends; only meaningful in the dividend table */
   readonly showDistributionFrequency = input(false);
 
-  /** Shows the oldest closing price the connector delivered; only the currency pair lookup determines it */
+  /** Shows the oldest closing price the connector delivered; only meaningful in the history table */
   readonly showOldestDate = input(false);
 
   /** Shows the table greyed out without selection, e.g. the dividend table of an instrument that pays nothing */

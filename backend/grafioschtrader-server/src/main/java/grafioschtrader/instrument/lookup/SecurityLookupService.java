@@ -119,7 +119,11 @@ public class SecurityLookupService {
       OpenFigiSecuritySearch.PROVIDER_ID);
 
   private static final Duration SEARCH_DEADLINE = Duration.ofSeconds(20);
-  private static final Duration PROBE_DEADLINE = Duration.ofSeconds(20);
+  /**
+   * The history probe requests the whole history GT loads for a new security; a connector that reads it in pieces,
+   * e.g. onvista or Xetra, needs longer than one request, so the deadline equals that of the currency pair lookup.
+   */
+  private static final Duration PROBE_DEADLINE = Duration.ofSeconds(45);
 
   private final SecuritySearchService securitySearchService;
   private final List<ISecuritySearchProvider> providers;
@@ -445,7 +449,8 @@ public class SecurityLookupService {
    * Collects and probes the connectors of every feed. A connector qualifies when it is activated, offers the feed for
    * securities, derives a URL extension or needs none, and supports exchange and the chosen type. The dividend and the
    * split feed are left out when they do not apply to the chosen asset class, e.g. a bond gets neither, because its
-   * coupons are no dividends and it has no splits.
+   * coupons are no dividends and it has no splits. The history connectors are sorted by
+   * {@link ConnectorProbe#sortByReach}, so that the one reaching furthest back comes first.
    *
    * @param baseData         master data of the listing, merged from all providers; the probes run on it
    * @param providerBaseData master data each provider of the listing delivered itself, for deriving URL extensions
@@ -478,6 +483,7 @@ public class SecurityLookupService {
       Map<FeedSupport, List<ConnectorAlternativeDto>> alternatives = new EnumMap<>(FeedSupport.class);
       pending.forEach((feedSupport, feedProbes) -> alternatives.put(feedSupport,
           feedProbes.stream().map(p -> p.await(deadlineNanos)).toList()));
+      alternatives.computeIfPresent(FeedSupport.FS_HISTORY, (_, history) -> ConnectorProbe.sortByReach(history));
       return confirmEmptyEventFeeds(alternatives);
     } finally {
       executor.shutdownNow();

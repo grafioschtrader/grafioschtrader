@@ -34,9 +34,10 @@ import grafioschtrader.types.SpecialInvestmentInstruments;
 /**
  * Tries a connector with a derived URL extension for an instrument that does not exist in GT yet. The trial runs on a
  * transient security that is built for this single probe and never saved. It first applies the same URL extension check
- * as saving a security does, then requests a small amount of data: the closing prices of the last
- * {@value #HISTORY_DAYS} days, the last price, the dividends since {@link DistributionFrequencyDeriver#historyStart} or
- * the splits of the last {@value #SPLIT_YEARS} years. From the dividends it derives the distribution frequency.
+ * as saving a security does, then requests the data of the feed: the whole history GT loads for a new security, whose
+ * oldest closing price tells the user how far back the connector reaches, the last price, the dividends since
+ * {@link DistributionFrequencyDeriver#historyStart} or the splits of the last {@value #SPLIT_YEARS} years. From the
+ * dividends it derives the distribution frequency.
  *
  * <p>
  * A probe never throws. Its detail text is passed through {@link BaseFeedConnector#hideApiKeyForError(String)} where
@@ -46,7 +47,10 @@ import grafioschtrader.types.SpecialInvestmentInstruments;
 @Component
 public class ConnectorProbe {
 
-  /** Closing prices of a rarely traded bond may be days apart, so the window is wider than a week. */
+  /**
+   * Window of {@link #deliversHistoryFrom}; closing prices of a rarely traded bond may be days apart, so it is wider
+   * than a week.
+   */
   static final int HISTORY_DAYS = 30;
   static final int SPLIT_YEARS = 10;
   private static final int MAX_DETAIL_LENGTH = 200;
@@ -206,6 +210,20 @@ public class ConnectorProbe {
   }
 
   /**
+   * Puts the connectors that delivered data first and among them the one reaching furthest back; a connector without
+   * oldest date, such as every intraday probe, keeps the alphabetical order.
+   *
+   * @param alternatives the probed connectors in alphabetical order
+   * @return the sorted connectors
+   */
+  static List<ConnectorAlternativeDto> sortByReach(List<ConnectorAlternativeDto> alternatives) {
+    return alternatives.stream()
+        .sorted(Comparator.comparing((ConnectorAlternativeDto a) -> a.probeStatus() != ConnectorProbeStatus.OK)
+            .thenComparing(ConnectorAlternativeDto::oldestDate, Comparator.nullsLast(Comparator.naturalOrder())))
+        .toList();
+  }
+
+  /**
    * Creates the result of a probe that did not deliver data.
    *
    * @param connector    the connector
@@ -261,12 +279,28 @@ public class ConnectorProbe {
             draft.getSLast(), 1);
   }
 
+  /**
+   * Requests the whole period GT loads for a new security through the same call as that first load: from the active-from
+   * date of the security on, raised to {@link GlobalConstants#OLDEST_TRADING_DAY} like the currency pair history. The
+   * oldest closing price tells the user how far back the connector reaches; the newest one is the sample value.
+   */
   private ConnectorAlternativeDto probeHistory(IFeedConnector connector, Security draft, String urlExtension,
       LocalDate today) throws Exception {
-    List<Historyquote> quotes = connector.getEodSecurityHistory(draft, today.minusDays(HISTORY_DAYS), today);
-    return quotes == null || quotes.isEmpty() ? empty(connector, urlExtension)
-        : quotes.stream().max(Comparator.comparing(BaseHistoryquote::getDate))
-            .map(q -> ok(connector, urlExtension, q.getDate(), q.getClose(), quotes.size())).get();
+    List<Historyquote> quotes = connector.getEodSecurityHistory(draft, historyStart(draft), today);
+    if (quotes == null || quotes.isEmpty()) {
+      return empty(connector, urlExtension);
+    }
+    Historyquote first = quotes.stream().min(Comparator.comparing(BaseHistoryquote::getDate)).get();
+    Historyquote last = quotes.stream().max(Comparator.comparing(BaseHistoryquote::getDate)).get();
+    return new ConnectorAlternativeDto(connector.getID(), connector.getReadableName(), urlExtension,
+        ConnectorProbeStatus.OK, last.getDate(), last.getClose(), quotes.size(), first.getDate(), null, null);
+  }
+
+  /** First day of the history probe: the active-from date of the security, at the earliest the oldest trading day. */
+  static LocalDate historyStart(Security draft) {
+    LocalDate oldestTradingDay = LocalDate.parse(GlobalConstants.OLDEST_TRADING_DAY);
+    LocalDate activeFrom = draft.getActiveFromDate();
+    return activeFrom == null || activeFrom.isBefore(oldestTradingDay) ? oldestTradingDay : activeFrom;
   }
 
   private ConnectorAlternativeDto probeIntraday(IFeedConnector connector, Security draft, String urlExtension)

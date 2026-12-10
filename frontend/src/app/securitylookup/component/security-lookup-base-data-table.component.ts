@@ -91,6 +91,11 @@ import { Helper } from '../../lib/helper/helper';
   `,
   styles: [
     `
+      /* A wide table scrolls on its own, with the scrollbar directly below it instead of at the end of the dialog */
+      :host {
+        display: block;
+        overflow-x: auto;
+      }
       .lookup-expansion {
         padding: 0.5rem 1rem;
       }
