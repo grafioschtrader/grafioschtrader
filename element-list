@@ -118,6 +118,7 @@ grafioschtrader.gtnet.model.msg
 grafioschtrader.instrument
 grafioschtrader.instrument.lookup
 grafioschtrader.mcp
+grafioschtrader.mcp.help
 grafioschtrader.mcp.oauth
 grafioschtrader.platform
 grafioschtrader.platform.cornertrader
