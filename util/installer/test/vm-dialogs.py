@@ -68,7 +68,12 @@ def session(name, ssh, remote, rows, answers, seconds, results):
                     time.sleep(3)
             else:
                 os.write(fd, b"\t\r")
+    # The terminal closes before the process can be reaped, so a finished installer gets a moment to exit.
     done, status = os.waitpid(pid, os.WNOHANG)
+    grace = time.time() + 10
+    while not done and time.time() < grace:
+        time.sleep(0.1)
+        done, status = os.waitpid(pid, os.WNOHANG)
     if not done:
         os.kill(pid, signal.SIGKILL)
         os.waitpid(pid, 0)

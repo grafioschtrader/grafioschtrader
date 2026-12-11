@@ -595,6 +595,7 @@ gt_answers_error() {
 
 # What gt_secret_valid_for expects of a secret, for a refusal message; the value itself is never inspected here.
 gt_secret_hint() {
+  # shellcheck disable=SC2016
   case "$1" in
     DUCKDNS_TOKEN) gt_text 'a DuckDNS token is a UUID' 'ein DuckDNS-Token ist eine UUID' ;;
     JASYPT_PASSWORD) gt_text 'it is empty or contains "${"' 'es ist leer oder enthält "${"' ;;
@@ -707,7 +708,7 @@ gt_list_keys_table() {
     if [[ "${Q_TYPE[$key]}" == secret ]]; then
       if [[ -z "${FILE_ANSWERS[$key]+present}" ]]; then state=missing
       elif [[ "${FILE_ANSWERS[$key]}" != '!generate' ]] && gt_secret_valid_for "$key" "${FILE_ANSWERS[$key]}"; then
-        state=set
+        state='set'
       else state=invalid; fi
     else
       if [[ -n "${FILE_ANSWERS[$key]+present}" ]]; then value=${FILE_ANSWERS[$key]} state=set
