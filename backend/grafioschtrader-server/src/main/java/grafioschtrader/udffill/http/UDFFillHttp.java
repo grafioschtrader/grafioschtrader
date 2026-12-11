@@ -32,7 +32,8 @@ import org.springframework.stereotype.Component;
  * <li>the connection is made to the checked addresses only, so lookup and connect cannot diverge;</li>
  * <li>at most 3 redirects, each target through the same checks; no credentials or cookies;</li>
  * <li>10 s connect and read timeout per request, 20 s per fetch including redirects; the body is capped at 1 MB after
- * decompression; accepted content types are text/html, text/plain and application/json.</li>
+ * decompression unless the caller allows more; accepted content types are text/html, text/plain and
+ * application/json.</li>
  * </ul>
  * The DNS lookup and the transport are injected, so tests run without network.
  */
@@ -106,12 +107,25 @@ public class UDFFillHttp {
    *                              failure
    */
   public FetchResult fetch(String url) throws UDFFillHttpException {
+    return fetch(url, MAX_BODY_BYTES);
+  }
+
+  /**
+   * Fetches a URL whose body may exceed {@link #MAX_BODY_BYTES}; every other check stays the same.
+   *
+   * @param url          the URL
+   * @param maxBodyBytes the cap of the body after decompression
+   * @return the last response; the body is set for a 2xx response only
+   * @throws UDFFillHttpException when a check refuses the URL, a redirect target or the response, or on a transport
+   *                              failure
+   */
+  public FetchResult fetch(String url, int maxBodyBytes) throws UDFFillHttpException {
     long deadline = System.nanoTime() + FETCH_TIMEOUT.toNanos();
     URI uri = parse(url);
     for (int redirects = 0;; redirects++) {
       checkUrl(uri);
       List<InetAddress> addresses = resolveChecked(hostOf(uri));
-      Hop hop = execute(uri, addresses, deadline);
+      Hop hop = execute(uri, addresses, deadline, maxBodyBytes);
       if (REDIRECT_STATUS.contains(hop.status()) && hop.location() != null) {
         if (redirects >= MAX_REDIRECTS) {
           throw new UDFFillHttpException("More than " + MAX_REDIRECTS + " redirects: " + url, true);
@@ -123,14 +137,16 @@ public class UDFFillHttp {
     }
   }
 
-  private Hop execute(URI uri, List<InetAddress> addresses, long deadline) throws UDFFillHttpException {
+  private Hop execute(URI uri, List<InetAddress> addresses, long deadline, int maxBodyBytes)
+      throws UDFFillHttpException {
     Duration remaining = Duration.ofNanos(deadline - System.nanoTime());
     if (remaining.isNegative() || remaining.isZero()) {
       throw new UDFFillHttpException("Fetch exceeded " + FETCH_TIMEOUT.toSeconds() + " s: " + uri, false);
     }
     Duration timeout = remaining.compareTo(REQUEST_TIMEOUT) < 0 ? remaining : REQUEST_TIMEOUT;
     try {
-      return transport.get(uri, addresses, timeout, userAgent, response -> readResponse(response, deadline));
+      return transport.get(uri, addresses, timeout, userAgent,
+          response -> readResponse(response, deadline, maxBodyBytes));
     } catch (RefusedIOException e) {
       throw new UDFFillHttpException(e.getMessage(), true);
     } catch (IOException e) {
@@ -138,7 +154,8 @@ public class UDFFillHttp {
     }
   }
 
-  private static Hop readResponse(HttpTransport.TransportResponse response, long deadline) throws IOException {
+  private static Hop readResponse(HttpTransport.TransportResponse response, long deadline, int maxBodyBytes)
+      throws IOException {
     int status = response.status();
     if (status < 200 || status >= 300) {
       return new Hop(status, null, response.location(), response.retryAfter(), null);
@@ -147,18 +164,18 @@ public class UDFFillHttp {
     if (mediaType == null || !ACCEPTED_CONTENT_TYPES.contains(mediaType)) {
       throw new RefusedIOException("Content type not accepted: " + response.contentType());
     }
-    byte[] body = readCapped(response.body(), deadline);
+    byte[] body = readCapped(response.body(), deadline, maxBodyBytes);
     return new Hop(status, mediaType, null, response.retryAfter(), new String(body, charsetOf(response.contentType())));
   }
 
-  private static byte[] readCapped(InputStream in, long deadline) throws IOException {
+  private static byte[] readCapped(InputStream in, long deadline, int maxBodyBytes) throws IOException {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     byte[] buffer = new byte[8192];
     int read;
     while ((read = in.read(buffer)) != -1) {
       out.write(buffer, 0, read);
-      if (out.size() > MAX_BODY_BYTES) {
-        throw new RefusedIOException("Body larger than " + MAX_BODY_BYTES + " bytes");
+      if (out.size() > maxBodyBytes) {
+        throw new RefusedIOException("Body larger than " + maxBodyBytes + " bytes");
       }
       if (System.nanoTime() > deadline) {
         throw new IOException("Fetch exceeded " + FETCH_TIMEOUT.toSeconds() + " s while reading the body");

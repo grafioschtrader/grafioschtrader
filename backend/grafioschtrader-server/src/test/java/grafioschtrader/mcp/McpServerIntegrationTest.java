@@ -152,17 +152,18 @@ public class McpServerIntegrationTest extends BaseIntegrationTest {
 
   @Test
   @Order(3)
-  @DisplayName("tools/list names exactly the eight reading tools")
+  @DisplayName("tools/list names exactly the reading, the alert and the help tools")
   void toolsList() {
     JsonNode result = call("tools/list", Map.of()).get("result");
     List<String> names = new ArrayList<>();
     result.get("tools").forEach(t -> names.add(t.get("name").asString()));
     assertThat(names).containsExactlyInAnyOrder("list_portfolios", "account_summary", "holdings", "period_performance",
         "dividends", "security_transactions", "cashaccount_transactions", "find_instrument", "list_alerts",
-        "create_price_alert", "create_position_alert", "create_price_change_alert", "delete_alert");
-    // Every offered tool has its own entry in the scope mapping: nine reading tools, four writing ones
+        "search_help", "read_help", "create_price_alert", "create_position_alert", "create_price_change_alert",
+        "delete_alert");
+    // Every offered tool has its own entry in the scope mapping: eleven reading tools, four writing ones
     assertThat(McpToolScopes.all().keySet()).containsExactlyInAnyOrderElementsOf(names);
-    assertThat(McpToolScopes.all().values().stream().filter(s -> s == AccessTokenScope.READ).count()).isEqualTo(9);
+    assertThat(McpToolScopes.all().values().stream().filter(s -> s == AccessTokenScope.READ).count()).isEqualTo(11);
     assertThat(McpToolScopes.all().values().stream().filter(s -> s == AccessTokenScope.WRITE).count()).isEqualTo(4);
   }
 
@@ -217,6 +218,21 @@ public class McpServerIntegrationTest extends BaseIntegrationTest {
     assertError(toolResult("period_performance",
         Map.of("dateFrom", "2024-01-02", "dateTo", "2024-12-31", "idBenchmark", Integer.MAX_VALUE)), "NOT_OWNED");
     assertError(toolResult("find_instrument", Map.of("text", "a")), "INVALID_ARGUMENT");
+  }
+
+  @Test
+  @Order(5)
+  @DisplayName("search_help finds a page of the manual, and read_help reads it but no address outside the index")
+  void helpIsReadFromTheIndex() {
+    JsonNode found = tool("search_help", Map.of("query", "Abspaltung erfassen", "language", "de"));
+    assertThat(found.get("language").asString()).isEqualTo("de");
+    JsonNode hit = found.get("hits").get(0);
+    assertThat(hit.get("url").asString()).contains("/de/basedata/securityaction/spinoff/");
+    JsonNode page = tool("read_help", Map.of("url", hit.get("url").asString()));
+    assertThat(page.get("title").asString()).isEqualTo("Abspaltung");
+    assertThat(page.get("text").asString()).contains("Zielwertpapiere");
+    assertError(toolResult("read_help", Map.of("url", "https://example.com/de/")), "INVALID_ARGUMENT");
+    assertError(toolResult("search_help", Map.of("query", "alert", "language", "fr")), "INVALID_ARGUMENT");
   }
 
   @Test

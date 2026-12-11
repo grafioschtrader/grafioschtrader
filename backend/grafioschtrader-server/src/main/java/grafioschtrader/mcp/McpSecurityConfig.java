@@ -1,5 +1,6 @@
 package grafioschtrader.mcp;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -30,6 +31,7 @@ import grafiosch.security.AccessTokenAuthenticationService;
 import grafiosch.security.AccessTokenClientInfoProvider;
 import grafiosch.security.filter.AccessTokenAuthenticationFilter;
 import grafiosch.service.LoginAttemptServiceIpAddress;
+import grafioschtrader.mcp.help.HelpIndexProvider;
 import grafioschtrader.mcp.oauth.McpOAuthEndpoints;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.spec.McpStatelessServerTransport;
@@ -124,13 +126,19 @@ public class McpSecurityConfig {
   }
 
   /**
-   * The tools offered by the server. They are registered explicitly from the two tool beans, the reading tools and the
-   * alert tools, with the annotation scanner and the conversion of {@code ToolCallback} beans switched off, so that no
-   * other bean can become a public tool.
+   * The tools offered by the server. They are registered explicitly from the three tool beans, the reading tools, the
+   * alert tools and the help tools, with the annotation scanner and the conversion of {@code ToolCallback} beans
+   * switched off, so that no other bean can become a public tool. The help tools are left out when the instance has no
+   * address to load the documentation from.
    */
   @Bean
-  List<SyncToolSpecification> gtMcpToolSpecifications(GTMcpReadTools gtMcpReadTools, GTMcpAlertTools gtMcpAlertTools) {
-    return new SyncStatelessMcpToolProvider(List.of(gtMcpReadTools, gtMcpAlertTools)).getToolSpecifications();
+  List<SyncToolSpecification> gtMcpToolSpecifications(GTMcpReadTools gtMcpReadTools, GTMcpAlertTools gtMcpAlertTools,
+      GTMcpHelpTools gtMcpHelpTools, HelpIndexProvider helpIndexProvider) {
+    List<Object> toolBeans = new ArrayList<>(List.of(gtMcpReadTools, gtMcpAlertTools));
+    if (helpIndexProvider.isConfigured()) {
+      toolBeans.add(gtMcpHelpTools);
+    }
+    return new SyncStatelessMcpToolProvider(toolBeans).getToolSpecifications();
   }
 
   /**

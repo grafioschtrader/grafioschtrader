@@ -17,6 +17,10 @@
   --gt-cell-invalid-bg: #f8d7da;
   --gt-cell-warning-bg: #fff3cd;
   --gt-mark-neutral-bg: rgba(234, 179, 8, 0.3);
+  /* Weakest and strongest red of a cell that reddens with its deviation, and the red of one that fades to nothing. */
+  --gt-ramp-red-from-bg: rgba(220, 38, 38, 0.08);
+  --gt-ramp-red-to-bg: rgba(220, 38, 38, 0.45);
+  --gt-fade-red-bg: rgba(220, 38, 38, 0.6);
   --gt-msg-failed-bg: #f8d7da;
   --gt-msg-awaiting-own-bg: #dcfce7;
   --gt-msg-awaiting-remote-bg: #fff3cd;
@@ -74,6 +78,9 @@
   --gt-cell-invalid-bg: #4c1d24;
   --gt-cell-warning-bg: #4a3b12;
   --gt-mark-neutral-bg: rgba(234, 179, 8, 0.3);
+  --gt-ramp-red-from-bg: rgba(239, 68, 68, 0.3);
+  --gt-ramp-red-to-bg: rgba(239, 68, 68, 0.8);
+  --gt-fade-red-bg: rgba(239, 68, 68, 0.8);
   --gt-msg-failed-bg: #5c1d24;
   --gt-msg-awaiting-own-bg: #1b4332;
   --gt-msg-awaiting-remote-bg: #4d3e10;

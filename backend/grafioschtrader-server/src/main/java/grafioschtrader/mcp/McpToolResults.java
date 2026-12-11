@@ -21,7 +21,8 @@ import grafioschtrader.reportviews.performance.ShadowPortfolioResult;
  *
  * <p>
  * Every text - names of instruments, accounts and portfolios - is a JSON value limited to 100 characters. Notes of
- * transactions and accounts, values of user-defined fields and GTNet texts are never part of an answer.
+ * transactions and accounts, values of user-defined fields and GTNet texts are never part of an answer. Only the texts
+ * of the documentation are longer.
  * </p>
  */
 public final class McpToolResults {
@@ -307,5 +308,32 @@ public final class McpToolResults {
   }
 
   public record AlertDeleted(boolean deleted, Integer idAlgoStrategy) {
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // search_help, read_help
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /** {@code gtVersion} is the release of this instance, {@code indexGenerated} the build time of the manual. */
+  public record HelpSearch(String query, String language, String gtVersion, String indexGenerated, List<HelpHit> hits)
+      implements RowCount {
+    @Override
+    public int rowCount() {
+      return hits.size();
+    }
+  }
+
+  /** A section of a page; {@code section} is null for the text before the first heading, {@code date} for the wiki. */
+  public record HelpHit(String title, String section, List<String> path, String url, String source, String date,
+      String text, boolean truncated) {
+  }
+
+  /** A page or a part of it; {@code nextOffset} is null on the last part. */
+  public record HelpPage(String title, List<String> path, String url, String source, String language, String date,
+      String gtVersion, String text, Integer nextOffset) implements RowCount {
+    @Override
+    public int rowCount() {
+      return 1;
+    }
   }
 }

@@ -743,9 +743,13 @@ Bookings and every other change of portfolio data stay out of reach of an assist
   the `AlgoSecurity` / `AlgoStrategy` daily limit like a UI save.
 - **Tools are registered explicitly.** `spring.ai.mcp.server.tool-callback-converter=false` also disables the
   `@McpTool` spec factory, and the annotation scanner is off, so a tool exists only if it is a method of
-  `GTMcpReadTools` or `GTMcpAlertTools` — `McpSecurityConfig.gtMcpToolSpecifications` builds the list with
-  `SyncStatelessMcpToolProvider`. No other bean may become a public tool. The stateless endpoint path is
+  `GTMcpReadTools`, `GTMcpAlertTools` or `GTMcpHelpTools` — `McpSecurityConfig.gtMcpToolSpecifications` builds the list
+  with `SyncStatelessMcpToolProvider`. No other bean may become a public tool. The stateless endpoint path is
   `spring.ai.mcp.server.streamable-http.mcp-endpoint`, not a `stateless.*` property.
+- **The help tools read only the documentation index** (`grafioschtrader.mcp.help`), the `helpindex.json` per language
+  that the gt-user-manual build publishes (`layouts/home.helpindex.json` there; its format is a contract with every
+  installed version). `read_help` returns a page of that index and never fetches an address a client names. After a
+  change of `HelpSearchIndex`, run `HelpSearchIndexTest` with `-Dhelp.index.dir=<public directory of a manual build>`.
 - **Every tool runs through `McpToolExecutor`** (rate buckets, one heavy report per user, daily budget `McpToolCall`)
   and resolves every instrument id through `McpInstrumentAccess`. A token always reads the user's home tenant; never
   take a tenant from a tool argument. Tool errors are tool results with a `McpErrorCode`, not HTTP errors.

@@ -53,6 +53,7 @@ import { DataChangedService } from '../../lib/maintree/service/data.changed.serv
 import { TreeNavigationStateService } from '../../lib/maintree/service/tree.navigation.state.service';
 import { InfoLevelType } from '../../lib/message/info.leve.type';
 import { MessageToastService } from '../../lib/message/message.toast.service';
+import { CellMarks } from '../../lib/theme/cell.marks';
 import { ProcessedAction } from '../../lib/types/processed.action';
 import { ProcessedActionData } from '../../lib/types/processed.action.data';
 import { UDFMetadataHelper } from '../../lib/udfmeta/components/udf.metadata.helper';
@@ -686,7 +687,7 @@ export abstract class WatchlistTable extends TableConfigBase implements AfterVie
       return null;
     }
     const capped = Math.min(value, max);
-    return { 'background-color': `rgba(220, 38, 38, ${(0.08 + (0.37 * (capped - 1)) / (max - 1)).toFixed(3)})` };
+    return { 'background-color': CellMarks.redRampBackground((capped - 1) / (max - 1)) };
   }
 
   /**

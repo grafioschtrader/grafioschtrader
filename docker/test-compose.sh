@@ -37,7 +37,7 @@ env_set GT_HTTP_PORT 8080
 env_set GT_HTTPS_PORT 8443
 env_set MAIL_PASSWORD "$SINGLE"
 env_set JAVA_OPTS '-Xms512m -Xmx2048m'
-env_set GT_VERSION 0.40.7
+env_set GT_VERSION 0.40.7.1
 grep -q "^MAIL_PASSWORD='" .env || fail 'MAIL_PASSWORD did not take the single-quoted form'
 grep -q '^DB_PASSWORD="' .env || fail 'DB_PASSWORD did not take the double-quoted form'
 
@@ -48,7 +48,7 @@ expect '.volumes | keys | join(" ")' 'caddy_config caddy_data db_data'
 expect '.services.web.ports | length' 3
 expect '[.services.web.ports[].published] | join(" ")' '8080 8443 8443'
 expect '[.services.web.ports[] | .host_ip // ""] | join("")' ''
-expect '.services.backend.image' 'ghcr.io/grafioschtrader/grafioschtrader-backend:0.40.7'
+expect '.services.backend.image' 'ghcr.io/grafioschtrader/grafioschtrader-backend:0.40.7.1'
 # What Compose hands to the containers equals what the scripts read with env_get.
 expect_env '.services.backend.environment.SPRING_MAIL_PASSWORD' "$(env_get MAIL_PASSWORD)"
 expect_env '.services.backend.environment.SPRING_DATASOURCE_PASSWORD' "$(env_get DB_PASSWORD)"

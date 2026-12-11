@@ -23,5 +23,7 @@ public enum McpErrorCode {
    * The tool needs a scope the token does not have: a writing tool called with a token or connector that may only read.
    * Checked before any limit is consumed.
    */
-  INSUFFICIENT_SCOPE
+  INSUFFICIENT_SCOPE,
+  /** The documentation behind the help tools could not be loaded; extra field {@code url}, its public address. */
+  HELP_UNAVAILABLE
 }

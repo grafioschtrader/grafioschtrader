@@ -1,16 +1,15 @@
+import { CellMarks } from '../theme/cell.marks';
+
 /** Age in days from which a request carries no red mark any more. */
 export const REQUEST_AGE_FADE_DAYS = 5;
-
-/** Opacity of the red background of a request created just now. */
-const STRONGEST_ALPHA = 0.6;
 
 const MILLIS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
  * Computes the red background of the creation time cell of an open administrator request. The mark is strongest for a
  * request created just now and fades linearly until it has vanished after {@link REQUEST_AGE_FADE_DAYS} days; from then
- * on the cell has no background. The colour is translucent, which keeps the text readable in the light and the dark
- * theme.
+ * on the cell has no background. The colour is translucent and its strength is defined per colour scheme, which keeps it
+ * noticeable and the text readable in both.
  *
  * @param creationTime - Creation time as sent by the server (`yyyy-MM-dd HH:mm:ss`, UTC without zone designator)
  * @param nowMillis - Current time in milliseconds since the epoch
@@ -32,6 +31,5 @@ export function requestAgeCellStyle(
   if (ageDays >= REQUEST_AGE_FADE_DAYS) {
     return null;
   }
-  const alpha = STRONGEST_ALPHA * (1 - ageDays / REQUEST_AGE_FADE_DAYS);
-  return { 'background-color': `rgba(220, 38, 38, ${alpha.toFixed(3)})` };
+  return { 'background-color': CellMarks.redFadeBackground(1 - ageDays / REQUEST_AGE_FADE_DAYS) };
 }

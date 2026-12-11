@@ -1,0 +1,33 @@
+de|Wie erfasse ich einen Spin-off?|securityaction/spinoff
+de|Abspaltung erfassen|securityaction/spinoff
+de|Transaktionen aus CSV importieren|transactionimport
+de|Warum weicht mein Gewinn von dem der Bank ab? Einstandsmethode|costbasismethod
+de|FIFO LIFO gleitender Durchschnitt|costbasismethod
+de|Passwort vergessen|intro/
+de|Kursalarm einrichten|alert
+de|Dividende buchen|transaction
+de|Dauerauftrag anlegen|standing
+de|Watchlist Kursdaten werden nicht aktualisiert|watchlist
+de|Was ist GTNet|gtnet
+de|Steuerauswertung Deutschland Vorabpauschale|germantax
+de|Was bedeutet Währungsgewinn|report
+de|Aktiensplit erfassen|split, securityderived/security, instrument/security
+de|Passkey Zwei-Faktor|intro
+de|Korrelationsmatrix|correlation
+de|Wertpapier anlegen|security
+de|Anleihe Marchzins|transaction
+de|Portfolio löschen|tenantportfolio
+de|Benutzerdefinierte Felder|udf
+de|zeitgewichtete Rendite|periodperformance
+de|Benchmark vergleichen|periodperformance
+en|docker backup and restore|Grafioschtrader-with-Docker
+en|how do I update Grafioschtrader|Updating-GT, installationupdate
+en|lets encrypt nginx|nginx
+en|certificate error price provider|Problem-solving
+en|install on Raspberry Pi|Raspberry
+en|move installation to a new host|installer
+en|import transactions from CSV|transactionimport
+en|record a spin-off|spinoff
+en|price alert|alert
+en|standing order|standing
+en|cost basis FIFO|costbasismethod

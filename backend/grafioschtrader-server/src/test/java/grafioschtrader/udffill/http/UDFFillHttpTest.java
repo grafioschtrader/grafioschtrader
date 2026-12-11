@@ -121,6 +121,15 @@ class UDFFillHttpTest {
   }
 
   @Test
+  @DisplayName("A caller that allows a larger body receives it")
+  void acceptsLargeBodyWhenAllowed() throws Exception {
+    byte[] body = new byte[UDFFillHttp.MAX_BODY_BYTES + 1];
+    FakeHttpTransport transport = new FakeHttpTransport(_ -> new Answer(200, "text/plain", null, null, body));
+
+    assertThat(http(transport).fetch("https://public.example/big", body.length).body()).hasSize(body.length);
+  }
+
+  @Test
   @DisplayName("A content type other than html, plain text or JSON is refused")
   void refusesContentType() {
     FakeHttpTransport transport = new FakeHttpTransport(

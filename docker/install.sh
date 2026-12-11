@@ -373,7 +373,7 @@ desktop_preflight() {
   DESKTOP_VERSION="${GT_VERSION:-$OLD_GT_VERSION}"
   [[ "$DESKTOP_VERSION" =~ ^[0-9]+(\.[0-9]+)+$ ]] \
     || fail "a Docker Desktop installation needs a release number. Start the installation with desktop-setup.sh,
-       or run: GT_VERSION=<release, e.g. 0.40.7> bash install.sh"
+       or run: GT_VERSION=<release, e.g. 0.40.7.1> bash install.sh"
   info "Enable 'Start Docker Desktop when you sign in' (Docker Desktop: Settings -> General), so that"
   info "Grafioschtrader starts again with your computer."
 }

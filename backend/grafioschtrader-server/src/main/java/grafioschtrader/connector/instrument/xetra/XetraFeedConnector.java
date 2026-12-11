@@ -50,10 +50,14 @@ public class XetraFeedConnector extends BaseFeedConnector {
   public static final String STOCK_EX_MIC_XETRA = "XETR";
   public static final String STOCK_EX_MIC_FRANKFURT = "XFRA";
 
-  private static final String DOMAIN_VERSION = "https://api.boerse-frankfurt.de/v1/";
+  /**
+   * Host of the history endpoints. The TradingView endpoint also exists below api.boerse-frankfurt.de and
+   * api.live.deutsche-boerse.com, but since December 2026 those answer an unsigned history request with an empty
+   * object.
+   */
+  private static final String DOMAIN_HISTORY = "https://mobile-api.live.deutsche-boerse.com/v1/";
   private static final String DOMAIN_INTRADAY = "https://api.live.deutsche-boerse.com/v1/data/price_information/single";
-  private static final String DOMAIN_PRICE_HISTORY = "https://mobile-api.live.deutsche-boerse.com/v1/data/"
-      + "price_history";
+  private static final String DOMAIN_PRICE_HISTORY = DOMAIN_HISTORY + "data/price_history";
   private static final int PRICE_HISTORY_PAGE_SIZE = 2000;
   private static final String DAY_RESOLUTION = "1D";
   /** Status of a history answer without bars. */
@@ -218,7 +222,7 @@ public class XetraFeedConnector extends BaseFeedConnector {
    */
   private String getSecurityDownloadLink(final Security security, LocalDate from, LocalDate to, String urlExtend,
       String resolution, Integer countback, int toShiftSeconds) {
-    String prefix = DOMAIN_VERSION + "tradingview/history?symbol="
+    String prefix = DOMAIN_HISTORY + "tradingview/history?symbol="
         + (urlExtend.contains(":") ? urlExtend : security.getStockexchange().getMic() + ":" + urlExtend);
     return prefix + "&resolution=" + resolution + "&from=" + DateHelper.LocalDateToEpocheSeconds(from) + "&to="
         + (DateHelper.LocalDateToEpocheSeconds(to.plusDays(1)) + toShiftSeconds)
