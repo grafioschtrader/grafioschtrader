@@ -59,7 +59,7 @@ Three further rules carry the design:
 | 18 | `subCategoryNLS` | Unchanged; it keeps its geographic meaning. |
 | 19 | Feature switch | The deployment switch `gt.use.sector` (`FeatureTypeGT.SECTOR`), built like `gt.use.algo`, loads nothing visible and runs nothing while it is `false`; the schema exists either way (§8). |
 | 20 | Migration | Append new seeds to the production and test migrations in §5.12. |
-| 21 | Delivery | Three stages in thirteen sequential steps, each committed on its own (§11). |
+| 21 | Delivery | Three stages in twelve sequential steps, each committed on its own (§11). |
 
 ---
 
@@ -533,36 +533,14 @@ public interface IEquitySectorConnector {
   ClassificationAnswer classify(EquityIssueKey key) throws Exception;
   Duration getPause();
 }
-
-public sealed interface CompositionContent permits HoldingsContent, AggregatedContent { }
-
-/** Single positions, each row a fraction of the stated basis. */
-public record HoldingsContent(List<RawPosition> positions) implements CompositionContent { }
-
-/** Sector weights of the stated basis plus the split of the whole fund, NULL where the source states nothing. */
-public record AggregatedContent(List<RawSectorWeight> sectors, AssetSplit assetSplit) implements CompositionContent { }
-
-public record AssetSplit(Double stock, Double bond, Double cash, Double other, Double preferred,
-    Double convertible, boolean complete) { }
-
-public record CompositionAnswer(SectorOutcome outcome, CompositionContent content, WeightUnit unit,
-    WeightBasis basis, boolean complete, LocalDate asOfDate, LocalDate publishedDate, Replication replication,
-    SectorMatchMethod matchMethod, String sourceVersion, String reason, int httpStatus) { }
-
-public record RawPosition(String isin, String exchange, String ticker, String name, String countryCode,
-    String assetClassKey, String sectorKey, double weight) { }  // weight in the answer's unit
-
-public record RawSectorWeight(String dataset, String providerKey, double weight) { }
-
-public record ClassificationAnswer(SectorOutcome outcome, String dataset, String providerKey, String name,
-    String countryCode, LocalDate asOfDate, String reason, int httpStatus) { }
 ```
 
-- `basis` states what the weights refer to: `WHOLE_FUND` (issuer file, Eulerpool holdings and sectors) or
-  `EQUITY_SLEEVE` (Yahoo `sectorWeightings`). `complete` states whether the list covers its basis in full: an issuer
-  file and Eulerpool holdings are complete, a top-ten list is not; Yahoo `sectorWeightings` is declared complete
-  because Yahoo always delivers the full equity sleeve (§3.4), and the band check of §6.4 tests that declaration.
-- `unit` is `PERCENT` or `FRACTION`; an answer whose unit or basis cannot be determined is `STRUCTURE_CHANGED`.
+- Return the `CompositionAnswer` and `ClassificationAnswer` records of `grafioschtrader-common`. Supply the original
+  units and provider keys. The calculation in §6.4 needs every row, including those with unknown keys.
+- Use `WHOLE_FUND` for issuer files and Eulerpool holdings and sectors. For Yahoo `sectorWeightings` use
+  `EQUITY_SLEEVE` with the asset split. Mark issuer files, Eulerpool holdings and the Yahoo sleeve complete. A
+  top-ten list is partial. Determine completeness of the asset split independently.
+- Set the unit to `PERCENT` or `FRACTION`. An answer whose unit or basis cannot be determined is `STRUCTURE_CHANGED`.
 - `replication` is set only by a connector that reads the replication method from the issuer's product data, else
   `UNKNOWN`.
 - `getPause()` spaces successive requests to one provider by 600 ms for FinanceDatabase, 650 ms for Yahoo and
@@ -642,63 +620,23 @@ changes nothing.
 
 ### 6.4 From an answer to the published distribution
 
-All weights are first converted once into fractions. A missing value is `null`, distinct from a reported 0; a
-non-finite number, an undeterminable unit or basis rejects the answer as `STRUCTURE_CHANGED`.
+Pass each candidate to `grafioschtrader.sector.SectorCalculator.calculate` with the mappings for that source and
+the earliest acceptable effective date. Use the fund's effective date for `asOfDate`, leaving it null when unknown.
+The provider's import time (Eulerpool `updated_at`) gives no effective date. Record the time of the request in
+`fetched_time`. Use `gt.sector.max.age.days` (default 120) for the cutoff and show an unknown date as such.
 
-**Completeness rule.** Only a list that its answer declares complete is divided by its sum, and only when that sum lies
-in the band `0.99 ≤ S ≤ 1.01`; every delivered key, mapped or not, counts into `S`. A complete list outside the band
-is `INVALID`. A partial list keeps its weights as delivered. The asset split of an aggregated answer is checked by the
-same rule on its own. After scaling, the published component with the largest magnitude takes the remainder
-`1 − Σ others`, so the stored `double` rows sum to 1 within `1e-12`.
-
-**Holdings** (`HoldingsContent`, basis `WHOLE_FUND`). With `I` = identified equity weight, `N` = non-equity weight:
-
-- `sector_k = Σ w_i` over identified positions whose issue has sector `k` — the canonical sector, else for a private
-  file `fund_holding.file_sector` (§6.7);
-- `NON_EQUITY = N`; `UNCLASSIFIED = 1 − Σ_k sector_k − N`;
-- `sector_assignment = CANONICAL`; `fund_holding` holds the identified positions with their net and gross weights;
-- a position of type `FUND` counts into `UNCLASSIFIED`; resolving it recursively is a later extension (Q8).
-
-**Aggregated** (`AggregatedContent`). With `s_k` the sector weights after the completeness rule and `p_*` the asset
-split:
-
-- basis `WHOLE_FUND` (Eulerpool sectors): `sector_k = s_k`; the gap to 1 goes to `UNCLASSIFIED`.
-- basis `EQUITY_SLEEVE` (Yahoo): `sector_k = p_stock × s_k`. With `p_stock = 0` the sector list is ignored and no
-  division takes place. `NON_EQUITY = p_bond + p_cash + p_conv + p_pref + p_other` over the stated parts;
-  `UNCLASSIFIED = 1 − Σ_k sector_k − NON_EQUITY`. Yahoo's `otherPosition` is `NON_EQUITY`: for the funds measured in
-  §3.4 it is commodities or swaps.
-- With `p_stock` missing, an equity-sleeve list proves no whole-fund weight, not even when it sums to 1: the answer is
-  `INSUFFICIENT`, nothing of it is published, and the next source is asked.
-- `sector_assignment = PROVIDER`; no `fund_holding` rows.
-
-| Input (percent) | Sectors | `NON_EQUITY` | `UNCLASSIFIED` |
-|---|---:|---:|---:|
-| Stock 60, bonds 40, partial sleeve list 50 / 30 | 30 + 18 | 40 | 12 |
-| Same fund, complete sleeve list 50 / 30 / 20 with an unmapped third key | 30 + 18 | 40 | 12 |
-| Same fund, complete sleeve list 50 / 50 | 30 + 30 | 40 | 0 |
-| Stock 0, bonds 100, sleeve list 50 / 50 all the same | 0 | 100 | 0 |
-
-**Balance.** The published rows are signed and sum to 1. For complete holdings, explicitly reported unknown positions
-enter `UNCLASSIFIED` with their sign; a negative `UNCLASSIFIED` is accepted there when it comes from reported negative
-rows. A negative remainder below `−1e-9` that no reported row explains — a partial list, an aggregated answer — is
-`INVALID` and is never floored at 0: positions overlap or a non-equity weight was counted twice. A 130/30 fund with
-+130 % known and −30 % unknown shares sums to 1 and is accepted.
-
-**Quality**, measured before netting: `G = Σ |w_i|` over all rows, `U = Σ |w_i|` over the rows without a sector
-(unidentified, unmapped, `FUND`). `VALID` when `G > 0` and `U / G ≤ 0.15`, else `PARTIAL`. The 130/30 example misses
-`30 / 160 = 18.75 %` and is `PARTIAL`; +20 % and −20 % unknown rows cannot fake full coverage. For an aggregated answer
-`U` is the `UNCLASSIFIED` weight. The label describes the row; it never ranks answers (§6.6). After a later
-classification the label is recomputed from `fund_holding.gross_weight` and the profile's
-`unresolved_gross_weight`.
-
-**Unmapped keys** — an unknown sector or asset-class string — put their weight into `UNCLASSIFIED` and are recorded in
-`security_sector_attempt.unmapped`. A missing column, a renamed header or an undeterminable unit is
-`STRUCTURE_CHANGED`: nothing of that answer is published.
-
-**As-of date**: the fund's effective date as the source names it, else `NULL`. A provider's import time (Eulerpool
-`updated_at`) is never an as-of date; the time of the request is `fetched_time`. An as-of date older than
-`gt.sector.max.age.days` (default 120) is `STALE` and not published. A `NULL` as-of date is not stale; the reports
-show it as unknown.
+- Build `SectorMappings` with the asset classes and sector keys of §5.1. For identified equities supply the resolved
+  issue of §6.2 with its ISIN or smallest listing and its canonical sector (§6.3). Only a private holdings file
+  may supply the fund-specific fallback name and sector (§6.7). Keep a nested fund in `UNCLASSIFIED` (Q8).
+- Record unmapped keys and unresolved positions from `SectorCalculation` on the attempt. A missing column or a
+  renamed header gives `STRUCTURE_CHANGED`. An equity sleeve without a stock share gives `INSUFFICIENT`. Continue
+  to the next source for either outcome.
+- Publish only a returned distribution. Save its profile, signed sector weights and merged holdings together
+  (§6.6). Keep the raw sum, gross weights and unresolved gross weight for diagnosis and recomputation. An
+  aggregated distribution has no holdings. A `PARTIAL` distribution is eligible on the same terms as `VALID`.
+- When an issue receives a new classification, recompute its funds' coverage using the original gross weights of
+  the affected holdings. Offsetting positions still count on both sides. Keep the `VALID` threshold at 85 %
+  gross coverage and preserve the unidentified remainder.
 
 ### 6.5 Replication, leverage and derived instruments
 
@@ -765,9 +703,9 @@ show it as unknown.
 6. Clear `refresh_requested_time` when the security reached a final outcome: published, unchanged, or every source
    answered `NOT_FOUND`, `REFUSED` or `INVALID`.
 
-**Content hash** — SHA-256 over the `fund_holding` rows sorted by ISIN, else by the smallest listing key, each with its
-net weight after merging rows of one issue, followed by the sector weights sorted by sector value. A changed
-`provider_value_map` entry or a new canonical sector changes it.
+**Content hash**. Use `SectorCalculation.Distribution.contentHash()` for a new publication. When recalculating
+stored rows, supply the same issue keys to `SectorContentHash.calculate` using the ISIN or the smallest listing
+of each issue. Include the sector weights after applying the current mappings and canonical sectors.
 
 **Recomputation.** A changed sector, merge or company key of an issue recomputes, without network, the weights,
 `quality`, `content_hash` and `computed_time` of every profile that references the issue — funds through
@@ -869,12 +807,8 @@ through NLS, so every client shows the same sentence.
 
 ### 7.1 Sector group in the existing group-by table (stage 1)
 
-- **Group key** `SectorGroup` (§4), on the gross shares `|w_k| / Σ_k |w_k|` of the profile, with `UNCLASSIFIED` as one
-  of the buckets: the bucket with the largest share is the group when it is **unique** and its share is at least
-  `gt.sector.dominant.min` (default 0.5); otherwise `DIVERSIFIED`. Without a profile the group is `UNCLASSIFIED`.
-  Examples: a technology ETF is `TECHNOLOGY`; a world ETF with 27 % technology is `DIVERSIFIED`; 50 % technology and
-  50 % energy is `DIVERSIFIED`; 10 % technology and 90 % unclassified is `UNCLASSIFIED`; a mixed fund with 60 % bonds
-  is `NON_EQUITY`.
+- **Group key**. Call `SectorGroup.dominant` on the published weights with `gt.sector.dominant.min` (default 0.5).
+  Keep positions without a profile in `UNCLASSIFIED` and show funds without a unique dominant group in `DIVERSIFIED`.
 - **Backend**: `SecurityGroupBySectorReport extends SecurityGroupByBaseReport<SectorGroup>` overriding
   `getGroupValue(Security)` (`SecurityGroupByBaseReport.java:222`) with a map of group keys preloaded per run.
   `createAndCalcGrandTotal` sorts group keys through `Comparable` (`:124–126`), so the enum keeps the order of §4 —
@@ -1084,14 +1018,8 @@ are computed separately.
 
 **Pure tests** with fixed inputs, no database:
 
-- the four mixed-fund cases of §6.4 (48 / 40 / 12 twice, 60 / 40 / 0, 0 / 100 / 0); an equity-sleeve list without
-  `p_stock` is `INSUFFICIENT`;
-- the 130/30 fund: accepted, sum 1, quality `PARTIAL` at 18.75 %; +20 % / −20 % unknown rows are `PARTIAL`;
-- a complete list of 100.5 % is scaled once; a complete list outside the band is `INVALID`; a negative remainder of a
-  partial list is `INVALID`;
 - an issuer `PARTIAL` answer is selected before a Yahoo `VALID` one; an older first source is skipped in favour of a
   newer second one; every row of the decision table of §6.6;
-- the dominant-group examples of §7.1;
 - the look-through rows of §7.3: the mixed fund closes on 1 000 CHF; with `L = −1` contributions of −1 000 and a
   residual of +2 000 give 1 000 CHF; the example of 1 540 CHF in every import order;
 - the overlap: two funds without common issues give 0, never a negative value; a fund with a negative weight is *not
@@ -1125,7 +1053,7 @@ tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
 
 | Stage | Content | Steps |
 |---|---|---|
-| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1b–1k |
+| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1c–1k |
 | 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2a, 2b |
 | 3 | Countries (§11.4) | 3a |
 
@@ -1161,15 +1089,15 @@ before the next step starts.
 
 ### 11.2 Steps
 
-Step 1b covers the records of §6.1, the conversion from answer to published weights (completeness rule, holdings,
-aggregated answers, balance and quality in §6.4), the content hash (§6.6) and the dominant group (§7.1). Its pure
-tests (§10) cover the four mixed-fund cases, 130/30, the band, a negative remainder, `INSUFFICIENT` and the
-dominant-group examples.
+Step 1c covers the identity resolver and ticker normalisation (§6.2), merges and their blocking (§5.2), listings
+and observations (§5.3), canonical sector checks and scheduling (§6.3) and the effect of a new `provider_value_map`
+row (§5.1). Implement `FinanceDatabaseSectorConnector`, `EulerpoolSectorConnector` and `YahooSectorConnector`.
+Integration tests cover merges in both import orders with re-import and conflicting manual decisions that block
+a merge.
 
 | Step | Content | Needs |
 |---|---|---|
-| 1b | Calculation core as pure functions in `grafioschtrader-common` and the tests above. | §4, §5 |
-| 1c | Identity and equity classification: identity resolver with ticker normalisation (§6.2), merge and its blocking (§5.2), listings and observations (§5.3), canonical sector with check and scheduling (§6.3), re-mapping on a new `provider_value_map` row (§5.1); connectors `FinanceDatabaseSectorConnector`, `EulerpoolSectorConnector`, `YahooSectorConnector`. Integration tests: merge in both import orders with re-import, conflicting manual decisions block the merge. | 1b |
+| 1c | Identity and equity classification with the connectors and tests above. | §5, §6.1 |
 | 1d | Publication: `security_sector_config` creation and identity stamp in `SecurityJpaRepositoryImpl.afterSave` (§5.4, §6.6), `SectorProfileService.refresh` with fetch outside the transaction, selection, decision table, locked publication, recomputation with `recompute_pending`, retries (§6.6); public direct equities (`composition_kind = ISSUE`, §5.5); connectors `DerivedSectorConnector`, `YahooCompositionConnector`, `EulerpoolCompositionConnector` (§6.1). Pure tests of the decision table; integration tests: interrupted publication leaves no partial state, a manual decision saved during a download wins. | 1c |
 | 1e | Replication, proxies, derived instruments (§6.5), private securities (§6.7), manual distribution, holdings file import with format, error lines, size limits and daily budget (§6.1, §5.11), invalidation of dependent proxy profiles (§5.5). Integration tests: two-tenant private file case, two files exceeding the daily row budget. | 1d |
 | 1f | Task and configuration (§8): `TaskTypeExtended.SECURITY_SECTOR_LOAD` with frontend mirror and NLS, `SecuritySectorLoadTask`, the three `globalparameters`, the properties, enqueue on change, `gtcronrandom.sh`. Integration test: the next run completes pending recomputations. | 1e |
@@ -1186,7 +1114,6 @@ dominant-group examples.
 
 | Step | State |
 |---|---|
-| 1b | Tested calculation core, not yet called by any service. |
 | 1c | Equity issues can be created, merged and classified by a service call; no fund is published yet. |
 | 1d | `refresh(Security)` publishes profiles of equities and of funds with Yahoo or Eulerpool data. |
 | 1e | Every instrument type of §3.1 resolves; manual data and files can be written through the service. |

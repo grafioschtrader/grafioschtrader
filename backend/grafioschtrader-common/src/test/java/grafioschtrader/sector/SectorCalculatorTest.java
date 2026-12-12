@@ -1,0 +1,206 @@
+package grafioschtrader.sector;
+
+import static grafioschtrader.types.EconomicSector.ENERGY;
+import static grafioschtrader.types.EconomicSector.NON_EQUITY;
+import static grafioschtrader.types.EconomicSector.TECHNOLOGY;
+import static grafioschtrader.types.EconomicSector.UNCLASSIFIED;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import grafioschtrader.connector.sector.AggregatedContent;
+import grafioschtrader.connector.sector.AssetSplit;
+import grafioschtrader.connector.sector.CompositionAnswer;
+import grafioschtrader.connector.sector.CompositionContent;
+import grafioschtrader.connector.sector.HoldingsContent;
+import grafioschtrader.connector.sector.RawPosition;
+import grafioschtrader.connector.sector.RawSectorWeight;
+import grafioschtrader.sector.SectorCalculation.Distribution;
+import grafioschtrader.sector.SectorCalculation.UnmappedKey;
+import grafioschtrader.sector.SectorMappings.Issue;
+import grafioschtrader.sector.SectorMappings.SectorKey;
+import grafioschtrader.types.HoldingType;
+import grafioschtrader.types.Replication;
+import grafioschtrader.types.SectorAssignment;
+import grafioschtrader.types.SectorOutcome;
+import grafioschtrader.types.SectorQuality;
+import grafioschtrader.types.WeightBasis;
+import grafioschtrader.types.WeightUnit;
+
+/** Fixed fund compositions with independently calculated net amounts and gross coverage. */
+class SectorCalculatorTest {
+
+  private static final double EPS = 1e-12;
+  private static final String DATASET = "sectorWeightings";
+  private static final SectorMappings SECTORS = new SectorMappings(Map.of(),
+      Map.of(new SectorKey(DATASET, "tech"), TECHNOLOGY, new SectorKey(DATASET, "energy"), ENERGY), Map.of(), false);
+
+  @ParameterizedTest
+  @DisplayName("Only the equity portion contributes to the sectors of a mixed fund")
+  @CsvSource({ "60, false, 30,  0, 0.30, 0.18, 0.40, 0.12", "60, true,  30, 20, 0.30, 0.18, 0.40, 0.12",
+      "60, true,  50,  0, 0.30, 0.30, 0.40, 0.00", " 0, true,  50,  0, 0.00, 0.00, 1.00, 0.00" })
+  void mixedFund(double stock, boolean complete, double second, double unmapped, double technology, double energy,
+      double nonEquity, double unknown) {
+    List<RawSectorWeight> rows = unmapped == 0.0 ? List.of(sector("tech", 50), sector("energy", second))
+        : List.of(sector("tech", 50), sector("energy", second), sector("other", unmapped));
+    SectorCalculation result = sleeve(stock, 100.0 - stock, rows, complete);
+    Distribution distribution = published(result, SectorQuality.VALID);
+    assertEquals(SectorAssignment.PROVIDER, distribution.sectorAssignment());
+    assertEquals(List.of(), distribution.holdings());
+    assertEquals(technology, distribution.weights().getOrDefault(TECHNOLOGY, 0.0), EPS);
+    assertEquals(energy, distribution.weights().getOrDefault(ENERGY, 0.0), EPS);
+    assertEquals(nonEquity, distribution.nonEquityWeight(), EPS);
+    assertEquals(unknown, distribution.weights().getOrDefault(UNCLASSIFIED, 0.0), EPS);
+    assertEquals(unknown, distribution.unresolvedGrossWeight(), EPS);
+    if (unmapped > 0.0) {
+      assertEquals(List.of(new UnmappedKey(DATASET, "other", 0.12)), result.unmapped());
+    } else {
+      assertEquals(List.of(), result.unmapped());
+    }
+  }
+
+  @Test
+  @DisplayName("A missing stock share is insufficient, a stated zero needs no sector denominator")
+  void absentOrZeroStock() {
+    rejected(sleeve(null, 100, List.of(sector("tech", 100)), true), SectorOutcome.INSUFFICIENT);
+    Distribution bonds = published(sleeve(0.0, 100, List.of(), true), SectorQuality.VALID);
+    assertEquals(Map.of(NON_EQUITY, 1.0), bonds.weights());
+  }
+
+  @Test
+  @DisplayName("The completeness band applies independently to the split and the sector list")
+  void independentBands() {
+    Distribution profile = published(sleeve(60.3, 40.2, List.of(sector("tech", 100.5)), true), SectorQuality.VALID);
+    assertEquals(0.6, profile.weights().get(TECHNOLOGY), EPS);
+    assertEquals(0.4, profile.nonEquityWeight(), EPS);
+    assertEquals(1.005, profile.rawWeightSum(), EPS);
+    rejected(sleeve(60.0, 30, List.of(sector("tech", 100)), true), SectorOutcome.INVALID);
+    rejected(sleeve(60.0, 40, List.of(sector("tech", 98)), true), SectorOutcome.INVALID);
+  }
+
+  @ParameterizedTest
+  @DisplayName("Complete lists at either band edge and at 100.5 percent are normalised exactly once")
+  @ValueSource(doubles = { 99, 100.5, 101 })
+  void completeHoldings(double total) {
+    RawPosition equity = position("stock", total * 0.6);
+    RawPosition bond = position("bond", total * 0.4);
+    Issue issue = new Issue(1, "CH0012032048", null, TECHNOLOGY);
+    Distribution result = published(holdings(List.of(equity, bond), Map.of(equity, issue), true), SectorQuality.VALID);
+    assertEquals(total / 100.0, result.rawWeightSum(), EPS);
+    assertEquals(0.6, result.holdings().getFirst().weight(), EPS);
+    assertEquals(0.6, result.identifiedWeight(), EPS);
+    assertEquals(0.4, result.nonEquityWeight(), EPS);
+  }
+
+  @Test
+  @DisplayName("A whole-fund list in fractions counts unmapped keys when checking the band")
+  void wholeFund() {
+    AggregatedContent content = new AggregatedContent(List.of(sector("tech", 0.85), sector("other", 0.15)), null);
+    Distribution profile = published(calculate(content, WeightUnit.FRACTION, WeightBasis.WHOLE_FUND, true, SECTORS),
+        SectorQuality.VALID);
+    assertEquals(0.85, profile.weights().get(TECHNOLOGY), EPS);
+    assertEquals(0.15, profile.weights().get(UNCLASSIFIED), EPS);
+    assertEquals(0.15, profile.unresolvedGrossWeight(), EPS);
+  }
+
+  @Test
+  @DisplayName("Out-of-band complete lists and unexplained negative remainders yield no publication")
+  void rejectsOverlap() {
+    rejected(holdings(List.of(position("bond", 101.1)), Map.of(), true), SectorOutcome.INVALID);
+    rejected(holdings(List.of(position("bond", 100.5)), Map.of(), false), SectorOutcome.INVALID);
+    rejected(sleeve(60.0, 40, List.of(sector("tech", 110)), false), SectorOutcome.INVALID);
+    AggregatedContent overlap = new AggregatedContent(List.of(sector("tech", 1.3), sector("other", -0.3)), null);
+    rejected(calculate(overlap, WeightUnit.FRACTION, WeightBasis.WHOLE_FUND, true, SECTORS), SectorOutcome.INVALID);
+  }
+
+  @Test
+  @DisplayName("A reported short position explains the negative residual of a complete 130/30 fund")
+  void signedHoldings() {
+    RawPosition known = position("stock", 130);
+    RawPosition unknown = position("stock", -30);
+    Issue issue = new Issue(1, "CH0012032048", null, TECHNOLOGY);
+    Distribution result = published(holdings(List.of(known, unknown), Map.of(known, issue), true),
+        SectorQuality.PARTIAL);
+    assertEquals(SectorAssignment.CANONICAL, result.sectorAssignment());
+    assertEquals(1.3, result.weights().get(TECHNOLOGY), EPS);
+    assertEquals(-0.3, result.weights().get(UNCLASSIFIED), EPS);
+    assertEquals(1.6, result.grossWeight(), EPS);
+    assertEquals(0.1875, result.unresolvedGrossWeight() / result.grossWeight(), EPS);
+  }
+
+  @Test
+  @DisplayName("Offsetting rows merge into one issue while both sides count towards unresolved gross exposure")
+  void offsettingRows() {
+    RawPosition known = position("stock", 100);
+    RawPosition buy = position("stock", 20);
+    RawPosition sell = position("stock", -20);
+    Issue named = new Issue(1, "CH0012032048", null, TECHNOLOGY);
+    Issue unknown = new Issue(2, null, "XNAS:ABC", null);
+    Map<RawPosition, Issue> issues = Map.of(known, named, buy, unknown, sell, unknown);
+    List<RawPosition> rows = List.of(buy, known, sell);
+    Distribution result = published(holdings(rows, issues, true), SectorQuality.PARTIAL);
+    assertEquals(2, result.holdings().size());
+    assertEquals("XNAS:ABC", result.holdings().getLast().issueKey());
+    assertEquals(0.0, result.holdings().getLast().weight(), EPS);
+    assertEquals(0.4, result.holdings().getLast().grossWeight(), EPS);
+    assertEquals(1.4, result.grossWeight(), EPS);
+    assertEquals(0.4, result.unresolvedGrossWeight(), EPS);
+    assertEquals(1.0, result.identifiedWeight(), EPS);
+    assertEquals(64, result.contentHash().length());
+    assertEquals(result.contentHash(), holdings(rows.reversed(), issues, true).distribution().contentHash());
+    Issue changed = new Issue(1, named.isin(), null, ENERGY);
+    assertNotEquals(result.contentHash(),
+        holdings(rows, Map.of(known, changed, buy, unknown, sell, unknown), true).distribution().contentHash());
+  }
+
+  private static RawPosition position(String type, double weight) {
+    return new RawPosition(null, null, null, null, null, type, null, weight);
+  }
+
+  private static RawSectorWeight sector(String key, double weight) {
+    return new RawSectorWeight(DATASET, key, weight);
+  }
+
+  private static SectorCalculation holdings(List<RawPosition> rows, Map<RawPosition, Issue> issues, boolean complete) {
+    SectorMappings mappings = new SectorMappings(Map.of("stock", HoldingType.EQUITY, "bond", HoldingType.NON_EQUITY),
+        Map.of(), issues, false);
+    return calculate(new HoldingsContent(rows), WeightUnit.PERCENT, WeightBasis.WHOLE_FUND, complete, mappings);
+  }
+
+  private static SectorCalculation sleeve(Double stock, double bond, List<RawSectorWeight> rows, boolean complete) {
+    AssetSplit split = new AssetSplit(stock, bond, null, null, null, null, true);
+    return calculate(new AggregatedContent(rows, split), WeightUnit.PERCENT, WeightBasis.EQUITY_SLEEVE, complete,
+        SECTORS);
+  }
+
+  private static SectorCalculation calculate(CompositionContent content, WeightUnit unit, WeightBasis basis,
+      boolean complete, SectorMappings mappings) {
+    CompositionAnswer answer = new CompositionAnswer(SectorOutcome.VALID, content, unit, basis, complete, null, null,
+        Replication.UNKNOWN, null, null, null, 0);
+    return SectorCalculator.calculate(answer, mappings, null);
+  }
+
+  private static Distribution published(SectorCalculation result, SectorQuality quality) {
+    assertEquals(quality == SectorQuality.VALID ? SectorOutcome.VALID : SectorOutcome.PARTIAL, result.outcome());
+    Distribution distribution = result.distribution();
+    assertNotNull(distribution);
+    assertEquals(quality, distribution.quality());
+    assertEquals(1.0, distribution.weights().values().stream().mapToDouble(Double::doubleValue).sum(), EPS);
+    return distribution;
+  }
+
+  private static void rejected(SectorCalculation result, SectorOutcome expected) {
+    assertEquals(expected, result.outcome());
+    assertNull(result.distribution());
+  }
+}
