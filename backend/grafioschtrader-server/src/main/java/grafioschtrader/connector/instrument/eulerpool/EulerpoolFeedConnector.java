@@ -189,6 +189,19 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
     return Duration.ofMillis(300);
   }
 
+  /**
+   * Retrieves the equity classification by ISIN. Eulerpool permits access to a subset without a key. The configured
+   * token stays inside the feed connector.
+   *
+   * @param isin validated equity ISIN
+   * @return response of the equity profile endpoint, including a possible per-instrument refusal
+   */
+  public HttpAnswer loadEquityProfile(String isin) throws Exception {
+    waitForTokenOrGo(bucket);
+    return FundamentalFeedSupport
+        .get(DOMAIN + "equity/profile/" + encode(isin) + (isActivated() ? tokenQuery(false) : ""), Map.of());
+  }
+
   @Override
   public FundamentalAnswer loadFundamentals(Security security) throws Exception {
     String url = DOMAIN + "equity/metrics/" + encode(security.getIsin().trim()) + tokenQuery(false);
@@ -288,8 +301,8 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
    */
   private void rejectMinorUnitExchange(Security security) throws IOException {
     if (isOnMinorUnitExchange(security)) {
-      throw new IOException(getReadableName() + " does not support the exchange "
-          + security.getStockexchange().getMic() + " of " + security.getName());
+      throw new IOException(getReadableName() + " does not support the exchange " + security.getStockexchange().getMic()
+          + " of " + security.getName());
     }
   }
 

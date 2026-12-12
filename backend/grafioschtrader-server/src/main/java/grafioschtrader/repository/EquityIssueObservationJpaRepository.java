@@ -12,4 +12,6 @@ public interface EquityIssueObservationJpaRepository
     extends JpaRepository<EquityIssueObservation, EquityIssueObservationKey> {
 
   List<EquityIssueObservation> findByIdEquityIssue(Integer idEquityIssue);
+
+  List<EquityIssueObservation> findBySourceAndDatasetAndRawKey(byte source, String dataset, String rawKey);
 }

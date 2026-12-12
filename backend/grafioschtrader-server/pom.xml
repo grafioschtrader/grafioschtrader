@@ -291,6 +291,12 @@
      		 <artifactId>EvalEx</artifactId>
    		 </dependency>
 
+		<!-- FinanceDatabase equity files contain quoted commas and embedded line breaks. -->
+		<dependency>
+			<groupId>tools.jackson.dataformat</groupId>
+			<artifactId>jackson-dataformat-csv</artifactId>
+		</dependency>
+
 		<dependency>
 			<groupId>tools.jackson.dataformat</groupId>
 			<artifactId>jackson-dataformat-yaml</artifactId>

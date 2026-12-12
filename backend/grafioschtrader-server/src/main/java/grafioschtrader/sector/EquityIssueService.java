@@ -1,0 +1,251 @@
+package grafioschtrader.sector;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import grafioschtrader.connector.sector.ClassificationAnswer;
+import grafioschtrader.connector.sector.EquityIdentifiers;
+import grafioschtrader.connector.sector.EquityIssueKey.Listing;
+import grafioschtrader.connector.sector.FinanceDatabaseSectorConnector;
+import grafioschtrader.connector.sector.RawPosition;
+import grafioschtrader.entities.EquityIssue;
+import grafioschtrader.entities.EquityIssueListing;
+import grafioschtrader.entities.EquityIssueListing.EquityIssueListingKey;
+import grafioschtrader.entities.Security;
+import grafioschtrader.repository.EquityIssueJpaRepository;
+import grafioschtrader.repository.EquityIssueListingJpaRepository;
+import grafioschtrader.repository.ProviderValueMapJpaRepository;
+import grafioschtrader.sector.SectorMappings.Issue;
+import grafioschtrader.sector.SectorMappings.SectorKey;
+import grafioschtrader.types.CompanyKeyOrigin;
+import grafioschtrader.types.EconomicSector;
+import grafioschtrader.types.HoldingType;
+import grafioschtrader.types.SectorOutcome;
+import grafioschtrader.types.SectorSource;
+
+/**
+ * Resolves a composition inside its publication transaction. A listing-only issue can acquire an ISIN later. The same
+ * resolver serves direct equities, so an issuer file never has to create a tradable security.
+ */
+@Service
+@Transactional
+public class EquityIssueService {
+
+  private final EquityIssueJpaRepository issues;
+  private final EquityIssueListingJpaRepository listings;
+  private final ProviderValueMapJpaRepository mappings;
+  private final FinanceDatabaseSectorConnector financeDatabase;
+  private final EquityIssueMerger merger;
+  private final EquityObservationService classification;
+
+  public EquityIssueService(EquityIssueJpaRepository issues, EquityIssueListingJpaRepository listings,
+      ProviderValueMapJpaRepository mappings, FinanceDatabaseSectorConnector financeDatabase, EquityIssueMerger merger,
+      EquityObservationService classification) {
+    this.issues = issues;
+    this.listings = listings;
+    this.mappings = mappings;
+    this.financeDatabase = financeDatabase;
+    this.merger = merger;
+    this.classification = classification;
+  }
+
+  /**
+   * Builds the source-specific snapshot consumed by the sector calculator. Resolve explicit ISINs first so that
+   * listing-only rows in the same file already see any merges. Read the final sectors after all observations.
+   *
+   * @param source      issuer or file source
+   * @param rows        source positions with their original identifiers
+   * @param asOfDate    effective date of the file, if known
+   * @param privateFile link solely by ISIN and keep all other file data on the fund
+   * @return provider mappings and the unambiguously identified public equities
+   */
+  public SectorMappings resolveHoldings(SectorSource source, List<RawPosition> rows, LocalDate asOfDate,
+      boolean privateFile) {
+    Map<String, HoldingType> types = new HashMap<>();
+    Map<String, String> markets = new HashMap<>();
+    Map<SectorKey, EconomicSector> sectors = new HashMap<>();
+    for (var mapping : mappings.findBySource(source.getValue())) {
+      switch (mapping.getDataset()) {
+      case "exchange" -> markets.put(mapping.getProviderKey(), mapping.getTarget());
+      case "assetClass" -> types.put(mapping.getProviderKey(), HoldingType.valueOf(mapping.getTarget()));
+      default -> sectors.put(new SectorKey(mapping.getDataset(), mapping.getProviderKey()),
+          EconomicSector.valueOf(mapping.getTarget()));
+      }
+    }
+    record Position(RawPosition row, String isin) {
+    }
+    List<Position> equities = new ArrayList<>();
+    for (RawPosition row : rows) {
+      String isin = EquityIdentifiers.validIsin(row.isin());
+      if (types.get(row.assetClassKey()) == HoldingType.EQUITY || knownEquity(source, row, isin)) {
+        equities.add(new Position(row, isin));
+      }
+    }
+    equities.sort(Comparator.comparing(position -> position.isin() == null));
+    Map<RawPosition, EquityIssue> resolved = new HashMap<>();
+    for (Position position : equities) {
+      RawPosition row = position.row();
+      Listing listing = privateFile ? null : EquityIdentifiers.listing(markets.get(row.exchange()), row.ticker());
+      EquityIssue issue = resolve(position.isin(), listing, row.ticker(), source);
+      if (issue != null) {
+        if (!privateFile) {
+          observeFileRow(source, row, asOfDate, issue);
+        }
+        resolved.put(row, issue);
+      }
+    }
+    Map<RawPosition, Issue> snapshot = new HashMap<>();
+    resolved.forEach((row, issue) -> snapshot.put(row, snapshot(issue)));
+    return new SectorMappings(types, sectors, snapshot, privateFile);
+  }
+
+  private boolean knownEquity(SectorSource source, RawPosition row, String isin) {
+    if (source != SectorSource.EULERPOOL || row.assetClassKey() != null) {
+      return false;
+    }
+    return isin != null && (issues.findByIsin(isin).isPresent() || financeDatabase.containsEquity(isin));
+  }
+
+  private Issue snapshot(EquityIssue issue) {
+    String smallest = null;
+    if (issue.getIsin() == null) {
+      smallest = listings.findByIdEquityIssue(issue.getIdEquityIssue()).stream().filter(row -> !row.isBlocked())
+          .map(row -> new Listing(row.getMic(), row.getSymbol()).key()).min(String::compareTo).orElseThrow();
+    }
+    return new Issue(issue.getIdEquityIssue(), issue.getIsin(), smallest, issue.getSector());
+  }
+
+  private void observeFileRow(SectorSource source, RawPosition row, LocalDate asOfDate, EquityIssue issue) {
+    if (issue.getName() == null && row.name() != null) {
+      issue.setName(row.name());
+    }
+    if (row.sectorKey() != null || row.countryCode() != null) {
+      var answer = new ClassificationAnswer(SectorOutcome.VALID, "sector", row.sectorKey(), null, row.countryCode(),
+          asOfDate, null, 0);
+      classification.record(issue, source, answer);
+      classification.select(issue);
+    }
+  }
+
+  /**
+   * Links a public direct equity by ISIN and its own exchange. Private instruments never obtain an issue here.
+   *
+   * @param security public direct equity from the load scope
+   * @return identified issue, or null for a private, ambiguous or unidentified position
+   */
+  public EquityIssue resolveDirect(Security security) {
+    if (security.getIdTenantPrivate() != null) {
+      return null;
+    }
+    String mic = security.getStockexchange() == null ? null : security.getStockexchange().getMic();
+    String symbol = security.getTickerSymbol();
+    var issue = resolve(EquityIdentifiers.validIsin(security.getIsin()), EquityIdentifiers.listing(mic, symbol), symbol,
+        SectorSource.DERIVED);
+    if (issue != null && issue.getIdSecuritycurrency() == null) {
+      issue.setIdSecuritycurrency(security.getIdSecuritycurrency());
+    }
+    return issue;
+  }
+
+  private EquityIssue resolve(String isin, Listing listing, String rawSymbol, SectorSource source) {
+    if (isin == null && listing == null) {
+      return null;
+    }
+    EquityIssueListing link = null;
+    EquityIssue listed = null;
+    if (listing != null) {
+      link = listings.findById(new EquityIssueListingKey(listing.mic(), listing.symbol())).orElse(null);
+      if (link != null) {
+        if (link.isBlocked()) {
+          return null;
+        }
+        listed = issues.findForUpdate(link.getIdEquityIssue()).orElseThrow();
+        if (listed.getIsin() != null && isin != null && !isin.equals(listed.getIsin())) {
+          link.setBlocked(true);
+          return null;
+        }
+        if (listed.getIsin() != null) {
+          return listed;
+        }
+      }
+      var match = financeDatabase.resolve(listing, isin);
+      if (match.ambiguous()) {
+        return null;
+      }
+      isin = match.isin();
+    }
+    EquityIssue issue = reconcile(isin, listed);
+    if (issue == null) {
+      return null;
+    }
+    if (listing != null && link == null) {
+      var created = new EquityIssueListing();
+      created.setIdEquityIssue(issue.getIdEquityIssue());
+      created.setMic(listing.mic());
+      created.setSymbol(listing.symbol());
+      created.setRawSymbol(rawSymbol.strip());
+      created.setSource(source);
+      listings.save(created);
+    }
+    return issue;
+  }
+
+  /** Recheck listing-only issues against the new snapshot and apply the same merge rules as on re-import. */
+  EquityIssue resolveAfterRefresh(Integer id) {
+    EquityIssue issue = issues.findForUpdate(id).orElse(null);
+    if (issue == null || issue.getIsin() != null) {
+      return issue;
+    }
+    String isin = null;
+    for (var row : listings.findByIdEquityIssue(id)) {
+      if (!row.isBlocked()) {
+        var match = financeDatabase.resolve(new Listing(row.getMic(), row.getSymbol()), isin);
+        if (match.ambiguous()) {
+          return null;
+        }
+        isin = match.isin();
+      }
+    }
+    return isin == null ? issue : reconcile(isin, issue);
+  }
+
+  private EquityIssue reconcile(String isin, EquityIssue listed) {
+    EquityIssue identified = isin == null ? null : issues.findByIsinForUpdate(isin).orElse(null);
+    if (identified != null && listed != null) {
+      return merger.merge(listed, identified) ? identified : null;
+    }
+    EquityIssue issue = identified != null ? identified : listed;
+    if (issue == null) {
+      issue = new EquityIssue();
+      issue.setUpdatedTime(LocalDateTime.now(ZoneOffset.UTC));
+      issue.setClassifyDue(LocalDate.now(ZoneOffset.UTC));
+    }
+    if (isin != null) {
+      if (issue.getIsin() == null) {
+        issue.setIsin(isin);
+        issue.setClassifyDue(LocalDate.now(ZoneOffset.UTC));
+        if (listed != null) {
+          classification.markDependentProfiles(listed.getIdEquityIssue());
+        }
+      }
+      if (issue.getIdSecuritycurrency() == null) {
+        issue.setIdSecuritycurrency(issues.findGlobalSecurity(isin));
+      }
+    }
+    return issue.getIdEquityIssue() == null ? issues.save(issue) : issue;
+  }
+
+  /** Removes identities left behind by a replaced composition while preserving every manual decision. */
+  public int deleteUnreferenced() {
+    return issues.deleteUnreferenced(SectorSource.MANUAL.getValue(), CompanyKeyOrigin.CUSIP_ISSUER.getValue());
+  }
+}

@@ -11,4 +11,6 @@ import grafioschtrader.entities.FundHolding.FundHoldingKey;
 public interface FundHoldingJpaRepository extends JpaRepository<FundHolding, FundHoldingKey> {
 
   List<FundHolding> findByIdSecuritycurrency(Integer idSecuritycurrency);
+
+  List<FundHolding> findByIdEquityIssue(Integer idEquityIssue);
 }

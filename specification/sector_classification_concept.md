@@ -59,7 +59,7 @@ Three further rules carry the design:
 | 18 | `subCategoryNLS` | Unchanged; it keeps its geographic meaning. |
 | 19 | Feature switch | The deployment switch `gt.use.sector` (`FeatureTypeGT.SECTOR`), built like `gt.use.algo`, loads nothing visible and runs nothing while it is `false`; the schema exists either way (§8). |
 | 20 | Migration | Append new seeds to the production and test migrations in §5.12. |
-| 21 | Delivery | Three stages in twelve sequential steps, each committed on its own (§11). |
+| 21 | Delivery | Three stages in eleven sequential steps, each committed on its own (§11). |
 
 ---
 
@@ -208,7 +208,6 @@ addresses instruments by ISIN:
 - `GET https://api.eulerpool.com/api/1/etf/holdings/{ISIN}` → `[{etf_symbol, symbol, name, isin, cusip, percent,
   share, value, assetType, updated_at}]`
 - `GET .../api/1/etf/sectors/{ISIN}` → `[{symbol, industry, exposure}]`
-- `GET .../api/1/equity/profile/{ISIN}` → `{isin, name, country, currency, sector, industry, …}`
 
 Measured on 2026-11-28 **without a key** over GT's active securities:
 
@@ -221,12 +220,11 @@ Measured on 2026-11-28 **without a key** over GT's active securities:
   covers a subset. A keyless 401 is therefore an answer about **that instrument** — outcome `REFUSED`, the source
   continues with the next security. With a key configured, 401 or 403 is a key problem and stops the source for the
   run, as `FundamentalAnswer.stopsSource()` (`FundamentalAnswer.java:36–39`) does for the fundamental load.
-- Require the ISIN of the returned equity profile to match the requested ISIN. A mismatch blocks that observation.
 - `percent` and `exposure` are percentages. Apply §6.4 to each list. If `assetType` is absent, require an unambiguous
   equity match by ISIN before treating the row as equity. `updated_at` gives the import time and leaves
   `as_of_date` unknown.
 - Eulerpool republishes issuer data, including the substitute basket of the ShortDAX swap ETF.
-- Map the profile sector and the fund’s `industry` strings in separate datasets. The latter mix taxonomy families.
+- Map the fund's `industry` strings in a separate dataset from the equity profile. They mix taxonomy families.
 
 ### 3.4 Yahoo `quoteSummary`
 
@@ -245,14 +243,10 @@ commodity ETFs (`BCOM.SW`: `otherPosition` 0.968), swap-based short ETFs (`XSDX.
 differ per dataset: `sectorWeightings` uses `technology`, `financial_services`, `realestate`; `assetProfile.sector`
 uses `Technology`, `Financial Services`, `Real Estate`. Yahoo's sector system is Morningstar's, not GICS (§6.3).
 
-`connector/yahoo/YahooFundamentalConnector.java` implements the endpoint with `CrumbManager` cookie and crumb, one
-renewal on HTTP 401 and a pause of 600 ms. Its symbol resolution (`symbol(Security)`, `:87–96`) takes the intraday
-symbol of a Yahoo intraday connector, else the Yahoo symbol of the user-defined field, else
-`FundamentalFeedSupport.derivedYahooSymbol`. The sector connectors call that same method; no other resolution, and
-never a symbol search, decides which Yahoo instrument answers for a GT security. The fundamental request asks for the
-modules `defaultKeyStatistics,financialData,summaryDetail`; the sector connectors send their own request with
-`assetProfile,topHoldings`, so a refused module combination cannot fail the fundamental load. The two loads run on
-different days by default (§8).
+Use `YahooFundamentalConnector.symbol(Security)` and `quoteSummary(symbol, "assetProfile,topHoldings")` for
+the fund request. Keep the same symbol resolution as for equities and never search by name. Keep the request
+separate from the fundamental modules so that a refused combination cannot fail the fundamental load. The two
+loads run on different days by default (§8).
 
 ### 3.5 FinanceDatabase
 
@@ -262,12 +256,8 @@ with a sector, 78.6 % with an ISIN. Of GT's 289 direct equities, 268 match on MI
 XNYS 56/60, XETR 48/55, XSWX 24/27); Yahoo adds 6. The low overall SIX rate (25/360) comes from the bonds and bond
 ETFs listed there. Sector strings are GICS-style.
 
-- GT has no connector for it yet; it is a new download from GitHub and therefore opt-in (§3.10).
-- Only `symbol, mic, sector, isin, country, delisted` are read. `summary` contains double-encoded text and embedded
-  newlines; the files are parsed with a real CSV reader and `summary` is never ingested.
-- The ETF files carry no sector weights; `category_group` / `category` mix asset type, geography and size and are not
-  used.
-- The installation downloads the files; GT ships none. The repository commit SHA is the `source_version`.
+Keep the GitHub download opt-in (§3.10). The installation supplies the cache in `gt.sector.findb.dir`.
+Use the equity files through the classification service (§6.3). The ETF files give no sector weights.
 
 ### 3.6 Alpha Vantage `ETF_PROFILE`
 
@@ -368,48 +358,29 @@ decisions, observations and publications separate from the `security` row.
   …) to a MIC, which with the ticker identifies an iShares constituent (§6.2).
 - Leave ambiguous provider keys and placeholders such as `-` unmapped until their meaning is known. Apply the
   unmapped-key rule in §6.4.
-- A new or changed row takes effect without a download: `sector` rows re-map the stored observations (§6.3);
-  `assetClass` and `exchange` rows enqueue the funds whose last attempt listed the key as unmapped or unresolved
-  (§5.8), since an unidentified position has no `fund_holding` row to recompute.
+- Save administrator changes through `EquityObservationService.saveMapping`. Show the new classification after
+  re-mapping the observations. For `assetClass` and `exchange`, process the refresh requests for funds whose last
+  attempt listed the affected key (§5.8). An unidentified position has no `fund_holding` row to recompute.
 
 ### 5.2 `equity_issue` — identity and canonical sector
 
-- A constituent gets an identity without becoming a tradable GT security, so no price requests arise for it.
-- An issue has an ISIN, or at least one row in `equity_issue_listing`, or both. The service never writes an issue
-  with neither; a position that offers neither stays unidentified (§6.2). An ISIN is stored only when it passes the
-  check of `ISINValidator` (`grafioschtrader-common/.../validation/ISINValidator.java`).
-- `security` is unique only on `(isin, currency)`, so several GT securities can share one ISIN. `id_securitycurrency`
-  points to one global one of them, for navigation. It is not the join of the look-through: direct holdings join on
-  ISIN, else on a listing (§7.3). A private security never gets an issue: `Security.clearUnusedFields()` removes ISIN
-  and ticker of a private security on every save (`Security.java:703–712`, called from
-  `SecuritycurrencyService.java:295`).
-- `name` is filled by FinanceDatabase, Eulerpool, an issuer file or an administrator's holdings file; a private
-  holdings file never writes it (§6.7). A report shows the ISIN where `name` is `NULL`.
+- Use the issue for a constituent without creating a tradable GT security. Show the ISIN when the name is missing.
+- Several GT securities may share one ISIN. Treat `id_securitycurrency` as a navigation link to a global security.
+  Join direct holdings on ISIN, else on a listing (§7.3). Private securities have neither identifier (§6.7).
 - **Canonical sector per issue.** Two share classes of one company may carry different sectors; the model guarantees
   equality per issue only. Grouping by `company_key` (§7.3) shows the sectors of the grouped issues in the detail and
   marks a mixed group.
-- **Merge.** When an ISIN becomes known for an issue that has only listings and an issue with that ISIN exists, the two
-  are merged in one transaction: listings, `fund_holding` rows (weights of the same fund added), observations and the
-  `id_securitycurrency` move to the ISIN row; the listing row is deleted. A manual sector or company key of either row
-  is kept; when both carry different manual values the merge is not done, both rows get `merge_blocked = 1` and appear
-  in the administrator's conflict list (§9) until one decision is withdrawn. After the merge the funds, proxies and
-  direct positions that reference either row are recomputed (§6.6, *Recomputation*). Without an ISIN row the listing
-  row takes the ISIN in place.
-- An issue that no `fund_holding` references, that has no `id_securitycurrency` and no manual sector or company key is
-  deleted: by the load task, and at once by every write path that replaces or deletes a composition (§5.11), so the
-  table stays bounded when the schedule is switched off.
+- Include both issues of a blocked merge in the conflict list (§9). Let the administrator withdraw a conflicting
+  manual sector or company key before retrying the merge. Recompute affected funds, proxies and direct positions
+  marked by the resolver (§6.6).
+- Call `EquityIssueService.deleteUnreferenced()` from the load task and every write path that replaces or deletes
+  a composition (§5.11). Keep the table bounded even when the schedule is switched off.
 
 ### 5.3 `equity_issue_listing` and `equity_issue_observation`
 
-- One issue has as many listings as the sources report: the same ISIN on XSWX and XETR, and the iShares ticker on its
-  exchange. After a merge the listing points to the ISIN row, so a later file without ISIN finds the same issue
-  instead of creating a second one.
-- `blocked = 1` marks a listing whose symbol was reused by another company or whose ISIN contradicts another source;
-  a blocked listing identifies nothing until the administrator resolves it.
-- An observation row is written for every answer about an issue, also by a fund file's sector column (source
-  `ISHARES`, `XTRACKERS`, `SPDR`, or `HOLDINGS_FILE` of an administrator). It keeps the competing raw key with its
-  source and date for the conflict list, and it lets a new `provider_value_map` row re-classify an issue that has no
-  GT security without a download.
+Show blocked listings and conflicting observations with their source, raw key and date in the administration
+view (§9). Leave a blocked listing unresolved until the administrator has checked the identity. Keep private
+file data out of the public conflict list (§6.7).
 
 ### 5.4 `security_sector_config` — decisions per security
 
@@ -513,8 +484,7 @@ ships the feature carries at least version 0.40.8.
 
 ### 6.1 Connector contracts
 
-Package `grafioschtrader.connector.sector`, shaped like `connector/fundamental/IFundamentalFeedConnector` and
-`FundamentalAnswer`.
+Add the fund contract alongside `grafioschtrader.connector.sector.IEquitySectorConnector`.
 
 ```java
 /** Answers which securities with which weights a fund holds, or a fund's aggregated sector list. */
@@ -525,26 +495,18 @@ public interface IFundCompositionConnector {
   CompositionAnswer load(Security fund, SecuritySectorConfig config) throws Exception;
   Duration getPause();
 }
-
-/** Answers the sector of one equity issue. */
-public interface IEquitySectorConnector {
-  SectorSource getSectorSource();
-  boolean isAvailable();
-  ClassificationAnswer classify(EquityIssueKey key) throws Exception;
-  Duration getPause();
-}
 ```
 
-- Return the `CompositionAnswer` and `ClassificationAnswer` records of `grafioschtrader-common`. Supply the original
-  units and provider keys. The calculation in §6.4 needs every row, including those with unknown keys.
+- Return a `CompositionAnswer` from `grafioschtrader-common` with original units and provider keys.
+  The calculation in §6.4 needs every row, including those with unknown keys.
 - Use `WHOLE_FUND` for issuer files and Eulerpool holdings and sectors. For Yahoo `sectorWeightings` use
   `EQUITY_SLEEVE` with the asset split. Mark issuer files, Eulerpool holdings and the Yahoo sleeve complete. A
   top-ten list is partial. Determine completeness of the asset split independently.
 - Set the unit to `PERCENT` or `FRACTION`. An answer whose unit or basis cannot be determined is `STRUCTURE_CHANGED`.
 - `replication` is set only by a connector that reads the replication method from the issuer's product data, else
   `UNKNOWN`.
-- `getPause()` spaces successive requests to one provider by 600 ms for FinanceDatabase, 650 ms for Yahoo and
-  Eulerpool and 1 200 ms for iShares, Xtrackers and SPDR. Apply the pause between the two iShares requests too.
+- Space successive requests by 650 ms for Yahoo and Eulerpool and 1 200 ms for iShares, Xtrackers and SPDR.
+  Apply the pause between the two iShares requests too.
 
 | Class | Source | Notes |
 |---|---|---|
@@ -555,8 +517,6 @@ public interface IEquitySectorConnector {
 | `EulerpoolCompositionConnector` | `EULERPOOL` | `etf/holdings/{ISIN}` (dataset `holdings`), fallback `etf/sectors/{ISIN}` (dataset `sectors`, `AggregatedContent`); the key of `EulerpoolFeedConnector` when present. |
 | `YahooCompositionConnector` | `YAHOO` | `topHoldings` as `AggregatedContent` with basis `EQUITY_SLEEVE` and the `AssetSplit`; own request, symbol of §3.4. |
 | `HoldingsFileImport` | `HOLDINGS_FILE` | A CSV uploaded in the sector panel (§9), format below; same parser path, validation and publication as a connector; capped as in §5.11. |
-| `FinanceDatabaseSectorConnector` | `FINDB` | Downloads `database/equities/<EXCHANGE>.csv` for the exchanges present into `gt.sector.findb.dir` when the repository commit SHA changed; index by ISIN and by MIC + **full** symbol. Ambiguous keys (two rows, different sectors) are not used. |
-| `EulerpoolSectorConnector`, `YahooSectorConnector` | `EULERPOOL`, `YAHOO` | Equity profile / `assetProfile`. |
 
 An issuer connector supports a fund only when the issuer is proven: the host of `productLink` (`www.ishares.com`,
 `etf.dws.com`, `etf.deutscheam.com`, `etf.deutsche-am.com`, `www.ssga.com`) or an `issuer_ref`. An ISIN prefix or
@@ -571,52 +531,23 @@ composition unchanged.
 
 ### 6.2 Identity
 
-For every `RawPosition` whose `assetClassKey` maps to `EQUITY`:
-
-1. **ISIN**, when it passes `ISINValidator` → the `equity_issue` with that ISIN, else a new one. The listing of the row
-   (exchange → MIC, ticker), when present, is attached to that issue.
-2. Without ISIN: the MIC from `provider_value_map` dataset `exchange` plus the normalised full ticker → an unblocked
-   `equity_issue_listing` with exactly that key; else the FinanceDatabase row with exactly that MIC and symbol, whose
-   ISIN then applies (step 1); else a new issue with that listing.
-3. Several candidates, a blocked listing, or an ISIN that contradicts the issue the listing points to: the position
-   stays unidentified, counts into `UNCLASSIFIED`, and is listed in `security_sector_attempt.unresolved`.
-4. A position with neither a valid ISIN nor a mapped exchange and ticker stays unidentified the same way; no issue is
-   created for it.
-5. An `equity_issue` whose ISIN equals that of a global GT security gets `id_securitycurrency` (one of them, §5.2);
-   every public direct equity GT holds gets its `equity_issue` this way too.
-
-**Ticker normalisation** is one fixed function shared by the connectors, the FinanceDatabase index and the probe: upper
-case, `/` and `-` become `.`, nothing is cut at the first dot (`BRK.A` and `BRK.B` stay distinct). An exchange suffix
-is removed only by a documented rule of the source that delivers it. For FinanceDatabase use the MIC-specific
-suffix list in `scripts/sector_probe/identity.py` before normalising separators.
-
-**Order independence.** Importing two files — one with ISINs, one with listings only — gives the same issues, the
-same `fund_holding` rows and the same report amounts in both orders, and re-importing the first file afterwards
-changes nothing.
+- Call `EquityIssueService.resolveHoldings` inside the publication transaction with the source, raw positions and
+  effective date. Set `privateFile` only for a private holdings file (§6.7). Use the returned `SectorMappings` for
+  the calculation. Supply an empty position list for an aggregated answer that needs only the source mappings.
+- Keep positions without an unambiguous issue in `UNCLASSIFIED` and list them in
+  `security_sector_attempt.unresolved`. Preserve the full provider symbol so that share classes stay distinct.
+- Use `EquityIssueService.resolveDirect` for public direct equities. Do not create a second identity for an
+  additional listing of the same ISIN.
 
 ### 6.3 Canonical sector of an equity issue
 
-- The sources of §3.8 are asked in order until one answer maps through `provider_value_map` dataset `sector`; that
-  answer sets the sector. A manual sector wins over all. Each answer is written to `equity_issue_observation`.
-- **Check.** The applied sector is compared with the other observations already stored for the issue — a fund file's
-  sector column, an earlier answer of another source. No extra request is made for the comparison. With no other
-  observation `sector_check = UNCHECKED`; with agreement `AGREED`; with a different mapped sector `CONFLICT`, and the
-  issue appears in the administrator's conflict list (§9) while the higher-ranked sector applies. Between sources of
-  the same rank the order of §3.8 decides.
-- Taxonomy families differ — GICS puts Alphabet and Meta in Communication Services, ICB in Technology, Morningstar
-  puts Uber in Technology where GICS has Industrials — so a translated name never proves the same assignment. Because
-  every constituent is classified through `equity_issue`, the same company carries the same sector in every fund that
-  holds it. A provider's own sector column is used only for an issue no higher source classifies.
-- A new or changed `provider_value_map` row of dataset `sector` re-maps the stored observations without a download,
-  so an issue without a GT security receives the new label too.
-- **Scheduling.** `classify_due` is set for a new issue to today, for a classified issue to today +
-  `gt.sector.refresh.equity.days`, after a `TRANSIENT_FAILURE` to the next run, after `NOT_FOUND` or `REFUSED` to
-  today + `gt.sector.refresh.equity.days`. Network classification is capped per run by
-  `gt.sector.classify.max.per.run` (default 500): due issues without a sector first, then due classified ones, each
-  ordered by their largest weight in a held fund. What the cap leaves stays due and is taken first by the next run.
-  FinanceDatabase is offline and uncapped.
-- An issue referenced only by private securities is classified by offline sources only (FinanceDatabase): a private
-  holdings file never causes a network request (§6.7).
+- In the load task call `EquityClassificationService.classifyDue(today, refreshDays)` outside a transaction.
+  Supply `gt.sector.refresh.equity.days` (§8). Keep the network budget separate from the fund load. Only public
+  markets may trigger a FinanceDatabase download. An issue used solely in private holdings may use a cached
+  index without sending the identifiers to a provider (§6.7).
+- Drain the pending recomputations after classification (§6.6). Use the issue's canonical sector in every fund.
+  Keep the provider's original key for the conflict view (§9). Taxonomies differ even for well-known companies
+  such as Alphabet and Meta, so a translated sector name cannot establish agreement.
 
 ### 6.4 From an answer to the published distribution
 
@@ -1032,8 +963,6 @@ files:
 - a direct equity, a local holdings import and an aggregated profile give one reconciled sector view; a historical
   foreign-currency position values the same with and without *include cash*; a second portfolio and a cash-only
   portfolio check the scope;
-- two listings that later receive an ISIN merge in both import orders, and re-importing the first file creates no
-  second issue; conflicting manual decisions block the merge;
 - a private security without identifiers keeps its manual profile local; two tenants: tenant A imports a private file
   with an ISIN tenant B holds and a different name — B's report, the public conflict list and B's export stay
   unchanged; after deleting A, its texts are gone and B's public classification stays;
@@ -1053,7 +982,7 @@ tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
 
 | Stage | Content | Steps |
 |---|---|---|
-| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1c–1k |
+| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1d–1k |
 | 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2a, 2b |
 | 3 | Countries (§11.4) | 3a |
 
@@ -1089,16 +1018,17 @@ before the next step starts.
 
 ### 11.2 Steps
 
-Step 1c covers the identity resolver and ticker normalisation (§6.2), merges and their blocking (§5.2), listings
-and observations (§5.3), canonical sector checks and scheduling (§6.3) and the effect of a new `provider_value_map`
-row (§5.1). Implement `FinanceDatabaseSectorConnector`, `EulerpoolSectorConnector` and `YahooSectorConnector`.
-Integration tests cover merges in both import orders with re-import and conflicting manual decisions that block
-a merge.
+Step 1d covers publication. Create `security_sector_config` and stamp the identity in
+`SecurityJpaRepositoryImpl.afterSave` (§5.4, §6.6). Implement `SectorProfileService.refresh` with fetch outside
+the transaction, selection, the decision table, locked publication, recomputation with `recompute_pending` and
+retries (§6.6). Include public direct equities with `composition_kind = ISSUE` (§5.5), `DerivedSectorConnector`,
+`YahooCompositionConnector` and `EulerpoolCompositionConnector` (§6.1). Write pure tests for the decision table
+and integration tests verifying that interrupted publication leaves no partial state and a manual decision saved
+during a download wins.
 
 | Step | Content | Needs |
 |---|---|---|
-| 1c | Identity and equity classification with the connectors and tests above. | §5, §6.1 |
-| 1d | Publication: `security_sector_config` creation and identity stamp in `SecurityJpaRepositoryImpl.afterSave` (§5.4, §6.6), `SectorProfileService.refresh` with fetch outside the transaction, selection, decision table, locked publication, recomputation with `recompute_pending`, retries (§6.6); public direct equities (`composition_kind = ISSUE`, §5.5); connectors `DerivedSectorConnector`, `YahooCompositionConnector`, `EulerpoolCompositionConnector` (§6.1). Pure tests of the decision table; integration tests: interrupted publication leaves no partial state, a manual decision saved during a download wins. | 1c |
+| 1d | Publish direct equity and fund profiles with the connectors and tests above. | §5, §6.1–§6.6 |
 | 1e | Replication, proxies, derived instruments (§6.5), private securities (§6.7), manual distribution, holdings file import with format, error lines, size limits and daily budget (§6.1, §5.11), invalidation of dependent proxy profiles (§5.5). Integration tests: two-tenant private file case, two files exceeding the daily row budget. | 1d |
 | 1f | Task and configuration (§8): `TaskTypeExtended.SECURITY_SECTOR_LOAD` with frontend mirror and NLS, `SecuritySectorLoadTask`, the three `globalparameters`, the properties, enqueue on change, `gtcronrandom.sh`. Integration test: the next run completes pending recomputations. | 1e |
 | 1g | Report backend (§7.0–§7.2): the cutoff exchange-rate policy moved into `SecurityGroupByBaseReport`, `SecurityGroupBySectorReport` per request, `SecurityPositionSummary.sectorGroup`, `SectorAllocationReport`, the REST endpoints. Integration tests: reconciled sector view of a direct equity, a holdings import and an aggregated profile; the same valuation with and without *include cash*; second portfolio and cash-only portfolio. | 1f |
@@ -1114,7 +1044,6 @@ a merge.
 
 | Step | State |
 |---|---|
-| 1c | Equity issues can be created, merged and classified by a service call; no fund is published yet. |
 | 1d | `refresh(Security)` publishes profiles of equities and of funds with Yahoo or Eulerpool data. |
 | 1e | Every instrument type of §3.1 resolves; manual data and files can be written through the service. |
 | 1f | The weekly run fills the tables when the switch is on. |

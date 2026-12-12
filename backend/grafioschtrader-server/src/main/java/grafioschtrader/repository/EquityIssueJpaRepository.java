@@ -1,13 +1,56 @@
 package grafioschtrader.repository;
 
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.entities.EquityIssue;
+import jakarta.persistence.LockModeType;
 
 /** Shared identity and canonical sector of an equity, independent of a tradable security. */
 public interface EquityIssueJpaRepository extends JpaRepository<EquityIssue, Integer> {
 
   Optional<EquityIssue> findByIsin(String isin);
+
+  /** Locks the ISIN owner during resolution of a new listing. */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("SELECT i FROM EquityIssue i WHERE i.isin = ?1")
+  Optional<EquityIssue> findByIsinForUpdate(String isin);
+
+  /** Serialises classification writes with merges and manual edits of the same issue. */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("SELECT i FROM EquityIssue i WHERE i.idEquityIssue = ?1")
+  Optional<EquityIssue> findForUpdate(Integer idEquityIssue);
+
+  /** One global listing for navigation. Multiple currencies may share the ISIN. */
+  @Query("SELECT MIN(s.idSecuritycurrency) FROM Security s WHERE s.isin = ?1 AND s.idTenantPrivate IS NULL")
+  Integer findGlobalSecurity(String isin);
+
+  /**
+   * Named query EquityIssue.findDueForClassification. Issues without a sector come first, then the largest absolute
+   * holding, oldest due date and smallest id. Column two marks public use for network eligibility.
+   *
+   * @param today        inclusive due date
+   * @param manualSource source excluded from the automatic load
+   * @return issue id and public use flag as numbers
+   */
+  @Query(nativeQuery = true)
+  List<Object[]> findDueForClassification(LocalDate today, byte manualSource);
+
+  /** Named query EquityIssue.findPublicMarkets. Includes public fund listings without a GT security. */
+  @Query(nativeQuery = true)
+  Set<String> findPublicMarkets();
+
+  /** Named query EquityIssue.deleteUnreferenced. Preserve manual sectors, company keys and explicit splits. */
+  @Transactional
+  @Modifying(flushAutomatically = true)
+  @Query(nativeQuery = true)
+  int deleteUnreferenced(byte manualSource, byte automaticCompanyKey);
 }

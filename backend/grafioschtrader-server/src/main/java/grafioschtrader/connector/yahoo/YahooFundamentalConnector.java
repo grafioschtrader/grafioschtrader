@@ -35,7 +35,7 @@ import grafioschtrader.udffill.UDFFillScopeService;
 public class YahooFundamentalConnector implements IFundamentalFeedConnector {
 
   private static final String URL = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/%s"
-      + "?modules=defaultKeyStatistics,financialData,summaryDetail&crumb=%s";
+      + "?modules=%s&crumb=%s";
   private static final String YAHOO_CONNECTOR_ID = BaseFeedConnector.ID_PREFIX + YahooHelper.YAHOO;
   /** The Yahoo symbols of the user-defined field are read once per run, not once per security. */
   private static final Duration SYMBOL_CACHE = Duration.ofMinutes(30);
@@ -71,11 +71,7 @@ public class YahooFundamentalConnector implements IFundamentalFeedConnector {
   @Override
   public FundamentalAnswer loadFundamentals(Security security) throws Exception {
     String symbol = symbol(security);
-    HttpAnswer answer = request(symbol);
-    if (answer.status() == 401) {
-      CrumbManager.resetCookieCrumb();
-      answer = request(symbol);
-    }
+    HttpAnswer answer = quoteSummary(symbol, "defaultKeyStatistics,financialData,summaryDetail");
     if (answer.status() != 200) {
       return FundamentalAnswer.failed("HTTP " + answer.status() + " for " + symbol, answer.status());
     }
@@ -84,7 +80,7 @@ public class YahooFundamentalConnector implements IFundamentalFeedConnector {
   }
 
   /** The Yahoo symbol of a security, null when none can be formed. */
-  String symbol(Security security) {
+  public String symbol(Security security) {
     if (YAHOO_CONNECTOR_ID.equals(security.getIdConnectorIntra()) && notBlank(security.getUrlIntraExtend())) {
       return security.getUrlIntraExtend().trim();
     }
@@ -103,8 +99,24 @@ public class YahooFundamentalConnector implements IFundamentalFeedConnector {
     return yahooSymbols;
   }
 
-  private static HttpAnswer request(String symbol) throws Exception {
-    String url = String.format(URL, URLEncoder.encode(symbol, StandardCharsets.UTF_8),
+  /**
+   * Requests the modules of one load, renewing a rejected cookie and crumb once.
+   *
+   * @param symbol  resolved Yahoo symbol
+   * @param modules comma-separated module names of this load
+   * @return provider response including its HTTP status
+   */
+  public static HttpAnswer quoteSummary(String symbol, String modules) throws Exception {
+    HttpAnswer answer = request(symbol, modules);
+    if (answer.status() == 401) {
+      CrumbManager.resetCookieCrumb();
+      answer = request(symbol, modules);
+    }
+    return answer;
+  }
+
+  private static HttpAnswer request(String symbol, String modules) throws Exception {
+    String url = String.format(URL, URLEncoder.encode(symbol, StandardCharsets.UTF_8), modules,
         URLEncoder.encode(CrumbManager.getCrumb(), StandardCharsets.UTF_8));
     Map<String, String> headers = new HashMap<>(Map.of("User-Agent", GlobalConstants.USER_AGENT_HTTPCLIENT));
     String cookie = CrumbManager.getCookie();

@@ -169,8 +169,12 @@ public final class FundamentalFeedSupport {
   /** Ticker plus the Yahoo exchange suffix of the MIC, null when the ticker or the suffix is unknown. */
   public static String derivedYahooSymbol(Security security) {
     String mic = security.getStockexchange() == null ? null : security.getStockexchange().getMic();
+    return derivedYahooSymbol(mic, security.getTickerSymbol());
+  }
+
+  /** Derives the symbol of a listing, including a fund constituent without a GT security. */
+  public static String derivedYahooSymbol(String mic, String ticker) {
     String suffix = mic == null ? null : YAHOO_SUFFIX.get(mic);
-    String ticker = security.getTickerSymbol();
     return ticker != null && !ticker.isBlank() && suffix != null ? ticker.trim().toUpperCase(Locale.ROOT) + suffix
         : null;
   }
