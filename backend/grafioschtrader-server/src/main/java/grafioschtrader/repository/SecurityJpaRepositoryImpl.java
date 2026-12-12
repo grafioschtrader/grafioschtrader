@@ -43,6 +43,7 @@ import grafiosch.exceptions.DataViolationException;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.GlobalConstants;
+import grafioschtrader.config.FeatureConfig;
 import grafioschtrader.connector.ConnectorHelper;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector;
@@ -95,6 +96,7 @@ import grafioschtrader.search.AdvancedSearchResult;
 import grafioschtrader.search.AdvancedSearchValueType;
 import grafioschtrader.search.SecuritySearchBuilder;
 import grafioschtrader.search.SecuritycurrencySearch;
+import grafioschtrader.sector.SectorConfigService;
 import grafioschtrader.service.AdvancedSearchFieldService;
 import grafioschtrader.service.AdvancedSearchFieldService.ResolvedField;
 import grafioschtrader.service.GTNetHistoryquoteService;
@@ -188,6 +190,13 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
 
   @Autowired
   private SecurityFundamentalJpaRepository securityFundamentalJpaRepository;
+
+  @Autowired
+  private FeatureConfig featureConfig;
+
+  @Autowired
+  @Lazy
+  private SectorConfigService sectorConfigService;
 
   @Autowired
   private InstrumentLogoJpaRepository instrumentLogoJpaRepository;
@@ -1084,6 +1093,9 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
   protected void afterSave(Security security, Security securityBefore, User user, boolean historyAccessHasChanged) {
     deleteObsoleteHistoryquotePeriods(security, securityBefore);
     deleteFundamentalsWhenIdentityChanged(security, securityBefore);
+    if (featureConfig.isSector()) {
+      sectorConfigService.afterSave(security, securityBefore);
+    }
     if (historyAccessHasChanged) {
       archivePreviousHistoryIfConnectorChanged(security, securityBefore);
       taskDataChangeJpaRepository.save(new TaskDataChange(TaskTypeExtended.SECURITY_LOAD_HISTORICAL_INTRA_PRICE_DATA,

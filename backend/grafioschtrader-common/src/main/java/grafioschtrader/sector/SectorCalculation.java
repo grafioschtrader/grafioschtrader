@@ -40,7 +40,7 @@ public record SectorCalculation(SectorOutcome outcome, Distribution distribution
    */
   public record Distribution(CompositionKind compositionKind, SectorAssignment sectorAssignment, SectorQuality quality,
       double rawWeightSum, double grossWeight, double equityWeight, double unresolvedGrossWeight,
-      List<Holding> holdings, Map<EconomicSector, Double> weights) {
+      double unidentifiedGrossWeight, List<Holding> holdings, Map<EconomicSector, Double> weights) {
 
     public Distribution {
       holdings = List.copyOf(holdings);
@@ -49,7 +49,7 @@ public record SectorCalculation(SectorOutcome outcome, Distribution distribution
 
     /** Net equity weight available for company look-through, including identified issues without a sector. */
     public double identifiedWeight() {
-      return holdings.stream().mapToDouble(Holding::weight).sum();
+      return compositionKind == CompositionKind.ISSUE ? 1.0 : holdings.stream().mapToDouble(Holding::weight).sum();
     }
 
     /** Share of the whole fund attributable to bonds, cash and other non-equity positions. */

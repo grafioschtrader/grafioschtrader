@@ -427,7 +427,8 @@ public class MyDataExportDeleteDefinition {
   private static final String SECTOR_PROFILE_EXPORT = """
       p.id_securitycurrency, p.source, p.composition_kind, p.sector_assignment, p.quality, p.as_of_date,
       p.published_date, p.fetched_time, p.computed_time, p.content_hash, p.raw_weight_sum, p.gross_weight,
-      p.equity_weight, p.identified_weight, p.non_equity_weight, p.unresolved_gross_weight, p.source_version,
+      p.equity_weight, p.identified_weight, p.non_equity_weight, p.unresolved_gross_weight, p.unidentified_gross_weight,
+      p.source_version,
       p.manual_reason, CASE WHEN p.manual_id_user = ? THEN p.manual_id_user END AS manual_id_user
       FROM security_sector_profile p WHERE p.id_securitycurrency IN (%s)""".formatted(SECTOR_PROFILE_IDS);
   private static final String FUND_HOLDING_EXPORT = """

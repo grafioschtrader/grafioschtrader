@@ -197,9 +197,24 @@ public class EulerpoolFeedConnector extends BaseFeedApiKeyConnector implements I
    * @return response of the equity profile endpoint, including a possible per-instrument refusal
    */
   public HttpAnswer loadEquityProfile(String isin) throws Exception {
+    return loadOptionalKey("equity/profile/", isin);
+  }
+
+  /**
+   * Reads one ETF dataset with the same optional authentication and rate limit as equity profiles.
+   *
+   * @param isin     validated fund ISIN
+   * @param holdings true for the constituent list, false for the sector aggregate
+   * @return provider response, including a possible keyless refusal
+   */
+  public HttpAnswer loadFundData(String isin, boolean holdings) throws Exception {
+    return loadOptionalKey(holdings ? "etf/holdings/" : "etf/sectors/", isin);
+  }
+
+  private HttpAnswer loadOptionalKey(String path, String isin) throws Exception {
     waitForTokenOrGo(bucket);
-    return FundamentalFeedSupport
-        .get(DOMAIN + "equity/profile/" + encode(isin) + (isActivated() ? tokenQuery(false) : ""), Map.of());
+    return FundamentalFeedSupport.get(DOMAIN + path + encode(isin) + (isActivated() ? tokenQuery(false) : ""),
+        Map.of());
   }
 
   @Override

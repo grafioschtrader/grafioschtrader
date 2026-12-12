@@ -19,6 +19,8 @@ public interface EquityIssueJpaRepository extends JpaRepository<EquityIssue, Int
 
   Optional<EquityIssue> findByIsin(String isin);
 
+  Optional<EquityIssue> findByIdSecuritycurrency(Integer idSecuritycurrency);
+
   /** Locks the ISIN owner during resolution of a new listing. */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("SELECT i FROM EquityIssue i WHERE i.isin = ?1")

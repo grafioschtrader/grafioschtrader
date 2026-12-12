@@ -34,8 +34,12 @@ public final class SectorContentHash {
     material.append('#');
     weights.keySet().stream().sorted(Comparator.comparingInt(EconomicSector::getValue))
         .forEach(sector -> material.append(sector.getValue()).append('=').append(weights.get(sector)).append('\n'));
+    return sha256(material.toString());
+  }
+
+  static String sha256(String material) {
     try {
-      byte[] digest = MessageDigest.getInstance("SHA-256").digest(material.toString().getBytes(StandardCharsets.UTF_8));
+      byte[] digest = MessageDigest.getInstance("SHA-256").digest(material.getBytes(StandardCharsets.UTF_8));
       return HexFormat.of().formatHex(digest);
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException("SHA-256 is required of every Java platform", e);

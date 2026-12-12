@@ -20,6 +20,7 @@ import grafioschtrader.connector.sector.CompositionAnswer;
 import grafioschtrader.connector.sector.HoldingsContent;
 import grafioschtrader.connector.sector.RawPosition;
 import grafioschtrader.connector.sector.RawSectorWeight;
+import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.sector.SectorCalculation.Holding;
 import grafioschtrader.sector.SectorCalculation.UnmappedKey;
@@ -49,6 +50,7 @@ public final class SectorCalculator {
   private final Map<EconomicSector, Double> weights = new EnumMap<>(EconomicSector.class);
   private final List<UnmappedKey> unmapped = new ArrayList<>();
   private final List<UnresolvedPosition> unresolved = new ArrayList<>();
+  private double unidentifiedGross;
 
   private SectorCalculator(CompositionAnswer answer, SectorMappings mappings) {
     this.answer = answer;
@@ -150,6 +152,7 @@ public final class SectorCalculator {
       add(UNCLASSIFIED, weight);
       unknown += Math.abs(weight);
     }
+    unidentifiedGross = unknown;
     List<Holding> holdings = new ArrayList<>(byIssue.size());
     for (IssueHolding holding : byIssue.values()) {
       EconomicSector sector = holding.sector();
@@ -310,19 +313,69 @@ public final class SectorCalculator {
     if ((!positions || !answer.complete()) && weights.getOrDefault(UNCLASSIFIED, 0.0) < -BALANCE_TOLERANCE) {
       return reject(SectorOutcome.INVALID);
     }
-    if (!balance()) {
+    if (!balance(weights)) {
       return reject(SectorOutcome.INVALID);
     }
-    boolean valid = gross > 0.0 && unknown / gross <= MAX_UNRESOLVED_SHARE;
+    SectorQuality quality = quality(gross, unknown);
     SectorAssignment assignment = positions ? SectorAssignment.CANONICAL : SectorAssignment.PROVIDER;
-    Distribution distribution = new Distribution(kind, assignment, valid ? SectorQuality.VALID : SectorQuality.PARTIAL,
-        rawSum, gross, equity, unknown, holdings, weights);
-    return new SectorCalculation(valid ? SectorOutcome.VALID : SectorOutcome.PARTIAL, distribution, unmapped,
-        unresolved);
+    Distribution distribution = new Distribution(kind, assignment, quality, rawSum, gross, equity, unknown,
+        unidentifiedGross, holdings, weights);
+    return new SectorCalculation(quality == SectorQuality.VALID ? SectorOutcome.VALID : SectorOutcome.PARTIAL,
+        distribution, unmapped, unresolved);
+  }
+
+  private static SectorQuality quality(double gross, double unknown) {
+    return gross > 0.0 && unknown / gross <= MAX_UNRESOLVED_SHARE ? SectorQuality.VALID : SectorQuality.PARTIAL;
+  }
+
+  /**
+   * A direct investment carries the sector of its issue without a fund holding.
+   *
+   * @param sector canonical sector, null while the issue still awaits classification
+   * @return one weight covering the investment
+   */
+  public static Distribution direct(EconomicSector sector) {
+    EconomicSector bucket = sector == null ? UNCLASSIFIED : sector;
+    double unknown = bucket == UNCLASSIFIED ? 1.0 : 0.0;
+    return new Distribution(CompositionKind.ISSUE, SectorAssignment.CANONICAL, quality(1.0, unknown), 1.0, 1.0, 1.0,
+        unknown, 0.0, List.of(), Map.of(bucket, 1.0));
+  }
+
+  /**
+   * Reassigns the stored net positions while measuring coverage on their original gross weights. The remainder without
+   * an identity cannot acquire a sector until a new file is imported.
+   *
+   * @param profile  previously published holdings totals
+   * @param holdings one row per issue, after any merges
+   * @param sectors  current canonical sectors by issue id, omitting issues with no sector
+   * @return the recalculated whole-fund distribution
+   */
+  public static Distribution recalculate(SecuritySectorProfile profile, List<Holding> holdings,
+      Map<Integer, EconomicSector> sectors) {
+    Map<EconomicSector, Double> weights = new EnumMap<>(EconomicSector.class);
+    weights.put(NON_EQUITY, profile.getNonEquityWeight());
+    double net = holdings.stream().mapToDouble(Holding::weight).sum();
+    double remainder = 1.0 - profile.getNonEquityWeight() - net;
+    weights.put(UNCLASSIFIED, Math.abs(remainder) < 1e-12 ? 0.0 : remainder);
+    double unknown = profile.getUnidentifiedGrossWeight();
+    for (Holding holding : holdings.stream().sorted(Comparator.comparing(Holding::issueKey)).toList()) {
+      EconomicSector fallback = holding.fileSector() == null ? UNCLASSIFIED : holding.fileSector();
+      EconomicSector sector = sectors.getOrDefault(holding.idEquityIssue(), fallback);
+      weights.merge(sector, holding.weight(), Double::sum);
+      if (sector == UNCLASSIFIED) {
+        unknown += holding.grossWeight();
+      }
+    }
+    if (!balance(weights)) {
+      throw new IllegalStateException("Stored holdings do not balance");
+    }
+    return new Distribution(profile.getCompositionKind(), profile.getSectorAssignment(),
+        quality(profile.getGrossWeight(), unknown), profile.getRawWeightSum(), profile.getGrossWeight(),
+        profile.getEquityWeight(), unknown, profile.getUnidentifiedGrossWeight(), holdings, weights);
   }
 
   /** Close only the rounding difference on the largest component. Explicit negative weights retain their sign. */
-  private boolean balance() {
+  private static boolean balance(Map<EconomicSector, Double> weights) {
     weights.values().removeIf(weight -> weight == 0.0);
     if (weights.isEmpty()) {
       return false;

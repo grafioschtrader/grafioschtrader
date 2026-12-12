@@ -12,5 +12,7 @@ public interface FundHoldingJpaRepository extends JpaRepository<FundHolding, Fun
 
   List<FundHolding> findByIdSecuritycurrency(Integer idSecuritycurrency);
 
+  boolean existsByIdSecuritycurrency(Integer idSecuritycurrency);
+
   List<FundHolding> findByIdEquityIssue(Integer idEquityIssue);
 }

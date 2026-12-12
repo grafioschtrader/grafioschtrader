@@ -394,3 +394,6 @@ INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, ta
 
 INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy)
 SELECT 8, 'exchange', mic, mic, NULL FROM stockexchange_mic;
+
+-- Fixed part of missing coverage after netting. Only the identified holdings can change sector later.
+ALTER TABLE security_sector_profile ADD COLUMN IF NOT EXISTS unidentified_gross_weight DOUBLE NULL;

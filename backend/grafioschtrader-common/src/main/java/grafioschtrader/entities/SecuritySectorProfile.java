@@ -96,6 +96,10 @@ public class SecuritySectorProfile {
   @Column(name = "unresolved_gross_weight")
   private Double unresolvedGrossWeight;
 
+  @Schema(description = "Absolute weight without an issue, unchanged when identified equities receive a sector")
+  @Column(name = "unidentified_gross_weight")
+  private Double unidentifiedGrossWeight;
+
   @Column(name = "source_version", length = 40)
   private String sourceVersion;
 
@@ -250,6 +254,14 @@ public class SecuritySectorProfile {
 
   public void setUnresolvedGrossWeight(Double unresolvedGrossWeight) {
     this.unresolvedGrossWeight = unresolvedGrossWeight;
+  }
+
+  public Double getUnidentifiedGrossWeight() {
+    return unidentifiedGrossWeight;
+  }
+
+  public void setUnidentifiedGrossWeight(Double unidentifiedGrossWeight) {
+    this.unidentifiedGrossWeight = unidentifiedGrossWeight;
   }
 
   public String getSourceVersion() {

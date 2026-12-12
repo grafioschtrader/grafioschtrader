@@ -48,7 +48,7 @@ Three further rules carry the design:
 | 7 | Replication and leverage | Two separate properties, stored as decisions in `security_sector_config` with their origin. The holdings of a `SYNTHETIC` fund are never used. Holdings of an `UNKNOWN` fund are published and marked *replication unconfirmed* until an administrator confirms. A fund with `leverageFactor ≠ 1` never publishes its own holdings or an aggregated list; it takes an unlevered physical proxy. `leverageFactor` multiplies the attribution in the reports, and a residual row closes the sum (§6.5, §7). |
 | 8 | Provider strings | Mapped in `provider_value_map`, keyed by source, dataset and provider key, with the provider's taxonomy family. A small unmapped weight goes to `UNCLASSIFIED` and is listed for the administrator; only a structural change of a source blocks an answer. |
 | 9 | Sources | Opt-in per installation in `gt.sector.sources` (§8), default `derived,yahoo`. Yahoo is the one source on by default, as it is in `gt.fundamental.sources`. Equity classification: manual → FinanceDatabase → Eulerpool profile → issuer constituent sector → Yahoo. Fund composition: issuer file → Eulerpool holdings → proxy; aggregated fallback Eulerpool sectors, Yahoo (§3.8). |
-| 10 | Publication | The source order of §3.8 is the selection order. A decision table compares the selected answer with the published state (§6.6): dates, content hash, loss of company coverage. Network requests run outside the write transaction; publication re-checks identity, configuration and manual protection under a lock. A failed refresh keeps the last published state with its age. |
+| 10 | Publication | Use the source order of §3.8. Protect manual data and keep the last success on failure (§6.6). |
 | 11 | Manual data | A manual distribution (`MANUAL`) and an imported holdings file (`HOLDINGS_FILE`) are never overwritten by a feed. A public direct equity has no distribution of its own: its manual sector is set on its `equity_issue` and reaches every listing and fund at once. Administrator for global securities; the owning tenant for its private securities (`Security.idTenantPrivate`). A reason is mandatory. No tenant-specific override of a global security. |
 | 12 | Private securities | Classified only by `MANUAL`, `HOLDINGS_FILE`, `DERIVED` and `PROXY` to a security the owner can see. Names and sectors of a private holdings file stay on that fund's `fund_holding` rows; they never fill `equity_issue`. A global security never takes a private proxy (§6.7). |
 | 13 | Reports | Sector group in the existing group-by table, keyed by a unique dominant bucket with `DIVERSIFIED` for funds without one; a sector allocation report with drill-down; a look-through report of companies with origin breakdown; a fund overlap matrix (§7). |
@@ -59,7 +59,7 @@ Three further rules carry the design:
 | 18 | `subCategoryNLS` | Unchanged; it keeps its geographic meaning. |
 | 19 | Feature switch | The deployment switch `gt.use.sector` (`FeatureTypeGT.SECTOR`), built like `gt.use.algo`, loads nothing visible and runs nothing while it is `false`; the schema exists either way (§8). |
 | 20 | Migration | Append new seeds to the production and test migrations in §5.12. |
-| 21 | Delivery | Three stages in eleven sequential steps, each committed on its own (§11). |
+| 21 | Delivery | Three stages in ten sequential steps, each committed on its own (§11). |
 
 ---
 
@@ -202,38 +202,22 @@ For a physical ETF, use the fund provider’s full holdings when the data identi
 
 ### 3.3 Eulerpool
 
-GT already has `EulerpoolFeedConnector` (also an `IFundamentalFeedConnector`) and an Eulerpool key slot. The API
-addresses instruments by ISIN:
-
-- `GET https://api.eulerpool.com/api/1/etf/holdings/{ISIN}` → `[{etf_symbol, symbol, name, isin, cusip, percent,
-  share, value, assetType, updated_at}]`
-- `GET .../api/1/etf/sectors/{ISIN}` → `[{symbol, industry, exposure}]`
-
-Measured on 2026-11-28 **without a key** over GT's active securities:
+Document Eulerpool's optional API key and the separate holdings and sectors datasets (§3.10).
+The measurements below cover active securities queried without a key on 2026-11-28.
 
 | | Asked | Answered | Note |
 |---|---|---|---|
 | ETF / fund holdings | 183 | 65 | equity funds 53/113, held equity funds 10/23 |
 | equity profile | 259 | 163 with sector | XNAS 44/72, XNYS 35/55, XETR 37/46, XSWX 11/23 |
 
-- Without a key every unanswered request was HTTP 401, consistently per instrument on repetition: keyless access
-  covers a subset. A keyless 401 is therefore an answer about **that instrument** — outcome `REFUSED`, the source
-  continues with the next security. With a key configured, 401 or 403 is a key problem and stops the source for the
-  run, as `FundamentalAnswer.stopsSource()` (`FundamentalAnswer.java:36–39`) does for the fundamental load.
-- `percent` and `exposure` are percentages. Apply §6.4 to each list. If `assetType` is absent, require an unambiguous
-  equity match by ISIN before treating the row as equity. `updated_at` gives the import time and leaves
-  `as_of_date` unknown.
-- Eulerpool republishes issuer data, including the substitute basket of the ShortDAX swap ETF.
-- Map the fund's `industry` strings in a separate dataset from the equity profile. They mix taxonomy families.
+A keyless 401 is a per-instrument refusal. A configured key rejected with 401 or 403 stops the provider for
+the run (§8). Show an unknown effective date where Eulerpool gives only the import time. Eulerpool republishes
+issuer data, including the substitute basket of the ShortDAX swap ETF (§6.5).
 
 ### 3.4 Yahoo `quoteSummary`
 
-`GET https://query2.finance.yahoo.com/v10/finance/quoteSummary/{symbol}?modules=assetProfile,topHoldings&crumb={crumb}`
-
-- `assetProfile.sector` / `sectorKey` → the sector of a stock.
-- `topHoldings.sectorWeightings[]` → a fund's sector distribution **relative to its equity sleeve**;
-  `stockPosition`, `bondPosition`, `cashPosition`, `otherPosition`, `preferredPosition`, `convertiblePosition` split
-  the whole fund. `topHoldings.holdings` lists only the ten largest positions.
+Show the `sectorWeightings` distribution relative to the whole fund after applying the asset split. Keep the
+list of ten largest positions out of the company report.
 
 Measured with `scripts/probe_sector_coverage.py` on 2026-11-28 over all 767 non-currency securities, active and
 inactive: 100 of 139 equity and multi-asset funds have `sectorWeightings` (IE 52/56, LU 23/37, US 9/18, CH 9/9);
@@ -243,10 +227,7 @@ commodity ETFs (`BCOM.SW`: `otherPosition` 0.968), swap-based short ETFs (`XSDX.
 differ per dataset: `sectorWeightings` uses `technology`, `financial_services`, `realestate`; `assetProfile.sector`
 uses `Technology`, `Financial Services`, `Real Estate`. Yahoo's sector system is Morningstar's, not GICS (§6.3).
 
-Use `YahooFundamentalConnector.symbol(Security)` and `quoteSummary(symbol, "assetProfile,topHoldings")` for
-the fund request. Keep the same symbol resolution as for equities and never search by name. Keep the request
-separate from the fundamental modules so that a refused combination cannot fail the fundamental load. The two
-loads run on different days by default (§8).
+Schedule the fundamental and sector loads on different days by default (§8).
 
 ### 3.5 FinanceDatabase
 
@@ -292,11 +273,9 @@ with the price requests of the same key. Its UCITS coverage is unknown. A connec
 | Category alone decides | `DERIVED` (§3.9), no network request |
 | Private security | `MANUAL`, `HOLDINGS_FILE`, `PROXY`, `DERIVED` only (§6.7) |
 
-The order is the selection order of §6.6. A published `MANUAL` or `HOLDINGS_FILE` profile stops every automatic source
-for that security. Prefer an issuer’s dated composition and use Eulerpool as an optional fallback for installations
-that enable it. A holdings answer with no identifiable issue and no attributable weight is `INSUFFICIENT`. Continue
-with the next source. A composition with some identified holdings retains its priority even when `PARTIAL`.
-Assess a paid source by the additional percentage points of held value over the same run without that source.
+Use the priorities of `SectorPublicationPolicy` for issuer data. Keep `MANUAL` and `HOLDINGS_FILE` profiles
+protected until explicitly withdrawn. Assess a paid source by the additional percentage points of held value
+over the same run without that source.
 
 ### 3.9 Derived profiles
 
@@ -384,8 +363,8 @@ file data out of the public conflict list (§6.7).
 
 ### 5.4 `security_sector_config` — decisions per security
 
-- The row is written when a security enters the scope of §8, before any download, so a proxy or a confirmed
-  replication can be set for a fund that never had a successful answer.
+- Make replication and proxy decisions available even before the first successful download. Use the same
+  configuration row and lock as `SectorConfigService`.
 - `replication_origin` ranks the decision: `ADMIN` over `CONNECTOR` over `NAME_RULE` over `DEFAULT` (`UNKNOWN`). A
   lower origin never overwrites a higher one.
 - `issuer_ref` holds only the identifier; the connector builds the URL (§3.2). It is validated per source when saved
@@ -403,25 +382,24 @@ file data out of the public conflict list (§6.7).
   composition never outlives its target. When a target becomes unusable without being deleted (made private, a
   leverage factor other than 1, replication `SYNTHETIC`), the save path of §8 deletes the dependent profiles in the
   same transaction.
-- A public direct equity's profile has `composition_kind = ISSUE`, one weight row with the issue's sector (or
-  `UNCLASSIFIED`) and no `fund_holding` row; it is recomputed whenever the issue's sector changes.
-- The row is the last **successful** state. The last attempt per source lives in `security_sector_attempt`.
+- Read the sector of a public direct equity from its `ISSUE` profile. A proxy to that equity needs a holding
+  for the company report (§6.5). Show the last success separately from the attempts (§5.8).
 
 ### 5.6 `fund_holding` — the composition of a fund
 
-Only identified equity positions are rows. Non-equity and unidentified weight are kept as totals in the profile
-(§5.5). `gross_weight` keeps the size of opposite source rows that net out in `weight`, so the quality of §6.4 can be
-recomputed after a later classification. 150 funds with 500 positions are 75 000 rows.
+For imported holdings and proxy copies, preserve the signed net and original gross weight of each issue.
+Preserve the profile's `unidentified_gross_weight` separately from `unresolved_gross_weight` so a sector
+change cannot alter the gross remainder without an issue. Keep only identified equity positions as rows.
 
 ### 5.7 `security_sector_weight` — the published sector distribution
 
-The save path checks the invariant: one profile per security, at most one row per `EconomicSector`, rows summing to 1
-within `1e-9`.
+Apply the `SectorProfileStore` balance check to manual and proxy distributions. Keep one weight per sector,
+summing to one within `1e-9`.
 
 ### 5.8 `security_sector_attempt` — last attempt per security, source and dataset
 
-Eulerpool holdings and Eulerpool sectors are two datasets of one source and keep two rows. The diagnosis needs the
-last attempt per dataset and the last success (§5.5); no history of attempts is kept.
+Show the last attempt per source and dataset, including separate Eulerpool holdings and sectors. Keep the
+date of the last successful publication visible even if a more recent download failed.
 
 ### 5.9 Source and outcome handling
 
@@ -484,38 +462,22 @@ ships the feature carries at least version 0.40.8.
 
 ### 6.1 Connector contracts
 
-Add the fund contract alongside `grafioschtrader.connector.sector.IEquitySectorConnector`.
-
-```java
-/** Answers which securities with which weights a fund holds, or a fund's aggregated sector list. */
-public interface IFundCompositionConnector {
-  SectorSource getSectorSource();
-  boolean isAvailable();                       // listed in gt.sector.sources, key present where needed
-  boolean supports(Security fund, SecuritySectorConfig config);
-  CompositionAnswer load(Security fund, SecuritySectorConfig config) throws Exception;
-  Duration getPause();
-}
-```
+Implement `grafioschtrader.connector.sector.IFundCompositionConnector` for the issuer sources.
+Use its `holdings` dataset and the installation switches in `SectorSources`.
 
 - Return a `CompositionAnswer` from `grafioschtrader-common` with original units and provider keys.
   The calculation in §6.4 needs every row, including those with unknown keys.
-- Use `WHOLE_FUND` for issuer files and Eulerpool holdings and sectors. For Yahoo `sectorWeightings` use
-  `EQUITY_SLEEVE` with the asset split. Mark issuer files, Eulerpool holdings and the Yahoo sleeve complete. A
-  top-ten list is partial. Determine completeness of the asset split independently.
+- Mark full issuer holdings complete with basis `WHOLE_FUND`. A partial list must retain its unidentified gap.
 - Set the unit to `PERCENT` or `FRACTION`. An answer whose unit or basis cannot be determined is `STRUCTURE_CHANGED`.
 - `replication` is set only by a connector that reads the replication method from the issuer's product data, else
   `UNKNOWN`.
-- Space successive requests by 650 ms for Yahoo and Eulerpool and 1 200 ms for iShares, Xtrackers and SPDR.
-  Apply the pause between the two iShares requests too.
+- Space successive issuer requests by 1 200 ms. Apply the pause between the two iShares requests too.
 
 | Class | Source | Notes |
 |---|---|---|
-| `DerivedSectorConnector` | `DERIVED` | §3.9; no network. |
 | `IsharesCompositionConnector` | `ISHARES` | CH holdings and product structure by product id (§3.2). |
 | `XtrackersCompositionConnector` | `XTRACKERS` | Fund ISIN; XLSX read with `java.util.zip` and StAX — the build has no Apache POI. |
 | `SpdrCompositionConnector` | `SPDR` | US ticker; XLSX; as-of from the `As of` cell. |
-| `EulerpoolCompositionConnector` | `EULERPOOL` | `etf/holdings/{ISIN}` (dataset `holdings`), fallback `etf/sectors/{ISIN}` (dataset `sectors`, `AggregatedContent`); the key of `EulerpoolFeedConnector` when present. |
-| `YahooCompositionConnector` | `YAHOO` | `topHoldings` as `AggregatedContent` with basis `EQUITY_SLEEVE` and the `AssetSplit`; own request, symbol of §3.4. |
 | `HoldingsFileImport` | `HOLDINGS_FILE` | A CSV uploaded in the sector panel (§9), format below; same parser path, validation and publication as a connector; capped as in §5.11. |
 
 An issuer connector supports a fund only when the issuer is proven: the host of `productLink` (`www.ishares.com`,
@@ -536,8 +498,6 @@ composition unchanged.
   the calculation. Supply an empty position list for an aggregated answer that needs only the source mappings.
 - Keep positions without an unambiguous issue in `UNCLASSIFIED` and list them in
   `security_sector_attempt.unresolved`. Preserve the full provider symbol so that share classes stay distinct.
-- Use `EquityIssueService.resolveDirect` for public direct equities. Do not create a second identity for an
-  additional listing of the same ISIN.
 
 ### 6.3 Canonical sector of an equity issue
 
@@ -551,23 +511,16 @@ composition unchanged.
 
 ### 6.4 From an answer to the published distribution
 
-Pass each candidate to `grafioschtrader.sector.SectorCalculator.calculate` with the mappings for that source and
-the earliest acceptable effective date. Use the fund's effective date for `asOfDate`, leaving it null when unknown.
-The provider's import time (Eulerpool `updated_at`) gives no effective date. Record the time of the request in
-`fetched_time`. Use `gt.sector.max.age.days` (default 120) for the cutoff and show an unknown date as such.
+For issuer and file imports, pass the effective date and all original rows to `SectorCalculator.calculate`.
+Keep unknown dates visible as such.
 
 - Build `SectorMappings` with the asset classes and sector keys of §5.1. For identified equities supply the resolved
   issue of §6.2 with its ISIN or smallest listing and its canonical sector (§6.3). Only a private holdings file
   may supply the fund-specific fallback name and sector (§6.7). Keep a nested fund in `UNCLASSIFIED` (Q8).
-- Record unmapped keys and unresolved positions from `SectorCalculation` on the attempt. A missing column or a
-  renamed header gives `STRUCTURE_CHANGED`. An equity sleeve without a stock share gives `INSUFFICIENT`. Continue
-  to the next source for either outcome.
-- Publish only a returned distribution. Save its profile, signed sector weights and merged holdings together
-  (§6.6). Keep the raw sum, gross weights and unresolved gross weight for diagnosis and recomputation. An
-  aggregated distribution has no holdings. A `PARTIAL` distribution is eligible on the same terms as `VALID`.
-- When an issue receives a new classification, recompute its funds' coverage using the original gross weights of
-  the affected holdings. Offsetting positions still count on both sides. Keep the `VALID` threshold at 85 %
-  gross coverage and preserve the unidentified remainder.
+- Include the unmapped keys and unresolved positions in the diagnosis (§9). Reject a file with missing
+  mandatory columns and retain the previous composition.
+- Preserve gross coverage on every proxy copy. Offsetting positions count on both sides. Use the quality
+  returned by the calculator, including `PARTIAL` compositions.
 
 ### 6.5 Replication, leverage and derived instruments
 
@@ -603,63 +556,20 @@ The provider's import time (Eulerpool `updated_at`) gives no effective date. Rec
 
 ### 6.6 Publication
 
-`SectorProfileService.refresh(Security)`:
-
-1. Skip when the published profile is `MANUAL` or `HOLDINGS_FILE`, or the security is private (§6.7). Removing a manual
-   profile or file starts a refresh.
-2. **Fetch, without a write transaction.** Read the config and its `identity_stamp`. Walk the sources of §3.8 that are
-   available and support the security, one attempt per source and dataset, and keep the answers in memory.
-3. **Select.** The first answer in source order that is acceptable is the candidate: holdings with a determinable
-   unit, a band-checked sum and an as-of date that is `NULL` or not stale — `VALID` or `PARTIAL` alike. Aggregated lists
-   are considered only when no holdings answer was acceptable. `INVALID`, `INSUFFICIENT`, `STRUCTURE_CHANGED`, `STALE`
-   answers are skipped, and so is an answer whose as-of date is older than the published one: the walk continues with
-   the next source. The smallest `UNCLASSIFIED` never decides between sources.
-4. **Compare with the published state:**
-
-| Situation | Behaviour |
-|---|---|
-| Candidate has the same content hash, newer as-of date | Take over as-of date, source, quality, `source_version`, `fetched_time`, `published_date`; the child rows are not rewritten. |
-| Candidate has the same content hash, same date | Update `fetched_time` only. |
-| Candidate undated, published state dated | Keep the dated state. When it is older than `gt.sector.max.age.days`, publish the undated candidate and show the published date as unknown. |
-| Both undated, or the same as-of date, different content | The source rank decides; within the same source the new content is a correction and replaces the old. |
-| Published holdings resolve companies; the candidate is only aggregated, or resolves no company | Keep the published holdings while their as-of date is not stale; record the attempt; when they become stale, publish the candidate and show the loss of company coverage in the panel and the reports. |
-| No acceptable answer | Keep the published state with its age and the failure in the panel. A failed attempt never changes `fetched_time`. |
-| A manual profile was removed and no source answers | The manual profile is gone at once; the security stays without a profile (`UNCLASSIFIED`) until a source answers. |
-
-5. **Publish, in one transaction per security**: lock the config row (`SELECT … FOR UPDATE`), re-read it and the
-   published profile, and discard the candidate as `SUPERSEDED` when the `identity_stamp` changed, a manual profile or
-   file was published meanwhile, or the replication or proxy decision changed. Otherwise create the new `equity_issue`
-   and listing rows, delete the old child rows, replace the profile, write holdings and weights. A failure at one
-   security leaves the others published; a failure inside the transaction leaves the old state complete.
-6. Clear `refresh_requested_time` when the security reached a final outcome: published, unchanged, or every source
-   answered `NOT_FOUND`, `REFUSED` or `INVALID`.
-
-**Content hash**. Use `SectorCalculation.Distribution.contentHash()` for a new publication. When recalculating
-stored rows, supply the same issue keys to `SectorContentHash.calculate` using the ISIN or the smallest listing
-of each issue. Include the sector weights after applying the current mappings and canonical sectors.
-
-**Recomputation.** A changed sector, merge or company key of an issue recomputes, without network, the weights,
-`quality`, `content_hash` and `computed_time` of every profile that references the issue — funds through
-`IDX_FundHolding_Issue`, direct equities through `id_equity_issue`, and the proxies that copy them — one transaction per
-profile. `fetched_time` keeps the time of the download. Before the first recomputation the affected profiles get
-`recompute_pending = 1` in the transaction that changed the issue; each recomputation clears its flag, and every run of
-§8 first completes the flags left by an interrupted run. A report never shows the old and the new sector of one issue
-next to each other without marking the profile as pending.
-
-**Identity.** `identity_stamp` is the SHA-256 over ISIN, currency, stock exchange (MIC), ticker, `productLink`,
-`issuer_ref`, `idLinkSecuritycurrency`, formula, the `security_derived_link` rows, and the intraday connector and its
-symbol. `SecurityJpaRepositoryImpl.afterSave` (`:1084`) recomputes it next to `deleteFundamentalsWhenIdentityChanged`
-(`:1153`), the existing model for discarding identity-dependent data. When it changes: the automatic profile, the
-attempts and the dependent proxy profiles are deleted, a manual profile or file and the proxy decision stay published
-with `needs_confirmation = 1` and a note in the panel and the reports, and the security is enqueued. A late answer
-requested for the old identity is `SUPERSEDED` in step 5.
-
-**Retries.** `retry_count` rises on `TRANSIENT_FAILURE` and returns to 0 on every other outcome. It orders and reports,
-it never blocks. `next_due` is the next run after `TRANSIENT_FAILURE`, and the refresh period of §8 after `NOT_FOUND`
-or `REFUSED`, so a missing profile is asked weekly while a known gap is not asked again every week. A keyless
-Eulerpool 401 is `REFUSED` for that instrument; with a key, 401 or 403 stops the source for the rest of the run and
-does not raise `retry_count` (§3.3). *Refresh now*, a new `issuer_ref` and a new proxy reset the count and set
-`refresh_requested_time`; they bypass `next_due` and the age gate of §8.
+- In the load task, pass the same `SectorLoadRun` to `SectorProfileService.refresh(Security, SectorLoadRun)`
+  for all securities. Supply the two fund refresh periods of §8. Respect provider stops across datasets and
+  report a refused key as a failed source. Keep an attempt with outcome `SUPERSEDED` from clearing a newer request.
+- **Recomputation**. Call `SectorProfileService.recomputePending()` at the start of each run and after equity
+  classification. Recompute proxy copies in dependency order and preserve the original download time. Expose
+  `recompute_pending` in the reports while a profile awaits recomputation.
+- Use the configuration lock and `SectorProfileStore` for manual decisions, file imports and proxy publication.
+  Record the author and reason in the same transaction. Removing a manual profile or file removes the weights
+  immediately and starts a refresh. Without an answer the security stays `UNCLASSIFIED`.
+- Apply the identity check in `SectorConfigService` when the issuer reference changes. Keep manual profiles,
+  holdings files and proxy decisions pending confirmation after an identity change. Display
+  `needs_confirmation`, an unknown effective date and any loss of company coverage in the panel and reports.
+- *Refresh now*, a new issuer reference and a new proxy reset the retry count and set `refresh_requested_time`.
+  They bypass `next_due` and the age gate of §8. Keep requests that arrive during a download pending.
 
 ### 6.7 Private securities
 
@@ -949,8 +859,6 @@ are computed separately.
 
 **Pure tests** with fixed inputs, no database:
 
-- an issuer `PARTIAL` answer is selected before a Yahoo `VALID` one; an older first source is skipped in favour of a
-  newer second one; every row of the decision table of §6.6;
 - the look-through rows of §7.3: the mixed fund closes on 1 000 CHF; with `L = −1` contributions of −1 000 and a
   residual of +2 000 give 1 000 CHF; the example of 1 540 CHF in every import order;
 - the overlap: two funds without common issues give 0, never a negative value; a fund with a negative weight is *not
@@ -966,8 +874,7 @@ files:
 - a private security without identifiers keeps its manual profile local; two tenants: tenant A imports a private file
   with an ISIN tenant B holds and a different name — B's report, the public conflict list and B's export stay
   unchanged; after deleting A, its texts are gone and B's public classification stays;
-- an interrupted publication leaves no partial composition; a manual decision saved during a download wins; the next
-  run completes pending recomputations;
+- the next run completes pending recomputations after an interruption;
 - two valid files together exceed the daily row budget and the second is rejected whole;
 - export, restore into an empty test database and account deletion pass the two-tenant case with no orphaned
   reference.
@@ -982,7 +889,7 @@ tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
 
 | Stage | Content | Steps |
 |---|---|---|
-| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1d–1k |
+| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1e–1k |
 | 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2a, 2b |
 | 3 | Countries (§11.4) | 3a |
 
@@ -1018,18 +925,14 @@ before the next step starts.
 
 ### 11.2 Steps
 
-Step 1d covers publication. Create `security_sector_config` and stamp the identity in
-`SecurityJpaRepositoryImpl.afterSave` (§5.4, §6.6). Implement `SectorProfileService.refresh` with fetch outside
-the transaction, selection, the decision table, locked publication, recomputation with `recompute_pending` and
-retries (§6.6). Include public direct equities with `composition_kind = ISSUE` (§5.5), `DerivedSectorConnector`,
-`YahooCompositionConnector` and `EulerpoolCompositionConnector` (§6.1). Write pure tests for the decision table
-and integration tests verifying that interrupted publication leaves no partial state and a manual decision saved
-during a download wins.
+Step 1e covers replication, proxies and derived instruments (§6.5), private securities (§6.7), manual
+distributions and holdings file imports with format checks, line numbers on errors, size limits and the daily
+budget (§6.1, §5.11). Invalidate dependent proxy profiles when a target becomes unusable (§5.5).
+Write integration tests for the two-tenant private file case and two files exceeding the daily row budget.
 
 | Step | Content | Needs |
 |---|---|---|
-| 1d | Publish direct equity and fund profiles with the connectors and tests above. | §5, §6.1–§6.6 |
-| 1e | Replication, proxies, derived instruments (§6.5), private securities (§6.7), manual distribution, holdings file import with format, error lines, size limits and daily budget (§6.1, §5.11), invalidation of dependent proxy profiles (§5.5). Integration tests: two-tenant private file case, two files exceeding the daily row budget. | 1d |
+| 1e | Apply replication and proxy rules, manual decisions and file imports with the tests above. | §5, §6 |
 | 1f | Task and configuration (§8): `TaskTypeExtended.SECURITY_SECTOR_LOAD` with frontend mirror and NLS, `SecuritySectorLoadTask`, the three `globalparameters`, the properties, enqueue on change, `gtcronrandom.sh`. Integration test: the next run completes pending recomputations. | 1e |
 | 1g | Report backend (§7.0–§7.2): the cutoff exchange-rate policy moved into `SecurityGroupByBaseReport`, `SecurityGroupBySectorReport` per request, `SecurityPositionSummary.sectorGroup`, `SectorAllocationReport`, the REST endpoints. Integration tests: reconciled sector view of a direct equity, a holdings import and an aggregated profile; the same valuation with and without *include cash*; second portfolio and cash-only portfolio. | 1f |
 | 1h | Report frontend (§7.1, §7.2): group strategy `getGroupValueOfPosition`, `SecurityaccountSectorGroup` and menu entry *Dominant sector*, allocation view with `<signal-dynamic-form>`, drill-down table and chart, all behind `useSector()`. | 1g |
@@ -1044,7 +947,6 @@ during a download wins.
 
 | Step | State |
 |---|---|
-| 1d | `refresh(Security)` publishes profiles of equities and of funds with Yahoo or Eulerpool data. |
 | 1e | Every instrument type of §3.1 resolves; manual data and files can be written through the service. |
 | 1f | The weekly run fills the tables when the switch is on. |
 | 1g | The sector reports answer over REST. |
