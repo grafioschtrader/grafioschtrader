@@ -22,6 +22,9 @@ import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.CorrelationSet;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Dividend;
+import grafioschtrader.entities.EquityIssue;
+import grafioschtrader.entities.EquityIssueListing;
+import grafioschtrader.entities.FundHolding;
 import grafioschtrader.entities.GTNetSecurityImpHead;
 import grafioschtrader.entities.GTNetSecurityImpPos;
 import grafioschtrader.entities.GenericConnectorDef;
@@ -49,6 +52,9 @@ import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.SecurityDerivedLink;
+import grafioschtrader.entities.SecuritySectorConfig;
+import grafioschtrader.entities.SecuritySectorProfile;
+import grafioschtrader.entities.SecuritySectorWeight;
 import grafioschtrader.entities.SecurityTransfer;
 import grafioschtrader.entities.Securityaccount;
 import grafioschtrader.entities.Securitycashaccount;
@@ -74,6 +80,8 @@ import grafioschtrader.entities.UDFMetadataSecurity;
 import grafioschtrader.entities.UserChartShape;
 import grafioschtrader.entities.Watchlist;
 import grafioschtrader.entities.WatchlistIndicatorColumn;
+import grafioschtrader.types.DecisionOrigin;
+import grafioschtrader.types.SectorSource;
 
 /**
  * Delete the user's data from this database and export his data for later import into his personal database.<br>
@@ -342,15 +350,17 @@ public class MyDataExportDeleteDefinition {
       JOIN securitycurrency sc ON sc.id_securitycurrency = sdl.id_link_securitycurrency JOIN historyquote_legacy hl ON hl.id_securitycurrency = sc.id_securitycurrency
       WHERE sc.dtype = 'S'"""
       .formatted(ALGO_SECURITY_FROM, ORDER_IMPORT_SECURITY_FROM, BENCHMARK_IDS);
-  // Restricted the same way as the history quote periods: a marker names a security, so exporting the whole table
-  // would reference instruments the dump does not carry and the re-import would fail on the foreign key.
-  private static String BANKRUPT_SECURITY_SELECT = """
-      bs.* FROM bankrupt_security bs JOIN security s ON bs.id_securitycurrency = s.id_securitycurrency WHERE s.id_tenant_private = ?
-      UNION SELECT DISTINCT bs.* FROM watchlist w JOIN watchlist_sec_cur wsc ON w.id_watchlist = wsc.id_watchlist JOIN bankrupt_security bs ON wsc.id_securitycurrency = bs.id_securitycurrency
-      WHERE w.id_tenant = ? UNION SELECT DISTINCT bs.* FROM transaction t JOIN bankrupt_security bs ON t.id_securitycurrency = bs.id_securitycurrency WHERE t.id_tenant = ?
-      UNION SELECT bs.* FROM %1$s JOIN bankrupt_security bs ON bs.id_securitycurrency = a.id_securitycurrency WHERE tas.id_tenant = ?
-      UNION SELECT bs.* FROM %2$s JOIN bankrupt_security bs ON bs.id_securitycurrency = o.id_securitycurrency"""
-      .formatted(ALGO_SECURITY_FROM, ORDER_IMPORT_SECURITY_FROM);
+  // Securities referenced by this tenant, including private securities without a transaction. Both bankruptcy
+  // markers and sector data depend on this scope. A benchmark alone does not bring its sector data into the dump.
+  private static final String TENANT_SECURITY_IDS = """
+      SELECT s.id_securitycurrency FROM security s WHERE s.id_tenant_private = ?
+      UNION SELECT wsc.id_securitycurrency FROM watchlist w
+        JOIN watchlist_sec_cur wsc ON w.id_watchlist = wsc.id_watchlist WHERE w.id_tenant = ?
+      UNION SELECT t.id_securitycurrency FROM transaction t WHERE t.id_tenant = ?
+      UNION SELECT a.id_securitycurrency FROM %s WHERE tas.id_tenant = ?
+      UNION SELECT o.id_securitycurrency FROM %s""".formatted(ALGO_SECURITY_FROM, ORDER_IMPORT_SECURITY_FROM);
+  private static final String BANKRUPT_SECURITY_SELECT = """
+      bs.* FROM bankrupt_security bs WHERE bs.id_securitycurrency IN (%s)""".formatted(TENANT_SECURITY_IDS);
   private static String HISTORYQUOTEPERIOD_SELECT = """
       hp.* FROM historyquote_period hp JOIN security s ON hp.id_securitycurrency = s.id_securitycurrency WHERE s.id_tenant_private = ?
       UNION SELECT DISTINCT hp.* FROM watchlist w JOIN watchlist_sec_cur wsc ON w.id_watchlist = wsc.id_watchlist JOIN historyquote_period hp ON wsc.id_securitycurrency = hp.id_securitycurrency
@@ -380,6 +390,51 @@ public class MyDataExportDeleteDefinition {
   // The definition is scoped by user, so every placeholder is bound to the user ID; the tenant placeholders of the
   // security query are therefore replaced by a lookup of the user's tenant.
   private static final String TENANT_OF_USER = "(SELECT u.id_tenant FROM user u WHERE u.id_user = ? )";
+  // Sector exports bind the user so author references can be masked. Check both membership in the dump and
+  // visibility, including for a proxy target and the optional link from an issue to a tradable security.
+  private static final String SECTOR_SECURITY_IDS = """
+      SELECT s.id_securitycurrency FROM security s
+      WHERE (s.id_tenant_private IS NULL OR s.id_tenant_private = %s)
+        AND s.id_securitycurrency IN (%s)""".formatted(TENANT_OF_USER,
+      TENANT_SECURITY_IDS.replace("?", TENANT_OF_USER));
+  private static final String SECTOR_PROFILE_IDS = """
+      SELECT p.id_securitycurrency FROM security_sector_profile p
+      WHERE p.source IN (%d, %d) AND p.id_securitycurrency IN (%s)""".formatted(SectorSource.MANUAL.getValue(),
+      SectorSource.HOLDINGS_FILE.getValue(), SECTOR_SECURITY_IDS);
+  private static final String HELD_ISSUE_IDS = """
+      SELECT h.id_equity_issue FROM fund_holding h WHERE h.id_securitycurrency IN (%s)""".formatted(SECTOR_PROFILE_IDS);
+
+  private static final String EQUITY_ISSUE_EXPORT = """
+      i.id_equity_issue, i.isin, i.name, i.company_key, i.company_key_origin, i.country_code, i.country_source,
+      CASE WHEN i.id_securitycurrency IN (%s) THEN i.id_securitycurrency END AS id_securitycurrency,
+      i.sector, i.sector_source, i.sector_check, i.sector_as_of, i.classify_due, i.manual_reason,
+      CASE WHEN i.manual_id_user = ? THEN i.manual_id_user END AS manual_id_user, i.merge_blocked, i.updated_time
+      FROM equity_issue i WHERE i.id_equity_issue IN (%s)""".formatted(SECTOR_SECURITY_IDS, HELD_ISSUE_IDS);
+  private static final String EQUITY_ISSUE_LISTING_EXPORT = """
+      l.* FROM equity_issue_listing l WHERE l.id_equity_issue IN (%s)""".formatted(HELD_ISSUE_IDS);
+  private static final String SECTOR_CONFIG_EXPORT = """
+      c.id_securitycurrency, c.replication, c.replication_origin,
+      CASE WHEN t.id_securitycurrency IS NOT NULL THEN c.id_proxy_securitycurrency END AS id_proxy_securitycurrency,
+      CASE WHEN t.id_securitycurrency IS NOT NULL THEN c.proxy_origin END AS proxy_origin,
+      c.issuer_source, c.issuer_ref, c.identity_stamp, c.needs_confirmation,
+      CASE WHEN c.id_user = ? THEN c.id_user END AS id_user, c.updated_time
+      FROM security_sector_config c LEFT JOIN (%1$s) t ON t.id_securitycurrency = c.id_proxy_securitycurrency
+      WHERE c.id_securitycurrency IN (%1$s)
+        AND (c.replication_origin = %2$d OR c.id_proxy_securitycurrency IS NOT NULL OR c.issuer_ref IS NOT NULL)"""
+      .formatted(SECTOR_SECURITY_IDS, DecisionOrigin.ADMIN.getValue());
+  // A manual distribution or holdings file has neither a proxy composition nor a direct issue. The load task
+  // owns refresh and recomputation requests, which do not travel with a user's decisions.
+  private static final String SECTOR_PROFILE_EXPORT = """
+      p.id_securitycurrency, p.source, p.composition_kind, p.sector_assignment, p.quality, p.as_of_date,
+      p.published_date, p.fetched_time, p.computed_time, p.content_hash, p.raw_weight_sum, p.gross_weight,
+      p.equity_weight, p.identified_weight, p.non_equity_weight, p.unresolved_gross_weight, p.source_version,
+      p.manual_reason, CASE WHEN p.manual_id_user = ? THEN p.manual_id_user END AS manual_id_user
+      FROM security_sector_profile p WHERE p.id_securitycurrency IN (%s)""".formatted(SECTOR_PROFILE_IDS);
+  private static final String FUND_HOLDING_EXPORT = """
+      h.* FROM fund_holding h WHERE h.id_securitycurrency IN (%s)""".formatted(SECTOR_PROFILE_IDS);
+  private static final String SECTOR_WEIGHT_EXPORT = """
+      w.* FROM security_sector_weight w WHERE w.id_securitycurrency IN (%s)""".formatted(SECTOR_PROFILE_IDS);
+
   // Only the cells of securities the dump carries. A shared field is filled for the securities of every subscriber, and
   // a cell whose security is missing would be a dangling reference in the restored database.
   private static String UDF_DATA_FILL_EXPORT = """
@@ -478,6 +533,17 @@ public class MyDataExportDeleteDefinition {
           ExportDefinition.DELETE_USE | ExportDefinition.CHANGE_USER_ID_FOR_CREATED_BY, PRIVATE_SECURITY_IDS),
       new ExportDefinition(Security.TABNAME, TENANT_USER.ID_TENANT, SECURITY_DELETE, ExportDefinition.DELETE_USE),
       new ExportDefinition(Security.TABNAME, TENANT_USER.ID_TENANT, SECURITY_SELECT, ExportDefinition.EXPORT_USE),
+      // Private compositions follow the security on deletion. Issues and their listings can be shared by many funds.
+      new ExportDefinition(EquityIssue.TABNAME, TENANT_USER.ID_USER, EQUITY_ISSUE_EXPORT, ExportDefinition.EXPORT_USE),
+      new ExportDefinition(EquityIssueListing.TABNAME, TENANT_USER.ID_USER, EQUITY_ISSUE_LISTING_EXPORT,
+          ExportDefinition.EXPORT_USE),
+      new ExportDefinition(SecuritySectorConfig.TABNAME, TENANT_USER.ID_USER, SECTOR_CONFIG_EXPORT,
+          ExportDefinition.EXPORT_USE),
+      new ExportDefinition(SecuritySectorProfile.TABNAME, TENANT_USER.ID_USER, SECTOR_PROFILE_EXPORT,
+          ExportDefinition.EXPORT_USE),
+      new ExportDefinition(FundHolding.TABNAME, TENANT_USER.ID_USER, FUND_HOLDING_EXPORT, ExportDefinition.EXPORT_USE),
+      new ExportDefinition(SecuritySectorWeight.TABNAME, TENANT_USER.ID_USER, SECTOR_WEIGHT_EXPORT,
+          ExportDefinition.EXPORT_USE),
       // Instruments without further price data — shared reference data. Never deleted with an account: the marker is
       // what keeps the history of an instrument complete for everybody else holding it, so only its creator is
       // reassigned to the system user.

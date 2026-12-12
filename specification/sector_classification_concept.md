@@ -58,8 +58,8 @@ Three further rules carry the design:
 | 17 | GTNet, export | Sector data is not exchanged over GTNet. Only what a person decided, and the files a tenant imported, travel with "export my data" (§5.11). |
 | 18 | `subCategoryNLS` | Unchanged; it keeps its geographic meaning. |
 | 19 | Feature switch | The deployment switch `gt.use.sector` (`FeatureTypeGT.SECTOR`), built like `gt.use.algo`, loads nothing visible and runs nothing while it is `false`; the schema exists either way (§8). |
-| 20 | Migration | DDL and seed are appended to `V0_40_8__yahoo_cboe_bzx_code.sql`; the test database gets `V28__sector_classification.sql` (§5.12). |
-| 21 | Delivery | Three stages in fourteen sequential steps, each committed on its own (§11). |
+| 20 | Migration | Append new seeds to the production and test migrations in §5.12. |
+| 21 | Delivery | Three stages in thirteen sequential steps, each committed on its own (§11). |
 
 ---
 
@@ -339,77 +339,25 @@ exclusions of §3.1 (margin instruments, non-investable indices) are applied bef
 
 ## 4. Taxonomy
 
-`grafioschtrader.types.EconomicSector`, byte values stored in `TINYINT` columns. The constructor takes **only** the
-byte value, `ENERGY((byte) 1)`: `frontend/src/enum.mirror.spec.ts` reads a constant with the pattern `JAVA_CONSTANT`
-(`:37`), which accepts a single numeric argument. The macro group comes from a method `SectorMacroGroup macroGroup()`
-with a `switch` over the constants; `NON_EQUITY` and `UNCLASSIFIED` return `null`. The NLS key of a constant is its
-name in `messages.properties` / `messages_de.properties` of `grafioschtrader-common`. `REAL_ESTATE` already exists there
-with the right texts and is reused; adding it a second time fails `NlsBundleGuardTest`. The frontend mirror
-`frontend/src/app/shared/types/economic.sector.ts` carries the `Corresponds to backend:` marker.
-
-| Constant | Value | Macro group | EN | DE |
-|---|---|---|---|---|
-| `ENERGY` | 1 | SENSITIVE | Energy | Energie |
-| `MATERIALS` | 2 | CYCLICAL | Materials | Grundstoffe |
-| `INDUSTRIALS` | 3 | SENSITIVE | Industrials | Industrie |
-| `CONSUMER_CYCLICAL` | 4 | CYCLICAL | Consumer cyclical | Zyklische Konsumgüter |
-| `CONSUMER_DEFENSIVE` | 5 | DEFENSIVE | Consumer defensive | Nichtzyklische Konsumgüter |
-| `HEALTH_CARE` | 6 | DEFENSIVE | Health care | Gesundheit |
-| `FINANCIALS` | 7 | CYCLICAL | Financials | Finanzen |
-| `TECHNOLOGY` | 8 | SENSITIVE | Technology | Technologie |
-| `COMMUNICATION` | 9 | SENSITIVE | Communication | Kommunikation |
-| `UTILITIES` | 10 | DEFENSIVE | Utilities | Versorger |
-| `REAL_ESTATE` | 11 | CYCLICAL | Real estate | Immobilien |
-| `NON_EQUITY` | 90 | — | Non-equity | Keine Aktien |
-| `UNCLASSIFIED` | 99 | — | Unclassified | Nicht klassifiziert |
-
-- `SectorMacroGroup`: `CYCLICAL`, `DEFENSIVE`, `SENSITIVE`, with NLS keys `CYCLICAL`, `DEFENSIVE`, `SENSITIVE`.
+- Use `grafioschtrader.types.EconomicSector` for weights and `EconomicSector.macroGroup()` for macro totals.
+  Neither residual has a macro group. Use the enum names as NLS keys and `economic.sector.ts` for the frontend.
 - `NON_EQUITY` takes bonds, cash held by a fund, money market, commodities and derivatives; `UNCLASSIFIED` takes what
   no source classified and every security without a profile. Reports list both last.
-- `SectorGroup` is the report-only key of the group-by table (§7.1): the eleven sectors in the order above, then
-  `DIVERSIFIED`, `NON_EQUITY`, `UNCLASSIFIED`. Its declaration order is its sort order. `DIVERSIFIED` (NLS key
-  `DIVERSIFIED`) is no `EconomicSector` constant.
-- `ReportRowType` (§7) names the kinds of report rows: `SECTOR`, `MACRO_GROUP`, `NON_EQUITY`, `UNCLASSIFIED`,
-  `COMPANY`, `LISTING`, `PRIVATE_POSITION`, `FUND_REMAINDER`, `LEVERAGE_RESIDUAL`, `OUTSIDE_CLASSIFICATION`, `CASH`.
-  NLS keys: `LEVERAGE_RESIDUAL` (EN *Leverage offset*, DE *Hebelausgleich*), `OUTSIDE_CLASSIFICATION` (EN *Outside the
-  classification*, DE *Ausserhalb der Klassifikation*), `FUND_REMAINDER` (EN *Not broken down*, DE *Nicht
-  aufgeschlüsselt*), `LOOK_THROUGH` (EN *Look-through*, DE *Durchblick*).
+- Group positions by `SectorGroup` in declaration order (§7.1). The eleven equity sectors come first, followed by
+  `DIVERSIFIED`, `NON_EQUITY` and `UNCLASSIFIED`. Only the group-by report uses `DIVERSIFIED`.
+- Distinguish the kind of report row (`ReportRowType`, §7) from its sector. Use the NLS keys `LEVERAGE_RESIDUAL`,
+  `OUTSIDE_CLASSIFICATION`, `FUND_REMAINDER` and `LOOK_THROUGH` for the corresponding rows and view.
 - Industry groups and industries are a later extension and need their own licence-clean list.
 
 ---
 
-## 5. Schema
+## 5. Rules for sector data
 
-Nine new tables, entities in `grafioschtrader-common/.../entities/`. Nothing on `security`. Every table is created with
-`ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`, like `task_daily_claim`. All enum columns are `TINYINT` without display
-width: `TINYINT(1)` is returned as `Boolean` by the MariaDB driver in a Spring Data projection. Entity getters and
-setters of enum columns use the enum type, and every `LocalDate` that reaches JSON carries
-`@JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT)` (`backend/CLAUDE.md`).
-
-| Table | Holds | Kind |
-|---|---|---|
-| `provider_value_map` | provider strings → GT values | administrator configuration |
-| `equity_issue` | identity and canonical sector of a public equity | global data |
-| `equity_issue_listing` | the listings (MIC + symbol) of an issue | global data |
-| `equity_issue_observation` | the last answer per source and dataset about an issue | observation |
-| `security_sector_config` | replication, proxy, issuer reference, pending refresh of a security | decision |
-| `security_sector_profile` | the published state of a security | result |
-| `fund_holding` | the published composition of a fund | result |
-| `security_sector_weight` | the published sector distribution | result |
-| `security_sector_attempt` | the last attempt per security, source and dataset | observation |
+Use the entities in `grafioschtrader-common/.../entities/` and the corresponding repositories in
+`grafioschtrader-server/.../repository/`. The migration in §5.12 defines the keys and constraints. Keep sector
+decisions, observations and publications separate from the `security` row.
 
 ### 5.1 `provider_value_map`
-
-```sql
-CREATE TABLE IF NOT EXISTS provider_value_map (
-  source       TINYINT     NOT NULL,  -- SectorSource
-  dataset      VARCHAR(30) NOT NULL,  -- 'sector', 'assetClass', 'exchange', 'sectorWeightings', 'assetProfile', ...
-  provider_key VARCHAR(80) NOT NULL,
-  target       VARCHAR(30) NOT NULL,  -- EconomicSector name, HoldingType name, or MIC for dataset 'exchange'
-  taxonomy     TINYINT     NULL,      -- SectorTaxonomy: GICS_STYLE, MORNINGSTAR_STYLE, ICB_STYLE, UNKNOWN
-  PRIMARY KEY (source, dataset, provider_key)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-```
 
 - `sector` rows map provider sector strings to `EconomicSector`; the dataset is part of the key because Yahoo spells
   `financial-services`, `financial_services` and `Financial Services` in three datasets.
@@ -418,42 +366,13 @@ CREATE TABLE IF NOT EXISTS provider_value_map (
   that drops a row: every row with a weight lands in a bucket.
 - `exchange` rows map exchange names of the files (`NASDAQ`, `New York Stock Exchange Inc.`, `SIX Swiss Exchange`,
   …) to a MIC, which with the ticker identifies an iShares constituent (§6.2).
-- `scripts/sector_probe/provider_keys.csv` lists the source, dataset, key, target and taxonomy for the seed.
-  Resolve blank targets against the provider vocabulary before seeding. Leave ambiguous keys and placeholders
-  such as `-` unmapped until their meaning is known. They follow the unmapped-key rule in §6.4.
+- Leave ambiguous provider keys and placeholders such as `-` unmapped until their meaning is known. Apply the
+  unmapped-key rule in §6.4.
 - A new or changed row takes effect without a download: `sector` rows re-map the stored observations (§6.3);
   `assetClass` and `exchange` rows enqueue the funds whose last attempt listed the key as unmapped or unresolved
   (§5.8), since an unidentified position has no `fund_holding` row to recompute.
 
 ### 5.2 `equity_issue` — identity and canonical sector
-
-```sql
-CREATE TABLE IF NOT EXISTS equity_issue (
-  id_equity_issue     INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  isin                CHAR(12)     NULL,
-  name                VARCHAR(120) NULL,      -- from a public source; NULL until one names the issue
-  company_key         VARCHAR(20)  NULL,      -- groups share classes of one company (§7.3)
-  company_key_origin  TINYINT      NULL,      -- CompanyKeyOrigin: CUSIP_ISSUER, MANUAL, MANUAL_SPLIT
-  country_code        CHAR(2)      NULL,
-  country_source      TINYINT      NULL,      -- SectorSource that supplied country_code
-  id_securitycurrency INT          NULL,      -- one global GT security of the same ISIN, when there is one
-  sector              TINYINT      NULL,      -- EconomicSector
-  sector_source       TINYINT      NULL,
-  sector_check        TINYINT      NOT NULL DEFAULT 0,  -- SectorCheck: UNCHECKED, AGREED, CONFLICT
-  sector_as_of        DATE         NULL,
-  classify_due        DATE         NULL,      -- next network classification; NULL = not needed
-  manual_reason       VARCHAR(255) NULL,
-  manual_id_user      INT          NULL,
-  merge_blocked       TINYINT      NOT NULL DEFAULT 0,
-  updated_time        DATETIME     NOT NULL,
-  UNIQUE KEY UK_EquityIssue_Isin (isin),
-  UNIQUE KEY UK_EquityIssue_Security (id_securitycurrency),
-  KEY IDX_EquityIssue_Company (company_key),
-  CONSTRAINT FK_EquityIssue_Security FOREIGN KEY (id_securitycurrency)
-    REFERENCES security (id_securitycurrency) ON DELETE SET NULL,
-  CONSTRAINT FK_EquityIssue_User FOREIGN KEY (manual_id_user) REFERENCES user (id_user) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-```
 
 - A constituent gets an identity without becoming a tradable GT security, so no price requests arise for it.
 - An issue has an ISIN, or at least one row in `equity_issue_listing`, or both. The service never writes an issue
@@ -482,37 +401,6 @@ CREATE TABLE IF NOT EXISTS equity_issue (
 
 ### 5.3 `equity_issue_listing` and `equity_issue_observation`
 
-```sql
-CREATE TABLE IF NOT EXISTS equity_issue_listing (
-  mic             CHAR(4)     NOT NULL,
-  symbol          VARCHAR(30) NOT NULL,   -- normalised full symbol (§6.2)
-  id_equity_issue INT         NOT NULL,
-  raw_symbol      VARCHAR(30) NOT NULL,   -- as the source delivered it
-  source          TINYINT     NOT NULL,   -- SectorSource that created the listing
-  blocked         TINYINT     NOT NULL DEFAULT 0,
-  PRIMARY KEY (mic, symbol),
-  KEY IDX_EquityIssueListing_Issue (id_equity_issue),
-  CONSTRAINT FK_EquityIssueListing_Issue FOREIGN KEY (id_equity_issue)
-    REFERENCES equity_issue (id_equity_issue) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
-CREATE TABLE IF NOT EXISTS equity_issue_observation (
-  id_equity_issue INT          NOT NULL,
-  source          TINYINT      NOT NULL,  -- SectorSource
-  dataset         VARCHAR(30)  NOT NULL,
-  raw_key         VARCHAR(80)  NULL,      -- the provider's sector string
-  sector          TINYINT      NULL,      -- its mapping at the time of the answer; NULL = unmapped
-  country_code    CHAR(2)      NULL,
-  as_of_date      DATE         NULL,
-  attempt_time    DATETIME     NOT NULL,
-  outcome         TINYINT      NOT NULL,  -- SectorOutcome
-  http_status     SMALLINT     NULL,
-  PRIMARY KEY (id_equity_issue, source, dataset),
-  CONSTRAINT FK_EquityIssueObs_Issue FOREIGN KEY (id_equity_issue)
-    REFERENCES equity_issue (id_equity_issue) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-```
-
 - One issue has as many listings as the sources report: the same ISIN on XSWX and XETR, and the iShares ticker on its
   exchange. After a merge the listing points to the ISIN row, so a later file without ISIN finds the same issue
   instead of creating a second one.
@@ -525,28 +413,6 @@ CREATE TABLE IF NOT EXISTS equity_issue_observation (
 
 ### 5.4 `security_sector_config` — decisions per security
 
-```sql
-CREATE TABLE IF NOT EXISTS security_sector_config (
-  id_securitycurrency       INT          NOT NULL PRIMARY KEY,
-  replication               TINYINT      NOT NULL,  -- Replication: PHYSICAL, SYNTHETIC, UNKNOWN
-  replication_origin        TINYINT      NOT NULL,  -- DecisionOrigin: CONNECTOR, NAME_RULE, ADMIN, DEFAULT
-  id_proxy_securitycurrency INT          NULL,
-  proxy_origin              TINYINT      NULL,      -- DecisionOrigin: DERIVED_LINK, ADMIN
-  issuer_source             TINYINT      NULL,      -- SectorSource of the issuer reference
-  issuer_ref                VARCHAR(80)  NULL,      -- verified issuer id, e.g. iShares product id 251882
-  identity_stamp            CHAR(64)     NOT NULL,  -- SHA-256 over the identity fields (§6.6)
-  needs_confirmation        TINYINT      NOT NULL DEFAULT 0,
-  refresh_requested_time    DATETIME     NULL,
-  id_user                   INT          NULL,
-  updated_time              DATETIME     NOT NULL,
-  CONSTRAINT FK_SecSectorConfig_Security FOREIGN KEY (id_securitycurrency)
-    REFERENCES security (id_securitycurrency) ON DELETE CASCADE,
-  CONSTRAINT FK_SecSectorConfig_Proxy FOREIGN KEY (id_proxy_securitycurrency)
-    REFERENCES security (id_securitycurrency) ON DELETE SET NULL,
-  CONSTRAINT FK_SecSectorConfig_User FOREIGN KEY (id_user) REFERENCES user (id_user) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-```
-
 - The row is written when a security enters the scope of §8, before any download, so a proxy or a confirmed
   replication can be set for a fund that never had a successful answer.
 - `replication_origin` ranks the decision: `ADMIN` over `CONNECTOR` over `NAME_RULE` over `DEFAULT` (`UNKNOWN`). A
@@ -557,40 +423,6 @@ CREATE TABLE IF NOT EXISTS security_sector_config (
   reached a final outcome (§6.6). A request is therefore never lost when it arrives while a run is active.
 
 ### 5.5 `security_sector_profile` — the published state per security
-
-```sql
-CREATE TABLE IF NOT EXISTS security_sector_profile (
-  id_securitycurrency       INT          NOT NULL PRIMARY KEY,
-  source                    TINYINT      NOT NULL,  -- SectorSource of the composition
-  composition_kind          TINYINT      NOT NULL,  -- CompositionKind: HOLDINGS, AGGREGATED, MANUAL, CATEGORY, ISSUE
-  sector_assignment         TINYINT      NOT NULL,  -- SectorAssignment: CANONICAL, PROVIDER, MANUAL, CATEGORY_ESTIMATE
-  id_composition_securitycurrency INT    NULL,      -- the proxy target whose composition is published
-  id_equity_issue           INT          NULL,      -- a public direct equity: its issue (composition_kind ISSUE)
-  quality                   TINYINT      NOT NULL,  -- SectorQuality: VALID, PARTIAL
-  as_of_date                DATE         NULL,      -- the fund's effective date; NULL when the source names none
-  published_date            DATE         NULL,      -- the provider's publication date, when stated
-  fetched_time              DATETIME     NOT NULL,  -- time of the download the composition comes from
-  computed_time             DATETIME     NOT NULL,  -- time of the last recomputation of the weights
-  content_hash              CHAR(64)     NOT NULL,  -- SHA-256, §6.6
-  raw_weight_sum            DOUBLE       NULL,      -- before any scaling
-  gross_weight              DOUBLE       NULL,      -- G = Σ |w_i|
-  equity_weight             DOUBLE       NULL,
-  identified_weight         DOUBLE       NULL,      -- I: equity weight resolved to equity_issue rows
-  non_equity_weight         DOUBLE       NULL,      -- N
-  unresolved_gross_weight   DOUBLE       NULL,      -- U: Σ |w_i| of rows without a sector
-  source_version            VARCHAR(40)  NULL,
-  recompute_pending         TINYINT      NOT NULL DEFAULT 0,
-  manual_reason             VARCHAR(255) NULL,
-  manual_id_user            INT          NULL,
-  CONSTRAINT FK_SecSectorProfile_Security FOREIGN KEY (id_securitycurrency)
-    REFERENCES security (id_securitycurrency) ON DELETE CASCADE,
-  CONSTRAINT FK_SecSectorProfile_Target FOREIGN KEY (id_composition_securitycurrency)
-    REFERENCES security (id_securitycurrency) ON DELETE CASCADE,
-  CONSTRAINT FK_SecSectorProfile_Issue FOREIGN KEY (id_equity_issue)
-    REFERENCES equity_issue (id_equity_issue) ON DELETE CASCADE,
-  CONSTRAINT FK_SecSectorProfile_User FOREIGN KEY (manual_id_user) REFERENCES user (id_user) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-```
 
 - `composition_kind` says where the composition comes from, `sector_assignment` how its sectors were assigned:
   `CANONICAL` from `equity_issue`, `PROVIDER` from a provider's aggregated list in that provider's taxonomy, `MANUAL`
@@ -606,80 +438,25 @@ CREATE TABLE IF NOT EXISTS security_sector_profile (
 
 ### 5.6 `fund_holding` — the composition of a fund
 
-```sql
-CREATE TABLE IF NOT EXISTS fund_holding (
-  id_securitycurrency INT          NOT NULL,     -- the fund
-  id_equity_issue     INT          NOT NULL,
-  weight              DOUBLE       NOT NULL,     -- net fraction of the whole fund, may be negative
-  gross_weight        DOUBLE       NOT NULL,     -- Σ |w| of the source rows merged into this row
-  file_name           VARCHAR(120) NULL,         -- name from a private holdings file (§6.7)
-  file_sector         TINYINT      NULL,         -- sector from a private holdings file (§6.7)
-  PRIMARY KEY (id_securitycurrency, id_equity_issue),
-  KEY IDX_FundHolding_Issue (id_equity_issue),
-  CONSTRAINT FK_FundHolding_Profile FOREIGN KEY (id_securitycurrency)
-    REFERENCES security_sector_profile (id_securitycurrency) ON DELETE CASCADE,
-  CONSTRAINT FK_FundHolding_Issue FOREIGN KEY (id_equity_issue) REFERENCES equity_issue (id_equity_issue)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-```
-
 Only identified equity positions are rows. Non-equity and unidentified weight are kept as totals in the profile
 (§5.5). `gross_weight` keeps the size of opposite source rows that net out in `weight`, so the quality of §6.4 can be
 recomputed after a later classification. 150 funds with 500 positions are 75 000 rows.
 
 ### 5.7 `security_sector_weight` — the published sector distribution
 
-```sql
-CREATE TABLE IF NOT EXISTS security_sector_weight (
-  id_securitycurrency INT     NOT NULL,
-  sector              TINYINT NOT NULL,  -- EconomicSector
-  weight              DOUBLE  NOT NULL,  -- fraction; rows of one security sum to 1
-  PRIMARY KEY (id_securitycurrency, sector),
-  CONSTRAINT FK_SecSectorWeight_Profile FOREIGN KEY (id_securitycurrency)
-    REFERENCES security_sector_profile (id_securitycurrency) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-```
-
 The save path checks the invariant: one profile per security, at most one row per `EconomicSector`, rows summing to 1
 within `1e-9`.
 
 ### 5.8 `security_sector_attempt` — last attempt per security, source and dataset
 
-```sql
-CREATE TABLE IF NOT EXISTS security_sector_attempt (
-  id_securitycurrency INT          NOT NULL,
-  source              TINYINT      NOT NULL,
-  dataset             VARCHAR(30)  NOT NULL,  -- 'holdings', 'sectors', 'topHoldings', 'file', ...
-  attempt_time        DATETIME     NOT NULL,
-  identity_stamp      CHAR(64)     NOT NULL,  -- the stamp the request was made for
-  outcome             TINYINT      NOT NULL,  -- SectorOutcome
-  http_status         SMALLINT     NULL,
-  reason              VARCHAR(255) NULL,
-  as_of_date          DATE         NULL,
-  unmapped            JSON         NULL,      -- [{dataset, key, weight}] of the answer
-  unresolved          JSON         NULL,      -- [{exchange, ticker, weight}] of positions without identity
-  raw_weights         JSON         NULL,      -- aggregated answers only, exactly as delivered
-  retry_count         TINYINT      NOT NULL DEFAULT 0,
-  next_due            DATE         NULL,
-  PRIMARY KEY (id_securitycurrency, source, dataset),
-  CONSTRAINT FK_SecSectorAttempt_Security FOREIGN KEY (id_securitycurrency)
-    REFERENCES security (id_securitycurrency) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-```
-
 Eulerpool holdings and Eulerpool sectors are two datasets of one source and keep two rows. The diagnosis needs the
 last attempt per dataset and the last success (§5.5); no history of attempts is kept.
 
-### 5.9 Enums
+### 5.9 Source and outcome handling
 
-- `SectorSource`: `MANUAL(0)`, `DERIVED(1)`, `FINDB(2)`, `YAHOO(3)`, `ISHARES(4)`, `XTRACKERS(5)`, `SPDR(6)`,
-  `EULERPOOL(7)`, `HOLDINGS_FILE(8)`, `PROXY(9)`; further sources take the next values.
-- `SectorOutcome`: `VALID`, `PARTIAL`, `NOT_FOUND`, `REFUSED`, `INSUFFICIENT`, `INVALID`, `STRUCTURE_CHANGED`,
-  `TRANSIENT_FAILURE`, `SKIPPED`, `STALE`, `SUPERSEDED`. `REFUSED` is a per-instrument refusal (§3.3); `INSUFFICIENT`
-  an answer that cannot be turned into whole-fund weights (§6.4); `SUPERSEDED` an answer discarded because the
-  identity or the configuration changed while it was requested (§6.6).
-- `CompositionKind`, `SectorAssignment`, `SectorQuality`, `SectorTaxonomy`, `Replication`, `DecisionOrigin`,
-  `CompanyKeyOrigin`, `SectorCheck`, `HoldingType` as above; `WeightBasis`: `WHOLE_FUND`, `EQUITY_SLEEVE`;
-  `SectorGroup` and `ReportRowType` as in §4.
+Assign the next free `SectorSource` value to each additional source. Keep these `SectorOutcome` cases distinct.
+`REFUSED` is a per-instrument refusal (§3.3). `INSUFFICIENT` means the answer cannot yield whole-fund weights (§6.4).
+Discard an answer as `SUPERSEDED` if the identity or configuration changed during the request (§6.6).
 
 ### 5.10 Visibility
 
@@ -691,8 +468,8 @@ caller may already see, through the same authorization as the existing position 
 
 ### 5.11 Export, deletion and limits
 
-- **Exported** with "export my data", for the securities of `BANKRUPT_SECURITY_SELECT` in `MyDataExportDeleteDefinition`
-  (`:347`; the securities in the tenant's watchlists, transactions, algo and import data, and its private securities):
+- **Export and restore** (§10). Verify the scope of `SECTOR_SECURITY_IDS` in `MyDataExportDeleteDefinition` for
+  two tenants with shared and private securities. The restored data must contain only the following sector data.
   - `security_sector_config` rows that carry a decision (`replication_origin = ADMIN`, a proxy, an issuer reference).
     The `SELECT` exports `id_proxy_securitycurrency` only when the target lies in the same export scope and is readable
     by the tenant, else `NULL`; `id_user` only when it is the exporting user, else `NULL`.
@@ -701,54 +478,34 @@ caller may already see, through the same authorization as the existing position 
     `manual_id_user` is exported only when it is the exporting user, else `NULL`. A profile of `source = PROXY` is not
     exported: the decision travels in the config row and the composition is derived again after a restore.
   - Not exported: automatic profiles, attempts, observations, `retry_count`, `next_due`, `raw_weights`.
-  - The tables stand in the export array parents first — `equity_issue`, `equity_issue_listing`,
-    `security_sector_config`, `security_sector_profile`, `fund_holding`, `security_sector_weight` — and none of them is
-    in `ExportDefinitionCoverageTest.OMITTED_TABLES`: `omittedTablesAreGenuine` forbids a table in both.
   - `MySqlExportMyData` switches `foreign_key_checks` off for the whole script (`MySqlExportMyData.java:67`), so the
     restore test of §10 checks for orphaned references explicitly.
-- **`equity_issue` and `equity_issue_listing` are export-only** (`EXPORT_USE`, not `DELETE_USE`): their rows are global
-  and are written with ISIN and listings, so a reader can match them without the id.
+- **Shared issues**. Match exported issues by ISIN and listing. A deletion must preserve issues that another fund
+  still holds and issues with a manual sector or company key.
 - **Deleted** with the account: the config, profile, weight, holding and attempt rows of the tenant's private
   securities follow `security` through `ON DELETE CASCADE`, which removes the names and sectors of its private files
   (`fund_holding.file_name`, `file_sector`). The issues they leave unreferenced are removed in the same request
-  (§5.2). `manual_id_user` and `id_user` are `ON DELETE SET NULL`, which
-  `ExportDefinitionCoverageTest.restrictingKeysAreResolved()` accepts.
-- **Omitted**, listed in `OMITTED_TABLES` with their reasons: `provider_value_map` (administrator configuration),
-  `equity_issue_observation` and `security_sector_attempt` (automatic observations, rebuilt by the next load).
+  (§5.2). Check that deleting an author clears `manual_id_user` and `id_user` on retained rows.
 - **Tenant transfer**: copying the sector rows of a private security together with the security is a separate
   dependency of the tenant transfer and is specified there.
 - **Limits**: administrator writes need no tenant key. The tenant write paths are the manual distribution and the
   holdings import of its own private security. Neither runs through `UpdateCreate`, so each calls
-  `DailyLimitService.check` / `.log` at its write site. `DailyLimitService.check` enforces only a configured budget
-  (`DailyLimitService.java:61–70`), so both budgets are seeded:
+  `DailyLimitService.check` before writing and `DailyLimitService.log` on success using the following budgets.
   - pseudo entity `SectorHoldingsRow`, unit one imported row, `DAY_CUD` default 10 000: the import checks the row
     count of the file **before** writing and logs the same count on success, so a second file that would exceed the
     budget is rejected whole;
   - entity `SecuritySectorProfile`, unit one manual distribution, `DAY_CUD` default 50.
-  Both names are registered in `LimitKeyConfig.registerPseudoEntityNames()` (`LimitKeyConfig.java:403`) like
-  `ImportTransactionHead`, and seeded following the `new-entity` skill. The stock is bounded too: at most
+  Apply the stock limits as well. Allow at most
   `gt.sector.holdings.file.max.rows` (default 5 000) rows per file, at most `gt.sector.holdings.file.max.new.issues`
   (default 2 000) new issues per import, and at most `gt.sector.holdings.tenant.max.rows` (default 20 000)
   `fund_holding` rows over all private securities of one tenant.
 
 ### 5.12 Migration
 
-The DDL and seed are appended to `V0_40_8__yahoo_cboe_bzx_code.sql`, the Flyway version 0.40.8, which is contained in
-no release tag (`V0.40.7.1` is the latest). Its file name stays as it is even though the description no longer covers
-the content: Flyway validates the description of applied versioned migrations. Appending changes the checksum of a
-script that already ran, so every database that applied it gets its checksum repaired. The release that ships the
-feature carries at least version 0.40.8.
-
-The test database receives the same DDL as its own per-feature migration in `src/test/resources/db/migration/test`,
-numbered above the highest version **ever used** there (`application-test.properties:24–28`), not above the highest
-file present: `V23__allocation_ranges.sql` to `V27__algo_strategy_notify_once.sql` were deleted with the release
-commit `f98323655e`, so today the file is `V28__sector_classification.sql`.
-
-All statements follow the idempotency rules of the root `CLAUDE.md`: `CREATE TABLE IF NOT EXISTS`, drop-before-add for
-keys, `INSERT IGNORE` for seed rows (`provider_value_map`, the `globalparameters` of §8, the limit seeds of §5.11).
-Tables are created parents first: `equity_issue`, `equity_issue_listing`, `equity_issue_observation`,
-`security_sector_config`, `security_sector_profile`, then `fund_holding`, `security_sector_weight`,
-`security_sector_attempt`.
+Append the parameter seeds of §8 to `V0_40_8__yahoo_cboe_bzx_code.sql` and to
+`src/test/resources/db/migration/test/V28__sector_classification.sql` using `INSERT IGNORE`. Preserve both file
+names for Flyway validation and repair the checksums of databases that applied earlier content. The release that
+ships the feature carries at least version 0.40.8.
 
 ---
 
@@ -830,8 +587,9 @@ the security name alone cannot identify an issuer. No connector supports a priva
 **Holdings file format.** UTF-8, separator `;`, header `as_of;isin;exchange;ticker;name;weight;asset_class;sector`.
 `as_of` is ISO `yyyy-MM-dd` and the same in every row; `weight` is in percent with `.` as decimal separator; a row needs
 `weight`, `asset_class` and either `isin` or `exchange` + `ticker`; `asset_class` and `sector` take the keys of
-`provider_value_map` for source `HOLDINGS_FILE`. Every error is reported with its line number, and a file with any
-error is rejected whole: the previous composition stays published unchanged.
+`provider_value_map` for source `HOLDINGS_FILE`. Accept GT enum names for asset classes and sectors and MICs for
+exchanges. Report each error with its line number and reject the whole file on any error. Keep the previous
+composition unchanged.
 
 ### 6.2 Identity
 
@@ -1236,17 +994,12 @@ are computed separately.
 
 ## 8. Task and configuration
 
-- **Feature switch** `gt.use.sector`, built exactly like `gt.use.algo`:
-  - `application.yaml` gets `gt.use.sector: false` next to `algo` and `alert`; `FeatureConfig`
-    (`@ConfigurationProperties(prefix = "gt.use")`) gets the field `sector` with `isSector()`, and
-    `getEnabledFeatures()` adds `FeatureTypeGT.SECTOR` when it is `true`. The default stays `false` until stage 1 is
-    complete; the release that ships stage 1 sets it to `true`.
-  - Frontend: `FeatureType.SECTOR` in `frontend/src/app/lib/login/model/configuration-with-login.ts` (compared by name
-    through `prepareUseFeatures`) and `GlobalparameterService.useSector()`.
+- **Feature switch** `gt.use.sector`. Guard backend entry points with `FeatureConfig.isSector()` and frontend
+  entries with `GlobalparameterService.useSector()`. Set the switch to `true` in the release that ships stage 1.
   - While it is `false`: the menu entries of §7, the group-by entry *Dominant sector*, the sector panel and the admin
     views of §9 are hidden; the sector REST endpoints answer 404; `SecuritySectorLoadTask` returns at once without a
-    request; `SecurityJpaRepositoryImpl.afterSave` enqueues nothing and computes no identity stamp. The tables exist and
-    stay empty; their export definitions export nothing.
+    request. `SecurityJpaRepositoryImpl.afterSave` enqueues nothing and computes no identity stamp. A fresh
+    installation has only the seeded mappings and budgets, so the export contains no sector decisions or results.
   - The switch is independent of `gt.sector.sources`: the switch decides whether the feature exists in a deployment,
     the source list which network sources it may ask.
 - `TaskTypeExtended.SECURITY_SECTOR_LOAD = (byte) 58`, the next free value after `UDF_USER_SUGGEST_VALUES (57)` (70–79
@@ -1372,7 +1125,7 @@ tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
 
 | Stage | Content | Steps |
 |---|---|---|
-| 1 | Sectors with persisted fund composition: §4–§6, §7.0–§7.2, §8, §9 | 1a–1k |
+| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1b–1k |
 | 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2a, 2b |
 | 3 | Countries (§11.4) | 3a |
 
@@ -1408,14 +1161,14 @@ before the next step starts.
 
 ### 11.2 Steps
 
-Step 1a introduces the switch on both sides (§8), the enums of §4 and §5.9, `economic.sector.ts` and the NLS keys.
-It creates the nine tables with their seeds in `V0_40_8` and `V28` (§5.12), the entities and repository interfaces.
-Apply the `new-entity` skill to export definitions, `OMITTED_TABLES`, limit names and seeds (§5.11).
+Step 1b covers the records of §6.1, the conversion from answer to published weights (completeness rule, holdings,
+aggregated answers, balance and quality in §6.4), the content hash (§6.6) and the dominant group (§7.1). Its pure
+tests (§10) cover the four mixed-fund cases, 130/30, the band, a negative remainder, `INSUFFICIENT` and the
+dominant-group examples.
 
 | Step | Content | Needs |
 |---|---|---|
-| 1a | Foundation with the feature disabled (§4, §5, §8) | Provider keys of §5.1 |
-| 1b | Calculation core as pure functions in `grafioschtrader-common`: the records of §6.1, answer → published weights (§6.4: completeness rule, holdings, aggregated, balance, quality), content hash (§6.6), dominant group (§7.1). Pure tests of §10: the four mixed-fund cases, 130/30, band, negative remainder, `INSUFFICIENT`, dominant-group examples. | 1a |
+| 1b | Calculation core as pure functions in `grafioschtrader-common` and the tests above. | §4, §5 |
 | 1c | Identity and equity classification: identity resolver with ticker normalisation (§6.2), merge and its blocking (§5.2), listings and observations (§5.3), canonical sector with check and scheduling (§6.3), re-mapping on a new `provider_value_map` row (§5.1); connectors `FinanceDatabaseSectorConnector`, `EulerpoolSectorConnector`, `YahooSectorConnector`. Integration tests: merge in both import orders with re-import, conflicting manual decisions block the merge. | 1b |
 | 1d | Publication: `security_sector_config` creation and identity stamp in `SecurityJpaRepositoryImpl.afterSave` (§5.4, §6.6), `SectorProfileService.refresh` with fetch outside the transaction, selection, decision table, locked publication, recomputation with `recompute_pending`, retries (§6.6); public direct equities (`composition_kind = ISSUE`, §5.5); connectors `DerivedSectorConnector`, `YahooCompositionConnector`, `EulerpoolCompositionConnector` (§6.1). Pure tests of the decision table; integration tests: interrupted publication leaves no partial state, a manual decision saved during a download wins. | 1c |
 | 1e | Replication, proxies, derived instruments (§6.5), private securities (§6.7), manual distribution, holdings file import with format, error lines, size limits and daily budget (§6.1, §5.11), invalidation of dependent proxy profiles (§5.5). Integration tests: two-tenant private file case, two files exceeding the daily row budget. | 1d |
@@ -1433,7 +1186,6 @@ Apply the `new-entity` skill to export definitions, `OMITTED_TABLES`, limit name
 
 | Step | State |
 |---|---|
-| 1a | Empty tables, entities, enums, switch off; the application behaves as before. |
 | 1b | Tested calculation core, not yet called by any service. |
 | 1c | Equity issues can be created, merged and classified by a service call; no fund is published yet. |
 | 1d | `refresh(Security)` publishes profiles of equities and of funds with Yahoo or Eulerpool data. |

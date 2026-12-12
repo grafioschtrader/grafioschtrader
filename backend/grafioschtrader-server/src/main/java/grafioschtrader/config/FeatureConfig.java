@@ -27,6 +27,7 @@ public class FeatureConfig {
   private boolean websocket;
   private boolean algo;
   private boolean alert;
+  private boolean sector;
   /** MCP server for AI assistants; see grafioschtrader.mcp.McpSecurityConfig. */
   private boolean mcp;
 
@@ -40,6 +41,9 @@ public class FeatureConfig {
     }
     if (alert) {
       features.add(FeatureTypeGT.ALERT);
+    }
+    if (sector) {
+      features.add(FeatureTypeGT.SECTOR);
     }
     // The deployment switch loads the code, the global parameter gt.mcp.use is the administrator's decision
     if (mcp && globalparametersService.isMcpUse()) {
@@ -64,6 +68,14 @@ public class FeatureConfig {
 
   public void setAlgo(boolean algo) {
     this.algo = algo;
+  }
+
+  public boolean isSector() {
+    return sector;
+  }
+
+  public void setSector(boolean sector) {
+    this.sector = sector;
   }
 
   public boolean isAlert() {

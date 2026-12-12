@@ -1,0 +1,14 @@
+package grafioschtrader.repository;
+
+import java.util.List;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import grafioschtrader.entities.EquityIssueListing;
+import grafioschtrader.entities.EquityIssueListing.EquityIssueListingKey;
+
+/** Exchange and symbol identifying one equity issue. */
+public interface EquityIssueListingJpaRepository extends JpaRepository<EquityIssueListing, EquityIssueListingKey> {
+
+  List<EquityIssueListing> findByIdEquityIssue(Integer idEquityIssue);
+}

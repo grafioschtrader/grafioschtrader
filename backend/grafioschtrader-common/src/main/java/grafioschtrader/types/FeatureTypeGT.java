@@ -16,6 +16,8 @@ public enum FeatureTypeGT implements FeatureType {
    * determined value.
    */
   ALERT,
+  /** Economic sectors of securities and the composition of funds. */
+  SECTOR,
   /**
    * MCP server under /api/mcp: AI assistants read the user's portfolios with a personal access token. Requires the
    * library feature of personal access tokens as well.

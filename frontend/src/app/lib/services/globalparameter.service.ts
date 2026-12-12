@@ -236,6 +236,11 @@ export class GlobalparameterService
     return this.prepareUseFeatures(FeatureType.ALGO);
   }
 
+  /** Economic sectors of securities and the composition of funds. */
+  public useSector(): boolean {
+    return this.prepareUseFeatures(FeatureType.SECTOR);
+  }
+
   /** Personal access tokens for machine clients; reported only while they may be used. */
   public useAccessToken(): boolean {
     return this.prepareUseFeatures(FeatureType.ACCESSTOKEN);

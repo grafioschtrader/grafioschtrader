@@ -32,6 +32,7 @@ import grafioschtrader.entities.InstrumentLogo;
 import grafioschtrader.entities.Portfolio;
 import grafioschtrader.entities.RiskFreeRateMapping;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.entities.Securityaccount;
 import grafioschtrader.entities.StandingOrder;
 import grafioschtrader.entities.Stockexchange;
@@ -105,6 +106,8 @@ public abstract class LimitKeyConfig {
   public static final String ENTITY_NAME_ALGO_ALERT_ACTION = "AlgoAlertAction";
   /** Pseudo entity of the daily budget of round trips to a language model. */
   public static final String ENTITY_NAME_AI_REQUEST = "AIRequest";
+  /** One imported constituent of a private fund counts as one write. */
+  public static final String ENTITY_NAME_SECTOR_HOLDINGS_ROW = "SectorHoldingsRow";
   public static final LimitKey KEY_TENANT_AI_PROVIDER = LimitKey.max("TenantAIProvider", OwnerScope.TENANT);
 
   private static final String RELATION_SECURITYCURRENCY = "Securitycurrency";
@@ -419,6 +422,9 @@ public abstract class LimitKeyConfig {
     // Round trips to a language model, budgeted per user and day by AIRequestGate; the reservations are kept in the
     // user-private request log.
     LimitKeyRegistry.registerCudPseudoEntityName(ENTITY_NAME_AI_REQUEST, AIRequestLog.class);
+    // Both budgets cover only the tenant's private securities. The profile itself can also hold shared data.
+    LimitKeyRegistry.registerCudPseudoEntityName(ENTITY_NAME_SECTOR_HOLDINGS_ROW, Tenant.class);
+    LimitKeyRegistry.registerCudPseudoEntityName(SecuritySectorProfile.class.getSimpleName(), Tenant.class);
     LimitKeyRegistry.registerCudPseudoEntityName("WatchlistIndicatorColumn", WatchlistIndicatorColumn.class);
     LimitKeyRegistry.registerCudPseudoEntityName("TenantAIProvider", grafioschtrader.entities.TenantAIProvider.class);
     // Benchmark assignments write a column of tenant or portfolio, so the budget stands for no table of its own.

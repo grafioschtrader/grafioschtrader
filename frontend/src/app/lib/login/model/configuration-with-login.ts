@@ -154,5 +154,7 @@ export enum FeatureType {
   /** Personal access tokens for machine clients such as AI assistants; deployed and currently allowed. */
   ACCESSTOKEN,
   /** MCP server for AI assistants under /api/mcp: deployed (gt.use.mcp) and opened by the admin (gt.mcp.use). */
-  MCP
+  MCP,
+  /** Economic sectors of securities and the composition of funds. */
+  SECTOR
 }
