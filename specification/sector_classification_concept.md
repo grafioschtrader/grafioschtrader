@@ -57,7 +57,9 @@ Three further rules carry the design:
 | 16 | History | A report for a past `untilDate` uses the latest published classification and composition and says so in a translated field of the answer. No composition history is stored. |
 | 17 | GTNet, export | Sector data is not exchanged over GTNet. Only what a person decided, and the files a tenant imported, travel with "export my data" (§5.11). |
 | 18 | `subCategoryNLS` | Unchanged; it keeps its geographic meaning. |
-| 19 | Delivery | Three stages (§11): sectors with persisted fund composition; look-through of companies and overlap; countries. |
+| 19 | Feature switch | The deployment switch `gt.use.sector` (`FeatureTypeGT.SECTOR`), built like `gt.use.algo`, loads nothing visible and runs nothing while it is `false`; the schema exists either way (§8). |
+| 20 | Migration | DDL and seed are appended to `V0_40_8__yahoo_cboe_bzx_code.sql`; the test database gets `V28__sector_classification.sql` (§5.12). |
+| 21 | Delivery | Three stages in fourteen sequential steps, each committed on its own (§11). |
 
 ---
 
@@ -155,38 +157,43 @@ tenant-private.
 62 times, `www.ubs.com` 19, `etf.dws.com` / `etf.deutscheam.com` 23, `www.proshares.com` 15, `www.ssga.com` 5,
 `www.invesco.com` 4. It is set for 61 of the 64 active iShares funds.
 
-Counts of held fund positions depend on the population they are taken over. The probe of §10 states every figure with
-its population: active securities, securities with an open position on the reference date, distinct funds, and their
-market value on that date.
+`scripts/probe_sector_coverage.py` distinguishes active securities, open positions and distinct funds. It values
+positions in one currency at the reference date and counts missing prices and exchange rates separately.
 
 ### 3.2 Issuer holdings files
 
-Fund providers publish the full holdings of each ETF as a download. They are the authoritative composition of a
-physically replicating fund. Measured on 2026-11-28, all without a key:
+For a physical ETF, use the fund provider’s full holdings when the data identifies the constituents (§6.2).
 
 | Issuer | Download | Addressed by | Columns |
 |---|---|---|---|
-| iShares (BlackRock) | `https://www.ishares.com/ch/individual/en/products/{productId}/{slug}/1495092304805.ajax?fileType=csv&fileName={ticker}_holdings&dataType=fund` → CSV | product id | `Ticker, Name, Sector, Asset Class, Market Value, Weight (%), Notional Value, Shares, Price, Location, Exchange, Market Currency` |
-| Xtrackers (DWS) | `https://etf.dws.com/etfdata/export/CHE/ENG/excel/product/constituent/{ISIN}/` → XLSX | fund ISIN | `Name, ISIN, Country, Currency, Exchange, Type of Security, Rating, Primary Listing, Industry Classification, Weighting` |
+| iShares (BlackRock) | CH product data, `component=holdings` | product id | Parallel arrays by holding |
+| Xtrackers (DWS) | XLSX | fund ISIN | `ISIN`, `Exchange`, `Type of Security`, `Weighting` |
 | SPDR (State Street) | `https://www.ssga.com/library-content/products/fund-data/etfs/us/holdings-daily-us-en-{ticker}.xlsx` → XLSX | ticker (US funds) | `Name, Ticker, Identifier, SEDOL, Weight, Sector, Shares Held, Local Currency` |
 
 - **Addressing**: the connector builds the download URL itself from a verified issuer identifier — the iShares
   product id, the fund ISIN, the US ticker. From `productLink` only the identifier is read, with a fixed pattern per
   host; the link itself is never requested.
-- **iShares CSV**: first line `Fund Holdings as of,"26/Nov/2026"` (the as-of date), a blank line, then the header.
-  Group separators are read as `’` (U+2019), `'` (U+0027), comma and space; the decimal separator of the English file
-  is `.`. Only the English site gives stable keys; `/ch/privatkunden/de/` translates sector names.
-  Core MSCI World (`IE00B4L5Y983`): 1 273 rows, weight sum 100.16 %, asset class `Equity` 99.62 %, money market 0.50 %,
-  cash collateral 0.04 %. The file has **no constituent ISIN**: a row is identified by `Exchange` + `Ticker`
-  (§6.2). The product id (251882 here) is the same on every iShares portal and is read from `productLink` with the
-  pattern `/produ(?:kte|cts)/(\d+)/`; the issuer reference of `security_sector_config` (§5.4) overrides it. The
-  product-screener JSON paths `.../product-screener/product-screener-v3.jsn?...` answered 404 on the CH and DE portals.
-  `Location` is the provider's location of risk, not the issuer's country (§11, stage 3).
-- **Xtrackers XLSX**: strings in `xl/sharedStrings.xml`, the only sheet `sheet2.xml`; constituent ISIN per row.
+- **iShares** uses the product id from `issuer_ref` or the path pattern `/produ(?:kte|cts)/(\d+)/` on
+  `www.ishares.com`. Build the HTTPS URL on `www.blackrock.com` with the fixed path
+  `/varnish-api/uk-retail01-product-data/product-data/api/v2/get-product-data` and parameters
+  `appType=PRODUCT_PAGE&appSubType=ISHARES&targetSite=ishares-ch&locale=en_CH&portfolioId={id}`,
+  `component=holdings` and `userType=individual`. Require the returned `productId` to match.
+  Read `componentsByNameMap.holdings.containersByNameMap.all.dataPointsByNameMap`. Each field supplies its
+  `value`. Use `asOfDate` (`yyyyMMdd`) and zip `holdingPercent`, `isin` when supplied, `exchange`, `ticker`,
+  `assetClass` and `sectorName` by row. Reject unequal column lengths. Use ISIN first, then exchange and ticker.
+  `countryOfRisk` gives the location of risk (§11.4). The same endpoint with `component=keyFundFacts` supplies
+  `componentsByNameMap.keyFundFacts.containersByNameMap.default.dataPointsByNameMap.productStructure.value`.
+  Accept `Physical` and `Synthetic` as connector evidence (§6.5).
+- **Xtrackers XLSX** downloads from
+  `https://etf.deutsche-am.com/etfdata/export/CHE/ENG/excel/product/constituent/{ISIN}/`.
+  Resolve shared strings and sparse cells. Locate the header by column names. `Weighting` is a
+  fraction. A missing weight such as `N/A` yields `INSUFFICIENT`. The constituent ISIN identifies the issue.
+  `Industry Classification` names an industry and needs a separate mapping before it can supply a sector.
   For the swap-based ShortDAX (`LU0292106241`, held) and MSCI EM Swap (`LU0292107645`) the file lists the substitute
   basket — Amazon, RTX, Kinder Morgan, Palo Alto Networks — and not the index (§6.5).
 - **SPDR XLSX**: fund metadata rows (`Fund Name:`, `Ticker Symbol:`, `Holdings:`, `As of 25-Nov-2026`) before the
-  header. The tried UCITS path returned 404; the first release covers US SPDR funds.
+  header. `Weight` is in percent. A CUSIP in `Identifier` and a ticker without an exchange give no listing key.
+  Apply §6.2 to each row. The first release covers US SPDR funds.
 - **XLSX dates** are read both as written English text and as an Excel serial number of the 1900 date system.
 - **Size limits**: a download is refused above `gt.sector.file.max.bytes` (default 20 MB); an XLSX additionally above
   `gt.sector.file.max.unzipped.bytes` (default 100 MB) of decompressed entries, counted while reading, and above
@@ -213,12 +220,13 @@ Measured on 2026-11-28 **without a key** over GT's active securities:
 - Without a key every unanswered request was HTTP 401, consistently per instrument on repetition: keyless access
   covers a subset. A keyless 401 is therefore an answer about **that instrument** — outcome `REFUSED`, the source
   continues with the next security. With a key configured, 401 or 403 is a key problem and stops the source for the
-  run, as `FundamentalAnswer.stopsSource()` (`FundamentalAnswer.java:36–39`) does for the fundamental load. The
-  coverage with the installation's key is still to be measured (§10).
-- Every answered holdings list sums to 100 %; 98.2 % of the rows carry an ISIN. `updated_at` is Eulerpool's import
-  time, not the fund's as-of date: it never becomes `as_of_date` (§6.4).
-- Eulerpool republishes issuer data: for the ShortDAX swap ETF it returns the same substitute basket.
-- Sector strings are GICS-style (`Information Technology`, `Consumer Discretionary`, …).
+  run, as `FundamentalAnswer.stopsSource()` (`FundamentalAnswer.java:36–39`) does for the fundamental load.
+- Require the ISIN of the returned equity profile to match the requested ISIN. A mismatch blocks that observation.
+- `percent` and `exposure` are percentages. Apply §6.4 to each list. If `assetType` is absent, require an unambiguous
+  equity match by ISIN before treating the row as equity. `updated_at` gives the import time and leaves
+  `as_of_date` unknown.
+- Eulerpool republishes issuer data, including the substitute basket of the ShortDAX swap ETF.
+- Map the profile sector and the fund’s `industry` strings in separate datasets. The latter mix taxonomy families.
 
 ### 3.4 Yahoo `quoteSummary`
 
@@ -266,8 +274,7 @@ ETFs listed there. Sector strings are GICS-style.
 Documented endpoint `query?function=ETF_PROFILE&symbol={ticker}&apikey={key}`; GT has an Alpha Vantage connector and
 key slot. The `demo` key returned QQQ with `last_updated`, `leveraged`, `sectors[{sector, weight}]` (fractions,
 GICS-style upper case, `INFORMATION TECHNOLOGY` 0.528) and `holdings`. The free plan allows 25 requests per day, shared
-with the price requests of the same key. Its UCITS coverage is unknown; it is a candidate for a later connector after
-the probe of §10.
+with the price requests of the same key. Its UCITS coverage is unknown. A connector is a later option.
 
 ### 3.7 Other sources
 
@@ -296,7 +303,10 @@ the probe of §10.
 | Private security | `MANUAL`, `HOLDINGS_FILE`, `PROXY`, `DERIVED` only (§6.7) |
 
 The order is the selection order of §6.6. A published `MANUAL` or `HOLDINGS_FILE` profile stops every automatic source
-for that security. The order of the fund sources is confirmed or changed by the probe of §10.
+for that security. Prefer an issuer’s dated composition and use Eulerpool as an optional fallback for installations
+that enable it. A holdings answer with no identifiable issue and no attributable weight is `INSUFFICIENT`. Continue
+with the next source. A composition with some identified holdings retains its priority even when `PARTIAL`.
+Assess a paid source by the additional percentage points of held value over the same run without that source.
 
 ### 3.9 Derived profiles
 
@@ -408,7 +418,9 @@ CREATE TABLE IF NOT EXISTS provider_value_map (
   that drops a row: every row with a weight lands in a bucket.
 - `exchange` rows map exchange names of the files (`NASDAQ`, `New York Stock Exchange Inc.`, `SIX Swiss Exchange`,
   …) to a MIC, which with the ticker identifies an iShares constituent (§6.2).
-- The seed holds every key the probe of §10 reports.
+- `scripts/sector_probe/provider_keys.csv` lists the source, dataset, key, target and taxonomy for the seed.
+  Resolve blank targets against the provider vocabulary before seeding. Leave ambiguous keys and placeholders
+  such as `-` unmapped until their meaning is known. They follow the unmapped-key rule in §6.4.
 - A new or changed row takes effect without a download: `sector` rows re-map the stored observations (§6.3);
   `assetClass` and `exchange` rows enqueue the funds whose last attempt listed the key as unmapped or unresolved
   (§5.8), since an unidentified position has no `fund_holding` row to recompute.
@@ -721,11 +733,11 @@ caller may already see, through the same authorization as the existing position 
 
 ### 5.12 Migration
 
-The DDL and seed go into the highest migration that is not contained in a release tag when implementation starts —
-today `V0_40_8__yahoo_cboe_bzx_code.sql`, which is not yet committed; `V0.40.7.1` is the latest tag. The file name of a
-migration that may already have run is never changed: Flyway validates the description of applied versioned
-migrations. Appending changes the checksum of a script that already ran, so every database that applied it gets its
-checksum repaired.
+The DDL and seed are appended to `V0_40_8__yahoo_cboe_bzx_code.sql`, the Flyway version 0.40.8, which is contained in
+no release tag (`V0.40.7.1` is the latest). Its file name stays as it is even though the description no longer covers
+the content: Flyway validates the description of applied versioned migrations. Appending changes the checksum of a
+script that already ran, so every database that applied it gets its checksum repaired. The release that ships the
+feature carries at least version 0.40.8.
 
 The test database receives the same DDL as its own per-feature migration in `src/test/resources/db/migration/test`,
 numbered above the highest version **ever used** there (`application-test.properties:24–28`), not above the highest
@@ -796,13 +808,13 @@ public record ClassificationAnswer(SectorOutcome outcome, String dataset, String
 - `unit` is `PERCENT` or `FRACTION`; an answer whose unit or basis cannot be determined is `STRUCTURE_CHANGED`.
 - `replication` is set only by a connector that reads the replication method from the issuer's product data, else
   `UNKNOWN`.
-- `getPause()` is at least the 600 ms of `YahooFundamentalConnector`; the probe of §10 sets the issuer pauses so a
-  weekly run does not look like a scraper.
+- `getPause()` spaces successive requests to one provider by 600 ms for FinanceDatabase, 650 ms for Yahoo and
+  Eulerpool and 1 200 ms for iShares, Xtrackers and SPDR. Apply the pause between the two iShares requests too.
 
 | Class | Source | Notes |
 |---|---|---|
 | `DerivedSectorConnector` | `DERIVED` | §3.9; no network. |
-| `IsharesCompositionConnector` | `ISHARES` | Product id from `issuer_ref`, else from `productLink`; English CH portal; as-of from the first line. |
+| `IsharesCompositionConnector` | `ISHARES` | CH holdings and product structure by product id (§3.2). |
 | `XtrackersCompositionConnector` | `XTRACKERS` | Fund ISIN; XLSX read with `java.util.zip` and StAX — the build has no Apache POI. |
 | `SpdrCompositionConnector` | `SPDR` | US ticker; XLSX; as-of from the `As of` cell. |
 | `EulerpoolCompositionConnector` | `EULERPOOL` | `etf/holdings/{ISIN}` (dataset `holdings`), fallback `etf/sectors/{ISIN}` (dataset `sectors`, `AggregatedContent`); the key of `EulerpoolFeedConnector` when present. |
@@ -812,8 +824,8 @@ public record ClassificationAnswer(SectorOutcome outcome, String dataset, String
 | `EulerpoolSectorConnector`, `YahooSectorConnector` | `EULERPOOL`, `YAHOO` | Equity profile / `assetProfile`. |
 
 An issuer connector supports a fund only when the issuer is proven: the host of `productLink` (`www.ishares.com`,
-`etf.dws.com`, `etf.deutscheam.com`, `www.ssga.com`) or an `issuer_ref`. An ISIN prefix or the security name does not
-identify an issuer. No connector supports a private security (§6.7).
+`etf.dws.com`, `etf.deutscheam.com`, `etf.deutsche-am.com`, `www.ssga.com`) or an `issuer_ref`. An ISIN prefix or
+the security name alone cannot identify an issuer. No connector supports a private security (§6.7).
 
 **Holdings file format.** UTF-8, separator `;`, header `as_of;isin;exchange;ticker;name;weight;asset_class;sector`.
 `as_of` is ISO `yyyy-MM-dd` and the same in every row; `weight` is in percent with `.` as decimal separator; a row needs
@@ -839,9 +851,8 @@ For every `RawPosition` whose `assetClassKey` maps to `EQUITY`:
 
 **Ticker normalisation** is one fixed function shared by the connectors, the FinanceDatabase index and the probe: upper
 case, `/` and `-` become `.`, nothing is cut at the first dot (`BRK.A` and `BRK.B` stay distinct). An exchange suffix
-is removed only by a documented rule of the source that delivers it. The probe of §10 measures the iShares match rate
-with and without the normalisation before the connector is written: iShares is the most frequent issuer in the
-inventory, and a weak match rate leaves its files `PARTIAL` and its companies invisible to the look-through.
+is removed only by a documented rule of the source that delivers it. For FinanceDatabase use the MIC-specific
+suffix list in `scripts/sector_probe/identity.py` before normalising separators.
 
 **Order independence.** Importing two files — one with ISINs, one with listings only — gives the same issues, the
 same `fund_holding` rows and the same report amounts in both orders, and re-importing the first file afterwards
@@ -1225,6 +1236,19 @@ are computed separately.
 
 ## 8. Task and configuration
 
+- **Feature switch** `gt.use.sector`, built exactly like `gt.use.algo`:
+  - `application.yaml` gets `gt.use.sector: false` next to `algo` and `alert`; `FeatureConfig`
+    (`@ConfigurationProperties(prefix = "gt.use")`) gets the field `sector` with `isSector()`, and
+    `getEnabledFeatures()` adds `FeatureTypeGT.SECTOR` when it is `true`. The default stays `false` until stage 1 is
+    complete; the release that ships stage 1 sets it to `true`.
+  - Frontend: `FeatureType.SECTOR` in `frontend/src/app/lib/login/model/configuration-with-login.ts` (compared by name
+    through `prepareUseFeatures`) and `GlobalparameterService.useSector()`.
+  - While it is `false`: the menu entries of §7, the group-by entry *Dominant sector*, the sector panel and the admin
+    views of §9 are hidden; the sector REST endpoints answer 404; `SecuritySectorLoadTask` returns at once without a
+    request; `SecurityJpaRepositoryImpl.afterSave` enqueues nothing and computes no identity stamp. The tables exist and
+    stay empty; their export definitions export nothing.
+  - The switch is independent of `gt.sector.sources`: the switch decides whether the feature exists in a deployment,
+    the source list which network sources it may ask.
 - `TaskTypeExtended.SECURITY_SECTOR_LOAD = (byte) 58`, the next free value after `UDF_USER_SUGGEST_VALUES (57)` (70–79
   are reserved for unofficial tasks), with the mirror in `frontend/src/app/shared/types/task.type.extended.ts` and the
   NLS key in EN and DE in the same commit.
@@ -1303,38 +1327,7 @@ are computed separately.
 
 ---
 
-## 10. Verification before implementation
-
-`scripts/probe_sector_coverage.py` measures the sources against the production database, read-only, and keeps every
-value of a private security local to the measuring machine. Before §5–§9 are built it is extended to:
-
-- state every figure with its population, measured on one reference date: active securities, securities with an open
-  position, distinct funds, and their market value — the query of `:92–102` reads master data only;
-- resolve Yahoo symbols with the method of `YahooFundamentalConnector.symbol` (§3.4) instead of the history symbol and
-  the first search hit (`:307–326`, `:438–444`), send the same cases through both resolutions, and count unconfirmed
-  search hits separately;
-- keep negative and unrounded weights and read the asset split (`extract_weights`, `:330–346`, keeps positive weights
-  only and rounds early); measure raw weights, accepted sector coverage and identified companies separately;
-- index FinanceDatabase by the **full** symbol plus MIC with the normalisation of §6.2, count ambiguous keys and ISIN
-  conflicts instead of keeping the first row, and download the files of one recorded commit SHA instead of reusing
-  whatever is cached;
-- measure the iShares match rate (exchange name + ticker → MIC + symbol → FinanceDatabase) with and without the
-  normalisation of §6.2;
-- ask Yahoo also for a stratified sample of equities FinanceDatabase already resolved, to measure disagreement;
-- add passes for Eulerpool with the installation's key (holdings, sectors, equity profile), iShares with product ids
-  from `productLink`, Xtrackers and SPDR;
-- report, per source: securities and market value of open positions newly resolved **in addition to** the sources
-  before it in the order of §3.8, raw weight sum and `UNCLASSIFIED` before scaling, identified-constituent share,
-  ambiguous identities, replication detected, as-of age, requests per run, and the pause the source tolerates;
-- report the coverage lost by publishing nothing for `SYNTHETIC` and leveraged funds without proxy, and the value of
-  funds published with *replication unconfirmed*;
-- report the share of constituents that `equity_issue` classifies canonically (FinanceDatabase by ISIN) and the
-  disagreement between canonical sectors and the provider's own sector column;
-- compare two profiles of the same fund with `½ × Σ_k |w_a,k − w_b,k|`, residuals included, split by domicile and
-  replication;
-- list every distinct provider key per source and dataset (the seed of `provider_value_map`), every unresolved security
-  and every ambiguous identity as CSV;
-- check by hand a sample of 30 securities across SIX, Xetra, NYSE, NASDAQ and every instrument type.
+## 10. Verification
 
 **Pure tests** with fixed inputs, no database:
 
@@ -1373,18 +1366,96 @@ files:
 ETF, a mixed fund, a US ETF, a swap ETF with proxy, a CH fund without a source (manual holdings file); plus colliding
 tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
 
-A paid source enters the recommendation only with its gain over the free sources in percentage points of the held
-portfolio value.
-
 ---
 
-## 11. Stages
+## 11. Stages and implementation steps
 
-| Stage | Content |
+| Stage | Content | Steps |
+|---|---|---|
+| 1 | Sectors with persisted fund composition: §4–§6, §7.0–§7.2, §8, §9 | 1a–1k |
+| 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2a, 2b |
+| 3 | Countries (§11.4) | 3a |
+
+The steps are done one after another, each by an agent that starts without the context of the previous one. A step
+is complete in itself: it compiles, it leaves the application working with `gt.use.sector=false`, and it is committed
+before the next step starts.
+
+### 11.1 Rules for every step
+
+- **Start**: the first row of §11.2 is the next step. Read §1, the sections the step names, and the last commit found
+  by `git log --grep "Sector step" -1 --stat`, which shows what the step before delivered. Re-verify every
+  `file:line` and method name the step relies on against the tree; this document is a plan, the code is the truth.
+- **Branch**: none. Work on `master`.
+- **Switch**: `gt.use.sector` stays `false` in `application.yaml` until step 1k. Every new REST endpoint, menu entry,
+  scheduled run and save hook checks it from the moment it is written (§8).
+- **Migration**: every schema change of any step is appended to `V0_40_8__yahoo_cboe_bzx_code.sql` and to the test
+  migration `V28__sector_classification.sql`, idempotent as the root `CLAUDE.md` requires. A database that already ran
+  the earlier content gets its checksum repaired.
+- **Formatting**: never run `mvn spotless:apply` without `-DspotlessFiles`; keep new lines within 120 characters.
+- **Tests**: only the tests the step lists, as pure functions over real objects or as integration tests against
+  `grafioschtrader_t` with `@GTIntegrationTestContext`. No Mockito. Tests are written in the step; they run when the
+  user asks for it.
+- **Done**: `cd backend && mvn clean install -DskipTests` ends with zero compiler `[WARNING]` lines; a step that touches
+  the frontend also passes `cd frontend && npm run build` and `npm run format:check`.
+- **Commit**: one commit per step, message `Sector step <id>: <summary>`, ending with the attribution line. The
+  commit is made when the user agrees. The commit prefix makes the whole feature revertible newest first with
+  `git revert`; a revert of 1a additionally drops the new tables in every database that applied them and repairs the
+  checksum of `V0_40_8`.
+- **Specification**: at the end of the step, as the `specification` skill requires for staged delivery: refresh the
+  *Code baseline* line, remove the finished step's rows from §11.2 and §11.3, and remove the rules that only that step
+  needed. Rules a later step still implements stay. The updated specification is part of the step's commit. After
+  step 3a the specification is deleted, the gt-user-manual pass done first.
+
+### 11.2 Steps
+
+Step 1a introduces the switch on both sides (§8), the enums of §4 and §5.9, `economic.sector.ts` and the NLS keys.
+It creates the nine tables with their seeds in `V0_40_8` and `V28` (§5.12), the entities and repository interfaces.
+Apply the `new-entity` skill to export definitions, `OMITTED_TABLES`, limit names and seeds (§5.11).
+
+| Step | Content | Needs |
+|---|---|---|
+| 1a | Foundation with the feature disabled (§4, §5, §8) | Provider keys of §5.1 |
+| 1b | Calculation core as pure functions in `grafioschtrader-common`: the records of §6.1, answer → published weights (§6.4: completeness rule, holdings, aggregated, balance, quality), content hash (§6.6), dominant group (§7.1). Pure tests of §10: the four mixed-fund cases, 130/30, band, negative remainder, `INSUFFICIENT`, dominant-group examples. | 1a |
+| 1c | Identity and equity classification: identity resolver with ticker normalisation (§6.2), merge and its blocking (§5.2), listings and observations (§5.3), canonical sector with check and scheduling (§6.3), re-mapping on a new `provider_value_map` row (§5.1); connectors `FinanceDatabaseSectorConnector`, `EulerpoolSectorConnector`, `YahooSectorConnector`. Integration tests: merge in both import orders with re-import, conflicting manual decisions block the merge. | 1b |
+| 1d | Publication: `security_sector_config` creation and identity stamp in `SecurityJpaRepositoryImpl.afterSave` (§5.4, §6.6), `SectorProfileService.refresh` with fetch outside the transaction, selection, decision table, locked publication, recomputation with `recompute_pending`, retries (§6.6); public direct equities (`composition_kind = ISSUE`, §5.5); connectors `DerivedSectorConnector`, `YahooCompositionConnector`, `EulerpoolCompositionConnector` (§6.1). Pure tests of the decision table; integration tests: interrupted publication leaves no partial state, a manual decision saved during a download wins. | 1c |
+| 1e | Replication, proxies, derived instruments (§6.5), private securities (§6.7), manual distribution, holdings file import with format, error lines, size limits and daily budget (§6.1, §5.11), invalidation of dependent proxy profiles (§5.5). Integration tests: two-tenant private file case, two files exceeding the daily row budget. | 1d |
+| 1f | Task and configuration (§8): `TaskTypeExtended.SECURITY_SECTOR_LOAD` with frontend mirror and NLS, `SecuritySectorLoadTask`, the three `globalparameters`, the properties, enqueue on change, `gtcronrandom.sh`. Integration test: the next run completes pending recomputations. | 1e |
+| 1g | Report backend (§7.0–§7.2): the cutoff exchange-rate policy moved into `SecurityGroupByBaseReport`, `SecurityGroupBySectorReport` per request, `SecurityPositionSummary.sectorGroup`, `SectorAllocationReport`, the REST endpoints. Integration tests: reconciled sector view of a direct equity, a holdings import and an aggregated profile; the same valuation with and without *include cash*; second portfolio and cash-only portfolio. | 1f |
+| 1h | Report frontend (§7.1, §7.2): group strategy `getGroupValueOfPosition`, `SecurityaccountSectorGroup` and menu entry *Dominant sector*, allocation view with `<signal-dynamic-form>`, drill-down table and chart, all behind `useSector()`. | 1g |
+| 1i | Sector panel and administration (§9): REST endpoints with `SectorAccessService` (§5.10) and the four views in the frontend. | 1h |
+| 1j | iShares, Xtrackers and SPDR connectors (§3.2, §3.8, §6.1) and parser tests on synthetic fixtures | 1i |
+| 1k | Release of stage 1: export, restore and account deletion in the two-tenant case without orphaned references (§10); gt-user-manual pages through the `update-user-manual` skill, including the admin documentation per source (§3.10); `gt.use.sector: true`. | 1j |
+| 2a | Look-through backend (§7.3): row arithmetic as pure functions with the tests of §10 (mixed fund, `L = −1`, 1 540 CHF in every order, overlap cases), company key administration, overlap, concentration figures, REST endpoints. | 1k |
+| 2b | Look-through frontend: the view *Look-through* with the tabs *Sectors*, *Companies*, *Overlap*, the first-installation hint. | 2a |
+| 3a | Countries (§11.4), backend and frontend tab. | 2b, Q7 for the region tab |
+
+### 11.3 State after each step
+
+| Step | State |
 |---|---|
-| 1 | §4–§6 complete, including the identity tables and `fund_holding`; sector group (§7.1); sector allocation report with drill-down (§7.2); task, configuration, panels (§8, §9). |
-| 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3). |
-| 3 | Countries. The country of a company is the **issuer's country** as a source states it — FinanceDatabase `country`, Eulerpool profile `country` — stored in `equity_issue.country_code` with `country_source`; iShares `Location` is the provider's location of risk and fills the field only when no other source names a country, marked as such. A public direct equity takes its issue's country, else `Security.issuerCountry` (filled for 286 of 289 direct equities); a fund's countries come from its constituents — its own `issuerCountry` is the domicile (IE, LU), never its country distribution. A fund without composition and an issue without country count as *unknown country*, a row separate from the fund domicile. Country tab first; the region tab follows the decision of Q7. |
+| 1a | Empty tables, entities, enums, switch off; the application behaves as before. |
+| 1b | Tested calculation core, not yet called by any service. |
+| 1c | Equity issues can be created, merged and classified by a service call; no fund is published yet. |
+| 1d | `refresh(Security)` publishes profiles of equities and of funds with Yahoo or Eulerpool data. |
+| 1e | Every instrument type of §3.1 resolves; manual data and files can be written through the service. |
+| 1f | The weekly run fills the tables when the switch is on. |
+| 1g | The sector reports answer over REST. |
+| 1h | Users see the dominant-sector grouping and the allocation view when the switch is on. |
+| 1i | Administrators and owners maintain the data in the UI. |
+| 1j | Issuer files are the first composition source. |
+| 1k | Stage 1 released and documented, switch on. |
+| 2a, 2b | Look-through released. |
+| 3a | Countries released. |
+
+### 11.4 Countries (stage 3)
+
+The country of a company is the **issuer's country** as a source states it — FinanceDatabase `country`, Eulerpool
+profile `country` — stored in `equity_issue.country_code` with `country_source`. Use iShares `countryOfRisk` only
+when no other source names a country and mark it as the location of risk. A public direct equity
+takes its issue's country, else `Security.issuerCountry` (filled for 286 of 289 direct equities); a fund's countries
+come from its constituents — its own `issuerCountry` is the domicile (IE, LU), never its country distribution. A fund
+without composition and an issue without country count as *unknown country*, a row separate from the fund domicile.
+Country tab first; the region tab follows the decision of Q7.
 
 ---
 
@@ -1392,9 +1463,9 @@ portfolio value.
 
 | # | Question | Notes |
 |---|----------|-------|
-| Q1 | Eulerpool coverage with the installation's key, and its terms for storing holdings | Keyless: 65 of 183 funds (§3.3). Decides whether Eulerpool precedes the issuer files. |
+| Q1 | Eulerpool terms for storing holdings | Verify the installation’s permitted storage and display (§3.10). |
 | Q2 | Which issuer connectors after iShares, Xtrackers and SPDR? | By holdings: UBS (21 active, `productLink` on www.ubs.com 19), Vanguard (5), ProShares (15, all proxies), Invesco. |
-| Q3 | A machine-readable replication method per issuer | Where an issuer's product data states it, the connector sets `replication_origin = CONNECTOR` and fewer funds stay *unconfirmed*. Not yet probed. |
+| Q3 | Machine-readable replication for Xtrackers and SPDR | Use issuer product data as in §3.2 for iShares. |
 | Q4 | Industry level | Needs a licence-clean list (§4). |
 | Q5 | CFDs on a single stock | No CFD carries an underlying link today; a link and a decision how a margin position's exposure enters the reports would let them leave `OUTSIDE_CLASSIFICATION`. |
 | Q6 | Seeding from `subCategoryNLS` where an installation used it sectorally | `SubCategoryDetector` could drive it; not part of this work. |

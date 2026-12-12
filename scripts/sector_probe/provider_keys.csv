@@ -1,0 +1,218 @@
+source,dataset,provider_key,target,taxonomy
+EULERPOOL,assetClass,ETP,FUND,
+EULERPOOL,assetClass,Equity,EQUITY,
+EULERPOOL,assetClass,Other,,
+EULERPOOL,sector,Communication Services,COMMUNICATION,GICS_STYLE
+EULERPOOL,sector,Consumer Discretionary,CONSUMER_CYCLICAL,GICS_STYLE
+EULERPOOL,sector,Consumer Staples,CONSUMER_DEFENSIVE,GICS_STYLE
+EULERPOOL,sector,Energy,ENERGY,GICS_STYLE
+EULERPOOL,sector,Financial Services,FINANCIALS,GICS_STYLE
+EULERPOOL,sector,Financials,FINANCIALS,GICS_STYLE
+EULERPOOL,sector,Health Care,HEALTH_CARE,GICS_STYLE
+EULERPOOL,sector,Industrials,INDUSTRIALS,GICS_STYLE
+EULERPOOL,sector,Information Technology,TECHNOLOGY,GICS_STYLE
+EULERPOOL,sector,Materials,MATERIALS,GICS_STYLE
+EULERPOOL,sector,N/A,,GICS_STYLE
+EULERPOOL,sector,Real Estate,REAL_ESTATE,GICS_STYLE
+EULERPOOL,sector,Utilities,UTILITIES,GICS_STYLE
+EULERPOOL,sectors,Banks,FINANCIALS,UNKNOWN
+EULERPOOL,sectors,Basic Materials,MATERIALS,UNKNOWN
+EULERPOOL,sectors,Cash & Others,NON_EQUITY,UNKNOWN
+EULERPOOL,sectors,Cash and/or Derivatives,NON_EQUITY,UNKNOWN
+EULERPOOL,sectors,Coal & Consumable Fuels,ENERGY,UNKNOWN
+EULERPOOL,sectors,Communication,COMMUNICATION,UNKNOWN
+EULERPOOL,sectors,Communication Services,COMMUNICATION,UNKNOWN
+EULERPOOL,sectors,Computer Services,TECHNOLOGY,UNKNOWN
+EULERPOOL,sectors,Consumer Cyclical,CONSUMER_CYCLICAL,UNKNOWN
+EULERPOOL,sectors,Consumer Defensive,CONSUMER_DEFENSIVE,UNKNOWN
+EULERPOOL,sectors,Consumer Discretionary,CONSUMER_CYCLICAL,UNKNOWN
+EULERPOOL,sectors,Consumer Staples,CONSUMER_DEFENSIVE,UNKNOWN
+EULERPOOL,sectors,Diversified Reits,REAL_ESTATE,UNKNOWN
+EULERPOOL,sectors,Energy,ENERGY,UNKNOWN
+EULERPOOL,sectors,Financial Services,FINANCIALS,UNKNOWN
+EULERPOOL,sectors,Financials,FINANCIALS,UNKNOWN
+EULERPOOL,sectors,Government,NON_EQUITY,UNKNOWN
+EULERPOOL,sectors,Health Care,HEALTH_CARE,UNKNOWN
+EULERPOOL,sectors,Healthcare,HEALTH_CARE,UNKNOWN
+EULERPOOL,sectors,Hotel and Lodging REITs,REAL_ESTATE,UNKNOWN
+EULERPOOL,sectors,Hotels and Motels,CONSUMER_CYCLICAL,UNKNOWN
+EULERPOOL,sectors,Industrials,INDUSTRIALS,UNKNOWN
+EULERPOOL,sectors,Information Technology,TECHNOLOGY,UNKNOWN
+EULERPOOL,sectors,Integrated Oil & Gas,ENERGY,UNKNOWN
+EULERPOOL,sectors,Materials,MATERIALS,UNKNOWN
+EULERPOOL,sectors,Office REITs,REAL_ESTATE,UNKNOWN
+EULERPOOL,sectors,Oil & Gas Equipment & Services,ENERGY,UNKNOWN
+EULERPOOL,sectors,Oil & Gas Exploration & Production,ENERGY,UNKNOWN
+EULERPOOL,sectors,Oil & Gas Refining & Marketing & Transportation,ENERGY,UNKNOWN
+EULERPOOL,sectors,Oil & Gas Storage & Transportation,ENERGY,UNKNOWN
+EULERPOOL,sectors,Other,,UNKNOWN
+EULERPOOL,sectors,Other Specialty REITs,REAL_ESTATE,UNKNOWN
+EULERPOOL,sectors,Real Estate,REAL_ESTATE,UNKNOWN
+EULERPOOL,sectors,Real Estate Holding and Development,REAL_ESTATE,UNKNOWN
+EULERPOOL,sectors,Residential Reits,REAL_ESTATE,UNKNOWN
+EULERPOOL,sectors,Retail Reits,REAL_ESTATE,UNKNOWN
+EULERPOOL,sectors,Technology,TECHNOLOGY,UNKNOWN
+EULERPOOL,sectors,Temporary,,UNKNOWN
+EULERPOOL,sectors,Utilities,UTILITIES,UNKNOWN
+FINDB,sector,Communication Services,COMMUNICATION,GICS_STYLE
+FINDB,sector,Consumer Discretionary,CONSUMER_CYCLICAL,GICS_STYLE
+FINDB,sector,Consumer Staples,CONSUMER_DEFENSIVE,GICS_STYLE
+FINDB,sector,Energy,ENERGY,GICS_STYLE
+FINDB,sector,Financials,FINANCIALS,GICS_STYLE
+FINDB,sector,Health Care,HEALTH_CARE,GICS_STYLE
+FINDB,sector,Industrials,INDUSTRIALS,GICS_STYLE
+FINDB,sector,Information Technology,TECHNOLOGY,GICS_STYLE
+FINDB,sector,Materials,MATERIALS,GICS_STYLE
+FINDB,sector,Real Estate,REAL_ESTATE,GICS_STYLE
+FINDB,sector,Utilities,UTILITIES,GICS_STYLE
+ISHARES,assetClass,Cash,NON_EQUITY,
+ISHARES,assetClass,Cash Collateral and Margins,NON_EQUITY,
+ISHARES,assetClass,Equity,EQUITY,
+ISHARES,assetClass,FX,NON_EQUITY,
+ISHARES,assetClass,Forwards,NON_EQUITY,
+ISHARES,assetClass,Futures,NON_EQUITY,
+ISHARES,assetClass,Money Market,NON_EQUITY,
+ISHARES,exchange,Abu Dhabi Securities Exchange,,
+ISHARES,exchange,Asx - All Markets,XASX,
+ISHARES,exchange,Athens Exchange S.A. Cash Market,ASEX,
+ISHARES,exchange,Bolsa De Madrid,XMAD,
+ISHARES,exchange,Bolsa De Valores De Colombia,XBOG,
+ISHARES,exchange,Bolsa Mexicana De Valores,XMEX,
+ISHARES,exchange,Borsa Italiana,XMIL,
+ISHARES,exchange,Bse Ltd,XBOM,
+ISHARES,exchange,Budapest Stock Exchange,XBUD,
+ISHARES,exchange,Bursa Malaysia,XKLS,
+ISHARES,exchange,Cboe BZX,BATS,
+ISHARES,exchange,Chicago Board Of Trade,,
+ISHARES,exchange,Chicago Mercantile Exchange,,
+ISHARES,exchange,Deutsche Boerse Xetra,XETR,
+ISHARES,exchange,Dubai Financial Market,XDFM,
+ISHARES,exchange,Egyptian Exchange,XCAI,
+ISHARES,exchange,Eurex Deutschland,,
+ISHARES,exchange,Euronext Amsterdam,XAMS,
+ISHARES,exchange,Gretai Securities Market,ROCO,
+ISHARES,exchange,Hong Kong Exchanges And Clearing Ltd,XHKG,
+ISHARES,exchange,Hong Kong Futures Exchange Ltd.,,
+ISHARES,exchange,IFLL,,
+ISHARES,exchange,Ice Futures U.S.,,
+ISHARES,exchange,Index And Options Market,,
+ISHARES,exchange,Indonesia Stock Exchange,XIDX,
+ISHARES,exchange,Irish Stock Exchange - All Market,XDUB,
+ISHARES,exchange,Istanbul Stock Exchange,XIST,
+ISHARES,exchange,Johannesburg Stock Exchange,XJSE,
+ISHARES,exchange,Korea Exchange (Futures Market),,
+ISHARES,exchange,Korea Exchange (Kosdaq),XKOS,
+ISHARES,exchange,Korea Exchange (Stock Market),XKRX,
+ISHARES,exchange,Kuwait Stock Exchange,XKUW,
+ISHARES,exchange,London Stock Exchange,XLON,
+ISHARES,exchange,NASDAQ,XNAS,
+ISHARES,exchange,NO MARKET (E.G. UNLISTED),,
+ISHARES,exchange,Nasdaq Omx Helsinki Ltd.,XHEL,
+ISHARES,exchange,Nasdaq Omx Nordic,,
+ISHARES,exchange,National Stock Exchange Of India,XNSE,
+ISHARES,exchange,New York Stock Exchange Inc.,XNYS,
+ISHARES,exchange,New Zealand Exchange Ltd,XNZE,
+ISHARES,exchange,Nyse Euronext - Euronext Brussels,XBRU,
+ISHARES,exchange,Nyse Euronext - Euronext Lisbon,XLIS,
+ISHARES,exchange,Nyse Euronext - Euronext Paris,XPAR,
+ISHARES,exchange,Nyse Mkt Llc,XASE,
+ISHARES,exchange,Omx Nordic Exchange Copenhagen A/S,XCSE,
+ISHARES,exchange,Osaka Securities Exchange,,
+ISHARES,exchange,Oslo Bors Asa,XOSL,
+ISHARES,exchange,Philippine Stock Exchange Inc.,,
+ISHARES,exchange,Prague Stock Exchange,XPRA,
+ISHARES,exchange,Qatar Exchange,DSMD,
+ISHARES,exchange,SIX Swiss Exchange,XSWX,
+ISHARES,exchange,Santiago Stock Exchange,XSGO,
+ISHARES,exchange,Saudi Stock Exchange,XSAU,
+ISHARES,exchange,Shanghai Stock Exchange,XSHG,
+ISHARES,exchange,Shenzhen Stock Exchange,XSHE,
+ISHARES,exchange,Singapore Exchange,XSES,
+ISHARES,exchange,Singapore Exchange Derivatives Clearing Limited,,
+ISHARES,exchange,Standard-Classica-Forts,,
+ISHARES,exchange,Stock Exchange Of Thailand,XBKK,
+ISHARES,exchange,TXE,,
+ISHARES,exchange,Taiwan Stock Exchange,XTAI,
+ISHARES,exchange,Tel Aviv Stock Exchange,XTAE,
+ISHARES,exchange,Tokyo Stock Exchange,XJPX,
+ISHARES,exchange,Toronto Stock Exchange,XTSE,
+ISHARES,exchange,UNL,,
+ISHARES,exchange,Warsaw Stock Exchange/Equities/Main Market,XWAR,
+ISHARES,exchange,Wiener Boerse Ag,XWBO,
+ISHARES,exchange,XBSP,,
+ISHARES,exchange,Xetra,XETR,
+ISHARES,sector,Cash and/or Derivatives,NON_EQUITY,GICS_STYLE
+ISHARES,sector,Communication,COMMUNICATION,GICS_STYLE
+ISHARES,sector,Consumer Discretionary,CONSUMER_CYCLICAL,GICS_STYLE
+ISHARES,sector,Consumer Staples,CONSUMER_DEFENSIVE,GICS_STYLE
+ISHARES,sector,Energy,ENERGY,GICS_STYLE
+ISHARES,sector,Financials,FINANCIALS,GICS_STYLE
+ISHARES,sector,Health Care,HEALTH_CARE,GICS_STYLE
+ISHARES,sector,Industrials,INDUSTRIALS,GICS_STYLE
+ISHARES,sector,Information Technology,TECHNOLOGY,GICS_STYLE
+ISHARES,sector,Materials,MATERIALS,GICS_STYLE
+ISHARES,sector,Other,,GICS_STYLE
+ISHARES,sector,Real Estate,REAL_ESTATE,GICS_STYLE
+ISHARES,sector,Utilities,UTILITIES,GICS_STYLE
+SPDR,sector,-,,GICS_STYLE
+XTRACKERS,assetClass,Cash,NON_EQUITY,
+XTRACKERS,assetClass,Equities,EQUITY,
+XTRACKERS,assetClass,Future,NON_EQUITY,
+XTRACKERS,assetClass,Mutual Fund,FUND,
+XTRACKERS,assetClass,Share Class,,
+XTRACKERS,assetClass,Warrants,NON_EQUITY,
+XTRACKERS,exchange,-,,
+XTRACKERS,exchange,Australian Stock Exchange,XASX,
+XTRACKERS,exchange,Copenhagen Stock Exchange,XCSE,
+XTRACKERS,exchange,Euronext Amsterdam,XAMS,
+XTRACKERS,exchange,Euronext Brussels,XBRU,
+XTRACKERS,exchange,Euronext Lisbon,XLIS,
+XTRACKERS,exchange,Euronext Paris,XPAR,
+XTRACKERS,exchange,Helsinki Stock Exchange,XHEL,
+XTRACKERS,exchange,Irish Stock Exchange,XDUB,
+XTRACKERS,exchange,London Stock Exchange,XLON,
+XTRACKERS,exchange,Mercado Continuo Espana,XMAD,
+XTRACKERS,exchange,Milan Stock Exchange,XMIL,
+XTRACKERS,exchange,NASDAQ National Market System,XNAS,
+XTRACKERS,exchange,New York Stock Exchange,XNYS,
+XTRACKERS,exchange,New Zealand Exchange,XNZE,
+XTRACKERS,exchange,Oslo Stock Exchange,XOSL,
+XTRACKERS,exchange,Scoach Switzerland,,
+XTRACKERS,exchange,Stockholm Stock Exchange,XSTO,
+XTRACKERS,exchange,Tokyo Stock Exchange,XJPX,
+XTRACKERS,exchange,Toronto Stock Exchange,XTSE,
+XTRACKERS,exchange,Vienna Stock Exchange,XWBO,
+XTRACKERS,exchange,XETRA,XETR,
+YAHOO,assetProfile,Basic Materials,MATERIALS,MORNINGSTAR_STYLE
+YAHOO,assetProfile,Communication Services,COMMUNICATION,MORNINGSTAR_STYLE
+YAHOO,assetProfile,Consumer Cyclical,CONSUMER_CYCLICAL,MORNINGSTAR_STYLE
+YAHOO,assetProfile,Consumer Defensive,CONSUMER_DEFENSIVE,MORNINGSTAR_STYLE
+YAHOO,assetProfile,Energy,ENERGY,MORNINGSTAR_STYLE
+YAHOO,assetProfile,Financial Services,FINANCIALS,MORNINGSTAR_STYLE
+YAHOO,assetProfile,Healthcare,HEALTH_CARE,MORNINGSTAR_STYLE
+YAHOO,assetProfile,Industrials,INDUSTRIALS,MORNINGSTAR_STYLE
+YAHOO,assetProfile,Real Estate,REAL_ESTATE,MORNINGSTAR_STYLE
+YAHOO,assetProfile,Technology,TECHNOLOGY,MORNINGSTAR_STYLE
+YAHOO,assetProfile,Utilities,UTILITIES,MORNINGSTAR_STYLE
+YAHOO,sectorKey,basic-materials,MATERIALS,MORNINGSTAR_STYLE
+YAHOO,sectorKey,communication-services,COMMUNICATION,MORNINGSTAR_STYLE
+YAHOO,sectorKey,consumer-cyclical,CONSUMER_CYCLICAL,MORNINGSTAR_STYLE
+YAHOO,sectorKey,consumer-defensive,CONSUMER_DEFENSIVE,MORNINGSTAR_STYLE
+YAHOO,sectorKey,energy,ENERGY,MORNINGSTAR_STYLE
+YAHOO,sectorKey,financial-services,FINANCIALS,MORNINGSTAR_STYLE
+YAHOO,sectorKey,healthcare,HEALTH_CARE,MORNINGSTAR_STYLE
+YAHOO,sectorKey,industrials,INDUSTRIALS,MORNINGSTAR_STYLE
+YAHOO,sectorKey,real-estate,REAL_ESTATE,MORNINGSTAR_STYLE
+YAHOO,sectorKey,technology,TECHNOLOGY,MORNINGSTAR_STYLE
+YAHOO,sectorKey,utilities,UTILITIES,MORNINGSTAR_STYLE
+YAHOO,sectorWeightings,basic_materials,MATERIALS,MORNINGSTAR_STYLE
+YAHOO,sectorWeightings,communication_services,COMMUNICATION,MORNINGSTAR_STYLE
+YAHOO,sectorWeightings,consumer_cyclical,CONSUMER_CYCLICAL,MORNINGSTAR_STYLE
+YAHOO,sectorWeightings,consumer_defensive,CONSUMER_DEFENSIVE,MORNINGSTAR_STYLE
+YAHOO,sectorWeightings,energy,ENERGY,MORNINGSTAR_STYLE
+YAHOO,sectorWeightings,financial_services,FINANCIALS,MORNINGSTAR_STYLE
+YAHOO,sectorWeightings,healthcare,HEALTH_CARE,MORNINGSTAR_STYLE
+YAHOO,sectorWeightings,industrials,INDUSTRIALS,MORNINGSTAR_STYLE
+YAHOO,sectorWeightings,realestate,REAL_ESTATE,MORNINGSTAR_STYLE
+YAHOO,sectorWeightings,technology,TECHNOLOGY,MORNINGSTAR_STYLE
+YAHOO,sectorWeightings,utilities,UTILITIES,MORNINGSTAR_STYLE
