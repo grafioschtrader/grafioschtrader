@@ -37,6 +37,12 @@ public class ImportTransactionTemplate extends Auditable {
 
   public static final String TABNAME = "imp_trans_template";
 
+  /** Length of the database column template_purpose. */
+  private static final int MAX_LENGTH_PURPOSE = 50;
+
+  /** Length of the database column template_as_txt. */
+  private static final int MAX_LENGTH_TEMPLATE = 4096;
+
   private static final String TEMPLATE_PURPOSE = "templatePurpose=";
   private static final long serialVersionUID = 1L;
 
@@ -180,6 +186,17 @@ public class ImportTransactionTemplate extends Auditable {
     }
     return false;
 
+  }
+
+  /**
+   * Checks whether the purpose and the template text fit into their database columns. The edit dialog limits its input
+   * fields, but a template file can contain texts of any length.
+   *
+   * @return true if both texts are present and can be stored without being too long
+   */
+  public boolean hasStorableTextLengths() {
+    return templatePurpose != null && templatePurpose.length() <= MAX_LENGTH_PURPOSE && templateAsTxt != null
+        && templateAsTxt.length() <= MAX_LENGTH_TEMPLATE;
   }
 
   public void replacePurposeInTemplateAsText() {

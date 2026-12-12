@@ -270,7 +270,7 @@ public class ImportTransactionTemplateJpaRepositoryImpl extends BaseRepositoryIm
       }
       try {
         itt.setTemplateAsTxt(getTemplateAsText(uploadFile));
-        if (!itt.copyPurposeInTextToFieldPurpose()) {
+        if (!itt.copyPurposeInTextToFieldPurpose() || !itt.hasStorableTextLengths()) {
           sfitt.contentError++;
           continue;
         }

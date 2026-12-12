@@ -16,6 +16,7 @@ public class SuccessFailedImportTransactionTemplate {
   @Schema(description = "Number of files with invalid filename format or metadata")
   public int fileNameError;
 
-  @Schema(description = "Number of files with invalid template content or structure")
+  @Schema(description = """
+      Number of files with invalid template content, for example without a purpose or with a text that is too long""")
   public int contentError;
 }

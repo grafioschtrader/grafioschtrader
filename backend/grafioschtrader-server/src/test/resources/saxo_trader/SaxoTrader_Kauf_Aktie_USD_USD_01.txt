@@ -1,0 +1,127 @@
+CH - 99999999 - 99999999
+Bericht zu Trade-Details
+Berichtszeitraum: 10-Dez-2026 - 10-Dez-2026*
+Generiert um: 11-Dez-2026 08:41:25 08:41:25 (W. Europe Standard Time)
+CH - 99999999 Saxo Bank CH
+Switzerland The Circle 38
+8058 Zürich-Flughafen
+Switzerland
+*Trades executed during extended trading hours are recorded in the system with the next day’s trade date and will appear in reports after two business days.
+Saxo Bank CH / The Circle 38 / 8058 Zürich-Flughafen / Switzerland CH - 99999999 Berichtszeitraum
+Währung: USD 10-Dez-2026 - 10-Dez-2026
+Seite 1 von 7 Konten: 80000/888888USD Generiert um: 11-Dez-2026
+Trade details, USD
+Berichtszeitraum
+10-Dez-2026 bis 10-Dez-2026
+Aktie
+Instrument NVIDIA Corp. Ausführungszeit 10-Dez-2026 17:45:05
+ISIN US67066G1040 Valuta 11-Dez-2026
+Symbol NVDA:xnas Order-ID 1111111111
+Börsenbeschreibung NYSE ARCA (ARCX) Trade-ID 2222222222
+Hauptbörse NASDAQ Gehandelter Wert -15’225.60 USD
+Handelsplatz Exchange Preis 126.88 USD
+Ordertyp Limit-Order Menge 120.00
+K/V Kauf Spread-Kosten 0.00 USD
+Eröffnung/Schluss To-Open Gesamte Trading-Kosten -35.02 USD
+Saxo is counterparty No
+Buchungsbetrag- Amount Umrechnungskosten Gebuchter Betrag
+Trade-Datum Value Date Umrechnungskurs
+ID USD USD USD
+Provision 33333333333 10-Dez-2026 11-Dez-2026 -12.18 1.000000 0.00 -12.18
+Aktienbetrag 22222222222 10-Dez-2026 11-Dez-2026 -15’225.60 1.000000 0.00 -15’225.60
+Saxo Bank CH / The Circle 38 / 8058 Zürich-Flughafen / Switzerland CH - 99999999 Berichtszeitraum
+Währung: USD 10-Dez-2026 - 10-Dez-2026
+Seite 2 von 7 Konten: 80000/888888USD Generiert um: 11-Dez-2026
+Trade details, USD
+Berichtszeitraum
+10-Dez-2026 bis 10-Dez-2026
+Schweizerische
+Stempelgebühr 11111111111 10-Dez-2026 11-Dez-2026 -22.84 1.000000 0.00 -22.84
+Ausland
+Nettobetrag - - - - - 0.00 -15’260.62
+Saxo Bank CH / The Circle 38 / 8058 Zürich-Flughafen / Switzerland CH - 99999999 Berichtszeitraum
+Währung: USD 10-Dez-2026 - 10-Dez-2026
+Seite 3 von 7 Konten: 80000/888888USD Generiert um: 11-Dez-2026
+Estimated cost at order placement
+Estimated costs and returns on investment for different holding periods at time of the order placement.
+Aktie: NVIDIA Corp. (NVDA:xnas)
+3M 1Y 3Y
+Geschätzte Kosten für eine Investition von 120 NVIDIA Corp. (NVDA:xnas)
+Kosten (USD) % Kosten (USD) % Kosten (USD) %
+Investmentservicekosten
+Laufende Gebühren 0 0 0 0 0 0
+Transaktionskosten
+Spread-Kosten * 1.2 0.008 1.2 0.008 1.2 0.008
+Kommission (Öffnen) 12.75 0.08 12.75 0.08 12.75 0.08
+Kommission (Schließen) 12.75 0.08 12.75 0.08 12.75 0.08
+Steuer 47.82 0.3 47.82 0.3 47.82 0.3
+(Schweizerische Stempelgebühr Ausland)
+Steuer 0.33 0.002 0.33 0.002 0.33 0.002
+(US SEC clearing fee)
+Zufällige Kosten 0 0 0 0 0 0
+Ancilliary Costs 0 0 0 0 0 0
+Einmalige Kosten 0 0 0 0 0 0
+Gesamtkosten für Investmentservice 74.85 0.47 74.85 0.47 74.85 0.47
+Finanzinstrumentkosten
+Laufende Gebühren 0 0 0 0 0 0
+Transaktionskosten 0 0 0 0 0 0
+Zufällige Kosten 0 0 0 0 0 0
+Einmalige Kosten 0 0 0 0 0 0
+Drittanbieterzahlungen 0 0 0 0 0 0
+Gesamt 74.85 0.47 74.85 0.47 74.85 0.47
+Kapitalrendite
+Saxo Bank CH / The Circle 38 / 8058 Zürich-Flughafen / Switzerland CH - 99999999 Berichtszeitraum
+Währung: USD 10-Dez-2026 - 10-Dez-2026
+Seite 4 von 7 Konten: 80000/888888USD Generiert um: 11-Dez-2026
+Estimated cost at order placement
+Estimated costs and returns on investment for different holding periods at time of the order placement.
+Aktie: NVIDIA Corp. (NVDA:xnas)
+Geschätzte Kostenauswirkungen auf die Rendite für eine Investition von 120 NVIDIA Corp. (NVDA:xnas) für eine hypothetische Rendite von 8 % p.a.
+Ohne Kosten (USD) 314.4 1.973 1’275.07 8 4’139.39 25.971
+Inklusive Kosten (USD) 239.55 1.503 1’200.22 7.53 4’064.54 25.502
+Annahmen
+- Beinhaltet sowohl Eröffnungs- als auch Schließungskosten
+- Eröffnungs- und Schlusskurs sind identisch (G/V=0)
+- Basierend auf dem letzten Schlusskurs 132.82
+- * Implizite Kosten, die im Preis des Instruments enthalten sind und Ihrem Konto nicht belastet werden
+- Die geschätzte Rendite oder der Prozentsatz 8% dient nur zur Veranschaulichung der Kosten und darf nicht als erwartete Rendite in diesem Instrument verstanden werden.
+- Nicht angezeigte Kostenkategorien sind 0. Eine vollständige Kostenaufschlüsselung einschließlich der Kategoriekosten 0 ist auf Anfrage erhältlich
+Saxo Bank CH / The Circle 38 / 8058 Zürich-Flughafen / Switzerland CH - 99999999 Berichtszeitraum
+Währung: USD 10-Dez-2026 - 10-Dez-2026
+Seite 5 von 7 Konten: 80000/888888USD Generiert um: 11-Dez-2026
+Erläuterung der Kosten
+Investmentservicekosten
+Laufende Kosten
+Laufende Servicekosten fallen über einen Zeitraum an und sind mit keiner bestimmten Transaktion verbunden. Laufende Kosten werden vom Anlageanbieter für seine Dienstleistungen für den Kunden erhoben.
+Transaktionskosten
+Transaktionskosten sind Kosten im Zusammenhang mit Kauf- oder Verkaufstransaktionen, die vom Anlageanbieter oder im Auftrag des Kunden durchgeführt werden. Beispiele: Provisionen, Stempelgebühren,
+Transaktionssteuern und Devisenkosten.
+Zufällige Kosten
+Zufällige Kosten sind Kosten, die nicht in den laufenden Kosten enthalten oder durch Transaktionskosten entstanden sind, aber als einmalige Ereignisse gebucht werden. Beispiel: Performancegebühren
+Zusätzliche Kosten
+Zusätzliche Kosten sind Kosten im Zusammenhang mit Zusatzleistungen, die in den genannten Kostenarten nicht enthalten sind. Beispiele: Recherchekosten
+Einmalige Kosten
+Einmalige Kosten sind Kosten, die der Investmentgesellschaft beim Ein- oder Ausstieg in die bereitgestellten Investmentservices gezahlt werden. Beispiele: Einmalige Beratungsgebühren, Überweisungsgebühren,
+Depotgebühren.
+Finanzinstrumentkosten
+Laufende Kosten
+Laufende Kosten für ein Finanzinstrument sind der Verwaltung des Finanzprodukts zuzuordnen. Diese werden während der Laufdauer der Anlage vom Wert des Finanzinstruments abgezogen. Dazu gehören
+Direktfinanzierungsgebühren, die sich auf das Barguthaben des Produktportfolios auswirken. Beispiele: Verwaltungsgebühren, Servicekosten, Swap-Gebühren, Kosten und Steuern für Wertpapierleihen und
+Finanzierungskosten.
+Transaktionskosten
+Transaktionskosten sind Kosten, die sich aus dem Erwerb und der Veräußerung von Anlagen ergeben. Beispiele: Maklerprovisionen, Ein- und Ausstiegsgebühren für einen Fonds, im Transaktionspreis enthaltene
+Aufschläge, Stempelgebühren, Transaktionssteuern und Devisenkosten.
+Zufällige Kosten
+Bei einigen Finanzinstrumenten können weitere zufällige Kosten in Verbindung mit der Anlage in das Finanzinstrument entstehen. Beispiel: Performancegebühren
+Einmalige Kosten
+Einmalige Kosten sind alle Kosten und Gebühren, die beim Ein- oder Ausstieg in eine Anlage in das Finanzinstrument im Preis des Finanzinstruments enthalten sind.
+Saxo Bank CH / The Circle 38 / 8058 Zürich-Flughafen / Switzerland CH - 99999999 Berichtszeitraum
+Währung: USD 10-Dez-2026 - 10-Dez-2026
+Seite 6 von 7 Konten: 80000/888888USD Generiert um: 11-Dez-2026
+Erläuterung der Kosten
+Kosten für Drittanbieterzahlungen
+Drittanbieterzahlungen sind Zahlungen von einem Emittenten oder Unternehmen, der bzw. das mit dem Finanzprodukt über den Händler oder Vermittler der Transaktion verbunden ist. Drittanbieterzahlungen werden
+implizit durch andere Kosten wie „laufende Produktgebühren“ verbucht und dem Kunden nicht direkt in Rechnung gestellt. Beispiele: Retrozessionsgebühren bei Investmentfonds, Umsatzbeteiligung für Vermittler
+Saxo Bank CH / The Circle 38 / 8058 Zürich-Flughafen / Switzerland CH - 99999999 Berichtszeitraum
+Währung: USD 10-Dez-2026 - 10-Dez-2026
+Seite 7 von 7 Konten: 80000/888888USD Generiert um: 11-Dez-2026
