@@ -1359,7 +1359,9 @@ export abstract class WatchlistTable extends TableConfigBase implements AfterVie
       const optionalParameters: OptionalParameters = {
         noMarketValue:
           !isCurrencypair && (<Security>securitycurrencyPosition.securitycurrency).stockexchange?.noMarketValue,
-        hadPosition: securitycurrencyPosition.hadPosition
+        hadPosition: securitycurrencyPosition.hadPosition,
+        // The edit menu offers it after editing the instrument.
+        noSectorPanel: true
       };
       menuItems = this.timeSeriesQuotesService.getMenuItems(
         securitycurrencyPosition.securitycurrency.idSecuritycurrency,
@@ -1505,6 +1507,10 @@ export abstract class WatchlistTable extends TableConfigBase implements AfterVie
         label: 'EDIT_RECORD|INSTRUMENT' + BaseSettings.DIALOG_MENU_SUFFIX,
         command: (e) => this.modifySecurityOrSecurityDerived(<Security>securitycurrencyPosition.securitycurrency)
       });
+      const idSecuritycurrency = securitycurrencyPosition.securitycurrency.idSecuritycurrency;
+      if (idSecuritycurrency != null) {
+        menuItems.push(...this.timeSeriesQuotesService.getSectorPanelMenuItems(idSecuritycurrency));
+      }
 
       if (
         (<Security>securitycurrencyPosition.securitycurrency).assetClass?.specialInvestmentInstrument !==

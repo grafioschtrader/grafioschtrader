@@ -93,14 +93,28 @@ export class TimeSeriesQuotesService {
           )
       });
     }
-    if (currencySecurity && this.gps.useSector()) {
-      const idSecuritycurrency = this.idSecuritycurrency;
-      menuItems.push({
-        label: 'SECTOR_PANEL' + BaseSettings.DIALOG_MENU_SUFFIX,
-        command: () => this.sectorPanelLauncherService.openPanel(idSecuritycurrency)
-      });
+    if (currencySecurity && !this.optionalParameters.noSectorPanel) {
+      menuItems.push(...this.getSectorPanelMenuItems(this.idSecuritycurrency));
     }
     return menuItems;
+  }
+
+  /**
+   * Creates the entry that opens the sector classification of a security. Views with their own edit entries for the
+   * security place it beside them and leave it out of the display entries with OptionalParameters.noSectorPanel.
+   *
+   * @param idSecuritycurrency - The security whose sector classification is opened
+   * @returns The entry, or an empty list when sector classification is disabled for this installation
+   */
+  getSectorPanelMenuItems(idSecuritycurrency: number): MenuItem[] {
+    return this.gps.useSector()
+      ? [
+          {
+            label: 'SECTOR_PANEL' + BaseSettings.DIALOG_MENU_SUFFIX,
+            command: () => this.sectorPanelLauncherService.openPanel(idSecuritycurrency)
+          }
+        ]
+      : [];
   }
 
   protected isTimeSeriesShown(): boolean {
@@ -158,6 +172,8 @@ export interface OptionalParameters {
   noMarketValue?: boolean | null;
   /** Leaves out the transaction receipts of a security, for views that offer only the price history. */
   noTransactionReceipts?: boolean | null;
+  /** Leaves out the sector classification, for views that offer it beside their own edit entries. */
+  noSectorPanel?: boolean | null;
   /**
    * Whether the tenant ever held the security. False disables the security position chart, which would only show that
    * there is no holding. Null or absent when the calling view does not know it; the entry then stays enabled.
