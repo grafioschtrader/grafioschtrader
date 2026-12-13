@@ -18,6 +18,7 @@ final class IssuerDownload {
   private static final Duration TIMEOUT = Duration.ofSeconds(30);
   private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(TIMEOUT)
       .followRedirects(HttpClient.Redirect.NORMAL).build();
+  private static final HttpClient DIRECT = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
 
   private IssuerDownload() {
   }
@@ -41,6 +42,15 @@ final class IssuerDownload {
     return send(builder(url).header("Accept", "*/*").GET().build(), maxBytes);
   }
 
+  /** Stays on the specified host without following redirects. Only the product page needs the audience cookie. */
+  static Answer get(String url, String cookie, long maxBytes) throws IOException, InterruptedException {
+    HttpRequest.Builder request = builder(url).header("Accept", "*/*");
+    if (cookie != null) {
+      request.header("Cookie", cookie);
+    }
+    return send(DIRECT, request.GET().build(), maxBytes);
+  }
+
   /**
    * Sends a JSON query to a product data service that answers only to POST.
    *
@@ -62,7 +72,12 @@ final class IssuerDownload {
   }
 
   private static Answer send(HttpRequest request, long maxBytes) throws IOException, InterruptedException {
-    HttpResponse<InputStream> response = HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
+    return send(HTTP, request, maxBytes);
+  }
+
+  private static Answer send(HttpClient client, HttpRequest request, long maxBytes)
+      throws IOException, InterruptedException {
+    HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
     try (InputStream in = response.body()) {
       if (response.statusCode() != 200) {
         return new Answer(response.statusCode(), null, false);

@@ -178,7 +178,7 @@ public class EquityClassificationService {
   private boolean hasFileSector(Integer issueId) {
     return observations.findByIdEquityIssue(issueId).stream()
         .anyMatch(row -> row.getSector() != null && switch (row.getSource()) {
-        case ISHARES, XTRACKERS, SPDR, INVESCO, VANECK, AMUNDI, HOLDINGS_FILE -> true;
+        case ISHARES, XTRACKERS, SPDR, INVESCO, VANECK, AMUNDI, LANDG, HOLDINGS_FILE -> true;
         default -> false;
         });
   }
@@ -211,8 +211,8 @@ public class EquityClassificationService {
           || !key(issue).listings().equals(requested.listings())) {
         return;
       }
-      answers.forEach(observation -> classification.record(issue, observation.source(), observation.answer(),
-          CountryKind.ISSUER));
+      answers.forEach(
+          observation -> classification.record(issue, observation.source(), observation.answer(), CountryKind.ISSUER));
       classification.select(issue);
       issue.setClassifyDue(nextDue);
     }));

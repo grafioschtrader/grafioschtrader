@@ -20,13 +20,14 @@ import grafioschtrader.types.WeightUnit;
 
 /**
  * Common rules of the issuer holdings connectors. A fund is supported only when its issuer is proven, either by an
- * issuer reference of this source or by the host of its product link. From the link only the identifier is read with
- * a fixed pattern; the connector builds the download URL itself and never requests the link. Private securities are
- * never requested.
+ * issuer reference of this source or by the host of its product link. From the link only the identifier is read with a
+ * fixed pattern; the connector builds the download URL itself and never requests the link. Private securities are never
+ * requested.
  */
 public abstract class IssuerCompositionConnector implements IFundCompositionConnector {
   /** Spacing of successive issuer requests, also between the two requests of one iShares fund. */
   static final Duration PAUSE = Duration.ofMillis(1200);
+  private static final Pattern ISIN_PATH = Pattern.compile("/([A-Za-z]{2}[A-Za-z0-9]{9}[0-9])(?=[-/_.]|$)");
   private static final Pattern DECIMAL = Pattern.compile("[-+]?[0-9]*\\.?[0-9]+([eE][-+]?[0-9]+)?");
   private static final Set<String> MISSING = Set.of("", "-", "--", "N/A", "NA", "n/a");
 
@@ -106,12 +107,37 @@ public abstract class IssuerCompositionConnector implements IFundCompositionConn
   /** Normalised identifier of an issuer reference, null when it is not valid for this source. */
   protected abstract String validReference(String value);
 
+  /** The Swiss fund centres of Amundi and L&G accept share class ISINs outside the United States. */
+  static String nonUsIsin(String value) {
+    String isin = EquityIdentifiers.validIsin(value);
+    return isin == null || isin.startsWith("US") ? null : isin;
+  }
+
+  static String nonUsIsinInPath(String path) {
+    return nonUsIsin(group(ISIN_PATH, path));
+  }
+
   /**
    * An issuer reference of another source excludes this connector: the administrator has named a different issuer.
    *
    * @return the identifier, or null when the issuer is not proven
    */
   Reference reference(Security fund, SecuritySectorConfig config) {
+    return referenceFromIdentifier(fund, config);
+  }
+
+  /** A verified issuer link without a usable identifier can also prove the issuer of the security's ISIN. */
+  Reference referenceByIsin(Security fund, SecuritySectorConfig config) {
+    Reference reference = referenceFromIdentifier(fund, config);
+    if (reference != null || (config != null && config.getIssuerSource() != null)
+        || linkPath(fund.getProductLink(), hosts(), true) == null) {
+      return reference;
+    }
+    String isin = validReference(fund.getIsin());
+    return isin == null ? null : new Reference(isin, SectorMatchMethod.ISIN);
+  }
+
+  private Reference referenceFromIdentifier(Security fund, SecuritySectorConfig config) {
     if (config != null && config.getIssuerSource() != null) {
       String value = config.getIssuerSource() == getSectorSource() && config.getIssuerRef() != null
           ? validReference(config.getIssuerRef())
@@ -127,14 +153,22 @@ public abstract class IssuerCompositionConnector implements IFundCompositionConn
    * @return the path of an HTTPS link on one of the hosts, null for any other link or an unreadable one
    */
   static String linkPath(String link, Set<String> hosts) {
+    return linkPath(link, hosts, false);
+  }
+
+  /** Older HTTP links may prove an issuer, but are never used for a request. */
+  static String linkPath(String link, Set<String> hosts, boolean allowHttp) {
     if (link == null || link.isBlank()) {
       return null;
     }
     try {
       URI uri = URI.create(link.strip());
       String host = uri.getHost();
-      return "https".equalsIgnoreCase(uri.getScheme()) && host != null
-          && hosts.contains(host.toLowerCase(Locale.ROOT)) && uri.getPath() != null ? uri.getPath() : null;
+      boolean accepted = "https".equalsIgnoreCase(uri.getScheme())
+          || allowHttp && "http".equalsIgnoreCase(uri.getScheme());
+      return accepted && host != null && hosts.contains(host.toLowerCase(Locale.ROOT)) && uri.getPath() != null
+          ? uri.getPath()
+          : null;
     } catch (IllegalArgumentException _) {
       return null;
     }
@@ -156,7 +190,7 @@ public abstract class IssuerCompositionConnector implements IFundCompositionConn
     return accept(IssuerDownload.post(url, json, maxBytes));
   }
 
-  private static byte[] accept(IssuerDownload.Answer answer) throws Rejection {
+  static byte[] accept(IssuerDownload.Answer answer) throws Rejection {
     if (answer.tooLarge()) {
       throw new Rejection(SectorOutcome.INSUFFICIENT, "File too large");
     }

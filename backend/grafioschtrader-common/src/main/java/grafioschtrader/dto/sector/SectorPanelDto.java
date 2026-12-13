@@ -54,7 +54,9 @@ public record SectorPanelDto(@Schema(description = "The security") Integer idSec
       @Schema(description = "Name of that security") String proxyName,
       @Schema(description = "Who chose the proxy") DecisionOrigin proxyOrigin,
       @Schema(description = "Issuer whose holdings file is read with the issuer reference") SectorSource issuerSource,
-      @Schema(description = "iShares product number, Xtrackers ISIN, SPDR ticker, Invesco UCITS ISIN, VanEck fund ticker or Amundi ISIN") String issuerRef,
+      @Schema(description = """
+          iShares product number, SPDR ticker, VanEck fund ticker or the ISIN of an Xtrackers, Invesco UCITS,
+          Amundi or L&G fund""") String issuerRef,
       @Schema(description = "A manual decision waits for confirmation after an identity change") boolean needsConfirmation,
       @Schema(description = "UTC time of a pending refresh request, otherwise null") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_TIME_FORMAT) LocalDateTime refreshRequestedTime) {
   }

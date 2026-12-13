@@ -169,9 +169,8 @@ public class SectorConfigService {
     case ISHARES -> value.matches("[0-9]{1,80}");
     case XTRACKERS -> EquityIdentifiers.validIsin(value) != null;
     case SPDR -> value.matches("[A-Z][A-Z0-9.-]{0,29}");
-    case INVESCO -> EquityIdentifiers.validIsin(value) != null && !value.startsWith("US");
+    case INVESCO, AMUNDI, LANDG -> EquityIdentifiers.validIsin(value) != null && !value.startsWith("US");
     case VANECK -> value.matches("[A-Z][A-Z0-9]{0,29}");
-    case AMUNDI -> EquityIdentifiers.validIsin(value) != null && !value.startsWith("US");
     default -> false;
     };
   }

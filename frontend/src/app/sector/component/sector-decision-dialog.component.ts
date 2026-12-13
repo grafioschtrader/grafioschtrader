@@ -37,7 +37,7 @@ export interface SectorDecisionData {
   allowSovereign?: boolean;
 }
 
-const ISSUERS = ['ISHARES', 'XTRACKERS', 'SPDR', 'INVESCO', 'VANECK', 'AMUNDI'];
+const ISSUERS = ['ISHARES', 'XTRACKERS', 'SPDR', 'INVESCO', 'VANECK', 'AMUNDI', 'LANDG'];
 const REPLICATIONS = ['PHYSICAL', 'SYNTHETIC', 'UNKNOWN'];
 const AGGREGATE_SOURCES = ['EULERPOOL', 'YAHOO'];
 const NO_SECTOR = ['SOVEREIGN', 'NON_EQUITY', 'UNCLASSIFIED'];

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import grafioschtrader.connector.sector.IssuerCompositionConnector.Rejection;
+import grafioschtrader.entities.Security;
 import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorCalculator;
 import grafioschtrader.sector.SectorMappings;
@@ -376,6 +377,112 @@ class IssuerCompositionParserTest {
         .issuerLink("http://www.lyxoretf.ch/switzerland/de/instit/etffinder/lyxor-dax-dr-ucits-etf-capi/eur")).isTrue();
     assertThat(AmundiCompositionConnector.issuerLink("https://www.amundietf.ch.example.org/x")).isFalse();
     assertThat(amundi.validReference("US46090E1038")).isNull();
+  }
+
+  private static final String LANDG_CSV = """
+      sep=,
+      Basket NameL&G Clean Energy UCITS ETF
+      ETF Trading IDIE00BK5BCH80
+      Basket Trade Date2026-12-11
+      Security Description,ISIN,Trading Currency,Constituent Weight (Base)
+      AMERESCO INC USD 0.0001,US02361E1082,USD,0.017086924114
+      "AMERICAN SUPERCONDUCTOR CO, USD 0.01",US0301112076,USD,0.015424115562
+      CADELER PLC USD 1.0,GB00BN49H029,NOK,0.016933699637
+
+      Cash Component is a balancing number.  Formula = "1 minus the sum of constituent weights"
+
+      "Basket Client DisclaimerThe weightings and holdings ..."
+      Record Count3
+      """;
+
+  @Test
+  @DisplayName("L&G keeps quoted names and fractional weights at the trade date without adding the balancing cash")
+  void landgHoldings() throws Rejection {
+    CompositionAnswer answer = LandgCompositionConnector.parse(
+        LANDG_CSV.replace("\n", "\r\n").getBytes(StandardCharsets.UTF_8), 3, true, Replication.PHYSICAL,
+        SectorMatchMethod.ISIN);
+
+    assertThat(answer.unit()).isEqualTo(WeightUnit.FRACTION);
+    assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 11));
+    assertThat(answer.replication()).isEqualTo(Replication.PHYSICAL);
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
+        new RawPosition("US02361E1082", null, null, "AMERESCO INC USD 0.0001", null, "Equity", null, 0.017086924114),
+        new RawPosition("US0301112076", null, null, "AMERICAN SUPERCONDUCTOR CO, USD 0.01", null, "Equity", null,
+            0.015424115562),
+        new RawPosition("GB00BN49H029", null, null, "CADELER PLC USD 1.0", null, "Equity", null, 0.016933699637));
+  }
+
+  @Test
+  @DisplayName("L&G rejects a changed header or count and distinguishes missing weights and excessive row counts")
+  void landgRejections() {
+    rejectLandg(LANDG_CSV.replace("Record Count3", "Record Count4"), ROWS, SectorOutcome.STRUCTURE_CHANGED);
+    rejectLandg(LANDG_CSV.replace("Trading Currency", "Currency"), ROWS, SectorOutcome.STRUCTURE_CHANGED);
+    rejectLandg(LANDG_CSV.replace("0.015424115562", ""), ROWS, SectorOutcome.INSUFFICIENT);
+    rejectLandg(LANDG_CSV, 2, SectorOutcome.INSUFFICIENT);
+  }
+
+  private static void rejectLandg(String csv, int limit, SectorOutcome outcome) {
+    assertThatThrownBy(() -> LandgCompositionConnector.parse(csv.getBytes(StandardCharsets.UTF_8), limit, true,
+        Replication.UNKNOWN, SectorMatchMethod.ISIN)).isInstanceOfSatisfying(Rejection.class,
+            e -> assertThat(e.answer().outcome()).isEqualTo(outcome));
+  }
+
+  @Test
+  @DisplayName("L&G matches the class by named catalogue columns and reads its document separately from fund facts")
+  void landgProduct() throws Rejection {
+    var funds = LandgCompositionConnector.fundList("""
+        {"metadata":{"fund_fields":[{"code_name":"assetClass"},{"code_name":"fundPageURL"}],
+          "share_class_fields":[{"code_name":"shareclassISIN"}]},
+         "funds":[{"data":["Equity","/en/ch/adviser-wealth/fund-centre/ETF/Clean-Energy/"],
+          "share_classes":[{"id":5185,"data":["IE00BK5BCH80"]}]}]}
+        """);
+    var share = funds.get("IE00BK5BCH80");
+    assertThat(share.equity()).isTrue();
+    String html = """
+        <script type="application/json" id="static-data">
+        {"pageSections":[
+          {"canvas":{"part":{"downloads":{"part":{"data":{
+            "5185":[{"url":"factsheet.pdf"},
+              {"url":"https://fundcentres.lgim.com/srp/documents-id/\
+        c896e05d-b8f2-4b8b-87cb-b8b8e5e8c488/Fundholdings.csv"}],
+            "5186":[{"url":"report.pdf"}]}}}}}},
+          {"canvas":{"part":{"fundFacts":{"part":{"replicationMethod":{"part":{
+            "data":[["Replication method","Physical - full replication"]]}}}}}}}
+        ]}
+        </script>
+        """;
+    var product = LandgCompositionConnector.product(html, share.id());
+    assertThat(product.documentId()).isEqualTo("c896e05d-b8f2-4b8b-87cb-b8b8e5e8c488");
+    assertThat(product.replication()).isEqualTo(Replication.PHYSICAL);
+    assertThat(LandgCompositionConnector
+        .product(html.replace("Physical - full replication", "Synthetic - unfunded swap backed by collateral"),
+            share.id())
+        .replication()).isEqualTo(Replication.SYNTHETIC);
+    assertThat(
+        LandgCompositionConnector.product(html.replace("replicationMethod", "otherFact"), share.id()).replication())
+            .isEqualTo(Replication.UNKNOWN);
+    assertThatThrownBy(() -> LandgCompositionConnector.product(html, "5186")).isInstanceOfSatisfying(Rejection.class,
+        e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
+    assertThatThrownBy(() -> LandgCompositionConnector.product("Loading funds", share.id())).isInstanceOfSatisfying(
+        Rejection.class, e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.STRUCTURE_CHANGED));
+  }
+
+  @Test
+  @DisplayName("Only L&G hosts prove the issuer for a non-US share class when the link has no identifier")
+  void landgProductLinks() {
+    var connector = new LandgCompositionConnector(null, 1);
+    Security fund = new Security();
+    fund.setIsin("IE00BK5BCH80");
+    for (String host : List.of("fundcentres.landg.com", "fundcentres.lgim.com", "am.landg.com", "www.lgim.com")) {
+      fund.setProductLink("https://" + host + "/en/ch/adviser-wealth/fund-centre/ETF/Clean-Energy/");
+      assertThat(connector.reference(fund, null))
+          .isEqualTo(new IssuerCompositionConnector.Reference("IE00BK5BCH80", SectorMatchMethod.ISIN));
+    }
+    fund.setProductLink("https://fundcentres.landg.com.example.org/IE00BK5BCH80/");
+    assertThat(connector.supports(fund, null)).isFalse();
+    fund.setProductLink("https://fundcentres.landg.com/fund/");
+    fund.setIsin("US46090E1038");
+    assertThat(connector.supports(fund, null)).isFalse();
   }
 
   @Test

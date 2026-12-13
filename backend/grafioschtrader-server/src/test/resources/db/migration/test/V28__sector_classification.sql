@@ -627,3 +627,8 @@ INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, ta
 INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy)
 SELECT 8, 'bondSector', provider_key, target, taxonomy
 FROM provider_value_map WHERE source = 8 AND dataset = 'sector' AND target <> 'NON_EQUITY';
+
+-- SectorSource 13 is L&G. The fund's asset class applies to all positions of its basket.
+INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
+  (13, 'assetClass', 'Equity', 'EQUITY', NULL),
+  (13, 'assetClass', 'Other', 'NON_EQUITY', NULL);
