@@ -454,6 +454,26 @@ INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, ta
   (11, 'sector', 'Real Estate', 'REAL_ESTATE', 1),
   (11, 'sector', 'Utilities', 'UTILITIES', 1);
 
+-- Provider keys of the Amundi holdings. SectorSource 12 is Amundi; its instrument types and GICS sector names.
+INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
+  (12, 'assetClass', 'CASH', 'NON_EQUITY', NULL),
+  (12, 'assetClass', 'DEPOSITORY_RECEIPT', 'EQUITY', NULL),
+  (12, 'assetClass', 'EQUITY_ORDINARY', 'EQUITY', NULL),
+  (12, 'assetClass', 'FUTURE', 'NON_EQUITY', NULL),
+  (12, 'assetClass', 'PREFERENCE_SHARES', 'EQUITY', NULL),
+  (12, 'assetClass', 'RIGHT', 'NON_EQUITY', NULL),
+  (12, 'sector', 'Communication Services', 'COMMUNICATION', 1),
+  (12, 'sector', 'Consumer Discretionary', 'CONSUMER_CYCLICAL', 1),
+  (12, 'sector', 'Consumer Staples', 'CONSUMER_DEFENSIVE', 1),
+  (12, 'sector', 'Energy', 'ENERGY', 1),
+  (12, 'sector', 'Financials', 'FINANCIALS', 1),
+  (12, 'sector', 'Health Care', 'HEALTH_CARE', 1),
+  (12, 'sector', 'Industrials', 'INDUSTRIALS', 1),
+  (12, 'sector', 'Information Technology', 'TECHNOLOGY', 1),
+  (12, 'sector', 'Materials', 'MATERIALS', 1),
+  (12, 'sector', 'Real Estate', 'REAL_ESTATE', 1),
+  (12, 'sector', 'Utilities', 'UTILITIES', 1);
+
 -- First sector load right after the upgrade, rather than waiting for the weekly cron gt.sector.load.cron on Sunday.
 -- Task 58 = SECURITY_SECTOR_LOAD without entity, priority 40 = PRIO_VERY_LOW like the weekly run, state 0 = waiting.
 -- It starts 10 minutes later, after the price update the startup queues. The configured gt.sector.sources still

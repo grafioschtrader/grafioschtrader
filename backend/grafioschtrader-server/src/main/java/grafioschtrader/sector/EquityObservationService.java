@@ -37,7 +37,7 @@ public class EquityObservationService {
 
   static final List<SectorSource> PRIORITY = List.of(SectorSource.MANUAL, SectorSource.FINDB, SectorSource.EULERPOOL,
       SectorSource.ISHARES, SectorSource.XTRACKERS, SectorSource.SPDR, SectorSource.INVESCO, SectorSource.VANECK,
-      SectorSource.HOLDINGS_FILE, SectorSource.YAHOO);
+      SectorSource.AMUNDI, SectorSource.HOLDINGS_FILE, SectorSource.YAHOO);
 
   private final EquityIssueJpaRepository issues;
   private final EquityIssueObservationJpaRepository observations;

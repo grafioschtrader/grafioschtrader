@@ -191,8 +191,7 @@ public class VanEckCompositionConnector extends IssuerCompositionConnector {
       String label = FundamentalFeedSupport.text(row, "/Label");
       String symbol = label == null || label.startsWith("-") ? null : label.split("\\s+")[0];
       positions.add(new RawPosition(EquityIdentifiers.validIsin(FundamentalFeedSupport.text(row, "/ISIN")), null,
-          optional(symbol), FundamentalFeedSupport.text(row, "/HoldingName"),
-          EquityIdentifiers.countryCode(FundamentalFeedSupport.text(row, "/Country")),
+          optional(symbol), FundamentalFeedSupport.text(row, "/HoldingName"), null,
           FundamentalFeedSupport.text(row, "/AssetClass"), FundamentalFeedSupport.text(row, "/Sector"),
           weight(FundamentalFeedSupport.text(row, "/Weight"))));
     }

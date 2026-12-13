@@ -207,7 +207,7 @@ Country tab first; the region tab follows the decision of Q7.
 | # | Question | Notes |
 |---|----------|-------|
 | Q1 | Eulerpool terms for storing holdings | Verify the installation’s permitted storage and display (§8). |
-| Q2 | Issuer connectors after iShares, Xtrackers, SPDR, Invesco UCITS and VanEck | Consider UBS, Vanguard, ProShares and Invesco US funds. Invesco US holdings identify a position by CUSIP and ticker without an exchange; an ISIN built from a CUSIP carries the wrong country for a Canadian issuer, so such rows need an issuer-country check before they are linked. |
+| Q2 | Issuer connectors after iShares, Xtrackers, SPDR, Invesco UCITS, VanEck and Amundi | Invesco US holdings identify a position by CUSIP and ticker without an exchange; an ISIN built from a CUSIP carries the wrong country for a Canadian issuer, so such rows need an issuer-country check before they are linked. UBS refuses automated requests (HTTP 403 from its bot protection) and is out of reach. Vanguard Europe renders only the ten largest positions; its full list comes from an internal GraphQL service that requires the client identifier of the Vanguard website. ProShares funds hold swaps and futures and are covered by a proxy. |
 | Q3 | Machine-readable replication for Xtrackers and SPDR | Use issuer product data as for iShares. |
 | Q4 | Industry level | Needs a licence-clean list (§4). |
 | Q5 | Single-stock CFDs | Requires an underlying link and a decision on exposure for margin positions. |

@@ -38,8 +38,30 @@ final class IssuerDownload {
    * @throws InterruptedException when the waiting thread is interrupted
    */
   static Answer get(String url, long maxBytes) throws IOException, InterruptedException {
-    HttpRequest request = HttpRequest.newBuilder(URI.create(url)).timeout(TIMEOUT)
-        .header("User-Agent", "Mozilla/5.0 (compatible; portfolio-client)").header("Accept", "*/*").GET().build();
+    return send(builder(url).header("Accept", "*/*").GET().build(), maxBytes);
+  }
+
+  /**
+   * Sends a JSON query to a product data service that answers only to POST.
+   *
+   * @param url      HTTPS address built by the connector
+   * @param json     request body built by the connector from a verified identifier
+   * @param maxBytes largest accepted body
+   * @return status and body
+   * @throws IOException          when no answer arrives
+   * @throws InterruptedException when the waiting thread is interrupted
+   */
+  static Answer post(String url, String json, long maxBytes) throws IOException, InterruptedException {
+    return send(builder(url).header("Accept", "application/json").header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(json)).build(), maxBytes);
+  }
+
+  private static HttpRequest.Builder builder(String url) {
+    return HttpRequest.newBuilder(URI.create(url)).timeout(TIMEOUT).header("User-Agent",
+        "Mozilla/5.0 (compatible; portfolio-client)");
+  }
+
+  private static Answer send(HttpRequest request, long maxBytes) throws IOException, InterruptedException {
     HttpResponse<InputStream> response = HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
     try (InputStream in = response.body()) {
       if (response.statusCode() != 200) {

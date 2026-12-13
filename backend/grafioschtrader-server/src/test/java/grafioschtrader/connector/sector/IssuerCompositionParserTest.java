@@ -237,7 +237,7 @@ class IssuerCompositionParserTest {
 
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 11));
     assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition("US95040Q1040", null, "WELL", "Welltower Inc", "US", "Stock", "Real Estate", 13.19),
+        new RawPosition("US95040Q1040", null, "WELL", "Welltower Inc", null, "Stock", "Real Estate", 13.19),
         new RawPosition(null, null, null, "Other/Cash", null, "Cash", null, 0.23));
     assertThatThrownBy(() -> VanEckCompositionConnector.parseHoldings("""
         {"AsOfDate": "2026-12-11T00:00:00", "Holdings": [
@@ -263,6 +263,54 @@ class IssuerCompositionParserTest {
     assertThat(VanEckCompositionConnector.domicileCountry("The Netherlands")).isEqualTo("NL");
     assertThat(VanEckCompositionConnector.domicileCountry("Ireland")).isEqualTo("IE");
     assertThat(VanEckCompositionConnector.domicileCountry("USA")).isEqualTo("US");
+  }
+
+  @Test
+  @DisplayName("Amundi reads fractions, types and sectors of the requested product and its replication methodology")
+  void amundiHoldings() throws Rejection {
+    CompositionAnswer answer = AmundiCompositionConnector.parse("""
+        {"products": [{"productId": "LU0252633754",
+          "characteristics": {"ISIN": "LU0252633754", "FUND_REPLICATION_METHODOLOGY": "Direct(Physical)"},
+          "composition": {"totalNumberOfInstruments": 2, "compositionData": [
+            {"compositionCharacteristics": {"date": "2026-12-09", "name": "SIEMENS AG-REG", "weight": 0.11,
+              "type": "EQUITY_ORDINARY", "sector": "Industrials", "isin": "DE0007236101"}, "weight": 0.11},
+            {"compositionCharacteristics": {"date": "2026-12-09", "name": "EUR CASH", "weight": 0.001,
+              "type": "CASH", "sector": ""}, "weight": 0.001}]}}]}""", "LU0252633754", SectorMatchMethod.ISIN);
+
+    assertThat(answer.outcome()).isEqualTo(SectorOutcome.VALID);
+    assertThat(answer.unit()).isEqualTo(WeightUnit.FRACTION);
+    assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 9));
+    assertThat(answer.replication()).isEqualTo(Replication.PHYSICAL);
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
+        new RawPosition("DE0007236101", null, null, "SIEMENS AG-REG", null, "EQUITY_ORDINARY", "Industrials", 0.11),
+        new RawPosition(null, null, null, "EUR CASH", null, "CASH", null, 0.001));
+    assertThatThrownBy(() -> AmundiCompositionConnector.parse("""
+        {"products": []}""", "LU0252633754", SectorMatchMethod.ISIN)).isInstanceOfSatisfying(Rejection.class,
+            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
+  }
+
+  @Test
+  @DisplayName("Amundi maps direct to physical and indirect or swap-based to synthetic replication")
+  void amundiReplication() {
+    assertThat(AmundiCompositionConnector.replication("Direct(Physical)")).isEqualTo(Replication.PHYSICAL);
+    assertThat(AmundiCompositionConnector.replication("Indirect(Swap Based)")).isEqualTo(Replication.SYNTHETIC);
+    assertThat(AmundiCompositionConnector.replication("Indirect (Unfunded swap)")).isEqualTo(Replication.SYNTHETIC);
+    assertThat(AmundiCompositionConnector.replication(null)).isEqualTo(Replication.UNKNOWN);
+  }
+
+  @Test
+  @DisplayName("Amundi takes the ISIN from a product link path and accepts old Lyxor links over HTTP as issuer proof")
+  void amundiProductLinks() {
+    var amundi = new AmundiCompositionConnector(null, 1);
+
+    assertThat(identifier(amundi, "https://www.amundietf.ch/de/professionell/products/equity/"
+        + "amundi-australia-spasx-200-ucits-etf-dist/lu0496786905")).isEqualTo("LU0496786905");
+    assertThat(identifier(amundi, "https://www.lyxoretf.de/de/retail/products/equity-etf/"
+        + "lyxor-cac-40-dr-ucits-etf-dist/fr0007052782/eur")).isEqualTo("FR0007052782");
+    assertThat(AmundiCompositionConnector.issuerLink(
+        "http://www.lyxoretf.ch/switzerland/de/instit/etffinder/lyxor-dax-dr-ucits-etf-capi/eur")).isTrue();
+    assertThat(AmundiCompositionConnector.issuerLink("https://www.amundietf.ch.example.org/x")).isFalse();
+    assertThat(amundi.validReference("US46090E1038")).isNull();
   }
 
   @Test

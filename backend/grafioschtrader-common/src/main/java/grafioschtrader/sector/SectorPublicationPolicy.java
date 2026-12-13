@@ -32,7 +32,7 @@ public final class SectorPublicationPolicy {
     case MANUAL, HOLDINGS_FILE, PROXY -> 0;
     case ISHARES -> 1;
     case XTRACKERS -> 2;
-    case SPDR, INVESCO, VANECK -> 3;
+    case SPDR, INVESCO, VANECK, AMUNDI -> 3;
     case EULERPOOL -> kind == CompositionKind.HOLDINGS ? 4 : 5;
     case YAHOO -> 6;
     case DERIVED -> 7;

@@ -148,7 +148,15 @@ public abstract class IssuerCompositionConnector implements IFundCompositionConn
 
   /** Downloads the file and refuses it above the configured size. */
   byte[] download(String url) throws Rejection, IOException, InterruptedException {
-    IssuerDownload.Answer answer = IssuerDownload.get(url, maxBytes);
+    return accept(IssuerDownload.get(url, maxBytes));
+  }
+
+  /** Posts a JSON query and refuses the answer above the configured size. */
+  byte[] post(String url, String json) throws Rejection, IOException, InterruptedException {
+    return accept(IssuerDownload.post(url, json, maxBytes));
+  }
+
+  private static byte[] accept(IssuerDownload.Answer answer) throws Rejection {
     if (answer.tooLarge()) {
       throw new Rejection(SectorOutcome.INSUFFICIENT, "File too large");
     }
