@@ -28,6 +28,7 @@ import grafiosch.entities.User;
 import grafiosch.rest.UpdateCreateDeleteWithTenantJpaRepository;
 import grafiosch.rest.UpdateCreateDeleteWithTenantResource;
 import grafioschtrader.algo.RebalancingPlan;
+import grafioschtrader.config.FeatureConfig;
 import grafioschtrader.dto.FeeModelComparisonResponse;
 import grafioschtrader.dto.FxMarkupPreviewRequest;
 import grafioschtrader.dto.FxObservationReport;
@@ -36,11 +37,14 @@ import grafioschtrader.dto.TradingPeriodTransactionSummary;
 import grafioschtrader.dto.TransactionCostEstimateRequest;
 import grafioschtrader.dto.TransactionCostEstimateResult;
 import grafioschtrader.entities.Securityaccount;
+import grafioschtrader.reports.SectorAllocationReport;
 import grafioschtrader.reports.SecurityGroupByAlgoBucketRebalancingReport;
 import grafioschtrader.reports.SecurityGroupByAssetclassSubCategoryReport;
 import grafioschtrader.reports.SecurityGroupByAssetclassWithCashReport;
 import grafioschtrader.reports.SecurityGroupByBaseReport;
+import grafioschtrader.reports.SecurityGroupBySectorReport;
 import grafioschtrader.reports.SecurityPositionByCurrencyGrandSummaryReport;
+import grafioschtrader.reportviews.securityaccount.SectorAllocationDto;
 import grafioschtrader.reportviews.securityaccount.SecurityPositionGrandSummary;
 import grafioschtrader.repository.HoldDailyTotalJpaRepository;
 import grafioschtrader.repository.SecurityaccountJpaRepository;
@@ -93,6 +97,12 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
 
   @Autowired
   private SecurityGroupByAssetclassWithCashReport securityGroupByAssetclassWithCashReport;
+
+  @Autowired
+  private SectorAllocationReport sectorAllocationReport;
+
+  @Autowired
+  private FeatureConfig featureConfig;
 
   @Autowired
   private TransactionCostEvalExEstimator transactionCostEvalExEstimator;
@@ -305,6 +315,39 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
         HttpStatus.OK);
   }
 
+  @Operation(summary = "Group tenant positions by dominant sector", description = """
+      Groups every security position of the tenant under the sector that holds at least the configured dominant share
+      of its published distribution. A fund without such a sector is DIVERSIFIED, a position without a profile
+      UNCLASSIFIED. The answer carries the as-of range and the warnings of the classification at the top level.
+      Answers 404 while the sector feature is switched off.""", tags = { Securityaccount.TABNAME })
+  @GetMapping(value = "/tenantsecurityaccountsummary/sector", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<SecurityPositionGrandSummary> getSecurityPositionSummaryBySectorAndTenant(
+      @RequestParam() boolean includeClosedPosition,
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity
+        .ok(getSectorReport().getSecurityPositionGrandSummaryIdTenant(includeClosedPosition, untilDate));
+  }
+
+  @Operation(summary = "Split tenant positions across economic sectors", description = """
+      Attributes the account value of every security position of the tenant to the sectors of its published
+      distribution, multiplied by the leverage factor; a leverage offset, margin instruments and optionally the cash
+      accounts close the rows on the denominator. Each row lists its contributions for the drill-down. Answers 404
+      while the sector feature is switched off.""", tags = { Securityaccount.TABNAME })
+  @GetMapping(value = "/tenantsectorallocation", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<SectorAllocationDto> getSectorAllocationByTenant(@RequestParam() boolean includeClosedPosition,
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
+      @RequestParam(defaultValue = "false") boolean includeCash,
+      @RequestParam(defaultValue = "false") boolean macroGroups) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity
+        .ok(sectorAllocationReport.getAllocation(null, includeClosedPosition, untilDate, includeCash, macroGroups));
+  }
+
   @Operation(summary = "Get tenant security positions grouped by unique asset class identifier", description = """
       Groups positions by unique asset class ID for detailed analysis and cross-referencing with asset class master
       data. Useful for technical integrations and detailed portfolio analytics where specific asset class
@@ -389,6 +432,37 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
         includeClosedPosition, untilDate), HttpStatus.OK);
   }
 
+  @Operation(summary = "Group portfolio positions by dominant sector", description = """
+      The grouping by dominant sector limited to one portfolio of the tenant, valued in the currency of the
+      portfolio. Answers 404 while the sector feature is switched off.""", tags = { Securityaccount.TABNAME })
+  @GetMapping(value = "/{idPortfolio}/portfoliosecurityaccountsummary/sector", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<SecurityPositionGrandSummary> getSecurityPositionSummaryBySectorAndPortfolio(
+      @PathVariable Integer idPortfolio, @RequestParam() boolean includeClosedPosition,
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity.ok(
+        getSectorReport().getSecurityPositionGrandSummaryIdPortfolio(idPortfolio, includeClosedPosition, untilDate));
+  }
+
+  @Operation(summary = "Split portfolio positions across economic sectors", description = """
+      The sector allocation limited to one portfolio of the tenant, valued in the currency of the portfolio; a
+      portfolio holding only cash is a valid scope. Answers 404 while the sector feature is switched
+      off.""", tags = { Securityaccount.TABNAME })
+  @GetMapping(value = "/{idPortfolio}/portfoliosectorallocation", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<SectorAllocationDto> getSectorAllocationByPortfolio(@PathVariable Integer idPortfolio,
+      @RequestParam() boolean includeClosedPosition,
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
+      @RequestParam(defaultValue = "false") boolean includeCash,
+      @RequestParam(defaultValue = "false") boolean macroGroups) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity.ok(
+        sectorAllocationReport.getAllocation(idPortfolio, includeClosedPosition, untilDate, includeCash, macroGroups));
+  }
+
   @Operation(summary = "Get portfolio security positions grouped by unique asset class identifier", description = """
       Groups positions within a specific portfolio by unique asset class ID for detailed technical analysis and
       cross-referencing. Useful for portfolio analytics requiring specific asset class identification and master
@@ -461,6 +535,20 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
         idSecurityaccount, includeClosedPosition, untilDate), HttpStatus.OK);
   }
 
+  @Operation(summary = "Group security account positions by dominant sector", description = """
+      The grouping by dominant sector limited to one security account of the tenant. Answers 404 while the sector
+      feature is switched off.""", tags = { Securityaccount.TABNAME })
+  @GetMapping(value = "/{idSecurityaccount}/securityaccountsummary/sector", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<SecurityPositionGrandSummary> getSecurityPositionSummaryBySectorAndSecurityaccount(
+      @PathVariable Integer idSecurityaccount, @RequestParam() boolean includeClosedPosition,
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity.ok(getSectorReport().getSecurityPositionGrandSummaryIdSecurityaccount(idSecurityaccount,
+        includeClosedPosition, untilDate));
+  }
+
   @Operation(summary = "Get security account positions grouped by unique asset class identifier", description = """
       Groups positions within a specific security account by unique asset class ID for detailed technical analysis.
       Provides the most granular level of position analysis with specific asset class identification for detailed
@@ -479,6 +567,12 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
     SecurityGroupByBaseReport<T> securityGroupByBaseReport = new SecurityGroupByBaseReport<>(fieldName);
     beanFactory.autowireBean(securityGroupByBaseReport);
     return securityGroupByBaseReport;
+  }
+
+  private SecurityGroupBySectorReport getSectorReport() {
+    var report = new SecurityGroupBySectorReport();
+    beanFactory.autowireBean(report);
+    return report;
   }
 
   private SecurityGroupByAssetclassSubCategoryReport getAssetclassSubCategoryReport() {

@@ -100,6 +100,39 @@ public class SecurityGroupByBaseReport<T> extends SecurityPositionSummaryReport 
   }
 
   /**
+   * Exchange rates of a report that must value a position the same way whatever else it shows. A historical valuation
+   * takes the last close of each pair up to the cutoff, also on a non-trading day; a current one the last price.
+   * Rates that are missing, non-finite or not positive are left out, so the position is marked as missing a price
+   * instead of failing the report.
+   *
+   * @param positions   positions of the report, whose currencies need a rate
+   * @param currencyMap main currency, valuation date and the currency pairs of the tenant
+   * @return rate to the main currency by currency, the main currency itself with 1
+   */
+  protected Map<String, Double> cutoffExchangeRates(List<SecurityPositionSummary> positions,
+      DateTransactionCurrencypairMap currencyMap) {
+    Map<String, Double> rates = new HashMap<>();
+    rates.put(currencyMap.getMainCurrency(), 1.0);
+    var currencies = positions.stream().map(p -> p.getSecurity().getCurrency()).distinct().toList();
+    var pairs = currencyMap.getCurrencypairFromToCurrencyMap().values().stream()
+        .filter(
+            p -> p.getToCurrency().equals(currencyMap.getMainCurrency()) && currencies.contains(p.getFromCurrency()))
+        .toList();
+    if (!currencyMap.isUntilDateEqualNowOrAfter()) {
+      if (!pairs.isEmpty()) {
+        var quotes = historyquoteJpaRepository.getIdDateCloseByIdsAndDate(
+            pairs.stream().map(p -> p.getIdSecuritycurrency()).toList(), currencyMap.getUntilDate());
+        quotes.forEach(q -> pairs.stream().filter(p -> p.getIdSecuritycurrency().equals(q.getIdSecuritycurrency()))
+            .findFirst().ifPresent(p -> rates.put(p.getFromCurrency(), q.getClose())));
+      }
+    } else {
+      pairs.stream().filter(p -> p.getSLast() != null).forEach(p -> rates.put(p.getFromCurrency(), p.getSLast()));
+    }
+    rates.entrySet().removeIf(e -> e.getValue() == null || !Double.isFinite(e.getValue()) || e.getValue() <= 0);
+    return rates;
+  }
+
+  /**
    * Creates the final grand summary by aggregating all group summaries and calculating comprehensive totals across the
    * entire portfolio. This method produces the top-level summary structure that provides both detailed group-by-group
    * analysis and overall portfolio totals for complete investment analysis.

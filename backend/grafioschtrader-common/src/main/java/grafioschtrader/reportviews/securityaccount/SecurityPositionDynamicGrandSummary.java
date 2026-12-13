@@ -1,6 +1,7 @@
 package grafioschtrader.reportviews.securityaccount;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 
 import grafiosch.common.DataHelper;
 import grafioschtrader.common.DataBusinessHelper;
@@ -17,6 +18,11 @@ public class SecurityPositionDynamicGrandSummary<S extends SecurityPositionGroup
       leaves it null and does not serialize it.""")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public HoldingsTreemap holdingsTreemap;
+
+  @Schema(description = "Publication dates, quality indicators and valuation gaps of the sector grouping")
+  @JsonUnwrapped
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public SectorReportInfoDto sectorInfo;
 
   public SecurityPositionDynamicGrandSummary(String currency, int precision) {
     super(currency, precision);

@@ -20,6 +20,7 @@ import grafioschtrader.reportviews.SecuritycurrencyPositionSummary;
 import grafioschtrader.reportviews.TransactionsMarginOpenUnits;
 import grafioschtrader.types.AlgoRecommendationAction;
 import grafioschtrader.types.CostBasisMethod;
+import grafioschtrader.types.SectorGroup;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
@@ -136,6 +137,10 @@ public class SecurityPositionSummary extends SecuritycurrencyPositionSummary<Sec
       grandAccountValueSecurityMC. Negative for a position with a negative account value, such as a CFD or Forex
       position at a loss or an overdrawn cash account. Null when the report total is not positive.""")
   public Double shareOfTotalPercentage;
+
+  @Schema(description = "Dominant sector key of this position in the sector grouping")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public SectorGroup sectorGroup;
 
   @Schema(description = """
       Gain or loss in the main currency caused purely by exchange rate movement, measured over the whole position:

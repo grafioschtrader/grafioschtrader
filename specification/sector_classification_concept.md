@@ -59,7 +59,7 @@ Three further rules carry the design:
 | 18 | `subCategoryNLS` | Unchanged; it keeps its geographic meaning. |
 | 19 | Feature switch | The deployment switch `gt.use.sector` (`FeatureTypeGT.SECTOR`), built like `gt.use.algo`, loads nothing visible and runs nothing while it is `false`; the schema exists either way (§8). |
 | 20 | Migration | Preserve the production and test migration names in §5.12. |
-| 21 | Delivery | Three stages in eight sequential steps, each committed on its own (§11). |
+| 21 | Delivery | Three stages in seven sequential steps, each committed on its own (§11). |
 
 ---
 
@@ -534,33 +534,22 @@ Keep unknown dates visible as such.
 All amounts are in the main currency and computed in the backend. Every report of this section uses one valuation
 path, whatever the cash option:
 
-1. The position list of `SecurityPositionSummaryReport` for the tenant, or for one portfolio through the variant that
-   passes `idPortfolio` to `createGroupsAndCalcGrandTotal` (`SecurityPositionSummaryReport.java:309–310, 338–343`), with
-   `includeClosedPosition` and `untilDate` meaning the same as there.
-2. The cash accounts of that scope added once through `addCashaccountAsASecurity(tenant, positions, currencyMap,
-   idPortfolio)` (`SecurityGroupByBaseReport.java:190`). A portfolio with cash only is a valid input.
-3. Exchange rates by the cutoff policy of `SecurityGroupByAssetclassWithCashReport.reportExchangeRates`
-   (`:87`: rates up to the cutoff, also on non-trading days, non-finite or non-positive rates dropped). The policy is
-   moved into a protected method of `SecurityGroupByBaseReport` that both reports call. `ReportHelper.getReportExchangeRate`
-   (`ReportHelper.java:143–164`) throws on a missing historical rate and is not used here, so switching *include cash*
-   can never change how a security is valued.
-4. A position whose rate is missing keeps `priceMissing = true` (`SecuritycurrencyPositionSummary.java:36`) and the
-   amount 0; every answer carries the number and the names of such positions.
-5. Then securities and cash are separated. *Include cash* changes only the `CASH` row, the denominator and the figures
+1. Use the tenant or portfolio valuation of `SecurityGroupByAssetclassWithCashReport`, as in
+   `SectorAllocationReport.getAllocation`. Pass `includeClosedPosition` and `untilDate` unchanged.
+   A portfolio with cash only is a valid input.
+2. Keep the cutoff rates from `SecurityGroupByBaseReport.cutoffExchangeRates`. A position without a rate has
+   `priceMissing = true` and amount 0. Show the count and names from `SectorReportInfoDto.priceMissing`.
+3. Separate cash after valuation. *Include cash* changes only the `CASH` row, the denominator and the figures
    derived from it.
 
 For security position `j`:
 
-- `V_j = accountValueSecurityMC`, read from the field, not the getter: `getAccountValueSecurityMC()` rounds
-  (`SecurityPositionSummary.java:429–431`), and every sum and check of this section runs before rounding. For a
-  non-margin instrument `V_j` equals `valueSecurityMC` (`SecurityPositionSummary.java:734–737`); for the cash
-  pseudo-securities (`id < 0`) `valueSecurityMC` is set to 0 afterwards (`:749–753`) and only `accountValueSecurityMC`
-  keeps the balance.
+- Read `V_j` from the unrounded field `SecurityPositionSummary.accountValueSecurityMC`. For a non-margin instrument
+  it equals `valueSecurityMC`. For a cash account (`id < 0`) only `accountValueSecurityMC` keeps the balance.
 - `L_j = leverageFactor` of the held instrument; `B_j = V_j × L_j` (`securityRiskMC = valueSecurityMC ×
   leverageFactor`, `SecurityPositionGroupSummary.java:142–143`).
-- **Margin instruments** (`isMarginInstrument()`: CFD, Forex): their account value and their position value differ
-  (`SecurityPositionSummary.java:727–737`). They are not classified; `V_j` enters once, without leverage, as the row
-  `OUTSIDE_CLASSIFICATION`, in the denominator and in the rows alike.
+- **Margin instruments** (`isMarginInstrument()` for CFD and Forex) contribute `V_j` once without leverage to the
+  denominator and to `OUTSIDE_CLASSIFICATION`.
 - `w_jk` = the published weight of sector `k`.
 - **Attribution** `A_jk = B_j × w_jk`. A negative leverage attributes the sectors and companies short.
 - **Leverage residual** `R_j = V_j − B_j`, one summable amount in the row `LEVERAGE_RESIDUAL`, so that the rows of a
@@ -583,24 +572,13 @@ through NLS, so every client shows the same sentence.
 
 ### 7.1 Sector group in the existing group-by table (stage 1)
 
-- **Group key**. Call `SectorGroup.dominant` on the published weights with `gt.sector.dominant.min` (default 0.5).
-  Keep positions without a profile in `UNCLASSIFIED` and show funds without a unique dominant group in `DIVERSIFIED`.
-- **Backend**: `SecurityGroupBySectorReport extends SecurityGroupByBaseReport<SectorGroup>` overriding
-  `getGroupValue(Security)` (`SecurityGroupByBaseReport.java:222`) with a map of group keys preloaded per run.
-  `createAndCalcGrandTotal` sorts group keys through `Comparable` (`:124–126`), so the enum keeps the order of §4 —
-  a `String` key would sort `DIVERSIFIED` between the sectors. Like the base grouping, it adds no cash
-  pseudo-securities. `SecurityaccountResource.getDynamicGroupReport` creates the base class itself
-  (`SecurityaccountResource.java:478–481`) and cannot carry the map; the resource creates a new
-  `SecurityGroupBySectorReport` per request and autowires it, as `getAssetclassSubCategoryReport()` does (`:484–487`),
-  so the preloaded map is isolated per request.
-- **Per row**: `securityaccount.base.table.ts` groups the flat list through `getGroupValue(security)` (lines 247 and
-  252) and keys the group through `getGroupValueFromGroupRow` (line 275); `translateGroupValues` translates
-  `groupField`. Sector is not a property of `Security`, so `SecurityPositionSummary` gets a field `sectorGroup` that
-  the report fills, and the group strategy gets `getGroupValueOfPosition(summary)` — defaulting to
-  `getGroupValue(summary.security)` — which the calls of lines 247 and 252 use. The report fills `sectorGroup` and the
-  group key from the same lookup, so both are the same NLS key. Nothing report-specific is written into `Security`.
-- **REST**: segment `sector` at tenant, portfolio and security-account scope next to the `subcategorynls` endpoints in
-  `rest/SecurityaccountResource.java`.
+- Use the `sector` segment next to `subcategorynls` at tenant, portfolio and security-account scope in
+  `SecurityaccountResource`. Preserve the order of `SectorGroup` (§4) and translate the group keys. Keep
+  `UNCLASSIFIED` for missing profiles and `DIVERSIFIED` for funds without a unique dominant sector.
+- In `securityaccount.base.table.ts`, use `getGroupValueOfPosition(summary)` for both lookups (lines 247 and 252).
+  Add it to the group strategy with the default `getGroupValue(summary.security)`. The sector strategy reads
+  `summary.sectorGroup`. Use the same key from `groupField` in `getGroupValueFromGroupRow` (line 275).
+  Leave `Security` unchanged.
 - **Frontend**: `SecurityaccountSectorGroup extends SecurityaccountGroupBaseDynamic<string>`, constant `GROUP_BY_SECTOR`
   in `securityaccount/model/security.account.group.ts`, an entry in the `groupMapping` of `securityaccountTable.ts`, the
   NLS key. The menu entry reads *Dominant sector*, so it is not mistaken for the split allocation of §7.2.
@@ -622,10 +600,10 @@ through NLS, so every client shows the same sentence.
   share assigned canonically; (c) within (a), the share from a category estimate; (d) `NON_EQUITY`; (e) `UNCLASSIFIED`.
 - **Chart**: pie chart of the displayed rows while every one of them, including cash and the residual, is
   non-negative; a horizontal bar chart as soon as one is negative; no chart when the total is 0.
-- **Backend**: `SectorAllocationReport` returning `{rows[{rowType, sector, amount, percentage, contributions[]}],
-  denominator, coverage, asOfFrom, asOfTo, undatedOrStale, unconfirmed, priceMissing, historyNote}`. **REST**:
-  `GET /api/securityaccount/tenantsectorallocation` and `/{idPortfolio}/portfoliosectorallocation` with
-  `includeClosedPosition`, `untilDate`, `includeCash`, `macroGroups`.
+- Load `SectorAllocationDto` from `GET /api/securityaccount/tenantsectorallocation` or
+  `/{idPortfolio}/portfoliosectorallocation` with `includeClosedPosition`, `untilDate`, `includeCash` and
+  `macroGroups`. Use the profile of each contribution for the drill-down. Read the fields of
+  `SectorReportInfoDto` at the top level in both reports.
 - **Frontend**: parent with `<signal-dynamic-form>` for the parameters — a new `<dynamic-form>` fails
   `frontend/src/signal-form.ratchet.spec.ts`, which allows only the files of its fixed `REACTIVE_FORM_FILES` inventory
   (`:11`, checked at `:301`) — and a child table extending `TableConfigBase` with row expansion for the drill-down
@@ -713,8 +691,8 @@ are computed separately.
 - Use `SectorSources` for the issuer connectors. Document `gt.sector.sources=derived,yahoo` and the optional
   sources `findb`, `eulerpool`, `ishares`, `xtrackers` and `spdr`. An empty list permits local calculations,
   file imports and recomputations. Private identifiers must never trigger a network request.
-- Read `gt.sector.dominant.min` as a fraction for the reports (default 0.5). Show the configured
-  `gt.sector.holdings.file.max.rows`, `gt.sector.holdings.file.max.new.issues` and
+- Document the dominant share threshold `gt.sector.dominant.min` (default 0.5) in the administrator manual.
+  Show the configured `gt.sector.holdings.file.max.rows`, `gt.sector.holdings.file.max.new.issues` and
   `gt.sector.holdings.tenant.max.rows` in the panel (§5.11). Apply `gt.sector.file.max.bytes` and
   `gt.sector.file.max.unzipped.bytes` to the issuer downloads (§6.1).
 
@@ -761,9 +739,6 @@ are computed separately.
 (`grafioschtrader-server/src/test/java/grafioschtrader/rest/GTIntegrationTestContext.java`) and synthetic provider
 files:
 
-- a direct equity, a local holdings import and an aggregated profile give one reconciled sector view; a historical
-  foreign-currency position values the same with and without *include cash*; a second portfolio and a cash-only
-  portfolio check the scope;
 - an import by tenant A with a different name for an ISIN held by tenant B leaves B's report, the public
   conflict list and B's export unchanged. After deleting A, its texts are gone and B's classification stays.
 - export, restore into an empty test database and account deletion pass the two-tenant case with no orphaned
@@ -779,7 +754,7 @@ tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
 
 | Stage | Content | Steps |
 |---|---|---|
-| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1g–1k |
+| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1h–1k |
 | 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2a, 2b |
 | 3 | Countries (§11.4) | 3a |
 
@@ -815,16 +790,13 @@ before the next step starts.
 
 ### 11.2 Steps
 
-Step 1g covers the report backend (§7.0–§7.2). Move the cutoff exchange-rate policy into
-`SecurityGroupByBaseReport`, create `SecurityGroupBySectorReport` per request and add
-`SecurityPositionSummary.sectorGroup`, `SectorAllocationReport` and the REST endpoints. Write the integration
-tests for a reconciled view of a direct equity, a holdings import and an aggregated profile, equal valuation
-with and without *include cash*, a second portfolio and a cash-only portfolio.
+Step 1h covers the two report views (§7.1, §7.2). Add the dominant sector to the existing grouping strategies
+and a separate allocation view with a signal form, contributions, coverage and a chart. Use the sector entries
+of `SecurityaccountResource` and guard both views with `GlobalparameterService.useSector()`.
 
 | Step | Content | Needs |
 |---|---|---|
-| 1g | Implement the sector reports, REST endpoints and reconciliation tests above. | §7.0–§7.2 |
-| 1h | Report frontend (§7.1, §7.2): group strategy `getGroupValueOfPosition`, `SecurityaccountSectorGroup` and menu entry *Dominant sector*, allocation view with `<signal-dynamic-form>`, drill-down table and chart, all behind `useSector()`. | 1g |
+| 1h | Implement the two report views and their translations. | §7.1, §7.2, §8 |
 | 1i | Sector panel and administration (§9): REST endpoints with `SectorAccessService` (§5.10) and the four views in the frontend. | 1h |
 | 1j | iShares, Xtrackers and SPDR connectors (§3.2, §3.8, §6.1) and parser tests on synthetic fixtures | 1i |
 | 1k | Release of stage 1: export, restore and account deletion in the two-tenant case without orphaned references (§10); gt-user-manual pages through the `update-user-manual` skill, including the admin documentation per source (§3.10); `gt.use.sector: true`. | 1j |
@@ -836,7 +808,6 @@ with and without *include cash*, a second portfolio and a cash-only portfolio.
 
 | Step | State |
 |---|---|
-| 1g | The sector reports answer over REST. |
 | 1h | Users see the dominant-sector grouping and the allocation view when the switch is on. |
 | 1i | Administrators and owners maintain the data in the UI. |
 | 1j | Issuer files are the first composition source. |

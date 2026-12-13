@@ -1,0 +1,221 @@
+package grafioschtrader.sector;
+
+import java.time.LocalDate;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.MessageSource;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import grafiosch.common.ClientClock;
+import grafiosch.entities.User;
+import grafioschtrader.entities.Security;
+import grafioschtrader.entities.SecuritySectorConfig;
+import grafioschtrader.entities.SecuritySectorProfile;
+import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.ProfileDto;
+import grafioschtrader.reportviews.securityaccount.SectorReportInfoDto;
+import grafioschtrader.reportviews.securityaccount.SectorReportInfoDto.AffectedDto;
+import grafioschtrader.reportviews.securityaccount.SectorReportInfoDto.PriceMissingDto;
+import grafioschtrader.reportviews.securityaccount.SecurityPositionSummary;
+import grafioschtrader.repository.ProviderValueMapJpaRepository;
+import grafioschtrader.repository.SecurityJpaRepository;
+import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
+import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
+import grafioschtrader.repository.SecuritySectorWeightJpaRepository;
+import grafioschtrader.types.CompositionKind;
+import grafioschtrader.types.EconomicSector;
+import grafioschtrader.types.Replication;
+import grafioschtrader.types.SectorAssignment;
+import grafioschtrader.types.SectorSource;
+import grafioschtrader.types.SectorTaxonomy;
+
+/** Reads one consistent set of published profiles and weights for both sector reports. */
+@Service
+public class SectorReportDataService {
+  private final SectorAccessService access;
+  private final SecurityJpaRepository securities;
+  private final SecuritySectorProfileJpaRepository profiles;
+  private final SecuritySectorWeightJpaRepository weights;
+  private final SecuritySectorConfigJpaRepository configs;
+  private final ProviderValueMapJpaRepository mappings;
+  private final MessageSource messages;
+  private final int maxAgeDays;
+
+  public SectorReportDataService(SectorAccessService access, SecurityJpaRepository securities,
+      SecuritySectorProfileJpaRepository profiles, SecuritySectorWeightJpaRepository weights,
+      SecuritySectorConfigJpaRepository configs, ProviderValueMapJpaRepository mappings, MessageSource messages,
+      @Value("${gt.sector.max.age.days:120}") int maxAgeDays) {
+    this.access = access;
+    this.securities = securities;
+    this.profiles = profiles;
+    this.weights = weights;
+    this.configs = configs;
+    this.mappings = mappings;
+    this.messages = messages;
+    this.maxAgeDays = maxAgeDays;
+  }
+
+  /** Only the published distribution is used, also during a pending refresh. */
+  public record Classification(Map<EconomicSector, Double> weights, ProfileDto profile) {
+  }
+
+  /**
+   * Reads the published profiles, weights, decisions and proxy targets of all classifiable positions at once. A
+   * position without a profile is classified as fully UNCLASSIFIED. A position or proxy target the active tenant may
+   * not read aborts the report rather than leaking a private composition.
+   *
+   * @param positions positions in the authorized reporting scope
+   * @return classification by security id, excluding cash and margin instruments
+   */
+  @Transactional(readOnly = true)
+  public Map<Integer, Classification> load(List<SecurityPositionSummary> positions) {
+    var instruments = positions.stream().map(SecurityPositionSummary::getSecurity)
+        .filter(s -> s.getId() > 0 && !s.isMarginInstrument()).toList();
+    if (instruments.stream().anyMatch(s -> !access.canRead(s))) {
+      throw new AccessDeniedException("No read access to this sector profile");
+    }
+    var ids = instruments.stream().map(Security::getId).toList();
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    var published = profiles.findAllById(ids).stream()
+        .collect(Collectors.toMap(SecuritySectorProfile::getIdSecuritycurrency, Function.identity()));
+    var decisions = configs.findAllById(ids).stream()
+        .collect(Collectors.toMap(SecuritySectorConfig::getIdSecuritycurrency, Function.identity()));
+    Map<Integer, Map<EconomicSector, Double>> distributions = new HashMap<>();
+    for (var row : weights.findByIdSecuritycurrencyIn(ids)) {
+      distributions.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new EnumMap<>(EconomicSector.class))
+          .put(row.getSector(), row.getWeight());
+    }
+
+    var targetIds = published.values().stream().map(SecuritySectorProfile::getIdCompositionSecuritycurrency)
+        .filter(Objects::nonNull).distinct().toList();
+    var targets = securities.findAllById(targetIds).stream()
+        .collect(Collectors.toMap(Security::getId, Function.identity()));
+    var sources = profiles.findAllById(targetIds).stream()
+        .collect(Collectors.toMap(SecuritySectorProfile::getIdSecuritycurrency, SecuritySectorProfile::getSource));
+    var taxonomies = published.values().stream().anyMatch(p -> p.getSectorAssignment() == SectorAssignment.PROVIDER)
+        ? providerTaxonomies()
+        : Map.<SectorSource, SectorTaxonomy>of();
+
+    Map<Integer, Classification> result = new HashMap<>();
+    for (Security security : instruments) {
+      Integer id = security.getId();
+      var profile = published.get(id);
+      var config = decisions.get(id);
+      boolean needsConfirmation = config != null && config.isNeedsConfirmation();
+      if (profile == null) {
+        result.put(id, new Classification(Map.of(EconomicSector.UNCLASSIFIED, 1.0), new ProfileDto(null, null, null,
+            null, null, null, null, null, false, needsConfirmation, false, null, null)));
+        continue;
+      }
+      Integer targetId = profile.getIdCompositionSecuritycurrency();
+      Security target = targets.get(targetId);
+      if (targetId != null && (target == null || !access.canRead(target)
+          || !SectorAccessService.readable(target, security.getIdTenantPrivate()))) {
+        throw new AccessDeniedException("No read access to this sector proxy");
+      }
+      var source = targetId == null ? profile.getSource() : sources.get(targetId);
+      var taxonomy = profile.getSectorAssignment() == SectorAssignment.PROVIDER
+          ? taxonomies.getOrDefault(source, SectorTaxonomy.UNKNOWN)
+          : null;
+      boolean unconfirmed = targetId == null && profile.getCompositionKind() == CompositionKind.HOLDINGS
+          && (config == null || config.getReplication() == Replication.UNKNOWN);
+      var details = new ProfileDto(profile.getCompositionKind(), profile.getSectorAssignment(), profile.getSource(),
+          taxonomy, targetId, target == null ? null : target.getName(), profile.getQuality(), profile.getAsOfDate(),
+          unconfirmed, needsConfirmation, profile.isRecomputePending(), profile.getUnidentifiedGrossWeight(),
+          profile.getUnresolvedGrossWeight());
+      result.put(id,
+          new Classification(distributions.getOrDefault(id, Map.of(EconomicSector.UNCLASSIFIED, 1.0)), details));
+    }
+    return result;
+  }
+
+  private Map<SectorSource, SectorTaxonomy> providerTaxonomies() {
+    Map<SectorSource, SectorTaxonomy> families = new EnumMap<>(SectorSource.class);
+    for (var mapping : mappings.findByDatasetIn(List.of("sectorWeightings", "sectors"))) {
+      if (mapping.getTaxonomy() != null) {
+        families.merge(mapping.getSource(), mapping.getTaxonomy(), (a, b) -> a == b ? a : SectorTaxonomy.UNKNOWN);
+      }
+    }
+    return families;
+  }
+
+  /**
+   * Summarises the publication state of the classifications used by a report: the as-of range, the positions with
+   * an undated or stale profile, with unconfirmed replication, awaiting confirmation or recalculation, and the
+   * positions without a price. For a past valuation date it adds the translated note that today's classification
+   * was used.
+   *
+   * @param positions       positions after the main currency conversion
+   * @param classifications current publications keyed by the held security
+   * @param untilDate       valuation date, independent of the age of today's publications
+   * @return dates and warnings counted once per position before splitting it among sectors
+   */
+  public SectorReportInfoDto reportInfo(List<SecurityPositionSummary> positions,
+      Map<Integer, Classification> classifications, LocalDate untilDate) {
+    LocalDate today = ClientClock.today();
+    LocalDate cutoff = today.minusDays(maxAgeDays);
+    LocalDate from = null;
+    LocalDate to = null;
+    var stale = new AffectedPositions();
+    var unconfirmed = new AffectedPositions();
+    var confirmation = new AffectedPositions();
+    var pending = new AffectedPositions();
+    for (var position : positions) {
+      var classification = classifications.get(position.getSecurity().getId());
+      if (classification == null || position.accountValueSecurityMC == 0) {
+        continue;
+      }
+      ProfileDto profile = classification.profile();
+      LocalDate date = profile.asOfDate();
+      if (date != null) {
+        from = from == null || date.isBefore(from) ? date : from;
+        to = to == null || date.isAfter(to) ? date : to;
+      }
+      if (profile.compositionKind() != null && (date == null || date.isBefore(cutoff))) {
+        stale.add(position);
+      }
+      if (profile.replicationUnconfirmed()) {
+        unconfirmed.add(position);
+      }
+      if (profile.needsConfirmation()) {
+        confirmation.add(position);
+      }
+      if (profile.recomputePending()) {
+        pending.add(position);
+      }
+    }
+    var missing = positions.stream().filter(p -> p.priceMissing).map(p -> p.getSecurity().getName()).sorted().toList();
+    String note = null;
+    if (untilDate.isBefore(today)) {
+      var user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+      note = messages.getMessage("gt.sector.report.history", null, user.createAndGetJavaLocale());
+    }
+    return new SectorReportInfoDto(from, to, stale.summary(), unconfirmed.summary(), confirmation.summary(),
+        pending.summary(), new PriceMissingDto(missing.size(), missing), note);
+  }
+
+  private static class AffectedPositions {
+    private int count;
+    private double amount;
+
+    private void add(SecurityPositionSummary position) {
+      count++;
+      amount += position.accountValueSecurityMC;
+    }
+
+    private AffectedDto summary() {
+      return new AffectedDto(count, amount);
+    }
+  }
+}

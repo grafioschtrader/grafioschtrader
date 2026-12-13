@@ -29,9 +29,26 @@ public class SectorAccessService {
    * @return whether the authenticated user may see its composition in the active tenant
    */
   public boolean canRead(Integer idSecuritycurrency) {
-    var user = currentUser();
-    return features.isSector() && user != null && !user.isTenantAccessForbidden()
+    var user = reader();
+    return user != null
         && securities.findById(idSecuritycurrency).filter(s -> readable(s, user.getIdTenant())).isPresent();
+  }
+
+  /**
+   * Checks the read access for an instrument a report has already loaded, so a report of many positions needs no
+   * further lookup per position.
+   *
+   * @param security instrument already loaded with the positions or their proxy targets
+   * @return whether the active tenant can read its profile without another database lookup
+   */
+  public boolean canRead(Security security) {
+    var user = reader();
+    return user != null && readable(security, user.getIdTenant());
+  }
+
+  private User reader() {
+    var user = currentUser();
+    return features.isSector() && user != null && !user.isTenantAccessForbidden() ? user : null;
   }
 
   /** A null audience represents a public instrument. Even an administrator cannot expose a private target. */
