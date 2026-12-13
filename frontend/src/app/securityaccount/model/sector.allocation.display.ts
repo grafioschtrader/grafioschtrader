@@ -1,7 +1,9 @@
 import type { SectorAllocationRow, SectorContribution } from '../../entities/view/sector.allocation';
 
-/** A row of the sector allocation with the NLS key of its label. */
+/** A row of the sector allocation with the NLS keys of its labels. */
 export interface SectorAllocationDisplayRow extends SectorAllocationRow {
+  /** NLS key naming the asset class of the row. */
+  assetclassLabel: string;
   /** NLS key naming the row: the sector, the macro group or the kind of reconciliation row. */
   label: string;
 }
@@ -11,6 +13,8 @@ export interface SectorContributionDisplayRow {
   /** Position in the list, unique within one row of the allocation. */
   rowKey: number;
   name: string;
+  /** Original sector of the contribution, shown in macro mode; null for a balance row. */
+  sector: string | null;
   accountValueSecurityMC: number;
   leverageFactor: number;
   weightPercentage: number | null;
@@ -23,9 +27,6 @@ export interface SectorContributionDisplayRow {
   asOfDate: string | null;
   replicationUnconfirmed: boolean;
 }
-
-/** Kind of chart that represents the rows of an allocation, or null when there is nothing to draw. */
-export type SectorAllocationChartKind = 'pie' | 'bar' | null;
 
 /**
  * NLS key naming a row of the allocation. A sector row is named by its sector, a macro row by its macro group,
@@ -48,23 +49,8 @@ export function sectorRowLabelKey(row: SectorAllocationRow): string {
 }
 
 /**
- * A pie can show only shares that are all non-negative. As soon as one row, the cash or the leverage offset included,
- * is negative the rows are drawn as bars; a total of zero has no shares to draw at all.
- *
- * @param rows - Rows of the allocation
- * @param denominator - Total the rows sum to
- * @returns The chart that represents the rows
- */
-export function sectorAllocationChartKind(rows: SectorAllocationRow[], denominator: number): SectorAllocationChartKind {
-  if (rows.length === 0 || denominator === 0) {
-    return null;
-  }
-  return rows.some((row) => row.amount < 0) ? 'bar' : 'pie';
-}
-
-/**
- * Flattens the contributions of one row for the drill-down table. The weight is a fraction of the instrument and is
- * shown in percent.
+ * Flattens the contributions of one row for the drill-down table. The weight is a fraction of the whole instrument
+ * and is shown in percent; each contribution keeps its original sector, also below a macro group.
  *
  * @param contributions - Contributions of one row
  * @returns One display row per contribution
@@ -73,6 +59,7 @@ export function sectorContributionRows(contributions: SectorContribution[]): Sec
   return contributions.map((contribution, index) => ({
     rowKey: index,
     name: contribution.name,
+    sector: contribution.sector,
     accountValueSecurityMC: contribution.accountValueSecurityMC,
     leverageFactor: contribution.leverageFactor,
     weightPercentage: contribution.weight == null ? null : contribution.weight * 100,

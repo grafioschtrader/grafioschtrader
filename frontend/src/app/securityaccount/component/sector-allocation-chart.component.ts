@@ -1,0 +1,335 @@
+import {
+  Component,
+  ElementRef,
+  Injector,
+  OnDestroy,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+  viewChild
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { metadata, SchemaPathTree } from '@angular/forms/signals';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import type { Data, Layout } from 'plotly.js';
+import { ShowRecordConfigBase } from '../../lib/datashowbase/show.record.config.base';
+import { DataType } from '../../lib/dynamic-form/models/data.type';
+import { FormConfig } from '../../lib/dynamic-form/models/form.config';
+import type { FieldFormGroup } from '../../lib/dynamic-form/models/form.group.definition';
+import { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
+import { SignalDynamicFormComponent } from '../../lib/dynamic-form/signal/signal-dynamic-form.component';
+import { FIELD_DISPLAY } from '../../lib/dynamic-form/signal/signal-form.model';
+import { HelpIds } from '../../lib/help/help.ids';
+import { AppHelper } from '../../lib/helper/app.helper';
+import { DynamicFieldHelper } from '../../lib/helper/dynamic.field.helper';
+import { TranslateHelper } from '../../lib/helper/translate.helper';
+import { ViewSizeChangedService } from '../../lib/layout/service/view.size.changed.service';
+import type { IGlobalMenuAttach, PanelClickEvent } from '../../lib/mainmenubar/component/iglobal.menu.attach';
+import { ActivePanelService } from '../../lib/mainmenubar/service/active.panel.service';
+import { GlobalparameterService } from '../../lib/services/globalparameter.service';
+import { UserSettingsService } from '../../lib/services/user.settings.service';
+import { ThemeService } from '../../lib/theme/theme.service';
+import { AppSettings } from '../../shared/app.settings';
+import { PlotlyHelper } from '../../shared/chart/plotly.helper';
+import { PlotlyInstance, PlotlyLoaderService } from '../../shared/chart/plotly.loader';
+import { PlotlyLocales } from '../../shared/plotlylocale/plotly.locales';
+import {
+  SectorAllocationFigure,
+  SectorAllocationView,
+  SectorChartFormat,
+  sectorAllocationChartKind,
+  sectorAllocationFigure,
+  sectorAllocationHierarchyAllowed
+} from '../model/sector.allocation.chart';
+import { SectorAllocationChartInput, SectorAllocationChartService } from '../service/sector.allocation.chart.service';
+
+/** The select above the chart. */
+interface SectorAllocationChartFormModel {
+  chartType: string | null;
+}
+
+/**
+ * Chart of the sector allocation in the lower display area: report → asset class → sector or macro group, drawn as a
+ * treemap (default), sunburst or signed bars. The view is chosen in the select and stored per tenant; switching it
+ * redraws the loaded allocation without another valuation. When a leaf is negative or the total is not positive, the
+ * treemap and sunburst are disabled in the select and the bars are shown.
+ * The sector allocation publishes every load through {@link SectorAllocationChartService}, so the chart follows the
+ * table. Every amount and share comes from the backend; this component only maps, formats and draws.
+ */
+@Component({
+  selector: 'sector-allocation-chart',
+  template: `
+    <div
+      class="data-container sector-allocation-chart"
+      (click)="onComponentClick($event)"
+      [class.active-border]="isActivated()"
+      [class.passiv-border]="!isActivated()">
+      <signal-dynamic-form
+        [config]="config"
+        [formConfig]="formConfig"
+        [rules]="rules"
+        [values]="startValues"
+        #form="signalDynamicForm" />
+      @if (noDataTextKey(); as key) {
+        <h4>{{ key | translate }}</h4>
+      }
+      <div #chart class="sector-allocation-chart-plot" [hidden]="!!noDataTextKey()"></div>
+    </div>
+  `,
+  styles: [
+    `
+      .sector-allocation-chart {
+        display: flex;
+        flex-direction: column;
+        height: calc(100% - 8px);
+      }
+      .sector-allocation-chart-plot {
+        flex: 1 1 auto;
+        min-height: 320px;
+        width: 100%;
+      }
+    `
+  ],
+  imports: [TranslateModule, SignalDynamicFormComponent]
+})
+export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDestroy {
+  private readonly chartService = inject(SectorAllocationChartService);
+  private readonly activePanelService = inject(ActivePanelService);
+  private readonly usersettingsService = inject(UserSettingsService);
+  private readonly gps = inject(GlobalparameterService);
+  private readonly translateService = inject(TranslateService);
+  private readonly plotlyLoader = inject(PlotlyLoaderService);
+  private readonly themeService = inject(ThemeService);
+  private readonly renderInjector = inject(Injector);
+
+  private readonly form = viewChild<SignalDynamicFormComponent<SectorAllocationChartFormModel>>('form');
+  private readonly chartElement = viewChild.required<ElementRef<HTMLElement>>('chart');
+
+  readonly formConfig: FormConfig = AppHelper.getDefaultFormConfig(this.gps, 2, null, true);
+  readonly config: FieldFormGroup[] = [
+    DynamicFieldHelper.createFieldSelectStringHeqF('chartType', true, { usedLayoutColumns: 6 })
+  ];
+  readonly startValues: Partial<SectorAllocationChartFormModel> = { chartType: this.storedView() };
+
+  private readonly viewTexts = signal<Record<string, string>>({});
+  /** Treemap and sunburst are offered only for an allocation without negative leaves under a positive total. */
+  private readonly hierarchyAllowed = computed(() => {
+    const input = this.chartService.chartInput();
+    return !input || sectorAllocationHierarchyAllowed(input.allocation);
+  });
+  private readonly viewOptions = computed(() => {
+    const texts = this.viewTexts();
+    const allowed = this.hierarchyAllowed();
+    return Object.values(SectorAllocationView).map((view) => {
+      const option = new ValueKeyHtmlSelectOptions(view, texts[view] ?? view);
+      option.disabled = !allowed && view !== SectorAllocationView.SECTOR_CHART_BAR;
+      return option;
+    });
+  });
+  readonly rules = (p: SchemaPathTree<SectorAllocationChartFormModel>): void => {
+    metadata(p.chartType, FIELD_DISPLAY, () => ({ valueKeyHtmlOptions: this.viewOptions() }));
+  };
+
+  /** Translation key of the text shown instead of a chart, null while a chart is shown or nothing is loaded. */
+  readonly noDataTextKey = signal<string | null>(null);
+
+  private readonly amountField = ShowRecordConfigBase.createColumnConfig(DataType.NumericShowZero, 'value', null);
+  private readonly percentageField = ShowRecordConfigBase.createColumnConfig(
+    DataType.Numeric,
+    'value',
+    null,
+    true,
+    true,
+    { maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION }
+  );
+  private readonly plotlyConfig = { ...PlotlyLocales.setPlotyLocales(this.gps), displaylogo: false, responsive: true };
+
+  /** Set once the first chart has loaded the library; cleanup never triggers the import. */
+  private plotly?: PlotlyInstance;
+  private destroyed = false;
+  /** Raised by every draw, so a draw still waiting for the library is dropped when a newer one follows. */
+  private drawVersion = 0;
+  /** The select was switched to bars because of the allocation, not by the user. */
+  private forcedBar = false;
+
+  constructor() {
+    TranslateHelper.prepareFieldsAndErrors(this.translateService, this.config, false);
+    const views = Object.values(SectorAllocationView);
+    this.translateService
+      .get(views)
+      .pipe(takeUntilDestroyed())
+      .subscribe((texts: Record<string, string>) => this.viewTexts.set(texts));
+    PlotlyHelper.effectOnThemeChange(this.themeService.isDark, () => this.restyleForTheme());
+    effect(() => {
+      const view = this.form()?.value('chartType') as string | null | undefined;
+      const input = this.chartService.chartInput();
+      const allowed = this.hierarchyAllowed();
+      untracked(() => {
+        if (!this.followAllocation(view ?? null, allowed)) {
+          this.redraw(view ?? null, input, allowed);
+        }
+      });
+    });
+    inject(ViewSizeChangedService)
+      .viewSizeChanged$.pipe(takeUntilDestroyed())
+      .subscribe(() => this.resizeChart());
+  }
+
+  isActivated(): boolean {
+    return this.activePanelService.isActivated(this);
+  }
+
+  onComponentClick(_event: PanelClickEvent): void {
+    this.activePanelService.activatePanel(this);
+  }
+
+  hideContextMenu(): void {}
+
+  callMeDeactivate(): void {}
+
+  getHelpContextId(): string {
+    return HelpIds.HELP_PORTFOLIOS_SECTOR_ALLOCATION;
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    this.plotly?.purge(this.chartElement().nativeElement);
+    this.activePanelService.destroyPanel(this);
+  }
+
+  private storedView(): SectorAllocationView {
+    const stored = this.usersettingsService.readSingleValue(this.getStoreKey());
+    return Object.values(SectorAllocationView).includes(stored) ? stored : SectorAllocationView.SECTOR_CHART_TREEMAP;
+  }
+
+  private getStoreKey(): string {
+    return this.gps.getIdTenant() + '_' + AppSettings.SECTOR_ALLOCATION_CHART_TYPE;
+  }
+
+  /**
+   * Moves the select to bars when the allocation cannot be drawn as treemap or sunburst, and back to the stored view
+   * once it can again. The changed value triggers the next draw.
+   *
+   * @returns True when the select was changed, so this pass draws nothing
+   */
+  private followAllocation(view: string | null, allowed: boolean): boolean {
+    const form = this.form();
+    if (!form) {
+      return false;
+    }
+    if (!allowed && view !== SectorAllocationView.SECTOR_CHART_BAR) {
+      this.forcedBar = true;
+      form.setValue('chartType', SectorAllocationView.SECTOR_CHART_BAR);
+      return true;
+    }
+    if (allowed && this.forcedBar) {
+      this.forcedBar = false;
+      const stored = this.storedView();
+      if (view !== stored) {
+        form.setValue('chartType', stored);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Draws the latest allocation in the chosen view, or shows why there is nothing to draw. Only a view the user could
+   * choose freely is stored, so a forced switch to bars does not replace the preference.
+   */
+  private redraw(view: string | null, input: SectorAllocationChartInput | null, allowed: boolean): void {
+    const chosen = Object.values(SectorAllocationView).find((v) => v === view);
+    if (chosen && allowed && chosen !== this.usersettingsService.readSingleValue(this.getStoreKey())) {
+      this.usersettingsService.saveSingleValue(this.getStoreKey(), chosen);
+    }
+    const version = ++this.drawVersion;
+    this.plotly?.purge(this.chartElement().nativeElement);
+    if (!chosen || !input) {
+      this.noDataTextKey.set(null);
+      return;
+    }
+    const kind = sectorAllocationChartKind(input.allocation, chosen);
+    this.noDataTextKey.set(kind ? null : 'SECTOR_CHART_NO_DATA');
+    if (!kind) {
+      return;
+    }
+    // Wait until the chart element is no longer hidden, otherwise Plotly measures a zero size.
+    afterNextRender(
+      () =>
+        this.plotlyLoader.load().then(
+          (plotly) => {
+            if (!this.destroyed && version === this.drawVersion) {
+              this.plotly = plotly;
+              this.plot(plotly, input, kind, chosen);
+            }
+          },
+          () => {}
+        ),
+      { injector: this.renderInjector }
+    );
+  }
+
+  private plot(
+    plotly: PlotlyInstance,
+    input: SectorAllocationChartInput,
+    kind: 'treemap' | 'sunburst' | 'bar',
+    view: SectorAllocationView
+  ): void {
+    const element = this.chartElement().nativeElement;
+    const surface = PlotlyHelper.getThemeSurface(element);
+    const figure: SectorAllocationFigure = sectorAllocationFigure(
+      input.allocation,
+      kind,
+      input.title,
+      this.chartFormat(input.allocation.currency),
+      surface.surfaceBg
+    );
+    figure.layout['uirevision'] = view;
+    PlotlyHelper.applyThemeToLayout(figure.layout, surface);
+    plotly.newPlot(
+      element,
+      figure.data as unknown as Data[],
+      figure.layout as unknown as Partial<Layout>,
+      this.plotlyConfig
+    );
+  }
+
+  private chartFormat(currency: string): SectorChartFormat {
+    const amountField = { ...this.amountField, fixedCurrency: currency };
+    return {
+      translate: (key) => this.translateService.instant(key),
+      amount: (value) =>
+        `${AppHelper.getValueByPathWithField(this.gps, this.translateService, { value }, amountField, 'value')} ` +
+        currency,
+      percentage: (value) =>
+        AppHelper.getValueByPathWithField(this.gps, this.translateService, { value }, this.percentageField, 'value') ??
+        '0'
+    };
+  }
+
+  /** Redraws in the colors of the new scheme; the tile borders take the new background, zoom and level are kept. */
+  private restyleForTheme(): void {
+    const element = this.chartElement().nativeElement as HTMLElement & { data?: Record<string, any>[] };
+    if (!this.plotly || this.destroyed || !element.data) {
+      return;
+    }
+    const surfaceBg = PlotlyHelper.getThemeSurface(element).surfaceBg;
+    element.data
+      .filter((trace) => trace['type'] === 'treemap' || trace['type'] === 'sunburst')
+      .forEach(
+        (trace) => (trace['marker'] = { ...trace['marker'], line: { ...trace['marker']?.line, color: surfaceBg } })
+      );
+    PlotlyHelper.restyleForTheme(this.plotly, element, this.plotlyConfig);
+  }
+
+  /** Resizes without redrawing, so a zoomed treemap or sunburst keeps its level. */
+  private resizeChart(): void {
+    const element = this.chartElement().nativeElement as HTMLElement & { data?: unknown };
+    if (this.plotly && !this.noDataTextKey() && element.data) {
+      this.plotly.Plots.resize(element);
+    }
+  }
+}

@@ -24,37 +24,57 @@ export interface SectorContribution {
   name: string;
   accountValueSecurityMC: number;
   leverageFactor: number;
+  /** Original sector of this share of the position, also in macro mode; null for a balance row. */
   sector: string | null;
-  /** Signed fraction of the instrument; null for cash, margin instruments and the leverage offset. */
+  /** Signed fraction of the whole instrument in this asset class and sector; null for balance rows. */
   weight: number | null;
   amount: number;
+  /** Origin with the assignment of the contributing sleeve; null for cash and positions outside the classification. */
   profile: SectorProfile | null;
 }
 
-/** A sector, macro group or reconciliation row. */
+/** A sector, macro group or reconciliation row within one asset class. */
 export interface SectorAllocationRow {
+  /** Stable key from enum names, such as `EQUITIES/SECTOR/TECHNOLOGY`; also the node id of the chart. */
+  rowId: string;
+  /** Reporting asset class; null only for an instrument without a category. */
+  assetclassType: string | null;
   rowType: string;
   sector: string | null;
   macroGroup: string | null;
   amount: number;
   /** Percentage points of the denominator; null when the denominator is not positive. */
   percentage: number | null;
+  /** Percentage points of the total of its asset class; null when that total is not positive. */
+  percentageOfAssetclass: number | null;
   contributions: SectorContribution[];
 }
 
-/** Coverage in percentage points of the gross contributions. */
+/** Signed total of the leaves of one asset class. */
+export interface SectorAssetclassTotal {
+  assetclassType: string | null;
+  amount: number;
+  /** Percentage points of the denominator; null when the denominator is not positive. */
+  percentage: number | null;
+}
+
+/** Coverage in percentage points of the gross exposure. */
 export interface SectorCoverage {
   economic: number | null;
   canonical: number | null;
   categoryEstimate: number | null;
+  sovereign: number | null;
   nonEquity: number | null;
   unclassified: number | null;
 }
 
-/** Split of the account values of a tenant or portfolio across economic sectors or macro groups. */
+/** Split of the account values of a tenant or portfolio across asset classes and economic sectors or macro groups. */
 export interface SectorAllocation extends SectorReportInfo {
   currency: string;
+  /** Leaves ordered by asset class; together they sum to the denominator. */
   rows: SectorAllocationRow[];
+  /** Totals of the asset classes in the order of the leaves. */
+  assetclassTotals: SectorAssetclassTotal[];
   denominator: number;
   coverage: SectorCoverage;
 }

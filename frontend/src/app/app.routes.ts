@@ -387,6 +387,15 @@ export const APP_ROUTES: Routes = [
         canActivate: [authGuard]
       },
       {
+        path: AppSettings.SECTOR_ALLOCATION_CHART,
+        loadComponent: () =>
+          import('./securityaccount/component/sector-allocation-chart.component').then(
+            (m) => m.SectorAllocationChartComponent
+          ),
+        outlet: AppSettings.MAIN_BOTTOM,
+        canActivate: [authGuard]
+      },
+      {
         path: AppSettings.PERFORMANCE_PERIOD_CHART,
         loadComponent: () =>
           import('./performanceperiod/component/performance-period-chart.component').then(

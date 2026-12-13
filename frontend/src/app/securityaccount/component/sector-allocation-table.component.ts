@@ -5,13 +5,15 @@ import { ColumnConfig, ColumnGroupConfig, TranslateValue } from '../../lib/datas
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { AppSettings } from '../../shared/app.settings';
+import { assetclassLabelKey } from '../model/sector.allocation.chart';
 import { SectorAllocationDisplayRow, sectorRowLabelKey } from '../model/sector.allocation.display';
 import { SectorContributionTableComponent } from './sector-contribution-table.component';
 
 /**
- * Rows of the sector allocation in the order of the server: the sectors or macro groups, then non-equity,
- * unclassified and the reconciliation rows. All rows together sum to the denominator in the footer. A row expands to
- * the positions that contribute to it.
+ * One flat row per leaf of the allocation in the order of the server: by asset class, within a class the sectors or
+ * macro groups, then sovereigns, other assets, unclassified and the reconciliation rows. All leaves together sum to the
+ * denominator in the footer; the class totals are shown by the chart. A row expands to the positions that contribute
+ * to that branch only, so the Technology rows of the equities and of the bonds expand independently.
  */
 @Component({
   selector: 'sector-allocation-table',
@@ -20,7 +22,7 @@ import { SectorContributionTableComponent } from './sector-contribution-table.co
       [data]="rows()"
       [fields]="fields"
       [fieldsRevision]="fieldsRevision()"
-      dataKey="label"
+      dataKey="rowId"
       [customSortFn]="customSorter"
       [multiSortMeta]="multiSortMeta"
       [valueGetterFn]="valueGetter"
@@ -32,7 +34,10 @@ import { SectorContributionTableComponent } from './sector-contribution-table.co
       footerCellClass="row-total"
       [baseLocale]="baseLocale" />
     <ng-template #contributions let-row>
-      <sector-contribution-table [contributions]="row.contributions" [currency]="allocation().currency" />
+      <sector-contribution-table
+        [contributions]="row.contributions"
+        [currency]="allocation().currency"
+        [showSector]="row.rowType === 'MACRO_GROUP'" />
     </ng-template>
   `,
   imports: [ConfigurableTableComponent, SectorContributionTableComponent]
@@ -40,9 +45,13 @@ import { SectorContributionTableComponent } from './sector-contribution-table.co
 export class SectorAllocationTableComponent extends TableConfigBase {
   readonly allocation = input.required<SectorAllocation>();
 
-  /** Display rows; copies, so the label key is not written into the response. */
+  /** Display rows; copies, so the label keys are not written into the response. */
   readonly rows = computed<SectorAllocationDisplayRow[]>(() =>
-    this.allocation().rows.map((row) => ({ ...row, label: sectorRowLabelKey(row) }))
+    this.allocation().rows.map((row) => ({
+      ...row,
+      assetclassLabel: assetclassLabelKey(row.assetclassType),
+      label: sectorRowLabelKey(row)
+    }))
   );
 
   /** The denominator closes the amounts; the shares close on 100 % only for a positive denominator. */
@@ -56,10 +65,14 @@ export class SectorAllocationTableComponent extends TableConfigBase {
 
   constructor() {
     super();
-    this.addColumn(DataType.String, 'label', 'SECTOR', true, false, {
-      width: 240,
+    this.addColumn(DataType.String, 'assetclassLabel', 'ASSETCLASS', true, false, {
+      width: 180,
       translateValues: TranslateValue.NORMAL,
       columnGroupConfigs: [new ColumnGroupConfig(null, 'GRAND_TOTAL')]
+    });
+    this.addColumn(DataType.String, 'label', 'SECTOR', true, false, {
+      width: 240,
+      translateValues: TranslateValue.NORMAL
     });
     this.addColumn(DataType.Numeric, 'amount', 'AMOUNT', true, false, {
       templateName: 'greenRed',
@@ -69,6 +82,10 @@ export class SectorAllocationTableComponent extends TableConfigBase {
       maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       templateName: 'greenRed',
       columnGroupConfigs: [new ColumnGroupConfig('percentage')]
+    });
+    this.addColumn(DataType.Numeric, 'percentageOfAssetclass', 'SHARE_OF_ASSETCLASS_PERCENTAGE', true, false, {
+      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      templateName: 'greenRed'
     });
     this.prepareTableAndTranslate();
     effect(() => {

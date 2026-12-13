@@ -135,8 +135,6 @@ export class AppSettings {
   /** Period performance per security, a tab beside the period performance of the client and of a portfolio. */
   public static readonly SECURITY_PERFORMANCE_KEY = 'securityperformance';
   public static readonly DEPOT_CASH_KEY = 'depotcash';
-  /** Sector allocation of the tenant or of one portfolio; also the id of its chart. */
-  public static readonly SECTOR_ALLOCATION_KEY = 'sectorallocation';
   public static readonly LOOK_THROUGH_KEY = 'lookthrough';
   public static readonly SECTOR_KEY = 'sector';
   public static readonly SECTOR_MAPPING_KEY = 'sectormapping';
@@ -161,6 +159,8 @@ export class AppSettings {
   public static readonly TENANT_DIVIDENDS_CHART = 'tenantdividendschart';
   /** Lower display area route of the charts of the report "security asset classes with cash". */
   public static readonly DEPOT_CASH_CHART = 'depotcashchart';
+  /** Lower display area route of the treemap, sunburst or bars of the sector allocation. */
+  public static readonly SECTOR_ALLOCATION_CHART = 'sectorallocationchart';
   /** Lower display area route of the charts of the view "Performance by security". */
   public static readonly SECURITY_PERFORMANCE_CHART = 'securityperformancechart';
   /** Lower display area route of the chart of the view "Period performance". */
@@ -246,6 +246,8 @@ export class AppSettings {
   public static readonly SECURITY_PERFORMANCE_CHART_TYPE = 'securityperformance_chart_type';
   public static readonly PERFORMANCE_PERIOD_CHART_MODE = 'performanceperiod_chart_mode';
   public static readonly SECURITY_POSITION_CHART_TYPE = 'securityposition_chart_type';
+  /** User setting of the view of the sector allocation chart. */
+  public static readonly SECTOR_ALLOCATION_CHART_TYPE = 'sectorallocation_chart_type';
   public static readonly WATCHLIST_PERFORMANCE_TIMEFRAME_STORE = 'u_watchlist_performance_timeframe_1';
   public static readonly WATCHLIST_PERFORMANCE_INCLUDE_DIVIDENDS_STORE = 'u_watchlist_performance_include_dividends';
   public static readonly WATCHLIST_PERFORMANCE_POSITION_HEADER_STORE = 'u_watchlist_performance_position_header';

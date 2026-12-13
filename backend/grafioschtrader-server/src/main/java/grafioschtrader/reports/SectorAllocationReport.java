@@ -3,6 +3,7 @@ package grafioschtrader.reports;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto;
+import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.AssetclassTotalDto;
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.ContributionDto;
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.CoverageDto;
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.ProfileDto;
@@ -18,12 +20,18 @@ import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.RowDto;
 import grafioschtrader.reportviews.securityaccount.SecurityPositionSummary;
 import grafioschtrader.sector.SectorReportDataService;
 import grafioschtrader.sector.SectorReportDataService.Classification;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.ReportRowType;
 import grafioschtrader.types.SectorAssignment;
 import grafioschtrader.types.SectorMacroGroup;
 
-/** Attributes signed account values to the sectors of the current publications at the requested valuation date. */
+/**
+ * Attributes signed account values first to asset classes and then to the sectors of the current publications at the
+ * requested valuation date. A position reports under the asset class of the held instrument; only a multi-asset fund
+ * splits its known sleeves into the equity and bond classes, so a share and a bond of the same issuer show the same
+ * sector in two branches.
+ */
 @Service
 public class SectorAllocationReport {
   private final SecurityGroupByAssetclassWithCashReport valuation;
@@ -35,15 +43,16 @@ public class SectorAllocationReport {
   }
 
   /**
-   * Splits the account values of the scope across sectors or macro groups. Securities and cash are always valued
-   * together, so switching the cash option changes only the cash row and the denominator.
+   * Splits the account values of the scope across asset classes and, within each class, across sectors or macro
+   * groups. Securities and cash are always valued together, so switching the cash option changes only the cash rows
+   * and the denominator.
    *
    * @param idPortfolio           portfolio of the active tenant, null for all its portfolios
    * @param includeClosedPosition include closed positions in the underlying valuation
    * @param untilDate             valuation date
    * @param includeCash           include cash account balances in the rows and denominator
    * @param macroGroups           group economic sectors by their sensitivity to the economic cycle
-   * @return allocation with contributions, gross coverage and publication dates
+   * @return allocation with class totals, contributions, gross coverage and publication dates
    * @throws Exception if the underlying position report fails
    */
   @Transactional(readOnly = true)
@@ -56,34 +65,64 @@ public class SectorAllocationReport {
     var positions = summary.securityPositionGroupSummaryList.stream()
         .flatMap(group -> group.securityPositionSummaryList.stream()).toList();
     var classifications = data.load(positions);
-    var allocation = new Allocation();
+    var allocation = new Allocation(macroGroups);
     for (var position : positions) {
       Integer id = position.getSecurity().getId();
       if (position.accountValueSecurityMC != 0 && (id > 0 || includeCash)) {
-        allocation.add(position, classifications.get(id), macroGroups);
+        allocation.add(position, classifications.get(id));
       }
     }
-    return new SectorAllocationDto(summary.currency, allocation.rows(), allocation.denominator, allocation.coverage(),
-        data.reportInfo(positions, classifications, untilDate));
+    var rows = allocation.rows();
+    return new SectorAllocationDto(summary.currency, rows, allocation.totals(rows), allocation.denominator,
+        allocation.coverage(), data.reportInfo(positions, classifications, untilDate));
   }
 
-  private record RowKey(ReportRowType type, EconomicSector sector, SectorMacroGroup macroGroup) {
-    private static RowKey of(EconomicSector sector, boolean macroGroups) {
+  /**
+   * Identifies a leaf: asset class first, then the business sectors or macro groups, Sovereigns and the other kinds of
+   * row in the order of {@link ReportRowType}.
+   */
+  private record RowKey(AssetclassType assetclassType, ReportRowType type, EconomicSector sector,
+      SectorMacroGroup macroGroup) {
+    private static final Comparator<RowKey> ORDER = Comparator
+        .comparing(RowKey::assetclassType, Comparator.nullsLast(Comparator.naturalOrder()))
+        .thenComparingInt(RowKey::rank)
+        .thenComparing(RowKey::sector, Comparator.nullsLast(Comparator.naturalOrder()))
+        .thenComparing(RowKey::macroGroup, Comparator.nullsLast(Comparator.naturalOrder()));
+
+    /** Sovereigns follow the business sectors in sector and in macro mode. */
+    private int rank() {
+      if (type == ReportRowType.MACRO_GROUP || type == ReportRowType.SECTOR && sector != EconomicSector.SOVEREIGN) {
+        return 0;
+      }
+      return type == ReportRowType.SECTOR ? 1 : 2 + type.ordinal();
+    }
+
+    private static RowKey of(AssetclassType assetclassType, EconomicSector sector, boolean macroGroups) {
       return switch (sector) {
-      case NON_EQUITY -> new RowKey(ReportRowType.NON_EQUITY, sector, null);
-      case UNCLASSIFIED -> new RowKey(ReportRowType.UNCLASSIFIED, sector, null);
-      case SOVEREIGN -> new RowKey(ReportRowType.SECTOR, sector, null);
-      default -> macroGroups ? new RowKey(ReportRowType.MACRO_GROUP, null, sector.macroGroup())
-          : new RowKey(ReportRowType.SECTOR, sector, null);
+      case NON_EQUITY -> new RowKey(assetclassType, ReportRowType.NON_EQUITY, sector, null);
+      case UNCLASSIFIED -> new RowKey(assetclassType, ReportRowType.UNCLASSIFIED, sector, null);
+      case SOVEREIGN -> new RowKey(assetclassType, ReportRowType.SECTOR, sector, null);
+      default -> macroGroups ? new RowKey(assetclassType, ReportRowType.MACRO_GROUP, null, sector.macroGroup())
+          : new RowKey(assetclassType, ReportRowType.SECTOR, sector, null);
       };
+    }
+
+    /** Enum names joined by a slash, such as EQUITIES/SECTOR/TECHNOLOGY; unique within one answer. */
+    private String rowId() {
+      var id = new StringBuilder(assetclassType == null ? "NONE" : assetclassType.name()).append('/').append(type);
+      if (type == ReportRowType.SECTOR) {
+        id.append('/').append(sector);
+      } else if (type == ReportRowType.MACRO_GROUP) {
+        id.append('/').append(macroGroup);
+      }
+      return id.toString();
     }
   }
 
   /** One accumulator per request. Gross coverage is measured before combining contributions in a row. */
   private static class Allocation {
-    private final Map<RowKey, List<ContributionDto>> contributions = new TreeMap<>(Comparator.comparing(RowKey::type)
-        .thenComparing(RowKey::sector, Comparator.nullsLast(Comparator.naturalOrder()))
-        .thenComparing(RowKey::macroGroup, Comparator.nullsLast(Comparator.naturalOrder())));
+    private final boolean macroGroups;
+    private final Map<RowKey, List<ContributionDto>> contributions = new TreeMap<>(RowKey.ORDER);
     private double denominator;
     private double economic;
     private double canonical;
@@ -92,35 +131,53 @@ public class SectorAllocationReport {
     private double nonEquity;
     private double unclassified;
 
-    private void add(SecurityPositionSummary position, Classification classification, boolean macroGroups) {
+    private Allocation(boolean macroGroups) {
+      this.macroGroups = macroGroups;
+    }
+
+    private void add(SecurityPositionSummary position, Classification classification) {
       var security = position.getSecurity();
+      AssetclassType held = security.getAssetClass().getCategoryType();
       double value = position.accountValueSecurityMC;
       denominator += value;
       if (security.getId() < 0) {
-        addBalance(ReportRowType.CASH, position, value, null);
-      } else if (security.isMarginInstrument()) {
-        addBalance(ReportRowType.OUTSIDE_CLASSIFICATION, position, value, null);
+        addBalance(held, ReportRowType.CASH, position, value, null);
+      } else if (SectorReportDataService.outsideClassification(security)) {
+        addBalance(held, ReportRowType.OUTSIDE_CLASSIFICATION, position, value, null);
       } else {
-        double exposure = value * security.getLeverageFactor();
-        var profile = classification.profile();
-        classification.bySector().forEach((sector, weight) -> {
-          double amount = exposure * weight;
-          if (amount != 0) {
-            contributions.computeIfAbsent(RowKey.of(sector, macroGroups), _ -> new ArrayList<>())
-                .add(new ContributionDto(security.getId(), security.getName(), value, security.getLeverageFactor(),
-                    sector, weight, amount, profile));
-            addCoverage(sector, profile.sectorAssignment(), Math.abs(amount));
-          }
-        });
-        if (value != exposure) {
-          addBalance(ReportRowType.LEVERAGE_RESIDUAL, position, value - exposure, profile);
-        }
+        addClassified(position, held, classification);
       }
     }
 
-    private void addBalance(ReportRowType type, SecurityPositionSummary position, double amount, ProfileDto profile) {
+    /**
+     * Attributes the leveraged exposure to the published entries. Each entry is a contribution of its own, so the
+     * canonical equity and the provider bond part of a mixed fund stay distinct even in the same sector.
+     */
+    private void addClassified(SecurityPositionSummary position, AssetclassType held, Classification classification) {
       var security = position.getSecurity();
-      contributions.computeIfAbsent(new RowKey(type, null, null), _ -> new ArrayList<>())
+      double value = position.accountValueSecurityMC;
+      double exposure = value * security.getLeverageFactor();
+      classification.weights().forEach((key, weight) -> {
+        AssetclassType reporting = held == AssetclassType.MULTI_ASSET ? key.sleeve().resolve(held) : held;
+        if (weight.grossWeight() > 0) {
+          addCoverage(key.sector(), weight.sectorAssignment(), Math.abs(exposure) * weight.grossWeight());
+        }
+        double amount = exposure * weight.weight();
+        if (amount != 0) {
+          contributions.computeIfAbsent(RowKey.of(reporting, key.sector(), macroGroups), _ -> new ArrayList<>())
+              .add(new ContributionDto(security.getId(), security.getName(), value, security.getLeverageFactor(),
+                  key.sector(), weight.weight(), amount, classification.profileFor(key, weight, held)));
+        }
+      });
+      if (value != exposure) {
+        addBalance(held, ReportRowType.LEVERAGE_RESIDUAL, position, value - exposure, classification.profile());
+      }
+    }
+
+    private void addBalance(AssetclassType held, ReportRowType type, SecurityPositionSummary position, double amount,
+        ProfileDto profile) {
+      var security = position.getSecurity();
+      contributions.computeIfAbsent(new RowKey(held, type, null, null), _ -> new ArrayList<>())
           .add(new ContributionDto(security.getId(), security.getName(), position.accountValueSecurityMC,
               type == ReportRowType.LEVERAGE_RESIDUAL ? security.getLeverageFactor() : 1.0, null, null, amount,
               profile));
@@ -145,16 +202,32 @@ public class SectorAllocationReport {
     private CoverageDto coverage() {
       double gross = economic + sovereign + nonEquity + unclassified;
       return new CoverageDto(percentage(economic, gross), percentage(canonical, economic),
-          percentage(categoryEstimate, economic), percentage(nonEquity, gross), percentage(unclassified, gross));
+          percentage(categoryEstimate, economic), percentage(sovereign, gross), percentage(nonEquity, gross),
+          percentage(unclassified, gross));
     }
 
     private List<RowDto> rows() {
+      Map<AssetclassType, Double> classTotals = new LinkedHashMap<>();
+      contributions.forEach((key, list) -> classTotals.merge(key.assetclassType(), sum(list), Double::sum));
       return contributions.entrySet().stream().map(entry -> {
         var key = entry.getKey();
-        double amount = entry.getValue().stream().mapToDouble(ContributionDto::amount).sum();
-        return new RowDto(key.type(), key.sector(), key.macroGroup(), amount, percentage(amount, denominator),
+        double amount = sum(entry.getValue());
+        return new RowDto(key.rowId(), key.assetclassType(), key.type(), key.sector(), key.macroGroup(), amount,
+            percentage(amount, denominator), percentage(amount, classTotals.get(key.assetclassType())),
             entry.getValue());
       }).toList();
+    }
+
+    /** Class totals in the order of the leaves, each the sum of its leaves. */
+    private List<AssetclassTotalDto> totals(List<RowDto> rows) {
+      Map<AssetclassType, Double> classTotals = new LinkedHashMap<>();
+      rows.forEach(row -> classTotals.merge(row.assetclassType(), row.amount(), Double::sum));
+      return classTotals.entrySet().stream()
+          .map(e -> new AssetclassTotalDto(e.getKey(), e.getValue(), percentage(e.getValue(), denominator))).toList();
+    }
+
+    private static double sum(List<ContributionDto> contributions) {
+      return contributions.stream().mapToDouble(ContributionDto::amount).sum();
     }
 
     private static Double percentage(double amount, double total) {

@@ -20,9 +20,7 @@ import type { PanelClickEvent } from '../../lib/mainmenubar/component/iglobal.me
 import { IGlobalMenuAttach } from '../../lib/mainmenubar/component/iglobal.menu.attach';
 import { ActivePanelService } from '../../lib/mainmenubar/service/active.panel.service';
 import { AppSettings } from '../../shared/app.settings';
-import { ChartData } from '../../shared/chart/plotly.helper';
-import { ChartDataService } from '../../shared/chart/service/chart.data.service';
-import { sectorAllocationChartKind, sectorRowLabelKey } from '../model/sector.allocation.display';
+import { SectorAllocationChartService } from '../service/sector.allocation.chart.service';
 import { SecurityaccountService } from '../service/securityaccount.service';
 import { SectorAllocationTableComponent } from './sector-allocation-table.component';
 import { SectorReportInfoComponent } from './sector-report-info.component';
@@ -36,10 +34,11 @@ interface SectorAllocationFormModel {
 }
 
 /**
- * Sector allocation of the tenant or of one portfolio: every position is split across the economic sectors by its
- * published weights, so a fund contributes to several rows, unlike the grouping by dominant sector of the securities
- * account report. The server computes every amount; this view sets the parameters, shows the coverage above the rows
- * and the as-of figures of the classification below them, and draws the rows in the general purpose chart.
+ * Sector allocation of the tenant or of one portfolio, first by asset class and then by sector: every position is split
+ * by its published weights, so a fund contributes to several rows, unlike the grouping by dominant sector of the
+ * securities account report. The server computes every amount; this view sets the parameters, shows the coverage above
+ * the rows and the as-of figures of the classification below them, and publishes every loaded allocation to the chart
+ * in the lower display area.
  */
 @Component({
   selector: 'sector-allocation',
@@ -79,7 +78,7 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
 
   private readonly securityaccountService = inject(SecurityaccountService);
   private readonly activePanelService = inject(ActivePanelService);
-  private readonly chartDataService = inject(ChartDataService);
+  private readonly chartService = inject(SectorAllocationChartService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly form = viewChild<SignalDynamicFormComponent<SectorAllocationFormModel>>('form');
@@ -104,6 +103,7 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
     this.percentField('coverage.economic', 'SECTOR_COVERAGE_ECONOMIC'),
     this.percentField('coverage.canonical', 'SECTOR_COVERAGE_CANONICAL'),
     this.percentField('coverage.categoryEstimate', 'SECTOR_COVERAGE_CATEGORY_ESTIMATE'),
+    this.percentField('coverage.sovereign', 'SOVEREIGN'),
     this.percentField('coverage.nonEquity', 'OTHER_ASSETS'),
     this.percentField('coverage.unclassified', 'UNCLASSIFIED')
   ];
@@ -112,7 +112,6 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
 
   private parameters: SectorAllocationFormModel = { ...this.startValues };
   private readRequest?: Subscription;
-  private chartRequest?: Subscription;
   private menuRequest?: Subscription;
 
   constructor() {
@@ -195,7 +194,7 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
       )
       .subscribe((allocation) => {
         this.allocation.set(allocation);
-        this.sendChart();
+        this.publishChart(allocation);
       });
   }
 
@@ -206,44 +205,19 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
     });
   }
 
-  /** Opens the general purpose chart, which then requests the rows of this view. */
+  /** Opens the chart in the lower display area; it draws the allocation published last. */
   private showChart(): void {
-    this.chartRequest ??= this.chartDataService.requestFromChart$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((id) => id === AppSettings.SECTOR_ALLOCATION_KEY && this.sendChart());
     this.router.navigate([
       BaseSettings.MAINVIEW_KEY + '/',
-      { outlets: { mainbottom: [AppSettings.CHART_GENERAL_PURPOSE, AppSettings.SECTOR_ALLOCATION_KEY] } }
+      { outlets: { mainbottom: [AppSettings.SECTOR_ALLOCATION_CHART] } }
     ]);
   }
 
-  /** Publishes the current rows to an open chart; a chart that is not shown receives them when it asks. */
-  private sendChart(): void {
-    const allocation = this.allocation();
-    if (!allocation || !this.chartDataService.isChartOfIdShown(AppSettings.SECTOR_ALLOCATION_KEY)) {
-      return;
-    }
+  /** Publishes every loaded allocation, so an open chart follows portfolio, cutoff, cash and macro changes. */
+  private publishChart(allocation: SectorAllocation): void {
     this.translateService
-      .get(['SECTOR_ALLOCATION', ...allocation.rows.map(sectorRowLabelKey)])
-      .subscribe((texts: Record<string, string>) =>
-        this.chartDataService.sentToChart(this.chartData(allocation, texts))
-      );
-  }
-
-  private chartData(allocation: SectorAllocation, texts: Record<string, string>): Partial<ChartData> {
-    const kind = sectorAllocationChartKind(allocation.rows, allocation.denominator);
-    const labels = allocation.rows.map((row) => texts[sectorRowLabelKey(row)]);
-    const amounts = allocation.rows.map((row) => row.amount);
-    const data =
-      kind === 'pie'
-        ? [{ type: 'pie', labels, values: amounts, sort: false, hoverinfo: 'label+percent+value' }]
-        : kind === 'bar'
-          ? [{ type: 'bar', orientation: 'h', x: amounts, y: labels, hoverinfo: 'x+y' }]
-          : [];
-    return {
-      data,
-      layout: { title: { text: texts['SECTOR_ALLOCATION'] }, yaxis: { automargin: true, autorange: 'reversed' } },
-      options: {}
-    };
+      .get('SECTOR_ALLOCATION')
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((title: string) => this.chartService.publish({ title, allocation }));
   }
 }

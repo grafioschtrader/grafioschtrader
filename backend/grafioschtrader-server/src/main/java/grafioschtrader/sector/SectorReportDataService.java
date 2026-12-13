@@ -37,6 +37,7 @@ import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.EconomicSector;
+import grafioschtrader.types.HoldingType;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorAssignment;
 import grafioschtrader.types.SectorSleeve;
@@ -46,6 +47,7 @@ import grafioschtrader.types.SectorTaxonomy;
 /** Reads one consistent set of published profiles and weights for both sector reports. */
 @Service
 public class SectorReportDataService {
+  private static final String BOND_SECTOR_DATASET = HoldingType.BOND.sectorDataset();
   private final SectorAccessService access;
   private final SecurityJpaRepository securities;
   private final SecuritySectorProfileJpaRepository profiles;
@@ -69,8 +71,16 @@ public class SectorReportDataService {
     this.maxAgeDays = maxAgeDays;
   }
 
-  /** Only the published distribution is used, also during a pending refresh. */
-  public record Classification(Map<WeightKey, Weight> weights, ProfileDto profile) {
+  /**
+   * Only the published distribution is used, also during a pending refresh.
+   *
+   * @param weights          published weights by sleeve and sector
+   * @param profile          origin of the publication, with the assignment and taxonomy of the whole profile
+   * @param equityTaxonomy   vocabulary of the source for equity sectors, null when it has none
+   * @param bondTaxonomy     vocabulary of the source for bond issuer sectors, null when it has none
+   */
+  public record Classification(Map<WeightKey, Weight> weights, ProfileDto profile, SectorTaxonomy equityTaxonomy,
+      SectorTaxonomy bondTaxonomy) {
 
     /** Sums the signed weights of all sleeves by sector, for dominant-sector grouping and company concentration. */
     public Map<EconomicSector, Double> bySector() {
@@ -78,6 +88,41 @@ public class SectorReportDataService {
       weights.forEach((key, value) -> summed.merge(key.sector(), value.weight(), Double::sum));
       return summed;
     }
+
+    /**
+     * Origin of one published entry. Each sleeve keeps its own assignment, and a provider taxonomy is named only for a
+     * PROVIDER assignment: the bond vocabulary for a sleeve that resolves to a bond class, else the equity vocabulary.
+     *
+     * @param key    sleeve and sector of the entry
+     * @param weight published entry
+     * @param held   asset class of the held instrument, which a HELD sleeve stands for
+     * @return the profile of the contribution
+     */
+    public ProfileDto profileFor(WeightKey key, Weight weight, AssetclassType held) {
+      SectorAssignment assignment = weight.sectorAssignment() == null ? profile.sectorAssignment()
+          : weight.sectorAssignment();
+      SectorTaxonomy taxonomy = null;
+      if (assignment == SectorAssignment.PROVIDER) {
+        AssetclassType resolved = key.sleeve().resolve(held);
+        taxonomy = resolved == AssetclassType.FIXED_INCOME || resolved == AssetclassType.CONVERTIBLE_BOND
+            ? bondTaxonomy
+            : equityTaxonomy;
+        taxonomy = taxonomy == null ? SectorTaxonomy.UNKNOWN : taxonomy;
+      }
+      return profile.withAssignment(assignment, taxonomy);
+    }
+  }
+
+  /**
+   * Whether a position stays outside the sector classification: margin instruments and instruments on currencies or
+   * non-investable indices, such as an ETF on a currency pair. Such a position enters a report once at its account
+   * value, without leverage, and never as unclassified.
+   *
+   * @param security held instrument, not a cash account
+   * @return true when no sector profile applies to it
+   */
+  public static boolean outsideClassification(Security security) {
+    return SectorProxyService.excluded(security);
   }
 
   /**
@@ -116,9 +161,11 @@ public class SectorReportDataService {
         .collect(Collectors.toMap(Security::getId, Function.identity()));
     var sources = profiles.findAllById(targetIds).stream()
         .collect(Collectors.toMap(SecuritySectorProfile::getIdSecuritycurrency, SecuritySectorProfile::getSource));
-    var taxonomies = published.values().stream().anyMatch(p -> p.getSectorAssignment() == SectorAssignment.PROVIDER)
-        ? providerTaxonomies()
-        : Map.<SectorSource, SectorTaxonomy>of();
+    boolean provider = published.values().stream()
+        .anyMatch(p -> p.getSectorAssignment() == SectorAssignment.PROVIDER)
+        || distributions.values().stream().flatMap(d -> d.values().stream())
+            .anyMatch(w -> w.sectorAssignment() == SectorAssignment.PROVIDER);
+    var taxonomies = provider ? providerTaxonomies() : new ProviderTaxonomies(Map.of(), Map.of());
 
     Map<Integer, Classification> result = new HashMap<>();
     for (Security security : instruments) {
@@ -128,7 +175,7 @@ public class SectorReportDataService {
       boolean needsConfirmation = config != null && config.isNeedsConfirmation();
       if (profile == null) {
         result.put(id, new Classification(unclassified(null), new ProfileDto(null, null, null, null, null, null, null,
-            null, false, needsConfirmation, false, null, null)));
+            null, false, needsConfirmation, false, null, null), null, null));
         continue;
       }
       Integer targetId = profile.getIdCompositionSecuritycurrency();
@@ -138,8 +185,10 @@ public class SectorReportDataService {
         throw new AccessDeniedException("No read access to this sector proxy");
       }
       var source = targetId == null ? profile.getSource() : sources.get(targetId);
+      var equityTaxonomy = taxonomies.equity().get(source);
+      var bondTaxonomy = taxonomies.bond().get(source);
       var taxonomy = profile.getSectorAssignment() == SectorAssignment.PROVIDER
-          ? taxonomies.getOrDefault(source, SectorTaxonomy.UNKNOWN)
+          ? equityTaxonomy == null ? Objects.requireNonNullElse(bondTaxonomy, SectorTaxonomy.UNKNOWN) : equityTaxonomy
           : null;
       boolean unconfirmed = targetId == null && profile.getCompositionKind() == CompositionKind.HOLDINGS
           && (config == null || config.getReplication() == Replication.UNKNOWN);
@@ -150,7 +199,7 @@ public class SectorReportDataService {
       Map<WeightKey, Weight> securityWeights = legacyDerivedBond(security, profile)
           ? unclassified(profile.getSectorAssignment())
           : distributions.getOrDefault(id, unclassified(profile.getSectorAssignment()));
-      result.put(id, new Classification(securityWeights, details));
+      result.put(id, new Classification(securityWeights, details, equityTaxonomy, bondTaxonomy));
     }
     return result;
   }
@@ -165,14 +214,20 @@ public class SectorReportDataService {
         && profile.getSource() == SectorSource.DERIVED && profile.getCompositionKind() == CompositionKind.CATEGORY;
   }
 
-  private Map<SectorSource, SectorTaxonomy> providerTaxonomies() {
-    Map<SectorSource, SectorTaxonomy> families = new EnumMap<>(SectorSource.class);
-    for (var mapping : mappings.findByDatasetIn(List.of("sectorWeightings", "sectors"))) {
+  /** Vocabularies of each source, kept apart for equity sectors and bond issuer sectors. */
+  private record ProviderTaxonomies(Map<SectorSource, SectorTaxonomy> equity, Map<SectorSource, SectorTaxonomy> bond) {
+  }
+
+  private ProviderTaxonomies providerTaxonomies() {
+    Map<SectorSource, SectorTaxonomy> equity = new EnumMap<>(SectorSource.class);
+    Map<SectorSource, SectorTaxonomy> bond = new EnumMap<>(SectorSource.class);
+    for (var mapping : mappings.findByDatasetIn(List.of("sectorWeightings", "sectors", BOND_SECTOR_DATASET))) {
       if (mapping.getTaxonomy() != null) {
+        var families = BOND_SECTOR_DATASET.equals(mapping.getDataset()) ? bond : equity;
         families.merge(mapping.getSource(), mapping.getTaxonomy(), (a, b) -> a == b ? a : SectorTaxonomy.UNKNOWN);
       }
     }
-    return families;
+    return new ProviderTaxonomies(equity, bond);
   }
 
   /**

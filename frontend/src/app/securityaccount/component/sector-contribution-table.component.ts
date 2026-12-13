@@ -9,8 +9,9 @@ import { sectorContributionRows } from '../model/sector.allocation.display';
 
 /**
  * The positions behind one row of the sector allocation: account value, leverage, weight in the row and attributed
- * amount, with the origin of the distribution — composition kind, sector assignment, the taxonomy of the provider and,
- * for a proxy, the security whose composition stands in.
+ * amount, with the origin of the distribution — composition kind, sector assignment of the contributing sleeve, the
+ * taxonomy of the provider and, for a proxy, the security whose composition stands in. Below a macro group each
+ * contribution also names its original sector.
  */
 @Component({
   selector: 'sector-contribution-table',
@@ -33,12 +34,15 @@ export class SectorContributionTableComponent extends TableConfigBase {
   readonly contributions = input.required<SectorContribution[]>();
   /** Main currency of the report. */
   readonly currency = input.required<string>();
+  /** Shows the original sector of each contribution, for a row of a macro group. */
+  readonly showSector = input(false);
 
   readonly rows = computed(() => sectorContributionRows(this.contributions()));
 
   constructor() {
     super();
     this.addColumn(DataType.String, 'name', 'NAME', true, false, { width: 220 });
+    this.addColumnFeqH(DataType.String, 'sector', false, false, { translateValues: TranslateValue.NORMAL });
     this.addColumn(DataType.Numeric, 'accountValueSecurityMC', 'VALUE_SECURITY', true, false, {
       templateName: 'greenRed'
     });
@@ -63,7 +67,9 @@ export class SectorContributionTableComponent extends TableConfigBase {
     effect(() => {
       const rows = this.rows();
       const currency = this.currency();
+      const showSector = this.showSector();
       untracked(() => {
+        this.requireColumnConfigByField('sector').visible = showSector;
         ['accountValueSecurityMC', 'amount'].forEach((field) => {
           const column = this.requireColumnConfigByField(field);
           column.headerSuffix = currency;

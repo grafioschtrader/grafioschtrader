@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -38,7 +39,10 @@ import grafioschtrader.entities.Tenant;
 import grafioschtrader.entities.TradingDaysPlus;
 import grafioschtrader.entities.TradingPlatformPlan;
 import grafioschtrader.entities.Transaction;
+import grafioschtrader.reportviews.securityaccount.LookThroughDto;
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto;
+import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.AssetclassTotalDto;
+import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.ContributionDto;
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.RowDto;
 import grafioschtrader.reportviews.securityaccount.SecurityPositionDynamicGroupSummary;
 import grafioschtrader.repository.CurrencypairJpaRepository;
@@ -47,14 +51,18 @@ import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
 import grafioschtrader.rest.SecurityaccountResource;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HistoryquoteCreateType;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.ReportRowType;
+import grafioschtrader.types.SectorAssignment;
 import grafioschtrader.types.SectorGroup;
 import grafioschtrader.types.SectorMacroGroup;
 import grafioschtrader.types.SectorOutcome;
+import grafioschtrader.types.SectorSleeve;
 import grafioschtrader.types.SectorSource;
 import grafioschtrader.types.SectorTaxonomy;
 import grafioschtrader.types.TenantKindType;
@@ -268,6 +276,194 @@ class SectorReportIntegrationTest {
         .satisfies(row -> assertThat(row.amount()).isCloseTo(foreignValue, within(EPS)));
   }
 
+  /**
+   * The examples of the specification: a share, a direct bond and a bond fund of the same issuer sector (the share
+   * stands in for Nvidia), a mixed fund split into its sleeves, and the positions that close the classification.
+   */
+  @Test
+  @DisplayName("Asset class branches keep shares, bonds, bond funds and mixed fund sleeves apart in both scopes")
+  void allocateByAssetclass() throws Exception {
+    login();
+    var share = securities.findByIsinAndCurrency("CH0038863350", "CHF");
+    var bond = securities.findByIsinAndCurrency("CH0353945394", "CHF");
+    var bondFund = securities.findByIsinAndCurrency("CH0226976816", "CHF");
+    var mixed = securities.findByIsinAndCurrency("LU3254343414", "CHF");
+    var shortFund = securities.findByIsinAndCurrency("LU0292106241", "CHF");
+    var currencyFund = securities.findByIsinAndCurrency("CH1593447597", "CHF");
+    var unpriced = securities.findByIsinAndCurrency("CH0008742519", "CHF");
+    manual.saveEquitySector(share.getId(), EconomicSector.TECHNOLOGY, "Share of the example");
+    manual.saveDistribution(bond.getId(), Map.of(EconomicSector.TECHNOLOGY, 1.0), "Issuer of the bond");
+    manual.saveDistribution(bondFund.getId(), Map.of(EconomicSector.TECHNOLOGY, 0.2, EconomicSector.SOVEREIGN, 0.6,
+        EconomicSector.UNCLASSIFIED, 0.2), "Bond fund of the example");
+    manual.saveSleeveDistribution(mixed.getId(),
+        Map.of(new WeightKey(SectorSleeve.EQUITIES, EconomicSector.TECHNOLOGY), 0.15,
+            new WeightKey(SectorSleeve.EQUITIES, EconomicSector.INDUSTRIALS), 0.45,
+            new WeightKey(SectorSleeve.FIXED_INCOME, EconomicSector.TECHNOLOGY), 0.06,
+            new WeightKey(SectorSleeve.FIXED_INCOME, EconomicSector.SOVEREIGN), 0.24,
+            new WeightKey(SectorSleeve.HELD, EconomicSector.NON_EQUITY), 0.1),
+        "Mixed fund of the example");
+    LocalDate friday = SATURDAY.minusDays(1);
+    for (var security : List.of(share, bond, bondFund, mixed, shortFund, currencyFund)) {
+      quote(security.getId(), friday, 100.0);
+    }
+    em.createNativeQuery("DELETE FROM historyquote WHERE id_securitycurrency = ?1 AND date <= ?2")
+        .setParameter(1, unpriced.getId()).setParameter(2, SATURDAY).executeUpdate();
+
+    if (em.find(TradingDaysPlus.class, TRADE_DATE) == null) {
+      em.persist(new TradingDaysPlus(TRADE_DATE));
+    }
+    var plan = new TradingPlatformPlan();
+    plan.setPlatformPlanNameByLanguage("Asset class branches", Language.ENGLISH);
+    plan.setPlatformPlanNameByLanguage("Anlageklassen", Language.GERMAN);
+    em.persist(plan);
+    var example = portfolio("Example");
+    var exampleCash = cash(example, "CHF");
+    deposit(exampleCash, 1000.0);
+    var exampleDepot = account(example, plan);
+    buy(exampleDepot, exampleCash, share, 4.0, 9);
+    buy(exampleDepot, exampleCash, bond, 1.0, 10);
+    buy(exampleDepot, exampleCash, bondFund, 5.0, 11);
+    var mixedPortfolio = portfolio("Mixed");
+    var mixedCash = cash(mixedPortfolio, "CHF");
+    deposit(mixedCash, 1100.0);
+    buy(account(mixedPortfolio, plan), mixedCash, mixed, 10.0, 9);
+    var other = portfolio("Other");
+    var otherCash = cash(other, "CHF");
+    deposit(otherCash, 400.0);
+    var otherDepot = account(other, plan);
+    buy(otherDepot, otherCash, shortFund, 1.0, 9);
+    buy(otherDepot, otherCash, currencyFund, 1.0, 10);
+    buy(otherDepot, otherCash, unpriced, 1.0, 11);
+    var offset = portfolio("Offset");
+    var offsetCash = cash(offset, "CHF");
+    offsetCash.setBorrowingRate(0.0);
+    buy(account(offset, plan), offsetCash, share, 1.0, 9);
+    em.flush();
+    em.clear();
+
+    assertExample(example.getId(), share.getId(), bondFund.getId());
+    assertMixedFund(mixedPortfolio.getId());
+    assertClosingPositions(other.getId(), shortFund.getId(), unpriced.getName());
+    assertOffsettingRows(offset.getId());
+    assertTenantBranches();
+  }
+
+  /** The example of the specification: 400 share, 100 bond and 500 bond fund of a CHF 1000 portfolio. */
+  private void assertExample(Integer idPortfolio, Integer idShare, Integer idBondFund) throws Exception {
+    var report = allocation(idPortfolio, false);
+    assertTotal(report, 1000);
+    assertThat(report.rows()).extracting(RowDto::rowId).containsExactly("EQUITIES/SECTOR/TECHNOLOGY",
+        "FIXED_INCOME/SECTOR/TECHNOLOGY", "FIXED_INCOME/SECTOR/SOVEREIGN", "FIXED_INCOME/UNCLASSIFIED");
+    assertLeaf(report, "EQUITIES/SECTOR/TECHNOLOGY", 400, 40, 100);
+    assertLeaf(report, "FIXED_INCOME/SECTOR/TECHNOLOGY", 200, 20, 100.0 / 3);
+    assertLeaf(report, "FIXED_INCOME/SECTOR/SOVEREIGN", 300, 30, 50);
+    assertLeaf(report, "FIXED_INCOME/UNCLASSIFIED", 100, 10, 100.0 / 6);
+    assertThat(report.assetclassTotals()).extracting(AssetclassTotalDto::assetclassType)
+        .containsExactly(AssetclassType.EQUITIES, AssetclassType.FIXED_INCOME);
+    assertThat(report.assetclassTotals()).extracting(AssetclassTotalDto::amount).satisfiesExactly(
+        amount -> assertThat(amount).isCloseTo(400, within(EPS)),
+        amount -> assertThat(amount).isCloseTo(600, within(EPS)));
+
+    var technology = leaf(report, "FIXED_INCOME/SECTOR/TECHNOLOGY");
+    assertThat(technology.contributions()).hasSize(2).extracting(ContributionDto::amount)
+        .allSatisfy(amount -> assertThat(amount).isCloseTo(100, within(EPS)));
+    var shareRow = leaf(report, "EQUITIES/SECTOR/TECHNOLOGY").contributions().getFirst();
+    assertThat(shareRow.idSecuritycurrency()).isEqualTo(idShare);
+    assertThat(shareRow.profile().sectorAssignment()).isEqualTo(SectorAssignment.CANONICAL);
+    assertThat(shareRow.profile().taxonomy()).isNull();
+    assertThat(technology.contributions()).filteredOn(c -> c.idSecuritycurrency().equals(idBondFund))
+        .singleElement().satisfies(c -> assertThat(c.weight()).isCloseTo(0.2, within(EPS)));
+
+    var coverage = report.coverage();
+    assertThat(coverage.economic()).isCloseTo(60, within(EPS));
+    assertThat(coverage.sovereign()).isCloseTo(30, within(EPS));
+    assertThat(coverage.unclassified()).isCloseTo(10, within(EPS));
+    assertThat(coverage.canonical()).isCloseTo(400.0 * 100 / 600, within(EPS));
+
+    var macro = reports.getSectorAllocationByPortfolio(idPortfolio, false, SATURDAY, false, true).getBody();
+    assertThat(macro.rows()).extracting(RowDto::rowId).containsExactly("EQUITIES/MACRO_GROUP/SENSITIVE",
+        "FIXED_INCOME/MACRO_GROUP/SENSITIVE", "FIXED_INCOME/SECTOR/SOVEREIGN", "FIXED_INCOME/UNCLASSIFIED");
+    assertThat(leaf(macro, "FIXED_INCOME/MACRO_GROUP/SENSITIVE").contributions()).extracting(ContributionDto::sector)
+        .containsOnly(EconomicSector.TECHNOLOGY);
+
+    LookThroughDto companies = reports.getLookThroughByPortfolio(idPortfolio, false, SATURDAY, false).getBody();
+    assertThat(companies.companies().stream().mapToDouble(c -> c.amount()).sum()).isCloseTo(400, within(EPS));
+    assertThat(companies.closingRows()).filteredOn(row -> row.rowType() == ReportRowType.NON_EQUITY).singleElement()
+        .satisfies(row -> assertThat(row.amount()).isCloseTo(600, within(EPS)));
+  }
+
+  /** A mixed fund of CHF 1000 with 60 % equities, 30 % bonds and 10 % fund cash; cash accounts change nothing. */
+  private void assertMixedFund(Integer idPortfolio) throws Exception {
+    var invested = allocation(idPortfolio, false);
+    var withCash = allocation(idPortfolio, true);
+    assertTotal(invested, 1000);
+    assertTotal(withCash, 1100);
+    var expected = Map.of("EQUITIES/SECTOR/TECHNOLOGY", 150.0, "EQUITIES/SECTOR/INDUSTRIALS", 450.0,
+        "FIXED_INCOME/SECTOR/TECHNOLOGY", 60.0, "FIXED_INCOME/SECTOR/SOVEREIGN", 240.0,
+        "MULTI_ASSET/NON_EQUITY", 100.0);
+    assertThat(invested.rows()).extracting(RowDto::rowId).containsExactly("EQUITIES/SECTOR/INDUSTRIALS",
+        "EQUITIES/SECTOR/TECHNOLOGY", "FIXED_INCOME/SECTOR/TECHNOLOGY", "FIXED_INCOME/SECTOR/SOVEREIGN",
+        "MULTI_ASSET/NON_EQUITY");
+    expected.forEach((rowId, amount) -> {
+      assertThat(leaf(invested, rowId).amount()).isCloseTo(amount, within(EPS));
+      assertThat(leaf(withCash, rowId).amount()).isCloseTo(amount, within(EPS));
+    });
+    assertThat(leaf(withCash, "CURRENCY_CASH/CASH").amount()).isCloseTo(100, within(EPS));
+    assertThat(leaf(invested, "EQUITIES/SECTOR/TECHNOLOGY").percentageOfAssetclass()).isCloseTo(25, within(EPS));
+    assertThat(leaf(invested, "FIXED_INCOME/SECTOR/TECHNOLOGY").percentageOfAssetclass()).isCloseTo(20, within(EPS));
+  }
+
+  /** Negative leverage, a currency-pair fund outside the classification and a position without a price. */
+  private void assertClosingPositions(Integer idPortfolio, Integer idShortFund, String unpricedName)
+      throws Exception {
+    var report = allocation(idPortfolio, false);
+    var original = reports.getSecurityGroupByAssetclassWithCashReportByPortfolio(idPortfolio, false, SATURDAY)
+        .getBody();
+    double securitiesTotal = original.securityPositionGroupSummaryList.stream()
+        .flatMap(g -> g.securityPositionSummaryList.stream()).filter(p -> p.getSecurity().getId() > 0)
+        .mapToDouble(p -> p.accountValueSecurityMC).sum();
+    assertTotal(report, securitiesTotal);
+    assertThat(leaf(report, "EQUITIES/UNCLASSIFIED").contributions())
+        .filteredOn(c -> c.idSecuritycurrency().equals(idShortFund)).singleElement()
+        .satisfies(c -> assertThat(c.amount()).isCloseTo(-100, within(EPS)));
+    assertThat(leaf(report, "EQUITIES/LEVERAGE_RESIDUAL").amount()).isCloseTo(200, within(EPS));
+    var outside = leaf(report, "CURRENCY_PAIR/OUTSIDE_CLASSIFICATION");
+    assertThat(outside.amount()).isCloseTo(100, within(EPS));
+    assertThat(outside.contributions()).singleElement().satisfies(c -> {
+      assertThat(c.leverageFactor()).isEqualTo(1.0);
+      assertThat(c.profile()).isNull();
+    });
+    assertThat(report.rows()).noneMatch(row -> row.assetclassType() == AssetclassType.CURRENCY_PAIR
+        && row.rowType() == ReportRowType.UNCLASSIFIED);
+    assertThat(report.sectorInfo().priceMissing().count()).isEqualTo(1);
+    assertThat(report.sectorInfo().priceMissing().names()).containsExactly(unpricedName);
+  }
+
+  /** A security financed by an overdraft: the rows keep their amounts while every percentage becomes undefined. */
+  private void assertOffsettingRows(Integer idPortfolio) throws Exception {
+    var report = allocation(idPortfolio, true);
+    assertTotal(report, 0);
+    assertThat(leaf(report, "EQUITIES/SECTOR/TECHNOLOGY").amount()).isCloseTo(100, within(EPS));
+    assertThat(leaf(report, "CURRENCY_CASH/CASH").amount()).isCloseTo(-100, within(EPS));
+    assertThat(report.rows()).extracting(RowDto::percentage).containsOnlyNulls();
+    assertThat(report.assetclassTotals()).extracting(AssetclassTotalDto::percentage).containsOnlyNulls();
+    assertThat(leaf(report, "EQUITIES/SECTOR/TECHNOLOGY").percentageOfAssetclass()).isCloseTo(100, within(EPS));
+    assertThat(leaf(report, "CURRENCY_CASH/CASH").percentageOfAssetclass()).isNull();
+  }
+
+  /** The tenant combines the same branches of all portfolios. */
+  private void assertTenantBranches() throws Exception {
+    var tenant = reports.getSectorAllocationByTenant(false, SATURDAY, false, false).getBody();
+    assertThat(tenant.rows().stream().mapToDouble(RowDto::amount).sum()).isCloseTo(tenant.denominator(),
+        within(EPS));
+    assertThat(tenant.assetclassTotals().stream().mapToDouble(AssetclassTotalDto::amount).sum())
+        .isCloseTo(tenant.denominator(), within(EPS));
+    assertThat(leaf(tenant, "EQUITIES/SECTOR/TECHNOLOGY").amount()).isCloseTo(400 + 100 + 150, within(EPS));
+    assertThat(leaf(tenant, "FIXED_INCOME/SECTOR/TECHNOLOGY").amount()).isCloseTo(100 + 100 + 60, within(EPS));
+    assertThat(leaf(tenant, "FIXED_INCOME/SECTOR/SOVEREIGN").amount()).isCloseTo(300 + 240, within(EPS));
+    assertThat(tenant.rows()).extracting(RowDto::rowId).doesNotHaveDuplicates();
+  }
+
   private void login() {
     User user = new User(idTenant);
     user.setIdUser(0);
@@ -334,6 +530,18 @@ class SectorReportIntegrationTest {
 
   private SectorAllocationDto allocation(Integer idPortfolio, boolean includeCash) throws Exception {
     return reports.getSectorAllocationByPortfolio(idPortfolio, false, SATURDAY, includeCash, false).getBody();
+  }
+
+  private static RowDto leaf(SectorAllocationDto report, String rowId) {
+    return report.rows().stream().filter(row -> row.rowId().equals(rowId)).findFirst().orElseThrow();
+  }
+
+  private static void assertLeaf(SectorAllocationDto report, String rowId, double amount, double percentage,
+      double percentageOfAssetclass) {
+    var row = leaf(report, rowId);
+    assertThat(row.amount()).isCloseTo(amount, within(EPS));
+    assertThat(row.percentage()).isCloseTo(percentage, within(EPS));
+    assertThat(row.percentageOfAssetclass()).isCloseTo(percentageOfAssetclass, within(EPS));
   }
 
   private static RowDto sector(SectorAllocationDto report, EconomicSector sector) {
