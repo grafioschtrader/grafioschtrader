@@ -453,3 +453,14 @@ INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, ta
   (11, 'sector', 'Materials', 'MATERIALS', 1),
   (11, 'sector', 'Real Estate', 'REAL_ESTATE', 1),
   (11, 'sector', 'Utilities', 'UTILITIES', 1);
+
+-- First sector load right after the upgrade, rather than waiting for the weekly cron gt.sector.load.cron on Sunday.
+-- Task 58 = SECURITY_SECTOR_LOAD without entity, priority 40 = PRIO_VERY_LOW like the weekly run, state 0 = waiting.
+-- It starts 10 minutes later, after the price update the startup queues. The configured gt.sector.sources still
+-- decide which providers are asked. With gt.use.sector=false no worker serves task 58, so the row stays waiting.
+-- Idempotent: skipped while such a task is still waiting or running.
+INSERT INTO task_data_change (id_task, execution_priority, entity, id_entity, earliest_start_time, creation_time,
+  exec_start_time, exec_end_time, old_value_varchar, old_value_number, progress_state, failed_message_code)
+SELECT 58, 40, NULL, NULL, UTC_TIMESTAMP() + INTERVAL 10 MINUTE, UTC_TIMESTAMP(), NULL, NULL, NULL, NULL, 0, NULL
+FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM task_data_change WHERE id_task = 58 AND id_entity IS NULL AND progress_state IN (0, 4));
