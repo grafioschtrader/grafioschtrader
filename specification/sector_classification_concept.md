@@ -59,7 +59,7 @@ Three further rules carry the design:
 | 18 | `subCategoryNLS` | Unchanged; it keeps its geographic meaning. |
 | 19 | Feature switch | The deployment switch `gt.use.sector` (`FeatureTypeGT.SECTOR`), built like `gt.use.algo`, loads nothing visible and runs nothing while it is `false`; the schema exists either way (§8). |
 | 20 | Migration | Append new seeds to the production and test migrations in §5.12. |
-| 21 | Delivery | Three stages in ten sequential steps, each committed on its own (§11). |
+| 21 | Delivery | Three stages in nine sequential steps, each committed on its own (§11). |
 
 ---
 
@@ -363,10 +363,8 @@ file data out of the public conflict list (§6.7).
 
 ### 5.4 `security_sector_config` — decisions per security
 
-- Make replication and proxy decisions available even before the first successful download. Use the same
-  configuration row and lock as `SectorConfigService`.
-- `replication_origin` ranks the decision: `ADMIN` over `CONNECTOR` over `NAME_RULE` over `DEFAULT` (`UNKNOWN`). A
-  lower origin never overwrites a higher one.
+- Use `SectorConfigService.setReplication` and `setProxy` from the sector panel. Show the decision origin and
+  the provider approved for a synthetic fund's economic exposure (`aggregate_source`).
 - `issuer_ref` holds only the identifier; the connector builds the URL (§3.2). It is validated per source when saved
   (iShares: digits; Xtrackers: an ISIN; SPDR: a ticker).
 - `refresh_requested_time` is set by *Refresh now* and by the save triggers of §8; it is cleared only when the security
@@ -378,23 +376,18 @@ file data out of the public conflict list (§6.7).
   `CANONICAL` from `equity_issue`, `PROVIDER` from a provider's aggregated list in that provider's taxonomy, `MANUAL`
   from a person's distribution, `CATEGORY_ESTIMATE` from the asset class alone (§3.9). `source = PROXY` keeps the
   original source of the target in the target's own profile; the panel shows both.
-- When a proxy target is deleted, `ON DELETE CASCADE` removes the copied profile with its child rows at once — a copied
-  composition never outlives its target. When a target becomes unusable without being deleted (made private, a
-  leverage factor other than 1, replication `SYNTHETIC`), the save path of §8 deletes the dependent profiles in the
-  same transaction.
-- Read the sector of a public direct equity from its `ISSUE` profile. A proxy to that equity needs a holding
-  for the company report (§6.5). Show the last success separately from the attempts (§5.8).
+- Display missing proxy compositions as `UNCLASSIFIED`. The load task must include the targets of proxy chains.
+- Read the sector of a public direct equity from its `ISSUE` profile. Its proxy carries one holding for the
+  company report (§6.5). Show the last success separately from the attempts (§5.8).
 
 ### 5.6 `fund_holding` — the composition of a fund
 
-For imported holdings and proxy copies, preserve the signed net and original gross weight of each issue.
-Preserve the profile's `unidentified_gross_weight` separately from `unresolved_gross_weight` so a sector
-change cannot alter the gross remainder without an issue. Keep only identified equity positions as rows.
+Use signed net weights for valuation and original gross weights for coverage. Read the profile's
+`unidentified_gross_weight` separately from `unresolved_gross_weight` in the reports.
 
 ### 5.7 `security_sector_weight` — the published sector distribution
 
-Apply the `SectorProfileStore` balance check to manual and proxy distributions. Keep one weight per sector,
-summing to one within `1e-9`.
+Use the published weights for allocation. Check that their sum differs from one by at most `1e-9`.
 
 ### 5.8 `security_sector_attempt` — last attempt per security, source and dataset
 
@@ -437,17 +430,9 @@ caller may already see, through the same authorization as the existing position 
   (§5.2). Check that deleting an author clears `manual_id_user` and `id_user` on retained rows.
 - **Tenant transfer**: copying the sector rows of a private security together with the security is a separate
   dependency of the tenant transfer and is specified there.
-- **Limits**: administrator writes need no tenant key. The tenant write paths are the manual distribution and the
-  holdings import of its own private security. Neither runs through `UpdateCreate`, so each calls
-  `DailyLimitService.check` before writing and `DailyLimitService.log` on success using the following budgets.
-  - pseudo entity `SectorHoldingsRow`, unit one imported row, `DAY_CUD` default 10 000: the import checks the row
-    count of the file **before** writing and logs the same count on success, so a second file that would exceed the
-    budget is rejected whole;
-  - entity `SecuritySectorProfile`, unit one manual distribution, `DAY_CUD` default 50.
-  Apply the stock limits as well. Allow at most
-  `gt.sector.holdings.file.max.rows` (default 5 000) rows per file, at most `gt.sector.holdings.file.max.new.issues`
-  (default 2 000) new issues per import, and at most `gt.sector.holdings.tenant.max.rows` (default 20 000)
-  `fund_holding` rows over all private securities of one tenant.
+- **Limits**. Display the file and tenant limits from §8 in the import dialog. Show the daily allowance
+  for `SectorHoldingsRow` in input rows and the one for `SecuritySectorProfile` in manual distributions.
+  Surface the server's rejection of a file that exceeds the remaining budget.
 
 ### 5.12 Migration
 
@@ -478,18 +463,15 @@ Use its `holdings` dataset and the installation switches in `SectorSources`.
 | `IsharesCompositionConnector` | `ISHARES` | CH holdings and product structure by product id (§3.2). |
 | `XtrackersCompositionConnector` | `XTRACKERS` | Fund ISIN; XLSX read with `java.util.zip` and StAX — the build has no Apache POI. |
 | `SpdrCompositionConnector` | `SPDR` | US ticker; XLSX; as-of from the `As of` cell. |
-| `HoldingsFileImport` | `HOLDINGS_FILE` | A CSV uploaded in the sector panel (§9), format below; same parser path, validation and publication as a connector; capped as in §5.11. |
 
 An issuer connector supports a fund only when the issuer is proven: the host of `productLink` (`www.ishares.com`,
 `etf.dws.com`, `etf.deutscheam.com`, `etf.deutsche-am.com`, `www.ssga.com`) or an `issuer_ref`. An ISIN prefix or
-the security name alone cannot identify an issuer. No connector supports a private security (§6.7).
+the security name alone cannot identify an issuer. Network connectors must exclude private securities (§6.7).
 
-**Holdings file format.** UTF-8, separator `;`, header `as_of;isin;exchange;ticker;name;weight;asset_class;sector`.
-`as_of` is ISO `yyyy-MM-dd` and the same in every row; `weight` is in percent with `.` as decimal separator; a row needs
-`weight`, `asset_class` and either `isin` or `exchange` + `ticker`; `asset_class` and `sector` take the keys of
-`provider_value_map` for source `HOLDINGS_FILE`. Accept GT enum names for asset classes and sectors and MICs for
-exchanges. Report each error with its line number and reject the whole file on any error. Keep the previous
-composition unchanged.
+**Holdings file dialog.** Submit the original UTF-8 file to `SectorManualService.importHoldings`. Show the
+semicolon-separated header `as_of;isin;exchange;ticker;name;weight;asset_class;sector`. Explain the common
+ISO date, percentages with a decimal point, ISIN or MIC and ticker, and the keys of `provider_value_map`
+for `HOLDINGS_FILE`. Show validation errors with their line numbers and retain the previous composition on error.
 
 ### 6.2 Identity
 
@@ -517,42 +499,21 @@ Keep unknown dates visible as such.
 - Build `SectorMappings` with the asset classes and sector keys of §5.1. For identified equities supply the resolved
   issue of §6.2 with its ISIN or smallest listing and its canonical sector (§6.3). Only a private holdings file
   may supply the fund-specific fallback name and sector (§6.7). Keep a nested fund in `UNCLASSIFIED` (Q8).
-- Include the unmapped keys and unresolved positions in the diagnosis (§9). Reject a file with missing
-  mandatory columns and retain the previous composition.
-- Preserve gross coverage on every proxy copy. Offsetting positions count on both sides. Use the quality
-  returned by the calculator, including `PARTIAL` compositions.
+- Show unmapped keys and unresolved positions in the diagnosis (§9). Include both sides of offsetting positions
+  when displaying gross coverage. Use the quality returned by the calculator, including `PARTIAL` compositions.
 
 ### 6.5 Replication, leverage and derived instruments
 
-| Case | Rule |
-|---|---|
-| `PHYSICAL`, `leverageFactor = 1` | own holdings, else aggregated list |
-| `UNKNOWN`, `leverageFactor = 1` | own holdings, published and marked *replication unconfirmed*; the fund is listed in the administrator's confirmation list (§9), largest held value first |
-| `SYNTHETIC` | own holdings never: the Xtrackers and Eulerpool files of a swap ETF list the substitute basket. The confirmed, unlevered physical proxy; an aggregated list only when the administrator confirmed that it describes the economic target; else 100 % `UNCLASSIFIED` with a note |
-| `leverageFactor ≠ 1` | own holdings and aggregated lists never — their basis may already be levered. The confirmed, unlevered physical proxy, else 100 % `UNCLASSIFIED` with a note. The reports apply the product's leverage (§7) |
-| Derived instrument, 1:1 | automatic proxy (below) |
-| Derived instrument, otherwise | explicit administrator proxy, else `UNCLASSIFIED` |
-| Target is a direct equity | the target's issue with weight 1: one `fund_holding` row, `composition_kind = ISSUE` |
-
-- **Replication origin.** `SYNTHETIC` comes from a connector that reads the replication method (`CONNECTOR`), or from
-  the name containing `swap` or `synthetic`, case-insensitive (`NAME_RULE`). The administrator confirms or corrects it
-  in the sector panel (`ADMIN`); an administrator's decision outranks every rule (§5.4).
-- **Proxy conditions.** A proxy target is used only when it is readable under the rule of §5.10 by everyone who can
-  read the fund (a global fund only takes a global target), its replication is `PHYSICAL` by `CONNECTOR` or `ADMIN`
-  origin, its `leverageFactor` is 1, and the chain of proxies has no cycle. Every link of a chain is checked by these
-  conditions. The chain is followed to the first physical profile; the published weights, `fund_holding`,
-  `sector_assignment`, `as_of_date` and `quality` are those of that target, and `id_composition_securitycurrency`
-  names it. Changes of the target propagate in the same transaction.
-- **Derived instruments.** `Security.isDerivedInstrument()` is only `idLinkSecuritycurrency != null`
-  (`Security.java:542`), also for an instrument computed by a formula over further links in `security_derived_link`
-  (`ThruCalculationHelper.createIdSecurityToVarNameMap`, `:245`, maps the first link to `o` and the others to `p` …
-  `s`). Taking only `o` would lose the other components, and formula coefficients are no portfolio weights. The
-  automatic proxy is therefore set only when the mapping is 1:1: no `security_derived_link` rows, no formula or the
-  formula `o`, and a linked security that is not a currency pair. Every other derived instrument needs an
-  administrator's proxy or stays `UNCLASSIFIED`.
-- **Sign.** The composition is always unlevered; the leverage of the held instrument is the only leverage in the
-  reports. The sign is never guessed from the name: a short product whose stored `leverageFactor` is 1 shows a warning
-  in the sector panel that its exposure looks long.
+- Include funds with `UNKNOWN` replication in the administrator's confirmation list (§9), largest held value
+  first. Mark them *replication unconfirmed*. Show whether the source of a decision is the name rule, a
+  connector or the administrator. Ask the administrator to identify the provider when confirming an aggregate
+  as the economic exposure of a synthetic product. Never present a substitute basket as that exposure.
+- Show the selected proxy and the physical instrument supplying the composition. Limit the picker to readable,
+  confirmed physical targets with leverage 1. Display the automatic link for a 1:1 derived instrument and
+  offer an explicit proxy for a formula with other components.
+- Use the unlevered composition for the reports. Apply the held instrument's leverage once (§7). Warn in the
+  panel when a short product with stored `leverageFactor` of 1 would appear long. Never infer the sign from
+  its name.
 
 ### 6.6 Publication
 
@@ -560,11 +521,9 @@ Keep unknown dates visible as such.
   for all securities. Supply the two fund refresh periods of §8. Respect provider stops across datasets and
   report a refused key as a failed source. Keep an attempt with outcome `SUPERSEDED` from clearing a newer request.
 - **Recomputation**. Call `SectorProfileService.recomputePending()` at the start of each run and after equity
-  classification. Recompute proxy copies in dependency order and preserve the original download time. Expose
-  `recompute_pending` in the reports while a profile awaits recomputation.
-- Use the configuration lock and `SectorProfileStore` for manual decisions, file imports and proxy publication.
-  Record the author and reason in the same transaction. Removing a manual profile or file removes the weights
-  immediately and starts a refresh. Without an answer the security stays `UNCLASSIFIED`.
+  classification. Expose `recompute_pending` while a profile awaits recomputation.
+- Route manual decisions, file imports and removals through `SectorManualService`. Enqueue the refresh on
+  removal. Show the security as `UNCLASSIFIED` until a new composition is available.
 - Apply the identity check in `SectorConfigService` when the issuer reference changes. Keep manual profiles,
   holdings files and proxy decisions pending confirmation after an identity change. Display
   `needs_confirmation`, an unknown effective date and any loss of company coverage in the panel and reports.
@@ -573,22 +532,13 @@ Keep unknown dates visible as such.
 
 ### 6.7 Private securities
 
-- A private direct equity has no ISIN or ticker after `clearUnusedFields()` (§5.2) and never becomes an
-  `equity_issue`. Its sector comes from a manual profile of its owner; without one it is `UNCLASSIFIED`. In the
-  look-through it is its own row of type `PRIVATE_POSITION`, keyed by its `id_securitycurrency`, never merged with
-  another row by name.
-- A private fund takes `MANUAL`, `HOLDINGS_FILE`, `DERIVED` or a `PROXY` to a global security or to another private
-  security of the same tenant. No network connector supports it.
-- A private holdings file links its rows to global issues **only through a valid ISIN**. A new ISIN creates an issue
-  with that ISIN alone: no name, no sector, no country, no listing from the file. The file's name and sector stay on
-  that fund's `fund_holding` row (`file_name`, `file_sector`); `file_sector` applies only within that fund and only while
-  the issue has no canonical sector. A row without a valid ISIN stays unidentified in that fund.
-- The file's texts never reach a global row, the administrator's public conflict list or another tenant's report and
-  export. Deleting the tenant removes them with the private security (§5.11).
-- An administrator's holdings file of a **global** fund is a public source: its names fill a `NULL` issue name, its
-  sector column becomes an observation of source `HOLDINGS_FILE` (§6.3), and its listings are attached.
-- A published `HOLDINGS_FILE` keeps its `fund_holding` weights fixed until the next import or its removal, while its
-  sector weights follow every change of a public issue's sector (*Recomputation*, §6.6).
+- Represent a private direct equity by its manual profile, otherwise `UNCLASSIFIED`. In the look-through
+  show a separate `PRIVATE_POSITION` keyed by `id_securitycurrency`, even when two names coincide.
+- Exclude private securities from provider requests. Offer manual distributions, holdings files and readable
+  proxies to the owner. In the company report prefer the public issue's sector and use `file_sector` and
+  `file_name` only within the readable private composition. Keep unidentified rows out of company totals.
+- Keep private texts out of public conflict lists and other tenants' reports and exports. Verify the export
+  and deletion boundaries of §5.11 with two tenants.
 
 ---
 
@@ -871,11 +821,9 @@ files:
 - a direct equity, a local holdings import and an aggregated profile give one reconciled sector view; a historical
   foreign-currency position values the same with and without *include cash*; a second portfolio and a cash-only
   portfolio check the scope;
-- a private security without identifiers keeps its manual profile local; two tenants: tenant A imports a private file
-  with an ISIN tenant B holds and a different name — B's report, the public conflict list and B's export stay
-  unchanged; after deleting A, its texts are gone and B's public classification stays;
+- an import by tenant A with a different name for an ISIN held by tenant B leaves B's report, the public
+  conflict list and B's export unchanged. After deleting A, its texts are gone and B's classification stays.
 - the next run completes pending recomputations after an interruption;
-- two valid files together exceed the daily row budget and the second is rejected whole;
 - export, restore into an empty test database and account deletion pass the two-tenant case with no orphaned
   reference.
 
@@ -889,7 +837,7 @@ tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
 
 | Stage | Content | Steps |
 |---|---|---|
-| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1e–1k |
+| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1f–1k |
 | 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2a, 2b |
 | 3 | Countries (§11.4) | 3a |
 
@@ -925,15 +873,14 @@ before the next step starts.
 
 ### 11.2 Steps
 
-Step 1e covers replication, proxies and derived instruments (§6.5), private securities (§6.7), manual
-distributions and holdings file imports with format checks, line numbers on errors, size limits and the daily
-budget (§6.1, §5.11). Invalidate dependent proxy profiles when a target becomes unusable (§5.5).
-Write integration tests for the two-tenant private file case and two files exceeding the daily row budget.
+Step 1f covers the sector load task and configuration (§8). Define `TaskTypeExtended.SECURITY_SECTOR_LOAD`
+with its frontend mirror and NLS, implement `SecuritySectorLoadTask`, add the three `globalparameters` and
+properties, enqueue requests on change and update `gtcronrandom.sh`. Write the integration test for pending
+recomputations after an interrupted run.
 
 | Step | Content | Needs |
 |---|---|---|
-| 1e | Apply replication and proxy rules, manual decisions and file imports with the tests above. | §5, §6 |
-| 1f | Task and configuration (§8): `TaskTypeExtended.SECURITY_SECTOR_LOAD` with frontend mirror and NLS, `SecuritySectorLoadTask`, the three `globalparameters`, the properties, enqueue on change, `gtcronrandom.sh`. Integration test: the next run completes pending recomputations. | 1e |
+| 1f | Implement the sector load task, configuration and integration test above. | §8 |
 | 1g | Report backend (§7.0–§7.2): the cutoff exchange-rate policy moved into `SecurityGroupByBaseReport`, `SecurityGroupBySectorReport` per request, `SecurityPositionSummary.sectorGroup`, `SectorAllocationReport`, the REST endpoints. Integration tests: reconciled sector view of a direct equity, a holdings import and an aggregated profile; the same valuation with and without *include cash*; second portfolio and cash-only portfolio. | 1f |
 | 1h | Report frontend (§7.1, §7.2): group strategy `getGroupValueOfPosition`, `SecurityaccountSectorGroup` and menu entry *Dominant sector*, allocation view with `<signal-dynamic-form>`, drill-down table and chart, all behind `useSector()`. | 1g |
 | 1i | Sector panel and administration (§9): REST endpoints with `SectorAccessService` (§5.10) and the four views in the frontend. | 1h |
@@ -947,7 +894,6 @@ Write integration tests for the two-tenant private file case and two files excee
 
 | Step | State |
 |---|---|
-| 1e | Every instrument type of §3.1 resolves; manual data and files can be written through the service. |
 | 1f | The weekly run fills the tables when the switch is on. |
 | 1g | The sector reports answer over REST. |
 | 1h | Users see the dominant-sector grouping and the allocation view when the switch is on. |

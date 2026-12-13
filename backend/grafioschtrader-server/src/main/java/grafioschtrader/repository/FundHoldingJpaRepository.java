@@ -3,6 +3,7 @@ package grafioschtrader.repository;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 import grafioschtrader.entities.FundHolding;
 import grafioschtrader.entities.FundHolding.FundHoldingKey;
@@ -15,4 +16,14 @@ public interface FundHoldingJpaRepository extends JpaRepository<FundHolding, Fun
   boolean existsByIdSecuritycurrency(Integer idSecuritycurrency);
 
   List<FundHolding> findByIdEquityIssue(Integer idEquityIssue);
+
+  /**
+   * Named query FundHolding.countOtherPrivateHoldings. The tenant lock serialises replacements of different funds.
+   *
+   * @param tenant owner of the private instruments
+   * @param fund   security whose current holdings will be replaced
+   * @return stored positions of all other private instruments of the tenant
+   */
+  @Query(nativeQuery = true)
+  long countOtherPrivateHoldings(Integer tenant, Integer fund);
 }

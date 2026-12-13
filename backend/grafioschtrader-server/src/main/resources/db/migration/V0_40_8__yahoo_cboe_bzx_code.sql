@@ -402,3 +402,6 @@ SELECT 8, 'exchange', mic, mic, NULL FROM stockexchange_mic;
 
 -- Fixed part of missing coverage after netting. Only the identified holdings can change sector later.
 ALTER TABLE security_sector_profile ADD COLUMN IF NOT EXISTS unidentified_gross_weight DOUBLE NULL;
+
+-- An administrator can approve one provider's economic exposure for a synthetic fund.
+ALTER TABLE security_sector_config ADD COLUMN IF NOT EXISTS aggregate_source TINYINT NULL;

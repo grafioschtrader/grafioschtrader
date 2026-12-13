@@ -47,7 +47,7 @@ public class DerivedSectorConnector implements IFundCompositionConnector {
 
   @Override
   public boolean supports(Security fund, SecuritySectorConfig config) {
-    return fund.getIdTenantPrivate() == null && switch (fund.getAssetClass().getCategoryType()) {
+    return switch (fund.getAssetClass().getCategoryType()) {
     case FIXED_INCOME, MONEY_MARKET, COMMODITIES, CONVERTIBLE_BOND, CREDIT_DERIVATIVE, REAL_ESTATE -> true;
     default -> false;
     };

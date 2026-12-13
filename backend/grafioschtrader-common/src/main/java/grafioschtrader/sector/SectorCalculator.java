@@ -324,6 +324,30 @@ public final class SectorCalculator {
         distribution, unmapped, unresolved);
   }
 
+  /**
+   * @param fractions signed weights entered for the whole security
+   * @return balanced manual distribution, or null if the input fails the whole-fund checks
+   */
+  public static Distribution manual(Map<EconomicSector, Double> fractions) {
+    if (fractions == null || fractions.entrySet().stream()
+        .anyMatch(entry -> entry.getKey() == null || entry.getValue() == null || !Double.isFinite(entry.getValue()))) {
+      return null;
+    }
+    Map<EconomicSector, Double> weights = new EnumMap<>(EconomicSector.class);
+    weights.putAll(fractions);
+    double sum = weights.values().stream().mapToDouble(Double::doubleValue).sum();
+    if (Math.abs(sum - 1.0) > BALANCE_TOLERANCE || !balance(weights)) {
+      return null;
+    }
+    double gross = weights.values().stream().mapToDouble(Math::abs).sum();
+    double unknown = Math.abs(weights.getOrDefault(UNCLASSIFIED, 0.0));
+    double equity = 1.0 - weights.getOrDefault(NON_EQUITY, 0.0) - weights.getOrDefault(UNCLASSIFIED, 0.0);
+    return Double.isFinite(gross)
+        ? new Distribution(CompositionKind.MANUAL, SectorAssignment.MANUAL, quality(gross, unknown), sum, gross, equity,
+            unknown, 0.0, List.of(), weights)
+        : null;
+  }
+
   private static SectorQuality quality(double gross, double unknown) {
     return gross > 0.0 && unknown / gross <= MAX_UNRESOLVED_SHARE ? SectorQuality.VALID : SectorQuality.PARTIAL;
   }

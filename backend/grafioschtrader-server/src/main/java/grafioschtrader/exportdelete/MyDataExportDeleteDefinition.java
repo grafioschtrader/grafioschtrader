@@ -413,7 +413,7 @@ public class MyDataExportDeleteDefinition {
   private static final String EQUITY_ISSUE_LISTING_EXPORT = """
       l.* FROM equity_issue_listing l WHERE l.id_equity_issue IN (%s)""".formatted(HELD_ISSUE_IDS);
   private static final String SECTOR_CONFIG_EXPORT = """
-      c.id_securitycurrency, c.replication, c.replication_origin,
+      c.id_securitycurrency, c.replication, c.replication_origin, c.aggregate_source,
       CASE WHEN t.id_securitycurrency IS NOT NULL THEN c.id_proxy_securitycurrency END AS id_proxy_securitycurrency,
       CASE WHEN t.id_securitycurrency IS NOT NULL THEN c.proxy_origin END AS proxy_origin,
       c.issuer_source, c.issuer_ref, c.identity_stamp, c.needs_confirmation,

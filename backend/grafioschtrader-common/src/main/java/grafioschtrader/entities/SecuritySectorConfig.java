@@ -34,6 +34,10 @@ public class SecuritySectorConfig {
   @Column(name = "replication_origin", nullable = false)
   private byte replicationOrigin;
 
+  @Schema(description = "Provider whose aggregate an administrator confirmed as the economic exposure of a swap fund")
+  @Column(name = "aggregate_source")
+  private Byte aggregateSource;
+
   @Column(name = "id_proxy_securitycurrency")
   private Integer idProxySecuritycurrency;
 
@@ -88,6 +92,14 @@ public class SecuritySectorConfig {
 
   public void setReplicationOrigin(DecisionOrigin replicationOrigin) {
     this.replicationOrigin = replicationOrigin.getValue();
+  }
+
+  public SectorSource getAggregateSource() {
+    return aggregateSource == null ? null : SectorSource.getByValue(aggregateSource);
+  }
+
+  public void setAggregateSource(SectorSource aggregateSource) {
+    this.aggregateSource = aggregateSource == null ? null : aggregateSource.getValue();
   }
 
   public Integer getIdProxySecuritycurrency() {

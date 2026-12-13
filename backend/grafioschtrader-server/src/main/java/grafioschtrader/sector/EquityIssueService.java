@@ -9,9 +9,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.connector.sector.ClassificationAnswer;
 import grafioschtrader.connector.sector.EquityIdentifiers;
 import grafioschtrader.connector.sector.EquityIssueKey.Listing;
@@ -46,10 +48,13 @@ public class EquityIssueService {
   private final FinanceDatabaseSectorConnector financeDatabase;
   private final EquityIssueMerger merger;
   private final EquityObservationService classification;
+  private final int maxNewIssues;
 
   public EquityIssueService(EquityIssueJpaRepository issues, EquityIssueListingJpaRepository listings,
       ProviderValueMapJpaRepository mappings, FinanceDatabaseSectorConnector financeDatabase, EquityIssueMerger merger,
-      EquityObservationService classification) {
+      EquityObservationService classification,
+      @Value("${gt.sector.holdings.file.max.new.issues:2000}") int maxNewIssues) {
+    this.maxNewIssues = maxNewIssues;
     this.issues = issues;
     this.listings = listings;
     this.mappings = mappings;
@@ -91,11 +96,12 @@ public class EquityIssueService {
       }
     }
     equities.sort(Comparator.comparing(position -> position.isin() == null));
+    ImportBudget budget = source == SectorSource.HOLDINGS_FILE ? new ImportBudget(privateFile) : null;
     Map<RawPosition, EquityIssue> resolved = new HashMap<>();
     for (Position position : equities) {
       RawPosition row = position.row();
       Listing listing = privateFile ? null : EquityIdentifiers.listing(markets.get(row.exchange()), row.ticker());
-      EquityIssue issue = resolve(position.isin(), listing, row.ticker(), source);
+      EquityIssue issue = resolve(position.isin(), listing, row.ticker(), source, budget);
       if (issue != null) {
         if (!privateFile) {
           observeFileRow(source, row, asOfDate, issue);
@@ -149,14 +155,32 @@ public class EquityIssueService {
     String mic = security.getStockexchange() == null ? null : security.getStockexchange().getMic();
     String symbol = security.getTickerSymbol();
     var issue = resolve(EquityIdentifiers.validIsin(security.getIsin()), EquityIdentifiers.listing(mic, symbol), symbol,
-        SectorSource.DERIVED);
+        SectorSource.DERIVED, null);
     if (issue != null && issue.getIdSecuritycurrency() == null) {
       issue.setIdSecuritycurrency(security.getIdSecuritycurrency());
     }
     return issue;
   }
 
-  private EquityIssue resolve(String isin, Listing listing, String rawSymbol, SectorSource source) {
+  /** Count actual inserts, never repeated rows, existing issues or merges. */
+  private final class ImportBudget {
+    private final boolean privateFile;
+    private int created;
+
+    private ImportBudget(boolean privateFile) {
+      this.privateFile = privateFile;
+    }
+
+    void reserve() {
+      if (++created > maxNewIssues) {
+        throw new DataViolationException("sector.holdings.file", "gt.sector.file.issues",
+            new Object[] { maxNewIssues });
+      }
+    }
+  }
+
+  private EquityIssue resolve(String isin, Listing listing, String rawSymbol, SectorSource source,
+      ImportBudget budget) {
     if (isin == null && listing == null) {
       return null;
     }
@@ -183,7 +207,7 @@ public class EquityIssueService {
       }
       isin = match.isin();
     }
-    EquityIssue issue = reconcile(isin, listed);
+    EquityIssue issue = reconcile(isin, listed, budget);
     if (issue == null) {
       return null;
     }
@@ -215,16 +239,19 @@ public class EquityIssueService {
         isin = match.isin();
       }
     }
-    return isin == null ? issue : reconcile(isin, issue);
+    return isin == null ? issue : reconcile(isin, issue, null);
   }
 
-  private EquityIssue reconcile(String isin, EquityIssue listed) {
+  private EquityIssue reconcile(String isin, EquityIssue listed, ImportBudget budget) {
     EquityIssue identified = isin == null ? null : issues.findByIsinForUpdate(isin).orElse(null);
     if (identified != null && listed != null) {
       return merger.merge(listed, identified) ? identified : null;
     }
     EquityIssue issue = identified != null ? identified : listed;
     if (issue == null) {
+      if (budget != null) {
+        budget.reserve();
+      }
       issue = new EquityIssue();
       issue.setUpdatedTime(LocalDateTime.now(ZoneOffset.UTC));
       issue.setClassifyDue(LocalDate.now(ZoneOffset.UTC));
@@ -237,7 +264,7 @@ public class EquityIssueService {
           classification.markDependentProfiles(listed.getIdEquityIssue());
         }
       }
-      if (issue.getIdSecuritycurrency() == null) {
+      if (issue.getIdSecuritycurrency() == null && (budget == null || !budget.privateFile)) {
         issue.setIdSecuritycurrency(issues.findGlobalSecurity(isin));
       }
     }

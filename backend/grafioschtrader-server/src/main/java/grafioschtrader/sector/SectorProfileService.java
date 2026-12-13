@@ -35,13 +35,13 @@ import grafioschtrader.sector.SectorConfigService.Request;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
+import grafioschtrader.types.DecisionOrigin;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorAssignment;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorQuality;
 import grafioschtrader.types.SectorSource;
-import grafioschtrader.types.SpecialInvestmentInstruments;
 
 /**
  * Refreshes a single security. No transaction spans a provider request. The configuration and manual protection are
@@ -58,6 +58,7 @@ public class SectorProfileService {
   private final EquityIssueService resolver;
   private final SectorProfileStore store;
   private final SectorAttemptService attempts;
+  private final SectorProxyService proxies;
   private final List<Dataset> datasets;
   private final TransactionTemplate transaction;
   private final int maxAgeDays;
@@ -65,8 +66,8 @@ public class SectorProfileService {
   public SectorProfileService(FeatureConfig features, SectorConfigService configuration,
       SecurityJpaRepository securities, SecuritySectorConfigJpaRepository configs,
       SecuritySectorProfileJpaRepository profiles, EquityIssueService resolver, SectorProfileStore store,
-      SectorAttemptService attempts, List<IFundCompositionConnector> connectors, PlatformTransactionManager manager,
-      @Value("${gt.sector.max.age.days:120}") int maxAgeDays) {
+      SectorAttemptService attempts, SectorProxyService proxies, List<IFundCompositionConnector> connectors,
+      PlatformTransactionManager manager, @Value("${gt.sector.max.age.days:120}") int maxAgeDays) {
     this.features = features;
     this.configuration = configuration;
     this.securities = securities;
@@ -75,6 +76,7 @@ public class SectorProfileService {
     this.resolver = resolver;
     this.store = store;
     this.attempts = attempts;
+    this.proxies = proxies;
     this.datasets = connectors.stream()
         .flatMap(connector -> connector.getDatasets().stream().map(name -> new Dataset(connector, name)))
         .sorted(Comparator.comparingInt(Dataset::rank)).toList();
@@ -89,6 +91,10 @@ public class SectorProfileService {
     }
 
     boolean supports(Request request, boolean allowNetwork) {
+      if (request.config().getReplication() == Replication.SYNTHETIC
+          && (request.config().getAggregateSource() != connector.getSectorSource() || "holdings".equals(name))) {
+        return false;
+      }
       return (allowNetwork || connector.getSectorSource() == SectorSource.DERIVED) && connector.isAvailable()
           && connector.supports(request.security(), request.config());
     }
@@ -100,7 +106,7 @@ public class SectorProfileService {
   /**
    * Refreshes one security outside a batch, using the default refresh periods.
    *
-   * @param security persisted public security
+   * @param security persisted security
    * @return outcome of the selected dataset or the last unsuccessful attempt
    * @throws InterruptedException if cancelled during a provider request
    */
@@ -118,22 +124,39 @@ public class SectorProfileService {
    * @throws InterruptedException if the load is cancelled
    */
   public SectorOutcome refresh(Security security, SectorLoadRun run) throws InterruptedException {
-    if (!features.isSector() || security.getIdTenantPrivate() != null) {
+    if (!features.isSector()) {
       return SectorOutcome.SKIPPED;
     }
     Request request = configuration.prepare(security.getIdSecuritycurrency());
-    if (request == null || excluded(request)) {
+    if (request == null || SectorProxyService.excluded(request.security())) {
       return SectorOutcome.SKIPPED;
     }
     Security fund = request.security();
+    if (SectorProxyService.needsProxy(fund, request.config())) {
+      return transaction.execute(_ -> {
+        Locked locked = lock(request);
+        return locked == null ? SectorOutcome.SUPERSEDED
+            : proxies.publish(fund, locked.config(), locked.profile(), request.config());
+      });
+    }
     AssetclassType category = fund.getAssetClass().getCategoryType();
-    if (category == AssetclassType.EQUITIES
-        && fund.getAssetClass().getSpecialInvestmentInstrument() == SpecialInvestmentInstruments.DIRECT_INVESTMENT) {
+    if (fund.isStockAndDirectInvestment() && fund.getIdTenantPrivate() == null) {
       return transaction.execute(_ -> direct(request));
     }
-    boolean network = category == AssetclassType.EQUITIES || category == AssetclassType.MULTI_ASSET
-        || category == AssetclassType.REAL_ESTATE;
+    boolean network = fund.getIdTenantPrivate() == null && (category == AssetclassType.EQUITIES
+        || category == AssetclassType.MULTI_ASSET || category == AssetclassType.REAL_ESTATE);
     List<Dataset> available = datasets.stream().filter(dataset -> dataset.supports(request, network)).toList();
+    if (fund.getIdTenantPrivate() != null && available.isEmpty()) {
+      return transaction.execute(_ -> {
+        Locked locked = lock(request);
+        if (locked == null) {
+          return SectorOutcome.SUPERSEDED;
+        }
+        // No identifier or provider request for a private position awaiting an owner's decision.
+        attempts.finish(locked.config(), request.config(), List.of(), 0, true);
+        return SectorOutcome.INSUFFICIENT;
+      });
+    }
     int interval = run.interval(
         request.publishedHoldings() || available.stream().anyMatch(dataset -> "holdings".equals(dataset.name())));
     List<Attempt> results = new ArrayList<>();
@@ -150,13 +173,12 @@ public class SectorProfileService {
     return finish(request, results, interval, false);
   }
 
-  private static boolean excluded(Request request) {
-    Security security = request.security();
-    return security.isMarginInstrument() || security.isDerivedInstrument()
-        || security.getAssetClass()
-            .getSpecialInvestmentInstrument() == SpecialInvestmentInstruments.NON_INVESTABLE_INDICES
-        || security.getLeverageFactor() != 1.0f || request.config().getReplication() == Replication.SYNTHETIC
-        || request.config().getIdProxySecuritycurrency() != null;
+  private static void applyReplication(SecuritySectorConfig config, CompositionAnswer answer) {
+    if (config.getReplicationOrigin() != DecisionOrigin.ADMIN && answer.replication() != null
+        && answer.replication() != Replication.UNKNOWN) {
+      config.setReplication(answer.replication());
+      config.setReplicationOrigin(DecisionOrigin.CONNECTOR);
+    }
   }
 
   private Fetch fetch(Request request, Dataset dataset, SectorLoadRun run) throws InterruptedException {
@@ -188,6 +210,17 @@ public class SectorProfileService {
       }
       LocalDate cutoff = fetch.time().toLocalDate().minusDays(maxAgeDays);
       SecuritySectorProfile profile = locked.profile();
+      // A previous dataset may have established the replication method despite failing the coverage check.
+      results.forEach(result -> applyReplication(locked.config(), result.fetch().answer()));
+      applyReplication(locked.config(), fetch.answer());
+      if (locked.config().getReplication() == Replication.SYNTHETIC
+          && (locked.config().getAggregateSource() != fetch.source()
+              || fetch.answer().content() instanceof HoldingsContent)) {
+        results.add(new Attempt(fetch, new SectorCalculation(SectorOutcome.INSUFFICIENT, null, List.of(), List.of())));
+        attempts.finish(locked.config(), request.config(), results, interval, false);
+        proxies.publish(request.security(), locked.config(), profile, request.config());
+        return Decision.REPLACE;
+      }
       LocalDate date = profile.getAsOfDate();
       SectorCalculation calculation = calculate(fetch, date != null && date.isAfter(cutoff) ? date : cutoff);
       results.add(new Attempt(fetch, calculation));
@@ -198,6 +231,7 @@ public class SectorProfileService {
         status.setRollbackOnly();
       } else {
         store.publish(profile, action, fetch.source(), fetch.answer(), fetch.time(), calculation.distribution(), null);
+        proxies.propagate(request.id());
         attempts.finish(locked.config(), request.config(), results, interval, true);
       }
       return action;
@@ -230,7 +264,7 @@ public class SectorProfileService {
   }
 
   private SectorOutcome finish(Request request, List<Attempt> results, int interval, boolean accepted) {
-    if (results.isEmpty()) {
+    if (results.isEmpty() && request.config().getReplication() != Replication.SYNTHETIC) {
       return SectorOutcome.SKIPPED;
     }
     return transaction.execute(_ -> {
@@ -238,7 +272,14 @@ public class SectorProfileService {
       if (locked == null) {
         return SectorOutcome.SUPERSEDED;
       }
+      results.forEach(result -> applyReplication(locked.config(), result.fetch().answer()));
       attempts.finish(locked.config(), request.config(), results, interval, accepted);
+      if (locked.config().getReplication() == Replication.SYNTHETIC && locked.profile().getContentHash() == null) {
+        return proxies.publish(request.security(), locked.config(), locked.profile(), request.config());
+      }
+      if (results.isEmpty()) {
+        return SectorOutcome.SKIPPED;
+      }
       return results.getLast().calculation().outcome();
     });
   }
@@ -260,6 +301,7 @@ public class SectorProfileService {
           && distribution.contentHash().equals(locked.profile().getContentHash());
       store.publish(locked.profile(), unchanged ? Decision.FETCHED : Decision.REPLACE, SectorSource.DERIVED, answer,
           now, distribution, issue.getIdEquityIssue());
+      proxies.propagate(request.id());
     }
     var attempt = new Attempt(new Fetch(SectorSource.DERIVED, "issue", now, answer),
         new SectorCalculation(result, distribution, List.of(), List.of()));
@@ -276,13 +318,9 @@ public class SectorProfileService {
     if (!request.matches(config)) {
       return null;
     }
-    SecuritySectorProfile profile = profiles.findForUpdate(request.id()).orElse(null);
-    if (SectorPublicationPolicy.protectedProfile(profile)) {
+    SecuritySectorProfile profile = store.forUpdate(request.id());
+    if (profile.getContentHash() != null && SectorPublicationPolicy.protectedProfile(profile)) {
       return null;
-    }
-    if (profile == null) {
-      profile = new SecuritySectorProfile();
-      profile.setIdSecuritycurrency(request.id());
     }
     return new Locked(config, profile);
   }
@@ -291,7 +329,10 @@ public class SectorProfileService {
   public void recomputePending() {
     if (features.isSector()) {
       for (Integer id : profiles.findPendingIds()) {
-        transaction.executeWithoutResult(_ -> store.recompute(id));
+        transaction.executeWithoutResult(_ -> {
+          store.recompute(id);
+          proxies.propagate(id);
+        });
       }
     }
   }

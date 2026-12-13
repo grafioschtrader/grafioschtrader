@@ -9,14 +9,17 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.connector.sector.CompositionAnswer;
 import grafioschtrader.connector.sector.EquityIssueKey.Listing;
 import grafioschtrader.entities.EquityIssue;
 import grafioschtrader.entities.FundHolding;
+import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.entities.SecuritySectorWeight;
 import grafioschtrader.repository.EquityIssueJpaRepository;
@@ -24,6 +27,7 @@ import grafioschtrader.repository.EquityIssueListingJpaRepository;
 import grafioschtrader.repository.FundHoldingJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.repository.SecuritySectorWeightJpaRepository;
+import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.sector.SectorCalculation.Holding;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
@@ -41,10 +45,15 @@ class SectorProfileStore {
   private final EquityIssueJpaRepository issues;
   private final EquityIssueListingJpaRepository listings;
   private final EquityIssueService resolver;
+  private final TenantJpaRepository tenants;
+  private final int maxTenantRows;
 
   SectorProfileStore(SecuritySectorProfileJpaRepository profiles, SecuritySectorWeightJpaRepository weights,
       FundHoldingJpaRepository holdings, EquityIssueJpaRepository issues, EquityIssueListingJpaRepository listings,
-      EquityIssueService resolver) {
+      EquityIssueService resolver, TenantJpaRepository tenants,
+      @Value("${gt.sector.holdings.tenant.max.rows:20000}") int maxTenantRows) {
+    this.tenants = tenants;
+    this.maxTenantRows = maxTenantRows;
     this.profiles = profiles;
     this.weights = weights;
     this.holdings = holdings;
@@ -53,9 +62,68 @@ class SectorProfileStore {
     this.resolver = resolver;
   }
 
+  SecuritySectorProfile forUpdate(Integer id) {
+    return profiles.findForUpdate(id).orElseGet(() -> {
+      var profile = new SecuritySectorProfile();
+      profile.setIdSecuritycurrency(id);
+      return profile;
+    });
+  }
+
   boolean hasHoldings(SecuritySectorProfile current) {
     return current != null && current.getCompositionKind() == CompositionKind.HOLDINGS
         && holdings.existsByIdSecuritycurrency(current.getIdSecuritycurrency());
+  }
+
+  /** A replacement frees its old rows. Copies of a public composition also count towards private storage. */
+  boolean fits(Security security, int rows) {
+    Integer tenant = security.getIdTenantPrivate();
+    if (tenant == null || rows == 0) {
+      return true;
+    }
+    tenants.lockMonitoringTenant(tenant).orElseThrow();
+    return holdings.countOtherPrivateHoldings(tenant, security.getIdSecuritycurrency()) + rows <= maxTenantRows;
+  }
+
+  void checkCapacity(Security security, int rows) {
+    if (!fits(security, rows)) {
+      throw new DataViolationException("sector.holdings.file", "gt.sector.holdings.limit",
+          new Object[] { maxTenantRows });
+    }
+  }
+
+  /** Copies the terminal target, including the one explicit holding required for a direct equity proxy. */
+  boolean copy(Security security, SecuritySectorProfile profile, SecuritySectorProfile target) {
+    Integer id = target.getIdSecuritycurrency();
+    List<FundHolding> rows;
+    if (target.getCompositionKind() == CompositionKind.ISSUE) {
+      var position = new FundHolding();
+      position.setIdEquityIssue(target.getIdEquityIssue());
+      position.setGrossWeight(1.0);
+      position.setWeight(1.0);
+      rows = List.of(position);
+    } else {
+      rows = holdings.findByIdSecuritycurrency(id);
+    }
+    if (!fits(security, rows.size())) {
+      return false;
+    }
+    var distribution = new Distribution(target.getCompositionKind(), target.getSectorAssignment(), target.getQuality(),
+        target.getRawWeightSum(), target.getGrossWeight(), target.getEquityWeight(), target.getUnresolvedGrossWeight(),
+        target.getUnidentifiedGrossWeight(), positions(rows, new HashMap<>()), weights.findByIdSecuritycurrency(id)
+            .stream().collect(Collectors.toMap(SecuritySectorWeight::getSector, SecuritySectorWeight::getWeight)));
+    profile.setSource(SectorSource.PROXY);
+    profile.setIdCompositionSecuritycurrency(id);
+    profile.setIdEquityIssue(target.getIdEquityIssue());
+    profile.setFetchedTime(target.getFetchedTime());
+    profile.setAsOfDate(target.getAsOfDate());
+    profile.setPublishedDate(target.getPublishedDate());
+    profile.setSourceVersion(target.getSourceVersion());
+    profile.setManualIdUser(null);
+    profile.setManualReason(null);
+    writeDistribution(profile, distribution);
+    replaceHoldings(profile.getIdSecuritycurrency(), distribution.holdings());
+    return true;
   }
 
   /** The caller already excluded rejected and protected profiles. Only replacement may change child rows. */
@@ -164,9 +232,13 @@ class SectorProfileStore {
 
   private Distribution recalculate(SecuritySectorProfile profile) {
     List<FundHolding> rows = holdings.findByIdSecuritycurrency(profile.getIdSecuritycurrency());
+    Map<Integer, EconomicSector> sectors = new HashMap<>();
+    return SectorCalculator.recalculate(profile, positions(rows, sectors), sectors);
+  }
+
+  private List<Holding> positions(List<FundHolding> rows, Map<Integer, EconomicSector> sectors) {
     List<Integer> ids = rows.stream().map(FundHolding::getIdEquityIssue).toList();
     Map<Integer, String> keys = new HashMap<>();
-    Map<Integer, EconomicSector> sectors = new HashMap<>();
     for (EquityIssue issue : issues.findAllById(ids)) {
       if (issue.getIsin() != null) {
         keys.put(issue.getIdEquityIssue(), issue.getIsin());
@@ -191,6 +263,6 @@ class SectorProfileStore {
       positions.add(
           new Holding(id, keys.get(id), row.getWeight(), row.getGrossWeight(), row.getFileName(), row.getFileSector()));
     }
-    return SectorCalculator.recalculate(profile, positions, sectors);
+    return positions;
   }
 }

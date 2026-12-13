@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -24,6 +25,7 @@ import grafiosch.repository.TenantBaseImpl;
 import grafiosch.repository.UserJpaRepository;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.entities.Tenant;
+import grafioschtrader.sector.EquityIssueService;
 import grafioschtrader.service.AlgoHistoricalValuationService;
 import grafioschtrader.service.SimulationRunActivityService;
 import grafioschtrader.types.TaskTypeExtended;
@@ -54,6 +56,15 @@ public class TenantJpaRepositoryImpl extends TenantBaseImpl<Tenant> implements T
 
   @Autowired
   private SimulationRunActivityService simulationRunActivityService;
+
+  @Autowired
+  @Lazy
+  private EquityIssueService equityIssueService;
+
+  @Override
+  protected void afterDeleteTenantData() {
+    equityIssueService.deleteUnreferenced();
+  }
 
   /** Deletes child environments while holding the same home-before-environment locks as creation and replay. */
   @Override

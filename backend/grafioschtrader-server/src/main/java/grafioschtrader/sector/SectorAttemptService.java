@@ -48,7 +48,7 @@ class SectorAttemptService {
     for (Attempt attempt : results) {
       save(current, attempt, interval);
     }
-    if ((accepted || !results.isEmpty() && results.stream().allMatch(Attempt::finalFailure))
+    if (requested != null && (accepted || !results.isEmpty() && results.stream().allMatch(Attempt::finalFailure))
         && Objects.equals(current.getRefreshRequestedTime(), requested.getRefreshRequestedTime())) {
       current.setRefreshRequestedTime(null);
     }

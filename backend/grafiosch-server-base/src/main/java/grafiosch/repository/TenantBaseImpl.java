@@ -96,6 +96,7 @@ public abstract class TenantBaseImpl<T> extends BaseRepositoryImpl<T> implements
     beforeDeleteTenantData(user.getActualIdTenant());
     MySqlDeleteMyData mySqlDeleteMyData = new MySqlDeleteMyData(jdbcTemplate, user);
     mySqlDeleteMyData.deleteMyData();
+    afterDeleteTenantData();
   }
 
   /**
@@ -148,6 +149,7 @@ public abstract class TenantBaseImpl<T> extends BaseRepositoryImpl<T> implements
 
     beforeDeleteTenantData(clientUser.getActualIdTenant());
     new MySqlDeleteMyData(jdbcTemplate, clientUser).deleteMyData();
+    afterDeleteTenantData();
   }
 
   /**
@@ -189,8 +191,8 @@ public abstract class TenantBaseImpl<T> extends BaseRepositoryImpl<T> implements
   /**
    * {@inheritDoc}
    * <p>
-   * The user-scoped definitions also clear the references other users hold on the viewer, such as a mail forwarding
-   * to it, and hand rows it created to the system user, so the final delete of the user row cannot be blocked.
+   * The user-scoped definitions also clear the references other users hold on the viewer, such as a mail forwarding to
+   * it, and hand rows it created to the system user, so the final delete of the user row cannot be blocked.
    */
   @Override
   @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
@@ -210,6 +212,7 @@ public abstract class TenantBaseImpl<T> extends BaseRepositoryImpl<T> implements
     entityManager.flush();
     beforeDeleteTenantData(demo.getIdTenant());
     new MySqlDeleteMyData(jdbcTemplate, demo, DeleteScope.TENANT_DATA).deleteMyData();
+    afterDeleteTenantData();
     // No entity still managed from before the JDBC deletions may be flushed over the copy that follows
     entityManager.flush();
     entityManager.clear();
@@ -244,6 +247,10 @@ public abstract class TenantBaseImpl<T> extends BaseRepositoryImpl<T> implements
    * @throws Exception if dependant cleanup fails
    */
   protected void beforeDeleteTenantData(Integer idTenant) throws Exception {
+  }
+
+  /** Releases shared application data that lost its last reference through the tenant's cascading deletes. */
+  protected void afterDeleteTenantData() {
   }
 
   /**

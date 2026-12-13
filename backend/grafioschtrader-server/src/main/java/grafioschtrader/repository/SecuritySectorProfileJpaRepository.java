@@ -21,7 +21,7 @@ public interface SecuritySectorProfileJpaRepository extends JpaRepository<Securi
 
   /** Pending work survives an interruption between the issue transaction and the profile transactions. */
   @Query("SELECT p.idSecuritycurrency FROM SecuritySectorProfile p WHERE p.recomputePending = true "
-      + "ORDER BY p.idSecuritycurrency")
+      + "AND p.idCompositionSecuritycurrency IS NULL ORDER BY p.idSecuritycurrency")
   List<Integer> findPendingIds();
 
   /** Named query SecuritySectorProfile.findByIssueOrHolding. A change affects both direct and indirect positions. */

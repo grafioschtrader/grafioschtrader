@@ -71,6 +71,8 @@ class SectorProfileServiceTest {
   @Autowired
   private SectorAttemptService diagnostics;
   @Autowired
+  private SectorProxyService proxies;
+  @Autowired
   private PlatformTransactionManager manager;
   @PersistenceContext
   private EntityManager entityManager;
@@ -91,7 +93,7 @@ class SectorProfileServiceTest {
     enabled.setSector(true);
     transaction = new TransactionTemplate(manager);
     service = new SectorProfileService(enabled, configuration, securities, configs, profiles, resolver, store,
-        diagnostics, List.of(new Issuer()), manager, 120);
+        diagnostics, proxies, List.of(new Issuer()), manager, 120);
   }
 
   @AfterEach
