@@ -68,11 +68,16 @@ interface PanelAction {
   template: `
     @let p = panel();
     @if (p) {
-      <div class="mb-2">
-        <strong>{{ p.name }}</strong>
-        @if (p.isin) {
-          ({{ p.isin }})
-        }
+      <div class="d-flex align-items-center mb-2">
+        <div>
+          <strong>{{ p.name }}</strong>
+          @if (p.isin) {
+            ({{ p.isin }})
+          }
+        </div>
+        <p-button class="ms-auto" [rounded]="true" (click)="helpLink()">
+          <i class="pi pi-question" pButtonIcon></i>
+        </p-button>
       </div>
       @for (warning of warnings(); track warning) {
         <div class="alert alert-warning py-1 mb-1">{{ warning | translate }}</div>
@@ -222,6 +227,11 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
     ];
     this.translateHeadersAndColumns();
     this.load();
+  }
+
+  /** Opens the user manual page on the sector classification of a security. */
+  helpLink(): void {
+    this.gps.toExternalHelpWebpage(this.gps.getUserLang(), AppHelpIds.HELP_SECTOR_PANEL);
   }
 
   uploadClosed(processedActionData: ProcessedActionData): void {
