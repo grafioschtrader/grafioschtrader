@@ -70,10 +70,10 @@ class LookThroughCalculatorTest {
   @DisplayName("Share A held directly and through two ETFs totals 1 540 CHF in every import order")
   void acceptanceExample() {
     Position direct = new Position(10, "Share A", 1000.0, 1.0, PositionKind.DIRECT_EQUITY, SHARE_A.idEquityIssue(),
-        null, Map.of(EconomicSector.HEALTH_CARE, 1.0), null);
+        null, Map.of(EconomicSector.HEALTH_CARE, 1.0), null, null);
     Position etf1 = fund(11, "ETF 1", 6000.0, 1.0, List.of(holding(SHARE_A, 0.05), holding(SHARE_B, 0.95)), 0.0);
     Position etf2 = fund(12, "ETF 2", 3000.0, 1.0, List.of(holding(SHARE_A, 0.08), holding(SHARE_B, 0.92)), 0.0);
-    Position cash = new Position(-1, "CHF account", 1000.0, 1.0, PositionKind.CASH, null, null, Map.of(), null);
+    Position cash = new Position(-1, "CHF account", 1000.0, 1.0, PositionKind.CASH, null, null, Map.of(), null, null);
 
     LookThroughDto securities = calculate(List.of(direct, etf1, etf2, cash), false);
     CompanyRowDto rowA = company(securities, SHARE_A);
@@ -154,7 +154,7 @@ class LookThroughCalculatorTest {
   private static Position fund(int id, String name, double value, double leverage, List<Holding> holdings,
       double nonEquity) {
     return new Position(id, name, value, leverage, PositionKind.FUND, null, new Composition(holdings, nonEquity),
-        Map.of(), null);
+        Map.of(), null, null);
   }
 
   private static Holding holding(Issue issue, double weight) {
@@ -162,7 +162,7 @@ class LookThroughCalculatorTest {
   }
 
   private static Issue issue(int id, String isin, String companyKey) {
-    return new Issue(id, isin, "Issue " + id, EconomicSector.TECHNOLOGY, companyKey, isin.substring(0, 2), null);
+    return new Issue(id, isin, "Issue " + id, EconomicSector.TECHNOLOGY, companyKey, isin.substring(0, 2), false, null);
   }
 
   private static CompanyRowDto company(LookThroughDto result, Issue issue) {

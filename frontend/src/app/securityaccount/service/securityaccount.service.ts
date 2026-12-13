@@ -11,7 +11,7 @@ import {
   TransactionCostEstimateRequest,
   TransactionCostEstimateResult
 } from '../../entities/transaction.cost.estimate';
-import type { LookThrough, LookThroughOverlap } from '../../entities/view/look.through';
+import type { CountryAllocation, LookThrough, LookThroughOverlap } from '../../entities/view/look.through';
 import type { SectorAllocation } from '../../entities/view/sector.allocation';
 import type { SecurityPositionGrandSummary } from '../../entities/view/security.position.grand.summary';
 import { BaseSettings } from '../../lib/base.settings';
@@ -116,6 +116,33 @@ export class SecurityaccountService
     options.params = options.params.append('includeCash', includeCash);
     return this.httpClient
       .get<LookThrough>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYACCOUNT_KEY}/${scope}`, options)
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Reads the countries of the positions of the tenant or of one portfolio.
+   *
+   * @param idPortfolio - Portfolio of the active tenant; null for all its portfolios
+   * @param includeClosedPosition - Include closed positions in the valuation
+   * @param untilDate - Valuation date
+   * @param includeCash - The cash accounts are part of the denominator
+   * @returns The country rows and the rows closing them on the denominator
+   */
+  getCountryAllocation(
+    idPortfolio: number | null,
+    includeClosedPosition: boolean,
+    untilDate: Date,
+    includeCash: boolean
+  ): Observable<CountryAllocation> {
+    const scope = idPortfolio == null ? 'tenantcountries' : `${idPortfolio}/portfoliocountries`;
+    const options = AppHelper.getOptionsWithIncludeClosedPositionAndUntilDate(
+      includeClosedPosition,
+      untilDate,
+      this.prepareHeaders()
+    );
+    options.params = options.params.append('includeCash', includeCash);
+    return this.httpClient
+      .get<CountryAllocation>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYACCOUNT_KEY}/${scope}`, options)
       .pipe(catchError(this.handleError.bind(this)));
   }
 

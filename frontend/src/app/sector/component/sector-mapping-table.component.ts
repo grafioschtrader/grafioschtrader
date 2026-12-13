@@ -159,14 +159,33 @@ export class SectorMappingTableComponent extends SectorAdminTableBase<MappingRow
     if (!overview) {
       return;
     }
+    if (row.dataset === 'country') {
+      // A country spelling the backend does not know maps to an ISO code, chosen from the country list.
+      this.gps
+        .getCountriesForSelectBox()
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((countries) =>
+          this.openMappingDialog(row, {
+            target: row.target,
+            taxonomy: null,
+            targets: null,
+            targetOptions: countries,
+            taxonomies: null
+          })
+        );
+      return;
+    }
     const exchange = row.dataset === 'exchange';
     const assetClass = row.dataset === 'assetClass';
-    const data: SectorMappingDialogData = {
+    this.openMappingDialog(row, {
       target: row.target,
       taxonomy: row.taxonomy,
       targets: exchange ? null : assetClass ? overview.assetClassTargets : overview.sectorTargets,
       taxonomies: exchange || assetClass ? null : overview.taxonomies
-    };
+    });
+  }
+
+  private openMappingDialog(row: MappingRow, data: SectorMappingDialogData): void {
     import('./sector-mapping-dialog.component').then((m) => {
       const ref = this.dialogService.open(m.SectorMappingDialogComponent, {
         header: `${this.translateService.instant('SECTOR_SET_MAPPING')}: ${row.providerKey}`,

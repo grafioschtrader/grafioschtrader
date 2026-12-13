@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 
 import grafiosch.BaseConstants;
 import grafioschtrader.types.CompanyKeyOrigin;
+import grafioschtrader.types.CountryKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.SectorCheck;
 import grafioschtrader.types.SectorSource;
@@ -52,6 +53,10 @@ public class EquityIssue {
 
   @Column(name = "country_source")
   private Byte countrySource;
+
+  @Schema(description = "Whether the country is the issuer's country or only a fund's location of risk")
+  @Column(name = "country_kind")
+  private Byte countryKind;
 
   @Schema(description = "Optional link to one global security with the same ISIN")
   @Column(name = "id_securitycurrency")
@@ -143,6 +148,14 @@ public class EquityIssue {
 
   public void setCountrySource(SectorSource countrySource) {
     this.countrySource = countrySource == null ? null : countrySource.getValue();
+  }
+
+  public CountryKind getCountryKind() {
+    return countryKind == null ? null : CountryKind.getByValue(countryKind);
+  }
+
+  public void setCountryKind(CountryKind countryKind) {
+    this.countryKind = countryKind == null ? null : countryKind.getValue();
   }
 
   public Integer getIdSecuritycurrency() {

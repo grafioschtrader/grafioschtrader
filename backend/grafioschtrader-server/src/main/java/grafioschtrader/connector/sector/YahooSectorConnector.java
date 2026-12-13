@@ -75,6 +75,6 @@ public class YahooSectorConnector implements IEquitySectorConnector {
       dataset = "sectorKey";
     }
     return new ClassificationAnswer(sector == null ? SectorOutcome.NOT_FOUND : SectorOutcome.VALID, dataset, sector,
-        null, EquityIdentifiers.countryCode(FundamentalFeedSupport.text(profile, "/country")), null, null, 200);
+        null, FundamentalFeedSupport.text(profile, "/country"), null, null, 200);
   }
 }

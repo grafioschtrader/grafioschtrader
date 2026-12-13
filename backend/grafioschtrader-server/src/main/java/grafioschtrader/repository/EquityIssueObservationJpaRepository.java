@@ -18,6 +18,21 @@ public interface EquityIssueObservationJpaRepository
   List<EquityIssueObservation> findBySourceAndDatasetAndRawKey(byte source, String dataset, String rawKey);
 
   /**
+   * @param source     source whose country spelling was mapped
+   * @param countryKey country as the source spells it
+   * @return observations of every dataset that recorded this spelling
+   */
+  List<EquityIssueObservation> findBySourceAndCountryKey(byte source, String countryKey);
+
+  /**
+   * Observations that named a country neither the built-in list nor a provider mapping resolves.
+   *
+   * @return observations whose country name awaits a mapping by the administrator
+   */
+  @Query("SELECT o FROM EquityIssueObservation o WHERE o.countryKey IS NOT NULL AND o.countryCode IS NULL")
+  List<EquityIssueObservation> findUnmappedCountries();
+
+  /**
    * @param issueIds issues shown in the conflict list
    * @return their observations of every source
    */

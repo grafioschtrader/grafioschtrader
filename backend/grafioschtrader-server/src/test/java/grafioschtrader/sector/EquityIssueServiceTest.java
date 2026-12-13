@@ -8,11 +8,13 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
+import grafioschtrader.connector.sector.ClassificationAnswer;
 import grafioschtrader.connector.sector.RawPosition;
 import grafioschtrader.entities.EquityIssue;
 import grafioschtrader.entities.EquityIssueObservation;
@@ -27,9 +29,11 @@ import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
 import grafioschtrader.types.CompanyKeyOrigin;
 import grafioschtrader.types.CompositionKind;
+import grafioschtrader.types.CountryKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.SectorAssignment;
 import grafioschtrader.types.SectorCheck;
+import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorQuality;
 import grafioschtrader.types.SectorSource;
 import jakarta.persistence.EntityManager;
@@ -173,6 +177,51 @@ class EquityIssueServiceTest {
       assertThat(retained.getCompanyKey()).isEqualTo("COMPANY");
       assertThat(retained.getCompanyKeyOrigin()).isEqualTo(CompanyKeyOrigin.MANUAL);
     }
+  }
+
+  @Test
+  @DisplayName("An issuer file's location of risk yields to Yahoo's issuer country; an unknown name awaits a mapping")
+  void countryKinds() {
+    RawPosition row = new RawPosition(ISIN, "SIX Swiss Exchange", "TEST.A", "Example", "South Korea", "Equity",
+        "Health Care", 0.5);
+    Integer id = resolver.resolveHoldings(SectorSource.ISHARES, List.of(row), AS_OF, false).issues().get(row)
+        .idEquityIssue();
+    reload();
+    EquityIssue issue = issues.findById(id).orElseThrow();
+    assertThat(issue.getCountryCode()).isEqualTo("KR");
+    assertThat(issue.getCountryKind()).isEqualTo(CountryKind.LOCATION_OF_RISK);
+
+    // Yahoo ranks below iShares for sectors, but it names the issuer's country.
+    classification.record(issue, SectorSource.YAHOO,
+        new ClassificationAnswer(SectorOutcome.VALID, "sector", null, null, "Switzerland", AS_OF, null, 200),
+        CountryKind.ISSUER);
+    classification.select(issue);
+    reload();
+    issue = issues.findById(id).orElseThrow();
+    assertThat(issue.getCountryCode()).isEqualTo("CH");
+    assertThat(issue.getCountrySource()).isEqualTo(SectorSource.YAHOO);
+    assertThat(issue.getCountryKind()).isEqualTo(CountryKind.ISSUER);
+
+    RawPosition unknown = new RawPosition("CH0012005267", "NASDAQ", "TESTC", "Example C", "Testland", "Equity",
+        "Health Care", 0.2);
+    Integer other = resolver.resolveHoldings(SectorSource.ISHARES, List.of(unknown), AS_OF, false).issues()
+        .get(unknown).idEquityIssue();
+    reload();
+    assertThat(issues.findById(other).orElseThrow().getCountryCode()).isNull();
+    assertThat(observations.findUnmappedCountries()).extracting(EquityIssueObservation::getCountryKey)
+        .contains("Testland");
+    ProviderValueMap mapping = new ProviderValueMap();
+    mapping.setSource(SectorSource.ISHARES);
+    mapping.setDataset(EquityObservationService.COUNTRY);
+    mapping.setProviderKey("Testland");
+    mapping.setTarget("DE");
+    classification.saveMapping(mapping);
+    reload();
+    EquityIssue mapped = issues.findById(other).orElseThrow();
+    assertThat(mapped.getCountryCode()).isEqualTo("DE");
+    assertThat(mapped.getCountryKind()).isEqualTo(CountryKind.LOCATION_OF_RISK);
+    assertThat(observations.findUnmappedCountries()).extracting(EquityIssueObservation::getCountryKey)
+        .doesNotContain("Testland");
   }
 
   private Integer resolve(boolean swiss, String isin) {

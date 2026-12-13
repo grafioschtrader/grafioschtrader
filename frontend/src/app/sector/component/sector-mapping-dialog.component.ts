@@ -21,13 +21,16 @@ export interface SectorMappingDialogData {
   taxonomy: string | null;
   /** Allowed targets as the backend lists them; null for an exchange key, whose target is a MIC typed in. */
   targets: string[] | null;
+  /** Allowed targets with their labels, which take precedence over targets; the countries of a country key. */
+  targetOptions?: ValueKeyHtmlSelectOptions[];
   /** Taxonomy families of a sector key; null for an exchange or asset class key, which has none. */
   taxonomies: string[] | null;
 }
 
 /**
- * Maps one provider key to its target: an economic sector, a holding type or, for an exchange key, a MIC. The dialog
- * closes with the chosen target and taxonomy; the caller saves them and the backend validates the target again.
+ * Maps one provider key to its target: an economic sector, a holding type, a country or, for an exchange key, a
+ * MIC. The dialog closes with the chosen target and taxonomy; the caller saves them and the backend validates the
+ * target again.
  */
 @Component({
   template: `
@@ -54,7 +57,11 @@ export class SectorMappingDialogComponent
   ngOnInit(): void {
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 4, this.helpLink.bind(this));
     const fields: FieldConfig[] = [];
-    if (this.data.targets) {
+    if (this.data.targetOptions) {
+      const fieldConfig = DynamicFieldHelper.createFieldSelectStringHeqF('target', true);
+      fieldConfig.valueKeyHtmlOptions = this.data.targetOptions;
+      fields.push(fieldConfig);
+    } else if (this.data.targets) {
       fields.push(this.select('target', this.data.targets, true));
     } else {
       fields.push(DynamicFieldHelper.createFieldInputStringHeqF('target', 4, true));
@@ -77,7 +84,7 @@ export class SectorMappingDialogComponent
     const target = String(value['target'] ?? '').trim();
     const taxonomy = value['taxonomy'];
     this.dynamicDialogRef.close({
-      target: this.data.targets ? target : target.toUpperCase(),
+      target: this.data.targets || this.data.targetOptions ? target : target.toUpperCase(),
       taxonomy: typeof taxonomy === 'string' && taxonomy !== '' ? taxonomy : null
     });
   }

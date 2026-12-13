@@ -8,6 +8,7 @@ import java.util.Objects;
 import com.fasterxml.jackson.annotation.JsonFormat;
 
 import grafiosch.BaseConstants;
+import grafioschtrader.types.CountryKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorSource;
@@ -52,6 +53,14 @@ public class EquityIssueObservation {
 
   @Column(name = "country_code", columnDefinition = "CHAR(2)")
   private String countryCode;
+
+  @Schema(description = "Whether the source states the issuer's country or a fund's location of risk")
+  @Column(name = "country_kind")
+  private Byte countryKind;
+
+  @Schema(description = "Country as the source spells it, kept so that a later mapping can resolve an unknown name")
+  @Column(name = "country_key", length = 60)
+  private String countryKey;
 
   @Schema(description = "Effective date reported by the source, null if unavailable")
   @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT)
@@ -114,6 +123,22 @@ public class EquityIssueObservation {
 
   public void setCountryCode(String countryCode) {
     this.countryCode = countryCode;
+  }
+
+  public CountryKind getCountryKind() {
+    return countryKind == null ? null : CountryKind.getByValue(countryKind);
+  }
+
+  public void setCountryKind(CountryKind countryKind) {
+    this.countryKind = countryKind == null ? null : countryKind.getValue();
+  }
+
+  public String getCountryKey() {
+    return countryKey;
+  }
+
+  public void setCountryKey(String countryKey) {
+    this.countryKey = countryKey;
   }
 
   public LocalDate getAsOfDate() {

@@ -99,11 +99,12 @@ public final class LookThroughCalculator {
    * @param name               public name, null when unknown
    * @param sector             canonical sector, null when no source classified the issue
    * @param companyKey         key grouping share classes into a company, null for a single listing
-   * @param countryCode        issuer country
+   * @param countryCode        country of the issue, null when no source names a known country
+   * @param locationOfRisk     the country is only a fund's location of risk, no source names the issuer's country
    * @param idSecuritycurrency global security for navigation, null without one
    */
   public record Issue(int idEquityIssue, String isin, String name, EconomicSector sector, String companyKey,
-      String countryCode, Integer idSecuritycurrency) {
+      String countryCode, boolean locationOfRisk, Integer idSecuritycurrency) {
 
     /** Company groups and single listings never share a key. */
     String groupKey() {
@@ -123,14 +124,17 @@ public final class LookThroughCalculator {
    * @param composition        published composition of a FUND, null without a profile
    * @param sectorWeights      published sector weights, empty for cash and margin instruments
    * @param profile            origin of the published profile, null for cash and margin instruments
+   * @param issuerCountry      issuer country of the held security where it decides the country of the whole
+   *                           position: a direct equity without a known issue country, a private equity and a direct
+   *                           bond; null for a fund, whose own country is its domicile
    */
   public record Position(int idSecuritycurrency, String name, double value, double leverage, PositionKind kind,
-      Integer idEquityIssue, Composition composition, Map<EconomicSector, Double> sectorWeights,
-      ProfileDto profile) {
+      Integer idEquityIssue, Composition composition, Map<EconomicSector, Double> sectorWeights, ProfileDto profile,
+      String issuerCountry) {
 
     Position withValue(double newValue) {
       return new Position(idSecuritycurrency, name, newValue, leverage, kind, idEquityIssue, composition,
-          sectorWeights, profile);
+          sectorWeights, profile, issuerCountry);
     }
   }
 
@@ -329,7 +333,7 @@ public final class LookThroughCalculator {
     }
   }
 
-  private static SourceDto source(Position position, Double weight, double amount) {
+  static SourceDto source(Position position, Double weight, double amount) {
     return new SourceDto(position.idSecuritycurrency(), position.name(), position.value(),
         position.kind() == PositionKind.CASH ? 1.0 : position.leverage(), weight, amount);
   }

@@ -1,9 +1,9 @@
 package grafioschtrader.connector.sector;
 
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Function;
-import java.util.stream.Collectors;
+import java.util.Set;
 
 import grafioschtrader.connector.sector.EquityIssueKey.Listing;
 import grafioschtrader.validation.ISINValidator;
@@ -12,9 +12,8 @@ import grafioschtrader.validation.ISINValidator;
 public final class EquityIdentifiers {
 
   private static final ISINValidator VALIDATOR = new ISINValidator();
-  private static final Map<String, String> COUNTRIES = Locale.getISOCountries(Locale.IsoCountryCode.PART1_ALPHA2)
-      .stream().collect(Collectors.toMap(code -> Locale.of("", code).getDisplayCountry(Locale.ENGLISH),
-          Function.identity(), (left, _) -> left));
+  private static final Set<String> CODES = Locale.getISOCountries(Locale.IsoCountryCode.PART1_ALPHA2);
+  private static final Map<String, String> COUNTRIES = countries();
 
   private EquityIdentifiers() {
   }
@@ -40,12 +39,30 @@ public final class EquityIdentifiers {
         : null;
   }
 
-  /** ISO alpha-2 code for an English country name or an already encoded country. */
-  static String countryCode(String value) {
+  /**
+   * Resolves a country by the JDK alone: an ISO 3166 alpha-2 or alpha-3 code, or the English name {@link Locale}
+   * gives, ignoring case. Other spellings of a provider, such as "Turkey" for the JDK's "Türkiye", are not guessed
+   * here; they are mapped by the administrator in provider_value_map.
+   *
+   * @param value country code or English name, null or blank for none
+   * @return ISO 3166 alpha-2 code, or null for a name the JDK does not know
+   */
+  public static String countryCode(String value) {
     if (value == null || value.isBlank()) {
       return null;
     }
     String code = value.strip().toUpperCase(Locale.ROOT);
-    return code.length() == 2 && COUNTRIES.containsValue(code) ? code : COUNTRIES.get(value.strip());
+    return code.length() == 2 && CODES.contains(code) ? code : COUNTRIES.get(code);
+  }
+
+  /** Upper-case English names and alpha-3 codes of the JDK to their alpha-2 code. */
+  private static Map<String, String> countries() {
+    Map<String, String> result = new HashMap<>();
+    for (String code : CODES) {
+      Locale country = Locale.of("", code);
+      result.putIfAbsent(country.getDisplayCountry(Locale.ENGLISH).toUpperCase(Locale.ROOT), code);
+      result.putIfAbsent(country.getISO3Country(), code);
+    }
+    return Map.copyOf(result);
   }
 }

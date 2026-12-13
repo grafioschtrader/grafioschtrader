@@ -39,15 +39,18 @@ class IssuerCompositionParserTest {
         "exchange": {"value": ["NASDAQ", "New York Stock Exchange Inc.", "-"]},
         "ticker": {"value": ["AAPL", "BRKB", "USD"]},
         "assetClass": {"value": ["Equity", "Equity", "Cash"]},
-        "sectorName": {"value": ["Information Technology", "Financials", "Cash and/or Derivatives"]}"""),
+        "sectorName": {"value": ["Information Technology", "Financials", "Cash and/or Derivatives"]},
+        "countryOfRisk": {"value": ["United States", "United States", "-"]}"""),
         "251882", SectorMatchMethod.PRODUCT_LINK);
 
     assertThat(answer.outcome()).isEqualTo(SectorOutcome.VALID);
     assertThat(answer.unit()).isEqualTo(WeightUnit.PERCENT);
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 11, 28));
     assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition("US0378331005", "NASDAQ", "AAPL", null, null, "Equity", "Information Technology", 6.5),
-        new RawPosition(null, "New York Stock Exchange Inc.", "BRKB", null, null, "Equity", "Financials", 3.5),
+        new RawPosition("US0378331005", "NASDAQ", "AAPL", null, "United States", "Equity", "Information Technology",
+            6.5),
+        new RawPosition(null, "New York Stock Exchange Inc.", "BRKB", null, "United States", "Equity", "Financials",
+            3.5),
         new RawPosition(null, null, "USD", null, null, "Cash", "Cash and/or Derivatives", 0.25));
   }
 
@@ -65,6 +68,17 @@ class IssuerCompositionParserTest {
             e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.STRUCTURE_CHANGED));
     assertThatThrownBy(() -> IsharesCompositionConnector.parseHoldings(unequal, "999999", SectorMatchMethod.ISSUER_REF))
         .isInstanceOfSatisfying(Rejection.class, e -> assertThat(e.getMessage()).contains("Product id"));
+    String shortCountries = ishares("251882", """
+        "holdingPercent": {"value": [6.5, 3.5]},
+        "exchange": {"value": ["NASDAQ", "NASDAQ"]},
+        "ticker": {"value": ["AAPL", "MSFT"]},
+        "assetClass": {"value": ["Equity", "Equity"]},
+        "sectorName": {"value": ["Information Technology", "Information Technology"]},
+        "countryOfRisk": {"value": ["United States"]}""");
+    assertThatThrownBy(
+        () -> IsharesCompositionConnector.parseHoldings(shortCountries, "251882", SectorMatchMethod.ISSUER_REF))
+        .isInstanceOfSatisfying(Rejection.class,
+            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.STRUCTURE_CHANGED));
   }
 
   @Test
@@ -237,7 +251,8 @@ class IssuerCompositionParserTest {
 
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 11));
     assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition("US95040Q1040", null, "WELL", "Welltower Inc", null, "Stock", "Real Estate", 13.19),
+        new RawPosition("US95040Q1040", null, "WELL", "Welltower Inc", "United States", "Stock", "Real Estate",
+            13.19),
         new RawPosition(null, null, null, "Other/Cash", null, "Cash", null, 0.23));
     assertThatThrownBy(() -> VanEckCompositionConnector.parseHoldings("""
         {"AsOfDate": "2026-12-11T00:00:00", "Holdings": [
@@ -273,7 +288,8 @@ class IssuerCompositionParserTest {
           "characteristics": {"ISIN": "LU0252633754", "FUND_REPLICATION_METHODOLOGY": "Direct(Physical)"},
           "composition": {"totalNumberOfInstruments": 2, "compositionData": [
             {"compositionCharacteristics": {"date": "2026-12-09", "name": "SIEMENS AG-REG", "weight": 0.11,
-              "type": "EQUITY_ORDINARY", "sector": "Industrials", "isin": "DE0007236101"}, "weight": 0.11},
+              "type": "EQUITY_ORDINARY", "sector": "Industrials", "isin": "DE0007236101",
+              "countryOfRisk": "Germany"}, "weight": 0.11},
             {"compositionCharacteristics": {"date": "2026-12-09", "name": "EUR CASH", "weight": 0.001,
               "type": "CASH", "sector": ""}, "weight": 0.001}]}}]}""", "LU0252633754", SectorMatchMethod.ISIN);
 
@@ -282,7 +298,8 @@ class IssuerCompositionParserTest {
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 9));
     assertThat(answer.replication()).isEqualTo(Replication.PHYSICAL);
     assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition("DE0007236101", null, null, "SIEMENS AG-REG", null, "EQUITY_ORDINARY", "Industrials", 0.11),
+        new RawPosition("DE0007236101", null, null, "SIEMENS AG-REG", "Germany", "EQUITY_ORDINARY", "Industrials",
+            0.11),
         new RawPosition(null, null, null, "EUR CASH", null, "CASH", null, 0.001));
     assertThatThrownBy(() -> AmundiCompositionConnector.parse("""
         {"products": []}""", "LU0252633754", SectorMatchMethod.ISIN)).isInstanceOfSatisfying(Rejection.class,
@@ -311,6 +328,20 @@ class IssuerCompositionParserTest {
         "http://www.lyxoretf.ch/switzerland/de/instit/etffinder/lyxor-dax-dr-ucits-etf-capi/eur")).isTrue();
     assertThat(AmundiCompositionConnector.issuerLink("https://www.amundietf.ch.example.org/x")).isFalse();
     assertThat(amundi.validReference("US46090E1038")).isNull();
+  }
+
+  @Test
+  @DisplayName("Countries resolve by the JDK's codes and English names only; other spellings await a mapping")
+  void countrySpellings() {
+    assertThat(EquityIdentifiers.countryCode("Switzerland")).isEqualTo("CH");
+    assertThat(EquityIdentifiers.countryCode("united states")).isEqualTo("US");
+    assertThat(EquityIdentifiers.countryCode("Türkiye")).isEqualTo("TR");
+    assertThat(EquityIdentifiers.countryCode("ch")).isEqualTo("CH");
+    assertThat(EquityIdentifiers.countryCode("USA")).isEqualTo("US");
+    assertThat(EquityIdentifiers.countryCode("Turkey")).isNull();
+    assertThat(EquityIdentifiers.countryCode("UK")).isNull();
+    assertThat(EquityIdentifiers.countryCode("Hong Kong")).isNull();
+    assertThat(EquityIdentifiers.countryCode("-")).isNull();
   }
 
   @Test

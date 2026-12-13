@@ -40,7 +40,8 @@ public class AmundiCompositionConnector extends IssuerCompositionConnector {
   private static final String QUERY = """
       {"context":{"countryCode":"CHE","languageCode":"en","userProfileName":"INSTIT"},"productIds":["%s"],\
       "productType":"PRODUCT","characteristics":["ISIN","FUND_REPLICATION_METHODOLOGY"],\
-      "composition":{"compositionFields":["date","type","isin","name","weight","sector"]}}""";
+      "composition":{"compositionFields":["date","type","isin","name","weight","sector",\
+      "countryOfRisk"]}}""";
   private static final Pattern ISIN_PATH = Pattern.compile("/([A-Za-z]{2}[A-Za-z0-9]{9}[0-9])(?=[-/_.]|$)");
   private static final Set<String> HOSTS = Set.of("www.amundietf.ch", "www.amundietf.de", "www.amundietf.com",
       "www.amundietf.fr", "www.amundietf.it", "www.amundietf.es", "www.amundietf.at", "www.amundietf.nl",
@@ -145,7 +146,8 @@ public class AmundiCompositionConnector extends IssuerCompositionConnector {
         asOf = date;
       }
       positions.add(new RawPosition(EquityIdentifiers.validIsin(FundamentalFeedSupport.text(cells, "/isin")), null,
-          null, FundamentalFeedSupport.text(cells, "/name"), null, FundamentalFeedSupport.text(cells, "/type"),
+          null, FundamentalFeedSupport.text(cells, "/name"), FundamentalFeedSupport.text(cells, "/countryOfRisk"),
+          FundamentalFeedSupport.text(cells, "/type"),
           FundamentalFeedSupport.text(cells, "/sector"), weight(FundamentalFeedSupport.text(row, "/weight"))));
     }
     return holdings(positions, WeightUnit.FRACTION, asOf,

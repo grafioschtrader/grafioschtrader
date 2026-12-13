@@ -468,3 +468,13 @@ INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, ta
   (12, 'sector', 'Materials', 'MATERIALS', 1),
   (12, 'sector', 'Real Estate', 'REAL_ESTATE', 1),
   (12, 'sector', 'Utilities', 'UTILITIES', 1);
+
+-- Kind of an issue's country: 1 = the issuer's country from a company profile, 2 = only the location of risk from a
+-- fund's holdings file. The observation keeps the provider's spelling, so that a mapping in provider_value_map under
+-- the dataset 'country' can resolve a name the built-in list does not know. Countries recorded before this column
+-- came only from company profiles (FinanceDatabase, Eulerpool, Yahoo) and are therefore issuer countries.
+ALTER TABLE equity_issue ADD COLUMN IF NOT EXISTS country_kind TINYINT NULL AFTER country_source;
+ALTER TABLE equity_issue_observation ADD COLUMN IF NOT EXISTS country_kind TINYINT NULL AFTER country_code;
+ALTER TABLE equity_issue_observation ADD COLUMN IF NOT EXISTS country_key VARCHAR(60) NULL AFTER country_kind;
+UPDATE equity_issue SET country_kind = 1 WHERE country_code IS NOT NULL AND country_kind IS NULL;
+UPDATE equity_issue_observation SET country_kind = 1 WHERE country_code IS NOT NULL AND country_kind IS NULL;

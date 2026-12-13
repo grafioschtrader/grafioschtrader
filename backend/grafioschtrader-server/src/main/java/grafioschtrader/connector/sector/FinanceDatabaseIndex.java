@@ -43,7 +43,8 @@ final class FinanceDatabaseIndex {
   private record EquityRow(String symbol, String mic, String sector, String isin, String country, String delisted) {
   }
 
-  record Match(String isin, String sector, String countryCode, boolean ambiguous) {
+  /** The country is the ISO code where the name is known, else the name as the index spells it. */
+  record Match(String isin, String sector, String country, boolean ambiguous) {
 
     Match combine(Match other) {
       if (other == null) {
@@ -51,12 +52,17 @@ final class FinanceDatabaseIndex {
       }
       boolean conflict = ambiguous || other.ambiguous || differs(isin, other.isin) || differs(sector, other.sector);
       return new Match(isin == null ? other.isin : isin, sector == null ? other.sector : sector,
-          countryCode == null ? other.countryCode : countryCode, conflict);
+          country == null ? other.country : country, conflict);
     }
 
     private static boolean differs(String first, String second) {
       return first != null && second != null && !first.equals(second);
     }
+  }
+
+  private static String country(String value) {
+    String code = EquityIdentifiers.countryCode(value);
+    return code != null || value == null || value.isBlank() ? code : value.strip();
   }
 
   void read(Path file) {
@@ -66,7 +72,7 @@ final class FinanceDatabaseIndex {
         EquityRow row = rows.nextValue();
         String isin = EquityIdentifiers.validIsin(row.isin());
         String sector = row.sector() == null || row.sector().isBlank() ? null : row.sector().strip();
-        Match match = new Match(isin, sector, EquityIdentifiers.countryCode(row.country()), false);
+        Match match = new Match(isin, sector, country(row.country()), false);
         if (isin != null) {
           byIsin.merge(isin, match, Match::combine);
         }

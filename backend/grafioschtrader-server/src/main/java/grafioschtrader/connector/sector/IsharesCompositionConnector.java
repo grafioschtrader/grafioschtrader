@@ -38,8 +38,10 @@ public class IsharesCompositionConnector extends IssuerCompositionConnector {
       + "dataPointsByNameMap";
   private static final String STRUCTURE = "/componentsByNameMap/keyFundFacts/containersByNameMap/default/"
       + "dataPointsByNameMap/productStructure/value";
+  /** The ISIN and the location of risk are optional; every other column must be present. */
   private static final List<String> COLUMNS = List.of("holdingPercent", "isin", "exchange", "ticker", "assetClass",
-      "sectorName");
+      "sectorName", "countryOfRisk");
+  private static final Set<Integer> OPTIONAL_COLUMNS = Set.of(1, 6);
 
   public IsharesCompositionConnector(SectorSources sources,
       @Value("${gt.sector.file.max.bytes:20971520}") long maxBytes) {
@@ -114,8 +116,8 @@ public class IsharesCompositionConnector extends IssuerCompositionConnector {
     int rows = weights.size();
     for (int c = 1; c < columns.size(); c++) {
       JsonNode column = columns.get(c);
-      // Only the ISIN is optional; a present column must cover every row.
-      if (column.isMissingNode() && c == 1) {
+      // A present column must cover every row.
+      if (column.isMissingNode() && OPTIONAL_COLUMNS.contains(c)) {
         continue;
       }
       if (!column.isArray() || column.size() != rows) {
@@ -125,7 +127,7 @@ public class IsharesCompositionConnector extends IssuerCompositionConnector {
     List<RawPosition> positions = new ArrayList<>(rows);
     for (int r = 0; r < rows; r++) {
       positions.add(new RawPosition(EquityIdentifiers.validIsin(cell(columns.get(1), r)), cell(columns.get(2), r),
-          cell(columns.get(3), r), null, null, cell(columns.get(4), r), cell(columns.get(5), r),
+          cell(columns.get(3), r), null, cell(columns.get(6), r), cell(columns.get(4), r), cell(columns.get(5), r),
           weight(cell(columns.getFirst(), r))));
     }
     return holdings(positions, WeightUnit.PERCENT, asOf(points), Replication.UNKNOWN, matchMethod);

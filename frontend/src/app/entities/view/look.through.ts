@@ -144,3 +144,30 @@ export interface LookThroughOverlap {
   funds: LookThroughOverlapFund[];
   cells: LookThroughOverlapCell[];
 }
+
+/** Exposure to one country. */
+export interface CountryAllocationRow {
+  /** ISO 3166 alpha-2 code. */
+  countryCode: string;
+  amount: number;
+  percentage: number | null;
+  /** Part of the amount whose country is only a fund's location of risk, because no source names the issuer's. */
+  locationOfRiskAmount: number;
+  sources: LookThroughSource[];
+}
+
+/**
+ * Countries of the equity issues behind the positions and the issuer countries of direct bonds; a fund never counts
+ * in its domicile. The country rows and the closing rows together sum to the denominator.
+ */
+export interface CountryAllocation extends SectorReportInfo {
+  currency: string;
+  denominator: number;
+  includeCash: boolean;
+  countries: CountryAllocationRow[];
+  closingRows: LookThroughClosingRow[];
+  /** Amount attributed to a country, in percentage points of the denominator. */
+  countryCoverage: number | null;
+  /** Amount whose country is only a location of risk, in percentage points of the denominator. */
+  locationOfRiskPercentage: number | null;
+}

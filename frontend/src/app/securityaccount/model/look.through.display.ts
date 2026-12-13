@@ -1,4 +1,5 @@
 import type {
+  CountryAllocation,
   LookThrough,
   LookThroughIssue,
   LookThroughOverlap,
@@ -33,6 +34,22 @@ export interface LookThroughDisplayRow {
   sources: LookThroughSource[];
   /** The share classes of a grouped company; empty for a closing row. */
   issues: LookThroughIssue[];
+}
+
+/** One summed row of the country allocation: a country or a closing row. All rows sum to the denominator. */
+export interface CountryDisplayRow {
+  /** Unique within one allocation. */
+  rowKey: string;
+  /** Null for a country, the kind of the row for a closing row. */
+  rowType: string | null;
+  countryCode: string | null;
+  /** Name of the country in the language of the user; null for a closing row, which shows its row type. */
+  name: string | null;
+  sourceCount: number | null;
+  locationOfRiskAmount: number | null;
+  amount: number;
+  percentage: number | null;
+  sources: LookThroughSource[];
 }
 
 /** A source of a row flattened for its drill-down table, with its weight in percent. */
@@ -110,6 +127,42 @@ export function lookThroughRows(
     issues: []
   }));
   return [...companies, ...closing];
+}
+
+/**
+ * Countries in the order of the server, largest amount first, followed by the closing rows.
+ *
+ * @param allocation - Response of the server
+ * @param countryName - Name of a country code in the language of the user
+ * @returns One display row per country and closing row
+ */
+export function countryAllocationRows(
+  allocation: CountryAllocation,
+  countryName: (code: string) => string
+): CountryDisplayRow[] {
+  const countries = allocation.countries.map((country): CountryDisplayRow => ({
+    rowKey: country.countryCode,
+    rowType: null,
+    countryCode: country.countryCode,
+    name: countryName(country.countryCode),
+    sourceCount: country.sources.length,
+    locationOfRiskAmount: country.locationOfRiskAmount === 0 ? null : country.locationOfRiskAmount,
+    amount: country.amount,
+    percentage: country.percentage,
+    sources: country.sources
+  }));
+  const closing = allocation.closingRows.map((row, index): CountryDisplayRow => ({
+    rowKey: `R${index}`,
+    rowType: row.rowType,
+    countryCode: null,
+    name: null,
+    sourceCount: row.sources.length,
+    locationOfRiskAmount: null,
+    amount: row.amount,
+    percentage: row.percentage,
+    sources: row.sources
+  }));
+  return [...countries, ...closing];
 }
 
 /**

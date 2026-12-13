@@ -2,16 +2,17 @@ import { Component, input, signal } from '@angular/core';
 import { TranslateModule } from '@ngx-translate/core';
 import { TabsModule } from '@openng/optimus-ui/tabs';
 import { LookThroughCompaniesComponent } from './look-through-companies.component';
+import { LookThroughCountriesComponent } from './look-through-countries.component';
 import { LookThroughOverlapComponent } from './look-through-overlap.component';
 import { SectorAllocationComponent } from './sector-allocation.component';
 
-/** Tabs of the look-through view; countries follow in a later stage. */
-type LookThroughTab = 'SECTORS' | 'COMPANIES' | 'OVERLAP';
+/** Tabs of the look-through view. */
+type LookThroughTab = 'SECTORS' | 'COMPANIES' | 'COUNTRIES' | 'OVERLAP';
 
 /**
  * The look-through of the tenant or of one portfolio: the split across economic sectors, the companies behind the
- * held equities and funds, and the overlap of the held funds. Only the selected tab is rendered, so only its panel
- * publishes a menu and reads data.
+ * held equities and funds, the countries of these companies and of direct bonds, and the overlap of the held funds.
+ * Only the selected tab is rendered, so only its panel publishes a menu and reads data.
  */
 @Component({
   selector: 'look-through',
@@ -31,6 +32,9 @@ type LookThroughTab = 'SECTORS' | 'COMPANIES' | 'OVERLAP';
       @case ('COMPANIES') {
         <look-through-companies [id]="id()" />
       }
+      @case ('COUNTRIES') {
+        <look-through-countries [id]="id()" />
+      }
       @case ('OVERLAP') {
         <look-through-overlap [id]="id()" />
       }
@@ -42,6 +46,7 @@ type LookThroughTab = 'SECTORS' | 'COMPANIES' | 'OVERLAP';
     TranslateModule,
     SectorAllocationComponent,
     LookThroughCompaniesComponent,
+    LookThroughCountriesComponent,
     LookThroughOverlapComponent
   ]
 })
@@ -51,7 +56,7 @@ export class LookThroughComponent {
     transform: (value: unknown) => (value == null || value === '' ? null : Number(value))
   });
 
-  readonly tabs: LookThroughTab[] = ['SECTORS', 'COMPANIES', 'OVERLAP'];
+  readonly tabs: LookThroughTab[] = ['SECTORS', 'COMPANIES', 'COUNTRIES', 'OVERLAP'];
   readonly activeTab = signal<LookThroughTab>('SECTORS');
 
   selectTab(value: unknown): void {

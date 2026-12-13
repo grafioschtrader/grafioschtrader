@@ -8,10 +8,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import grafioschtrader.reportviews.securityaccount.CountryAllocationDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughOverlapDto;
 import grafioschtrader.reportviews.securityaccount.SecurityPositionGrandSummary;
 import grafioschtrader.reportviews.securityaccount.SecurityPositionSummary;
+import grafioschtrader.sector.CountryAllocationCalculator;
 import grafioschtrader.sector.FundOverlapCalculator;
 import grafioschtrader.sector.FundOverlapCalculator.OverlapFund;
 import grafioschtrader.sector.LookThroughCalculator;
@@ -65,6 +67,32 @@ public class LookThroughReport {
     double difference = LookThroughCalculator.summedRows(result) - result.denominator();
     if (Math.abs(difference) > 1e-6 * Math.max(1.0, Math.abs(result.denominator()))) {
       log.warn("Look-through rows differ from the denominator {} by {}", result.denominator(), difference);
+    }
+    return result;
+  }
+
+  /**
+   * Splits the positions into the countries of the equity issues they hold, with the issuer country of direct bonds.
+   *
+   * @param idPortfolio           portfolio of the active tenant, null for all its portfolios
+   * @param includeClosedPosition include closed positions in the underlying valuation
+   * @param untilDate             valuation date
+   * @param includeCash           the cash accounts are part of the denominator
+   * @return the country rows and the rows closing them on the denominator
+   * @throws Exception if the underlying position report fails
+   */
+  @Transactional(readOnly = true)
+  public CountryAllocationDto getCountries(Integer idPortfolio, boolean includeClosedPosition, LocalDate untilDate,
+      boolean includeCash) throws Exception {
+    var summary = summary(idPortfolio, includeClosedPosition, untilDate);
+    var positions = positions(summary);
+    var input = data.load(positions);
+    var info = sectorData.reportInfo(positions, input.classifications(), untilDate);
+    var result = CountryAllocationCalculator.calculate(summary.currency, input.positions(), input.issues(),
+        includeCash, info);
+    double difference = CountryAllocationCalculator.summedRows(result) - result.denominator();
+    if (Math.abs(difference) > 1e-6 * Math.max(1.0, Math.abs(result.denominator()))) {
+      log.warn("Country rows differ from the denominator {} by {}", result.denominator(), difference);
     }
     return result;
   }

@@ -5,12 +5,14 @@ import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.connector.sector.ClassificationAnswer;
+import grafioschtrader.connector.sector.EquityIdentifiers;
 import grafioschtrader.entities.EquityIssue;
 import grafioschtrader.entities.EquityIssueObservation;
 import grafioschtrader.entities.ProviderValueMap;
@@ -21,6 +23,7 @@ import grafioschtrader.repository.EquityIssueObservationJpaRepository;
 import grafioschtrader.repository.ProviderValueMapJpaRepository;
 import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
+import grafioschtrader.types.CountryKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HoldingType;
 import grafioschtrader.types.SectorCheck;
@@ -34,6 +37,10 @@ import grafioschtrader.types.SectorSource;
 @Service
 @Transactional
 public class EquityObservationService {
+
+  /** Dataset of provider_value_map that maps a country name the built-in list does not know to an ISO code. */
+  public static final String COUNTRY = "country";
+  private static final int COUNTRY_KEY_LENGTH = 60;
 
   static final List<SectorSource> PRIORITY = List.of(SectorSource.MANUAL, SectorSource.FINDB, SectorSource.EULERPOOL,
       SectorSource.ISHARES, SectorSource.XTRACKERS, SectorSource.SPDR, SectorSource.INVESCO, SectorSource.VANECK,
@@ -65,14 +72,29 @@ public class EquityObservationService {
         .map(row -> EconomicSector.valueOf(row.getTarget())).orElse(null);
   }
 
-  /** Called with a managed issue while writing a composition or applying fetched observations. */
-  void record(EquityIssue issue, SectorSource source, ClassificationAnswer answer) {
+  /**
+   * Called with a managed issue while writing a composition or applying fetched observations.
+   *
+   * @param issue       managed issue the answer is about
+   * @param source      source of the answer
+   * @param answer      sector key, name and country as the source supplied them
+   * @param countryKind meaning of the country in this source: issuer country or location of risk
+   */
+  void record(EquityIssue issue, SectorSource source, ClassificationAnswer answer, CountryKind countryKind) {
     EquityIssueObservation row = new EquityIssueObservation();
     row.setIdEquityIssue(issue.getIdEquityIssue());
     row.setSource(source);
     row.setDataset(answer.dataset());
     row.setRawKey(answer.providerKey());
-    row.setCountryCode(answer.countryCode());
+    // Holdings files fill an empty cell with a dash; a text without a letter names no country.
+    String country = answer.country() == null || answer.country().chars().noneMatch(Character::isLetter) ? null
+        : answer.country().strip();
+    if (country != null && country.length() > COUNTRY_KEY_LENGTH) {
+      country = country.substring(0, COUNTRY_KEY_LENGTH);
+    }
+    row.setCountryKey(country);
+    row.setCountryCode(country == null ? null : countryCode(source, country));
+    row.setCountryKind(country == null ? null : countryKind);
     row.setSector(mappedSector(source, answer));
     row.setAsOfDate(answer.asOfDate());
     row.setAttemptTime(LocalDateTime.now(ZoneOffset.UTC));
@@ -82,6 +104,14 @@ public class EquityObservationService {
     if (answer.name() != null && !answer.name().isBlank()) {
       issue.setName(answer.name());
     }
+  }
+
+  /** A provider mapping completes the built-in list of country names. */
+  private String countryCode(SectorSource source, String country) {
+    String code = EquityIdentifiers.countryCode(country);
+    return code != null ? code
+        : mappings.findById(new ProviderValueMapKey(source.getValue(), COUNTRY, country))
+            .map(ProviderValueMap::getTarget).orElse(null);
   }
 
   /**
@@ -95,6 +125,11 @@ public class EquityObservationService {
     String dataset = mapping.getDataset();
     boolean exchange = "exchange".equals(dataset);
     boolean assetClass = "assetClass".equals(dataset);
+    if (COUNTRY.equals(dataset)) {
+      ProviderValueMap saved = mappings.save(mapping);
+      applyCountryMapping(mapping);
+      return saved;
+    }
     if (assetClass) {
       HoldingType.valueOf(mapping.getTarget());
     } else if (!exchange) {
@@ -134,15 +169,41 @@ public class EquityObservationService {
       issue.setSectorAsOf(winner == null ? null : winner.getAsOfDate());
     }
     if (issue.getCountrySource() != SectorSource.MANUAL) {
-      rows.stream().filter(row -> row.getCountryCode() != null).findFirst().ifPresent(row -> {
+      chooseCountry(rows).ifPresent(row -> {
         issue.setCountryCode(row.getCountryCode());
         issue.setCountrySource(row.getSource());
+        issue.setCountryKind(row.getCountryKind() == null ? CountryKind.ISSUER : row.getCountryKind());
       });
     }
     issue.setSectorCheck(check(issue.getSector(), manual, rows));
     issue.setUpdatedTime(LocalDateTime.now(ZoneOffset.UTC));
     if (previous != issue.getSector()) {
       markDependentProfiles(issue.getIdEquityIssue());
+    }
+  }
+
+  /**
+   * Chooses the country of an issue. An issuer country from a company profile always wins over a location of risk from
+   * a holdings file, because the source priority, which ranks the issuer files above Yahoo for sectors, says nothing
+   * about which meaning of country is wanted.
+   *
+   * @param rows observations in source priority, newest first within a source
+   * @return the observation supplying the country, empty when no observation names a known country
+   */
+  static Optional<EquityIssueObservation> chooseCountry(List<EquityIssueObservation> rows) {
+    return rows.stream().filter(row -> row.getCountryCode() != null)
+        .sorted(Comparator.comparing(
+            (EquityIssueObservation row) -> row.getCountryKind() == CountryKind.LOCATION_OF_RISK))
+        .findFirst();
+  }
+
+  /** Resolves every recorded country name of the mapped key and chooses the country of the affected issues again. */
+  private void applyCountryMapping(ProviderValueMap mapping) {
+    for (var row : observations.findBySourceAndCountryKey(mapping.getSource().getValue(), mapping.getProviderKey())) {
+      issues.findForUpdate(row.getIdEquityIssue()).ifPresent(issue -> {
+        row.setCountryCode(mapping.getTarget());
+        select(issue);
+      });
     }
   }
 

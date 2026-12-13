@@ -12,11 +12,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.exceptions.DataViolationException;
+import grafioschtrader.connector.sector.EquityIdentifiers;
 import grafioschtrader.dto.sector.SectorAdminDto.ConflictDto;
 import grafioschtrader.dto.sector.SectorAdminDto.ListingDto;
 import grafioschtrader.dto.sector.SectorAdminDto.MappingDto;
@@ -164,18 +166,25 @@ public class SectorAdminService {
   }
 
   private void collectObservations(Set<Key> known, Map<Key, Usage> unmapped) {
-    List<EquityIssueObservation> rows = observations.findUnmapped(SectorOutcome.VALID.getValue());
+    List<EquityIssueObservation> sectors = observations.findUnmapped(SectorOutcome.VALID.getValue());
+    List<EquityIssueObservation> countries = observations.findUnmappedCountries();
     Map<Integer, EquityIssue> byId = issues
-        .findAllById(rows.stream().map(EquityIssueObservation::getIdEquityIssue).distinct().toList()).stream()
-        .collect(Collectors.toMap(EquityIssue::getIdEquityIssue, Function.identity()));
-    for (EquityIssueObservation row : rows) {
-      Key key = new Key(row.getSource(), row.getDataset(), row.getRawKey());
-      if (!known.contains(key)) {
-        Usage usage = unmapped.computeIfAbsent(key, _ -> new Usage());
-        EquityIssue issue = byId.get(row.getIdEquityIssue());
-        if (usage.issues.add(row.getIdEquityIssue()) && usage.examples.size() < EXAMPLES && issue != null) {
-          usage.examples.add(issue.getName() != null ? issue.getName() : issue.getIsin());
-        }
+        .findAllById(Stream.concat(sectors.stream(), countries.stream())
+            .map(EquityIssueObservation::getIdEquityIssue).distinct().toList())
+        .stream().collect(Collectors.toMap(EquityIssue::getIdEquityIssue, Function.identity()));
+    sectors.forEach(row -> addIssue(known, unmapped, new Key(row.getSource(), row.getDataset(), row.getRawKey()),
+        row, byId));
+    countries.forEach(row -> addIssue(known, unmapped,
+        new Key(row.getSource(), EquityObservationService.COUNTRY, row.getCountryKey()), row, byId));
+  }
+
+  private static void addIssue(Set<Key> known, Map<Key, Usage> unmapped, Key key, EquityIssueObservation row,
+      Map<Integer, EquityIssue> byId) {
+    if (!known.contains(key)) {
+      Usage usage = unmapped.computeIfAbsent(key, _ -> new Usage());
+      EquityIssue issue = byId.get(row.getIdEquityIssue());
+      if (usage.issues.add(row.getIdEquityIssue()) && usage.examples.size() < EXAMPLES && issue != null) {
+        usage.examples.add(issue.getName() != null ? issue.getName() : issue.getIsin());
       }
     }
   }
@@ -205,7 +214,8 @@ public class SectorAdminService {
     row.setDataset(dataset);
     row.setProviderKey(mapping.providerKey());
     row.setTarget(target);
-    row.setTaxonomy(EXCHANGE.equals(dataset) || ASSET_CLASS.equals(dataset) ? null : mapping.taxonomy());
+    row.setTaxonomy(EXCHANGE.equals(dataset) || ASSET_CLASS.equals(dataset)
+        || EquityObservationService.COUNTRY.equals(dataset) ? null : mapping.taxonomy());
     ProviderValueMap saved = classification.saveMapping(row);
     return new MappingDto(saved.getSource(), saved.getDataset(), saved.getProviderKey(), saved.getTarget(),
         saved.getTaxonomy());
@@ -214,6 +224,9 @@ public class SectorAdminService {
   private static boolean validTarget(String dataset, String target) {
     if (EXCHANGE.equals(dataset)) {
       return target.matches("[A-Z0-9]{4}");
+    }
+    if (EquityObservationService.COUNTRY.equals(dataset)) {
+      return target.length() == 2 && target.equals(EquityIdentifiers.countryCode(target));
     }
     try {
       if (ASSET_CLASS.equals(dataset)) {

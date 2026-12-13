@@ -199,6 +199,6 @@ public class FinanceDatabaseSectorConnector implements IEquitySectorConnector {
       return SectorResponse.failure(SectorOutcome.INVALID, "sector", "Ambiguous equity", 0);
     }
     return new ClassificationAnswer(match.sector() == null ? SectorOutcome.NOT_FOUND : SectorOutcome.VALID, "sector",
-        match.sector(), null, match.countryCode(), null, null, 0);
+        match.sector(), null, match.country(), null, null, 0);
   }
 }

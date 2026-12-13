@@ -45,6 +45,7 @@ import grafioschtrader.reports.SecurityGroupByAssetclassWithCashReport;
 import grafioschtrader.reports.SecurityGroupByBaseReport;
 import grafioschtrader.reports.SecurityGroupBySectorReport;
 import grafioschtrader.reports.SecurityPositionByCurrencyGrandSummaryReport;
+import grafioschtrader.reportviews.securityaccount.CountryAllocationDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughOverlapDto;
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto;
@@ -370,6 +371,22 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
     return ResponseEntity.ok(lookThroughReport.getLookThrough(null, includeClosedPosition, untilDate, includeCash));
   }
 
+  @Operation(summary = "Countries of the tenant's positions", description = """
+      Exposure of all portfolios of the tenant to the countries of the equity issues they hold directly or through the
+      published composition of a fund, and to the issuer country of direct bonds. A fund never counts in its domicile;
+      what has no country data forms the unknown country row. Leverage offsets, margin instruments and, by default, the
+      cash accounts close the rows on the denominator. Answers 404 while the sector feature is switched off.""",
+      tags = { Securityaccount.TABNAME })
+  @GetMapping(value = "/tenantcountries", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<CountryAllocationDto> getCountriesByTenant(@RequestParam() boolean includeClosedPosition,
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
+      @RequestParam(defaultValue = "true") boolean includeCash) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity.ok(lookThroughReport.getCountries(null, includeClosedPosition, untilDate, includeCash));
+  }
+
   @Operation(summary = "Overlap of the funds held by the tenant", description = """
       Pairwise overlap at company and issue level of the held funds with a published composition, measured on the
       compositions before the leverage of the held product. Answers 404 while the sector feature is switched off.""",
@@ -513,6 +530,21 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
     }
     return ResponseEntity
         .ok(lookThroughReport.getLookThrough(idPortfolio, includeClosedPosition, untilDate, includeCash));
+  }
+
+  @Operation(summary = "Countries of the positions of one portfolio", description = """
+      The country allocation limited to one portfolio of the tenant, valued in the currency of the portfolio. Answers
+      404 while the sector feature is switched off.""", tags = { Securityaccount.TABNAME })
+  @GetMapping(value = "/{idPortfolio}/portfoliocountries", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<CountryAllocationDto> getCountriesByPortfolio(@PathVariable Integer idPortfolio,
+      @RequestParam() boolean includeClosedPosition,
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
+      @RequestParam(defaultValue = "true") boolean includeCash) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity
+        .ok(lookThroughReport.getCountries(idPortfolio, includeClosedPosition, untilDate, includeCash));
   }
 
   @Operation(summary = "Overlap of the funds held in one portfolio", description = """

@@ -29,6 +29,7 @@ import grafioschtrader.repository.EquityIssueJpaRepository;
 import grafioschtrader.repository.EquityIssueListingJpaRepository;
 import grafioschtrader.repository.EquityIssueObservationJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
+import grafioschtrader.types.CountryKind;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorSource;
 
@@ -210,7 +211,8 @@ public class EquityClassificationService {
           || !key(issue).listings().equals(requested.listings())) {
         return;
       }
-      answers.forEach(observation -> classification.record(issue, observation.source(), observation.answer()));
+      answers.forEach(observation -> classification.record(issue, observation.source(), observation.answer(),
+          CountryKind.ISSUER));
       classification.select(issue);
       issue.setClassifyDue(nextDue);
     }));

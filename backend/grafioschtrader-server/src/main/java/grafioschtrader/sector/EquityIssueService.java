@@ -32,6 +32,7 @@ import grafioschtrader.repository.ProviderValueMapJpaRepository;
 import grafioschtrader.sector.SectorMappings.Issue;
 import grafioschtrader.sector.SectorMappings.SectorKey;
 import grafioschtrader.types.CompanyKeyOrigin;
+import grafioschtrader.types.CountryKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HoldingType;
 import grafioschtrader.types.SectorOutcome;
@@ -138,10 +139,10 @@ public class EquityIssueService {
     if (issue.getName() == null && row.name() != null) {
       issue.setName(row.name());
     }
-    if (row.sectorKey() != null || row.countryCode() != null) {
-      var answer = new ClassificationAnswer(SectorOutcome.VALID, "sector", row.sectorKey(), null, row.countryCode(),
+    if (row.sectorKey() != null || row.country() != null) {
+      var answer = new ClassificationAnswer(SectorOutcome.VALID, "sector", row.sectorKey(), null, row.country(),
           asOfDate, null, 0);
-      classification.record(issue, source, answer);
+      classification.record(issue, source, answer, CountryKind.LOCATION_OF_RISK);
       classification.select(issue);
     }
   }

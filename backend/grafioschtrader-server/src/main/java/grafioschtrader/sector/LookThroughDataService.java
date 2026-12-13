@@ -33,6 +33,7 @@ import grafioschtrader.sector.LookThroughCalculator.Position;
 import grafioschtrader.sector.LookThroughCalculator.PositionKind;
 import grafioschtrader.sector.SectorReportDataService.Classification;
 import grafioschtrader.types.CompositionKind;
+import grafioschtrader.types.CountryKind;
 
 /**
  * Reads the published compositions, the equity issues and the issue links of direct equities for the look-through.
@@ -127,7 +128,17 @@ public class LookThroughDataService {
     return new Position(security.getId(), security.getName(), summary.accountValueSecurityMC,
         security.getLeverageFactor(), kind, directIssues.get(security.getId()), composition,
         classification == null ? Map.of() : classification.weights(),
-        classification == null ? null : classification.profile());
+        classification == null ? null : classification.profile(), issuerCountry(security, kind));
+  }
+
+  /**
+   * The issuer country of a held security counts for a direct equity, a private equity and a direct bond. A fund's
+   * own country is its domicile, which says nothing about where it invests.
+   */
+  static String issuerCountry(Security security, PositionKind kind) {
+    boolean direct = kind == PositionKind.DIRECT_EQUITY || kind == PositionKind.PRIVATE_EQUITY
+        || kind == PositionKind.FUND && security.isBondDirectInvestment() && !security.isDerivedInstrument();
+    return direct ? EquityIdentifiers.countryCode(security.getIssuerCountry()) : null;
   }
 
   /**
@@ -195,7 +206,8 @@ public class LookThroughDataService {
 
   static Issue issue(EquityIssue issue) {
     return new Issue(issue.getIdEquityIssue(), issue.getIsin(), issue.getName(), issue.getSector(),
-        issue.getCompanyKey(), issue.getCountryCode(), issue.getIdSecuritycurrency());
+        issue.getCompanyKey(), issue.getCountryCode(), issue.getCountryKind() == CountryKind.LOCATION_OF_RISK,
+        issue.getIdSecuritycurrency());
   }
 
   /** Funds of the positions with a published profile and a value, each once, for the overlap matrix. */
