@@ -37,7 +37,7 @@ public class SecurityGroupBySectorReport extends SecurityGroupByBaseReport<Secto
       Integer id = position.getSecurity().getId();
       var classification = classifications.get(id);
       position.sectorGroup = classification == null ? SectorGroup.UNCLASSIFIED
-          : SectorGroup.dominant(classification.weights(), minimumShare);
+          : SectorGroup.dominant(classification.bySector(), minimumShare);
       groups.put(id, position.sectorGroup);
     }
     var summary = super.createGroupsAndCalcGrandTotal(tenant, positions, currencyMap);

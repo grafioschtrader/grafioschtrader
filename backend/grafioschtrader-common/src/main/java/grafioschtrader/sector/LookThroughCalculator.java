@@ -53,6 +53,8 @@ public final class LookThroughCalculator {
     DIRECT_EQUITY,
     /** A direct equity private to the tenant, shown as a position of its own. */
     PRIVATE_EQUITY,
+    /** A direct investment other than an equity, such as a direct bond; closes as non-equity without fund breakdown. */
+    DIRECT_NON_EQUITY,
     /** Any other instrument, looked through by its published composition. */
     FUND
   }
@@ -124,17 +126,17 @@ public final class LookThroughCalculator {
    * @param composition        published composition of a FUND, null without a profile
    * @param sectorWeights      published sector weights, empty for cash and margin instruments
    * @param profile            origin of the published profile, null for cash and margin instruments
-   * @param issuerCountry      issuer country of the held security where it decides the country of the whole
-   *                           position: a direct equity without a known issue country, a private equity and a direct
-   *                           bond; null for a fund, whose own country is its domicile
+   * @param issuerCountry      issuer country of the held security where it decides the country of the whole position: a
+   *                           direct equity without a known issue country, a private equity and a direct bond; null for
+   *                           a fund, whose own country is its domicile
    */
   public record Position(int idSecuritycurrency, String name, double value, double leverage, PositionKind kind,
       Integer idEquityIssue, Composition composition, Map<EconomicSector, Double> sectorWeights, ProfileDto profile,
       String issuerCountry) {
 
     Position withValue(double newValue) {
-      return new Position(idSecuritycurrency, name, newValue, leverage, kind, idEquityIssue, composition,
-          sectorWeights, profile, issuerCountry);
+      return new Position(idSecuritycurrency, name, newValue, leverage, kind, idEquityIssue, composition, sectorWeights,
+          profile, issuerCountry);
     }
   }
 
@@ -177,8 +179,8 @@ public final class LookThroughCalculator {
     for (Position position : positions) {
       byId.merge(position.idSecuritycurrency(), position, (a, b) -> a.withValue(a.value() + b.value()));
     }
-    return byId.values().stream()
-        .filter(p -> p.value() != 0 && (p.kind() != PositionKind.CASH || includeCash)).toList();
+    return byId.values().stream().filter(p -> p.value() != 0 && (p.kind() != PositionKind.CASH || includeCash))
+        .toList();
   }
 
   static Double percentage(double amount, double denominator) {
@@ -228,6 +230,7 @@ public final class LookThroughCalculator {
         }
       }
       case PRIVATE_EQUITY -> addRow(ReportRowType.PRIVATE_POSITION, position, null, exposure);
+      case DIRECT_NON_EQUITY -> addRow(ReportRowType.NON_EQUITY, position, null, exposure);
       default -> addFund(position, exposure);
       }
     }
@@ -427,8 +430,7 @@ public final class LookThroughCalculator {
           .toList();
       IssueAccumulator lead = ordered.getFirst();
       boolean mixed = ordered.stream().map(IssueAccumulator::sector).filter(Objects::nonNull).distinct().count() > 1;
-      List<SourceDto> sourceRows = sources.values().stream()
-          .map(s -> source(s.position, s.weight, s.amount)).toList();
+      List<SourceDto> sourceRows = sources.values().stream().map(s -> source(s.position, s.weight, s.amount)).toList();
       double amount = amount();
       return new CompanyRowDto(companyKey == null ? ReportRowType.LISTING : ReportRowType.COMPANY, rank, amount < 0,
           companyKey, lead.issue.idEquityIssue(), lead.issue.isin(), lead.name(), lead.sector(), mixed,

@@ -47,8 +47,8 @@ import grafioschtrader.types.Replication;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Reads the sector panel of one security. Every read goes through {@link SectorAccessService}, so the composition of
- * a private security, including the names of its file, reaches only its owning tenant.
+ * Reads the sector panel of one security. Every read goes through {@link SectorAccessService}, so the composition of a
+ * private security, including the names of its file, reaches only its owning tenant.
  */
 @Service
 @Transactional(readOnly = true)
@@ -121,11 +121,13 @@ public class SectorPanelService {
         && profile.getCompositionKind() == CompositionKind.HOLDINGS
         && (config == null || config.getReplication() == Replication.UNKNOWN);
     return new SectorPanelDto(id, security.getName(), security.getIsin(), security.getIdTenantPrivate() != null,
-        security.getLeverageFactor(), security.isStockAndDirectInvestment(), security.isDerivedInstrument(),
-        withProxyName(config(config)), profile(profile),
+        security.getLeverageFactor(), security.isStockAndDirectInvestment(), security.isBondDirectInvestment(),
+        security.getAssetClass().getCategoryType(), security.isDerivedInstrument(), withProxyName(config(config)),
+        profile(profile),
         weights.findByIdSecuritycurrency(id).stream()
-            .sorted(Comparator.comparingDouble(SecuritySectorWeight::getWeight).reversed())
-            .map(w -> new WeightDto(w.getSector(), w.getWeight())).toList(),
+            .sorted(Comparator.comparingDouble(SecuritySectorWeight::getWeight).reversed()
+                .thenComparingInt(w -> w.getSleeve().getValue()).thenComparingInt(w -> w.getSector().getValue()))
+            .map(w -> new WeightDto(w.getSleeve(), w.getSector(), w.getWeight())).toList(),
         constituents(rows), rows.size(), attempts(id), issue(issue), replicationUnconfirmed,
         shortWarning(security, config), permissions(editor, security, config, profile, issue),
         limits(editor, security));
@@ -145,9 +147,10 @@ public class SectorPanelService {
       return List.of();
     }
     String pattern = "%" + (query == null ? "" : query.strip().replace("%", "").replace("_", "")) + "%";
-    return configs.findProxyCandidates(owner.getIdTenantPrivate(), id, pattern, Replication.PHYSICAL.getValue(),
-        DecisionOrigin.CONNECTOR.getValue(), DecisionOrigin.ADMIN.getValue(), MAX_PROXY_CANDIDATES).stream()
-        .map(r -> new ProxyCandidate(((Number) r[0]).intValue(), (String) r[1], (String) r[2], (String) r[3]))
+    return configs
+        .findProxyCandidates(owner.getIdTenantPrivate(), id, pattern, Replication.PHYSICAL.getValue(),
+            DecisionOrigin.CONNECTOR.getValue(), DecisionOrigin.ADMIN.getValue(), MAX_PROXY_CANDIDATES)
+        .stream().map(r -> new ProxyCandidate(((Number) r[0]).intValue(), (String) r[1], (String) r[2], (String) r[3]))
         .toList();
   }
 
@@ -174,8 +177,8 @@ public class SectorPanelService {
     if (config == null || config.idProxySecuritycurrency() == null) {
       return config;
     }
-    String name = securities.findById(config.idProxySecuritycurrency()).filter(access::canRead)
-        .map(Security::getName).orElse(null);
+    String name = securities.findById(config.idProxySecuritycurrency()).filter(access::canRead).map(Security::getName)
+        .orElse(null);
     return new ConfigDto(config.replication(), config.replicationOrigin(), config.aggregateSource(),
         config.idProxySecuritycurrency(), name, config.proxyOrigin(), config.issuerSource(), config.issuerRef(),
         config.needsConfirmation(), config.refreshRequestedTime());
@@ -248,16 +251,18 @@ public class SectorPanelService {
       return new PermissionsDto(false, false, false, false, false, false, false, false, false);
     }
     boolean open = security.getIdTenantPrivate() == null;
-    boolean direct = security.isStockAndDirectInvestment();
+    boolean directEquity = security.isStockAndDirectInvestment();
+    boolean directBond = security.isBondDirectInvestment();
+    boolean direct = directEquity || directBond;
     boolean manual = SectorPublicationPolicy.protectedProfile(profile);
     boolean confirmation = config != null && config.isNeedsConfirmation();
     boolean composable = !security.isDerivedInstrument() && security.getLeverageFactor() == 1.0f
         && (config == null || config.getIdProxySecuritycurrency() == null);
     boolean synthetic = config != null && config.getReplication() == Replication.SYNTHETIC;
-    return new PermissionsDto(open, UserAccessHelper.isAdmin(editor) && !direct, open && !confirmation && !manual,
-        !manual && (!direct || security.isDerivedInstrument()), composable && !(direct && open),
-        composable && !direct && !synthetic, manual, manual && confirmation,
-        open && direct && !manual && issue != null);
+    return new PermissionsDto(open && !direct, UserAccessHelper.isAdmin(editor) && !direct,
+        open && !confirmation && !manual, !manual && (!direct || security.isDerivedInstrument()),
+        composable && !(directEquity && open), composable && !direct && !synthetic, manual, manual && confirmation,
+        open && directEquity && !manual && issue != null);
   }
 
   private LimitsDto limits(User editor, Security security) {

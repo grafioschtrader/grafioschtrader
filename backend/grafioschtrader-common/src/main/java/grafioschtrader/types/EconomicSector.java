@@ -1,6 +1,8 @@
 package grafioschtrader.types;
 
-/** Economic sector of an equity or one of the two residual weights of a portfolio. */
+/**
+ * Economic sector of an equity or corporate bond, sovereign debt, or one of the two residual weights of a portfolio.
+ */
 public enum EconomicSector {
   ENERGY((byte) 1),
 
@@ -23,6 +25,9 @@ public enum EconomicSector {
   UTILITIES((byte) 10),
 
   REAL_ESTATE((byte) 11),
+
+  /** Direct obligations of a state, including those held through a fund. */
+  SOVEREIGN((byte) 80),
 
   /** Includes cash held inside a fund and other non-equity constituents. */
   NON_EQUITY((byte) 90),
@@ -49,13 +54,13 @@ public enum EconomicSector {
     throw new IllegalArgumentException("Unknown EconomicSector value: " + value);
   }
 
-  /** Returns the macro group of an equity sector, or null for either residual weight. */
+  /** Returns the macro group of a business sector, or null for sovereigns and residual weights. */
   public SectorMacroGroup macroGroup() {
     return switch (this) {
     case MATERIALS, CONSUMER_CYCLICAL, FINANCIALS, REAL_ESTATE -> SectorMacroGroup.CYCLICAL;
     case CONSUMER_DEFENSIVE, HEALTH_CARE, UTILITIES -> SectorMacroGroup.DEFENSIVE;
     case ENERGY, INDUSTRIALS, TECHNOLOGY, COMMUNICATION -> SectorMacroGroup.SENSITIVE;
-    case NON_EQUITY, UNCLASSIFIED -> null;
+    case SOVEREIGN, NON_EQUITY, UNCLASSIFIED -> null;
     };
   }
 }

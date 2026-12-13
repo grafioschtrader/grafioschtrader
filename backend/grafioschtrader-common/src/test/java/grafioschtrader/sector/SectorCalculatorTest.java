@@ -1,9 +1,15 @@
 package grafioschtrader.sector;
 
 import static grafioschtrader.types.EconomicSector.ENERGY;
+import static grafioschtrader.types.EconomicSector.HEALTH_CARE;
 import static grafioschtrader.types.EconomicSector.NON_EQUITY;
+import static grafioschtrader.types.EconomicSector.SOVEREIGN;
 import static grafioschtrader.types.EconomicSector.TECHNOLOGY;
 import static grafioschtrader.types.EconomicSector.UNCLASSIFIED;
+import static grafioschtrader.types.SectorSleeve.CONVERTIBLE_BOND;
+import static grafioschtrader.types.SectorSleeve.EQUITIES;
+import static grafioschtrader.types.SectorSleeve.FIXED_INCOME;
+import static grafioschtrader.types.SectorSleeve.HELD;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -25,15 +31,23 @@ import grafioschtrader.connector.sector.CompositionContent;
 import grafioschtrader.connector.sector.HoldingsContent;
 import grafioschtrader.connector.sector.RawPosition;
 import grafioschtrader.connector.sector.RawSectorWeight;
+import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.sector.SectorCalculation.Distribution;
+import grafioschtrader.sector.SectorCalculation.Holding;
 import grafioschtrader.sector.SectorCalculation.UnmappedKey;
+import grafioschtrader.sector.SectorCalculation.Weight;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorMappings.Issue;
 import grafioschtrader.sector.SectorMappings.SectorKey;
+import grafioschtrader.types.AssetclassType;
+import grafioschtrader.types.CompositionKind;
+import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HoldingType;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorAssignment;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorQuality;
+import grafioschtrader.types.SectorSleeve;
 import grafioschtrader.types.WeightBasis;
 import grafioschtrader.types.WeightUnit;
 
@@ -57,10 +71,10 @@ class SectorCalculatorTest {
     Distribution distribution = published(result, SectorQuality.VALID);
     assertEquals(SectorAssignment.PROVIDER, distribution.sectorAssignment());
     assertEquals(List.of(), distribution.holdings());
-    assertEquals(technology, distribution.weights().getOrDefault(TECHNOLOGY, 0.0), EPS);
-    assertEquals(energy, distribution.weights().getOrDefault(ENERGY, 0.0), EPS);
+    assertEquals(technology, net(distribution, EQUITIES, TECHNOLOGY), EPS);
+    assertEquals(energy, net(distribution, EQUITIES, ENERGY), EPS);
     assertEquals(nonEquity, distribution.nonEquityWeight(), EPS);
-    assertEquals(unknown, distribution.weights().getOrDefault(UNCLASSIFIED, 0.0), EPS);
+    assertEquals(unknown, net(distribution, EQUITIES, UNCLASSIFIED), EPS);
     assertEquals(unknown, distribution.unresolvedGrossWeight(), EPS);
     if (unmapped > 0.0) {
       assertEquals(List.of(new UnmappedKey(DATASET, "other", 0.12)), result.unmapped());
@@ -74,14 +88,14 @@ class SectorCalculatorTest {
   void absentOrZeroStock() {
     rejected(sleeve(null, 100, List.of(sector("tech", 100)), true), SectorOutcome.INSUFFICIENT);
     Distribution bonds = published(sleeve(0.0, 100, List.of(), true), SectorQuality.VALID);
-    assertEquals(Map.of(NON_EQUITY, 1.0), bonds.weights());
+    assertEquals(Map.of(new WeightKey(HELD, NON_EQUITY), Weight.of(1.0, SectorAssignment.PROVIDER)), bonds.weights());
   }
 
   @Test
   @DisplayName("The completeness band applies independently to the split and the sector list")
   void independentBands() {
     Distribution profile = published(sleeve(60.3, 40.2, List.of(sector("tech", 100.5)), true), SectorQuality.VALID);
-    assertEquals(0.6, profile.weights().get(TECHNOLOGY), EPS);
+    assertEquals(0.6, net(profile, EQUITIES, TECHNOLOGY), EPS);
     assertEquals(0.4, profile.nonEquityWeight(), EPS);
     assertEquals(1.005, profile.rawWeightSum(), EPS);
     rejected(sleeve(60.0, 30, List.of(sector("tech", 100)), true), SectorOutcome.INVALID);
@@ -108,8 +122,8 @@ class SectorCalculatorTest {
     AggregatedContent content = new AggregatedContent(List.of(sector("tech", 0.85), sector("other", 0.15)), null);
     Distribution profile = published(calculate(content, WeightUnit.FRACTION, WeightBasis.WHOLE_FUND, true, SECTORS),
         SectorQuality.VALID);
-    assertEquals(0.85, profile.weights().get(TECHNOLOGY), EPS);
-    assertEquals(0.15, profile.weights().get(UNCLASSIFIED), EPS);
+    assertEquals(0.85, net(profile, HELD, TECHNOLOGY), EPS);
+    assertEquals(0.15, net(profile, HELD, UNCLASSIFIED), EPS);
     assertEquals(0.15, profile.unresolvedGrossWeight(), EPS);
   }
 
@@ -132,14 +146,14 @@ class SectorCalculatorTest {
     Distribution result = published(holdings(List.of(known, unknown), Map.of(known, issue), true),
         SectorQuality.PARTIAL);
     assertEquals(SectorAssignment.CANONICAL, result.sectorAssignment());
-    assertEquals(1.3, result.weights().get(TECHNOLOGY), EPS);
-    assertEquals(-0.3, result.weights().get(UNCLASSIFIED), EPS);
+    assertEquals(1.3, net(result, EQUITIES, TECHNOLOGY), EPS);
+    assertEquals(-0.3, net(result, EQUITIES, UNCLASSIFIED), EPS);
     assertEquals(1.6, result.grossWeight(), EPS);
     assertEquals(0.1875, result.unresolvedGrossWeight() / result.grossWeight(), EPS);
   }
 
   @Test
-  @DisplayName("Offsetting rows merge into one issue while both sides count towards unresolved gross exposure")
+  @DisplayName("Offsetting rows keep a zero net weight with positive gross weight for coverage")
   void offsettingRows() {
     RawPosition known = position("stock", 100);
     RawPosition buy = position("stock", 20);
@@ -153,6 +167,10 @@ class SectorCalculatorTest {
     assertEquals("XNAS:ABC", result.holdings().getLast().issueKey());
     assertEquals(0.0, result.holdings().getLast().weight(), EPS);
     assertEquals(0.4, result.holdings().getLast().grossWeight(), EPS);
+    Weight zeroNet = result.weights().get(new WeightKey(EQUITIES, UNCLASSIFIED));
+    assertNotNull(zeroNet);
+    assertEquals(0.0, zeroNet.weight(), EPS);
+    assertEquals(0.4, zeroNet.grossWeight(), EPS);
     assertEquals(1.4, result.grossWeight(), EPS);
     assertEquals(0.4, result.unresolvedGrossWeight(), EPS);
     assertEquals(1.0, result.identifiedWeight(), EPS);
@@ -161,6 +179,84 @@ class SectorCalculatorTest {
     Issue changed = new Issue(1, named.isin(), null, ENERGY);
     assertNotEquals(result.contentHash(),
         holdings(rows, Map.of(known, changed, buy, unknown, sell, unknown), true).distribution().contentHash());
+  }
+
+  @Test
+  @DisplayName("Manual bond ETF, direct bond and multi-asset distributions compute equity and non-equity weights from sleeves")
+  void manualBondAndSleeveWeights() {
+    Distribution bondEtf = SectorCalculator.manual(Map.of(new WeightKey(HELD, TECHNOLOGY), 0.4,
+        new WeightKey(HELD, SOVEREIGN), 0.4, new WeightKey(HELD, UNCLASSIFIED), 0.2), AssetclassType.FIXED_INCOME);
+    assertNotNull(bondEtf);
+    assertEquals(0.0, bondEtf.equityWeight(), EPS);
+    assertEquals(1.0, bondEtf.nonEquityWeight(), EPS);
+    assertEquals(0.2, bondEtf.unresolvedGrossWeight(), EPS);
+
+    Distribution directCorporate = SectorCalculator.manual(Map.of(new WeightKey(HELD, TECHNOLOGY), 1.0),
+        AssetclassType.FIXED_INCOME);
+    assertEquals(0.0, directCorporate.equityWeight(), EPS);
+    assertEquals(1.0, directCorporate.nonEquityWeight(), EPS);
+
+    Distribution directConvertible = SectorCalculator.manual(Map.of(new WeightKey(HELD, TECHNOLOGY), 1.0),
+        AssetclassType.CONVERTIBLE_BOND);
+    assertEquals(0.0, directConvertible.equityWeight(), EPS);
+    assertEquals(1.0, directConvertible.nonEquityWeight(), EPS);
+
+    Distribution multiAssetUnsplit = SectorCalculator.manual(Map.of(new WeightKey(HELD, TECHNOLOGY), 0.6,
+        new WeightKey(HELD, SOVEREIGN), 0.3, new WeightKey(HELD, NON_EQUITY), 0.1), AssetclassType.MULTI_ASSET);
+    assertEquals(0.0, multiAssetUnsplit.equityWeight(), EPS);
+    assertEquals(0.4, multiAssetUnsplit.nonEquityWeight(), EPS);
+
+    Distribution multiAssetSleeves = SectorCalculator.manual(
+        Map.of(new WeightKey(EQUITIES, TECHNOLOGY), 0.5, new WeightKey(FIXED_INCOME, TECHNOLOGY), 0.3,
+            new WeightKey(CONVERTIBLE_BOND, ENERGY), 0.1, new WeightKey(HELD, NON_EQUITY), 0.1),
+        AssetclassType.MULTI_ASSET);
+    assertEquals(0.5, multiAssetSleeves.equityWeight(), EPS);
+    assertEquals(0.5, multiAssetSleeves.nonEquityWeight(), EPS);
+    assertEquals(0.5, net(multiAssetSleeves, EQUITIES, TECHNOLOGY), EPS);
+    assertEquals(0.3, net(multiAssetSleeves, FIXED_INCOME, TECHNOLOGY), EPS);
+  }
+
+  @Test
+  @DisplayName("Recalculate keeps bond sleeves, preserves zero-net gross weights and counts no gross weight twice")
+  void recalculatePreservesBondSleeves() {
+    var profile = new SecuritySectorProfile();
+    profile.setCompositionKind(CompositionKind.HOLDINGS);
+    profile.setSectorAssignment(SectorAssignment.CANONICAL);
+    profile.setRawWeightSum(1.0);
+    profile.setGrossWeight(1.1);
+    profile.setUnidentifiedGrossWeight(0.1);
+
+    Map<WeightKey, Weight> published = Map.of(new WeightKey(EQUITIES, TECHNOLOGY),
+        new Weight(0.5, 0.5, SectorAssignment.CANONICAL), new WeightKey(EQUITIES, UNCLASSIFIED),
+        new Weight(0.0, 0.1, SectorAssignment.CANONICAL), new WeightKey(FIXED_INCOME, TECHNOLOGY),
+        new Weight(0.2, 0.2, SectorAssignment.PROVIDER), new WeightKey(FIXED_INCOME, UNCLASSIFIED),
+        new Weight(0.1, 0.1, SectorAssignment.PROVIDER), new WeightKey(HELD, NON_EQUITY),
+        new Weight(0.1, 0.1, SectorAssignment.CANONICAL), new WeightKey(HELD, UNCLASSIFIED),
+        new Weight(0.1, 0.1, SectorAssignment.CANONICAL));
+    List<Holding> held = List.of(new Holding(1, "CH0012032048", 0.5, 0.5, null, null));
+
+    Distribution updated = SectorCalculator.recalculate(profile, published, held, Map.of(1, HEALTH_CARE),
+        AssetclassType.MULTI_ASSET);
+    assertEquals(0.5, net(updated, EQUITIES, HEALTH_CARE), EPS);
+    assertEquals(0.0, net(updated, EQUITIES, TECHNOLOGY), EPS);
+    assertEquals(0.2, net(updated, FIXED_INCOME, TECHNOLOGY), EPS);
+    assertEquals(SectorAssignment.PROVIDER,
+        updated.weights().get(new WeightKey(FIXED_INCOME, TECHNOLOGY)).sectorAssignment());
+    assertEquals(0.1, net(updated, FIXED_INCOME, UNCLASSIFIED), EPS);
+    assertEquals(0.1, net(updated, HELD, UNCLASSIFIED), EPS);
+    Weight eqUnknown = updated.weights().get(new WeightKey(EQUITIES, UNCLASSIFIED));
+    assertNotNull(eqUnknown);
+    assertEquals(0.0, eqUnknown.weight(), EPS);
+    assertEquals(0.1, eqUnknown.grossWeight(), EPS);
+    assertEquals(0.3, updated.unresolvedGrossWeight(), EPS);
+    assertEquals(0.5, updated.equityWeight(), EPS);
+    assertEquals(0.4, updated.nonEquityWeight(), EPS);
+    assertNotEquals(SectorContentHash.calculate(held, published), updated.contentHash());
+  }
+
+  private static double net(Distribution distribution, SectorSleeve sleeve, EconomicSector sector) {
+    Weight weight = distribution.weights().get(new WeightKey(sleeve, sector));
+    return weight == null ? 0.0 : weight.weight();
   }
 
   private static RawPosition position(String type, double weight) {
@@ -195,7 +291,7 @@ class SectorCalculatorTest {
     Distribution distribution = result.distribution();
     assertNotNull(distribution);
     assertEquals(quality, distribution.quality());
-    assertEquals(1.0, distribution.weights().values().stream().mapToDouble(Double::doubleValue).sum(), EPS);
+    assertEquals(1.0, distribution.weights().values().stream().mapToDouble(Weight::weight).sum(), EPS);
     return distribution;
   }
 

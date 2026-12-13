@@ -40,6 +40,8 @@ export function sectorRowLabelKey(row: SectorAllocationRow): string {
       return row.sector ?? row.rowType;
     case 'MACRO_GROUP':
       return row.macroGroup ?? row.rowType;
+    case 'NON_EQUITY':
+      return 'OTHER_ASSETS';
     default:
       return row.rowType;
   }

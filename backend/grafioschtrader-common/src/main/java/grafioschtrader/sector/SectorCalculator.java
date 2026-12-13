@@ -1,13 +1,13 @@
 package grafioschtrader.sector;
 
 import static grafioschtrader.types.EconomicSector.NON_EQUITY;
+import static grafioschtrader.types.EconomicSector.SOVEREIGN;
 import static grafioschtrader.types.EconomicSector.UNCLASSIFIED;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -25,14 +25,18 @@ import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.sector.SectorCalculation.Holding;
 import grafioschtrader.sector.SectorCalculation.UnmappedKey;
 import grafioschtrader.sector.SectorCalculation.UnresolvedPosition;
+import grafioschtrader.sector.SectorCalculation.Weight;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorMappings.Issue;
 import grafioschtrader.sector.SectorMappings.SectorKey;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HoldingType;
 import grafioschtrader.types.SectorAssignment;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorQuality;
+import grafioschtrader.types.SectorSleeve;
 import grafioschtrader.types.WeightBasis;
 import grafioschtrader.types.WeightUnit;
 
@@ -47,19 +51,20 @@ public final class SectorCalculator {
 
   private final CompositionAnswer answer;
   private final SectorMappings mappings;
-  private final Map<EconomicSector, Double> weights = new EnumMap<>(EconomicSector.class);
+  private final AssetclassType assetclassType;
+  private final Map<WeightKey, Weight> weights = new TreeMap<>();
   private final List<UnmappedKey> unmapped = new ArrayList<>();
   private final List<UnresolvedPosition> unresolved = new ArrayList<>();
   private double unidentifiedGross;
 
-  private SectorCalculator(CompositionAnswer answer, SectorMappings mappings) {
+  private SectorCalculator(CompositionAnswer answer, SectorMappings mappings, AssetclassType assetclassType) {
     this.answer = answer;
     this.mappings = mappings;
+    this.assetclassType = assetclassType;
   }
 
   /**
-   * Assesses a candidate without consulting the clock, database or network. A failed request keeps its original
-   * outcome. For a usable response the coverage of the calculated weights determines the outcome.
+   * Assesses a candidate for an equity instrument without consulting the clock, database or network.
    *
    * @param answer     response of a single dataset in its original unit
    * @param mappings   mappings and resolved issues of the same source
@@ -67,7 +72,22 @@ public final class SectorCalculator {
    * @return the distribution and diagnostics, or a rejection without any publishable rows
    */
   public static SectorCalculation calculate(CompositionAnswer answer, SectorMappings mappings, LocalDate oldestAsOf) {
-    SectorCalculator calculator = new SectorCalculator(answer, mappings);
+    return calculate(answer, mappings, oldestAsOf, AssetclassType.EQUITIES);
+  }
+
+  /**
+   * Assesses a candidate without consulting the clock, database or network. A failed request keeps its original
+   * outcome. For a usable response the coverage of the calculated weights determines the outcome.
+   *
+   * @param answer         response of a single dataset in its original unit
+   * @param mappings       mappings and resolved issues of the same source
+   * @param oldestAsOf     earliest acceptable effective date, inclusive, or null to omit the age check
+   * @param assetclassType asset class of the held security, used to resolve {@link SectorSleeve#HELD}
+   * @return the distribution and diagnostics, or a rejection without any publishable rows
+   */
+  public static SectorCalculation calculate(CompositionAnswer answer, SectorMappings mappings, LocalDate oldestAsOf,
+      AssetclassType assetclassType) {
+    SectorCalculator calculator = new SectorCalculator(answer, mappings, assetclassType);
     if (answer.outcome() != SectorOutcome.VALID && answer.outcome() != SectorOutcome.PARTIAL) {
       return calculator.reject(answer.outcome());
     }
@@ -130,39 +150,32 @@ public final class SectorCalculator {
       return reject(list.rejection());
     }
     Map<String, IssueHolding> byIssue = new TreeMap<>();
-    double equity = 0.0;
     double gross = Math.abs(list.gap());
-    double unknown = Math.abs(list.gap());
-    add(UNCLASSIFIED, list.gap());
+    add(SectorSleeve.HELD, UNCLASSIFIED, list.gap(), Math.abs(list.gap()), SectorAssignment.CANONICAL);
     for (int i = 0; i < rows.size(); i++) {
       RawPosition row = rows.get(i);
       double weight = list.weight(i);
       gross += Math.abs(weight);
       HoldingType type = holdingType(row, weight);
       if (type == HoldingType.NON_EQUITY) {
-        add(NON_EQUITY, weight);
+        add(SectorSleeve.HELD, NON_EQUITY, weight, Math.abs(weight), SectorAssignment.CANONICAL);
         continue;
       }
       if (type == HoldingType.EQUITY) {
-        equity += weight;
-        if (collectEquity(row, weight, byIssue)) {
-          continue;
+        if (!collectEquity(row, weight, byIssue)) {
+          add(SectorSleeve.EQUITIES, UNCLASSIFIED, weight, Math.abs(weight), SectorAssignment.CANONICAL);
+          unidentifiedGross += Math.abs(weight);
         }
+        continue;
       }
-      add(UNCLASSIFIED, weight);
-      unknown += Math.abs(weight);
+      add(SectorSleeve.HELD, UNCLASSIFIED, weight, Math.abs(weight), SectorAssignment.CANONICAL);
     }
-    unidentifiedGross = unknown;
     List<Holding> holdings = new ArrayList<>(byIssue.size());
     for (IssueHolding holding : byIssue.values()) {
-      EconomicSector sector = holding.sector();
-      add(sector, holding.weight);
-      if (sector == UNCLASSIFIED) {
-        unknown += holding.grossWeight;
-      }
+      add(SectorSleeve.EQUITIES, holding.sector(), holding.weight, holding.grossWeight, SectorAssignment.CANONICAL);
       holdings.add(holding.toHolding());
     }
-    return finish(CompositionKind.HOLDINGS, list.rawSum(), gross, equity, unknown, holdings);
+    return finish(CompositionKind.HOLDINGS, list.rawSum(), gross, holdings);
   }
 
   private HoldingType holdingType(RawPosition row, double weight) {
@@ -238,9 +251,16 @@ public final class SectorCalculator {
     return sector;
   }
 
-  private void add(EconomicSector sector, double weight) {
-    if (weight != 0.0) {
-      weights.merge(sector, weight, Double::sum);
+  private void add(SectorSleeve sleeve, EconomicSector sector, double weight, double grossWeight,
+      SectorAssignment assignment) {
+    mergeWeight(weights, new WeightKey(sleeve, sector), weight, grossWeight, assignment);
+  }
+
+  private static void mergeWeight(Map<WeightKey, Weight> target, WeightKey key, double weight, double grossWeight,
+      SectorAssignment assignment) {
+    if (weight != 0.0 || grossWeight != 0.0) {
+      target.merge(key, new Weight(weight, grossWeight, assignment),
+          (a, b) -> new Weight(a.weight() + b.weight(), a.grossWeight() + b.grossWeight(), a.sectorAssignment()));
     }
   }
 
@@ -262,89 +282,86 @@ public final class SectorCalculator {
       }
       if (sleeve) {
         stock = assets.weight(0);
-        add(UNCLASSIFIED, assets.gap());
+        add(SectorSleeve.HELD, UNCLASSIFIED, assets.gap(), Math.abs(assets.gap()), SectorAssignment.PROVIDER);
         gross = Math.abs(assets.gap());
         for (int i = 1; i < assets.fractions().length; i++) {
-          add(NON_EQUITY, assets.weight(i));
+          add(SectorSleeve.HELD, NON_EQUITY, assets.weight(i), Math.abs(assets.weight(i)), SectorAssignment.PROVIDER);
           gross += Math.abs(assets.weight(i));
         }
       }
     }
-    return aggregateSectors(content.sectors(), stock, gross);
+    return aggregateSectors(content.sectors(), stock, gross, sleeve ? SectorSleeve.EQUITIES : SectorSleeve.HELD);
   }
 
-  private SectorCalculation aggregateSectors(List<RawSectorWeight> sectors, double stock, double gross) {
+  private SectorCalculation aggregateSectors(List<RawSectorWeight> sectors, double stock, double gross,
+      SectorSleeve sleeve) {
     List<RawSectorWeight> rows = sectors.stream().sorted(Comparator.comparingDouble(RawSectorWeight::weight)).toList();
     WeightList list = WeightList.of(rows.stream().mapToDouble(RawSectorWeight::weight), answer.unit(),
         answer.complete());
     // Yahoo can report an entire sector list even for a bond fund. An empty equity sleeve needs no denominator.
     if (stock == 0.0 && Double.isFinite(list.rawSum())) {
-      return finishAggregate(list.rawSum(), gross, stock);
+      return finish(CompositionKind.AGGREGATED, list.rawSum(), gross, List.of());
     }
     if (list.rejection() != null) {
       return reject(list.rejection());
     }
-    add(UNCLASSIFIED, stock * list.gap());
+    add(sleeve, UNCLASSIFIED, stock * list.gap(), Math.abs(stock * list.gap()), SectorAssignment.PROVIDER);
     gross += Math.abs(stock * list.gap());
     for (int i = 0; i < rows.size(); i++) {
       RawSectorWeight row = rows.get(i);
       double weight = stock * list.weight(i);
       EconomicSector sector = mappedSector(row.dataset(), row.providerKey(), weight);
-      add(sector == null ? UNCLASSIFIED : sector, weight);
+      add(sleeve, sector == null ? UNCLASSIFIED : sector, weight, Math.abs(weight), SectorAssignment.PROVIDER);
       gross += Math.abs(weight);
     }
-    double equity = answer.basis() == WeightBasis.EQUITY_SLEEVE ? stock
-        : weights.entrySet().stream().filter(entry -> entry.getKey() != NON_EQUITY && entry.getKey() != UNCLASSIFIED)
-            .mapToDouble(Map.Entry::getValue).sum();
-    return finishAggregate(list.rawSum(), gross, equity);
+    return finish(CompositionKind.AGGREGATED, list.rawSum(), gross, List.of());
   }
 
-  private SectorCalculation finishAggregate(double rawSum, double gross, double equity) {
-    return finish(CompositionKind.AGGREGATED, rawSum, gross, equity, weights.getOrDefault(UNCLASSIFIED, 0.0),
-        List.of());
-  }
-
-  private SectorCalculation finish(CompositionKind kind, double rawSum, double gross, double equity, double unknown,
-      List<Holding> holdings) {
+  private SectorCalculation finish(CompositionKind kind, double rawSum, double gross, List<Holding> holdings) {
     boolean positions = kind == CompositionKind.HOLDINGS;
-    if (!Double.isFinite(gross) || !Double.isFinite(equity)) {
+    if (!Double.isFinite(gross)) {
       return reject(SectorOutcome.STRUCTURE_CHANGED);
     }
-    if ((!positions || !answer.complete()) && weights.getOrDefault(UNCLASSIFIED, 0.0) < -BALANCE_TOLERANCE) {
+    if ((!positions || !answer.complete()) && weights.entrySet().stream()
+        .anyMatch(e -> e.getKey().sector() == UNCLASSIFIED && e.getValue().weight() < -BALANCE_TOLERANCE)) {
       return reject(SectorOutcome.INVALID);
     }
     if (!balance(weights)) {
       return reject(SectorOutcome.INVALID);
     }
+    double unknown = unresolvedGross(weights);
+    SleeveTotals totals = sleeveTotals(weights, assetclassType);
     SectorQuality quality = quality(gross, unknown);
     SectorAssignment assignment = positions ? SectorAssignment.CANONICAL : SectorAssignment.PROVIDER;
-    Distribution distribution = new Distribution(kind, assignment, quality, rawSum, gross, equity, unknown,
-        unidentifiedGross, holdings, weights);
+    Distribution distribution = new Distribution(kind, assignment, quality, rawSum, gross, totals.equityWeight(),
+        totals.nonEquityWeight(), unknown, unidentifiedGross, holdings, weights);
     return new SectorCalculation(quality == SectorQuality.VALID ? SectorOutcome.VALID : SectorOutcome.PARTIAL,
         distribution, unmapped, unresolved);
   }
 
   /**
-   * @param fractions signed weights entered for the whole security
+   * @param fractions      signed weights entered for the whole security, keyed by sleeve and sector
+   * @param assetclassType asset class of the security, used to resolve {@link SectorSleeve#HELD}
    * @return balanced manual distribution, or null if the input fails the whole-fund checks
    */
-  public static Distribution manual(Map<EconomicSector, Double> fractions) {
-    if (fractions == null || fractions.entrySet().stream()
-        .anyMatch(entry -> entry.getKey() == null || entry.getValue() == null || !Double.isFinite(entry.getValue()))) {
+  public static Distribution manual(Map<WeightKey, Double> fractions, AssetclassType assetclassType) {
+    if (fractions == null
+        || fractions.entrySet().stream().anyMatch(entry -> entry.getKey() == null || entry.getKey().sleeve() == null
+            || entry.getKey().sector() == null || entry.getValue() == null || !Double.isFinite(entry.getValue()))) {
       return null;
     }
-    Map<EconomicSector, Double> weights = new EnumMap<>(EconomicSector.class);
-    weights.putAll(fractions);
-    double sum = weights.values().stream().mapToDouble(Double::doubleValue).sum();
+    Map<WeightKey, Weight> weights = new TreeMap<>();
+    fractions.forEach((key, value) -> weights.put(key, Weight.of(value, SectorAssignment.MANUAL)));
+    double sum = weights.values().stream().mapToDouble(Weight::weight).sum();
     if (Math.abs(sum - 1.0) > BALANCE_TOLERANCE || !balance(weights)) {
       return null;
     }
-    double gross = weights.values().stream().mapToDouble(Math::abs).sum();
-    double unknown = Math.abs(weights.getOrDefault(UNCLASSIFIED, 0.0));
-    double equity = 1.0 - weights.getOrDefault(NON_EQUITY, 0.0) - weights.getOrDefault(UNCLASSIFIED, 0.0);
+    double gross = weights.values().stream().mapToDouble(Weight::grossWeight).sum();
+    double unknown = unresolvedGross(weights);
+    SleeveTotals totals = sleeveTotals(weights, assetclassType);
     return Double.isFinite(gross)
-        ? new Distribution(CompositionKind.MANUAL, SectorAssignment.MANUAL, quality(gross, unknown), sum, gross, equity,
-            unknown, 0.0, List.of(), weights)
+        ? new Distribution(CompositionKind.MANUAL, SectorAssignment.MANUAL, quality(gross, unknown), sum, gross,
+            totals.equityWeight(), totals.nonEquityWeight(), unknown, 0.0, List.of(), weights)
         : null;
   }
 
@@ -353,62 +370,109 @@ public final class SectorCalculator {
   }
 
   /**
-   * A direct investment carries the sector of its issue without a fund holding.
+   * A direct equity carries the sector of its issue without a fund holding.
    *
    * @param sector canonical sector, null while the issue still awaits classification
-   * @return one weight covering the investment
+   * @return one weight covering the investment in {@link SectorSleeve#HELD}
    */
   public static Distribution direct(EconomicSector sector) {
     EconomicSector bucket = sector == null ? UNCLASSIFIED : sector;
     double unknown = bucket == UNCLASSIFIED ? 1.0 : 0.0;
     return new Distribution(CompositionKind.ISSUE, SectorAssignment.CANONICAL, quality(1.0, unknown), 1.0, 1.0, 1.0,
-        unknown, 0.0, List.of(), Map.of(bucket, 1.0));
+        0.0, unknown, 0.0, List.of(),
+        Map.of(new WeightKey(SectorSleeve.HELD, bucket), Weight.of(1.0, SectorAssignment.CANONICAL)));
   }
 
   /**
-   * Reassigns the stored net positions while measuring coverage on their original gross weights. The remainder without
-   * an identity cannot acquire a sector until a new file is imported.
+   * Rebuilds only the {@link SectorSleeve#EQUITIES} sleeve from the stored holdings while keeping every other sleeve
+   * unchanged with its gross weight and assignment. The unidentified remainder of the equity sleeve cannot acquire a
+   * sector until a new file is imported.
    *
-   * @param profile  previously published holdings totals
-   * @param holdings one row per issue, after any merges
-   * @param sectors  current canonical sectors by issue id, omitting issues with no sector
+   * @param profile          previously published holdings totals
+   * @param publishedWeights current published weights across all sleeves
+   * @param holdings         one row per issue, after any merges
+   * @param sectors          current canonical sectors by issue id, omitting issues with no sector
+   * @param assetclassType   asset class of the held security, used to resolve {@link SectorSleeve#HELD}
    * @return the recalculated whole-fund distribution
    */
-  public static Distribution recalculate(SecuritySectorProfile profile, List<Holding> holdings,
-      Map<Integer, EconomicSector> sectors) {
-    Map<EconomicSector, Double> weights = new EnumMap<>(EconomicSector.class);
-    weights.put(NON_EQUITY, profile.getNonEquityWeight());
-    double net = holdings.stream().mapToDouble(Holding::weight).sum();
-    double remainder = 1.0 - profile.getNonEquityWeight() - net;
-    weights.put(UNCLASSIFIED, Math.abs(remainder) < 1e-12 ? 0.0 : remainder);
-    double unknown = profile.getUnidentifiedGrossWeight();
+  public static Distribution recalculate(SecuritySectorProfile profile, Map<WeightKey, Weight> publishedWeights,
+      List<Holding> holdings, Map<Integer, EconomicSector> sectors, AssetclassType assetclassType) {
+    Map<WeightKey, Weight> weights = new TreeMap<>();
+    publishedWeights.forEach((key, value) -> {
+      if (key.sleeve() != SectorSleeve.EQUITIES) {
+        weights.put(key, value);
+      }
+    });
+    double otherSleevesNet = weights.values().stream().mapToDouble(Weight::weight).sum();
+    double identifiedNet = holdings.stream().mapToDouble(Holding::weight).sum();
+    double unidentifiedNet = 1.0 - otherSleevesNet - identifiedNet;
+    if (Math.abs(unidentifiedNet) < 1e-12) {
+      unidentifiedNet = 0.0;
+    }
+    double unidentifiedGross = profile.getUnidentifiedGrossWeight() == null ? Math.abs(unidentifiedNet)
+        : profile.getUnidentifiedGrossWeight();
+    mergeWeight(weights, new WeightKey(SectorSleeve.EQUITIES, UNCLASSIFIED), unidentifiedNet, unidentifiedGross,
+        SectorAssignment.CANONICAL);
     for (Holding holding : holdings.stream().sorted(Comparator.comparing(Holding::issueKey)).toList()) {
       EconomicSector fallback = holding.fileSector() == null ? UNCLASSIFIED : holding.fileSector();
       EconomicSector sector = sectors.getOrDefault(holding.idEquityIssue(), fallback);
-      weights.merge(sector, holding.weight(), Double::sum);
-      if (sector == UNCLASSIFIED) {
-        unknown += holding.grossWeight();
-      }
+      mergeWeight(weights, new WeightKey(SectorSleeve.EQUITIES, sector), holding.weight(), holding.grossWeight(),
+          SectorAssignment.CANONICAL);
     }
     if (!balance(weights)) {
       throw new IllegalStateException("Stored holdings do not balance");
     }
-    return new Distribution(profile.getCompositionKind(), profile.getSectorAssignment(),
-        quality(profile.getGrossWeight(), unknown), profile.getRawWeightSum(), profile.getGrossWeight(),
-        profile.getEquityWeight(), unknown, profile.getUnidentifiedGrossWeight(), holdings, weights);
+    double unknown = unresolvedGross(weights);
+    SleeveTotals totals = sleeveTotals(weights, assetclassType);
+    double gross = profile.getGrossWeight() == null ? weights.values().stream().mapToDouble(Weight::grossWeight).sum()
+        : profile.getGrossWeight();
+    return new Distribution(profile.getCompositionKind(), profile.getSectorAssignment(), quality(gross, unknown),
+        profile.getRawWeightSum(), gross, totals.equityWeight(), totals.nonEquityWeight(), unknown, unidentifiedGross,
+        holdings, weights);
   }
 
-  /** Close only the rounding difference on the largest component. Explicit negative weights retain their sign. */
-  private static boolean balance(Map<EconomicSector, Double> weights) {
-    weights.values().removeIf(weight -> weight == 0.0);
+  /** Sums the gross weights of all UNCLASSIFIED entries across every sleeve. */
+  static double unresolvedGross(Map<WeightKey, Weight> weights) {
+    return weights.entrySet().stream().filter(entry -> entry.getKey().sector() == UNCLASSIFIED)
+        .mapToDouble(entry -> entry.getValue().grossWeight()).sum();
+  }
+
+  /** Equity and non-equity totals computed from sleeves resolved against the held instrument's asset class. */
+  public record SleeveTotals(double equityWeight, double nonEquityWeight) {
+  }
+
+  public static SleeveTotals sleeveTotals(Map<WeightKey, Weight> weights, AssetclassType held) {
+    double equity = 0.0;
+    double nonEquity = 0.0;
+    for (var entry : weights.entrySet()) {
+      EconomicSector sector = entry.getKey().sector();
+      double net = entry.getValue().weight();
+      if (sector == SOVEREIGN || sector == NON_EQUITY) {
+        nonEquity += net;
+      } else {
+        AssetclassType resolved = entry.getKey().sleeve().resolve(held);
+        if (resolved == AssetclassType.EQUITIES) {
+          equity += net;
+        } else if (resolved == AssetclassType.FIXED_INCOME || resolved == AssetclassType.CONVERTIBLE_BOND) {
+          nonEquity += net;
+        }
+      }
+    }
+    return new SleeveTotals(equity, nonEquity);
+  }
+
+  /** Close only the rounding difference on the largest component. Zero net weights with positive gross weight stay. */
+  private static boolean balance(Map<WeightKey, Weight> weights) {
+    weights.values().removeIf(weight -> weight.weight() == 0.0 && weight.grossWeight() == 0.0);
     if (weights.isEmpty()) {
       return false;
     }
-    EconomicSector largest = weights.entrySet().stream()
-        .max(Comparator.comparingDouble(entry -> Math.abs(entry.getValue()))).orElseThrow().getKey();
-    double others = weights.entrySet().stream().filter(entry -> entry.getKey() != largest)
-        .mapToDouble(Map.Entry::getValue).sum();
-    weights.put(largest, 1.0 - others);
-    return Math.abs(weights.values().stream().mapToDouble(Double::doubleValue).sum() - 1.0) <= 1e-12;
+    WeightKey largest = weights.entrySet().stream()
+        .max(Comparator.comparingDouble(entry -> Math.abs(entry.getValue().weight()))).orElseThrow().getKey();
+    double others = weights.entrySet().stream().filter(entry -> !entry.getKey().equals(largest))
+        .mapToDouble(entry -> entry.getValue().weight()).sum();
+    Weight current = weights.get(largest);
+    weights.put(largest, new Weight(1.0 - others, current.grossWeight(), current.sectorAssignment()));
+    return Math.abs(weights.values().stream().mapToDouble(Weight::weight).sum() - 1.0) <= 1e-12;
   }
 }

@@ -21,11 +21,14 @@ import org.junit.jupiter.api.Test;
 import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.sector.SectorCalculation.Holding;
+import grafioschtrader.sector.SectorCalculation.Weight;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.SectorAssignment;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorQuality;
+import grafioschtrader.types.SectorSleeve;
 import grafioschtrader.types.SectorSource;
 
 /** Decision table for publication dates, source priority and loss of company coverage. */
@@ -33,10 +36,14 @@ class SectorPublicationPolicyTest {
   private static final LocalDate DATE = LocalDate.of(2026, 9, 30);
   private static final LocalDate CUTOFF = DATE.minusDays(120);
   private static final Distribution PARTIAL = new Distribution(CompositionKind.HOLDINGS, SectorAssignment.CANONICAL,
-      SectorQuality.PARTIAL, 1, 1, 1, 0.25, 0.25, List.of(new Holding(1, "CH0012032048", 0.75, 0.75, null, null)),
-      Map.of(EconomicSector.HEALTH_CARE, 0.75, EconomicSector.UNCLASSIFIED, 0.25));
+      SectorQuality.PARTIAL, 1, 1, 1, 0, 0.25, 0.25, List.of(new Holding(1, "CH0012032048", 0.75, 0.75, null, null)),
+      Map.of(new WeightKey(SectorSleeve.EQUITIES, EconomicSector.HEALTH_CARE),
+          Weight.of(0.75, SectorAssignment.CANONICAL),
+          new WeightKey(SectorSleeve.EQUITIES, EconomicSector.UNCLASSIFIED),
+          Weight.of(0.25, SectorAssignment.CANONICAL)));
   private static final Distribution VALID = new Distribution(CompositionKind.AGGREGATED, SectorAssignment.PROVIDER,
-      SectorQuality.VALID, 1, 1, 1, 0, 0, List.of(), Map.of(EconomicSector.ENERGY, 1.0));
+      SectorQuality.VALID, 1, 1, 1, 0, 0, 0, List.of(),
+      Map.of(new WeightKey(SectorSleeve.HELD, EconomicSector.ENERGY), Weight.of(1.0, SectorAssignment.PROVIDER)));
 
   @Test
   @DisplayName("A partial issuer list wins before a complete aggregate, unless its date disqualifies it")
@@ -59,7 +66,8 @@ class SectorPublicationPolicyTest {
     assertEquals(REPLACE, decide(current, true, YAHOO, null, VALID, CUTOFF.plusDays(1)));
     assertEquals(REPLACE, decide(current, true, EULERPOOL, DATE, VALID, CUTOFF.plusDays(1)));
     var empty = new Distribution(CompositionKind.HOLDINGS, SectorAssignment.CANONICAL, SectorQuality.PARTIAL, 1, 1, 1,
-        1, 1, List.of(), Map.of(EconomicSector.UNCLASSIFIED, 1.0));
+        0, 1, 1, List.of(), Map.of(new WeightKey(SectorSleeve.HELD, EconomicSector.UNCLASSIFIED),
+            Weight.of(1.0, SectorAssignment.CANONICAL)));
     var candidate = new SectorCalculation(SectorOutcome.PARTIAL, empty, List.of(), List.of());
     assertEquals(SectorOutcome.INSUFFICIENT, SectorPublicationPolicy.assess(candidate).outcome());
   }

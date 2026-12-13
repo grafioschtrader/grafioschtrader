@@ -37,8 +37,16 @@ export interface SectorPanelProfile {
   manualUser: string | null;
 }
 
-/** Share of one economic sector, a signed fraction. */
+/** Share of one economic sector within one asset class sleeve, a signed fraction. */
 export interface SectorPanelWeight {
+  sleeve: string;
+  sector: string;
+  weight: number;
+}
+
+/** One signed sector weight within a sleeve submitted in a manual distribution. */
+export interface SectorDistributionEntry {
+  sleeve: string;
   sector: string;
   weight: number;
 }
@@ -110,6 +118,8 @@ export interface SectorPanel {
   privateSecurity: boolean;
   leverageFactor: number;
   directEquity: boolean;
+  directBond: boolean;
+  assetclassType: string;
   derived: boolean;
   config: SectorPanelConfig | null;
   profile: SectorPanelProfile | null;

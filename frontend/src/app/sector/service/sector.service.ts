@@ -13,7 +13,7 @@ import type {
   SectorMappingOverview,
   SectorReplicationCandidate
 } from '../model/sector.admin';
-import type { SectorPanel, SectorProxyCandidate } from '../model/sector.panel';
+import type { SectorDistributionEntry, SectorPanel, SectorProxyCandidate } from '../model/sector.panel';
 
 /**
  * REST access to the sector panel of a security and to the administration views of the sector classification. Every
@@ -49,8 +49,12 @@ export class SectorService extends AuthServiceWithLogout<SectorPanel> implements
     return this.putPanel(id, 'proxy', { idProxySecuritycurrency });
   }
 
-  saveDistribution(id: number, weights: Record<string, number>, reason: string): Observable<SectorPanel> {
-    return this.putPanel(id, 'distribution', { weights, reason });
+  saveDistribution(
+    id: number,
+    distribution: { weights?: Record<string, number>; entries?: SectorDistributionEntry[] },
+    reason: string
+  ): Observable<SectorPanel> {
+    return this.putPanel(id, 'distribution', { ...distribution, reason });
   }
 
   saveEquitySector(id: number, sector: string | null, reason: string): Observable<SectorPanel> {

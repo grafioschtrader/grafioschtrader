@@ -52,22 +52,15 @@ sector and macro mode.
 | `NON_EQUITY` | Other assets such as fund cash, money market, commodities and derivatives. |
 | `UNCLASSIFIED` | Unknown sector, missing profile, ambiguous classification or uncovered weight. |
 
-Give all three a null macro group and list them after the business sectors. Add `SOVEREIGN` to `EconomicSector`,
-`SectorGroup` and the mirror `economic.sector.ts`, preserving existing codes. In `RowKey.of` return a `SECTOR`
-row for `SOVEREIGN` even in macro mode. Exclude it from equity decisions: add it to `NO_SECTOR` in
-`SectorDecisionDialogComponent` and reject it in the server validation of an equity issue's sector. Require evidence
-of a sovereign issuer. A state guarantee or state ownership of a company alone does not qualify. The Eulerpool
-`sectors` key `Government`, seeded as `NON_EQUITY`, maps to `SOVEREIGN`; the migration updates the seeded row
-explicitly, because `INSERT IGNORE` leaves an existing row unchanged.
+All three carry a null macro group and appear after the business sectors. Require evidence of a sovereign issuer; a
+state guarantee or state ownership of a company alone does not qualify.
 
-Use enum names as NLS keys with one distinction. In sector allocation use a separate key for *Other assets*
-(DE *Sonstige Anlagen*) for `NON_EQUITY`. Keep *Non-equity* for the company report, where that total includes
-all bonds (§5.3). Provide English and German application texts for labels, tooltips and validation.
+Use enum names as NLS keys with one distinction. In sector allocation use `OTHER_ASSETS` (*Other assets* / DE
+*Sonstige Anlagen*) for `NON_EQUITY`. Keep *Non-equity* for the company report, where that total includes all bonds.
+Provide English and German application texts for labels, tooltips and validation.
 
 Distinguish the kind of report row (`ReportRowType`, §7) from its sector. Use the NLS keys `LEVERAGE_RESIDUAL`,
-`OUTSIDE_CLASSIFICATION`, `FUND_REMAINDER` and `LOOK_THROUGH` for the corresponding rows and view. Both
-`sectorRowLabelKey` (`sector.allocation.display.ts`) and the coverage labels of `SectorAllocationComponent` resolve
-`NON_EQUITY` to the *Other assets* key.
+`OUTSIDE_CLASSIFICATION`, `FUND_REMAINDER` and `LOOK_THROUGH` for the corresponding rows and view.
 Industry groups and industries are a later extension and need their own licence-clean list.
 
 ## 5. Identity and composition
@@ -88,34 +81,11 @@ Industry groups and industries are a later extension and need their own licence-
 - Preserve manual company keys and splits on merges, export and deletion. Keep automatic compositions and
   observations local to the installation. Do not exchange sector data over GTNet.
 
-### 5.1 Bonds and bond funds
+### 5.1 Bond funds
 
-Use `Security.isBondDirectInvestment()` for direct bonds; it covers `FIXED_INCOME` and `CONVERTIBLE_BOND` with
-`DIRECT_INVESTMENT`. Keep the two as distinct asset classes. For a direct `FIXED_INCOME` bond, offer one business
-sector or `SOVEREIGN` in the sector panel; for a direct `CONVERTIBLE_BOND`, one business sector only, since it
-converts into the shares of a company. Save a weight of 1 in `HELD` through `SectorManualService.saveDistribution`
-with the existing reason, permissions and protection. Validate the single choice on the server and exclude
-holdings uploads for direct bonds in both `SectorPanelService` and `SectorManualService`. Use `UNCLASSIFIED` for a
-direct bond without an assignment. A bond ISIN identifies one debt issue. Never infer its issuer from a similar
-name, ticker or ISIN prefix, or create an `equity_issue` for it.
-
-A direct bond is treated like a direct equity wherever the code tests `isStockAndDirectInvestment()` to withhold
-fund settings: `SectorPanelService.permissions` grants no replication, issuer reference, proxy or holdings file,
-`SectorConfigService.setReplication` rejects a replication, and `SectorProxyService.validate` rejects a proxy unless
-the bond is a derived instrument. `SectorPanelDto` carries a `directBond` flag beside `directEquity`, and the panel
-offers the single-sector choice instead of the percentage dialog. The choice reuses
-`SectorDecisionDialogComponent` in a bond mode with the reason field; its options are the sectors the server accepts
-for the bond's asset class.
-
-In `SectorProfileService.phase`, send public bond funds (`ETF`, `MUTUAL_FUND`, `PENSION_FUNDS`) through `FUND`.
-Retain the proxy checks and local processing for private instruments, direct bonds and `ISSUER_RISK_PRODUCT` on
-`FIXED_INCOME`; the latter two are classified only by a manual distribution or a proxy. Remove `FIXED_INCOME` and
-`CONVERTIBLE_BOND` from `DerivedSectorConnector.supports`, which keeps money market, commodities, credit derivatives
-and real estate. A security for which no dataset is available no longer reaches a connector: in
-`SectorProfileService.refresh`, finish its attempt through `SectorAttemptService.finish` for public securities as
-well as private ones, so that `refresh_requested_time` is cleared and `SecuritySectorLoadTask` does not select the
-security on every run. Classify a bond ETF by what it holds. Its management company, domicile, maturity and credit
-rating supply no business sector.
+Classify a bond ETF by what it holds. Its management company, domicile, maturity and credit rating supply no business
+sector. A bond ISIN identifies one debt issue; never infer its issuer from a similar name, ticker or ISIN prefix, or
+create an `equity_issue` for it.
 
 - Add `BOND` and `CONVERTIBLE_BOND` to `HoldingType`. Map `RawPosition.assetClassKey` and issuer sector keys
   by source and dataset in `provider_value_map`. Start with `IsharesCompositionConnector` (`assetClass`,
@@ -177,63 +147,13 @@ Keep the existing checks for complete lists and leave partial weights unscaled.
 
 ### 5.3 Publication and equity look-through
 
-Extend the primary key of `security_sector_weight` and `SecuritySectorWeightKey` to
-`(id_securitycurrency, sleeve, sector)`. Store the signed fraction of the whole position in `weight`. Add
-`gross_weight` for the sum of absolute source weights before netting and `sector_assignment` for the origin.
-An issuer sector supplied by a bond fund counts as `PROVIDER` even alongside `CANONICAL` equity holdings.
-Preserve a zero net weight with a positive gross weight for coverage.
-
-Use the joint key in `SectorCalculation.Distribution`, `SectorProfileStore.replaceWeights`, proxy copies and
-`SectorReportDataService.load`. Include sleeve, gross weight and assignment in `SectorContentHash`. Save the
-publication atomically and require the sum of signed weights over **all** sleeves to equal 1 within `1e-9`.
-`SectorCalculator.balance` removes an entry only when both its net and gross weight are zero.
-
-The primary key change is idempotent: a stored procedure checks `INFORMATION_SCHEMA` for the columns of the primary
-key of `security_sector_weight`, and only while `sleeve` is missing from it adds the column with the `HELD` value as
-default, drops `FK_SecSectorWeight_Profile`, replaces the primary key with `(id_securitycurrency, sleeve, sector)`
-and adds the foreign key again with `ON DELETE CASCADE`.
-
-`unresolved_gross_weight` is the sum of the gross weights of all `(sleeve, UNCLASSIFIED)` entries, computed the
-same way in `holdings`, `aggregated`, `manual` and `recalculate`. `unidentified_gross_weight` covers only equity
-rows of the `EQUITIES` sleeve that matched no issue; a gap of the list and rows of an unmapped asset class belong to
-`HELD/UNCLASSIFIED` and are counted once, through `unresolved_gross_weight`.
-
-- Carry the sleeve in `SectorPanelDto.WeightDto` and accept weights keyed by sleeve and sector in
-  `SectorPanelRequest.Distribution`. Treat a sector-only input as an unsplit distribution in `HELD`.
-  `SectorPanelWeightTableComponent` shows the sleeve and uses sleeve and sector together as its row key.
-- `SectorDistributionDialogComponent` keeps one field per sector, all in `HELD`, for an instrument that is not
-  `MULTI_ASSET`. For a `MULTI_ASSET` instrument it lists rows of sleeve, sector and weight that the user adds and
-  removes, so the same sector can appear in two sleeves without a fixed grid of every combination. Its sum check
-  covers all rows.
-- Keep `fund_holding` and `identified_weight` for identified equities. `SectorCalculator.recalculate` receives the
-  published weights as well as the holdings. It rebuilds only the `EQUITIES` sleeve from the holdings; the
-  unidentified net weight of that sleeve is `equity_weight − identified_weight`. Every entry of another sleeve,
-  including its gross weight and assignment, passes through unchanged.
-- `Distribution` carries `equityWeight` and `nonEquityWeight` as computed values; `nonEquityWeight()` no longer
-  reads the `NON_EQUITY` entry. A sleeve entry resolves `HELD` against the instrument's `AssetclassType`.
-  `equity_weight` is the sum of the business-sector and `UNCLASSIFIED` weights that resolve to `EQUITIES`.
-  `non_equity_weight` is the sum of everything that resolves to `FIXED_INCOME` or `CONVERTIBLE_BOND`, plus every
-  `SOVEREIGN` and `NON_EQUITY` entry. Weights of `HELD` under `MULTI_ASSET` other than `SOVEREIGN` and
-  `NON_EQUITY` count toward neither and remain in the fund remainder. `SectorCalculator.manual` receives the
-  instrument's `AssetclassType` for this purpose, so the single-sector distribution of a direct bond has equity
-  weight 0 and non-equity weight 1.
-- In `LookThroughDataService.kind`, a direct investment other than an equity, such as a direct bond, becomes a
-  `DIRECT_NON_EQUITY` position. `LookThroughCalculator` adds its exposure once to the non-equity closing row, with
-  or without a profile, and neither lists it among the funds nor sets `fundHeld`. Only identified equity holdings
-  enter company rankings and `FundOverlapCalculator`.
-- `LookThroughDataService.issuerCountry` returns the issuer country for a `DIRECT_NON_EQUITY` position in place of
-  today's test for a `FUND` that is a non-derived direct bond, so `CountryAllocationCalculator` still puts a direct
-  bond into its issuer country. `LookThroughReport.getOverlap` drops its own filter of direct bonds, because
-  `LookThroughDataService.heldFunds` no longer returns them.
-- `Position.sectorWeights()` sums the sleeves by sector. The concentration of the company report
-  (`ConcentrationDto.largestSector`, sector coverage) therefore counts business sectors from bonds as well as
-  equities, consistent with the sector allocation.
-- Migrate existing unsplit weights to `HELD` (the default of the new column) and retain protected decisions.
-  Initialise their assignment from the profile and gross weight from `abs(weight)` where source rows are
-  unavailable. Rebuild identifiable equity sleeves from stored holdings, preserving any ambiguous remainder.
-  Refresh automatic bond and mixed-fund profiles, including proxies. Until then treat the old derived all-bond
-  `NON_EQUITY` estimate as `UNCLASSIFIED`. Check that manual weights exported via `MyDataExportDeleteDefinition`
-  survive re-import (§6).
+An issuer sector supplied by a bond fund counts as `SectorAssignment.PROVIDER` in its sleeve (`FIXED_INCOME` or
+`CONVERTIBLE_BOND`), even alongside `CANONICAL` equity holdings. Preserve a zero net weight with a positive gross
+weight for coverage. `unresolved_gross_weight` is the sum of the gross weights of all `(sleeve, UNCLASSIFIED)`
+entries; `unidentified_gross_weight` covers only equity rows of the `EQUITIES` sleeve that matched no issue, while
+gaps of the list and rows of an unmapped asset class belong to `HELD/UNCLASSIFIED` and are counted once, through
+`unresolved_gross_weight`. Only identified equity holdings enter `fund_holding`, company rankings and
+`FundOverlapCalculator`.
 
 ## 6. Visibility and private securities
 
@@ -410,14 +330,6 @@ Multi asset → Unclassified.
 
 ### 9.3 Checks by step
 
-- **4a** — Cover direct corporate, sovereign, convertible and unknown bonds, private ownership, manual
-  protection, migration twice and export round-trip. Verify the same sector in two sleeves survives publication,
-  equity reclassification and proxy copying, that `recalculate` keeps the bond sleeves and counts no gross weight
-  twice, and that a zero net weight with a positive gross weight is kept. Check the equity and non-equity weights
-  of a manual bond ETF distribution and a direct bond, and that a public direct bond without a profile does not
-  stay requested for refresh. Check that a direct bond keeps its issuer country in `CountryAllocationCalculatorTest`
-  and appears in no pair of `FundOverlapCalculator`. Use `SectorManualServiceTest`, `SectorCalculatorTest` and
-  `SectorExportIntegrationTest`.
 - **4b** — Check recorded issuer data and a manual file against §9.1 and §9.2. Include a partial list, a
   zero-stock Yahoo split with and without `sectorWeightings`, an unmapped sector, a bond file with only unmapped
   sectors, a holdings bond publication facing a newer aggregate, a `SOVEREIGN` weight above the bond share, a
@@ -438,7 +350,7 @@ Multi asset → Unclassified.
 
 | Stage | Content | Steps |
 |---|---|---|
-| 4 | Bond issuer sectors and allocation by asset class | 4a–4c |
+| 4 | Bond issuer sectors and allocation by asset class | 4b–4c |
 | 3 | Regions (§10.4) | 3b |
 
 The steps are done one after another, each by an agent that starts without the context of the previous one. A step
@@ -474,8 +386,7 @@ before the next step starts.
 
 | Step | Content | Needs |
 |---|---|---|
-| 4a | Taxonomy, direct bonds and storage by sleeve (§4–§6). Checks in §9.3. | — |
-| 4b | Bond ETF sources, imports and mixed-fund attribution (§5.1–§5.3). Checks in §9.3. | 4a |
+| 4b | Bond ETF sources, imports and mixed-fund attribution (§5.1–§5.3). Checks in §9.3. | — |
 | 4c | Allocation, table and Plotly views (§7, §9). | 4b |
 | 3b | Region tab (§10.4). Checks in §9.3. | Q7 |
 
@@ -483,7 +394,6 @@ before the next step starts.
 
 | Step | State |
 |---|---|
-| 4a | Direct bonds have issuer sectors. Published weights retain their sleeves. |
 | 4b | Bond ETFs and mixed funds contribute their published sector weights. |
 | 4c | Table and chart show matching amounts by asset class and sector. |
 | 3b | Regions released. |

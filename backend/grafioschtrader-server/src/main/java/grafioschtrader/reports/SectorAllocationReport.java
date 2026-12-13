@@ -72,6 +72,7 @@ public class SectorAllocationReport {
       return switch (sector) {
       case NON_EQUITY -> new RowKey(ReportRowType.NON_EQUITY, sector, null);
       case UNCLASSIFIED -> new RowKey(ReportRowType.UNCLASSIFIED, sector, null);
+      case SOVEREIGN -> new RowKey(ReportRowType.SECTOR, sector, null);
       default -> macroGroups ? new RowKey(ReportRowType.MACRO_GROUP, null, sector.macroGroup())
           : new RowKey(ReportRowType.SECTOR, sector, null);
       };
@@ -87,6 +88,7 @@ public class SectorAllocationReport {
     private double economic;
     private double canonical;
     private double categoryEstimate;
+    private double sovereign;
     private double nonEquity;
     private double unclassified;
 
@@ -101,7 +103,7 @@ public class SectorAllocationReport {
       } else {
         double exposure = value * security.getLeverageFactor();
         var profile = classification.profile();
-        classification.weights().forEach((sector, weight) -> {
+        classification.bySector().forEach((sector, weight) -> {
           double amount = exposure * weight;
           if (amount != 0) {
             contributions.computeIfAbsent(RowKey.of(sector, macroGroups), _ -> new ArrayList<>())
@@ -126,6 +128,7 @@ public class SectorAllocationReport {
 
     private void addCoverage(EconomicSector sector, SectorAssignment assignment, double gross) {
       switch (sector) {
+      case SOVEREIGN -> sovereign += gross;
       case NON_EQUITY -> nonEquity += gross;
       case UNCLASSIFIED -> unclassified += gross;
       default -> {
@@ -140,7 +143,7 @@ public class SectorAllocationReport {
     }
 
     private CoverageDto coverage() {
-      double gross = economic + nonEquity + unclassified;
+      double gross = economic + sovereign + nonEquity + unclassified;
       return new CoverageDto(percentage(economic, gross), percentage(canonical, economic),
           percentage(categoryEstimate, economic), percentage(nonEquity, gross), percentage(unclassified, gross));
     }

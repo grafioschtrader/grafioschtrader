@@ -39,8 +39,8 @@ class CountryAllocationCalculatorTest {
   void directShareAndTwoEtfs() {
     Position nestle = direct(10, "Nestlé", 1000.0, NESTLE, "CH");
     // Domiciled in Ireland; 5% non-equity and 10% without country fall into the unknown country with the rest.
-    Position world = fund(11, "World ETF", 6000.0, 1.0, List.of(holding(APPLE, 0.6), holding(NESTLE, 0.1),
-        holding(MEDTRONIC, 0.1), holding(NO_COUNTRY, 0.1)), 0.05);
+    Position world = fund(11, "World ETF", 6000.0, 1.0,
+        List.of(holding(APPLE, 0.6), holding(NESTLE, 0.1), holding(MEDTRONIC, 0.1), holding(NO_COUNTRY, 0.1)), 0.05);
     Position us = fund(12, "US ETF", 3000.0, 1.0, List.of(holding(APPLE, 0.9), holding(MEDTRONIC, 0.1)), 0.0);
     Position cash = new Position(-1, "CHF account", 1000.0, 1.0, PositionKind.CASH, null, null, Map.of(), null, null);
 
@@ -92,7 +92,8 @@ class CountryAllocationCalculatorTest {
     Position unknown = direct(32, "Share without country", 400.0, null, null);
     Position privateShare = new Position(33, "Private AG", 300.0, 1.0, PositionKind.PRIVATE_EQUITY, null, null,
         Map.of(), null, "CH");
-    Position bond = new Position(34, "Apple bond", 1000.0, 1.0, PositionKind.FUND, null, null, Map.of(), null, "US");
+    Position bond = new Position(34, "Apple bond", 1000.0, 1.0, PositionKind.DIRECT_NON_EQUITY, null, null, Map.of(),
+        null, "US");
     Position cfd = new Position(35, "CFD", 200.0, 1.0, PositionKind.MARGIN, null, null, Map.of(), null, null);
     Position leveraged = fund(36, "2x fund", 1000.0, 2.0, List.of(holding(APPLE, 0.5)), 0.0);
 
@@ -108,8 +109,9 @@ class CountryAllocationCalculatorTest {
     assertEquals(List.of(2000.0, 400.0, 1000.0), unknownRow.sources().stream().map(SourceDto::amount).toList());
     assertEquals(-1000.0, closing(result, ReportRowType.LEVERAGE_RESIDUAL).amount(), EPS);
     assertEquals(200.0, closing(result, ReportRowType.OUTSIDE_CLASSIFICATION).amount(), EPS);
-    assertEquals(List.of(ReportRowType.UNKNOWN_COUNTRY, ReportRowType.LEVERAGE_RESIDUAL,
-        ReportRowType.OUTSIDE_CLASSIFICATION), result.closingRows().stream().map(ClosingRowDto::rowType).toList());
+    assertEquals(
+        List.of(ReportRowType.UNKNOWN_COUNTRY, ReportRowType.LEVERAGE_RESIDUAL, ReportRowType.OUTSIDE_CLASSIFICATION),
+        result.closingRows().stream().map(ClosingRowDto::rowType).toList());
     assertEquals(5400.0, CountryAllocationCalculator.summedRows(result), EPS);
   }
 

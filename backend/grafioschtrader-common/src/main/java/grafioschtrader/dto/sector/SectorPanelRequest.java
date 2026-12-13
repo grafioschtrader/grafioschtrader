@@ -1,9 +1,11 @@
 package grafioschtrader.dto.sector;
 
+import java.util.List;
 import java.util.Map;
 
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.Replication;
+import grafioschtrader.types.SectorSleeve;
 import grafioschtrader.types.SectorSource;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -14,23 +16,32 @@ public final class SectorPanelRequest {
   }
 
   @Schema(description = "Issuer reference; both values null clear it")
-  public record IssuerReference(@Schema(description = "ISHARES, XTRACKERS, SPDR, INVESCO, VANECK or AMUNDI") SectorSource issuerSource,
+  public record IssuerReference(
+      @Schema(description = "ISHARES, XTRACKERS, SPDR, INVESCO, VANECK or AMUNDI") SectorSource issuerSource,
       @Schema(description = "iShares product number, Xtrackers ISIN, SPDR ticker, Invesco UCITS ISIN, VanEck fund ticker or Amundi ISIN") String issuerRef) {
   }
 
   @Schema(description = "Replication method confirmed by an administrator")
   public record ReplicationDecision(@Schema(description = "Replication method") Replication replication,
-      @Schema(description = "EULERPOOL or YAHOO when its aggregate is the exposure of a synthetic fund")
-      SectorSource aggregateSource) {
+      @Schema(description = "EULERPOOL or YAHOO when its aggregate is the exposure of a synthetic fund") SectorSource aggregateSource) {
   }
 
   @Schema(description = "Explicit proxy; null withdraws it")
   public record Proxy(@Schema(description = "Confirmed physical security") Integer idProxySecuritycurrency) {
   }
 
+  @Schema(description = "One signed sector weight within a sleeve")
+  public record WeightEntry(
+      @Schema(description = "Asset class sleeve; defaults to HELD when omitted") SectorSleeve sleeve,
+      @Schema(description = "Economic sector") EconomicSector sector,
+      @Schema(description = "Signed fraction of the whole instrument") Double weight) {
+  }
+
   @Schema(description = "Manual sector distribution")
-  public record Distribution(@Schema(description = "Signed fractions per sector that sum to one")
-  Map<EconomicSector, Double> weights, @Schema(description = "Required reason") String reason) {
+  public record Distribution(
+      @Schema(description = "Signed fractions per sector in HELD for unsplit distributions") Map<EconomicSector, Double> weights,
+      @Schema(description = "Signed fractions keyed by sleeve and sector; alternative to weights") List<WeightEntry> entries,
+      @Schema(description = "Required reason") String reason) {
   }
 
   @Schema(description = "Canonical sector of the equity issue of a public direct share")

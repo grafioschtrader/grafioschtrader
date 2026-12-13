@@ -2,7 +2,9 @@ package grafioschtrader.sector;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -19,6 +21,7 @@ import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.connector.sector.CompositionAnswer;
 import grafioschtrader.connector.sector.HoldingsContent;
 import grafioschtrader.connector.sector.HoldingsFileImport;
+import grafioschtrader.dto.sector.SectorPanelRequest.WeightEntry;
 import grafioschtrader.entities.EquityIssue;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecuritySectorConfig;
@@ -26,11 +29,14 @@ import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.repository.EquityIssueJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.sector.SectorCalculation.Distribution;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompanyKeyOrigin;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorOutcome;
+import grafioschtrader.types.SectorSleeve;
 import grafioschtrader.types.SectorSource;
 
 /** Publishes authorised manual changes together with their holdings, dependent copies and daily counters. */
@@ -84,7 +90,8 @@ public class SectorManualService {
     SecuritySectorConfig config = editable(security, true);
     boolean privateFile = security.getIdTenantPrivate() != null;
     var mappings = resolver.resolveHoldings(SectorSource.HOLDINGS_FILE, rows, answer.asOfDate(), privateFile);
-    Distribution distribution = SectorCalculator.calculate(answer, mappings, null).distribution();
+    Distribution distribution = SectorCalculator
+        .calculate(answer, mappings, null, security.getAssetClass().getCategoryType()).distribution();
     if (distribution == null) {
       throw new DataViolationException("sector.holdings.file", "gt.sector.file.total", null);
     }
@@ -96,15 +103,74 @@ public class SectorManualService {
   }
 
   /**
-   * @param id      security receiving the distribution, including an owner's private direct investment
+   * Saves an unsplit manual distribution in {@link SectorSleeve#HELD}.
+   *
+   * @param id      security receiving the distribution, including a direct bond or an owner's private direct investment
    * @param weights signed fractions of the whole instrument
    * @param reason  reason for the manual assignment
    */
   public void saveDistribution(Integer id, Map<EconomicSector, Double> weights, String reason) {
+    if (weights == null) {
+      throw new DataViolationException("sector.weights", "gt.sector.distribution", null);
+    }
+    Map<WeightKey, Double> bySleeve = new TreeMap<>();
+    for (var entry : weights.entrySet()) {
+      if (entry.getKey() == null) {
+        throw new DataViolationException("sector.weights", "gt.sector.distribution", null);
+      }
+      bySleeve.put(new WeightKey(SectorSleeve.HELD, entry.getKey()), entry.getValue());
+    }
+    saveSleeveDistribution(id, bySleeve, reason);
+  }
+
+  /**
+   * Saves a manual distribution from either sleeve-keyed entries or an unsplit sector map in {@link SectorSleeve#HELD}.
+   *
+   * @param id      security receiving the distribution
+   * @param entries sleeve-keyed entries, or null/empty when {@code weights} supplies an unsplit distribution
+   * @param weights sector-only weights in {@link SectorSleeve#HELD}, or null/empty when {@code entries} is supplied
+   * @param reason  reason for the manual assignment
+   */
+  public void saveDistribution(Integer id, List<WeightEntry> entries, Map<EconomicSector, Double> weights,
+      String reason) {
+    boolean hasEntries = entries != null && !entries.isEmpty();
+    boolean hasWeights = weights != null && !weights.isEmpty();
+    if (hasEntries && hasWeights) {
+      throw new DataViolationException("sector.weights", "gt.sector.distribution", null);
+    }
+    if (!hasEntries) {
+      saveDistribution(id, weights, reason);
+      return;
+    }
+    Map<WeightKey, Double> bySleeve = new TreeMap<>();
+    for (WeightEntry entry : entries) {
+      if (entry == null || entry.sector() == null || entry.weight() == null || !Double.isFinite(entry.weight())) {
+        throw new DataViolationException("sector.weights", "gt.sector.distribution", null);
+      }
+      WeightKey key = new WeightKey(entry.sleeve() == null ? SectorSleeve.HELD : entry.sleeve(), entry.sector());
+      if (bySleeve.put(key, entry.weight()) != null) {
+        throw new DataViolationException("sector.weights", "gt.sector.distribution", null);
+      }
+    }
+    saveSleeveDistribution(id, bySleeve, reason);
+  }
+
+  /**
+   * Saves a manual distribution keyed by sleeve and sector. Direct bonds accept only a single allowed sector with
+   * weight 1 in {@link SectorSleeve#HELD}.
+   *
+   * @param id      security receiving the distribution
+   * @param weights signed fractions of the whole instrument keyed by sleeve and sector
+   * @param reason  reason for the manual assignment
+   */
+  public void saveSleeveDistribution(Integer id, Map<WeightKey, Double> weights, String reason) {
     User user = access.editor();
     Security security = access.lockForWrite(user, id);
     String note = requireReason(reason);
-    Distribution distribution = SectorCalculator.manual(weights);
+    if (security.isBondDirectInvestment()) {
+      validateDirectBond(security, weights);
+    }
+    Distribution distribution = SectorCalculator.manual(weights, security.getAssetClass().getCategoryType());
     if (distribution == null) {
       throw new DataViolationException("sector.weights", "gt.sector.distribution", null);
     }
@@ -113,6 +179,26 @@ public class SectorManualService {
     publish(user, editable(security, false), note, SectorSource.MANUAL, localAnswer(), distribution);
     if (security.getIdTenantPrivate() != null) {
       limits.log(user.getIdUser(), key, OperationType.UPDATE, 1);
+    }
+  }
+
+  private static void validateDirectBond(Security security, Map<WeightKey, Double> weights) {
+    if (weights == null || weights.size() != 1) {
+      throw new DataViolationException("sector.weights", "gt.sector.distribution", null);
+    }
+    var entry = weights.entrySet().iterator().next();
+    WeightKey key = entry.getKey();
+    Double weight = entry.getValue();
+    if (key == null || key.sleeve() != SectorSleeve.HELD || key.sector() == null || weight == null
+        || !Double.isFinite(weight) || Math.abs(weight - 1.0) > 1e-9) {
+      throw new DataViolationException("sector.weights", "gt.sector.distribution", null);
+    }
+    EconomicSector sector = key.sector();
+    boolean allowed = sector.macroGroup() != null
+        || security.getAssetClass().getCategoryType() == AssetclassType.FIXED_INCOME
+            && sector == EconomicSector.SOVEREIGN;
+    if (!allowed) {
+      throw new DataViolationException("economic.sector", "gt.sector.unsupported", null);
     }
   }
 
@@ -132,8 +218,8 @@ public class SectorManualService {
 
   private void validateComposition(Security security, SecuritySectorConfig config, boolean holdings) {
     if (security.isStockAndDirectInvestment() && (holdings || security.getIdTenantPrivate() == null)
-        || security.isDerivedInstrument() || security.getLeverageFactor() != 1.0f
-        || config.getIdProxySecuritycurrency() != null
+        || holdings && security.isBondDirectInvestment() || security.isDerivedInstrument()
+        || security.getLeverageFactor() != 1.0f || config.getIdProxySecuritycurrency() != null
         || holdings && config.getReplication() == Replication.SYNTHETIC) {
       throw new DataViolationException("id.securitycurrency", "gt.sector.unsupported", null);
     }

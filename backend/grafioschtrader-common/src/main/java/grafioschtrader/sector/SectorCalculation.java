@@ -8,6 +8,7 @@ import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.SectorAssignment;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorQuality;
+import grafioschtrader.types.SectorSleeve;
 
 /**
  * Result of assessing one source answer. Only VALID and PARTIAL carry a distribution. A rejected answer can contribute
@@ -19,6 +20,26 @@ public record SectorCalculation(SectorOutcome outcome, Distribution distribution
   public SectorCalculation {
     unmapped = List.copyOf(unmapped);
     unresolved = List.copyOf(unresolved);
+  }
+
+  /** Composite key of a published weight entry: asset class sleeve and economic sector. */
+  public record WeightKey(SectorSleeve sleeve, EconomicSector sector) implements Comparable<WeightKey> {
+    @Override
+    public int compareTo(WeightKey other) {
+      int bySleeve = Byte.compare(sleeve.getValue(), other.sleeve.getValue());
+      return bySleeve != 0 ? bySleeve : Byte.compare(sector.getValue(), other.sector.getValue());
+    }
+  }
+
+  /**
+   * Published weight of one sleeve and sector: signed net fraction of the whole instrument, sum of absolute source
+   * weights before netting, and classification origin of this entry.
+   */
+  public record Weight(double weight, double grossWeight, SectorAssignment sectorAssignment) {
+    /** Creates an entry whose gross weight is the absolute value of its net weight. */
+    public static Weight of(double weight, SectorAssignment sectorAssignment) {
+      return new Weight(weight, Math.abs(weight), sectorAssignment);
+    }
   }
 
   /** One identified issue after netting, with the gross size of the original rows kept for later reclassification. */
@@ -39,8 +60,9 @@ public record SectorCalculation(SectorOutcome outcome, Distribution distribution
    * rawWeightSum, which records the sum of the delivered list in fractions of its original basis.
    */
   public record Distribution(CompositionKind compositionKind, SectorAssignment sectorAssignment, SectorQuality quality,
-      double rawWeightSum, double grossWeight, double equityWeight, double unresolvedGrossWeight,
-      double unidentifiedGrossWeight, List<Holding> holdings, Map<EconomicSector, Double> weights) {
+      double rawWeightSum, double grossWeight, double equityWeight, double nonEquityWeight,
+      double unresolvedGrossWeight, double unidentifiedGrossWeight, List<Holding> holdings,
+      Map<WeightKey, Weight> weights) {
 
     public Distribution {
       holdings = List.copyOf(holdings);
@@ -50,11 +72,6 @@ public record SectorCalculation(SectorOutcome outcome, Distribution distribution
     /** Net equity weight available for company look-through, including identified issues without a sector. */
     public double identifiedWeight() {
       return compositionKind == CompositionKind.ISSUE ? 1.0 : holdings.stream().mapToDouble(Holding::weight).sum();
-    }
-
-    /** Share of the whole fund attributable to bonds, cash and other non-equity positions. */
-    public double nonEquityWeight() {
-      return weights.getOrDefault(EconomicSector.NON_EQUITY, 0.0);
     }
 
     /** Digest of the net holdings and published weights, independent of source and publication date. */

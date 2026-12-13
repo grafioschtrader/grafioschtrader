@@ -119,11 +119,11 @@ class LookThroughCalculatorTest {
     assertEquals(OverlapStatus.NOT_COMPARABLE, shortCell.status());
     assertNull(shortCell.companyOverlap());
 
-    var result = FundOverlapCalculator.calculate(List.of(new OverlapFund(21, "Fund A",
-        new Composition(List.of(holding(SHARE_A, 0.6)), 0.0)), new OverlapFund(22, "Fund B",
-            new Composition(List.of(holding(SHARE_B, 0.7)), 0.0)), new OverlapFund(23, "Bond ETF",
-                new Composition(List.of(), 1.0)), new OverlapFund(24, "Aggregated ETF",
-                    new Composition(List.of(), 0.0))), ISSUES);
+    var result = FundOverlapCalculator
+        .calculate(List.of(new OverlapFund(21, "Fund A", new Composition(List.of(holding(SHARE_A, 0.6)), 0.0)),
+            new OverlapFund(22, "Fund B", new Composition(List.of(holding(SHARE_B, 0.7)), 0.0)),
+            new OverlapFund(23, "Bond ETF", new Composition(List.of(), 1.0)),
+            new OverlapFund(24, "Aggregated ETF", new Composition(List.of(), 0.0))), ISSUES);
     assertEquals(List.of(21, 22), result.funds().stream().map(f -> f.idSecuritycurrency()).toList());
     assertEquals(1, result.cells().size());
     assertEquals(List.of("Aggregated ETF", "Bond ETF"), result.withoutHoldings().stream().map(f -> f.name()).toList());
@@ -140,13 +140,32 @@ class LookThroughCalculatorTest {
     assertEquals("02079K", cell.commonCompanies().getFirst().companyKey());
   }
 
+  @Test
+  @DisplayName("A direct bond closes as non-equity without entering funds and counts its business sector in concentration")
+  void directNonEquityBond() {
+    Position corporateBond = new Position(40, "Nvidia bond", 600.0, 1.0, PositionKind.DIRECT_NON_EQUITY, null, null,
+        Map.of(EconomicSector.TECHNOLOGY, 1.0), null, "US");
+    Position unknownBond = new Position(41, "Unclassified bond", 400.0, 1.0, PositionKind.DIRECT_NON_EQUITY, null, null,
+        Map.of(EconomicSector.UNCLASSIFIED, 1.0), null, "CH");
+
+    LookThroughDto result = calculate(List.of(corporateBond, unknownBond), false);
+    assertEquals(1000.0, result.denominator(), EPS);
+    assertEquals(List.of(), result.funds());
+    assertEquals(false, result.singleHoldingsMissing());
+    assertEquals(1000.0, closing(result, ReportRowType.NON_EQUITY).amount(), EPS);
+    assertEquals(EconomicSector.TECHNOLOGY, result.concentration().largestSector());
+    assertEquals(600.0, result.concentration().largestSectorAmount(), EPS);
+    assertEquals(60.0, result.concentration().sectorCoverage(), EPS);
+    assertEquals(1000.0, LookThroughCalculator.summedRows(result), EPS);
+  }
+
   private static LookThroughDto calculate(List<Position> positions, boolean includeCash) {
     return LookThroughCalculator.calculate("CHF", positions, ISSUES, includeCash, _ -> null, null);
   }
 
   private static OverlapCellDto overlap(Composition a, Composition b) {
-    var result = FundOverlapCalculator.calculate(
-        List.of(new OverlapFund(21, "Fund A", a), new OverlapFund(22, "Fund B", b)), ISSUES);
+    var result = FundOverlapCalculator
+        .calculate(List.of(new OverlapFund(21, "Fund A", a), new OverlapFund(22, "Fund B", b)), ISSUES);
     assertEquals(1, result.cells().size());
     return result.cells().getFirst();
   }

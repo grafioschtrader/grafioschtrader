@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
@@ -31,6 +32,7 @@ import grafiosch.entities.Role;
 import grafiosch.entities.User;
 import grafiosch.security.UserAuthentication;
 import grafiosch.types.Language;
+import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Portfolio;
@@ -46,10 +48,15 @@ import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompanyKeyOrigin;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HistoryquoteCreateType;
 import grafioschtrader.types.Replication;
+import grafioschtrader.types.SectorAssignment;
+import grafioschtrader.types.SectorSleeve;
+import grafioschtrader.types.SpecialInvestmentInstruments;
 import grafioschtrader.types.TenantKindType;
 import grafioschtrader.types.TransactionType;
 import jakarta.persistence.EntityManager;
@@ -163,7 +170,8 @@ class SectorExportIntegrationTest {
     return shared;
   }
 
-  private record ExportScope(int fund, int distribution, int shared, int proxy, int omitted) {
+  private record ExportScope(int fund, int distribution, int multiSleeve, int bond, int shared, int proxy,
+      int omitted) {
   }
 
   private ExportScope preparePortfolio(User b, Security shared, Security outside) throws Exception {
@@ -178,12 +186,21 @@ class SectorExportIntegrationTest {
         """).getBytes(UTF_8), "B file");
     var distribution = fund(b, "B allocation");
     manual.saveDistribution(distribution.getId(), Map.of(EconomicSector.UTILITIES, 1.0), "B manual");
+    var multiSleeve = security(b, "B multi sleeve", AssetclassType.MULTI_ASSET, SpecialInvestmentInstruments.ETF);
+    manual.saveSleeveDistribution(multiSleeve.getId(),
+        Map.of(new WeightKey(SectorSleeve.EQUITIES, EconomicSector.TECHNOLOGY), 0.6,
+            new WeightKey(SectorSleeve.FIXED_INCOME, EconomicSector.TECHNOLOGY), 0.4),
+        "B multi sleeve");
+    var bond = security(b, "B direct bond", AssetclassType.FIXED_INCOME,
+        SpecialInvestmentInstruments.DIRECT_INVESTMENT);
+    manual.saveDistribution(bond.getId(), Map.of(EconomicSector.SOVEREIGN, 1.0), "B sovereign");
     var proxy = fund(b, "B proxy");
     config.setProxy(proxy.getId(), shared.getId());
     var omitted = fund(b, "B other proxy");
     config.setProxy(omitted.getId(), outside.getId());
     reload();
-    return new ExportScope(privateB.getId(), distribution.getId(), shared.getId(), proxy.getId(), omitted.getId());
+    return new ExportScope(privateB.getId(), distribution.getId(), multiSleeve.getId(), bond.getId(), shared.getId(),
+        proxy.getId(), omitted.getId());
   }
 
   private void assertDeletion(int privateA, int proxyA, int shared) {
@@ -232,6 +249,28 @@ class SectorExportIntegrationTest {
     fund.setLeverageFactor(1f);
     em.persist(fund);
     return fund;
+  }
+
+  private Security security(User owner, String name, AssetclassType category, SpecialInvestmentInstruments instrument) {
+    var template = securities.findByIsinAndCurrency("CH0237935652", "CHF");
+    List<Assetclass> existing = em
+        .createQuery("SELECT a FROM Assetclass a WHERE a.categoryType = :cat AND a.specialInvestmentInstrument = :si",
+            Assetclass.class)
+        .setParameter("cat", category.getValue()).setParameter("si", instrument.getValue()).setMaxResults(1)
+        .getResultList();
+    Assetclass assetclass;
+    if (existing.isEmpty()) {
+      assetclass = new Assetclass(category, instrument, "Export " + category.name(), "Export " + category.name());
+      em.persist(assetclass);
+    } else {
+      assetclass = existing.getFirst();
+    }
+    var created = new Security(name, "CHF", assetclass, template.getStockexchange(), template.getActiveFromDate(),
+        template.getActiveToDate(), null, null, null);
+    created.setIdTenantPrivate(owner == null ? null : owner.getIdTenant());
+    created.setLeverageFactor(1f);
+    em.persist(created);
+    return created;
   }
 
   private void buy(User user, Security fund) throws Exception {
@@ -307,7 +346,8 @@ class SectorExportIntegrationTest {
           SELECT COUNT(*) FROM entity_limit WHERE entity_name IN ('SectorHoldingsRow','SecuritySectorProfile')""",
           Integer.class)).isEqualTo(2);
       assertThat(restored.queryForList("SELECT id_securitycurrency FROM security_sector_profile", Integer.class))
-          .containsExactlyInAnyOrder(scope.fund(), scope.distribution(), scope.shared());
+          .containsExactlyInAnyOrder(scope.fund(), scope.distribution(), scope.multiSleeve(), scope.bond(),
+              scope.shared());
       assertThat(
           restored.queryForObject("SELECT manual_id_user FROM security_sector_profile WHERE id_securitycurrency=?",
               Integer.class, scope.fund())).isEqualTo(user.getIdUser());
@@ -324,10 +364,77 @@ class SectorExportIntegrationTest {
       assertThat(restored.queryForList("SELECT symbol FROM equity_issue_listing", String.class)).contains("EXPORT1",
           "EXPORT2");
       assertThat(restored.queryForObject("""
-          SELECT weight FROM security_sector_weight WHERE id_securitycurrency=? AND sector=?""", Double.class,
-          scope.fund(), EconomicSector.TECHNOLOGY.getValue())).isEqualTo(0.4);
+          SELECT weight FROM security_sector_weight WHERE id_securitycurrency=? AND sleeve=? AND sector=?""",
+          Double.class, scope.fund(), SectorSleeve.EQUITIES.getValue(), EconomicSector.TECHNOLOGY.getValue()))
+              .isEqualTo(0.4);
+      assertThat(restored.queryForObject("""
+          SELECT weight FROM security_sector_weight WHERE id_securitycurrency=? AND sleeve=? AND sector=?""",
+          Double.class, scope.multiSleeve(), SectorSleeve.EQUITIES.getValue(), EconomicSector.TECHNOLOGY.getValue()))
+              .isEqualTo(0.6);
+      assertThat(restored.queryForObject("""
+          SELECT weight FROM security_sector_weight WHERE id_securitycurrency=? AND sleeve=? AND sector=?""",
+          Double.class, scope.multiSleeve(), SectorSleeve.FIXED_INCOME.getValue(),
+          EconomicSector.TECHNOLOGY.getValue())).isEqualTo(0.4);
+      assertThat(restored.queryForObject("""
+          SELECT sector_assignment FROM security_sector_weight WHERE id_securitycurrency=? AND sleeve=? AND sector=?""",
+          Byte.class, scope.bond(), SectorSleeve.HELD.getValue(), EconomicSector.SOVEREIGN.getValue()))
+              .isEqualTo(SectorAssignment.MANUAL.getValue());
       assertReferences(restored);
     }
+  }
+
+  @Test
+  @DisplayName("Replaying the sector migration script a second time is idempotent")
+  void replayMigrationIsIdempotent() throws Exception {
+    String script = new String(
+        new ClassPathResource("db/migration/test/V28__sector_classification.sql").getInputStream().readAllBytes(),
+        UTF_8);
+    try (
+        var target = new SingleConnectionDataSource(environment.getRequiredProperty("spring.datasource.url"),
+            environment.getRequiredProperty("spring.datasource.username"),
+            environment.getRequiredProperty("spring.datasource.password"), true);
+        var statement = target.getConnection().createStatement()) {
+      for (String sql : splitMigrationStatements(script)) {
+        statement.execute(sql);
+      }
+      var check = new JdbcTemplate(target);
+      assertThat(check.queryForObject("""
+          SELECT target FROM provider_value_map WHERE source=7 AND dataset='sectors' AND provider_key='Government'""",
+          String.class)).isEqualTo("SOVEREIGN");
+      assertThat(check.queryForObject("""
+          SELECT target FROM provider_value_map WHERE source=8 AND dataset='sector' AND provider_key='SOVEREIGN'""",
+          String.class)).isEqualTo("SOVEREIGN");
+    }
+  }
+
+  private static List<String> splitMigrationStatements(String script) {
+    List<String> result = new java.util.ArrayList<>();
+    String delimiter = ";";
+    StringBuilder buffer = new StringBuilder();
+    for (String line : script.split("\\R")) {
+      String trimmed = line.trim();
+      if (trimmed.isEmpty() || trimmed.startsWith("--")) {
+        continue;
+      }
+      if (trimmed.toUpperCase(java.util.Locale.ROOT).startsWith("DELIMITER ")) {
+        delimiter = trimmed.substring("DELIMITER ".length()).trim();
+        continue;
+      }
+      buffer.append(line).append('\n');
+      String current = buffer.toString().stripTrailing();
+      if (current.endsWith(delimiter)) {
+        String sql = current.substring(0, current.length() - delimiter.length()).trim();
+        if (!sql.isEmpty()) {
+          result.add(sql);
+        }
+        buffer.setLength(0);
+      }
+    }
+    String tail = buffer.toString().trim();
+    if (!tail.isEmpty()) {
+      result.add(tail);
+    }
+    return result;
   }
 
   private static void createEmptyTables(JdbcTemplate restored, Map<String, String> archive) {

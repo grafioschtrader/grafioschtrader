@@ -31,8 +31,11 @@ import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.sector.SectorAttemptService.Attempt;
 import grafioschtrader.sector.SectorAttemptService.Fetch;
 import grafioschtrader.sector.SectorCalculation.Distribution;
+import grafioschtrader.sector.SectorCalculation.Weight;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorConfigService.Request;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.DecisionOrigin;
 import grafioschtrader.types.EconomicSector;
@@ -40,6 +43,7 @@ import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorAssignment;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorQuality;
+import grafioschtrader.types.SectorSleeve;
 import grafioschtrader.types.SectorSource;
 
 /**
@@ -139,11 +143,16 @@ public class SectorProfileService {
     if (SectorProxyService.needsProxy(security, request.config())) {
       return LoadPhase.PROXY;
     }
-    if (security.getIdTenantPrivate() != null || security.isStockAndDirectInvestment()) {
+    if (security.getIdTenantPrivate() != null || security.isStockAndDirectInvestment()
+        || security.isBondDirectInvestment()) {
       return LoadPhase.LOCAL;
     }
     return switch (security.getAssetClass().getCategoryType()) {
     case EQUITIES, MULTI_ASSET, REAL_ESTATE -> LoadPhase.FUND;
+    case FIXED_INCOME, CONVERTIBLE_BOND -> switch (security.getAssetClass().getSpecialInvestmentInstrument()) {
+    case ETF, MUTUAL_FUND, PENSION_FUNDS -> LoadPhase.FUND;
+    default -> LoadPhase.LOCAL;
+    };
     default -> LoadPhase.LOCAL;
     };
   }
@@ -173,13 +182,13 @@ public class SectorProfileService {
     if (fund.isStockAndDirectInvestment() && fund.getIdTenantPrivate() == null) {
       return transaction.execute(_ -> direct(request));
     }
-    if (fund.getIdTenantPrivate() != null && available.isEmpty()) {
+    if (available.isEmpty()) {
       return transaction.execute(_ -> {
         Locked locked = lock(request);
         if (locked == null) {
           return SectorOutcome.SUPERSEDED;
         }
-        // No identifier or provider request for a private position awaiting an owner's decision.
+        // No dataset is available (for example a private position, direct bond or issuer risk product).
         attempts.finish(locked.config(), request.config(), List.of(), 0, true);
         return SectorOutcome.INSUFFICIENT;
       });
@@ -254,7 +263,8 @@ public class SectorProfileService {
         return Decision.REPLACE;
       }
       LocalDate date = profile.getAsOfDate();
-      SectorCalculation calculation = calculate(fetch, date != null && date.isAfter(cutoff) ? date : cutoff);
+      SectorCalculation calculation = calculate(fetch, date != null && date.isAfter(cutoff) ? date : cutoff,
+          request.security().getAssetClass().getCategoryType());
       results.add(new Attempt(fetch, calculation));
       SecuritySectorProfile previous = profile.getContentHash() == null ? null : profile;
       Decision action = SectorPublicationPolicy.decide(previous, store.hasHoldings(previous), fetch.source(),
@@ -278,21 +288,24 @@ public class SectorProfileService {
     };
   }
 
-  private SectorCalculation calculate(Fetch fetch, LocalDate cutoff) {
+  private SectorCalculation calculate(Fetch fetch, LocalDate cutoff, AssetclassType assetclassType) {
     CompositionAnswer answer = fetch.answer();
     if (fetch.source() == SectorSource.DERIVED && answer.content() instanceof AggregatedContent content) {
       EconomicSector sector = EconomicSector.valueOf(content.sectors().getFirst().providerKey());
+      Map<WeightKey, Weight> derivedWeights = Map.of(new WeightKey(SectorSleeve.HELD, sector),
+          Weight.of(1.0, SectorAssignment.CATEGORY_ESTIMATE));
+      var totals = SectorCalculator.sleeveTotals(derivedWeights, assetclassType);
       Distribution distribution = new Distribution(CompositionKind.CATEGORY, SectorAssignment.CATEGORY_ESTIMATE,
-          SectorQuality.VALID, 1.0, 1.0, sector == EconomicSector.NON_EQUITY ? 0.0 : 1.0, 0.0, 0.0, List.of(),
-          Map.of(sector, 1.0));
+          SectorQuality.VALID, 1.0, 1.0, totals.equityWeight(), totals.nonEquityWeight(), 0.0, 0.0, List.of(),
+          derivedWeights);
       return new SectorCalculation(SectorOutcome.VALID, distribution, List.of(), List.of());
     }
     if (answer.content() == null || answer.asOfDate() != null && answer.asOfDate().isBefore(cutoff)) {
-      return SectorCalculator.calculate(answer, null, cutoff);
+      return SectorCalculator.calculate(answer, null, cutoff, assetclassType);
     }
     List<RawPosition> rows = answer.content() instanceof HoldingsContent content ? content.positions() : List.of();
     SectorMappings mappings = resolver.resolveHoldings(fetch.source(), rows, answer.asOfDate(), false);
-    return SectorPublicationPolicy.assess(SectorCalculator.calculate(answer, mappings, cutoff));
+    return SectorPublicationPolicy.assess(SectorCalculator.calculate(answer, mappings, cutoff, assetclassType));
   }
 
   private SectorOutcome finish(Request request, List<Attempt> results, int interval, boolean accepted) {

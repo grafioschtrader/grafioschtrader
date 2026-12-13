@@ -172,8 +172,9 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
   });
 
   readonly actions = computed<PanelAction[]>(() => {
-    const permissions = this.panel()?.permissions;
-    if (!permissions) {
+    const p = this.panel();
+    const permissions = p?.permissions;
+    if (!p || !permissions) {
       return [];
     }
     const all: [boolean, PanelAction][] = [
@@ -182,7 +183,11 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
       [permissions.replication, { key: 'SECTOR_SET_REPLICATION', run: () => this.editReplication() }],
       [permissions.proxy, { key: 'SECTOR_SET_PROXY', run: () => this.editProxy() }],
       [permissions.issueSector, { key: 'SECTOR_SET_SECTOR', run: () => this.editEquitySector() }],
-      [permissions.distribution, { key: 'SECTOR_SET_DISTRIBUTION', run: () => this.editDistribution() }],
+      [permissions.distribution && p.directBond, { key: 'SECTOR_SET_SECTOR', run: () => this.editBondSector() }],
+      [
+        permissions.distribution && !p.directBond,
+        { key: 'SECTOR_SET_DISTRIBUTION', run: () => this.editDistribution() }
+      ],
       [permissions.holdingsFile, { key: 'SECTOR_UPLOAD_HOLDINGS', run: () => this.visibleUpload.set(true) }],
       [permissions.confirm, { key: 'SECTOR_CONFIRM_MANUAL', run: () => this.confirmManual() }],
       [permissions.removeManual, { key: 'SECTOR_REMOVE_MANUAL', run: () => this.removeManual() }]
@@ -419,6 +424,32 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
     );
   }
 
+  private editBondSector(): void {
+    const p = this.panel();
+    if (!p) {
+      return;
+    }
+    const manual = p.profile?.source === 'MANUAL';
+    const currentSector = manual ? (p.weights[0]?.sector ?? null) : null;
+    this.openDecision(
+      'SECTOR_SET_SECTOR',
+      {
+        mode: 'bondSector',
+        allowSovereign: p.assetclassType === 'FIXED_INCOME',
+        values: {
+          economicSector: currentSector,
+          manualReason: manual ? (p.profile?.manualReason ?? null) : null
+        }
+      },
+      (r) =>
+        this.sectorService.saveDistribution(
+          this.data.idSecuritycurrency,
+          { weights: r.economicSector ? { [r.economicSector]: 1.0 } : {} },
+          r.manualReason ?? ''
+        )
+    );
+  }
+
   private editDistribution(): void {
     const p = this.panel();
     if (!p) {
@@ -427,19 +458,26 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
     const manual = p.profile?.source === 'MANUAL';
     const data: SectorDistributionData = {
       weights: manual ? p.weights : [],
-      reason: manual ? (p.profile?.manualReason ?? null) : null
+      reason: manual ? (p.profile?.manualReason ?? null) : null,
+      multiAsset: p.assetclassType === 'MULTI_ASSET'
     };
     const ref = this.dialogService.open(SectorDistributionDialogComponent, {
       header: this.translateService.instant('SECTOR_SET_DISTRIBUTION'),
       data,
-      width: '600px',
+      width: p.assetclassType === 'MULTI_ASSET' ? '700px' : '600px',
       modal: true,
       closable: true,
       closeOnEscape: true
     });
     ref?.onClose.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((result?: SectorDistributionResult) => {
       if (result) {
-        this.apply(this.sectorService.saveDistribution(this.data.idSecuritycurrency, result.weights, result.reason));
+        this.apply(
+          this.sectorService.saveDistribution(
+            this.data.idSecuritycurrency,
+            result.entries ? { entries: result.entries } : { weights: result.weights },
+            result.reason
+          )
+        );
       }
     });
   }

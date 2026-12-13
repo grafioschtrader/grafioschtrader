@@ -9,7 +9,8 @@ import java.util.List;
 import java.util.Map;
 
 import grafioschtrader.sector.SectorCalculation.Holding;
-import grafioschtrader.types.EconomicSector;
+import grafioschtrader.sector.SectorCalculation.Weight;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
 
 /** Compares publications by their economic content even when files arrive in a different order. */
 public final class SectorContentHash {
@@ -19,21 +20,29 @@ public final class SectorContentHash {
 
   /**
    * Uses length-prefixed issue keys and the exact double representation so a symbol cannot alter the boundaries of the
-   * input. The sector order follows the stored values, independently of enum declaration order.
+   * input. The weight order follows the stored sleeve and sector values, independently of enum declaration order.
    *
    * @param holdings one net row per issue, identified by ISIN or smallest listing
-   * @param weights  published distribution
+   * @param weights  published distribution keyed by sleeve and sector
    * @return lowercase hexadecimal SHA-256
    */
-  public static String calculate(List<Holding> holdings, Map<EconomicSector, Double> weights) {
+  public static String calculate(List<Holding> holdings, Map<WeightKey, Weight> weights) {
     StringBuilder material = new StringBuilder();
     holdings.stream().sorted(Comparator.comparing(Holding::issueKey)).forEach(holding -> {
       String key = holding.issueKey();
       material.append(key.length()).append(':').append(key).append('=').append(holding.weight()).append('\n');
     });
     material.append('#');
-    weights.keySet().stream().sorted(Comparator.comparingInt(EconomicSector::getValue))
-        .forEach(sector -> material.append(sector.getValue()).append('=').append(weights.get(sector)).append('\n'));
+    weights.entrySet().stream()
+        .sorted(Comparator.comparingInt((Map.Entry<WeightKey, Weight> e) -> e.getKey().sleeve().getValue())
+            .thenComparingInt(e -> e.getKey().sector().getValue()))
+        .forEach(entry -> {
+          WeightKey key = entry.getKey();
+          Weight value = entry.getValue();
+          material.append(key.sleeve().getValue()).append(':').append(key.sector().getValue()).append('=')
+              .append(value.weight()).append(':').append(value.grossWeight()).append(':')
+              .append(value.sectorAssignment().getValue()).append('\n');
+        });
     return sha256(material.toString());
   }
 

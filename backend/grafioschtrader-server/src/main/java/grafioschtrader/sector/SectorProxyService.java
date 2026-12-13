@@ -22,6 +22,8 @@ import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.sector.SectorAttemptService.Attempt;
 import grafioschtrader.sector.SectorAttemptService.Fetch;
 import grafioschtrader.sector.SectorCalculation.Distribution;
+import grafioschtrader.sector.SectorCalculation.Weight;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.DecisionOrigin;
@@ -30,6 +32,7 @@ import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorAssignment;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorQuality;
+import grafioschtrader.types.SectorSleeve;
 import grafioschtrader.types.SectorSource;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 
@@ -74,7 +77,8 @@ class SectorProxyService {
 
   void validate(Security owner, Integer target) {
     if (target != null
-        && (owner.isStockAndDirectInvestment() && !owner.isDerivedInstrument() || terminal(owner, target) == null)) {
+        && ((owner.isStockAndDirectInvestment() || owner.isBondDirectInvestment()) && !owner.isDerivedInstrument()
+            || terminal(owner, target) == null)) {
       throw new DataViolationException("id.proxy.securitycurrency", "gt.sector.proxy.invalid", null);
     }
   }
@@ -120,8 +124,11 @@ class SectorProxyService {
     var answer = new CompositionAnswer(outcome, null, null, null, true, copied ? target.getAsOfDate() : null, null,
         Replication.UNKNOWN, null, null, copied ? null : "gt.sector.proxy.required", 0);
     if (!copied) {
+      Map<WeightKey, Weight> fallback = Map.of(new WeightKey(SectorSleeve.HELD, EconomicSector.UNCLASSIFIED),
+          Weight.of(1.0, SectorAssignment.CATEGORY_ESTIMATE));
+      var totals = SectorCalculator.sleeveTotals(fallback, security.getAssetClass().getCategoryType());
       var distribution = new Distribution(CompositionKind.CATEGORY, SectorAssignment.CATEGORY_ESTIMATE,
-          SectorQuality.PARTIAL, 1, 1, 0, 1, 1, List.of(), Map.of(EconomicSector.UNCLASSIFIED, 1.0));
+          SectorQuality.PARTIAL, 1, 1, totals.equityWeight(), totals.nonEquityWeight(), 1, 0, List.of(), fallback);
       store.publish(profile, Decision.REPLACE, SectorSource.DERIVED, answer, now, distribution, null);
     }
     var attempt = new Attempt(new Fetch(SectorSource.PROXY, "proxy", now, answer),

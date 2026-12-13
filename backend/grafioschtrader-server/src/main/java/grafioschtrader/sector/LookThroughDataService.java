@@ -34,11 +34,12 @@ import grafioschtrader.sector.LookThroughCalculator.PositionKind;
 import grafioschtrader.sector.SectorReportDataService.Classification;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.CountryKind;
+import grafioschtrader.types.SpecialInvestmentInstruments;
 
 /**
- * Reads the published compositions, the equity issues and the issue links of direct equities for the look-through.
- * The read access to every position and proxy chain is checked by {@link SectorReportDataService#load}, which also
- * supplies the published sector weights, so the company and sector figures use the same publication.
+ * Reads the published compositions, the equity issues and the issue links of direct equities for the look-through. The
+ * read access to every position and proxy chain is checked by {@link SectorReportDataService#load}, which also supplies
+ * the published sector weights, so the company and sector figures use the same publication.
  */
 @Service
 public class LookThroughDataService {
@@ -78,8 +79,8 @@ public class LookThroughDataService {
   public LookThroughInput load(List<SecurityPositionSummary> summaries) {
     Map<Integer, Classification> classifications = data.load(summaries);
     Map<Integer, Security> instruments = new LinkedHashMap<>();
-    summaries.stream().map(SecurityPositionSummary::getSecurity)
-        .filter(s -> s.getId() > 0 && !s.isMarginInstrument()).forEach(s -> instruments.putIfAbsent(s.getId(), s));
+    summaries.stream().map(SecurityPositionSummary::getSecurity).filter(s -> s.getId() > 0 && !s.isMarginInstrument())
+        .forEach(s -> instruments.putIfAbsent(s.getId(), s));
     Map<Integer, SecuritySectorProfile> published = profiles.findAllById(instruments.keySet()).stream()
         .collect(Collectors.toMap(SecuritySectorProfile::getIdSecuritycurrency, Function.identity()));
     List<Integer> fundIds = instruments.values().stream()
@@ -87,8 +88,8 @@ public class LookThroughDataService {
     Map<Integer, List<Holding>> compositions = new HashMap<>();
     if (!fundIds.isEmpty()) {
       for (FundHolding row : holdings.findByIdSecuritycurrencyIn(fundIds)) {
-        compositions.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new ArrayList<>()).add(new Holding(
-            row.getIdEquityIssue(), row.getWeight(), row.getFileName(), row.getFileSector()));
+        compositions.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new ArrayList<>())
+            .add(new Holding(row.getIdEquityIssue(), row.getWeight(), row.getFileName(), row.getFileSector()));
       }
     }
     Map<Integer, Integer> directIssues = directIssues(instruments.values(), published);
@@ -96,8 +97,8 @@ public class LookThroughDataService {
     compositions.values().forEach(rows -> rows.forEach(h -> issueIds.add(h.idEquityIssue())));
     Map<Integer, Issue> issueMap = issues.findAllById(issueIds).stream()
         .collect(Collectors.toMap(EquityIssue::getIdEquityIssue, LookThroughDataService::issue));
-    List<Position> positions = summaries.stream().map(summary -> position(summary, classifications.get(summary
-        .getSecurity().getId()), published, compositions, directIssues)).toList();
+    List<Position> positions = summaries.stream().map(summary -> position(summary,
+        classifications.get(summary.getSecurity().getId()), published, compositions, directIssues)).toList();
     return new LookThroughInput(positions, issueMap, classifications);
   }
 
@@ -108,8 +109,12 @@ public class LookThroughDataService {
     if (security.isMarginInstrument()) {
       return PositionKind.MARGIN;
     }
-    if (security.isStockAndDirectInvestment() && !security.isDerivedInstrument()) {
-      return security.getIdTenantPrivate() == null ? PositionKind.DIRECT_EQUITY : PositionKind.PRIVATE_EQUITY;
+    if (!security.isDerivedInstrument() && security.getAssetClass()
+        .getSpecialInvestmentInstrument() == SpecialInvestmentInstruments.DIRECT_INVESTMENT) {
+      if (security.isStockAndDirectInvestment()) {
+        return security.getIdTenantPrivate() == null ? PositionKind.DIRECT_EQUITY : PositionKind.PRIVATE_EQUITY;
+      }
+      return PositionKind.DIRECT_NON_EQUITY;
     }
     return PositionKind.FUND;
   }
@@ -127,17 +132,17 @@ public class LookThroughDataService {
     }
     return new Position(security.getId(), security.getName(), summary.accountValueSecurityMC,
         security.getLeverageFactor(), kind, directIssues.get(security.getId()), composition,
-        classification == null ? Map.of() : classification.weights(),
+        classification == null ? Map.of() : classification.bySector(),
         classification == null ? null : classification.profile(), issuerCountry(security, kind));
   }
 
   /**
-   * The issuer country of a held security counts for a direct equity, a private equity and a direct bond. A fund's
-   * own country is its domicile, which says nothing about where it invests.
+   * The issuer country of a held security counts for a direct equity, a private equity and a direct non-equity
+   * investment such as a direct bond. A fund's own country is its domicile, which says nothing about where it invests.
    */
   static String issuerCountry(Security security, PositionKind kind) {
     boolean direct = kind == PositionKind.DIRECT_EQUITY || kind == PositionKind.PRIVATE_EQUITY
-        || kind == PositionKind.FUND && security.isBondDirectInvestment() && !security.isDerivedInstrument();
+        || kind == PositionKind.DIRECT_NON_EQUITY;
     return direct ? EquityIdentifiers.countryCode(security.getIssuerCountry()) : null;
   }
 
@@ -191,10 +196,9 @@ public class LookThroughDataService {
 
   private void addByListing(Map<Integer, Integer> result, Map<Integer, EquityIssueListingKey> listingKeys) {
     if (!listingKeys.isEmpty()) {
-      Map<EquityIssueListingKey, Integer> byListing = listings.findAllById(new HashSet<>(listingKeys.values()))
-          .stream().filter(l -> !l.isBlocked())
-          .collect(Collectors.toMap(l -> new EquityIssueListingKey(l.getMic(), l.getSymbol()),
-              EquityIssueListing::getIdEquityIssue));
+      Map<EquityIssueListingKey, Integer> byListing = listings.findAllById(new HashSet<>(listingKeys.values())).stream()
+          .filter(l -> !l.isBlocked()).collect(Collectors
+              .toMap(l -> new EquityIssueListingKey(l.getMic(), l.getSymbol()), EquityIssueListing::getIdEquityIssue));
       listingKeys.forEach((id, key) -> {
         Integer issue = byListing.get(key);
         if (issue != null) {

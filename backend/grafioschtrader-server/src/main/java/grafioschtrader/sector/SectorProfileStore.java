@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -25,12 +26,16 @@ import grafioschtrader.entities.SecuritySectorWeight;
 import grafioschtrader.repository.EquityIssueJpaRepository;
 import grafioschtrader.repository.EquityIssueListingJpaRepository;
 import grafioschtrader.repository.FundHoldingJpaRepository;
+import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.repository.SecuritySectorWeightJpaRepository;
 import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.sector.SectorCalculation.Holding;
+import grafioschtrader.sector.SectorCalculation.Weight;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.SectorSource;
@@ -39,6 +44,7 @@ import grafioschtrader.types.SectorSource;
 @Service
 @Transactional(propagation = Propagation.MANDATORY)
 class SectorProfileStore {
+  private final SecurityJpaRepository securities;
   private final SecuritySectorProfileJpaRepository profiles;
   private final SecuritySectorWeightJpaRepository weights;
   private final FundHoldingJpaRepository holdings;
@@ -48,10 +54,11 @@ class SectorProfileStore {
   private final TenantJpaRepository tenants;
   private final int maxTenantRows;
 
-  SectorProfileStore(SecuritySectorProfileJpaRepository profiles, SecuritySectorWeightJpaRepository weights,
-      FundHoldingJpaRepository holdings, EquityIssueJpaRepository issues, EquityIssueListingJpaRepository listings,
-      EquityIssueService resolver, TenantJpaRepository tenants,
+  SectorProfileStore(SecurityJpaRepository securities, SecuritySectorProfileJpaRepository profiles,
+      SecuritySectorWeightJpaRepository weights, FundHoldingJpaRepository holdings, EquityIssueJpaRepository issues,
+      EquityIssueListingJpaRepository listings, EquityIssueService resolver, TenantJpaRepository tenants,
       @Value("${gt.sector.holdings.tenant.max.rows:20000}") int maxTenantRows) {
+    this.securities = securities;
     this.tenants = tenants;
     this.maxTenantRows = maxTenantRows;
     this.profiles = profiles;
@@ -108,10 +115,11 @@ class SectorProfileStore {
     if (!fits(security, rows.size())) {
       return false;
     }
+    Map<WeightKey, Weight> copiedWeights = loadWeights(id);
     var distribution = new Distribution(target.getCompositionKind(), target.getSectorAssignment(), target.getQuality(),
-        target.getRawWeightSum(), target.getGrossWeight(), target.getEquityWeight(), target.getUnresolvedGrossWeight(),
-        target.getUnidentifiedGrossWeight(), positions(rows, new HashMap<>()), weights.findByIdSecuritycurrency(id)
-            .stream().collect(Collectors.toMap(SecuritySectorWeight::getSector, SecuritySectorWeight::getWeight)));
+        target.getRawWeightSum(), target.getGrossWeight(), target.getEquityWeight(), target.getNonEquityWeight(),
+        target.getUnresolvedGrossWeight(), target.getUnidentifiedGrossWeight(), positions(rows, new HashMap<>()),
+        copiedWeights);
     profile.setSource(SectorSource.PROXY);
     profile.setIdCompositionSecuritycurrency(id);
     profile.setIdEquityIssue(target.getIdEquityIssue());
@@ -170,26 +178,39 @@ class SectorProfileStore {
     replaceWeights(profile.getIdSecuritycurrency(), distribution.weights());
   }
 
-  private void replaceWeights(Integer id, Map<EconomicSector, Double> distribution) {
-    double sum = distribution.values().stream().mapToDouble(Double::doubleValue).sum();
+  private void replaceWeights(Integer id, Map<WeightKey, Weight> distribution) {
+    double sum = distribution.values().stream().mapToDouble(Weight::weight).sum();
     if (!Double.isFinite(sum) || Math.abs(sum - 1.0) > 1e-9) {
       throw new IllegalArgumentException("Sector weights must sum to one");
     }
-    Map<EconomicSector, SecuritySectorWeight> old = weights.findByIdSecuritycurrency(id).stream()
-        .collect(Collectors.toMap(SecuritySectorWeight::getSector, Function.identity()));
-    distribution.forEach((sector, value) -> {
-      SecuritySectorWeight row = old.remove(sector);
-      if (row == null) {
+    Map<WeightKey, SecuritySectorWeight> old = weights.findByIdSecuritycurrency(id).stream()
+        .collect(Collectors.toMap(w -> new WeightKey(w.getSleeve(), w.getSector()), Function.identity()));
+    distribution.forEach((key, value) -> {
+      SecuritySectorWeight row = old.remove(key);
+      boolean insert = row == null;
+      if (insert) {
         row = new SecuritySectorWeight();
         row.setIdSecuritycurrency(id);
-        row.setSector(sector);
-        row.setWeight(value);
+        row.setSleeve(key.sleeve());
+        row.setSector(key.sector());
+      }
+      row.setWeight(value.weight());
+      row.setGrossWeight(value.grossWeight());
+      row.setSectorAssignment(value.sectorAssignment());
+      if (insert) {
         weights.save(row);
-      } else {
-        row.setWeight(value);
       }
     });
     weights.deleteAll(old.values());
+  }
+
+  private Map<WeightKey, Weight> loadWeights(Integer id) {
+    Map<WeightKey, Weight> map = new TreeMap<>();
+    for (SecuritySectorWeight row : weights.findByIdSecuritycurrency(id)) {
+      map.put(new WeightKey(row.getSleeve(), row.getSector()),
+          new Weight(row.getWeight(), row.getGrossWeight(), row.getSectorAssignment()));
+    }
+    return map;
   }
 
   private void replaceHoldings(Integer id, List<Holding> positions) {
@@ -231,9 +252,12 @@ class SectorProfileStore {
   }
 
   private Distribution recalculate(SecuritySectorProfile profile) {
-    List<FundHolding> rows = holdings.findByIdSecuritycurrency(profile.getIdSecuritycurrency());
+    Integer id = profile.getIdSecuritycurrency();
+    List<FundHolding> rows = holdings.findByIdSecuritycurrency(id);
     Map<Integer, EconomicSector> sectors = new HashMap<>();
-    return SectorCalculator.recalculate(profile, positions(rows, sectors), sectors);
+    AssetclassType assetclassType = securities.findById(id).map(s -> s.getAssetClass().getCategoryType())
+        .orElse(AssetclassType.EQUITIES);
+    return SectorCalculator.recalculate(profile, loadWeights(id), positions(rows, sectors), sectors, assetclassType);
   }
 
   private List<Holding> positions(List<FundHolding> rows, Map<Integer, EconomicSector> sectors) {

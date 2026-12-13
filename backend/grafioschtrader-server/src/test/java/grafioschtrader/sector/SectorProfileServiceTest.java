@@ -19,9 +19,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import grafioschtrader.config.FeatureConfig;
 import grafioschtrader.connector.sector.CompositionAnswer;
+import grafioschtrader.connector.sector.DerivedSectorConnector;
 import grafioschtrader.connector.sector.HoldingsContent;
 import grafioschtrader.connector.sector.IFundCompositionConnector;
 import grafioschtrader.connector.sector.RawPosition;
+import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecuritySectorConfig;
 import grafioschtrader.entities.SecuritySectorProfile;
@@ -34,14 +36,19 @@ import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.repository.SecuritySectorWeightJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
 import grafioschtrader.sector.SectorCalculation.Distribution;
+import grafioschtrader.sector.SectorCalculation.Weight;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorAssignment;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorQuality;
+import grafioschtrader.types.SectorSleeve;
 import grafioschtrader.types.SectorSource;
+import grafioschtrader.types.SpecialInvestmentInstruments;
 import grafioschtrader.types.WeightBasis;
 import grafioschtrader.types.WeightUnit;
 import jakarta.persistence.EntityManager;
@@ -78,6 +85,8 @@ class SectorProfileServiceTest {
   private EntityManager entityManager;
 
   private Security fund;
+  private Integer createdBondId;
+  private Integer createdAssetclassId;
   private SectorProfileService service;
   private TransactionTemplate transaction;
   private Runnable duringDownload = () -> {
@@ -93,7 +102,7 @@ class SectorProfileServiceTest {
     enabled.setSector(true);
     transaction = new TransactionTemplate(manager);
     service = new SectorProfileService(enabled, configuration, securities, configs, profiles, resolver, store,
-        diagnostics, proxies, List.of(new Issuer()), manager, 120);
+        diagnostics, proxies, List.of(new Issuer(), new DerivedSectorConnector(enabled)), manager, 120);
   }
 
   @AfterEach
@@ -104,6 +113,23 @@ class SectorProfileServiceTest {
         profiles.deleteById(id);
         attempts.deleteByIdSecuritycurrency(id);
         configs.deleteById(id);
+        if (createdBondId != null) {
+          profiles.deleteById(createdBondId);
+          attempts.deleteByIdSecuritycurrency(createdBondId);
+          configs.deleteById(createdBondId);
+          Security bond = entityManager.find(Security.class, createdBondId);
+          if (bond != null) {
+            entityManager.remove(bond);
+          }
+          createdBondId = null;
+        }
+        if (createdAssetclassId != null) {
+          Assetclass ac = entityManager.find(Assetclass.class, createdAssetclassId);
+          if (ac != null) {
+            entityManager.remove(ac);
+          }
+          createdAssetclassId = null;
+        }
         resolver.deleteUnreferenced();
       });
     }
@@ -119,7 +145,8 @@ class SectorProfileServiceTest {
       configs.findForUpdate(id).orElseThrow();
       var profile = profiles.findForUpdate(id).orElseThrow();
       var replacement = new Distribution(CompositionKind.AGGREGATED, SectorAssignment.PROVIDER, SectorQuality.VALID, 1,
-          1, 1, 0, 0, List.of(), Map.of(EconomicSector.ENERGY, 1.0));
+          1, 1, 0, 0, 0, List.of(),
+          Map.of(new WeightKey(SectorSleeve.HELD, EconomicSector.ENERGY), Weight.of(1.0, SectorAssignment.PROVIDER)));
       store.publish(profile, Decision.REPLACE, SectorSource.EULERPOOL, answer(), LocalDateTime.now(), replacement,
           null);
       entityManager.flush();
@@ -144,7 +171,8 @@ class SectorProfileServiceTest {
       var profile = new SecuritySectorProfile();
       profile.setIdSecuritycurrency(id);
       var manual = new Distribution(CompositionKind.MANUAL, SectorAssignment.MANUAL, SectorQuality.VALID, 1, 1, 1, 0, 0,
-          List.of(), Map.of(EconomicSector.UTILITIES, 1.0));
+          0, List.of(),
+          Map.of(new WeightKey(SectorSleeve.HELD, EconomicSector.UTILITIES), Weight.of(1.0, SectorAssignment.MANUAL)));
       store.publish(profile, Decision.REPLACE, SectorSource.MANUAL, answer(), LocalDateTime.now(), manual, null);
     });
     assertThat(service.refresh(fund)).isEqualTo(SectorOutcome.SUPERSEDED);
@@ -153,6 +181,37 @@ class SectorProfileServiceTest {
     assertThat(weights.findByIdSecuritycurrency(id)).extracting(SecuritySectorWeight::getSector)
         .containsExactly(EconomicSector.UTILITIES);
     assertThat(holdings.findByIdSecuritycurrency(id)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("A public direct bond without a profile clears its refresh request instead of retrying on every run")
+  void publicDirectBondClearsRefreshRequest() throws InterruptedException {
+    Security bond = transaction.execute(_ -> {
+      List<Assetclass> existing = entityManager
+          .createQuery("SELECT a FROM Assetclass a WHERE a.categoryType = :cat AND a.specialInvestmentInstrument = :si",
+              Assetclass.class)
+          .setParameter("cat", AssetclassType.FIXED_INCOME.getValue())
+          .setParameter("si", SpecialInvestmentInstruments.DIRECT_INVESTMENT.getValue()).setMaxResults(1)
+          .getResultList();
+      Assetclass ac;
+      if (existing.isEmpty()) {
+        ac = new Assetclass(AssetclassType.FIXED_INCOME, SpecialInvestmentInstruments.DIRECT_INVESTMENT,
+            "Test Anleihe direkt", "Test direct bond");
+        entityManager.persist(ac);
+        createdAssetclassId = ac.getIdAssetClass();
+      } else {
+        ac = existing.getFirst();
+      }
+      var created = new Security("Public Direct Bond Refresh Test", "CHF", ac, fund.getStockexchange(),
+          fund.getActiveFromDate(), fund.getActiveToDate(), null, null, null);
+      created.setLeverageFactor(1f);
+      entityManager.persist(created);
+      createdBondId = created.getIdSecuritycurrency();
+      return created;
+    });
+    assertThat(service.refresh(bond)).isEqualTo(SectorOutcome.INSUFFICIENT);
+    assertThat(profiles.findById(bond.getIdSecuritycurrency())).isEmpty();
+    assertThat(configs.findById(bond.getIdSecuritycurrency()).orElseThrow().getRefreshRequestedTime()).isNull();
   }
 
   private static CompositionAnswer answer() {

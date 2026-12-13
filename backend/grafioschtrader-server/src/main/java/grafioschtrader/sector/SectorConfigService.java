@@ -148,7 +148,8 @@ public class SectorConfigService {
     User user = access.editor();
     Security security = access.lockForWrite(user, id);
     String value = reference == null || reference.isBlank() ? null : reference.strip().toUpperCase(Locale.ROOT);
-    if (security.getIdTenantPrivate() != null || !validReference(source, value)) {
+    if (security.getIdTenantPrivate() != null || security.isStockAndDirectInvestment()
+        || security.isBondDirectInvestment() || !validReference(source, value)) {
       throw new DataViolationException("issuer.ref", "gt.sector.issuer.invalid", null);
     }
     SecuritySectorConfig config = configure(security, null);
@@ -208,7 +209,7 @@ public class SectorConfigService {
   public void setReplication(Integer id, Replication replication, SectorSource aggregateSource) {
     User user = access.editor();
     Security security = access.lockForWrite(user, id);
-    if (!UserAccessHelper.isAdmin(user) || replication == null
+    if (!UserAccessHelper.isAdmin(user) || replication == null || security.isBondDirectInvestment()
         || security.isStockAndDirectInvestment() && replication == Replication.SYNTHETIC
         || aggregateSource != null && (replication != Replication.SYNTHETIC || security.getIdTenantPrivate() != null
             || aggregateSource != SectorSource.EULERPOOL && aggregateSource != SectorSource.YAHOO)) {

@@ -45,9 +45,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * Sector panel of a security and the administration views of the sector classification. Every endpoint answers 404
- * while the sector feature is switched off. Reads pass through the visibility rule of the sector classification;
- * every write is checked again by the service, which also decides whether the caller is an administrator or the
- * owning tenant of a private security.
+ * while the sector feature is switched off. Reads pass through the visibility rule of the sector classification; every
+ * write is checked again by the service, which also decides whether the caller is an administrator or the owning tenant
+ * of a private security.
  */
 @RestController
 @RequestMapping(RequestGTMappings.SECTOR_MAP)
@@ -119,8 +119,7 @@ public class SectorResource {
       The administrator for a public security, the owning tenant for its private one. The target must be readable,
       confirmed physical and without leverage.""", tags = { RequestGTMappings.SECTOR })
   @PutMapping(value = "/{idSecuritycurrency}/proxy", produces = APPLICATION_JSON_VALUE)
-  public ResponseEntity<SectorPanelDto> setProxy(@PathVariable Integer idSecuritycurrency,
-      @RequestBody Proxy request) {
+  public ResponseEntity<SectorPanelDto> setProxy(@PathVariable Integer idSecuritycurrency, @RequestBody Proxy request) {
     return write(idSecuritycurrency,
         () -> configuration.setProxy(idSecuritycurrency, request.idProxySecuritycurrency()));
   }
@@ -134,13 +133,13 @@ public class SectorResource {
   }
 
   @Operation(summary = "Save a manual sector distribution", description = """
-      The administrator for a public fund, the owning tenant for its private security. The weights are signed
-      fractions that add up to one; the reason is required.""", tags = { RequestGTMappings.SECTOR })
+      The administrator for a public fund or direct bond, the owning tenant for its private security. The weights are
+      signed fractions that add up to one; the reason is required.""", tags = { RequestGTMappings.SECTOR })
   @PutMapping(value = "/{idSecuritycurrency}/distribution", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<SectorPanelDto> saveDistribution(@PathVariable Integer idSecuritycurrency,
       @RequestBody Distribution request) {
     return write(idSecuritycurrency,
-        () -> manual.saveDistribution(idSecuritycurrency, request.weights(), request.reason()));
+        () -> manual.saveDistribution(idSecuritycurrency, request.entries(), request.weights(), request.reason()));
   }
 
   @Operation(summary = "Import a holdings file", description = """
@@ -162,8 +161,8 @@ public class SectorResource {
   }
 
   @Operation(summary = "Confirm the manual profile after an identity change", description = """
-      Keeps the existing manual distribution or holdings file of a security whose identity changed.""",
-      tags = { RequestGTMappings.SECTOR })
+      Keeps the existing manual distribution or holdings file of a security whose identity changed.""", tags = {
+      RequestGTMappings.SECTOR })
   @PostMapping(value = "/{idSecuritycurrency}/confirm", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<SectorPanelDto> confirmManualProfile(@PathVariable Integer idSecuritycurrency) {
     return write(idSecuritycurrency, () -> manual.confirmManualProfile(idSecuritycurrency));
@@ -181,8 +180,7 @@ public class SectorResource {
 
   @Operation(summary = "Provider mappings and unmapped keys", description = """
       Administrator only. Every mapping and every key still without one, from the last attempts of public funds and
-      the observations of equity issues, with affected funds and summed weight.""",
-      tags = { RequestGTMappings.SECTOR })
+      the observations of equity issues, with affected funds and summed weight.""", tags = { RequestGTMappings.SECTOR })
   @PreAuthorize("hasRole('ADMIN')")
   @GetMapping(value = "/admin/mapping", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<MappingOverviewDto> getMappings() {
@@ -209,8 +207,8 @@ public class SectorResource {
 
   @Operation(summary = "Confirm or set the sector of an equity issue", description = """
       Administrator only. Sets the canonical sector with a reason, or returns to the selection from the sources when
-      the sector is null. Funds, listings and proxies holding the issue are recalculated at once.""",
-      tags = { RequestGTMappings.SECTOR })
+      the sector is null. Funds, listings and proxies holding the issue are recalculated at once.""", tags = {
+      RequestGTMappings.SECTOR })
   @PreAuthorize("hasRole('ADMIN')")
   @PutMapping(value = "/admin/issue/{idEquityIssue}/sector", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<ConflictDto>> saveIssueSector(@PathVariable Integer idEquityIssue,

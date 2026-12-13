@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -31,10 +32,14 @@ import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.repository.SecuritySectorWeightJpaRepository;
+import grafioschtrader.sector.SectorCalculation.Weight;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorAssignment;
+import grafioschtrader.types.SectorSleeve;
 import grafioschtrader.types.SectorSource;
 import grafioschtrader.types.SectorTaxonomy;
 
@@ -65,7 +70,14 @@ public class SectorReportDataService {
   }
 
   /** Only the published distribution is used, also during a pending refresh. */
-  public record Classification(Map<EconomicSector, Double> weights, ProfileDto profile) {
+  public record Classification(Map<WeightKey, Weight> weights, ProfileDto profile) {
+
+    /** Sums the signed weights of all sleeves by sector, for dominant-sector grouping and company concentration. */
+    public Map<EconomicSector, Double> bySector() {
+      Map<EconomicSector, Double> summed = new EnumMap<>(EconomicSector.class);
+      weights.forEach((key, value) -> summed.merge(key.sector(), value.weight(), Double::sum));
+      return summed;
+    }
   }
 
   /**
@@ -91,10 +103,11 @@ public class SectorReportDataService {
         .collect(Collectors.toMap(SecuritySectorProfile::getIdSecuritycurrency, Function.identity()));
     var decisions = configs.findAllById(ids).stream()
         .collect(Collectors.toMap(SecuritySectorConfig::getIdSecuritycurrency, Function.identity()));
-    Map<Integer, Map<EconomicSector, Double>> distributions = new HashMap<>();
+    Map<Integer, Map<WeightKey, Weight>> distributions = new HashMap<>();
     for (var row : weights.findByIdSecuritycurrencyIn(ids)) {
-      distributions.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new EnumMap<>(EconomicSector.class))
-          .put(row.getSector(), row.getWeight());
+      distributions.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new TreeMap<>()).put(
+          new WeightKey(row.getSleeve(), row.getSector()),
+          new Weight(row.getWeight(), row.getGrossWeight(), row.getSectorAssignment()));
     }
 
     var targetIds = published.values().stream().map(SecuritySectorProfile::getIdCompositionSecuritycurrency)
@@ -114,8 +127,8 @@ public class SectorReportDataService {
       var config = decisions.get(id);
       boolean needsConfirmation = config != null && config.isNeedsConfirmation();
       if (profile == null) {
-        result.put(id, new Classification(Map.of(EconomicSector.UNCLASSIFIED, 1.0), new ProfileDto(null, null, null,
-            null, null, null, null, null, false, needsConfirmation, false, null, null)));
+        result.put(id, new Classification(unclassified(null), new ProfileDto(null, null, null, null, null, null, null,
+            null, false, needsConfirmation, false, null, null)));
         continue;
       }
       Integer targetId = profile.getIdCompositionSecuritycurrency();
@@ -134,10 +147,22 @@ public class SectorReportDataService {
           taxonomy, targetId, target == null ? null : target.getName(), profile.getQuality(), profile.getAsOfDate(),
           unconfirmed, needsConfirmation, profile.isRecomputePending(), profile.getUnidentifiedGrossWeight(),
           profile.getUnresolvedGrossWeight());
-      result.put(id,
-          new Classification(distributions.getOrDefault(id, Map.of(EconomicSector.UNCLASSIFIED, 1.0)), details));
+      Map<WeightKey, Weight> securityWeights = legacyDerivedBond(security, profile)
+          ? unclassified(profile.getSectorAssignment())
+          : distributions.getOrDefault(id, unclassified(profile.getSectorAssignment()));
+      result.put(id, new Classification(securityWeights, details));
     }
     return result;
+  }
+
+  private static Map<WeightKey, Weight> unclassified(SectorAssignment assignment) {
+    return Map.of(new WeightKey(SectorSleeve.HELD, EconomicSector.UNCLASSIFIED), new Weight(1.0, 1.0, assignment));
+  }
+
+  private static boolean legacyDerivedBond(Security security, SecuritySectorProfile profile) {
+    AssetclassType category = security.getAssetClass().getCategoryType();
+    return (category == AssetclassType.FIXED_INCOME || category == AssetclassType.CONVERTIBLE_BOND)
+        && profile.getSource() == SectorSource.DERIVED && profile.getCompositionKind() == CompositionKind.CATEGORY;
   }
 
   private Map<SectorSource, SectorTaxonomy> providerTaxonomies() {
@@ -151,10 +176,9 @@ public class SectorReportDataService {
   }
 
   /**
-   * Summarises the publication state of the classifications used by a report: the as-of range, the positions with
-   * an undated or stale profile, with unconfirmed replication, awaiting confirmation or recalculation, and the
-   * positions without a price. For a past valuation date it adds the translated note that today's classification
-   * was used.
+   * Summarises the publication state of the classifications used by a report: the as-of range, the positions with an
+   * undated or stale profile, with unconfirmed replication, awaiting confirmation or recalculation, and the positions
+   * without a price. For a past valuation date it adds the translated note that today's classification was used.
    *
    * @param positions       positions after the main currency conversion
    * @param classifications current publications keyed by the held security

@@ -13,7 +13,7 @@ import { AppHelpIds } from '../../shared/help/help.ids';
 import { EconomicSector } from '../../shared/types/economic.sector';
 
 /** The decision a sector decision dialog asks for. */
-export type SectorDecisionMode = 'issuer' | 'replication' | 'proxy' | 'sector' | 'companyKey' | 'split';
+export type SectorDecisionMode = 'issuer' | 'replication' | 'proxy' | 'sector' | 'bondSector' | 'companyKey' | 'split';
 
 /** Values of all decisions; a dialog shows only the fields of its mode. */
 export interface SectorDecisionModel {
@@ -33,12 +33,14 @@ export interface SectorDecisionData {
   values: Partial<SectorDecisionModel>;
   /** Options of the proxy mode, loaded by the caller. */
   proxyOptions?: ValueKeyHtmlSelectOptions[];
+  /** Whether SOVEREIGN is allowed in bondSector mode (true for FIXED_INCOME, false for CONVERTIBLE_BOND). */
+  allowSovereign?: boolean;
 }
 
 const ISSUERS = ['ISHARES', 'XTRACKERS', 'SPDR', 'INVESCO', 'VANECK', 'AMUNDI'];
 const REPLICATIONS = ['PHYSICAL', 'SYNTHETIC', 'UNKNOWN'];
 const AGGREGATE_SOURCES = ['EULERPOOL', 'YAHOO'];
-const NO_SECTOR = ['NON_EQUITY', 'UNCLASSIFIED'];
+const NO_SECTOR = ['SOVEREIGN', 'NON_EQUITY', 'UNCLASSIFIED'];
 
 /**
  * Small decision dialog of the sector panel and of the conflict list: issuer reference, replication method, proxy,
@@ -112,6 +114,14 @@ export class SectorDecisionDialogComponent
           ),
           DynamicFieldHelper.createFieldTextareaInputStringHeqF('manualReason', 255, true)
         ];
+      case 'bondSector': {
+        const business = Object.keys(EconomicSector).filter((key) => isNaN(Number(key)) && !NO_SECTOR.includes(key));
+        const options = this.data.allowSovereign ? [...business, 'SOVEREIGN'] : business;
+        return [
+          this.select('economicSector', options, true),
+          DynamicFieldHelper.createFieldTextareaInputStringHeqF('manualReason', 255, true)
+        ];
+      }
       case 'companyKey':
         return [
           DynamicFieldHelper.createFieldInputStringHeqF('companyKey', 20, true),

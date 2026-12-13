@@ -478,3 +478,118 @@ ALTER TABLE equity_issue_observation ADD COLUMN IF NOT EXISTS country_kind TINYI
 ALTER TABLE equity_issue_observation ADD COLUMN IF NOT EXISTS country_key VARCHAR(60) NULL AFTER country_kind;
 UPDATE equity_issue SET country_kind = 1 WHERE country_code IS NOT NULL AND country_kind IS NULL;
 UPDATE equity_issue_observation SET country_kind = 1 WHERE country_code IS NOT NULL AND country_kind IS NULL;
+
+-- Sovereign sector, sleeve-keyed weights, gross weight and per-row assignment.
+UPDATE provider_value_map SET target = 'SOVEREIGN'
+  WHERE source = 7 AND dataset = 'sectors' AND provider_key = 'Government' AND target = 'NON_EQUITY';
+
+INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
+  (8, 'sector', 'SOVEREIGN', 'SOVEREIGN', 0);
+
+DELIMITER //
+CREATE OR REPLACE PROCEDURE MigrateSectorWeightSleeve()
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'security_sector_weight'
+      AND INDEX_NAME = 'PRIMARY'
+      AND COLUMN_NAME = 'sleeve'
+  ) THEN
+    ALTER TABLE security_sector_weight ADD COLUMN IF NOT EXISTS sleeve TINYINT NOT NULL DEFAULT 0 AFTER id_securitycurrency;
+    ALTER TABLE security_sector_weight DROP FOREIGN KEY IF EXISTS FK_SecSectorWeight_Profile;
+    ALTER TABLE security_sector_weight DROP PRIMARY KEY, ADD PRIMARY KEY (id_securitycurrency, sleeve, sector);
+    ALTER TABLE security_sector_weight ADD CONSTRAINT FK_SecSectorWeight_Profile
+      FOREIGN KEY (id_securitycurrency) REFERENCES security_sector_profile (id_securitycurrency) ON DELETE CASCADE;
+
+    -- Refresh automatic bond and mixed-fund profiles (including proxies) once after the schema upgrade.
+    UPDATE security_sector_config c
+    JOIN security s ON s.id_securitycurrency = c.id_securitycurrency
+    JOIN assetclass a ON a.id_asset_class = s.id_asset_class
+    JOIN security_sector_profile p ON p.id_securitycurrency = c.id_securitycurrency
+    LEFT JOIN security ps ON ps.id_securitycurrency = p.id_composition_securitycurrency
+    LEFT JOIN assetclass pa ON pa.id_asset_class = ps.id_asset_class
+    SET c.refresh_requested_time = COALESCE(c.refresh_requested_time, UTC_TIMESTAMP())
+    WHERE c.needs_confirmation = 0
+      AND p.source NOT IN (0, 8)
+      AND (a.category_type IN (1, 5, 6) OR pa.category_type IN (1, 5, 6));
+  END IF;
+END //
+DELIMITER ;
+CALL MigrateSectorWeightSleeve();
+DROP PROCEDURE IF EXISTS MigrateSectorWeightSleeve;
+
+ALTER TABLE security_sector_weight ADD COLUMN IF NOT EXISTS gross_weight DOUBLE NOT NULL DEFAULT 0 AFTER weight;
+ALTER TABLE security_sector_weight ADD COLUMN IF NOT EXISTS sector_assignment TINYINT NOT NULL DEFAULT 0 AFTER gross_weight;
+
+-- Initialise gross weight and assignment for existing rows where source rows are unavailable.
+UPDATE security_sector_weight w
+JOIN security_sector_profile p ON p.id_securitycurrency = w.id_securitycurrency
+SET w.gross_weight = ABS(w.weight),
+    w.sector_assignment = p.sector_assignment
+WHERE w.sector_assignment = 0;
+
+-- Rebuild identifiable equity sleeves from stored holdings, preserving any ambiguous remainder in HELD.
+DELIMITER //
+CREATE OR REPLACE PROCEDURE MigrateSectorEquitySleeves()
+BEGIN
+  DROP TEMPORARY TABLE IF EXISTS tmp_migrate_holdings_profiles;
+  CREATE TEMPORARY TABLE tmp_migrate_holdings_profiles (
+    id_securitycurrency INT NOT NULL PRIMARY KEY
+  ) ENGINE=Memory;
+
+  INSERT INTO tmp_migrate_holdings_profiles (id_securitycurrency)
+  SELECT p.id_securitycurrency
+  FROM security_sector_profile p
+  WHERE p.composition_kind = 1
+    AND EXISTS (SELECT 1 FROM fund_holding h WHERE h.id_securitycurrency = p.id_securitycurrency)
+    AND NOT EXISTS (
+      SELECT 1 FROM security_sector_weight w
+      WHERE w.id_securitycurrency = p.id_securitycurrency AND w.sleeve = 1
+    );
+
+  IF EXISTS (SELECT 1 FROM tmp_migrate_holdings_profiles) THEN
+    INSERT INTO security_sector_weight (id_securitycurrency, sleeve, sector, weight, gross_weight, sector_assignment)
+    SELECT h.id_securitycurrency, 1, COALESCE(i.sector, h.file_sector, 99),
+           SUM(h.weight), SUM(h.gross_weight), p.sector_assignment
+    FROM tmp_migrate_holdings_profiles t
+    JOIN security_sector_profile p ON p.id_securitycurrency = t.id_securitycurrency
+    JOIN fund_holding h ON h.id_securitycurrency = t.id_securitycurrency
+    JOIN equity_issue i ON i.id_equity_issue = h.id_equity_issue
+    GROUP BY h.id_securitycurrency, COALESCE(i.sector, h.file_sector, 99), p.sector_assignment
+    HAVING SUM(h.weight) != 0 OR SUM(h.gross_weight) > 0;
+
+    DELETE w FROM security_sector_weight w
+    JOIN tmp_migrate_holdings_profiles t ON t.id_securitycurrency = w.id_securitycurrency
+    WHERE w.sleeve = 0 AND w.sector BETWEEN 1 AND 11;
+
+    -- Ensure a zero-net offsetting unidentified remainder also has a HELD/UNCLASSIFIED row to preserve its gross weight.
+    INSERT IGNORE INTO security_sector_weight (id_securitycurrency, sleeve, sector, weight, gross_weight, sector_assignment)
+    SELECT p.id_securitycurrency, 0, 99, 0, p.unidentified_gross_weight, p.sector_assignment
+    FROM tmp_migrate_holdings_profiles t
+    JOIN security_sector_profile p ON p.id_securitycurrency = t.id_securitycurrency
+    WHERE COALESCE(p.unidentified_gross_weight, 0) > 0;
+
+    UPDATE security_sector_weight w
+    JOIN tmp_migrate_holdings_profiles t ON t.id_securitycurrency = w.id_securitycurrency
+    JOIN security_sector_profile p ON p.id_securitycurrency = w.id_securitycurrency
+    LEFT JOIN security_sector_weight eq ON eq.id_securitycurrency = w.id_securitycurrency
+      AND eq.sleeve = 1 AND eq.sector = 99
+    SET w.weight = CASE WHEN ABS(w.weight - COALESCE(eq.weight, 0)) < 1e-12 THEN 0 ELSE w.weight - COALESCE(eq.weight, 0) END,
+        w.gross_weight = GREATEST(ABS(w.weight), COALESCE(p.unidentified_gross_weight, 0))
+    WHERE w.sleeve = 0 AND w.sector = 99;
+
+    DELETE w FROM security_sector_weight w
+    JOIN tmp_migrate_holdings_profiles t ON t.id_securitycurrency = w.id_securitycurrency
+    WHERE w.sleeve = 0 AND w.sector = 99 AND w.weight = 0 AND w.gross_weight = 0;
+
+    UPDATE security_sector_profile p
+    JOIN tmp_migrate_holdings_profiles t ON t.id_securitycurrency = p.id_securitycurrency
+    SET p.unidentified_gross_weight = 0;
+  END IF;
+
+  DROP TEMPORARY TABLE IF EXISTS tmp_migrate_holdings_profiles;
+END //
+DELIMITER ;
+CALL MigrateSectorEquitySleeves();
+DROP PROCEDURE IF EXISTS MigrateSectorEquitySleeves;

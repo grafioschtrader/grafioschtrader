@@ -3,6 +3,7 @@ package grafioschtrader.types;
 import static grafioschtrader.types.EconomicSector.ENERGY;
 import static grafioschtrader.types.EconomicSector.MATERIALS;
 import static grafioschtrader.types.EconomicSector.NON_EQUITY;
+import static grafioschtrader.types.EconomicSector.SOVEREIGN;
 import static grafioschtrader.types.EconomicSector.TECHNOLOGY;
 import static grafioschtrader.types.EconomicSector.UNCLASSIFIED;
 import static grafioschtrader.types.EconomicSector.UTILITIES;
@@ -33,11 +34,12 @@ class SectorGroupTest {
   }
 
   @Test
-  @DisplayName("Both residuals compete with equity sectors and a missing profile is unclassified")
+  @DisplayName("Sovereigns and residuals compete with business sectors and a missing profile is unclassified")
   void residuals() {
     assertEquals(SectorGroup.UNCLASSIFIED, SectorGroup.dominant(null, 0.5));
     assertEquals(SectorGroup.UNCLASSIFIED, SectorGroup.dominant(Map.of(TECHNOLOGY, 0.1, UNCLASSIFIED, 0.9), 0.5));
     assertEquals(SectorGroup.NON_EQUITY, SectorGroup.dominant(Map.of(TECHNOLOGY, 0.4, NON_EQUITY, 0.6), 0.5));
+    assertEquals(SectorGroup.SOVEREIGN, SectorGroup.dominant(Map.of(TECHNOLOGY, 0.3, SOVEREIGN, 0.7), 0.5));
   }
 
   @Test
