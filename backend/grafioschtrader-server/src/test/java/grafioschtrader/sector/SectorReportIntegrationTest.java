@@ -72,8 +72,7 @@ import jakarta.persistence.PersistenceContext;
 class SectorReportIntegrationTest {
   private static final LocalDate SATURDAY = LocalDate.of(2024, 1, 6);
   private static final LocalDate TRADE_DATE = SATURDAY.minusDays(2);
-  private static final double USD_CHF = 0.81234;
-  private static final double FOREIGN_VALUE = 5 * 123.45 * USD_CHF;
+  private static final double DEFAULT_USD_CHF = 0.81234;
   private static final double EPS = 1e-9;
 
   @PersistenceContext
@@ -101,9 +100,13 @@ class SectorReportIntegrationTest {
   private Integer idCashOnly;
   private Integer idPair;
   private boolean createdPair;
+  private Historyquote createdRate;
+  /** USD value of the foreign position in CHF at the committed rate the asynchronous reader sees. */
+  private double foreignValue;
 
-  // Currency pairs are read asynchronously on a separate connection. Only the empty account and its pair need
-  // to be visible there. All bookings, prices and sector publications are rolled back by the test transaction.
+  // Currency pairs and their rates are read asynchronously on a separate connection, which never sees the test
+  // transaction. The empty account, the pair and the rate of the report date are therefore committed here; an existing
+  // rate of the test data is used as it is. All bookings, prices and sector publications are rolled back.
   @BeforeTransaction
   void createCurrencyScope() {
     new TransactionTemplate(manager).executeWithoutResult(_ -> {
@@ -120,7 +123,22 @@ class SectorReportIntegrationTest {
         createdPair = true;
       }
       idPair = pair.getId();
+      foreignValue = 5 * 123.45 * committedRate();
     });
+  }
+
+  /** The latest committed USD/CHF close up to the report date, written with a default when the data has none. */
+  private double committedRate() {
+    var closes = em.createNativeQuery("""
+        SELECT close FROM historyquote WHERE id_securitycurrency = ?1 AND date <= ?2 ORDER BY date DESC LIMIT 1""")
+        .setParameter(1, idPair).setParameter(2, SATURDAY).getResultList();
+    if (!closes.isEmpty()) {
+      return ((Number) closes.getFirst()).doubleValue();
+    }
+    createdRate = new Historyquote(idPair, HistoryquoteCreateType.CONNECTOR_CREATED, SATURDAY.minusDays(1),
+        DEFAULT_USD_CHF);
+    em.persist(createdRate);
+    return DEFAULT_USD_CHF;
   }
 
   @AfterTransaction
@@ -129,6 +147,10 @@ class SectorReportIntegrationTest {
       em.remove(em.find(Portfolio.class, idCashOnly));
       em.flush();
       em.remove(em.find(Tenant.class, idTenant));
+      if (createdRate != null) {
+        em.remove(em.find(Historyquote.class, createdRate.getIdHistoryQuote()));
+        createdRate = null;
+      }
       if (createdPair) {
         em.remove(em.find(Currencypair.class, idPair));
       }
@@ -159,7 +181,6 @@ class SectorReportIntegrationTest {
     quote(fund.getId(), friday, 100.0);
     quote(aggregate.getId(), friday, 123.45);
     quote(idPair, TRADE_DATE, 0.9);
-    quote(idPair, friday, USD_CHF);
     quote(idPair, SATURDAY.plusDays(2), 0.95);
 
     if (em.find(TradingDaysPlus.class, TRADE_DATE) == null) {
@@ -192,8 +213,8 @@ class SectorReportIntegrationTest {
   private void assertAllocation(Integer idPortfolio) throws Exception {
     var invested = allocation(idPortfolio, false);
     var withCash = allocation(idPortfolio, true);
-    assertTotal(invested, 500 + FOREIGN_VALUE);
-    assertTotal(withCash, 550 + FOREIGN_VALUE);
+    assertTotal(invested, 500 + foreignValue);
+    assertTotal(withCash, 550 + foreignValue);
     assertThat(withCash.rows()).extracting(RowDto::rowType).containsExactly(ReportRowType.SECTOR, ReportRowType.SECTOR,
         ReportRowType.SECTOR, ReportRowType.NON_EQUITY, ReportRowType.CASH);
     assertThat(withCash.rows().getLast().amount()).isCloseTo(50.0, within(EPS));
@@ -208,10 +229,10 @@ class SectorReportIntegrationTest {
     assertThat(defensive.contributions()).hasSize(2);
     assertThat(sector(invested, EconomicSector.NON_EQUITY).amount()).isCloseTo(120.0, within(EPS));
     var technology = sector(invested, EconomicSector.TECHNOLOGY);
-    assertThat(technology.amount()).isCloseTo(FOREIGN_VALUE / 2, within(EPS));
+    assertThat(technology.amount()).isCloseTo(foreignValue / 2, within(EPS));
     assertThat(technology.contributions().getFirst().profile().taxonomy()).isEqualTo(SectorTaxonomy.MORNINGSTAR_STYLE);
     assertThat(invested.coverage()).isEqualTo(withCash.coverage());
-    assertThat(invested.coverage().canonical()).isCloseTo(38000 / (380 + FOREIGN_VALUE), within(EPS));
+    assertThat(invested.coverage().canonical()).isCloseTo(38000 / (380 + foreignValue), within(EPS));
     assertThat(invested.sectorInfo().priceMissing().count()).isZero();
     assertThat(invested.sectorInfo().historyNote()).isNotBlank();
     assertThat(invested.sectorInfo().asOfFrom()).isEqualTo(LocalDate.of(2025, 1, 2));
@@ -242,9 +263,9 @@ class SectorReportIntegrationTest {
     assertTotal(allocation(idCashOnly, true), 75);
     assertThat(allocation(idCashOnly, false).rows()).isEmpty();
     var tenant = reports.getSectorAllocationByTenant(false, SATURDAY, true, true).getBody();
-    assertTotal(tenant, 725 + FOREIGN_VALUE);
+    assertTotal(tenant, 725 + foreignValue);
     assertThat(tenant.rows()).filteredOn(row -> row.macroGroup() == SectorMacroGroup.SENSITIVE).singleElement()
-        .satisfies(row -> assertThat(row.amount()).isCloseTo(FOREIGN_VALUE, within(EPS)));
+        .satisfies(row -> assertThat(row.amount()).isCloseTo(foreignValue, within(EPS)));
   }
 
   private void login() {
