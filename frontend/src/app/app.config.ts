@@ -163,7 +163,8 @@ export const appConfig: ApplicationConfig = {
       },
       multi: true
     },
-    // Sector classification: provider keys, conflicting sources and unconfirmed replication, only with the feature
+    // Sector classification: provider keys, conflicting sources, company keys and unconfirmed replication, only with
+    // the feature
     {
       provide: ADMIN_ONLY_TABS,
       useFactory: () =>
@@ -171,11 +172,12 @@ export const appConfig: ApplicationConfig = {
           ? [
               { label: 'SECTOR_MAPPING', route: AppSettings.SECTOR_MAPPING_KEY, icon: '', order: 60 },
               { label: 'SECTOR_CONFLICT', route: AppSettings.SECTOR_CONFLICT_KEY, icon: '', order: 61 },
+              { label: 'SECTOR_COMPANY_KEYS', route: AppSettings.SECTOR_COMPANY_KEY, icon: '', order: 62 },
               {
                 label: 'SECTOR_REPLICATION_CANDIDATES',
                 route: AppSettings.SECTOR_REPLICATION_KEY,
                 icon: '',
-                order: 62
+                order: 63
               }
             ]
           : [],

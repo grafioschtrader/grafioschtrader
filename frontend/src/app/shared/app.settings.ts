@@ -137,9 +137,11 @@ export class AppSettings {
   public static readonly DEPOT_CASH_KEY = 'depotcash';
   /** Sector allocation of the tenant or of one portfolio; also the id of its chart. */
   public static readonly SECTOR_ALLOCATION_KEY = 'sectorallocation';
+  public static readonly LOOK_THROUGH_KEY = 'lookthrough';
   public static readonly SECTOR_KEY = 'sector';
   public static readonly SECTOR_MAPPING_KEY = 'sectormapping';
   public static readonly SECTOR_CONFLICT_KEY = 'sectorconflict';
+  public static readonly SECTOR_COMPANY_KEY = 'sectorcompany';
   public static readonly SECTOR_REPLICATION_KEY = 'sectorreplication';
   public static readonly HISTORYQUOTE_KEY = AppSettings.HISTORYQUOTE.toLowerCase();
   public static readonly HISTORYQUOTE_LEGACY_KEY = AppSettings.HISTORYQUOTE_LEGACY.toLowerCase();

@@ -57,7 +57,7 @@ export class PortfolioTabMenuComponent {
       icon: ''
     },
     ...(inject(GlobalparameterService).useSector()
-      ? [{ label: 'SECTOR_ALLOCATION', route: AppSettings.SECTOR_ALLOCATION_KEY, icon: '' }]
+      ? [{ label: 'LOOK_THROUGH', route: AppSettings.LOOK_THROUGH_KEY, icon: '' }]
       : []),
     {
       label: 'TRANSACTIONS',

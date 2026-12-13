@@ -12,11 +12,11 @@ contribution of each position, how the funds overlap and which countries their i
 |---|---|
 | Scope | Keep the positions and cutoff valuation of `SectorAllocationReport.getAllocation` (§7.0). |
 | Identity | Resolve an issue before grouping it by company (§5). Include constituents without a GT security. |
-| Arithmetic | Use unrounded `double` amounts and signed weights. Apply leverage once. Show each gap (§7.3). |
+| Arithmetic | Use unrounded `double` amounts and signed weights. Apply leverage once. Show each gap as a row (§7.0). |
 | History | Use the latest composition for all valuation dates. State this in the answer for a past date. |
 | Visibility | Use the permissions of the position query and check the composition and proxy chain (§6). |
-| Countries | Use the issuer's country. Keep `Assetclass.subCategoryNLS` independent of these reports (§11.4). |
-| Delivery | Implement the steps of §11 in order, with a separate commit for each step. |
+| Countries | Use the issuer's country. Keep `Assetclass.subCategoryNLS` independent of these reports (§10.4). |
+| Delivery | Implement the steps of §10 in order, with a separate commit for each step. |
 
 ## 2. Questions the reports answer
 
@@ -31,7 +31,7 @@ Use the last published composition. Keep a partial list at its published weights
 amount. Aggregated sector distributions provide sector coverage only. In particular, keep the top ten of Yahoo
 `topHoldings` out of the company report. A nested fund stays in the remainder (Q8).
 
-Use FinanceDatabase and Eulerpool equity profiles for the country of an issuer (§11.4). For iShares, read
+Use FinanceDatabase and Eulerpool equity profiles for the country of an issuer (§10.4). For iShares, read
 `countryOfRisk` alongside the identifiers from
 `componentsByNameMap.holdings.containersByNameMap.all.dataPointsByNameMap`. Check column lengths before
 matching the rows. Keep the distinction between issuer country and location of risk.
@@ -53,7 +53,7 @@ Industry groups and industries are a later extension and need their own licence-
   `equity_issue_listing`. Preserve the full symbol to distinguish share classes. Several GT securities may share
   one ISIN. Use `id_securitycurrency` only for navigation to a global security. Show the ISIN if the name is missing.
 - The canonical sector belongs to the issue. Mark a company with different sectors on its share classes and show
-  each issue's sector in the detail (§7.3).
+  each issue's sector in the detail.
 - Use signed net weights from `fund_holding` for valuation and original gross weights for coverage, including both
   sides of offsetting positions. Read `unidentified_gross_weight` separately from `unresolved_gross_weight` in
   `security_sector_profile`. Use the published `security_sector_weight` for sector allocation.
@@ -62,7 +62,7 @@ Industry groups and industries are a later extension and need their own licence-
   as uncovered. Use the unlevered composition and apply the held instrument's leverage once (§7).
 - Keep `recompute_pending`, `needs_confirmation`, an unknown effective date and any loss of company coverage
   visible. Label compositions of funds with unknown replication as *replication unconfirmed*.
-- Preserve manual company keys and splits on merges, export and deletion (§9). Keep automatic compositions and
+- Preserve manual company keys and splits on merges, export and deletion. Keep automatic compositions and
   observations local to the installation. Do not exchange sector data over GTNet.
 
 ## 6. Visibility and private securities
@@ -126,99 +126,16 @@ through NLS, so every client shows the same sentence.
 
 Keep the *Dominant sector* grouping of the securities-account report independent of the look-through view.
 
-### 7.2 Sector allocation
-
-Move `SectorAllocationComponent` into the tab *Sectors* at tenant and portfolio level. Preserve its denominator,
-coverage, drill-down and chart. Use horizontal bars for negative amounts, a pie for non-negative amounts and
-no chart for a zero total.
-
-### 7.3 Look-through of companies (stage 2)
-
-For every security position `j` with `B_j = V_j × L_j` and, for a fund, `I_f = Σ fund_holding.weight`,
-`N_f = non_equity_weight` of its published profile, the following amounts are disjoint and sum to `V_j`:
-
-| Row | Amount | Example, fund of 1 000 CHF |
-|---|---:|---:|
-| Identified issues, also those without a sector | `B_f × w_{f,c}` each, together `B_f × I_f` | 500 |
-| `FUND_REMAINDER` of this fund | `B_f × (1 − I_f − N_f)` | 100 |
-| `NON_EQUITY` of this fund | `B_f × N_f` | 400 |
-| `LEVERAGE_RESIDUAL` | `V_f − B_f` | 0 |
-| **Sum** | **`V_f`** | **1 000** |
-
-The example fund holds 500 CHF identified shares, 100 CHF unidentified shares and 400 CHF bonds. With `L = −1` the
-same fund gives −500, −100 and −400 as contributions and +2 000 as residual, together again 1 000 CHF. A fund with
-only an aggregated profile has `I_f = 0`; its `N_f` is still shown. A fund without a profile is 1 000 CHF of
-`FUND_REMAINDER`. A public direct equity is `B_j` on its issue plus its residual; a private direct equity is a
-`PRIVATE_POSITION` row; a direct equity without a usable identity is its own `NOT_IDENTIFIED` row. A margin
-position is `OUTSIDE_CLASSIFICATION`, cash is `CASH`.
-
-For each `equity_issue` `c`, grouped by `company_key` where set:
-
-- direct: `D_c = Σ B_j` over positions whose security has the issue's ISIN, else one of its listings — every GT
-  security of that ISIN counts, not only the one `id_securitycurrency` points to;
-- through fund `f`: `F_{c,f} = B_f × w_{f,c}` (`fund_holding`);
-- total `T_c = D_c + Σ_f F_{c,f}`, percentage of the chosen denominator (securities, or securities plus cash — the
-  default here, as companies are a share of the whole portfolio).
-
-A known ISIN without a sector counts as identified here and as `UNCLASSIFIED` in the sector view; the two coverages
-are computed separately.
-
-- **Rows**: companies by `T_c` descending with ISIN, canonical sector, country, logo (`instrument_logo` by ISIN through
-  `uk_instrument_logo_isin`, which also covers constituents that are no GT security), number of sources; the expansion
-  shows `D_c`, every `F_{c,f}` and, for a grouped company, each ISIN with its sector — a group whose issues carry
-  different sectors is marked. A fund with a fund remainder appears as a non-summed header row over its identified
-  part and its remainder. The closing rows are the fund remainders, `NON_EQUITY`, `LEVERAGE_RESIDUAL`,
-  `OUTSIDE_CLASSIFICATION` and `CASH`. All summed rows together equal the denominator, checked before rounding.
-- **Ranking**: the top ten, the largest company and the overlap use the same company grouping. Ranks count only
-  companies with a positive net total `T_c`; companies with a negative net total are listed in their own block *net
-  short* below.
-- **Company key**: for ISINs with prefix `US` or `CA`, characters 3–8 (the CUSIP issuer number), so Alphabet A
-  (`US02079K3059`) and C (`US02079K1079`) join. It is a proposal with `company_key_origin = CUSIP_ISSUER`; the
-  administrator can set a key (`MANUAL`) or split a proposed group (`MANUAL_SPLIT`, key `NULL`). Without a key every
-  share class is its own row, and such rows are labelled *listing* (`rowType = LISTING`), not *company*, so the figure
-  *largest company* does not claim more than it knows.
-- **Overlap matrix** of the held funds with a composition, measured on the compositions before the product leverage:
-  `Overlap(A, B) = Σ_c min(w_{A,c}, w_{B,c})` over companies, after summing each fund's weights per company first —
-  a fund holding class A and another holding class C of the same confirmed company overlap fully at company level.
-  The cell shows `min(I_A, I_B)`, the bound the overlap cannot exceed, and the five largest common companies. A fund
-  with a negative `fund_holding` weight is *not comparable* in this stage; a pair where either fund has `I = 0` shows
-  *no comparable data*, never 0 %.
-- **Concentration figures** above the table, on the same denominator as the table and never scaled up to the
-  identified part: share of the ten largest companies, the largest company with its number of sources, the largest
-  sector, coverage (a) sector and (b) companies identified. An aggregated sector profile raises (a), never (b).
-- **First installation.** With the default sources `derived,yahoo` no source delivers single holdings: the sector view
-  can be well filled while the look-through shows direct equities and fund remainders only. The look-through then
-  shows a hint, with links, to the holdings import of the sector panel and to the holdings sources an administrator
-  can enable (§8). *0 % identified* is shown as missing data, never as *no overlap*.
-- **Acceptance example**: share A for 1 000 CHF, ETF 1 for 6 000 CHF holding A at 5 %, ETF 2 for 3 000 CHF holding A at
-  8 %. Row A: 1 000 direct, 300 from ETF 1, 240 from ETF 2, total 1 540 CHF = 15.4 % of the securities; with 1 000 CHF
-  cash and *include cash*, 14.0 %. The origin rows stay the same, the sum of all rows equals the denominator, and the
-  result does not depend on the order in which the funds were imported.
-
-**REST**: `GET /api/securityaccount/tenantlookthrough`, `/{idPortfolio}/portfoliolookthrough`, and
-`.../lookthroughoverlap`. **Frontend**: one view *Look-through* (DE *Durchblick*) with the tabs *Sectors* (§7.2),
-*Companies*, *Overlap*; *Countries* follows in stage 3.
-
 ---
 
 ## 8. Deployment and configuration
 
 - Guard the endpoints with `FeatureConfig.isSector()` and frontend entries with
   `GlobalparameterService.useSector()`. Return 404 and hide the views when `gt.use.sector=false`.
-- Link the first-installation hint to the sector panel and to the administrator help for `gt.sector.sources`.
-  The default `derived,yahoo` has no holdings provider. Issuer files (`ishares`, `xtrackers`, `spdr`) and
-  `eulerpool` holdings are optional. An empty list permits local calculations and file imports.
 - Keep network sources opt-in beyond the default. Document retrieval, storage, visibility to multiple tenants,
   export and redistribution for any new data in the administrator manual.
 
-## 9. Company key administration
-
-Add company key assignment and splitting (§7.3) to the classification conflicts view (`SectorConflictTableComponent`,
-`ROLE_ADMIN`). Include both issues of a blocked merge. Allow the administrator to withdraw a conflicting manual sector
-or company key before retrying the merge. Preserve manual choices when an automatic proposal changes. Recompute
-affected funds, proxies and direct positions marked by the resolver.
-
-## 10. Verification
+## 9. Verification
 
 **Acceptance slice** for the implementation: a direct SIX share, a physical world ETF holding the same share, a second
 ETF, a mixed fund, a US ETF, a swap ETF with proxy, a CH fund without a source (manual holdings file); plus colliding
@@ -226,20 +143,19 @@ tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
 
 ---
 
-## 11. Stages and implementation steps
+## 10. Stages and implementation steps
 
 | Stage | Content | Steps |
 |---|---|---|
-| 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2b |
-| 3 | Countries (§11.4) | 3a |
+| 3 | Countries (§10.4) | 3a |
 
 The steps are done one after another, each by an agent that starts without the context of the previous one. A step
 is complete in itself: it compiles, it leaves the application working with `gt.use.sector=false`, and it is committed
 before the next step starts.
 
-### 11.1 Rules for every step
+### 10.1 Rules for every step
 
-- **Start**: the first row of §11.2 is the next step. Read §1, the sections the step names, and the last commit found
+- **Start**: the first row of §10.2 is the next step. Read §1, the sections the step names, and the last commit found
   by `git log --grep "Sector step" -1 --stat`, which shows what the step before delivered. Re-verify every
   `file:line` and method name the step relies on against the tree; this document is a plan, the code is the truth.
 - **Branch**: none. Work on `master`.
@@ -257,25 +173,23 @@ before the next step starts.
   commit is made when the user agrees. The commit prefix makes the whole feature revertible newest first with
   `git revert`.
 - **Specification**: at the end of the step, as the `specification` skill requires for staged delivery: refresh the
-  *Code baseline* line, remove the finished step's rows from §11.2 and §11.3, and remove the rules that only that step
+  *Code baseline* line, remove the finished step's rows from §10.2 and §10.3, and remove the rules that only that step
   needed. Rules a later step still implements stay. The updated specification is part of the step's commit. After
   step 3a the specification is deleted, the gt-user-manual pass done first.
 
-### 11.2 Steps
+### 10.2 Steps
 
 | Step | Content | Needs |
 |---|---|---|
-| 2b | Look-through tabs *Sectors*, *Companies*, *Overlap*, company key UI and first-installation hint (§7–§9). | — |
-| 3a | Countries (§11.4), backend and frontend tab. | 2b, Q7 for the region tab |
+| 3a | Countries (§10.4), backend and frontend tab. | Q7 for the region tab |
 
-### 11.3 State after each step
+### 10.3 State after each step
 
 | Step | State |
 |---|---|
-| 2b | Look-through released. |
 | 3a | Countries released. |
 
-### 11.4 Countries (stage 3)
+### 10.4 Countries (stage 3)
 
 The country of a company is the **issuer's country** as a source states it — FinanceDatabase `country`, Eulerpool
 profile `country` — stored in `equity_issue.country_code` with `country_source`. Use iShares `countryOfRisk` only
@@ -287,7 +201,7 @@ Country tab first; the region tab follows the decision of Q7.
 
 ---
 
-## 12. Open questions
+## 11. Open questions
 
 | # | Question | Notes |
 |---|----------|-------|
@@ -300,7 +214,7 @@ Country tab first; the region tab follows the decision of Q7.
 | Q7 | Region list for stage 3 | Which regions, and how countries map to them (developed / emerging, continents). |
 | Q8 | Further extensions | Which additions below would be useful? |
 
-- A read-only MCP tool returning the DTOs of §7.2 and §7.3 from the same reports, with the tenant from the token.
+- A read-only MCP tool returning the sector allocation and look-through DTOs, with the tenant from the token.
 - A watchlist column with the canonical sector of a direct equity.
 - Sectors of bond issuers.
 - Recursive funds of funds, multiplying path weights and stopping at cycles with a visible remainder.

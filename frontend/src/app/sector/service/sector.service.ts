@@ -7,6 +7,7 @@ import { UploadServiceFunction } from '../../lib/generaldialog/model/file.upload
 import { AuthServiceWithLogout } from '../../lib/login/service/base.auth.service.with.logout';
 import { AppSettings } from '../../shared/app.settings';
 import type {
+  SectorCompanyIssue,
   SectorConflict,
   SectorMapping,
   SectorMappingOverview,
@@ -102,6 +103,59 @@ export class SectorService extends AuthServiceWithLogout<SectorPanel> implements
         { sector, reason },
         { headers: this.prepareHeaders() }
       )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Sets, splits or withdraws the company grouping of an equity issue.
+   *
+   * @param idEquityIssue - Issue to group
+   * @param companyKey - Key shared with the other share classes; null to split or to withdraw
+   * @param split - Keep the issue apart from every group
+   * @param reason - Required for a key and for a split
+   * @returns The conflicts as they stand afterwards
+   */
+  saveCompanyKey(
+    idEquityIssue: number,
+    companyKey: string | null,
+    split: boolean,
+    reason: string | null
+  ): Observable<SectorConflict[]> {
+    return this.httpClient
+      .put<SectorConflict[]>(
+        `${this.base}/admin/issue/${idEquityIssue}/companykey`,
+        { companyKey, split, reason },
+        { headers: this.prepareHeaders() }
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Retries a merge blocked by conflicting manual decisions, after one of them was withdrawn.
+   *
+   * @param idEquityIssue - One of the issues of the blocked merge
+   * @returns The conflicts as they stand afterwards
+   */
+  retryMerge(idEquityIssue: number): Observable<SectorConflict[]> {
+    return this.httpClient
+      .post<SectorConflict[]>(`${this.base}/admin/issue/${idEquityIssue}/retrymerge`, null, {
+        headers: this.prepareHeaders()
+      })
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Searches equity issues by the start of their ISIN or company key or by a part of their name.
+   *
+   * @param query - At least two characters
+   * @returns At most 50 issues plus the other share classes of their companies
+   */
+  searchCompanyIssues(query: string): Observable<SectorCompanyIssue[]> {
+    return this.httpClient
+      .get<SectorCompanyIssue[]>(`${this.base}/admin/company`, {
+        headers: this.prepareHeaders(),
+        params: { query }
+      })
       .pipe(catchError(this.handleError.bind(this)));
   }
 

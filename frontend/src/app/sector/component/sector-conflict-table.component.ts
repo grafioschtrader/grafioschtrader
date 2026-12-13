@@ -24,6 +24,10 @@ interface ConflictRow {
   sectorCheck: string;
   manualReason: string | null;
   mergeBlocked: boolean;
+  companyKey: string | null;
+  companyKeyOrigin: string | null;
+  /** The other issues of a blocked merge, by name or ISIN where they are listed too. */
+  mergePartners: string;
   observations: string;
   blockedListings: string;
 }
@@ -31,7 +35,8 @@ interface ConflictRow {
 /**
  * Equity issues whose sources disagree on the sector, whose merge is blocked or that have blocked listings, a tab of
  * the administrator view. Every observation is listed so the administrator can decide; setting the sector with a
- * reason resolves the conflict and recomputes the funds holding the issue.
+ * reason resolves the conflict and recomputes the funds holding the issue. Both issues of a blocked merge are listed;
+ * after a conflicting manual sector or company key was withdrawn, the merge is retried from either of them.
  */
 @Component({
   template: `
@@ -83,6 +88,9 @@ export class SectorConflictTableComponent extends SectorAdminTableBase<ConflictR
       filterType: FilterType.withOptions
     });
     this.addColumnFeqH(DataType.Boolean, 'mergeBlocked', true, false, { templateName: 'check' });
+    this.addColumnFeqH(DataType.String, 'mergePartners', true, false);
+    this.addColumnFeqH(DataType.String, 'companyKey', true, false, { filterType: FilterType.likeDataType });
+    this.addColumnFeqH(DataType.String, 'companyKeyOrigin', true, false, { translateValues: TranslateValue.NORMAL });
     this.addColumn(DataType.String, 'observations', 'SECTOR_OBSERVATIONS', true, false, { width: 320 });
     this.addColumn(DataType.String, 'blockedListings', 'SECTOR_BLOCKED_LISTINGS', true, false);
     this.addColumnFeqH(DataType.String, 'manualReason', true, false);
@@ -109,13 +117,21 @@ export class SectorConflictTableComponent extends SectorAdminTableBase<ConflictR
         label: 'SECTOR_SET_SECTOR' + BaseSettings.DIALOG_MENU_SUFFIX,
         disabled: !selected,
         command: () => selected && this.editSector(selected)
-      }
+      },
+      { separator: true },
+      ...this.companyKeyMenu(selected)
     ];
   }
 
+  protected override afterCompanyKeyChange(conflicts: SectorConflict[]): void {
+    this.publish(this.toRows(conflicts));
+  }
+
   private toRows(conflicts: SectorConflict[]): ConflictRow[] {
+    const labels = new Map(conflicts.map((c) => [c.idEquityIssue, c.name ?? c.isin ?? String(c.idEquityIssue)]));
     return conflicts.map((c) => ({
       ...c,
+      mergePartners: c.mergePartners.map((id) => labels.get(id) ?? String(id)).join(', '),
       observations: c.observations
         .map(
           (o) =>

@@ -11,6 +11,7 @@ import {
   TransactionCostEstimateRequest,
   TransactionCostEstimateResult
 } from '../../entities/transaction.cost.estimate';
+import type { LookThrough, LookThroughOverlap } from '../../entities/view/look.through';
 import type { SectorAllocation } from '../../entities/view/sector.allocation';
 import type { SecurityPositionGrandSummary } from '../../entities/view/security.position.grand.summary';
 import { BaseSettings } from '../../lib/base.settings';
@@ -86,6 +87,59 @@ export class SecurityaccountService
     options.params = options.params.append('includeCash', includeCash).append('macroGroups', macroGroups);
     return this.httpClient
       .get<SectorAllocation>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYACCOUNT_KEY}/${scope}`, options)
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Looks through the positions of the tenant or of one portfolio to the companies behind them: direct equities and
+   * the identified holdings of the funds, followed by the rows that close the amounts on the denominator. Available
+   * only while the sector feature is switched on.
+   *
+   * @param idPortfolio - Portfolio to evaluate, null for all portfolios of the tenant
+   * @param includeClosedPosition - Whether positions that are no longer held are valued
+   * @param untilDate - Valuation date
+   * @param includeCash - Whether the cash balances are a row and part of the denominator
+   * @returns The companies, the funds, the closing rows and the concentration figures
+   */
+  getLookThrough(
+    idPortfolio: number | null,
+    includeClosedPosition: boolean,
+    untilDate: Date,
+    includeCash: boolean
+  ): Observable<LookThrough> {
+    const scope = idPortfolio == null ? 'tenantlookthrough' : `${idPortfolio}/portfoliolookthrough`;
+    const options = AppHelper.getOptionsWithIncludeClosedPositionAndUntilDate(
+      includeClosedPosition,
+      untilDate,
+      this.prepareHeaders()
+    );
+    options.params = options.params.append('includeCash', includeCash);
+    return this.httpClient
+      .get<LookThrough>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYACCOUNT_KEY}/${scope}`, options)
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Pairwise overlap of the held funds with a composition, for the tenant or one portfolio.
+   *
+   * @param idPortfolio - Portfolio to evaluate, null for all portfolios of the tenant
+   * @param includeClosedPosition - Whether positions that are no longer held are included
+   * @param untilDate - Valuation date
+   * @returns The funds and one cell per pair of funds
+   */
+  getLookThroughOverlap(
+    idPortfolio: number | null,
+    includeClosedPosition: boolean,
+    untilDate: Date
+  ): Observable<LookThroughOverlap> {
+    const scope = idPortfolio == null ? 'tenantlookthroughoverlap' : `${idPortfolio}/portfoliolookthroughoverlap`;
+    const options = AppHelper.getOptionsWithIncludeClosedPositionAndUntilDate(
+      includeClosedPosition,
+      untilDate,
+      this.prepareHeaders()
+    );
+    return this.httpClient
+      .get<LookThroughOverlap>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYACCOUNT_KEY}/${scope}`, options)
       .pipe(catchError(this.handleError.bind(this)));
   }
 

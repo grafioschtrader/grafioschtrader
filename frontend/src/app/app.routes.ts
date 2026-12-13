@@ -95,11 +95,9 @@ export const APP_ROUTES: Routes = [
             canActivate: [authGuard]
           },
           {
-            path: AppSettings.SECTOR_ALLOCATION_KEY,
+            path: AppSettings.LOOK_THROUGH_KEY,
             loadComponent: () =>
-              import('./securityaccount/component/sector-allocation.component').then(
-                (m) => m.SectorAllocationComponent
-              ),
+              import('./securityaccount/component/look-through.component').then((m) => m.LookThroughComponent),
             canActivate: [authGuard]
           },
           {
@@ -215,11 +213,9 @@ export const APP_ROUTES: Routes = [
             canActivate: [authGuard]
           },
           {
-            path: AppSettings.SECTOR_ALLOCATION_KEY + '/:id',
+            path: AppSettings.LOOK_THROUGH_KEY + '/:id',
             loadComponent: () =>
-              import('./securityaccount/component/sector-allocation.component').then(
-                (m) => m.SectorAllocationComponent
-              ),
+              import('./securityaccount/component/look-through.component').then((m) => m.LookThroughComponent),
             canActivate: [authGuard]
           },
           {
@@ -829,6 +825,12 @@ export const APP_ROUTES: Routes = [
             path: AppSettings.SECTOR_CONFLICT_KEY,
             loadComponent: () =>
               import('./sector/component/sector-conflict-table.component').then((m) => m.SectorConflictTableComponent),
+            canActivate: [adminGuard]
+          },
+          {
+            path: AppSettings.SECTOR_COMPANY_KEY,
+            loadComponent: () =>
+              import('./sector/component/sector-company.component').then((m) => m.SectorCompanyComponent),
             canActivate: [adminGuard]
           },
           {

@@ -12,7 +12,7 @@ import { AppHelpIds } from '../../shared/help/help.ids';
 import { EconomicSector } from '../../shared/types/economic.sector';
 
 /** The decision a sector decision dialog asks for. */
-export type SectorDecisionMode = 'issuer' | 'replication' | 'proxy' | 'sector';
+export type SectorDecisionMode = 'issuer' | 'replication' | 'proxy' | 'sector' | 'companyKey' | 'split';
 
 /** Values of all decisions; a dialog shows only the fields of its mode. */
 export interface SectorDecisionModel {
@@ -22,6 +22,7 @@ export interface SectorDecisionModel {
   aggregateSource: string | null;
   idProxySecuritycurrency: number | null;
   economicSector: string | null;
+  companyKey: string | null;
   manualReason: string | null;
 }
 
@@ -39,9 +40,10 @@ const AGGREGATE_SOURCES = ['EULERPOOL', 'YAHOO'];
 const NO_SECTOR = ['NON_EQUITY', 'UNCLASSIFIED'];
 
 /**
- * Small decision dialog of the sector panel and of the conflict list: issuer reference, replication method, proxy or
- * the canonical sector of an equity issue with its reason. It only collects the values and closes with them, empty
- * selections as null; the caller sends the request and shows the panel as the backend returns it.
+ * Small decision dialog of the sector panel and of the conflict list: issuer reference, replication method, proxy,
+ * the canonical sector of an equity issue, or its company key or split, each with its reason. It only collects the
+ * values and closes with them, empty selections as null; the caller sends the request and shows the panel as the
+ * backend returns it.
  */
 @Component({
   template: `
@@ -104,6 +106,13 @@ export class SectorDecisionDialogComponent
           ),
           DynamicFieldHelper.createFieldTextareaInputStringHeqF('manualReason', 255, true)
         ];
+      case 'companyKey':
+        return [
+          DynamicFieldHelper.createFieldInputStringHeqF('companyKey', 20, true),
+          DynamicFieldHelper.createFieldTextareaInputStringHeqF('manualReason', 255, true)
+        ];
+      case 'split':
+        return [DynamicFieldHelper.createFieldTextareaInputStringHeqF('manualReason', 255, true)];
       default:
         return this.data.mode satisfies never;
     }

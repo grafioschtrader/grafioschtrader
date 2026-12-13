@@ -39,7 +39,7 @@ export class TenantTabMenuComponent implements OnInit {
       ['PEROIDPERFORMANCE', AppSettings.PERFORMANCE_TAB_KEY],
       ['SECURITYACCOUNTS', AppSettings.DEPOT_KEY],
       ['SECURITY_ASSETCLASS_WITH_CASH', AppSettings.DEPOT_CASH_KEY],
-      ...(this.gps.useSector() ? [['SECTOR_ALLOCATION', AppSettings.SECTOR_ALLOCATION_KEY] as [string, string]] : []),
+      ...(this.gps.useSector() ? [['LOOK_THROUGH', AppSettings.LOOK_THROUGH_KEY] as [string, string]] : []),
       ['PORTFOLIO_DIVIDENDS', AppSettings.DIVIDENDS_ROUTER_KEY],
       ['REALIZED_GAINS', AppSettings.REALIZED_GAINS_ROUTER_KEY],
       ['TRANSACTION_COST', AppSettings.TRANSACTION_COST_KEY],

@@ -57,8 +57,27 @@ export interface SectorConflict {
   sectorCheck: string;
   manualReason: string | null;
   mergeBlocked: boolean;
+  /** Key grouping the share classes of one company; null when the issue stands alone. */
+  companyKey: string | null;
+  /** CUSIP_ISSUER for a proposal, MANUAL or MANUAL_SPLIT for a decision of the administrator. */
+  companyKeyOrigin: string | null;
+  /** The other issues of a blocked merge. */
+  mergePartners: number[];
   observations: SectorObservation[];
   blockedListings: SectorBlockedListing[];
+}
+
+/** An equity issue found by the company search, with its company grouping. */
+export interface SectorCompanyIssue {
+  idEquityIssue: number;
+  isin: string | null;
+  name: string | null;
+  companyKey: string | null;
+  companyKeyOrigin: string | null;
+  sector: string | null;
+  countryCode: string | null;
+  manualReason: string | null;
+  mergeBlocked: boolean;
 }
 
 /** A public fund with published holdings whose replication is unconfirmed. */

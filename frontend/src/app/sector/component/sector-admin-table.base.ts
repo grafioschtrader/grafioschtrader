@@ -4,11 +4,25 @@ import { MenuItem } from '@openng/optimus-ui/api';
 import { DialogService } from '@openng/optimus-ui/dynamicdialog';
 import { Observable } from 'rxjs';
 
+import { BaseSettings } from '../../lib/base.settings';
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { TranslateHelper } from '../../lib/helper/translate.helper';
 import type { IGlobalMenuAttach, PanelClickEvent } from '../../lib/mainmenubar/component/iglobal.menu.attach';
 import { ActivePanelService } from '../../lib/mainmenubar/service/active.panel.service';
+import type { SectorConflict } from '../model/sector.admin';
 import { SectorService } from '../service/sector.service';
+import type { SectorDecisionData, SectorDecisionModel } from './sector-decision-dialog.component';
+
+/** The fields of an equity issue the company key actions need. */
+export interface CompanyKeyTarget {
+  idEquityIssue: number;
+  name: string | null;
+  isin: string | null;
+  companyKey: string | null;
+  companyKeyOrigin: string | null;
+  manualReason: string | null;
+  mergeBlocked: boolean;
+}
 
 /**
  * Common part of the sector tabs of the administrator view: loading the rows, keeping the selected row across a
@@ -81,6 +95,84 @@ export abstract class SectorAdminTableBase<T extends object> extends TableConfig
 
   /** Help page of the tab. */
   abstract getHelpContextId(): string;
+
+  /**
+   * Shows the result of a company key action. Every action answers with the conflicts as they stand afterwards; a
+   * tab that does not list conflicts reads its own rows again.
+   */
+  protected afterCompanyKeyChange(_conflicts: SectorConflict[]): void {
+    this.load();
+  }
+
+  /**
+   * Company key actions on an equity issue: set a key shared with the other share classes, split the issue from a
+   * proposed group, withdraw a manual key or split so the automatic proposal applies again, and retry a blocked merge
+   * after a conflicting manual decision was withdrawn.
+   */
+  protected companyKeyMenu(selected: CompanyKeyTarget | null): MenuItem[] {
+    const manual = selected?.companyKeyOrigin === 'MANUAL' || selected?.companyKeyOrigin === 'MANUAL_SPLIT';
+    return [
+      {
+        label: 'SECTOR_SET_COMPANY_KEY' + BaseSettings.DIALOG_MENU_SUFFIX,
+        disabled: !selected,
+        command: () => selected && this.editCompanyKey(selected, 'companyKey')
+      },
+      {
+        label: 'SECTOR_SPLIT_COMPANY' + BaseSettings.DIALOG_MENU_SUFFIX,
+        disabled: !selected || selected.companyKeyOrigin === 'MANUAL_SPLIT',
+        command: () => selected && this.editCompanyKey(selected, 'split')
+      },
+      {
+        label: 'SECTOR_WITHDRAW_COMPANY_KEY',
+        disabled: !manual,
+        command: () =>
+          selected && this.sendCompanyKey(this.sectorService.saveCompanyKey(selected.idEquityIssue, null, false, null))
+      },
+      {
+        label: 'SECTOR_RETRY_MERGE',
+        disabled: !selected?.mergeBlocked,
+        command: () => selected && this.sendCompanyKey(this.sectorService.retryMerge(selected.idEquityIssue))
+      }
+    ];
+  }
+
+  private editCompanyKey(row: CompanyKeyTarget, mode: 'companyKey' | 'split'): void {
+    const data: SectorDecisionData = {
+      mode,
+      values: { companyKey: mode === 'companyKey' ? row.companyKey : null, manualReason: row.manualReason }
+    };
+    const header = mode === 'companyKey' ? 'SECTOR_SET_COMPANY_KEY' : 'SECTOR_SPLIT_COMPANY';
+    import('./sector-decision-dialog.component').then((m) => {
+      const ref = this.dialogService.open(m.SectorDecisionDialogComponent, {
+        header: `${this.translateService.instant(header)}: ${row.name ?? row.isin ?? ''}`,
+        data,
+        width: '550px',
+        modal: true,
+        closable: true,
+        closeOnEscape: true
+      });
+      ref?.onClose.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((result?: Partial<SectorDecisionModel>) => {
+        if (result) {
+          this.sendCompanyKey(
+            this.sectorService.saveCompanyKey(
+              row.idEquityIssue,
+              mode === 'companyKey' ? (result.companyKey ?? null) : null,
+              mode === 'split',
+              result.manualReason ?? null
+            )
+          );
+        }
+      });
+    });
+  }
+
+  private sendCompanyKey(request: Observable<SectorConflict[]>): void {
+    this.loading.set(true);
+    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (conflicts) => this.afterCompanyKeyChange(conflicts),
+      error: () => this.loading.set(false)
+    });
+  }
 
   private resetMenu(): void {
     TranslateHelper.translateMenuItems$(this.prepareMenu(this.selected()), this.translateService)
