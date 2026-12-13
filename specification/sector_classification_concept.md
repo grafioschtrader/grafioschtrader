@@ -1,6 +1,6 @@
 # Sector Classification and Portfolio Look-through
 
-**Code baseline:** backend 0.40.7.1, highest Flyway script `V0_40_8__yahoo_cboe_bzx_code.sql`.
+**Code baseline:** backend 0.40.7.1, highest Flyway script `V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql`.
 
 Extend the sector allocation report with a *Look-through* (DE *Durchblick*) view at tenant and portfolio level.
 A holder of one share and three funds containing the same share should be able to see the total exposure, the
@@ -160,10 +160,9 @@ before the next step starts.
   `file:line` and method name the step relies on against the tree; this document is a plan, the code is the truth.
 - **Branch**: none. Work on `master`.
 - **Switch**: check `gt.use.sector` on each new REST endpoint, menu entry, scheduled run and save hook (§8).
-- **Migration**: every schema change of any step is appended to `V0_40_8__yahoo_cboe_bzx_code.sql` and to the test
+- **Migration**: every schema change of any step is appended to `V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql` and to the test
   migration `V28__sector_classification.sql`, idempotent as the root `CLAUDE.md` requires. A database that already ran
-  the earlier content gets its checksum repaired. The feature ships in release 0.41.0; the script keeps its
-  version 0.40.8, which sorts below the release.
+  the earlier content gets its checksum repaired. The feature ships in release 0.41.0.
 - **Formatting**: never run `mvn spotless:apply` without `-DspotlessFiles`; keep new lines within 120 characters.
 - **Tests**: only the tests the step lists, as pure functions over real objects or as integration tests against
   `grafioschtrader_t` with `@GTIntegrationTestContext`. No Mockito. Tests are written in the step; they run when the

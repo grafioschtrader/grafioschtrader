@@ -74,7 +74,7 @@ public class TenantJpaRepositoryImpl extends TenantBaseImpl<Tenant> implements T
    */
   @Override
   protected String restoreDefaults() throws IOException {
-    var migration = new ClassPathResource("db/migration/V0_40_8__yahoo_cboe_bzx_code.sql");
+    var migration = new ClassPathResource("db/migration/V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql");
     return Pattern.compile("(?ms)^INSERT IGNORE INTO (?:provider_value_map|entity_limit)\\b.*?;$")
         .matcher(migration.getContentAsString(StandardCharsets.UTF_8)).results().map(MatchResult::group)
         .collect(Collectors.joining("\n", "\n", "\n"));
