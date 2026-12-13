@@ -3,7 +3,6 @@ package grafioschtrader.sector;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -75,13 +74,6 @@ public class EquityClassificationService {
   private record Observation(SectorSource source, ClassificationAnswer answer) {
   }
 
-  /** A source refusal for a configured key only stops that source in the current run. */
-  private static final class Run {
-    private final Set<SectorSource> stopped = EnumSet.noneOf(SectorSource.class);
-    private final Set<SectorSource> requested = EnumSet.noneOf(SectorSource.class);
-    private int networkIssues;
-  }
-
   /**
    * Runs the equity part of a sector refresh. Offline matches remain eligible after the network budget is spent.
    *
@@ -92,6 +84,12 @@ public class EquityClassificationService {
    */
   @Transactional(propagation = Propagation.NEVER)
   public int classifyDue(LocalDate today, int refreshDays) throws InterruptedException {
+    return classifyDue(today, refreshDays, new SectorLoadRun());
+  }
+
+  /** Shares provider pauses and key refusals with the fund phase, but counts the network budget per issue. */
+  @Transactional(propagation = Propagation.NEVER)
+  int classifyDue(LocalDate today, int refreshDays, SectorLoadRun run) throws InterruptedException {
     if (!features.isSector()) {
       return 0;
     }
@@ -105,10 +103,11 @@ public class EquityClassificationService {
       } catch (InterruptedException e) {
         throw e;
       } catch (Exception e) {
+        run.record(SectorSource.FINDB, SectorOutcome.TRANSIENT_FAILURE, false);
         log.warn("FinanceDatabase refresh failed, keeping the previous index", e);
       }
     }
-    Run run = new Run();
+    int networkIssues = 0;
     Set<Integer> processed = new HashSet<>();
     for (Object[] row : due) {
       Integer id = ((Number) row[0]).intValue();
@@ -117,18 +116,20 @@ public class EquityClassificationService {
         issue = resolver.resolveAfterRefresh(id);
       }
       if (issue != null && issue.getSectorSource() != SectorSource.MANUAL && processed.add(issue.getIdEquityIssue())) {
-        classify(issue, publicUse(row), today, refreshDays, run);
+        if (classify(issue, publicUse(row), today, refreshDays, run, networkIssues < maxPerRun)) {
+          networkIssues++;
+        }
       }
     }
-    return run.networkIssues;
+    return networkIssues;
   }
 
   private static boolean publicUse(Object[] row) {
     return ((Number) row[1]).intValue() != 0;
   }
 
-  private void classify(EquityIssue issue, boolean publicUse, LocalDate today, int refreshDays, Run run)
-      throws InterruptedException {
+  private boolean classify(EquityIssue issue, boolean publicUse, LocalDate today, int refreshDays, SectorLoadRun run,
+      boolean budgetAvailable) throws InterruptedException {
     EquityIssueKey key = key(issue);
     List<Observation> answers = new ArrayList<>();
     boolean network = false;
@@ -145,32 +146,24 @@ public class EquityClassificationService {
         continue;
       }
       if (source != SectorSource.FINDB) {
-        if (run.stopped.contains(source)) {
+        if (run.stopped(source)) {
           retry = true;
           continue;
         }
-        if (!network && run.networkIssues >= maxPerRun) {
+        if (!budgetAvailable) {
           retry = true;
           break;
         }
-        if (!network) {
-          run.networkIssues++;
-          network = true;
-        }
-        if (!run.requested.add(source)) {
-          Thread.sleep(connector.getPause());
-        }
+        network = true;
+        run.beforeRequest(source, connector.getPause());
       }
       ClassificationAnswer answer = request(connector, key);
+      run.record(source, answer.outcome(), connector.stopsSource(answer));
       if (answer.outcome() == SectorOutcome.SKIPPED) {
         continue;
       }
       answers.add(new Observation(source, answer));
-      if (connector.stopsSource(answer)) {
-        run.stopped.add(source);
-        retry = true;
-      }
-      retry |= answer.outcome() == SectorOutcome.TRANSIENT_FAILURE;
+      retry |= run.stopped(source) || answer.outcome() == SectorOutcome.TRANSIENT_FAILURE;
       if (classification.mappedSector(source, answer) != null) {
         break;
       }
@@ -178,6 +171,7 @@ public class EquityClassificationService {
     if (!answers.isEmpty() || (!retry && issue.getSector() != null)) {
       apply(issue.getIdEquityIssue(), key, answers, retry ? today : today.plusDays(refreshDays));
     }
+    return network;
   }
 
   private boolean hasFileSector(Integer issueId) {

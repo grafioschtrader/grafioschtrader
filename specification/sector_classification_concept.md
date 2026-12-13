@@ -58,8 +58,8 @@ Three further rules carry the design:
 | 17 | GTNet, export | Sector data is not exchanged over GTNet. Only what a person decided, and the files a tenant imported, travel with "export my data" (§5.11). |
 | 18 | `subCategoryNLS` | Unchanged; it keeps its geographic meaning. |
 | 19 | Feature switch | The deployment switch `gt.use.sector` (`FeatureTypeGT.SECTOR`), built like `gt.use.algo`, loads nothing visible and runs nothing while it is `false`; the schema exists either way (§8). |
-| 20 | Migration | Append new seeds to the production and test migrations in §5.12. |
-| 21 | Delivery | Three stages in nine sequential steps, each committed on its own (§11). |
+| 20 | Migration | Preserve the production and test migration names in §5.12. |
+| 21 | Delivery | Three stages in eight sequential steps, each committed on its own (§11). |
 
 ---
 
@@ -227,8 +227,6 @@ commodity ETFs (`BCOM.SW`: `otherPosition` 0.968), swap-based short ETFs (`XSDX.
 differ per dataset: `sectorWeightings` uses `technology`, `financial_services`, `realestate`; `assetProfile.sector`
 uses `Technology`, `Financial Services`, `Real Estate`. Yahoo's sector system is Morningstar's, not GICS (§6.3).
 
-Schedule the fundamental and sector loads on different days by default (§8).
-
 ### 3.5 FinanceDatabase
 
 github.com/JerBouma/FinanceDatabase, MIT licence; its author describes the equity categorisation as a manually
@@ -365,10 +363,9 @@ file data out of the public conflict list (§6.7).
 
 - Use `SectorConfigService.setReplication` and `setProxy` from the sector panel. Show the decision origin and
   the provider approved for a synthetic fund's economic exposure (`aggregate_source`).
-- `issuer_ref` holds only the identifier; the connector builds the URL (§3.2). It is validated per source when saved
-  (iShares: digits; Xtrackers: an ISIN; SPDR: a ticker).
-- `refresh_requested_time` is set by *Refresh now* and by the save triggers of §8; it is cleared only when the security
-  reached a final outcome (§6.6). A request is therefore never lost when it arrives while a run is active.
+- Send the issuer identifier to `SectorConfigService.setIssuerReference`. Show the expected input for each
+  provider, an iShares product number, Xtrackers ISIN or SPDR ticker. Let the connector build the URL (§3.2).
+- Show a pending refresh while `refresh_requested_time` is set.
 
 ### 5.5 `security_sector_profile` — the published state per security
 
@@ -376,7 +373,7 @@ file data out of the public conflict list (§6.7).
   `CANONICAL` from `equity_issue`, `PROVIDER` from a provider's aggregated list in that provider's taxonomy, `MANUAL`
   from a person's distribution, `CATEGORY_ESTIMATE` from the asset class alone (§3.9). `source = PROXY` keeps the
   original source of the target in the target's own profile; the panel shows both.
-- Display missing proxy compositions as `UNCLASSIFIED`. The load task must include the targets of proxy chains.
+- Display missing proxy compositions as `UNCLASSIFIED`.
 - Read the sector of a public direct equity from its `ISSUE` profile. Its proxy carries one holding for the
   company report (§6.5). Show the last success separately from the attempts (§5.8).
 
@@ -430,16 +427,14 @@ caller may already see, through the same authorization as the existing position 
   (§5.2). Check that deleting an author clears `manual_id_user` and `id_user` on retained rows.
 - **Tenant transfer**: copying the sector rows of a private security together with the security is a separate
   dependency of the tenant transfer and is specified there.
-- **Limits**. Display the file and tenant limits from §8 in the import dialog. Show the daily allowance
+- **Limits**. Display the configured file and tenant limits in the import dialog. Show the daily allowance
   for `SectorHoldingsRow` in input rows and the one for `SecuritySectorProfile` in manual distributions.
   Surface the server's rejection of a file that exceeds the remaining budget.
 
 ### 5.12 Migration
 
-Append the parameter seeds of §8 to `V0_40_8__yahoo_cboe_bzx_code.sql` and to
-`src/test/resources/db/migration/test/V28__sector_classification.sql` using `INSERT IGNORE`. Preserve both file
-names for Flyway validation and repair the checksums of databases that applied earlier content. The release that
-ships the feature carries at least version 0.40.8.
+Keep `V0_40_8__yahoo_cboe_bzx_code.sql` and `src/test/resources/db/migration/test/V28__sector_classification.sql`
+for Flyway validation. The release that ships the feature carries at least version 0.40.8.
 
 ---
 
@@ -483,13 +478,9 @@ for `HOLDINGS_FILE`. Show validation errors with their line numbers and retain t
 
 ### 6.3 Canonical sector of an equity issue
 
-- In the load task call `EquityClassificationService.classifyDue(today, refreshDays)` outside a transaction.
-  Supply `gt.sector.refresh.equity.days` (§8). Keep the network budget separate from the fund load. Only public
-  markets may trigger a FinanceDatabase download. An issue used solely in private holdings may use a cached
-  index without sending the identifiers to a provider (§6.7).
-- Drain the pending recomputations after classification (§6.6). Use the issue's canonical sector in every fund.
-  Keep the provider's original key for the conflict view (§9). Taxonomies differ even for well-known companies
-  such as Alphabet and Meta, so a translated sector name cannot establish agreement.
+Use the issue's canonical sector in every fund. Show the provider's original key in the conflict view (§9).
+Taxonomies differ even for well-known companies such as Alphabet and Meta, so a translated sector name cannot
+establish agreement. Exclude observations from private files (§6.7).
 
 ### 6.4 From an answer to the published distribution
 
@@ -517,18 +508,12 @@ Keep unknown dates visible as such.
 
 ### 6.6 Publication
 
-- In the load task, pass the same `SectorLoadRun` to `SectorProfileService.refresh(Security, SectorLoadRun)`
-  for all securities. Supply the two fund refresh periods of §8. Respect provider stops across datasets and
-  report a refused key as a failed source. Keep an attempt with outcome `SUPERSEDED` from clearing a newer request.
-- **Recomputation**. Call `SectorProfileService.recomputePending()` at the start of each run and after equity
-  classification. Expose `recompute_pending` while a profile awaits recomputation.
-- Route manual decisions, file imports and removals through `SectorManualService`. Enqueue the refresh on
-  removal. Show the security as `UNCLASSIFIED` until a new composition is available.
-- Apply the identity check in `SectorConfigService` when the issuer reference changes. Keep manual profiles,
-  holdings files and proxy decisions pending confirmation after an identity change. Display
-  `needs_confirmation`, an unknown effective date and any loss of company coverage in the panel and reports.
-- *Refresh now*, a new issuer reference and a new proxy reset the retry count and set `refresh_requested_time`.
-  They bypass `next_due` and the age gate of §8. Keep requests that arrive during a download pending.
+- Display `recompute_pending` while a profile awaits recomputation. Show `needs_confirmation`, an unknown
+  effective date and any loss of company coverage in the panel and reports.
+- Route manual decisions, file imports and removals through `SectorManualService`. After removal show the
+  security as `UNCLASSIFIED` until a new composition is available.
+- Use `SectorConfigService.refreshNow` for *Refresh now*. Keep the last successful publication visible while
+  the request is pending.
 
 ### 6.7 Private securities
 
@@ -717,63 +702,21 @@ are computed separately.
 
 ---
 
-## 8. Task and configuration
+## 8. Deployment and configuration
 
-- **Feature switch** `gt.use.sector`. Guard backend entry points with `FeatureConfig.isSector()` and frontend
-  entries with `GlobalparameterService.useSector()`. Set the switch to `true` in the release that ships stage 1.
-  - While it is `false`: the menu entries of §7, the group-by entry *Dominant sector*, the sector panel and the admin
-    views of §9 are hidden; the sector REST endpoints answer 404; `SecuritySectorLoadTask` returns at once without a
-    request. `SecurityJpaRepositoryImpl.afterSave` enqueues nothing and computes no identity stamp. A fresh
-    installation has only the seeded mappings and budgets, so the export contains no sector decisions or results.
-  - The switch is independent of `gt.sector.sources`: the switch decides whether the feature exists in a deployment,
-    the source list which network sources it may ask.
-- `TaskTypeExtended.SECURITY_SECTOR_LOAD = (byte) 58`, the next free value after `UDF_USER_SUGGEST_VALUES (57)` (70–79
-  are reserved for unofficial tasks), with the mirror in `frontend/src/app/shared/types/task.type.extended.ts` and the
-  NLS key in EN and DE in the same commit.
-- `task/exec/SecuritySectorLoadTask.java` like `FundamentalDataLoadTask`: `@Scheduled(cron =
-  "${gt.sector.load.cron:0 43 4 * * SUN}", zone = BaseConstants.TIME_ZONE)`, `TaskDataExecPriority.PRIO_VERY_LOW`,
-  `getAllowedEntities() = ["", "Security"]`. A run that finds another sector load running ends at once, as
-  `FundamentalDataLoadTask.anotherRunIsRunning` (`:102–106`) — which ends a single-security request without trace when
-  it arrives during the weekly run. Here the request is kept in `security_sector_config.refresh_requested_time`, and
-  every run, full or single, also processes every security with that time set (§5.4).
-- **Steps** of a run: pending recomputations (§6.6); derived profiles; fund compositions of due securities; network
-  classification of due issues (§6.3); recomputation of the affected profiles; removal of unreferenced issues (§5.2).
-- **Failure**: the task ends as failed when a source that was asked had at least one attempt and no usable outcome, or
-  was stopped by a refused key — the condition of `FundamentalDataLoadTask` (`usable == 0 && failed > 0`, or
-  `stopReason`). A source without a candidate leaves the task green; per-instrument `REFUSED` answers count as answers.
-- The task is weekly and is not one of the daily jobs that enqueue through `DailyRunGuard`; `DailyRunCatchUp` does not
-  make up a missed run, and the refresh gate below picks up whatever the missed run left due.
-- **Enqueue on change**: saving a security whose identity stamp (§6.6), asset class or `leverageFactor` changed, or
-  setting a proxy, a replication or an issuer reference, sets `refresh_requested_time` and enqueues
-  `SECURITY_SECTOR_LOAD` with that security as `idEntity`, in `SecurityJpaRepositoryImpl.afterSave` next to the
-  existing `TaskDataChange` entries. A security moved to a bond asset class does not keep its equity composition until
-  the next refresh window; one that became unusable as a proxy target invalidates its dependants at once (§5.5).
-- **Scope**: active on the reference date and in a watchlist or with a transaction — the predicate of the fundamental
-  load, not its query. `SecurityFundamental.findScopeIds` is limited to direct equities and is not reused. The
-  instruments are every type the model classifies: direct equities, ETFs, mutual funds, pension funds and issuer risk
-  products, plus the proxies they reference, also when a proxy is not held itself.
-- **Refresh gate**: a security is due when it has no profile and its `next_due` has passed, when
-  `refresh_requested_time` is set, or when its profile is older than its period. Three `globalparameters` rows
-  (`property_int`, `input_rule = 'min:1,max:3650'`), each with a constant in `GlobalParamKeyDefault`, an accessor in
-  `GlobalparametersJpaRepositoryCustom` and an NLS key, as `backend/CLAUDE.md`, *Globalparameters*, requires:
-  - `gt.sector.refresh.fund.holdings.days` (default 7) — funds whose published composition kind is `HOLDINGS`, or that
-    have a holdings source that supports them;
-  - `gt.sector.refresh.fund.other.days` (default 30) — every other fund and issuer risk product;
-  - `gt.sector.refresh.equity.days` (default 180) — equity issues, also constituents without a direct position.
-- **Properties** in `application.properties`:
-  - `gt.sector.load.cron` — `-` disables the schedule. `util/shellscripts/gtcronrandom.sh` randomizes a single
-    weekly key today (`WEEKLY_KEY="gt.fundamental.load.cron"`, Saturday 03:00–04:59 UTC); `randomize_weekly` is
-    generalised to a list of weekly keys, each with its shipped default and its day, and `gt.sector.load.cron` is
-    added with a Sunday window. The default in the script mirrors the one in `application.properties`.
-  - `gt.sector.sources=derived,yahoo` — the full set is `derived, findb, yahoo, eulerpool, ishares, xtrackers, spdr`.
-    The list governs network sources only: with an empty list no external request is made, scheduled or manual, while
-    derived profiles, manual distributions, holdings imports, recomputations and the removal of unreferenced issues
-    keep working.
-  - `gt.sector.findb.dir`, `gt.sector.max.age.days=120`, `gt.sector.classify.max.per.run=500`,
-    `gt.sector.dominant.min=0.5`, `gt.sector.holdings.file.max.rows=5000`,
-    `gt.sector.holdings.file.max.new.issues=2000`, `gt.sector.holdings.tenant.max.rows=20000`,
-    `gt.sector.file.max.bytes=20971520`, `gt.sector.file.max.unzipped.bytes=104857600`. `gt.sector.dominant.min` is a
-    fraction and stays a property: `globalparameters` has no double column.
+- Guard sector endpoints with `FeatureConfig.isSector()` and frontend entries with
+  `GlobalparameterService.useSector()`. While disabled, answer 404 and hide the reports, group-by entry,
+  sector panel and administration views. Set `gt.use.sector` to `true` for the release of stage 1.
+- In the administrator manual describe the weekly Sunday schedule, the `-` setting of `gt.sector.load.cron`,
+  the three refresh intervals and the outcomes in the task monitor. Explain that a manual request can run
+  with the schedule disabled. A rejected provider key stops requests to that provider for the run.
+- Use `SectorSources` for the issuer connectors. Document `gt.sector.sources=derived,yahoo` and the optional
+  sources `findb`, `eulerpool`, `ishares`, `xtrackers` and `spdr`. An empty list permits local calculations,
+  file imports and recomputations. Private identifiers must never trigger a network request.
+- Read `gt.sector.dominant.min` as a fraction for the reports (default 0.5). Show the configured
+  `gt.sector.holdings.file.max.rows`, `gt.sector.holdings.file.max.new.issues` and
+  `gt.sector.holdings.tenant.max.rows` in the panel (§5.11). Apply `gt.sector.file.max.bytes` and
+  `gt.sector.file.max.unzipped.bytes` to the issuer downloads (§6.1).
 
 ---
 
@@ -823,7 +766,6 @@ files:
   portfolio check the scope;
 - an import by tenant A with a different name for an ISIN held by tenant B leaves B's report, the public
   conflict list and B's export unchanged. After deleting A, its texts are gone and B's classification stays.
-- the next run completes pending recomputations after an interruption;
 - export, restore into an empty test database and account deletion pass the two-tenant case with no orphaned
   reference.
 
@@ -837,7 +779,7 @@ tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
 
 | Stage | Content | Steps |
 |---|---|---|
-| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1f–1k |
+| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1g–1k |
 | 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2a, 2b |
 | 3 | Countries (§11.4) | 3a |
 
@@ -873,15 +815,15 @@ before the next step starts.
 
 ### 11.2 Steps
 
-Step 1f covers the sector load task and configuration (§8). Define `TaskTypeExtended.SECURITY_SECTOR_LOAD`
-with its frontend mirror and NLS, implement `SecuritySectorLoadTask`, add the three `globalparameters` and
-properties, enqueue requests on change and update `gtcronrandom.sh`. Write the integration test for pending
-recomputations after an interrupted run.
+Step 1g covers the report backend (§7.0–§7.2). Move the cutoff exchange-rate policy into
+`SecurityGroupByBaseReport`, create `SecurityGroupBySectorReport` per request and add
+`SecurityPositionSummary.sectorGroup`, `SectorAllocationReport` and the REST endpoints. Write the integration
+tests for a reconciled view of a direct equity, a holdings import and an aggregated profile, equal valuation
+with and without *include cash*, a second portfolio and a cash-only portfolio.
 
 | Step | Content | Needs |
 |---|---|---|
-| 1f | Implement the sector load task, configuration and integration test above. | §8 |
-| 1g | Report backend (§7.0–§7.2): the cutoff exchange-rate policy moved into `SecurityGroupByBaseReport`, `SecurityGroupBySectorReport` per request, `SecurityPositionSummary.sectorGroup`, `SectorAllocationReport`, the REST endpoints. Integration tests: reconciled sector view of a direct equity, a holdings import and an aggregated profile; the same valuation with and without *include cash*; second portfolio and cash-only portfolio. | 1f |
+| 1g | Implement the sector reports, REST endpoints and reconciliation tests above. | §7.0–§7.2 |
 | 1h | Report frontend (§7.1, §7.2): group strategy `getGroupValueOfPosition`, `SecurityaccountSectorGroup` and menu entry *Dominant sector*, allocation view with `<signal-dynamic-form>`, drill-down table and chart, all behind `useSector()`. | 1g |
 | 1i | Sector panel and administration (§9): REST endpoints with `SectorAccessService` (§5.10) and the four views in the frontend. | 1h |
 | 1j | iShares, Xtrackers and SPDR connectors (§3.2, §3.8, §6.1) and parser tests on synthetic fixtures | 1i |
@@ -894,7 +836,6 @@ recomputations after an interrupted run.
 
 | Step | State |
 |---|---|
-| 1f | The weekly run fills the tables when the switch is on. |
 | 1g | The sector reports answer over REST. |
 | 1h | Users see the dominant-sector grouping and the allocation view when the switch is on. |
 | 1i | Administrators and owners maintain the data in the UI. |

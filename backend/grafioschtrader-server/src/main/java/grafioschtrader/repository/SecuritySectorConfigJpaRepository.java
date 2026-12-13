@@ -1,5 +1,6 @@
 package grafioschtrader.repository;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -16,6 +17,20 @@ import jakarta.persistence.LockModeType;
 
 /** Replication, proxy and issuer decisions for a security. */
 public interface SecuritySectorConfigJpaRepository extends JpaRepository<SecuritySectorConfig, Integer> {
+
+  /**
+   * Named query SecuritySectorConfig.findScopeIds. Include every instrument type and add references separately.
+   *
+   * @param today reference date of the weekly run
+   * @return active securities in a watchlist or with a transaction, including those without a configuration
+   */
+  @Query(nativeQuery = true)
+  List<Integer> findScopeIds(LocalDate today);
+
+  /** Pending requests survive an overlapping task and are independent of the current watchlist scope. */
+  @Query("SELECT c.idSecuritycurrency FROM SecuritySectorConfig c WHERE c.refreshRequestedTime IS NOT NULL "
+      + "ORDER BY c.idSecuritycurrency")
+  List<Integer> findRequestedIds();
 
   /** Serialises publication with security edits and manual decisions on the same instrument. */
   @Lock(LockModeType.PESSIMISTIC_WRITE)

@@ -400,3 +400,9 @@ ALTER TABLE security_sector_profile ADD COLUMN IF NOT EXISTS unidentified_gross_
 
 -- An administrator can approve one provider's economic exposure for a synthetic fund.
 ALTER TABLE security_sector_config ADD COLUMN IF NOT EXISTS aggregate_source TINYINT NULL;
+
+-- Sector refresh intervals in calendar days. Preserve values already chosen by the administrator.
+INSERT IGNORE INTO globalparameters (property_name, property_int, changed_by_system, input_rule) VALUES
+  ('gt.sector.refresh.fund.holdings.days', 7, 0, 'min:1,max:3650'),
+  ('gt.sector.refresh.fund.other.days', 30, 0, 'min:1,max:3650'),
+  ('gt.sector.refresh.equity.days', 180, 0, 'min:1,max:3650');

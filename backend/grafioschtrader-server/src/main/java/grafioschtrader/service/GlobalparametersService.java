@@ -40,6 +40,27 @@ import grafioschtrader.dto.QuoteToleranceRange;
  */
 @Service
 public class GlobalparametersService {
+  /** @return refresh interval in calendar days for funds with holdings */
+  public int getSectorRefreshFundHoldingsDays() {
+    return boundedInt(GlobalParamKeyDefault.GLOB_KEY_SECTOR_REFRESH_FUND_HOLDINGS_DAYS,
+        GlobalParamKeyDefault.MIN_SECTOR_REFRESH_DAYS, GlobalParamKeyDefault.MAX_SECTOR_REFRESH_DAYS,
+        GlobalParamKeyDefault.DEFAULT_SECTOR_REFRESH_FUND_HOLDINGS_DAYS);
+  }
+
+  /** @return refresh interval in calendar days for other funds and issuer risk products */
+  public int getSectorRefreshFundOtherDays() {
+    return boundedInt(GlobalParamKeyDefault.GLOB_KEY_SECTOR_REFRESH_FUND_OTHER_DAYS,
+        GlobalParamKeyDefault.MIN_SECTOR_REFRESH_DAYS, GlobalParamKeyDefault.MAX_SECTOR_REFRESH_DAYS,
+        GlobalParamKeyDefault.DEFAULT_SECTOR_REFRESH_FUND_OTHER_DAYS);
+  }
+
+  /** @return refresh interval in calendar days for equity issues */
+  public int getSectorRefreshEquityDays() {
+    return boundedInt(GlobalParamKeyDefault.GLOB_KEY_SECTOR_REFRESH_EQUITY_DAYS,
+        GlobalParamKeyDefault.MIN_SECTOR_REFRESH_DAYS, GlobalParamKeyDefault.MAX_SECTOR_REFRESH_DAYS,
+        GlobalParamKeyDefault.DEFAULT_SECTOR_REFRESH_EQUITY_DAYS);
+  }
+
   /** Calendar-day payment delay when a replay dividend has no published payment date. Read once per run. */
   public int getSimulationDividendPaymentDelayDays() {
     return globalparametersJpaRepository.findById(GlobalParamKeyDefault.GLOB_KEY_SIMULATION_DIVIDEND_PAYMENT_DELAY_DAYS)

@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -11,12 +12,17 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.common.UserAccessHelper;
+import grafiosch.entities.TaskDataChange;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
+import grafiosch.repository.TaskDataChangeJpaRepository;
+import grafiosch.types.ProgressStateType;
+import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.config.FeatureConfig;
 import grafioschtrader.connector.sector.EquityIdentifiers;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityDerivedLink;
+import grafioschtrader.entities.SecuritySectorAttempt;
 import grafioschtrader.entities.SecuritySectorConfig;
 import grafioschtrader.repository.EquityIssueJpaRepository;
 import grafioschtrader.repository.SecurityDerivedLinkJpaRepository;
@@ -30,6 +36,7 @@ import grafioschtrader.types.DecisionOrigin;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorSource;
 import grafioschtrader.types.SpecialInvestmentInstruments;
+import grafioschtrader.types.TaskTypeExtended;
 import jakarta.persistence.EntityManager;
 
 /** Keeps sector data tied to its instrument and takes a detached snapshot before a connector is called. */
@@ -47,13 +54,16 @@ public class SectorConfigService {
   private final EquityIssueService resolver;
   private final SectorProxyService proxies;
   private final SectorAccessService access;
+  private final TaskDataChangeJpaRepository tasks;
   private final EntityManager entityManager;
 
   public SectorConfigService(FeatureConfig features, SecurityJpaRepository securities,
       StockexchangeJpaRepository exchanges, SecurityDerivedLinkJpaRepository links,
       SecuritySectorConfigJpaRepository configs, SecuritySectorProfileJpaRepository profiles,
       SecuritySectorAttemptJpaRepository attempts, EquityIssueJpaRepository issues, EquityIssueService resolver,
-      SectorProxyService proxies, SectorAccessService access, EntityManager entityManager) {
+      SectorProxyService proxies, SectorAccessService access, TaskDataChangeJpaRepository tasks,
+      EntityManager entityManager) {
+    this.tasks = tasks;
     this.access = access;
     this.proxies = proxies;
     this.features = features;
@@ -69,7 +79,8 @@ public class SectorConfigService {
   }
 
   /** The request carries the configuration that governed the download, even with open-in-view enabled. */
-  record Request(Security security, SecuritySectorConfig config, boolean publishedHoldings) {
+  record Request(Security security, SecuritySectorConfig config, boolean publishedHoldings, LocalDateTime fetched,
+      List<SecuritySectorAttempt> retries) {
     Integer id() {
       return security.getIdSecuritycurrency();
     }
@@ -80,6 +91,7 @@ public class SectorConfigService {
           && config.getReplicationOrigin() == current.getReplicationOrigin()
           && config.getAggregateSource() == current.getAggregateSource()
           && config.isNeedsConfirmation() == current.isNeedsConfirmation()
+          && Objects.equals(config.getRefreshRequestedTime(), current.getRefreshRequestedTime())
           && Objects.equals(config.getIdProxySecuritycurrency(), current.getIdProxySecuritycurrency())
           && config.getProxyOrigin() == current.getProxyOrigin()
           && config.getIssuerSource() == current.getIssuerSource()
@@ -95,8 +107,69 @@ public class SectorConfigService {
    */
   public void afterSave(Security security, Security before) {
     if (features.isSector()) {
-      configure(security, before);
+      configure(security, before, true);
     }
+  }
+
+  /** Keep an overlapping single-security task for the next load without scheduling another concurrent worker. */
+  void defer(Integer id) {
+    securities.findByIdForSecurityAction(id).filter(s -> !SectorProxyService.excluded(s)).ifPresent(security -> {
+      var config = configure(security, null);
+      if (!config.isNeedsConfirmation()
+          && !SectorPublicationPolicy.protectedProfile(profiles.findById(id).orElse(null))) {
+        markRequested(config);
+      }
+    });
+  }
+
+  /** @param id public instrument selected for an immediate refresh by the administrator */
+  public void refreshNow(Integer id) {
+    User user = access.editor();
+    Security security = access.lockForWrite(user, id);
+    if (security.getIdTenantPrivate() != null) {
+      throw new DataViolationException("id.securitycurrency", "gt.sector.unsupported", null);
+    }
+    SecuritySectorConfig config = configure(security, null);
+    if (config.isNeedsConfirmation()
+        || SectorPublicationPolicy.protectedProfile(profiles.findForUpdate(id).orElse(null))) {
+      throw new DataViolationException("id.securitycurrency", "gt.sector.profile.protected", null);
+    }
+    requestRefresh(config, user);
+  }
+
+  /**
+   * A reference is an issuer-specific identifier. The connector alone constructs the URL.
+   *
+   * @param id        public security
+   * @param source    issuer or null to clear the reference
+   * @param reference product number, ISIN or ticker
+   */
+  public void setIssuerReference(Integer id, SectorSource source, String reference) {
+    User user = access.editor();
+    Security security = access.lockForWrite(user, id);
+    String value = reference == null || reference.isBlank() ? null : reference.strip().toUpperCase(Locale.ROOT);
+    if (security.getIdTenantPrivate() != null || !validReference(source, value)) {
+      throw new DataViolationException("issuer.ref", "gt.sector.issuer.invalid", null);
+    }
+    SecuritySectorConfig config = configure(security, null);
+    if (config.getIssuerSource() != source || !Objects.equals(config.getIssuerRef(), value)) {
+      config.setIssuerSource(source);
+      config.setIssuerRef(value);
+      config.setIdUser(user.getIdUser());
+      configure(security, null, true);
+    }
+  }
+
+  private static boolean validReference(SectorSource source, String value) {
+    if (source == null || value == null) {
+      return source == null && value == null;
+    }
+    return switch (source) {
+    case ISHARES -> value.matches("[0-9]{1,80}");
+    case XTRACKERS -> EquityIdentifiers.validIsin(value) != null;
+    case SPDR -> value.matches("[A-Z][A-Z0-9.-]{0,29}");
+    default -> false;
+    };
   }
 
   /**
@@ -165,13 +238,30 @@ public class SectorConfigService {
     config.setIdUser(user.getIdUser());
     config.setNeedsConfirmation(false);
     config.setUpdatedTime(LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS));
-    config.setRefreshRequestedTime(config.getUpdatedTime());
+    markRequested(config);
+    enqueue(config.getIdSecuritycurrency());
+  }
+
+  /** DATETIME stores whole seconds. Even a second click within the same second must survive a late download. */
+  private static void markRequested(SecuritySectorConfig config) {
+    LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
+    LocalDateTime previous = config.getRefreshRequestedTime();
+    config.setRefreshRequestedTime(previous == null || now.isAfter(previous) ? now : previous.plusSeconds(1));
+  }
+
+  private void enqueue(Integer id) {
+    var type = TaskTypeExtended.SECURITY_SECTOR_LOAD;
+    if (!tasks.existsByIdTaskAndIdEntityAndProgressStateType(type.getValue(), id,
+        ProgressStateType.PROG_WAITING.getValue())) {
+      tasks.save(new TaskDataChange(type, TaskDataExecPriority.PRIO_VERY_LOW, LocalDateTime.now(), id,
+          Security.class.getSimpleName()));
+    }
   }
 
   /** Serialise creation on the parent, including for existing securities without a configuration. */
   Request prepare(Integer id) {
     Security security = securities.findByIdForSecurityAction(id).orElse(null);
-    if (security == null) {
+    if (security == null || SectorProxyService.excluded(security)) {
       return null;
     }
     SecuritySectorConfig config = configure(security, null);
@@ -185,13 +275,20 @@ public class SectorConfigService {
     if (profile != null) {
       entityManager.detach(profile);
     }
-    return new Request(security, config, profile != null && profile.getCompositionKind() == CompositionKind.HOLDINGS);
+    var retries = profile == null && config.getRefreshRequestedTime() == null ? attempts.findByIdSecuritycurrency(id)
+        : List.<SecuritySectorAttempt>of();
+    return new Request(security, config, profile != null && profile.getCompositionKind() == CompositionKind.HOLDINGS,
+        profile == null ? null : profile.getFetchedTime(), retries);
   }
 
   SecuritySectorConfig configure(Security security, Security before) {
+    return configure(security, before, false);
+  }
+
+  private SecuritySectorConfig configure(Security security, Security before, boolean schedule) {
     Integer id = security.getIdSecuritycurrency();
     SecuritySectorConfig config = configs.findForUpdate(id).orElseGet(SecuritySectorConfig::new);
-    String stamp = stamp(security, config.getIssuerRef());
+    String stamp = stamp(security, config);
     boolean created = config.getIdSecuritycurrency() == null;
     boolean changed = !stamp.equals(config.getIdentityStamp());
     boolean category = before != null && !sameClassification(security, before);
@@ -214,7 +311,14 @@ public class SectorConfigService {
       LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
       config.setIdentityStamp(stamp);
       config.setUpdatedTime(now);
-      config.setRefreshRequestedTime(now);
+      if (!SectorProxyService.excluded(security) && !config.isNeedsConfirmation()) {
+        markRequested(config);
+        if (schedule) {
+          enqueue(id);
+        }
+      } else {
+        config.setRefreshRequestedTime(null);
+      }
       return configs.save(config);
     }
     return config;
@@ -285,13 +389,16 @@ public class SectorConfigService {
     resolver.deleteUnreferenced();
   }
 
-  private String stamp(Security security, String issuerRef) {
+  private String stamp(Security security, SecuritySectorConfig config) {
     // The editor may supply only the exchange id. The persisted MIC identifies the listing.
     String mic = exchanges.findById(security.getStockexchange().getIdStockexchange()).orElseThrow().getMic();
     StringBuilder material = new StringBuilder();
     append(material, security.getIsin(), security.getCurrency(), mic, security.getTickerSymbol(),
-        security.getProductLink(), issuerRef, security.getIdLinkSecuritycurrency(), security.getFormulaPrices(),
-        security.getIdConnectorIntra(), security.getUrlIntraExtend());
+        security.getProductLink(), config.getIssuerRef(), security.getIdLinkSecuritycurrency(),
+        security.getFormulaPrices(), security.getIdConnectorIntra(), security.getUrlIntraExtend());
+    if (config.getIssuerSource() != null) {
+      append(material, config.getIssuerSource());
+    }
     links.findByIdEmIdSecuritycurrencyOrderByIdEmIdSecuritycurrency(security.getIdSecuritycurrency()).stream()
         .sorted(Comparator.comparing(SecurityDerivedLink::getVarName))
         .forEach(link -> append(material, link.getVarName(), link.getIdLinkSecuritycurrency()));

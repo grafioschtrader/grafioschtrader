@@ -231,52 +231,50 @@ local_minutes_to_utc() {
 }
 
 # ---------------------------------------------------------------------------
-# The weekly fundamental data load, outside the chain: it depends on no other
-# job. While it is absent or still at its shipped default it moves to a random
-# minute between 03:00 and 04:59 UTC on Saturday. The window is UTC because the
-# default is; a value somebody changed is never touched. It runs before the
-# guard of the chain, so a customized chain does not keep it at the default.
-#
-# IMPORTANT: the default mirrors gt.fundamental.load.cron in
-# backend/grafioschtrader-server/src/main/resources/application.properties.
+# Independent weekly loads run at a random minute between 03:00 and 04:59 UTC.
+# Each key has its own guard, independent of the daily chain. The defaults
+# mirror backend/grafioschtrader-server/src/main/resources/application.properties.
 # ---------------------------------------------------------------------------
-WEEKLY_KEY="gt.fundamental.load.cron"
-WEEKLY_DEFAULT="0 23 4 * * SAT"
+WEEKLY_KEYS=("gt.fundamental.load.cron" "gt.sector.load.cron")
+WEEKLY_DEFAULTS=("0 23 4 * * SAT" "0 43 4 * * SUN")
 WEEKLY_WINDOW_START_MIN=$((3 * 60))
 WEEKLY_WINDOW_SLOTS=120
 
 randomize_weekly() {
-  local current minutes new_value
-  current="$(active_value "$WEEKLY_KEY")"
-  if [[ -n "$current" && "$current" != "$WEEKLY_DEFAULT" && "$FORCE" == false ]]; then
-    echo "gtcronrandom.sh: $WEEKLY_KEY is '$current' - left unchanged."
+  local key="$1" default="$2" current minutes new_value day
+  day="${default##* }"
+  current="$(active_value "$key")"
+  if [[ -n "$current" && "$current" != "$default" && "$FORCE" == false ]]; then
+    echo "gtcronrandom.sh: $key is '$current' - left unchanged."
     return 0
   fi
   minutes=$(( WEEKLY_WINDOW_START_MIN + RANDOM % WEEKLY_WINDOW_SLOTS ))
   # The window contains the default. Drawn exactly, the next run would take it for an
   # untouched value and draw again, so the draw moves on to the following minute.
-  if (( minutes == $(cron_to_minutes "$WEEKLY_DEFAULT") )); then
+  if (( minutes == $(cron_to_minutes "$default") )); then
     minutes=$(( WEEKLY_WINDOW_START_MIN + (minutes - WEEKLY_WINDOW_START_MIN + 1) % WEEKLY_WINDOW_SLOTS ))
   fi
-  new_value="$(printf '0 %d %d * * SAT' $(( minutes % 60 )) $(( minutes / 60 )))"
-  echo "gtcronrandom.sh: weekly $WEEKLY_KEY=$new_value (UTC)"
+  new_value="$(printf '0 %d %d * * %s' $(( minutes % 60 )) $(( minutes / 60 )) "$day")"
+  echo "gtcronrandom.sh: weekly $key=$new_value (UTC)"
   if [[ "$DRY_RUN" == true ]]; then
     return 0
   fi
   if [[ -n "$current" ]]; then
-    set_key_line "$PROP_FILE" active "$WEEKLY_KEY" "$new_value"
-  elif has_commented_line "$WEEKLY_KEY"; then
-    set_key_line "$PROP_FILE" commented "$WEEKLY_KEY" "$new_value"
+    set_key_line "$PROP_FILE" active "$key" "$new_value"
+  elif has_commented_line "$key"; then
+    set_key_line "$PROP_FILE" commented "$key" "$new_value"
   else
     {
       echo ""
-      echo "# Weekly fundamental data load, moved to a random minute by gtcronrandom.sh (UTC)."
-      echo "${WEEKLY_KEY}=${new_value}"
+      echo "# Weekly data load, moved to a random minute by gtcronrandom.sh (UTC)."
+      echo "${key}=${new_value}"
     } >> "$PROP_FILE"
   fi
 }
 
-randomize_weekly
+for i in "${!WEEKLY_KEYS[@]}"; do
+  randomize_weekly "${WEEKLY_KEYS[$i]}" "${WEEKLY_DEFAULTS[$i]}" || exit 4
+done
 
 # ---------------------------------------------------------------------------
 # Guard: randomize only while every key is still at its shipped default

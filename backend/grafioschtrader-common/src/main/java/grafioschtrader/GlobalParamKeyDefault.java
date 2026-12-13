@@ -33,6 +33,19 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
   public static final int MIN_UDF_FILL_RESOLVER_REFRESH_DAYS = 1;
   public static final int MAX_UDF_FILL_RESOLVER_REFRESH_DAYS = 365;
 
+  /** Calendar days between sector refreshes, bounded by the input rule of the three global parameters. */
+  public static final int MIN_SECTOR_REFRESH_DAYS = 1;
+  public static final int MAX_SECTOR_REFRESH_DAYS = 3650;
+  public static final String GLOB_KEY_SECTOR_REFRESH_FUND_HOLDINGS_DAYS = GlobalConstants.GT_PREFIX
+      + "sector.refresh.fund.holdings.days";
+  public static final int DEFAULT_SECTOR_REFRESH_FUND_HOLDINGS_DAYS = 7;
+  public static final String GLOB_KEY_SECTOR_REFRESH_FUND_OTHER_DAYS = GlobalConstants.GT_PREFIX
+      + "sector.refresh.fund.other.days";
+  public static final int DEFAULT_SECTOR_REFRESH_FUND_OTHER_DAYS = 30;
+  public static final String GLOB_KEY_SECTOR_REFRESH_EQUITY_DAYS = GlobalConstants.GT_PREFIX
+      + "sector.refresh.equity.days";
+  public static final int DEFAULT_SECTOR_REFRESH_EQUITY_DAYS = 180;
+
   /**
    * Language models in order of priority, comma-separated, each optionally with a model, for example
    * {@code gemini:gemini-3.8-flash,openai}. The value {@code none} switches every model feature off.

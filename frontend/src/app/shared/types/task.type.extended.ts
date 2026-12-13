@@ -97,6 +97,9 @@ export enum TaskTypeExtended {
   /** Lets a language model propose values of one user-defined security field; started by the user only */
   UDF_USER_SUGGEST_VALUES = 57,
 
+  /** Refreshes sector profiles and classifies direct equities and fund holdings. */
+  SECURITY_SECTOR_LOAD = 58,
+
   /**
    * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.
    * Values 70 to 79 are reserved for unofficial tasks; the backend offers them only when gt.unofficial.tasks.users

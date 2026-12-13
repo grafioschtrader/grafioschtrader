@@ -33,7 +33,6 @@ import grafioschtrader.sector.SectorAttemptService.Fetch;
 import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.sector.SectorConfigService.Request;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
-import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.DecisionOrigin;
 import grafioschtrader.types.EconomicSector;
@@ -111,7 +110,7 @@ public class SectorProfileService {
    * @throws InterruptedException if cancelled during a provider request
    */
   public SectorOutcome refresh(Security security) throws InterruptedException {
-    return refresh(security, new SectorLoadRun(7, 30));
+    return refresh(security, new SectorLoadRun());
   }
 
   /**
@@ -127,25 +126,53 @@ public class SectorProfileService {
     if (!features.isSector()) {
       return SectorOutcome.SKIPPED;
     }
-    Request request = configuration.prepare(security.getIdSecuritycurrency());
-    if (request == null || SectorProxyService.excluded(request.security())) {
+    return refresh(configuration.prepare(security.getIdSecuritycurrency()), run);
+  }
+
+  /** Local profiles come first, then fund downloads and finally any references to these instruments. */
+  enum LoadPhase {
+    LOCAL, FUND, PROXY
+  }
+
+  static LoadPhase phase(Request request) {
+    Security security = request.security();
+    if (SectorProxyService.needsProxy(security, request.config())) {
+      return LoadPhase.PROXY;
+    }
+    if (security.getIdTenantPrivate() != null || security.isStockAndDirectInvestment()) {
+      return LoadPhase.LOCAL;
+    }
+    return switch (security.getAssetClass().getCategoryType()) {
+    case EQUITIES, MULTI_ASSET, REAL_ESTATE -> LoadPhase.FUND;
+    default -> LoadPhase.LOCAL;
+    };
+  }
+
+  SectorOutcome refresh(Request request, SectorLoadRun run) throws InterruptedException {
+    if (request == null || !features.isSector()) {
       return SectorOutcome.SKIPPED;
     }
     Security fund = request.security();
-    if (SectorProxyService.needsProxy(fund, request.config())) {
+    LoadPhase phase = phase(request);
+    List<Dataset> available = phase == LoadPhase.PROXY ? List.of()
+        : datasets.stream().filter(dataset -> dataset.supports(request, phase == LoadPhase.FUND)).toList();
+    int interval = run.interval(
+        request.publishedHoldings() || available.stream().anyMatch(dataset -> "holdings".equals(dataset.name())));
+    LocalDate today = run.today();
+    if (today != null && request.config().getRefreshRequestedTime() == null && request.fetched() != null
+        && request.fetched().toLocalDate().plusDays(interval).isAfter(today)) {
+      return SectorOutcome.SKIPPED;
+    }
+    if (phase == LoadPhase.PROXY) {
       return transaction.execute(_ -> {
         Locked locked = lock(request);
         return locked == null ? SectorOutcome.SUPERSEDED
             : proxies.publish(fund, locked.config(), locked.profile(), request.config());
       });
     }
-    AssetclassType category = fund.getAssetClass().getCategoryType();
     if (fund.isStockAndDirectInvestment() && fund.getIdTenantPrivate() == null) {
       return transaction.execute(_ -> direct(request));
     }
-    boolean network = fund.getIdTenantPrivate() == null && (category == AssetclassType.EQUITIES
-        || category == AssetclassType.MULTI_ASSET || category == AssetclassType.REAL_ESTATE);
-    List<Dataset> available = datasets.stream().filter(dataset -> dataset.supports(request, network)).toList();
     if (fund.getIdTenantPrivate() != null && available.isEmpty()) {
       return transaction.execute(_ -> {
         Locked locked = lock(request);
@@ -157,15 +184,23 @@ public class SectorProfileService {
         return SectorOutcome.INSUFFICIENT;
       });
     }
-    int interval = run.interval(
-        request.publishedHoldings() || available.stream().anyMatch(dataset -> "holdings".equals(dataset.name())));
+    return loadDatasets(request, run, available, interval);
+  }
+
+  private SectorOutcome loadDatasets(Request request, SectorLoadRun run, List<Dataset> available, int interval)
+      throws InterruptedException {
     List<Attempt> results = new ArrayList<>();
     for (Dataset dataset : available) {
-      if (run.stopped(dataset.connector().getSectorSource())) {
+      SectorSource source = dataset.connector().getSectorSource();
+      if (run.stopped(source) || run.today() != null && request.retries().stream()
+          .anyMatch(row -> row.getSource() == source && row.getDataset().equals(dataset.name())
+              && row.getNextDue() != null && row.getNextDue().isAfter(run.today()))) {
         continue;
       }
       Fetch fetch = fetch(request, dataset, run);
       SectorOutcome result = evaluate(request, fetch, results, interval);
+      SectorOutcome outcome = result == SectorOutcome.SUPERSEDED ? result : results.getLast().calculation().outcome();
+      run.record(source, outcome, dataset.connector().stopsSource(fetch.answer()));
       if (result != null) {
         return result;
       }
@@ -183,7 +218,7 @@ public class SectorProfileService {
 
   private Fetch fetch(Request request, Dataset dataset, SectorLoadRun run) throws InterruptedException {
     IFundCompositionConnector connector = dataset.connector();
-    run.beforeRequest(connector);
+    run.beforeRequest(connector.getSectorSource(), connector.getPause());
     LocalDateTime time = LocalDateTime.now(ZoneOffset.UTC);
     CompositionAnswer answer;
     try {
@@ -194,9 +229,6 @@ public class SectorProfileService {
       // The exception message can contain the request URL including a token.
       answer = new CompositionAnswer(SectorOutcome.TRANSIENT_FAILURE, null, null, null, false, null, null,
           Replication.UNKNOWN, null, null, e.getClass().getSimpleName(), 0);
-    }
-    if (connector.stopsSource(answer)) {
-      run.stop(connector.getSectorSource());
     }
     return new Fetch(connector.getSectorSource(), dataset.name(), time, answer);
   }

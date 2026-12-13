@@ -1,0 +1,102 @@
+package grafioschtrader.sector;
+
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import grafioschtrader.config.FeatureConfig;
+import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
+import grafioschtrader.sector.SectorConfigService.Request;
+import grafioschtrader.service.GlobalparametersService;
+
+/**
+ * Coordinates a sector load without keeping a transaction open during provider requests. The two recomputation passes
+ * complete changes from an interrupted run and then apply the classifications obtained in this run.
+ */
+@Service
+@Transactional(propagation = Propagation.NEVER)
+public class SectorLoadService {
+  private final FeatureConfig features;
+  private final GlobalparametersService parameters;
+  private final SecuritySectorConfigJpaRepository configs;
+  private final SectorConfigService configuration;
+  private final SectorProfileService profiles;
+  private final EquityClassificationService classification;
+  private final EquityIssueService issues;
+
+  public SectorLoadService(FeatureConfig features, GlobalparametersService parameters,
+      SecuritySectorConfigJpaRepository configs, SectorConfigService configuration, SectorProfileService profiles,
+      EquityClassificationService classification, EquityIssueService issues) {
+    this.features = features;
+    this.parameters = parameters;
+    this.configs = configs;
+    this.configuration = configuration;
+    this.profiles = profiles;
+    this.classification = classification;
+    this.issues = issues;
+  }
+
+  /**
+   * @param idSecuritycurrency instrument of a task that would overlap another load, null for the weekly task
+   */
+  public void defer(Integer idSecuritycurrency) {
+    if (features.isSector() && idSecuritycurrency != null) {
+      configuration.defer(idSecuritycurrency);
+    }
+  }
+
+  /**
+   * @param idSecuritycurrency selected instrument, or null for all active securities in use
+   * @return provider results for the task monitor
+   * @throws InterruptedException when the worker cancels the run
+   */
+  public SectorLoadRun load(Integer idSecuritycurrency) throws InterruptedException {
+    if (!features.isSector()) {
+      return new SectorLoadRun();
+    }
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    var run = new SectorLoadRun(parameters.getSectorRefreshFundHoldingsDays(),
+        parameters.getSectorRefreshFundOtherDays(), today);
+    int equityDays = parameters.getSectorRefreshEquityDays();
+    profiles.recomputePending();
+    for (Request request : requests(idSecuritycurrency, today)) {
+      profiles.refresh(request, run);
+    }
+    classification.classifyDue(today, equityDays, run);
+    profiles.recomputePending();
+    issues.deleteUnreferenced();
+    return run;
+  }
+
+  /** Both scopes drain durable requests. Include unheld targets once even when several chains share them. */
+  private List<Request> requests(Integer id, LocalDate today) {
+    var queue = new ArrayDeque<>(id == null ? configs.findScopeIds(today) : List.of(id));
+    queue.addAll(configs.findRequestedIds());
+    Set<Integer> seen = new HashSet<>();
+    List<Request> requests = new ArrayList<>();
+    while (!queue.isEmpty()) {
+      Integer candidate = queue.removeFirst();
+      if (seen.add(candidate)) {
+        Request request = configuration.prepare(candidate);
+        if (request != null) {
+          requests.add(request);
+          Integer target = request.config().getIdProxySecuritycurrency();
+          if (target != null) {
+            queue.addLast(target);
+          }
+        }
+      }
+    }
+    requests.sort(Comparator.comparing(SectorProfileService::phase));
+    return requests;
+  }
+}
