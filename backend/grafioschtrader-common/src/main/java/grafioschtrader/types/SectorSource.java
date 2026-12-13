@@ -3,7 +3,8 @@ package grafioschtrader.types;
 /** Origin of a sector observation, a fund composition or an issuer reference. */
 public enum SectorSource {
   MANUAL((byte) 0), DERIVED((byte) 1), FINDB((byte) 2), YAHOO((byte) 3), ISHARES((byte) 4), XTRACKERS((byte) 5),
-  SPDR((byte) 6), EULERPOOL((byte) 7), HOLDINGS_FILE((byte) 8), PROXY((byte) 9);
+  SPDR((byte) 6), EULERPOOL((byte) 7), HOLDINGS_FILE((byte) 8), PROXY((byte) 9), INVESCO((byte) 10),
+  VANECK((byte) 11);
 
   private final byte value;
 

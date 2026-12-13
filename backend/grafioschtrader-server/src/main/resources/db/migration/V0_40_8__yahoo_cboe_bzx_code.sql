@@ -433,3 +433,23 @@ INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, ta
 -- administrator grouped or split the issue. CompanyKeyOrigin 1 is CUSIP_ISSUER.
 UPDATE equity_issue SET company_key = SUBSTRING(isin, 3, 6), company_key_origin = 1
   WHERE company_key_origin IS NULL AND (isin LIKE 'US%' OR isin LIKE 'CA%');
+
+-- Provider keys of the Invesco and VanEck holdings. SectorSource 10 is Invesco, 11 is VanEck. Invesco publishes
+-- neither an asset class nor a sector, so its connector derives the asset class from the ISIN and the name of a row.
+INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
+  (10, 'assetClass', 'Cash', 'NON_EQUITY', NULL),
+  (10, 'assetClass', 'Equity', 'EQUITY', NULL),
+  (11, 'assetClass', 'Cash', 'NON_EQUITY', NULL),
+  (11, 'assetClass', 'Cash Bal', 'NON_EQUITY', NULL),
+  (11, 'assetClass', 'Stock', 'EQUITY', NULL),
+  (11, 'sector', 'Communication Services', 'COMMUNICATION', 1),
+  (11, 'sector', 'Consumer Discretionary', 'CONSUMER_CYCLICAL', 1),
+  (11, 'sector', 'Consumer Staples', 'CONSUMER_DEFENSIVE', 1),
+  (11, 'sector', 'Energy', 'ENERGY', 1),
+  (11, 'sector', 'Financials', 'FINANCIALS', 1),
+  (11, 'sector', 'Health Care', 'HEALTH_CARE', 1),
+  (11, 'sector', 'Industrials', 'INDUSTRIALS', 1),
+  (11, 'sector', 'Information Technology', 'TECHNOLOGY', 1),
+  (11, 'sector', 'Materials', 'MATERIALS', 1),
+  (11, 'sector', 'Real Estate', 'REAL_ESTATE', 1),
+  (11, 'sector', 'Utilities', 'UTILITIES', 1);

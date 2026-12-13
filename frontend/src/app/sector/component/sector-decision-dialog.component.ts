@@ -35,7 +35,7 @@ export interface SectorDecisionData {
   proxyOptions?: ValueKeyHtmlSelectOptions[];
 }
 
-const ISSUERS = ['ISHARES', 'XTRACKERS', 'SPDR'];
+const ISSUERS = ['ISHARES', 'XTRACKERS', 'SPDR', 'INVESCO', 'VANECK'];
 const REPLICATIONS = ['PHYSICAL', 'SYNTHETIC', 'UNKNOWN'];
 const AGGREGATE_SOURCES = ['EULERPOOL', 'YAHOO'];
 const NO_SECTOR = ['NON_EQUITY', 'UNCLASSIFIED'];

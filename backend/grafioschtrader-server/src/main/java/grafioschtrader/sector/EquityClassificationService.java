@@ -177,7 +177,7 @@ public class EquityClassificationService {
   private boolean hasFileSector(Integer issueId) {
     return observations.findByIdEquityIssue(issueId).stream()
         .anyMatch(row -> row.getSector() != null && switch (row.getSource()) {
-        case ISHARES, XTRACKERS, SPDR, HOLDINGS_FILE -> true;
+        case ISHARES, XTRACKERS, SPDR, INVESCO, VANECK, HOLDINGS_FILE -> true;
         default -> false;
         });
   }

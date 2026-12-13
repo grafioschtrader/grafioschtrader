@@ -173,6 +173,99 @@ class IssuerCompositionParserTest {
   }
 
   @Test
+  @DisplayName("Invesco details repeat the ISIN and give the replication; holdings without ISIN and with cash are cash")
+  void invescoHoldings() throws Rejection {
+    assertThat(InvescoCompositionConnector.parseDetails("""
+        {"isin": "IE000OEF25S1", "replicationMethod": "Physical"}""", "IE000OEF25S1"))
+        .isEqualTo(Replication.PHYSICAL);
+    assertThat(InvescoCompositionConnector.parseDetails("""
+        {"isin": "IE00B3YCGJ38", "replicationMethod": "Synthetic"}""", "IE00B3YCGJ38"))
+        .isEqualTo(Replication.SYNTHETIC);
+    assertThatThrownBy(() -> InvescoCompositionConnector.parseDetails("""
+        {"isin": "IE00B3YCGJ38", "replicationMethod": "Physical"}""", "IE000OEF25S1"))
+        .isInstanceOfSatisfying(Rejection.class,
+            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
+
+    CompositionAnswer answer = InvescoCompositionConnector.parseHoldings("""
+        {"effectiveDate": "2026-12-10", "numberOfHoldings": 3, "holdings": [
+          {"name": "Cash and/or Derivatives", "weight": 0.14, "currency": "USD"},
+          {"name": "ROBLOX CORP -CLASS A USD 0.0001", "isin": "US7710491033", "weight": 0.12, "currency": "USD"},
+          {"name": "Unidentified", "weight": 0.01}]}""", true, Replication.PHYSICAL, SectorMatchMethod.ISIN);
+
+    assertThat(answer.outcome()).isEqualTo(SectorOutcome.VALID);
+    assertThat(answer.unit()).isEqualTo(WeightUnit.PERCENT);
+    assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 10));
+    assertThat(answer.replication()).isEqualTo(Replication.PHYSICAL);
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
+        new RawPosition(null, null, null, "Cash and/or Derivatives", null, "Cash", null, 0.14),
+        new RawPosition("US7710491033", null, null, "ROBLOX CORP -CLASS A USD 0.0001", null, "Equity", null, 0.12),
+        new RawPosition(null, null, null, "Unidentified", null, "Other", null, 0.01));
+  }
+
+  @Test
+  @DisplayName("VanEck accepts a fund only with the requested ticker and the domicile of the security's ISIN")
+  void vanEckDetails() throws Rejection {
+    assertThat(VanEckCompositionConnector.parseDetails(vanEckDetails("TRET", "The Netherlands",
+        "Physical (Full Replication)"), "TRET", "NL0009690239")).isEqualTo(Replication.PHYSICAL);
+    assertThat(VanEckCompositionConnector.parseDetails(vanEckDetails("UCTSMH", "Ireland",
+        "Physical (Full Replication)"), "UCTSMH", "IE00BMC38736")).isEqualTo(Replication.PHYSICAL);
+    assertThatThrownBy(() -> VanEckCompositionConnector.parseDetails(vanEckDetails("SMH", "USA",
+        "Physical (Full Replication)"), "SMH", "IE00BMC38736"))
+        .isInstanceOfSatisfying(Rejection.class,
+            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
+    assertThatThrownBy(() -> VanEckCompositionConnector.parseDetails(vanEckDetails("SMHV", " -- ", " -- "), "SMHV",
+        "IE00BMC38736")).isInstanceOfSatisfying(Rejection.class,
+            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
+    assertThat(VanEckCompositionConnector.candidates(
+        new IssuerCompositionConnector.Reference("SMH", SectorMatchMethod.PRODUCT_LINK), "IE00BMC38736"))
+        .containsExactly("SMH", "UCTSMH");
+    assertThat(VanEckCompositionConnector.candidates(
+        new IssuerCompositionConnector.Reference("SMH", SectorMatchMethod.ISSUER_REF), "IE00BMC38736"))
+        .containsExactly("SMH");
+  }
+
+  @Test
+  @DisplayName("VanEck reads percent strings with thousands separators and rejects rows of another fund")
+  void vanEckHoldings() throws Rejection {
+    CompositionAnswer answer = VanEckCompositionConnector.parseHoldings("""
+        {"AsOfDate": "2026-12-11T00:00:00", "Holdings": [
+          {"Ticker": "TRET", "Label": "WELL US", "Weight": "13.19", "HoldingName": "Welltower Inc",
+           "AssetClass": "Stock", "Country": "United States", "Sector": "Real Estate", "ISIN": "US95040Q1040"},
+          {"Ticker": "TRET", "Label": " -- ", "Weight": "0.23", "HoldingName": "Other/Cash",
+           "AssetClass": "Cash", "Country": "", "Sector": "", "ISIN": ""}]}""", "TRET", Replication.PHYSICAL,
+        SectorMatchMethod.PRODUCT_LINK);
+
+    assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 11));
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
+        new RawPosition("US95040Q1040", null, "WELL", "Welltower Inc", "US", "Stock", "Real Estate", 13.19),
+        new RawPosition(null, null, null, "Other/Cash", null, "Cash", null, 0.23));
+    assertThatThrownBy(() -> VanEckCompositionConnector.parseHoldings("""
+        {"AsOfDate": "2026-12-11T00:00:00", "Holdings": [
+          {"Ticker": "SMH", "Weight": "12.35", "AssetClass": "Stock", "ISIN": "US11135F1012"}]}""", "UCTSMH",
+        Replication.UNKNOWN, SectorMatchMethod.ISSUER_REF)).isInstanceOfSatisfying(Rejection.class,
+            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.STRUCTURE_CHANGED));
+  }
+
+  @Test
+  @DisplayName("Invesco takes a UCITS ISIN from a product link, VanEck the ticker of the short or long page path")
+  void invescoAndVanEckProductLinks() {
+    var invesco = new InvescoCompositionConnector(null, 1);
+    var vanEck = new VanEckCompositionConnector(null, 1);
+
+    assertThat(identifier(invesco, "https://etf.invesco.com/ch/private/de/product/x/IE000OEF25S1")).isEqualTo(
+        "IE000OEF25S1");
+    assertThat(identifier(invesco, "https://www.invesco.com/us/etfs/US46090E1038")).isNull();
+    assertThat(invesco.validReference("US46090E1038")).isNull();
+    assertThat(identifier(vanEck, "https://www.vaneck.com/ch/de/tret/")).isEqualTo("TRET");
+    assertThat(identifier(vanEck, "https://www.vaneck.com/ch/de/investments/exchange-traded-funds/equity/"
+        + "tret-vaneck-global-real-estate-ucits-etf/")).isEqualTo("TRET");
+    assertThat(identifier(vanEck, "https://www.vaneck.com/ch/de/investments/")).isNull();
+    assertThat(VanEckCompositionConnector.domicileCountry("The Netherlands")).isEqualTo("NL");
+    assertThat(VanEckCompositionConnector.domicileCountry("Ireland")).isEqualTo("IE");
+    assertThat(VanEckCompositionConnector.domicileCountry("USA")).isEqualTo("US");
+  }
+
+  @Test
   @DisplayName("XLSX dates are read as English text and as Excel serial numbers of the 1900 date system")
   void workbookDates() {
     assertThat(XlsxSheetReader.date("As of 25-Nov-2026")).isEqualTo(LocalDate.of(2026, 11, 25));
@@ -190,6 +283,13 @@ class IssuerCompositionParserTest {
     return """
         {"productId": "%s", "componentsByNameMap": {"holdings": {"containersByNameMap": {"all": {
           "dataPointsByNameMap": {"asOfDate": {"value": "20261128"}, %s}}}}}}""".formatted(productId, dataPoints);
+  }
+
+  private static String vanEckDetails(String ticker, String domicile, String structure) {
+    return """
+        {"data": {"Ticker": "%s", "Values": [{"Title": "Domicile", "Value": "%s"},
+          {"Title": "Product Structure", "Value": "%s"}]}, "blockId": 397109}""".formatted(ticker, domicile,
+        structure);
   }
 
   private static String structure(String value) {

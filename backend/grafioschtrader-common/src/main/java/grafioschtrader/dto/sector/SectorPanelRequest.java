@@ -14,8 +14,8 @@ public final class SectorPanelRequest {
   }
 
   @Schema(description = "Issuer reference; both values null clear it")
-  public record IssuerReference(@Schema(description = "ISHARES, XTRACKERS or SPDR") SectorSource issuerSource,
-      @Schema(description = "iShares product number, Xtrackers ISIN or SPDR ticker") String issuerRef) {
+  public record IssuerReference(@Schema(description = "ISHARES, XTRACKERS, SPDR, INVESCO or VANECK") SectorSource issuerSource,
+      @Schema(description = "iShares product number, Xtrackers ISIN, SPDR ticker, Invesco UCITS ISIN or VanEck fund ticker") String issuerRef) {
   }
 
   @Schema(description = "Replication method confirmed by an administrator")
