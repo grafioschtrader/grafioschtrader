@@ -411,3 +411,20 @@ INSERT IGNORE INTO globalparameters (property_name, property_int, changed_by_sys
   ('gt.sector.refresh.fund.holdings.days', 7, 0, 'min:1,max:3650'),
   ('gt.sector.refresh.fund.other.days', 30, 0, 'min:1,max:3650'),
   ('gt.sector.refresh.equity.days', 180, 0, 'min:1,max:3650');
+
+-- SPDR holdings files have no asset class column. The connector derives Cash from the ticker and Equity for an equity
+-- fund; the Sector column uses GICS sector names. SectorSource 6 is SPDR.
+INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
+  (6, 'assetClass', 'Cash', 'NON_EQUITY', NULL),
+  (6, 'assetClass', 'Equity', 'EQUITY', NULL),
+  (6, 'sector', 'Communication Services', 'COMMUNICATION', 1),
+  (6, 'sector', 'Consumer Discretionary', 'CONSUMER_CYCLICAL', 1),
+  (6, 'sector', 'Consumer Staples', 'CONSUMER_DEFENSIVE', 1),
+  (6, 'sector', 'Energy', 'ENERGY', 1),
+  (6, 'sector', 'Financials', 'FINANCIALS', 1),
+  (6, 'sector', 'Health Care', 'HEALTH_CARE', 1),
+  (6, 'sector', 'Industrials', 'INDUSTRIALS', 1),
+  (6, 'sector', 'Information Technology', 'TECHNOLOGY', 1),
+  (6, 'sector', 'Materials', 'MATERIALS', 1),
+  (6, 'sector', 'Real Estate', 'REAL_ESTATE', 1),
+  (6, 'sector', 'Utilities', 'UTILITIES', 1);

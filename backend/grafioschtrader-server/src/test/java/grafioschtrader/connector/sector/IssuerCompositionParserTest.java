@@ -1,0 +1,244 @@
+package grafioschtrader.connector.sector;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import grafioschtrader.connector.sector.IssuerCompositionConnector.Rejection;
+import grafioschtrader.types.Replication;
+import grafioschtrader.types.SectorMatchMethod;
+import grafioschtrader.types.SectorOutcome;
+import grafioschtrader.types.WeightUnit;
+
+/**
+ * Parsers of the issuer holdings connectors against trimmed, synthetic answers in the documented formats. No stored
+ * provider file is used and no request is sent.
+ */
+class IssuerCompositionParserTest {
+  private static final long UNZIPPED = 1_000_000;
+  private static final int ROWS = 100;
+
+  @Test
+  @DisplayName("iShares zips the parallel columns by row and reads the yyyyMMdd effective date")
+  void isharesHoldings() throws Rejection {
+    CompositionAnswer answer = IsharesCompositionConnector.parseHoldings(ishares("251882", """
+        "holdingPercent": {"value": [6.5, 3.5, 0.25]},
+        "isin": {"value": ["US0378331005", "-", "-"]},
+        "exchange": {"value": ["NASDAQ", "New York Stock Exchange Inc.", "-"]},
+        "ticker": {"value": ["AAPL", "BRKB", "USD"]},
+        "assetClass": {"value": ["Equity", "Equity", "Cash"]},
+        "sectorName": {"value": ["Information Technology", "Financials", "Cash and/or Derivatives"]}"""),
+        "251882", SectorMatchMethod.PRODUCT_LINK);
+
+    assertThat(answer.outcome()).isEqualTo(SectorOutcome.VALID);
+    assertThat(answer.unit()).isEqualTo(WeightUnit.PERCENT);
+    assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 11, 28));
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
+        new RawPosition("US0378331005", "NASDAQ", "AAPL", null, null, "Equity", "Information Technology", 6.5),
+        new RawPosition(null, "New York Stock Exchange Inc.", "BRKB", null, null, "Equity", "Financials", 3.5),
+        new RawPosition(null, null, "USD", null, null, "Cash", "Cash and/or Derivatives", 0.25));
+  }
+
+  @Test
+  @DisplayName("iShares rejects unequal columns and an answer for another product")
+  void isharesRejections() {
+    String unequal = ishares("251882", """
+        "holdingPercent": {"value": [6.5, 3.5]},
+        "exchange": {"value": ["NASDAQ"]},
+        "ticker": {"value": ["AAPL", "MSFT"]},
+        "assetClass": {"value": ["Equity", "Equity"]},
+        "sectorName": {"value": ["Information Technology", "Information Technology"]}""");
+    assertThatThrownBy(() -> IsharesCompositionConnector.parseHoldings(unequal, "251882", SectorMatchMethod.ISSUER_REF))
+        .isInstanceOfSatisfying(Rejection.class,
+            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.STRUCTURE_CHANGED));
+    assertThatThrownBy(() -> IsharesCompositionConnector.parseHoldings(unequal, "999999", SectorMatchMethod.ISSUER_REF))
+        .isInstanceOfSatisfying(Rejection.class, e -> assertThat(e.getMessage()).contains("Product id"));
+  }
+
+  @Test
+  @DisplayName("iShares product structure Physical and Synthetic are connector evidence, anything else is unknown")
+  void isharesStructure() throws Rejection {
+    assertThat(IsharesCompositionConnector.parseStructure(structure("Physical"), "251882"))
+        .isEqualTo(Replication.PHYSICAL);
+    assertThat(IsharesCompositionConnector.parseStructure(structure("Synthetic"), "251882"))
+        .isEqualTo(Replication.SYNTHETIC);
+    assertThat(IsharesCompositionConnector.parseStructure(structure("Optimised"), "251882"))
+        .isEqualTo(Replication.UNKNOWN);
+  }
+
+  @Test
+  @DisplayName("Xtrackers locates the header by name, resolves shared strings and sparse cells, reads fractions")
+  void xtrackersHoldings() throws Exception {
+    Sheet sheet = new Sheet();
+    sheet.row(1, "As of", 46351);
+    sheet.row(3, "Name", "ISIN", "Country", "Exchange", "Type of Security", "Industry Classification", "Weighting");
+    sheet.row(4, "SAP SE", "DE0007164600", "Germany", "XETRA", "Equities", "Software", 0.6);
+    // Sparse row: neither name nor country nor industry is written.
+    sheet.row(5, null, "-", null, "-", "Cash", null, 0.4);
+    sheet.row(7, "Source: synthetic test file");
+
+    CompositionAnswer answer = XtrackersCompositionConnector.parse(sheet.xlsx(), UNZIPPED, ROWS,
+        SectorMatchMethod.ISSUER_REF);
+
+    assertThat(answer.unit()).isEqualTo(WeightUnit.FRACTION);
+    assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 11, 25));
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
+        new RawPosition("DE0007164600", "XETRA", null, "SAP SE", null, "Equities", "Software", 0.6),
+        new RawPosition(null, null, null, null, null, "Cash", null, 0.4));
+  }
+
+  @Test
+  @DisplayName("Xtrackers yields INSUFFICIENT for a weight published as N/A")
+  void xtrackersMissingWeight() throws IOException {
+    Sheet sheet = new Sheet();
+    sheet.row(1, "ISIN", "Exchange", "Type of Security", "Weighting");
+    sheet.row(2, "DE0007164600", "XETRA", "Equities", "N/A");
+    byte[] xlsx = sheet.xlsx();
+
+    assertThatThrownBy(() -> XtrackersCompositionConnector.parse(xlsx, UNZIPPED, ROWS, SectorMatchMethod.ISSUER_REF))
+        .isInstanceOfSatisfying(Rejection.class,
+            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.INSUFFICIENT));
+  }
+
+  @Test
+  @DisplayName("SPDR reads the As of metadata, keeps a CUSIP out of the ISIN and recognises the cash row")
+  void spdrHoldings() throws Exception {
+    Sheet sheet = new Sheet();
+    sheet.row(1, "Fund Name:", "SPDR S&P 500 ETF Trust");
+    sheet.row(2, "Ticker Symbol:", "SPY");
+    sheet.row(3, "Holdings:", "As of 25-Nov-2026");
+    sheet.row(5, "Name", "Ticker", "Identifier", "SEDOL", "Weight", "Sector", "Shares Held", "Local Currency");
+    sheet.row(6, "APPLE INC", "AAPL", "037833100", "2046251", 60.5, "Information Technology", 1000, "USD");
+    sheet.row(7, "SAP SE ADR", "SAP", "US8030542042", "-", 29.5, "Information Technology", 10, "USD");
+    sheet.row(8, "US DOLLAR", "CASH_USD", "-", "-", 10.0, "-", 5, "USD");
+    sheet.row(10, "Past performance is no guarantee of future results.");
+
+    CompositionAnswer answer = SpdrCompositionConnector.parse(sheet.xlsx(), UNZIPPED, ROWS, true,
+        SectorMatchMethod.PRODUCT_LINK);
+
+    assertThat(answer.unit()).isEqualTo(WeightUnit.PERCENT);
+    assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 11, 25));
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
+        new RawPosition(null, null, "AAPL", "APPLE INC", null, "Equity", "Information Technology", 60.5),
+        new RawPosition("US8030542042", null, "SAP", "SAP SE ADR", null, "Equity", "Information Technology", 29.5),
+        new RawPosition(null, null, "CASH_USD", "US DOLLAR", null, "Cash", null, 10.0));
+  }
+
+  @Test
+  @DisplayName("The decompressed size and the row count of a workbook are limited while reading")
+  void workbookLimits() throws IOException {
+    Sheet sheet = new Sheet();
+    sheet.row(1, "ISIN", "Exchange", "Type of Security", "Weighting");
+    for (int r = 2; r <= 20; r++) {
+      sheet.row(r, "DE0007164600", "XETRA", "Equities", 0.05);
+    }
+    byte[] xlsx = sheet.xlsx();
+
+    assertThatThrownBy(() -> XtrackersCompositionConnector.parse(xlsx, 200, ROWS, SectorMatchMethod.ISSUER_REF))
+        .isInstanceOfSatisfying(Rejection.class,
+            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.INSUFFICIENT));
+    assertThatThrownBy(() -> XtrackersCompositionConnector.parse(xlsx, UNZIPPED, 10, SectorMatchMethod.ISSUER_REF))
+        .isInstanceOfSatisfying(Rejection.class, e -> assertThat(e.getMessage()).contains("rows"));
+  }
+
+  @Test
+  @DisplayName("Only an HTTPS product link on an issuer host yields an identifier, by the fixed pattern of the host")
+  void productLinks() {
+    var ishares = new IsharesCompositionConnector(null, 1);
+    var xtrackers = new XtrackersCompositionConnector(null, 1, 1, 1);
+    var spdr = new SpdrCompositionConnector(null, 1, 1, 1);
+
+    assertThat(identifier(ishares, "https://www.ishares.com/ch/privatanleger/de/produkte/251882/ishares-sp-500"))
+        .isEqualTo("251882");
+    assertThat(identifier(ishares, "http://www.ishares.com/ch/products/251882/x")).isNull();
+    assertThat(identifier(ishares, "https://www.ishares.com.example.org/ch/products/251882/x")).isNull();
+    assertThat(identifier(xtrackers, "https://etf.dws.com/en-ch/LU0274211480-dax-ucits-etf-1c/"))
+        .isEqualTo("LU0274211480");
+    assertThat(identifier(xtrackers, "https://etf.dws.com/en-ch/LU0274211481-dax-ucits-etf-1c/")).isNull();
+    assertThat(identifier(spdr, "https://www.ssga.com/us/en/intermediary/etfs/spdr-sp-500-etf-trust-spy"))
+        .isEqualTo("SPY");
+    assertThat(identifier(spdr, "https://www.ssga.com/us/en/intermediary/fixed-income")).isNull();
+  }
+
+  @Test
+  @DisplayName("XLSX dates are read as English text and as Excel serial numbers of the 1900 date system")
+  void workbookDates() {
+    assertThat(XlsxSheetReader.date("As of 25-Nov-2026")).isEqualTo(LocalDate.of(2026, 11, 25));
+    assertThat(XlsxSheetReader.date("Nov 25, 2026")).isEqualTo(LocalDate.of(2026, 11, 25));
+    assertThat(XlsxSheetReader.date("45658")).isEqualTo(LocalDate.of(2025, 1, 1));
+    assertThat(XlsxSheetReader.date("Holdings")).isNull();
+  }
+
+  private static String identifier(IssuerCompositionConnector connector, String link) {
+    String path = IssuerCompositionConnector.linkPath(link, connector.hosts());
+    return path == null ? null : connector.identifierInPath(path);
+  }
+
+  private static String ishares(String productId, String dataPoints) {
+    return """
+        {"productId": "%s", "componentsByNameMap": {"holdings": {"containersByNameMap": {"all": {
+          "dataPointsByNameMap": {"asOfDate": {"value": "20261128"}, %s}}}}}}""".formatted(productId, dataPoints);
+  }
+
+  private static String structure(String value) {
+    return """
+        {"productId": "251882", "componentsByNameMap": {"keyFundFacts": {"containersByNameMap": {"default": {
+          "dataPointsByNameMap": {"productStructure": {"value": "%s"}}}}}}}""".formatted(value);
+  }
+
+  /** Writes a minimal workbook: strings go to the shared string table, numbers inline, null cells are omitted. */
+  private static final class Sheet {
+    private final List<String> shared = new ArrayList<>();
+    private final StringBuilder rows = new StringBuilder();
+
+    void row(int number, Object... cells) {
+      rows.append("<row r=\"").append(number).append("\">");
+      for (int c = 0; c < cells.length; c++) {
+        String reference = (char) ('A' + c) + Integer.toString(number);
+        if (cells[c] instanceof String text) {
+          shared.add(text);
+          rows.append("<c r=\"%s\" t=\"s\"><v>%d</v></c>".formatted(reference, shared.size() - 1));
+        } else if (cells[c] instanceof Number value) {
+          rows.append("<c r=\"%s\"><v>%s</v></c>".formatted(reference, value));
+        }
+      }
+      rows.append("</row>");
+    }
+
+    byte[] xlsx() throws IOException {
+      String ns = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"";
+      StringBuilder strings = new StringBuilder("<sst " + ns + ">");
+      shared.forEach(text -> strings.append("<si><t>").append(escape(text)).append("</t></si>"));
+      strings.append("</sst>");
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      try (ZipOutputStream zip = new ZipOutputStream(out)) {
+        put(zip, "[Content_Types].xml", "<Types/>");
+        put(zip, "xl/sharedStrings.xml", strings.toString());
+        put(zip, "xl/worksheets/sheet1.xml", "<worksheet " + ns + "><sheetData>" + rows + "</sheetData></worksheet>");
+      }
+      return out.toByteArray();
+    }
+
+    private static void put(ZipOutputStream zip, String name, String xml) throws IOException {
+      zip.putNextEntry(new ZipEntry(name));
+      zip.write(xml.getBytes(StandardCharsets.UTF_8));
+      zip.closeEntry();
+    }
+
+    private static String escape(String text) {
+      return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+  }
+}
