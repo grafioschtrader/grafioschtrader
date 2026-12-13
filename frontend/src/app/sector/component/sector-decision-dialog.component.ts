@@ -1,5 +1,6 @@
 import { Component, OnInit } from '@angular/core';
 import { disabled, SchemaPathTree } from '@angular/forms/signals';
+import { TranslateModule } from '@ngx-translate/core';
 
 import { FieldConfig } from '../../lib/dynamic-form/models/field.config';
 import { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
@@ -47,6 +48,9 @@ const NO_SECTOR = ['NON_EQUITY', 'UNCLASSIFIED'];
  */
 @Component({
   template: `
+    @if (noProxyCandidate) {
+      <div class="alert alert-warning py-1 mb-2">{{ 'SECTOR_PROXY_NO_CANDIDATE' | translate }}</div>
+    }
     <signal-dynamic-form
       [config]="config"
       [formConfig]="formConfig"
@@ -55,7 +59,7 @@ const NO_SECTOR = ['NON_EQUITY', 'UNCLASSIFIED'];
       #form="signalDynamicForm"
       (submitBt)="submit($event)" />
   `,
-  imports: [SignalDynamicFormComponent]
+  imports: [SignalDynamicFormComponent, TranslateModule]
 })
 export class SectorDecisionDialogComponent
   extends SimpleDynamicFormBase<SignalDynamicFormComponent<SectorDecisionModel>>
@@ -63,6 +67,8 @@ export class SectorDecisionDialogComponent
 {
   private readonly data: SectorDecisionData = this.dynamicDialogConfig.data;
   readonly startValues: Partial<SectorDecisionModel> = { ...this.data.values };
+  /** An empty proxy selection would not say why it is empty: only confirmed physical funds qualify. */
+  readonly noProxyCandidate = this.data.mode === 'proxy' && (this.data.proxyOptions ?? []).length === 0;
 
   readonly rules = (p: SchemaPathTree<SectorDecisionModel>): void => {
     if (this.data.mode === 'replication') {
