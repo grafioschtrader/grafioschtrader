@@ -10,9 +10,12 @@ import io.swagger.v3.oas.annotations.media.Schema;
     Overlap of the held funds with a published composition. The overlap of two funds is the sum over companies of the
     smaller weight, after adding up each fund's weights per company, so different share classes of one grouped company
     overlap. All values are percentage points of the whole fund.""")
-public record LookThroughOverlapDto(@Schema(description = "Held funds with a published profile, by name")
+public record LookThroughOverlapDto(@Schema(description = "Held funds with identified holdings, by name")
 List<OverlapFundDto> funds,
-    @Schema(description = "One cell for each unordered pair of funds") List<OverlapCellDto> cells) {
+    @Schema(description = "One cell for each unordered pair of funds") List<OverlapCellDto> cells,
+    @Schema(description = """
+        Held funds with a published profile but without identified holdings, by name. They cannot be compared and
+        appear in no cell.""") List<OverlapFundDto> withoutHoldings) {
 
   @Schema(description = "A held fund of the matrix")
   public record OverlapFundDto(@Schema(description = "Held security") Integer idSecuritycurrency,
@@ -24,8 +27,8 @@ List<OverlapFundDto> funds,
   }
 
   @Schema(description = """
-      Overlap of two funds. Without identified holdings in either fund the status is NO_COMPARABLE_DATA and the values
-      are null, never zero.""")
+      Overlap of two funds with identified holdings. With a short position in either fund the status is NOT_COMPARABLE
+      and the values are null, never zero.""")
   public record OverlapCellDto(@Schema(description = "First fund") Integer idSecuritycurrencyA,
       @Schema(description = "Second fund") Integer idSecuritycurrencyB,
       @Schema(description = "Whether the compositions can be compared") OverlapStatus status,

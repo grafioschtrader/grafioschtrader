@@ -2,12 +2,15 @@ package grafioschtrader.reports;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import grafioschtrader.entities.Security;
 import grafioschtrader.reportviews.securityaccount.CountryAllocationDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughOverlapDto;
@@ -98,7 +101,8 @@ public class LookThroughReport {
   }
 
   /**
-   * Compares the compositions of the held funds pairwise, before the leverage of the held products.
+   * Compares the compositions of the held funds pairwise, before the leverage of the held products. A direct bond is
+   * no fund, even when it carries a profile, and takes no part.
    *
    * @param idPortfolio           portfolio of the active tenant, null for all its portfolios
    * @param includeClosedPosition include closed positions in the underlying valuation
@@ -109,8 +113,12 @@ public class LookThroughReport {
   @Transactional(readOnly = true)
   public LookThroughOverlapDto getOverlap(Integer idPortfolio, boolean includeClosedPosition, LocalDate untilDate)
       throws Exception {
-    var input = data.load(positions(summary(idPortfolio, includeClosedPosition, untilDate)));
+    var positions = positions(summary(idPortfolio, includeClosedPosition, untilDate));
+    Set<Integer> directBonds = positions.stream().map(SecurityPositionSummary::getSecurity)
+        .filter(Security::isBondDirectInvestment).map(Security::getId).collect(Collectors.toSet());
+    var input = data.load(positions);
     var funds = LookThroughDataService.heldFunds(input.positions()).stream()
+        .filter(p -> !directBonds.contains(p.idSecuritycurrency()))
         .map(p -> new OverlapFund(p.idSecuritycurrency(), p.name(), p.composition())).toList();
     return FundOverlapCalculator.calculate(funds, input.issues());
   }

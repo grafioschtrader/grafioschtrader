@@ -25,9 +25,10 @@ interface LookThroughOverlapFormModel {
 }
 
 /**
- * Overlap of the held funds with a composition: how much of one fund's weight is in companies the other fund holds
+ * Overlap of the held funds with single holdings: how much of one fund's weight is in companies the other fund holds
  * too. The matrix shows the company overlap of every pair, the list below it the bound, the overlap of the single
- * share classes and the largest common companies. A pair without comparable data is never shown as no overlap.
+ * share classes and the largest common companies. Funds without single holdings cannot be compared; they are named
+ * once above the matrix rather than shown as pairs without overlap.
  */
 @Component({
   selector: 'look-through-overlap',
@@ -44,6 +45,12 @@ interface LookThroughOverlapFormModel {
         #form="signalDynamicForm"
         (submitBt)="submit()" />
       @if (overlap(); as data) {
+        @if (data.withoutHoldings.length > 0) {
+          <div class="alert alert-info">
+            {{ 'LOOK_THROUGH_OVERLAP_WITHOUT_HOLDINGS' | translate: { count: data.withoutHoldings.length } }}
+            {{ withoutHoldingsNames(data) }}
+          </div>
+        }
         @if (data.funds.length < 2) {
           <div class="alert alert-info">{{ 'LOOK_THROUGH_OVERLAP_NO_PAIR' | translate }}</div>
         } @else {
@@ -101,6 +108,11 @@ export class LookThroughOverlapComponent implements IGlobalMenuAttach, OnDestroy
     if (!event?.consumedGT) {
       this.activePanelService.activatePanel(this);
     }
+  }
+
+  /** Names of the funds without single holdings, in the order of the server. */
+  withoutHoldingsNames(overlap: LookThroughOverlap): string {
+    return overlap.withoutHoldings.map((fund) => fund.name).join(', ');
   }
 
   hideContextMenu(): void {}

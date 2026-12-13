@@ -38,27 +38,28 @@ public final class FundOverlapCalculator {
   }
 
   /**
-   * Calculates the overlap of every unordered pair of funds.
+   * Calculates the overlap of every unordered pair of funds with identified holdings. A fund without them, such as one
+   * with only an aggregated sector distribution, cannot be compared with any other fund; it is listed once instead of
+   * in a pair with every other fund.
    *
    * @param funds  held funds with a published profile, each once
    * @param issues issues of the holdings keyed by id; a holding of an unknown issue is ignored
-   * @return the funds ordered by name and one cell per pair in that order
+   * @return the comparable funds ordered by name with one cell per pair in that order, and the other funds by name
    */
   public static LookThroughOverlapDto calculate(List<OverlapFund> funds, Map<Integer, Issue> issues) {
-    List<Weights> ordered = funds.stream()
+    List<Weights> all = funds.stream()
         .sorted(Comparator.comparing(OverlapFund::name, Comparator.nullsLast(Comparator.naturalOrder()))
             .thenComparingInt(OverlapFund::idSecuritycurrency))
         .map(f -> Weights.of(f, issues)).toList();
+    List<Weights> ordered = all.stream().filter(Weights::comparable).toList();
     List<OverlapCellDto> cells = new ArrayList<>();
     for (int a = 0; a < ordered.size(); a++) {
       for (int b = a + 1; b < ordered.size(); b++) {
         cells.add(cell(ordered.get(a), ordered.get(b), issues));
       }
     }
-    return new LookThroughOverlapDto(ordered.stream()
-        .map(w -> new OverlapFundDto(w.fund.idSecuritycurrency(), w.fund.name(), w.identified * 100.0, w.count,
-            w.shortPosition))
-        .toList(), cells);
+    return new LookThroughOverlapDto(ordered.stream().map(Weights::fundDto).toList(), cells,
+        all.stream().filter(w -> !w.comparable()).map(Weights::fundDto).toList());
   }
 
   private static OverlapCellDto cell(Weights a, Weights b, Map<Integer, Issue> issues) {
@@ -66,9 +67,6 @@ public final class FundOverlapCalculator {
     Integer idB = b.fund.idSecuritycurrency();
     if (a.shortPosition || b.shortPosition) {
       return new OverlapCellDto(idA, idB, OverlapStatus.NOT_COMPARABLE, null, null, null, List.of());
-    }
-    if (a.count == 0 || b.count == 0 || a.identified <= 0 || b.identified <= 0) {
-      return new OverlapCellDto(idA, idB, OverlapStatus.NO_COMPARABLE_DATA, null, null, null, List.of());
     }
     double company = 0;
     List<CommonCompanyDto> common = new ArrayList<>();
@@ -125,6 +123,15 @@ public final class FundOverlapCalculator {
 
     private Weights(OverlapFund fund) {
       this.fund = fund;
+    }
+
+    /** At least one identified holding with a positive sum of weights. */
+    private boolean comparable() {
+      return count > 0 && identified > 0;
+    }
+
+    private OverlapFundDto fundDto() {
+      return new OverlapFundDto(fund.idSecuritycurrency(), fund.name(), identified * 100.0, count, shortPosition);
     }
 
     private static Weights of(OverlapFund fund, Map<Integer, Issue> issues) {

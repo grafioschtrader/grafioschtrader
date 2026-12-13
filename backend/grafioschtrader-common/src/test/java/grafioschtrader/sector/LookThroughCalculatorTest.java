@@ -112,16 +112,21 @@ class LookThroughCalculatorTest {
   }
 
   @Test
-  @DisplayName("A fund with a negative weight is not comparable, a fund without holdings has no comparable data")
+  @DisplayName("A fund with a negative weight is not comparable, funds without holdings are listed once, in no pair")
   void overlapNotComparable() {
     OverlapCellDto shortCell = overlap(new Composition(List.of(holding(SHARE_A, 0.6)), 0.0),
         new Composition(List.of(holding(SHARE_A, 0.8), holding(SHARE_B, -0.1)), 0.0));
     assertEquals(OverlapStatus.NOT_COMPARABLE, shortCell.status());
     assertNull(shortCell.companyOverlap());
-    OverlapCellDto emptyCell = overlap(new Composition(List.of(holding(SHARE_A, 0.6)), 0.0),
-        new Composition(List.of(), 0.3));
-    assertEquals(OverlapStatus.NO_COMPARABLE_DATA, emptyCell.status());
-    assertNull(emptyCell.companyOverlap());
+
+    var result = FundOverlapCalculator.calculate(List.of(new OverlapFund(21, "Fund A",
+        new Composition(List.of(holding(SHARE_A, 0.6)), 0.0)), new OverlapFund(22, "Fund B",
+            new Composition(List.of(holding(SHARE_B, 0.7)), 0.0)), new OverlapFund(23, "Bond ETF",
+                new Composition(List.of(), 1.0)), new OverlapFund(24, "Aggregated ETF",
+                    new Composition(List.of(), 0.0))), ISSUES);
+    assertEquals(List.of(21, 22), result.funds().stream().map(f -> f.idSecuritycurrency()).toList());
+    assertEquals(1, result.cells().size());
+    assertEquals(List.of("Aggregated ETF", "Bond ETF"), result.withoutHoldings().stream().map(f -> f.name()).toList());
   }
 
   @Test

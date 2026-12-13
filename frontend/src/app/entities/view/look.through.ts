@@ -130,7 +130,7 @@ export interface LookThroughCommonCompany {
 export interface LookThroughOverlapCell {
   idSecuritycurrencyA: number;
   idSecuritycurrencyB: number;
-  /** COMPARABLE, NOT_COMPARABLE or NO_COMPARABLE_DATA. */
+  /** COMPARABLE or NOT_COMPARABLE. */
   status: string;
   companyOverlap: number | null;
   issueOverlap: number | null;
@@ -139,10 +139,12 @@ export interface LookThroughOverlapCell {
   commonCompanies: LookThroughCommonCompany[];
 }
 
-/** Pairwise overlap of the held funds with a composition; one cell per pair. */
+/** Pairwise overlap of the held funds with single holdings; one cell per pair. */
 export interface LookThroughOverlap {
   funds: LookThroughOverlapFund[];
   cells: LookThroughOverlapCell[];
+  /** Held funds with a profile but without single holdings, which no pair contains. */
+  withoutHoldings: LookThroughOverlapFund[];
 }
 
 /** Exposure to one country. */
