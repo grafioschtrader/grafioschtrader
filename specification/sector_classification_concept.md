@@ -221,6 +221,10 @@ rows of the `EQUITIES` sleeve that matched no issue; a gap of the list and rows 
   `DIRECT_NON_EQUITY` position. `LookThroughCalculator` adds its exposure once to the non-equity closing row, with
   or without a profile, and neither lists it among the funds nor sets `fundHeld`. Only identified equity holdings
   enter company rankings and `FundOverlapCalculator`.
+- `LookThroughDataService.issuerCountry` returns the issuer country for a `DIRECT_NON_EQUITY` position in place of
+  today's test for a `FUND` that is a non-derived direct bond, so `CountryAllocationCalculator` still puts a direct
+  bond into its issuer country. `LookThroughReport.getOverlap` drops its own filter of direct bonds, because
+  `LookThroughDataService.heldFunds` no longer returns them.
 - `Position.sectorWeights()` sums the sleeves by sector. The concentration of the company report
   (`ConcentrationDto.largestSector`, sector coverage) therefore counts business sectors from bonds as well as
   equities, consistent with the sector allocation.
@@ -411,7 +415,8 @@ Multi asset → Unclassified.
   equity reclassification and proxy copying, that `recalculate` keeps the bond sleeves and counts no gross weight
   twice, and that a zero net weight with a positive gross weight is kept. Check the equity and non-equity weights
   of a manual bond ETF distribution and a direct bond, and that a public direct bond without a profile does not
-  stay requested for refresh. Use `SectorManualServiceTest`, `SectorCalculatorTest` and
+  stay requested for refresh. Check that a direct bond keeps its issuer country in `CountryAllocationCalculatorTest`
+  and appears in no pair of `FundOverlapCalculator`. Use `SectorManualServiceTest`, `SectorCalculatorTest` and
   `SectorExportIntegrationTest`.
 - **4b** — Check recorded issuer data and a manual file against §9.1 and §9.2. Include a partial list, a
   zero-stock Yahoo split with and without `sectorWeightings`, an unmapped sector, a bond file with only unmapped
