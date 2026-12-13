@@ -7,6 +7,7 @@ import java.util.List;
 import com.fasterxml.jackson.annotation.JsonFormat;
 
 import grafiosch.BaseConstants;
+import grafioschtrader.types.CompanyKeyOrigin;
 import grafioschtrader.types.DecisionOrigin;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HoldingType;
@@ -58,6 +59,13 @@ public final class SectorAdminDto {
       @Schema(description = "Reason of a manual sector") String manualReason,
       @Schema(description = "A merge with another issue waits for conflicting decisions to be withdrawn")
       boolean mergeBlocked,
+      @Schema(description = "Key grouping share classes into a company, null for a single listing")
+      String companyKey,
+      @Schema(description = "Whether the key was proposed or decided by an administrator")
+      CompanyKeyOrigin companyKeyOrigin,
+      @Schema(description = """
+          Other issue of a blocked merge, as far as the local FinanceDatabase index still links the two; both issues
+          appear in the list""") List<Integer> mergePartners,
       @Schema(description = "Observations of every source") List<ObservationDto> observations,
       @Schema(description = "Listings blocked until the identity is checked") List<ListingDto> blockedListings) {
   }
@@ -94,6 +102,29 @@ public final class SectorAdminDto {
           Value held over all tenants in the currency of the administrator's tenant; null without an exchange rate""")
       Double heldValue, @Schema(description = "Currency of the held value, the one of the administrator's tenant")
       String heldCurrency) {
+  }
+
+  @Schema(description = """
+      Company grouping decided by an administrator. A key groups the issue with every issue of the same key, split
+      keeps it apart from a proposed group, and neither withdraws the decision so that the automatic proposal applies
+      again.""")
+  public record CompanyKeyRequest(
+      @Schema(description = "Key of letters, digits, dot, underscore or hyphen, at most 20 characters")
+      String companyKey,
+      @Schema(description = "Keep the issue apart from any group; companyKey must then be empty") boolean split,
+      @Schema(description = "Reason, required when a key is set or the issue is split") String reason) {
+  }
+
+  @Schema(description = "An equity issue with its company grouping, for the company key administration")
+  public record CompanyIssueDto(@Schema(description = "Equity issue") Integer idEquityIssue,
+      @Schema(description = "ISIN of the issue") String isin, @Schema(description = "Name of the issue") String name,
+      @Schema(description = "Key grouping share classes into a company") String companyKey,
+      @Schema(description = "Whether the key was proposed or decided by an administrator")
+      CompanyKeyOrigin companyKeyOrigin, @Schema(description = "Canonical sector") EconomicSector sector,
+      @Schema(description = "Issuer country") String countryCode,
+      @Schema(description = "Reason of the manual sector or company decision") String manualReason,
+      @Schema(description = "A merge with another issue waits for conflicting decisions to be withdrawn")
+      boolean mergeBlocked) {
   }
 
   @Schema(description = "Canonical sector set by an administrator for an equity issue")

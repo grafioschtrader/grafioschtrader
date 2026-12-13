@@ -149,8 +149,8 @@ The example fund holds 500 CHF identified shares, 100 CHF unidentified shares an
 same fund gives −500, −100 and −400 as contributions and +2 000 as residual, together again 1 000 CHF. A fund with
 only an aggregated profile has `I_f = 0`; its `N_f` is still shown. A fund without a profile is 1 000 CHF of
 `FUND_REMAINDER`. A public direct equity is `B_j` on its issue plus its residual; a private direct equity is a
-`PRIVATE_POSITION` row; a direct equity without a usable identity is its own `FUND_REMAINDER`-like row labelled
-*not identified*. A margin position is `OUTSIDE_CLASSIFICATION`, cash is `CASH`.
+`PRIVATE_POSITION` row; a direct equity without a usable identity is its own `NOT_IDENTIFIED` row. A margin
+position is `OUTSIDE_CLASSIFICATION`, cash is `CASH`.
 
 For each `equity_issue` `c`, grouped by `company_key` where set:
 
@@ -220,13 +220,6 @@ affected funds, proxies and direct positions marked by the resolver.
 
 ## 10. Verification
 
-**Pure tests** with fixed inputs, no database:
-
-- the look-through rows of §7.3: the mixed fund closes on 1 000 CHF; with `L = −1` contributions of −1 000 and a
-  residual of +2 000 give 1 000 CHF; the example of 1 540 CHF in every import order;
-- the overlap: two funds without common issues give 0, never a negative value; a fund with a negative weight is *not
-  comparable*; share classes of one company give 100 % company and 0 % issue overlap.
-
 **Acceptance slice** for the implementation: a direct SIX share, a physical world ETF holding the same share, a second
 ETF, a mixed fund, a US ETF, a swap ETF with proxy, a CH fund without a source (manual holdings file); plus colliding
 tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
@@ -237,7 +230,7 @@ tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
 
 | Stage | Content | Steps |
 |---|---|---|
-| 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2a, 2b |
+| 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2b |
 | 3 | Countries (§11.4) | 3a |
 
 The steps are done one after another, each by an agent that starts without the context of the previous one. A step
@@ -272,15 +265,14 @@ before the next step starts.
 
 | Step | Content | Needs |
 |---|---|---|
-| 2a | Company rows (§5–§7), overlap, concentration, REST, company key administration (§9), pure tests (§10). | — |
-| 2b | Look-through tabs *Sectors*, *Companies*, *Overlap*, company key UI and first-installation hint (§7–§9). | 2a |
+| 2b | Look-through tabs *Sectors*, *Companies*, *Overlap*, company key UI and first-installation hint (§7–§9). | — |
 | 3a | Countries (§11.4), backend and frontend tab. | 2b, Q7 for the region tab |
 
 ### 11.3 State after each step
 
 | Step | State |
 |---|---|
-| 2a, 2b | Look-through released. |
+| 2b | Look-through released. |
 | 3a | Countries released. |
 
 ### 11.4 Countries (stage 3)

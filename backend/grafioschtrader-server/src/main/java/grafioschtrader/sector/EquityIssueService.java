@@ -1,5 +1,6 @@
 package grafioschtrader.sector;
 
+import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -9,6 +10,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +44,7 @@ import grafioschtrader.types.SectorSource;
 @Service
 @Transactional
 public class EquityIssueService {
+  private static final Logger log = LoggerFactory.getLogger(EquityIssueService.class);
 
   private final EquityIssueJpaRepository issues;
   private final EquityIssueListingJpaRepository listings;
@@ -242,6 +246,49 @@ public class EquityIssueService {
     return isin == null ? issue : reconcile(isin, issue, null);
   }
 
+  /**
+   * Loads the last local FinanceDatabase snapshot after a restart, so that a blocked merge can be traced or retried.
+   *
+   * @return whether the FinanceDatabase source is enabled and its index could be read
+   */
+  public boolean loadIndex() {
+    if (!financeDatabase.isAvailable()) {
+      return false;
+    }
+    try {
+      financeDatabase.loadCached();
+      return true;
+    } catch (IOException e) {
+      log.warn("Cached FinanceDatabase index unreadable", e);
+      return false;
+    }
+  }
+
+  /**
+   * Finds the other issue of a blocked merge without changing anything. Only a listing-only issue starts a merge, so
+   * its listings are resolved again through the local FinanceDatabase index.
+   *
+   * @param listingOnly issue without ISIN
+   * @return the issue that owns the resolved ISIN, or null when none is known or the listings are ambiguous
+   */
+  @Transactional(readOnly = true)
+  public Integer mergePartner(EquityIssue listingOnly) {
+    if (listingOnly.getIsin() != null || !financeDatabase.isAvailable()) {
+      return null;
+    }
+    String isin = null;
+    for (var row : listings.findByIdEquityIssue(listingOnly.getIdEquityIssue())) {
+      if (!row.isBlocked()) {
+        var match = financeDatabase.resolve(new Listing(row.getMic(), row.getSymbol()), isin);
+        if (match.ambiguous()) {
+          return null;
+        }
+        isin = match.isin();
+      }
+    }
+    return isin == null ? null : issues.findByIsin(isin).map(EquityIssue::getIdEquityIssue).orElse(null);
+  }
+
   private EquityIssue reconcile(String isin, EquityIssue listed, ImportBudget budget) {
     EquityIssue identified = isin == null ? null : issues.findByIsinForUpdate(isin).orElse(null);
     if (identified != null && listed != null) {
@@ -267,6 +314,7 @@ public class EquityIssueService {
       if (issue.getIdSecuritycurrency() == null && (budget == null || !budget.privateFile)) {
         issue.setIdSecuritycurrency(issues.findGlobalSecurity(isin));
       }
+      CompanyKeys.propose(issue);
     }
     return issue.getIdEquityIssue() == null ? issues.save(issue) : issue;
   }

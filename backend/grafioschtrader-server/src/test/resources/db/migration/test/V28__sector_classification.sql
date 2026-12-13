@@ -423,3 +423,8 @@ INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, ta
   (6, 'sector', 'Materials', 'MATERIALS', 1),
   (6, 'sector', 'Real Estate', 'REAL_ESTATE', 1),
   (6, 'sector', 'Utilities', 'UTILITIES', 1);
+
+-- Group share classes of US and Canadian issues by their CUSIP issuer number, characters 3 to 8 of the ISIN, unless an
+-- administrator grouped or split the issue. CompanyKeyOrigin 1 is CUSIP_ISSUER.
+UPDATE equity_issue SET company_key = SUBSTRING(isin, 3, 6), company_key_origin = 1
+  WHERE company_key_origin IS NULL AND (isin LIKE 'US%' OR isin LIKE 'CA%');

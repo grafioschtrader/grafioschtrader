@@ -1,5 +1,6 @@
 package grafioschtrader.repository;
 
+import java.util.Collection;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -14,6 +15,9 @@ public interface FundHoldingJpaRepository extends JpaRepository<FundHolding, Fun
   List<FundHolding> findByIdSecuritycurrency(Integer idSecuritycurrency);
 
   boolean existsByIdSecuritycurrency(Integer idSecuritycurrency);
+
+  /** Compositions of several held instruments for one look-through report. */
+  List<FundHolding> findByIdSecuritycurrencyIn(Collection<Integer> idSecuritycurrencies);
 
   List<FundHolding> findByIdEquityIssue(Integer idEquityIssue);
 

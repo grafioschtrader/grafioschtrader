@@ -1,10 +1,12 @@
 package grafioschtrader.repository;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -20,6 +22,28 @@ public interface EquityIssueJpaRepository extends JpaRepository<EquityIssue, Int
   Optional<EquityIssue> findByIsin(String isin);
 
   Optional<EquityIssue> findByIdSecuritycurrency(Integer idSecuritycurrency);
+
+  /** Issues of the ISINs of directly held equities; every GT security of an ISIN belongs to its issue. */
+  List<EquityIssue> findByIsinIn(Collection<String> isins);
+
+  /** Every share class of the given companies. */
+  List<EquityIssue> findByCompanyKeyIn(Collection<String> companyKeys);
+
+  /** Listing-only issues whose merge with an ISIN issue is blocked by conflicting manual decisions. */
+  List<EquityIssue> findByMergeBlockedTrueAndIsinIsNull();
+
+  /**
+   * Issues for the company key administration whose ISIN or company key starts with the search text or whose name
+   * contains it.
+   *
+   * @param prefix   upper-case search text followed by %
+   * @param contains upper-case search text enclosed in %
+   * @param page     maximum number of issues
+   * @return the issues ordered by company key and ISIN
+   */
+  @Query("SELECT i FROM EquityIssue i WHERE i.isin LIKE ?1 OR i.companyKey LIKE ?1 OR UPPER(i.name) LIKE ?2 "
+      + "ORDER BY i.companyKey, i.isin, i.idEquityIssue")
+  List<EquityIssue> searchCompanyIssues(String prefix, String contains, Pageable page);
 
   /**
    * Issues for the conflict list: sources disagree, a merge is blocked or a listing is blocked.

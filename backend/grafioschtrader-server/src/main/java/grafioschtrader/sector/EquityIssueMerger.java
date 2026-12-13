@@ -52,6 +52,7 @@ class EquityIssueMerger {
     Integer oldId = from.getIdEquityIssue();
     Integer newId = into.getIdEquityIssue();
     retainDecisions(from, into);
+    CompanyKeys.propose(into);
     classification.markDependentProfiles(oldId);
     classification.markDependentProfiles(newId);
     for (var profile : profiles.findByIssueOrHolding(oldId)) {

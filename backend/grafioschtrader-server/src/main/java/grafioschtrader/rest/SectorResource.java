@@ -20,6 +20,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 import grafiosch.entities.User;
 import grafioschtrader.config.FeatureConfig;
+import grafioschtrader.dto.sector.SectorAdminDto.CompanyIssueDto;
+import grafioschtrader.dto.sector.SectorAdminDto.CompanyKeyRequest;
 import grafioschtrader.dto.sector.SectorAdminDto.ConflictDto;
 import grafioschtrader.dto.sector.SectorAdminDto.IssueSectorRequest;
 import grafioschtrader.dto.sector.SectorAdminDto.MappingDto;
@@ -33,6 +35,7 @@ import grafioschtrader.dto.sector.SectorPanelRequest.Proxy;
 import grafioschtrader.dto.sector.SectorPanelRequest.ProxyCandidate;
 import grafioschtrader.dto.sector.SectorPanelRequest.ReplicationDecision;
 import grafioschtrader.repository.TenantJpaRepository;
+import grafioschtrader.sector.CompanyKeyService;
 import grafioschtrader.sector.SectorAdminService;
 import grafioschtrader.sector.SectorConfigService;
 import grafioschtrader.sector.SectorManualService;
@@ -59,10 +62,12 @@ public class SectorResource {
   private final SectorConfigService configuration;
   private final SectorManualService manual;
   private final SectorAdminService admin;
+  private final CompanyKeyService companies;
   private final TenantJpaRepository tenants;
 
   public SectorResource(FeatureConfig features, SectorPanelService panels, SectorConfigService configuration,
-      SectorManualService manual, SectorAdminService admin, TenantJpaRepository tenants) {
+      SectorManualService manual, SectorAdminService admin, CompanyKeyService companies, TenantJpaRepository tenants) {
+    this.companies = companies;
     this.features = features;
     this.panels = panels;
     this.configuration = configuration;
@@ -215,6 +220,43 @@ public class SectorResource {
     }
     manual.saveIssueSector(idEquityIssue, request.sector(), request.reason());
     return ResponseEntity.ok(admin.conflicts());
+  }
+
+  @Operation(summary = "Group, split or release the company of an equity issue", description = """
+      Administrator only. A key groups the issue with every issue of the same key, split keeps it apart from a
+      proposed group, and neither withdraws the decision so that the CUSIP issuer number of a US or Canadian ISIN is
+      proposed again. A reason is required for a key or a split.""", tags = { RequestGTMappings.SECTOR })
+  @PreAuthorize("hasRole('ADMIN')")
+  @PutMapping(value = "/admin/issue/{idEquityIssue}/companykey", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<List<ConflictDto>> saveCompanyKey(@PathVariable Integer idEquityIssue,
+      @RequestBody CompanyKeyRequest request) {
+    if (!features.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    companies.saveCompanyKey(idEquityIssue, request.companyKey(), request.split(), request.reason());
+    return ResponseEntity.ok(admin.conflicts());
+  }
+
+  @Operation(summary = "Retry a blocked merge of two equity issues", description = """
+      Administrator only. Retries the merge after a conflicting manual sector or company key was withdrawn. The funds,
+      listings and proxies holding the merged issue are recalculated at once.""", tags = { RequestGTMappings.SECTOR })
+  @PreAuthorize("hasRole('ADMIN')")
+  @PostMapping(value = "/admin/issue/{idEquityIssue}/retrymerge", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<List<ConflictDto>> retryMerge(@PathVariable Integer idEquityIssue) {
+    if (!features.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    companies.retryMerge(idEquityIssue);
+    return ResponseEntity.ok(admin.conflicts());
+  }
+
+  @Operation(summary = "Search equity issues with their company grouping", description = """
+      Administrator only. Issues whose ISIN or company key starts with the text or whose name contains it, together
+      with every other share class of the companies found.""", tags = { RequestGTMappings.SECTOR })
+  @PreAuthorize("hasRole('ADMIN')")
+  @GetMapping(value = "/admin/company", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<List<CompanyIssueDto>> searchCompanyIssues(@RequestParam String query) {
+    return features.isSector() ? ResponseEntity.ok(companies.searchIssues(query)) : ResponseEntity.notFound().build();
   }
 
   @Operation(summary = "Funds awaiting a replication decision", description = """

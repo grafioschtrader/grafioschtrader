@@ -70,13 +70,16 @@ public class SectorAdminService {
   private final SecuritySectorConfigJpaRepository configs;
   private final SecurityJpaRepository securities;
   private final EquityObservationService classification;
+  private final EquityIssueService resolver;
   private final ObjectMapper mapper;
 
   public SectorAdminService(ProviderValueMapJpaRepository mappings, SecuritySectorAttemptJpaRepository attempts,
       EquityIssueObservationJpaRepository observations, EquityIssueJpaRepository issues,
       EquityIssueListingJpaRepository listings, SecuritySectorConfigJpaRepository configs,
-      SecurityJpaRepository securities, EquityObservationService classification, ObjectMapper mapper) {
+      SecurityJpaRepository securities, EquityObservationService classification, EquityIssueService resolver,
+      ObjectMapper mapper) {
     this.mappings = mappings;
+    this.resolver = resolver;
     this.attempts = attempts;
     this.observations = observations;
     this.issues = issues;
@@ -246,11 +249,29 @@ public class SectorAdminService {
       blocked.computeIfAbsent(l.getIdEquityIssue(), _ -> new ArrayList<>())
           .add(new ListingDto(l.getMic(), l.getSymbol(), l.getRawSymbol(), l.getSource()));
     }
+    Map<Integer, List<Integer>> partners = mergePartners(rows);
     return rows.stream()
         .map(i -> new ConflictDto(i.getIdEquityIssue(), i.getIsin(), i.getName(), i.getSector(), i.getSectorSource(),
-            i.getSectorCheck(), i.getManualReason(), i.isMergeBlocked(),
-            seen.getOrDefault(i.getIdEquityIssue(), List.of()), blocked.getOrDefault(i.getIdEquityIssue(), List.of())))
+            i.getSectorCheck(), i.getManualReason(), i.isMergeBlocked(), i.getCompanyKey(), i.getCompanyKeyOrigin(),
+            partners.getOrDefault(i.getIdEquityIssue(), List.of()), seen.getOrDefault(i.getIdEquityIssue(), List.of()),
+            blocked.getOrDefault(i.getIdEquityIssue(), List.of())))
         .toList();
+  }
+
+  /** Pairs the two issues of each blocked merge, as far as the local index still links them. */
+  private Map<Integer, List<Integer>> mergePartners(List<EquityIssue> rows) {
+    Map<Integer, List<Integer>> partners = new HashMap<>();
+    if (rows.stream().noneMatch(EquityIssue::isMergeBlocked) || !resolver.loadIndex()) {
+      return partners;
+    }
+    for (EquityIssue listingOnly : issues.findByMergeBlockedTrueAndIsinIsNull()) {
+      Integer partner = resolver.mergePartner(listingOnly);
+      if (partner != null) {
+        partners.computeIfAbsent(listingOnly.getIdEquityIssue(), _ -> new ArrayList<>()).add(partner);
+        partners.computeIfAbsent(partner, _ -> new ArrayList<>()).add(listingOnly.getIdEquityIssue());
+      }
+    }
+    return partners;
   }
 
   /**

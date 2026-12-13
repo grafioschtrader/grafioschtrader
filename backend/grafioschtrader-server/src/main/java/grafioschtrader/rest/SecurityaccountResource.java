@@ -37,6 +37,7 @@ import grafioschtrader.dto.TradingPeriodTransactionSummary;
 import grafioschtrader.dto.TransactionCostEstimateRequest;
 import grafioschtrader.dto.TransactionCostEstimateResult;
 import grafioschtrader.entities.Securityaccount;
+import grafioschtrader.reports.LookThroughReport;
 import grafioschtrader.reports.SectorAllocationReport;
 import grafioschtrader.reports.SecurityGroupByAlgoBucketRebalancingReport;
 import grafioschtrader.reports.SecurityGroupByAssetclassSubCategoryReport;
@@ -44,6 +45,8 @@ import grafioschtrader.reports.SecurityGroupByAssetclassWithCashReport;
 import grafioschtrader.reports.SecurityGroupByBaseReport;
 import grafioschtrader.reports.SecurityGroupBySectorReport;
 import grafioschtrader.reports.SecurityPositionByCurrencyGrandSummaryReport;
+import grafioschtrader.reportviews.securityaccount.LookThroughDto;
+import grafioschtrader.reportviews.securityaccount.LookThroughOverlapDto;
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto;
 import grafioschtrader.reportviews.securityaccount.SecurityPositionGrandSummary;
 import grafioschtrader.repository.HoldDailyTotalJpaRepository;
@@ -100,6 +103,9 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
 
   @Autowired
   private SectorAllocationReport sectorAllocationReport;
+
+  @Autowired
+  private LookThroughReport lookThroughReport;
 
   @Autowired
   private FeatureConfig featureConfig;
@@ -348,6 +354,36 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
         .ok(sectorAllocationReport.getAllocation(null, includeClosedPosition, untilDate, includeCash, macroGroups));
   }
 
+  @Operation(summary = "Look through the tenant's positions to the companies they hold", description = """
+      Exposure of all portfolios of the tenant to equity issues, held directly or through the published composition
+      of a fund, grouped by company key where one is set. Fund remainders, non-equity parts, leverage offsets, margin
+      instruments and, by default, the cash accounts close the rows on the denominator. The latest composition serves
+      every valuation date. Answers 404 while the sector feature is switched off.""",
+      tags = { Securityaccount.TABNAME })
+  @GetMapping(value = "/tenantlookthrough", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<LookThroughDto> getLookThroughByTenant(@RequestParam() boolean includeClosedPosition,
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
+      @RequestParam(defaultValue = "true") boolean includeCash) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity.ok(lookThroughReport.getLookThrough(null, includeClosedPosition, untilDate, includeCash));
+  }
+
+  @Operation(summary = "Overlap of the funds held by the tenant", description = """
+      Pairwise overlap at company and issue level of the held funds with a published composition, measured on the
+      compositions before the leverage of the held product. Answers 404 while the sector feature is switched off.""",
+      tags = { Securityaccount.TABNAME })
+  @GetMapping(value = "/tenantlookthroughoverlap", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<LookThroughOverlapDto> getLookThroughOverlapByTenant(
+      @RequestParam() boolean includeClosedPosition,
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity.ok(lookThroughReport.getOverlap(null, includeClosedPosition, untilDate));
+  }
+
   @Operation(summary = "Get tenant security positions grouped by unique asset class identifier", description = """
       Groups positions by unique asset class ID for detailed analysis and cross-referencing with asset class master
       data. Useful for technical integrations and detailed portfolio analytics where specific asset class
@@ -461,6 +497,35 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
     }
     return ResponseEntity.ok(
         sectorAllocationReport.getAllocation(idPortfolio, includeClosedPosition, untilDate, includeCash, macroGroups));
+  }
+
+  @Operation(summary = "Look through one portfolio's positions to the companies they hold", description = """
+      The company look-through limited to one portfolio of the tenant, valued in the currency of the portfolio; a
+      portfolio holding only cash is a valid scope. Answers 404 while the sector feature is switched off.""",
+      tags = { Securityaccount.TABNAME })
+  @GetMapping(value = "/{idPortfolio}/portfoliolookthrough", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<LookThroughDto> getLookThroughByPortfolio(@PathVariable Integer idPortfolio,
+      @RequestParam() boolean includeClosedPosition,
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
+      @RequestParam(defaultValue = "true") boolean includeCash) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity
+        .ok(lookThroughReport.getLookThrough(idPortfolio, includeClosedPosition, untilDate, includeCash));
+  }
+
+  @Operation(summary = "Overlap of the funds held in one portfolio", description = """
+      The fund overlap limited to one portfolio of the tenant. Answers 404 while the sector feature is switched
+      off.""", tags = { Securityaccount.TABNAME })
+  @GetMapping(value = "/{idPortfolio}/portfoliolookthroughoverlap", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<LookThroughOverlapDto> getLookThroughOverlapByPortfolio(@PathVariable Integer idPortfolio,
+      @RequestParam() boolean includeClosedPosition,
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity.ok(lookThroughReport.getOverlap(idPortfolio, includeClosedPosition, untilDate));
   }
 
   @Operation(summary = "Get portfolio security positions grouped by unique asset class identifier", description = """

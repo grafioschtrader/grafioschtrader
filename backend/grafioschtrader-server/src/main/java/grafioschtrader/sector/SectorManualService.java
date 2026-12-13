@@ -27,6 +27,7 @@ import grafioschtrader.repository.EquityIssueJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
+import grafioschtrader.types.CompanyKeyOrigin;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorOutcome;
@@ -243,15 +244,21 @@ public class SectorManualService {
     issue.setSector(sector);
     issue.setSectorSource(sector == null ? null : SectorSource.MANUAL);
     issue.setSectorAsOf(null);
-    issue.setManualIdUser(sector == null ? null : user.getIdUser());
-    issue.setManualReason(sector == null ? null : note);
+    // The reason column is shared with a manual company key, which keeps its reason when the sector is withdrawn.
+    boolean manualCompany = issue.getCompanyKeyOrigin() == CompanyKeyOrigin.MANUAL
+        || issue.getCompanyKeyOrigin() == CompanyKeyOrigin.MANUAL_SPLIT;
+    if (sector != null || !manualCompany) {
+      issue.setManualIdUser(sector == null ? null : user.getIdUser());
+      issue.setManualReason(sector == null ? null : note);
+    }
     classification.select(issue);
     Integer issueId = issue.getIdEquityIssue();
     classification.markDependentProfiles(issueId);
     return issueId;
   }
 
-  private void recomputeDependents(Integer issueId) {
+  /** Recalculates the funds, direct listings and proxies that the resolver marked for the issue. */
+  void recomputeDependents(Integer issueId) {
     for (var profile : profiles.findByIssueOrHolding(issueId)) {
       if (profile.isRecomputePending() && profile.getIdCompositionSecuritycurrency() == null) {
         store.recompute(profile.getIdSecuritycurrency());
@@ -260,7 +267,7 @@ public class SectorManualService {
     }
   }
 
-  private static String requireReason(String reason) {
+  static String requireReason(String reason) {
     if (reason == null || reason.isBlank() || reason.strip().length() > 255) {
       throw new DataViolationException("manual.reason", "gt.sector.reason", null);
     }
