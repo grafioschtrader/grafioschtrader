@@ -285,6 +285,7 @@ public abstract class TenantBaseImpl<T> extends BaseRepositoryImpl<T> implements
     }
 
     StringBuilder sqlStatement = new MySqlExportMyData(jdbcTemplate, user).exportDataMyData(additionalExportQueries);
+    sqlStatement.append(restoreDefaults());
 
     // setting headers
     response.setStatus(HttpServletResponse.SC_OK);
@@ -293,7 +294,7 @@ public abstract class TenantBaseImpl<T> extends BaseRepositoryImpl<T> implements
 
     ZipOutputStream zipOutputStream = new ZipOutputStream(response.getOutputStream());
     addZipEntry(zipOutputStream, openExportDdl(), ddlFileName);
-    InputStream dmlInputStream = new ByteArrayInputStream(sqlStatement.toString().getBytes());
+    InputStream dmlInputStream = new ByteArrayInputStream(sqlStatement.toString().getBytes(StandardCharsets.UTF_8));
     addZipEntry(zipOutputStream, dmlInputStream, "gt_data.sql");
     for (Map.Entry<String, String> textEntry : zipTextEntries.entrySet()) {
       addZipEntry(zipOutputStream, new ByteArrayInputStream(textEntry.getValue().getBytes(StandardCharsets.UTF_8)),
@@ -311,6 +312,14 @@ public abstract class TenantBaseImpl<T> extends BaseRepositoryImpl<T> implements
    */
   protected InputStream openExportDdl() throws IOException {
     return resourceLoader.getResource("classpath:db/migration/gt_ddl.sql").getInputStream();
+  }
+
+  /**
+   * @return installation defaults needed after the exported rows and migration history have been restored
+   * @throws IOException if an application cannot read its bundled defaults
+   */
+  protected String restoreDefaults() throws IOException {
+    return "";
   }
 
   /**

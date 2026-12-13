@@ -2,307 +2,39 @@
 
 **Code baseline:** backend 0.40.7.1, highest Flyway script `V0_40_8__yahoo_cboe_bzx_code.sql`.
 
-`Assetclass.subCategoryNLS` is a single free-text NLS string. Its `@Schema` description recommends a geographic
-reading ("probably best suited for a geographical breakdown", `Assetclass.java:130`), and the user manual follows that
-recommendation. The field can carry only one meaning at a time: an asset class labelled *Global Stocks* answers the
-geographic question and loses the sector question. A *Global Stocks* holding may be a broad world-equity ETF or an
-information-technology ETF, and no evaluation in GT can tell them apart. Nor can GT tell how much of a portfolio sits
-in one company when that company is held directly and inside three ETFs.
-
-The codebase already pays for the missing dimension. `grafioschtrader-common/.../gtnet/model/SubCategoryDetector.java`
-and `SubCategoryScheme.java` (`REGIONAL | SECTOR | UNKNOWN`) exist because a GTNet import has to guess by keyword
-matching whether a foreign instance used its sub-categories geographically or sectorally.
-
-This specification adds two evaluations built on one data model:
-
-- **Sector allocation** — the share of the portfolio in each economic sector, with funds split by their composition.
-- **Look-through** (DE *Durchblick*) — the share of the portfolio in each company, direct and through funds, with the
-  origin of every amount.
-
-The central rule is **identity before classification**: a fund source answers *which security with which weight* is
-held; GT's own equity classification answers *which sector that security belongs to*. The same company therefore gets
-the same sector whether it is held directly or inside funds whose providers use different sector systems.
-
-Three further rules carry the design:
-
-- **Every amount is attributed exactly once.** The rows of every report sum to its stated denominator before rounding;
-  a gap stays visible as a named residual row and is never closed by scaling.
-- **Decision, observation and result are stored apart.** What a person or a rule decided (replication, proxy, issuer
-  reference) exists before the first successful download; what a source answered last is kept per source and dataset;
-  the published distribution is the result of both.
-- **Private data stays private.** A tenant's private security, its manual decisions and its imported files never alter
-  a global row and never trigger a network request.
-
----
+Extend the sector allocation report with a *Look-through* (DE *Durchblick*) view at tenant and portfolio level.
+A holder of one share and three funds containing the same share should be able to see the total exposure, the
+contribution of each position, how the funds overlap and which countries their issuers belong to.
 
 ## 1. Decisions
 
-| # | Topic | Decision |
-|---|-------|----------|
-| 1 | Storage | Side tables (§5). Nothing on `security`: the row is globally shared and an ETF has no single sector. |
-| 2 | Taxonomy | A Java enum `EconomicSector` with 11 sectors, the residuals `NON_EQUITY` and `UNCLASSIFIED`, and a macro group per sector derived by a method (§4). Names through NLS keys. No `sector` table, no GICS codes, definitions or hierarchy. |
-| 3 | Identity | Every public equity GT classifies — a directly held security or a fund constituent — is one row in `equity_issue`, keyed by a validated ISIN and/or any number of listings (MIC + full symbol) in `equity_issue_listing`. It carries exactly one canonical sector (§6.2, §6.3). A private security is never an `equity_issue`. |
-| 4 | Fund composition | Stored per fund as weights on `equity_issue` rows plus the non-equity and unidentified remainder (`fund_holding`, §5.6). The sector profile of a fund is computed from it. A provider's aggregated sector list is the fallback and is marked as such. |
-| 5 | Numbers | Weights are `double` fractions of the **whole** instrument (`DOUBLE` columns), rounded only for display — `backend/CLAUDE.md`, *Numeric Types*. Single weights may be negative; they are never clipped. |
-| 6 | Normalisation | Every answer states the reference of its weights (whole fund or equity sleeve) and whether the list is complete for that reference. Only a complete list whose sum lies within 0.99–1.01 is divided by its sum. A partial list keeps its weights; the gap stays `UNCLASSIFIED` (§6.4). |
-| 7 | Replication and leverage | Two separate properties, stored as decisions in `security_sector_config` with their origin. The holdings of a `SYNTHETIC` fund are never used. Holdings of an `UNKNOWN` fund are published and marked *replication unconfirmed* until an administrator confirms. A fund with `leverageFactor ≠ 1` never publishes its own holdings or an aggregated list; it takes an unlevered physical proxy. `leverageFactor` multiplies the attribution in the reports, and a residual row closes the sum (§6.5, §7). |
-| 8 | Provider strings | Mapped in `provider_value_map`, keyed by source, dataset and provider key, with the provider's taxonomy family. A small unmapped weight goes to `UNCLASSIFIED` and is listed for the administrator; only a structural change of a source blocks an answer. |
-| 9 | Sources | Opt-in per installation in `gt.sector.sources` (§8), default `derived,yahoo`. Yahoo is the one source on by default, as it is in `gt.fundamental.sources`. Equity classification: manual → FinanceDatabase → Eulerpool profile → issuer constituent sector → Yahoo. Fund composition: issuer file → Eulerpool holdings → proxy; aggregated fallback Eulerpool sectors, Yahoo (§3.8). |
-| 10 | Publication | Use the source order of §3.8. Protect manual data and keep the last success on failure (§6.6). |
-| 11 | Manual data | A manual distribution (`MANUAL`) and an imported holdings file (`HOLDINGS_FILE`) are never overwritten by a feed. A public direct equity has no distribution of its own: its manual sector is set on its `equity_issue` and reaches every listing and fund at once. Administrator for global securities; the owning tenant for its private securities (`Security.idTenantPrivate`). A reason is mandatory. No tenant-specific override of a global security. |
-| 12 | Private securities | Classified only by `MANUAL`, `HOLDINGS_FILE`, `DERIVED` and `PROXY` to a security the owner can see. Names and sectors of a private holdings file stay on that fund's `fund_holding` rows; they never fill `equity_issue`. A global security never takes a private proxy (§6.7). |
-| 13 | Reports | Sector group in the existing group-by table, keyed by a unique dominant bucket with `DIVERSIFIED` for funds without one; a sector allocation report with drill-down; a look-through report of companies with origin breakdown; a fund overlap matrix (§7). |
-| 14 | Valuation | One valuation path for every report of this specification, whatever the cash option: the positions of `SecurityPositionSummaryReport` valued with the cutoff exchange-rate policy of `SecurityGroupByAssetclassWithCashReport`, cash accounts of the scope added once. *Include cash* changes only the cash row, the denominator and the figures derived from it (§7). |
-| 15 | Margin instruments | CFD and Forex positions are not classified. Their account value enters once, without leverage, as the row *outside the classification*, so every total stays comparable with the group-by table (§7). |
-| 16 | History | A report for a past `untilDate` uses the latest published classification and composition and says so in a translated field of the answer. No composition history is stored. |
-| 17 | GTNet, export | Sector data is not exchanged over GTNet. Only what a person decided, and the files a tenant imported, travel with "export my data" (§5.11). |
-| 18 | `subCategoryNLS` | Unchanged; it keeps its geographic meaning. |
-| 19 | Feature switch | The deployment switch `gt.use.sector` (`FeatureTypeGT.SECTOR`), built like `gt.use.algo`, loads nothing visible and runs nothing while it is `false`; the schema exists either way (§8). |
-| 20 | Migration | Preserve the production and test migration names in §5.12. |
-| 21 | Delivery | Three stages in six sequential steps, each committed on its own (§11). |
-
----
-
-## 2. Reference implementations
-
-### 2.1 Ghostfolio
-
-Ghostfolio (github.com/ghostfolio/ghostfolio, read at commit `cea3a9e3`, 2026-11-27) shows sector, country and
-top-holding allocations on its *Allocations* page. Its *X-Ray* page is a rule engine with the rule groups account
-cluster risk, asset class cluster risk, currency cluster risk, economic market cluster risk (developed / emerging),
-regional market cluster risk, emergency fund, fees and buying power (`apps/api/src/models/rules/`). No rule there reads
-sectors; the regional rules read the country distribution from the same pipeline.
-
-- **Model**: `SymbolProfile.sectors`, `.countries`, `.holdings` are JSON arrays of `{name, weight}` with `weight` as a
-  fraction (`prisma/schema.prisma`); `SymbolProfileOverrides` holds a manual replacement. The vocabulary is the fixed
-  list `SECTORS` in `libs/common/src/lib/config.ts` (Basic Materials, Communication Services, Consumer Cyclical,
-  Consumer Defensive, Energy, Financial Services, Healthcare, Industrials, Other, Real Estate, Technology, Utilities);
-  per-provider alias maps live in code and unknown strings become `Other` (`apps/api/src/helper/sector.helper.ts`).
-- **Sources**: Yahoo `quoteSummary` (`summaryProfile.sector`, `topHoldings.sectorWeightings`, `topHoldings.holdings`);
-  Trackinsight's unofficial `data-api/funds/{t}.json` and `/data-api/holdings/{t}.json`, discarded when
-  `holdings.weight < 0.85`; Financial Modeling Prep (paid) `stable/etf/sector-weightings` and `stable/etf/holdings`;
-  the paid Ghostfolio Premium API. The enhancers run in the order OpenFIGI → Trackinsight → Yahoo
-  (`data-enhancer.module.ts`); an empty refresh keeps the stored list.
-- **Trackinsight** answered `QQQ`, `SWDA` and `IE00B4L5Y983` on 2026-11-28 with HTTP 202 and an empty body, the
-  response of a bot-protection gate. Self-hosted Ghostfolio therefore depends on Yahoo or a paid source.
-- **Aggregation** happens in the browser (`allocations-page.component.ts`): each position adds `weight × value` per
-  sector, a position without sectors goes to `UNKNOWN`, and the remainder of a distribution summing to less than 1
-  appears in no slice.
-
-### 2.2 Parqet
-
-Parqet's *X-Ray* (help page "Parqet X-Ray: ETFs und Fonds in Einzelaktien aufschlüsseln", dated 2026-10-25; paid
-plans only):
-
-- splits every held fund into its holdings and adds them to directly held shares, so each company shows its total;
-  clicking a company shows from which holdings it comes;
-- lists the 100 largest companies individually and groups the rest into one line; the CSV export has all of them;
-- refers the company shares to the total value **including cash**; the sector, industry, region and country views
-  refer to **securities only**;
-- shows a swap-based ETF with the composition of a physical ETF on the same index;
-- shows a fund without data as a whole with a note, states the split percentage of a partly resolved fund, and leaves
-  negative positions out;
-- does not name its data source.
-
-"X-Ray" is the product name of both competitors' pages. GT's view is called *Look-through* (DE *Durchblick*), the
-generic term of fund analysis for resolving a fund into its holdings.
-
-### 2.3 What GT takes over, and what it does differently
-
-| Reference | GT |
+| Topic | Decision |
 |---|---|
-| weighted distribution per instrument; manual override as a separate record | same (§5) |
-| keep the stored state when a refresh fails | same, for every failed or invalid refresh, with its age (§6.6) |
-| 85 % coverage threshold | the boundary between the labels `VALID` and `PARTIAL`, measured on gross weights; it does not rank sources (§6.4) |
-| company totals with origin, swap ETF via physical proxy, partial-split note | same (§6.5, §7.3) |
-| one aggregated sector list per fund from whatever provider answers | constituents classified once by GT; aggregated lists only as a marked fallback (§6) |
-| alias maps in code, `Other` bucket | `provider_value_map`, unmapped keys listed (§5.1) |
-| remainder of a partial distribution disappears | explicit `NON_EQUITY` and `UNCLASSIFIED` in the denominator |
-| negative positions left out | signed attribution `V × leverageFactor × w` with a leverage residual row (§7) |
+| Scope | Keep the positions and cutoff valuation of `SectorAllocationReport.getAllocation` (§7.0). |
+| Identity | Resolve an issue before grouping it by company (§5). Include constituents without a GT security. |
+| Arithmetic | Use unrounded `double` amounts and signed weights. Apply leverage once. Show each gap (§7.3). |
+| History | Use the latest composition for all valuation dates. State this in the answer for a past date. |
+| Visibility | Use the permissions of the position query and check the composition and proxy chain (§6). |
+| Countries | Use the issuer's country. Keep `Assetclass.subCategoryNLS` independent of these reports (§11.4). |
+| Delivery | Implement the steps of §11 in order, with a separate commit for each step. |
 
----
+## 2. Questions the reports answer
+
+- How much of a company do I hold directly and how much through each fund?
+- Do two funds own the same companies, even if they hold different share classes?
+- How much of the portfolio can be attributed to a company, a sector or an issuer country?
+- How do the largest exposures change when I include cash?
 
 ## 3. Data sources
 
-### 3.1 What each instrument type needs
+Use the last published composition. Keep a partial list at its published weights and display the uncovered
+amount. Aggregated sector distributions provide sector coverage only. In particular, keep the top ten of Yahoo
+`topHoldings` out of the company report. A nested fund stays in the remainder (Q8).
 
-GT inventory, measured read-only on the production database on 2026-11-28:
-
-| Instrument (`spec_invest_instrument` / `category_type`) | Active | Sector exposure |
-|---|---|---|
-| Direct equity (0/0) | 261 | the canonical sector of its `equity_issue`; a private one its manual profile |
-| Equity ETF (1/0) | 116 | the classified composition |
-| Bond ETF (1/1) | 37 | 100 % `NON_EQUITY` |
-| Commodity ETF / ETC (1/3, 0/3, 6/3) | 20 | 100 % `NON_EQUITY` |
-| Real-estate ETF or fund (1/4, 2/4) | 6 | the classified composition where one is accepted, else 100 % `REAL_ESTATE` marked as an estimate |
-| Issuer risk product (6/x: certificates, ETCs) | — | by category: an equity-index certificate goes the composition path, in practice through a proxy; a commodity ETC is `NON_EQUITY` through §3.9 |
-| Leveraged or inverse ETF (`leverage_factor ≠ 1`) | — | an unlevered physical proxy only (§6.5); the reports multiply by the leverage factor |
-| Mutual fund, pension fund (2/x, 3/5) | 4 | composition where a source or an imported file exists |
-| Bonds (0/1), money market (0/2) | 46 | 100 % `NON_EQUITY` |
-| Derived instrument (`id_link_securitycurrency` set, category not a currency) | 8 | the profile of the linked security when the mapping is 1:1 (§6.5), else an explicit proxy or `UNCLASSIFIED` |
-| CFD (4/x), Forex (5/8) | 64 together with the indices | not classified; the account value forms the row *outside the classification* (§7) |
-| Non-investable index (10/x) | (above) | not classified; never held |
-
-`SpecialInvestmentInstruments.ISSUER_RISK_PRODUCT` is byte 6. `Assetclass.possibleInstrumentsMap` allows `EQUITIES`
-together with `CFD` and `NON_INVESTABLE_INDICES` (`Assetclass.java:56–61`), so the exclusions are checked **before** the
-category rule: a security whose `isMarginInstrument()` is true (`Security.java:521`) or whose instrument is
-`NON_INVESTABLE_INDICES` is out of scope whatever its category. For all others the category decides the path, not the
-instrument type.
-
-188 ETFs and funds are active. By issuer: iShares 65, Xtrackers / db 24, UBS 21, ProShares 15, Vanguard 5, SPDR 5,
-Lyxor 5, Invesco 5, all others 3 or fewer. ISIN domiciles: IE 81, LU 35, US 29, CH 26. 8 securities are
-tenant-private.
-
-`Security.productLink` identifies the issuer reliably: of the active ETFs and funds it points to `www.ishares.com`
-62 times, `www.ubs.com` 19, `etf.dws.com` / `etf.deutscheam.com` 23, `www.proshares.com` 15, `www.ssga.com` 5,
-`www.invesco.com` 4. It is set for 61 of the 64 active iShares funds.
-
-`scripts/probe_sector_coverage.py` distinguishes active securities, open positions and distinct funds. It values
-positions in one currency at the reference date and counts missing prices and exchange rates separately.
-
-### 3.2 Issuer holdings files
-
-For a physical ETF, use the fund provider’s full holdings when the data identifies the constituents (§6.2).
-
-| Issuer | Download | Addressed by | Columns |
-|---|---|---|---|
-| iShares (BlackRock) | CH product data, `component=holdings` | product id | Parallel arrays by holding |
-| Xtrackers (DWS) | XLSX | fund ISIN | `ISIN`, `Exchange`, `Type of Security`, `Weighting` |
-| SPDR (State Street) | `https://www.ssga.com/library-content/products/fund-data/etfs/us/holdings-daily-us-en-{ticker}.xlsx` → XLSX | ticker (US funds) | `Name, Ticker, Identifier, SEDOL, Weight, Sector, Shares Held, Local Currency` |
-
-- **Addressing**: the connector builds the download URL itself from a verified issuer identifier — the iShares
-  product id, the fund ISIN, the US ticker. From `productLink` only the identifier is read, with a fixed pattern per
-  host; the link itself is never requested.
-- **iShares** uses the product id from `issuer_ref` or the path pattern `/produ(?:kte|cts)/(\d+)/` on
-  `www.ishares.com`. Build the HTTPS URL on `www.blackrock.com` with the fixed path
-  `/varnish-api/uk-retail01-product-data/product-data/api/v2/get-product-data` and parameters
-  `appType=PRODUCT_PAGE&appSubType=ISHARES&targetSite=ishares-ch&locale=en_CH&portfolioId={id}`,
-  `component=holdings` and `userType=individual`. Require the returned `productId` to match.
-  Read `componentsByNameMap.holdings.containersByNameMap.all.dataPointsByNameMap`. Each field supplies its
-  `value`. Use `asOfDate` (`yyyyMMdd`) and zip `holdingPercent`, `isin` when supplied, `exchange`, `ticker`,
-  `assetClass` and `sectorName` by row. Reject unequal column lengths. Use ISIN first, then exchange and ticker.
-  `countryOfRisk` gives the location of risk (§11.4). The same endpoint with `component=keyFundFacts` supplies
-  `componentsByNameMap.keyFundFacts.containersByNameMap.default.dataPointsByNameMap.productStructure.value`.
-  Accept `Physical` and `Synthetic` as connector evidence (§6.5).
-- **Xtrackers XLSX** downloads from
-  `https://etf.deutsche-am.com/etfdata/export/CHE/ENG/excel/product/constituent/{ISIN}/`.
-  Resolve shared strings and sparse cells. Locate the header by column names. `Weighting` is a
-  fraction. A missing weight such as `N/A` yields `INSUFFICIENT`. The constituent ISIN identifies the issue.
-  `Industry Classification` names an industry and needs a separate mapping before it can supply a sector.
-  For the swap-based ShortDAX (`LU0292106241`, held) and MSCI EM Swap (`LU0292107645`) the file lists the substitute
-  basket — Amazon, RTX, Kinder Morgan, Palo Alto Networks — and not the index (§6.5).
-- **SPDR XLSX**: fund metadata rows (`Fund Name:`, `Ticker Symbol:`, `Holdings:`, `As of 25-Nov-2026`) before the
-  header. `Weight` is in percent. A CUSIP in `Identifier` and a ticker without an exchange give no listing key.
-  Apply §6.2 to each row. The first release covers US SPDR funds.
-- **XLSX dates** are read both as written English text and as an Excel serial number of the 1900 date system.
-- **Size limits**: a download is refused above `gt.sector.file.max.bytes` (default 20 MB); an XLSX additionally above
-  `gt.sector.file.max.unzipped.bytes` (default 100 MB) of decompressed entries, counted while reading, and above
-  `gt.sector.holdings.file.max.rows` rows.
-- **Not yet probed**: UBS, Vanguard, Amundi / Lyxor, Invesco, ZKB, Swisscanto, ProShares.
-
-### 3.3 Eulerpool
-
-Document Eulerpool's optional API key and the separate holdings and sectors datasets (§3.10).
-The measurements below cover active securities queried without a key on 2026-11-28.
-
-| | Asked | Answered | Note |
-|---|---|---|---|
-| ETF / fund holdings | 183 | 65 | equity funds 53/113, held equity funds 10/23 |
-| equity profile | 259 | 163 with sector | XNAS 44/72, XNYS 35/55, XETR 37/46, XSWX 11/23 |
-
-A keyless 401 is a per-instrument refusal. A configured key rejected with 401 or 403 stops the provider for
-the run (§8). Show an unknown effective date where Eulerpool gives only the import time. Eulerpool republishes
-issuer data, including the substitute basket of the ShortDAX swap ETF (§6.5).
-
-### 3.4 Yahoo `quoteSummary`
-
-Show the `sectorWeightings` distribution relative to the whole fund after applying the asset split. Keep the
-list of ten largest positions out of the company report.
-
-Measured with `scripts/probe_sector_coverage.py` on 2026-11-28 over all 767 non-currency securities, active and
-inactive: 100 of 139 equity and multi-asset funds have `sectorWeightings` (IE 52/56, LU 23/37, US 9/18, CH 9/9);
-226 requests ended with HTTP 404. Every `sectorWeightings` list sums to exactly 100 %, also where the fund holds no
-shares: 20 of 110 such funds report `stockPosition` below 0.95 — bond ETFs (`CBUS5S.SW`: `bondPosition` 0.991),
-commodity ETFs (`BCOM.SW`: `otherPosition` 0.968), swap-based short ETFs (`XSDX.SW`: `otherPosition` 1.0). The keys
-differ per dataset: `sectorWeightings` uses `technology`, `financial_services`, `realestate`; `assetProfile.sector`
-uses `Technology`, `Financial Services`, `Real Estate`. Yahoo's sector system is Morningstar's, not GICS (§6.3).
-
-### 3.5 FinanceDatabase
-
-github.com/JerBouma/FinanceDatabase, MIT licence; its author describes the equity categorisation as a manually
-curated classification with eleven sectors. Measured on 2026-11-28: the 85 equity files hold 121 621 rows, 118 561
-with a sector, 78.6 % with an ISIN. Of GT's 289 direct equities, 268 match on MIC + symbol or ISIN (XNAS 79/82,
-XNYS 56/60, XETR 48/55, XSWX 24/27); Yahoo adds 6. The low overall SIX rate (25/360) comes from the bonds and bond
-ETFs listed there. Sector strings are GICS-style.
-
-Keep the GitHub download opt-in (§3.10). The installation supplies the cache in `gt.sector.findb.dir`.
-Use the equity files through the classification service (§6.3). The ETF files give no sector weights.
-
-### 3.6 Alpha Vantage `ETF_PROFILE`
-
-Documented endpoint `query?function=ETF_PROFILE&symbol={ticker}&apikey={key}`; GT has an Alpha Vantage connector and
-key slot. The `demo` key returned QQQ with `last_updated`, `leveraged`, `sectors[{sector, weight}]` (fractions,
-GICS-style upper case, `INFORMATION TECHNOLOGY` 0.528) and `holdings`. The free plan allows 25 requests per day, shared
-with the price requests of the same key. Its UCITS coverage is unknown. A connector is a later option.
-
-### 3.7 Other sources
-
-| Source | Status for GT |
-|---|---|
-| SEC Form N-PORT | Free, structured holdings of US registered funds, published quarterly with a delay in large archives. Inverse funds report swaps, not constituents. A later source for physical US funds; GT already talks to SEC EDGAR (`SecFundamentalConnector`). |
-| EODHD fundamentals (`General.GicSector`, `ETF_Data.Holdings`, `Sector_Weights`) | A separate plan from the EOD plan GT uses; the current key returned 403. A connector for installations holding that plan. |
-| Financial Modeling Prep | paid; Ghostfolio's ETF source. A possible connector. |
-| Finnhub, Twelve Data | US-centred or paid for this data; no gain over FinanceDatabase, Eulerpool and Yahoo. |
-| Trackinsight | blocked for automated clients (§2.1). |
-| justETF, extraETF | web pages only; no interface. |
-| OpenFIGI, GLEIF ISIN→LEI | identity only; GLEIF's relation files could later back `company_key` outside the US. |
-| ISIC Rev. 5, NACE Rev. 2.1 | economic-activity classifications, not investment sectors. |
-| EFAMA European Fund Classification | fund type, no weights; a later plausibility check against `category_type`. |
-| Morningstar, LSEG, FactSet, Bloomberg | licensed feeds; possible connectors for licensed installations. |
-
-### 3.8 Source order
-
-| Purpose | Order |
-|---|---|
-| Canonical sector of an equity issue | `MANUAL` → `FINDB` → `EULERPOOL` (profile) → sector column of an issuer file or an administrator's holdings file → `YAHOO` (`assetProfile`) |
-| Composition of a physical or unconfirmed fund (`EQUITIES`, `MULTI_ASSET`, `REAL_ESTATE`), `leverageFactor = 1` | issuer (`ISHARES`, `XTRACKERS`, `SPDR`) → `EULERPOOL` (holdings) |
-| Composition of a synthetic or leveraged fund, or a derived instrument | `PROXY` (§6.5) |
-| Aggregated fallback when no composition was accepted, `leverageFactor = 1`, not `SYNTHETIC` | `EULERPOOL` (sectors) → `YAHOO` (`topHoldings`) |
-| Category alone decides | `DERIVED` (§3.9), no network request |
-| Private security | `MANUAL`, `HOLDINGS_FILE`, `PROXY`, `DERIVED` only (§6.7) |
-
-Use the priorities of `SectorPublicationPolicy` for issuer data. Keep `MANUAL` and `HOLDINGS_FILE` profiles
-protected until explicitly withdrawn. Assess a paid source by the additional percentage points of held value
-over the same run without that source.
-
-### 3.9 Derived profiles
-
-| `Assetclass.category_type` | Profile |
-|---|---|
-| `FIXED_INCOME`, `MONEY_MARKET`, `COMMODITIES`, `CONVERTIBLE_BOND`, `CREDIT_DERIVATIVE` | 100 % `NON_EQUITY`, never sent to a network source |
-| `REAL_ESTATE` | the composition path of §3.8; when no composition was accepted 100 % `REAL_ESTATE` with `sector_assignment = CATEGORY_ESTIMATE` (§5.5) |
-| `CURRENCY_PAIR`, `CURRENCY_CASH`, `CURRENCY_FOREIGN` | none; out of scope |
-
-`EQUITIES` and `MULTI_ASSET` go through §3.8. A security whose category misleads gets a manual profile. The
-exclusions of §3.1 (margin instruments, non-investable indices) are applied before this table.
-
-### 3.10 Licensing and source policy
-
-- **Taxonomy.** GICS is licensed by MSCI and S&P. GT ships its own enum of generic sector names (§4) and no company
-  assignments; each installation fetches assignments from the sources it enabled.
-- **Issuer files** carry restrictions on copying and reuse (BlackRock's site terms; State Street: "may not be
-  reproduced, copied or transmitted … without SSGA's express written consent"). **Eulerpool, Yahoo and Alpha Vantage**
-  have their own terms. Every source is therefore listed in `gt.sector.sources`. The default `derived,yahoo` enables
-  one network source, Yahoo, because GT already asks Yahoo `quoteSummary` for fundamentals by default
-  (`gt.fundamental.sources=sec,yahoo,finnhub,eulerpool`) on the same terms; every other source is opt-in. `findb` is
-  opt-in like the issuers and Eulerpool: the MIT licence allows storing the files, but it is no reason to download
-  them unasked.
-- For each source the admin documentation (gt-user-manual) states: retrieval, whether constituents are stored, display
-  to several tenants, export, redistribution. Constituent data is stored as weights on `equity_issue` rows, not as the
-  downloaded file, and never leaves the installation: no GTNet exchange, no export of automatic data.
-- Parser tests run against trimmed, synthetic fixtures in the documented formats, not against stored provider files.
-
----
+Use FinanceDatabase and Eulerpool equity profiles for the country of an issuer (§11.4). For iShares, read
+`countryOfRisk` alongside the identifiers from
+`componentsByNameMap.holdings.containersByNameMap.all.dataPointsByNameMap`. Check column lengths before
+matching the rows. Keep the distinction between issuer country and location of risk.
 
 ## 4. Taxonomy
 
@@ -310,222 +42,42 @@ exclusions of §3.1 (margin instruments, non-investable indices) are applied bef
   Neither residual has a macro group. Use the enum names as NLS keys and `economic.sector.ts` for the frontend.
 - `NON_EQUITY` takes bonds, cash held by a fund, money market, commodities and derivatives; `UNCLASSIFIED` takes what
   no source classified and every security without a profile. Reports list both last.
-- Group positions by `SectorGroup` in declaration order (§7.1). The eleven equity sectors come first, followed by
-  `DIVERSIFIED`, `NON_EQUITY` and `UNCLASSIFIED`. Only the group-by report uses `DIVERSIFIED`.
-- Distinguish the kind of report row (`ReportRowType`, §7) from its sector. Use the NLS keys `LEVERAGE_RESIDUAL`,
-  `OUTSIDE_CLASSIFICATION`, `FUND_REMAINDER` and `LOOK_THROUGH` for the corresponding rows and view.
-- Industry groups and industries are a later extension and need their own licence-clean list.
 
----
+Distinguish the kind of report row (`ReportRowType`, §7) from its sector. Use the NLS keys `LEVERAGE_RESIDUAL`,
+`OUTSIDE_CLASSIFICATION`, `FUND_REMAINDER` and `LOOK_THROUGH` for the corresponding rows and view.
+Industry groups and industries are a later extension and need their own licence-clean list.
 
-## 5. Rules for sector data
+## 5. Identity and composition
 
-Use the entities in `grafioschtrader-common/.../entities/` and the corresponding repositories in
-`grafioschtrader-server/.../repository/`. The migration in §5.12 defines the keys and constraints. Keep sector
-decisions, observations and publications separate from the `security` row.
+- Join direct holdings on the validated ISIN of `equity_issue`, else the MIC and full symbol of
+  `equity_issue_listing`. Preserve the full symbol to distinguish share classes. Several GT securities may share
+  one ISIN. Use `id_securitycurrency` only for navigation to a global security. Show the ISIN if the name is missing.
+- The canonical sector belongs to the issue. Mark a company with different sectors on its share classes and show
+  each issue's sector in the detail (§7.3).
+- Use signed net weights from `fund_holding` for valuation and original gross weights for coverage, including both
+  sides of offsetting positions. Read `unidentified_gross_weight` separately from `unresolved_gross_weight` in
+  `security_sector_profile`. Use the published `security_sector_weight` for sector allocation.
+- For a synthetic or leveraged product use the published economic exposure through its physical proxy. Ignore
+  substitute baskets. A proxy to a public direct equity supplies one holding. Show missing proxy compositions
+  as uncovered. Use the unlevered composition and apply the held instrument's leverage once (§7).
+- Keep `recompute_pending`, `needs_confirmation`, an unknown effective date and any loss of company coverage
+  visible. Label compositions of funds with unknown replication as *replication unconfirmed*.
+- Preserve manual company keys and splits on merges, export and deletion (§9). Keep automatic compositions and
+  observations local to the installation. Do not exchange sector data over GTNet.
 
-### 5.1 `provider_value_map`
+## 6. Visibility and private securities
 
-- `sector` rows map provider sector strings to `EconomicSector`; the dataset is part of the key because Yahoo spells
-  `financial-services`, `financial_services` and `Financial Services` in three datasets.
-- `assetClass` rows map position types of the files (`Equity`, `Cash`, `Money Market`, `Futures`, `FX`,
-  `Cash Collateral and Margins`, `Equities`, …) to `HoldingType`: `EQUITY`, `NON_EQUITY` or `FUND`. There is no type
-  that drops a row: every row with a weight lands in a bucket.
-- `exchange` rows map exchange names of the files (`NASDAQ`, `New York Stock Exchange Inc.`, `SIX Swiss Exchange`,
-  …) to a MIC, which with the ticker identifies an iShares constituent (§6.2).
-- Leave ambiguous provider keys and placeholders such as `-` unmapped until their meaning is known. Apply the
-  unmapped-key rule in §6.4.
-- Save administrator changes through `EquityObservationService.saveMapping`. Show the new classification after
-  re-mapping the observations. For `assetClass` and `exchange`, process the refresh requests for funds whose last
-  attempt listed the affected key (§5.8). An unidentified position has no `fund_holding` row to recompute.
-
-### 5.2 `equity_issue` — identity and canonical sector
-
-- Use the issue for a constituent without creating a tradable GT security. Show the ISIN when the name is missing.
-- Several GT securities may share one ISIN. Treat `id_securitycurrency` as a navigation link to a global security.
-  Join direct holdings on ISIN, else on a listing (§7.3). Private securities have neither identifier (§6.7).
-- **Canonical sector per issue.** Two share classes of one company may carry different sectors; the model guarantees
-  equality per issue only. Grouping by `company_key` (§7.3) shows the sectors of the grouped issues in the detail and
-  marks a mixed group.
-- Include both issues of a blocked merge in the conflict list (§9). Let the administrator withdraw a conflicting
-  manual sector or company key before retrying the merge. Recompute affected funds, proxies and direct positions
-  marked by the resolver (§6.6).
-- Call `EquityIssueService.deleteUnreferenced()` from the load task and every write path that replaces or deletes
-  a composition (§5.11). Keep the table bounded even when the schedule is switched off.
-
-### 5.3 `equity_issue_listing` and `equity_issue_observation`
-
-Show blocked listings and conflicting observations with their source, raw key and date in the administration
-view (§9). Leave a blocked listing unresolved until the administrator has checked the identity. Keep private
-file data out of the public conflict list (§6.7).
-
-### 5.4 `security_sector_config` — decisions per security
-
-- Use `SectorConfigService.setReplication` and `setProxy` from the sector panel. Show the decision origin and
-  the provider approved for a synthetic fund's economic exposure (`aggregate_source`).
-- Send the issuer identifier to `SectorConfigService.setIssuerReference`. Show the expected input for each
-  provider, an iShares product number, Xtrackers ISIN or SPDR ticker. Let the connector build the URL (§3.2).
-- Show a pending refresh while `refresh_requested_time` is set.
-
-### 5.5 `security_sector_profile` — the published state per security
-
-- `composition_kind` says where the composition comes from, `sector_assignment` how its sectors were assigned:
-  `CANONICAL` from `equity_issue`, `PROVIDER` from a provider's aggregated list in that provider's taxonomy, `MANUAL`
-  from a person's distribution, `CATEGORY_ESTIMATE` from the asset class alone (§3.9). `source = PROXY` keeps the
-  original source of the target in the target's own profile; the panel shows both.
-- Display missing proxy compositions as `UNCLASSIFIED`.
-- Read the sector of a public direct equity from its `ISSUE` profile. Its proxy carries one holding for the
-  company report (§6.5). Show the last success separately from the attempts (§5.8).
-
-### 5.6 `fund_holding` — the composition of a fund
-
-Use signed net weights for valuation and original gross weights for coverage. Read the profile's
-`unidentified_gross_weight` separately from `unresolved_gross_weight` in the reports.
-
-### 5.7 `security_sector_weight` — the published sector distribution
-
-Use the published weights for allocation. Check that their sum differs from one by at most `1e-9`.
-
-### 5.8 `security_sector_attempt` — last attempt per security, source and dataset
-
-Show the last attempt per source and dataset, including separate Eulerpool holdings and sectors. Keep the
-date of the last successful publication visible even if a more recent download failed.
-
-### 5.9 Source and outcome handling
-
-Assign the next free `SectorSource` value to each additional source. Keep these `SectorOutcome` cases distinct.
-`REFUSED` is a per-instrument refusal (§3.3). `INSUFFICIENT` means the answer cannot yield whole-fund weights (§6.4).
-Discard an answer as `SUPERSEDED` if the identity or configuration changed during the request (§6.6).
-
-### 5.10 Visibility
-
-One server-side rule, `SectorAccessService.canRead(idSecuritycurrency)`, governs the sector panel, the reports, the
-exports and every link of a proxy chain: a global security is readable by every tenant, a private one by its owner
-tenant. The composition and the top constituents of a security are shown wherever the security is readable. No
+Use `SectorAccessService.canRead(idSecuritycurrency)` throughout each proxy chain. A global security is
+readable by every tenant, a private one by its owner tenant.
+The composition and the top constituents of a security are shown wherever the security is readable. No
 endpoint returns the `fund_holding` of a security the caller cannot read, and the reports read only positions the
 caller may already see, through the same authorization as the existing position query.
 
-### 5.11 Export, deletion and limits
-
-- **Export and restore** (§10). Verify the scope of `SECTOR_SECURITY_IDS` in `MyDataExportDeleteDefinition` for
-  two tenants with shared and private securities. The restored data must contain only the following sector data.
-  - `security_sector_config` rows that carry a decision (`replication_origin = ADMIN`, a proxy, an issuer reference).
-    The `SELECT` exports `id_proxy_securitycurrency` only when the target lies in the same export scope and is readable
-    by the tenant, else `NULL`; `id_user` only when it is the exporting user, else `NULL`.
-  - `security_sector_profile` rows with `source` `MANUAL` or `HOLDINGS_FILE`, their `security_sector_weight` and
-    `fund_holding` rows, the `equity_issue` rows those holdings reference and their `equity_issue_listing` rows.
-    `manual_id_user` is exported only when it is the exporting user, else `NULL`. A profile of `source = PROXY` is not
-    exported: the decision travels in the config row and the composition is derived again after a restore.
-  - Not exported: automatic profiles, attempts, observations, `retry_count`, `next_due`, `raw_weights`.
-  - `MySqlExportMyData` switches `foreign_key_checks` off for the whole script (`MySqlExportMyData.java:67`), so the
-    restore test of §10 checks for orphaned references explicitly.
-- **Shared issues**. Match exported issues by ISIN and listing. A deletion must preserve issues that another fund
-  still holds and issues with a manual sector or company key.
-- **Deleted** with the account: the config, profile, weight, holding and attempt rows of the tenant's private
-  securities follow `security` through `ON DELETE CASCADE`, which removes the names and sectors of its private files
-  (`fund_holding.file_name`, `file_sector`). The issues they leave unreferenced are removed in the same request
-  (§5.2). Check that deleting an author clears `manual_id_user` and `id_user` on retained rows.
-- **Tenant transfer**: copying the sector rows of a private security together with the security is a separate
-  dependency of the tenant transfer and is specified there.
-- **Limits**. Display the configured file and tenant limits in the import dialog. Show the daily allowance
-  for `SectorHoldingsRow` in input rows and the one for `SecuritySectorProfile` in manual distributions.
-  Surface the server's rejection of a file that exceeds the remaining budget.
-
-### 5.12 Migration
-
-Keep `V0_40_8__yahoo_cboe_bzx_code.sql` and `src/test/resources/db/migration/test/V28__sector_classification.sql`
-for Flyway validation. The release that ships the feature carries at least version 0.40.8.
-
----
-
-## 6. Resolution
-
-### 6.1 Connector contracts
-
-Implement `grafioschtrader.connector.sector.IFundCompositionConnector` for the issuer sources.
-Use its `holdings` dataset and the installation switches in `SectorSources`.
-
-- Return a `CompositionAnswer` from `grafioschtrader-common` with original units and provider keys.
-  The calculation in §6.4 needs every row, including those with unknown keys.
-- Mark full issuer holdings complete with basis `WHOLE_FUND`. A partial list must retain its unidentified gap.
-- Set the unit to `PERCENT` or `FRACTION`. An answer whose unit or basis cannot be determined is `STRUCTURE_CHANGED`.
-- `replication` is set only by a connector that reads the replication method from the issuer's product data, else
-  `UNKNOWN`.
-- Space successive issuer requests by 1 200 ms. Apply the pause between the two iShares requests too.
-
-| Class | Source | Notes |
-|---|---|---|
-| `IsharesCompositionConnector` | `ISHARES` | CH holdings and product structure by product id (§3.2). |
-| `XtrackersCompositionConnector` | `XTRACKERS` | Fund ISIN; XLSX read with `java.util.zip` and StAX — the build has no Apache POI. |
-| `SpdrCompositionConnector` | `SPDR` | US ticker; XLSX; as-of from the `As of` cell. |
-
-An issuer connector supports a fund only when the issuer is proven: the host of `productLink` (`www.ishares.com`,
-`etf.dws.com`, `etf.deutscheam.com`, `etf.deutsche-am.com`, `www.ssga.com`) or an `issuer_ref`. An ISIN prefix or
-the security name alone cannot identify an issuer. Network connectors must exclude private securities (§6.7).
-
-**Holdings file dialog.** Submit the original UTF-8 file to `SectorManualService.importHoldings`. Show the
-semicolon-separated header `as_of;isin;exchange;ticker;name;weight;asset_class;sector`. Explain the common
-ISO date, percentages with a decimal point, ISIN or MIC and ticker, and the keys of `provider_value_map`
-for `HOLDINGS_FILE`. Show validation errors with their line numbers and retain the previous composition on error.
-
-### 6.2 Identity
-
-- Call `EquityIssueService.resolveHoldings` inside the publication transaction with the source, raw positions and
-  effective date. Set `privateFile` only for a private holdings file (§6.7). Use the returned `SectorMappings` for
-  the calculation. Supply an empty position list for an aggregated answer that needs only the source mappings.
-- Keep positions without an unambiguous issue in `UNCLASSIFIED` and list them in
-  `security_sector_attempt.unresolved`. Preserve the full provider symbol so that share classes stay distinct.
-
-### 6.3 Canonical sector of an equity issue
-
-Use the issue's canonical sector in every fund. Show the provider's original key in the conflict view (§9).
-Taxonomies differ even for well-known companies such as Alphabet and Meta, so a translated sector name cannot
-establish agreement. Exclude observations from private files (§6.7).
-
-### 6.4 From an answer to the published distribution
-
-For issuer and file imports, pass the effective date and all original rows to `SectorCalculator.calculate`.
-Keep unknown dates visible as such.
-
-- Build `SectorMappings` with the asset classes and sector keys of §5.1. For identified equities supply the resolved
-  issue of §6.2 with its ISIN or smallest listing and its canonical sector (§6.3). Only a private holdings file
-  may supply the fund-specific fallback name and sector (§6.7). Keep a nested fund in `UNCLASSIFIED` (Q8).
-- Show unmapped keys and unresolved positions in the diagnosis (§9). Include both sides of offsetting positions
-  when displaying gross coverage. Use the quality returned by the calculator, including `PARTIAL` compositions.
-
-### 6.5 Replication, leverage and derived instruments
-
-- Include funds with `UNKNOWN` replication in the administrator's confirmation list (§9), largest held value
-  first. Mark them *replication unconfirmed*. Show whether the source of a decision is the name rule, a
-  connector or the administrator. Ask the administrator to identify the provider when confirming an aggregate
-  as the economic exposure of a synthetic product. Never present a substitute basket as that exposure.
-- Show the selected proxy and the physical instrument supplying the composition. Limit the picker to readable,
-  confirmed physical targets with leverage 1. Display the automatic link for a 1:1 derived instrument and
-  offer an explicit proxy for a formula with other components.
-- Use the unlevered composition for the reports. Apply the held instrument's leverage once (§7). Warn in the
-  panel when a short product with stored `leverageFactor` of 1 would appear long. Never infer the sign from
-  its name.
-
-### 6.6 Publication
-
-- Display `recompute_pending` while a profile awaits recomputation. Show `needs_confirmation`, an unknown
-  effective date and any loss of company coverage in the panel and reports.
-- Route manual decisions, file imports and removals through `SectorManualService`. After removal show the
-  security as `UNCLASSIFIED` until a new composition is available.
-- Use `SectorConfigService.refreshNow` for *Refresh now*. Keep the last successful publication visible while
-  the request is pending.
-
-### 6.7 Private securities
-
-- Represent a private direct equity by its manual profile, otherwise `UNCLASSIFIED`. In the look-through
-  show a separate `PRIVATE_POSITION` keyed by `id_securitycurrency`, even when two names coincide.
-- Exclude private securities from provider requests. Offer manual distributions, holdings files and readable
-  proxies to the owner. In the company report prefer the public issue's sector and use `file_sector` and
-  `file_name` only within the readable private composition. Keep unidentified rows out of company totals.
-- Keep private texts out of public conflict lists and other tenants' reports and exports. Verify the export
-  and deletion boundaries of §5.11 with two tenants.
-
----
+- Represent a private direct equity by a separate `PRIVATE_POSITION` keyed by `id_securitycurrency`, even when two
+  names coincide. Use its manual sector profile or `UNCLASSIFIED`.
+- In the company report prefer the public issue's sector and use `file_sector` and `file_name` only within the
+  readable private composition. Keep unidentified rows out of company totals. Exclude private identifiers from
+  provider requests and private texts from shared rows, conflict lists and other tenants' reports and exports.
 
 ## 7. Reports
 
@@ -570,19 +122,15 @@ with an undated or stale profile, with *replication unconfirmed*, and with `need
 it carries a translated note that today's classification and composition were used — a field of the answer, resolved
 through NLS, so every client shows the same sentence.
 
-### 7.1 Sector group in the existing group-by table (stage 1)
+### 7.1 Report scope
 
-The securities-account report offers the grouping *Dominant sector* (`SecurityaccountSectorGroup`, segment `sector`)
-at tenant, portfolio and security-account scope. A position stands in exactly one group, in the order of
-`SectorGroup` (§4): `UNCLASSIFIED` without a profile, `DIVERSIFIED` for a fund without a unique dominant sector.
-`sector-report-info` shows the as-of figures and the history note below the table.
+Keep the *Dominant sector* grouping of the securities-account report independent of the look-through view.
 
-### 7.2 Sector allocation report (stage 1)
+### 7.2 Sector allocation
 
-`SectorAllocationComponent` (tab *Sector allocation* of the tenant and of a portfolio) splits every position across
-its sectors with the rows, denominator, coverage line and drill-down of `SectorAllocationReport`. The chart is a pie
-while every row is non-negative, horizontal bars as soon as one is negative, and empty when the total is 0. In stage 2
-this view becomes the tab *Sectors* of the look-through (§7.3).
+Move `SectorAllocationComponent` into the tab *Sectors* at tenant and portfolio level. Preserve its denominator,
+coverage, drill-down and chart. Use horizontal bars for negative amounts, a pie for non-negative amounts and
+no chart for a zero total.
 
 ### 7.3 Look-through of companies (stage 2)
 
@@ -655,49 +203,20 @@ are computed separately.
 
 ## 8. Deployment and configuration
 
-- Guard sector endpoints with `FeatureConfig.isSector()` and frontend entries with
-  `GlobalparameterService.useSector()`. While disabled, answer 404 and hide the reports, group-by entry,
-  sector panel and administration views. Set `gt.use.sector` to `true` for the release of stage 1.
-- In the administrator manual describe the weekly Sunday schedule, the `-` setting of `gt.sector.load.cron`,
-  the three refresh intervals and the outcomes in the task monitor. Explain that a manual request can run
-  with the schedule disabled. A rejected provider key stops requests to that provider for the run.
-- Use `SectorSources` for the issuer connectors. Document `gt.sector.sources=derived,yahoo` and the optional
-  sources `findb`, `eulerpool`, `ishares`, `xtrackers` and `spdr`. An empty list permits local calculations,
-  file imports and recomputations. Private identifiers must never trigger a network request.
-- Document the dominant share threshold `gt.sector.dominant.min` (default 0.5) in the administrator manual.
-  Show the configured `gt.sector.holdings.file.max.rows`, `gt.sector.holdings.file.max.new.issues` and
-  `gt.sector.holdings.tenant.max.rows` in the panel (§5.11). Apply `gt.sector.file.max.bytes` and
-  `gt.sector.file.max.unzipped.bytes` to the issuer downloads (§6.1).
+- Guard the endpoints with `FeatureConfig.isSector()` and frontend entries with
+  `GlobalparameterService.useSector()`. Return 404 and hide the views when `gt.use.sector=false`.
+- Link the first-installation hint to the sector panel and to the administrator help for `gt.sector.sources`.
+  The default `derived,yahoo` has no holdings provider. Issuer files (`ishares`, `xtrackers`, `spdr`) and
+  `eulerpool` holdings are optional. An empty list permits local calculations and file imports.
+- Keep network sources opt-in beyond the default. Document retrieval, storage, visibility to multiple tenants,
+  export and redistribution for any new data in the administrator manual.
 
----
+## 9. Company key administration
 
-## 9. Administration and editing UI
-
-1. **Provider mapping** (`ROLE_ADMIN`) — `provider_value_map` rows and every unmapped `(source, dataset, key)` and
-   unresolved exchange from `security_sector_attempt`, with affected securities and summed weight; assigning
-   re-maps the observations or re-queues the funds (§5.1).
-2. **Classification conflicts** (`ROLE_ADMIN`) — `equity_issue` rows with `sector_check = CONFLICT`, each with the
-   competing source, raw key and date from `equity_issue_observation`, and the actions confirm or set manually with a
-   reason; issues with `merge_blocked = 1` and blocked listings with the conflicting decisions. Setting or splitting a
-   company key happens here too. Observations that come only from private files never appear here.
-3. **Replication confirmation** (`ROLE_ADMIN`) — funds with replication `UNKNOWN` whose holdings are published, sorted
-   by held market value over all tenants, with the name rule's verdict and the actions *physical*, *synthetic*, choose
-   proxy.
-4. **Sector panel of a security**, for securities the caller can read (§5.10) — published profile (source, composition
-   kind, sector assignment, proxy target and its original source, replication with origin, quality, as-of, published,
-   fetched, computed, coverage, weights, top constituents), the last outcome per source and dataset, the marks
-   *replication unconfirmed* and *needs confirmation*, and the warning of §6.5 for a short product with leverage
-   factor 1. Actions:
-   - administrator, any global security: set the issuer reference, confirm replication, choose a proxy, refresh now;
-   - administrator for a global security, the owning tenant for its private security: enter a manual distribution
-     with a mandatory reason, import a holdings file (§6.1), remove the manual profile or the imported file (which
-     starts a refresh), confirm after an identity change;
-   - the owning tenant for its private security: choose a proxy under the conditions of §6.5;
-   - for a public direct equity the panel edits the sector of its `equity_issue` (administrator), which applies to
-     every listing and fund at once; there is no separate distribution.
-   A manual profile and an imported file record `manual_id_user`, `fetched_time` and the reason; the panel shows them.
-
----
+Add company key assignment and splitting (§7.3) to the classification conflicts view (`SectorConflictTableComponent`,
+`ROLE_ADMIN`). Include both issues of a blocked merge. Allow the administrator to withdraw a conflicting manual sector
+or company key before retrying the merge. Preserve manual choices when an automatic proposal changes. Recompute
+affected funds, proxies and direct positions marked by the resolver.
 
 ## 10. Verification
 
@@ -707,15 +226,6 @@ are computed separately.
   residual of +2 000 give 1 000 CHF; the example of 1 540 CHF in every import order;
 - the overlap: two funds without common issues give 0, never a negative value; a fund with a negative weight is *not
   comparable*; share classes of one company give 100 % company and 0 % issue overlap.
-
-**Integration tests** against the MariaDB test database with `@GTIntegrationTestContext`
-(`grafioschtrader-server/src/test/java/grafioschtrader/rest/GTIntegrationTestContext.java`) and synthetic provider
-files:
-
-- an import by tenant A with a different name for an ISIN held by tenant B leaves B's report, the public
-  conflict list and B's export unchanged. After deleting A, its texts are gone and B's classification stays.
-- export, restore into an empty test database and account deletion pass the two-tenant case with no orphaned
-  reference.
 
 **Acceptance slice** for the implementation: a direct SIX share, a physical world ETF holding the same share, a second
 ETF, a mixed fund, a US ETF, a swap ETF with proxy, a CH fund without a source (manual holdings file); plus colliding
@@ -727,7 +237,6 @@ tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
 
 | Stage | Content | Steps |
 |---|---|---|
-| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1k |
 | 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2a, 2b |
 | 3 | Countries (§11.4) | 3a |
 
@@ -741,11 +250,10 @@ before the next step starts.
   by `git log --grep "Sector step" -1 --stat`, which shows what the step before delivered. Re-verify every
   `file:line` and method name the step relies on against the tree; this document is a plan, the code is the truth.
 - **Branch**: none. Work on `master`.
-- **Switch**: `gt.use.sector` stays `false` in `application.yaml` until step 1k. Every new REST endpoint, menu entry,
-  scheduled run and save hook checks it from the moment it is written (§8).
+- **Switch**: check `gt.use.sector` on each new REST endpoint, menu entry, scheduled run and save hook (§8).
 - **Migration**: every schema change of any step is appended to `V0_40_8__yahoo_cboe_bzx_code.sql` and to the test
   migration `V28__sector_classification.sql`, idempotent as the root `CLAUDE.md` requires. A database that already ran
-  the earlier content gets its checksum repaired.
+  the earlier content gets its checksum repaired. The release carrying the feature requires at least version 0.40.8.
 - **Formatting**: never run `mvn spotless:apply` without `-DspotlessFiles`; keep new lines within 120 characters.
 - **Tests**: only the tests the step lists, as pure functions over real objects or as integration tests against
   `grafioschtrader_t` with `@GTIntegrationTestContext`. No Mockito. Tests are written in the step; they run when the
@@ -754,8 +262,7 @@ before the next step starts.
   the frontend also passes `cd frontend && npm run build` and `npm run format:check`.
 - **Commit**: one commit per step, message `Sector step <id>: <summary>`, ending with the attribution line. The
   commit is made when the user agrees. The commit prefix makes the whole feature revertible newest first with
-  `git revert`; a revert of 1a additionally drops the new tables in every database that applied them and repairs the
-  checksum of `V0_40_8`.
+  `git revert`.
 - **Specification**: at the end of the step, as the `specification` skill requires for staged delivery: refresh the
   *Code baseline* line, remove the finished step's rows from §11.2 and §11.3, and remove the rules that only that step
   needed. Rules a later step still implements stay. The updated specification is part of the step's commit. After
@@ -765,16 +272,14 @@ before the next step starts.
 
 | Step | Content | Needs |
 |---|---|---|
-| 1k | Release of stage 1: export, restore and account deletion in the two-tenant case without orphaned references (§10); gt-user-manual pages through the `update-user-manual` skill, including the admin documentation per source (§3.10); `gt.use.sector: true`. | — |
-| 2a | Look-through backend (§7.3): row arithmetic as pure functions with the tests of §10 (mixed fund, `L = −1`, 1 540 CHF in every order, overlap cases), company key administration, overlap, concentration figures, REST endpoints. | 1k |
-| 2b | Look-through frontend: the view *Look-through* with the tabs *Sectors*, *Companies*, *Overlap*, the first-installation hint. | 2a |
+| 2a | Company rows (§5–§7), overlap, concentration, REST, company key administration (§9), pure tests (§10). | — |
+| 2b | Look-through tabs *Sectors*, *Companies*, *Overlap*, company key UI and first-installation hint (§7–§9). | 2a |
 | 3a | Countries (§11.4), backend and frontend tab. | 2b, Q7 for the region tab |
 
 ### 11.3 State after each step
 
 | Step | State |
 |---|---|
-| 1k | Stage 1 released and documented, switch on. |
 | 2a, 2b | Look-through released. |
 | 3a | Countries released. |
 
@@ -783,7 +288,7 @@ before the next step starts.
 The country of a company is the **issuer's country** as a source states it — FinanceDatabase `country`, Eulerpool
 profile `country` — stored in `equity_issue.country_code` with `country_source`. Use iShares `countryOfRisk` only
 when no other source names a country and mark it as the location of risk. A public direct equity
-takes its issue's country, else `Security.issuerCountry` (filled for 286 of 289 direct equities); a fund's countries
+takes its issue's country, else `Security.issuerCountry`; a fund's countries
 come from its constituents — its own `issuerCountry` is the domicile (IE, LU), never its country distribution. A fund
 without composition and an issue without country count as *unknown country*, a row separate from the fund domicile.
 Country tab first; the region tab follows the decision of Q7.
@@ -794,11 +299,18 @@ Country tab first; the region tab follows the decision of Q7.
 
 | # | Question | Notes |
 |---|----------|-------|
-| Q1 | Eulerpool terms for storing holdings | Verify the installation’s permitted storage and display (§3.10). |
-| Q2 | Which issuer connectors after iShares, Xtrackers and SPDR? | By holdings: UBS (21 active, `productLink` on www.ubs.com 19), Vanguard (5), ProShares (15, all proxies), Invesco. |
-| Q3 | Machine-readable replication for Xtrackers and SPDR | Use issuer product data as in §3.2 for iShares. |
+| Q1 | Eulerpool terms for storing holdings | Verify the installation’s permitted storage and display (§8). |
+| Q2 | Issuer connectors after iShares, Xtrackers and SPDR | Consider UBS, Vanguard, ProShares and Invesco. |
+| Q3 | Machine-readable replication for Xtrackers and SPDR | Use issuer product data as for iShares. |
 | Q4 | Industry level | Needs a licence-clean list (§4). |
-| Q5 | CFDs on a single stock | No CFD carries an underlying link today; a link and a decision how a margin position's exposure enters the reports would let them leave `OUTSIDE_CLASSIFICATION`. |
-| Q6 | Seeding from `subCategoryNLS` where an installation used it sectorally | `SubCategoryDetector` could drive it; not part of this work. |
+| Q5 | Single-stock CFDs | Requires an underlying link and a decision on exposure for margin positions. |
+| Q6 | Seeding from a sectoral `subCategoryNLS` | A possible extension based on `SubCategoryDetector`. |
 | Q7 | Region list for stage 3 | Which regions, and how countries map to them (developed / emerging, continents). |
-| Q8 | Later extensions | A read-only MCP tool returning the DTOs of §7.2 and §7.3 from the same report classes, tenant from the token; a watchlist column with the canonical sector of a direct equity; sectors of bond issuers; recursive funds of funds (multiplying path weights, stopping at cycles with a visible remainder); separate long and short overlap; `company_key` from GLEIF outside the US (an LEI has 20 characters and fits the column). |
+| Q8 | Further extensions | Which additions below would be useful? |
+
+- A read-only MCP tool returning the DTOs of §7.2 and §7.3 from the same reports, with the tenant from the token.
+- A watchlist column with the canonical sector of a direct equity.
+- Sectors of bond issuers.
+- Recursive funds of funds, multiplying path weights and stopping at cycles with a visible remainder.
+- Separate long and short overlap.
+- `company_key` from GLEIF outside the US. An LEI has 20 characters and fits the column.

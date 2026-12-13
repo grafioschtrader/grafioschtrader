@@ -159,7 +159,8 @@ public abstract class ExportDeleteHelper {
    * @param addED An array of {@link ExportDefinition}s to add.
    */
   public static void addExportDefinitions(ExportDefinition[] addED) {
-    exportDefinitions = Stream.concat(Arrays.stream(exportDefinitions), Arrays.stream(addED))
+    // Multiple application contexts in the same JVM register the same static definitions. Replay each only once.
+    exportDefinitions = Stream.concat(Arrays.stream(exportDefinitions), Arrays.stream(addED)).distinct()
         .toArray(ExportDefinition[]::new);
   }
 

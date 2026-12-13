@@ -113,7 +113,8 @@ public class MySqlInsertStatementGenerator {
           case Types.LONGVARCHAR:
           case Types.VARCHAR:
           case Types.CHAR:
-            value = ((String) value).replace("'", "\\'").replaceAll("\n", "\\\\n").replaceAll("\r", "\\\\r");
+            value = ((String) value).replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\r",
+                "\\r");
             sqlStatement.append("'").append(value).append("'");
             break;
           case Types.BLOB:

@@ -1,6 +1,8 @@
 package grafioschtrader.repository;
 
+import java.io.IOException;
 import java.lang.annotation.Annotation;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.Currency;
 import java.util.HashSet;
@@ -8,9 +10,13 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.MatchResult;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -60,6 +66,19 @@ public class TenantJpaRepositoryImpl extends TenantBaseImpl<Tenant> implements T
   @Autowired
   @Lazy
   private EquityIssueService equityIssueService;
+
+  /**
+   * The restored Flyway history already includes the sector migration. Reuse its seed statements so that a new
+   * installation can parse holdings without copying the previous installation's mappings or user limits. The MIC lookup
+   * needs the stockexchange_mic rows from the data script, so it must run after the export inserts.
+   */
+  @Override
+  protected String restoreDefaults() throws IOException {
+    var migration = new ClassPathResource("db/migration/V0_40_8__yahoo_cboe_bzx_code.sql");
+    return Pattern.compile("(?ms)^INSERT IGNORE INTO (?:provider_value_map|entity_limit)\\b.*?;$")
+        .matcher(migration.getContentAsString(StandardCharsets.UTF_8)).results().map(MatchResult::group)
+        .collect(Collectors.joining("\n", "\n", "\n"));
+  }
 
   @Override
   protected void afterDeleteTenantData() {
