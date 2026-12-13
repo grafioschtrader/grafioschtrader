@@ -21,6 +21,17 @@ public interface EquityIssueJpaRepository extends JpaRepository<EquityIssue, Int
 
   Optional<EquityIssue> findByIdSecuritycurrency(Integer idSecuritycurrency);
 
+  /**
+   * Issues for the conflict list: sources disagree, a merge is blocked or a listing is blocked.
+   *
+   * @param conflict value of SectorCheck.CONFLICT
+   * @return the issues ordered by name
+   */
+  @Query("SELECT i FROM EquityIssue i WHERE i.sectorCheck = ?1 OR i.mergeBlocked = true OR EXISTS "
+      + "(SELECT l FROM EquityIssueListing l WHERE l.idEquityIssue = i.idEquityIssue AND l.blocked = true) "
+      + "ORDER BY i.name, i.idEquityIssue")
+  List<EquityIssue> findConflicts(byte conflict);
+
   /** Locks the ISIN owner during resolution of a new listing. */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("SELECT i FROM EquityIssue i WHERE i.isin = ?1")

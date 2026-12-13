@@ -1,0 +1,104 @@
+package grafioschtrader.dto.sector;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+
+import grafiosch.BaseConstants;
+import grafioschtrader.types.DecisionOrigin;
+import grafioschtrader.types.EconomicSector;
+import grafioschtrader.types.HoldingType;
+import grafioschtrader.types.SectorCheck;
+import grafioschtrader.types.SectorSource;
+import grafioschtrader.types.SectorTaxonomy;
+import io.swagger.v3.oas.annotations.media.Schema;
+
+/** Rows of the three administration views of the sector classification. */
+public final class SectorAdminDto {
+
+  private SectorAdminDto() {
+  }
+
+  @Schema(description = """
+      A provider key observed without a mapping, aggregated over the last attempts of public securities and the
+      observations of equity issues. Private holdings files never contribute.""")
+  public record UnmappedKeyDto(@Schema(description = "Source of the key") SectorSource source,
+      @Schema(description = "Dataset: sector, assetClass, exchange or the dataset of an equity source") String dataset,
+      @Schema(description = "Key exactly as the provider spells it") String providerKey,
+      @Schema(description = "Number of funds whose last attempt listed the key") int securityCount,
+      @Schema(description = "Number of equity issues whose observation carries the key") int issueCount,
+      @Schema(description = "Summed gross weight of the key over the affected funds") double weight,
+      @Schema(description = "Names of up to five affected funds or issues") List<String> examples) {
+  }
+
+  @Schema(description = "Mapped and unmapped provider keys")
+  public record MappingOverviewDto(@Schema(description = "Existing mappings") List<MappingDto> mappings,
+      @Schema(description = "Keys still without a mapping, largest weight first") List<UnmappedKeyDto> unmapped,
+      @Schema(description = "Targets of a key of the dataset assetClass") List<HoldingType> assetClassTargets,
+      @Schema(description = "Targets of a sector key") List<EconomicSector> sectorTargets,
+      @Schema(description = "Taxonomy families a sector key may belong to") List<SectorTaxonomy> taxonomies) {
+  }
+
+  @Schema(description = "One row of provider_value_map")
+  public record MappingDto(@Schema(description = "Source of the key") SectorSource source,
+      @Schema(description = "Dataset of the key") String dataset,
+      @Schema(description = "Key exactly as the provider spells it") String providerKey,
+      @Schema(description = "EconomicSector, HoldingType or MIC, depending on the dataset") String target,
+      @Schema(description = "Taxonomy family of a sector key") SectorTaxonomy taxonomy) {
+  }
+
+  @Schema(description = "An equity issue whose sources disagree, whose merge is blocked or that has blocked listings")
+  public record ConflictDto(@Schema(description = "Equity issue") Integer idEquityIssue,
+      @Schema(description = "ISIN of the issue") String isin, @Schema(description = "Name of the issue") String name,
+      @Schema(description = "Canonical sector") EconomicSector sector,
+      @Schema(description = "Source of the canonical sector") SectorSource sectorSource,
+      @Schema(description = "Agreement of the sources") SectorCheck sectorCheck,
+      @Schema(description = "Reason of a manual sector") String manualReason,
+      @Schema(description = "A merge with another issue waits for conflicting decisions to be withdrawn")
+      boolean mergeBlocked,
+      @Schema(description = "Observations of every source") List<ObservationDto> observations,
+      @Schema(description = "Listings blocked until the identity is checked") List<ListingDto> blockedListings) {
+  }
+
+  @Schema(description = "The last observation of one source and dataset for an issue")
+  public record ObservationDto(@Schema(description = "Source") SectorSource source,
+      @Schema(description = "Dataset") String dataset,
+      @Schema(description = "Original key of the provider") String rawKey,
+      @Schema(description = "Mapped sector, null without a mapping") EconomicSector sector,
+      @Schema(description = "Date the source states") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT)
+      LocalDate asOfDate,
+      @Schema(description = "UTC time of the observation")
+      @JsonFormat(pattern = BaseConstants.STANDARD_DATE_TIME_FORMAT) LocalDateTime attemptTime) {
+  }
+
+  @Schema(description = "A listing that could not be assigned to an issue without doubt")
+  public record ListingDto(@Schema(description = "Market identifier code") String mic,
+      @Schema(description = "Normalised ticker") String symbol,
+      @Schema(description = "Symbol as the provider spelled it") String rawSymbol,
+      @Schema(description = "Source that reported the listing") SectorSource source) {
+  }
+
+  @Schema(description = "A public fund with published holdings whose replication method is unconfirmed")
+  public record ReplicationCandidateDto(@Schema(description = "The fund") Integer idSecuritycurrency,
+      @Schema(description = "Name of the fund") String name, @Schema(description = "ISIN of the fund") String isin,
+      @Schema(description = "Trading currency of the fund") String currency,
+      @Schema(description = "Who set the current replication method") DecisionOrigin replicationOrigin,
+      @Schema(description = """
+          Verdict of the name rule: SYNTHETIC when the name mentions swap or synthetic, otherwise null""")
+      String nameRule,
+      @Schema(description = "Date the source states for the holdings")
+      @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate asOfDate,
+      @Schema(description = """
+          Value held over all tenants in the currency of the administrator's tenant; null without an exchange rate""")
+      Double heldValue, @Schema(description = "Currency of the held value, the one of the administrator's tenant")
+      String heldCurrency) {
+  }
+
+  @Schema(description = "Canonical sector set by an administrator for an equity issue")
+  public record IssueSectorRequest(
+      @Schema(description = "Sector, or null to return to the sources") EconomicSector sector,
+      @Schema(description = "Reason, required when a sector is set") String reason) {
+  }
+}

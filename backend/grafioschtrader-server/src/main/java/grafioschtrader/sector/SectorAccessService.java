@@ -57,18 +57,29 @@ public class SectorAccessService {
   }
 
   User editor() {
-    User user = currentUser();
-    if (!features.isSector() || user == null || user.isTenantAccessForbidden() || user.isTenantAccessReadOnly()
-        || user.isHomeTenantReadOnly() && Objects.equals(user.getIdTenant(), user.getActualIdTenant())) {
+    User user = editorOrNull();
+    if (user == null) {
       throw new AccessDeniedException("Sector editing unavailable");
     }
     return user;
   }
 
+  /** The user of a request that may change sector data, or null when the session can only read. */
+  User editorOrNull() {
+    User user = currentUser();
+    return !features.isSector() || user == null || user.isTenantAccessForbidden() || user.isTenantAccessReadOnly()
+        || user.isHomeTenantReadOnly() && Objects.equals(user.getIdTenant(), user.getActualIdTenant()) ? null : user;
+  }
+
+  /** An administrator edits public securities, the owning tenant its private ones. */
+  static boolean writable(User user, Security security) {
+    return security.getIdTenantPrivate() == null ? UserAccessHelper.isAdmin(user)
+        : readable(security, user.getIdTenant());
+  }
+
   Security lockForWrite(User user, Integer id) {
     Security security = securities.findByIdForSecurityAction(id).orElseThrow();
-    if (security.getIdTenantPrivate() == null ? !UserAccessHelper.isAdmin(user)
-        : !readable(security, user.getIdTenant())) {
+    if (!writable(user, security)) {
       throw new AccessDeniedException("No write access to this sector profile");
     }
     if (SectorProxyService.excluded(security)) {

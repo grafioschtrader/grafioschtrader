@@ -6,6 +6,8 @@ import { Router } from '@angular/router';
 import { TimeSeriesParam } from '../model/time.series.param';
 import { BaseSettings } from '../../lib/base.settings';
 import { TransactionReceiptService } from '../../transaction/service/transaction.receipt.service';
+import { GlobalparameterService } from '../../lib/services/globalparameter.service';
+import { SectorPanelLauncherService } from '../../sector/service/sector.panel.launcher.service';
 
 /**
  * Menu and function to show a history quotes as chart or table. It is shown in additional area.
@@ -14,6 +16,8 @@ import { TransactionReceiptService } from '../../transaction/service/transaction
 export class TimeSeriesQuotesService {
   private router = inject(Router);
   private transactionReceiptService = inject(TransactionReceiptService);
+  private gps = inject(GlobalparameterService);
+  private sectorPanelLauncherService = inject(SectorPanelLauncherService);
 
   private initializedIdSecuritycurrency?: number;
 
@@ -87,6 +91,13 @@ export class TimeSeriesQuotesService {
             this.optionalParameters.idPortfolio,
             this.optionalParameters.idSecurityaccount
           )
+      });
+    }
+    if (currencySecurity && this.gps.useSector()) {
+      const idSecuritycurrency = this.idSecuritycurrency;
+      menuItems.push({
+        label: 'SECTOR_PANEL' + BaseSettings.DIALOG_MENU_SUFFIX,
+        command: () => this.sectorPanelLauncherService.openPanel(idSecuritycurrency)
       });
     }
     return menuItems;

@@ -4,10 +4,12 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
 
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import grafiosch.common.UserAccessHelper;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafiosch.repository.UserJpaRepository;
@@ -17,9 +19,11 @@ import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.connector.sector.CompositionAnswer;
 import grafioschtrader.connector.sector.HoldingsContent;
 import grafioschtrader.connector.sector.HoldingsFileImport;
+import grafioschtrader.entities.EquityIssue;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecuritySectorConfig;
 import grafioschtrader.entities.SecuritySectorProfile;
+import grafioschtrader.repository.EquityIssueJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
@@ -42,11 +46,12 @@ public class SectorManualService {
   private final HoldingsFileImport files;
   private final DailyLimitService limits;
   private final UserJpaRepository users;
+  private final EquityIssueJpaRepository issues;
 
   public SectorManualService(SectorAccessService access, SectorConfigService configuration,
       SecuritySectorProfileJpaRepository profiles, SectorProfileStore store, SectorProxyService proxies,
       EquityIssueService resolver, EquityObservationService classification, HoldingsFileImport files,
-      DailyLimitService limits, UserJpaRepository users) {
+      DailyLimitService limits, UserJpaRepository users, EquityIssueJpaRepository issues) {
     this.access = access;
     this.configuration = configuration;
     this.profiles = profiles;
@@ -57,6 +62,7 @@ public class SectorManualService {
     this.files = files;
     this.limits = limits;
     this.users = users;
+    this.issues = issues;
   }
 
   /**
@@ -204,6 +210,36 @@ public class SectorManualService {
     if (issue == null || SectorProxyService.needsProxy(security, config)) {
       throw new DataViolationException("id.securitycurrency", "gt.sector.unsupported", null);
     }
+    Integer issueId = applyIssueSector(user, issue, sector, note);
+    store.publish(store.forUpdate(id), Decision.REPLACE, SectorSource.DERIVED, localAnswer(),
+        LocalDateTime.now(ZoneOffset.UTC), SectorCalculator.direct(issue.getSector()), issueId);
+    config.setRefreshRequestedTime(null);
+    proxies.propagate(id);
+    recomputeDependents(issueId);
+  }
+
+  /**
+   * Confirms or corrects the canonical sector of an equity issue from the conflict list, also for an issue that no GT
+   * security represents. Funds holding the issue, its direct listing and their proxies are recalculated at once.
+   *
+   * @param idEquityIssue issue with conflicting or blocked classification
+   * @param sector        canonical sector, or null to return to the selection from the observations
+   * @param reason        reason for the decision
+   */
+  public void saveIssueSector(Integer idEquityIssue, EconomicSector sector, String reason) {
+    User user = access.editor();
+    if (!UserAccessHelper.isAdmin(user)) {
+      throw new AccessDeniedException("Only an administrator decides the canonical sector");
+    }
+    String note = requireReason(reason);
+    if (sector != null && sector.macroGroup() == null) {
+      throw new DataViolationException("economic.sector", "gt.sector.unsupported", null);
+    }
+    EquityIssue issue = issues.findForUpdate(idEquityIssue).orElseThrow();
+    recomputeDependents(applyIssueSector(user, issue, sector, note));
+  }
+
+  private Integer applyIssueSector(User user, EquityIssue issue, EconomicSector sector, String note) {
     issue.setSector(sector);
     issue.setSectorSource(sector == null ? null : SectorSource.MANUAL);
     issue.setSectorAsOf(null);
@@ -212,10 +248,10 @@ public class SectorManualService {
     classification.select(issue);
     Integer issueId = issue.getIdEquityIssue();
     classification.markDependentProfiles(issueId);
-    store.publish(store.forUpdate(id), Decision.REPLACE, SectorSource.DERIVED, localAnswer(),
-        LocalDateTime.now(ZoneOffset.UTC), SectorCalculator.direct(issue.getSector()), issueId);
-    config.setRefreshRequestedTime(null);
-    proxies.propagate(id);
+    return issueId;
+  }
+
+  private void recomputeDependents(Integer issueId) {
     for (var profile : profiles.findByIssueOrHolding(issueId)) {
       if (profile.isRecomputePending() && profile.getIdCompositionSecuritycurrency() == null) {
         store.recompute(profile.getIdSecuritycurrency());

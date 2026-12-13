@@ -14,4 +14,10 @@ public interface EquityIssueListingJpaRepository extends JpaRepository<EquityIss
   List<EquityIssueListing> findByIdEquityIssue(Integer idEquityIssue);
 
   List<EquityIssueListing> findByIdEquityIssueInAndBlockedFalse(Collection<Integer> issueIds);
+
+  /**
+   * @param issueIds issues shown in the conflict list
+   * @return their listings blocked until an administrator has checked the identity
+   */
+  List<EquityIssueListing> findByIdEquityIssueInAndBlockedTrue(Collection<Integer> issueIds);
 }

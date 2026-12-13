@@ -818,6 +818,26 @@ export const APP_ROUTES: Routes = [
                 (m) => m.SecurityOutsideActiveRangeComponent
               ),
             canActivate: [adminGuard]
+          },
+          {
+            path: AppSettings.SECTOR_MAPPING_KEY,
+            loadComponent: () =>
+              import('./sector/component/sector-mapping-table.component').then((m) => m.SectorMappingTableComponent),
+            canActivate: [adminGuard]
+          },
+          {
+            path: AppSettings.SECTOR_CONFLICT_KEY,
+            loadComponent: () =>
+              import('./sector/component/sector-conflict-table.component').then((m) => m.SectorConflictTableComponent),
+            canActivate: [adminGuard]
+          },
+          {
+            path: AppSettings.SECTOR_REPLICATION_KEY,
+            loadComponent: () =>
+              import('./sector/component/sector-replication-table.component').then(
+                (m) => m.SectorReplicationTableComponent
+              ),
+            canActivate: [adminGuard]
           }
         ]
       }

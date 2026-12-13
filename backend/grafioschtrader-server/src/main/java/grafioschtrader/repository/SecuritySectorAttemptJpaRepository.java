@@ -16,6 +16,17 @@ public interface SecuritySectorAttemptJpaRepository
 
   List<SecuritySectorAttempt> findByIdSecuritycurrency(Integer idSecuritycurrency);
 
+  /**
+   * Attempts of public securities that listed unmapped provider keys or unresolved positions. Attempts of private
+   * securities stay out because their keys come from a private file.
+   *
+   * @return attempts carrying diagnostics for the mapping view of the administrator
+   */
+  @Query("SELECT a FROM SecuritySectorAttempt a WHERE (a.unmapped IS NOT NULL OR a.unresolved IS NOT NULL) "
+      + "AND EXISTS (SELECT s FROM Security s WHERE s.idSecuritycurrency = a.idSecuritycurrency "
+      + "AND s.idTenantPrivate IS NULL)")
+  List<SecuritySectorAttempt> findPublicWithDiagnostics();
+
   /** Discards diagnostics and retry dates that belong to the previous identity. */
   @Transactional
   @Modifying

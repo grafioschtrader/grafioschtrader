@@ -126,6 +126,9 @@ public interface RequestGTMappings {
 
   public static final String SECURITY_MAP = RequestMappings.API + Security.TABNAME;
 
+  public static final String SECTOR = "sector";
+  public static final String SECTOR_MAP = RequestMappings.API + SECTOR;
+
   public static final String SECURITY_OUTSIDE_ACTIVE_RANGE = "securityoutsideactiverange";
   public static final String SECURITY_OUTSIDE_ACTIVE_RANGE_MAP = RequestMappings.API + SECURITY_OUTSIDE_ACTIVE_RANGE;
 

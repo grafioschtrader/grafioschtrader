@@ -52,6 +52,10 @@ export const AppHelpIds: Record<string, string> = {
   HELP_ALGO_HISTORICAL_RUN_TAX_MODEL: 'algoalert/historicalrun/taxmodel/',
   /** The simulation run log of the administrator view: runtime statistics of every replay request. */
   HELP_ALGO_SIMULATION_RUN_LOG: 'admindata/simulationrunlog',
+  HELP_SECTOR_MAPPING: 'admindata/sectormapping',
+  HELP_SECTOR_CONFLICT: 'admindata/sectorconflict',
+  HELP_SECTOR_REPLICATION: 'admindata/sectorreplication',
+  HELP_SECTOR_PANEL: 'watchlistinstrument/sectorpanel',
   /** Securities traded or held outside their active range, a tab of the administrator view. */
   HELP_SECURITY_OUTSIDE_ACTIVE_RANGE: 'admindata/securityoutsideactiverange',
   /** The alert overview and how alerts are evaluated, deduplicated and delivered. */

@@ -1,0 +1,126 @@
+import { Component, OnInit } from '@angular/core';
+import { disabled, SchemaPathTree } from '@angular/forms/signals';
+
+import { FieldConfig } from '../../lib/dynamic-form/models/field.config';
+import { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
+import { SignalDynamicFormComponent } from '../../lib/dynamic-form/signal/signal-dynamic-form.component';
+import { SimpleDynamicFormBase } from '../../lib/edit/simple.dynamic.form.base';
+import { AppHelper } from '../../lib/helper/app.helper';
+import { DynamicFieldHelper } from '../../lib/helper/dynamic.field.helper';
+import { TranslateHelper } from '../../lib/helper/translate.helper';
+import { AppHelpIds } from '../../shared/help/help.ids';
+import { EconomicSector } from '../../shared/types/economic.sector';
+
+/** The decision a sector decision dialog asks for. */
+export type SectorDecisionMode = 'issuer' | 'replication' | 'proxy' | 'sector';
+
+/** Values of all decisions; a dialog shows only the fields of its mode. */
+export interface SectorDecisionModel {
+  issuerSource: string | null;
+  issuerRef: string | null;
+  replication: string | null;
+  aggregateSource: string | null;
+  idProxySecuritycurrency: number | null;
+  economicSector: string | null;
+  manualReason: string | null;
+}
+
+/** Data passed to the dialog through the DynamicDialog configuration. */
+export interface SectorDecisionData {
+  mode: SectorDecisionMode;
+  values: Partial<SectorDecisionModel>;
+  /** Options of the proxy mode, loaded by the caller. */
+  proxyOptions?: ValueKeyHtmlSelectOptions[];
+}
+
+const ISSUERS = ['ISHARES', 'XTRACKERS', 'SPDR'];
+const REPLICATIONS = ['PHYSICAL', 'SYNTHETIC', 'UNKNOWN'];
+const AGGREGATE_SOURCES = ['EULERPOOL', 'YAHOO'];
+const NO_SECTOR = ['NON_EQUITY', 'UNCLASSIFIED'];
+
+/**
+ * Small decision dialog of the sector panel and of the conflict list: issuer reference, replication method, proxy or
+ * the canonical sector of an equity issue with its reason. It only collects the values and closes with them, empty
+ * selections as null; the caller sends the request and shows the panel as the backend returns it.
+ */
+@Component({
+  template: `
+    <signal-dynamic-form
+      [config]="config"
+      [formConfig]="formConfig"
+      [values]="startValues"
+      [rules]="rules"
+      #form="signalDynamicForm"
+      (submitBt)="submit($event)" />
+  `,
+  imports: [SignalDynamicFormComponent]
+})
+export class SectorDecisionDialogComponent
+  extends SimpleDynamicFormBase<SignalDynamicFormComponent<SectorDecisionModel>>
+  implements OnInit
+{
+  private readonly data: SectorDecisionData = this.dynamicDialogConfig.data;
+  readonly startValues: Partial<SectorDecisionModel> = { ...this.data.values };
+
+  readonly rules = (p: SchemaPathTree<SectorDecisionModel>): void => {
+    if (this.data.mode === 'replication') {
+      disabled(p.aggregateSource, { when: ({ valueOf }) => valueOf(p.replication) !== 'SYNTHETIC' });
+    }
+  };
+
+  constructor() {
+    super(AppHelpIds.HELP_SECTOR_PANEL);
+  }
+
+  ngOnInit(): void {
+    this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 5, this.helpLink.bind(this));
+    this.config = [...this.createFields(), DynamicFieldHelper.createSubmitButton()];
+    this.configObject = TranslateHelper.prepareFieldsAndErrors(this.translateService, this.config, false);
+  }
+
+  private createFields(): FieldConfig[] {
+    switch (this.data.mode) {
+      case 'issuer':
+        return [
+          this.select('issuerSource', ISSUERS, false),
+          DynamicFieldHelper.createFieldInputStringHeqF('issuerRef', 80, false)
+        ];
+      case 'replication':
+        return [
+          this.select('replication', REPLICATIONS, true),
+          this.select('aggregateSource', AGGREGATE_SOURCES, false)
+        ];
+      case 'proxy': {
+        const proxy = DynamicFieldHelper.createFieldSelectNumberHeqF('idProxySecuritycurrency', false);
+        proxy.valueKeyHtmlOptions = [new ValueKeyHtmlSelectOptions(null, ''), ...(this.data.proxyOptions ?? [])];
+        return [proxy];
+      }
+      case 'sector':
+        return [
+          this.select(
+            'economicSector',
+            Object.keys(EconomicSector).filter((key) => isNaN(Number(key)) && !NO_SECTOR.includes(key)),
+            false
+          ),
+          DynamicFieldHelper.createFieldTextareaInputStringHeqF('manualReason', 255, true)
+        ];
+      default:
+        return this.data.mode satisfies never;
+    }
+  }
+
+  private select(fieldName: string, keys: string[], required: boolean): FieldConfig {
+    const fieldConfig = DynamicFieldHelper.createFieldSelectStringHeqF(fieldName, required);
+    const options = keys.map((key) => new ValueKeyHtmlSelectOptions(key, this.translateService.instant(key)));
+    fieldConfig.valueKeyHtmlOptions = required ? options : [new ValueKeyHtmlSelectOptions('', ''), ...options];
+    return fieldConfig;
+  }
+
+  submit(value: { [name: string]: unknown }): void {
+    const result: Partial<SectorDecisionModel> = {};
+    for (const [key, fieldValue] of Object.entries(value)) {
+      (result as Record<string, unknown>)[key] = fieldValue === '' || fieldValue === undefined ? null : fieldValue;
+    }
+    this.dynamicDialogRef.close(result);
+  }
+}

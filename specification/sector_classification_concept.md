@@ -727,7 +727,7 @@ tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
 
 | Stage | Content | Steps |
 |---|---|---|
-| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1i–1k |
+| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1j–1k |
 | 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2a, 2b |
 | 3 | Countries (§11.4) | 3a |
 
@@ -763,13 +763,9 @@ before the next step starts.
 
 ### 11.2 Steps
 
-Step 1i covers the sector panel and the three administration views (§9). Check every read through
-`SectorAccessService` (§5.10) and guard the endpoints and menu entries with the feature switch (§8).
-
 | Step | Content | Needs |
 |---|---|---|
-| 1i | Sector panel and administration (§9): REST endpoints with `SectorAccessService` (§5.10) and the four views in the frontend. | §5.10, §8, §9 |
-| 1j | iShares, Xtrackers and SPDR connectors (§3.2, §3.8, §6.1) and parser tests on synthetic fixtures | 1i |
+| 1j | iShares, Xtrackers and SPDR connectors (§3.2, §3.8, §6.1) and parser tests on synthetic fixtures | — |
 | 1k | Release of stage 1: export, restore and account deletion in the two-tenant case without orphaned references (§10); gt-user-manual pages through the `update-user-manual` skill, including the admin documentation per source (§3.10); `gt.use.sector: true`. | 1j |
 | 2a | Look-through backend (§7.3): row arithmetic as pure functions with the tests of §10 (mixed fund, `L = −1`, 1 540 CHF in every order, overlap cases), company key administration, overlap, concentration figures, REST endpoints. | 1k |
 | 2b | Look-through frontend: the view *Look-through* with the tabs *Sectors*, *Companies*, *Overlap*, the first-installation hint. | 2a |
@@ -779,7 +775,6 @@ Step 1i covers the sector panel and the three administration views (§9). Check 
 
 | Step | State |
 |---|---|
-| 1i | Administrators and owners maintain the data in the UI. |
 | 1j | Issuer files are the first composition source. |
 | 1k | Stage 1 released and documented, switch on. |
 | 2a, 2b | Look-through released. |

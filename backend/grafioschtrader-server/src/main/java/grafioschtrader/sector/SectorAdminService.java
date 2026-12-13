@@ -1,0 +1,278 @@
+package grafioschtrader.sector;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import grafiosch.exceptions.DataViolationException;
+import grafioschtrader.dto.sector.SectorAdminDto.ConflictDto;
+import grafioschtrader.dto.sector.SectorAdminDto.ListingDto;
+import grafioschtrader.dto.sector.SectorAdminDto.MappingDto;
+import grafioschtrader.dto.sector.SectorAdminDto.MappingOverviewDto;
+import grafioschtrader.dto.sector.SectorAdminDto.ObservationDto;
+import grafioschtrader.dto.sector.SectorAdminDto.ReplicationCandidateDto;
+import grafioschtrader.dto.sector.SectorAdminDto.UnmappedKeyDto;
+import grafioschtrader.entities.EquityIssue;
+import grafioschtrader.entities.EquityIssueListing;
+import grafioschtrader.entities.EquityIssueObservation;
+import grafioschtrader.entities.ProviderValueMap;
+import grafioschtrader.entities.Security;
+import grafioschtrader.entities.SecuritySectorAttempt;
+import grafioschtrader.repository.EquityIssueJpaRepository;
+import grafioschtrader.repository.EquityIssueListingJpaRepository;
+import grafioschtrader.repository.EquityIssueObservationJpaRepository;
+import grafioschtrader.repository.ProviderValueMapJpaRepository;
+import grafioschtrader.repository.SecurityJpaRepository;
+import grafioschtrader.repository.SecuritySectorAttemptJpaRepository;
+import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
+import grafioschtrader.sector.SectorCalculation.UnmappedKey;
+import grafioschtrader.sector.SectorCalculation.UnresolvedPosition;
+import grafioschtrader.types.CompositionKind;
+import grafioschtrader.types.DecisionOrigin;
+import grafioschtrader.types.EconomicSector;
+import grafioschtrader.types.HoldingType;
+import grafioschtrader.types.Replication;
+import grafioschtrader.types.SectorCheck;
+import grafioschtrader.types.SectorOutcome;
+import grafioschtrader.types.SectorSource;
+import grafioschtrader.types.SectorTaxonomy;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Reads the three administration views of the sector classification and saves provider mappings. The resource
+ * admits administrators only; private holdings files never contribute keys, names or observations.
+ */
+@Service
+@Transactional(readOnly = true)
+public class SectorAdminService {
+  static final String EXCHANGE = "exchange";
+  static final String ASSET_CLASS = "assetClass";
+  private static final int EXAMPLES = 5;
+
+  private final ProviderValueMapJpaRepository mappings;
+  private final SecuritySectorAttemptJpaRepository attempts;
+  private final EquityIssueObservationJpaRepository observations;
+  private final EquityIssueJpaRepository issues;
+  private final EquityIssueListingJpaRepository listings;
+  private final SecuritySectorConfigJpaRepository configs;
+  private final SecurityJpaRepository securities;
+  private final EquityObservationService classification;
+  private final ObjectMapper mapper;
+
+  public SectorAdminService(ProviderValueMapJpaRepository mappings, SecuritySectorAttemptJpaRepository attempts,
+      EquityIssueObservationJpaRepository observations, EquityIssueJpaRepository issues,
+      EquityIssueListingJpaRepository listings, SecuritySectorConfigJpaRepository configs,
+      SecurityJpaRepository securities, EquityObservationService classification, ObjectMapper mapper) {
+    this.mappings = mappings;
+    this.attempts = attempts;
+    this.observations = observations;
+    this.issues = issues;
+    this.listings = listings;
+    this.configs = configs;
+    this.securities = securities;
+    this.classification = classification;
+    this.mapper = mapper;
+  }
+
+  private record Key(SectorSource source, String dataset, String providerKey) {
+  }
+
+  /** Collects the affected funds and issues of one unmapped key. */
+  private static final class Usage {
+    final Set<Integer> securities = new HashSet<>();
+    final Set<Integer> issues = new HashSet<>();
+    final List<String> examples = new ArrayList<>();
+    double weight;
+  }
+
+  /**
+   * Lists all mappings and every key still without one: the unmapped keys and unresolved exchanges of the last
+   * attempts of public funds, and the keys of equity observations whose sector could not be mapped.
+   *
+   * @return mappings ordered by source, dataset and key; unmapped keys largest weight first
+   */
+  public MappingOverviewDto mappingOverview() {
+    List<MappingDto> rows = mappings.findAll().stream()
+        .map(m -> new MappingDto(m.getSource(), m.getDataset(), m.getProviderKey(), m.getTarget(), m.getTaxonomy()))
+        .sorted(Comparator.comparing((MappingDto m) -> m.source().name()).thenComparing(MappingDto::dataset)
+            .thenComparing(MappingDto::providerKey))
+        .toList();
+    Set<Key> known = rows.stream().map(m -> new Key(m.source(), m.dataset(), m.providerKey()))
+        .collect(Collectors.toSet());
+    Map<Key, Usage> unmapped = new LinkedHashMap<>();
+    collectAttempts(known, unmapped);
+    collectObservations(known, unmapped);
+    List<UnmappedKeyDto> open = unmapped.entrySet().stream()
+        .map(e -> new UnmappedKeyDto(e.getKey().source(), e.getKey().dataset(), e.getKey().providerKey(),
+            e.getValue().securities.size(), e.getValue().issues.size(), e.getValue().weight,
+            List.copyOf(e.getValue().examples)))
+        .sorted(Comparator.comparingDouble(UnmappedKeyDto::weight).reversed()
+            .thenComparing(Comparator.comparingInt(UnmappedKeyDto::issueCount).reversed())
+            .thenComparing(UnmappedKeyDto::providerKey))
+        .toList();
+    return new MappingOverviewDto(rows, open, List.of(HoldingType.values()), List.of(EconomicSector.values()),
+        List.of(SectorTaxonomy.values()));
+  }
+
+  private void collectAttempts(Set<Key> known, Map<Key, Usage> unmapped) {
+    List<SecuritySectorAttempt> rows = attempts.findPublicWithDiagnostics();
+    Map<Integer, String> names = securities
+        .findAllById(rows.stream().map(SecuritySectorAttempt::getIdSecuritycurrency).distinct().toList()).stream()
+        .collect(Collectors.toMap(Security::getIdSecuritycurrency, Security::getName));
+    for (SecuritySectorAttempt attempt : rows) {
+      Integer id = attempt.getIdSecuritycurrency();
+      String name = names.get(id);
+      for (UnmappedKey key : read(attempt.getUnmapped(), new TypeReference<List<UnmappedKey>>() {
+      })) {
+        addFund(known, unmapped, new Key(attempt.getSource(), key.dataset(), key.key()), id, name, key.weight());
+      }
+      for (UnresolvedPosition position : read(attempt.getUnresolved(), new TypeReference<List<UnresolvedPosition>>() {
+      })) {
+        if (position.exchange() != null && !position.exchange().isBlank()) {
+          addFund(known, unmapped, new Key(attempt.getSource(), EXCHANGE, position.exchange()), id, name,
+              position.weight());
+        }
+      }
+    }
+  }
+
+  private static void addFund(Set<Key> known, Map<Key, Usage> unmapped, Key key, Integer id, String name,
+      double weight) {
+    if (key.providerKey() != null && !known.contains(key)) {
+      Usage usage = unmapped.computeIfAbsent(key, _ -> new Usage());
+      if (usage.securities.add(id) && usage.examples.size() < EXAMPLES && name != null) {
+        usage.examples.add(name);
+      }
+      usage.weight += Math.abs(weight);
+    }
+  }
+
+  private void collectObservations(Set<Key> known, Map<Key, Usage> unmapped) {
+    List<EquityIssueObservation> rows = observations.findUnmapped(SectorOutcome.VALID.getValue());
+    Map<Integer, EquityIssue> byId = issues
+        .findAllById(rows.stream().map(EquityIssueObservation::getIdEquityIssue).distinct().toList()).stream()
+        .collect(Collectors.toMap(EquityIssue::getIdEquityIssue, Function.identity()));
+    for (EquityIssueObservation row : rows) {
+      Key key = new Key(row.getSource(), row.getDataset(), row.getRawKey());
+      if (!known.contains(key)) {
+        Usage usage = unmapped.computeIfAbsent(key, _ -> new Usage());
+        EquityIssue issue = byId.get(row.getIdEquityIssue());
+        if (usage.issues.add(row.getIdEquityIssue()) && usage.examples.size() < EXAMPLES && issue != null) {
+          usage.examples.add(issue.getName() != null ? issue.getName() : issue.getIsin());
+        }
+      }
+    }
+  }
+
+  private <T> List<T> read(String json, TypeReference<List<T>> type) {
+    return json == null ? List.of() : mapper.readValue(json, type);
+  }
+
+  /**
+   * Saves a mapping after checking its target against the dataset, then applies it to the observations or queues
+   * the affected funds for a refresh.
+   *
+   * @param mapping key and target chosen by the administrator
+   * @return the saved mapping
+   */
+  @Transactional
+  public MappingDto saveMapping(MappingDto mapping) {
+    String dataset = mapping.dataset() == null ? "" : mapping.dataset().strip();
+    String key = mapping.providerKey() == null ? "" : mapping.providerKey().strip();
+    String target = mapping.target() == null ? "" : mapping.target().strip();
+    if (mapping.source() == null || dataset.isEmpty() || dataset.length() > 30 || key.isEmpty() || key.length() > 80
+        || !validTarget(dataset, target)) {
+      throw new DataViolationException("provider.key", "gt.sector.mapping.invalid", null);
+    }
+    ProviderValueMap row = new ProviderValueMap();
+    row.setSource(mapping.source());
+    row.setDataset(dataset);
+    row.setProviderKey(mapping.providerKey());
+    row.setTarget(target);
+    row.setTaxonomy(EXCHANGE.equals(dataset) || ASSET_CLASS.equals(dataset) ? null : mapping.taxonomy());
+    ProviderValueMap saved = classification.saveMapping(row);
+    return new MappingDto(saved.getSource(), saved.getDataset(), saved.getProviderKey(), saved.getTarget(),
+        saved.getTaxonomy());
+  }
+
+  private static boolean validTarget(String dataset, String target) {
+    if (EXCHANGE.equals(dataset)) {
+      return target.matches("[A-Z0-9]{4}");
+    }
+    try {
+      if (ASSET_CLASS.equals(dataset)) {
+        HoldingType.valueOf(target);
+      } else {
+        EconomicSector.valueOf(target);
+      }
+      return true;
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
+  }
+
+  /**
+   * Lists issues whose sources disagree, whose merge is blocked or which have blocked listings, with every
+   * observation and the blocked listings. Private files record no observation and appear nowhere in this list.
+   *
+   * @return the issues ordered by name
+   */
+  public List<ConflictDto> conflicts() {
+    List<EquityIssue> rows = issues.findConflicts(SectorCheck.CONFLICT.getValue());
+    List<Integer> ids = rows.stream().map(EquityIssue::getIdEquityIssue).toList();
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    Map<Integer, List<ObservationDto>> seen = new HashMap<>();
+    observations.findByIdEquityIssueIn(ids).stream()
+        .sorted(Comparator.comparing(EquityIssueObservation::getAttemptTime).reversed())
+        .forEach(o -> seen.computeIfAbsent(o.getIdEquityIssue(), _ -> new ArrayList<>()).add(new ObservationDto(
+            o.getSource(), o.getDataset(), o.getRawKey(), o.getSector(), o.getAsOfDate(), o.getAttemptTime())));
+    Map<Integer, List<ListingDto>> blocked = new HashMap<>();
+    for (EquityIssueListing l : listings.findByIdEquityIssueInAndBlockedTrue(ids)) {
+      blocked.computeIfAbsent(l.getIdEquityIssue(), _ -> new ArrayList<>())
+          .add(new ListingDto(l.getMic(), l.getSymbol(), l.getRawSymbol(), l.getSource()));
+    }
+    return rows.stream()
+        .map(i -> new ConflictDto(i.getIdEquityIssue(), i.getIsin(), i.getName(), i.getSector(), i.getSectorSource(),
+            i.getSectorCheck(), i.getManualReason(), i.isMergeBlocked(),
+            seen.getOrDefault(i.getIdEquityIssue(), List.of()), blocked.getOrDefault(i.getIdEquityIssue(), List.of())))
+        .toList();
+  }
+
+  /**
+   * Lists public funds with published holdings whose replication is unknown, largest value held over all tenants
+   * first, together with the verdict the name rule would give.
+   *
+   * @param currency currency of the administrator's tenant, in which the held value is expressed
+   * @return the funds awaiting a replication decision
+   */
+  public List<ReplicationCandidateDto> replicationCandidates(String currency) {
+    return configs.findReplicationCandidates(currency, Replication.UNKNOWN.getValue(),
+        CompositionKind.HOLDINGS.getValue()).stream().map(r -> {
+          String name = (String) r[1];
+          String lower = name.toLowerCase(Locale.ROOT);
+          return new ReplicationCandidateDto(((Number) r[0]).intValue(), name, (String) r[2], (String) r[3],
+              DecisionOrigin.getByValue(((Number) r[4]).byteValue()),
+              lower.contains("swap") || lower.contains("synthetic") ? Replication.SYNTHETIC.name() : null,
+              date(r[5]), r[6] == null ? null : ((Number) r[6]).doubleValue(), currency);
+        }).toList();
+  }
+
+  private static LocalDate date(Object value) {
+    return value instanceof java.sql.Date date ? date.toLocalDate() : (LocalDate) value;
+  }
+}
