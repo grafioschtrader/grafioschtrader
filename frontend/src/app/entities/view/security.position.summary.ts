@@ -51,6 +51,8 @@ export interface SecurityPositionSummary {
   valueSecurityMC: number;
   /** Share of the account value in the report total; negative for a loss making margin position, null on total <= 0. */
   shareOfTotalPercentage: number | null;
+  /** Dominant sector key of the position; only the grouping by dominant sector fills it. */
+  sectorGroup?: string;
 
   /**
    * Disposal cost estimate of the hypothetical sale, only present when gt.disposal.cost.estimate is switched on and the

@@ -254,7 +254,9 @@
         </tr>
       </ng-template>
     </p-table>
-    @if (isActivated() && contextMenuItems) {
+    @if (sectorReportInfo; as info) {
+    <sector-report-info [info]="info" />
+    } @if (isActivated() && contextMenuItems) {
     <p-contextMenu [model]="contextMenuItems" [target]="cmDiv" appendTo="body" />
     }
   </div>

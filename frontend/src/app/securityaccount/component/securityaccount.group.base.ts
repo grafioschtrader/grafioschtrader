@@ -4,6 +4,7 @@ import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { ColumnConfig } from '../../lib/datashowbase/column.config';
 import { TranslateService } from '@ngx-translate/core';
 import type { SecurityPositionGrandSummary } from '../../entities/view/security.position.grand.summary';
+import type { SecurityPositionSummary } from '../../entities/view/security.position.summary';
 
 export abstract class SecurityaccountGroupBase<
   T extends SecurityPositionGroupSummary,
@@ -43,6 +44,17 @@ export abstract class SecurityaccountGroupBase<
   }
 
   public abstract getGroupValue(security: Security): string | number | null | undefined;
+
+  /**
+   * Group key of one row of the flat list. A grouping that is a property of the instrument derives it from the
+   * security; a grouping the server computes per position, such as the dominant sector, overrides this.
+   *
+   * @param summary - Position whose group key is requested
+   * @returns The key under which the group row of this position is stored
+   */
+  public getGroupValueOfPosition(summary: SecurityPositionSummary): string | number | null | undefined {
+    return this.getGroupValue(summary.security);
+  }
 
   public abstract translateGroupValues(securityPositionGroupSummary: T[]): void;
 

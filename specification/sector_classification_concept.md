@@ -59,7 +59,7 @@ Three further rules carry the design:
 | 18 | `subCategoryNLS` | Unchanged; it keeps its geographic meaning. |
 | 19 | Feature switch | The deployment switch `gt.use.sector` (`FeatureTypeGT.SECTOR`), built like `gt.use.algo`, loads nothing visible and runs nothing while it is `false`; the schema exists either way (§8). |
 | 20 | Migration | Preserve the production and test migration names in §5.12. |
-| 21 | Delivery | Three stages in seven sequential steps, each committed on its own (§11). |
+| 21 | Delivery | Three stages in six sequential steps, each committed on its own (§11). |
 
 ---
 
@@ -572,44 +572,17 @@ through NLS, so every client shows the same sentence.
 
 ### 7.1 Sector group in the existing group-by table (stage 1)
 
-- Use the `sector` segment next to `subcategorynls` at tenant, portfolio and security-account scope in
-  `SecurityaccountResource`. Preserve the order of `SectorGroup` (§4) and translate the group keys. Keep
-  `UNCLASSIFIED` for missing profiles and `DIVERSIFIED` for funds without a unique dominant sector.
-- In `securityaccount.base.table.ts`, use `getGroupValueOfPosition(summary)` for both lookups (lines 247 and 252).
-  Add it to the group strategy with the default `getGroupValue(summary.security)`. The sector strategy reads
-  `summary.sectorGroup`. Use the same key from `groupField` in `getGroupValueFromGroupRow` (line 275).
-  Leave `Security` unchanged.
-- **Frontend**: `SecurityaccountSectorGroup extends SecurityaccountGroupBaseDynamic<string>`, constant `GROUP_BY_SECTOR`
-  in `securityaccount/model/security.account.group.ts`, an entry in the `groupMapping` of `securityaccountTable.ts`, the
-  NLS key. The menu entry reads *Dominant sector*, so it is not mistaken for the split allocation of §7.2.
+The securities-account report offers the grouping *Dominant sector* (`SecurityaccountSectorGroup`, segment `sector`)
+at tenant, portfolio and security-account scope. A position stands in exactly one group, in the order of
+`SectorGroup` (§4): `UNCLASSIFIED` without a profile, `DIVERSIFIED` for a fund without a unique dominant sector.
+`sector-report-info` shows the as-of figures and the history note below the table.
 
 ### 7.2 Sector allocation report (stage 1)
 
-- Rows: `amount_k = Σ_j A_jk` per sector (including `NON_EQUITY` and `UNCLASSIFIED`), `LEVERAGE_RESIDUAL = Σ_j R_j`,
-  `OUTSIDE_CLASSIFICATION`, and with *include cash* the `CASH` row with the balances.
-- Denominator: the securities `Σ_j V_j` (default), or with *include cash* the securities plus the cash accounts. All
-  rows sum to the chosen denominator before rounding, and the securities total equals the securities part of
-  `SecurityGroupByAssetclassWithCashReport` for the same scope and date. The sector rows are not the groups of §7.1:
-  the group-by table puts a position in one group, the allocation splits it.
-- Grouping: eleven sectors, or the three macro groups.
-- **Drill-down**: per sector the contributing positions with `V_j`, `L_j`, `w_jk` and `A_jk`, the composition kind and
-  sector assignment of each (`CANONICAL`, `PROVIDER` with the provider's taxonomy, `MANUAL`, `CATEGORY_ESTIMATE`),
-  and the marks *replication unconfirmed* and *proxy* with the target's name.
-- **Coverage line**, weighted by the gross contributions `|B_j × w_jk|`, with cash, the leverage residual and the
-  margin row shown separately and outside the weighting: (a) the share with an economic sector; (b) within (a), the
-  share assigned canonically; (c) within (a), the share from a category estimate; (d) `NON_EQUITY`; (e) `UNCLASSIFIED`.
-- **Chart**: pie chart of the displayed rows while every one of them, including cash and the residual, is
-  non-negative; a horizontal bar chart as soon as one is negative; no chart when the total is 0.
-- Load `SectorAllocationDto` from `GET /api/securityaccount/tenantsectorallocation` or
-  `/{idPortfolio}/portfoliosectorallocation` with `includeClosedPosition`, `untilDate`, `includeCash` and
-  `macroGroups`. Use the profile of each contribution for the drill-down. Read the fields of
-  `SectorReportInfoDto` at the top level in both reports.
-- **Frontend**: parent with `<signal-dynamic-form>` for the parameters — a new `<dynamic-form>` fails
-  `frontend/src/signal-form.ratchet.spec.ts`, which allows only the files of its fixed `REACTIVE_FORM_FILES` inventory
-  (`:11`, checked at `:301`) — and a child table extending `TableConfigBase` with row expansion for the drill-down
-  (`frontend/CLAUDE.md`); values through `ColumnConfig` / `DataType`; chart through `ChartDataService.sentToChart` →
-  `shared/chart/component/chart.general.purpose.component.ts`. The as-of figures and the history note appear below
-  the table.
+`SectorAllocationComponent` (tab *Sector allocation* of the tenant and of a portfolio) splits every position across
+its sectors with the rows, denominator, coverage line and drill-down of `SectorAllocationReport`. The chart is a pie
+while every row is non-negative, horizontal bars as soon as one is negative, and empty when the total is 0. In stage 2
+this view becomes the tab *Sectors* of the look-through (§7.3).
 
 ### 7.3 Look-through of companies (stage 2)
 
@@ -754,7 +727,7 @@ tickers, one ISIN on two exchanges, an incomplete top list and a failed refresh.
 
 | Stage | Content | Steps |
 |---|---|---|
-| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1h–1k |
+| 1 | Sectors with persisted fund composition (§4–§6, §7.0–§7.2, §8, §9) | 1i–1k |
 | 2 | Look-through of companies, company key, overlap matrix, concentration figures (§7.3) | 2a, 2b |
 | 3 | Countries (§11.4) | 3a |
 
@@ -790,14 +763,12 @@ before the next step starts.
 
 ### 11.2 Steps
 
-Step 1h covers the two report views (§7.1, §7.2). Add the dominant sector to the existing grouping strategies
-and a separate allocation view with a signal form, contributions, coverage and a chart. Use the sector entries
-of `SecurityaccountResource` and guard both views with `GlobalparameterService.useSector()`.
+Step 1i covers the sector panel and the three administration views (§9). Check every read through
+`SectorAccessService` (§5.10) and guard the endpoints and menu entries with the feature switch (§8).
 
 | Step | Content | Needs |
 |---|---|---|
-| 1h | Implement the two report views and their translations. | §7.1, §7.2, §8 |
-| 1i | Sector panel and administration (§9): REST endpoints with `SectorAccessService` (§5.10) and the four views in the frontend. | 1h |
+| 1i | Sector panel and administration (§9): REST endpoints with `SectorAccessService` (§5.10) and the four views in the frontend. | §5.10, §8, §9 |
 | 1j | iShares, Xtrackers and SPDR connectors (§3.2, §3.8, §6.1) and parser tests on synthetic fixtures | 1i |
 | 1k | Release of stage 1: export, restore and account deletion in the two-tenant case without orphaned references (§10); gt-user-manual pages through the `update-user-manual` skill, including the admin documentation per source (§3.10); `gt.use.sector: true`. | 1j |
 | 2a | Look-through backend (§7.3): row arithmetic as pure functions with the tests of §10 (mixed fund, `L = −1`, 1 540 CHF in every order, overlap cases), company key administration, overlap, concentration figures, REST endpoints. | 1k |
@@ -808,7 +779,6 @@ of `SecurityaccountResource` and guard both views with `GlobalparameterService.u
 
 | Step | State |
 |---|---|
-| 1h | Users see the dominant-sector grouping and the allocation view when the switch is on. |
 | 1i | Administrators and owners maintain the data in the UI. |
 | 1j | Issuer files are the first composition source. |
 | 1k | Stage 1 released and documented, switch on. |

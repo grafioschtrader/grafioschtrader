@@ -23,6 +23,7 @@ import { TransactionSecurityEditComponent } from '../../transaction/component/tr
 import { AngularSvgIconModule } from 'angular-svg-icon';
 import { NgxFileDropModule } from 'ngx-file-drop';
 import { WATCHLIST_LOGO_CELL_STYLE } from '../../shared/securitycurrency/instrument-logo.model';
+import { SectorReportInfoComponent } from '../../securityaccount/component/sector-report-info.component';
 
 /**
  * It is the summary for all security accounts with its securities of a for a certain tenant.
@@ -33,6 +34,7 @@ import { WATCHLIST_LOGO_CELL_STYLE } from '../../shared/securitycurrency/instrum
   styleUrl: '../../securityaccount/view/securityaccount.table.css',
   styles: [WATCHLIST_LOGO_CELL_STYLE],
   imports: [
+    SectorReportInfoComponent,
     TranslateModule,
     TableModule,
     DatePicker,

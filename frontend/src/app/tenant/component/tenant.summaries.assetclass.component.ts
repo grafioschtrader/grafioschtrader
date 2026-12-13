@@ -43,6 +43,7 @@ import type { SecurityPositionDynamicGroupSummary } from '../../entities/view/se
 import { AngularSvgIconModule } from 'angular-svg-icon';
 import { NgxFileDropModule } from 'ngx-file-drop';
 import { WATCHLIST_LOGO_CELL_STYLE } from '../../shared/securitycurrency/instrument-logo.model';
+import { SectorReportInfoComponent } from '../../securityaccount/component/sector-report-info.component';
 
 /**
  * It groups asset classes of securities and includes balance of cash accounts as an asset class.
@@ -61,6 +62,7 @@ import { WATCHLIST_LOGO_CELL_STYLE } from '../../shared/securitycurrency/instrum
   styleUrl: '../../securityaccount/view/securityaccount.table.css',
   styles: [WATCHLIST_LOGO_CELL_STYLE],
   imports: [
+    SectorReportInfoComponent,
     TranslateModule,
     TableModule,
     DatePicker,

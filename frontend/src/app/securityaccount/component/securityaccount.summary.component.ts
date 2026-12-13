@@ -36,6 +36,7 @@ import { TransactionSecurityTableComponent } from '../../transaction/component/t
 import { TransactionCallParam } from '../../transaction/component/transaction.call.parm';
 import { SecurityaccountTable } from './securityaccountTable';
 import { WATCHLIST_LOGO_CELL_STYLE } from '../../shared/securitycurrency/instrument-logo.model';
+import { SectorReportInfoComponent } from './sector-report-info.component';
 
 /**
  * It is the summary for a single security account with its securities.
@@ -45,6 +46,7 @@ import { WATCHLIST_LOGO_CELL_STYLE } from '../../shared/securitycurrency/instrum
   styleUrl: '../view/securityaccount.table.css',
   styles: [WATCHLIST_LOGO_CELL_STYLE],
   imports: [
+    SectorReportInfoComponent,
     TranslateModule,
     TableModule,
     DatePicker,

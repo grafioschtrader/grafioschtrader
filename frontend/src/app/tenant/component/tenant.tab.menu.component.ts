@@ -1,9 +1,10 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { AppSettings } from '../../shared/app.settings';
 import { TabItem } from '../../lib/types/tab.item';
 import { GlobalGTSessionNames } from '../../shared/global.gt.session.names';
 import { SharedTabMenuComponent } from '../../lib/tabmenu/component/shared.tab.menu.component';
 import { RouterModule } from '@angular/router';
+import { GlobalparameterService } from '../../lib/services/globalparameter.service';
 
 @Component({
   template: `
@@ -18,6 +19,7 @@ import { RouterModule } from '@angular/router';
   imports: [SharedTabMenuComponent, RouterModule]
 })
 export class TenantTabMenuComponent implements OnInit {
+  private readonly gps = inject(GlobalparameterService);
   tabs: TabItem[] = [];
   defaultRoute: string = AppSettings.PORTFOLIO_KEY;
   sessionStorageKey: string = GlobalGTSessionNames.TAB_MENU_TENANT;
@@ -37,6 +39,7 @@ export class TenantTabMenuComponent implements OnInit {
       ['PEROIDPERFORMANCE', AppSettings.PERFORMANCE_TAB_KEY],
       ['SECURITYACCOUNTS', AppSettings.DEPOT_KEY],
       ['SECURITY_ASSETCLASS_WITH_CASH', AppSettings.DEPOT_CASH_KEY],
+      ...(this.gps.useSector() ? [['SECTOR_ALLOCATION', AppSettings.SECTOR_ALLOCATION_KEY] as [string, string]] : []),
       ['PORTFOLIO_DIVIDENDS', AppSettings.DIVIDENDS_ROUTER_KEY],
       ['REALIZED_GAINS', AppSettings.REALIZED_GAINS_ROUTER_KEY],
       ['TRANSACTION_COST', AppSettings.TRANSACTION_COST_KEY],

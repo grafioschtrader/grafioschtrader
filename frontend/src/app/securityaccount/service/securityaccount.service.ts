@@ -11,6 +11,7 @@ import {
   TransactionCostEstimateRequest,
   TransactionCostEstimateResult
 } from '../../entities/transaction.cost.estimate';
+import type { SectorAllocation } from '../../entities/view/sector.allocation';
 import type { SecurityPositionGrandSummary } from '../../entities/view/security.position.grand.summary';
 import { BaseSettings } from '../../lib/base.settings';
 import { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
@@ -56,6 +57,36 @@ export class SecurityaccountService
         this.prepareHeaders()
       )
     } satisfies HttpResourceRequest;
+  }
+
+  /**
+   * Splits the account values of the tenant or of one portfolio across economic sectors. Available only while the
+   * sector feature is switched on.
+   *
+   * @param idPortfolio - Portfolio to evaluate, null for all portfolios of the tenant
+   * @param includeClosedPosition - Whether positions that are no longer held are valued
+   * @param untilDate - Valuation date
+   * @param includeCash - Whether the cash balances are a row and part of the denominator
+   * @param macroGroups - Whether the sectors are combined into their macro groups
+   * @returns The rows with their contributions, the coverage and the publication dates of the classification
+   */
+  getSectorAllocation(
+    idPortfolio: number | null,
+    includeClosedPosition: boolean,
+    untilDate: Date,
+    includeCash: boolean,
+    macroGroups: boolean
+  ): Observable<SectorAllocation> {
+    const scope = idPortfolio == null ? 'tenantsectorallocation' : `${idPortfolio}/portfoliosectorallocation`;
+    const options = AppHelper.getOptionsWithIncludeClosedPositionAndUntilDate(
+      includeClosedPosition,
+      untilDate,
+      this.prepareHeaders()
+    );
+    options.params = options.params.append('includeCash', includeCash).append('macroGroups', macroGroups);
+    return this.httpClient
+      .get<SectorAllocation>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYACCOUNT_KEY}/${scope}`, options)
+      .pipe(catchError(this.handleError.bind(this)));
   }
 
   getFxObservations(idAccount: number): Observable<FxObservationReport> {

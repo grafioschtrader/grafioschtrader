@@ -95,6 +95,14 @@ export const APP_ROUTES: Routes = [
             canActivate: [authGuard]
           },
           {
+            path: AppSettings.SECTOR_ALLOCATION_KEY,
+            loadComponent: () =>
+              import('./securityaccount/component/sector-allocation.component').then(
+                (m) => m.SectorAllocationComponent
+              ),
+            canActivate: [authGuard]
+          },
+          {
             path: AppSettings.DIVIDENDS_ROUTER_KEY,
             loadComponent: () =>
               import('./tenant/component/tenant.dividends.component').then((m) => m.TenantDividendsComponent),
@@ -203,6 +211,14 @@ export const APP_ROUTES: Routes = [
             loadComponent: () =>
               import('./tenant/component/tenant.summaries.assetclass.component').then(
                 (m) => m.TenantSummariesAssetclassComponent
+              ),
+            canActivate: [authGuard]
+          },
+          {
+            path: AppSettings.SECTOR_ALLOCATION_KEY + '/:id',
+            loadComponent: () =>
+              import('./securityaccount/component/sector-allocation.component').then(
+                (m) => m.SectorAllocationComponent
               ),
             canActivate: [authGuard]
           },

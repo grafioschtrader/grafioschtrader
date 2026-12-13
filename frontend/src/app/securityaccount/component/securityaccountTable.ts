@@ -1,7 +1,7 @@
 import { Directive, signal } from '@angular/core';
+import { SelectItem } from '@openng/optimus-ui/api';
 import type { SecurityPositionCurrenyGroupSummary } from '../../entities/view/security.position.curreny.group.summary';
 import type { SecurityPositionDynamicGroupSummary } from '../../entities/view/security.position.dynamic.group.summary';
-import { SelectOptionsHelper } from '../../lib/helper/select.options.helper';
 import { SpecialInvestmentInstruments } from '../../shared/types/special.investment.instruments';
 import { SecurityAccountGroup } from '../model/security.account.group';
 import { SecurityaccountAssetclassCategortypeGroup } from './securityaccount.assetclass.categortype.group';
@@ -11,6 +11,7 @@ import { SecurityaccountAssetclassSubCategoryGroup } from './securityaccount.ass
 import { SecurityaccountBaseTable } from './securityaccount.base.table';
 import { SecurityaccountCurrencyGroup } from './securityaccount.currency.group';
 import { SecurityaccountGroupBase } from './securityaccount.group.base';
+import { SecurityaccountSectorGroup } from './securityaccount.sector.group';
 
 /**
  * @whatItDoes It is the base class for components which shows a summary for each security account. Single row
@@ -52,10 +53,22 @@ export abstract class SecurityaccountTable extends SecurityaccountBaseTable {
       SecurityAccountGroup[SecurityAccountGroup.GROUP_BY_ASSETCLASS_COMBINATION],
       new SecurityaccountAssetclassGroup(this.gps, this.translateService, this)
     );
+    // The dominant sector is offered only where the sector feature is switched on; the options follow the mapping.
+    if (this.gps.useSector()) {
+      this.groupMapping.set(
+        SecurityAccountGroup[SecurityAccountGroup.GROUP_BY_SECTOR],
+        new SecurityaccountSectorGroup(this.translateService, this)
+      );
+    }
 
-    this.groupOptions = [];
+    const groupOptions: SelectItem[] = [];
+    this.groupOptions = groupOptions;
     this.selectedGroup = SecurityAccountGroup[SecurityAccountGroup.GROUP_BY_CURRENCY];
-    SelectOptionsHelper.createSelectItemForEnum(this.translateService, SecurityAccountGroup, this.groupOptions);
+    Object.keys(SecurityAccountGroup)
+      .filter((group) => isNaN(Number(group)) && this.groupMapping.has(group))
+      .forEach((group) =>
+        this.translateService.get(group).subscribe((label: string) => groupOptions.push({ value: group, label }))
+      );
 
     this.securityaccountGroupBase = new SecurityaccountCurrencyGroup(this.translateService, this);
     this.createColumns();

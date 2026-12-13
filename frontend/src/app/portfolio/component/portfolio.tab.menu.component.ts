@@ -8,6 +8,7 @@ import { SessionStorageTabHelper } from '../../lib/tabmenu/component/session.sto
 import { TreeNavigationStateService } from '../../lib/maintree/service/tree.navigation.state.service';
 import { GlobalGTSessionNames } from '../../shared/global.gt.session.names';
 import { SharedTabMenuComponent } from '../../lib/tabmenu/component/shared.tab.menu.component';
+import { GlobalparameterService } from '../../lib/services/globalparameter.service';
 
 /**
  * Component for the tab menu of a single portfolio.
@@ -55,6 +56,9 @@ export class PortfolioTabMenuComponent {
       route: AppSettings.DEPOT_CASH_KEY,
       icon: ''
     },
+    ...(inject(GlobalparameterService).useSector()
+      ? [{ label: 'SECTOR_ALLOCATION', route: AppSettings.SECTOR_ALLOCATION_KEY, icon: '' }]
+      : []),
     {
       label: 'TRANSACTIONS',
       route: AppSettings.PORTFOLIO_TRANSACTION_KEY,

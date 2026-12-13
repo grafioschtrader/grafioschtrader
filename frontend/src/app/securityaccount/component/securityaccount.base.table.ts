@@ -26,6 +26,7 @@ import { TransactionCallParam } from '../../transaction/component/transaction.ca
 import { MenuItem, MenuItemCommandEvent, SelectItem } from '@openng/optimus-ui/api';
 import { Portfolio } from '../../entities/portfolio';
 import type { SecurityPositionGrandSummary } from '../../entities/view/security.position.grand.summary';
+import type { SectorReportInfo } from '../../entities/view/sector.report.info';
 import { SecurityaccountService } from '../service/securityaccount.service';
 import { ActivePanelService } from '../../lib/mainmenubar/service/active.panel.service';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -217,6 +218,15 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
    */
   handleChangeGroup(event: any): void {}
 
+  /**
+   * The as-of figures and warnings of the classification, which only the grouping by dominant sector delivers. They
+   * are shown below the table.
+   */
+  get sectorReportInfo(): SectorReportInfo | null {
+    const summary = this.securityPositionSummary;
+    return summary && 'undatedOrStale' in summary ? (summary as SecurityPositionGrandSummary & SectorReportInfo) : null;
+  }
+
   /** True when the securities account is mapped to its own import platform; only the single account report knows. */
   get accountHasOwnPlatform(): boolean {
     return false;
@@ -244,12 +254,12 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
   dropped(files: NgxFileDropEntry[]): void {}
 
   getGroupValueByRowIndex(columnConfig: ColumnConfig, securityPositionSummary: SecurityPositionSummary): string {
-    const groupValue = this.securityaccountGroupBase.getGroupValue(securityPositionSummary.security);
+    const groupValue = this.securityaccountGroupBase.getGroupValueOfPosition(securityPositionSummary);
     return this.getValueColumnTotal(columnConfig, 0, this.groupMap, groupValue);
   }
 
   getGroupValue(columnConfig: ColumnConfig, securityPositionSummary: SecurityPositionSummary): string {
-    const groupValue = this.securityaccountGroupBase.getGroupValue(securityPositionSummary.security);
+    const groupValue = this.securityaccountGroupBase.getGroupValueOfPosition(securityPositionSummary);
     return this.getValueColumnTotal(columnConfig, 0, this.groupMap, groupValue);
   }
 

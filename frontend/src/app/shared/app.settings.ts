@@ -135,6 +135,8 @@ export class AppSettings {
   /** Period performance per security, a tab beside the period performance of the client and of a portfolio. */
   public static readonly SECURITY_PERFORMANCE_KEY = 'securityperformance';
   public static readonly DEPOT_CASH_KEY = 'depotcash';
+  /** Sector allocation of the tenant or of one portfolio; also the id of its chart. */
+  public static readonly SECTOR_ALLOCATION_KEY = 'sectorallocation';
   public static readonly HISTORYQUOTE_KEY = AppSettings.HISTORYQUOTE.toLowerCase();
   public static readonly HISTORYQUOTE_LEGACY_KEY = AppSettings.HISTORYQUOTE_LEGACY.toLowerCase();
   public static readonly HISTORYQUOTE_P_KEY = AppSettings.HISTORYQUOTE_KEY + 's';
