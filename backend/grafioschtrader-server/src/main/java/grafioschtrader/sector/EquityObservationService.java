@@ -125,22 +125,17 @@ public class EquityObservationService {
     String dataset = mapping.getDataset();
     boolean exchange = "exchange".equals(dataset);
     boolean assetClass = "assetClass".equals(dataset);
-    if (COUNTRY.equals(dataset)) {
-      ProviderValueMap saved = mappings.save(mapping);
-      applyCountryMapping(mapping);
-      return saved;
-    }
     if (assetClass) {
       HoldingType.valueOf(mapping.getTarget());
-    } else if (!exchange) {
+    } else if (!exchange && !COUNTRY.equals(dataset)) {
       EconomicSector.valueOf(mapping.getTarget());
     }
     ProviderValueMap saved = mappings.save(mapping);
     byte source = mapping.getSource().getValue();
-    if (assetClass || exchange) {
-      configurations.requestMappingRefresh(source, dataset, mapping.getProviderKey(),
-          LocalDateTime.now(ZoneOffset.UTC));
-    } else {
+    configurations.requestMappingRefresh(source, dataset, mapping.getProviderKey(), LocalDateTime.now(ZoneOffset.UTC));
+    if (COUNTRY.equals(dataset)) {
+      applyCountryMapping(mapping);
+    } else if (!assetClass && !exchange) {
       for (var row : observations.findBySourceAndDatasetAndRawKey(source, dataset, mapping.getProviderKey())) {
         if (row.getOutcome() == SectorOutcome.VALID) {
           issues.findForUpdate(row.getIdEquityIssue()).ifPresent(issue -> {
@@ -192,8 +187,8 @@ public class EquityObservationService {
    */
   static Optional<EquityIssueObservation> chooseCountry(List<EquityIssueObservation> rows) {
     return rows.stream().filter(row -> row.getCountryCode() != null)
-        .sorted(Comparator.comparing(
-            (EquityIssueObservation row) -> row.getCountryKind() == CountryKind.LOCATION_OF_RISK))
+        .sorted(
+            Comparator.comparing((EquityIssueObservation row) -> row.getCountryKind() == CountryKind.LOCATION_OF_RISK))
         .findFirst();
   }
 

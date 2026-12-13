@@ -6,6 +6,7 @@ import java.util.Objects;
 import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.types.CompositionKind;
+import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorSource;
 
@@ -56,7 +57,8 @@ public final class SectorPublicationPolicy {
   public static SectorCalculation assess(SectorCalculation candidate) {
     Distribution distribution = candidate.distribution();
     if (distribution != null && distribution.compositionKind() == CompositionKind.HOLDINGS
-        && distribution.holdings().isEmpty() && distribution.nonEquityWeight() == 0.0) {
+        && distribution.holdings().isEmpty() && distribution.weights().entrySet().stream()
+            .noneMatch(e -> e.getKey().sector() != EconomicSector.UNCLASSIFIED && e.getValue().weight() != 0.0)) {
       return new SectorCalculation(SectorOutcome.INSUFFICIENT, null, candidate.unmapped(), candidate.unresolved());
     }
     return candidate;
@@ -87,7 +89,9 @@ public final class SectorPublicationPolicy {
       return Decision.REPLACE;
     }
     boolean stale = previous != null && previous.isBefore(cutoff);
-    if (!stale && (hasHoldings && next.holdings().isEmpty() || previous != null && asOf == null)) {
+    boolean losesHoldings = current.getCompositionKind() == CompositionKind.HOLDINGS
+        && next.compositionKind() == CompositionKind.AGGREGATED;
+    if (!stale && (losesHoldings || hasHoldings && next.holdings().isEmpty() || previous != null && asOf == null)) {
       return Decision.KEEP;
     }
     if (Objects.equals(current.getContentHash(), next.contentHash())

@@ -90,10 +90,13 @@ public class SectorManualService {
     SecuritySectorConfig config = editable(security, true);
     boolean privateFile = security.getIdTenantPrivate() != null;
     var mappings = resolver.resolveHoldings(SectorSource.HOLDINGS_FILE, rows, answer.asOfDate(), privateFile);
-    Distribution distribution = SectorCalculator
-        .calculate(answer, mappings, null, security.getAssetClass().getCategoryType()).distribution();
+    SectorCalculation calculation = SectorPublicationPolicy
+        .assess(SectorCalculator.calculate(answer, mappings, null, security.getAssetClass().getCategoryType()));
+    Distribution distribution = calculation.distribution();
     if (distribution == null) {
-      throw new DataViolationException("sector.holdings.file", "gt.sector.file.total", null);
+      throw new DataViolationException("sector.holdings.file",
+          calculation.outcome() == SectorOutcome.INSUFFICIENT ? "gt.sector.file.insufficient" : "gt.sector.file.total",
+          null);
     }
     store.checkCapacity(security, distribution.holdings().size());
     publish(user, config, note, SectorSource.HOLDINGS_FILE, answer, distribution);

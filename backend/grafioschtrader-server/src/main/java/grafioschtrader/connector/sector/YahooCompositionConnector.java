@@ -64,7 +64,12 @@ public class YahooCompositionConnector implements IFundCompositionConnector {
     if (response.status() != 200) {
       return SectorResponse.fundHttpFailure(response.status());
     }
-    JsonNode root = FundamentalFeedSupport.parse(response.body());
+    return parse(response.body());
+  }
+
+  /** A zero stock allocation needs no equity sector list, even for a fully invested bond fund. */
+  static CompositionAnswer parse(String body) {
+    JsonNode root = FundamentalFeedSupport.parse(body);
     if (root == null || !root.has("quoteSummary")) {
       return SectorResponse.fundFailure(SectorOutcome.STRUCTURE_CHANGED, "Missing quoteSummary", 200);
     }
@@ -73,7 +78,9 @@ public class YahooCompositionConnector implements IFundCompositionConnector {
       return SectorResponse.fundFailure(SectorOutcome.NOT_FOUND, "Missing topHoldings", 200);
     }
     JsonNode rows = top.path(DATASET);
-    if (!rows.isArray()) {
+    AssetSplit assets = split(top);
+    boolean noStocks = assets.stock() != null && assets.stock() == 0.0;
+    if (!rows.isArray() && !(noStocks && (rows.isMissingNode() || rows.isNull()))) {
       return SectorResponse.fundFailure(SectorOutcome.STRUCTURE_CHANGED, "Missing sectorWeightings", 200);
     }
     List<RawSectorWeight> weights = new ArrayList<>();
@@ -89,7 +96,7 @@ public class YahooCompositionConnector implements IFundCompositionConnector {
         weights.add(new RawSectorWeight(DATASET, field.getKey(), value));
       }
     }
-    return new CompositionAnswer(SectorOutcome.VALID, new AggregatedContent(weights, split(top)), WeightUnit.FRACTION,
+    return new CompositionAnswer(SectorOutcome.VALID, new AggregatedContent(weights, assets), WeightUnit.FRACTION,
         WeightBasis.EQUITY_SLEEVE, true, null, null, Replication.UNKNOWN, SectorMatchMethod.SYMBOL, null, null, 200);
   }
 

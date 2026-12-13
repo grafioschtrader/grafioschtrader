@@ -157,6 +157,12 @@ public final class SectorCalculator {
       double weight = list.weight(i);
       gross += Math.abs(weight);
       HoldingType type = holdingType(row, weight);
+      if (type == HoldingType.BOND || type == HoldingType.CONVERTIBLE_BOND) {
+        EconomicSector sector = mappedSector(type.sectorDataset(), row.sectorKey(), weight);
+        SectorSleeve sleeve = type == HoldingType.BOND ? SectorSleeve.FIXED_INCOME : SectorSleeve.CONVERTIBLE_BOND;
+        provider(sleeve, sector == null || sector == NON_EQUITY ? UNCLASSIFIED : sector, weight);
+        continue;
+      }
       if (type == HoldingType.NON_EQUITY) {
         add(SectorSleeve.HELD, NON_EQUITY, weight, Math.abs(weight), SectorAssignment.CANONICAL);
         continue;
@@ -266,55 +272,127 @@ public final class SectorCalculator {
 
   private SectorCalculation aggregated(AggregatedContent content) {
     AssetSplit split = content.assetSplit();
-    boolean sleeve = answer.basis() == WeightBasis.EQUITY_SLEEVE;
-    if (sleeve && (split == null || split.stock() == null)) {
+    WeightBasis basis = answer.basis();
+    if (basis == WeightBasis.EQUITY_SLEEVE && (split == null || split.stock() == null)
+        || basis == WeightBasis.BOND_SLEEVE && (split == null || split.bond() == null)) {
       return reject(SectorOutcome.INSUFFICIENT);
     }
-    double stock = 1.0;
-    double gross = 0.0;
+    List<RawSectorWeight> rows = content.sectors().stream().sorted(Comparator.comparingDouble(RawSectorWeight::weight))
+        .toList();
+    WeightList sectors = WeightList.of(rows.stream().mapToDouble(RawSectorWeight::weight), answer.unit(),
+        answer.complete());
+    WeightList assets = null;
     if (split != null) {
       DoubleStream parts = Stream
           .of(split.stock(), split.bond(), split.cash(), split.other(), split.preferred(), split.convertible())
           .mapToDouble(part -> part == null ? 0.0 : part);
-      WeightList assets = WeightList.of(parts, answer.unit(), split.complete());
+      assets = WeightList.of(parts, answer.unit(), split.complete());
       if (assets.rejection() != null) {
         return reject(assets.rejection());
       }
-      if (sleeve) {
-        stock = assets.weight(0);
-        add(SectorSleeve.HELD, UNCLASSIFIED, assets.gap(), Math.abs(assets.gap()), SectorAssignment.PROVIDER);
-        gross = Math.abs(assets.gap());
-        for (int i = 1; i < assets.fractions().length; i++) {
-          add(SectorSleeve.HELD, NON_EQUITY, assets.weight(i), Math.abs(assets.weight(i)), SectorAssignment.PROVIDER);
-          gross += Math.abs(assets.weight(i));
-        }
-      }
     }
-    return aggregateSectors(content.sectors(), stock, gross, sleeve ? SectorSleeve.EQUITIES : SectorSleeve.HELD);
+    double share = switch (basis) {
+    case EQUITY_SLEEVE -> assets.weight(0);
+    case BOND_SLEEVE -> assets.weight(1);
+    case WHOLE_FUND -> 1.0;
+    };
+    // A zero stock allocation makes even a complete Yahoo sector list irrelevant. A split can also stand alone.
+    boolean splitOnly = assets != null && (rows.isEmpty() || share == 0.0);
+    if (!Double.isFinite(sectors.rawSum())) {
+      return reject(SectorOutcome.STRUCTURE_CHANGED);
+    }
+    if (!splitOnly && sectors.rejection() != null) {
+      return reject(sectors.rejection());
+    }
+    if (assets != null
+        && (splitOnly || basis != WeightBasis.WHOLE_FUND || assetclassType == AssetclassType.MULTI_ASSET)) {
+      allocateAssets(assets, splitOnly ? WeightBasis.WHOLE_FUND : basis);
+    }
+    if (!splitOnly) {
+      allocateSectors(rows, sectors, share, split != null && assetclassType == AssetclassType.MULTI_ASSET);
+    }
+    double gross = weights.values().stream().mapToDouble(Weight::grossWeight).sum();
+    return finish(CompositionKind.AGGREGATED, sectors.rawSum(), gross, List.of());
   }
 
-  private SectorCalculation aggregateSectors(List<RawSectorWeight> sectors, double stock, double gross,
-      SectorSleeve sleeve) {
-    List<RawSectorWeight> rows = sectors.stream().sorted(Comparator.comparingDouble(RawSectorWeight::weight)).toList();
-    WeightList list = WeightList.of(rows.stream().mapToDouble(RawSectorWeight::weight), answer.unit(),
-        answer.complete());
-    // Yahoo can report an entire sector list even for a bond fund. An empty equity sleeve needs no denominator.
-    if (stock == 0.0 && Double.isFinite(list.rawSum())) {
-      return finish(CompositionKind.AGGREGATED, list.rawSum(), gross, List.of());
+  /** Reserve the sleeve described by the sector table. The other parts are fractions of the whole fund already. */
+  private void allocateAssets(WeightList assets, WeightBasis described) {
+    if (described != WeightBasis.EQUITY_SLEEVE) {
+      provider(SectorSleeve.EQUITIES, UNCLASSIFIED, assets.weight(0));
     }
-    if (list.rejection() != null) {
-      return reject(list.rejection());
+    if (described != WeightBasis.BOND_SLEEVE) {
+      provider(SectorSleeve.FIXED_INCOME, UNCLASSIFIED, assets.weight(1));
     }
-    add(sleeve, UNCLASSIFIED, stock * list.gap(), Math.abs(stock * list.gap()), SectorAssignment.PROVIDER);
-    gross += Math.abs(stock * list.gap());
+    provider(SectorSleeve.HELD, NON_EQUITY, assets.weight(2));
+    provider(SectorSleeve.HELD, NON_EQUITY, assets.weight(3));
+    provider(SectorSleeve.HELD, UNCLASSIFIED, assets.weight(4));
+    provider(SectorSleeve.CONVERTIBLE_BOND, UNCLASSIFIED, assets.weight(5));
+    provider(SectorSleeve.HELD, UNCLASSIFIED, assets.gap());
+  }
+
+  private void allocateSectors(List<RawSectorWeight> rows, WeightList sectors, double share, boolean mixedSplit) {
+    SectorSleeve sleeve = switch (answer.basis()) {
+    case EQUITY_SLEEVE -> SectorSleeve.EQUITIES;
+    case BOND_SLEEVE -> SectorSleeve.FIXED_INCOME;
+    case WHOLE_FUND -> SectorSleeve.HELD;
+    };
+    boolean independent = mixedSplit && sleeve == SectorSleeve.HELD;
+    if (!independent) {
+      provider(sleeve, UNCLASSIFIED, share * sectors.gap());
+    }
+    double sovereign = 0.0;
+    double sovereignGross = 0.0;
     for (int i = 0; i < rows.size(); i++) {
       RawSectorWeight row = rows.get(i);
-      double weight = stock * list.weight(i);
+      double weight = share * sectors.weight(i);
       EconomicSector sector = mappedSector(row.dataset(), row.providerKey(), weight);
-      add(sleeve, sector == null ? UNCLASSIFIED : sector, weight, Math.abs(weight), SectorAssignment.PROVIDER);
-      gross += Math.abs(weight);
+      if (!independent) {
+        provider(sleeve, sector == null ? UNCLASSIFIED : sector, weight);
+      } else if (sector == SOVEREIGN) {
+        sovereign += weight;
+        sovereignGross += Math.abs(weight);
+      }
     }
-    return finish(CompositionKind.AGGREGATED, list.rawSum(), gross, List.of());
+    if (sovereignGross > 0.0) {
+      allocateSovereign(sovereign, sovereignGross);
+    }
+  }
+
+  /**
+   * Independent sector totals cannot be spread over the classes. Only sovereign debt identifies a class. Consume the
+   * bond share first, then use the held remainder for any excess before touching other sleeves.
+   */
+  private void allocateSovereign(double sovereign, double gross) {
+    boolean hasDebt = weights.containsKey(new WeightKey(SectorSleeve.FIXED_INCOME, UNCLASSIFIED));
+    double debt = takeShare(SectorSleeve.FIXED_INCOME, UNCLASSIFIED, sovereign);
+    double excess = sovereign - debt;
+    // Offsetting rows increase gross exposure without using any more of the net asset split.
+    double offset = Math.max(0.0, gross - Math.abs(sovereign));
+    add(SectorSleeve.FIXED_INCOME, SOVEREIGN, debt, Math.abs(debt) + (hasDebt ? offset : 0), SectorAssignment.PROVIDER);
+    add(SectorSleeve.HELD, SOVEREIGN, excess, Math.abs(excess) + (hasDebt ? 0 : offset), SectorAssignment.PROVIDER);
+    excess -= takeShare(SectorSleeve.HELD, UNCLASSIFIED, excess);
+    excess -= takeShare(SectorSleeve.HELD, NON_EQUITY, excess);
+    excess -= takeShare(SectorSleeve.EQUITIES, UNCLASSIFIED, excess);
+    excess -= takeShare(SectorSleeve.CONVERTIBLE_BOND, UNCLASSIFIED, excess);
+    // A signed excess without a matching part of the same sign leaves its counterweight in the held remainder.
+    provider(SectorSleeve.HELD, UNCLASSIFIED, -excess);
+  }
+
+  private double takeShare(SectorSleeve sleeve, EconomicSector sector, double requested) {
+    WeightKey key = new WeightKey(sleeve, sector);
+    Weight part = weights.get(key);
+    if (part == null || requested == 0.0 || Math.signum(part.weight()) != Math.signum(requested)) {
+      return 0.0;
+    }
+    double amount = Math.copySign(Math.min(Math.abs(requested), Math.abs(part.weight())), requested);
+    double remaining = part.weight() - amount;
+    weights.put(key, new Weight(remaining, Math.max(Math.abs(remaining), part.grossWeight() - Math.abs(amount)),
+        part.sectorAssignment()));
+    return amount;
+  }
+
+  private void provider(SectorSleeve sleeve, EconomicSector sector, double weight) {
+    add(sleeve, sector, weight, Math.abs(weight), SectorAssignment.PROVIDER);
   }
 
   private SectorCalculation finish(CompositionKind kind, double rawSum, double gross, List<Holding> holdings) {
@@ -332,7 +410,10 @@ public final class SectorCalculator {
     double unknown = unresolvedGross(weights);
     SleeveTotals totals = sleeveTotals(weights, assetclassType);
     SectorQuality quality = quality(gross, unknown);
-    SectorAssignment assignment = positions ? SectorAssignment.CANONICAL : SectorAssignment.PROVIDER;
+    boolean hasProviderWeights = weights.values().stream()
+        .anyMatch(w -> w.sectorAssignment() == SectorAssignment.PROVIDER);
+    SectorAssignment assignment = positions && (!holdings.isEmpty() || !hasProviderWeights) ? SectorAssignment.CANONICAL
+        : SectorAssignment.PROVIDER;
     Distribution distribution = new Distribution(kind, assignment, quality, rawSum, gross, totals.equityWeight(),
         totals.nonEquityWeight(), unknown, unidentifiedGross, holdings, weights);
     return new SectorCalculation(quality == SectorQuality.VALID ? SectorOutcome.VALID : SectorOutcome.PARTIAL,

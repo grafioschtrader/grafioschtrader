@@ -609,3 +609,37 @@ END //
 DELIMITER ;
 CALL MigrateSectorEquitySleeves();
 DROP PROCEDURE IF EXISTS MigrateSectorEquitySleeves;
+
+-- iShares en_CH holdings for 291773 and 251726, 2026-12-10. A state guarantee or state ownership alone
+-- does not identify a sovereign issuer. Leave ambiguous sectors available for mapping by the administrator.
+INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
+  (4, 'assetClass', 'Fixed Income', 'BOND', NULL),
+  (4, 'bondSector', 'Treasuries', 'SOVEREIGN', 0),
+  (4, 'bondSector', 'Sovereign', 'SOVEREIGN', 0),
+  (4, 'bondSector', 'Banking', 'FINANCIALS', 0),
+  (4, 'bondSector', 'Brokerage/Asset Managers/Exchanges', 'FINANCIALS', 0),
+  (4, 'bondSector', 'Finance Companies', 'FINANCIALS', 0),
+  (4, 'bondSector', 'Financial Other', 'FINANCIALS', 0),
+  (4, 'bondSector', 'Insurance', 'FINANCIALS', 0),
+  (4, 'bondSector', 'Communications', 'COMMUNICATION', 0),
+  (4, 'bondSector', 'Consumer Cyclical', 'CONSUMER_CYCLICAL', 0),
+  (4, 'bondSector', 'Consumer Non-Cyclical', 'CONSUMER_DEFENSIVE', 0),
+  (4, 'bondSector', 'Healthcare', 'HEALTH_CARE', 0),
+  (4, 'bondSector', 'Technology', 'TECHNOLOGY', 0),
+  (4, 'bondSector', 'Capital Goods', 'INDUSTRIALS', 0),
+  (4, 'bondSector', 'Industrial Other', 'INDUSTRIALS', 0),
+  (4, 'bondSector', 'Transportation', 'INDUSTRIALS', 0),
+  (4, 'bondSector', 'Basic Industry', 'MATERIALS', 0),
+  (4, 'bondSector', 'Energy', 'ENERGY', 0),
+  (4, 'bondSector', 'Electric', 'UTILITIES', 0),
+  (4, 'bondSector', 'Natural Gas', 'UTILITIES', 0),
+  (4, 'bondSector', 'Utility Other', 'UTILITIES', 0),
+  (4, 'bondSector', 'Reits', 'REAL_ESTATE', 0),
+  (4, 'bondSector', 'Real Estate', 'REAL_ESTATE', 0),
+  (8, 'assetClass', 'BOND', 'BOND', NULL),
+  (8, 'assetClass', 'CONVERTIBLE_BOND', 'CONVERTIBLE_BOND', NULL);
+
+-- Files use the GT sector names for both equities and debt. Keep their mappings independent after seeding.
+INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy)
+SELECT 8, 'bondSector', provider_key, target, taxonomy
+FROM provider_value_map WHERE source = 8 AND dataset = 'sector' AND target <> 'NON_EQUITY';

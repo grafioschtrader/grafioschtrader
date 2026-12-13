@@ -87,6 +87,9 @@ public class EquityIssueService {
       switch (mapping.getDataset()) {
       case "exchange" -> markets.put(mapping.getProviderKey(), mapping.getTarget());
       case "assetClass" -> types.put(mapping.getProviderKey(), HoldingType.valueOf(mapping.getTarget()));
+      case EquityObservationService.COUNTRY -> {
+        // Country codes are resolved by the observation service, independently of the sector vocabulary.
+      }
       default -> sectors.put(new SectorKey(mapping.getDataset(), mapping.getProviderKey()),
           EconomicSector.valueOf(mapping.getTarget()));
       }
@@ -95,8 +98,12 @@ public class EquityIssueService {
     }
     List<Position> equities = new ArrayList<>();
     for (RawPosition row : rows) {
+      // An explicit asset class takes precedence over any coincidental listing or issuer ticker of a bond.
+      if (row.assetClassKey() != null && types.get(row.assetClassKey()) != HoldingType.EQUITY) {
+        continue;
+      }
       String isin = EquityIdentifiers.validIsin(row.isin());
-      if (types.get(row.assetClassKey()) == HoldingType.EQUITY || knownEquity(source, row, isin)) {
+      if (row.assetClassKey() != null || knownEquity(source, isin)) {
         equities.add(new Position(row, isin));
       }
     }
@@ -119,8 +126,8 @@ public class EquityIssueService {
     return new SectorMappings(types, sectors, snapshot, privateFile);
   }
 
-  private boolean knownEquity(SectorSource source, RawPosition row, String isin) {
-    if (source != SectorSource.EULERPOOL || row.assetClassKey() != null) {
+  private boolean knownEquity(SectorSource source, String isin) {
+    if (source != SectorSource.EULERPOOL) {
       return false;
     }
     return isin != null && (issues.findByIsin(isin).isPresent() || financeDatabase.containsEquity(isin));

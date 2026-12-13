@@ -7,9 +7,9 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.repository.ProviderValueMapJpaRepository;
+import grafioschtrader.types.HoldingType;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorSource;
@@ -57,9 +58,9 @@ public class HoldingsFileImport {
     if (file == null || file.length == 0 || file.length > maxBytes) {
       throw new DataViolationException("sector.holdings.file", "gt.sector.file.bytes", new Object[] { maxBytes });
     }
-    Set<String> keys = new HashSet<>();
+    Map<String, String> keys = new HashMap<>();
     mappings.findBySource(SectorSource.HOLDINGS_FILE.getValue())
-        .forEach(mapping -> keys.add(mapping.getDataset() + ":" + mapping.getProviderKey()));
+        .forEach(mapping -> keys.put(mapping.getDataset() + ":" + mapping.getProviderKey(), mapping.getTarget()));
     try {
       String csv = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(file)).toString();
       try (MappingIterator<String[]> rows = CSV.readerFor(String[].class).with(SCHEMA)
@@ -74,7 +75,7 @@ public class HoldingsFileImport {
     }
   }
 
-  private CompositionAnswer read(MappingIterator<String[]> rows, Set<String> keys) {
+  private CompositionAnswer read(MappingIterator<String[]> rows, Map<String, String> keys) {
     if (!rows.hasNextValue() || !Arrays.equals(HEADER, rows.nextValue())) {
       throw new DataViolationException("sector.holdings.file", "gt.sector.file.header", null);
     }
@@ -115,22 +116,32 @@ public class HoldingsFileImport {
         WeightBasis.WHOLE_FUND, true, asOf, null, Replication.UNKNOWN, null, null, null, 0);
   }
 
-  private RawPosition position(String[] f, Set<String> keys, int line, DataViolationException errors) {
+  private RawPosition position(String[] f, Map<String, String> keys, int line, DataViolationException errors) {
+    String target = keys.get("assetClass:" + f[6]);
+    HoldingType type = target == null ? null : HoldingType.valueOf(target);
     String isin = EquityIdentifiers.validIsin(f[1]);
-    if (isin == null && (!f[1].isEmpty() || f[2].isEmpty() || f[3].isEmpty())) {
+    if (!f[1].isEmpty() && isin == null) {
+      errors.addDataViolation("sector.holdings.file", "gt.sector.file.isin", line);
+    } else if (isin == null && (type == HoldingType.BOND || type == HoldingType.CONVERTIBLE_BOND)) {
+      if (f[4].isEmpty()) {
+        errors.addDataViolation("sector.holdings.file", "gt.sector.file.bond", line);
+      }
+    } else if (isin == null && type != HoldingType.NON_EQUITY && (f[2].isEmpty() || f[3].isEmpty())) {
       errors.addDataViolation("sector.holdings.file", "gt.sector.file.identity", line);
     }
-    if (!f[2].isEmpty() && !keys.contains("exchange:" + f[2])) {
+    if (!f[2].isEmpty() && !keys.containsKey("exchange:" + f[2])) {
       errors.addDataViolation("sector.holdings.file", "gt.sector.file.exchange", line);
     }
     if (f[3].length() > 30 || f[4].length() > 120 || "-".equals(f[3])) {
       errors.addDataViolation("sector.holdings.file", "gt.sector.file.text", line);
     }
-    if (!keys.contains("assetClass:" + f[6])) {
+    if (type == null) {
       errors.addDataViolation("sector.holdings.file", "gt.sector.file.asset", line);
-    }
-    if (!f[7].isEmpty() && !keys.contains("sector:" + f[7])) {
-      errors.addDataViolation("sector.holdings.file", "gt.sector.file.sector", line);
+    } else if (!f[7].isEmpty()) {
+      String sector = keys.get(type.sectorDataset() + ":" + f[7]);
+      if (sector == null || type == HoldingType.EQUITY && "SOVEREIGN".equals(sector)) {
+        errors.addDataViolation("sector.holdings.file", "gt.sector.file.sector", line);
+      }
     }
     double weight = DECIMAL.matcher(f[5]).matches() ? Double.parseDouble(f[5]) : Double.NaN;
     if (!Double.isFinite(weight)) {

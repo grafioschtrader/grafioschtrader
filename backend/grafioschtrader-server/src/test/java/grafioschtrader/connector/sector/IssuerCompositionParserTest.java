@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -17,14 +17,19 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import grafioschtrader.connector.sector.IssuerCompositionConnector.Rejection;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
+import grafioschtrader.sector.SectorCalculator;
+import grafioschtrader.sector.SectorMappings;
+import grafioschtrader.types.AssetclassType;
+import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorMatchMethod;
 import grafioschtrader.types.SectorOutcome;
+import grafioschtrader.types.SectorSleeve;
 import grafioschtrader.types.WeightUnit;
 
 /**
- * Parsers of the issuer holdings connectors against trimmed, synthetic answers in the documented formats. No stored
- * provider file is used and no request is sent.
+ * Parsers of issuer holdings and fund allocations against selected source fields and synthetic answers, offline.
  */
 class IssuerCompositionParserTest {
   private static final long UNZIPPED = 1_000_000;
@@ -40,8 +45,8 @@ class IssuerCompositionParserTest {
         "ticker": {"value": ["AAPL", "BRKB", "USD"]},
         "assetClass": {"value": ["Equity", "Equity", "Cash"]},
         "sectorName": {"value": ["Information Technology", "Financials", "Cash and/or Derivatives"]},
-        "countryOfRisk": {"value": ["United States", "United States", "-"]}"""),
-        "251882", SectorMatchMethod.PRODUCT_LINK);
+        "countryOfRisk": {"value": ["United States", "United States", "-"]}"""), "251882",
+        SectorMatchMethod.PRODUCT_LINK);
 
     assertThat(answer.outcome()).isEqualTo(SectorOutcome.VALID);
     assertThat(answer.unit()).isEqualTo(WeightUnit.PERCENT);
@@ -52,6 +57,49 @@ class IssuerCompositionParserTest {
         new RawPosition(null, "New York Stock Exchange Inc.", "BRKB", null, "United States", "Equity", "Financials",
             3.5),
         new RawPosition(null, null, "USD", null, null, "Cash", "Cash and/or Derivatives", 0.25));
+  }
+
+  @Test
+  @DisplayName("iShares preserves bond sector keys and percentages when the exchange is absent")
+  void isharesDebt() throws Rejection {
+    // Four rows of the 2026-12-10 en_CH holdings for 291773, retaining the original weights and identifiers.
+    String file = ishares("291773", """
+        "holdingPercent": {"value": [1.05267, 0.02289, 0.01248, 0.0063]},
+        "isin": {"value": ["CND10008WR28", "CA13509PKM46", "US95000U4M21", "US02079KCS42"]},
+        "exchange": {"value": [null, null, null, null]},
+        "ticker": {"value": ["CGB", "CANHOU", "WFC", "GOOGL"]},
+        "assetClass": {"value": ["Fixed Income", "Fixed Income", "Fixed Income", "Fixed Income"]},
+        "sectorName": {"value": ["Treasuries", "Government Guaranteed", "Banking", "Technology"]}""")
+        .replace("20261128", "20261210");
+    var answer = IsharesCompositionConnector.parseHoldings(file, "291773", SectorMatchMethod.ISSUER_REF);
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
+        new RawPosition("CND10008WR28", null, "CGB", null, null, "Fixed Income", "Treasuries", 1.05267),
+        new RawPosition("CA13509PKM46", null, "CANHOU", null, null, "Fixed Income", "Government Guaranteed", 0.02289),
+        new RawPosition("US95000U4M21", null, "WFC", null, null, "Fixed Income", "Banking", 0.01248),
+        new RawPosition("US02079KCS42", null, "GOOGL", null, null, "Fixed Income", "Technology", 0.0063));
+  }
+
+  @Test
+  @DisplayName("Yahoo retains a pure bond split with or without a sector array and never applies equity sectors")
+  void yahooDebt() {
+    String json = """
+        {"quoteSummary":{"result":[{"topHoldings":{"stockPosition":{"raw":0},"bondPosition":{"raw":0.9},
+        "convertiblePosition":{"raw":0.1}%s}}]}}""";
+    for (String suffix : List.of("", ",\"sectorWeightings\":[{\"technology\":{\"raw\":1}}]")) {
+      var answer = YahooCompositionConnector.parse(json.formatted(suffix));
+      assertThat(answer.outcome()).isEqualTo(SectorOutcome.VALID);
+      var mappings = new SectorMappings(Map.of(), Map.of(), Map.of(), false);
+      var result = SectorCalculator.calculate(answer, mappings, null, AssetclassType.FIXED_INCOME);
+      assertThat(result.unmapped()).isEmpty();
+      var weights = result.distribution().weights();
+      assertThat(weights).hasSize(2);
+      assertThat(weights.get(new WeightKey(SectorSleeve.FIXED_INCOME, EconomicSector.UNCLASSIFIED)).weight())
+          .isEqualTo(0.9);
+      assertThat(weights.get(new WeightKey(SectorSleeve.CONVERTIBLE_BOND, EconomicSector.UNCLASSIFIED)).weight())
+          .isEqualTo(0.1);
+    }
+    assertThat(YahooCompositionConnector.parse(json.formatted("").replace("\"raw\":0}", "\"raw\":0.2}")).outcome())
+        .isEqualTo(SectorOutcome.STRUCTURE_CHANGED);
   }
 
   @Test
@@ -77,8 +125,8 @@ class IssuerCompositionParserTest {
         "countryOfRisk": {"value": ["United States"]}""");
     assertThatThrownBy(
         () -> IsharesCompositionConnector.parseHoldings(shortCountries, "251882", SectorMatchMethod.ISSUER_REF))
-        .isInstanceOfSatisfying(Rejection.class,
-            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.STRUCTURE_CHANGED));
+            .isInstanceOfSatisfying(Rejection.class,
+                e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.STRUCTURE_CHANGED));
   }
 
   @Test
@@ -190,15 +238,13 @@ class IssuerCompositionParserTest {
   @DisplayName("Invesco details repeat the ISIN and give the replication; holdings without ISIN and with cash are cash")
   void invescoHoldings() throws Rejection {
     assertThat(InvescoCompositionConnector.parseDetails("""
-        {"isin": "IE000OEF25S1", "replicationMethod": "Physical"}""", "IE000OEF25S1"))
-        .isEqualTo(Replication.PHYSICAL);
+        {"isin": "IE000OEF25S1", "replicationMethod": "Physical"}""", "IE000OEF25S1")).isEqualTo(Replication.PHYSICAL);
     assertThat(InvescoCompositionConnector.parseDetails("""
         {"isin": "IE00B3YCGJ38", "replicationMethod": "Synthetic"}""", "IE00B3YCGJ38"))
         .isEqualTo(Replication.SYNTHETIC);
     assertThatThrownBy(() -> InvescoCompositionConnector.parseDetails("""
-        {"isin": "IE00B3YCGJ38", "replicationMethod": "Physical"}""", "IE000OEF25S1"))
-        .isInstanceOfSatisfying(Rejection.class,
-            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
+        {"isin": "IE00B3YCGJ38", "replicationMethod": "Physical"}""", "IE000OEF25S1")).isInstanceOfSatisfying(
+        Rejection.class, e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
 
     CompositionAnswer answer = InvescoCompositionConnector.parseHoldings("""
         {"effectiveDate": "2026-12-10", "numberOfHoldings": 3, "holdings": [
@@ -219,23 +265,26 @@ class IssuerCompositionParserTest {
   @Test
   @DisplayName("VanEck accepts a fund only with the requested ticker and the domicile of the security's ISIN")
   void vanEckDetails() throws Rejection {
-    assertThat(VanEckCompositionConnector.parseDetails(vanEckDetails("TRET", "The Netherlands",
-        "Physical (Full Replication)"), "TRET", "NL0009690239")).isEqualTo(Replication.PHYSICAL);
-    assertThat(VanEckCompositionConnector.parseDetails(vanEckDetails("UCTSMH", "Ireland",
-        "Physical (Full Replication)"), "UCTSMH", "IE00BMC38736")).isEqualTo(Replication.PHYSICAL);
-    assertThatThrownBy(() -> VanEckCompositionConnector.parseDetails(vanEckDetails("SMH", "USA",
-        "Physical (Full Replication)"), "SMH", "IE00BMC38736"))
-        .isInstanceOfSatisfying(Rejection.class,
-            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
-    assertThatThrownBy(() -> VanEckCompositionConnector.parseDetails(vanEckDetails("SMHV", " -- ", " -- "), "SMHV",
-        "IE00BMC38736")).isInstanceOfSatisfying(Rejection.class,
-            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
-    assertThat(VanEckCompositionConnector.candidates(
-        new IssuerCompositionConnector.Reference("SMH", SectorMatchMethod.PRODUCT_LINK), "IE00BMC38736"))
-        .containsExactly("SMH", "UCTSMH");
-    assertThat(VanEckCompositionConnector.candidates(
-        new IssuerCompositionConnector.Reference("SMH", SectorMatchMethod.ISSUER_REF), "IE00BMC38736"))
-        .containsExactly("SMH");
+    assertThat(VanEckCompositionConnector
+        .parseDetails(vanEckDetails("TRET", "The Netherlands", "Physical (Full Replication)"), "TRET", "NL0009690239"))
+            .isEqualTo(Replication.PHYSICAL);
+    assertThat(VanEckCompositionConnector
+        .parseDetails(vanEckDetails("UCTSMH", "Ireland", "Physical (Full Replication)"), "UCTSMH", "IE00BMC38736"))
+            .isEqualTo(Replication.PHYSICAL);
+    assertThatThrownBy(() -> VanEckCompositionConnector
+        .parseDetails(vanEckDetails("SMH", "USA", "Physical (Full Replication)"), "SMH", "IE00BMC38736"))
+            .isInstanceOfSatisfying(Rejection.class,
+                e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
+    assertThatThrownBy(
+        () -> VanEckCompositionConnector.parseDetails(vanEckDetails("SMHV", " -- ", " -- "), "SMHV", "IE00BMC38736"))
+            .isInstanceOfSatisfying(Rejection.class,
+                e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
+    assertThat(VanEckCompositionConnector
+        .candidates(new IssuerCompositionConnector.Reference("SMH", SectorMatchMethod.PRODUCT_LINK), "IE00BMC38736"))
+            .containsExactly("SMH", "UCTSMH");
+    assertThat(VanEckCompositionConnector
+        .candidates(new IssuerCompositionConnector.Reference("SMH", SectorMatchMethod.ISSUER_REF), "IE00BMC38736"))
+            .containsExactly("SMH");
   }
 
   @Test
@@ -251,8 +300,7 @@ class IssuerCompositionParserTest {
 
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 11));
     assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition("US95040Q1040", null, "WELL", "Welltower Inc", "United States", "Stock", "Real Estate",
-            13.19),
+        new RawPosition("US95040Q1040", null, "WELL", "Welltower Inc", "United States", "Stock", "Real Estate", 13.19),
         new RawPosition(null, null, null, "Other/Cash", null, "Cash", null, 0.23));
     assertThatThrownBy(() -> VanEckCompositionConnector.parseHoldings("""
         {"AsOfDate": "2026-12-11T00:00:00", "Holdings": [
@@ -267,8 +315,8 @@ class IssuerCompositionParserTest {
     var invesco = new InvescoCompositionConnector(null, 1);
     var vanEck = new VanEckCompositionConnector(null, 1);
 
-    assertThat(identifier(invesco, "https://etf.invesco.com/ch/private/de/product/x/IE000OEF25S1")).isEqualTo(
-        "IE000OEF25S1");
+    assertThat(identifier(invesco, "https://etf.invesco.com/ch/private/de/product/x/IE000OEF25S1"))
+        .isEqualTo("IE000OEF25S1");
     assertThat(identifier(invesco, "https://www.invesco.com/us/etfs/US46090E1038")).isNull();
     assertThat(invesco.validReference("US46090E1038")).isNull();
     assertThat(identifier(vanEck, "https://www.vaneck.com/ch/de/tret/")).isEqualTo("TRET");
@@ -297,13 +345,12 @@ class IssuerCompositionParserTest {
     assertThat(answer.unit()).isEqualTo(WeightUnit.FRACTION);
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 9));
     assertThat(answer.replication()).isEqualTo(Replication.PHYSICAL);
-    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition("DE0007236101", null, null, "SIEMENS AG-REG", "Germany", "EQUITY_ORDINARY", "Industrials",
-            0.11),
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(new RawPosition("DE0007236101", null,
+        null, "SIEMENS AG-REG", "Germany", "EQUITY_ORDINARY", "Industrials", 0.11),
         new RawPosition(null, null, null, "EUR CASH", null, "CASH", null, 0.001));
     assertThatThrownBy(() -> AmundiCompositionConnector.parse("""
         {"products": []}""", "LU0252633754", SectorMatchMethod.ISIN)).isInstanceOfSatisfying(Rejection.class,
-            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
+        e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
   }
 
   @Test
@@ -322,10 +369,11 @@ class IssuerCompositionParserTest {
 
     assertThat(identifier(amundi, "https://www.amundietf.ch/de/professionell/products/equity/"
         + "amundi-australia-spasx-200-ucits-etf-dist/lu0496786905")).isEqualTo("LU0496786905");
-    assertThat(identifier(amundi, "https://www.lyxoretf.de/de/retail/products/equity-etf/"
-        + "lyxor-cac-40-dr-ucits-etf-dist/fr0007052782/eur")).isEqualTo("FR0007052782");
-    assertThat(AmundiCompositionConnector.issuerLink(
-        "http://www.lyxoretf.ch/switzerland/de/instit/etffinder/lyxor-dax-dr-ucits-etf-capi/eur")).isTrue();
+    assertThat(identifier(amundi,
+        "https://www.lyxoretf.de/de/retail/products/equity-etf/" + "lyxor-cac-40-dr-ucits-etf-dist/fr0007052782/eur"))
+            .isEqualTo("FR0007052782");
+    assertThat(AmundiCompositionConnector
+        .issuerLink("http://www.lyxoretf.ch/switzerland/de/instit/etffinder/lyxor-dax-dr-ucits-etf-capi/eur")).isTrue();
     assertThat(AmundiCompositionConnector.issuerLink("https://www.amundietf.ch.example.org/x")).isFalse();
     assertThat(amundi.validReference("US46090E1038")).isNull();
   }
@@ -367,8 +415,7 @@ class IssuerCompositionParserTest {
   private static String vanEckDetails(String ticker, String domicile, String structure) {
     return """
         {"data": {"Ticker": "%s", "Values": [{"Title": "Domicile", "Value": "%s"},
-          {"Title": "Product Structure", "Value": "%s"}]}, "blockId": 397109}""".formatted(ticker, domicile,
-        structure);
+          {"Title": "Product Structure", "Value": "%s"}]}, "blockId": 397109}""".formatted(ticker, domicile, structure);
   }
 
   private static String structure(String value) {

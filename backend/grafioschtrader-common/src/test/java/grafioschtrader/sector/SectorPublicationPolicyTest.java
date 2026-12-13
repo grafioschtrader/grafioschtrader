@@ -73,6 +73,30 @@ class SectorPublicationPolicyTest {
   }
 
   @Test
+  @DisplayName("Bond holdings need an attributable weight and stay protected even without equity holdings")
+  void pureDebt() {
+    var unknown = debt(EconomicSector.UNCLASSIFIED);
+    var rejected = SectorPublicationPolicy.assess(new SectorCalculation(SectorOutcome.PARTIAL, unknown,
+        List.of(new SectorCalculation.UnmappedKey("bondSector", "Corporate", 1)), List.of()));
+    assertEquals(SectorOutcome.INSUFFICIENT, rejected.outcome());
+    assertEquals(1, rejected.unmapped().size());
+    assertEquals(NEXT, decide(null, false, ISHARES, DATE, rejected.distribution(), CUTOFF));
+    var debt = debt(EconomicSector.SOVEREIGN);
+    assertEquals(SectorOutcome.VALID, SectorPublicationPolicy
+        .assess(new SectorCalculation(SectorOutcome.VALID, debt, List.of(), List.of())).outcome());
+    var current = profile(ISHARES, CUTOFF, debt);
+    assertEquals(KEEP, decide(current, false, YAHOO, DATE, VALID, CUTOFF));
+    assertEquals(REPLACE, decide(current, false, YAHOO, DATE, VALID, CUTOFF.plusDays(1)));
+  }
+
+  private static Distribution debt(EconomicSector sector) {
+    boolean unknown = sector == EconomicSector.UNCLASSIFIED;
+    return new Distribution(CompositionKind.HOLDINGS, SectorAssignment.PROVIDER,
+        unknown ? SectorQuality.PARTIAL : SectorQuality.VALID, 1, 1, 0, 1, unknown ? 1 : 0, 0, List.of(),
+        Map.of(new WeightKey(SectorSleeve.FIXED_INCOME, sector), Weight.of(1, SectorAssignment.PROVIDER)));
+  }
+
+  @Test
   @DisplayName("A correction at equal dates must come from the same or a higher ranked source")
   void corrections() {
     var current = profile(EULERPOOL, null, VALID);

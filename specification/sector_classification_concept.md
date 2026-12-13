@@ -12,12 +12,11 @@ Group the countries of the look-through by region (§10.4).
 | Topic | Decision |
 |---|---|
 | Scope | Keep the positions and cutoff valuation of `SectorAllocationReport.getAllocation` (§7.0). |
-| Bonds | Use the issuer's sector or *Sovereigns* (DE *Staaten*) for direct and fund holdings (§4, §5.1). |
-| Convertibles | A direct convertible bond takes one business sector, never `SOVEREIGN` (§5.1). |
-| Mixed funds | Split out known equity and bond weights. Keep the rest under `MULTI_ASSET` (§5.2). |
+| Bonds | Show the issuer's sector or *Sovereigns* (DE *Staaten*) for direct and fund holdings (§4, §5.1). |
+| Mixed funds | Split out known equity and bond weights. Keep the rest under `MULTI_ASSET` (§5.1). |
 | Chart | A dedicated bottom-pane chart with treemap (default) and sunburst. Signed bars for negative amounts (§7.2). |
 | Table | Flat leaf rows with an asset class column on `ConfigurableTableComponent` (§7.1). |
-| Company look-through | Sector concentration counts business sectors of every sleeve, summed per sector (§5.3). |
+| Company look-through | Sector concentration counts business sectors of every sleeve, summed per sector (§5.1). |
 | Identity | Resolve an equity issue before grouping it by company (§5). Include equities without a GT security. |
 | Arithmetic | Use unrounded `double` amounts and signed weights. Apply leverage once. Show each gap as a row (§7.0). |
 | History | Use the latest composition for all valuation dates. State this in the answer for a past date. |
@@ -81,79 +80,22 @@ Industry groups and industries are a later extension and need their own licence-
 - Preserve manual company keys and splits on merges, export and deletion. Keep automatic compositions and
   observations local to the installation. Do not exchange sector data over GTNet.
 
-### 5.1 Bond funds
+### 5.1 Weights by asset class
 
-Classify a bond ETF by what it holds. Its management company, domicile, maturity and credit rating supply no business
-sector. A bond ISIN identifies one debt issue; never infer its issuer from a similar name, ticker or ISIN prefix, or
-create an `equity_issue` for it.
+Read `SectorReportDataService.Classification.weights()` by `SectorCalculation.WeightKey`. Each entry carries
+the signed fraction of the entire position, its gross weight before netting and its own `SectorAssignment`.
+A mixed fund may have `CANONICAL` equity sectors and `PROVIDER` bond sectors in the same publication. Keep
+the two contributions distinct, even when their sectors coincide.
 
-- Add `BOND` and `CONVERTIBLE_BOND` to `HoldingType`. Map `RawPosition.assetClassKey` and issuer sector keys
-  by source and dataset in `provider_value_map`. Start with `IsharesCompositionConnector` (`assetClass`,
-  `sectorName`, `holdingPercent`) and `HoldingsFileImport` (`asset_class`, `sector`). Seed provider spellings
-  from recorded files. Distinguish a debt-specific sector vocabulary where the same label has another meaning
-  for equities. Preserve unmapped keys for administration.
-- A new mapping of a sector key queues a refresh of the funds whose last attempt recorded that key as unmapped. In
-  `EquityObservationService.saveMapping`, call `SecuritySectorConfigJpaRepository.requestMappingRefresh` for every
-  dataset, not only `assetClass` and `exchange`; for sector datasets it runs in addition to the update of the
-  equity observations.
-- Route bond rows around equity matching in `EquityIssueService.resolveHoldings`. In `SectorCalculator.holdings`
-  assign each bond's signed weight to its mapped issuer sector, `SOVEREIGN` or `UNCLASSIFIED`. A reliable
-  classification can contribute even without a GT security. A bond labelled only *Corporate* has an unknown
-  business sector.
-- In `HoldingsFileImport.position`, an `EQUITY` row still requires a valid ISIN or both exchange and ticker. A
-  `BOND` or `CONVERTIBLE_BOND` row requires a valid ISIN or a name; a `NON_EQUITY` row such as fund cash requires
-  neither. An identifier given on any row is validated as today.
-- Accept a protected manual distribution or holdings file and honour the source order and freshness checks of
-  `SectorPublicationPolicy`. `assess` accepts a holdings answer with an empty equity list when at least one
-  non-zero weight carries a sector other than `UNCLASSIFIED`; a bond file whose sectors are all unmapped is
-  `INSUFFICIENT`, so that the next source is tried. `decide` protects a current `HOLDINGS` publication against a
-  newer `AGGREGATED` answer by its `compositionKind`, not only by the existence of `fund_holding` rows, which a pure
-  bond fund lacks. Keep the last good publication on failed refresh. With no usable source, show the missing share
-  explicitly.
+For a `MULTI_ASSET` position use `SectorSleeve.resolve(held)` to select the reporting class. A known sleeve
+contributes to `EQUITIES`, `FIXED_INCOME` or `CONVERTIBLE_BOND`. Its `HELD` portion stays under `MULTI_ASSET`,
+including fund cash and gaps. For every other position use `Security.getAssetClass().getCategoryType()`.
+This puts a direct bond and a bond ETF in the same branch. Keep the investment instrument (ETF, direct
+investment) as a property of the contributing position.
 
-### 5.2 Weights of funds
-
-Keep the asset class and sector together from the source row to the report. A *sleeve* is the part of a fund
-for which the source identifies the asset class. Use `EQUITIES`, `FIXED_INCOME` and `CONVERTIBLE_BOND` for known
-sleeves and `HELD` for the part that uses the held instrument's class. For a `MULTI_ASSET` position use the
-known sleeve as the reporting class. Its `HELD` portion stays under `MULTI_ASSET`, including fund cash, nested
-funds and gaps in the file. For other positions use `Security.getAssetClass().getCategoryType()`. A bond ETF
-and a direct bond therefore share one branch. The investment instrument (ETF, direct investment) remains a
-property of the contributing position.
-
-| Source | Attribution to a fraction of the whole position |
-|---|---|
-| Holdings | Sum signed weights by sleeve and sector. Keep unknown sectors in their known sleeve. |
-| Sector split within a sleeve | Multiply the known sleeve weight by each sector fraction exactly once. |
-| Asset split alone | Assign each known sleeve to its own `UNCLASSIFIED`. Keep the remaining weight in `HELD`. |
-| Whole-fund sectors alone | Retain sector weights in `HELD`, including manual distributions without a split. |
-
-When a mixed fund supplies independent asset and sector totals, give the asset split priority. Assign only
-sectors explicitly tied to a sleeve. Leave the balance of each known sleeve in its own `UNCLASSIFIED` row.
-Spreading the sector totals proportionally across the classes would invent a relationship between them.
-An explicit `SOVEREIGN` weight identifies debt. Count it within the mixed fund's `FIXED_INCOME` share, up to that
-share, and reduce the unclassified portion of that share accordingly. A `SOVEREIGN` weight above the `FIXED_INCOME`
-share keeps its excess in `HELD`, so the publication still sums to 1 and no weight is invented or dropped.
-
-Add `BOND_SLEEVE` to `WeightBasis` alongside `WHOLE_FUND` and `EQUITY_SLEEVE`. In
-`SectorCalculator.aggregated`, apply Yahoo `sectorWeightings` only to `AssetSplit.stock()`. A stock weight of
-zero contributes zero equity sectors. Assign the six parts of `AssetSplit` as follows: `stock` to `EQUITIES`,
-`bond` to `FIXED_INCOME/UNCLASSIFIED`, `convertible` to `CONVERTIBLE_BOND/UNCLASSIFIED`, `cash` and `other` to
-`HELD/NON_EQUITY`, `preferred` and the gap of an incomplete split to `HELD/UNCLASSIFIED`. Keep `bond()` and
-`convertible()` visible even without sector data. `YahooCompositionConnector` returns a missing `sectorWeightings`
-array as an empty sector list with the asset split when `stockPosition` is zero, instead of `STRUCTURE_CHANGED`.
-Use one coherent breakdown per publication. Never add the same exposure from holdings and aggregates.
-Keep the existing checks for complete lists and leave partial weights unscaled.
-
-### 5.3 Publication and equity look-through
-
-An issuer sector supplied by a bond fund counts as `SectorAssignment.PROVIDER` in its sleeve (`FIXED_INCOME` or
-`CONVERTIBLE_BOND`), even alongside `CANONICAL` equity holdings. Preserve a zero net weight with a positive gross
-weight for coverage. `unresolved_gross_weight` is the sum of the gross weights of all `(sleeve, UNCLASSIFIED)`
-entries; `unidentified_gross_weight` covers only equity rows of the `EQUITIES` sleeve that matched no issue, while
-gaps of the list and rows of an unmapped asset class belong to `HELD/UNCLASSIFIED` and are counted once, through
-`unresolved_gross_weight`. Only identified equity holdings enter `fund_holding`, company rankings and
-`FundOverlapCalculator`.
+Use `Classification.bySector()` for company concentration and dominant-sector grouping, which combine the
+sleeves. Only identified equities enter company rankings and fund overlap. All bonds contribute to the
+non-equity total in the company report, including those with an unknown business sector.
 
 ## 6. Visibility and private securities
 
@@ -165,8 +107,6 @@ caller may already see, through the same authorization as the existing position 
 
 - Represent a private direct equity by a separate `PRIVATE_POSITION` keyed by `id_securitycurrency`, even when two
   names coincide. Use its manual sector profile or `UNCLASSIFIED`.
-- Use `SectorAccessService.writable` for bond assignments and fund uploads. Administrators edit public securities,
-  the owning tenant its private ones. Keep private bond classifications within the private profile.
 - In the company report prefer the public issue's sector and use `file_sector` and `file_name` only within the
   readable private composition. Keep unidentified rows out of company totals. Exclude private identifiers from
   provider requests and private texts from shared rows, conflict lists and other tenants' reports and exports.
@@ -195,7 +135,7 @@ Calculate each security position `j` as follows.
   `SectorProxyService.excluded` keeps out of the sector panel, such as an ETF or issuer risk product on a currency
   pair, contribute `V_j` once without leverage to the denominator and to `OUTSIDE_CLASSIFICATION`. They cannot be
   classified and therefore never appear as `UNCLASSIFIED`.
-- Let `w_jak` be the whole-position weight assigned to reporting class `a` and sector `k` (§5.2).
+- Let `w_jak` be the whole-position weight assigned to reporting class `a` and sector `k` (§5.1).
 - **Attribution** `A_jak = B_j × w_jak`. A negative leverage attributes the sectors and companies short.
 - **Leverage residual** `R_j = V_j − B_j`, one summable amount in the row `LEVERAGE_RESIDUAL`, so that the rows of a
   position sum to `V_j`. Label it as a computed difference.
@@ -231,7 +171,7 @@ Return the same hierarchy for the tenant and portfolio endpoints of `Securityacc
   names the held position, its weight in that class and sector, amount and source. A single ETF can occur
   in several rows. Use the assignment of the contributing sleeve in `ContributionDto.profile`, with the provider
   taxonomy only for a `PROVIDER` assignment and none for `CANONICAL`. `SectorReportDataService.providerTaxonomies`
-  reads the issuer bond datasets beside `sectorWeightings` and `sectors`. Count the account value only once in the
+  reads `bondSector` beside `sectorWeightings` and `sectors`. Count the account value only once in the
   denominator.
 - `assetclassTotals` contains each class with its signed amount `T_a = Σ amounts of its leaves` and percentage
   of the report. For a leaf of amount `A`, return `percentageOfAssetclass = 100 × A / T_a` when `T_a > 0`,
@@ -330,11 +270,6 @@ Multi asset → Unclassified.
 
 ### 9.3 Checks by step
 
-- **4b** — Check recorded issuer data and a manual file against §9.1 and §9.2. Include a partial list, a
-  zero-stock Yahoo split with and without `sectorWeightings`, an unmapped sector, a bond file with only unmapped
-  sectors, a holdings bond publication facing a newer aggregate, a `SOVEREIGN` weight above the bond share, a
-  synthetic ETF, a failed refresh and offsetting weights. Use `IssuerCompositionParserTest`, `SectorCalculatorTest`,
-  `SectorPublicationPolicyTest` and `SectorProfileServiceTest`.
 - **4c** — Verify §9.1 and §9.2 in `SectorReportIntegrationTest` for both scopes. Include cash only, missing
   prices, negative leverage, a currency-pair ETF under outside classification, a zero total with offsetting rows
   and the company reconciliation with a direct bond. Test chart selection and mapping as pure functions in
@@ -350,7 +285,7 @@ Multi asset → Unclassified.
 
 | Stage | Content | Steps |
 |---|---|---|
-| 4 | Bond issuer sectors and allocation by asset class | 4b–4c |
+| 4 | Allocation by asset class and sector | 4c |
 | 3 | Regions (§10.4) | 3b |
 
 The steps are done one after another, each by an agent that starts without the context of the previous one. A step
@@ -386,15 +321,13 @@ before the next step starts.
 
 | Step | Content | Needs |
 |---|---|---|
-| 4b | Bond ETF sources, imports and mixed-fund attribution (§5.1–§5.3). Checks in §9.3. | — |
-| 4c | Allocation, table and Plotly views (§7, §9). | 4b |
+| 4c | Allocation, table and Plotly views (§5.1, §7, §9). | — |
 | 3b | Region tab (§10.4). Checks in §9.3. | Q7 |
 
 ### 10.3 State after each step
 
 | Step | State |
 |---|---|
-| 4b | Bond ETFs and mixed funds contribute their published sector weights. |
 | 4c | Table and chart show matching amounts by asset class and sector. |
 | 3b | Regions released. |
 

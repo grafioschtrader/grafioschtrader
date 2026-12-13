@@ -2,6 +2,7 @@ package grafioschtrader.sector;
 
 import static grafioschtrader.types.EconomicSector.ENERGY;
 import static grafioschtrader.types.EconomicSector.HEALTH_CARE;
+import static grafioschtrader.types.EconomicSector.INDUSTRIALS;
 import static grafioschtrader.types.EconomicSector.NON_EQUITY;
 import static grafioschtrader.types.EconomicSector.SOVEREIGN;
 import static grafioschtrader.types.EconomicSector.TECHNOLOGY;
@@ -57,7 +58,9 @@ class SectorCalculatorTest {
   private static final double EPS = 1e-12;
   private static final String DATASET = "sectorWeightings";
   private static final SectorMappings SECTORS = new SectorMappings(Map.of(),
-      Map.of(new SectorKey(DATASET, "tech"), TECHNOLOGY, new SectorKey(DATASET, "energy"), ENERGY), Map.of(), false);
+      Map.of(new SectorKey(DATASET, "tech"), TECHNOLOGY, new SectorKey(DATASET, "energy"), ENERGY,
+          new SectorKey(DATASET, "state"), SOVEREIGN, new SectorKey(DATASET, "industry"), INDUSTRIALS),
+      Map.of(), false);
 
   @ParameterizedTest
   @DisplayName("Only the equity portion contributes to the sectors of a mixed fund")
@@ -68,14 +71,15 @@ class SectorCalculatorTest {
     List<RawSectorWeight> rows = unmapped == 0.0 ? List.of(sector("tech", 50), sector("energy", second))
         : List.of(sector("tech", 50), sector("energy", second), sector("other", unmapped));
     SectorCalculation result = sleeve(stock, 100.0 - stock, rows, complete);
-    Distribution distribution = published(result, SectorQuality.VALID);
+    Distribution distribution = published(result, SectorQuality.PARTIAL);
     assertEquals(SectorAssignment.PROVIDER, distribution.sectorAssignment());
     assertEquals(List.of(), distribution.holdings());
     assertEquals(technology, net(distribution, EQUITIES, TECHNOLOGY), EPS);
     assertEquals(energy, net(distribution, EQUITIES, ENERGY), EPS);
     assertEquals(nonEquity, distribution.nonEquityWeight(), EPS);
+    assertEquals(nonEquity, net(distribution, FIXED_INCOME, UNCLASSIFIED), EPS);
     assertEquals(unknown, net(distribution, EQUITIES, UNCLASSIFIED), EPS);
-    assertEquals(unknown, distribution.unresolvedGrossWeight(), EPS);
+    assertEquals(nonEquity + unknown, distribution.unresolvedGrossWeight(), EPS);
     if (unmapped > 0.0) {
       assertEquals(List.of(new UnmappedKey(DATASET, "other", 0.12)), result.unmapped());
     } else {
@@ -87,14 +91,15 @@ class SectorCalculatorTest {
   @DisplayName("A missing stock share is insufficient, a stated zero needs no sector denominator")
   void absentOrZeroStock() {
     rejected(sleeve(null, 100, List.of(sector("tech", 100)), true), SectorOutcome.INSUFFICIENT);
-    Distribution bonds = published(sleeve(0.0, 100, List.of(), true), SectorQuality.VALID);
-    assertEquals(Map.of(new WeightKey(HELD, NON_EQUITY), Weight.of(1.0, SectorAssignment.PROVIDER)), bonds.weights());
+    Distribution bonds = published(sleeve(0.0, 100, List.of(), true), SectorQuality.PARTIAL);
+    assertEquals(Map.of(new WeightKey(FIXED_INCOME, UNCLASSIFIED), Weight.of(1.0, SectorAssignment.PROVIDER)),
+        bonds.weights());
   }
 
   @Test
   @DisplayName("The completeness band applies independently to the split and the sector list")
   void independentBands() {
-    Distribution profile = published(sleeve(60.3, 40.2, List.of(sector("tech", 100.5)), true), SectorQuality.VALID);
+    Distribution profile = published(sleeve(60.3, 40.2, List.of(sector("tech", 100.5)), true), SectorQuality.PARTIAL);
     assertEquals(0.6, net(profile, EQUITIES, TECHNOLOGY), EPS);
     assertEquals(0.4, profile.nonEquityWeight(), EPS);
     assertEquals(1.005, profile.rawWeightSum(), EPS);
@@ -179,6 +184,104 @@ class SectorCalculatorTest {
     Issue changed = new Issue(1, named.isin(), null, ENERGY);
     assertNotEquals(result.contentHash(),
         holdings(rows, Map.of(known, changed, buy, unknown, sell, unknown), true).distribution().contentHash());
+  }
+
+  @Test
+  @DisplayName("A mixed fund scales only the described sleeve and leaves independent totals unassigned")
+  void mixedBreakdowns() {
+    var split = new AssetSplit(60.0, 30.0, 10.0, null, null, null, true);
+    var equities = List.of(sector("tech", 25), sector("industry", 75));
+    var equityOnly = mixed(split, WeightBasis.EQUITY_SLEEVE, equities);
+    assertEquals(150, net(equityOnly, EQUITIES, TECHNOLOGY) * 1000, EPS);
+    assertEquals(450, net(equityOnly, EQUITIES, INDUSTRIALS) * 1000, EPS);
+    assertEquals(300, net(equityOnly, FIXED_INCOME, UNCLASSIFIED) * 1000, EPS);
+    assertEquals(100, net(equityOnly, HELD, NON_EQUITY) * 1000, EPS);
+
+    var bonds = mixed(split, WeightBasis.BOND_SLEEVE, List.of(sector("tech", 20), sector("state", 80)));
+    assertEquals(60, net(bonds, FIXED_INCOME, TECHNOLOGY) * 1000, EPS);
+    assertEquals(240, net(bonds, FIXED_INCOME, SOVEREIGN) * 1000, EPS);
+    assertEquals(600, net(bonds, EQUITIES, UNCLASSIFIED) * 1000, EPS);
+    assertEquals(0.4, bonds.nonEquityWeight(), EPS);
+    var independent = mixed(split, WeightBasis.WHOLE_FUND, equities);
+    assertEquals(600, net(independent, EQUITIES, UNCLASSIFIED) * 1000, EPS);
+    assertEquals(300, net(independent, FIXED_INCOME, UNCLASSIFIED) * 1000, EPS);
+    assertEquals(100, net(independent, HELD, NON_EQUITY) * 1000, EPS);
+    assertEquals(0.9, independent.unresolvedGrossWeight(), EPS);
+    assertEquals(independent.weights(), mixed(split, WeightBasis.WHOLE_FUND, List.of()).weights());
+  }
+
+  @Test
+  @DisplayName("An incomplete asset split distinguishes convertible debt, fund cash, preferred shares and the gap")
+  void partialSplit() {
+    var split = new AssetSplit(40.0, 15.0, 5.0, 8.0, 3.0, 9.0, false);
+    var result = mixed(split, WeightBasis.WHOLE_FUND, List.of());
+    assertEquals(0.4, net(result, EQUITIES, UNCLASSIFIED), EPS);
+    assertEquals(0.15, net(result, FIXED_INCOME, UNCLASSIFIED), EPS);
+    assertEquals(0.09, net(result, CONVERTIBLE_BOND, UNCLASSIFIED), EPS);
+    assertEquals(0.13, net(result, HELD, NON_EQUITY), EPS);
+    assertEquals(0.23, net(result, HELD, UNCLASSIFIED), EPS);
+    assertEquals(0.87, result.unresolvedGrossWeight(), EPS);
+    assertEquals(0, result.unidentifiedGrossWeight(), EPS);
+  }
+
+  @ParameterizedTest
+  @CsvSource({ "20, 0.20, 0.10, 0, 0.10", "35, 0.30, 0, 0.05, 0.05" })
+  @DisplayName("A sovereign sector uses the bond allocation first and keeps its excess in the held remainder")
+  void independentSovereigns(double state, double debt, double unknownDebt, double excess, double gap) {
+    var split = new AssetSplit(60.0, 30.0, null, null, null, null, false);
+    var result = mixed(split, WeightBasis.WHOLE_FUND, List.of(sector("state", state), sector("tech", 100 - state)));
+    assertEquals(0.6, net(result, EQUITIES, UNCLASSIFIED), EPS);
+    assertEquals(debt, net(result, FIXED_INCOME, SOVEREIGN), EPS);
+    assertEquals(unknownDebt, net(result, FIXED_INCOME, UNCLASSIFIED), EPS);
+    assertEquals(excess, net(result, HELD, SOVEREIGN), EPS);
+    assertEquals(gap, net(result, HELD, UNCLASSIFIED), EPS);
+    assertEquals(1.0, result.grossWeight(), EPS);
+  }
+
+  @Test
+  @DisplayName("Offsetting sovereign weights keep their gross exposure without consuming the net bond share")
+  void offsettingSovereigns() {
+    var split = new AssetSplit(60.0, 30.0, 10.0, null, null, null, true);
+    var result = mixed(split, WeightBasis.WHOLE_FUND,
+        List.of(sector("state", 20), sector("state", -20), sector("tech", 100)));
+    assertEquals(new Weight(0.0, 0.4, SectorAssignment.PROVIDER),
+        result.weights().get(new WeightKey(FIXED_INCOME, SOVEREIGN)));
+    assertEquals(0.3, net(result, FIXED_INCOME, UNCLASSIFIED), EPS);
+    assertEquals(1.4, result.grossWeight(), EPS);
+  }
+
+  private static Distribution mixed(AssetSplit split, WeightBasis basis, List<RawSectorWeight> sectors) {
+    var answer = new CompositionAnswer(SectorOutcome.VALID, new AggregatedContent(sectors, split), WeightUnit.PERCENT,
+        basis, true, null, null, Replication.UNKNOWN, null, null, null, 200);
+    return published(SectorCalculator.calculate(answer, SECTORS, null, AssetclassType.MULTI_ASSET),
+        SectorQuality.PARTIAL);
+  }
+
+  @Test
+  @DisplayName("Partial debt holdings retain unmapped and offsetting weights without creating company holdings")
+  void partialDebt() {
+    var rows = List.of(new RawPosition(null, null, null, null, null, "debt", "Technology", 20),
+        new RawPosition(null, null, null, null, null, "debt", "Technology", -20),
+        new RawPosition(null, null, null, null, null, "debt", "Corporate", 10),
+        new RawPosition(null, null, null, null, null, "convertible", "Technology", 50), position("other", 10),
+        position("stock", 5));
+    var mappings = new SectorMappings(
+        Map.of("debt", HoldingType.BOND, "convertible", HoldingType.CONVERTIBLE_BOND, "stock", HoldingType.EQUITY),
+        Map.of(new SectorKey("bondSector", "Technology"), TECHNOLOGY, new SectorKey("sector", "Technology"), ENERGY),
+        Map.of(), false);
+    var calculation = calculate(new HoldingsContent(rows), WeightUnit.PERCENT, WeightBasis.WHOLE_FUND, false, mappings);
+    var result = published(calculation, SectorQuality.PARTIAL);
+    assertEquals(List.of(), result.holdings());
+    assertEquals(new Weight(0, 0.4, SectorAssignment.PROVIDER),
+        result.weights().get(new WeightKey(FIXED_INCOME, TECHNOLOGY)));
+    assertEquals(0.5, net(result, CONVERTIBLE_BOND, TECHNOLOGY), EPS);
+    assertEquals(0.1, net(result, FIXED_INCOME, UNCLASSIFIED), EPS);
+    assertEquals(0.35, net(result, HELD, UNCLASSIFIED), EPS);
+    assertEquals(0.05, result.unidentifiedGrossWeight(), EPS);
+    assertEquals(0.50, result.unresolvedGrossWeight(), EPS);
+    assertEquals(1.4, result.grossWeight(), EPS);
+    assertEquals(List.of(new UnmappedKey("bondSector", "Corporate", 0.1), new UnmappedKey("assetClass", "other", 0.1)),
+        calculation.unmapped());
   }
 
   @Test
