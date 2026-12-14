@@ -60,13 +60,18 @@ public class LookThroughReport {
       boolean includeCash) throws Exception {
     var summary = summary(idPortfolio, includeClosedPosition, untilDate);
     var positions = positions(summary);
-    var input = data.load(positions, false);
+    var input = data.load(positions, true);
     var info = sectorData.reportInfo(positions, input.classifications(), untilDate);
     var result = LookThroughCalculator.calculate(summary.currency, input.positions(), input.issues(), includeCash,
         isin -> logos.resolve(null, isin, null, null, SpecialInvestmentInstruments.DIRECT_INVESTMENT), info);
+    double tolerance = 1e-6 * Math.max(1.0, Math.abs(result.denominator()));
     double difference = LookThroughCalculator.summedRows(result) - result.denominator();
-    if (Math.abs(difference) > 1e-6 * Math.max(1.0, Math.abs(result.denominator()))) {
+    if (Math.abs(difference) > tolerance) {
       log.warn("Look-through rows differ from the denominator {} by {}", result.denominator(), difference);
+    }
+    double totalDifference = LookThroughCalculator.summedTotalRows(result) - result.denominator();
+    if (Math.abs(totalDifference) > tolerance) {
+      log.warn("Look-through total rows differ from the denominator {} by {}", result.denominator(), totalDifference);
     }
     return result;
   }

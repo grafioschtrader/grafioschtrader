@@ -12,18 +12,27 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import grafioschtrader.reportviews.securityaccount.LookThroughDto;
+import grafioschtrader.reportviews.securityaccount.LookThroughDto.AssetclassTotalDto;
+import grafioschtrader.reportviews.securityaccount.LookThroughDto.ClassAmountDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughDto.ClosingRowDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughDto.CompanyRowDto;
+import grafioschtrader.reportviews.securityaccount.LookThroughDto.CompanyTotalDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughOverlapDto.OverlapCellDto;
 import grafioschtrader.sector.FundOverlapCalculator.OverlapFund;
+import grafioschtrader.sector.LookThroughCalculator.BondHolding;
 import grafioschtrader.sector.LookThroughCalculator.Composition;
 import grafioschtrader.sector.LookThroughCalculator.Holding;
 import grafioschtrader.sector.LookThroughCalculator.Issue;
+import grafioschtrader.sector.LookThroughCalculator.Issuer;
 import grafioschtrader.sector.LookThroughCalculator.Position;
 import grafioschtrader.sector.LookThroughCalculator.PositionKind;
+import grafioschtrader.sector.SectorCalculation.Weight;
+import grafioschtrader.sector.SectorCalculation.WeightKey;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.OverlapStatus;
 import grafioschtrader.types.ReportRowType;
+import grafioschtrader.types.SectorSleeve;
 
 /** Fixed positions whose company, remainder and overlap figures were calculated by hand. */
 class LookThroughCalculatorTest {
@@ -141,22 +150,147 @@ class LookThroughCalculatorTest {
   }
 
   @Test
-  @DisplayName("A direct bond closes as non-equity without entering funds and counts its business sector in concentration")
+  @DisplayName("A direct bond without issuer closes as not identified, a private bond as private position, both keeping sector coverage")
   void directNonEquityBond() {
     Position corporateBond = new Position(40, "Nvidia bond", 600.0, 1.0, PositionKind.DIRECT_NON_EQUITY, null, null,
-        Map.of(EconomicSector.TECHNOLOGY, 1.0), null, "US");
+        Map.of(EconomicSector.TECHNOLOGY, 1.0), null, "US", AssetclassType.FIXED_INCOME, false, null);
     Position unknownBond = new Position(41, "Unclassified bond", 400.0, 1.0, PositionKind.DIRECT_NON_EQUITY, null, null,
-        Map.of(EconomicSector.UNCLASSIFIED, 1.0), null, "CH");
+        Map.of(EconomicSector.UNCLASSIFIED, 1.0), null, "CH", AssetclassType.FIXED_INCOME, false, null);
 
     LookThroughDto result = calculate(List.of(corporateBond, unknownBond), false);
     assertEquals(1000.0, result.denominator(), EPS);
     assertEquals(List.of(), result.funds());
     assertEquals(false, result.singleHoldingsMissing());
-    assertEquals(1000.0, closing(result, ReportRowType.NON_EQUITY).amount(), EPS);
+    assertEquals(2, result.closingRows().size());
+    assertEquals(List.of(ReportRowType.NOT_IDENTIFIED, ReportRowType.NOT_IDENTIFIED),
+        result.closingRows().stream().map(ClosingRowDto::rowType).toList());
     assertEquals(EconomicSector.TECHNOLOGY, result.concentration().largestSector());
     assertEquals(600.0, result.concentration().largestSectorAmount(), EPS);
     assertEquals(60.0, result.concentration().sectorCoverage(), EPS);
     assertEquals(1000.0, LookThroughCalculator.summedRows(result), EPS);
+    assertEquals(1000.0, LookThroughCalculator.summedTotalRows(result), EPS);
+  }
+
+  @Test
+  @DisplayName("Shares and bonds stay separate by asset class and combine per company across classes")
+  void companiesByAssetclassAndCompanyTotals() {
+    Issue novartisShare = new Issue(10, "CH0012005267", "Novartis AG", EconomicSector.HEALTH_CARE, "NOVARTIS", "CH",
+        false, null);
+    Issue appleShare = new Issue(11, "US0378331005", "Apple Inc", EconomicSector.TECHNOLOGY, "037833", "US", false,
+        null);
+    Issuer novartisBond = new Issuer(1, "Novartis Finance", EconomicSector.HEALTH_CARE, "NOVARTIS", "CH", false);
+    Issuer appleBond = new Issuer(2, "Apple Inc", EconomicSector.TECHNOLOGY, "037833", "US", false);
+    Issuer unreviewedCorp = new Issuer(3, "Roche Finance Europe", EconomicSector.HEALTH_CARE, null, "CH", false);
+    Issuer swissSov = new Issuer(4, "Swiss Confederation", EconomicSector.SOVEREIGN, null, "CH", false);
+
+    Position share = new Position(50, "Novartis", 100.0, 1.0, PositionKind.DIRECT_EQUITY, novartisShare.idEquityIssue(),
+        null, Map.of(EconomicSector.HEALTH_CARE, 1.0), null, "CH", AssetclassType.EQUITIES, false, null);
+    Position bond = new Position(51, "Novartis Bond", 150.0, 1.0, PositionKind.DIRECT_NON_EQUITY, null, null,
+        Map.of(EconomicSector.HEALTH_CARE, 1.0), null, "CH", AssetclassType.FIXED_INCOME, false, novartisBond);
+    Position equityFund = new Position(52, "Equity Fund", 200.0, 1.0, PositionKind.FUND, null,
+        new Composition(List.of(holding(appleShare, 0.60), holding(novartisShare, 0.25)), List.of(), 0.05, 1.0),
+        Map.of(new WeightKey(SectorSleeve.EQUITIES, EconomicSector.TECHNOLOGY), Weight.of(0.60, null),
+            new WeightKey(SectorSleeve.EQUITIES, EconomicSector.HEALTH_CARE), Weight.of(0.25, null),
+            new WeightKey(SectorSleeve.EQUITIES, EconomicSector.UNCLASSIFIED), Weight.of(0.10, null),
+            new WeightKey(SectorSleeve.HELD, EconomicSector.NON_EQUITY), Weight.of(0.05, null)),
+        null, null, AssetclassType.EQUITIES, false, null, false, null);
+    Position bondFund = new Position(53, "Bond Fund", 250.0, 1.0, PositionKind.FUND, null,
+        new Composition(List.of(),
+            List.of(new BondHolding(novartisBond, SectorSleeve.FIXED_INCOME, 0.40, 0.40),
+                new BondHolding(appleBond, SectorSleeve.FIXED_INCOME, 0.20, 0.20),
+                new BondHolding(unreviewedCorp, SectorSleeve.FIXED_INCOME, 0.16, 0.16),
+                new BondHolding(swissSov, SectorSleeve.FIXED_INCOME, 0.14, 0.14)),
+            0.06, 1.0),
+        Map.of(new WeightKey(SectorSleeve.FIXED_INCOME, EconomicSector.HEALTH_CARE), Weight.of(0.60, null),
+            new WeightKey(SectorSleeve.FIXED_INCOME, EconomicSector.TECHNOLOGY), Weight.of(0.20, null),
+            new WeightKey(SectorSleeve.FIXED_INCOME, EconomicSector.SOVEREIGN), Weight.of(0.14, null),
+            new WeightKey(SectorSleeve.HELD, EconomicSector.NON_EQUITY), Weight.of(0.06, null)),
+        null, null, AssetclassType.FIXED_INCOME, false, null, false, null);
+    Position mixedFund = new Position(54, "Multi-Asset Fund", 300.0, 1.0, PositionKind.FUND, null,
+        new Composition(List.of(holding(appleShare, 0.30), holding(novartisShare, 0.10)),
+            List.of(new BondHolding(appleBond, SectorSleeve.FIXED_INCOME, 0.20, 0.20),
+                new BondHolding(unreviewedCorp, SectorSleeve.CONVERTIBLE_BOND, 0.10, 0.10)),
+            0.15, 1.0),
+        Map.of(new WeightKey(SectorSleeve.EQUITIES, EconomicSector.TECHNOLOGY), Weight.of(0.30, null),
+            new WeightKey(SectorSleeve.EQUITIES, EconomicSector.HEALTH_CARE), Weight.of(0.10, null),
+            new WeightKey(SectorSleeve.EQUITIES, EconomicSector.UNCLASSIFIED), Weight.of(0.05, null),
+            new WeightKey(SectorSleeve.FIXED_INCOME, EconomicSector.TECHNOLOGY), Weight.of(0.20, null),
+            new WeightKey(SectorSleeve.FIXED_INCOME, EconomicSector.UNCLASSIFIED), Weight.of(0.05, null),
+            new WeightKey(SectorSleeve.CONVERTIBLE_BOND, EconomicSector.HEALTH_CARE), Weight.of(0.10, null),
+            new WeightKey(SectorSleeve.HELD, EconomicSector.NON_EQUITY), Weight.of(0.15, null),
+            new WeightKey(SectorSleeve.HELD, EconomicSector.UNCLASSIFIED), Weight.of(0.05, null)),
+        null, null, AssetclassType.MULTI_ASSET, false, null, false, null);
+
+    LookThroughDto result = LookThroughCalculator.calculate("CHF",
+        List.of(share, bond, equityFund, bondFund, mixedFund), Map.of(10, novartisShare, 11, appleShare), false,
+        _ -> null, null);
+
+    assertEquals(1000.0, result.denominator(), EPS);
+    assertEquals(1000.0, LookThroughCalculator.summedRows(result), EPS);
+    assertEquals(1000.0, LookThroughCalculator.summedTotalRows(result), EPS);
+
+    // Novartis share under Equities and Novartis bond (direct + bond fund) under Fixed income are separate rows.
+    CompanyRowDto novartisEq = companyInClass(result, AssetclassType.EQUITIES, "NOVARTIS");
+    CompanyRowDto novartisFi = companyInClass(result, AssetclassType.FIXED_INCOME, "NOVARTIS");
+    assertEquals(180.0, novartisEq.amount(), EPS);
+    assertEquals(100.0, novartisEq.direct(), EPS);
+    assertEquals(80.0, novartisEq.throughFunds(), EPS);
+    assertEquals(List.of(new ClassAmountDto(AssetclassType.FIXED_INCOME, 250.0, 25.0)), novartisEq.otherClasses());
+    assertEquals(250.0, novartisFi.amount(), EPS);
+    assertEquals(150.0, novartisFi.direct(), EPS);
+    assertEquals(100.0, novartisFi.throughFunds(), EPS);
+    assertEquals(List.of(new ClassAmountDto(AssetclassType.EQUITIES, 180.0, 18.0)), novartisFi.otherClasses());
+
+    // US bond issuer joins Apple's company key within Fixed income, without summing with Equities.
+    CompanyRowDto appleEq = companyInClass(result, AssetclassType.EQUITIES, "037833");
+    CompanyRowDto appleFi = companyInClass(result, AssetclassType.FIXED_INCOME, "037833");
+    assertEquals(210.0, appleEq.amount(), EPS);
+    assertEquals(110.0, appleFi.amount(), EPS);
+    assertEquals(ReportRowType.COMPANY, appleFi.rowType());
+    assertEquals(ReportRowType.BOND_ISSUER, appleFi.issues().getFirst().rowType());
+    assertEquals(List.of(new ClassAmountDto(AssetclassType.EQUITIES, 210.0, 21.0)), appleFi.otherClasses());
+
+    // Every asset class sums its companies and closing rows to its class total.
+    assertEquals(
+        List.of(AssetclassType.EQUITIES, AssetclassType.FIXED_INCOME, AssetclassType.MULTI_ASSET,
+            AssetclassType.CONVERTIBLE_BOND),
+        result.assetclassTotals().stream().map(AssetclassTotalDto::assetclassType).toList());
+    for (AssetclassTotalDto total : result.assetclassTotals()) {
+      double companySum = result.companies().stream().filter(c -> c.assetclassType() == total.assetclassType())
+          .mapToDouble(CompanyRowDto::amount).sum();
+      double closingSum = result.closingRows().stream().filter(c -> c.assetclassType() == total.assetclassType())
+          .mapToDouble(ClosingRowDto::amount).sum();
+      assertEquals(total.amount(), companySum + closingSum, EPS);
+    }
+
+    // Grouping by company sums Novartis across classes, keeps unreviewed issuers and sovereigns as own rows.
+    CompanyTotalDto novartisTotal = result.companyTotals().stream().filter(c -> "NOVARTIS".equals(c.companyKey()))
+        .findFirst().orElseThrow();
+    assertEquals(1, novartisTotal.rank());
+    assertEquals(430.0, novartisTotal.amount(), EPS);
+    assertEquals(43.0, novartisTotal.percentage(), EPS);
+    assertEquals(List.of(new ClassAmountDto(AssetclassType.EQUITIES, 180.0, 18.0),
+        new ClassAmountDto(AssetclassType.FIXED_INCOME, 250.0, 25.0)), novartisTotal.classAmounts());
+
+    CompanyTotalDto unreviewedTotal = result.companyTotals().stream()
+        .filter(c -> Integer.valueOf(3).equals(c.idBondIssuer())).findFirst().orElseThrow();
+    assertEquals(ReportRowType.BOND_ISSUER, unreviewedTotal.rowType());
+    assertEquals(70.0, unreviewedTotal.amount(), EPS);
+    assertEquals(1, result.unreviewedIssuers().count());
+    assertEquals(70.0, result.unreviewedIssuers().amount(), EPS);
+
+    CompanyTotalDto sovereignTotal = result.companyTotals().stream()
+        .filter(c -> Integer.valueOf(4).equals(c.idBondIssuer())).findFirst().orElseThrow();
+    assertEquals(ReportRowType.BOND_ISSUER, sovereignTotal.rowType());
+    assertEquals(EconomicSector.SOVEREIGN, sovereignTotal.sector());
+    assertEquals(35.0, sovereignTotal.amount(), EPS);
+
+    // Concentration across classes counts Novartis once (Novartis, Apple, Unreviewed Corp, Swiss Confederation = 4).
+    assertEquals(4, result.concentration().companyCount());
+    assertEquals(855.0, result.concentration().topTenAmount(), EPS);
+    assertEquals(85.5, result.concentration().companyCoverage(), EPS);
+    assertEquals("NOVARTIS", result.concentration().largestCompany().companyKey());
+    assertEquals(430.0, result.concentration().largestCompany().amount(), EPS);
   }
 
   private static LookThroughDto calculate(List<Position> positions, boolean includeCash) {
@@ -190,7 +324,13 @@ class LookThroughCalculatorTest {
   }
 
   private static CompanyRowDto company(LookThroughDto result, Issue issue) {
-    return result.companies().stream().filter(c -> c.idEquityIssue() == issue.idEquityIssue()).findFirst()
+    return result.companies().stream().filter(c -> Integer.valueOf(issue.idEquityIssue()).equals(c.idEquityIssue()))
+        .findFirst().orElseThrow();
+  }
+
+  private static CompanyRowDto companyInClass(LookThroughDto result, AssetclassType assetclassType, String companyKey) {
+    return result.companies().stream()
+        .filter(c -> c.assetclassType() == assetclassType && companyKey.equals(c.companyKey())).findFirst()
         .orElseThrow();
   }
 

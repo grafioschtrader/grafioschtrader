@@ -13,9 +13,20 @@ export interface LookThroughSource {
   amount: number;
 }
 
-/** One share class of a company, the equity issue with its own sector. */
+/** Signed exposure of a company within one reporting asset class. */
+export interface LookThroughClassAmount {
+  assetclassType: string | null;
+  amount: number;
+  percentage: number | null;
+}
+
+/** One equity issue or bond issuer belonging to a company row. */
 export interface LookThroughIssue {
-  idEquityIssue: number;
+  rowId: string;
+  /** LISTING for an equity issue, BOND_ISSUER for a bond issuer. */
+  rowType: string;
+  idEquityIssue: number | null;
+  idBondIssuer: number | null;
   isin: string | null;
   name: string | null;
   sector: string | null;
@@ -26,19 +37,22 @@ export interface LookThroughIssue {
   amount: number;
 }
 
-/** A company, or a single share class without company key, with its direct and indirect amounts. */
+/** A company, single listing or single bond issuer within one reporting asset class. */
 export interface LookThroughCompanyRow {
-  /** COMPANY for a group by company key, LISTING for a share class without key. */
+  rowId: string;
+  assetclassType: string | null;
+  /** COMPANY for a group by company key, LISTING for a single equity issue, BOND_ISSUER for a single bond issuer. */
   rowType: string;
-  /** Rank among the companies with a positive total; null for a company of the net short block. */
+  /** Rank among the companies with a positive total in this class; null for the net short block. */
   rank: number | null;
   netShort: boolean;
   companyKey: string | null;
   idEquityIssue: number | null;
+  idBondIssuer: number | null;
   isin: string | null;
   name: string | null;
   sector: string | null;
-  /** The share classes of the company carry different sectors. */
+  /** The grouped issues or issuers carry different sectors. */
   mixedSectors: boolean;
   countryCode: string | null;
   idSecuritycurrency: number | null;
@@ -48,11 +62,48 @@ export interface LookThroughCompanyRow {
   amount: number;
   /** Percentage points of the denominator; null when the denominator is not positive. */
   percentage: number | null;
+  /** Percentage points of the asset class total; null when that total is not positive. */
+  percentageOfAssetclass: number | null;
+  sources: LookThroughSource[];
+  issues: LookThroughIssue[];
+  /** Amounts of the same company in the other reporting asset classes. */
+  otherClasses: LookThroughClassAmount[];
+}
+
+/** Total exposure of one company across all reporting asset classes. */
+export interface LookThroughCompanyTotal {
+  rowId: string;
+  rowType: string;
+  rank: number | null;
+  netShort: boolean;
+  companyKey: string | null;
+  idEquityIssue: number | null;
+  idBondIssuer: number | null;
+  isin: string | null;
+  name: string | null;
+  sector: string | null;
+  mixedSectors: boolean;
+  countryCode: string | null;
+  idSecuritycurrency: number | null;
+  logo: InstrumentLogoRefDto | null;
+  direct: number;
+  throughFunds: number;
+  amount: number;
+  percentage: number | null;
+  classAmounts: LookThroughClassAmount[];
   sources: LookThroughSource[];
   issues: LookThroughIssue[];
 }
 
-/** A held fund with the split of its value into identified companies, remainder, non-equity and leverage offset. */
+/** Signed total and per-class concentration of one reporting asset class. */
+export interface LookThroughAssetclassTotal {
+  assetclassType: string | null;
+  amount: number;
+  percentage: number | null;
+  concentration: LookThroughConcentration;
+}
+
+/** A held fund with the split of its value into identified companies, remainder, other assets and leverage offset. */
 export interface LookThroughFund {
   idSecuritycurrency: number;
   name: string;
@@ -69,23 +120,36 @@ export interface LookThroughFund {
   profile: SectorProfile | null;
 }
 
-/** A row below the companies: fund remainder, non-equity, leverage offset, positions outside the classification, cash. */
+/** A row below the companies: private position, unidentified position, remainder, other assets, leverage, outside, cash. */
 export interface LookThroughClosingRow {
+  rowId: string;
+  assetclassType: string | null;
   rowType: string;
   /** The position of a PRIVATE_POSITION or NOT_IDENTIFIED row; null for a pooled row. */
   idSecuritycurrency: number | null;
   name: string | null;
   amount: number;
   percentage: number | null;
+  percentageOfAssetclass: number | null;
   sources: LookThroughSource[];
 }
 
-/** Concentration figures on the same denominator as the rows. */
+/** Summary of the largest company in a concentration block. */
+export interface LookThroughLargestCompany {
+  companyKey: string | null;
+  isin: string | null;
+  name: string | null;
+  amount: number;
+  percentage: number | null;
+  sourceCount: number;
+}
+
+/** Concentration figures on the denominator of the grouping or class. */
 export interface LookThroughConcentration {
   companyCount: number;
   topTenAmount: number;
   topTenPercentage: number | null;
-  largestCompany: LookThroughCompanyRow | null;
+  largestCompany: LookThroughLargestCompany | null;
   largestSector: string | null;
   largestSectorAmount: number;
   largestSectorPercentage: number | null;
@@ -93,16 +157,26 @@ export interface LookThroughConcentration {
   companyCoverage: number | null;
 }
 
-/** Look-through of the tenant or of one portfolio to the companies behind the held securities and funds. */
+/** Non-sovereign bond issuers without a company key, which stay separate from shares. */
+export interface LookThroughUnreviewedIssuers {
+  count: number;
+  amount: number;
+}
+
+/** Look-through of the tenant or of one portfolio to the equity issues and bond issuers behind held positions. */
 export interface LookThrough extends SectorReportInfo {
   currency: string;
   denominator: number;
   includeCash: boolean;
   companies: LookThroughCompanyRow[];
+  assetclassTotals: LookThroughAssetclassTotal[];
+  companyTotals: LookThroughCompanyTotal[];
   funds: LookThroughFund[];
   closingRows: LookThroughClosingRow[];
+  totalClosingRows: LookThroughClosingRow[];
   concentration: LookThroughConcentration;
-  /** No held fund has single holdings: the companies show direct equities only. */
+  unreviewedIssuers: LookThroughUnreviewedIssuers;
+  /** No held fund has single holdings: the companies show direct equities and bonds only. */
   singleHoldingsMissing: boolean;
 }
 

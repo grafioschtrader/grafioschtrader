@@ -1,14 +1,28 @@
-import { Component, DestroyRef, OnDestroy, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  OnDestroy,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  untracked,
+  viewChild
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { metadata, SchemaPathTree } from '@angular/forms/signals';
 import { TranslateModule } from '@ngx-translate/core';
 import { Subscription, finalize } from 'rxjs';
-import type { LookThrough } from '../../entities/view/look.through';
+import type { LookThrough, LookThroughAssetclassTotal } from '../../entities/view/look.through';
 import { ColumnConfig } from '../../lib/datashowbase/column.config';
 import { ShowRecordConfigBase } from '../../lib/datashowbase/show.record.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { FormConfig } from '../../lib/dynamic-form/models/form.config';
 import type { FieldFormGroup } from '../../lib/dynamic-form/models/form.group.definition';
+import { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
 import { SignalDynamicFormComponent } from '../../lib/dynamic-form/signal/signal-dynamic-form.component';
+import { FIELD_DISPLAY } from '../../lib/dynamic-form/signal/signal-form.model';
 import { AppHelper } from '../../lib/helper/app.helper';
 import { DynamicFieldHelper } from '../../lib/helper/dynamic.field.helper';
 import { TranslateHelper } from '../../lib/helper/translate.helper';
@@ -17,22 +31,27 @@ import { IGlobalMenuAttach } from '../../lib/mainmenubar/component/iglobal.menu.
 import { ActivePanelService } from '../../lib/mainmenubar/service/active.panel.service';
 import { AppSettings } from '../../shared/app.settings';
 import { AppHelpIds } from '../../shared/help/help.ids';
+import { LookThroughGrouping } from '../model/look.through.display';
+import { lookThroughByAssetclassChartData, lookThroughByCompanyChartData } from '../model/sector.allocation.chart';
+import { assetclassLabelKey } from '../model/sector.allocation.display';
+import { SectorAllocationChartService } from '../service/sector.allocation.chart.service';
 import { SecurityaccountService } from '../service/securityaccount.service';
 import { LookThroughCompanyTableComponent } from './look-through-company-table.component';
 import { LookThroughFundTableComponent } from './look-through-fund-table.component';
 import { SectorReportInfoComponent } from './sector-report-info.component';
 
-/** The parameters of the look-through. */
+/** The parameters of the look-through and the client-side grouping switch. */
 interface LookThroughFormModel {
   untilDate: Date | null;
   includeClosedPosition: boolean;
   includeCash: boolean;
+  grouping: string | null;
 }
 
 /**
- * The companies behind the positions of the tenant or of one portfolio. The server combines the direct equities with
- * the identified holdings of the funds per company and closes the amounts on the denominator; this view sets the
- * parameters, shows the concentration figures and, while no fund has single holdings, a hint where they come from.
+ * The companies behind the positions of the tenant or of one portfolio. The server returns both the grouping by
+ * reporting asset class and the total per company across all classes in one response; switching the grouping updates
+ * the table, the concentration figures and the shared chart in the lower display area without another request.
  */
 @Component({
   selector: 'look-through-companies',
@@ -45,6 +64,7 @@ interface LookThroughFormModel {
       <signal-dynamic-form
         [config]="config"
         [formConfig]="formConfig"
+        [rules]="rules"
         [values]="startValues"
         #form="signalDynamicForm"
         (submitBt)="submit()" />
@@ -59,28 +79,61 @@ interface LookThroughFormModel {
             }}</a>
           </div>
         }
-        <div class="d-flex flex-wrap gap-4 mb-2">
-          @for (figure of concentrationFields; track figure.field) {
-            <span>
-              <strong>{{ figure.headerTranslated }}:</strong>
-              {{ getValueByPath(data, figure) }}
-            </span>
+        @if (grouping() === byCompany) {
+          @if (data.unreviewedIssuers.count > 0) {
+            <div class="alert alert-info">
+              <strong>{{ 'UNREVIEWED_ISSUERS' | translate }}:</strong>
+              {{ data.unreviewedIssuers.count }} ({{ formatAmount(data.unreviewedIssuers.amount, data.currency) }})
+            </div>
           }
-          @if (data.concentration.largestCompany; as largest) {
-            <span>
-              <strong>{{ 'LARGEST_COMPANY' | translate }}:</strong>
-              {{ largest.name ?? largest.isin }} ({{ getValueByPath(largest, largestPercentageField) }},
-              {{ largest.sources.length }} {{ 'SOURCE_COUNT' | translate }})
-            </span>
+          <div class="d-flex flex-wrap gap-4 mb-2">
+            @for (figure of concentrationFields; track figure.field) {
+              <span>
+                <strong>{{ figure.headerTranslated }}:</strong>
+                {{ getValueByPath(data.concentration, figure) }}
+              </span>
+            }
+            @if (data.concentration.largestCompany; as largest) {
+              <span>
+                <strong>{{ 'LARGEST_COMPANY' | translate }}:</strong>
+                {{ largest.name ?? largest.isin }} ({{ getValueByPath(largest, largestPercentageField) }},
+                {{ largest.sourceCount }} {{ 'SOURCE_COUNT' | translate }})
+              </span>
+            }
+            @if (data.concentration.largestSector; as sector) {
+              <span>
+                <strong>{{ 'LARGEST_SECTOR' | translate }}:</strong>
+                {{ sector | translate }} ({{ getValueByPath(data.concentration, largestSectorField) }})
+              </span>
+            }
+          </div>
+        } @else {
+          @for (cls of classConcentrations(); track cls.assetclassType) {
+            <div class="d-flex flex-wrap gap-4 mb-2">
+              <strong>{{ classLabel(cls) | translate }}:</strong>
+              @for (figure of concentrationFields; track figure.field) {
+                <span>
+                  <strong>{{ figure.headerTranslated }}:</strong>
+                  {{ getValueByPath(cls.concentration, figure) }}
+                </span>
+              }
+              @if (cls.concentration.largestCompany; as largest) {
+                <span>
+                  <strong>{{ 'LARGEST_COMPANY' | translate }}:</strong>
+                  {{ largest.name ?? largest.isin }} ({{ getValueByPath(largest, largestPercentageField) }},
+                  {{ largest.sourceCount }} {{ 'SOURCE_COUNT' | translate }})
+                </span>
+              }
+              @if (cls.concentration.largestSector; as sector) {
+                <span>
+                  <strong>{{ 'LARGEST_SECTOR' | translate }}:</strong>
+                  {{ sector | translate }} ({{ getValueByPath(cls.concentration, largestSectorField) }})
+                </span>
+              }
+            </div>
           }
-          @if (data.concentration.largestSector; as sector) {
-            <span>
-              <strong>{{ 'LARGEST_SECTOR' | translate }}:</strong>
-              {{ sector | translate }} ({{ getValueByPath(data, largestSectorField) }})
-            </span>
-          }
-        </div>
-        <look-through-company-table [lookThrough]="data" />
+        }
+        <look-through-company-table [lookThrough]="data" [grouping]="grouping()" />
         @if (data.funds.length > 0) {
           <look-through-fund-table [funds]="data.funds" [currency]="data.currency" />
         }
@@ -102,46 +155,80 @@ export class LookThroughCompaniesComponent extends ShowRecordConfigBase implemen
 
   private readonly securityaccountService = inject(SecurityaccountService);
   private readonly activePanelService = inject(ActivePanelService);
+  private readonly chartService = inject(SectorAllocationChartService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly form = viewChild<SignalDynamicFormComponent<LookThroughFormModel>>('form');
 
+  readonly byCompany = LookThroughGrouping.BY_COMPANY;
   readonly helpSectorPanel = AppHelpIds.HELP_SECTOR_PANEL;
   readonly helpSectorSources = AppHelpIds.HELP_SECTOR_MAPPING;
 
   readonly formConfig: FormConfig = AppHelper.getDefaultFormConfig(this.gps, 2, null, true);
   readonly config: FieldFormGroup[] = [
-    DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'untilDate', true, { usedLayoutColumns: 4 }),
-    DynamicFieldHelper.createFieldCheckbox('includeClosedPosition', 'SHOW_CLOSE_POSITION', { usedLayoutColumns: 4 }),
-    DynamicFieldHelper.createFieldCheckboxHeqF('includeCash', { usedLayoutColumns: 4 }),
+    DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'untilDate', true, { usedLayoutColumns: 3 }),
+    DynamicFieldHelper.createFieldCheckbox('includeClosedPosition', 'SHOW_CLOSE_POSITION', { usedLayoutColumns: 3 }),
+    DynamicFieldHelper.createFieldCheckboxHeqF('includeCash', { usedLayoutColumns: 3 }),
+    DynamicFieldHelper.createFieldSelectString('grouping', 'LOOK_THROUGH_GROUPING', true, { usedLayoutColumns: 3 }),
     DynamicFieldHelper.createSubmitButton('APPLY')
   ];
   /** Companies are a share of the whole portfolio, so the cash is part of the denominator by default. */
   readonly startValues: LookThroughFormModel = {
     untilDate: new Date(),
     includeClosedPosition: false,
-    includeCash: true
+    includeCash: true,
+    grouping: LookThroughGrouping.BY_ASSETCLASS
   };
 
-  /** Concentration figures above the rows, on the denominator of the rows. */
+  private readonly groupingTexts = signal<Record<string, string>>({});
+  private readonly groupingOptions = computed(() => {
+    const texts = this.groupingTexts();
+    return Object.values(LookThroughGrouping).map(
+      (value) => new ValueKeyHtmlSelectOptions(value, texts[value] ?? value)
+    );
+  });
+  readonly rules = (p: SchemaPathTree<LookThroughFormModel>): void => {
+    metadata(p.grouping, FIELD_DISPLAY, () => ({ valueKeyHtmlOptions: this.groupingOptions() }));
+  };
+
+  /** Active grouping read directly from the form control; switching needs no backend request. */
+  readonly grouping = computed<LookThroughGrouping>(() => {
+    const value = this.form()?.value('grouping') as string | null | undefined;
+    return value === LookThroughGrouping.BY_COMPANY
+      ? LookThroughGrouping.BY_COMPANY
+      : LookThroughGrouping.BY_ASSETCLASS;
+  });
+
+  /** Concentration figures above the rows, relative to a LookThroughConcentration object. */
   readonly concentrationFields: ColumnConfig[] = [
-    ShowRecordConfigBase.createColumnConfig(
-      DataType.NumericInteger,
-      'concentration.companyCount',
-      'COMPANY_COUNT',
-      true,
-      false
-    ),
-    this.percentField('concentration.topTenPercentage', 'TOP_TEN_PERCENTAGE'),
-    this.percentField('concentration.sectorCoverage', 'SECTOR_COVERAGE'),
-    this.percentField('concentration.companyCoverage', 'COMPANY_COVERAGE')
+    ShowRecordConfigBase.createColumnConfig(DataType.NumericInteger, 'companyCount', 'COMPANY_COUNT', true, false),
+    this.percentField('topTenPercentage', 'TOP_TEN_PERCENTAGE'),
+    this.percentField('sectorCoverage', 'SECTOR_COVERAGE'),
+    this.percentField('companyCoverage', 'COMPANY_COVERAGE')
   ];
   readonly largestPercentageField = this.percentField('percentage', 'SHARE_OF_TOTAL_PERCENTAGE');
-  readonly largestSectorField = this.percentField('concentration.largestSectorPercentage', 'LARGEST_SECTOR');
+  readonly largestSectorField = this.percentField('largestSectorPercentage', 'LARGEST_SECTOR');
+  private readonly amountField = ShowRecordConfigBase.createColumnConfig(DataType.NumericShowZero, 'value', null);
 
   readonly lookThrough = signal<LookThrough | null>(null);
 
-  private parameters: LookThroughFormModel = { ...this.startValues };
+  /** Asset classes with companies or classified sectors, shown in the BY_ASSETCLASS concentration block. */
+  readonly classConcentrations = computed<LookThroughAssetclassTotal[]>(() => {
+    const data = this.lookThrough();
+    if (!data) {
+      return [];
+    }
+    return data.assetclassTotals.filter(
+      (cls) => cls.concentration.companyCount > 0 || cls.concentration.largestSector != null
+    );
+  });
+
+  private parameters: Pick<LookThroughFormModel, 'untilDate' | 'includeClosedPosition' | 'includeCash'> = {
+    untilDate: this.startValues.untilDate,
+    includeClosedPosition: this.startValues.includeClosedPosition,
+    includeCash: this.startValues.includeCash
+  };
   private readRequest?: Subscription;
+  private menuRequest?: Subscription;
 
   constructor() {
     super();
@@ -150,9 +237,28 @@ export class LookThroughCompaniesComponent extends ShowRecordConfigBase implemen
       this.concentrationFields.map((field) => field.headerKey),
       this.concentrationFields
     );
+    this.translateService
+      .get(Object.values(LookThroughGrouping))
+      .pipe(takeUntilDestroyed())
+      .subscribe((texts: Record<string, string>) => this.groupingTexts.set(texts));
     effect(() => {
       this.id();
       untracked(() => this.readData());
+    });
+    effect(() => {
+      const data = this.lookThrough();
+      const mode = this.grouping();
+      if (data) {
+        untracked(() =>
+          this.chartService.publish({
+            titleKey: 'COMPANIES',
+            allocation:
+              mode === LookThroughGrouping.BY_COMPANY
+                ? lookThroughByCompanyChartData(data)
+                : lookThroughByAssetclassChartData(data)
+          })
+        );
+      }
     });
     this.onComponentClick(null);
   }
@@ -165,7 +271,10 @@ export class LookThroughCompaniesComponent extends ShowRecordConfigBase implemen
     if (event?.consumedGT) {
       return;
     }
-    this.activePanelService.activatePanel(this);
+    this.menuRequest?.unsubscribe();
+    this.menuRequest = this.chartService.showMenu$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((showMenu) => this.activePanelService.activatePanel(this, { showMenu }));
   }
 
   hideContextMenu(): void {}
@@ -184,6 +293,15 @@ export class LookThroughCompaniesComponent extends ShowRecordConfigBase implemen
   openHelp(event: Event, helpId: string): void {
     event.preventDefault();
     this.gps.toExternalHelpWebpage(this.gps.getUserLang(), helpId);
+  }
+
+  classLabel(cls: LookThroughAssetclassTotal): string {
+    return assetclassLabelKey(cls.assetclassType);
+  }
+
+  formatAmount(value: number, currency: string): string {
+    const field = { ...this.amountField, fixedCurrency: currency };
+    return `${AppHelper.getValueByPathWithField(this.gps, this.translateService, { value }, field, 'value')} ${currency}`;
   }
 
   /** Reads the look-through with the parameters of the form. */

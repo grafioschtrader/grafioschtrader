@@ -6,8 +6,8 @@ import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 
 /**
- * The share classes of a company that groups several equity issues by its company key, each with its own sector and
- * its part of the direct, indirect and total amount of the company.
+ * The equity issues and bond issuers of a company grouped by its company key, each with its kind, sector and part of
+ * the direct, indirect and total amount of the company.
  */
 @Component({
   selector: 'look-through-issue-table',
@@ -16,7 +16,7 @@ import { DataType } from '../../lib/dynamic-form/models/data.type';
       [data]="issues()"
       [fields]="fields"
       [fieldsRevision]="fieldsRevision()"
-      dataKey="idEquityIssue"
+      dataKey="rowId"
       [customSortFn]="customSorter"
       [multiSortMeta]="multiSortMeta"
       [valueGetterFn]="valueGetter"
@@ -33,7 +33,8 @@ export class LookThroughIssueTableComponent extends TableConfigBase {
 
   constructor() {
     super();
-    this.addColumnFeqH(DataType.String, 'isin', true, false, { width: 100 });
+    this.addColumnFeqH(DataType.String, 'rowType', true, false, { translateValues: TranslateValue.NORMAL });
+    this.addColumnFeqH(DataType.String, 'isin', true, true, { width: 100 });
     this.addColumnFeqH(DataType.String, 'name', true, false, { width: 220 });
     this.addColumn(DataType.String, 'sector', 'ECONOMIC_SECTOR', true, false, {
       translateValues: TranslateValue.NORMAL

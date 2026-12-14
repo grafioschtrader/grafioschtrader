@@ -74,14 +74,15 @@ public class SectorReportDataService {
   /**
    * Only the published distribution is used, also during a pending refresh.
    *
-   * @param weights        published weights by sleeve and sector
-   * @param profile        origin of the publication, with the assignment and taxonomy of the whole profile
-   * @param equityTaxonomy vocabulary of the source for equity sectors, null when it has none
-   * @param bondTaxonomy   vocabulary of the source for bond issuer sectors, null when it has none
-   * @param idBondIssuer   issuer chosen for a direct bond, independently of its sector distribution
+   * @param weights               published weights by sleeve and sector
+   * @param profile               origin of the publication, with the assignment and taxonomy of the whole profile
+   * @param equityTaxonomy        vocabulary of the source for equity sectors, null when it has none
+   * @param bondTaxonomy          vocabulary of the source for bond issuer sectors, null when it has none
+   * @param idBondIssuer          issuer chosen for a direct bond, independently of its sector distribution
+   * @param privateBondIssuerName free-text issuer of a private direct bond, visible only to its owning tenant
    */
   public record Classification(Map<WeightKey, Weight> weights, ProfileDto profile, SectorTaxonomy equityTaxonomy,
-      SectorTaxonomy bondTaxonomy, Integer idBondIssuer) {
+      SectorTaxonomy bondTaxonomy, Integer idBondIssuer, String privateBondIssuerName) {
 
     /** Sums the signed weights of all sleeves by sector, for dominant-sector grouping and company concentration. */
     public Map<EconomicSector, Double> bySector() {
@@ -172,11 +173,13 @@ public class SectorReportDataService {
       var profile = published.get(id);
       var config = decisions.get(id);
       Integer idBondIssuer = config != null && security.isBondDirectInvestment() ? config.getIdBondIssuer() : null;
+      String privateBondIssuerName = config != null && security.isBondDirectInvestment()
+          && security.getIdTenantPrivate() != null ? config.getPrivateBondIssuerName() : null;
       boolean needsConfirmation = config != null && config.isNeedsConfirmation();
       if (profile == null) {
         result.put(id, new Classification(unclassified(null),
             new ProfileDto(null, null, null, null, null, null, null, null, false, needsConfirmation, false, null, null),
-            null, null, idBondIssuer));
+            null, null, idBondIssuer, privateBondIssuerName));
         continue;
       }
       Integer targetId = profile.getIdCompositionSecuritycurrency();
@@ -200,7 +203,8 @@ public class SectorReportDataService {
       Map<WeightKey, Weight> securityWeights = legacyDerivedBond(security, profile)
           ? unclassified(profile.getSectorAssignment())
           : distributions.getOrDefault(id, unclassified(profile.getSectorAssignment()));
-      result.put(id, new Classification(securityWeights, details, equityTaxonomy, bondTaxonomy, idBondIssuer));
+      result.put(id, new Classification(securityWeights, details, equityTaxonomy, bondTaxonomy, idBondIssuer,
+          privateBondIssuerName));
     }
     return result;
   }

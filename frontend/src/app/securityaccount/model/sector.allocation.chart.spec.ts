@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { LookThrough, LookThroughCompanyRow, LookThroughCompanyTotal } from '../../entities/view/look.through';
 import type { SectorAllocation, SectorAllocationRow } from '../../entities/view/sector.allocation';
 import {
   SectorAllocationView,
   SectorChartFormat,
+  lookThroughByAssetclassChartData,
+  lookThroughByCompanyChartData,
   sectorAllocationChartKind,
   sectorAllocationFigure,
   sectorAllocationHierarchyAllowed
@@ -182,5 +185,202 @@ describe('sectorAllocationFigure', () => {
 
   it('returns an empty figure when there is nothing to draw', () => {
     expect(sectorAllocationFigure(example(), null, 'Report', FORMAT, '#ffffff').data).toEqual([]);
+  });
+});
+
+function companyRow(
+  assetclassType: string,
+  index: number,
+  amount: number,
+  denominator: number,
+  classTotal: number
+): LookThroughCompanyRow {
+  return {
+    rowId: `${assetclassType}/K:C${index}`,
+    assetclassType,
+    rowType: 'COMPANY',
+    rank: index,
+    netShort: amount < 0,
+    companyKey: `C${index}`,
+    idEquityIssue: index,
+    idBondIssuer: null,
+    isin: null,
+    name: `Company ${index}`,
+    sector: 'HEALTH_CARE',
+    mixedSectors: false,
+    countryCode: 'CH',
+    idSecuritycurrency: null,
+    logo: null,
+    direct: amount,
+    throughFunds: 0,
+    amount,
+    percentage: (amount * 100) / denominator,
+    percentageOfAssetclass: (amount * 100) / classTotal,
+    sources: [],
+    issues: [],
+    otherClasses: []
+  };
+}
+
+function companyTotal(
+  index: number,
+  classAmounts: { assetclassType: string; amount: number }[],
+  denominator: number
+): LookThroughCompanyTotal {
+  const amount = classAmounts.reduce((sum, entry) => sum + entry.amount, 0);
+  return {
+    rowId: `TOTAL/K:C${index}`,
+    rowType: 'COMPANY',
+    rank: index,
+    netShort: amount < 0,
+    companyKey: `C${index}`,
+    idEquityIssue: index,
+    idBondIssuer: null,
+    isin: null,
+    name: `Company ${index}`,
+    sector: 'HEALTH_CARE',
+    mixedSectors: false,
+    countryCode: 'CH',
+    idSecuritycurrency: null,
+    logo: null,
+    direct: amount,
+    throughFunds: 0,
+    amount,
+    percentage: (amount * 100) / denominator,
+    classAmounts: classAmounts.map((entry) => ({
+      assetclassType: entry.assetclassType,
+      amount: entry.amount,
+      percentage: (entry.amount * 100) / denominator
+    })),
+    sources: [],
+    issues: []
+  };
+}
+
+function lookThroughExample(): LookThrough {
+  const equities = Array.from({ length: 17 }, (_, i) => companyRow('EQUITIES', i + 1, 20 - i, 400, 264));
+  const fixedIncome = [companyRow('FIXED_INCOME', 1, 100, 400, 136)];
+  const totals = [
+    companyTotal(
+      1,
+      [
+        { assetclassType: 'EQUITIES', amount: 20 },
+        { assetclassType: 'FIXED_INCOME', amount: 100 }
+      ],
+      400
+    ),
+    ...Array.from({ length: 16 }, (_, i) => companyTotal(i + 2, [{ assetclassType: 'EQUITIES', amount: 19 - i }], 400))
+  ];
+  return {
+    currency: 'CHF',
+    denominator: 400,
+    includeCash: false,
+    companies: [...equities, ...fixedIncome],
+    assetclassTotals: [
+      { assetclassType: 'EQUITIES', amount: 264, percentage: 66, concentration: {} as never },
+      { assetclassType: 'FIXED_INCOME', amount: 136, percentage: 34, concentration: {} as never }
+    ],
+    companyTotals: totals,
+    funds: [],
+    closingRows: [
+      {
+        rowId: 'EQUITIES/FUND_REMAINDER',
+        assetclassType: 'EQUITIES',
+        rowType: 'FUND_REMAINDER',
+        idSecuritycurrency: null,
+        name: null,
+        amount: 60,
+        percentage: 15,
+        percentageOfAssetclass: 6000 / 264,
+        sources: []
+      },
+      {
+        rowId: 'FIXED_INCOME/NON_EQUITY',
+        assetclassType: 'FIXED_INCOME',
+        rowType: 'NON_EQUITY',
+        idSecuritycurrency: null,
+        name: null,
+        amount: 36,
+        percentage: 9,
+        percentageOfAssetclass: 3600 / 136,
+        sources: []
+      }
+    ],
+    totalClosingRows: [
+      {
+        rowId: 'TOTAL/FUND_REMAINDER',
+        assetclassType: null,
+        rowType: 'FUND_REMAINDER',
+        idSecuritycurrency: null,
+        name: null,
+        amount: 60,
+        percentage: 15,
+        percentageOfAssetclass: null,
+        sources: []
+      },
+      {
+        rowId: 'TOTAL/NON_EQUITY',
+        assetclassType: null,
+        rowType: 'NON_EQUITY',
+        idSecuritycurrency: null,
+        name: null,
+        amount: 36,
+        percentage: 9,
+        percentageOfAssetclass: null,
+        sources: []
+      }
+    ],
+    concentration: {} as never,
+    unreviewedIssuers: { count: 0, amount: 0 },
+    singleHoldingsMissing: false,
+    asOfFrom: null,
+    asOfTo: null
+  } as unknown as LookThrough;
+}
+
+describe('lookThrough company charts', () => {
+  it('keeps the 15 largest companies per class and groups the rest into OTHER_COMPANIES', () => {
+    const data = lookThroughByAssetclassChartData(lookThroughExample());
+    const eqRows = data.rows.filter((r) => r.assetclassType === 'EQUITIES');
+    // 15 top companies + 1 OTHER_COMPANIES + 1 FUND_REMAINDER = 17 rows
+    expect(eqRows).toHaveLength(17);
+    const other = eqRows.find((r) => r.rowType === 'OTHER_COMPANIES');
+    expect(other?.amount).toBe(5 + 4);
+    expect(eqRows.reduce((sum, r) => sum + r.amount, 0)).toBe(264);
+
+    const trace = sectorAllocationFigure(data, 'treemap', 'Companies', FORMAT, '#ffffff').data[0];
+    const ids = trace['ids'] as string[];
+    const labels = trace['labels'] as string[];
+    expect(ids).toContain('EQUITIES/OTHER_COMPANIES');
+    expect(labels[ids.indexOf('EQUITIES/OTHER_COMPANIES')]).toBe('t:OTHER_COMPANIES');
+    expect(labels[ids.indexOf('FIXED_INCOME/NON_EQUITY')]).toBe('t:OTHER_ASSETS');
+  });
+
+  it('builds a company -> asset class treemap and stacked bars for the company-total grouping', () => {
+    const data = lookThroughByCompanyChartData(lookThroughExample());
+    // 15 top companies + 1 OTHER_COMPANIES = 16
+    expect(data.companies).toHaveLength(16);
+    const other = data.companies.find((c) => c.rowType === 'OTHER_COMPANIES');
+    expect(other?.amount).toBe(5 + 4);
+    expect(other?.classAmounts).toEqual([{ assetclassType: 'EQUITIES', amount: 9, percentage: 2.25 }]);
+
+    const treemap = sectorAllocationFigure(data, 'treemap', 'Companies', FORMAT, '#ffffff').data[0];
+    const ids = treemap['ids'] as string[];
+    const parents = treemap['parents'] as string[];
+    const values = treemap['values'] as number[];
+    expect(ids).toContain('TOTAL/K:C1');
+    expect(ids).toContain('TOTAL/K:C1/EQUITIES');
+    expect(ids).toContain('TOTAL/K:C1/FIXED_INCOME');
+    expect(parents[ids.indexOf('TOTAL/K:C1/EQUITIES')]).toBe('TOTAL/K:C1');
+    expect(values[ids.indexOf('TOTAL/K:C1')]).toBe(120);
+    expect(values[ids.indexOf('TOTAL/K:C1/EQUITIES')]).toBe(20);
+    expect(values[ids.indexOf('TOTAL/K:C1/FIXED_INCOME')]).toBe(100);
+
+    const bars = sectorAllocationFigure(data, 'bar', 'Companies', FORMAT, '#ffffff');
+    expect(bars.layout['barmode']).toBe('relative');
+    // 2 asset class traces (EQUITIES, FIXED_INCOME) + 1 closing rows trace
+    expect(bars.data).toHaveLength(3);
+    expect(bars.data[0]['name']).toBe('t:EQUITIES');
+    expect(bars.data[1]['name']).toBe('t:FIXED_INCOME');
   });
 });

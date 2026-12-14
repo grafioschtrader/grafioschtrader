@@ -6,14 +6,16 @@ import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { AppSettings } from '../../shared/app.settings';
 import { InstrumentLogoService } from '../../shared/securitycurrency/instrument-logo.service';
-import { LookThroughDisplayRow, lookThroughRows } from '../model/look.through.display';
+import { LookThroughDisplayRow, LookThroughGrouping, lookThroughRows } from '../model/look.through.display';
+import { LookThroughClassAmountTableComponent } from './look-through-class-amount-table.component';
 import { LookThroughIssueTableComponent } from './look-through-issue-table.component';
 import { LookThroughSourceTableComponent } from './look-through-source-table.component';
 
 /**
- * Companies of the look-through by their total, the net short block after the ranked companies, then the rows that
- * close the amounts on the denominator in the footer. A row expands to the positions it is held through and, for a
- * company of several share classes, to each share class with its own sector.
+ * Companies of the look-through either grouped by reporting asset class or totalled per company across all classes,
+ * with the net short block after the ranked companies and the closing rows completing the denominator in the footer.
+ * A row expands to its asset-class breakdown (or other classes), its contributing positions, and its grouped equity
+ * issues and bond issuers.
  */
 @Component({
   selector: 'look-through-company-table',
@@ -41,6 +43,12 @@ import { LookThroughSourceTableComponent } from './look-through-source-table.com
       </ng-template>
     </configurable-table>
     <ng-template #details let-row>
+      @if (row.classAmounts.length > 0) {
+        <look-through-class-amount-table
+          [classAmounts]="row.classAmounts"
+          [currency]="lookThrough().currency"
+          [captionKey]="grouping() === byCompany ? 'BY_ASSETCLASS' : 'OTHER_ASSETCLASSES'" />
+      }
       @if (row.sources.length > 0) {
         <look-through-source-table [sources]="row.sources" [currency]="lookThrough().currency" />
       }
@@ -49,20 +57,29 @@ import { LookThroughSourceTableComponent } from './look-through-source-table.com
       }
     </ng-template>
   `,
-  imports: [ConfigurableTableComponent, LookThroughSourceTableComponent, LookThroughIssueTableComponent]
+  imports: [
+    ConfigurableTableComponent,
+    LookThroughClassAmountTableComponent,
+    LookThroughSourceTableComponent,
+    LookThroughIssueTableComponent
+  ]
 })
 export class LookThroughCompanyTableComponent extends TableConfigBase {
   readonly lookThrough = input.required<LookThrough>();
+  readonly grouping = input.required<LookThroughGrouping>();
+
+  readonly byCompany = LookThroughGrouping.BY_COMPANY;
 
   private readonly instrumentLogoService = inject(InstrumentLogoService);
 
   /** Display rows; a stored logo that arrives later raises the revision of the logo service and renews them. */
   readonly rows = computed<LookThroughDisplayRow[]>(() => {
     this.instrumentLogoService.revision();
-    return lookThroughRows(this.lookThrough(), (ref) => this.instrumentLogoService.getLogoUrl(ref));
+    return lookThroughRows(this.lookThrough(), this.grouping(), (ref) => this.instrumentLogoService.getLogoUrl(ref));
   });
 
-  readonly canExpand = (row: LookThroughDisplayRow): boolean => row.sources.length > 0 || row.issues.length > 0;
+  readonly canExpand = (row: LookThroughDisplayRow): boolean =>
+    row.sources.length > 0 || row.issues.length > 0 || row.classAmounts.length > 0;
 
   /** The denominator closes the amounts; the shares close on 100 % only for a positive denominator. */
   readonly footerValue = (field: ColumnConfig): string =>
@@ -78,6 +95,10 @@ export class LookThroughCompanyTableComponent extends TableConfigBase {
 
   constructor() {
     super();
+    this.addColumn(DataType.String, 'assetclassLabel', 'ASSETCLASS', true, false, {
+      width: 160,
+      translateValues: TranslateValue.NORMAL
+    });
     this.addColumnFeqH(DataType.NumericInteger, 'rank', true, false, { width: 40 });
     this.addColumn(DataType.String, 'logoUrl', 'LOGO', true, true, { width: 56, templateName: 'icon' });
     this.addColumnFeqH(DataType.String, 'name', true, false, {
@@ -103,12 +124,19 @@ export class LookThroughCompanyTableComponent extends TableConfigBase {
       templateName: 'greenRed',
       columnGroupConfigs: [new ColumnGroupConfig('percentage')]
     });
+    this.addColumn(DataType.Numeric, 'percentageOfAssetclass', 'SHARE_OF_ASSETCLASS_PERCENTAGE', true, false, {
+      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      templateName: 'greenRed'
+    });
     this.addColumnFeqH(DataType.Boolean, 'netShort', true, true, { templateName: 'check' });
     this.prepareTableAndTranslate();
     effect(() => {
       const currency = this.lookThrough().currency;
+      const byClass = this.grouping() === LookThroughGrouping.BY_ASSETCLASS;
       const rows = this.rows();
       untracked(() => {
+        this.requireColumnConfigByField('assetclassLabel').visible = byClass;
+        this.requireColumnConfigByField('percentageOfAssetclass').visible = byClass;
         ['direct', 'throughFunds', 'amount'].forEach((field) => {
           const column = this.requireColumnConfigByField(field);
           column.headerSuffix = currency;

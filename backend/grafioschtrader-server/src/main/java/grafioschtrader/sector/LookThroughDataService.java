@@ -125,8 +125,8 @@ public class LookThroughDataService {
         .collect(Collectors.toSet());
     rows.forEach(row -> ids.add(row.getIdBondIssuer()));
     Map<Integer, Issuer> byId = new HashMap<>();
-    issuers.findAllById(ids).forEach(i -> byId.put(i.getIdBondIssuer(),
-        new Issuer(i.getIdBondIssuer(), i.getCountryCode(), i.getCountryKind() == CountryKind.LOCATION_OF_RISK)));
+    issuers.findAllById(ids).forEach(i -> byId.put(i.getIdBondIssuer(), new Issuer(i.getIdBondIssuer(), i.getName(),
+        i.getSector(), i.getCompanyKey(), i.getCountryCode(), i.getCountryKind() == CountryKind.LOCATION_OF_RISK)));
     Map<Integer, List<BondHolding>> byFund = new HashMap<>();
     for (var row : rows) {
       byFund.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new ArrayList<>()).add(
@@ -168,11 +168,12 @@ public class LookThroughDataService {
     Integer issuer = classification == null ? null : classification.idBondIssuer();
     return new Position(security.getId(), security.getName(), summary.accountValueSecurityMC,
         security.getLeverageFactor(), kind, directIssues.get(security.getId()), composition,
-        classification == null ? Map.of() : classification.bySector(),
+        classification == null ? Map.of() : classification.weights(),
         classification == null ? null : classification.profile(), issuerCountry(security, kind),
         security.getAssetClass().getCategoryType(),
         kind != PositionKind.CASH && SectorReportDataService.outsideClassification(security),
-        issuer == null ? null : bonds.issuers().get(issuer));
+        issuer == null ? null : bonds.issuers().get(issuer), security.getIdTenantPrivate() != null,
+        classification == null ? null : classification.privateBondIssuerName());
   }
 
   /**

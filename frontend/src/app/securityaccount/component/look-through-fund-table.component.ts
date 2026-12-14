@@ -55,7 +55,7 @@ export class LookThroughFundTableComponent extends TableConfigBase {
     this.addColumnFeqH(DataType.Numeric, 'exposure', true, true, { templateName: 'greenRed' });
     this.addColumnFeqH(DataType.Numeric, 'identified', true, false, { templateName: 'greenRed' });
     this.addColumn(DataType.Numeric, 'remainder', 'FUND_REMAINDER', true, false, { templateName: 'greenRed' });
-    this.addColumnFeqH(DataType.Numeric, 'nonEquity', true, false, { templateName: 'greenRed' });
+    this.addColumn(DataType.Numeric, 'nonEquity', 'OTHER_ASSETS', true, false, { templateName: 'greenRed' });
     this.addColumnFeqH(DataType.Numeric, 'leverageResidual', true, true, { templateName: 'greenRed' });
     this.addColumnFeqH(DataType.Numeric, 'identifiedWeight', true, true, {
       headerSuffix: '%',

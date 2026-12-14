@@ -2,6 +2,8 @@ import type {
   CountryAllocation,
   CountryAllocationRow,
   LookThrough,
+  LookThroughClassAmount,
+  LookThroughClosingRow,
   LookThroughIssue,
   LookThroughOverlap,
   LookThroughOverlapCell,
@@ -10,13 +12,27 @@ import type {
 import type { InstrumentLogoRefDto } from '../../shared/securitycurrency/instrument-logo.model';
 import { assetclassLabelKey } from './sector.allocation.display';
 
+/** Grouping switch of the Companies tab; enum keys are also their translation keys. */
+export enum LookThroughGrouping {
+  BY_ASSETCLASS = 'BY_ASSETCLASS',
+  BY_COMPANY = 'BY_COMPANY'
+}
+
+/** Translates NON_EQUITY to OTHER_ASSETS in the company view, keeping every other row type key unchanged. */
+export function lookThroughRowTypeLabel(rowType: string): string {
+  return rowType === 'NON_EQUITY' ? 'OTHER_ASSETS' : rowType;
+}
+
 /**
- * One summed row of the look-through: a company, a share class without company key, or a closing row. All rows of a
- * look-through together sum to its denominator.
+ * One summed row of the look-through: a company, single listing, bond issuer or closing row. All rows of a grouping
+ * together sum to the denominator.
  */
 export interface LookThroughDisplayRow {
-  /** Unique within one look-through. */
+  /** Unique within one grouping. */
   rowKey: string;
+  /** Reporting asset class key in BY_ASSETCLASS mode, null in BY_COMPANY mode. */
+  assetclassLabel: string | null;
+  /** Translated row-type key (OTHER_ASSETS for NON_EQUITY). */
   rowType: string;
   rank: number | null;
   netShort: boolean;
@@ -33,9 +49,12 @@ export interface LookThroughDisplayRow {
   throughFunds: number | null;
   amount: number;
   percentage: number | null;
+  percentageOfAssetclass: number | null;
   sources: LookThroughSource[];
-  /** The share classes of a grouped company; empty for a closing row. */
+  /** Grouped equity issues and bond issuers; empty when only one item or for a closing row. */
   issues: LookThroughIssue[];
+  /** Other asset classes (in BY_ASSETCLASS) or all class amounts (in BY_COMPANY) for the detail view. */
+  classAmounts: LookThroughClassAmount[];
 }
 
 /** One summed row of the country allocation: a country or a closing row. All rows sum to the denominator. */
@@ -71,39 +90,89 @@ export interface LookThroughOverlapPairRow extends LookThroughOverlapCell {
 }
 
 /**
- * Companies in the order of the server, ranked companies first and the net short block after them, followed by the
+ * Builds the flat display rows for either grouping of the Companies tab. In BY_ASSETCLASS mode each asset class lists
+ * its companies followed by its closing rows; in BY_COMPANY mode all company totals come first, followed by the pooled
  * closing rows.
  *
  * @param lookThrough - Response of the server
+ * @param grouping - Selected grouping mode
  * @param logoUrl - Resolves the logo reference of a company to a URL, null while none is available
  * @returns One display row per company and closing row
  */
 export function lookThroughRows(
   lookThrough: LookThrough,
+  grouping: LookThroughGrouping,
   logoUrl: (ref: InstrumentLogoRefDto | null) => string | null
 ): LookThroughDisplayRow[] {
-  const companies = lookThrough.companies.map((company, index): LookThroughDisplayRow => ({
-    rowKey: `C${index}`,
-    rowType: company.rowType,
-    rank: company.rank,
-    netShort: company.netShort,
-    name: company.name ?? company.isin,
-    isin: company.isin,
-    sector: company.sector,
-    mixedSectors: company.mixedSectors,
-    countryCode: company.countryCode,
-    logoUrl: logoUrl(company.logo),
-    sourceCount: company.sources.length,
-    direct: company.direct,
-    throughFunds: company.throughFunds,
-    amount: company.amount,
-    percentage: company.percentage,
-    sources: company.sources,
-    issues: company.issues.length > 1 ? company.issues : []
-  }));
-  const closing = lookThrough.closingRows.map((row, index): LookThroughDisplayRow => ({
-    rowKey: `R${index}`,
-    rowType: row.rowType,
+  if (grouping === LookThroughGrouping.BY_COMPANY) {
+    const companies = lookThrough.companyTotals.map((company): LookThroughDisplayRow => ({
+      rowKey: company.rowId,
+      assetclassLabel: null,
+      rowType: lookThroughRowTypeLabel(company.rowType),
+      rank: company.rank,
+      netShort: company.netShort,
+      name: company.name ?? company.isin,
+      isin: company.isin,
+      sector: company.sector,
+      mixedSectors: company.mixedSectors,
+      countryCode: company.countryCode,
+      logoUrl: logoUrl(company.logo),
+      sourceCount: company.sources.length,
+      direct: company.direct,
+      throughFunds: company.throughFunds,
+      amount: company.amount,
+      percentage: company.percentage,
+      percentageOfAssetclass: null,
+      sources: company.sources,
+      issues: company.issues.length > 1 ? company.issues : [],
+      classAmounts: company.classAmounts
+    }));
+    const closing = lookThrough.totalClosingRows.map((row) => closingDisplayRow(row, null));
+    return [...companies, ...closing];
+  }
+
+  const rows: LookThroughDisplayRow[] = [];
+  for (const total of lookThrough.assetclassTotals) {
+    const cls = total.assetclassType;
+    const classLabel = assetclassLabelKey(cls);
+    lookThrough.companies
+      .filter((company) => company.assetclassType === cls)
+      .forEach((company) =>
+        rows.push({
+          rowKey: company.rowId,
+          assetclassLabel: classLabel,
+          rowType: lookThroughRowTypeLabel(company.rowType),
+          rank: company.rank,
+          netShort: company.netShort,
+          name: company.name ?? company.isin,
+          isin: company.isin,
+          sector: company.sector,
+          mixedSectors: company.mixedSectors,
+          countryCode: company.countryCode,
+          logoUrl: logoUrl(company.logo),
+          sourceCount: company.sources.length,
+          direct: company.direct,
+          throughFunds: company.throughFunds,
+          amount: company.amount,
+          percentage: company.percentage,
+          percentageOfAssetclass: company.percentageOfAssetclass,
+          sources: company.sources,
+          issues: company.issues.length > 1 ? company.issues : [],
+          classAmounts: company.otherClasses
+        })
+      );
+    lookThrough.closingRows
+      .filter((row) => row.assetclassType === cls)
+      .forEach((row) => rows.push(closingDisplayRow(row, classLabel)));
+  }
+  return rows;
+}
+
+function closingDisplayRow(row: LookThroughClosingRow, assetclassLabel: string | null): LookThroughDisplayRow {
+  return {
+    rowKey: row.rowId,
+    assetclassLabel,
+    rowType: lookThroughRowTypeLabel(row.rowType),
     rank: null,
     netShort: false,
     name: row.name,
@@ -117,10 +186,11 @@ export function lookThroughRows(
     throughFunds: null,
     amount: row.amount,
     percentage: row.percentage,
+    percentageOfAssetclass: row.percentageOfAssetclass,
     sources: row.sources,
-    issues: []
-  }));
-  return [...companies, ...closing];
+    issues: [],
+    classAmounts: []
+  };
 }
 
 /**

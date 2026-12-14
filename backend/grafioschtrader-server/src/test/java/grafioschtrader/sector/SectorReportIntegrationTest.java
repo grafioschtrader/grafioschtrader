@@ -435,8 +435,18 @@ class SectorReportIntegrationTest {
 
     LookThroughDto companies = reports.getLookThroughByPortfolio(idPortfolio, false, SATURDAY, false).getBody();
     assertThat(companies.companies().stream().mapToDouble(c -> c.amount()).sum()).isCloseTo(400, within(EPS));
-    assertThat(companies.closingRows()).filteredOn(row -> row.rowType() == ReportRowType.NON_EQUITY).singleElement()
-        .satisfies(row -> assertThat(row.amount()).isCloseTo(600, within(EPS)));
+    assertThat(companies.closingRows()).filteredOn(row -> row.rowType() == ReportRowType.NOT_IDENTIFIED).singleElement()
+        .satisfies(row -> {
+          assertThat(row.assetclassType()).isEqualTo(AssetclassType.FIXED_INCOME);
+          assertThat(row.amount()).isCloseTo(100, within(EPS));
+        });
+    assertThat(companies.closingRows()).filteredOn(row -> row.rowType() == ReportRowType.FUND_REMAINDER).singleElement()
+        .satisfies(row -> {
+          assertThat(row.assetclassType()).isEqualTo(AssetclassType.FIXED_INCOME);
+          assertThat(row.amount()).isCloseTo(500, within(EPS));
+        });
+    assertThat(LookThroughCalculator.summedRows(companies)).isCloseTo(1000, within(EPS));
+    assertThat(LookThroughCalculator.summedTotalRows(companies)).isCloseTo(1000, within(EPS));
   }
 
   /** A mixed fund of CHF 1000 with 60 % equities, 30 % bonds and 10 % fund cash; cash accounts change nothing. */

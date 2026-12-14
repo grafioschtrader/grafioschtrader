@@ -2,20 +2,16 @@
 
 **Code baseline:** backend 0.40.7.1, highest Flyway script `V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql`.
 
-Extend *Look-through* (DE *Durchblick*) for a tenant or a portfolio. Group the company view by asset class
-and include bond issuers alongside equity issues, and add per company the total across all classes as its issuer
-risk (§9.5). Count a CFD on a share, an ETF or an index with the exposure of its underlying (§9.4). Tell the creator
-of a fund when its issuer no longer knows the product of its product link (§9.6). Optionally, record the index an ETF
-tracks and propose a proxy on the same index (§9.7).
+Extend *Look-through* (DE *Durchblick*) for a tenant or a portfolio. Count a CFD on a share, an ETF or an index with
+the exposure of its underlying (§9.4). Tell the creator of a fund when its issuer no longer knows the product of its
+product link (§9.5). Optionally, record the index an ETF tracks and propose a proxy on the same index (§9.6).
 
 ## 1. Decisions
 
 | Topic | Decision |
 |---|---|
 | Identity | Resolve an equity issue before grouping it by company (§5). Include equities without a GT security. |
-| Bond issuers | Group the issuers of direct bonds and the bond holdings of funds by company (§5, §9.5). |
-| Asset classes | Use the reporting asset classes of the sector and country views. A share and a bond of the same company stay in their classes and are never summed there. A second grouping of the company view adds them per company across all classes, because a default costs both (§9.5). |
-| Arithmetic | Use unrounded `double` amounts and signed weights. Apply leverage once. Show each gap as a row (§9.4, §9.5). |
+| Arithmetic | Use unrounded `double` amounts and signed weights. Apply leverage once. Show each gap as a row (§9.4). |
 | History | Use the latest composition for all valuation dates. State this in the answer for a past date. |
 | Visibility | Use the permissions of the position query and check the composition and proxy chain (§6). |
 | Margin instruments | A CFD counts with the signed notional of its underlying, reached through its proxy. Forex stays outside the classification (§9.4). |
@@ -24,8 +20,6 @@ tracks and propose a proxy on the same index (§9.7).
 ## 2. Questions the reports answer
 
 - How much of a company do I hold directly and how much through each fund?
-- How much do I own of a company as shares and how much do I lend to it as bonds, each in its own asset class?
-- How much would I lose in total if one company or state defaulted, counting its shares and bonds together?
 - What part of my fixed income is sovereign debt, and how much still lacks an issuer classification?
 - Do two funds own the same companies, even if they hold different share classes?
 - How much of the portfolio can be attributed to a company, a sector or an issuer country?
@@ -111,15 +105,6 @@ only positions the caller may already see, through the same authorization as the
 
 ### 8.1 Checks by step
 
-- **3d** — In `LookThroughCalculatorTest`, a portfolio holds a Novartis share, a Novartis direct bond, an equity
-  fund, a bond fund and a multi-asset fund. Check that the Novartis share appears under Equities
-  and the Novartis bond, held directly and through the bond fund, under Fixed income, as two rows that are not summed
-  and that each name the other class in their detail; that a US bond issuer joins the company of its shares only within
-  Fixed income; and that company and closing rows of every class sum to the class total. In the grouping by company,
-  check that Novartis is one row whose amount is the sum of both rows and whose class amounts name each part, that a
-  bond issuer without company key stays a row of its own and is counted as unreviewed, that a sovereign issuer
-  appears as a row, that company and closing rows sum to the denominator, and that the concentration across classes
-  counts Novartis once.
 - **4d** — In `SectorReportIntegrationTest`, a portfolio holds a long CFD on a share with the share as proxy and a
   short CFD on an index with a physical ETF on that index as proxy, both with a value per point of 1. Check that each
   CFD contributes its signed notional to the sectors of its proxy under its own asset class, that the
@@ -146,10 +131,9 @@ only positions the caller may already see, through the same authorization as the
 
 | Stage | Content | Steps |
 |---|---|---|
-| 3 | Asset classes and bond issuers in the company view (§9.5) | 3d |
 | 4 | Margin instruments (§9.4) | 4d |
-| 5 | Message about a product link the issuer no longer knows (§9.6) | 5a |
-| 6 | Optional: tracked index and proxy proposal (§9.7) | 6a |
+| 5 | Message about a product link the issuer no longer knows (§9.5) | 5a |
+| 6 | Optional: tracked index and proxy proposal (§9.6) | 6a |
 
 The steps are done one after another, each by an agent that starts without the context of the previous one. A step
 is complete in itself: it compiles, it leaves the application working with `gt.use.sector=false`, and it is committed
@@ -185,16 +169,14 @@ before the next step starts.
 
 | Step | Content | Needs |
 |---|---|---|
-| 3d | Company view by asset class and as total per company, each with the three charts (§9.5). Checks in §8.1. | — |
-| 4d | CFD exposure through the proxy of its underlying (§9.4). Checks in §8.1. | 3d |
-| 5a | Message to the creator about a product link the issuer no longer knows (§9.6). Checks in §8.1. | — |
-| 6a | Optional. Tracked index of an ETF and proxy proposal on the same index (§9.7). Checks in §8.1. | — |
+| 4d | CFD exposure through the proxy of its underlying (§9.4). Checks in §8.1. | — |
+| 5a | Message to the creator about a product link the issuer no longer knows (§9.5). Checks in §8.1. | — |
+| 6a | Optional. Tracked index of an ETF and proxy proposal on the same index (§9.6). Checks in §8.1. | — |
 
 ### 9.3 State after each step
 
 | Step | State |
 |---|---|
-| 3d | Companies released by asset class and as totals across classes, bonds looked through to their issuers. |
 | 4d | CFDs on shares, ETFs and indices released in all three views. |
 | 5a | The creator of a fund learns that its product link no longer leads to holdings. |
 | 6a | An ETF without holdings is offered the ETFs on the same index as proxy. |
@@ -239,69 +221,7 @@ as a few hundred francs and its sector risk is not visible.
   to that company, one with a fund as proxy contributes B times each holding weight. A short notional reduces the net
   amount of a company and of a country. The overlap of funds leaves CFDs out.
 
-### 9.5 Bond issuers and asset classes (stage 3)
-
-Use `SectorSleeve.reportingClass` as in the sector and country views. It resolves the class of the held instrument
-or, for a multi-asset fund, the class of each sleeve. `LookThroughCalculator` closes a direct bond
-(`PositionKind.DIRECT_NON_EQUITY`) and the bond part of a fund as `NON_EQUITY`. Request bond holdings in
-`LookThroughReport.getLookThrough` through `LookThroughDataService.load` and keep the overlap equity-only.
-
-Use the signed weights in `fund_bond_holding` for identified debt. For each debt sleeve, subtract the identified
-weights from the corresponding totals in `security_sector_weight` to obtain the unidentified remainder. Use
-the same subtraction on gross weights for coverage. The profile's `unidentified_gross_weight` covers equities.
-A private direct bond remains a separate position. Its free-text issuer name in
-`security_sector_config.private_bond_issuer_name` belongs only to the owning tenant.
-
-**Step 3d — companies by asset class.**
-
-- `LookThroughCalculator` groups company rows by reporting asset class. Equity issues and bond issuers both become
-  company rows of their class: a company group when a `company_key` joins them, a `LISTING` row for a single equity
-  issue and a `BOND_ISSUER` row for a single bond issuer. A company never sums across classes, so a Novartis share
-  appears under Equities and a Novartis bond under Fixed income.
-- `CompanyRowDto` gains `assetclassType` and `otherClasses`, the amounts of the same company in the other classes, so
-  that the detail shows how much of the company is held as shares and how much as bonds. `IssueDto` names whether it
-  is an equity issue or a bond issuer.
-- Per class, the closing rows `PRIVATE_POSITION`, `NOT_IDENTIFIED` (also a direct bond without issuer),
-  `FUND_REMAINDER`, `NON_EQUITY` and `LEVERAGE_RESIDUAL` close the company rows on the class total;
-  `OUTSIDE_CLASSIFICATION` and `CASH` keep their own classes. `FundDto.identified` counts equity issues and bond
-  issuers, and `nonEquity` keeps only the other assets.
-- `ConcentrationDto` is computed per asset class and carried in each class total; `companyCoverage` counts equity
-  issues and bond issuers. The overlap of funds stays limited to equity holdings.
-- The *Companies* tab shows the table grouped by asset class and uses the shared treemap, sunburst and signed
-  bars in `sector-allocation-chart.component.ts` and `model/sector.allocation.chart.ts`. Per class the charts
-  show the 15 companies with the largest absolute amount and one node *Other companies* (`OTHER_COMPANIES`) with the
-  rest.
-
-**Step 3d — total per company across asset classes.**
-
-A default costs the holder the shares and the bonds of a company together, so the *Companies* tab offers a second
-grouping beside the grouping by asset class: *Grouping* (`LOOK_THROUGH_GROUPING`, DE *Gliederung*) with the values
-*By asset class* (`BY_ASSETCLASS`, DE *Nach Anlageklasse*) and *Total per company* (`BY_COMPANY`, DE *Total je
-Unternehmen*). It is a switch of the tab, not a further tab, and it needs no further request.
-
-- `LookThroughCalculator` derives the totals after the rows per class, so both groupings come from the same amounts.
-  `LookThroughDto` carries them in `companyTotals`: per company the `company_key`, or the issue or issuer of a row
-  without one, the name, the summed signed amount, its percentage of the denominator and the amount per reporting
-  asset class. The rows are ordered like `companies`, with the net short block at the end.
-- A state is an issuer like a company: a bond issuer with the sector `SOVEREIGN` becomes a row of its own.
-- The closing rows of all classes are added per row type, so that company and closing rows sum to the denominator.
-  `OUTSIDE_CLASSIFICATION` and `CASH` stay closing rows.
-- A second `ConcentrationDto` is computed over the totals, so a company held as share and as bond counts once in the
-  ten largest. The concentration per class stays in the class totals.
-- Bonds are often issued by a financing subsidiary under a name of its own. Only an issuer key `C:` that matches the
-  CUSIP issuer number of the shares joins them automatically; every other subsidiary stays a row of its own until an
-  administrator assigns its company key. The grouping therefore names the number and the amount of bond issuers
-  without company key (`UNREVIEWED_ISSUERS`, DE *Emittenten ohne Unternehmenszuordnung*) above the table, because
-  they make the total of a company too small.
-- The amount is the market value, the possible loss. GT estimates no recovery rate.
-- A fund contributes only its holdings: the assets of a fund are separate from its provider, so the provider is no
-  issuer of the fund units.
-- The table shows one row per company with the class amounts in the detail, beside the contributions of the
-  instruments and funds. The charts use the hierarchy company → asset class: the treemap shows Novartis as one area
-  divided into share and bond, the bars stack the class amounts of each company. The 15 largest companies and
-  *Other companies* apply as in the grouping by asset class.
-
-### 9.6 Message about a broken product link (stage 5)
+### 9.5 Message about a broken product link (stage 5)
 
 An issuer connector finds a fund through its product link (`IssuerCompositionConnector.reference`): the host of the
 link proves the issuer and its path supplies the product number, ISIN or ticker. When the issuer closes or merges the
@@ -341,7 +261,7 @@ its owner, can correct the link, so the message goes to them.
   ticker, Invesco, Amundi and L&G the issuer page) and that only HTTPS links are requested. The sector panel page
   describes the message.
 
-### 9.7 Tracked index and proxy proposal (stage 6, optional)
+### 9.6 Tracked index and proxy proposal (stage 6, optional)
 
 Many ETFs track the same index, and an ETF of an issuer without connector reaches holdings only through a proxy that
 someone has to find by hand. The fund data of SIX that `SixSecuritySearch` already requests
