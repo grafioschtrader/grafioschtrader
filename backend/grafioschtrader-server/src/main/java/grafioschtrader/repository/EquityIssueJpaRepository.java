@@ -76,10 +76,12 @@ public interface EquityIssueJpaRepository extends JpaRepository<EquityIssue, Int
    *
    * @param today        inclusive due date
    * @param manualSource source excluded from the automatic load
+   * @param reloadAfter  due dates after this day belong to classifications obtained after the reset load date and are
+   *                     due again; null when nothing is reset
    * @return issue id and public use flag as numbers
    */
   @Query(nativeQuery = true)
-  List<Object[]> findDueForClassification(LocalDate today, byte manualSource);
+  List<Object[]> findDueForClassification(LocalDate today, byte manualSource, LocalDate reloadAfter);
 
   /** Named query EquityIssue.findPublicMarkets. Includes public fund listings without a GT security. */
   @Query(nativeQuery = true)

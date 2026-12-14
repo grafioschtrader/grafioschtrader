@@ -167,9 +167,7 @@ public class SectorProfileService {
         : datasets.stream().filter(dataset -> dataset.supports(request, phase == LoadPhase.FUND)).toList();
     int interval = run.interval(
         request.publishedHoldings() || available.stream().anyMatch(dataset -> "holdings".equals(dataset.name())));
-    LocalDate today = run.today();
-    if (today != null && request.config().getRefreshRequestedTime() == null && request.fetched() != null
-        && request.fetched().toLocalDate().plusDays(interval).isAfter(today)) {
+    if (request.config().getRefreshRequestedTime() == null && run.isCurrent(request.fetched(), interval)) {
       return SectorOutcome.SKIPPED;
     }
     if (phase == LoadPhase.PROXY) {

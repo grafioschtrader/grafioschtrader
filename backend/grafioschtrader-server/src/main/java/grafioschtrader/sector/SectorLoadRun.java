@@ -2,6 +2,7 @@ package grafioschtrader.sector;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,7 @@ public final class SectorLoadRun {
   private final int holdingsDays;
   private final int otherDays;
   private final LocalDate today;
+  private final LocalDate loadDate;
   private final Map<SectorSource, SourceSummary> summaries = new EnumMap<>(SectorSource.class);
   private final Map<SectorSource, Long> lastRequest = new EnumMap<>(SectorSource.class);
 
@@ -46,13 +48,18 @@ public final class SectorLoadRun {
    * @param otherDays    refresh interval for funds with only aggregated sources
    */
   public SectorLoadRun(int holdingsDays, int otherDays) {
-    this(holdingsDays, otherDays, null);
+    this(holdingsDays, otherDays, null, null);
   }
 
-  SectorLoadRun(int holdingsDays, int otherDays, LocalDate today) {
+  /**
+   * @param today    day of the load, which enables the age gate
+   * @param loadDate date of the last completed full load; data obtained after it is reloaded, null for none
+   */
+  SectorLoadRun(int holdingsDays, int otherDays, LocalDate today, LocalDate loadDate) {
     this.holdingsDays = holdingsDays;
     this.otherDays = otherDays;
     this.today = today;
+    this.loadDate = loadDate;
   }
 
   /** A single, immediate refresh outside a scheduled load has no age gate. */
@@ -62,6 +69,27 @@ public final class SectorLoadRun {
 
   int interval(boolean holdings) {
     return holdings ? holdingsDays : otherDays;
+  }
+
+  /** Data obtained after this date is reloaded even within its interval; null when nothing is reset. */
+  LocalDate loadDate() {
+    return loadDate;
+  }
+
+  /**
+   * Whether a profile still counts as current in this load and is skipped. It is current within its interval unless it
+   * was obtained after the load date, which an administrator resets to repeat the loads since then.
+   *
+   * @param fetched  time the profile was obtained, null for a profile never loaded
+   * @param interval refresh interval in calendar days
+   * @return false without an age gate, for a missing profile, an expired interval or a profile after the load date
+   */
+  boolean isCurrent(LocalDateTime fetched, int interval) {
+    if (today == null || fetched == null) {
+      return false;
+    }
+    LocalDate fetchedDay = fetched.toLocalDate();
+    return fetchedDay.plusDays(interval).isAfter(today) && (loadDate == null || !fetchedDay.isAfter(loadDate));
   }
 
   /** Whether the provider rejected its configured credentials during this run. */

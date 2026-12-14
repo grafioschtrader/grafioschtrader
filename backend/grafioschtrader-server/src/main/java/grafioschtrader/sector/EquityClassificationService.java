@@ -88,13 +88,18 @@ public class EquityClassificationService {
     return classifyDue(today, refreshDays, new SectorLoadRun());
   }
 
-  /** Shares provider pauses and key refusals with the fund phase, but counts the network budget per issue. */
+  /**
+   * Shares provider pauses and key refusals with the fund phase, but counts the network budget per issue. A
+   * classification sets its next due date to the day it was obtained plus the interval, so a due date after the load
+   * date of the run plus the interval marks one obtained after that date, which a reset load date repeats.
+   */
   @Transactional(propagation = Propagation.NEVER)
   int classifyDue(LocalDate today, int refreshDays, SectorLoadRun run) throws InterruptedException {
     if (!features.isSector()) {
       return 0;
     }
-    List<Object[]> due = issues.findDueForClassification(today, SectorSource.MANUAL.getValue());
+    LocalDate reloadAfter = run.loadDate() == null ? null : run.loadDate().plusDays(refreshDays);
+    List<Object[]> due = issues.findDueForClassification(today, SectorSource.MANUAL.getValue(), reloadAfter);
     if (financeDatabase.isAvailable() && !due.isEmpty()) {
       try {
         financeDatabase.loadCached();

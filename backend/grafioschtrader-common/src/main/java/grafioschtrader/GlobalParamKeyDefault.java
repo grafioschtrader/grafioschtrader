@@ -45,6 +45,12 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
   public static final String GLOB_KEY_SECTOR_REFRESH_EQUITY_DAYS = GlobalConstants.GT_PREFIX
       + "sector.refresh.equity.days";
   public static final int DEFAULT_SECTOR_REFRESH_EQUITY_DAYS = 180;
+  /**
+   * Date of the last completed sector load of all securities, written by the system. A full load also reloads every
+   * profile and equity classification obtained after this date, so resetting it to an earlier day repeats the work done
+   * since then.
+   */
+  public static final String GLOB_KEY_SECTOR_LOAD_DATE = GlobalConstants.GT_PREFIX + "sector.load.date";
 
   /**
    * Language models in order of priority, comma-separated, each optionally with a model, for example

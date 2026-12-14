@@ -55,6 +55,12 @@ public class SectorLoadService {
   }
 
   /**
+   * Loads what is due. Besides an expired interval, everything obtained after the load date of
+   * {@code gt.sector.load.date} is due, so an administrator repeats the loads since a day by resetting that date and
+   * starting the task again, as with the dividend and split calendars. A completed load of all securities sets the date
+   * to the day it finished. That day is taken at the end, so data obtained after midnight in a long run is not due
+   * again.
+   *
    * @param idSecuritycurrency selected instrument, or null for all active securities in use
    * @return provider results for the task monitor
    * @throws InterruptedException when the worker cancels the run
@@ -65,7 +71,7 @@ public class SectorLoadService {
     }
     LocalDate today = LocalDate.now(ZoneOffset.UTC);
     var run = new SectorLoadRun(parameters.getSectorRefreshFundHoldingsDays(),
-        parameters.getSectorRefreshFundOtherDays(), today);
+        parameters.getSectorRefreshFundOtherDays(), today, parameters.getSectorLoadDate());
     int equityDays = parameters.getSectorRefreshEquityDays();
     profiles.recomputePending();
     for (Request request : requests(idSecuritycurrency, today)) {
@@ -74,6 +80,9 @@ public class SectorLoadService {
     classification.classifyDue(today, equityDays, run);
     profiles.recomputePending();
     issues.deleteUnreferenced();
+    if (idSecuritycurrency == null) {
+      parameters.setSectorLoadDate(LocalDate.now(ZoneOffset.UTC));
+    }
     return run;
   }
 

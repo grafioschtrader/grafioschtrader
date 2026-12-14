@@ -61,6 +61,24 @@ public class GlobalparametersService {
         GlobalParamKeyDefault.DEFAULT_SECTOR_REFRESH_EQUITY_DAYS);
   }
 
+  /** @return date of the last completed full sector load, null before the first one or when the value was cleared */
+  public LocalDate getSectorLoadDate() {
+    return globalparametersJpaRepository.findById(GlobalParamKeyDefault.GLOB_KEY_SECTOR_LOAD_DATE)
+        .map(Globalparameters::getPropertyDate).orElse(null);
+  }
+
+  /**
+   * Records the completion of a full sector load, as the dividend and split calendars record their last check.
+   *
+   * @param loadDate UTC day on which the load finished
+   */
+  public void setSectorLoadDate(LocalDate loadDate) {
+    Globalparameters gp = new Globalparameters(GlobalParamKeyDefault.GLOB_KEY_SECTOR_LOAD_DATE);
+    gp.setPropertyDate(loadDate);
+    gp.setChangedBySystem(true);
+    globalparametersJpaRepository.save(gp);
+  }
+
   /** Calendar-day payment delay when a replay dividend has no published payment date. Read once per run. */
   public int getSimulationDividendPaymentDelayDays() {
     return globalparametersJpaRepository.findById(GlobalParamKeyDefault.GLOB_KEY_SIMULATION_DIVIDEND_PAYMENT_DELAY_DAYS)
