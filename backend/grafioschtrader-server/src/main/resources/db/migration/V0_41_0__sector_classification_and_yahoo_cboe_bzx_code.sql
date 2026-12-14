@@ -653,3 +653,41 @@ FROM provider_value_map WHERE source = 8 AND dataset = 'sector' AND target <> 'N
 INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
   (13, 'assetClass', 'Equity', 'EQUITY', NULL),
   (13, 'assetClass', 'Other', 'NON_EQUITY', NULL);
+
+-- An issuer may be shared by a direct bond and multiple sleeves of several public funds.
+CREATE TABLE IF NOT EXISTS bond_issuer (
+  id_bond_issuer INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  issuer_key VARCHAR(80) COLLATE utf8mb4_bin NOT NULL,
+  name VARCHAR(100) NULL,
+  company_key VARCHAR(20) NULL,
+  company_key_origin TINYINT NULL,
+  manual_reason VARCHAR(255) NULL,
+  sector TINYINT NULL,
+  country_code CHAR(2) NULL,
+  country_kind TINYINT NULL,
+  updated_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY UK_BondIssuer_Key (issuer_key),
+  KEY IDX_BondIssuer_Company (company_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS fund_bond_holding (
+  id_securitycurrency INT NOT NULL,
+  id_bond_issuer INT NOT NULL,
+  sleeve TINYINT NOT NULL,
+  weight DOUBLE NOT NULL,
+  gross_weight DOUBLE NOT NULL,
+  PRIMARY KEY (id_securitycurrency, id_bond_issuer, sleeve),
+  CONSTRAINT FK_FundBondHolding_Security FOREIGN KEY (id_securitycurrency)
+    REFERENCES security (id_securitycurrency) ON DELETE CASCADE,
+  CONSTRAINT FK_FundBondHolding_Profile FOREIGN KEY (id_securitycurrency)
+    REFERENCES security_sector_profile (id_securitycurrency) ON DELETE CASCADE,
+  CONSTRAINT FK_FundBondHolding_Issuer FOREIGN KEY (id_bond_issuer)
+    REFERENCES bond_issuer (id_bond_issuer) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- A free-text choice on a private bond stays on the security and never enters the shared issuer directory.
+ALTER TABLE security_sector_config ADD COLUMN IF NOT EXISTS id_bond_issuer INT NULL;
+ALTER TABLE security_sector_config ADD COLUMN IF NOT EXISTS private_bond_issuer_name VARCHAR(100) NULL;
+ALTER TABLE security_sector_config DROP FOREIGN KEY IF EXISTS FK_SecSectorConfig_BondIssuer;
+ALTER TABLE security_sector_config ADD CONSTRAINT FK_SecSectorConfig_BondIssuer
+  FOREIGN KEY (id_bond_issuer) REFERENCES bond_issuer (id_bond_issuer) ON DELETE SET NULL;

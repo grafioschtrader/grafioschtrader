@@ -14,9 +14,11 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.config.FeatureConfig;
+import grafioschtrader.repository.BondIssuerJpaRepository;
 import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
 import grafioschtrader.sector.SectorConfigService.Request;
 import grafioschtrader.service.GlobalparametersService;
+import grafioschtrader.types.CompanyKeyOrigin;
 
 /**
  * Coordinates a sector load without keeping a transaction open during provider requests. The two recomputation passes
@@ -32,10 +34,12 @@ public class SectorLoadService {
   private final SectorProfileService profiles;
   private final EquityClassificationService classification;
   private final EquityIssueService issues;
+  private final BondIssuerJpaRepository bondIssuers;
 
   public SectorLoadService(FeatureConfig features, GlobalparametersService parameters,
       SecuritySectorConfigJpaRepository configs, SectorConfigService configuration, SectorProfileService profiles,
-      EquityClassificationService classification, EquityIssueService issues) {
+      EquityClassificationService classification, EquityIssueService issues, BondIssuerJpaRepository bondIssuers) {
+    this.bondIssuers = bondIssuers;
     this.features = features;
     this.parameters = parameters;
     this.configs = configs;
@@ -80,6 +84,7 @@ public class SectorLoadService {
     classification.classifyDue(today, equityDays, run);
     profiles.recomputePending();
     issues.deleteUnreferenced();
+    bondIssuers.deleteUnreferenced(CompanyKeyOrigin.CUSIP_ISSUER.getValue());
     if (idSecuritycurrency == null) {
       parameters.setSectorLoadDate(LocalDate.now(ZoneOffset.UTC));
     }

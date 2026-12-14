@@ -1,5 +1,10 @@
 package grafioschtrader.sector;
 
+import static grafioschtrader.types.AssetclassType.CURRENCY_CASH;
+import static grafioschtrader.types.AssetclassType.CURRENCY_PAIR;
+import static grafioschtrader.types.AssetclassType.EQUITIES;
+import static grafioschtrader.types.AssetclassType.FIXED_INCOME;
+import static grafioschtrader.types.AssetclassType.MULTI_ASSET;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -13,15 +18,18 @@ import org.junit.jupiter.api.Test;
 
 import grafioschtrader.reportviews.securityaccount.CountryAllocationDto;
 import grafioschtrader.reportviews.securityaccount.CountryAllocationDto.CountryRowDto;
-import grafioschtrader.reportviews.securityaccount.LookThroughDto.ClosingRowDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughDto.SourceDto;
+import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.AssetclassTotalDto;
+import grafioschtrader.sector.LookThroughCalculator.BondHolding;
 import grafioschtrader.sector.LookThroughCalculator.Composition;
 import grafioschtrader.sector.LookThroughCalculator.Holding;
 import grafioschtrader.sector.LookThroughCalculator.Issue;
+import grafioschtrader.sector.LookThroughCalculator.Issuer;
 import grafioschtrader.sector.LookThroughCalculator.Position;
 import grafioschtrader.sector.LookThroughCalculator.PositionKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.ReportRowType;
+import grafioschtrader.types.SectorSleeve;
 
 /** Fixed positions whose country amounts were calculated by hand. */
 class CountryAllocationCalculatorTest {
@@ -42,11 +50,12 @@ class CountryAllocationCalculatorTest {
     Position world = fund(11, "World ETF", 6000.0, 1.0,
         List.of(holding(APPLE, 0.6), holding(NESTLE, 0.1), holding(MEDTRONIC, 0.1), holding(NO_COUNTRY, 0.1)), 0.05);
     Position us = fund(12, "US ETF", 3000.0, 1.0, List.of(holding(APPLE, 0.9), holding(MEDTRONIC, 0.1)), 0.0);
-    Position cash = new Position(-1, "CHF account", 1000.0, 1.0, PositionKind.CASH, null, null, Map.of(), null, null);
+    Position cash = new Position(-1, "CHF account", 1000.0, 1.0, PositionKind.CASH, null, null, Map.of(), null, null,
+        CURRENCY_CASH, false, null);
 
     CountryAllocationDto result = calculate(List.of(nestle, world, us, cash), false);
     assertEquals(10000.0, result.denominator(), EPS);
-    assertEquals(List.of("US", "CH"), result.countries().stream().map(CountryRowDto::countryCode).toList());
+    assertEquals(List.of("US", "CH"), countries(result).stream().map(CountryRowDto::countryCode).toList());
     CountryRowDto usRow = country(result, "US");
     assertEquals(7200.0, usRow.amount(), EPS);
     assertEquals(72.0, usRow.percentage(), EPS);
@@ -78,7 +87,7 @@ class CountryAllocationCalculatorTest {
   void oneIsinTwoExchanges() {
     CountryAllocationDto result = calculate(
         List.of(direct(20, "Nestlé SIX", 500.0, NESTLE, null), direct(21, "Nestlé OTC", 300.0, NESTLE, null)), false);
-    assertEquals(1, result.countries().size());
+    assertEquals(1, countries(result).size());
     assertEquals(800.0, country(result, "CH").amount(), EPS);
     assertEquals(List.of(20, 21), country(result, "CH").sources().stream().map(SourceDto::idSecuritycurrency).toList());
   }
@@ -91,28 +100,85 @@ class CountryAllocationCalculatorTest {
     Position unlinked = direct(31, "Unlinked share", 500.0, null, "DE");
     Position unknown = direct(32, "Share without country", 400.0, null, null);
     Position privateShare = new Position(33, "Private AG", 300.0, 1.0, PositionKind.PRIVATE_EQUITY, null, null,
-        Map.of(), null, "CH");
+        Map.of(), null, "CH", EQUITIES, false, null);
     Position bond = new Position(34, "Apple bond", 1000.0, 1.0, PositionKind.DIRECT_NON_EQUITY, null, null, Map.of(),
-        null, "US");
-    Position cfd = new Position(35, "CFD", 200.0, 1.0, PositionKind.MARGIN, null, null, Map.of(), null, null);
+        null, "US", FIXED_INCOME, false, null);
+    Position cfd = new Position(35, "CFD", 200.0, 1.0, PositionKind.MARGIN, null, null, Map.of(), null, null,
+        CURRENCY_PAIR, true, null);
     Position leveraged = fund(36, "2x fund", 1000.0, 2.0, List.of(holding(APPLE, 0.5)), 0.0);
 
     CountryAllocationDto result = calculate(
         List.of(noComposition, unlinked, unknown, privateShare, bond, cfd, leveraged), false);
     assertEquals(5400.0, result.denominator(), EPS);
-    assertEquals(List.of("US", "DE", "CH"), result.countries().stream().map(CountryRowDto::countryCode).toList());
-    assertEquals(2000.0, country(result, "US").amount(), EPS);
+    assertEquals(List.of("US", "DE", "CH", "US"), countries(result).stream().map(CountryRowDto::countryCode).toList());
+    assertEquals(1000.0, country(result, "US").amount(), EPS);
+    assertEquals(1000.0, row(result, "FIXED_INCOME/COUNTRY/US").amount(), EPS);
+    assertEquals(3, result.countryCount());
     assertEquals(500.0, country(result, "DE").amount(), EPS);
     assertEquals(300.0, country(result, "CH").amount(), EPS);
-    ClosingRowDto unknownRow = closing(result, ReportRowType.UNKNOWN_COUNTRY);
+    CountryRowDto unknownRow = closing(result, ReportRowType.UNKNOWN_COUNTRY);
     assertEquals(3400.0, unknownRow.amount(), EPS);
     assertEquals(List.of(2000.0, 400.0, 1000.0), unknownRow.sources().stream().map(SourceDto::amount).toList());
     assertEquals(-1000.0, closing(result, ReportRowType.LEVERAGE_RESIDUAL).amount(), EPS);
     assertEquals(200.0, closing(result, ReportRowType.OUTSIDE_CLASSIFICATION).amount(), EPS);
     assertEquals(
         List.of(ReportRowType.UNKNOWN_COUNTRY, ReportRowType.LEVERAGE_RESIDUAL, ReportRowType.OUTSIDE_CLASSIFICATION),
-        result.closingRows().stream().map(ClosingRowDto::rowType).toList());
+        result.rows().stream().filter(r -> r.countryCode() == null).map(CountryRowDto::rowType).toList());
     assertEquals(5400.0, CountryAllocationCalculator.summedRows(result), EPS);
+  }
+
+  @Test
+  @DisplayName("Novartis shares and bonds stay in their classes and the mixed fund splits by sleeve")
+  void countriesByAssetclass() {
+    Issue novartis = issue(5, "CH0012005267", "CH", false);
+    var swiss = new Issuer(1, "CH", false);
+    var us = new Issuer(2, "US", true);
+    var unknown = new Issuer(3, null, false);
+    var share = direct(40, "Novartis", 100, novartis, "CH");
+    var bond = new Position(41, "Novartis bond", 150, 1, PositionKind.DIRECT_NON_EQUITY, null, null, Map.of(), null,
+        "DE", FIXED_INCOME, false, swiss);
+    var equityFund = fund(42, "Equity fund", 200, 1, List.of(holding(APPLE, 0.75), holding(novartis, 0.25)), 0);
+    var bondFund = new Position(43, "Bond fund", 250, 1, PositionKind.FUND, null,
+        new Composition(List.of(),
+            List.of(new BondHolding(swiss, SectorSleeve.FIXED_INCOME, 0.5, 0.7),
+                new BondHolding(us, SectorSleeve.FIXED_INCOME, 0.4, 0.4),
+                new BondHolding(unknown, SectorSleeve.FIXED_INCOME, 0.1, 0.1)),
+            1, 1.2),
+        Map.of(), null, null, FIXED_INCOME, false, null);
+    var mixed = new Position(44, "Mixed fund", 300, 1, PositionKind.FUND, null,
+        new Composition(List.of(holding(novartis, 0.2), holding(APPLE, 0.1)),
+            List.of(new BondHolding(swiss, SectorSleeve.FIXED_INCOME, 0.4, 0.4),
+                new BondHolding(us, SectorSleeve.CONVERTIBLE_BOND, 0.2, 0.2)),
+            0.7, 1),
+        Map.of(), null, null, MULTI_ASSET, false, null);
+    var result = CountryAllocationCalculator.calculate("CHF", List.of(share, bond, equityFund, bondFund, mixed),
+        Map.of(5, novartis, 2, APPLE), false, null);
+    assertEquals(
+        List.of("EQUITIES/COUNTRY/CH", "EQUITIES/COUNTRY/US", "FIXED_INCOME/COUNTRY/CH", "FIXED_INCOME/COUNTRY/US",
+            "FIXED_INCOME/UNKNOWN_COUNTRY", "MULTI_ASSET/UNKNOWN_COUNTRY", "CONVERTIBLE_BOND/COUNTRY/US"),
+        result.rows().stream().map(CountryRowDto::rowId).toList());
+    assertEquals(210, row(result, "EQUITIES/COUNTRY/CH").amount(), EPS);
+    var debt = row(result, "FIXED_INCOME/COUNTRY/CH");
+    assertEquals(395, debt.amount(), EPS);
+    assertEquals(39500.0 / 520, debt.percentageOfAssetclass(), EPS);
+    assertEquals(List.of(150.0, 125.0, 120.0), debt.sources().stream().map(SourceDto::amount).toList());
+    assertEquals(100, row(result, "FIXED_INCOME/COUNTRY/US").locationOfRiskAmount(), EPS);
+    assertEquals(25, row(result, "FIXED_INCOME/UNKNOWN_COUNTRY").amount(), EPS);
+    assertEquals(30, row(result, "MULTI_ASSET/UNKNOWN_COUNTRY").amount(), EPS);
+    assertEquals(60, row(result, "CONVERTIBLE_BOND/COUNTRY/US").amount(), EPS);
+    assertEquals(2, result.countryCount());
+    assertEquals(99500.0 / 1050, result.countryCoverage(), EPS);
+    assertEquals(16000.0 / 1050, result.locationOfRiskPercentage(), EPS);
+    assertEquals(1000, result.denominator(), EPS);
+    assertEquals(4, result.assetclassTotals().size());
+    for (var total : result.assetclassTotals()) {
+      var leaves = result.rows().stream().filter(r -> r.assetclassType() == total.assetclassType()).toList();
+      assertEquals(total.amount(), leaves.stream().mapToDouble(CountryRowDto::amount).sum(), EPS);
+      assertEquals(100, leaves.stream().mapToDouble(CountryRowDto::percentageOfAssetclass).sum(), EPS);
+      assertEquals(total.amount() / 10, total.percentage(), EPS);
+    }
+    assertEquals(result.denominator(), result.assetclassTotals().stream().mapToDouble(AssetclassTotalDto::amount).sum(),
+        EPS);
   }
 
   private static CountryAllocationDto calculate(List<Position> positions, boolean includeCash) {
@@ -121,13 +187,13 @@ class CountryAllocationCalculatorTest {
 
   private static Position direct(int id, String name, double value, Issue issue, String issuerCountry) {
     return new Position(id, name, value, 1.0, PositionKind.DIRECT_EQUITY, issue == null ? null : issue.idEquityIssue(),
-        null, Map.of(EconomicSector.CONSUMER_DEFENSIVE, 1.0), null, issuerCountry);
+        null, Map.of(EconomicSector.CONSUMER_DEFENSIVE, 1.0), null, issuerCountry, EQUITIES, false, null);
   }
 
   private static Position fund(int id, String name, double value, double leverage, List<Holding> holdings,
       double nonEquity) {
     return new Position(id, name, value, leverage, PositionKind.FUND, null,
-        holdings == null ? null : new Composition(holdings, nonEquity), Map.of(), null, null);
+        holdings == null ? null : new Composition(holdings, nonEquity), Map.of(), null, null, EQUITIES, false, null);
   }
 
   private static Holding holding(Issue issue, double weight) {
@@ -138,11 +204,19 @@ class CountryAllocationCalculatorTest {
     return new Issue(id, isin, "Issue " + id, EconomicSector.TECHNOLOGY, null, countryCode, locationOfRisk, null);
   }
 
-  private static CountryRowDto country(CountryAllocationDto result, String code) {
-    return result.countries().stream().filter(c -> c.countryCode().equals(code)).findFirst().orElseThrow();
+  private static List<CountryRowDto> countries(CountryAllocationDto result) {
+    return result.rows().stream().filter(r -> r.rowType() == ReportRowType.COUNTRY).toList();
   }
 
-  private static ClosingRowDto closing(CountryAllocationDto result, ReportRowType type) {
-    return result.closingRows().stream().filter(r -> r.rowType() == type).findFirst().orElse(null);
+  private static CountryRowDto row(CountryAllocationDto result, String id) {
+    return result.rows().stream().filter(r -> r.rowId().equals(id)).findFirst().orElseThrow();
+  }
+
+  private static CountryRowDto country(CountryAllocationDto result, String code) {
+    return countries(result).stream().filter(c -> c.countryCode().equals(code)).findFirst().orElseThrow();
+  }
+
+  private static CountryRowDto closing(CountryAllocationDto result, ReportRowType type) {
+    return result.rows().stream().filter(r -> r.rowType() == type).findFirst().orElse(null);
   }
 }

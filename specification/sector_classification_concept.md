@@ -2,17 +2,17 @@
 
 **Code baseline:** backend 0.40.7.1, highest Flyway script `V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql`.
 
-Extend *Look-through* (DE *Durchblick*) for a tenant or a portfolio: look through bonds to their issuers as equities
-are looked through to their issues, group the country and company views first by asset class as the sector allocation
-does (§9.5), and count a CFD on a share, an ETF or an index with the exposure of its underlying (§9.4).
+Extend *Look-through* (DE *Durchblick*) for a tenant or a portfolio. Group the company view by asset class
+and include bond issuers alongside equity issues (§9.5). Count a CFD on a share, an ETF or an index with the
+exposure of its underlying (§9.4).
 
 ## 1. Decisions
 
 | Topic | Decision |
 |---|---|
 | Identity | Resolve an equity issue before grouping it by company (§5). Include equities without a GT security. |
-| Bond issuers | Resolve the issuer of a direct bond and of each bond row of a fund, and group issuers by company (§5, §9.5). |
-| Asset classes | Group the country and company views first by the reporting asset class of the sector allocation. A share and a bond of the same company stay in their classes and are never summed (§9.5). |
+| Bond issuers | Group the issuers of direct bonds and the bond holdings of funds by company (§5, §9.5). |
+| Asset classes | Use the reporting asset classes of the sector and country views. A share and a bond of the same company stay in their classes and are never summed (§9.5). |
 | Arithmetic | Use unrounded `double` amounts and signed weights. Apply leverage once. Show each gap as a row (§9.4, §9.5). |
 | History | Use the latest composition for all valuation dates. State this in the answer for a past date. |
 | Visibility | Use the permissions of the position query and check the composition and proxy chain (§6). |
@@ -24,7 +24,6 @@ does (§9.5), and count a CFD on a share, an ETF or an index with the exposure o
 - How much of a company do I hold directly and how much through each fund?
 - How much do I own of a company as shares and how much do I lend to it as bonds, each in its own asset class?
 - What part of my fixed income is sovereign debt, and how much still lacks an issuer classification?
-- In which countries are my equities and my bonds, held directly or through funds?
 - Do two funds own the same companies, even if they hold different share classes?
 - How much of the portfolio can be attributed to a company, a sector or an issuer country?
 - How do the largest exposures change when I include cash?
@@ -35,9 +34,6 @@ does (§9.5), and count a CFD on a share, an ETF or an index with the exposure o
 Use the last published composition. Keep a partial list at its published weights and display the uncovered
 amount. Aggregated sector distributions provide sector coverage only. In particular, keep the top ten of Yahoo
 `topHoldings` out of the company report. A nested fund stays in the remainder (Q6).
-
-The holdings files of iShares, Amundi and VanEck name a country for every row, bonds included; the other issuer
-files name none. A bond row without country stays in the unknown country of its class.
 
 ## 4. Taxonomy
 
@@ -55,8 +51,8 @@ All three carry a null macro group and appear after the business sectors. Requir
 state guarantee or state ownership of a company alone does not qualify.
 
 Use enum names as NLS keys with one distinction: the label of `NON_EQUITY` is `OTHER_ASSETS` (*Other assets* / DE
-*Sonstige Anlagen*) in the sector allocation, the company view and the country view, because bonds are looked
-through in every view. Provide English and German application texts for labels, tooltips and validation.
+*Sonstige Anlagen*) in the sector allocation and the company view. Provide English and German application texts
+for labels, tooltips and validation.
 
 Distinguish the kind of report row (`ReportRowType`) from its sector. Use the NLS keys `LEVERAGE_RESIDUAL`,
 `OUTSIDE_CLASSIFICATION`, `FUND_REMAINDER`, `BOND_ISSUER` and `LOOK_THROUGH` for the corresponding rows and view.
@@ -69,15 +65,10 @@ Industry groups and industries are a later extension and need their own licence-
   one ISIN. Use `id_securitycurrency` only for navigation to a global security. Show the ISIN if the name is missing.
 - The canonical equity sector belongs to the issue. Mark a company with different sectors on its share classes and show
   each issue's sector in the detail.
-- A bond issuer (`bond_issuer`) is keyed by `issuer_key`. For a bond ISIN of the US or Canada the key is `C:` and the
-  six-character CUSIP issuer number (ISIN characters 3 to 8). This number is also the company key that `V0_41_0`
-  gives a US or Canadian equity issue, so such an issuer joins the company of its shares automatically. Every other
-  bond is keyed by `N:` and its normalised issuer name: upper case, whitespace collapsed, cut before the first token
-  that contains a digit or `%`, so that coupon and maturity drop out. A row with neither a US/CA ISIN nor a name
-  stays unidentified.
-- Group equity issues and bond issuers with the same `company_key` into one company, but only within one asset class.
-  An administrator assigns or withdraws the company key of a bond issuer in the company key administration
-  (`CompanyKeyService`), as for an equity issue.
+- Read the issuer of a direct bond from `security_sector_config.id_bond_issuer` and those of a fund from
+  `fund_bond_holding` by sleeve. Group equity issues and bond issuers with the same `company_key` into one
+  company within each reporting asset class. Use `bond_issuer.country_kind` to distinguish a location of risk
+  from an issuer country.
 - Use signed net weights from `fund_holding` and `fund_bond_holding` for valuation and original gross weights for
   coverage, including both sides of offsetting positions. Read `unidentified_gross_weight` separately from
   `unresolved_gross_weight` in `security_sector_profile`. Use the published `security_sector_weight` for sector
@@ -116,17 +107,8 @@ only positions the caller may already see, through the same authorization as the
 
 ### 8.1 Checks by step
 
-- **3b** — In `SectorCalculatorTest`, check that the bond rows of one issuer aggregate into one bond holding with
-  summed net and gross weight in their sleeve, that a US bond ISIN yields the issuer key `C:` plus the CUSIP issuer
-  number of the company's shares, that coupon and maturity drop out of a name key, that a row without ISIN and name
-  stays unidentified, and that the sleeve sector weights are the same as without the aggregation. In
-  `SectorReportIntegrationTest`, check that a direct bond with an assigned issuer and a fund with bond holdings
-  survive a recalculation of the fund.
-- **3c** — In `CountryAllocationCalculatorTest`, a portfolio holds a Novartis share, a Novartis direct bond, an equity
-  fund, a bond fund and a multi-asset fund. Check that the rows are grouped by reporting asset class, that the bond
-  fund contributes the countries of its bond issuers under Fixed income, that the multi-asset fund splits by sleeve,
-  that the rows of a class sum to its class total, and that the class totals sum to the denominator.
-- **3d** — In `LookThroughCalculatorTest`, the same portfolio. Check that the Novartis share appears under Equities
+- **3d** — In `LookThroughCalculatorTest`, a portfolio holds a Novartis share, a Novartis direct bond, an equity
+  fund, a bond fund and a multi-asset fund. Check that the Novartis share appears under Equities
   and the Novartis bond, held directly and through the bond fund, under Fixed income, as two rows that are not summed
   and that each name the other class in their detail; that a US bond issuer joins the company of its shares only within
   Fixed income; and that company and closing rows of every class sum to the class total.
@@ -145,7 +127,7 @@ only positions the caller may already see, through the same authorization as the
 
 | Stage | Content | Steps |
 |---|---|---|
-| 3 | Bond issuers and asset classes in the country and company views (§9.5) | 3b, 3c, 3d |
+| 3 | Asset classes and bond issuers in the company view (§9.5) | 3d |
 | 4 | Margin instruments (§9.4) | 4d |
 
 The steps are done one after another, each by an agent that starts without the context of the previous one. A step
@@ -182,17 +164,13 @@ before the next step starts.
 
 | Step | Content | Needs |
 |---|---|---|
-| 3b | Bond issuers of direct bonds and of the bond rows of funds (§9.5). Checks in §8.1. | — |
-| 3c | Country view by asset class with the three charts (§9.5). Checks in §8.1. | 3b |
-| 3d | Company view by asset class with the three charts (§9.5). Checks in §8.1. | 3b, 3c |
+| 3d | Company view by asset class with the three charts (§9.5). Checks in §8.1. | — |
 | 4d | CFD exposure through the proxy of its underlying (§9.4). Checks in §8.1. | 3d |
 
 ### 9.3 State after each step
 
 | Step | State |
 |---|---|
-| 3b | Bond issuers stored and administered; the views still show bonds as before. |
-| 3c | Countries released by asset class, bond funds with the countries of their issuers. |
 | 3d | Companies released by asset class, bonds looked through to their issuers. |
 | 4d | CFDs on shares, ETFs and indices released in all three views. |
 
@@ -238,62 +216,16 @@ as a few hundred francs and its sector risk is not visible.
 
 ### 9.5 Bond issuers and asset classes (stage 3)
 
-`SectorCalculator.holdings` turns the bond and convertible rows of a holdings file into sector weights of the sleeves
-`FIXED_INCOME` and `CONVERTIBLE_BOND` and drops their name and country; only equity rows become `fund_holding`.
-`LookThroughCalculator` closes a direct bond (`PositionKind.DIRECT_NON_EQUITY`) and the bond part of a fund as
-`NON_EQUITY`, and `CountryAllocationCalculator.addFund` gives a country only to holdings with an equity issue, so
-every bond fund lands in `UNKNOWN_COUNTRY`. Neither view knows an asset class, while `SectorAllocationDto` groups its
-rows by reporting asset class: the class of the held instrument, or for a multi-asset fund the class of the sleeve
-(`SectorSleeve.resolve`).
+Use `SectorSleeve.reportingClass` as in the sector and country views. It resolves the class of the held instrument
+or, for a multi-asset fund, the class of each sleeve. `LookThroughCalculator` closes a direct bond
+(`PositionKind.DIRECT_NON_EQUITY`) and the bond part of a fund as `NON_EQUITY`. Request bond holdings in
+`LookThroughReport.getLookThrough` through `LookThroughDataService.load` and keep the overlap equity-only.
 
-**Step 3b — bond issuers.**
-
-- **Schema**, appended to both migrations:
-  `bond_issuer (id_bond_issuer INT AUTO_INCREMENT PRIMARY KEY, issuer_key VARCHAR(80) NOT NULL UNIQUE,
-  name VARCHAR(100) NULL, company_key VARCHAR(20) NULL, company_key_origin TINYINT NULL, sector TINYINT NULL,
-  country_code CHAR(2) NULL, country_kind TINYINT NULL, updated_time TIMESTAMP)`;
-  `fund_bond_holding (id_securitycurrency INT NOT NULL, id_bond_issuer INT NOT NULL, sleeve TINYINT NOT NULL,
-  weight DOUBLE NOT NULL, gross_weight DOUBLE NOT NULL, PRIMARY KEY (id_securitycurrency, id_bond_issuer, sleeve))`
-  with cascading foreign keys to `security` and `bond_issuer`; `security_sector_config.id_bond_issuer INT NULL` for
-  the issuer of a direct bond.
-- **Connectors**: `RawPosition.name` carries the issuer or security name of a bond row. Xtrackers, Invesco, Amundi,
-  VanEck and L&G pass it already; the iShares connector adds the name column of its holdings component to `COLUMNS`
-  as an optional column.
-- **Publication**: `SectorCalculator.holdings` aggregates each bond or convertible row by issuer key into the
-  composition next to the sleeve weights, so the sleeve sector weights do not change. `SectorCalculator.recalculate`
-  keeps the bond holdings. The publication writes `fund_bond_holding` together with `fund_holding` and creates missing
-  `bond_issuer` rows. An issuer takes the name, the mapped bond sector and the country of its largest absolute row;
-  the country resolves through `EquityIdentifiers.countryCode` and the `country` dataset of `provider_value_map` and
-  has the kind location of risk. A list of more issuers than `gt.sector.holdings.file.max.rows` keeps the largest and
-  leaves the rest unidentified.
-- **Direct bond**: a US or Canadian ISIN gives the issuer automatically. For every other direct bond an administrator,
-  or the owner of a private bond, chooses the issuer in the sector panel under **Choose issuer**
-  (`SECTOR_SET_BOND_ISSUER`, DE *Emittent wählen*) from the existing issuers or by entering a new name. The issuer
-  country of the security fills a missing issuer country. A private choice counts against the daily budget of
-  `SecuritySectorProfile`, as a manual distribution does.
-- **Company key**: an issuer key `C:` sets `company_key` automatically. The company key administration lists bond
-  issuers beside equity issues, and an administrator assigns, withdraws or splits their keys as for equities.
-- **Lifecycle**: `bond_issuer` and `fund_bond_holding` follow `equity_issue` and `fund_holding` in
-  `MyDataExportDeleteDefinition` and `ExportDefinitionCoverageTest`. The sector load deletes an issuer without bond
-  holding, without direct bond and without manual company key, as `EquityIssue.deleteUnreferenced` does.
-
-**Step 3c — countries by asset class.**
-
-- `CountryAllocationCalculator` attributes each position to its reporting asset class as `SectorAllocationReport`
-  does. Within a class it orders the country rows by descending amount, then `UNKNOWN_COUNTRY` and
-  `LEVERAGE_RESIDUAL` of that class. `OUTSIDE_CLASSIFICATION` and `CASH` keep their own classes, as in the sector
-  allocation.
-- A fund contributes B × w to the issue country of each identified equity holding, as today, and B × w to the country
-  of each bond issuer, each in the class of its sleeve. The rest of B goes to `UNKNOWN_COUNTRY` of the held class.
-  A direct bond contributes to the country of its issuer, else to the issuer country of the security.
-- `CountryAllocationDto` takes the shape of `SectorAllocationDto`: rows with `rowId`, `assetclassType`,
-  `percentageOfAssetclass` and their sources, plus `assetclassTotals`. A country row keeps its location-of-risk part.
-  The endpoints `/tenantcountries` and `/{idPortfolio}/portfoliocountries` stay.
-- The *Countries* tab of `look-through.component.ts` shows the table grouped by asset class and, in the lower display
-  area, the three charts of the sector allocation: treemap, sunburst and signed bars.
-  `sector-allocation-chart.component.ts` and `model/sector.allocation.chart.ts` are generalised to an asset class →
-  leaf hierarchy that both views use; treemap and sunburst are disabled while a leaf is negative or the total is not
-  positive, as today.
+Use the signed weights in `fund_bond_holding` for identified debt. For each debt sleeve, subtract the identified
+weights from the corresponding totals in `security_sector_weight` to obtain the unidentified remainder. Use
+the same subtraction on gross weights for coverage. The profile's `unidentified_gross_weight` covers equities.
+A private direct bond remains a separate position. Its free-text issuer name in
+`security_sector_config.private_bond_issuer_name` belongs only to the owning tenant.
 
 **Step 3d — companies by asset class.**
 
@@ -310,7 +242,8 @@ rows by reporting asset class: the class of the held instrument, or for a multi-
   issuers, and `nonEquity` keeps only the other assets.
 - `ConcentrationDto` is computed per asset class and carried in each class total; `companyCoverage` counts equity
   issues and bond issuers. The overlap of funds stays limited to equity holdings.
-- The *Companies* tab shows the table grouped by asset class and the three charts of step 3c. Per class the charts
+- The *Companies* tab shows the table grouped by asset class and uses the shared treemap, sunburst and signed
+  bars in `sector-allocation-chart.component.ts` and `model/sector.allocation.chart.ts`. Per class the charts
   show the 15 companies with the largest absolute amount and one node *Other companies* (`OTHER_COMPANIES`) with the
   rest.
 

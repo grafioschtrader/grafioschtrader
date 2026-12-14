@@ -272,6 +272,7 @@ class SectorCalculatorTest {
     var calculation = calculate(new HoldingsContent(rows), WeightUnit.PERCENT, WeightBasis.WHOLE_FUND, false, mappings);
     var result = published(calculation, SectorQuality.PARTIAL);
     assertEquals(List.of(), result.holdings());
+    assertEquals(List.of(), result.bondHoldings());
     assertEquals(new Weight(0, 0.4, SectorAssignment.PROVIDER),
         result.weights().get(new WeightKey(FIXED_INCOME, TECHNOLOGY)));
     assertEquals(0.5, net(result, CONVERTIBLE_BOND, TECHNOLOGY), EPS);
@@ -282,6 +283,56 @@ class SectorCalculatorTest {
     assertEquals(1.4, result.grossWeight(), EPS);
     assertEquals(List.of(new UnmappedKey("bondSector", "Corporate", 0.1), new UnmappedKey("assetClass", "other", 0.1)),
         calculation.unmapped());
+  }
+
+  @Test
+  @DisplayName("Issuer netting preserves signed sleeves, gross coverage and the sector of each source row")
+  void bondIssuers() {
+    var rows = new HoldingsContent(
+        List.of(new RawPosition("US037833AK68", null, null, "Apple", "United States", "debt", "Tech", 45),
+            new RawPosition("US037833AL42", null, null, "Apple Inc", "Ireland", "debt", "Energy", -15),
+            new RawPosition("US037833BA77", null, null, null, null, "convertible", "Tech", 10),
+            new RawPosition(null, null, null, "  Swiss  Co 2.5% 2035", "Suisse", "debt", "Energy", 25),
+            new RawPosition(null, null, null, "SWISS CO 2030", null, "debt", "Energy", 15),
+            new RawPosition(null, null, null, null, null, "debt", "Tech", 20)));
+    var types = Map.of("debt", HoldingType.BOND, "convertible", HoldingType.CONVERTIBLE_BOND);
+    var sectors = Map.of(new SectorKey("bondSector", "Tech"), TECHNOLOGY, new SectorKey("bondSector", "Energy"),
+        ENERGY);
+    var mappings = new SectorMappings(types, sectors, Map.of(), false, Map.of("Suisse", "CH"), 3);
+    Distribution fund = published(calculate(rows, WeightUnit.PERCENT, WeightBasis.WHOLE_FUND, true, mappings),
+        SectorQuality.VALID);
+    assertEquals(3, fund.bondHoldings().size());
+    var apple = fund.bondHoldings().getFirst();
+    assertEquals("C:037833", apple.issuerKey());
+    assertEquals("C:13509P", CompanyKeys.bondIssuerKey("CA13509PKM46", null));
+    assertEquals(CompanyKeys.cusipIssuer("US0378331005"), CompanyKeys.bondCompanyKey(apple.issuerKey()));
+    assertEquals(FIXED_INCOME, apple.sleeve());
+    assertEquals(0.30, apple.weight(), EPS);
+    assertEquals(0.60, apple.grossWeight(), EPS);
+    assertEquals("Apple", apple.name());
+    assertEquals("US", apple.countryCode());
+    assertEquals(TECHNOLOGY, apple.sector());
+    var convertible = fund.bondHoldings().get(1);
+    assertEquals(apple.issuerKey(), convertible.issuerKey());
+    assertEquals(CONVERTIBLE_BOND, convertible.sleeve());
+    assertEquals(0.10, convertible.weight(), EPS);
+    var swiss = fund.bondHoldings().getLast();
+    assertEquals("N:SWISS CO", swiss.issuerKey());
+    assertEquals("CH", swiss.countryCode());
+    assertEquals(0.40, swiss.weight(), EPS);
+    assertEquals(0.65, net(fund, FIXED_INCOME, TECHNOLOGY), EPS);
+    assertEquals(0.25, net(fund, FIXED_INCOME, ENERGY), EPS);
+    assertEquals(0.10, net(fund, CONVERTIBLE_BOND, TECHNOLOGY), EPS);
+
+    var limited = new SectorMappings(types, sectors, Map.of(), false, Map.of(), 1);
+    var capped = calculate(rows, WeightUnit.PERCENT, WeightBasis.WHOLE_FUND, true, limited).distribution();
+    assertEquals(List.of(apple, convertible), capped.bondHoldings());
+    assertEquals(fund.weights(), capped.weights());
+    assertNotEquals(fund.contentHash(), capped.contentHash());
+    var privateFile = new SectorMappings(types, sectors, Map.of(), true);
+    var hidden = calculate(rows, WeightUnit.PERCENT, WeightBasis.WHOLE_FUND, true, privateFile).distribution();
+    assertEquals(List.of(), hidden.bondHoldings());
+    assertEquals(fund.weights(), hidden.weights());
   }
 
   @Test
@@ -338,7 +389,7 @@ class SectorCalculatorTest {
         new Weight(0.1, 0.1, SectorAssignment.CANONICAL));
     List<Holding> held = List.of(new Holding(1, "CH0012032048", 0.5, 0.5, null, null));
 
-    Distribution updated = SectorCalculator.recalculate(profile, published, held, Map.of(1, HEALTH_CARE),
+    Distribution updated = SectorCalculator.recalculate(profile, published, held, List.of(), Map.of(1, HEALTH_CARE),
         AssetclassType.MULTI_ASSET);
     assertEquals(0.5, net(updated, EQUITIES, HEALTH_CARE), EPS);
     assertEquals(0.0, net(updated, EQUITIES, TECHNOLOGY), EPS);

@@ -19,8 +19,10 @@ import grafioschtrader.reportviews.securityaccount.LookThroughDto.IssueDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughDto.SourceDto;
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.ProfileDto;
 import grafioschtrader.reportviews.securityaccount.SectorReportInfoDto;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.ReportRowType;
+import grafioschtrader.types.SectorSleeve;
 
 /**
  * Splits the account values of the positions into the equity issues they hold directly or through funds, and into the
@@ -64,22 +66,47 @@ public final class LookThroughCalculator {
    *
    * @param idEquityIssue identified issue
    * @param weight        signed net fraction of the whole fund
+   * @param grossWeight   sum of absolute weights before netting
    * @param fileName      constituent name from a readable private holdings file, otherwise null
    * @param fileSector    sector from a readable private holdings file, otherwise null
    */
-  public record Holding(int idEquityIssue, double weight, String fileName, EconomicSector fileSector) {
+  public record Holding(int idEquityIssue, double weight, double grossWeight, String fileName,
+      EconomicSector fileSector) {
+    public Holding(int idEquityIssue, double weight, String fileName, EconomicSector fileSector) {
+      this(idEquityIssue, weight, Math.abs(weight), fileName, fileSector);
+    }
+  }
+
+  /** Public issuer data for a direct bond or a debt holding. An issuer may have no known country. */
+  public record Issuer(int idBondIssuer, String countryCode, boolean locationOfRisk) {
+  }
+
+  /** Signed net fraction of the whole fund in one debt sleeve. */
+  public record BondHolding(Issuer issuer, SectorSleeve sleeve, double weight, double grossWeight) {
   }
 
   /**
    * Published composition of a looked-through instrument. The holdings are kept in issue order so that sums do not
    * depend on the order in which a provider listed them.
    *
-   * @param holdings        identified holdings
+   * @param holdings        identified equities
+   * @param bonds           identified bond issuers by sleeve
    * @param nonEquityWeight non-equity fraction of the whole fund
+   * @param grossWeight     gross weight of all original positions, including the unidentified remainder
    */
-  public record Composition(List<Holding> holdings, double nonEquityWeight) {
+  public record Composition(List<Holding> holdings, List<BondHolding> bonds, double nonEquityWeight,
+      double grossWeight) {
+    /** Composition for equity-only calculations, including the overlap of funds. */
+    public Composition(List<Holding> holdings, double nonEquityWeight) {
+      this(holdings, List.of(), nonEquityWeight, 1.0);
+    }
+
     public Composition {
       holdings = holdings.stream().sorted(Comparator.comparingInt(Holding::idEquityIssue)).toList();
+      bonds = bonds.stream()
+          .sorted(
+              Comparator.comparingInt((BondHolding h) -> h.issuer().idBondIssuer()).thenComparing(BondHolding::sleeve))
+          .toList();
     }
 
     /** Sum of the signed weights of the identified holdings. */
@@ -117,26 +144,37 @@ public final class LookThroughCalculator {
   /**
    * One held position after valuation.
    *
-   * @param idSecuritycurrency held security, negative for a cash account
-   * @param name               name of the security or cash account
-   * @param value              unrounded account value in the reporting currency
-   * @param leverage           leverage factor of the held instrument
-   * @param kind               how the position is looked through
-   * @param idEquityIssue      issue of a public direct equity, null when unknown or not applicable
-   * @param composition        published composition of a FUND, null without a profile
-   * @param sectorWeights      published sector weights, empty for cash and margin instruments
-   * @param profile            origin of the published profile, null for cash and margin instruments
-   * @param issuerCountry      issuer country of the held security where it decides the country of the whole position: a
-   *                           direct equity without a known issue country, a private equity and a direct bond; null for
-   *                           a fund, whose own country is its domicile
+   * @param idSecuritycurrency    held security, negative for a cash account
+   * @param name                  name of the security or cash account
+   * @param value                 unrounded account value in the reporting currency
+   * @param leverage              leverage factor of the held instrument
+   * @param kind                  how the position is looked through
+   * @param idEquityIssue         issue of a public direct equity, null when unknown or not applicable
+   * @param composition           published composition of a FUND, null without a profile
+   * @param sectorWeights         published sector weights, empty for cash and margin instruments
+   * @param profile               origin of the published profile, null for cash and margin instruments
+   * @param issuerCountry         issuer country of the held security where it decides the country of the whole
+   *                              position: a direct equity without a known issue country, a private equity and a direct
+   *                              bond; null for a fund, whose own country is its domicile
+   * @param assetclassType        category of the held instrument or cash account
+   * @param outsideClassification whether to use the account value without a leverage or composition breakdown
+   * @param bondIssuer            issuer linked to a direct bond, if known
    */
   public record Position(int idSecuritycurrency, String name, double value, double leverage, PositionKind kind,
       Integer idEquityIssue, Composition composition, Map<EconomicSector, Double> sectorWeights, ProfileDto profile,
-      String issuerCountry) {
+      String issuerCountry, AssetclassType assetclassType, boolean outsideClassification, Issuer bondIssuer) {
+
+    /** Position for calculations that use neither reporting classes nor bond issuers. */
+    public Position(int idSecuritycurrency, String name, double value, double leverage, PositionKind kind,
+        Integer idEquityIssue, Composition composition, Map<EconomicSector, Double> sectorWeights, ProfileDto profile,
+        String issuerCountry) {
+      this(idSecuritycurrency, name, value, leverage, kind, idEquityIssue, composition, sectorWeights, profile,
+          issuerCountry, null, kind == PositionKind.MARGIN, null);
+    }
 
     Position withValue(double newValue) {
       return new Position(idSecuritycurrency, name, newValue, leverage, kind, idEquityIssue, composition, sectorWeights,
-          profile, issuerCountry);
+          profile, issuerCountry, assetclassType, outsideClassification, bondIssuer);
     }
   }
 

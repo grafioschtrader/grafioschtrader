@@ -48,6 +48,7 @@ class SectorProfileStore {
   private final SecuritySectorProfileJpaRepository profiles;
   private final SecuritySectorWeightJpaRepository weights;
   private final FundHoldingJpaRepository holdings;
+  private final BondIssuerService bonds;
   private final EquityIssueJpaRepository issues;
   private final EquityIssueListingJpaRepository listings;
   private final EquityIssueService resolver;
@@ -57,13 +58,14 @@ class SectorProfileStore {
   SectorProfileStore(SecurityJpaRepository securities, SecuritySectorProfileJpaRepository profiles,
       SecuritySectorWeightJpaRepository weights, FundHoldingJpaRepository holdings, EquityIssueJpaRepository issues,
       EquityIssueListingJpaRepository listings, EquityIssueService resolver, TenantJpaRepository tenants,
-      @Value("${gt.sector.holdings.tenant.max.rows:20000}") int maxTenantRows) {
+      BondIssuerService bonds, @Value("${gt.sector.holdings.tenant.max.rows:20000}") int maxTenantRows) {
     this.securities = securities;
     this.tenants = tenants;
     this.maxTenantRows = maxTenantRows;
     this.profiles = profiles;
     this.weights = weights;
     this.holdings = holdings;
+    this.bonds = bonds;
     this.issues = issues;
     this.listings = listings;
     this.resolver = resolver;
@@ -79,7 +81,8 @@ class SectorProfileStore {
 
   boolean hasHoldings(SecuritySectorProfile current) {
     return current != null && current.getCompositionKind() == CompositionKind.HOLDINGS
-        && holdings.existsByIdSecuritycurrency(current.getIdSecuritycurrency());
+        && (holdings.existsByIdSecuritycurrency(current.getIdSecuritycurrency())
+            || bonds.hasHoldings(current.getIdSecuritycurrency()));
   }
 
   /** A replacement frees its old rows. Copies of a public composition also count towards private storage. */
@@ -112,14 +115,15 @@ class SectorProfileStore {
     } else {
       rows = holdings.findByIdSecuritycurrency(id);
     }
-    if (!fits(security, rows.size())) {
+    var bondRows = bonds.positions(id);
+    if (!fits(security, rows.size() + bondRows.size())) {
       return false;
     }
     Map<WeightKey, Weight> copiedWeights = loadWeights(id);
     var distribution = new Distribution(target.getCompositionKind(), target.getSectorAssignment(), target.getQuality(),
         target.getRawWeightSum(), target.getGrossWeight(), target.getEquityWeight(), target.getNonEquityWeight(),
         target.getUnresolvedGrossWeight(), target.getUnidentifiedGrossWeight(), positions(rows, new HashMap<>()),
-        copiedWeights);
+        bondRows, copiedWeights);
     profile.setSource(SectorSource.PROXY);
     profile.setIdCompositionSecuritycurrency(id);
     profile.setIdEquityIssue(target.getIdEquityIssue());
@@ -131,6 +135,7 @@ class SectorProfileStore {
     profile.setManualReason(null);
     writeDistribution(profile, distribution);
     replaceHoldings(profile.getIdSecuritycurrency(), distribution.holdings());
+    bonds.copy(profile.getIdSecuritycurrency(), bondRows);
     return true;
   }
 
@@ -138,6 +143,9 @@ class SectorProfileStore {
   void publish(SecuritySectorProfile profile, Decision decision, SectorSource source, CompositionAnswer answer,
       LocalDateTime fetched, Distribution distribution, Integer issueId) {
     profile.setFetchedTime(fetched);
+    if (decision == Decision.FETCHED || decision == Decision.METADATA) {
+      bonds.publish(profile.getIdSecuritycurrency(), distribution.bondHoldings(), false);
+    }
     if (decision == Decision.FETCHED) {
       return;
     }
@@ -157,6 +165,7 @@ class SectorProfileStore {
     }
     writeDistribution(profile, distribution);
     replaceHoldings(profile.getIdSecuritycurrency(), distribution.holdings());
+    bonds.publish(profile.getIdSecuritycurrency(), distribution.bondHoldings(), true);
     resolver.deleteUnreferenced();
   }
 
@@ -257,7 +266,8 @@ class SectorProfileStore {
     Map<Integer, EconomicSector> sectors = new HashMap<>();
     AssetclassType assetclassType = securities.findById(id).map(s -> s.getAssetClass().getCategoryType())
         .orElse(AssetclassType.EQUITIES);
-    return SectorCalculator.recalculate(profile, loadWeights(id), positions(rows, sectors), sectors, assetclassType);
+    return SectorCalculator.recalculate(profile, loadWeights(id), positions(rows, sectors), bonds.positions(id),
+        sectors, assetclassType);
   }
 
   private List<Holding> positions(List<FundHolding> rows, Map<Integer, EconomicSector> sectors) {

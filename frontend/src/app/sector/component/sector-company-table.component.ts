@@ -15,8 +15,8 @@ import { SectorAdminTableBase } from './sector-admin-table.base';
 const MIN_QUERY = 2;
 
 /**
- * Equity issues found by the company search together with the other share classes of their companies, ordered by
- * company key. The administrator groups share classes under one key, splits an issue from a proposed group or
+ * Equity issues and bond issuers found by the company search, ordered by company key. The administrator
+ * groups them under one key, splits an issue from a proposed group or
  * withdraws such a decision so the automatic proposal applies again.
  */
 @Component({
@@ -27,7 +27,7 @@ const MIN_QUERY = 2;
       [loading]="loading()"
       [fields]="fields"
       [fieldsRevision]="fieldsRevision()"
-      dataKey="idEquityIssue"
+      dataKey="rowId"
       [selectionMode]="'single'"
       [selection]="selected()"
       (rowSelect)="onRowSelect($event)"
@@ -67,6 +67,7 @@ export class SectorCompanyTableComponent extends SectorAdminTableBase<SectorComp
       filterType: FilterType.withOptions
     });
     this.addColumnFeqH(DataType.String, 'isin', true, false, { filterType: FilterType.likeDataType });
+    this.addColumnFeqH(DataType.String, 'issuerKey', true, false, { filterType: FilterType.likeDataType });
     this.addColumnFeqH(DataType.String, 'name', true, false, { width: 220, filterType: FilterType.likeDataType });
     this.addColumn(DataType.String, 'sector', 'ECONOMIC_SECTOR', true, false, {
       translateValues: TranslateValue.NORMAL,
@@ -91,8 +92,8 @@ export class SectorCompanyTableComponent extends SectorAdminTableBase<SectorComp
     return AppHelpIds.HELP_SECTOR_CONFLICT;
   }
 
-  protected keyOf(row: SectorCompanyIssue): number {
-    return row.idEquityIssue;
+  protected keyOf(row: SectorCompanyIssue): string {
+    return row.rowId;
   }
 
   protected prepareMenu(selected: SectorCompanyIssue | null): MenuItem[] {

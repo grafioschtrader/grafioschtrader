@@ -1,5 +1,6 @@
 import type {
   CountryAllocation,
+  CountryAllocationRow,
   LookThrough,
   LookThroughIssue,
   LookThroughOverlap,
@@ -7,6 +8,7 @@ import type {
   LookThroughSource
 } from '../../entities/view/look.through';
 import type { InstrumentLogoRefDto } from '../../shared/securitycurrency/instrument-logo.model';
+import { assetclassLabelKey } from './sector.allocation.display';
 
 /**
  * One summed row of the look-through: a company, a share class without company key, or a closing row. All rows of a
@@ -37,19 +39,11 @@ export interface LookThroughDisplayRow {
 }
 
 /** One summed row of the country allocation: a country or a closing row. All rows sum to the denominator. */
-export interface CountryDisplayRow {
-  /** Unique within one allocation. */
-  rowKey: string;
-  /** Null for a country, the kind of the row for a closing row. */
-  rowType: string | null;
-  countryCode: string | null;
-  /** Name of the country in the language of the user; null for a closing row, which shows its row type. */
-  name: string | null;
-  sourceCount: number | null;
-  locationOfRiskAmount: number | null;
-  amount: number;
-  percentage: number | null;
-  sources: LookThroughSource[];
+export interface CountryDisplayRow extends CountryAllocationRow {
+  assetclassLabel: string;
+  /** Localised country or closing row label. */
+  name: string;
+  sourceCount: number;
 }
 
 /** A source of a row flattened for its drill-down table, with its weight in percent. */
@@ -130,39 +124,36 @@ export function lookThroughRows(
 }
 
 /**
- * Countries in the order of the server, largest amount first, followed by the closing rows.
+ * Countries and closing rows in the order of the server, grouped by asset class.
  *
  * @param allocation - Response of the server
  * @param countryName - Name of a country code in the language of the user
+ * @param translate - Translates the closing rows
  * @returns One display row per country and closing row
  */
 export function countryAllocationRows(
   allocation: CountryAllocation,
-  countryName: (code: string) => string
+  countryName: (code: string) => string,
+  translate: (key: string) => string
 ): CountryDisplayRow[] {
-  const countries = allocation.countries.map((country): CountryDisplayRow => ({
-    rowKey: country.countryCode,
-    rowType: null,
-    countryCode: country.countryCode,
-    name: countryName(country.countryCode),
-    sourceCount: country.sources.length,
-    locationOfRiskAmount: country.locationOfRiskAmount === 0 ? null : country.locationOfRiskAmount,
-    amount: country.amount,
-    percentage: country.percentage,
-    sources: country.sources
+  return allocation.rows.map((row) => ({
+    ...row,
+    assetclassLabel: assetclassLabelKey(row.assetclassType),
+    name: row.countryCode ? countryName(row.countryCode) : translate(row.rowType),
+    sourceCount: row.sources.length
   }));
-  const closing = allocation.closingRows.map((row, index): CountryDisplayRow => ({
-    rowKey: `R${index}`,
-    rowType: row.rowType,
-    countryCode: null,
-    name: null,
-    sourceCount: row.sources.length,
-    locationOfRiskAmount: null,
-    amount: row.amount,
-    percentage: row.percentage,
-    sources: row.sources
-  }));
-  return [...countries, ...closing];
+}
+
+/** Resolve ISO country codes consistently in tables and charts, including codes unknown to the browser. */
+export function countryNamesFor(language: string): (code: string) => string {
+  const names = new Intl.DisplayNames([language], { type: 'region' });
+  return (code) => {
+    try {
+      return names.of(code) ?? code;
+    } catch {
+      return code;
+    }
+  };
 }
 
 /**

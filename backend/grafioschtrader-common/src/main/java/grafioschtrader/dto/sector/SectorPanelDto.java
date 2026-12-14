@@ -40,6 +40,7 @@ public record SectorPanelDto(@Schema(description = "The security") Integer idSec
     @Schema(description = "Number of all holdings rows of the published composition") int constituentCount,
     @Schema(description = "Last attempt per source and dataset, newest first") List<AttemptDto> attempts,
     @Schema(description = "Equity issue of a public direct equity, otherwise null") IssueDto issue,
+    @Schema(description = "Issuer of a direct bond, if known") BondIssuerDto bondIssuer,
     @Schema(description = "Holdings are published while the replication method is not confirmed") boolean replicationUnconfirmed,
     @Schema(description = """
         A short product whose stored leverage factor is 1 would appear long in the reports""") boolean shortWarning,
@@ -122,6 +123,12 @@ public record SectorPanelDto(@Schema(description = "The security") Integer idSec
       @Schema(description = "Reason of a manual sector") String manualReason) {
   }
 
+  @Schema(description = "Issuer of a direct bond. A private name has no shared identifier.")
+  public record BondIssuerDto(@Schema(description = "Shared issuer id") Integer idBondIssuer,
+      @Schema(description = "Issuer key, null for a private name") String issuerKey,
+      @Schema(description = "Issuer name, if available") String name) {
+  }
+
   @Schema(description = "Panel actions the caller may perform")
   public record PermissionsDto(@Schema(description = "Set the issuer reference") boolean issuerReference,
       @Schema(description = "Confirm the replication method") boolean replication,
@@ -131,7 +138,8 @@ public record SectorPanelDto(@Schema(description = "The security") Integer idSec
       @Schema(description = "Import a holdings file") boolean holdingsFile,
       @Schema(description = "Remove the manual distribution or imported file") boolean removeManual,
       @Schema(description = "Confirm a manual decision after an identity change") boolean confirm,
-      @Schema(description = "Set the canonical sector of the equity issue") boolean issueSector) {
+      @Schema(description = "Set the canonical sector of the equity issue") boolean issueSector,
+      @Schema(description = "Choose the issuer of a direct bond") boolean bondIssuer) {
   }
 
   @Schema(description = "Configured limits for the import of a private security")

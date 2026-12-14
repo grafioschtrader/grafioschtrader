@@ -1,5 +1,5 @@
 import type { InstrumentLogoRefDto } from '../../shared/securitycurrency/instrument-logo.model';
-import type { SectorProfile } from './sector.allocation';
+import type { Allocation, AllocationRow, SectorProfile } from './sector.allocation';
 import type { SectorReportInfo } from './sector.report.info';
 
 /** A position that contributes to a company row or a closing row of the look-through. */
@@ -147,29 +147,22 @@ export interface LookThroughOverlap {
   withoutHoldings: LookThroughOverlapFund[];
 }
 
-/** Exposure to one country. */
-export interface CountryAllocationRow {
-  /** ISO 3166 alpha-2 code. */
-  countryCode: string;
-  amount: number;
-  percentage: number | null;
+/** Exposure to one country or a closing row of the class. */
+export interface CountryAllocationRow extends AllocationRow {
+  /** ISO 3166 alpha-2 code for a country, null on a closing row. */
+  countryCode: string | null;
   /** Part of the amount whose country is only a fund's location of risk, because no source names the issuer's. */
   locationOfRiskAmount: number;
   sources: LookThroughSource[];
 }
 
-/**
- * Countries of the equity issues behind the positions and the issuer countries of direct bonds; a fund never counts
- * in its domicile. The country rows and the closing rows together sum to the denominator.
- */
-export interface CountryAllocation extends SectorReportInfo {
-  currency: string;
-  denominator: number;
+/** Direct and indirect equity and bond exposures by reporting asset class and issuer country. */
+export interface CountryAllocation extends Allocation<CountryAllocationRow> {
   includeCash: boolean;
-  countries: CountryAllocationRow[];
-  closingRows: LookThroughClosingRow[];
-  /** Amount attributed to a country, in percentage points of the denominator. */
+  /** Distinct countries, even when they occur in more than one class. */
+  countryCount: number;
+  /** Percentage of gross exposure with a known country. */
   countryCoverage: number | null;
-  /** Amount whose country is only a location of risk, in percentage points of the denominator. */
+  /** Percentage of gross exposure with only a location of risk. */
   locationOfRiskPercentage: number | null;
 }

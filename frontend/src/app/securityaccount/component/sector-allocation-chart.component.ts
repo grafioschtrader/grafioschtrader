@@ -33,9 +33,11 @@ import { GlobalparameterService } from '../../lib/services/globalparameter.servi
 import { UserSettingsService } from '../../lib/services/user.settings.service';
 import { ThemeService } from '../../lib/theme/theme.service';
 import { AppSettings } from '../../shared/app.settings';
+import { AppHelpIds } from '../../shared/help/help.ids';
 import { PlotlyHelper } from '../../shared/chart/plotly.helper';
 import { PlotlyInstance, PlotlyLoaderService } from '../../shared/chart/plotly.loader';
 import { PlotlyLocales } from '../../shared/plotlylocale/plotly.locales';
+import { countryNamesFor } from '../model/look.through.display';
 import {
   SectorAllocationFigure,
   SectorAllocationView,
@@ -52,11 +54,11 @@ interface SectorAllocationChartFormModel {
 }
 
 /**
- * Chart of the sector allocation in the lower display area: report → asset class → sector or macro group, drawn as a
+ * Chart of the current allocation in the lower display area, with one branch per asset class, drawn as a
  * treemap (default), sunburst or signed bars. The view is chosen in the select and stored per tenant; switching it
  * redraws the loaded allocation without another valuation. When a leaf is negative or the total is not positive, the
  * treemap and sunburst are disabled in the select and the bars are shown.
- * The sector allocation publishes every load through {@link SectorAllocationChartService}, so the chart follows the
+ * Both tabs publish each load through {@link SectorAllocationChartService}, so the chart follows the
  * table. Every amount and share comes from the backend; this component only maps, formats and draws.
  */
 @Component({
@@ -100,6 +102,7 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
   private readonly activePanelService = inject(ActivePanelService);
   private readonly usersettingsService = inject(UserSettingsService);
   private readonly gps = inject(GlobalparameterService);
+  private readonly countryName = countryNamesFor(this.gps.getUserLang());
   private readonly translateService = inject(TranslateService);
   private readonly plotlyLoader = inject(PlotlyLoaderService);
   private readonly themeService = inject(ThemeService);
@@ -191,7 +194,9 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
   callMeDeactivate(): void {}
 
   getHelpContextId(): string {
-    return HelpIds.HELP_PORTFOLIOS_SECTOR_ALLOCATION;
+    return this.chartService.chartInput()?.titleKey === 'COUNTRIES'
+      ? AppHelpIds.HELP_PORTFOLIOS_LOOK_THROUGH
+      : HelpIds.HELP_PORTFOLIOS_SECTOR_ALLOCATION;
   }
 
   ngOnDestroy(): void {
@@ -283,7 +288,7 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
     const figure: SectorAllocationFigure = sectorAllocationFigure(
       input.allocation,
       kind,
-      input.title,
+      this.translateService.instant(input.titleKey),
       this.chartFormat(input.allocation.currency),
       surface.surfaceBg
     );
@@ -301,6 +306,7 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
     const amountField = { ...this.amountField, fixedCurrency: currency };
     return {
       translate: (key) => this.translateService.instant(key),
+      countryName: this.countryName,
       amount: (value) =>
         `${AppHelper.getValueByPathWithField(this.gps, this.translateService, { value }, amountField, 'value')} ` +
         currency,

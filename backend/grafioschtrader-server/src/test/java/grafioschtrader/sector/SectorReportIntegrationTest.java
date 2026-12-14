@@ -29,11 +29,15 @@ import grafiosch.types.Language;
 import grafioschtrader.connector.sector.AggregatedContent;
 import grafioschtrader.connector.sector.CompositionAnswer;
 import grafioschtrader.connector.sector.RawSectorWeight;
+import grafioschtrader.entities.BondIssuer;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Currencypair;
+import grafioschtrader.entities.FundBondHolding;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Portfolio;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.SecuritySectorConfig;
+import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.entities.Securityaccount;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.entities.TradingDaysPlus;
@@ -103,6 +107,8 @@ class SectorReportIntegrationTest {
   private EquityIssueService resolver;
   @Autowired
   private SectorProfileStore store;
+  @Autowired
+  private CompanyKeyService companies;
 
   private Integer idTenant;
   private Integer idCashOnly;
@@ -168,6 +174,46 @@ class SectorReportIntegrationTest {
   @AfterEach
   void clearAuthentication() {
     SecurityContextHolder.clearContext();
+  }
+
+  @Test
+  @DisplayName("A direct bond and a fund retain the same issuer and manual grouping across a recalculation")
+  void bondIssuerRecalculation() {
+    login();
+    Integer bond = securities.findByIsinAndCurrency("CH0353945394", "CHF").getId();
+    Integer fund = securities.findByIsinAndCurrency("CH0226976816", "CHF").getId();
+    manual.setBondIssuer(bond, null, "Alpine Example");
+    Integer issuer = em.find(SecuritySectorConfig.class, bond).getIdBondIssuer();
+    assertThat(issuer).isNotNull();
+    companies.saveBondCompanyKey(issuer, "Alpine", false, "Same issuer");
+    manual.importHoldings(fund, """
+        as_of;isin;exchange;ticker;name;weight;asset_class;sector
+        2025-01-02;;;;Alpine Example 2% 2030;75;BOND;TECHNOLOGY
+        2025-01-02;;;;Alpine Example 3% 2032;-15;BOND;TECHNOLOGY
+        2025-01-02;;;;Alpine Example 2034;40;CONVERTIBLE_BOND;TECHNOLOGY
+        """.getBytes(StandardCharsets.UTF_8), "Issuer weights");
+    var profile = em.find(SecuritySectorProfile.class, fund);
+    String hash = profile.getContentHash();
+    profile.setRecomputePending(true);
+    em.flush();
+    em.clear();
+    store.recompute(fund);
+    em.flush();
+    em.clear();
+    assertThat(em.find(SecuritySectorConfig.class, bond).getIdBondIssuer()).isEqualTo(issuer);
+    var storedIssuer = em.find(BondIssuer.class, issuer);
+    assertThat(storedIssuer.getCompanyKey()).isEqualTo("ALPINE");
+    assertThat(storedIssuer.getCountryCode()).isEqualTo("CH");
+    var debt = em.find(FundBondHolding.class,
+        new FundBondHolding.Key(fund, issuer, SectorSleeve.FIXED_INCOME.getValue()));
+    assertThat(debt.getWeight()).isCloseTo(0.60, within(EPS));
+    assertThat(debt.getGrossWeight()).isCloseTo(0.90, within(EPS));
+    var convertible = em.find(FundBondHolding.class,
+        new FundBondHolding.Key(fund, issuer, SectorSleeve.CONVERTIBLE_BOND.getValue()));
+    assertThat(convertible.getWeight()).isCloseTo(0.40, within(EPS));
+    var recalculated = em.find(SecuritySectorProfile.class, fund);
+    assertThat(recalculated.isRecomputePending()).isFalse();
+    assertThat(recalculated.getContentHash()).isEqualTo(hash);
   }
 
   @Test
@@ -293,8 +339,9 @@ class SectorReportIntegrationTest {
     var unpriced = securities.findByIsinAndCurrency("CH0008742519", "CHF");
     manual.saveEquitySector(share.getId(), EconomicSector.TECHNOLOGY, "Share of the example");
     manual.saveDistribution(bond.getId(), Map.of(EconomicSector.TECHNOLOGY, 1.0), "Issuer of the bond");
-    manual.saveDistribution(bondFund.getId(), Map.of(EconomicSector.TECHNOLOGY, 0.2, EconomicSector.SOVEREIGN, 0.6,
-        EconomicSector.UNCLASSIFIED, 0.2), "Bond fund of the example");
+    manual.saveDistribution(bondFund.getId(),
+        Map.of(EconomicSector.TECHNOLOGY, 0.2, EconomicSector.SOVEREIGN, 0.6, EconomicSector.UNCLASSIFIED, 0.2),
+        "Bond fund of the example");
     manual.saveSleeveDistribution(mixed.getId(),
         Map.of(new WeightKey(SectorSleeve.EQUITIES, EconomicSector.TECHNOLOGY), 0.15,
             new WeightKey(SectorSleeve.EQUITIES, EconomicSector.INDUSTRIALS), 0.45,
@@ -371,8 +418,8 @@ class SectorReportIntegrationTest {
     assertThat(shareRow.idSecuritycurrency()).isEqualTo(idShare);
     assertThat(shareRow.profile().sectorAssignment()).isEqualTo(SectorAssignment.CANONICAL);
     assertThat(shareRow.profile().taxonomy()).isNull();
-    assertThat(technology.contributions()).filteredOn(c -> c.idSecuritycurrency().equals(idBondFund))
-        .singleElement().satisfies(c -> assertThat(c.weight()).isCloseTo(0.2, within(EPS)));
+    assertThat(technology.contributions()).filteredOn(c -> c.idSecuritycurrency().equals(idBondFund)).singleElement()
+        .satisfies(c -> assertThat(c.weight()).isCloseTo(0.2, within(EPS)));
 
     var coverage = report.coverage();
     assertThat(coverage.economic()).isCloseTo(60, within(EPS));
@@ -399,8 +446,8 @@ class SectorReportIntegrationTest {
     assertTotal(invested, 1000);
     assertTotal(withCash, 1100);
     var expected = Map.of("EQUITIES/SECTOR/TECHNOLOGY", 150.0, "EQUITIES/SECTOR/INDUSTRIALS", 450.0,
-        "FIXED_INCOME/SECTOR/TECHNOLOGY", 60.0, "FIXED_INCOME/SECTOR/SOVEREIGN", 240.0,
-        "MULTI_ASSET/NON_EQUITY", 100.0);
+        "FIXED_INCOME/SECTOR/TECHNOLOGY", 60.0, "FIXED_INCOME/SECTOR/SOVEREIGN", 240.0, "MULTI_ASSET/NON_EQUITY",
+        100.0);
     assertThat(invested.rows()).extracting(RowDto::rowId).containsExactly("EQUITIES/SECTOR/INDUSTRIALS",
         "EQUITIES/SECTOR/TECHNOLOGY", "FIXED_INCOME/SECTOR/TECHNOLOGY", "FIXED_INCOME/SECTOR/SOVEREIGN",
         "MULTI_ASSET/NON_EQUITY");
@@ -414,8 +461,7 @@ class SectorReportIntegrationTest {
   }
 
   /** Negative leverage, a currency-pair fund outside the classification and a position without a price. */
-  private void assertClosingPositions(Integer idPortfolio, Integer idShortFund, String unpricedName)
-      throws Exception {
+  private void assertClosingPositions(Integer idPortfolio, Integer idShortFund, String unpricedName) throws Exception {
     var report = allocation(idPortfolio, false);
     var original = reports.getSecurityGroupByAssetclassWithCashReportByPortfolio(idPortfolio, false, SATURDAY)
         .getBody();
@@ -433,8 +479,8 @@ class SectorReportIntegrationTest {
       assertThat(c.leverageFactor()).isEqualTo(1.0);
       assertThat(c.profile()).isNull();
     });
-    assertThat(report.rows()).noneMatch(row -> row.assetclassType() == AssetclassType.CURRENCY_PAIR
-        && row.rowType() == ReportRowType.UNCLASSIFIED);
+    assertThat(report.rows()).noneMatch(
+        row -> row.assetclassType() == AssetclassType.CURRENCY_PAIR && row.rowType() == ReportRowType.UNCLASSIFIED);
     assertThat(report.sectorInfo().priceMissing().count()).isEqualTo(1);
     assertThat(report.sectorInfo().priceMissing().names()).containsExactly(unpricedName);
   }
@@ -454,8 +500,7 @@ class SectorReportIntegrationTest {
   /** The tenant combines the same branches of all portfolios. */
   private void assertTenantBranches() throws Exception {
     var tenant = reports.getSectorAllocationByTenant(false, SATURDAY, false, false).getBody();
-    assertThat(tenant.rows().stream().mapToDouble(RowDto::amount).sum()).isCloseTo(tenant.denominator(),
-        within(EPS));
+    assertThat(tenant.rows().stream().mapToDouble(RowDto::amount).sum()).isCloseTo(tenant.denominator(), within(EPS));
     assertThat(tenant.assetclassTotals().stream().mapToDouble(AssetclassTotalDto::amount).sum())
         .isCloseTo(tenant.denominator(), within(EPS));
     assertThat(leaf(tenant, "EQUITIES/SECTOR/TECHNOLOGY").amount()).isCloseTo(400 + 100 + 150, within(EPS));

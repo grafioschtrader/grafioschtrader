@@ -14,7 +14,7 @@ public record EquityIssueKey(String isin, List<Listing> listings, Security secur
     listings = List.copyOf(listings);
   }
 
-  /** The full symbol includes the share class. */
+  /** The full symbol includes the share class and is part of the stable issue key. */
   public record Listing(String mic, String symbol) {
     public String key() {
       return mic + ":" + symbol;

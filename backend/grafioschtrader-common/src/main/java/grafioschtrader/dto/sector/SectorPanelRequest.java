@@ -15,6 +15,11 @@ public final class SectorPanelRequest {
   private SectorPanelRequest() {
   }
 
+  @Schema(description = "Choose an existing issuer or enter a new name. Leave both empty to withdraw the choice.")
+  public record BondIssuerChoice(@Schema(description = "Existing issuer") Integer idBondIssuer,
+      @Schema(description = "New issuer name, private for a private bond") String name) {
+  }
+
   @Schema(description = "Issuer reference; both values null clear it")
   public record IssuerReference(
       @Schema(description = "ISHARES, XTRACKERS, SPDR, INVESCO, VANECK, AMUNDI or LANDG") SectorSource issuerSource,

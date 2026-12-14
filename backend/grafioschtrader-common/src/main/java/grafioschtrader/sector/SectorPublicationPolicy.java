@@ -57,7 +57,7 @@ public final class SectorPublicationPolicy {
   public static SectorCalculation assess(SectorCalculation candidate) {
     Distribution distribution = candidate.distribution();
     if (distribution != null && distribution.compositionKind() == CompositionKind.HOLDINGS
-        && distribution.holdings().isEmpty() && distribution.weights().entrySet().stream()
+        && !distribution.hasHoldings() && distribution.weights().entrySet().stream()
             .noneMatch(e -> e.getKey().sector() != EconomicSector.UNCLASSIFIED && e.getValue().weight() != 0.0)) {
       return new SectorCalculation(SectorOutcome.INSUFFICIENT, null, candidate.unmapped(), candidate.unresolved());
     }
@@ -91,7 +91,7 @@ public final class SectorPublicationPolicy {
     boolean stale = previous != null && previous.isBefore(cutoff);
     boolean losesHoldings = current.getCompositionKind() == CompositionKind.HOLDINGS
         && next.compositionKind() == CompositionKind.AGGREGATED;
-    if (!stale && (losesHoldings || hasHoldings && next.holdings().isEmpty() || previous != null && asOf == null)) {
+    if (!stale && (losesHoldings || hasHoldings && !next.hasHoldings() || previous != null && asOf == null)) {
       return Decision.KEEP;
     }
     if (Objects.equals(current.getContentHash(), next.contentHash())

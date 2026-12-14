@@ -1,5 +1,10 @@
 import type { SectorAllocationRow, SectorContribution } from '../../entities/view/sector.allocation';
 
+/** Translation key of a reporting class, including an instrument without a category. */
+export function assetclassLabelKey(assetclassType: string | null): string {
+  return assetclassType ?? 'UNCLASSIFIED';
+}
+
 /** A row of the sector allocation with the NLS keys of its labels. */
 export interface SectorAllocationDisplayRow extends SectorAllocationRow {
   /** NLS key naming the asset class of the row. */

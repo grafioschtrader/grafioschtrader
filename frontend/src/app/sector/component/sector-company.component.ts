@@ -16,8 +16,7 @@ interface SectorCompanySearchModel {
 }
 
 /**
- * Company keys of the administrator view: a search over all equity issues, not only those in conflict, so that share
- * classes can be grouped into a company or split from a proposed group wherever they are held.
+ * Administrators search for equity issues and bond issuers to group them into companies or split proposed groups.
  */
 @Component({
   template: `

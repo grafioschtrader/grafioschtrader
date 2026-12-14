@@ -74,13 +74,14 @@ public class SectorReportDataService {
   /**
    * Only the published distribution is used, also during a pending refresh.
    *
-   * @param weights          published weights by sleeve and sector
-   * @param profile          origin of the publication, with the assignment and taxonomy of the whole profile
-   * @param equityTaxonomy   vocabulary of the source for equity sectors, null when it has none
-   * @param bondTaxonomy     vocabulary of the source for bond issuer sectors, null when it has none
+   * @param weights        published weights by sleeve and sector
+   * @param profile        origin of the publication, with the assignment and taxonomy of the whole profile
+   * @param equityTaxonomy vocabulary of the source for equity sectors, null when it has none
+   * @param bondTaxonomy   vocabulary of the source for bond issuer sectors, null when it has none
+   * @param idBondIssuer   issuer chosen for a direct bond, independently of its sector distribution
    */
   public record Classification(Map<WeightKey, Weight> weights, ProfileDto profile, SectorTaxonomy equityTaxonomy,
-      SectorTaxonomy bondTaxonomy) {
+      SectorTaxonomy bondTaxonomy, Integer idBondIssuer) {
 
     /** Sums the signed weights of all sleeves by sector, for dominant-sector grouping and company concentration. */
     public Map<EconomicSector, Double> bySector() {
@@ -104,8 +105,7 @@ public class SectorReportDataService {
       SectorTaxonomy taxonomy = null;
       if (assignment == SectorAssignment.PROVIDER) {
         AssetclassType resolved = key.sleeve().resolve(held);
-        taxonomy = resolved == AssetclassType.FIXED_INCOME || resolved == AssetclassType.CONVERTIBLE_BOND
-            ? bondTaxonomy
+        taxonomy = resolved == AssetclassType.FIXED_INCOME || resolved == AssetclassType.CONVERTIBLE_BOND ? bondTaxonomy
             : equityTaxonomy;
         taxonomy = taxonomy == null ? SectorTaxonomy.UNKNOWN : taxonomy;
       }
@@ -161,8 +161,7 @@ public class SectorReportDataService {
         .collect(Collectors.toMap(Security::getId, Function.identity()));
     var sources = profiles.findAllById(targetIds).stream()
         .collect(Collectors.toMap(SecuritySectorProfile::getIdSecuritycurrency, SecuritySectorProfile::getSource));
-    boolean provider = published.values().stream()
-        .anyMatch(p -> p.getSectorAssignment() == SectorAssignment.PROVIDER)
+    boolean provider = published.values().stream().anyMatch(p -> p.getSectorAssignment() == SectorAssignment.PROVIDER)
         || distributions.values().stream().flatMap(d -> d.values().stream())
             .anyMatch(w -> w.sectorAssignment() == SectorAssignment.PROVIDER);
     var taxonomies = provider ? providerTaxonomies() : new ProviderTaxonomies(Map.of(), Map.of());
@@ -172,10 +171,12 @@ public class SectorReportDataService {
       Integer id = security.getId();
       var profile = published.get(id);
       var config = decisions.get(id);
+      Integer idBondIssuer = config != null && security.isBondDirectInvestment() ? config.getIdBondIssuer() : null;
       boolean needsConfirmation = config != null && config.isNeedsConfirmation();
       if (profile == null) {
-        result.put(id, new Classification(unclassified(null), new ProfileDto(null, null, null, null, null, null, null,
-            null, false, needsConfirmation, false, null, null), null, null));
+        result.put(id, new Classification(unclassified(null),
+            new ProfileDto(null, null, null, null, null, null, null, null, false, needsConfirmation, false, null, null),
+            null, null, idBondIssuer));
         continue;
       }
       Integer targetId = profile.getIdCompositionSecuritycurrency();
@@ -199,7 +200,7 @@ public class SectorReportDataService {
       Map<WeightKey, Weight> securityWeights = legacyDerivedBond(security, profile)
           ? unclassified(profile.getSectorAssignment())
           : distributions.getOrDefault(id, unclassified(profile.getSectorAssignment()));
-      result.put(id, new Classification(securityWeights, details, equityTaxonomy, bondTaxonomy));
+      result.put(id, new Classification(securityWeights, details, equityTaxonomy, bondTaxonomy, idBondIssuer));
     }
     return result;
   }

@@ -51,6 +51,13 @@ public class SecuritySectorConfig {
   @Column(name = "issuer_ref", length = 80)
   private String issuerRef;
 
+  @Column(name = "id_bond_issuer")
+  private Integer idBondIssuer;
+
+  @Schema(description = "Free-text issuer of a private direct bond, visible only to its tenant")
+  @Column(name = "private_bond_issuer_name", length = 100)
+  private String privateBondIssuerName;
+
   @Schema(description = "Hash of the identifying security fields at the time of the request")
   @Column(name = "identity_stamp", columnDefinition = "CHAR(64)", nullable = false)
   private String identityStamp;
@@ -132,6 +139,22 @@ public class SecuritySectorConfig {
 
   public void setIssuerRef(String issuerRef) {
     this.issuerRef = issuerRef;
+  }
+
+  public Integer getIdBondIssuer() {
+    return idBondIssuer;
+  }
+
+  public void setIdBondIssuer(Integer idBondIssuer) {
+    this.idBondIssuer = idBondIssuer;
+  }
+
+  public String getPrivateBondIssuerName() {
+    return privateBondIssuerName;
+  }
+
+  public void setPrivateBondIssuerName(String privateBondIssuerName) {
+    this.privateBondIssuerName = privateBondIssuerName;
   }
 
   public String getIdentityStamp() {

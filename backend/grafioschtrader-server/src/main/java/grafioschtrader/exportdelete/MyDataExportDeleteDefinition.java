@@ -18,12 +18,14 @@ import grafioschtrader.entities.AlgoTop;
 import grafioschtrader.entities.AlgoTopAssetSecurity;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.BankruptSecurity;
+import grafioschtrader.entities.BondIssuer;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.CorrelationSet;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Dividend;
 import grafioschtrader.entities.EquityIssue;
 import grafioschtrader.entities.EquityIssueListing;
+import grafioschtrader.entities.FundBondHolding;
 import grafioschtrader.entities.FundHolding;
 import grafioschtrader.entities.GTNetSecurityImpHead;
 import grafioschtrader.entities.GTNetSecurityImpPos;
@@ -80,6 +82,7 @@ import grafioschtrader.entities.UDFMetadataSecurity;
 import grafioschtrader.entities.UserChartShape;
 import grafioschtrader.entities.Watchlist;
 import grafioschtrader.entities.WatchlistIndicatorColumn;
+import grafioschtrader.types.CompanyKeyOrigin;
 import grafioschtrader.types.DecisionOrigin;
 import grafioschtrader.types.SectorSource;
 
@@ -412,15 +415,31 @@ public class MyDataExportDeleteDefinition {
       FROM equity_issue i WHERE i.id_equity_issue IN (%s)""".formatted(SECTOR_SECURITY_IDS, HELD_ISSUE_IDS);
   private static final String EQUITY_ISSUE_LISTING_EXPORT = """
       l.* FROM equity_issue_listing l WHERE l.id_equity_issue IN (%s)""".formatted(HELD_ISSUE_IDS);
+  // Retain a manual grouping or split for a held issuer even if its automatic composition stays local.
+  private static final String BOND_ISSUER_EXPORT = """
+      b.* FROM bond_issuer b WHERE b.id_bond_issuer IN (
+        SELECT h.id_bond_issuer FROM fund_bond_holding h JOIN security_sector_profile p
+          ON p.id_securitycurrency = h.id_securitycurrency
+        JOIN bond_issuer i ON i.id_bond_issuer = h.id_bond_issuer
+        WHERE h.id_securitycurrency IN (%1$s)
+          AND (p.source IN (%2$d, %3$d) OR i.company_key_origin IN (%4$d, %5$d))
+        UNION SELECT c.id_bond_issuer FROM security_sector_config c WHERE c.id_securitycurrency IN (%1$s)
+      )""".formatted(SECTOR_SECURITY_IDS, SectorSource.MANUAL.getValue(), SectorSource.HOLDINGS_FILE.getValue(),
+      CompanyKeyOrigin.MANUAL.getValue(), CompanyKeyOrigin.MANUAL_SPLIT.getValue());
   private static final String SECTOR_CONFIG_EXPORT = """
       c.id_securitycurrency, c.replication, c.replication_origin, c.aggregate_source,
       CASE WHEN t.id_securitycurrency IS NOT NULL THEN c.id_proxy_securitycurrency END AS id_proxy_securitycurrency,
       CASE WHEN t.id_securitycurrency IS NOT NULL THEN c.proxy_origin END AS proxy_origin,
-      c.issuer_source, c.issuer_ref, c.identity_stamp, c.needs_confirmation,
+      c.issuer_source, c.issuer_ref, c.id_bond_issuer,
+      CASE WHEN s.id_tenant_private IS NOT NULL THEN c.private_bond_issuer_name END AS private_bond_issuer_name,
+      c.identity_stamp, c.needs_confirmation,
       CASE WHEN c.id_user = ? THEN c.id_user END AS id_user, c.updated_time
-      FROM security_sector_config c LEFT JOIN (%1$s) t ON t.id_securitycurrency = c.id_proxy_securitycurrency
+      FROM security_sector_config c JOIN security s ON s.id_securitycurrency = c.id_securitycurrency
+      LEFT JOIN (%1$s) t ON t.id_securitycurrency = c.id_proxy_securitycurrency
       WHERE c.id_securitycurrency IN (%1$s)
-        AND (c.replication_origin = %2$d OR c.id_proxy_securitycurrency IS NOT NULL OR c.issuer_ref IS NOT NULL)"""
+        AND (c.replication_origin = %2$d OR c.id_proxy_securitycurrency IS NOT NULL OR c.issuer_ref IS NOT NULL
+          OR c.id_bond_issuer IS NOT NULL
+          OR (s.id_tenant_private IS NOT NULL AND c.private_bond_issuer_name IS NOT NULL))"""
       .formatted(SECTOR_SECURITY_IDS, DecisionOrigin.ADMIN.getValue());
   // A manual distribution or holdings file has neither a proxy composition nor a direct issue. The load task
   // owns refresh and recomputation requests, which do not travel with a user's decisions.
@@ -433,6 +452,8 @@ public class MyDataExportDeleteDefinition {
       FROM security_sector_profile p WHERE p.id_securitycurrency IN (%s)""".formatted(SECTOR_PROFILE_IDS);
   private static final String FUND_HOLDING_EXPORT = """
       h.* FROM fund_holding h WHERE h.id_securitycurrency IN (%s)""".formatted(SECTOR_PROFILE_IDS);
+  private static final String FUND_BOND_HOLDING_EXPORT = """
+      h.* FROM fund_bond_holding h WHERE h.id_securitycurrency IN (%s)""".formatted(SECTOR_PROFILE_IDS);
   private static final String SECTOR_WEIGHT_EXPORT = """
       w.* FROM security_sector_weight w WHERE w.id_securitycurrency IN (%s)""".formatted(SECTOR_PROFILE_IDS);
 
@@ -538,11 +559,14 @@ public class MyDataExportDeleteDefinition {
       new ExportDefinition(EquityIssue.TABNAME, TENANT_USER.ID_USER, EQUITY_ISSUE_EXPORT, ExportDefinition.EXPORT_USE),
       new ExportDefinition(EquityIssueListing.TABNAME, TENANT_USER.ID_USER, EQUITY_ISSUE_LISTING_EXPORT,
           ExportDefinition.EXPORT_USE),
+      new ExportDefinition(BondIssuer.TABNAME, TENANT_USER.ID_USER, BOND_ISSUER_EXPORT, ExportDefinition.EXPORT_USE),
       new ExportDefinition(SecuritySectorConfig.TABNAME, TENANT_USER.ID_USER, SECTOR_CONFIG_EXPORT,
           ExportDefinition.EXPORT_USE),
       new ExportDefinition(SecuritySectorProfile.TABNAME, TENANT_USER.ID_USER, SECTOR_PROFILE_EXPORT,
           ExportDefinition.EXPORT_USE),
       new ExportDefinition(FundHolding.TABNAME, TENANT_USER.ID_USER, FUND_HOLDING_EXPORT, ExportDefinition.EXPORT_USE),
+      new ExportDefinition(FundBondHolding.TABNAME, TENANT_USER.ID_USER, FUND_BOND_HOLDING_EXPORT,
+          ExportDefinition.EXPORT_USE),
       new ExportDefinition(SecuritySectorWeight.TABNAME, TENANT_USER.ID_USER, SECTOR_WEIGHT_EXPORT,
           ExportDefinition.EXPORT_USE),
       // Instruments without further price data — shared reference data. Never deleted with an account: the marker is

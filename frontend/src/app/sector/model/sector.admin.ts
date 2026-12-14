@@ -67,9 +67,12 @@ export interface SectorConflict {
   blockedListings: SectorBlockedListing[];
 }
 
-/** An equity issue found by the company search, with its company grouping. */
+/** An equity issue or bond issuer. The row id distinguishes the two separate numeric id sequences. */
 export interface SectorCompanyIssue {
-  idEquityIssue: number;
+  rowId: string;
+  idEquityIssue: number | null;
+  idBondIssuer: number | null;
+  issuerKey: string | null;
   isin: string | null;
   name: string | null;
   companyKey: string | null;

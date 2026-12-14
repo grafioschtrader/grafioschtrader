@@ -21,6 +21,7 @@ import grafioschtrader.connector.sector.HoldingsContent;
 import grafioschtrader.connector.sector.RawPosition;
 import grafioschtrader.connector.sector.RawSectorWeight;
 import grafioschtrader.entities.SecuritySectorProfile;
+import grafioschtrader.sector.SectorCalculation.BondHolding;
 import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.sector.SectorCalculation.Holding;
 import grafioschtrader.sector.SectorCalculation.UnmappedKey;
@@ -55,6 +56,7 @@ public final class SectorCalculator {
   private final Map<WeightKey, Weight> weights = new TreeMap<>();
   private final List<UnmappedKey> unmapped = new ArrayList<>();
   private final List<UnresolvedPosition> unresolved = new ArrayList<>();
+  private final BondHoldings bonds = new BondHoldings();
   private double unidentifiedGross;
 
   private SectorCalculator(CompositionAnswer answer, SectorMappings mappings, AssetclassType assetclassType) {
@@ -161,6 +163,9 @@ public final class SectorCalculator {
         EconomicSector sector = mappedSector(type.sectorDataset(), row.sectorKey(), weight);
         SectorSleeve sleeve = type == HoldingType.BOND ? SectorSleeve.FIXED_INCOME : SectorSleeve.CONVERTIBLE_BOND;
         provider(sleeve, sector == null || sector == NON_EQUITY ? UNCLASSIFIED : sector, weight);
+        if (!mappings.privateFile()) {
+          bonds.collect(row, sleeve, sector, weight);
+        }
         continue;
       }
       if (type == HoldingType.NON_EQUITY) {
@@ -415,7 +420,8 @@ public final class SectorCalculator {
     SectorAssignment assignment = positions && (!holdings.isEmpty() || !hasProviderWeights) ? SectorAssignment.CANONICAL
         : SectorAssignment.PROVIDER;
     Distribution distribution = new Distribution(kind, assignment, quality, rawSum, gross, totals.equityWeight(),
-        totals.nonEquityWeight(), unknown, unidentifiedGross, holdings, weights);
+        totals.nonEquityWeight(), unknown, unidentifiedGross, holdings,
+        positions ? bonds.positions(mappings) : List.of(), weights);
     return new SectorCalculation(quality == SectorQuality.VALID ? SectorOutcome.VALID : SectorOutcome.PARTIAL,
         distribution, unmapped, unresolved);
   }
@@ -472,12 +478,14 @@ public final class SectorCalculator {
    * @param profile          previously published holdings totals
    * @param publishedWeights current published weights across all sleeves
    * @param holdings         one row per issue, after any merges
+   * @param bondHoldings     stored issuer holdings, independent of the equity classifications
    * @param sectors          current canonical sectors by issue id, omitting issues with no sector
    * @param assetclassType   asset class of the held security, used to resolve {@link SectorSleeve#HELD}
    * @return the recalculated whole-fund distribution
    */
   public static Distribution recalculate(SecuritySectorProfile profile, Map<WeightKey, Weight> publishedWeights,
-      List<Holding> holdings, Map<Integer, EconomicSector> sectors, AssetclassType assetclassType) {
+      List<Holding> holdings, List<BondHolding> bondHoldings, Map<Integer, EconomicSector> sectors,
+      AssetclassType assetclassType) {
     Map<WeightKey, Weight> weights = new TreeMap<>();
     publishedWeights.forEach((key, value) -> {
       if (key.sleeve() != SectorSleeve.EQUITIES) {
@@ -509,7 +517,7 @@ public final class SectorCalculator {
         : profile.getGrossWeight();
     return new Distribution(profile.getCompositionKind(), profile.getSectorAssignment(), quality(gross, unknown),
         profile.getRawWeightSum(), gross, totals.equityWeight(), totals.nonEquityWeight(), unknown, unidentifiedGross,
-        holdings, weights);
+        holdings, bondHoldings, weights);
   }
 
   /** Sums the gross weights of all UNCLASSIFIED entries across every sleeve. */

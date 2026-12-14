@@ -23,25 +23,27 @@ import grafioschtrader.types.WeightUnit;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Reads the complete holdings of an iShares fund from the Swiss product data of BlackRock, addressed by the product
- * id. A second request for the key fund facts supplies the product structure, which is evidence of the replication
- * method.
+ * Reads the complete holdings of an iShares fund from the Swiss product data of BlackRock, addressed by the product id.
+ * The query uses the institutional audience so funds restricted to professional clients in Switzerland are also
+ * returned. A second request for the key fund facts supplies the product structure, which is evidence of the
+ * replication method.
  */
 @Component
 public class IsharesCompositionConnector extends IssuerCompositionConnector {
   private static final String URL = "https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/"
       + "api/v2/get-product-data?appType=PRODUCT_PAGE&appSubType=ISHARES&targetSite=ishares-ch&locale=en_CH"
-      + "&portfolioId=%s&component=%s&userType=individual";
-  private static final Pattern PRODUCT_PATH = Pattern.compile("/produ(?:kte|cts)/(\\d+)/");
+      + "&portfolioId=%s&component=%s&userType=institutional";
+  private static final Pattern PRODUCT_PATH = Pattern
+      .compile("/(?:produ(?:kte|cts|its|ctos|cten|kter|tos)|prodotti|tuotteet)/(\\d+)(?:/|$)");
   private static final Pattern PRODUCT_ID = Pattern.compile("[0-9]{1,80}");
   private static final String HOLDINGS_POINTS = "/componentsByNameMap/holdings/containersByNameMap/all/"
       + "dataPointsByNameMap";
   private static final String STRUCTURE = "/componentsByNameMap/keyFundFacts/containersByNameMap/default/"
       + "dataPointsByNameMap/productStructure/value";
-  /** The ISIN and the location of risk are optional; every other column must be present. */
+  /** The ISIN, location of risk and issue name are optional. */
   private static final List<String> COLUMNS = List.of("holdingPercent", "isin", "exchange", "ticker", "assetClass",
-      "sectorName", "countryOfRisk");
-  private static final Set<Integer> OPTIONAL_COLUMNS = Set.of(1, 6);
+      "sectorName", "countryOfRisk", "issueName");
+  private static final Set<Integer> OPTIONAL_COLUMNS = Set.of(1, 6, 7);
 
   public IsharesCompositionConnector(SectorSources sources,
       @Value("${gt.sector.file.max.bytes:20971520}") long maxBytes) {
@@ -55,7 +57,7 @@ public class IsharesCompositionConnector extends IssuerCompositionConnector {
 
   @Override
   protected Set<String> hosts() {
-    return Set.of("www.ishares.com");
+    return Set.of("www.ishares.com", "www.blackrock.com");
   }
 
   @Override
@@ -127,8 +129,8 @@ public class IsharesCompositionConnector extends IssuerCompositionConnector {
     List<RawPosition> positions = new ArrayList<>(rows);
     for (int r = 0; r < rows; r++) {
       positions.add(new RawPosition(EquityIdentifiers.validIsin(cell(columns.get(1), r)), cell(columns.get(2), r),
-          cell(columns.get(3), r), null, cell(columns.get(6), r), cell(columns.get(4), r), cell(columns.get(5), r),
-          weight(cell(columns.getFirst(), r))));
+          cell(columns.get(3), r), cell(columns.get(7), r), cell(columns.get(6), r), cell(columns.get(4), r),
+          cell(columns.get(5), r), weight(cell(columns.getFirst(), r))));
     }
     return holdings(positions, WeightUnit.PERCENT, asOf(points), Replication.UNKNOWN, matchMethod);
   }

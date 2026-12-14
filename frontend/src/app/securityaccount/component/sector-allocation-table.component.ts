@@ -5,8 +5,7 @@ import { ColumnConfig, ColumnGroupConfig, TranslateValue } from '../../lib/datas
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { AppSettings } from '../../shared/app.settings';
-import { assetclassLabelKey } from '../model/sector.allocation.chart';
-import { SectorAllocationDisplayRow, sectorRowLabelKey } from '../model/sector.allocation.display';
+import { assetclassLabelKey, SectorAllocationDisplayRow, sectorRowLabelKey } from '../model/sector.allocation.display';
 import { SectorContributionTableComponent } from './sector-contribution-table.component';
 
 /**

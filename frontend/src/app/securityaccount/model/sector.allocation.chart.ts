@@ -1,5 +1,10 @@
-import type { SectorAllocation, SectorAllocationRow } from '../../entities/view/sector.allocation';
-import { sectorRowLabelKey } from './sector.allocation.display';
+import type { CountryAllocationRow } from '../../entities/view/look.through';
+import type { Allocation, AllocationRow, SectorAllocationRow } from '../../entities/view/sector.allocation';
+import { assetclassLabelKey, sectorRowLabelKey } from './sector.allocation.display';
+
+/** The two reports use the same asset class hierarchy and differ only in their leaves. */
+type ChartLeaf = SectorAllocationRow | CountryAllocationRow;
+export type AllocationChartData = Allocation<ChartLeaf>;
 
 /** The views the user can choose; the keys are also their translation keys. */
 export enum SectorAllocationView {
@@ -15,6 +20,8 @@ export type SectorAllocationChartKind = 'treemap' | 'sunburst' | 'bar' | null;
 export interface SectorChartFormat {
   /** Translates an NLS key. */
   translate: (key: string) => string;
+  /** Resolves an ISO code to the same country name as in the table. */
+  countryName?: (code: string) => string;
   /** Formats an amount followed by the reporting currency. */
   amount: (value: number) => string;
   /** Formats percentage points, without the percent sign. */
@@ -52,6 +59,7 @@ const SECTOR_COLORS: Record<string, string> = {
   SOVEREIGN: '#3d5a80',
   NON_EQUITY: '#8d99ae',
   UNCLASSIFIED: '#adb5bd',
+  UNKNOWN_COUNTRY: '#adb5bd',
   LEVERAGE_RESIDUAL: '#c9a227',
   OUTSIDE_CLASSIFICATION: '#6c757d',
   CASH: '#57a773'
@@ -71,7 +79,9 @@ const ROOT_COLOR = '#e9ecef';
  * @param allocation - The allocation as the server delivered it
  * @returns True when the hierarchical views may be chosen
  */
-export function sectorAllocationHierarchyAllowed(allocation: Pick<SectorAllocation, 'rows' | 'denominator'>): boolean {
+export function sectorAllocationHierarchyAllowed(
+  allocation: Pick<AllocationChartData, 'rows' | 'denominator'>
+): boolean {
   return allocation.denominator > 0 && allocation.rows.every((row) => row.amount >= 0);
 }
 
@@ -84,7 +94,7 @@ export function sectorAllocationHierarchyAllowed(allocation: Pick<SectorAllocati
  * @returns The trace to draw, or null for no rows or only zero amounts
  */
 export function sectorAllocationChartKind(
-  allocation: Pick<SectorAllocation, 'rows' | 'denominator'>,
+  allocation: Pick<AllocationChartData, 'rows' | 'denominator'>,
   view: SectorAllocationView
 ): SectorAllocationChartKind {
   const rows = allocation.rows;
@@ -97,30 +107,27 @@ export function sectorAllocationChartKind(
   return view === SectorAllocationView.SECTOR_CHART_SUNBURST ? 'sunburst' : 'treemap';
 }
 
-/**
- * Colour of a leaf: by its sector, its macro group or else its kind of row.
- *
- * @param row - A leaf of the allocation
- * @returns The fixed colour of that sector, macro group or kind of row
- */
-export function sectorRowColor(row: SectorAllocationRow): string {
-  const key = row.sector ?? row.macroGroup ?? row.rowType;
+/** A country keeps its hue across asset classes, portfolios and changes of rank. */
+function leafColor(row: ChartLeaf): string {
+  if ('countryCode' in row && row.countryCode) {
+    const code = row.countryCode.charCodeAt(0) * 26 + row.countryCode.charCodeAt(1);
+    return `hsl(${(code * 137) % 360}, 48%, 51%)`;
+  }
+  const key = 'contributions' in row ? (row.sector ?? row.macroGroup ?? row.rowType) : row.rowType;
   return SECTOR_COLORS[key] ?? SECTOR_COLORS['UNCLASSIFIED'];
 }
 
-/**
- * NLS key of an asset class node.
- *
- * @param assetclassType - Reporting asset class, null for an instrument without a category
- * @returns The key to translate
- */
-export function assetclassLabelKey(assetclassType: string | null): string {
-  return assetclassType ?? 'UNCLASSIFIED';
+/** Localise the leaf independently of its stable id. */
+function leafLabel(row: ChartLeaf, format: SectorChartFormat): string {
+  if ('countryCode' in row && row.countryCode) {
+    return format.countryName?.(row.countryCode) ?? row.countryCode;
+  }
+  return format.translate('contributions' in row ? sectorRowLabelKey(row) : row.rowType);
 }
 
 /**
- * Builds the figure of the allocation in the given kind. The hierarchy is report → asset class → sector or macro
- * group, including the reconciliation leaves. Ids are made from enum names, labels are translated. The values are the
+ * Builds a report → asset class → leaf hierarchy, including reconciliation rows.
+ * Ids are stable and labels are translated. The values are the
  * unrounded denominator, class totals and leaf amounts, so Plotly's check of the totals holds; leaves of amount 0 and
  * classes with a total of 0 are left out because Plotly divides by the parent value. The server's percentages travel
  * in `customdata`, so a zoom into a class keeps the shares of the report.
@@ -133,7 +140,7 @@ export function assetclassLabelKey(assetclassType: string | null): string {
  * @returns Data and layout for Plotly
  */
 export function sectorAllocationFigure(
-  allocation: SectorAllocation,
+  allocation: AllocationChartData,
   kind: SectorAllocationChartKind,
   title: string,
   format: SectorChartFormat,
@@ -153,7 +160,7 @@ export function sectorAllocationFigure(
 }
 
 function hierarchyTrace(
-  allocation: SectorAllocation,
+  allocation: AllocationChartData,
   kind: 'treemap' | 'sunburst',
   title: string,
   format: SectorChartFormat,
@@ -179,12 +186,12 @@ function hierarchyTrace(
       allocation.rows
         .filter((row) => row.assetclassType === total.assetclassType && row.amount !== 0)
         .forEach((row) => {
-          const label = format.translate(sectorRowLabelKey(row));
+          const label = leafLabel(row, format);
           ids.push(row.rowId);
           parents.push(classId);
           labels.push(label);
           values.push(row.amount);
-          colors.push(sectorRowColor(row));
+          colors.push(leafColor(row));
           customdata.push(
             nodeCustomData(`${title} / ${classLabel} / ${label}`, row.amount, row.percentage, row, format)
           );
@@ -206,17 +213,17 @@ function hierarchyTrace(
   };
 }
 
-/** Bars about zero, one per leaf, labelled with class and sector; undefined percentages are left out of the hover. */
-function barTrace(allocation: SectorAllocation, format: SectorChartFormat): Record<string, unknown> {
+/** Bars about zero, one per leaf, labelled with class and leaf name. */
+function barTrace(allocation: AllocationChartData, format: SectorChartFormat): Record<string, unknown> {
   const labels = allocation.rows.map(
-    (row) => `${format.translate(assetclassLabelKey(row.assetclassType))} / ${format.translate(sectorRowLabelKey(row))}`
+    (row) => `${format.translate(assetclassLabelKey(row.assetclassType))} / ${leafLabel(row, format)}`
   );
   return {
     type: 'bar',
     orientation: 'h',
     x: allocation.rows.map((row) => row.amount),
     y: labels,
-    marker: { color: allocation.rows.map(sectorRowColor) },
+    marker: { color: allocation.rows.map(leafColor) },
     customdata: allocation.rows.map((row, index) =>
       nodeCustomData(labels[index], row.amount, row.percentage, row, format)
     ),
@@ -240,7 +247,7 @@ function nodeCustomData(
   path: string,
   amount: number,
   percentage: number | null,
-  row: SectorAllocationRow | null,
+  row: AllocationRow | null,
   format: SectorChartFormat
 ): string[] {
   const share = percentage == null ? '' : `${format.percentage(percentage)} %`;

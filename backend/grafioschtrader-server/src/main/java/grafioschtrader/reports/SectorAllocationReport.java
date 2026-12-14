@@ -43,9 +43,9 @@ public class SectorAllocationReport {
   }
 
   /**
-   * Splits the account values of the scope across asset classes and, within each class, across sectors or macro
-   * groups. Securities and cash are always valued together, so switching the cash option changes only the cash rows
-   * and the denominator.
+   * Splits the account values of the scope across asset classes and, within each class, across sectors or macro groups.
+   * Securities and cash are always valued together, so switching the cash option changes only the cash rows and the
+   * denominator.
    *
    * @param idPortfolio           portfolio of the active tenant, null for all its portfolios
    * @param includeClosedPosition include closed positions in the underlying valuation
@@ -85,8 +85,7 @@ public class SectorAllocationReport {
       SectorMacroGroup macroGroup) {
     private static final Comparator<RowKey> ORDER = Comparator
         .comparing(RowKey::assetclassType, Comparator.nullsLast(Comparator.naturalOrder()))
-        .thenComparingInt(RowKey::rank)
-        .thenComparing(RowKey::sector, Comparator.nullsLast(Comparator.naturalOrder()))
+        .thenComparingInt(RowKey::rank).thenComparing(RowKey::sector, Comparator.nullsLast(Comparator.naturalOrder()))
         .thenComparing(RowKey::macroGroup, Comparator.nullsLast(Comparator.naturalOrder()));
 
     /** Sovereigns follow the business sectors in sector and in macro mode. */
@@ -158,7 +157,7 @@ public class SectorAllocationReport {
       double value = position.accountValueSecurityMC;
       double exposure = value * security.getLeverageFactor();
       classification.weights().forEach((key, weight) -> {
-        AssetclassType reporting = held == AssetclassType.MULTI_ASSET ? key.sleeve().resolve(held) : held;
+        AssetclassType reporting = key.sleeve().reportingClass(held);
         if (weight.grossWeight() > 0) {
           addCoverage(key.sector(), weight.sectorAssignment(), Math.abs(exposure) * weight.grossWeight());
         }

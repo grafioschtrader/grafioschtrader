@@ -47,4 +47,9 @@ public enum SectorSleeve {
     case CONVERTIBLE_BOND -> AssetclassType.CONVERTIBLE_BOND;
     };
   }
+
+  /** Only multi-asset investments report the asset class of each sleeve separately. */
+  public AssetclassType reportingClass(AssetclassType held) {
+    return held == AssetclassType.MULTI_ASSET ? resolve(held) : held;
+  }
 }

@@ -1,196 +1,206 @@
 package grafioschtrader.sector;
 
-import java.util.ArrayList;
+import static grafioschtrader.sector.LookThroughCalculator.percentage;
+import static grafioschtrader.types.ReportRowType.CASH;
+import static grafioschtrader.types.ReportRowType.COUNTRY;
+import static grafioschtrader.types.ReportRowType.LEVERAGE_RESIDUAL;
+import static grafioschtrader.types.ReportRowType.OUTSIDE_CLASSIFICATION;
+import static grafioschtrader.types.ReportRowType.UNKNOWN_COUNTRY;
+
 import java.util.Comparator;
+import java.util.DoubleSummaryStatistics;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 
 import grafioschtrader.reportviews.securityaccount.CountryAllocationDto;
 import grafioschtrader.reportviews.securityaccount.CountryAllocationDto.CountryRowDto;
-import grafioschtrader.reportviews.securityaccount.LookThroughDto.ClosingRowDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughDto.SourceDto;
+import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.AssetclassTotalDto;
 import grafioschtrader.reportviews.securityaccount.SectorReportInfoDto;
-import grafioschtrader.sector.LookThroughCalculator.Holding;
 import grafioschtrader.sector.LookThroughCalculator.Issue;
 import grafioschtrader.sector.LookThroughCalculator.Position;
 import grafioschtrader.sector.LookThroughCalculator.PositionKind;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.ReportRowType;
+import grafioschtrader.types.SectorSleeve;
 
 /**
- * Splits the account values of the positions into the countries of the equity issues they hold directly or through
- * funds. It uses the positions and issues of the look-through, so both views agree on what a fund holds.
- *
- * <p>
- * For a position with account value V, leverage L and exposure B = V × L, the leverage residual V − B, a margin
- * instrument and cash close the countries on the denominator as in the look-through. A direct equity takes the country
- * of its issue, or the issuer country of the security when no source names one; a private equity and a direct bond
- * take the issuer country of the security. A fund contributes B × w to the country of each identified holding and the
- * rest of B to the unknown country, because its own country is only its domicile. The parts sum to V.
- * </p>
+ * Attributes signed exposures to issuer countries within each reporting asset class. Known sleeves of a mixed fund
+ * contribute to their respective classes. Any unattributed fraction stays with the held instrument, as does the
+ * leverage residual. Coverage uses the original gross weights so offsetting holdings still count.
  */
 public final class CountryAllocationCalculator {
+  private static final List<ReportRowType> ORDER = List.of(COUNTRY, UNKNOWN_COUNTRY, LEVERAGE_RESIDUAL,
+      OUTSIDE_CLASSIFICATION, CASH);
+  private final Map<Integer, Issue> issues;
+  private final Map<Key, Row> rows = new HashMap<>();
+  private double denominator;
+  private double gross;
+  private double attributedGross;
+  private double riskGross;
 
-  private static final List<ReportRowType> CLOSING_ORDER = List.of(ReportRowType.UNKNOWN_COUNTRY,
-      ReportRowType.LEVERAGE_RESIDUAL, ReportRowType.OUTSIDE_CLASSIFICATION, ReportRowType.CASH);
-
-  private CountryAllocationCalculator() {
+  private CountryAllocationCalculator(Map<Integer, Issue> issues) {
+    this.issues = issues;
   }
 
   /**
    * @param currency    reporting currency
    * @param positions   positions of the look-through, possibly several per security
    * @param issues      issues of the holdings and direct equities by id
-   * @param includeCash the cash accounts are part of the denominator
+   * @param includeCash whether the cash accounts enter the denominator
    * @param info        publication dates and warnings
-   * @return the country allocation whose summed rows equal the denominator before rounding
+   * @return the countries and closing rows by class, with class totals in the same order
    */
   public static CountryAllocationDto calculate(String currency, List<Position> positions, Map<Integer, Issue> issues,
       boolean includeCash, SectorReportInfoDto info) {
-    var run = new Run(issues);
-    var combined = LookThroughCalculator.combine(positions, includeCash);
-    combined.forEach(p -> run.denominator += p.value());
-    combined.forEach(run::add);
-    List<CountryRowDto> countries = run.countryRows();
-    double attributed = countries.stream().mapToDouble(CountryRowDto::amount).sum();
-    double locationOfRisk = countries.stream().mapToDouble(CountryRowDto::locationOfRiskAmount).sum();
-    return new CountryAllocationDto(currency, run.denominator, includeCash, countries, run.closingRows(),
-        LookThroughCalculator.percentage(attributed, run.denominator),
-        LookThroughCalculator.percentage(locationOfRisk, run.denominator), info);
+    var run = new CountryAllocationCalculator(issues);
+    LookThroughCalculator.combine(positions, includeCash).forEach(run::add);
+    return run.report(currency, includeCash, info);
   }
 
-  /**
-   * Sums the country rows and closing rows, which together must equal the denominator.
-   *
-   * @param allocation calculated country allocation
-   * @return unrounded sum of every row
-   */
+  /** Unrounded sum of every country and closing row. */
   public static double summedRows(CountryAllocationDto allocation) {
-    return allocation.countries().stream().mapToDouble(CountryRowDto::amount).sum()
-        + allocation.closingRows().stream().mapToDouble(ClosingRowDto::amount).sum();
+    return allocation.rows().stream().mapToDouble(CountryRowDto::amount).sum();
   }
 
-  /** Accumulators of one calculation. */
-  private static final class Run {
-    private final Map<Integer, Issue> issues;
-    private final Map<String, CountryAccumulator> countries = new TreeMap<>();
-    private final Map<ReportRowType, List<SourceDto>> closing = new LinkedHashMap<>();
-    private double denominator;
-
-    private Run(Map<Integer, Issue> issues) {
-      this.issues = issues;
+  private void add(Position position) {
+    double value = position.value();
+    denominator += value;
+    if (position.kind() == PositionKind.CASH || position.outsideClassification()) {
+      gross += Math.abs(value);
+      close(position.kind() == PositionKind.CASH ? CASH : OUTSIDE_CLASSIFICATION, position, null, value);
+      return;
     }
-
-    private void add(Position position) {
-      double value = position.value();
-      switch (position.kind()) {
-      case CASH -> addRow(ReportRowType.CASH, position, null, value);
-      case MARGIN -> addRow(ReportRowType.OUTSIDE_CLASSIFICATION, position, null, value);
-      default -> {
-        double exposure = value * position.leverage();
-        addRow(ReportRowType.LEVERAGE_RESIDUAL, position, null, value - exposure);
-        addExposure(position, exposure);
-      }
-      }
+    double exposure = value * position.leverage();
+    close(LEVERAGE_RESIDUAL, position, null, value - exposure);
+    if (position.kind() == PositionKind.FUND) {
+      addFund(position, exposure);
+    } else {
+      addDirect(position, exposure);
     }
+  }
 
-    private void addExposure(Position position, double exposure) {
-      if (position.kind() == PositionKind.DIRECT_EQUITY) {
-        Issue issue = position.idEquityIssue() == null ? null : issues.get(position.idEquityIssue());
+  /** An issue or issuer country takes precedence over the country entered on a direct security. */
+  private void addDirect(Position position, double exposure) {
+    gross += Math.abs(exposure);
+    var issue = position.idEquityIssue() == null ? null : issues.get(position.idEquityIssue());
+    var issuer = position.bondIssuer();
+    String code = position.issuerCountry();
+    boolean risk = false;
+    if (issue != null && issue.countryCode() != null) {
+      code = issue.countryCode();
+      risk = issue.locationOfRisk();
+    } else if (issuer != null && issuer.countryCode() != null) {
+      code = issuer.countryCode();
+      risk = issuer.locationOfRisk();
+    }
+    if (code == null) {
+      close(UNKNOWN_COUNTRY, position, null, exposure);
+    } else {
+      country(position, SectorSleeve.HELD, code, risk, null, exposure, Math.abs(exposure));
+    }
+  }
+
+  private void addFund(Position position, double exposure) {
+    var composition = position.composition();
+    gross += Math.abs(exposure) * (composition == null ? 1.0 : composition.grossWeight());
+    var attributed = new DoubleSummaryStatistics();
+    if (composition != null) {
+      for (var holding : composition.holdings()) {
+        var issue = issues.get(holding.idEquityIssue());
         if (issue != null && issue.countryCode() != null) {
-          country(issue.countryCode()).addWhole(position, exposure, issue.locationOfRisk());
-          return;
+          country(position, SectorSleeve.EQUITIES, issue.countryCode(), issue.locationOfRisk(), holding.weight(),
+              exposure * holding.weight(), Math.abs(exposure) * holding.grossWeight());
+          attributed.accept(holding.weight());
         }
       }
-      if (position.issuerCountry() != null) {
-        country(position.issuerCountry()).addWhole(position, exposure, false);
-      } else if (position.kind() == PositionKind.FUND) {
-        addFund(position, exposure);
-      } else {
-        addRow(ReportRowType.UNKNOWN_COUNTRY, position, null, exposure);
-      }
-    }
-
-    private void addFund(Position position, double exposure) {
-      double attributedWeight = 0;
-      if (position.composition() != null) {
-        Map<String, Double> weights = new TreeMap<>();
-        Map<String, Double> riskWeights = new TreeMap<>();
-        for (Holding holding : position.composition().holdings()) {
-          Issue issue = issues.get(holding.idEquityIssue());
-          if (issue != null && issue.countryCode() != null) {
-            weights.merge(issue.countryCode(), holding.weight(), Double::sum);
-            if (issue.locationOfRisk()) {
-              riskWeights.merge(issue.countryCode(), holding.weight(), Double::sum);
-            }
-            attributedWeight += holding.weight();
-          }
-        }
-        weights.forEach((code, weight) -> country(code).add(position, weight, exposure * weight,
-            exposure * riskWeights.getOrDefault(code, 0.0)));
-      }
-      double unknownWeight = 1.0 - attributedWeight;
-      addRow(ReportRowType.UNKNOWN_COUNTRY, position, unknownWeight, exposure * unknownWeight);
-    }
-
-    private CountryAccumulator country(String code) {
-      return countries.computeIfAbsent(code, _ -> new CountryAccumulator());
-    }
-
-    private void addRow(ReportRowType type, Position position, Double weight, double amount) {
-      if (amount != 0) {
-        closing.computeIfAbsent(type, _ -> new ArrayList<>())
-            .add(LookThroughCalculator.source(position, weight, amount));
-      }
-    }
-
-    private List<CountryRowDto> countryRows() {
-      return countries.entrySet().stream()
-          .map(e -> new CountryRowDto(e.getKey(), e.getValue().amount,
-              LookThroughCalculator.percentage(e.getValue().amount, denominator), e.getValue().locationOfRisk,
-              e.getValue().sources()))
-          .sorted(Comparator.comparingDouble(CountryRowDto::amount).reversed()
-              .thenComparing(CountryRowDto::countryCode))
-          .toList();
-    }
-
-    private List<ClosingRowDto> closingRows() {
-      List<ClosingRowDto> result = new ArrayList<>();
-      for (ReportRowType type : CLOSING_ORDER) {
-        List<SourceDto> sources = closing.get(type);
-        if (sources != null) {
-          double amount = sources.stream().mapToDouble(SourceDto::amount).sum();
-          result.add(new ClosingRowDto(type, null, null, amount, LookThroughCalculator.percentage(amount, denominator),
-              sources));
+      for (var bond : composition.bonds()) {
+        var issuer = bond.issuer();
+        if (issuer.countryCode() != null) {
+          country(position, bond.sleeve(), issuer.countryCode(), issuer.locationOfRisk(), bond.weight(),
+              exposure * bond.weight(), Math.abs(exposure) * bond.grossWeight());
+          attributed.accept(bond.weight());
         }
       }
-      return result;
+    }
+    // A few ulps of summation error must not create a negative leaf and disable the hierarchy.
+    double remainder = 1.0 - attributed.getSum();
+    if (Math.abs(remainder) > 1e-14) {
+      close(UNKNOWN_COUNTRY, position, remainder, exposure * remainder);
     }
   }
 
-  /** Contributions to one country, one source per position with the weights of its holdings summed. */
-  private static final class CountryAccumulator {
+  private void country(Position position, SectorSleeve sleeve, String code, boolean risk, Double weight, double amount,
+      double grossAmount) {
+    attributedGross += grossAmount;
+    if (risk) {
+      riskGross += grossAmount;
+    }
+    var key = new Key(sleeve.reportingClass(position.assetclassType()), COUNTRY, code);
+    rows.computeIfAbsent(key, Row::new).add(position, weight, amount, risk);
+  }
+
+  private void close(ReportRowType type, Position position, Double weight, double amount) {
+    if (amount != 0) {
+      rows.computeIfAbsent(new Key(position.assetclassType(), type, null), Row::new).add(position, weight, amount,
+          false);
+    }
+  }
+
+  private CountryAllocationDto report(String currency, boolean includeCash, SectorReportInfoDto info) {
+    List<Row> ordered = rows.values().stream().sorted(Row.ORDERING).toList();
+    Map<AssetclassType, Double> totals = new LinkedHashMap<>();
+    ordered.forEach(row -> totals.merge(row.key.assetclassType(), row.amount, Double::sum));
+    var classes = totals.entrySet().stream()
+        .map(e -> new AssetclassTotalDto(e.getKey(), e.getValue(), percentage(e.getValue(), denominator))).toList();
+    var leaves = ordered.stream().map(row -> row.dto(denominator, totals.get(row.key.assetclassType()))).toList();
+    long countries = rows.keySet().stream().map(Key::code).filter(Objects::nonNull).distinct().count();
+    return new CountryAllocationDto(currency, leaves, classes, denominator, includeCash, countries,
+        percentage(attributedGross, gross), percentage(riskGross, gross), info);
+  }
+
+  private record Key(AssetclassType assetclassType, ReportRowType type, String code) {
+    String rowId() {
+      return (assetclassType == null ? "NONE" : assetclassType.name()) + "/" + type + (code == null ? "" : "/" + code);
+    }
+  }
+
+  /** One source per held position within this class and country, even for multiple holdings of the same fund. */
+  private static final class Row {
+    private static final Comparator<Row> ORDERING = Comparator
+        .comparing((Row row) -> row.key.assetclassType(), Comparator.nullsLast(Comparator.naturalOrder()))
+        .thenComparingInt(row -> ORDER.indexOf(row.key.type())).thenComparingDouble(row -> -row.amount)
+        .thenComparing(row -> row.key.code(), Comparator.nullsLast(Comparator.naturalOrder()));
+    private final Key key;
     private final Map<Integer, SourceDto> sources = new TreeMap<>();
     private double amount;
     private double locationOfRisk;
 
-    /** A position attributed as a whole, whose country may be only a location of risk. */
-    private void addWhole(Position position, double contribution, boolean locationOfRiskOnly) {
-      add(position, null, contribution, locationOfRiskOnly ? contribution : 0);
+    private Row(Key key) {
+      this.key = key;
     }
 
-    private void add(Position position, Double weight, double contribution, double riskContribution) {
+    private void add(Position position, Double weight, double contribution, boolean risk) {
       amount += contribution;
-      locationOfRisk += riskContribution;
+      if (risk) {
+        locationOfRisk += contribution;
+      }
       sources.merge(position.idSecuritycurrency(), LookThroughCalculator.source(position, weight, contribution),
-          (a, b) -> LookThroughCalculator.source(position,
-              a.weight() == null || b.weight() == null ? null : a.weight() + b.weight(), a.amount() + b.amount()));
+          (a, b) -> LookThroughCalculator.source(position, a.weight() + b.weight(), a.amount() + b.amount()));
     }
 
-    private List<SourceDto> sources() {
-      return sources.values().stream().sorted(Comparator.comparingDouble((SourceDto s) -> -Math.abs(s.amount()))
-          .thenComparing(SourceDto::idSecuritycurrency)).toList();
+    private CountryRowDto dto(double denominator, double classTotal) {
+      var sorted = sources.values().stream();
+      if (key.type() == COUNTRY) {
+        sorted = sorted.sorted(Comparator.comparingDouble((SourceDto s) -> -Math.abs(s.amount()))
+            .thenComparing(SourceDto::idSecuritycurrency));
+      }
+      return new CountryRowDto(key.rowId(), key.assetclassType(), key.type(), key.code(), amount,
+          percentage(amount, denominator), percentage(amount, classTotal), locationOfRisk, sorted.toList());
     }
   }
 }

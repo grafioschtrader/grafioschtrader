@@ -33,20 +33,24 @@ export interface SectorContribution {
   profile: SectorProfile | null;
 }
 
-/** A sector, macro group or reconciliation row within one asset class. */
-export interface SectorAllocationRow {
+/** A signed amount within one reporting asset class, shared by the allocation tables and charts. */
+export interface AllocationRow {
   /** Stable key from enum names, such as `EQUITIES/SECTOR/TECHNOLOGY`; also the node id of the chart. */
   rowId: string;
   /** Reporting asset class; null only for an instrument without a category. */
   assetclassType: string | null;
   rowType: string;
-  sector: string | null;
-  macroGroup: string | null;
   amount: number;
   /** Percentage points of the denominator; null when the denominator is not positive. */
   percentage: number | null;
   /** Percentage points of the total of its asset class; null when that total is not positive. */
   percentageOfAssetclass: number | null;
+}
+
+/** A sector, macro group or reconciliation row within one asset class. */
+export interface SectorAllocationRow extends AllocationRow {
+  sector: string | null;
+  macroGroup: string | null;
   contributions: SectorContribution[];
 }
 
@@ -68,13 +72,17 @@ export interface SectorCoverage {
   unclassified: number | null;
 }
 
-/** Split of the account values of a tenant or portfolio across asset classes and economic sectors or macro groups. */
-export interface SectorAllocation extends SectorReportInfo {
+/** A report ordered by asset class, with one or more leaves in each class. */
+export interface Allocation<T extends AllocationRow> extends SectorReportInfo {
   currency: string;
   /** Leaves ordered by asset class; together they sum to the denominator. */
-  rows: SectorAllocationRow[];
+  rows: T[];
   /** Totals of the asset classes in the order of the leaves. */
   assetclassTotals: SectorAssetclassTotal[];
   denominator: number;
+}
+
+/** Split of the account values of a tenant or portfolio across asset classes and economic sectors or macro groups. */
+export interface SectorAllocation extends Allocation<SectorAllocationRow> {
   coverage: SectorCoverage;
 }

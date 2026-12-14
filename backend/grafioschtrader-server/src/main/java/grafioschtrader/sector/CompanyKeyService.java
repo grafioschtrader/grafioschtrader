@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
@@ -19,14 +20,16 @@ import grafiosch.common.UserAccessHelper;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.dto.sector.SectorAdminDto.CompanyIssueDto;
+import grafioschtrader.entities.BondIssuer;
 import grafioschtrader.entities.EquityIssue;
+import grafioschtrader.repository.BondIssuerJpaRepository;
 import grafioschtrader.repository.EquityIssueJpaRepository;
 import grafioschtrader.types.CompanyKeyOrigin;
 import grafioschtrader.types.SectorSource;
 
 /**
- * Lets an administrator group share classes into companies, split a proposed group, withdraw either decision and retry
- * a merge that conflicting manual decisions blocked. Company keys change no sector weight, so only a merge requires a
+ * Lets an administrator group shares and issuers into companies, split a proposed group, withdraw decisions and retry a
+ * merge that conflicting manual decisions blocked. Company keys change no sector weight, so only a merge requires a
  * recalculation of the funds, listings and proxies that hold the issue.
  */
 @Service
@@ -37,11 +40,13 @@ public class CompanyKeyService {
 
   private final SectorAccessService access;
   private final EquityIssueJpaRepository issues;
+  private final BondIssuerJpaRepository issuers;
   private final EquityIssueService resolver;
   private final SectorManualService manual;
 
   public CompanyKeyService(SectorAccessService access, EquityIssueJpaRepository issues, EquityIssueService resolver,
-      SectorManualService manual) {
+      SectorManualService manual, BondIssuerJpaRepository issuers) {
+    this.issuers = issuers;
     this.access = access;
     this.issues = issues;
     this.resolver = resolver;
@@ -59,12 +64,7 @@ public class CompanyKeyService {
    */
   public void saveCompanyKey(Integer idEquityIssue, String companyKey, boolean split, String reason) {
     User user = admin();
-    boolean blank = companyKey == null || companyKey.isBlank();
-    String key = CompanyKeys.normalize(companyKey);
-    if (!blank && (key == null || split)) {
-      throw new DataViolationException("company.key", "gt.sector.company.key",
-          new Object[] { CompanyKeys.MAX_LENGTH });
-    }
+    String key = checkedKey(companyKey, split);
     EquityIssue issue = issues.findForUpdate(idEquityIssue).orElseThrow();
     if (key != null || split) {
       issue.setCompanyKey(key);
@@ -81,6 +81,37 @@ public class CompanyKeyService {
       }
     }
     issue.setUpdatedTime(LocalDateTime.now(ZoneOffset.UTC));
+  }
+
+  /**
+   * Sets or splits a bond issuer's company. Withdrawing either decision restores the CUSIP proposal where available.
+   *
+   * @param idBondIssuer issuer in the shared directory
+   * @param companyKey   manual key or blank
+   * @param split        keep this issuer separate from a proposed group
+   * @param reason       required for a manual key or split
+   */
+  public void saveBondCompanyKey(Integer idBondIssuer, String companyKey, boolean split, String reason) {
+    admin();
+    String key = checkedKey(companyKey, split);
+    var issuer = issuers.findForUpdate(idBondIssuer).orElseThrow();
+    if (key != null || split) {
+      issuer.setCompanyKey(key);
+      issuer.setCompanyKeyOrigin(split ? CompanyKeyOrigin.MANUAL_SPLIT : CompanyKeyOrigin.MANUAL);
+      issuer.setManualReason(SectorManualService.requireReason(reason));
+    } else {
+      issuer.setCompanyKey(CompanyKeys.bondCompanyKey(issuer.getIssuerKey()));
+      issuer.setCompanyKeyOrigin(issuer.getCompanyKey() == null ? null : CompanyKeyOrigin.CUSIP_ISSUER);
+      issuer.setManualReason(null);
+    }
+  }
+
+  private static String checkedKey(String companyKey, boolean split) {
+    String key = CompanyKeys.normalize(companyKey);
+    if (companyKey != null && !companyKey.isBlank() && (key == null || split)) {
+      throw new DataViolationException("company.key", "gt.sector.company.key", new Object[] { CompanyKeys.MAX_LENGTH });
+    }
+    return key;
   }
 
   /**
@@ -113,11 +144,10 @@ public class CompanyKeyService {
   }
 
   /**
-   * Searches issues by the start of their ISIN or company key or by a part of their name, and adds every other share
-   * class of the companies found.
+   * Searches by ISIN, issuer or company key prefix or by name. A hit in either directory expands the entire company.
    *
    * @param query search text of at least two characters
-   * @return at most 50 matching issues plus their company groups, ordered by company key and ISIN
+   * @return up to 50 hits per directory plus their company groups
    */
   @Transactional(readOnly = true)
   public List<CompanyIssueDto> searchIssues(String query) {
@@ -126,18 +156,26 @@ public class CompanyKeyService {
     if (text.length() < MIN_QUERY) {
       return List.of();
     }
-    List<EquityIssue> found = issues.searchCompanyIssues(text + "%", "%" + text + "%", PageRequest.of(0, MAX_ISSUES));
-    Map<Integer, EquityIssue> result = new LinkedHashMap<>();
-    found.forEach(i -> result.put(i.getIdEquityIssue(), i));
-    List<String> keys = found.stream().map(EquityIssue::getCompanyKey).filter(Objects::nonNull).distinct().toList();
+    var page = PageRequest.of(0, MAX_ISSUES);
+    var shares = issues.searchCompanyIssues(text + "%", "%" + text + "%", page);
+    var bonds = issuers.search(text + "%", "%" + text + "%", page);
+    Map<String, CompanyIssueDto> result = new LinkedHashMap<>();
+    addGroup(result, shares, bonds);
+    List<String> keys = result.values().stream().map(CompanyIssueDto::companyKey).filter(Objects::nonNull).distinct()
+        .toList();
     if (!keys.isEmpty()) {
-      issues.findByCompanyKeyIn(keys).forEach(i -> result.putIfAbsent(i.getIdEquityIssue(), i));
+      addGroup(result, issues.findByCompanyKeyIn(keys), issuers.findByCompanyKeyIn(keys));
     }
+    Comparator<String> order = Comparator.nullsLast(Comparator.naturalOrder());
     return result.values().stream()
-        .sorted(Comparator.comparing(EquityIssue::getCompanyKey, Comparator.nullsLast(Comparator.naturalOrder()))
-            .thenComparing(EquityIssue::getIsin, Comparator.nullsLast(Comparator.naturalOrder()))
-            .thenComparing(EquityIssue::getIdEquityIssue))
-        .map(CompanyKeyService::dto).toList();
+        .sorted(Comparator.comparing(CompanyIssueDto::companyKey, order).thenComparing(CompanyIssueDto::isin, order)
+            .thenComparing(CompanyIssueDto::issuerKey, order).thenComparing(CompanyIssueDto::getRowId))
+        .toList();
+  }
+
+  private static void addGroup(Map<String, CompanyIssueDto> result, List<EquityIssue> shares, List<BondIssuer> bonds) {
+    Stream.concat(shares.stream().map(CompanyKeyService::dto), bonds.stream().map(CompanyKeyService::dto))
+        .forEach(row -> result.put(row.getRowId(), row));
   }
 
   private List<EquityIssue> partnersOf(Integer idEquityIssue) {
@@ -148,14 +186,20 @@ public class CompanyKeyService {
   private User admin() {
     User user = access.editor();
     if (!UserAccessHelper.isAdmin(user)) {
-      throw new AccessDeniedException("Only an administrator groups equity issues into companies");
+      throw new AccessDeniedException("Only an administrator groups issues and issuers into companies");
     }
     return user;
   }
 
   private static CompanyIssueDto dto(EquityIssue issue) {
-    return new CompanyIssueDto(issue.getIdEquityIssue(), issue.getIsin(), issue.getName(), issue.getCompanyKey(),
-        issue.getCompanyKeyOrigin(), issue.getSector(), issue.getCountryCode(), issue.getManualReason(),
-        issue.isMergeBlocked());
+    return new CompanyIssueDto(issue.getIdEquityIssue(), null, null, issue.getIsin(), issue.getName(),
+        issue.getCompanyKey(), issue.getCompanyKeyOrigin(), issue.getSector(), issue.getCountryCode(),
+        issue.getManualReason(), issue.isMergeBlocked());
+  }
+
+  private static CompanyIssueDto dto(BondIssuer issuer) {
+    return new CompanyIssueDto(null, issuer.getIdBondIssuer(), issuer.getIssuerKey(), null, issuer.getName(),
+        issuer.getCompanyKey(), issuer.getCompanyKeyOrigin(), issuer.getSector(), issuer.getCountryCode(),
+        issuer.getManualReason(), false);
   }
 }

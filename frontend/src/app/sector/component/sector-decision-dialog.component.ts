@@ -3,7 +3,7 @@ import { disabled, SchemaPathTree } from '@angular/forms/signals';
 import { TranslateModule } from '@ngx-translate/core';
 
 import { FieldConfig } from '../../lib/dynamic-form/models/field.config';
-import { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
+import { GroupItem, ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
 import { SignalDynamicFormComponent } from '../../lib/dynamic-form/signal/signal-dynamic-form.component';
 import { SimpleDynamicFormBase } from '../../lib/edit/simple.dynamic.form.base';
 import { AppHelper } from '../../lib/helper/app.helper';
@@ -13,7 +13,8 @@ import { AppHelpIds } from '../../shared/help/help.ids';
 import { EconomicSector } from '../../shared/types/economic.sector';
 
 /** The decision a sector decision dialog asks for. */
-export type SectorDecisionMode = 'issuer' | 'replication' | 'proxy' | 'sector' | 'bondSector' | 'companyKey' | 'split';
+export type SectorDecisionMode =
+  'issuer' | 'replication' | 'proxy' | 'sector' | 'bondSector' | 'bondIssuer' | 'companyKey' | 'split';
 
 /** Values of all decisions; a dialog shows only the fields of its mode. */
 export interface SectorDecisionModel {
@@ -22,6 +23,8 @@ export interface SectorDecisionModel {
   replication: string | null;
   aggregateSource: string | null;
   idProxySecuritycurrency: number | null;
+  idBondIssuer: number | null;
+  newBondIssuer: string | null;
   economicSector: string | null;
   companyKey: string | null;
   manualReason: string | null;
@@ -33,6 +36,8 @@ export interface SectorDecisionData {
   values: Partial<SectorDecisionModel>;
   /** Options of the proxy mode, loaded by the caller. */
   proxyOptions?: ValueKeyHtmlSelectOptions[];
+  bondIssuerOptions?: ValueKeyHtmlSelectOptions[];
+  privateBond?: boolean;
   /** Whether SOVEREIGN is allowed in bondSector mode (true for FIXED_INCOME, false for CONVERTIBLE_BOND). */
   allowSovereign?: boolean;
 }
@@ -53,6 +58,14 @@ const NO_SECTOR = ['SOVEREIGN', 'NON_EQUITY', 'UNCLASSIFIED'];
     @if (noProxyCandidate) {
       <div class="alert alert-warning py-1 mb-2">{{ 'SECTOR_PROXY_NO_CANDIDATE' | translate }}</div>
     }
+    @if (data.mode === 'bondIssuer') {
+      <p class="mb-2">
+        {{ 'SECTOR_BOND_CHOICE' | translate }}
+        @if (data.privateBond) {
+          {{ 'SECTOR_PRIVATE_ISSUER' | translate }}
+        }
+      </p>
+    }
     <signal-dynamic-form
       [config]="config"
       [formConfig]="formConfig"
@@ -67,7 +80,7 @@ export class SectorDecisionDialogComponent
   extends SimpleDynamicFormBase<SignalDynamicFormComponent<SectorDecisionModel>>
   implements OnInit
 {
-  private readonly data: SectorDecisionData = this.dynamicDialogConfig.data;
+  protected readonly data: SectorDecisionData = this.dynamicDialogConfig.data;
   readonly startValues: Partial<SectorDecisionModel> = { ...this.data.values };
   /** An empty proxy selection would not say why it is empty: only confirmed physical funds qualify. */
   readonly noProxyCandidate = this.data.mode === 'proxy' && (this.data.proxyOptions ?? []).length === 0;
@@ -75,6 +88,8 @@ export class SectorDecisionDialogComponent
   readonly rules = (p: SchemaPathTree<SectorDecisionModel>): void => {
     if (this.data.mode === 'replication') {
       disabled(p.aggregateSource, { when: ({ valueOf }) => valueOf(p.replication) !== 'SYNTHETIC' });
+    } else if (this.data.mode === 'bondIssuer') {
+      disabled(p.newBondIssuer, { when: ({ valueOf }) => valueOf(p.idBondIssuer) != null });
     }
   };
 
@@ -114,6 +129,17 @@ export class SectorDecisionDialogComponent
           ),
           DynamicFieldHelper.createFieldTextareaInputStringHeqF('manualReason', 255, true)
         ];
+      case 'bondIssuer': {
+        const issuers = DynamicFieldHelper.createFieldDropdownNumberHeqF('idBondIssuer', false, { filter: true });
+        const none = this.translateService.instant('UNASSIGNED');
+        issuers.groupItem = [
+          new GroupItem(null, none, none, null),
+          ...(this.data.bondIssuerOptions ?? [])
+            .filter((i) => i.key != null)
+            .map((i) => new GroupItem(Number(i.key), i.value, i.value, null))
+        ];
+        return [issuers, DynamicFieldHelper.createFieldTextareaInputStringHeqF('newBondIssuer', 100, false)];
+      }
       case 'bondSector': {
         const business = Object.keys(EconomicSector).filter((key) => isNaN(Number(key)) && !NO_SECTOR.includes(key));
         const options = this.data.allowSovereign ? [...business, 'SOVEREIGN'] : business;

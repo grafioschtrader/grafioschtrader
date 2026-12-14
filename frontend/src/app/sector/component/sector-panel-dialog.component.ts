@@ -183,6 +183,7 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
       [permissions.replication, { key: 'SECTOR_SET_REPLICATION', run: () => this.editReplication() }],
       [permissions.proxy, { key: 'SECTOR_SET_PROXY', run: () => this.editProxy() }],
       [permissions.issueSector, { key: 'SECTOR_SET_SECTOR', run: () => this.editEquitySector() }],
+      [permissions.bondIssuer, { key: 'SECTOR_SET_BOND_ISSUER', run: () => this.editBondIssuer(p) }],
       [permissions.distribution && p.directBond, { key: 'SECTOR_SET_SECTOR', run: () => this.editBondSector() }],
       [
         permissions.distribution && !p.directBond,
@@ -279,6 +280,8 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
       this.translated('config.proxyOrigin', 'PROXY_ORIGIN'),
       this.translated('config.issuerSource', 'ISSUER_SOURCE'),
       this.addColumn(DataType.String, 'config.issuerRef', 'ISSUER_REF', true, false),
+      this.addColumn(DataType.String, 'bondIssuer.name', 'BOND_ISSUER', true, false),
+      this.addColumn(DataType.String, 'bondIssuer.issuerKey', 'ISSUER_KEY', true, false),
       this.addColumn(DataType.DateTimeString, 'config.refreshRequestedTime', 'REFRESH_REQUESTED_TIME', true, false)
     ];
   }
@@ -422,6 +425,34 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
           r.manualReason ?? ''
         )
     );
+  }
+
+  private editBondIssuer(panel: SectorPanel): void {
+    const id = panel.idSecuritycurrency;
+    const issuer = panel.bondIssuer;
+    this.busy.set(true);
+    this.sectorService
+      .getBondIssuers(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (bondIssuerOptions) => {
+          this.busy.set(false);
+          this.openDecision(
+            'SECTOR_SET_BOND_ISSUER',
+            {
+              mode: 'bondIssuer',
+              bondIssuerOptions,
+              privateBond: panel.privateSecurity,
+              values: {
+                idBondIssuer: issuer?.idBondIssuer ?? null,
+                newBondIssuer: issuer?.idBondIssuer == null ? (issuer?.name ?? null) : null
+              }
+            },
+            (r) => this.sectorService.setBondIssuer(id, r.idBondIssuer ?? null, r.newBondIssuer ?? null)
+          );
+        },
+        error: () => this.busy.set(false)
+      });
   }
 
   private editBondSector(): void {

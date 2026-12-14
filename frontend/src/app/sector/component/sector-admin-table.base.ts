@@ -13,9 +13,11 @@ import type { SectorConflict } from '../model/sector.admin';
 import { SectorService } from '../service/sector.service';
 import type { SectorDecisionData, SectorDecisionModel } from './sector-decision-dialog.component';
 
-/** The fields of an equity issue the company key actions need. */
+/** The conflict list targets equities. The company search can also target a bond issuer. */
 export interface CompanyKeyTarget {
-  idEquityIssue: number;
+  idEquityIssue: number | null;
+  idBondIssuer?: number | null;
+  issuerKey?: string | null;
   name: string | null;
   isin: string | null;
   companyKey: string | null;
@@ -97,15 +99,14 @@ export abstract class SectorAdminTableBase<T extends object> extends TableConfig
   abstract getHelpContextId(): string;
 
   /**
-   * Shows the result of a company key action. Every action answers with the conflicts as they stand afterwards; a
-   * tab that does not list conflicts reads its own rows again.
+   * Equity decisions return the updated conflicts. Other tabs read their own rows again.
    */
   protected afterCompanyKeyChange(_conflicts: SectorConflict[]): void {
     this.load();
   }
 
   /**
-   * Company key actions on an equity issue: set a key shared with the other share classes, split the issue from a
+   * Company key actions on an equity issue or bond issuer. Set a shared key, split the issue from a
    * proposed group, withdraw a manual key or split so the automatic proposal applies again, and retry a blocked merge
    * after a conflicting manual decision was withdrawn.
    */
@@ -125,13 +126,13 @@ export abstract class SectorAdminTableBase<T extends object> extends TableConfig
       {
         label: 'SECTOR_WITHDRAW_COMPANY_KEY',
         disabled: !manual,
-        command: () =>
-          selected && this.sendCompanyKey(this.sectorService.saveCompanyKey(selected.idEquityIssue, null, false, null))
+        command: () => selected && this.saveCompanyKey(selected, null, false, null)
       },
       {
         label: 'SECTOR_RETRY_MERGE',
         disabled: !selected?.mergeBlocked,
-        command: () => selected && this.sendCompanyKey(this.sectorService.retryMerge(selected.idEquityIssue))
+        command: () =>
+          selected?.idEquityIssue != null && this.sendCompanyKey(this.sectorService.retryMerge(selected.idEquityIssue))
       }
     ];
   }
@@ -144,7 +145,7 @@ export abstract class SectorAdminTableBase<T extends object> extends TableConfig
     const header = mode === 'companyKey' ? 'SECTOR_SET_COMPANY_KEY' : 'SECTOR_SPLIT_COMPANY';
     import('./sector-decision-dialog.component').then((m) => {
       const ref = this.dialogService.open(m.SectorDecisionDialogComponent, {
-        header: `${this.translateService.instant(header)}: ${row.name ?? row.isin ?? ''}`,
+        header: `${this.translateService.instant(header)}: ${row.name ?? row.isin ?? row.issuerKey ?? ''}`,
         data,
         width: '550px',
         modal: true,
@@ -153,23 +154,29 @@ export abstract class SectorAdminTableBase<T extends object> extends TableConfig
       });
       ref?.onClose.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((result?: Partial<SectorDecisionModel>) => {
         if (result) {
-          this.sendCompanyKey(
-            this.sectorService.saveCompanyKey(
-              row.idEquityIssue,
-              mode === 'companyKey' ? (result.companyKey ?? null) : null,
-              mode === 'split',
-              result.manualReason ?? null
-            )
+          this.saveCompanyKey(
+            row,
+            mode === 'companyKey' ? (result.companyKey ?? null) : null,
+            mode === 'split',
+            result.manualReason ?? null
           );
         }
       });
     });
   }
 
-  private sendCompanyKey(request: Observable<SectorConflict[]>): void {
+  private saveCompanyKey(row: CompanyKeyTarget, key: string | null, split: boolean, reason: string | null): void {
+    if (row.idBondIssuer != null) {
+      this.sendCompanyKey(this.sectorService.saveBondCompanyKey(row.idBondIssuer, key, split, reason));
+    } else if (row.idEquityIssue != null) {
+      this.sendCompanyKey(this.sectorService.saveCompanyKey(row.idEquityIssue, key, split, reason));
+    }
+  }
+
+  private sendCompanyKey(request: Observable<SectorConflict[] | void>): void {
     this.loading.set(true);
     request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (conflicts) => this.afterCompanyKeyChange(conflicts),
+      next: (conflicts) => (conflicts ? this.afterCompanyKeyChange(conflicts) : this.load()),
       error: () => this.loading.set(false)
     });
   }

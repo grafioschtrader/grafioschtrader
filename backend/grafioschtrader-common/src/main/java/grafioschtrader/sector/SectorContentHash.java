@@ -8,6 +8,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
+import grafioschtrader.sector.SectorCalculation.BondHolding;
 import grafioschtrader.sector.SectorCalculation.Holding;
 import grafioschtrader.sector.SectorCalculation.Weight;
 import grafioschtrader.sector.SectorCalculation.WeightKey;
@@ -27,11 +28,20 @@ public final class SectorContentHash {
    * @return lowercase hexadecimal SHA-256
    */
   public static String calculate(List<Holding> holdings, Map<WeightKey, Weight> weights) {
+    return calculate(holdings, List.of(), weights);
+  }
+
+  /** Include issuer turnover and offsetting debt positions even when the sector totals are identical. */
+  public static String calculate(List<Holding> holdings, List<BondHolding> bonds, Map<WeightKey, Weight> weights) {
     StringBuilder material = new StringBuilder();
     holdings.stream().sorted(Comparator.comparing(Holding::issueKey)).forEach(holding -> {
       String key = holding.issueKey();
       material.append(key.length()).append(':').append(key).append('=').append(holding.weight()).append('\n');
     });
+    bonds.stream().sorted(Comparator.comparing(BondHolding::issuerKey).thenComparing(BondHolding::sleeve))
+        .forEach(b -> material.append('B').append(b.issuerKey().length()).append(':').append(b.issuerKey()).append(':')
+            .append(b.sleeve().getValue()).append('=').append(b.weight()).append(':').append(b.grossWeight())
+            .append('\n'));
     material.append('#');
     weights.entrySet().stream()
         .sorted(Comparator.comparingInt((Map.Entry<WeightKey, Weight> e) -> e.getKey().sleeve().getValue())

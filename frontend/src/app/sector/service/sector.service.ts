@@ -3,6 +3,7 @@ import { Observable } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
 import { BaseSettings } from '../../lib/base.settings';
+import type { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
 import { UploadServiceFunction } from '../../lib/generaldialog/model/file.upload.param';
 import { AuthServiceWithLogout } from '../../lib/login/service/base.auth.service.with.logout';
 import { AppSettings } from '../../shared/app.settings';
@@ -35,6 +36,18 @@ export class SectorService extends AuthServiceWithLogout<SectorPanel> implements
         headers: this.prepareHeaders()
       })
       .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Existing issuers available for assignment to this bond. */
+  getBondIssuers(id: number): Observable<ValueKeyHtmlSelectOptions[]> {
+    return this.httpClient
+      .get<ValueKeyHtmlSelectOptions[]>(`${this.base}/${id}/bondissuers`, { headers: this.prepareHeaders() })
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Assign an existing issuer or a new name, or withdraw the choice by clearing both. */
+  setBondIssuer(id: number, idBondIssuer: number | null, name: string | null): Observable<SectorPanel> {
+    return this.putPanel(id, 'bondissuer', { idBondIssuer, name });
   }
 
   setIssuerReference(id: number, issuerSource: string | null, issuerRef: string | null): Observable<SectorPanel> {
@@ -134,6 +147,17 @@ export class SectorService extends AuthServiceWithLogout<SectorPanel> implements
       .pipe(catchError(this.handleError.bind(this)));
   }
 
+  /** Apply the same company decision to a bond issuer. Only the company search needs to be refreshed. */
+  saveBondCompanyKey(id: number, companyKey: string | null, split: boolean, reason: string | null): Observable<void> {
+    return this.httpClient
+      .put<void>(
+        `${this.base}/admin/bondissuer/${id}/companykey`,
+        { companyKey, split, reason },
+        { headers: this.prepareHeaders() }
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
   /**
    * Retries a merge blocked by conflicting manual decisions, after one of them was withdrawn.
    *
@@ -149,10 +173,10 @@ export class SectorService extends AuthServiceWithLogout<SectorPanel> implements
   }
 
   /**
-   * Searches equity issues by the start of their ISIN or company key or by a part of their name.
+   * Searches equities and bond issuers by ISIN, issuer key, company key or part of their name.
    *
    * @param query - At least two characters
-   * @returns At most 50 issues plus the other share classes of their companies
+   * @returns Up to 50 hits per directory plus the matching companies' shares and issuers
    */
   searchCompanyIssues(query: string): Observable<SectorCompanyIssue[]> {
     return this.httpClient

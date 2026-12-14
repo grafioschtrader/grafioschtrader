@@ -11,7 +11,7 @@ type LookThroughTab = 'SECTORS' | 'COMPANIES' | 'COUNTRIES' | 'OVERLAP';
 
 /**
  * The look-through of the tenant or of one portfolio: the split across economic sectors, the companies behind the
- * held equities and funds, the countries of these companies and of direct bonds, and the overlap of the held funds.
+ * held equities and funds, the countries of equity and bond issuers by asset class, and the overlap of the funds.
  * Only the selected tab is rendered, so only its panel publishes a menu and reads data.
  */
 @Component({

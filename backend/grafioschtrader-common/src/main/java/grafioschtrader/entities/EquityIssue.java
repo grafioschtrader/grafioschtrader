@@ -28,6 +28,7 @@ import jakarta.persistence.Table;
 @Schema(description = "Shared identity and canonical sector of an equity, independent of a tradable security")
 public class EquityIssue {
   public static final String TABNAME = "equity_issue";
+  public static final int NAME_LENGTH = 120;
 
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -38,7 +39,7 @@ public class EquityIssue {
   private String isin;
 
   @Schema(description = "Public name of the issue, null until supplied by a public source or an administrator")
-  @Column(name = "name", length = 120)
+  @Column(name = "name", length = NAME_LENGTH)
   private String name;
 
   @Schema(description = "Common identifier of share classes grouped into one company")

@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -18,17 +19,22 @@ import grafioschtrader.connector.sector.EquityIdentifiers;
 import grafioschtrader.entities.EquityIssue;
 import grafioschtrader.entities.EquityIssueListing;
 import grafioschtrader.entities.EquityIssueListing.EquityIssueListingKey;
+import grafioschtrader.entities.FundBondHolding;
 import grafioschtrader.entities.FundHolding;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.reportviews.securityaccount.SecurityPositionSummary;
+import grafioschtrader.repository.BondIssuerJpaRepository;
 import grafioschtrader.repository.EquityIssueJpaRepository;
 import grafioschtrader.repository.EquityIssueListingJpaRepository;
+import grafioschtrader.repository.FundBondHoldingJpaRepository;
 import grafioschtrader.repository.FundHoldingJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
+import grafioschtrader.sector.LookThroughCalculator.BondHolding;
 import grafioschtrader.sector.LookThroughCalculator.Composition;
 import grafioschtrader.sector.LookThroughCalculator.Holding;
 import grafioschtrader.sector.LookThroughCalculator.Issue;
+import grafioschtrader.sector.LookThroughCalculator.Issuer;
 import grafioschtrader.sector.LookThroughCalculator.Position;
 import grafioschtrader.sector.LookThroughCalculator.PositionKind;
 import grafioschtrader.sector.SectorReportDataService.Classification;
@@ -37,9 +43,9 @@ import grafioschtrader.types.CountryKind;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 
 /**
- * Reads the published compositions, the equity issues and the issue links of direct equities for the look-through. The
- * read access to every position and proxy chain is checked by {@link SectorReportDataService#load}, which also supplies
- * the published sector weights, so the company and sector figures use the same publication.
+ * Reads published compositions, equity issues and bond issuers for the look-through. The read access to every position
+ * and proxy chain is checked by {@link SectorReportDataService#load}, which also supplies the published sector weights,
+ * so the company and sector figures use the same publication.
  */
 @Service
 public class LookThroughDataService {
@@ -48,14 +54,19 @@ public class LookThroughDataService {
   private final FundHoldingJpaRepository holdings;
   private final EquityIssueJpaRepository issues;
   private final EquityIssueListingJpaRepository listings;
+  private final FundBondHoldingJpaRepository bondHoldings;
+  private final BondIssuerJpaRepository issuers;
 
   public LookThroughDataService(SectorReportDataService data, SecuritySectorProfileJpaRepository profiles,
-      FundHoldingJpaRepository holdings, EquityIssueJpaRepository issues, EquityIssueListingJpaRepository listings) {
+      FundHoldingJpaRepository holdings, EquityIssueJpaRepository issues, EquityIssueListingJpaRepository listings,
+      FundBondHoldingJpaRepository bondHoldings, BondIssuerJpaRepository issuers) {
     this.data = data;
     this.profiles = profiles;
     this.holdings = holdings;
     this.issues = issues;
     this.listings = listings;
+    this.bondHoldings = bondHoldings;
+    this.issuers = issuers;
   }
 
   /**
@@ -72,11 +83,12 @@ public class LookThroughDataService {
   /**
    * Prepares the positions of the authorized reporting scope for the look-through.
    *
-   * @param summaries positions after valuation in the reporting currency
+   * @param summaries    positions after valuation in the reporting currency
+   * @param includeBonds read bond issuers only for reports that use them
    * @return positions, issues and classifications from one consistent read
    */
   @Transactional(readOnly = true)
-  public LookThroughInput load(List<SecurityPositionSummary> summaries) {
+  public LookThroughInput load(List<SecurityPositionSummary> summaries, boolean includeBonds) {
     Map<Integer, Classification> classifications = data.load(summaries);
     Map<Integer, Security> instruments = new LinkedHashMap<>();
     summaries.stream().map(SecurityPositionSummary::getSecurity).filter(s -> s.getId() > 0 && !s.isMarginInstrument())
@@ -88,8 +100,8 @@ public class LookThroughDataService {
     Map<Integer, List<Holding>> compositions = new HashMap<>();
     if (!fundIds.isEmpty()) {
       for (FundHolding row : holdings.findByIdSecuritycurrencyIn(fundIds)) {
-        compositions.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new ArrayList<>())
-            .add(new Holding(row.getIdEquityIssue(), row.getWeight(), row.getFileName(), row.getFileSector()));
+        compositions.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new ArrayList<>()).add(new Holding(
+            row.getIdEquityIssue(), row.getWeight(), row.getGrossWeight(), row.getFileName(), row.getFileSector()));
       }
     }
     Map<Integer, Integer> directIssues = directIssues(instruments.values(), published);
@@ -97,9 +109,30 @@ public class LookThroughDataService {
     compositions.values().forEach(rows -> rows.forEach(h -> issueIds.add(h.idEquityIssue())));
     Map<Integer, Issue> issueMap = issues.findAllById(issueIds).stream()
         .collect(Collectors.toMap(EquityIssue::getIdEquityIssue, LookThroughDataService::issue));
+    BondData bonds = includeBonds ? loadBonds(fundIds, classifications) : new BondData(Map.of(), Map.of());
     List<Position> positions = summaries.stream().map(summary -> position(summary,
-        classifications.get(summary.getSecurity().getId()), published, compositions, directIssues)).toList();
+        classifications.get(summary.getSecurity().getId()), published, compositions, directIssues, bonds)).toList();
     return new LookThroughInput(positions, issueMap, classifications);
+  }
+
+  private record BondData(Map<Integer, Issuer> issuers, Map<Integer, List<BondHolding>> holdings) {
+  }
+
+  /** Resolve direct and indirect references in one batch, after the position and proxy access checks. */
+  private BondData loadBonds(List<Integer> fundIds, Map<Integer, Classification> classifications) {
+    List<FundBondHolding> rows = fundIds.isEmpty() ? List.of() : bondHoldings.findByIdSecuritycurrencyIn(fundIds);
+    Set<Integer> ids = classifications.values().stream().map(Classification::idBondIssuer).filter(Objects::nonNull)
+        .collect(Collectors.toSet());
+    rows.forEach(row -> ids.add(row.getIdBondIssuer()));
+    Map<Integer, Issuer> byId = new HashMap<>();
+    issuers.findAllById(ids).forEach(i -> byId.put(i.getIdBondIssuer(),
+        new Issuer(i.getIdBondIssuer(), i.getCountryCode(), i.getCountryKind() == CountryKind.LOCATION_OF_RISK)));
+    Map<Integer, List<BondHolding>> byFund = new HashMap<>();
+    for (var row : rows) {
+      byFund.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new ArrayList<>()).add(
+          new BondHolding(byId.get(row.getIdBondIssuer()), row.getSleeve(), row.getWeight(), row.getGrossWeight()));
+    }
+    return new BondData(byId, byFund);
   }
 
   static PositionKind kind(Security security) {
@@ -121,19 +154,25 @@ public class LookThroughDataService {
 
   private static Position position(SecurityPositionSummary summary, Classification classification,
       Map<Integer, SecuritySectorProfile> published, Map<Integer, List<Holding>> compositions,
-      Map<Integer, Integer> directIssues) {
+      Map<Integer, Integer> directIssues, BondData bonds) {
     Security security = summary.getSecurity();
     PositionKind kind = kind(security);
     Composition composition = null;
     if (kind == PositionKind.FUND && published.containsKey(security.getId())) {
-      Double nonEquity = published.get(security.getId()).getNonEquityWeight();
+      var profile = published.get(security.getId());
+      Double nonEquity = profile.getNonEquityWeight();
       composition = new Composition(compositions.getOrDefault(security.getId(), List.of()),
-          nonEquity == null ? 0 : nonEquity);
+          bonds.holdings().getOrDefault(security.getId(), List.of()), nonEquity == null ? 0 : nonEquity,
+          profile.getGrossWeight() == null ? 1.0 : profile.getGrossWeight());
     }
+    Integer issuer = classification == null ? null : classification.idBondIssuer();
     return new Position(security.getId(), security.getName(), summary.accountValueSecurityMC,
         security.getLeverageFactor(), kind, directIssues.get(security.getId()), composition,
         classification == null ? Map.of() : classification.bySector(),
-        classification == null ? null : classification.profile(), issuerCountry(security, kind));
+        classification == null ? null : classification.profile(), issuerCountry(security, kind),
+        security.getAssetClass().getCategoryType(),
+        kind != PositionKind.CASH && SectorReportDataService.outsideClassification(security),
+        issuer == null ? null : bonds.issuers().get(issuer));
   }
 
   /**

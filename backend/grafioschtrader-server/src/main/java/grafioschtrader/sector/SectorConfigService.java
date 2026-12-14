@@ -52,6 +52,7 @@ public class SectorConfigService {
   private final SecuritySectorAttemptJpaRepository attempts;
   private final EquityIssueJpaRepository issues;
   private final EquityIssueService resolver;
+  private final BondIssuerService bonds;
   private final SectorProxyService proxies;
   private final SectorAccessService access;
   private final TaskDataChangeJpaRepository tasks;
@@ -62,7 +63,8 @@ public class SectorConfigService {
       SecuritySectorConfigJpaRepository configs, SecuritySectorProfileJpaRepository profiles,
       SecuritySectorAttemptJpaRepository attempts, EquityIssueJpaRepository issues, EquityIssueService resolver,
       SectorProxyService proxies, SectorAccessService access, TaskDataChangeJpaRepository tasks,
-      EntityManager entityManager) {
+      EntityManager entityManager, BondIssuerService bonds) {
+    this.bonds = bonds;
     this.tasks = tasks;
     this.access = access;
     this.proxies = proxies;
@@ -306,6 +308,7 @@ public class SectorConfigService {
         config.setReplicationOrigin(DecisionOrigin.DEFAULT);
       }
     }
+    bonds.configure(security, config, before, changed);
     boolean decisionChanged = applyRules(security, config);
     if (changed || category || decisionChanged) {
       if (!created || profiles.existsById(id)) {

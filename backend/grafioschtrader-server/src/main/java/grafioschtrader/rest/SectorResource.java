@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import grafiosch.dto.ValueKeyHtmlSelectOptions;
 import grafiosch.entities.User;
 import grafioschtrader.config.FeatureConfig;
 import grafioschtrader.dto.sector.SectorAdminDto.CompanyIssueDto;
@@ -28,6 +29,7 @@ import grafioschtrader.dto.sector.SectorAdminDto.MappingDto;
 import grafioschtrader.dto.sector.SectorAdminDto.MappingOverviewDto;
 import grafioschtrader.dto.sector.SectorAdminDto.ReplicationCandidateDto;
 import grafioschtrader.dto.sector.SectorPanelDto;
+import grafioschtrader.dto.sector.SectorPanelRequest.BondIssuerChoice;
 import grafioschtrader.dto.sector.SectorPanelRequest.Distribution;
 import grafioschtrader.dto.sector.SectorPanelRequest.EquitySector;
 import grafioschtrader.dto.sector.SectorPanelRequest.IssuerReference;
@@ -93,6 +95,22 @@ public class SectorResource {
       @RequestParam(required = false) String query) {
     return features.isSector() ? ResponseEntity.ok(panels.proxyCandidates(idSecuritycurrency, query))
         : ResponseEntity.notFound().build();
+  }
+
+  @Operation(summary = "List existing issuers for a direct bond", tags = { RequestGTMappings.SECTOR })
+  @GetMapping(value = "/{idSecuritycurrency}/bondissuers", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<List<ValueKeyHtmlSelectOptions>> getBondIssuers(@PathVariable Integer idSecuritycurrency) {
+    return features.isSector() ? ResponseEntity.ok(panels.bondIssuerCandidates(idSecuritycurrency))
+        : ResponseEntity.notFound().build();
+  }
+
+  @Operation(summary = "Choose or withdraw the issuer of a direct bond without an automatic CUSIP assignment", tags = {
+      RequestGTMappings.SECTOR })
+  @PutMapping(value = "/{idSecuritycurrency}/bondissuer", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<SectorPanelDto> setBondIssuer(@PathVariable Integer idSecuritycurrency,
+      @RequestBody BondIssuerChoice request) {
+    return write(idSecuritycurrency,
+        () -> manual.setBondIssuer(idSecuritycurrency, request.idBondIssuer(), request.name()));
   }
 
   @Operation(summary = "Set or clear the issuer reference", description = """
@@ -235,6 +253,18 @@ public class SectorResource {
     return ResponseEntity.ok(admin.conflicts());
   }
 
+  @Operation(summary = "Group, split or release the company of a bond issuer", tags = { RequestGTMappings.SECTOR })
+  @PreAuthorize("hasRole('ADMIN')")
+  @PutMapping(value = "/admin/bondissuer/{idBondIssuer}/companykey")
+  public ResponseEntity<Void> saveBondCompanyKey(@PathVariable Integer idBondIssuer,
+      @RequestBody CompanyKeyRequest request) {
+    if (!features.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    companies.saveBondCompanyKey(idBondIssuer, request.companyKey(), request.split(), request.reason());
+    return ResponseEntity.noContent().build();
+  }
+
   @Operation(summary = "Retry a blocked merge of two equity issues", description = """
       Administrator only. Retries the merge after a conflicting manual sector or company key was withdrawn. The funds,
       listings and proxies holding the merged issue are recalculated at once.""", tags = { RequestGTMappings.SECTOR })
@@ -248,9 +278,9 @@ public class SectorResource {
     return ResponseEntity.ok(admin.conflicts());
   }
 
-  @Operation(summary = "Search equity issues with their company grouping", description = """
-      Administrator only. Issues whose ISIN or company key starts with the text or whose name contains it, together
-      with every other share class of the companies found.""", tags = { RequestGTMappings.SECTOR })
+  @Operation(summary = "Search equity issues and bond issuers with their company grouping", description = """
+      Administrator only. Search by ISIN, issuer key, company key or name, including the other share classes and
+      issuers of each company found.""", tags = { RequestGTMappings.SECTOR })
   @PreAuthorize("hasRole('ADMIN')")
   @GetMapping(value = "/admin/company", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<CompanyIssueDto>> searchCompanyIssues(@RequestParam String query) {

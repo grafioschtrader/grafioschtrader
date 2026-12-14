@@ -17,6 +17,7 @@ import { IGlobalMenuAttach } from '../../lib/mainmenubar/component/iglobal.menu.
 import { ActivePanelService } from '../../lib/mainmenubar/service/active.panel.service';
 import { AppSettings } from '../../shared/app.settings';
 import { AppHelpIds } from '../../shared/help/help.ids';
+import { SectorAllocationChartService } from '../service/sector.allocation.chart.service';
 import { SecurityaccountService } from '../service/securityaccount.service';
 import { LookThroughCountryTableComponent } from './look-through-country-table.component';
 import { SectorReportInfoComponent } from './sector-report-info.component';
@@ -29,9 +30,8 @@ interface CountryFormModel {
 }
 
 /**
- * The countries behind the positions of the tenant or of one portfolio. The server attributes the direct equities and
- * the identified holdings of the funds to the countries of their issuers, a direct bond to its issuer country, and
- * closes the amounts on the denominator; this view sets the parameters and shows how much has a country.
+ * Direct and indirect positions by country within each asset class. The table and the chart in the lower display
+ * area share the same response, including the class totals and the closing rows.
  */
 @Component({
   selector: 'look-through-countries',
@@ -72,6 +72,7 @@ export class LookThroughCountriesComponent extends ShowRecordConfigBase implemen
 
   private readonly securityaccountService = inject(SecurityaccountService);
   private readonly activePanelService = inject(ActivePanelService);
+  private readonly chartService = inject(SectorAllocationChartService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly form = viewChild<SignalDynamicFormComponent<CountryFormModel>>('form');
 
@@ -89,9 +90,9 @@ export class LookThroughCountriesComponent extends ShowRecordConfigBase implemen
     includeCash: true
   };
 
-  /** Shares of the denominator with a country and with only a location of risk. */
+  /** Distinct countries and the gross exposure with country data or only a location of risk. */
   readonly coverageFields: ColumnConfig[] = [
-    ShowRecordConfigBase.createColumnConfig(DataType.NumericInteger, 'countries.length', 'COUNTRY_COUNT', true, false),
+    ShowRecordConfigBase.createColumnConfig(DataType.NumericInteger, 'countryCount', 'COUNTRY_COUNT', true, false),
     this.percentField('countryCoverage', 'COUNTRY_COVERAGE'),
     this.percentField('locationOfRiskPercentage', 'LOCATION_OF_RISK_PERCENTAGE')
   ];
@@ -100,6 +101,7 @@ export class LookThroughCountriesComponent extends ShowRecordConfigBase implemen
 
   private parameters: CountryFormModel = { ...this.startValues };
   private readRequest?: Subscription;
+  private menuRequest?: Subscription;
 
   constructor() {
     super();
@@ -123,7 +125,10 @@ export class LookThroughCountriesComponent extends ShowRecordConfigBase implemen
     if (event?.consumedGT) {
       return;
     }
-    this.activePanelService.activatePanel(this);
+    this.menuRequest?.unsubscribe();
+    this.menuRequest = this.chartService.showMenu$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((showMenu) => this.activePanelService.activatePanel(this, { showMenu }));
   }
 
   hideContextMenu(): void {}
@@ -167,7 +172,10 @@ export class LookThroughCountriesComponent extends ShowRecordConfigBase implemen
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.form()?.enableSubmit())
       )
-      .subscribe((allocation) => this.allocation.set(allocation));
+      .subscribe((allocation) => {
+        this.allocation.set(allocation);
+        this.chartService.publish({ titleKey: 'COUNTRIES', allocation });
+      });
   }
 
   private percentField(field: string, headerKey: string): ColumnConfig {

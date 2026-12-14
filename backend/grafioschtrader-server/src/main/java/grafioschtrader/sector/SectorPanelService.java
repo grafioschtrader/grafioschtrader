@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.common.UserAccessHelper;
 import grafiosch.dto.LimitKey;
+import grafiosch.dto.ValueKeyHtmlSelectOptions;
 import grafiosch.entities.User;
 import grafiosch.repository.UserEntityChangeCountJpaRepository;
 import grafiosch.repository.UserJpaRepository;
@@ -19,6 +20,7 @@ import grafiosch.service.EntityLimitService;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.dto.sector.SectorPanelDto;
 import grafioschtrader.dto.sector.SectorPanelDto.AttemptDto;
+import grafioschtrader.dto.sector.SectorPanelDto.BondIssuerDto;
 import grafioschtrader.dto.sector.SectorPanelDto.ConfigDto;
 import grafioschtrader.dto.sector.SectorPanelDto.ConstituentDto;
 import grafioschtrader.dto.sector.SectorPanelDto.IssueDto;
@@ -34,6 +36,7 @@ import grafioschtrader.entities.SecuritySectorAttempt;
 import grafioschtrader.entities.SecuritySectorConfig;
 import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.entities.SecuritySectorWeight;
+import grafioschtrader.repository.BondIssuerJpaRepository;
 import grafioschtrader.repository.EquityIssueJpaRepository;
 import grafioschtrader.repository.FundHoldingJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
@@ -63,6 +66,7 @@ public class SectorPanelService {
   private final SecuritySectorWeightJpaRepository weights;
   private final FundHoldingJpaRepository holdings;
   private final EquityIssueJpaRepository issues;
+  private final BondIssuerJpaRepository bondIssuers;
   private final SecuritySectorAttemptJpaRepository attempts;
   private final UserJpaRepository users;
   private final EntityLimitService entityLimits;
@@ -76,7 +80,7 @@ public class SectorPanelService {
       SecuritySectorConfigJpaRepository configs, SecuritySectorProfileJpaRepository profiles,
       SecuritySectorWeightJpaRepository weights, FundHoldingJpaRepository holdings, EquityIssueJpaRepository issues,
       SecuritySectorAttemptJpaRepository attempts, UserJpaRepository users, EntityLimitService entityLimits,
-      UserEntityChangeCountJpaRepository counters, ObjectMapper mapper,
+      UserEntityChangeCountJpaRepository counters, ObjectMapper mapper, BondIssuerJpaRepository bondIssuers,
       @Value("${gt.sector.holdings.file.max.rows:5000}") int fileMaxRows,
       @Value("${gt.sector.holdings.file.max.new.issues:2000}") int fileMaxNewIssues,
       @Value("${gt.sector.holdings.tenant.max.rows:20000}") int tenantMaxRows) {
@@ -87,6 +91,7 @@ public class SectorPanelService {
     this.weights = weights;
     this.holdings = holdings;
     this.issues = issues;
+    this.bondIssuers = bondIssuers;
     this.attempts = attempts;
     this.users = users;
     this.entityLimits = entityLimits;
@@ -128,9 +133,36 @@ public class SectorPanelService {
             .sorted(Comparator.comparingDouble(SecuritySectorWeight::getWeight).reversed()
                 .thenComparingInt(w -> w.getSleeve().getValue()).thenComparingInt(w -> w.getSector().getValue()))
             .map(w -> new WeightDto(w.getSleeve(), w.getSector(), w.getWeight())).toList(),
-        constituents(rows), rows.size(), attempts(id), issue(issue), replicationUnconfirmed,
-        shortWarning(security, config), permissions(editor, security, config, profile, issue),
+        constituents(rows), rows.size(), attempts(id), issue(issue), bondIssuer(security, config),
+        replicationUnconfirmed, shortWarning(security, config), permissions(editor, security, config, profile, issue),
         limits(editor, security));
+  }
+
+  private BondIssuerDto bondIssuer(Security security, SecuritySectorConfig config) {
+    if (config == null || !security.isBondDirectInvestment()) {
+      return null;
+    }
+    if (config.getIdBondIssuer() != null) {
+      return bondIssuers.findById(config.getIdBondIssuer())
+          .map(i -> new BondIssuerDto(i.getIdBondIssuer(), i.getIssuerKey(), i.getName())).orElse(null);
+    }
+    return security.getIdTenantPrivate() == null || config.getPrivateBondIssuerName() == null ? null
+        : new BondIssuerDto(null, null, config.getPrivateBondIssuerName());
+  }
+
+  /** Shared directory for the filterable issuer picker of an editable direct bond. */
+  public List<ValueKeyHtmlSelectOptions> bondIssuerCandidates(Integer id) {
+    var editor = access.editorOrNull();
+    Security bond = securities.findById(id).orElse(null);
+    if (editor == null || bond == null || !SectorAccessService.writable(editor, bond) || !chooseIssuer(bond)) {
+      return List.of();
+    }
+    return bondIssuers.findAll().stream().map(i -> new ValueKeyHtmlSelectOptions(i.getIdBondIssuer().toString(),
+        i.getName() == null ? i.getIssuerKey() : i.getName() + " (" + i.getIssuerKey() + ")")).sorted().toList();
+  }
+
+  private static boolean chooseIssuer(Security security) {
+    return security.isBondDirectInvestment() && CompanyKeys.bondIssuerKey(security.getIsin(), null) == null;
   }
 
   /**
@@ -248,7 +280,7 @@ public class SectorPanelService {
   private static PermissionsDto permissions(User editor, Security security, SecuritySectorConfig config,
       SecuritySectorProfile profile, EquityIssue issue) {
     if (editor == null || !SectorAccessService.writable(editor, security)) {
-      return new PermissionsDto(false, false, false, false, false, false, false, false, false);
+      return new PermissionsDto(false, false, false, false, false, false, false, false, false, false);
     }
     boolean open = security.getIdTenantPrivate() == null;
     boolean directEquity = security.isStockAndDirectInvestment();
@@ -262,7 +294,7 @@ public class SectorPanelService {
     return new PermissionsDto(open && !direct, UserAccessHelper.isAdmin(editor) && !direct,
         open && !confirmation && !manual, !manual && (!direct || security.isDerivedInstrument()),
         composable && !(directEquity && open), composable && !direct && !synthetic, manual, manual && confirmation,
-        open && directEquity && !manual && issue != null);
+        open && directEquity && !manual && issue != null, chooseIssuer(security));
   }
 
   private LimitsDto limits(User editor, Security security) {

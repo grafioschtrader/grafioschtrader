@@ -359,8 +359,8 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
       Exposure of all portfolios of the tenant to equity issues, held directly or through the published composition
       of a fund, grouped by company key where one is set. Fund remainders, non-equity parts, leverage offsets, margin
       instruments and, by default, the cash accounts close the rows on the denominator. The latest composition serves
-      every valuation date. Answers 404 while the sector feature is switched off.""",
-      tags = { Securityaccount.TABNAME })
+      every valuation date. Answers 404 while the sector feature is switched off.""", tags = {
+      Securityaccount.TABNAME })
   @GetMapping(value = "/tenantlookthrough", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<LookThroughDto> getLookThroughByTenant(@RequestParam() boolean includeClosedPosition,
       @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
@@ -372,11 +372,10 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
   }
 
   @Operation(summary = "Countries of the tenant's positions", description = """
-      Exposure of all portfolios of the tenant to the countries of the equity issues they hold directly or through the
-      published composition of a fund, and to the issuer country of direct bonds. A fund never counts in its domicile;
-      what has no country data forms the unknown country row. Leverage offsets, margin instruments and, by default, the
-      cash accounts close the rows on the denominator. Answers 404 while the sector feature is switched off.""",
-      tags = { Securityaccount.TABNAME })
+      Exposure of the tenant to the countries of equity issues and bond issuers by asset class. Funds contribute
+      the countries of their holdings and any remainder to the unknown country of the held class. Leverage offsets,
+      excluded instruments and optional cash reconcile the totals. Returns 404 when disabled.""", tags = {
+      Securityaccount.TABNAME })
   @GetMapping(value = "/tenantcountries", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<CountryAllocationDto> getCountriesByTenant(@RequestParam() boolean includeClosedPosition,
       @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
@@ -389,8 +388,8 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
 
   @Operation(summary = "Overlap of the funds held by the tenant", description = """
       Pairwise overlap at company and issue level of the held funds with a published composition, measured on the
-      compositions before the leverage of the held product. Answers 404 while the sector feature is switched off.""",
-      tags = { Securityaccount.TABNAME })
+      compositions before the leverage of the held product. Returns 404 when disabled.""", tags = {
+      Securityaccount.TABNAME })
   @GetMapping(value = "/tenantlookthroughoverlap", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<LookThroughOverlapDto> getLookThroughOverlapByTenant(
       @RequestParam() boolean includeClosedPosition,
@@ -422,7 +421,8 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
       The asset class report with cash for a single portfolio: its security positions grouped by asset class type and
       its cash accounts as pseudo-securities, valued in the currency of the portfolio. Cash in that currency is
       CURRENCY_CASH, cash in any other currency CURRENCY_FOREIGN. Also returns the holdings treemap. Validates user
-      access to the requested portfolio.""", tags = { Securityaccount.TABNAME })
+      access to the requested portfolio.""", tags = {
+      Securityaccount.TABNAME })
   @GetMapping(value = "/{idPortfolio}/portfoliosecurityaccountsummary/assetclasstypewithcash", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<SecurityPositionGrandSummary> getSecurityGroupByAssetclassWithCashReportByPortfolio(
       @PathVariable final Integer idPortfolio, @RequestParam() final boolean includeClosedPosition,
@@ -518,8 +518,8 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
 
   @Operation(summary = "Look through one portfolio's positions to the companies they hold", description = """
       The company look-through limited to one portfolio of the tenant, valued in the currency of the portfolio; a
-      portfolio holding only cash is a valid scope. Answers 404 while the sector feature is switched off.""",
-      tags = { Securityaccount.TABNAME })
+      portfolio holding only cash is a valid scope. Answers 404 while the sector feature is switched off.""", tags = {
+      Securityaccount.TABNAME })
   @GetMapping(value = "/{idPortfolio}/portfoliolookthrough", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<LookThroughDto> getLookThroughByPortfolio(@PathVariable Integer idPortfolio,
       @RequestParam() boolean includeClosedPosition,
@@ -533,7 +533,7 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
   }
 
   @Operation(summary = "Countries of the positions of one portfolio", description = """
-      The country allocation limited to one portfolio of the tenant, valued in the currency of the portfolio. Answers
+      Country allocation by asset class for a single portfolio, valued in its currency. Answers
       404 while the sector feature is switched off.""", tags = { Securityaccount.TABNAME })
   @GetMapping(value = "/{idPortfolio}/portfoliocountries", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<CountryAllocationDto> getCountriesByPortfolio(@PathVariable Integer idPortfolio,

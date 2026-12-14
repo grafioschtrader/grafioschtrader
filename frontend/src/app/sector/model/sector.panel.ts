@@ -97,6 +97,7 @@ export interface SectorPanelPermissions {
   removeManual: boolean;
   confirm: boolean;
   issueSector: boolean;
+  bondIssuer: boolean;
 }
 
 /** Configured limits for the import of a private security. */
@@ -128,6 +129,8 @@ export interface SectorPanel {
   constituentCount: number;
   attempts: SectorPanelAttempt[];
   issue: SectorPanelIssue | null;
+  /** A private name is carried without a shared issuer id or key. */
+  bondIssuer: { idBondIssuer: number | null; issuerKey: string | null; name: string | null } | null;
   replicationUnconfirmed: boolean;
   shortWarning: boolean;
   permissions: SectorPanelPermissions;

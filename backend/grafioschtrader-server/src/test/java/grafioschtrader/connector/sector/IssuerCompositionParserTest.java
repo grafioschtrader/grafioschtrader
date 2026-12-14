@@ -61,6 +61,35 @@ class IssuerCompositionParserTest {
   }
 
   @Test
+  @DisplayName("iShares parses numeric productId and asOfDate as returned by the institutional Swiss feed")
+  void isharesNumericMetadata() throws Rejection {
+    // Three rows of the 2026-12-10 institutional en_CH holdings for 253717 (IE00B53L4X51).
+    String holdings = """
+        {"productId": 253717, "componentsByNameMap": {"holdings": {"containersByNameMap": {"all": {
+          "dataPointsByNameMap": {
+            "asOfDate": {"value": 20261210},
+            "holdingPercent": {"value": [15.59724, 0.19006, 0.0]},
+            "isin": {"value": ["IT0005239360", null, "IT0025496206"]},
+            "exchange": {"value": ["Borsa Italiana", null, "Italian Derivatives Market"]},
+            "ticker": {"value": ["UCG", "EUR", "STZ6"]},
+            "assetClass": {"value": ["Equity", "Cash", "Futures"]},
+            "sectorName": {"value": ["Financials", "Cash and/or Derivatives", "Cash and/or Derivatives"]},
+            "countryOfRisk": {"value": ["Italy", "European Union", null]}}}}}}}""";
+    var answer = IsharesCompositionConnector.parseHoldings(holdings, "253717", SectorMatchMethod.PRODUCT_LINK);
+    assertThat(answer.outcome()).isEqualTo(SectorOutcome.VALID);
+    assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 10));
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
+        new RawPosition("IT0005239360", "Borsa Italiana", "UCG", null, "Italy", "Equity", "Financials", 15.59724),
+        new RawPosition(null, null, "EUR", null, "European Union", "Cash", "Cash and/or Derivatives", 0.19006),
+        new RawPosition("IT0025496206", "Italian Derivatives Market", "STZ6", null, null, "Futures",
+            "Cash and/or Derivatives", 0.0));
+    String facts = """
+        {"productId": 253717, "componentsByNameMap": {"keyFundFacts": {"containersByNameMap": {"default": {
+          "dataPointsByNameMap": {"productStructure": {"value": "Physical"}}}}}}}""";
+    assertThat(IsharesCompositionConnector.parseStructure(facts, "253717")).isEqualTo(Replication.PHYSICAL);
+  }
+
+  @Test
   @DisplayName("iShares preserves bond sector keys and percentages when the exchange is absent")
   void isharesDebt() throws Rejection {
     // Four rows of the 2026-12-10 en_CH holdings for 291773, retaining the original weights and identifiers.
@@ -225,8 +254,17 @@ class IssuerCompositionParserTest {
 
     assertThat(identifier(ishares, "https://www.ishares.com/ch/privatanleger/de/produkte/251882/ishares-sp-500"))
         .isEqualTo("251882");
+    assertThat(identifier(ishares, "https://www.ishares.com/it/investitore-privato/it/prodotti/253717/ishares-ftse"))
+        .isEqualTo("253717");
+    assertThat(identifier(ishares, "https://www.ishares.com/ch/professionnels/fr/produits/253717/ishares-ftse"))
+        .isEqualTo("253717");
+    assertThat(identifier(ishares, "https://www.ishares.com/de/privatanleger/de/produkte/253717")).isEqualTo("253717");
+    assertThat(identifier(ishares, "https://www.blackrock.com/ch/individual/en/products/253717/ishares-ftse"))
+        .isEqualTo("253717");
+    assertThat(identifier(ishares, "https://www.ishares.com/de/privatanleger/de/produkte/253717x")).isNull();
     assertThat(identifier(ishares, "http://www.ishares.com/ch/products/251882/x")).isNull();
     assertThat(identifier(ishares, "https://www.ishares.com.example.org/ch/products/251882/x")).isNull();
+    assertThat(identifier(ishares, "https://www.blackrock.com.example.org/ch/products/253717/x")).isNull();
     assertThat(identifier(xtrackers, "https://etf.dws.com/en-ch/LU0274211480-dax-ucits-etf-1c/"))
         .isEqualTo("LU0274211480");
     assertThat(identifier(xtrackers, "https://etf.dws.com/en-ch/LU0274211481-dax-ucits-etf-1c/")).isNull();

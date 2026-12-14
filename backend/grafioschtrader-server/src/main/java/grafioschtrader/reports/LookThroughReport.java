@@ -60,7 +60,7 @@ public class LookThroughReport {
       boolean includeCash) throws Exception {
     var summary = summary(idPortfolio, includeClosedPosition, untilDate);
     var positions = positions(summary);
-    var input = data.load(positions);
+    var input = data.load(positions, false);
     var info = sectorData.reportInfo(positions, input.classifications(), untilDate);
     var result = LookThroughCalculator.calculate(summary.currency, input.positions(), input.issues(), includeCash,
         isin -> logos.resolve(null, isin, null, null, SpecialInvestmentInstruments.DIRECT_INVESTMENT), info);
@@ -72,7 +72,7 @@ public class LookThroughReport {
   }
 
   /**
-   * Splits the positions into the countries of the equity issues they hold, with the issuer country of direct bonds.
+   * Groups direct and indirect equity and bond exposures by reporting asset class and issuer country.
    *
    * @param idPortfolio           portfolio of the active tenant, null for all its portfolios
    * @param includeClosedPosition include closed positions in the underlying valuation
@@ -86,7 +86,7 @@ public class LookThroughReport {
       boolean includeCash) throws Exception {
     var summary = summary(idPortfolio, includeClosedPosition, untilDate);
     var positions = positions(summary);
-    var input = data.load(positions);
+    var input = data.load(positions, true);
     var info = sectorData.reportInfo(positions, input.classifications(), untilDate);
     var result = CountryAllocationCalculator.calculate(summary.currency, input.positions(), input.issues(), includeCash,
         info);
@@ -111,7 +111,7 @@ public class LookThroughReport {
   public LookThroughOverlapDto getOverlap(Integer idPortfolio, boolean includeClosedPosition, LocalDate untilDate)
       throws Exception {
     var positions = positions(summary(idPortfolio, includeClosedPosition, untilDate));
-    var input = data.load(positions);
+    var input = data.load(positions, false);
     var funds = LookThroughDataService.heldFunds(input.positions()).stream()
         .map(p -> new OverlapFund(p.idSecuritycurrency(), p.name(), p.composition())).toList();
     return FundOverlapCalculator.calculate(funds, input.issues());

@@ -6,9 +6,11 @@ public enum ReportRowType {
   OUTSIDE_CLASSIFICATION, CASH,
   /** A public direct equity that could not be linked to an equity issue, shown at its full exposure. */
   NOT_IDENTIFIED,
+  /** Exposure to one issuer country or location of risk in a reporting asset class. */
+  COUNTRY,
   /**
-   * The part of the positions for which no source names a country: a fund without composition, its remainder and
-   * non-equity part, and holdings or direct positions without country data. Never the fund's domicile.
+   * The part of the positions for which no source names a country: a fund without composition, its remainder and other
+   * assets, and holdings or direct positions without country data. Never the fund's domicile.
    */
   UNKNOWN_COUNTRY
 }

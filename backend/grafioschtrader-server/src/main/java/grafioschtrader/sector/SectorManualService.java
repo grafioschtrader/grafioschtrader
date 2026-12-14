@@ -54,11 +54,13 @@ public class SectorManualService {
   private final DailyLimitService limits;
   private final UserJpaRepository users;
   private final EquityIssueJpaRepository issues;
+  private final BondIssuerService bonds;
 
   public SectorManualService(SectorAccessService access, SectorConfigService configuration,
       SecuritySectorProfileJpaRepository profiles, SectorProfileStore store, SectorProxyService proxies,
       EquityIssueService resolver, EquityObservationService classification, HoldingsFileImport files,
-      DailyLimitService limits, UserJpaRepository users, EquityIssueJpaRepository issues) {
+      DailyLimitService limits, UserJpaRepository users, EquityIssueJpaRepository issues, BondIssuerService bonds) {
+    this.bonds = bonds;
     this.access = access;
     this.configuration = configuration;
     this.profiles = profiles;
@@ -98,10 +100,32 @@ public class SectorManualService {
           calculation.outcome() == SectorOutcome.INSUFFICIENT ? "gt.sector.file.insufficient" : "gt.sector.file.total",
           null);
     }
-    store.checkCapacity(security, distribution.holdings().size());
+    store.checkCapacity(security, distribution.holdings().size() + distribution.bondHoldings().size());
     publish(user, config, note, SectorSource.HOLDINGS_FILE, answer, distribution);
     if (privateFile) {
       limits.log(user.getIdUser(), key, OperationType.UPDATE, rows.size());
+    }
+  }
+
+  /**
+   * Changes the issuer of a direct bond without replacing its sector distribution. A private decision shares the daily
+   * budget of a manual distribution.
+   *
+   * @param id           security the caller may edit
+   * @param idBondIssuer existing issuer, or null to enter a name or withdraw the choice
+   * @param name         issuer name, or null to use the id or withdraw the choice
+   */
+  public void setBondIssuer(Integer id, Integer idBondIssuer, String name) {
+    User user = access.editor();
+    Security security = access.lockForWrite(user, id);
+    String key = SecuritySectorProfile.class.getSimpleName();
+    checkBudget(user, security, key, 1);
+    SecuritySectorConfig config = configuration.configure(security, null);
+    bonds.choose(security, config, idBondIssuer, name);
+    config.setIdUser(user.getIdUser());
+    config.setUpdatedTime(LocalDateTime.now(ZoneOffset.UTC));
+    if (security.getIdTenantPrivate() != null) {
+      limits.log(user.getIdUser(), key, OperationType.UPDATE, 1);
     }
   }
 

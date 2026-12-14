@@ -47,6 +47,11 @@ public record SectorCalculation(SectorOutcome outcome, Distribution distribution
       EconomicSector fileSector) {
   }
 
+  /** Only stored holdings have an id. Metadata comes from the largest source row across both debt sleeves. */
+  public record BondHolding(Integer idBondIssuer, String issuerKey, SectorSleeve sleeve, double weight,
+      double grossWeight, String name, EconomicSector sector, String countryCode) {
+  }
+
   /** A missing mapping, with the affected fraction of the entire fund. */
   public record UnmappedKey(String dataset, String key, double weight) {
   }
@@ -56,17 +61,31 @@ public record SectorCalculation(SectorOutcome outcome, Distribution distribution
   }
 
   /**
-   * Publishable values for the profile and its two child tables. All weights are fractions of the whole fund except
+   * Publishable values for the profile and its child tables. All weights are fractions of the whole fund except
    * rawWeightSum, which records the sum of the delivered list in fractions of its original basis.
    */
   public record Distribution(CompositionKind compositionKind, SectorAssignment sectorAssignment, SectorQuality quality,
       double rawWeightSum, double grossWeight, double equityWeight, double nonEquityWeight,
       double unresolvedGrossWeight, double unidentifiedGrossWeight, List<Holding> holdings,
-      Map<WeightKey, Weight> weights) {
+      List<BondHolding> bondHoldings, Map<WeightKey, Weight> weights) {
+
+    /** Distributions without identified bond issuers. */
+    public Distribution(CompositionKind compositionKind, SectorAssignment sectorAssignment, SectorQuality quality,
+        double rawWeightSum, double grossWeight, double equityWeight, double nonEquityWeight,
+        double unresolvedGrossWeight, double unidentifiedGrossWeight, List<Holding> holdings,
+        Map<WeightKey, Weight> weights) {
+      this(compositionKind, sectorAssignment, quality, rawWeightSum, grossWeight, equityWeight, nonEquityWeight,
+          unresolvedGrossWeight, unidentifiedGrossWeight, holdings, List.of(), weights);
+    }
 
     public Distribution {
       holdings = List.copyOf(holdings);
+      bondHoldings = List.copyOf(bondHoldings);
       weights = Map.copyOf(weights);
+    }
+
+    public boolean hasHoldings() {
+      return !holdings.isEmpty() || !bondHoldings.isEmpty();
     }
 
     /** Net equity weight available for company look-through, including identified issues without a sector. */
@@ -76,7 +95,7 @@ public record SectorCalculation(SectorOutcome outcome, Distribution distribution
 
     /** Digest of the net holdings and published weights, independent of source and publication date. */
     public String contentHash() {
-      return SectorContentHash.calculate(holdings, weights);
+      return SectorContentHash.calculate(holdings, bondHoldings, weights);
     }
   }
 }

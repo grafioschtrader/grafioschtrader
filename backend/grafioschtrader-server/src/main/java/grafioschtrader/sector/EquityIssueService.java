@@ -54,11 +54,14 @@ public class EquityIssueService {
   private final EquityIssueMerger merger;
   private final EquityObservationService classification;
   private final int maxNewIssues;
+  private final int maxBondIssuers;
 
   public EquityIssueService(EquityIssueJpaRepository issues, EquityIssueListingJpaRepository listings,
       ProviderValueMapJpaRepository mappings, FinanceDatabaseSectorConnector financeDatabase, EquityIssueMerger merger,
       EquityObservationService classification,
-      @Value("${gt.sector.holdings.file.max.new.issues:2000}") int maxNewIssues) {
+      @Value("${gt.sector.holdings.file.max.new.issues:2000}") int maxNewIssues,
+      @Value("${gt.sector.holdings.file.max.rows:5000}") int maxBondIssuers) {
+    this.maxBondIssuers = maxBondIssuers;
     this.maxNewIssues = maxNewIssues;
     this.issues = issues;
     this.listings = listings;
@@ -82,14 +85,13 @@ public class EquityIssueService {
       boolean privateFile) {
     Map<String, HoldingType> types = new HashMap<>();
     Map<String, String> markets = new HashMap<>();
+    Map<String, String> countries = new HashMap<>();
     Map<SectorKey, EconomicSector> sectors = new HashMap<>();
     for (var mapping : mappings.findBySource(source.getValue())) {
       switch (mapping.getDataset()) {
       case "exchange" -> markets.put(mapping.getProviderKey(), mapping.getTarget());
       case "assetClass" -> types.put(mapping.getProviderKey(), HoldingType.valueOf(mapping.getTarget()));
-      case EquityObservationService.COUNTRY -> {
-        // Country codes are resolved by the observation service, independently of the sector vocabulary.
-      }
+      case EquityObservationService.COUNTRY -> countries.put(mapping.getProviderKey(), mapping.getTarget());
       default -> sectors.put(new SectorKey(mapping.getDataset(), mapping.getProviderKey()),
           EconomicSector.valueOf(mapping.getTarget()));
       }
@@ -123,7 +125,7 @@ public class EquityIssueService {
     }
     Map<RawPosition, Issue> snapshot = new HashMap<>();
     resolved.forEach((row, issue) -> snapshot.put(row, snapshot(issue)));
-    return new SectorMappings(types, sectors, snapshot, privateFile);
+    return new SectorMappings(types, sectors, snapshot, privateFile, countries, maxBondIssuers);
   }
 
   private boolean knownEquity(SectorSource source, String isin) {
@@ -144,7 +146,7 @@ public class EquityIssueService {
 
   private void observeFileRow(SectorSource source, RawPosition row, LocalDate asOfDate, EquityIssue issue) {
     if (issue.getName() == null && row.name() != null) {
-      issue.setName(row.name());
+      issue.setName(row.displayName(EquityIssue.NAME_LENGTH));
     }
     if (row.sectorKey() != null || row.country() != null) {
       var answer = new ClassificationAnswer(SectorOutcome.VALID, "sector", row.sectorKey(), null, row.country(),

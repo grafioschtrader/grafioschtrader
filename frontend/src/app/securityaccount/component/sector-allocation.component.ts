@@ -1,11 +1,8 @@
 import { Component, DestroyRef, OnDestroy, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
-import { MenuItem } from '@openng/optimus-ui/api';
 import { Subscription, finalize } from 'rxjs';
 import type { SectorAllocation } from '../../entities/view/sector.allocation';
-import { BaseSettings } from '../../lib/base.settings';
 import { ColumnConfig } from '../../lib/datashowbase/column.config';
 import { ShowRecordConfigBase } from '../../lib/datashowbase/show.record.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
@@ -79,7 +76,6 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
   private readonly securityaccountService = inject(SecurityaccountService);
   private readonly activePanelService = inject(ActivePanelService);
   private readonly chartService = inject(SectorAllocationChartService);
-  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly form = viewChild<SignalDynamicFormComponent<SectorAllocationFormModel>>('form');
 
@@ -138,8 +134,7 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
       return;
     }
     this.menuRequest?.unsubscribe();
-    const showMenu: MenuItem[] = [{ label: 'SHOW_CHART', command: () => this.showChart() }];
-    this.menuRequest = TranslateHelper.translateMenuItems$(showMenu, this.translateService)
+    this.menuRequest = this.chartService.showMenu$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((translated) => this.activePanelService.activatePanel(this, { showMenu: translated }));
   }
@@ -194,7 +189,7 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
       )
       .subscribe((allocation) => {
         this.allocation.set(allocation);
-        this.publishChart(allocation);
+        this.chartService.publish({ titleKey: 'SECTOR_ALLOCATION', allocation });
       });
   }
 
@@ -203,21 +198,5 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
       headerSuffix: '%',
       maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
     });
-  }
-
-  /** Opens the chart in the lower display area; it draws the allocation published last. */
-  private showChart(): void {
-    this.router.navigate([
-      BaseSettings.MAINVIEW_KEY + '/',
-      { outlets: { mainbottom: [AppSettings.SECTOR_ALLOCATION_CHART] } }
-    ]);
-  }
-
-  /** Publishes every loaded allocation, so an open chart follows portfolio, cutoff, cash and macro changes. */
-  private publishChart(allocation: SectorAllocation): void {
-    this.translateService
-      .get('SECTOR_ALLOCATION')
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((title: string) => this.chartService.publish({ title, allocation }));
   }
 }
