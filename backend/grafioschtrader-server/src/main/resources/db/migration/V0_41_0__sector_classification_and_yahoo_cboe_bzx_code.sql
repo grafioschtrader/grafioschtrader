@@ -412,6 +412,11 @@ INSERT IGNORE INTO globalparameters (property_name, property_int, changed_by_sys
   ('gt.sector.refresh.fund.other.days', 30, 0, 'min:1,max:3650'),
   ('gt.sector.refresh.equity.days', 180, 0, 'min:1,max:3650');
 
+-- Day of the last completed sector load of all securities. A load also takes everything obtained after it, so the
+-- administrator resets it to repeat the loads since then. Starts with the day of the upgrade.
+INSERT IGNORE INTO globalparameters (property_name, property_date, changed_by_system) VALUES
+  ('gt.sector.load.date', CURDATE(), 1);
+
 -- SPDR holdings files have no asset class column. The connector derives Cash from the ticker and Equity for an equity
 -- fund; the Sector column uses GICS sector names. SectorSource 6 is SPDR.
 INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
