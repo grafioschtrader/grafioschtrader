@@ -4,8 +4,8 @@
 
 Extend *Look-through* (DE *Durchblick*) for a tenant or a portfolio. Group the company view by asset class
 and include bond issuers alongside equity issues, and add per company the total across all classes as its issuer
-risk (§9.5). Count a CFD on a share, an ETF or an index with the
-exposure of its underlying (§9.4).
+risk (§9.5). Count a CFD on a share, an ETF or an index with the exposure of its underlying (§9.4). Tell the creator
+of a fund when its issuer no longer knows the product of its product link (§9.6).
 
 ## 1. Decisions
 
@@ -30,6 +30,7 @@ exposure of its underlying (§9.4).
 - How much of the portfolio can be attributed to a company, a sector or an issuer country?
 - How do the largest exposures change when I include cash?
 - How much sector exposure do my CFDs add, and how much do my short CFDs hedge?
+- Which of my funds lost their holdings because the product page of the issuer no longer exists?
 
 ## 3. Data sources
 
@@ -126,6 +127,12 @@ only positions the caller may already see, through the same authorization as the
   stays under `OUTSIDE_CLASSIFICATION` with its account value. In `LookThroughCalculatorTest` and
   `CountryAllocationCalculatorTest`, check that a short notional reduces the net amount of a company and a country in
   the CFD's class, and that the rows still sum to the denominator.
+- **5a** — In `ProductLinkNoticeTest`, a pure test of the decision over two consecutive attempt rows of one fund.
+  Check that a second `NOT_FOUND` with the same identity stamp and the match method `PRODUCT_LINK` or `ISIN` asks for a
+  message, that the first one does not, that `TRANSIENT_FAILURE`, `STRUCTURE_CHANGED`, `INSUFFICIENT` and an
+  `ISSUER_REF` match never do, that a changed identity stamp starts the count again, that no second message follows
+  for the same stamp, and that a valid answer in between clears the notice. Check that the messages of one run are
+  grouped into one per user.
 
 ---
 
@@ -135,6 +142,7 @@ only positions the caller may already see, through the same authorization as the
 |---|---|---|
 | 3 | Asset classes and bond issuers in the company view (§9.5) | 3d |
 | 4 | Margin instruments (§9.4) | 4d |
+| 5 | Message about a product link the issuer no longer knows (§9.6) | 5a |
 
 The steps are done one after another, each by an agent that starts without the context of the previous one. A step
 is complete in itself: it compiles, it leaves the application working with `gt.use.sector=false`, and it is committed
@@ -172,6 +180,7 @@ before the next step starts.
 |---|---|---|
 | 3d | Company view by asset class and as total per company, each with the three charts (§9.5). Checks in §8.1. | — |
 | 4d | CFD exposure through the proxy of its underlying (§9.4). Checks in §8.1. | 3d |
+| 5a | Message to the creator about a product link the issuer no longer knows (§9.6). Checks in §8.1. | — |
 
 ### 9.3 State after each step
 
@@ -179,6 +188,7 @@ before the next step starts.
 |---|---|
 | 3d | Companies released by asset class and as totals across classes, bonds looked through to their issuers. |
 | 4d | CFDs on shares, ETFs and indices released in all three views. |
+| 5a | The creator of a fund learns that its product link no longer leads to holdings. |
 
 ### 9.4 Margin instruments (stage 4)
 
@@ -281,6 +291,46 @@ Unternehmen*). It is a switch of the tab, not a further tab, and it needs no fur
   instruments and funds. The charts use the hierarchy company → asset class: the treemap shows Novartis as one area
   divided into share and bond, the bars stack the class amounts of each company. The 15 largest companies and
   *Other companies* apply as in the grouping by asset class.
+
+### 9.6 Message about a broken product link (stage 5)
+
+An issuer connector finds a fund through its product link (`IssuerCompositionConnector.reference`): the host of the
+link proves the issuer and its path supplies the product number, ISIN or ticker. When the issuer closes or merges the
+fund or moves its page, the request answers HTTP 404 or an answer without the product, recorded as
+`SectorOutcome.NOT_FOUND` in `security_sector_attempt`. The fund keeps its last usable profile, and only the sector
+panel shows the failure under the last attempt per source. Nobody is told. Only the creator, or for a private fund
+its owner, can correct the link, so the message goes to them.
+
+**Step 5a — message to the creator.**
+
+- **Match method on failure**: `SectorResponse.fundFailure` and the `Rejection` path of `IssuerCompositionConnector`
+  keep the `SectorMatchMethod` of the reference in the `CompositionAnswer`, so a failed attempt knows whether it came
+  from the product link.
+- **Decision** in `SectorAttemptService.save`, before the row is overwritten: a message is due when the new outcome is
+  `NOT_FOUND`, the source is an issuer connector, the match method is `PRODUCT_LINK` or `ISIN` (the link proved the
+  issuer and the ISIN of the security addressed the product), the previous outcome of the same row was also
+  `NOT_FOUND` with the same `identity_stamp`, and `link_notice_stamp` differs from that stamp. `NOT_FOUND` is
+  retried only after the refresh interval, so the two attempts lie at least that interval apart and a short outage of
+  the issuer never triggers a message. An `ISSUER_REF` match is the administrator's choice and is not reported.
+  Outages, changed file structures and incomplete files (`TRANSIENT_FAILURE`, `STRUCTURE_CHANGED`, `INSUFFICIENT`)
+  are faults of the issuer or of GT, never of the link, and are not reported either.
+- **Schema**, appended to both migrations: `security_sector_attempt.link_notice_stamp CHAR(64) NULL`, the identity
+  stamp of the last message. A changed product link changes the identity stamp (`SectorConfigService`), so a new
+  link that fails again is reported again. A `VALID` or `PARTIAL` outcome clears the column.
+- **Recipient**: `created_by` of the security, which for a private security is its owner. A security whose
+  `active_to_date` has passed is not reported.
+- **Sending**: the load collects the due messages and sends them after the run, one message per user in the user's
+  language through `SendMailInternalExternalService.sendMailInternAndOrExternal`, as
+  `PeriodicallyDividendUpdCheckTask` does for missing dividend connectors. A new `MessageGTComType`
+  `USER_SECURITY_PRODUCT_LINK_BROKEN` gets the next free value of the user band and a default in
+  `MailSendForwardDefault` like `USER_SECURITY_MISSING_CONNECTOR` (internal and external mail). Each line names the
+  security, its ISIN, the product link, the source and the reason, followed once by the remedies: correct the
+  **Product hyperlink**, ask an administrator for an issuer reference, or choose a proxy. Subject, lines and the label
+  of the message type are English and German keys of the application bundle.
+- **Manual**: the field description of **Product hyperlink** in the security dialog says that the look-through
+  depends on it, which part of the link each issuer reads (iShares product number, Xtrackers ISIN, SPDR and VanEck
+  ticker, Invesco, Amundi and L&G the issuer page) and that only HTTPS links are requested. The sector panel page
+  describes the message.
 
 ---
 
