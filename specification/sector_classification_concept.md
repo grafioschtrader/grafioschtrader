@@ -3,7 +3,8 @@
 **Code baseline:** backend 0.40.7.1, highest Flyway script `V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql`.
 
 Extend *Look-through* (DE *Durchblick*) for a tenant or a portfolio. Group the company view by asset class
-and include bond issuers alongside equity issues (§9.5). Count a CFD on a share, an ETF or an index with the
+and include bond issuers alongside equity issues, and add per company the total across all classes as its issuer
+risk (§9.5). Count a CFD on a share, an ETF or an index with the
 exposure of its underlying (§9.4).
 
 ## 1. Decisions
@@ -12,7 +13,7 @@ exposure of its underlying (§9.4).
 |---|---|
 | Identity | Resolve an equity issue before grouping it by company (§5). Include equities without a GT security. |
 | Bond issuers | Group the issuers of direct bonds and the bond holdings of funds by company (§5, §9.5). |
-| Asset classes | Use the reporting asset classes of the sector and country views. A share and a bond of the same company stay in their classes and are never summed (§9.5). |
+| Asset classes | Use the reporting asset classes of the sector and country views. A share and a bond of the same company stay in their classes and are never summed there. A second grouping of the company view adds them per company across all classes, because a default costs both (§9.5). |
 | Arithmetic | Use unrounded `double` amounts and signed weights. Apply leverage once. Show each gap as a row (§9.4, §9.5). |
 | History | Use the latest composition for all valuation dates. State this in the answer for a past date. |
 | Visibility | Use the permissions of the position query and check the composition and proxy chain (§6). |
@@ -23,6 +24,7 @@ exposure of its underlying (§9.4).
 
 - How much of a company do I hold directly and how much through each fund?
 - How much do I own of a company as shares and how much do I lend to it as bonds, each in its own asset class?
+- How much would I lose in total if one company or state defaulted, counting its shares and bonds together?
 - What part of my fixed income is sovereign debt, and how much still lacks an issuer classification?
 - Do two funds own the same companies, even if they hold different share classes?
 - How much of the portfolio can be attributed to a company, a sector or an issuer country?
@@ -111,7 +113,11 @@ only positions the caller may already see, through the same authorization as the
   fund, a bond fund and a multi-asset fund. Check that the Novartis share appears under Equities
   and the Novartis bond, held directly and through the bond fund, under Fixed income, as two rows that are not summed
   and that each name the other class in their detail; that a US bond issuer joins the company of its shares only within
-  Fixed income; and that company and closing rows of every class sum to the class total.
+  Fixed income; and that company and closing rows of every class sum to the class total. In the grouping by company,
+  check that Novartis is one row whose amount is the sum of both rows and whose class amounts name each part, that a
+  bond issuer without company key stays a row of its own and is counted as unreviewed, that a sovereign issuer
+  appears as a row, that company and closing rows sum to the denominator, and that the concentration across classes
+  counts Novartis once.
 - **4d** — In `SectorReportIntegrationTest`, a portfolio holds a long CFD on a share with the share as proxy and a
   short CFD on an index with a physical ETF on that index as proxy, both with a value per point of 1. Check that each
   CFD contributes its signed notional to the sectors of its proxy under its own asset class, that the
@@ -164,14 +170,14 @@ before the next step starts.
 
 | Step | Content | Needs |
 |---|---|---|
-| 3d | Company view by asset class with the three charts (§9.5). Checks in §8.1. | — |
+| 3d | Company view by asset class and as total per company, each with the three charts (§9.5). Checks in §8.1. | — |
 | 4d | CFD exposure through the proxy of its underlying (§9.4). Checks in §8.1. | 3d |
 
 ### 9.3 State after each step
 
 | Step | State |
 |---|---|
-| 3d | Companies released by asset class, bonds looked through to their issuers. |
+| 3d | Companies released by asset class and as totals across classes, bonds looked through to their issuers. |
 | 4d | CFDs on shares, ETFs and indices released in all three views. |
 
 ### 9.4 Margin instruments (stage 4)
@@ -247,6 +253,35 @@ A private direct bond remains a separate position. Its free-text issuer name in
   show the 15 companies with the largest absolute amount and one node *Other companies* (`OTHER_COMPANIES`) with the
   rest.
 
+**Step 3d — total per company across asset classes.**
+
+A default costs the holder the shares and the bonds of a company together, so the *Companies* tab offers a second
+grouping beside the grouping by asset class: *Grouping* (`LOOK_THROUGH_GROUPING`, DE *Gliederung*) with the values
+*By asset class* (`BY_ASSETCLASS`, DE *Nach Anlageklasse*) and *Total per company* (`BY_COMPANY`, DE *Total je
+Unternehmen*). It is a switch of the tab, not a further tab, and it needs no further request.
+
+- `LookThroughCalculator` derives the totals after the rows per class, so both groupings come from the same amounts.
+  `LookThroughDto` carries them in `companyTotals`: per company the `company_key`, or the issue or issuer of a row
+  without one, the name, the summed signed amount, its percentage of the denominator and the amount per reporting
+  asset class. The rows are ordered like `companies`, with the net short block at the end.
+- A state is an issuer like a company: a bond issuer with the sector `SOVEREIGN` becomes a row of its own.
+- The closing rows of all classes are added per row type, so that company and closing rows sum to the denominator.
+  `OUTSIDE_CLASSIFICATION` and `CASH` stay closing rows.
+- A second `ConcentrationDto` is computed over the totals, so a company held as share and as bond counts once in the
+  ten largest. The concentration per class stays in the class totals.
+- Bonds are often issued by a financing subsidiary under a name of its own. Only an issuer key `C:` that matches the
+  CUSIP issuer number of the shares joins them automatically; every other subsidiary stays a row of its own until an
+  administrator assigns its company key. The grouping therefore names the number and the amount of bond issuers
+  without company key (`UNREVIEWED_ISSUERS`, DE *Emittenten ohne Unternehmenszuordnung*) above the table, because
+  they make the total of a company too small.
+- The amount is the market value, the possible loss. GT estimates no recovery rate.
+- A fund contributes only its holdings: the assets of a fund are separate from its provider, so the provider is no
+  issuer of the fund units.
+- The table shows one row per company with the class amounts in the detail, beside the contributions of the
+  instruments and funds. The charts use the hierarchy company → asset class: the treemap shows Novartis as one area
+  divided into share and bond, the bars stack the class amounts of each company. The 15 largest companies and
+  *Other companies* apply as in the grouping by asset class.
+
 ---
 
 ## 10. Open questions
@@ -264,5 +299,7 @@ A private direct bond remains a separate position. Its free-text issuer name in
 - A watchlist column with the canonical sector of a direct equity.
 - Recursive funds of funds, multiplying path weights and stopping at cycles with a visible remainder.
 - Separate long and short overlap.
+- Counterparty risk beyond issuers: the issuing bank of a structured product and the bank of a cash account, added to
+  the total per company.
 - `company_key` from GLEIF outside the US, for equity issues and bond issuers. An LEI has 20 characters and fits the
   column.
