@@ -5,7 +5,8 @@
 Extend *Look-through* (DE *Durchblick*) for a tenant or a portfolio. Group the company view by asset class
 and include bond issuers alongside equity issues, and add per company the total across all classes as its issuer
 risk (§9.5). Count a CFD on a share, an ETF or an index with the exposure of its underlying (§9.4). Tell the creator
-of a fund when its issuer no longer knows the product of its product link (§9.6).
+of a fund when its issuer no longer knows the product of its product link (§9.6). Optionally, record the index an ETF
+tracks and propose a proxy on the same index (§9.7).
 
 ## 1. Decisions
 
@@ -18,7 +19,7 @@ of a fund when its issuer no longer knows the product of its product link (§9.6
 | History | Use the latest composition for all valuation dates. State this in the answer for a past date. |
 | Visibility | Use the permissions of the position query and check the composition and proxy chain (§6). |
 | Margin instruments | A CFD counts with the signed notional of its underlying, reached through its proxy. Forex stays outside the classification (§9.4). |
-| Delivery | Implement the steps of §9 in order, with a separate commit for each step. |
+| Delivery | Implement the steps of §9 in order, with a separate commit for each step. Step 6a is optional and is implemented only when the user asks for it. |
 
 ## 2. Questions the reports answer
 
@@ -133,6 +134,11 @@ only positions the caller may already see, through the same authorization as the
   `ISSUER_REF` match never do, that a changed identity stamp starts the count again, that no second message follows
   for the same stamp, and that a valid answer in between clears the notice. Check that the messages of one run are
   grouped into one per user.
+- **6a** — In `BenchmarkIndexTest`, a pure test of the resolution. Check that two SIX texts of the same index, such as
+  `SMI Total Return` and `SMI Swiss Market Index`, resolve to one key, that a hedged and a net return variant
+  resolve to the key of the base index, that an unmapped text yields no key and is reported as unmapped, and that a
+  manual choice wins over the SIX text. In `SectorReportIntegrationTest`, check that the proxy proposal for an ETF
+  without holdings lists only securities on the same index that pass `SectorProxyService.validate`.
 
 ---
 
@@ -143,6 +149,7 @@ only positions the caller may already see, through the same authorization as the
 | 3 | Asset classes and bond issuers in the company view (§9.5) | 3d |
 | 4 | Margin instruments (§9.4) | 4d |
 | 5 | Message about a product link the issuer no longer knows (§9.6) | 5a |
+| 6 | Optional: tracked index and proxy proposal (§9.7) | 6a |
 
 The steps are done one after another, each by an agent that starts without the context of the previous one. A step
 is complete in itself: it compiles, it leaves the application working with `gt.use.sector=false`, and it is committed
@@ -181,6 +188,7 @@ before the next step starts.
 | 3d | Company view by asset class and as total per company, each with the three charts (§9.5). Checks in §8.1. | — |
 | 4d | CFD exposure through the proxy of its underlying (§9.4). Checks in §8.1. | 3d |
 | 5a | Message to the creator about a product link the issuer no longer knows (§9.6). Checks in §8.1. | — |
+| 6a | Optional. Tracked index of an ETF and proxy proposal on the same index (§9.7). Checks in §8.1. | — |
 
 ### 9.3 State after each step
 
@@ -189,6 +197,7 @@ before the next step starts.
 | 3d | Companies released by asset class and as totals across classes, bonds looked through to their issuers. |
 | 4d | CFDs on shares, ETFs and indices released in all three views. |
 | 5a | The creator of a fund learns that its product link no longer leads to holdings. |
+| 6a | An ETF without holdings is offered the ETFs on the same index as proxy. |
 
 ### 9.4 Margin instruments (stage 4)
 
@@ -331,6 +340,43 @@ its owner, can correct the link, so the message goes to them.
   depends on it, which part of the link each issuer reads (iShares product number, Xtrackers ISIN, SPDR and VanEck
   ticker, Invesco, Amundi and L&G the issuer page) and that only HTTPS links are requested. The sector panel page
   describes the message.
+
+### 9.7 Tracked index and proxy proposal (stage 6, optional)
+
+Many ETFs track the same index, and an ETF of an issuer without connector reaches holdings only through a proxy that
+someone has to find by hand. The fund data of SIX that `SixSecuritySearch` already requests
+(`sheldon/fund_details/v2/{ISIN}{currency}4/fund/info.json`) names the tracked index in `underlying` and its provider
+in `indexProvider`. Of the 179 active public ETFs of one installation, SIX named the index of 122: 110 of the 118
+listed at SIX and 12 of those listed at Xetra that SIX lists as well. ETFs listed only on US exchanges are missing.
+The texts differ between issuers (`SMI Total Return` and `SMI Swiss Market Index`), carry return and hedging variants
+(`MSCI Japan 100% Hedged to CHF Net TR Index`), are cut at about 60 characters or hold codes such as `BXMU INDEX`
+and `N/A`. They are therefore never compared directly but resolved to a key of a list that GT ships.
+
+**Step 6a — tracked index and proxy proposal.**
+
+- **List**: `benchmark_index (id_benchmark_index INT AUTO_INCREMENT PRIMARY KEY, index_key VARCHAR(30) NOT NULL
+  UNIQUE, name VARCHAR(100) NOT NULL, index_provider VARCHAR(40) NULL)`, seeded and extended by the migrations of
+  later releases. One entry stands for one composition: return variants, currency and currency hedging share the
+  entry of the base index. A variant with another composition is an entry of its own: ESG screens, capping, equal
+  weighting, an investable market index (`MSCI Emerging Markets` and `MSCI Emerging Markets IMI` differ).
+- **Assignment**: `security_sector_config.id_benchmark_index INT NULL` with `benchmark_origin TINYINT NULL`, a
+  `DecisionOrigin`: `CONNECTOR` for the SIX text, `ADMIN` for a manual choice. A manual choice wins over the SIX
+  text.
+- **Resolution**: a new `SectorSource` `SIX` and a dataset `benchmark` in `provider_value_map` map a SIX text to an
+  `index_key`; the migration seeds the texts known at release, so every installation receives them with the update.
+  An unmapped text appears in the list of unmapped provider keys of the sector mapping administration. The sector
+  load asks SIX once per ETF whose index is unknown and again when the fund is reloaded; `N/A` and empty texts are
+  ignored.
+- **Manual choice**: the sector panel of an ETF offers **Choose index** (`SECTOR_SET_BENCHMARK`, DE *Index wählen*)
+  with the list from a backend endpoint, under the same rights as **Choose proxy**. The same choice is offered in the
+  security dialog when `gt.use.sector` is on.
+- **Proposal**: for an ETF without holdings, **Choose proxy** first lists the securities with the same
+  `id_benchmark_index` that pass `SectorProxyService.validate` and have published holdings. A proxy is proposed, never
+  set automatically, because a wrong text mapping would otherwise carry foreign companies into the look-through
+  unnoticed. An administrator list shows the ETFs without holdings for which such a candidate exists. An inverse or
+  leveraged owner keeps its leverage factor, which the proxy rules already apply once.
+- **Lifecycle**: `benchmark_index` is reference data shipped with GT and omitted from the export with that reason in
+  `ExportDefinitionCoverageTest`; the assignment follows `security_sector_config`. Only the key is stored, no SIX data.
 
 ---
 
