@@ -1,6 +1,5 @@
 package grafioschtrader.defect;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -8,7 +7,6 @@ import org.springframework.stereotype.Service;
 
 import grafiosch.entities.User;
 import grafioschtrader.connector.ConnectorHelper;
-import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.gtnet.GTNetSecurityLookupService;
@@ -37,9 +35,6 @@ public class DefectSuggestionService {
 
   @Autowired
   private GlobalparametersService globalparametersService;
-
-  @Autowired(required = false)
-  private List<IFeedConnector> feedConnectors = new ArrayList<>();
 
   /**
    * Returns every visible defective instrument and whether GTNet can suggest corrections.
@@ -88,7 +83,7 @@ public class DefectSuggestionService {
    */
   private boolean accepts(Security security, DefectField field, String idConnector) {
     boolean forceMatch = globalparametersService.getForceConnectorMatch() >= 1;
-    return feedConnectors.stream()
+    return securitycurrencyDefectService.instanceConnectors().stream()
         .anyMatch(fc -> fc.getID().equals(idConnector) && fc.isActivated()
             && fc.getSecuritycurrencyFeedSupport().containsKey(field.getFeedSupport()) && fc.supportsSecurity()
             && (!forceMatch || ConnectorHelper.supportsInstrument(security, fc)));

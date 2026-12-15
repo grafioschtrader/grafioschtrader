@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 
 import grafiosch.entities.ConnectorApiKey;
 import grafiosch.repository.ConnectorApiKeyJpaRepository;
+import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.repository.GenericConnectorDefJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyService;
@@ -50,6 +51,17 @@ public class GenericFeedConnectorFactory {
   public synchronized void reload() {
     unregisterAll();
     registerAll();
+  }
+
+  /**
+   * Returns the generic connectors registered at the moment. They are added to the connector list of each
+   * {@link SecuritycurrencyService} only; a bean that injects {@code List<IFeedConnector>} itself receives the
+   * programmed connectors alone and has to add these.
+   *
+   * @return a copy of the registered generic connectors
+   */
+  public synchronized List<IFeedConnector> getRegisteredConnectors() {
+    return new ArrayList<>(registeredConnectors);
   }
 
   private void registerAll() {

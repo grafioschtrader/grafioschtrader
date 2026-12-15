@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import grafiosch.BaseConstants;
@@ -20,6 +21,7 @@ import grafiosch.common.UserAccessHelper;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.connector.instrument.IFeedConnector;
+import grafioschtrader.connector.instrument.generic.GenericFeedConnectorFactory;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitycurrency;
@@ -59,6 +61,11 @@ public class SecuritycurrencyDefectService {
 
   @Autowired(required = false)
   private List<IFeedConnector> feedConnectors = new ArrayList<>();
+
+  /** Lazy, because the factory reaches the instrument services, whose save calls this service. */
+  @Autowired
+  @Lazy
+  private GenericFeedConnectorFactory genericFeedConnectorFactory;
 
   /**
    * Returns every visible defective instrument with its defects, ordered by name.
@@ -221,10 +228,22 @@ public class SecuritycurrencyDefectService {
    * instrument. A deleted generic connector and a connector whose API key was removed both fail this check.
    */
   private boolean isAvailable(DefectField field, String idConnector, boolean currencypair) {
-    return feedConnectors.stream()
+    return instanceConnectors().stream()
         .anyMatch(fc -> fc.getID().equals(idConnector) && fc.isActivated()
             && fc.getSecuritycurrencyFeedSupport().containsKey(field.getFeedSupport())
             && (currencypair ? fc.supportsCurrency() : fc.supportsSecurity()));
+  }
+
+  /**
+   * Returns the connectors of this instance: the programmed ones and the generic ones registered at runtime. The
+   * injected list holds the programmed connectors only.
+   *
+   * @return all connectors of this instance, activated or not
+   */
+  List<IFeedConnector> instanceConnectors() {
+    List<IFeedConnector> connectors = new ArrayList<>(feedConnectors);
+    connectors.addAll(genericFeedConnectorFactory.getRegisteredConnectors());
+    return connectors;
   }
 
   private DefectCause causeOfStored(SecuritycurrencyDefect defect) {
