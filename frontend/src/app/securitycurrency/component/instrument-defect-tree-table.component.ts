@@ -36,6 +36,7 @@ interface DefectRow {
   instrumentField: string;
   identifierCause: string | null;
   currencyOldValue: string | null;
+  lastSuccessDate: string | null;
   oldUrlExtend: string | null;
   detectedTime: string | null;
   retryCount: number | null;
@@ -180,6 +181,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     this.addColumnFeqH(DataType.String, 'instrumentField', true, false, { width: 280 });
     this.addColumnFeqH(DataType.String, 'identifierCause', true, false, { width: 200 });
     this.addColumnFeqH(DataType.String, 'currencyOldValue', true, false, { width: 180 });
+    this.addColumnFeqH(DataType.DateString, 'lastSuccessDate', true, false, { width: 110 });
     this.addColumnFeqH(DataType.String, 'oldUrlExtend', true, false, { width: 260 });
     this.addColumnFeqH(DataType.DateTimeString, 'detectedTime', true, false, { width: 120 });
     this.addColumnFeqH(DataType.NumericInteger, 'retryCount', true, false, { width: 70 });
@@ -431,6 +433,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       instrumentField: group.name,
       identifierCause: group.isin ?? group.name,
       currencyOldValue: group.currency,
+      lastSuccessDate: null,
       oldUrlExtend: null,
       detectedTime: null,
       retryCount: null,
@@ -445,6 +448,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
         instrumentField: texts[defect.field.toUpperCase()] ?? defect.field,
         identifierCause: texts[defect.cause] ?? defect.cause,
         currencyOldValue: defect.oldValue,
+        lastSuccessDate: defect.lastSuccessDate,
         oldUrlExtend: defect.oldUrlExtend,
         detectedTime: defect.detectedTime,
         retryCount: defect.retryCount,

@@ -35,6 +35,11 @@ export interface InstrumentDefect {
   cause: string;
   /** Connector id or product link before the defect. */
   oldValue: string | null;
+  /**
+   * Last day the field still worked, "yyyy-MM-dd": newest connector-loaded quote for historical prices, day of the
+   * last update for intraday prices; null for other fields.
+   */
+  lastSuccessDate: string | null;
   /** URL extension of a removed connector. */
   oldUrlExtend: string | null;
   /** UTC time of detection of a stored defect, "yyyy-MM-dd HH:mm"; null for a computed defect. */

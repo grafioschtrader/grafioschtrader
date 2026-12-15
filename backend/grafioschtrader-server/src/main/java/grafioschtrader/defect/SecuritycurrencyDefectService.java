@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -185,16 +186,53 @@ public class SecuritycurrencyDefectService {
       return List.of();
     }
     List<InstrumentDefectGroup> groups = new ArrayList<>();
+    Map<Integer, LocalDate> lastHistoryDates = lastHistoryDates(defects);
     for (Securitycurrency<?> sc : securitycurrencyDefectJpaRepository
         .findInstruments(new ArrayList<>(defects.keySet()))) {
       boolean mayEdit = storedIds.contains(sc.getIdSecuritycurrency())
           && UserAccessHelper.hasRightsOrPrivilegesForEditingOrDelete(user, sc);
-      groups.add(toGroup(sc, defects.get(sc.getIdSecuritycurrency()).values().stream()
-          .map(d -> d.detectedTime != null && mayEdit ? d.asDismissible() : d).toList()));
+      groups.add(toGroup(sc,
+          defects.get(sc.getIdSecuritycurrency()).values().stream()
+              .map(d -> d.withLastSuccessDate(lastSuccessDate(d, sc, lastHistoryDates)))
+              .map(d -> d.detectedTime != null && mayEdit ? d.asDismissible() : d).toList()));
     }
     groups.sort(
         Comparator.comparing((InstrumentDefectGroup g) -> g.name, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
     return groups;
+  }
+
+  /** Newest connector-loaded history quote of each instrument that has a defect of its history connector. */
+  private Map<Integer, LocalDate> lastHistoryDates(Map<Integer, Map<String, InstrumentDefect>> defects) {
+    List<Integer> ids = defects.entrySet().stream()
+        .filter(e -> e.getValue().containsKey(DefectField.ID_CONNECTOR_HISTORY.getColumn())).map(Map.Entry::getKey)
+        .toList();
+    Map<Integer, LocalDate> dates = new HashMap<>();
+    if (!ids.isEmpty()) {
+      for (Object[] row : securitycurrencyDefectJpaRepository.findLastConnectorHistoryDates(ids)) {
+        dates.put(((Number) row[0]).intValue(), toLocalDate(row[1]));
+      }
+    }
+    return dates;
+  }
+
+  /** The last day the field of the defect still worked; only the two price fields know one. */
+  private static LocalDate lastSuccessDate(InstrumentDefect defect, Securitycurrency<?> sc,
+      Map<Integer, LocalDate> lastHistoryDates) {
+    if (DefectField.ID_CONNECTOR_HISTORY.getColumn().equals(defect.field)) {
+      return lastHistoryDates.get(sc.getIdSecuritycurrency());
+    }
+    if (DefectField.ID_CONNECTOR_INTRA.getColumn().equals(defect.field) && sc.getSTimestamp() != null) {
+      return sc.getSTimestamp().toLocalDate();
+    }
+    return null;
+  }
+
+  private static LocalDate toLocalDate(Object value) {
+    return switch (value) {
+      case LocalDate date -> date;
+      case java.sql.Date date -> date.toLocalDate();
+      case null, default -> null;
+    };
   }
 
   private void addUnavailableConnectors(Map<Integer, Map<String, InstrumentDefect>> defects, LocalDate today,

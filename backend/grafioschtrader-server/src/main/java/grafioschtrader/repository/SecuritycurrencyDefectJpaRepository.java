@@ -118,6 +118,18 @@ public interface SecuritycurrencyDefectJpaRepository extends JpaRepository<Secur
   @Query("SELECT sc FROM Securitycurrency sc WHERE sc.idSecuritycurrency IN ?1")
   List<Securitycurrency<?>> findInstruments(List<Integer> ids);
 
+  /**
+   * Newest history quote a connector loaded, per instrument: created by the connector or by its gap filling, not
+   * filled, calculated or entered by a user.
+   *
+   * @param ids the instrument ids
+   * @return rows of id_securitycurrency and the newest date
+   */
+  @Query(nativeQuery = true, value = """
+      SELECT id_securitycurrency, MAX(date) FROM historyquote WHERE id_securitycurrency IN ?1 AND create_type IN (0, 6)
+      GROUP BY id_securitycurrency""")
+  List<Object[]> findLastConnectorHistoryDates(List<Integer> ids);
+
   /** A connector field whose retry counter has reached its limit. */
   interface RetryExhaustedRow {
     Integer getIdSecuritycurrency();

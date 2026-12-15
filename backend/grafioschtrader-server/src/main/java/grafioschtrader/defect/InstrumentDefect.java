@@ -1,5 +1,6 @@
 package grafioschtrader.defect;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
@@ -27,6 +28,12 @@ public class InstrumentDefect {
       it is the current connector id. Null for a dividend connector that was never set.""")
   public final String oldValue;
 
+  @Schema(description = """
+      Last day the field still worked: for historical prices the newest quote a connector loaded, for intraday prices
+      the UTC day of the last intraday update. Null for other fields and when nothing was ever loaded.""")
+  @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT)
+  public final LocalDate lastSuccessDate;
+
   @Schema(description = "URL extension of a removed connector, otherwise null")
   public final String oldUrlExtend;
 
@@ -44,9 +51,15 @@ public class InstrumentDefect {
 
   public InstrumentDefect(String field, DefectCause cause, String oldValue, String oldUrlExtend,
       LocalDateTime detectedTime, Short retryCount, boolean dismissible) {
+    this(field, cause, oldValue, null, oldUrlExtend, detectedTime, retryCount, dismissible);
+  }
+
+  public InstrumentDefect(String field, DefectCause cause, String oldValue, LocalDate lastSuccessDate,
+      String oldUrlExtend, LocalDateTime detectedTime, Short retryCount, boolean dismissible) {
     this.field = field;
     this.cause = cause;
     this.oldValue = oldValue;
+    this.lastSuccessDate = lastSuccessDate;
     this.oldUrlExtend = oldUrlExtend;
     this.detectedTime = detectedTime;
     this.retryCount = retryCount;
@@ -55,6 +68,11 @@ public class InstrumentDefect {
 
   /** Returns a copy that may be dismissed by the caller. */
   public InstrumentDefect asDismissible() {
-    return new InstrumentDefect(field, cause, oldValue, oldUrlExtend, detectedTime, retryCount, true);
+    return new InstrumentDefect(field, cause, oldValue, lastSuccessDate, oldUrlExtend, detectedTime, retryCount, true);
+  }
+
+  /** Returns a copy carrying the last day the field still worked. */
+  public InstrumentDefect withLastSuccessDate(LocalDate date) {
+    return new InstrumentDefect(field, cause, oldValue, date, oldUrlExtend, detectedTime, retryCount, dismissible);
   }
 }
