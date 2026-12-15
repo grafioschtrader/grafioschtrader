@@ -89,6 +89,35 @@ class EquityIssueServiceTest {
     return rows.stream().map(row -> mappings.issues().get(row).idEquityIssue()).toList();
   }
 
+  @Test
+  @DisplayName("After an ISIN change the listing is blocked and the file row is identified by its new ISIN")
+  void isinChangeResolvesByIsin() {
+    // Telecom Italia: Borsa Italiana TIT moved from IT0003497168 to IT0005712671
+    Integer old = resolveTit("IT0003497168");
+    reload();
+    Integer changed = resolveTit("IT0005712671");
+    reload();
+
+    assertThat(changed).isNotNull().isNotEqualTo(old);
+    assertThat(issues.findById(changed).orElseThrow().getIsin()).isEqualTo("IT0005712671");
+    assertThat(issues.findById(old).orElseThrow().getIsin()).isEqualTo("IT0003497168");
+    assertThat(listings.findByIdEquityIssue(old)).singleElement().satisfies(listing -> {
+      assertThat(listing.getMic() + ":" + listing.getSymbol()).isEqualTo("XMIL:TIT");
+      assertThat(listing.isBlocked()).isTrue();
+    });
+    assertThat(listings.findByIdEquityIssue(changed)).isEmpty();
+    // A repeated file finds the new issue again, a row without ISIN cannot be identified by the blocked listing
+    assertThat(resolveTit("IT0005712671")).isEqualTo(changed);
+    assertThat(resolveTit(null)).isNull();
+  }
+
+  private Integer resolveTit(String isin) {
+    RawPosition row = new RawPosition(isin, "Borsa Italiana", "TIT", "Telecom Italia", null, "Equity",
+        "Communication", 1.0);
+    var issue = resolver.resolveHoldings(SectorSource.ISHARES, List.of(row), AS_OF, false).issues().get(row);
+    return issue == null ? null : issue.idEquityIssue();
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = { true, false })
   @DisplayName("The same ISIN merges both listings, positions and observations in either import order")

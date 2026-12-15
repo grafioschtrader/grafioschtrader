@@ -203,13 +203,16 @@ public class EquityIssueService {
     if (listing != null) {
       link = listings.findById(new EquityIssueListingKey(listing.mic(), listing.symbol())).orElse(null);
       if (link != null) {
-        if (link.isBlocked()) {
-          return null;
+        if (!link.isBlocked()) {
+          listed = issues.findForUpdate(link.getIdEquityIssue()).orElseThrow();
+          if (listed.getIsin() != null && isin != null && !isin.equals(listed.getIsin())) {
+            link.setBlocked(true);
+          }
         }
-        listed = issues.findForUpdate(link.getIdEquityIssue()).orElseThrow();
-        if (listed.getIsin() != null && isin != null && !isin.equals(listed.getIsin())) {
-          link.setBlocked(true);
-          return null;
+        if (link.isBlocked()) {
+          // The listing names another issue than the ISIN, for example after the issuer changed its ISIN. The ISIN
+          // is the stronger identifier: resolve by it alone and neither use nor merge the listing's issue.
+          return isin == null ? null : reconcile(isin, null, budget);
         }
         if (listed.getIsin() != null) {
           return listed;
