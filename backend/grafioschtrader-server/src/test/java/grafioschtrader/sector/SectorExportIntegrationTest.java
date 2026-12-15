@@ -112,7 +112,7 @@ class SectorExportIntegrationTest {
 
     login(b);
     var scope = preparePortfolio(b, shared, outside);
-    var expected = reports.getAllocation(null, false, DAY, false, false);
+    var expected = reports.getAllocation(null, DAY, false, false);
     assertThat(expected.rows()).hasSize(2);
     assertThat(expected.rows().stream().filter(r -> r.sector() == EconomicSector.TECHNOLOGY).findFirst().orElseThrow()
         .amount()).isEqualTo(40.0);
@@ -134,7 +134,7 @@ class SectorExportIntegrationTest {
     assertThat(admin.conflicts()).isEqualTo(conflicts);
     assertThat(count("security_sector_attempt", proxyA.getId())).isPositive();
     login(b);
-    assertThat(reports.getAllocation(null, false, DAY, false, false)).isEqualTo(expected);
+    assertThat(reports.getAllocation(null, DAY, false, false)).isEqualTo(expected);
     var archive = export();
     assertThat(archive.get("gt_data.sql")).doesNotContain("Private A", "A file", "CH0000000122", "CH0000000130",
         "CH0000000148", "Outside distribution", "INSERT INTO `security_sector_attempt`",
@@ -154,7 +154,7 @@ class SectorExportIntegrationTest {
     reload();
     assertDeletion(privateA.getId(), proxyA.getId(), shared.getId());
     login(b);
-    assertThat(reports.getAllocation(null, false, DAY, false, false)).isEqualTo(expected);
+    assertThat(reports.getAllocation(null, DAY, false, false)).isEqualTo(expected);
     assertThat(sectorInserts(export().get("gt_data.sql"))).isEqualTo(sectorInserts(before));
   }
 

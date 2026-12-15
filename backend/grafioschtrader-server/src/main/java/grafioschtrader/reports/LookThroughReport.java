@@ -49,16 +49,15 @@ public class LookThroughReport {
    * only the cash row, the denominator and the figures derived from it.
    *
    * @param idPortfolio           portfolio of the active tenant, null for all its portfolios
-   * @param includeClosedPosition include closed positions in the underlying valuation
    * @param untilDate             valuation date
    * @param includeCash           include cash account balances in the rows and denominator
    * @return company rows, fund headers, closing rows and concentration figures
    * @throws Exception if the underlying position report fails
    */
   @Transactional(readOnly = true)
-  public LookThroughDto getLookThrough(Integer idPortfolio, boolean includeClosedPosition, LocalDate untilDate,
-      boolean includeCash) throws Exception {
-    var summary = summary(idPortfolio, includeClosedPosition, untilDate);
+  public LookThroughDto getLookThrough(Integer idPortfolio, LocalDate untilDate, boolean includeCash)
+      throws Exception {
+    var summary = summary(idPortfolio, untilDate);
     var positions = positions(summary);
     var input = data.load(positions, true);
     var info = sectorData.reportInfo(positions, input.classifications(), untilDate);
@@ -80,16 +79,15 @@ public class LookThroughReport {
    * Groups direct and indirect equity and bond exposures by reporting asset class and issuer country.
    *
    * @param idPortfolio           portfolio of the active tenant, null for all its portfolios
-   * @param includeClosedPosition include closed positions in the underlying valuation
    * @param untilDate             valuation date
    * @param includeCash           the cash accounts are part of the denominator
    * @return the country rows and the rows closing them on the denominator
    * @throws Exception if the underlying position report fails
    */
   @Transactional(readOnly = true)
-  public CountryAllocationDto getCountries(Integer idPortfolio, boolean includeClosedPosition, LocalDate untilDate,
-      boolean includeCash) throws Exception {
-    var summary = summary(idPortfolio, includeClosedPosition, untilDate);
+  public CountryAllocationDto getCountries(Integer idPortfolio, LocalDate untilDate, boolean includeCash)
+      throws Exception {
+    var summary = summary(idPortfolio, untilDate);
     var positions = positions(summary);
     var input = data.load(positions, true);
     var info = sectorData.reportInfo(positions, input.classifications(), untilDate);
@@ -107,25 +105,24 @@ public class LookThroughReport {
    * fund, even when it carries a profile, and takes no part.
    *
    * @param idPortfolio           portfolio of the active tenant, null for all its portfolios
-   * @param includeClosedPosition include closed positions in the underlying valuation
    * @param untilDate             valuation date that decides which funds are held
    * @return the held funds with a published profile and one cell per pair
    * @throws Exception if the underlying position report fails
    */
   @Transactional(readOnly = true)
-  public LookThroughOverlapDto getOverlap(Integer idPortfolio, boolean includeClosedPosition, LocalDate untilDate)
+  public LookThroughOverlapDto getOverlap(Integer idPortfolio, LocalDate untilDate)
       throws Exception {
-    var positions = positions(summary(idPortfolio, includeClosedPosition, untilDate));
+    var positions = positions(summary(idPortfolio, untilDate));
     var input = data.load(positions, false);
     var funds = LookThroughDataService.heldFunds(input.positions()).stream()
         .map(p -> new OverlapFund(p.idSecuritycurrency(), p.name(), p.composition())).toList();
     return FundOverlapCalculator.calculate(funds, input.issues());
   }
 
-  private SecurityPositionGrandSummary summary(Integer idPortfolio, boolean includeClosedPosition, LocalDate untilDate)
-      throws Exception {
-    return idPortfolio == null ? valuation.getSecurityPositionGrandSummaryIdTenant(includeClosedPosition, untilDate)
-        : valuation.getSecurityPositionGrandSummaryIdPortfolio(idPortfolio, includeClosedPosition, untilDate);
+  /** A position closed at the valuation date has neither value nor exposure, so closed positions are not requested. */
+  private SecurityPositionGrandSummary summary(Integer idPortfolio, LocalDate untilDate) throws Exception {
+    return idPortfolio == null ? valuation.getSecurityPositionGrandSummaryIdTenant(false, untilDate)
+        : valuation.getSecurityPositionGrandSummaryIdPortfolio(idPortfolio, false, untilDate);
   }
 
   private static List<SecurityPositionSummary> positions(SecurityPositionGrandSummary summary) {

@@ -25,7 +25,6 @@ import { SectorReportInfoComponent } from './sector-report-info.component';
 /** The parameters of the allocation. */
 interface SectorAllocationFormModel {
   untilDate: Date | null;
-  includeClosedPosition: boolean;
   includeCash: boolean;
   macroGroups: boolean;
 }
@@ -81,15 +80,13 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
 
   readonly formConfig: FormConfig = AppHelper.getDefaultFormConfig(this.gps, 2, null, true);
   readonly config: FieldFormGroup[] = [
-    DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'untilDate', true, { usedLayoutColumns: 3 }),
-    DynamicFieldHelper.createFieldCheckbox('includeClosedPosition', 'SHOW_CLOSE_POSITION', { usedLayoutColumns: 3 }),
-    DynamicFieldHelper.createFieldCheckboxHeqF('includeCash', { usedLayoutColumns: 3 }),
-    DynamicFieldHelper.createFieldCheckboxHeqF('macroGroups', { usedLayoutColumns: 3 }),
+    DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'untilDate', true, { usedLayoutColumns: 4 }),
+    DynamicFieldHelper.createFieldCheckboxHeqF('includeCash', { usedLayoutColumns: 4 }),
+    DynamicFieldHelper.createFieldCheckboxHeqF('macroGroups', { usedLayoutColumns: 4 }),
     DynamicFieldHelper.createSubmitButton('APPLY')
   ];
   readonly startValues: SectorAllocationFormModel = {
     untilDate: new Date(),
-    includeClosedPosition: false,
     includeCash: false,
     macroGroups: false
   };
@@ -161,7 +158,6 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
     }
     this.parameters = {
       untilDate,
-      includeClosedPosition: !!form.value('includeClosedPosition'),
       includeCash: !!form.value('includeCash'),
       macroGroups: !!form.value('macroGroups')
     };
@@ -176,13 +172,7 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
     }
     this.readRequest?.unsubscribe();
     this.readRequest = this.securityaccountService
-      .getSectorAllocation(
-        this.id(),
-        parameters.includeClosedPosition,
-        parameters.untilDate,
-        parameters.includeCash,
-        parameters.macroGroups
-      )
+      .getSectorAllocation(this.id(), parameters.untilDate, parameters.includeCash, parameters.macroGroups)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.form()?.enableSubmit())

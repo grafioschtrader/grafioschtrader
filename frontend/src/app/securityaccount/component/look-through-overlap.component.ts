@@ -21,7 +21,6 @@ import { LookThroughOverlapPairTableComponent } from './look-through-overlap-pai
 /** The parameters of the overlap. */
 interface LookThroughOverlapFormModel {
   untilDate: Date | null;
-  includeClosedPosition: boolean;
 }
 
 /**
@@ -81,10 +80,9 @@ export class LookThroughOverlapComponent implements IGlobalMenuAttach, OnDestroy
   readonly formConfig: FormConfig = AppHelper.getDefaultFormConfig(this.gps, 2, null, true);
   readonly config: FieldFormGroup[] = [
     DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'untilDate', true, { usedLayoutColumns: 6 }),
-    DynamicFieldHelper.createFieldCheckbox('includeClosedPosition', 'SHOW_CLOSE_POSITION', { usedLayoutColumns: 6 }),
     DynamicFieldHelper.createSubmitButton('APPLY')
   ];
-  readonly startValues: LookThroughOverlapFormModel = { untilDate: new Date(), includeClosedPosition: false };
+  readonly startValues: LookThroughOverlapFormModel = { untilDate: new Date() };
 
   readonly overlap = signal<LookThroughOverlap | null>(null);
 
@@ -135,7 +133,7 @@ export class LookThroughOverlapComponent implements IGlobalMenuAttach, OnDestroy
       form?.enableSubmit();
       return;
     }
-    this.parameters = { untilDate, includeClosedPosition: !!form.value('includeClosedPosition') };
+    this.parameters = { untilDate };
     this.readData();
   }
 
@@ -147,7 +145,7 @@ export class LookThroughOverlapComponent implements IGlobalMenuAttach, OnDestroy
     }
     this.readRequest?.unsubscribe();
     this.readRequest = this.securityaccountService
-      .getLookThroughOverlap(this.id(), parameters.includeClosedPosition, parameters.untilDate)
+      .getLookThroughOverlap(this.id(), parameters.untilDate)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.form()?.enableSubmit())

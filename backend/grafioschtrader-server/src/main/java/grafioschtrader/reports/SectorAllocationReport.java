@@ -50,7 +50,6 @@ public class SectorAllocationReport {
    * denominator.
    *
    * @param idPortfolio           portfolio of the active tenant, null for all its portfolios
-   * @param includeClosedPosition include closed positions in the underlying valuation
    * @param untilDate             valuation date
    * @param includeCash           include cash account balances in the rows and denominator
    * @param macroGroups           group economic sectors by their sensitivity to the economic cycle
@@ -58,12 +57,13 @@ public class SectorAllocationReport {
    * @throws Exception if the underlying position report fails
    */
   @Transactional(readOnly = true)
-  public SectorAllocationDto getAllocation(Integer idPortfolio, boolean includeClosedPosition, LocalDate untilDate,
-      boolean includeCash, boolean macroGroups) throws Exception {
-    // Always price cash and securities together. Only the allocation below decides which balances to include.
+  public SectorAllocationDto getAllocation(Integer idPortfolio, LocalDate untilDate, boolean includeCash,
+      boolean macroGroups) throws Exception {
+    // Always price cash and securities together. Only the allocation below decides which balances to include. A
+    // position closed at the valuation date has neither value nor exposure, so closed positions are never requested.
     var summary = idPortfolio == null
-        ? valuation.getSecurityPositionGrandSummaryIdTenant(includeClosedPosition, untilDate)
-        : valuation.getSecurityPositionGrandSummaryIdPortfolio(idPortfolio, includeClosedPosition, untilDate);
+        ? valuation.getSecurityPositionGrandSummaryIdTenant(false, untilDate)
+        : valuation.getSecurityPositionGrandSummaryIdPortfolio(idPortfolio, false, untilDate);
     var positions = summary.securityPositionGroupSummaryList.stream()
         .flatMap(group -> group.securityPositionSummaryList.stream()).toList();
     var classifications = data.load(positions);

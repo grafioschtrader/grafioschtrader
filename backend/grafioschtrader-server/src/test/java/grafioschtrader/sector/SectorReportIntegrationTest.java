@@ -325,7 +325,7 @@ class SectorReportIntegrationTest {
     assertTotal(allocation(idSecond, false), 100);
     assertTotal(allocation(idCashOnly, true), 75);
     assertThat(allocation(idCashOnly, false).rows()).isEmpty();
-    var tenant = reports.getSectorAllocationByTenant(false, SATURDAY, true, true).getBody();
+    var tenant = reports.getSectorAllocationByTenant(SATURDAY, true, true).getBody();
     assertTotal(tenant, 725 + foreignValue);
     assertThat(tenant.rows()).filteredOn(row -> row.macroGroup() == SectorMacroGroup.SENSITIVE).singleElement()
         .satisfies(row -> assertThat(row.amount()).isCloseTo(foreignValue, within(EPS)));
@@ -436,13 +436,13 @@ class SectorReportIntegrationTest {
     assertThat(coverage.unclassified()).isCloseTo(10, within(EPS));
     assertThat(coverage.canonical()).isCloseTo(400.0 * 100 / 600, within(EPS));
 
-    var macro = reports.getSectorAllocationByPortfolio(idPortfolio, false, SATURDAY, false, true).getBody();
+    var macro = reports.getSectorAllocationByPortfolio(idPortfolio, SATURDAY, false, true).getBody();
     assertThat(macro.rows()).extracting(RowDto::rowId).containsExactly("EQUITIES/MACRO_GROUP/SENSITIVE",
         "FIXED_INCOME/MACRO_GROUP/SENSITIVE", "FIXED_INCOME/SECTOR/SOVEREIGN", "FIXED_INCOME/UNCLASSIFIED");
     assertThat(leaf(macro, "FIXED_INCOME/MACRO_GROUP/SENSITIVE").contributions()).extracting(ContributionDto::sector)
         .containsOnly(EconomicSector.TECHNOLOGY);
 
-    LookThroughDto companies = reports.getLookThroughByPortfolio(idPortfolio, false, SATURDAY, false).getBody();
+    LookThroughDto companies = reports.getLookThroughByPortfolio(idPortfolio, SATURDAY, false).getBody();
     assertThat(companies.companies().stream().mapToDouble(c -> c.amount()).sum()).isCloseTo(400, within(EPS));
     assertThat(companies.closingRows()).filteredOn(row -> row.rowType() == ReportRowType.NOT_IDENTIFIED).singleElement()
         .satisfies(row -> {
@@ -550,7 +550,7 @@ class SectorReportIntegrationTest {
 
   /** The tenant combines the same branches of all portfolios. */
   private void assertTenantBranches() throws Exception {
-    var tenant = reports.getSectorAllocationByTenant(false, SATURDAY, false, false).getBody();
+    var tenant = reports.getSectorAllocationByTenant(SATURDAY, false, false).getBody();
     assertThat(tenant.rows().stream().mapToDouble(RowDto::amount).sum()).isCloseTo(tenant.denominator(), within(EPS));
     assertThat(tenant.assetclassTotals().stream().mapToDouble(AssetclassTotalDto::amount).sum())
         .isCloseTo(tenant.denominator(), within(EPS));
@@ -754,7 +754,7 @@ class SectorReportIntegrationTest {
   }
 
   private SectorAllocationDto allocation(Integer idPortfolio, boolean includeCash) throws Exception {
-    return reports.getSectorAllocationByPortfolio(idPortfolio, false, SATURDAY, includeCash, false).getBody();
+    return reports.getSectorAllocationByPortfolio(idPortfolio, SATURDAY, includeCash, false).getBody();
   }
 
   private static RowDto leaf(SectorAllocationDto report, String rowId) {

@@ -65,7 +65,6 @@ export class SecurityaccountService
    * sector feature is switched on.
    *
    * @param idPortfolio - Portfolio to evaluate, null for all portfolios of the tenant
-   * @param includeClosedPosition - Whether positions that are no longer held are valued
    * @param untilDate - Valuation date
    * @param includeCash - Whether the cash balances are a row and part of the denominator
    * @param macroGroups - Whether the sectors are combined into their macro groups
@@ -73,17 +72,12 @@ export class SecurityaccountService
    */
   getSectorAllocation(
     idPortfolio: number | null,
-    includeClosedPosition: boolean,
     untilDate: Date,
     includeCash: boolean,
     macroGroups: boolean
   ): Observable<SectorAllocation> {
     const scope = idPortfolio == null ? 'tenantsectorallocation' : `${idPortfolio}/portfoliosectorallocation`;
-    const options = AppHelper.getOptionsWithIncludeClosedPositionAndUntilDate(
-      includeClosedPosition,
-      untilDate,
-      this.prepareHeaders()
-    );
+    const options = AppHelper.getOptionsWithUntilDate(untilDate, this.prepareHeaders());
     options.params = options.params.append('includeCash', includeCash).append('macroGroups', macroGroups);
     return this.httpClient
       .get<SectorAllocation>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYACCOUNT_KEY}/${scope}`, options)
@@ -96,23 +90,13 @@ export class SecurityaccountService
    * only while the sector feature is switched on.
    *
    * @param idPortfolio - Portfolio to evaluate, null for all portfolios of the tenant
-   * @param includeClosedPosition - Whether positions that are no longer held are valued
    * @param untilDate - Valuation date
    * @param includeCash - Whether the cash balances are a row and part of the denominator
    * @returns The companies, the funds, the closing rows and the concentration figures
    */
-  getLookThrough(
-    idPortfolio: number | null,
-    includeClosedPosition: boolean,
-    untilDate: Date,
-    includeCash: boolean
-  ): Observable<LookThrough> {
+  getLookThrough(idPortfolio: number | null, untilDate: Date, includeCash: boolean): Observable<LookThrough> {
     const scope = idPortfolio == null ? 'tenantlookthrough' : `${idPortfolio}/portfoliolookthrough`;
-    const options = AppHelper.getOptionsWithIncludeClosedPositionAndUntilDate(
-      includeClosedPosition,
-      untilDate,
-      this.prepareHeaders()
-    );
+    const options = AppHelper.getOptionsWithUntilDate(untilDate, this.prepareHeaders());
     options.params = options.params.append('includeCash', includeCash);
     return this.httpClient
       .get<LookThrough>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYACCOUNT_KEY}/${scope}`, options)
@@ -123,23 +107,17 @@ export class SecurityaccountService
    * Reads the countries of the positions of the tenant or of one portfolio.
    *
    * @param idPortfolio - Portfolio of the active tenant; null for all its portfolios
-   * @param includeClosedPosition - Include closed positions in the valuation
    * @param untilDate - Valuation date
    * @param includeCash - The cash accounts are part of the denominator
    * @returns The country rows and the rows closing them on the denominator
    */
   getCountryAllocation(
     idPortfolio: number | null,
-    includeClosedPosition: boolean,
     untilDate: Date,
     includeCash: boolean
   ): Observable<CountryAllocation> {
     const scope = idPortfolio == null ? 'tenantcountries' : `${idPortfolio}/portfoliocountries`;
-    const options = AppHelper.getOptionsWithIncludeClosedPositionAndUntilDate(
-      includeClosedPosition,
-      untilDate,
-      this.prepareHeaders()
-    );
+    const options = AppHelper.getOptionsWithUntilDate(untilDate, this.prepareHeaders());
     options.params = options.params.append('includeCash', includeCash);
     return this.httpClient
       .get<CountryAllocation>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYACCOUNT_KEY}/${scope}`, options)
@@ -150,21 +128,12 @@ export class SecurityaccountService
    * Pairwise overlap of the held funds with a composition, for the tenant or one portfolio.
    *
    * @param idPortfolio - Portfolio to evaluate, null for all portfolios of the tenant
-   * @param includeClosedPosition - Whether positions that are no longer held are included
    * @param untilDate - Valuation date
    * @returns The funds and one cell per pair of funds
    */
-  getLookThroughOverlap(
-    idPortfolio: number | null,
-    includeClosedPosition: boolean,
-    untilDate: Date
-  ): Observable<LookThroughOverlap> {
+  getLookThroughOverlap(idPortfolio: number | null, untilDate: Date): Observable<LookThroughOverlap> {
     const scope = idPortfolio == null ? 'tenantlookthroughoverlap' : `${idPortfolio}/portfoliolookthroughoverlap`;
-    const options = AppHelper.getOptionsWithIncludeClosedPositionAndUntilDate(
-      includeClosedPosition,
-      untilDate,
-      this.prepareHeaders()
-    );
+    const options = AppHelper.getOptionsWithUntilDate(untilDate, this.prepareHeaders());
     return this.httpClient
       .get<LookThroughOverlap>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYACCOUNT_KEY}/${scope}`, options)
       .pipe(catchError(this.handleError.bind(this)));

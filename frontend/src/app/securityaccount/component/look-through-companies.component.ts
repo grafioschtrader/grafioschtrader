@@ -43,7 +43,6 @@ import { SectorReportInfoComponent } from './sector-report-info.component';
 /** The parameters of the look-through and the client-side grouping switch. */
 interface LookThroughFormModel {
   untilDate: Date | null;
-  includeClosedPosition: boolean;
   includeCash: boolean;
   grouping: string | null;
 }
@@ -165,16 +164,14 @@ export class LookThroughCompaniesComponent extends ShowRecordConfigBase implemen
 
   readonly formConfig: FormConfig = AppHelper.getDefaultFormConfig(this.gps, 2, null, true);
   readonly config: FieldFormGroup[] = [
-    DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'untilDate', true, { usedLayoutColumns: 3 }),
-    DynamicFieldHelper.createFieldCheckbox('includeClosedPosition', 'SHOW_CLOSE_POSITION', { usedLayoutColumns: 3 }),
-    DynamicFieldHelper.createFieldCheckboxHeqF('includeCash', { usedLayoutColumns: 3 }),
-    DynamicFieldHelper.createFieldSelectString('grouping', 'LOOK_THROUGH_GROUPING', true, { usedLayoutColumns: 3 }),
+    DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'untilDate', true, { usedLayoutColumns: 4 }),
+    DynamicFieldHelper.createFieldCheckboxHeqF('includeCash', { usedLayoutColumns: 4 }),
+    DynamicFieldHelper.createFieldSelectString('grouping', 'LOOK_THROUGH_GROUPING', true, { usedLayoutColumns: 4 }),
     DynamicFieldHelper.createSubmitButton('APPLY')
   ];
   /** Companies are a share of the whole portfolio, so the cash is part of the denominator by default. */
   readonly startValues: LookThroughFormModel = {
     untilDate: new Date(),
-    includeClosedPosition: false,
     includeCash: true,
     grouping: LookThroughGrouping.BY_ASSETCLASS
   };
@@ -222,9 +219,8 @@ export class LookThroughCompaniesComponent extends ShowRecordConfigBase implemen
     );
   });
 
-  private parameters: Pick<LookThroughFormModel, 'untilDate' | 'includeClosedPosition' | 'includeCash'> = {
+  private parameters: Pick<LookThroughFormModel, 'untilDate' | 'includeCash'> = {
     untilDate: this.startValues.untilDate,
-    includeClosedPosition: this.startValues.includeClosedPosition,
     includeCash: this.startValues.includeCash
   };
   private readRequest?: Subscription;
@@ -314,7 +310,6 @@ export class LookThroughCompaniesComponent extends ShowRecordConfigBase implemen
     }
     this.parameters = {
       untilDate,
-      includeClosedPosition: !!form.value('includeClosedPosition'),
       includeCash: !!form.value('includeCash')
     };
     this.readData();
@@ -328,7 +323,7 @@ export class LookThroughCompaniesComponent extends ShowRecordConfigBase implemen
     }
     this.readRequest?.unsubscribe();
     this.readRequest = this.securityaccountService
-      .getLookThrough(this.id(), parameters.includeClosedPosition, parameters.untilDate, parameters.includeCash)
+      .getLookThrough(this.id(), parameters.untilDate, parameters.includeCash)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.form()?.enableSubmit())

@@ -344,7 +344,7 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
       accounts close the rows on the denominator. Each row lists its contributions for the drill-down. Answers 404
       while the sector feature is switched off.""", tags = { Securityaccount.TABNAME })
   @GetMapping(value = "/tenantsectorallocation", produces = APPLICATION_JSON_VALUE)
-  public ResponseEntity<SectorAllocationDto> getSectorAllocationByTenant(@RequestParam() boolean includeClosedPosition,
+  public ResponseEntity<SectorAllocationDto> getSectorAllocationByTenant(
       @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
       @RequestParam(defaultValue = "false") boolean includeCash,
       @RequestParam(defaultValue = "false") boolean macroGroups) throws Exception {
@@ -352,7 +352,7 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
       return ResponseEntity.notFound().build();
     }
     return ResponseEntity
-        .ok(sectorAllocationReport.getAllocation(null, includeClosedPosition, untilDate, includeCash, macroGroups));
+        .ok(sectorAllocationReport.getAllocation(null, untilDate, includeCash, macroGroups));
   }
 
   @Operation(summary = "Look through the tenant's positions to the companies they hold", description = """
@@ -362,13 +362,13 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
       every valuation date. Answers 404 while the sector feature is switched off.""", tags = {
       Securityaccount.TABNAME })
   @GetMapping(value = "/tenantlookthrough", produces = APPLICATION_JSON_VALUE)
-  public ResponseEntity<LookThroughDto> getLookThroughByTenant(@RequestParam() boolean includeClosedPosition,
+  public ResponseEntity<LookThroughDto> getLookThroughByTenant(
       @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
       @RequestParam(defaultValue = "true") boolean includeCash) throws Exception {
     if (!featureConfig.isSector()) {
       return ResponseEntity.notFound().build();
     }
-    return ResponseEntity.ok(lookThroughReport.getLookThrough(null, includeClosedPosition, untilDate, includeCash));
+    return ResponseEntity.ok(lookThroughReport.getLookThrough(null, untilDate, includeCash));
   }
 
   @Operation(summary = "Countries of the tenant's positions", description = """
@@ -377,13 +377,13 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
       excluded instruments and optional cash reconcile the totals. Returns 404 when disabled.""", tags = {
       Securityaccount.TABNAME })
   @GetMapping(value = "/tenantcountries", produces = APPLICATION_JSON_VALUE)
-  public ResponseEntity<CountryAllocationDto> getCountriesByTenant(@RequestParam() boolean includeClosedPosition,
+  public ResponseEntity<CountryAllocationDto> getCountriesByTenant(
       @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
       @RequestParam(defaultValue = "true") boolean includeCash) throws Exception {
     if (!featureConfig.isSector()) {
       return ResponseEntity.notFound().build();
     }
-    return ResponseEntity.ok(lookThroughReport.getCountries(null, includeClosedPosition, untilDate, includeCash));
+    return ResponseEntity.ok(lookThroughReport.getCountries(null, untilDate, includeCash));
   }
 
   @Operation(summary = "Overlap of the funds held by the tenant", description = """
@@ -392,12 +392,11 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
       Securityaccount.TABNAME })
   @GetMapping(value = "/tenantlookthroughoverlap", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<LookThroughOverlapDto> getLookThroughOverlapByTenant(
-      @RequestParam() boolean includeClosedPosition,
       @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate) throws Exception {
     if (!featureConfig.isSector()) {
       return ResponseEntity.notFound().build();
     }
-    return ResponseEntity.ok(lookThroughReport.getOverlap(null, includeClosedPosition, untilDate));
+    return ResponseEntity.ok(lookThroughReport.getOverlap(null, untilDate));
   }
 
   @Operation(summary = "Get tenant security positions grouped by unique asset class identifier", description = """
@@ -505,7 +504,6 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
       off.""", tags = { Securityaccount.TABNAME })
   @GetMapping(value = "/{idPortfolio}/portfoliosectorallocation", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<SectorAllocationDto> getSectorAllocationByPortfolio(@PathVariable Integer idPortfolio,
-      @RequestParam() boolean includeClosedPosition,
       @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
       @RequestParam(defaultValue = "false") boolean includeCash,
       @RequestParam(defaultValue = "false") boolean macroGroups) throws Exception {
@@ -513,7 +511,7 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
       return ResponseEntity.notFound().build();
     }
     return ResponseEntity.ok(
-        sectorAllocationReport.getAllocation(idPortfolio, includeClosedPosition, untilDate, includeCash, macroGroups));
+        sectorAllocationReport.getAllocation(idPortfolio, untilDate, includeCash, macroGroups));
   }
 
   @Operation(summary = "Look through one portfolio's positions to the companies they hold", description = """
@@ -522,14 +520,13 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
       Securityaccount.TABNAME })
   @GetMapping(value = "/{idPortfolio}/portfoliolookthrough", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<LookThroughDto> getLookThroughByPortfolio(@PathVariable Integer idPortfolio,
-      @RequestParam() boolean includeClosedPosition,
       @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
       @RequestParam(defaultValue = "true") boolean includeCash) throws Exception {
     if (!featureConfig.isSector()) {
       return ResponseEntity.notFound().build();
     }
     return ResponseEntity
-        .ok(lookThroughReport.getLookThrough(idPortfolio, includeClosedPosition, untilDate, includeCash));
+        .ok(lookThroughReport.getLookThrough(idPortfolio, untilDate, includeCash));
   }
 
   @Operation(summary = "Countries of the positions of one portfolio", description = """
@@ -537,14 +534,13 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
       404 while the sector feature is switched off.""", tags = { Securityaccount.TABNAME })
   @GetMapping(value = "/{idPortfolio}/portfoliocountries", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<CountryAllocationDto> getCountriesByPortfolio(@PathVariable Integer idPortfolio,
-      @RequestParam() boolean includeClosedPosition,
       @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
       @RequestParam(defaultValue = "true") boolean includeCash) throws Exception {
     if (!featureConfig.isSector()) {
       return ResponseEntity.notFound().build();
     }
     return ResponseEntity
-        .ok(lookThroughReport.getCountries(idPortfolio, includeClosedPosition, untilDate, includeCash));
+        .ok(lookThroughReport.getCountries(idPortfolio, untilDate, includeCash));
   }
 
   @Operation(summary = "Overlap of the funds held in one portfolio", description = """
@@ -552,12 +548,11 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
       off.""", tags = { Securityaccount.TABNAME })
   @GetMapping(value = "/{idPortfolio}/portfoliolookthroughoverlap", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<LookThroughOverlapDto> getLookThroughOverlapByPortfolio(@PathVariable Integer idPortfolio,
-      @RequestParam() boolean includeClosedPosition,
       @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate) throws Exception {
     if (!featureConfig.isSector()) {
       return ResponseEntity.notFound().build();
     }
-    return ResponseEntity.ok(lookThroughReport.getOverlap(idPortfolio, includeClosedPosition, untilDate));
+    return ResponseEntity.ok(lookThroughReport.getOverlap(idPortfolio, untilDate));
   }
 
   @Operation(summary = "Get portfolio security positions grouped by unique asset class identifier", description = """

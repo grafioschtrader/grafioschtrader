@@ -25,7 +25,6 @@ import { SectorReportInfoComponent } from './sector-report-info.component';
 /** The parameters of the country allocation. */
 interface CountryFormModel {
   untilDate: Date | null;
-  includeClosedPosition: boolean;
   includeCash: boolean;
 }
 
@@ -78,15 +77,13 @@ export class LookThroughCountriesComponent extends ShowRecordConfigBase implemen
 
   readonly formConfig: FormConfig = AppHelper.getDefaultFormConfig(this.gps, 2, null, true);
   readonly config: FieldFormGroup[] = [
-    DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'untilDate', true, { usedLayoutColumns: 4 }),
-    DynamicFieldHelper.createFieldCheckbox('includeClosedPosition', 'SHOW_CLOSE_POSITION', { usedLayoutColumns: 4 }),
-    DynamicFieldHelper.createFieldCheckboxHeqF('includeCash', { usedLayoutColumns: 4 }),
+    DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'untilDate', true, { usedLayoutColumns: 6 }),
+    DynamicFieldHelper.createFieldCheckboxHeqF('includeCash', { usedLayoutColumns: 6 }),
     DynamicFieldHelper.createSubmitButton('APPLY')
   ];
   /** Countries are a share of the whole portfolio, so the cash is part of the denominator by default. */
   readonly startValues: CountryFormModel = {
     untilDate: new Date(),
-    includeClosedPosition: false,
     includeCash: true
   };
 
@@ -153,7 +150,6 @@ export class LookThroughCountriesComponent extends ShowRecordConfigBase implemen
     }
     this.parameters = {
       untilDate,
-      includeClosedPosition: !!form.value('includeClosedPosition'),
       includeCash: !!form.value('includeCash')
     };
     this.readData();
@@ -167,7 +163,7 @@ export class LookThroughCountriesComponent extends ShowRecordConfigBase implemen
     }
     this.readRequest?.unsubscribe();
     this.readRequest = this.securityaccountService
-      .getCountryAllocation(this.id(), parameters.includeClosedPosition, parameters.untilDate, parameters.includeCash)
+      .getCountryAllocation(this.id(), parameters.untilDate, parameters.includeCash)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.form()?.enableSubmit())
