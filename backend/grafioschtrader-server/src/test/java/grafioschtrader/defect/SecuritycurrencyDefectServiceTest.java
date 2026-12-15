@@ -130,11 +130,10 @@ class SecuritycurrencyDefectServiceTest {
   @Test
   @DisplayName("The private security of another tenant is invisible and refused, also for an administrator")
   void privateSecurityOfOtherTenant() {
-    Map<String, Object> row = jdbc.queryForMap("""
-        SELECT s.id_securitycurrency, s.id_tenant_private FROM security s
-        WHERE s.id_tenant_private IS NOT NULL AND s.active_to_date >= UTC_DATE() LIMIT 1""");
-    int id = ((Number) row.get("id_securitycurrency")).intValue();
-    int owner = ((Number) row.get("id_tenant_private")).intValue();
+    // The test data has no private security, so a public one becomes private inside the rolled back transaction.
+    int id = activePublicYahooSecurity();
+    int owner = jdbc.queryForObject("SELECT MIN(id_tenant) FROM tenant", Integer.class);
+    jdbc.update("UPDATE security SET id_tenant_private = ? WHERE id_securitycurrency = ?", owner, id);
     defectRepository.recordDefect(id, HISTORY, ONVISTA, null);
     User stranger = admin(owner + 100_000);
 
