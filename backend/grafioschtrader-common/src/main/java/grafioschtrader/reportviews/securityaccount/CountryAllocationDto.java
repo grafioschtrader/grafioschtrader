@@ -19,6 +19,15 @@ public record CountryAllocationDto(@Schema(description = "Reporting currency of 
     @Schema(description = "Country rows followed by the closing rows of each asset class") List<CountryRowDto> rows,
     @Schema(description = "Signed class totals in the order of the rows") List<AssetclassTotalDto> assetclassTotals,
     @Schema(description = "Account value of the securities, with the cash accounts when requested") double denominator,
+    @Schema(description = """
+        Sum of the positive rows without the leverage residual, the area of the positive side of treemap and
+        sunburst""") double positiveTotal,
+    @Schema(description = """
+        Signed sum of the negative rows without the leverage residual, the area of the negative side of treemap and
+        sunburst; positiveTotal, negativeTotal and leverageResidual sum to the denominator""") double negativeTotal,
+    @Schema(description = """
+        Signed sum of the leverage residual rows, which treemap and sunburst name in a note instead of drawing""")
+    double leverageResidual,
     @Schema(description = "Whether cash accounts enter the allocation") boolean includeCash,
     @Schema(description = "Distinct known countries across all classes") long countryCount,
     @Schema(description = "Percentage of gross exposure attributed to a country") Double countryCoverage,

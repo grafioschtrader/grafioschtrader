@@ -1,5 +1,5 @@
 import type { InstrumentLogoRefDto } from '../../shared/securitycurrency/instrument-logo.model';
-import type { Allocation, AllocationRow, SectorProfile } from './sector.allocation';
+import type { Allocation, AllocationRow, ChartSideAmounts, SectorProfile } from './sector.allocation';
 import type { SectorReportInfo } from './sector.report.info';
 
 /** A position that contributes to a company row or a closing row of the look-through. */
@@ -95,13 +95,17 @@ export interface LookThroughCompanyTotal {
   throughFunds: number;
   amount: number;
   percentage: number | null;
+  /** Sum of the positive class amounts, the company node on the positive side of treemap and sunburst. */
+  positiveAmount: number;
+  /** Signed sum of the negative class amounts, the company node on the negative side. */
+  negativeAmount: number;
   classAmounts: LookThroughClassAmount[];
   sources: LookThroughSource[];
   issues: LookThroughIssue[];
 }
 
 /** Signed total and per-class concentration of one reporting asset class. */
-export interface LookThroughAssetclassTotal {
+export interface LookThroughAssetclassTotal extends ChartSideAmounts {
   assetclassType: string | null;
   amount: number;
   percentage: number | null;
@@ -172,6 +176,16 @@ export interface LookThroughUnreviewedIssuers {
 export interface LookThrough extends SectorReportInfo {
   currency: string;
   denominator: number;
+  /** Grouping by asset class: positive company and closing rows without the leverage residual. */
+  positiveTotal: number;
+  /** Grouping by asset class: signed sum of the negative company and closing rows without the leverage residual. */
+  negativeTotal: number;
+  /** Grouping per company: positive class amounts and total closing rows without the leverage residual. */
+  companyTotalsPositive: number;
+  /** Grouping per company: signed sum of the negative class amounts and total closing rows. */
+  companyTotalsNegative: number;
+  /** Signed sum of the leverage residual rows, the same in both groupings. */
+  leverageResidual: number;
   includeCash: boolean;
   companies: LookThroughCompanyRow[];
   assetclassTotals: LookThroughAssetclassTotal[];

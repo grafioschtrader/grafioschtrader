@@ -541,22 +541,33 @@ public final class LookThroughCalculator {
       List<CompanyRowDto> allCompanies = new ArrayList<>();
       List<ClosingRowDto> allClosings = new ArrayList<>();
       List<AssetclassTotalDto> assetclassTotals = new ArrayList<>();
+      var classSides = new ReportSides();
       for (AssetclassType cls : classes) {
         double classTotal = classTotals.get(cls);
         List<CompanyRowDto> classCompanies = buildClassCompanies(cls, classTotal, classAmountsByGroup, logos);
+        List<ClosingRowDto> classClosings = buildClassClosings(cls, classTotal);
         allCompanies.addAll(classCompanies);
-        allClosings.addAll(buildClassClosings(cls, classTotal));
+        allClosings.addAll(classClosings);
+        var sides = new ReportSides();
+        classCompanies.forEach(c -> sides.add(c.rowType(), c.amount()));
+        classClosings.forEach(c -> sides.add(c.rowType(), c.amount()));
+        classSides.add(sides);
         ConcentrationDto classConcentration = concentrationForClass(cls, classTotal, classCompanies);
-        assetclassTotals
-            .add(new AssetclassTotalDto(cls, classTotal, percentage(classTotal, denominator), classConcentration));
+        assetclassTotals.add(new AssetclassTotalDto(cls, classTotal, percentage(classTotal, denominator),
+            sides.positive(), sides.negative(), sides.leverageResidual(), classConcentration));
       }
 
       List<CompanyTotalDto> companyTotals = buildCompanyTotals(classes, classAmountsByGroup, logos);
       List<ClosingRowDto> totalClosingRows = buildTotalClosings(allClosings);
+      var totalSides = new ReportSides();
+      companyTotals.forEach(c -> c.classAmounts().forEach(ca -> totalSides.add(c.rowType(), ca.amount())));
+      totalClosingRows.forEach(c -> totalSides.add(c.rowType(), c.amount()));
       ConcentrationDto overallConcentration = concentrationForTotals(companyTotals);
       UnreviewedIssuersDto unreviewed = unreviewedIssuers(companyTotals);
-      return new LookThroughDto(currency, denominator, includeCash, allCompanies, assetclassTotals, companyTotals,
-          funds, allClosings, totalClosingRows, overallConcentration, unreviewed, fundHeld && !holdingsPublished, info);
+      return new LookThroughDto(currency, denominator, classSides.positive(), classSides.negative(),
+          totalSides.positive(), totalSides.negative(), classSides.leverageResidual(), includeCash, allCompanies,
+          assetclassTotals, companyTotals, funds, allClosings, totalClosingRows, overallConcentration, unreviewed,
+          fundHeld && !holdingsPublished, info);
     }
 
     private List<CompanyRowDto> buildClassCompanies(AssetclassType cls, double classTotal,
@@ -916,10 +927,12 @@ public final class LookThroughCalculator {
       List<ItemAccumulator> ordered = orderedItems();
       ItemAccumulator lead = ordered.getFirst();
       double amount = amount();
+      var sides = new ReportSides();
+      classAmounts.forEach(ca -> sides.add(rowType(lead), ca.amount()));
       return new CompanyTotalDto("TOTAL/" + groupKey, rowType(lead), rank, amount < 0, companyKey, lead.idEquityIssue(),
           lead.idBondIssuer(), lead.isin(), resolveName(ordered), lead.sector(), hasMixedSectors(ordered),
           resolveCountry(ordered), lead.idSecuritycurrency(), resolveLogo(ordered, logos), direct(), throughFunds(),
-          amount, percentage(amount, denominator), classAmounts, sourceDtos(),
+          amount, percentage(amount, denominator), sides.positive(), sides.negative(), classAmounts, sourceDtos(),
           ordered.stream().map(ItemAccumulator::dto).toList());
     }
 

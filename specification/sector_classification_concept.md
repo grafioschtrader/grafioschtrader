@@ -2,8 +2,7 @@
 
 **Code baseline:** backend 0.40.7.1, highest Flyway script `V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql`.
 
-Draw the allocation charts as treemap and sunburst also when long and short positions leave negative leaves (§9.4).
-Optionally, record the index an ETF tracks and propose a proxy on the same index (§9.5).
+Optionally, record the index an ETF tracks and propose a proxy on the same index (§9.4).
 
 ## 1. Decisions
 
@@ -11,7 +10,7 @@ Optionally, record the index an ETF tracks and propose a proxy on the same index
 |---|---|
 | Identity | Resolve an equity issue before grouping it by company (§5). Include equities without a GT security. |
 | Arithmetic | Use unrounded `double` amounts and signed weights. Apply leverage once. Show each gap as a row. |
-| Chart | Net long and short within a leaf. Treemap and sunburst show either the positive or the negative leaves, and the leverage residual appears only as a note (§9.4). |
+| Chart | Net long and short within a leaf. Treemap and sunburst show either the positive or the negative leaves, and the leverage residual appears only as a note. |
 | History | Use the latest composition for all valuation dates. State this in the answer for a past date. |
 | Visibility | Use the permissions of the position query and check the composition and proxy chain (§6). |
 | Delivery | Implement the steps of §9 in order, with a separate commit for each step. Step 7a is optional and is implemented only when the user asks for it. |
@@ -104,17 +103,6 @@ only positions the caller may already see, through the same authorization as the
 
 ### 8.1 Checks by step
 
-- **6a** — In `LookThroughCalculatorTest` and `CountryAllocationCalculatorTest`, a direct holding of 18'000 in one
-  company together with a short CFD on the same company with notional −18'000 and an unrealized gain of 500: the
-  company row of the class is 0, it lands in neither side, `leverageResidual` is 18'500, and
-  `positiveTotal + negativeTotal + leverageResidual` equals the denominator. A company whose equity amount is positive
-  and whose bond amount is negative carries both side amounts in its `CompanyTotalDto`. In
-  `SectorReportIntegrationTest`, an inverse ETF without composition makes `EQUITIES/UNCLASSIFIED` negative, that leaf
-  counts only in `negativeAmount` of the class, and the class sides plus the class residual equal the class total. In
-  `sector.allocation.chart.spec.ts`, the positive and the negative figure contain only leaves of their sign, draw the
-  absolute amount and label the signed one, omit every `LEVERAGE_RESIDUAL` row and name it in the note, split the top
-  15 companies and `OTHER_COMPANIES` per side, offer the side switch only when a non-residual leaf is negative, and
-  return no figure for a side without leaves.
 - **7a** — In `BenchmarkIndexTest`, a pure test of the resolution. Check that two SIX texts of the same index, such as
   `SMI Total Return` and `SMI Swiss Market Index`, resolve to one key, that a hedged and a net return variant
   resolve to the key of the base index, that an unmapped text yields no key and is reported as unmapped, and that a
@@ -127,8 +115,7 @@ only positions the caller may already see, through the same authorization as the
 
 | Stage | Content | Steps |
 |---|---|---|
-| 6 | Positive and negative side of treemap and sunburst (§9.4) | 6a |
-| 7 | Optional: tracked index and proxy proposal (§9.5) | 7a |
+| 7 | Optional: tracked index and proxy proposal (§9.4) | 7a |
 
 The steps are done one after another, each by an agent that starts without the context of the previous one. A step
 is complete in itself: it compiles, it leaves the application working with `gt.use.sector=false`, and it is committed
@@ -164,69 +151,15 @@ before the next step starts.
 
 | Step | Content | Needs |
 |---|---|---|
-| 6a | Side subtotals in the three report DTOs and the positive and negative side of treemap and sunburst (§9.4). Checks in §8.1. | — |
-| 7a | Optional. Tracked index of an ETF and proxy proposal on the same index (§9.5). Checks in §8.1. | — |
+| 7a | Optional. Tracked index of an ETF and proxy proposal on the same index (§9.4). Checks in §8.1. | — |
 
 ### 9.3 State after each step
 
 | Step | State |
 |---|---|
-| 6a | Sector, company and country charts offer treemap and sunburst for every allocation; with a negative leaf a checkbox switches between the positive and the negative side. |
 | 7a | An ETF without holdings is offered the ETFs on the same index as proxy. |
 
-### 9.4 Positive and negative side of treemap and sunburst (stage 6)
-
-The chart of the sector, company and country tabs (`SectorAllocationChartComponent`) offers treemap and sunburst only
-while `sectorAllocationHierarchyAllowed` holds, that is without a negative leaf under a positive denominator, and
-otherwise forces the bars. A portfolio with an inverse ETF, a short CFD or a CFD at a loss therefore never sees the
-hierarchical views, although the bars and the table show the same rows. A tile cannot have a negative area, so the
-hierarchical views draw one side at a time.
-
-**Step 6a — side subtotals and the side switch.**
-
-- **Netting**: a leaf stays the signed net sum of its contributions, as the reports compute it today: a row of
-  `SectorAllocationDto.rows`, `CountryAllocationDto.rows`, `LookThroughDto.companies` and `LookThroughDto.closingRows`,
-  and in the grouping per company a `ClassAmountDto` of a `CompanyTotalDto` and a row of `totalClosingRows`. A direct
-  share and a short CFD on the same company net within the leaf; a leaf of exactly 0 appears on neither side. Long and
-  short are never split into gross figures inside a leaf.
-- **Sides**: the positive side holds the leaves above 0, the negative side those below 0. A `LEVERAGE_RESIDUAL` row is
-  on no side: it reconciles account value and exposure and is no exposure itself, and as a tile it would outweigh the
-  position that causes it (an inverse ETF of 10'000 has a residual of +20'000).
-- **Backend**: the side sums are computed where the rows are built (`SectorAllocationReport.Allocation.totals`,
-  `CountryAllocationCalculator`, `LookThroughCalculator`), never in the client.
-  - `SectorAllocationDto.AssetclassTotalDto`, which `CountryAllocationDto` shares, and
-    `LookThroughDto.AssetclassTotalDto` gain `positiveAmount` and `negativeAmount` (signed, ≤ 0) over its
-    non-residual leaves and `leverageResidual` over its residual rows; `amount` stays their sum.
-  - The three DTOs gain `positiveTotal`, `negativeTotal` and `leverageResidual` over all classes, so that
-    `positiveTotal + negativeTotal + leverageResidual = denominator` before rounding.
-  - `CompanyTotalDto` gains `positiveAmount` and `negativeAmount` over its `classAmounts`, for the company node of the
-    hierarchy company → asset class.
-  - Every new field carries a `@Schema` description and is added to the interfaces of `entities/view/look.through.ts`
-    and `entities/view/sector.allocation.ts`.
-- **Figure**: `sectorAllocationFigure` receives the side.
-  - The leaves of the chosen side are drawn with the absolute amount as area, while label, hover and the share show
-    the signed amount and its share of `denominator`, the same figure as the table. Shares are null when the
-    denominator is not positive.
-  - Parents use `branchvalues: 'remainder'` with a node value of 0, as `HoldingsTreemapChart` does, so a rounding
-    difference between a parent and its leaves never drops a branch. The amount shown for a parent comes from
-    `positiveAmount` / `negativeAmount` of the class or company, the amount of the root from `positiveTotal` /
-    `negativeTotal`.
-  - The root label names the side and the net amount, e.g. *Positive side 132'000 · Net 100'000*.
-  - An annotation below the plot, as in `HoldingsTreemapChart.createExcludedAnnotation`, names the leverage residual
-    with its amount when it is not 0: *Not shown: Leverage offset 18'500*.
-  - In the company views the 15 largest companies and `OTHER_COMPANIES` are chosen per side, by absolute amount.
-  - The bars stay as they are: all leaves of both signs, the residual included.
-- **Switch**: the form of the chart gains a checkbox `negativeSide` (*Show negative side*, DE *Negative Seite zeigen*,
-  with tooltip). A `hidden` rule shows it only for treemap and sunburst and only when the loaded allocation has a
-  negative non-residual leaf. It is not stored in the user settings. It returns to the positive side when a newly
-  published allocation has no negative leaf. Treemap and sunburst are always selectable:
-  `sectorAllocationHierarchyAllowed`, the disabled options, `followAllocation` and `forcedBar` are removed, and the
-  chart kind no longer falls back to the bars. A side without leaves shows a text of its own instead of the plot (*There is no position on this side*).
-- **Texts**: the NLS keys `NEGATIVE_SIDE`, `NEGATIVE_SIDE_TOOLTIP`, `SECTOR_CHART_POSITIVE_SIDE`,
-  `SECTOR_CHART_NEGATIVE_SIDE`, `SECTOR_CHART_NET` and `SECTOR_CHART_SIDE_EMPTY` go to the application bundle in English
-  and German. The note reuses `TREEMAP_NOT_SHOWN` and `LEVERAGE_RESIDUAL`.
-
-### 9.5 Tracked index and proxy proposal (stage 7, optional)
+### 9.4 Tracked index and proxy proposal (stage 7, optional)
 
 Many ETFs track the same index, and an ETF of an issuer without connector reaches holdings only through a proxy that
 someone has to find by hand. The fund data of SIX that `SixSecuritySearch` already requests

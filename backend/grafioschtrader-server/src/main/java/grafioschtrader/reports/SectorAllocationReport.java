@@ -3,6 +3,7 @@ package grafioschtrader.reports;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,7 @@ import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.CoverageD
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.ProfileDto;
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.RowDto;
 import grafioschtrader.reportviews.securityaccount.SecurityPositionSummary;
+import grafioschtrader.sector.ReportSides;
 import grafioschtrader.sector.SectorReportDataService;
 import grafioschtrader.sector.SectorReportDataService.Classification;
 import grafioschtrader.types.AssetclassType;
@@ -74,8 +76,11 @@ public class SectorAllocationReport {
       }
     }
     var rows = allocation.rows();
+    var sides = new ReportSides();
+    rows.forEach(row -> sides.add(row.rowType(), row.amount()));
     return new SectorAllocationDto(summary.currency, rows, allocation.totals(rows), allocation.denominator,
-        allocation.coverage(), data.reportInfo(positions, classifications, untilDate));
+        sides.positive(), sides.negative(), sides.leverageResidual(), allocation.coverage(),
+        data.reportInfo(positions, classifications, untilDate));
   }
 
   /**
@@ -220,12 +225,16 @@ public class SectorAllocationReport {
       }).toList();
     }
 
-    /** Class totals in the order of the leaves, each the sum of its leaves. */
+    /** Class totals in the order of the leaves, each the sum of its leaves and split into the sides of the chart. */
     private List<AssetclassTotalDto> totals(List<RowDto> rows) {
       Map<AssetclassType, Double> classTotals = new LinkedHashMap<>();
-      rows.forEach(row -> classTotals.merge(row.assetclassType(), row.amount(), Double::sum));
+      Map<AssetclassType, ReportSides> classSides = new HashMap<>();
+      rows.forEach(row -> {
+        classTotals.merge(row.assetclassType(), row.amount(), Double::sum);
+        classSides.computeIfAbsent(row.assetclassType(), _ -> new ReportSides()).add(row.rowType(), row.amount());
+      });
       return classTotals.entrySet().stream()
-          .map(e -> new AssetclassTotalDto(e.getKey(), e.getValue(), percentage(e.getValue(), denominator))).toList();
+          .map(e -> AssetclassTotalDto.of(e.getKey(), e.getValue(), classSides.get(e.getKey()), denominator)).toList();
     }
 
     private static double sum(List<ContributionDto> contributions) {

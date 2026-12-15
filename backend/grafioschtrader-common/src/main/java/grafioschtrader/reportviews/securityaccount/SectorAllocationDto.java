@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 
 import grafiosch.BaseConstants;
+import grafioschtrader.sector.ReportSides;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.EconomicSector;
@@ -30,6 +31,15 @@ public record SectorAllocationDto(@Schema(description = "Reporting currency of e
         One entry per asset class that has a leaf, in the order of the leaves; the class totals sum to the
         denominator before rounding""") List<AssetclassTotalDto> assetclassTotals,
     @Schema(description = "Account value of the securities, with the cash accounts when requested") double denominator,
+    @Schema(description = """
+        Sum of the positive leaves without the leverage residual, the area of the positive side of treemap and
+        sunburst""") double positiveTotal,
+    @Schema(description = """
+        Signed sum of the negative leaves without the leverage residual, the area of the negative side of treemap and
+        sunburst; positiveTotal, negativeTotal and leverageResidual sum to the denominator""") double negativeTotal,
+    @Schema(description = """
+        Signed sum of the leverage residual rows, which treemap and sunburst name in a note instead of drawing""")
+    double leverageResidual,
     @Schema(description = "Coverage of the gross contributions") CoverageDto coverage,
     @Schema(description = "Publication dates and warnings, written at the top level")
     @JsonUnwrapped SectorReportInfoDto sectorInfo) {
@@ -56,10 +66,31 @@ public record SectorAllocationDto(@Schema(description = "Reporting currency of e
 
   @Schema(description = """
       Signed total of the leaves of one asset class. Percentage is in percentage points of the denominator and is
-      null when the denominator is not positive.""")
+      null when the denominator is not positive. The amount splits into the positive side, the negative side and the
+      leverage residual.""")
   public record AssetclassTotalDto(@Schema(description = "Reporting asset class") AssetclassType assetclassType,
       @Schema(description = "Signed sum of the leaves of this class in the reporting currency") double amount,
-      @Schema(description = "Amount in percentage points of the denominator") Double percentage) {
+      @Schema(description = "Amount in percentage points of the denominator") Double percentage,
+      @Schema(description = "Sum of the positive leaves of this class without the leverage residual")
+      double positiveAmount,
+      @Schema(description = "Signed sum of the negative leaves of this class without the leverage residual")
+      double negativeAmount,
+      @Schema(description = "Signed sum of the leverage residual rows of this class") double leverageResidual) {
+
+    /**
+     * Creates the total of one class.
+     *
+     * @param assetclassType reporting asset class
+     * @param amount         signed sum of the leaves of the class
+     * @param sides          the same leaves split by sign
+     * @param denominator    denominator of the report for the percentage
+     * @return the class total
+     */
+    public static AssetclassTotalDto of(AssetclassType assetclassType, double amount, ReportSides sides,
+        double denominator) {
+      return new AssetclassTotalDto(assetclassType, amount, denominator > 0 ? amount * 100.0 / denominator : null,
+          sides.positive(), sides.negative(), sides.leverageResidual());
+    }
   }
 
   @Schema(description = """

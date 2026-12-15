@@ -323,6 +323,64 @@ class LookThroughCalculatorTest {
     assertEquals(50.0, source.accountValueSecurityMC(), EPS);
   }
 
+  @Test
+  @DisplayName("A share hedged by a short CFD nets to 0 on no side; the residual of 18 500 is kept apart")
+  void hedgedCompanyChartSides() {
+    Position share = new Position(10, "Share A", 18000.0, 1.0, PositionKind.DIRECT_EQUITY, SHARE_A.idEquityIssue(),
+        null, Map.of(EconomicSector.TECHNOLOGY, 1.0), null, null, AssetclassType.EQUITIES, false, null);
+    Position cfd = new Position(70, "Short CFD", 500.0, 1.0, PositionKind.CFD, null,
+        new Composition(List.of(holding(SHARE_A, 1.0)), 0.0), Map.of(), null, null, AssetclassType.EQUITIES, false,
+        null, false, null, -18000.0);
+    LookThroughDto result = calculate(List.of(share, cfd), false);
+
+    assertEquals(0.0, company(result, SHARE_A).amount(), EPS);
+    assertEquals(18500.0, closing(result, ReportRowType.LEVERAGE_RESIDUAL).amount(), EPS);
+    assertEquals(0.0, result.positiveTotal(), EPS);
+    assertEquals(0.0, result.negativeTotal(), EPS);
+    assertEquals(0.0, result.companyTotalsPositive(), EPS);
+    assertEquals(0.0, result.companyTotalsNegative(), EPS);
+    assertEquals(18500.0, result.leverageResidual(), EPS);
+    assertEquals(18500.0, result.denominator(), EPS);
+    CompanyTotalDto total = result.companyTotals().getFirst();
+    assertEquals(0.0, total.positiveAmount(), EPS);
+    assertEquals(0.0, total.negativeAmount(), EPS);
+    AssetclassTotalDto equities = result.assetclassTotals().getFirst();
+    assertEquals(0.0, equities.positiveAmount(), EPS);
+    assertEquals(0.0, equities.negativeAmount(), EPS);
+    assertEquals(18500.0, equities.leverageResidual(), EPS);
+  }
+
+  @Test
+  @DisplayName("A company long in its share and short in its bond carries both side amounts")
+  void companyOnBothSides() {
+    Issue share = new Issue(10, "CH0012005267", "Novartis AG", EconomicSector.HEALTH_CARE, "NOVARTIS", "CH", false,
+        null);
+    Issuer issuer = new Issuer(1, "Novartis Finance", EconomicSector.HEALTH_CARE, "NOVARTIS", "CH", false);
+    Position direct = new Position(50, "Novartis", 100.0, 1.0, PositionKind.DIRECT_EQUITY, share.idEquityIssue(), null,
+        Map.of(EconomicSector.HEALTH_CARE, 1.0), null, "CH", AssetclassType.EQUITIES, false, null);
+    // A bond fund of 100 that is short the Novartis bond by 20 % holds 120 % in other, unidentified bonds.
+    Position bondFund = new Position(53, "Bond Fund", 100.0, 1.0, PositionKind.FUND, null,
+        new Composition(List.of(), List.of(new BondHolding(issuer, SectorSleeve.FIXED_INCOME, -0.2, 0.2)), 0.0, 1.0),
+        Map.of(), null, null, AssetclassType.FIXED_INCOME, false, null, false, null);
+    LookThroughDto result = LookThroughCalculator.calculate("CHF", List.of(direct, bondFund), Map.of(10, share), false,
+        _ -> null, null);
+
+    CompanyTotalDto novartis = result.companyTotals().stream().filter(c -> "NOVARTIS".equals(c.companyKey()))
+        .findFirst().orElseThrow();
+    assertEquals(80.0, novartis.amount(), EPS);
+    assertEquals(100.0, novartis.positiveAmount(), EPS);
+    assertEquals(-20.0, novartis.negativeAmount(), EPS);
+    AssetclassTotalDto fixedIncome = result.assetclassTotals().stream()
+        .filter(t -> t.assetclassType() == AssetclassType.FIXED_INCOME).findFirst().orElseThrow();
+    assertEquals(-20.0, fixedIncome.negativeAmount(), EPS);
+    assertEquals(fixedIncome.amount(), fixedIncome.positiveAmount() + fixedIncome.negativeAmount(), EPS);
+    assertEquals(200.0, result.denominator(), EPS);
+    assertEquals(result.denominator(), result.positiveTotal() + result.negativeTotal() + result.leverageResidual(),
+        EPS);
+    assertEquals(result.denominator(),
+        result.companyTotalsPositive() + result.companyTotalsNegative() + result.leverageResidual(), EPS);
+  }
+
   /** 300 and 200 CHF identified, 100 CHF unidentified equities and 400 CHF bonds per 1 000 CHF. */
   private static Position mixedFund(double leverage) {
     return fund(30, "Mixed fund", 1000.0, leverage, List.of(holding(SHARE_A, 0.3), holding(SHARE_B, 0.2)), 0.4);

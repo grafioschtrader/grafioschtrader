@@ -492,6 +492,14 @@ class SectorReportIntegrationTest {
         .filteredOn(c -> c.idSecuritycurrency().equals(idShortFund)).singleElement()
         .satisfies(c -> assertThat(c.amount()).isCloseTo(-100, within(EPS)));
     assertThat(leaf(report, "EQUITIES/LEVERAGE_RESIDUAL").amount()).isCloseTo(200, within(EPS));
+    assertChartSides(report);
+    double unclassified = leaf(report, "EQUITIES/UNCLASSIFIED").amount();
+    assertThat(unclassified).isNegative();
+    assertThat(report.assetclassTotals()).filteredOn(t -> t.assetclassType() == AssetclassType.EQUITIES)
+        .singleElement().satisfies(equities -> {
+          assertThat(equities.negativeAmount()).isCloseTo(unclassified, within(EPS));
+          assertThat(equities.leverageResidual()).isCloseTo(200, within(EPS));
+        });
     var outside = leaf(report, "CURRENCY_PAIR/OUTSIDE_CLASSIFICATION");
     assertThat(outside.amount()).isCloseTo(100, within(EPS));
     assertThat(outside.contributions()).singleElement().satisfies(c -> {
@@ -504,12 +512,36 @@ class SectorReportIntegrationTest {
     assertThat(report.sectorInfo().priceMissing().names()).containsExactly(unpricedName);
   }
 
+  /**
+   * The sides of treemap and sunburst: per class the positive and the negative leaves without the leverage residual,
+   * which is kept apart, and together the three parts give the class total and the denominator.
+   */
+  private static void assertChartSides(SectorAllocationDto report) {
+    for (var total : report.assetclassTotals()) {
+      var leaves = report.rows().stream().filter(row -> row.assetclassType() == total.assetclassType()).toList();
+      double residual = leaves.stream().filter(row -> row.rowType() == ReportRowType.LEVERAGE_RESIDUAL)
+          .mapToDouble(RowDto::amount).sum();
+      var exposures = leaves.stream().filter(row -> row.rowType() != ReportRowType.LEVERAGE_RESIDUAL).toList();
+      assertThat(total.positiveAmount()).isCloseTo(
+          exposures.stream().mapToDouble(RowDto::amount).filter(a -> a > 0).sum(), within(EPS));
+      assertThat(total.negativeAmount()).isCloseTo(
+          exposures.stream().mapToDouble(RowDto::amount).filter(a -> a < 0).sum(), within(EPS));
+      assertThat(total.leverageResidual()).isCloseTo(residual, within(EPS));
+      assertThat(total.positiveAmount() + total.negativeAmount() + total.leverageResidual())
+          .isCloseTo(total.amount(), within(EPS));
+    }
+    assertThat(report.positiveTotal() + report.negativeTotal() + report.leverageResidual())
+        .isCloseTo(report.denominator(), within(EPS));
+  }
+
   /** A security financed by an overdraft: the rows keep their amounts while every percentage becomes undefined. */
   private void assertOffsettingRows(Integer idPortfolio) throws Exception {
     var report = allocation(idPortfolio, true);
     assertTotal(report, 0);
     assertThat(leaf(report, "EQUITIES/SECTOR/TECHNOLOGY").amount()).isCloseTo(100, within(EPS));
     assertThat(leaf(report, "CURRENCY_CASH/CASH").amount()).isCloseTo(-100, within(EPS));
+    assertChartSides(report);
+    assertThat(report.negativeTotal()).isCloseTo(-100, within(EPS));
     assertThat(report.rows()).extracting(RowDto::percentage).containsOnlyNulls();
     assertThat(report.assetclassTotals()).extracting(AssetclassTotalDto::percentage).containsOnlyNulls();
     assertThat(leaf(report, "EQUITIES/SECTOR/TECHNOLOGY").percentageOfAssetclass()).isCloseTo(100, within(EPS));

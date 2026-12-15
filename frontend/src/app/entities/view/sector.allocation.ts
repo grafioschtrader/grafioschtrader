@@ -59,8 +59,18 @@ export interface SectorAllocationRow extends AllocationRow {
   contributions: SectorContribution[];
 }
 
+/** Sums of the signed leaves that treemap and sunburst draw one side at a time; the leverage residual is a note. */
+export interface ChartSideAmounts {
+  /** Sum of the positive leaves without the leverage residual. */
+  positiveAmount: number;
+  /** Signed sum of the negative leaves without the leverage residual, never positive. */
+  negativeAmount: number;
+  /** Signed sum of the leverage residual rows. */
+  leverageResidual: number;
+}
+
 /** Signed total of the leaves of one asset class. */
-export interface SectorAssetclassTotal {
+export interface SectorAssetclassTotal extends ChartSideAmounts {
   assetclassType: string | null;
   amount: number;
   /** Percentage points of the denominator; null when the denominator is not positive. */
@@ -85,6 +95,12 @@ export interface Allocation<T extends AllocationRow> extends SectorReportInfo {
   /** Totals of the asset classes in the order of the leaves. */
   assetclassTotals: SectorAssetclassTotal[];
   denominator: number;
+  /** Sum of the positive leaves without the leverage residual, the positive side of treemap and sunburst. */
+  positiveTotal: number;
+  /** Signed sum of the negative leaves without the leverage residual, the negative side of treemap and sunburst. */
+  negativeTotal: number;
+  /** Signed sum of the leverage residual rows; positiveTotal + negativeTotal + leverageResidual = denominator. */
+  leverageResidual: number;
 }
 
 /** Split of the account values of a tenant or portfolio across asset classes and economic sectors or macro groups. */

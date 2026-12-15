@@ -196,6 +196,39 @@ class CountryAllocationCalculatorTest {
     assertEquals(1050.0, CountryAllocationCalculator.summedRows(result), EPS);
   }
 
+  @Test
+  @DisplayName("A fully hedged country is on no side, an over-hedged one on the negative side, the residual apart")
+  void chartSides() {
+    Position apple = direct(10, "Apple", 18000.0, APPLE, "US");
+    Position appleShort = shortCfd(70, 500.0, APPLE, -18000.0);
+    Position nestle = direct(11, "Nestlé", 1000.0, NESTLE, "CH");
+    Position nestleShort = shortCfd(71, -100.0, NESTLE, -3000.0);
+    CountryAllocationDto result = calculate(List.of(apple, appleShort, nestle, nestleShort), false);
+
+    assertEquals(0.0, country(result, "US").amount(), EPS);
+    assertEquals(-2000.0, country(result, "CH").amount(), EPS);
+    assertEquals(21400.0, closing(result, ReportRowType.LEVERAGE_RESIDUAL).amount(), EPS);
+    assertEquals(0.0, result.positiveTotal(), EPS);
+    assertEquals(-2000.0, result.negativeTotal(), EPS);
+    assertEquals(21400.0, result.leverageResidual(), EPS);
+    assertEquals(19400.0, result.denominator(), EPS);
+    assertEquals(result.denominator(), result.positiveTotal() + result.negativeTotal() + result.leverageResidual(),
+        EPS);
+    AssetclassTotalDto equities = result.assetclassTotals().getFirst();
+    assertEquals(0.0, equities.positiveAmount(), EPS);
+    assertEquals(-2000.0, equities.negativeAmount(), EPS);
+    assertEquals(21400.0, equities.leverageResidual(), EPS);
+    assertEquals(equities.amount(), equities.positiveAmount() + equities.negativeAmount() + equities.leverageResidual(),
+        EPS);
+  }
+
+  /** A short CFD on one share, with its account value (the unrealized result) and its signed notional. */
+  private static Position shortCfd(int id, double value, Issue issue, double notional) {
+    return new Position(id, "Short CFD " + id, value, 1.0, PositionKind.CFD, null,
+        new Composition(List.of(holding(issue, 1.0)), 0.0), Map.of(), null, null, EQUITIES, false, null, false, null,
+        notional);
+  }
+
   private static CountryAllocationDto calculate(List<Position> positions, boolean includeCash) {
     return CountryAllocationCalculator.calculate("CHF", positions, ISSUES, includeCash, null);
   }

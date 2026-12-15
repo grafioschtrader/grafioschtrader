@@ -154,13 +154,20 @@ public final class CountryAllocationCalculator {
   private CountryAllocationDto report(String currency, boolean includeCash, SectorReportInfoDto info) {
     List<Row> ordered = rows.values().stream().sorted(Row.ORDERING).toList();
     Map<AssetclassType, Double> totals = new LinkedHashMap<>();
-    ordered.forEach(row -> totals.merge(row.key.assetclassType(), row.amount, Double::sum));
+    Map<AssetclassType, ReportSides> classSides = new HashMap<>();
+    var sides = new ReportSides();
+    ordered.forEach(row -> {
+      totals.merge(row.key.assetclassType(), row.amount, Double::sum);
+      classSides.computeIfAbsent(row.key.assetclassType(), _ -> new ReportSides()).add(row.key.type(), row.amount);
+      sides.add(row.key.type(), row.amount);
+    });
     var classes = totals.entrySet().stream()
-        .map(e -> new AssetclassTotalDto(e.getKey(), e.getValue(), percentage(e.getValue(), denominator))).toList();
+        .map(e -> AssetclassTotalDto.of(e.getKey(), e.getValue(), classSides.get(e.getKey()), denominator)).toList();
     var leaves = ordered.stream().map(row -> row.dto(denominator, totals.get(row.key.assetclassType()))).toList();
     long countries = rows.keySet().stream().map(Key::code).filter(Objects::nonNull).distinct().count();
-    return new CountryAllocationDto(currency, leaves, classes, denominator, includeCash, countries,
-        percentage(attributedGross, gross), percentage(riskGross, gross), info);
+    return new CountryAllocationDto(currency, leaves, classes, denominator, sides.positive(), sides.negative(),
+        sides.leverageResidual(), includeCash, countries, percentage(attributedGross, gross),
+        percentage(riskGross, gross), info);
   }
 
   private record Key(AssetclassType assetclassType, ReportRowType type, String code) {

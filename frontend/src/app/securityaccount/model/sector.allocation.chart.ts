@@ -26,10 +26,10 @@ export interface CompanyChartRow extends AllocationRow {
 type ChartLeaf = SectorAllocationRow | CountryAllocationRow | CompanyChartRow;
 export interface AllocationChartData extends Pick<
   Allocation<ChartLeaf>,
-  'currency' | 'denominator' | 'assetclassTotals' | 'rows'
+  'currency' | 'denominator' | 'assetclassTotals' | 'rows' | 'positiveTotal' | 'negativeTotal' | 'leverageResidual'
 > {
-  /** Optional explicit override when an aggregated OTHER_COMPANIES leaf could otherwise hide a negative component. */
-  hierarchyAllowed?: boolean;
+  /** The company rows of each class are reduced to the 15 largest and one OTHER_COMPANIES leaf when drawn. */
+  groupCompanies?: boolean;
 }
 
 /** One company (or OTHER_COMPANIES) node in the BY_COMPANY hierarchy: company -> asset class. */
@@ -40,6 +40,10 @@ export interface CompanyTotalChartNode {
   sector: string | null;
   amount: number;
   percentage: number | null;
+  /** Sum of the positive class amounts, the node on the positive side. */
+  positiveAmount: number;
+  /** Signed sum of the negative class amounts, the node on the negative side. */
+  negativeAmount: number;
   classAmounts: LookThroughClassAmount[];
 }
 
@@ -48,9 +52,14 @@ export interface CompanyTotalChartData {
   kind: 'companyTotals';
   currency: string;
   denominator: number;
+  /** Every company with a class amount; the 15 largest and OTHER_COMPANIES are chosen when drawn. */
   companies: CompanyTotalChartNode[];
   closingRows: CompanyChartRow[];
-  hierarchyAllowed: boolean;
+  /** Asset classes in report order, for the class amounts of OTHER_COMPANIES. */
+  classOrder: (string | null)[];
+  positiveTotal: number;
+  negativeTotal: number;
+  leverageResidual: number;
 }
 
 /** Either an asset-class-first allocation (sectors, countries, companies by class) or companies totalled across classes. */
@@ -61,6 +70,15 @@ export enum SectorAllocationView {
   SECTOR_CHART_TREEMAP = 'SECTOR_CHART_TREEMAP',
   SECTOR_CHART_SUNBURST = 'SECTOR_CHART_SUNBURST',
   SECTOR_CHART_BAR = 'SECTOR_CHART_BAR'
+}
+
+/**
+ * The side of the allocation that treemap and sunburst draw. A leaf is the net amount of its long and short
+ * contributions; the positive side holds the leaves above zero, the negative side those below.
+ */
+export enum SectorChartSide {
+  POSITIVE = 'POSITIVE',
+  NEGATIVE = 'NEGATIVE'
 }
 
 /** The trace that represents an allocation: a hierarchical view, signed bars, or null when there is nothing to draw. */
@@ -88,6 +106,10 @@ export interface SectorAllocationFigure {
 const ROOT_ID = 'REPORT';
 /** Maximum number of individual companies per class (or overall) before grouping the rest into OTHER_COMPANIES. */
 const TOP_COMPANIES = 15;
+/** Reconciles account value and exposure; drawn as a bar, named in a note below treemap and sunburst. */
+const LEVERAGE_RESIDUAL = 'LEVERAGE_RESIDUAL';
+/** Row types of a company leaf in the BY_ASSETCLASS company chart. */
+const COMPANY_ROW_TYPES = new Set(['COMPANY', 'LISTING', 'BOND_ISSUER']);
 
 /**
  * Colour of each sector, macro group and kind of row. A sector keeps its colour in every asset class, so the
@@ -150,6 +172,16 @@ function classStackColor(assetclassType: string | null): string {
   return (assetclassType && CLASS_STACK_COLORS[assetclassType]) || SECTOR_COLORS['UNCLASSIFIED'];
 }
 
+/** Share of the denominator in percentage points, null when the denominator is not positive. */
+function share(amount: number, denominator: number): number | null {
+  return denominator > 0 ? (amount * 100) / denominator : null;
+}
+
+/** Whether a signed amount is drawn on the given side; an amount of zero is on neither. */
+function onSide(amount: number, side: SectorChartSide): boolean {
+  return side === SectorChartSide.POSITIVE ? amount > 0 : amount < 0;
+}
+
 /**
  * Selects the {@link TOP_COMPANIES} entries with the largest absolute amount, preserving their display order, and
  * returns the remaining entries separately.
@@ -173,47 +205,36 @@ function splitTopCompanies<T extends { amount: number }>(items: T[]): { top: T[]
 }
 
 /**
- * Adapts a look-through response to the shared asset-class-first chart model: per class the 15 companies with the
- * largest absolute amount, one OTHER_COMPANIES leaf for the rest, and the closing rows of the class.
+ * Adapts a look-through response to the shared asset-class-first chart model: every company of a class and the
+ * closing rows of the class. The 15 companies with the largest absolute amount and one OTHER_COMPANIES leaf for the
+ * rest are chosen when drawn, per side for treemap and sunburst.
  */
 export function lookThroughByAssetclassChartData(lookThrough: LookThrough): AllocationChartData {
   const rows: CompanyChartRow[] = [];
   const assetclassTotals: SectorAssetclassTotal[] = lookThrough.assetclassTotals.map((total) => ({
     assetclassType: total.assetclassType,
     amount: total.amount,
-    percentage: total.percentage
+    percentage: total.percentage,
+    positiveAmount: total.positiveAmount,
+    negativeAmount: total.negativeAmount,
+    leverageResidual: total.leverageResidual
   }));
   for (const total of lookThrough.assetclassTotals) {
     const cls = total.assetclassType;
-    const classCompanies = lookThrough.companies.filter((c) => c.assetclassType === cls);
-    const { top, rest } = splitTopCompanies<LookThroughCompanyRow>(classCompanies);
-    top.forEach((company) =>
-      rows.push({
-        rowId: company.rowId,
-        assetclassType: cls,
-        rowType: company.rowType,
-        labelName: company.name ?? company.isin,
-        sector: company.sector,
-        amount: company.amount,
-        percentage: company.percentage,
-        percentageOfAssetclass: company.percentageOfAssetclass
-      })
-    );
-    if (rest.length > 0) {
-      const restAmount = rest.reduce((sum, item) => sum + item.amount, 0);
-      if (restAmount !== 0) {
+    lookThrough.companies
+      .filter((company) => company.assetclassType === cls && company.amount !== 0)
+      .forEach((company: LookThroughCompanyRow) =>
         rows.push({
-          rowId: `${assetclassNodeId(cls)}/OTHER_COMPANIES`,
+          rowId: company.rowId,
           assetclassType: cls,
-          rowType: 'OTHER_COMPANIES',
-          labelName: null,
-          sector: null,
-          amount: restAmount,
-          percentage: lookThrough.denominator > 0 ? (restAmount * 100) / lookThrough.denominator : null,
-          percentageOfAssetclass: total.amount > 0 ? (restAmount * 100) / total.amount : null
-        });
-      }
-    }
+          rowType: company.rowType,
+          labelName: company.name ?? company.isin,
+          sector: company.sector,
+          amount: company.amount,
+          percentage: company.percentage,
+          percentageOfAssetclass: company.percentageOfAssetclass
+        })
+      );
     lookThrough.closingRows
       .filter((row) => row.assetclassType === cls && row.amount !== 0)
       .forEach((row) =>
@@ -229,64 +250,37 @@ export function lookThroughByAssetclassChartData(lookThrough: LookThrough): Allo
         })
       );
   }
-  const hierarchyAllowed =
-    lookThrough.denominator > 0 &&
-    lookThrough.companies.every((c) => c.amount >= 0) &&
-    lookThrough.closingRows.every((r) => r.amount >= 0);
   return {
     currency: lookThrough.currency,
     denominator: lookThrough.denominator,
     assetclassTotals,
     rows,
-    hierarchyAllowed
+    positiveTotal: lookThrough.positiveTotal,
+    negativeTotal: lookThrough.negativeTotal,
+    leverageResidual: lookThrough.leverageResidual,
+    groupCompanies: true
   };
 }
 
 /**
- * Adapts a look-through response to the company-first chart model: the 15 companies with the largest absolute amount
- * across all asset classes, one OTHER_COMPANIES node with summed class amounts for the rest, and the pooled closing
- * rows.
+ * Adapts a look-through response to the company-first chart model: every company with its class amounts and the
+ * pooled closing rows. The 15 companies with the largest absolute amount and one OTHER_COMPANIES node for the rest are
+ * chosen when drawn, per side for treemap and sunburst.
  */
 export function lookThroughByCompanyChartData(lookThrough: LookThrough): CompanyTotalChartData {
-  const { top, rest } = splitTopCompanies<LookThroughCompanyTotal>(lookThrough.companyTotals);
-  const companies: CompanyTotalChartNode[] = top.map((company) => ({
-    rowId: company.rowId,
-    rowType: company.rowType,
-    labelName: company.name ?? company.isin,
-    sector: company.sector,
-    amount: company.amount,
-    percentage: company.percentage,
-    classAmounts: company.classAmounts.filter((ca) => ca.amount !== 0)
-  }));
-  if (rest.length > 0) {
-    const restAmount = rest.reduce((sum, item) => sum + item.amount, 0);
-    const byClass = new Map<string | null, number>();
-    rest.forEach((company) =>
-      company.classAmounts.forEach((ca) =>
-        byClass.set(ca.assetclassType, (byClass.get(ca.assetclassType) ?? 0) + ca.amount)
-      )
-    );
-    const classOrder = lookThrough.assetclassTotals.map((t) => t.assetclassType);
-    const restClasses: LookThroughClassAmount[] = [...byClass.entries()]
-      .filter(([, amount]) => amount !== 0)
-      .sort(([a], [b]) => classOrder.indexOf(a) - classOrder.indexOf(b))
-      .map(([assetclassType, amount]) => ({
-        assetclassType,
-        amount,
-        percentage: lookThrough.denominator > 0 ? (amount * 100) / lookThrough.denominator : null
-      }));
-    if (restAmount !== 0 || restClasses.length > 0) {
-      companies.push({
-        rowId: 'TOTAL/OTHER_COMPANIES',
-        rowType: 'OTHER_COMPANIES',
-        labelName: null,
-        sector: null,
-        amount: restAmount,
-        percentage: lookThrough.denominator > 0 ? (restAmount * 100) / lookThrough.denominator : null,
-        classAmounts: restClasses
-      });
-    }
-  }
+  const companies: CompanyTotalChartNode[] = lookThrough.companyTotals
+    .map((company: LookThroughCompanyTotal) => ({
+      rowId: company.rowId,
+      rowType: company.rowType,
+      labelName: company.name ?? company.isin,
+      sector: company.sector,
+      amount: company.amount,
+      percentage: company.percentage,
+      positiveAmount: company.positiveAmount,
+      negativeAmount: company.negativeAmount,
+      classAmounts: company.classAmounts.filter((ca) => ca.amount !== 0)
+    }))
+    .filter((company) => company.classAmounts.length > 0);
   const closingRows: CompanyChartRow[] = lookThrough.totalClosingRows
     .filter((row) => row.amount !== 0)
     .map((row) => ({
@@ -299,60 +293,71 @@ export function lookThroughByCompanyChartData(lookThrough: LookThrough): Company
       percentage: row.percentage,
       percentageOfAssetclass: null
     }));
-  const hierarchyAllowed =
-    lookThrough.denominator > 0 &&
-    lookThrough.companyTotals.every((c) => c.amount >= 0 && c.classAmounts.every((ca) => ca.amount >= 0)) &&
-    lookThrough.totalClosingRows.every((r) => r.amount >= 0);
   return {
     kind: 'companyTotals',
     currency: lookThrough.currency,
     denominator: lookThrough.denominator,
     companies,
     closingRows,
-    hierarchyAllowed
+    classOrder: lookThrough.assetclassTotals.map((t) => t.assetclassType),
+    positiveTotal: lookThrough.companyTotalsPositive,
+    negativeTotal: lookThrough.companyTotalsNegative,
+    leverageResidual: lookThrough.leverageResidual
   };
 }
 
 /**
- * Tells whether the allocation can be drawn as treemap or sunburst. Both need non-negative leaves under a positive
- * total, because a tile cannot have a negative area. A negative leaf (leverage residual, a negative fund weight,
- * an overdrawn cash account) or offsetting rows with a total of zero leave only the signed bars.
+ * Tells whether the allocation has a leaf on the negative side, so that the switch between the two sides of treemap
+ * and sunburst is offered. The leverage residual is on no side and does not count.
  *
  * @param allocation - The allocation as the server delivered it
- * @returns True when the hierarchical views may be chosen
+ * @returns True when a leaf other than the leverage residual is below zero
  */
-export function sectorAllocationHierarchyAllowed(
-  allocation: Pick<AllocationChartData, 'rows' | 'denominator' | 'hierarchyAllowed'> | CompanyTotalChartData
-): boolean {
-  if (isCompanyTotals(allocation)) {
-    return allocation.hierarchyAllowed;
-  }
-  if (allocation.hierarchyAllowed !== undefined) {
-    return allocation.hierarchyAllowed;
-  }
-  return allocation.denominator > 0 && allocation.rows.every((row) => row.amount >= 0);
+export function sectorAllocationHasNegativeSide(allocation: ChartData): boolean {
+  return sideLeafCount(allocation, SectorChartSide.NEGATIVE) > 0;
 }
 
 /**
- * Chooses the trace for the rows of an allocation: the chosen view, or signed bars when the allocation cannot be drawn
- * hierarchically.
+ * Tells whether the chosen side has a leaf to draw.
+ *
+ * @param allocation - The allocation as the server delivered it
+ * @param side - The side shown in treemap and sunburst
+ * @returns True when at least one leaf other than the leverage residual lies on this side
+ */
+export function sectorAllocationSideHasLeaves(allocation: ChartData, side: SectorChartSide): boolean {
+  return sideLeafCount(allocation, side) > 0;
+}
+
+function sideLeafCount(allocation: ChartData, side: SectorChartSide): number {
+  if (isCompanyTotals(allocation)) {
+    return (
+      allocation.companies.filter((c) => c.classAmounts.some((ca) => onSide(ca.amount, side))).length +
+      allocation.closingRows.filter((r) => r.rowType !== LEVERAGE_RESIDUAL && onSide(r.amount, side)).length
+    );
+  }
+  return allocation.rows.filter((row) => row.rowType !== LEVERAGE_RESIDUAL && onSide(row.amount, side)).length;
+}
+
+/**
+ * Chooses the trace for the rows of an allocation. Treemap and sunburst are always available; they draw one side at a
+ * time, chosen with {@link SectorChartSide}.
  *
  * @param allocation - The allocation as the server delivered it
  * @param view - The view the user chose
  * @returns The trace to draw, or null for no rows or only zero amounts
  */
 export function sectorAllocationChartKind(
-  allocation: Pick<AllocationChartData, 'rows' | 'denominator' | 'hierarchyAllowed'> | CompanyTotalChartData,
+  allocation: ChartData,
   view: SectorAllocationView
 ): SectorAllocationChartKind {
   const empty = isCompanyTotals(allocation)
-    ? allocation.companies.every((c) => c.amount === 0 && c.classAmounts.every((ca) => ca.amount === 0)) &&
+    ? allocation.companies.every((c) => c.classAmounts.every((ca) => ca.amount === 0)) &&
       allocation.closingRows.every((r) => r.amount === 0)
-    : allocation.rows.length === 0 || allocation.rows.every((row) => row.amount === 0);
+    : allocation.rows.every((row) => row.amount === 0);
   if (empty) {
     return null;
   }
-  if (view === SectorAllocationView.SECTOR_CHART_BAR || !sectorAllocationHierarchyAllowed(allocation)) {
+  if (view === SectorAllocationView.SECTOR_CHART_BAR) {
     return 'bar';
   }
   return view === SectorAllocationView.SECTOR_CHART_SUNBURST ? 'sunburst' : 'treemap';
@@ -378,7 +383,7 @@ function leafLabel(row: ChartLeaf, format: SectorChartFormat): string {
     return format.countryName?.(row.countryCode) ?? row.countryCode;
   }
   if ('labelName' in row) {
-    if (row.rowType === 'COMPANY' || row.rowType === 'LISTING' || row.rowType === 'BOND_ISSUER') {
+    if (COMPANY_ROW_TYPES.has(row.rowType)) {
       return row.labelName ?? format.translate(row.rowType);
     }
     const typeLabel = format.translate(lookThroughRowTypeLabel(row.rowType));
@@ -392,15 +397,105 @@ function companyTotalLabel(node: CompanyTotalChartNode, format: SectorChartForma
 }
 
 /**
+ * Reduces the company rows of each class to the 15 largest by absolute amount and one OTHER_COMPANIES row for the rest,
+ * followed by the other rows of the class. Without company grouping the rows are returned unchanged.
+ */
+function groupClassCompanies(allocation: AllocationChartData, rows: ChartLeaf[]): ChartLeaf[] {
+  if (!allocation.groupCompanies) {
+    return rows;
+  }
+  const grouped: ChartLeaf[] = [];
+  for (const total of allocation.assetclassTotals) {
+    const cls = total.assetclassType;
+    const ofClass = rows.filter((row) => row.assetclassType === cls);
+    const { top, rest } = splitTopCompanies(ofClass.filter((row) => COMPANY_ROW_TYPES.has(row.rowType)));
+    grouped.push(...top);
+    const restAmount = rest.reduce((sum, row) => sum + row.amount, 0);
+    if (restAmount !== 0) {
+      grouped.push({
+        rowId: `${assetclassNodeId(cls)}/OTHER_COMPANIES`,
+        assetclassType: cls,
+        rowType: 'OTHER_COMPANIES',
+        labelName: null,
+        sector: null,
+        amount: restAmount,
+        percentage: share(restAmount, allocation.denominator),
+        percentageOfAssetclass: total.amount > 0 ? (restAmount * 100) / total.amount : null
+      });
+    }
+    grouped.push(...ofClass.filter((row) => !COMPANY_ROW_TYPES.has(row.rowType)));
+  }
+  return grouped;
+}
+
+/**
+ * The 15 companies with the largest absolute amount and one OTHER_COMPANIES node that sums the class amounts of the
+ * rest per class.
+ */
+function groupCompanyTotals(nodes: CompanyTotalChartNode[], data: CompanyTotalChartData): CompanyTotalChartNode[] {
+  const { top, rest } = splitTopCompanies(nodes);
+  if (rest.length === 0) {
+    return top;
+  }
+  const byClass = new Map<string | null, number>();
+  rest.forEach((company) =>
+    company.classAmounts.forEach((ca) =>
+      byClass.set(ca.assetclassType, (byClass.get(ca.assetclassType) ?? 0) + ca.amount)
+    )
+  );
+  const restClasses: LookThroughClassAmount[] = [...byClass.entries()]
+    .filter(([, amount]) => amount !== 0)
+    .sort(([a], [b]) => data.classOrder.indexOf(a) - data.classOrder.indexOf(b))
+    .map(([assetclassType, amount]) => ({ assetclassType, amount, percentage: share(amount, data.denominator) }));
+  const restAmount = rest.reduce((sum, item) => sum + item.amount, 0);
+  if (restAmount === 0 && restClasses.length === 0) {
+    return top;
+  }
+  return [
+    ...top,
+    {
+      rowId: 'TOTAL/OTHER_COMPANIES',
+      rowType: 'OTHER_COMPANIES',
+      labelName: null,
+      sector: null,
+      amount: restAmount,
+      percentage: share(restAmount, data.denominator),
+      positiveAmount: rest.reduce((sum, item) => sum + item.positiveAmount, 0),
+      negativeAmount: rest.reduce((sum, item) => sum + item.negativeAmount, 0),
+      classAmounts: restClasses
+    }
+  ];
+}
+
+/** Each company reduced to its class amounts on one side, with the amount of that side. */
+function companySideNodes(data: CompanyTotalChartData, side: SectorChartSide): CompanyTotalChartNode[] {
+  return data.companies
+    .map((company) => {
+      const amount = side === SectorChartSide.POSITIVE ? company.positiveAmount : company.negativeAmount;
+      return {
+        ...company,
+        amount,
+        percentage: share(amount, data.denominator),
+        classAmounts: company.classAmounts.filter((ca) => onSide(ca.amount, side))
+      };
+    })
+    .filter((company) => company.classAmounts.length > 0);
+}
+
+/**
  * Builds the Plotly figure for any of the three views (treemap, sunburst or signed bars), supporting both
  * asset-class-first hierarchies (sectors, countries, companies by asset class) and the company -> asset class
- * hierarchy of the Total-per-company grouping.
+ * hierarchy of the Total-per-company grouping. Treemap and sunburst draw the leaves of one side with their absolute
+ * amount as area and the signed amount as text; the leverage residual is named in a note below the plot. The bars
+ * show every leaf of both signs.
  *
  * @param allocation - The allocation or company-total data
- * @param kind - The kind returned by {@link sectorAllocationChartKind}; null yields an empty figure
- * @param title - Title of the report, also the label of the root node
+ * @param kind - The kind returned by {@link sectorAllocationChartKind}; null, or a side without leaves for treemap and
+ *   sunburst, yields an empty figure
+ * @param title - Title of the report, the first part of every hover path
  * @param format - Translation and number formatting
  * @param lineColor - Background of the active theme, drawn as the border between tiles
+ * @param side - The side drawn by treemap and sunburst; ignored by the bars
  * @returns Data and layout for Plotly
  */
 export function sectorAllocationFigure(
@@ -408,41 +503,93 @@ export function sectorAllocationFigure(
   kind: SectorAllocationChartKind,
   title: string,
   format: SectorChartFormat,
-  lineColor: string
+  lineColor: string,
+  side: SectorChartSide = SectorChartSide.POSITIVE
 ): SectorAllocationFigure {
   const layout: Record<string, unknown> = { title: { text: title, font: { size: 15 } } };
-  if (isCompanyTotals(allocation)) {
-    if (kind === 'bar') {
-      const { traces, yLabels } = companyTotalBarTraces(allocation, format);
-      return {
-        data: traces,
-        layout: {
-          ...layout,
-          barmode: 'relative',
-          margin: { t: 50, r: 10, b: 40 },
-          xaxis: { zeroline: true },
-          yaxis: { automargin: true, autorange: 'reversed', categoryorder: 'array', categoryarray: yLabels }
-        }
-      };
-    }
-    if (kind === 'treemap' || kind === 'sunburst') {
-      return {
-        data: [companyTotalHierarchyTrace(allocation, kind, title, format, lineColor)],
-        layout: { ...layout, margin: { t: 50, l: 10, r: 10, b: 10 } }
-      };
-    }
-    return { data: [], layout };
-  }
-  if (kind === 'bar') {
-    return { data: [barTrace(allocation, format)], layout: { ...layout, ...barLayout() } };
-  }
   if (kind === 'treemap' || kind === 'sunburst') {
+    if (!sectorAllocationSideHasLeaves(allocation, side)) {
+      return { data: [], layout };
+    }
+    const trace = isCompanyTotals(allocation)
+      ? companyTotalHierarchyTrace(allocation, kind, title, format, lineColor, side)
+      : hierarchyTrace(allocation, kind, title, format, lineColor, side);
+    const note = residualNote(allocation.leverageResidual, format);
     return {
-      data: [hierarchyTrace(allocation, kind, title, format, lineColor)],
-      layout: { ...layout, margin: { t: 50, l: 10, r: 10, b: 10 } }
+      data: [trace],
+      layout: {
+        ...layout,
+        margin: { t: 50, l: 10, r: 10, b: note ? 50 : 10 },
+        ...(note ? { annotations: [note] } : {})
+      }
     };
   }
-  return { data: [], layout };
+  if (kind !== 'bar') {
+    return { data: [], layout };
+  }
+  if (isCompanyTotals(allocation)) {
+    const { traces, yLabels } = companyTotalBarTraces(allocation, format);
+    return {
+      data: traces,
+      layout: {
+        ...layout,
+        barmode: 'relative',
+        margin: { t: 50, r: 10, b: 40 },
+        xaxis: { zeroline: true },
+        yaxis: { automargin: true, autorange: 'reversed', categoryorder: 'array', categoryarray: yLabels }
+      }
+    };
+  }
+  return { data: [barTrace(allocation, format)], layout: { ...layout, ...barLayout() } };
+}
+
+/** The leverage residual below treemap and sunburst, so that the sides still reconcile with the net total. */
+function residualNote(leverageResidual: number, format: SectorChartFormat): Record<string, unknown> | null {
+  if (leverageResidual === 0) {
+    return null;
+  }
+  return {
+    text:
+      `${format.translate('TREEMAP_NOT_SHOWN')}: ${format.translate(LEVERAGE_RESIDUAL)} ` +
+      format.amount(leverageResidual),
+    showarrow: false,
+    xref: 'paper',
+    yref: 'paper',
+    x: 0,
+    y: 0,
+    xanchor: 'left',
+    yanchor: 'top',
+    yshift: -10,
+    align: 'left'
+  };
+}
+
+/** Root of a side: its name and signed amount followed by the net total, e.g. "Positive side 132 000 · Net 100 000". */
+function rootLabel(side: SectorChartSide, sideTotal: number, denominator: number, format: SectorChartFormat): string {
+  const sideKey = side === SectorChartSide.POSITIVE ? 'SECTOR_CHART_POSITIVE_SIDE' : 'SECTOR_CHART_NEGATIVE_SIDE';
+  return (
+    `${format.translate(sideKey)} ${format.amount(sideTotal)} · ` +
+    `${format.translate('SECTOR_CHART_NET')} ${format.amount(denominator)}`
+  );
+}
+
+/** Collects the nodes of a hierarchical trace; every parent has the value 0 and Plotly sums its children. */
+class HierarchyNodes {
+  readonly ids: string[] = [];
+  readonly parents: string[] = [];
+  readonly labels: string[] = [];
+  readonly values: number[] = [];
+  readonly colors: string[] = [];
+  readonly customdata: string[][] = [];
+
+  add(id: string, parent: string, label: string, value: number, color: string, customdata: string[]): void {
+    this.ids.push(id);
+    this.parents.push(parent);
+    this.labels.push(label);
+    this.values.push(value);
+    this.colors.push(color);
+    this.customdata.push(customdata);
+  }
 }
 
 function hierarchyTrace(
@@ -450,114 +597,128 @@ function hierarchyTrace(
   kind: 'treemap' | 'sunburst',
   title: string,
   format: SectorChartFormat,
-  lineColor: string
+  lineColor: string,
+  side: SectorChartSide
 ): Record<string, unknown> {
-  const ids: string[] = [ROOT_ID];
-  const parents: string[] = [''];
-  const labels: string[] = [title];
-  const values: number[] = [allocation.denominator];
-  const colors: string[] = [ROOT_COLOR];
-  const customdata: string[][] = [nodeCustomData(title, allocation.denominator, 100, null, format)];
-  allocation.assetclassTotals
-    .filter((total) => total.amount !== 0)
-    .forEach((total, index) => {
-      const classId = assetclassNodeId(total.assetclassType);
-      const classLabel = format.translate(assetclassLabelKey(total.assetclassType));
-      ids.push(classId);
-      parents.push(ROOT_ID);
-      labels.push(classLabel);
-      values.push(total.amount);
-      colors.push(ASSETCLASS_COLORS[index % ASSETCLASS_COLORS.length]);
-      customdata.push(nodeCustomData(`${title} / ${classLabel}`, total.amount, total.percentage, null, format));
-      allocation.rows
-        .filter((row) => row.assetclassType === total.assetclassType && row.amount !== 0)
-        .forEach((row) => {
-          const label = leafLabel(row, format);
-          ids.push(row.rowId);
-          parents.push(classId);
-          labels.push(label);
-          values.push(row.amount);
-          colors.push(leafColor(row));
-          customdata.push(
-            nodeCustomData(`${title} / ${classLabel} / ${label}`, row.amount, row.percentage, row, format)
-          );
-        });
+  const positive = side === SectorChartSide.POSITIVE;
+  const sideTotal = positive ? allocation.positiveTotal : allocation.negativeTotal;
+  const leaves = groupClassCompanies(
+    allocation,
+    allocation.rows.filter((row) => row.rowType !== LEVERAGE_RESIDUAL && onSide(row.amount, side))
+  );
+  const nodes = new HierarchyNodes();
+  nodes.add(
+    ROOT_ID,
+    '',
+    rootLabel(side, sideTotal, allocation.denominator, format),
+    0,
+    ROOT_COLOR,
+    nodeCustomData(title, sideTotal, share(sideTotal, allocation.denominator), null, format)
+  );
+  let classIndex = 0;
+  for (const total of allocation.assetclassTotals) {
+    const classLeaves = leaves.filter((row) => row.assetclassType === total.assetclassType);
+    if (classLeaves.length === 0) {
+      continue;
+    }
+    const classId = assetclassNodeId(total.assetclassType);
+    const classLabel = format.translate(assetclassLabelKey(total.assetclassType));
+    const classAmount = positive ? total.positiveAmount : total.negativeAmount;
+    nodes.add(
+      classId,
+      ROOT_ID,
+      classLabel,
+      0,
+      ASSETCLASS_COLORS[classIndex++ % ASSETCLASS_COLORS.length],
+      nodeCustomData(`${title} / ${classLabel}`, classAmount, share(classAmount, allocation.denominator), null, format)
+    );
+    classLeaves.forEach((row) => {
+      const label = leafLabel(row, format);
+      nodes.add(
+        row.rowId,
+        classId,
+        label,
+        Math.abs(row.amount),
+        leafColor(row),
+        nodeCustomData(`${title} / ${classLabel} / ${label}`, row.amount, row.percentage, row, format)
+      );
     });
-  return hierarchySpec(kind, ids, parents, labels, values, colors, customdata, lineColor);
+  }
+  return hierarchySpec(kind, nodes, lineColor);
 }
 
-/** Builds the Report -> Company -> Asset class hierarchy for treemap and sunburst. */
+/** Builds the Report -> Company -> Asset class hierarchy of one side for treemap and sunburst. */
 function companyTotalHierarchyTrace(
   data: CompanyTotalChartData,
   kind: 'treemap' | 'sunburst',
   title: string,
   format: SectorChartFormat,
-  lineColor: string
+  lineColor: string,
+  side: SectorChartSide
 ): Record<string, unknown> {
-  const ids: string[] = [ROOT_ID];
-  const parents: string[] = [''];
-  const labels: string[] = [title];
-  const values: number[] = [data.denominator];
-  const colors: string[] = [ROOT_COLOR];
-  const customdata: string[][] = [nodeCustomData(title, data.denominator, 100, null, format)];
-  data.companies
-    .filter((company) => company.amount !== 0)
-    .forEach((company) => {
-      const companyLabel = companyTotalLabel(company, format);
-      ids.push(company.rowId);
-      parents.push(ROOT_ID);
-      labels.push(companyLabel);
-      values.push(company.amount);
-      colors.push(SECTOR_COLORS[company.sector ?? company.rowType] ?? SECTOR_COLORS['UNCLASSIFIED']);
-      customdata.push(nodeCustomData(`${title} / ${companyLabel}`, company.amount, company.percentage, null, format));
-      company.classAmounts
-        .filter((ca) => ca.amount !== 0)
-        .forEach((ca) => {
-          const classLabel = format.translate(assetclassLabelKey(ca.assetclassType));
-          ids.push(`${company.rowId}/${assetclassNodeId(ca.assetclassType)}`);
-          parents.push(company.rowId);
-          labels.push(classLabel);
-          values.push(ca.amount);
-          colors.push(classStackColor(ca.assetclassType));
-          customdata.push(
-            nodeCustomData(`${title} / ${companyLabel} / ${classLabel}`, ca.amount, ca.percentage, null, format)
-          );
-        });
+  const sideTotal = side === SectorChartSide.POSITIVE ? data.positiveTotal : data.negativeTotal;
+  const nodes = new HierarchyNodes();
+  nodes.add(
+    ROOT_ID,
+    '',
+    rootLabel(side, sideTotal, data.denominator, format),
+    0,
+    ROOT_COLOR,
+    nodeCustomData(title, sideTotal, share(sideTotal, data.denominator), null, format)
+  );
+  groupCompanyTotals(companySideNodes(data, side), data).forEach((company) => {
+    const companyLabel = companyTotalLabel(company, format);
+    nodes.add(
+      company.rowId,
+      ROOT_ID,
+      companyLabel,
+      0,
+      SECTOR_COLORS[company.sector ?? company.rowType] ?? SECTOR_COLORS['UNCLASSIFIED'],
+      nodeCustomData(`${title} / ${companyLabel}`, company.amount, company.percentage, null, format)
+    );
+    company.classAmounts.forEach((ca) => {
+      const classLabel = format.translate(assetclassLabelKey(ca.assetclassType));
+      nodes.add(
+        `${company.rowId}/${assetclassNodeId(ca.assetclassType)}`,
+        company.rowId,
+        classLabel,
+        Math.abs(ca.amount),
+        classStackColor(ca.assetclassType),
+        nodeCustomData(`${title} / ${companyLabel} / ${classLabel}`, ca.amount, ca.percentage, null, format)
+      );
     });
+  });
   data.closingRows
-    .filter((row) => row.amount !== 0)
+    .filter((row) => row.rowType !== LEVERAGE_RESIDUAL && onSide(row.amount, side))
     .forEach((row) => {
       const label = leafLabel(row, format);
-      ids.push(row.rowId);
-      parents.push(ROOT_ID);
-      labels.push(label);
-      values.push(row.amount);
-      colors.push(leafColor(row));
-      customdata.push(nodeCustomData(`${title} / ${label}`, row.amount, row.percentage, null, format));
+      nodes.add(
+        row.rowId,
+        ROOT_ID,
+        label,
+        Math.abs(row.amount),
+        leafColor(row),
+        nodeCustomData(`${title} / ${label}`, row.amount, row.percentage, null, format)
+      );
     });
-  return hierarchySpec(kind, ids, parents, labels, values, colors, customdata, lineColor);
+  return hierarchySpec(kind, nodes, lineColor);
 }
 
 function hierarchySpec(
   kind: 'treemap' | 'sunburst',
-  ids: string[],
-  parents: string[],
-  labels: string[],
-  values: number[],
-  colors: string[],
-  customdata: string[][],
+  nodes: HierarchyNodes,
   lineColor: string
 ): Record<string, unknown> {
   return {
     type: kind,
-    ids,
-    parents,
-    labels,
-    values,
-    branchvalues: 'total',
+    ids: nodes.ids,
+    parents: nodes.parents,
+    labels: nodes.labels,
+    values: nodes.values,
+    branchvalues: 'remainder',
     sort: false,
-    marker: { colors, line: { color: lineColor, width: 2 } },
-    customdata,
+    marker: { colors: nodes.colors, line: { color: lineColor, width: 2 } },
+    customdata: nodes.customdata,
     texttemplate: '%{label}<br>%{customdata[2]}',
     hovertemplate: '<b>%{customdata[0]}</b><br>%{customdata[1]}<br>%{customdata[3]}%{customdata[4]}<extra></extra>',
     ...(kind === 'treemap' ? { pathbar: { visible: true } } : {})
@@ -575,12 +736,13 @@ function companyTotalBarTraces(
     seen.set(base, count);
     return count === 1 ? base : `${base} (${count})`;
   };
-  const companyLabels = data.companies.map((c) => uniqueLabel(companyTotalLabel(c, format)));
+  const companies = groupCompanyTotals(data.companies, data);
+  const companyLabels = companies.map((c) => uniqueLabel(companyTotalLabel(c, format)));
   const closingLabels = data.closingRows.map((r) => uniqueLabel(leafLabel(r, format)));
   const yLabels = [...companyLabels, ...closingLabels];
 
   const classes: (string | null)[] = [];
-  data.companies.forEach((c) =>
+  companies.forEach((c) =>
     c.classAmounts.forEach((ca) => {
       if (ca.amount !== 0 && !classes.includes(ca.assetclassType)) {
         classes.push(ca.assetclassType);
@@ -593,7 +755,7 @@ function companyTotalBarTraces(
     const y: string[] = [];
     const x: number[] = [];
     const customdata: string[][] = [];
-    data.companies.forEach((company, index) => {
+    companies.forEach((company, index) => {
       const part = company.classAmounts.find((ca) => ca.assetclassType === cls && ca.amount !== 0);
       if (part) {
         y.push(companyLabels[index]);
@@ -634,18 +796,17 @@ function companyTotalBarTraces(
 
 /** Bars about zero, one per leaf, labelled with class and leaf name. */
 function barTrace(allocation: AllocationChartData, format: SectorChartFormat): Record<string, unknown> {
-  const labels = allocation.rows.map(
+  const rows = groupClassCompanies(allocation, allocation.rows);
+  const labels = rows.map(
     (row) => `${format.translate(assetclassLabelKey(row.assetclassType))} / ${leafLabel(row, format)}`
   );
   return {
     type: 'bar',
     orientation: 'h',
-    x: allocation.rows.map((row) => row.amount),
+    x: rows.map((row) => row.amount),
     y: labels,
-    marker: { color: allocation.rows.map(leafColor) },
-    customdata: allocation.rows.map((row, index) =>
-      nodeCustomData(labels[index], row.amount, row.percentage, row, format)
-    ),
+    marker: { color: rows.map(leafColor) },
+    customdata: rows.map((row, index) => nodeCustomData(labels[index], row.amount, row.percentage, row, format)),
     hovertemplate: '<b>%{customdata[0]}</b><br>%{customdata[1]}<br>%{customdata[3]}%{customdata[4]}<extra></extra>'
   };
 }

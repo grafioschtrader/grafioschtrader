@@ -18,6 +18,22 @@ import io.swagger.v3.oas.annotations.media.Schema;
     rows together sum to the denominator before rounding. All amounts are in the reporting currency.""")
 public record LookThroughDto(@Schema(description = "Reporting currency of every amount") String currency,
     @Schema(description = "Account value of the securities, with the cash accounts when requested") double denominator,
+    @Schema(description = """
+        Grouping by asset class: sum of the positive company and closing rows without the leverage residual, the area
+        of the positive side of treemap and sunburst""") double positiveTotal,
+    @Schema(description = """
+        Grouping by asset class: signed sum of the negative company and closing rows without the leverage residual;
+        positiveTotal, negativeTotal and leverageResidual sum to the denominator""") double negativeTotal,
+    @Schema(description = """
+        Grouping per company: sum of the positive class amounts of the companies and of the positive total closing rows
+        without the leverage residual. It differs from positiveTotal because a total closing row nets its classes""")
+    double companyTotalsPositive,
+    @Schema(description = """
+        Grouping per company: signed sum of the negative class amounts of the companies and of the negative total
+        closing rows without the leverage residual""") double companyTotalsNegative,
+    @Schema(description = """
+        Signed sum of the leverage residual rows, the same in both groupings; treemap and sunburst name it in a note
+        instead of drawing it""") double leverageResidual,
     @Schema(description = "The cash accounts are part of the denominator and of the closing rows") boolean includeCash,
     @Schema(description = """
         Companies grouped by reporting asset class: within each class positive net totals by descending amount,
@@ -49,6 +65,12 @@ public record LookThroughDto(@Schema(description = "Reporting currency of every 
   public record AssetclassTotalDto(@Schema(description = "Reporting asset class") AssetclassType assetclassType,
       @Schema(description = "Signed sum of the company and closing rows of this class") double amount,
       @Schema(description = "Amount in percentage points of the denominator") Double percentage,
+      @Schema(description = "Sum of the positive company and closing rows of this class without the leverage residual")
+      double positiveAmount,
+      @Schema(description = """
+          Signed sum of the negative company and closing rows of this class without the leverage residual""")
+      double negativeAmount,
+      @Schema(description = "Signed sum of the leverage residual row of this class") double leverageResidual,
       @Schema(description = "Concentration figures within this asset class, on the class total as denominator") ConcentrationDto concentration) {
   }
 
@@ -100,6 +122,12 @@ public record LookThroughDto(@Schema(description = "Reporting currency of every 
       @Schema(description = "Exposure through funds across all classes") double throughFunds,
       @Schema(description = "Net total exposure across all classes") double amount,
       @Schema(description = "Amount in percentage points of the denominator") Double percentage,
+      @Schema(description = """
+          Sum of the positive class amounts, the company node on the positive side of treemap and sunburst""")
+      double positiveAmount,
+      @Schema(description = """
+          Signed sum of the negative class amounts, the company node on the negative side of treemap and sunburst""")
+      double negativeAmount,
       @Schema(description = "Breakdown of this company's exposure by reporting asset class") List<ClassAmountDto> classAmounts,
       @Schema(description = "Positions contributing to the company across all classes") List<SourceDto> sources,
       @Schema(description = "Every equity issue and bond issuer of the group across all classes") List<IssueDto> issues) {

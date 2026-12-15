@@ -12,7 +12,7 @@ import {
   viewChild
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { metadata, SchemaPathTree } from '@angular/forms/signals';
+import { hidden, metadata, SchemaPathTree } from '@angular/forms/signals';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import type { Data, Layout } from 'plotly.js';
 import { ShowRecordConfigBase } from '../../lib/datashowbase/show.record.config.base';
@@ -42,22 +42,26 @@ import {
   SectorAllocationFigure,
   SectorAllocationView,
   SectorChartFormat,
+  SectorChartSide,
   sectorAllocationChartKind,
   sectorAllocationFigure,
-  sectorAllocationHierarchyAllowed
+  sectorAllocationHasNegativeSide,
+  sectorAllocationSideHasLeaves
 } from '../model/sector.allocation.chart';
 import { SectorAllocationChartInput, SectorAllocationChartService } from '../service/sector.allocation.chart.service';
 
-/** The select above the chart. */
+/** The select and the side switch above the chart. */
 interface SectorAllocationChartFormModel {
   chartType: string | null;
+  negativeSide: boolean | null;
 }
 
 /**
  * Chart of the current allocation in the lower display area, with one branch per asset class, drawn as a
  * treemap (default), sunburst or signed bars. The view is chosen in the select and stored per tenant; switching it
- * redraws the loaded allocation without another valuation. When a leaf is negative or the total is not positive, the
- * treemap and sunburst are disabled in the select and the bars are shown.
+ * redraws the loaded allocation without another valuation. Treemap and sunburst draw one side at a time: the positive
+ * leaves, or after ticking the checkbox the negative ones. The checkbox appears only when the allocation has a negative
+ * leaf; it is not stored and returns to the positive side when a new allocation has none.
  * Both tabs publish each load through {@link SectorAllocationChartService}, so the chart follows the
  * table. Every amount and share comes from the backend; this component only maps, formats and draws.
  */
@@ -113,27 +117,27 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
 
   readonly formConfig: FormConfig = AppHelper.getDefaultFormConfig(this.gps, 2, null, true);
   readonly config: FieldFormGroup[] = [
-    DynamicFieldHelper.createFieldSelectStringHeqF('chartType', true, { usedLayoutColumns: 6 })
+    DynamicFieldHelper.createFieldSelectStringHeqF('chartType', true, { usedLayoutColumns: 6 }),
+    DynamicFieldHelper.createFieldCheckboxHeqF('negativeSide', { usedLayoutColumns: 6 })
   ];
-  readonly startValues: Partial<SectorAllocationChartFormModel> = { chartType: this.storedView() };
+  readonly startValues: Partial<SectorAllocationChartFormModel> = { chartType: this.storedView(), negativeSide: false };
 
   private readonly viewTexts = signal<Record<string, string>>({});
-  /** Treemap and sunburst are offered only for an allocation without negative leaves under a positive total. */
-  private readonly hierarchyAllowed = computed(() => {
+  /** The loaded allocation has a negative leaf, so treemap and sunburst can switch to the negative side. */
+  private readonly negativeSideAvailable = computed(() => {
     const input = this.chartService.chartInput();
-    return !input || sectorAllocationHierarchyAllowed(input.allocation);
+    return !!input && sectorAllocationHasNegativeSide(input.allocation);
   });
   private readonly viewOptions = computed(() => {
     const texts = this.viewTexts();
-    const allowed = this.hierarchyAllowed();
-    return Object.values(SectorAllocationView).map((view) => {
-      const option = new ValueKeyHtmlSelectOptions(view, texts[view] ?? view);
-      option.disabled = !allowed && view !== SectorAllocationView.SECTOR_CHART_BAR;
-      return option;
-    });
+    return Object.values(SectorAllocationView).map((view) => new ValueKeyHtmlSelectOptions(view, texts[view] ?? view));
   });
   readonly rules = (p: SchemaPathTree<SectorAllocationChartFormModel>): void => {
     metadata(p.chartType, FIELD_DISPLAY, () => ({ valueKeyHtmlOptions: this.viewOptions() }));
+    hidden(p.negativeSide, {
+      when: ({ valueOf }) =>
+        !this.negativeSideAvailable() || valueOf(p.chartType) === SectorAllocationView.SECTOR_CHART_BAR
+    });
   };
 
   /** Translation key of the text shown instead of a chart, null while a chart is shown or nothing is loaded. */
@@ -155,8 +159,6 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
   private destroyed = false;
   /** Raised by every draw, so a draw still waiting for the library is dropped when a newer one follows. */
   private drawVersion = 0;
-  /** The select was switched to bars because of the allocation, not by the user. */
-  private forcedBar = false;
 
   constructor() {
     TranslateHelper.prepareFieldsAndErrors(this.translateService, this.config, false);
@@ -168,11 +170,15 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
     PlotlyHelper.effectOnThemeChange(this.themeService.isDark, () => this.restyleForTheme());
     effect(() => {
       const view = this.form()?.value('chartType') as string | null | undefined;
+      const negativeSide = this.form()?.value('negativeSide') === true;
       const input = this.chartService.chartInput();
-      const allowed = this.hierarchyAllowed();
+      const available = this.negativeSideAvailable();
       untracked(() => {
-        if (!this.followAllocation(view ?? null, allowed)) {
-          this.redraw(view ?? null, input, allowed);
+        if (negativeSide && !available) {
+          // A newly published allocation without a negative leaf; the changed value triggers the next draw.
+          this.form()?.setValue('negativeSide', false);
+        } else {
+          this.redraw(view ?? null, negativeSide ? SectorChartSide.NEGATIVE : SectorChartSide.POSITIVE, input);
         }
       });
     });
@@ -216,39 +222,12 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
   }
 
   /**
-   * Moves the select to bars when the allocation cannot be drawn as treemap or sunburst, and back to the stored view
-   * once it can again. The changed value triggers the next draw.
-   *
-   * @returns True when the select was changed, so this pass draws nothing
+   * Draws the latest allocation in the chosen view and side, or shows why there is nothing to draw. The view is stored,
+   * the side is not.
    */
-  private followAllocation(view: string | null, allowed: boolean): boolean {
-    const form = this.form();
-    if (!form) {
-      return false;
-    }
-    if (!allowed && view !== SectorAllocationView.SECTOR_CHART_BAR) {
-      this.forcedBar = true;
-      form.setValue('chartType', SectorAllocationView.SECTOR_CHART_BAR);
-      return true;
-    }
-    if (allowed && this.forcedBar) {
-      this.forcedBar = false;
-      const stored = this.storedView();
-      if (view !== stored) {
-        form.setValue('chartType', stored);
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /**
-   * Draws the latest allocation in the chosen view, or shows why there is nothing to draw. Only a view the user could
-   * choose freely is stored, so a forced switch to bars does not replace the preference.
-   */
-  private redraw(view: string | null, input: SectorAllocationChartInput | null, allowed: boolean): void {
+  private redraw(view: string | null, side: SectorChartSide, input: SectorAllocationChartInput | null): void {
     const chosen = Object.values(SectorAllocationView).find((v) => v === view);
-    if (chosen && allowed && chosen !== this.usersettingsService.readSingleValue(this.getStoreKey())) {
+    if (chosen && chosen !== this.usersettingsService.readSingleValue(this.getStoreKey())) {
       this.usersettingsService.saveSingleValue(this.getStoreKey(), chosen);
     }
     const version = ++this.drawVersion;
@@ -258,10 +237,15 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
       return;
     }
     const kind = sectorAllocationChartKind(input.allocation, chosen);
-    this.noDataTextKey.set(kind ? null : 'SECTOR_CHART_NO_DATA');
     if (!kind) {
+      this.noDataTextKey.set('SECTOR_CHART_NO_DATA');
       return;
     }
+    if (kind !== 'bar' && !sectorAllocationSideHasLeaves(input.allocation, side)) {
+      this.noDataTextKey.set('SECTOR_CHART_SIDE_EMPTY');
+      return;
+    }
+    this.noDataTextKey.set(null);
     // Wait until the chart element is no longer hidden, otherwise Plotly measures a zero size.
     afterNextRender(
       () =>
@@ -269,7 +253,7 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
           (plotly) => {
             if (!this.destroyed && version === this.drawVersion) {
               this.plotly = plotly;
-              this.plot(plotly, input, kind, chosen);
+              this.plot(plotly, input, kind, chosen, side);
             }
           },
           () => {}
@@ -282,7 +266,8 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
     plotly: PlotlyInstance,
     input: SectorAllocationChartInput,
     kind: 'treemap' | 'sunburst' | 'bar',
-    view: SectorAllocationView
+    view: SectorAllocationView,
+    side: SectorChartSide
   ): void {
     const element = this.chartElement().nativeElement;
     const surface = PlotlyHelper.getThemeSurface(element);
@@ -291,9 +276,11 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
       kind,
       this.translateService.instant(input.titleKey),
       this.chartFormat(input.allocation.currency),
-      surface.surfaceBg
+      surface.surfaceBg,
+      side
     );
-    figure.layout['uirevision'] = view;
+    // A switch of view or side starts at the root again; a redraw of the same view and side keeps the zoom.
+    figure.layout['uirevision'] = `${view}/${side}`;
     PlotlyHelper.applyThemeToLayout(figure.layout, surface);
     plotly.newPlot(
       element,
