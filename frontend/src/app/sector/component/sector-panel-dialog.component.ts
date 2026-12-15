@@ -38,6 +38,8 @@ import { SectorPanelWeightTableComponent } from './sector-panel-weight-table.com
 /** Data passed to the panel through the DynamicDialog configuration. */
 export interface SectorPanelDialogData {
   idSecuritycurrency: number;
+  /** Set by the panel when a change was saved, so the opener can read its view again after the panel closes. */
+  changed: boolean;
 }
 
 /** One labelled figure of a section. */
@@ -243,6 +245,7 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
   uploadClosed(processedActionData: ProcessedActionData): void {
     this.visibleUpload.set(false);
     if (processedActionData.action === ProcessedAction.UPDATED) {
+      this.data.changed = true;
       this.load();
     }
   }
@@ -332,14 +335,20 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
   }
 
   private load(): void {
-    this.apply(this.sectorService.getPanel(this.data.idSecuritycurrency));
+    this.apply(this.sectorService.getPanel(this.data.idSecuritycurrency), false);
   }
 
-  /** Runs a request answering with the panel; the buttons stay disabled until it returns. */
-  private apply(request: Observable<SectorPanel>): void {
+  /**
+   * Runs a request answering with the panel; the buttons stay disabled until it returns.
+   *
+   * @param request - The read or the action
+   * @param change - Whether a successful answer means a saved change the opener has to show
+   */
+  private apply(request: Observable<SectorPanel>, change = true): void {
     this.busy.set(true);
     request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (panel) => {
+        this.data.changed ||= change;
         this.panel.set(panel);
         this.busy.set(false);
       },

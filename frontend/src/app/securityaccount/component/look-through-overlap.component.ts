@@ -17,6 +17,7 @@ import { AppHelpIds } from '../../shared/help/help.ids';
 import { SecurityaccountService } from '../service/securityaccount.service';
 import { LookThroughOverlapMatrixComponent } from './look-through-overlap-matrix.component';
 import { LookThroughOverlapPairTableComponent } from './look-through-overlap-pair-table.component';
+import { SectorPanelLauncherService } from '../../sector/service/sector.panel.launcher.service';
 
 /** The parameters of the overlap. */
 interface LookThroughOverlapFormModel {
@@ -75,6 +76,7 @@ export class LookThroughOverlapComponent implements IGlobalMenuAttach, OnDestroy
   private readonly securityaccountService = inject(SecurityaccountService);
   private readonly activePanelService = inject(ActivePanelService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly sectorPanelLauncher = inject(SectorPanelLauncherService);
   private readonly form = viewChild<SignalDynamicFormComponent<LookThroughOverlapFormModel>>('form');
 
   readonly formConfig: FormConfig = AppHelper.getDefaultFormConfig(this.gps, 2, null, true);
@@ -95,6 +97,8 @@ export class LookThroughOverlapComponent implements IGlobalMenuAttach, OnDestroy
       this.id();
       untracked(() => this.readData());
     });
+    // A proxy or another decision saved in the sector panel of a listed security changes this view.
+    this.sectorPanelLauncher.changed$.pipe(takeUntilDestroyed()).subscribe(() => this.readData());
     this.onComponentClick(null);
   }
 

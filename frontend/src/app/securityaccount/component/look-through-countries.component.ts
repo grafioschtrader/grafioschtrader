@@ -21,6 +21,7 @@ import { SectorAllocationChartService } from '../service/sector.allocation.chart
 import { SecurityaccountService } from '../service/securityaccount.service';
 import { LookThroughCountryTableComponent } from './look-through-country-table.component';
 import { SectorReportInfoComponent } from './sector-report-info.component';
+import { SectorPanelLauncherService } from '../../sector/service/sector.panel.launcher.service';
 
 /** The parameters of the country allocation. */
 interface CountryFormModel {
@@ -73,6 +74,7 @@ export class LookThroughCountriesComponent extends ShowRecordConfigBase implemen
   private readonly activePanelService = inject(ActivePanelService);
   private readonly chartService = inject(SectorAllocationChartService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly sectorPanelLauncher = inject(SectorPanelLauncherService);
   private readonly form = viewChild<SignalDynamicFormComponent<CountryFormModel>>('form');
 
   readonly formConfig: FormConfig = AppHelper.getDefaultFormConfig(this.gps, 2, null, true);
@@ -111,6 +113,8 @@ export class LookThroughCountriesComponent extends ShowRecordConfigBase implemen
       this.id();
       untracked(() => this.readData());
     });
+    // A proxy or another decision saved in the sector panel of a listed security changes this view.
+    this.sectorPanelLauncher.changed$.pipe(takeUntilDestroyed()).subscribe(() => this.readData());
     this.onComponentClick(null);
   }
 

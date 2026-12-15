@@ -39,6 +39,7 @@ import { SecurityaccountService } from '../service/securityaccount.service';
 import { LookThroughCompanyTableComponent } from './look-through-company-table.component';
 import { LookThroughFundTableComponent } from './look-through-fund-table.component';
 import { SectorReportInfoComponent } from './sector-report-info.component';
+import { SectorPanelLauncherService } from '../../sector/service/sector.panel.launcher.service';
 
 /** The parameters of the look-through and the client-side grouping switch. */
 interface LookThroughFormModel {
@@ -156,6 +157,7 @@ export class LookThroughCompaniesComponent extends ShowRecordConfigBase implemen
   private readonly activePanelService = inject(ActivePanelService);
   private readonly chartService = inject(SectorAllocationChartService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly sectorPanelLauncher = inject(SectorPanelLauncherService);
   private readonly form = viewChild<SignalDynamicFormComponent<LookThroughFormModel>>('form');
 
   readonly byCompany = LookThroughGrouping.BY_COMPANY;
@@ -241,6 +243,8 @@ export class LookThroughCompaniesComponent extends ShowRecordConfigBase implemen
       this.id();
       untracked(() => this.readData());
     });
+    // A proxy or another decision saved in the sector panel of a listed security changes this view.
+    this.sectorPanelLauncher.changed$.pipe(takeUntilDestroyed()).subscribe(() => this.readData());
     effect(() => {
       const data = this.lookThrough();
       const mode = this.grouping();

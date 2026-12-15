@@ -75,6 +75,8 @@ export class SectorReplicationTableComponent extends SectorAdminTableBase<Sector
     this.addColumnFeqH(DataType.String, 'heldCurrency', true, false);
     this.prepareTableAndTranslate();
     this.load();
+    // Setting the replication in the sector panel removes the security from this list.
+    this.sectorPanelLauncherService.changed$.pipe(takeUntilDestroyed()).subscribe(() => this.load());
   }
 
   protected readRows(): Observable<SectorReplicationCandidate[]> {
