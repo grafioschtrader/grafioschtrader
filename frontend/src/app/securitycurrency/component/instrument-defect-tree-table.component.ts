@@ -1,3 +1,5 @@
+import { AppHelper } from '../../lib/helper/app.helper';
+import { WatchlistService } from '../../watchlist/service/watchlist.service';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MenuItem, TreeNode } from '@openng/optimus-ui/api';
@@ -120,6 +122,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   private readonly securityService = inject(SecurityService);
   private readonly currencypairService = inject(CurrencypairService);
   private readonly activePanelService = inject(ActivePanelService);
+  private readonly watchlistService = inject(WatchlistService);
   private readonly messageToastService = inject(MessageToastService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -222,6 +225,11 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
           command: () => this.openEditDialog()
         },
         { label: 'DISMISS_DEFECT', id: 'dismiss', command: () => this.dismissSelectedDefect() },
+        { separator: true },
+        { label: 'STOCKEXCHANGE_LINK', id: 'stockexchangeLink', command: () => this.openLink('stockexchangeLink') },
+        { label: 'PRODUCT_LINK', id: 'productLink', command: () => this.openLink('productLink') },
+        { label: '_INTRADAY_URL', id: 'intradayUrl', command: () => this.openLink('intradayUrl') },
+        { label: '_HISTORICAL_URL', id: 'historicalUrl', command: () => this.openLink('historicalUrl') },
         { separator: true },
         { label: 'REFRESH', command: () => this.loadData() }
       ],
@@ -394,6 +402,29 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   }
 
   /** Shows the edit entry only with a selected row and the dismiss entry only on a dismissible defect. */
+  /**
+   * Opens a hyperlink of the selected instrument, a data provider link created on request ("lazy") as in the watchlist.
+   *
+   * @param linkField the link of the instrument group
+   */
+  private openLink(linkField: 'stockexchangeLink' | 'productLink' | 'intradayUrl' | 'historicalUrl'): void {
+    const group = this.selectedNode()?.data?.group;
+    const url = group?.[linkField];
+    if (!group || !url) return;
+    if (linkField === 'intradayUrl' || linkField === 'historicalUrl') {
+      const isIntra = linkField === 'intradayUrl';
+      if (url === 'lazy') {
+        this.watchlistService
+          .getDataProviderLinkForUser(group.idSecuritycurrency, isIntra, group.dtype === 'S')
+          .subscribe((link) => AppHelper.toExternalWebpage(link, isIntra ? 'intra' : 'historical'));
+      } else {
+        AppHelper.toExternalWebpage(url, isIntra ? 'intra' : 'historical');
+      }
+    } else {
+      AppHelper.toExternalWebpage(url, linkField === 'productLink' ? 'product' : 'exchange');
+    }
+  }
+
   private publishMenu(): void {
     const row = this.selectedNode()?.data;
     const menuItems = this.menuTemplate.map((item) => {
@@ -402,6 +433,11 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
           return { ...item, disabled: !row };
         case 'dismiss':
           return { ...item, visible: !!row?.defect?.dismissible };
+        case 'stockexchangeLink':
+        case 'productLink':
+        case 'intradayUrl':
+        case 'historicalUrl':
+          return { ...item, disabled: !row?.group[item.id] };
         default:
           return item;
       }

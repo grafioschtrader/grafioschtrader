@@ -24,6 +24,14 @@ export interface InstrumentDefectGroup {
   /** Tenant of a private security; null for a public security or a currency pair. */
   idTenantPrivate: number | null;
   tickerSymbol: string | null;
+  /** Hyperlink to the main trading place */
+  stockexchangeLink: string | null;
+  /** Hyperlink to the product of a security; null for a currency pair */
+  productLink: string | null;
+  /** Historical data at the data provider; "lazy" when the backend creates it on request */
+  historicalUrl: string | null;
+  /** Intraday data at the data provider; "lazy" when the backend creates it on request */
+  intradayUrl: string | null;
   defects: InstrumentDefect[];
 }
 

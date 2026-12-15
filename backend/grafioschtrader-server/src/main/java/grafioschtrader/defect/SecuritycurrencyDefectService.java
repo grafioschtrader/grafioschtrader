@@ -27,6 +27,8 @@ import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.entities.SecuritycurrencyDefect;
+import grafioschtrader.repository.CurrencypairJpaRepository;
+import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.ConnectorUsage;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.RetryExhaustedRow;
@@ -67,6 +69,16 @@ public class SecuritycurrencyDefectService {
   @Autowired
   @Lazy
   private GenericFeedConnectorFactory genericFeedConnectorFactory;
+
+  /** Lazy, because the save of a security calls this service; used only for the data provider links. */
+  @Autowired
+  @Lazy
+  private SecurityJpaRepository securityJpaRepository;
+
+  /** Lazy, because the save of a currency pair calls this service; used only for the data provider links. */
+  @Autowired
+  @Lazy
+  private CurrencypairJpaRepository currencypairJpaRepository;
 
   /**
    * Returns every visible defective instrument with its defects, ordered by name.
@@ -294,14 +306,25 @@ public class SecuritycurrencyDefectService {
     return DefectCause.CONNECTOR_REMOVED;
   }
 
-  private static InstrumentDefectGroup toGroup(Securitycurrency<?> sc, List<InstrumentDefect> defects) {
+  /**
+   * Builds the group of an instrument with the hyperlinks its context menu offers: trading place, product and the
+   * historical and intraday data at the data provider, the latter two created as in the watchlist.
+   */
+  private InstrumentDefectGroup toGroup(Securitycurrency<?> sc, List<InstrumentDefect> defects) {
     if (sc instanceof Security s) {
-      return new InstrumentDefectGroup(s.getIdSecuritycurrency(), "S", s.getName(), s.getIsin(), s.getCurrency(),
-          s.getIdTenantPrivate(), s.getTickerSymbol(), defects);
+      InstrumentDefectGroup group = new InstrumentDefectGroup(s.getIdSecuritycurrency(), "S", s.getName(), s.getIsin(),
+          s.getCurrency(), s.getIdTenantPrivate(), s.getTickerSymbol(), s.getStockexchangeLink(), s.getProductLink(),
+          defects);
+      securityJpaRepository.setSecuritycurrencyHistoricalDownloadLink(s, group);
+      securityJpaRepository.setSecuritycurrencyIntradayDownloadLink(s, group);
+      return group;
     }
     Currencypair cp = (Currencypair) sc;
-    return new InstrumentDefectGroup(cp.getIdSecuritycurrency(), "C", cp.getName(), null, cp.getToCurrency(), null,
-        null, defects);
+    InstrumentDefectGroup group = new InstrumentDefectGroup(cp.getIdSecuritycurrency(), "C", cp.getName(), null,
+        cp.getToCurrency(), null, null, cp.getStockexchangeLink(), null, defects);
+    currencypairJpaRepository.setSecuritycurrencyHistoricalDownloadLink(cp, group);
+    currencypairJpaRepository.setSecuritycurrencyIntradayDownloadLink(cp, group);
+    return group;
   }
 
   private static LocalDate today() {
