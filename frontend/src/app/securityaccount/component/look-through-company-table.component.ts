@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, untracked } from '@angular/
 import type { LookThrough } from '../../entities/view/look.through';
 import { ColumnConfig, ColumnGroupConfig, TranslateValue } from '../../lib/datashowbase/column.config';
 import { ConfigurableTableComponent } from '../../lib/datashowbase/configurable-table.component';
+import { FilterType } from '../../lib/datashowbase/filter.type';
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { AppSettings } from '../../shared/app.settings';
@@ -15,7 +16,8 @@ import { LookThroughSourceTableComponent } from './look-through-source-table.com
  * Companies of the look-through either grouped by reporting asset class or totalled per company across all classes,
  * with the net short block after the ranked companies and the closing rows completing the denominator in the footer.
  * A row expands to its asset-class breakdown (or other classes), its contributing positions, and its grouped equity
- * issues and bond issuers.
+ * issues and bond issuers. A fund portfolio easily holds thousands of companies, so the list is paged and can be
+ * filtered by name, ISIN, asset class, row type, sector and country; the footer keeps the totals of the whole list.
  */
 @Component({
   selector: 'look-through-company-table',
@@ -35,6 +37,10 @@ import { LookThroughSourceTableComponent } from './look-through-source-table.com
       [expandedRowTemplate]="details"
       [footerValueFn]="footerValue"
       footerCellClass="row-total"
+      [hasFilter]="true"
+      [paginator]="true"
+      [rows]="rowsPerPage ?? 20"
+      (pageChange)="onPage($event)"
       [baseLocale]="baseLocale">
       <ng-template #iconCell let-value="value">
         @if (value) {
@@ -100,21 +106,27 @@ export class LookThroughCompanyTableComponent extends TableConfigBase {
     super();
     this.addColumn(DataType.String, 'assetclassLabel', 'ASSETCLASS', true, false, {
       width: 160,
-      translateValues: TranslateValue.NORMAL
+      translateValues: TranslateValue.NORMAL,
+      filterType: FilterType.withOptions
     });
     this.addColumnFeqH(DataType.NumericInteger, 'rank', true, false, { width: 40 });
     this.addColumn(DataType.String, 'logoUrl', 'LOGO', true, true, { width: 56, templateName: 'icon' });
     this.addColumnFeqH(DataType.String, 'name', true, false, {
       width: 220,
-      columnGroupConfigs: [new ColumnGroupConfig(null, 'GRAND_TOTAL')]
+      columnGroupConfigs: [new ColumnGroupConfig(null, 'GRAND_TOTAL')],
+      filterType: FilterType.likeDataType
     });
-    this.addColumnFeqH(DataType.String, 'rowType', true, true, { translateValues: TranslateValue.NORMAL });
-    this.addColumnFeqH(DataType.String, 'isin', true, true, { width: 100 });
+    this.addColumnFeqH(DataType.String, 'rowType', true, true, {
+      translateValues: TranslateValue.NORMAL,
+      filterType: FilterType.withOptions
+    });
+    this.addColumnFeqH(DataType.String, 'isin', true, true, { width: 100, filterType: FilterType.likeDataType });
     this.addColumn(DataType.String, 'sector', 'ECONOMIC_SECTOR', true, true, {
-      translateValues: TranslateValue.NORMAL
+      translateValues: TranslateValue.NORMAL,
+      filterType: FilterType.withOptions
     });
     this.addColumnFeqH(DataType.Boolean, 'mixedSectors', true, true, { templateName: 'check' });
-    this.addColumnFeqH(DataType.String, 'countryCode', true, true, { width: 50 });
+    this.addColumnFeqH(DataType.String, 'countryCode', true, true, { width: 50, filterType: FilterType.withOptions });
     this.addColumnFeqH(DataType.NumericInteger, 'sourceCount', true, true);
     this.addColumnFeqH(DataType.Numeric, 'direct', true, true, { templateName: 'greenRed' });
     this.addColumnFeqH(DataType.Numeric, 'throughFunds', true, true, { templateName: 'greenRed' });
@@ -146,7 +158,8 @@ export class LookThroughCompanyTableComponent extends TableConfigBase {
           column.fixedCurrency = currency;
         });
         this.prepareTableAndTranslate();
-        this.createTranslatedValueStore(rows);
+        this.createTranslatedValueStoreAndFilterField(rows);
+        this.prepareFilter(rows);
       });
     });
   }
