@@ -1,4 +1,4 @@
-import { Component, computed, effect, input, linkedSignal, untracked } from '@angular/core';
+import { Component, computed, effect, input, linkedSignal, untracked, inject } from '@angular/core';
 import { TranslateModule } from '@ngx-translate/core';
 import type { LookThroughFund } from '../../entities/view/look.through';
 import { TranslateValue } from '../../lib/datashowbase/column.config';
@@ -6,12 +6,14 @@ import { ConfigurableTableComponent } from '../../lib/datashowbase/configurable-
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { AppSettings } from '../../shared/app.settings';
-import { productLinkMenu } from '../model/product.link.menu';
+import { securityRowMenu } from '../model/security.row.menu';
+import { SectorPanelLauncherService } from '../../sector/service/sector.panel.launcher.service';
 
 /**
  * The held funds as headings over their part of the rows: the value split into the identified companies, the part not
  * broken down, non-equity and the leverage offset. These amounts are already contained in the summed rows above and
- * are therefore not summed again. The context menu of a selected fund opens its product page.
+ * are therefore not summed again. The context menu of a selected fund opens its product page or its sector
+ * classification.
  */
 @Component({
   selector: 'look-through-fund-table',
@@ -49,10 +51,12 @@ export class LookThroughFundTableComponent extends TableConfigBase {
       rows.find((row) => previous?.value != null && row.idSecuritycurrency === previous.value.idSecuritycurrency) ??
       null
   });
-  /** Opens the product page of the selected security. */
+  private readonly sectorPanelLauncher = inject(SectorPanelLauncherService);
+  /** Opens the product page or the sector classification of the selected security. */
   readonly contextMenuItems = computed(() =>
-    productLinkMenu(
-      this.translateService.instant('PRODUCT_LINK'),
+    securityRowMenu(
+      this.translateService,
+      this.sectorPanelLauncher,
       this.productLinks(),
       this.selectedRow()?.idSecuritycurrency
     )

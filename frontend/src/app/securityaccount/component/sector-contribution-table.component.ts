@@ -1,4 +1,4 @@
-import { Component, computed, effect, input, linkedSignal, untracked } from '@angular/core';
+import { Component, computed, effect, input, linkedSignal, untracked, inject } from '@angular/core';
 import type { SectorContribution } from '../../entities/view/sector.allocation';
 import { ConfigurableTableComponent } from '../../lib/datashowbase/configurable-table.component';
 import { TranslateValue } from '../../lib/datashowbase/column.config';
@@ -6,14 +6,15 @@ import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { AppSettings } from '../../shared/app.settings';
 import { SectorContributionDisplayRow, sectorContributionRows } from '../model/sector.allocation.display';
-import { productLinkMenu } from '../model/product.link.menu';
+import { securityRowMenu } from '../model/security.row.menu';
+import { SectorPanelLauncherService } from '../../sector/service/sector.panel.launcher.service';
 
 /**
  * The positions behind one row of the sector allocation: account value, leverage, exposure, weight in the row and
  * attributed amount, with the origin of the distribution — composition kind, sector assignment of the contributing sleeve, the
  * taxonomy of the provider and, for a proxy, the security whose composition stands in. Below a macro group each
- * contribution also names its original sector. The context menu of a selected row opens the product page of its
- * security.
+ * contribution also names its original sector. The context menu of a selected row opens the product page or the
+ * sector classification of its security.
  */
 @Component({
   selector: 'sector-contribution-table',
@@ -52,10 +53,12 @@ export class SectorContributionTableComponent extends TableConfigBase {
     computation: (rows, previous) =>
       rows.find((row) => previous?.value != null && row.rowKey === previous.value.rowKey) ?? null
   });
-  /** Opens the product page of the selected security. */
+  private readonly sectorPanelLauncher = inject(SectorPanelLauncherService);
+  /** Opens the product page or the sector classification of the selected security. */
   readonly contextMenuItems = computed(() =>
-    productLinkMenu(
-      this.translateService.instant('PRODUCT_LINK'),
+    securityRowMenu(
+      this.translateService,
+      this.sectorPanelLauncher,
       this.productLinks(),
       this.selectedRow()?.idSecuritycurrency
     )
