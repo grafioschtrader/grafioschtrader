@@ -3,11 +3,13 @@ package grafioschtrader.gtnet.handler.impl;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Objects;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,12 +36,14 @@ import grafioschtrader.gtnet.GTNetExchangeKindType;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.model.ConnectorHint;
 import grafioschtrader.gtnet.model.ConnectorHint.ConnectorCapability;
+import grafioschtrader.gtnet.model.SecurityActionGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
 import grafioschtrader.gtnet.model.SubCategoryDetector;
 import grafioschtrader.gtnet.model.msg.SecurityLookupMsg;
 import grafioschtrader.gtnet.model.msg.SecurityLookupResponseMsg;
 import grafioschtrader.repository.DividendJpaRepository;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
+import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.service.GTNetExchangeLogService;
@@ -71,6 +75,9 @@ public class SecurityLookupHandler extends AbstractGNetMessageHandler {
 
   @Autowired
   private GTNetExchangeLogService gtNetExchangeLogService;
+
+  @Autowired
+  private SecurityActionJpaRepository securityActionJpaRepository;
 
   @Override
   public GTNetMessageCodeType getSupportedMessageCode() {
@@ -163,7 +170,32 @@ public class SecurityLookupHandler extends AbstractGNetMessageHandler {
     }
 
     // Convert to DTOs, excluding private securities
-    return securities.stream().filter(s -> s.getIdTenantPrivate() == null).map(this::toDTO).toList();
+    List<Security> publicSecurities = securities.stream().filter(s -> s.getIdTenantPrivate() == null).toList();
+    Map<Integer, List<SecurityActionGtnetDTO>> actions = securityActionsOf(publicSecurities);
+    return publicSecurities.stream().map(s -> {
+      SecurityGtnetLookupDTO dto = toDTO(s);
+      dto.setSecurityActions(actions.getOrDefault(s.getIdSecuritycurrency(), List.of()));
+      return dto;
+    }).toList();
+  }
+
+  /**
+   * Loads in one query the ISIN changes and spin-offs in which the securities are the old or parent security. Actions
+   * naming a private security as successor or delivered security are left out.
+   *
+   * @param securities the public securities of the response
+   * @return the shareable actions per security id, ordered by action date
+   */
+  private Map<Integer, List<SecurityActionGtnetDTO>> securityActionsOf(List<Security> securities) {
+    if (securities.isEmpty()) {
+      return Map.of();
+    }
+    return securityActionJpaRepository
+        .findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(
+            securities.stream().map(Security::getIdSecuritycurrency).toList())
+        .stream().filter(SecurityActionGtnetDTO::isShareable)
+        .collect(Collectors.groupingBy(a -> a.getSecurityOld().getIdSecuritycurrency(), LinkedHashMap::new,
+            Collectors.mapping(SecurityActionGtnetDTO::of, Collectors.toList())));
   }
 
   protected SecurityGtnetLookupDTO toDTO(Security security) {

@@ -18,6 +18,24 @@ public interface SecurityActionJpaRepository extends JpaRepository<SecurityActio
   List<SecurityAction> findAllByOrderByActionDateDesc();
 
   /**
+   * Finds the ISIN changes and spin-offs in which one of the securities is the old or parent security, for the security
+   * metadata lookup of other GTNet instances.
+   *
+   * @param idSecurities the securities of the lookup response
+   * @return the actions, ordered by action date
+   */
+  List<SecurityAction> findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(List<Integer> idSecurities);
+
+  /**
+   * Finds the actions recorded for an old or parent ISIN, to tell an action of another GTNet instance from one this
+   * instance already has.
+   *
+   * @param isinOld the ISIN of the old or parent security
+   * @return the actions with this old ISIN
+   */
+  List<SecurityAction> findByIsinOld(String isinOld);
+
+  /**
    * Tells whether the given security is the successor of an ISIN change, that is whether it was referenced as the new
    * security of an ISIN change. Such a security starts its life at the action date, so a split dated at or before its
    * first historical quote belongs to its predecessor and must not be applied a second time.
@@ -43,8 +61,8 @@ public interface SecurityActionJpaRepository extends JpaRepository<SecurityActio
         SecurityActionType.SPIN_OFF.getValue());
   }
 
-  List<SecurityAction> findBySecurityOld_IdSecuritycurrencyAndActionTypeOrderByActionDateAsc(
-      Integer idSecuritycurrency, byte actionType);
+  List<SecurityAction> findBySecurityOld_IdSecuritycurrencyAndActionTypeOrderByActionDateAsc(Integer idSecuritycurrency,
+      byte actionType);
 
   /**
    * Tells whether a spin-off of one of the given securities dated after the given date has not yet decided whether the

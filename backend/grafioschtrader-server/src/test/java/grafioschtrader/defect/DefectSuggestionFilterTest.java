@@ -2,8 +2,10 @@ package grafioschtrader.defect;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,8 +13,10 @@ import org.junit.jupiter.api.Test;
 import grafioschtrader.defect.DefectSuggestionFilter.LocalConnectors;
 import grafioschtrader.defect.DefectSuggestionFilter.RetryLimits;
 import grafioschtrader.entities.Security;
+import grafioschtrader.gtnet.model.SecurityActionGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
 import grafioschtrader.types.DefectCause;
+import grafioschtrader.types.SecurityActionType;
 
 /**
  * The corrections that GTNet answers yield for the defects of one security, built from real lookup DTOs as
@@ -92,8 +96,8 @@ class DefectSuggestionFilterTest {
     otherIsin.setIsin("CH0038863350");
     SecurityGtnetLookupDTO otherCurrency = hit("peer-b", CONSORS, "2");
     otherCurrency.setCurrency("EUR");
-    assertThat(DefectSuggestionFilter.suggest(security(), List.of(removedHistory()),
-        List.of(otherIsin, otherCurrency), ALL, LIMITS)).isEmpty();
+    assertThat(DefectSuggestionFilter.suggest(security(), List.of(removedHistory()), List.of(otherIsin, otherCurrency),
+        ALL, LIMITS)).isEmpty();
   }
 
   @Test
@@ -128,5 +132,111 @@ class DefectSuggestionFilterTest {
     assertThat(suggestions.getFirst().connectorId).isEqualTo(CONSORS);
     assertThat(suggestions.getFirst().sourceDomains).containsExactly("peer-a", "peer-b");
     assertThat(suggestions.get(1).sourceDomains).containsExactly("peer-c");
+  }
+
+  private static final LocalDate TODAY = LocalDate.of(2026, 12, 15);
+  private static final Predicate<SecurityActionGtnetDTO> NOTHING_LOCAL = _ -> false;
+
+  private static SecurityActionGtnetDTO isinChange(LocalDate date, String isinNew, String note) {
+    return new SecurityActionGtnetDTO(SecurityActionType.ISIN_CHANGE, date, ISIN, isinNew, "CHF", 1, 1, note,
+        List.of());
+  }
+
+  private static SecurityGtnetLookupDTO hitWithActions(String domain, SecurityActionGtnetDTO... actions) {
+    SecurityGtnetLookupDTO dto = hit(domain, null, null);
+    dto.setSecurityActions(List.of(actions));
+    return dto;
+  }
+
+  private static SecurityGtnetLookupDTO hitEndingOn(String domain, LocalDate activeToDate) {
+    SecurityGtnetLookupDTO dto = hit(domain, null, null);
+    dto.setActiveToDate(activeToDate);
+    return dto;
+  }
+
+  private static Security securityActiveTo(LocalDate activeToDate) {
+    Security security = security();
+    security.setActiveToDate(activeToDate);
+    return security;
+  }
+
+  @Test
+  @DisplayName("An ISIN change of two instances that differs only in the note becomes one suggestion")
+  void equalActionsAreMerged() {
+    LocalDate date = LocalDate.of(2020, 3, 2);
+    List<DefectSuggestion> suggestions = DefectSuggestionFilter.suggestReplacements(
+        securityActiveTo(TODAY.plusYears(5)),
+        List.of(hitWithActions("a.example", isinChange(date, "CH1111111111", "merger")),
+            hitWithActions("b.example", isinChange(date, "CH1111111111", "Fusion"))),
+        NOTHING_LOCAL, TODAY);
+
+    assertThat(suggestions).singleElement().satisfies(s -> {
+      assertThat(s.kind).isEqualTo(DefectSuggestionKind.SECURITY_ACTION);
+      assertThat(s.sourceDomains).containsExactly("a.example", "b.example");
+      assertThat(s.securityAction.isinNew()).isEqualTo("CH1111111111");
+      assertThat(s.securityAction.note()).isEqualTo("merger");
+    });
+  }
+
+  @Test
+  @DisplayName("Actions that differ in date or new ISIN stay separate, ordered by action date")
+  void differingActionsStaySeparate() {
+    List<DefectSuggestion> suggestions = DefectSuggestionFilter.suggestReplacements(security(),
+        List.of(hitWithActions("a.example", isinChange(LocalDate.of(2021, 1, 4), "CH1111111111", null)),
+            hitWithActions("b.example", isinChange(LocalDate.of(2020, 3, 2), "CH2222222222", null))),
+        NOTHING_LOCAL, TODAY);
+
+    assertThat(suggestions).extracting(s -> s.securityAction.isinNew()).containsExactly("CH2222222222", "CH1111111111");
+  }
+
+  @Test
+  @DisplayName("An action this instance already recorded is not suggested, and then neither is an earlier end")
+  void recordedActionIsLeftOut() {
+    LocalDate date = LocalDate.of(2020, 3, 2);
+    SecurityGtnetLookupDTO peer = hitWithActions("a.example", isinChange(date, "CH1111111111", null));
+    peer.setActiveToDate(date);
+    List<DefectSuggestion> suggestions = DefectSuggestionFilter.suggestReplacements(
+        securityActiveTo(TODAY.plusYears(5)), List.of(peer),
+        action -> action.identifies(SecurityActionType.ISIN_CHANGE, ISIN.toLowerCase(), date), TODAY);
+
+    assertThat(suggestions).extracting(s -> s.kind).containsExactly(DefectSuggestionKind.ACTIVE_TO_DATE);
+  }
+
+  @Test
+  @DisplayName("A suggested action suppresses the earlier active until date of the same lookup")
+  void actionSuppressesActiveToDate() {
+    LocalDate date = LocalDate.of(2020, 3, 2);
+    List<DefectSuggestion> suggestions = DefectSuggestionFilter.suggestReplacements(
+        securityActiveTo(TODAY.plusYears(5)),
+        List.of(hitWithActions("a.example", isinChange(date, "CH1111111111", null)),
+            hitEndingOn("b.example", LocalDate.of(2019, 11, 29))),
+        NOTHING_LOCAL, TODAY);
+
+    assertThat(suggestions).extracting(s -> s.kind).containsExactly(DefectSuggestionKind.SECURITY_ACTION);
+  }
+
+  @Test
+  @DisplayName("Only an end before today and before the own end is suggested, one suggestion per date")
+  void activeToDate() {
+    LocalDate pastEnd = LocalDate.of(2019, 11, 29);
+    List<DefectSuggestion> suggestions = DefectSuggestionFilter.suggestReplacements(
+        securityActiveTo(LocalDate.of(2036, 1, 1)),
+        List.of(hitEndingOn("a.example", pastEnd), hitEndingOn("b.example", pastEnd),
+            hitEndingOn("c.example", TODAY.plusDays(1)), hitEndingOn("d.example", LocalDate.of(2018, 6, 1))),
+        NOTHING_LOCAL, TODAY);
+
+    assertThat(suggestions).extracting(s -> s.activeToDate).containsExactly(LocalDate.of(2018, 6, 1), pastEnd);
+    assertThat(suggestions.get(1).sourceDomains).containsExactly("a.example", "b.example");
+    assertThat(DefectSuggestionFilter.suggestReplacements(securityActiveTo(LocalDate.of(2015, 1, 1)),
+        List.of(hitEndingOn("a.example", pastEnd)), NOTHING_LOCAL, TODAY)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Actions of another instrument found by ticker are ignored")
+  void actionsOfOtherInstrumentAreIgnored() {
+    SecurityGtnetLookupDTO other = hitWithActions("a.example",
+        isinChange(LocalDate.of(2020, 3, 2), "CH1111111111", null));
+    other.setIsin("US0000000001");
+    assertThat(DefectSuggestionFilter.suggestReplacements(security(), List.of(other), NOTHING_LOCAL, TODAY)).isEmpty();
   }
 }

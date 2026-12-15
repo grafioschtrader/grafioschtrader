@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import grafiosch.BaseConstants;
@@ -84,6 +85,12 @@ public class SecurityGtnetLookupDTO {
   @Schema(description = "Date until which the security is actively traded")
   @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = BaseConstants.STANDARD_DATE_FORMAT)
   private LocalDate activeToDate;
+
+  @Schema(description = """
+      Security actions the supplying instance recorded for the security as old or parent security, ordered by action
+      date. Absent when there are none or when the supplier predates the field.""")
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
+  private List<SecurityActionGtnetDTO> securityActions;
 
   // Connector retry counters
   @Schema(description = "Retry counter for historical price data loading")
@@ -482,5 +489,14 @@ public class SecurityGtnetLookupDTO {
 
   public void setSplitCount(Integer splitCount) {
     this.splitCount = splitCount;
+  }
+
+  /** @return the security actions of the supplying instance; never null */
+  public List<SecurityActionGtnetDTO> getSecurityActions() {
+    return securityActions == null ? List.of() : securityActions;
+  }
+
+  public void setSecurityActions(List<SecurityActionGtnetDTO> securityActions) {
+    this.securityActions = securityActions;
   }
 }

@@ -1,21 +1,25 @@
 package grafioschtrader.defect;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import grafioschtrader.entities.Security;
+import grafioschtrader.gtnet.model.SecurityActionGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
 import grafioschtrader.types.DefectCause;
 
 /**
- * Turns the answers of a GTNet security lookup into corrections for the defects of one public security. Only what
- * this instance could save and what works at the supplying instance is suggested; equal suggestions of several
- * instances become one with all their domains.
+ * Turns the answers of a GTNet security lookup into corrections for the defects of one public security. Only what this
+ * instance could save and what works at the supplying instance is suggested; equal suggestions of several instances
+ * become one with all their domains.
  *
  * <p>
  * A hit counts only when its currency, and for a security with ISIN also its ISIN, equals that of the security, so a
@@ -84,6 +88,64 @@ public final class DefectSuggestionFilter {
     sources.forEach((key, domains) -> suggestions
         .add(new DefectSuggestion(key.get(0), new ArrayList<>(domains), key.get(1), key.get(2), key.get(3))));
     return suggestions;
+  }
+
+  /**
+   * Builds the suggestions that replace or end the security as a whole, independent of a particular defect: the
+   * security actions other instances recorded and this instance lacks, and otherwise an earlier active until date that
+   * other instances set. Equal actions of several instances become one suggestion; their notes do not count for the
+   * comparison, and the note of the first instance is kept. Actions that differ in anything else, such as the date or
+   * the new ISIN, stay separate suggestions, as do different active until dates.
+   *
+   * @param security        the defective public security
+   * @param hits            the answers of the GTNet lookup
+   * @param recordedLocally tells whether this instance already has an action, by type, old ISIN and action date
+   * @param today           the current day; only an active until date before it is suggested
+   * @return the security action suggestions in the order of their action dates, or else the active until date
+   *         suggestions
+   */
+  public static List<DefectSuggestion> suggestReplacements(Security security, List<SecurityGtnetLookupDTO> hits,
+      Predicate<SecurityActionGtnetDTO> recordedLocally, LocalDate today) {
+    List<SecurityGtnetLookupDTO> sameSecurity = hits.stream().filter(hit -> sameSecurity(security, hit)).toList();
+    Map<SecurityActionGtnetDTO, SecurityActionGtnetDTO> firstOfKey = new LinkedHashMap<>();
+    Map<SecurityActionGtnetDTO, Set<String>> actionSources = new LinkedHashMap<>();
+    for (SecurityGtnetLookupDTO hit : sameSecurity) {
+      for (SecurityActionGtnetDTO action : hit.getSecurityActions()) {
+        if (!recordedLocally.test(action)) {
+          SecurityActionGtnetDTO key = withoutNote(action);
+          firstOfKey.putIfAbsent(key, action);
+          addDomain(actionSources.computeIfAbsent(key, _ -> new LinkedHashSet<>()), hit);
+        }
+      }
+    }
+    if (!actionSources.isEmpty()) {
+      return actionSources.entrySet().stream()
+          .sorted(Comparator.comparing((Map.Entry<SecurityActionGtnetDTO, Set<String>> e) -> e.getKey().actionDate(),
+              Comparator.nullsLast(Comparator.naturalOrder())))
+          .map(e -> DefectSuggestion.ofSecurityAction(firstOfKey.get(e.getKey()), new ArrayList<>(e.getValue())))
+          .toList();
+    }
+    Map<LocalDate, Set<String>> dateSources = new LinkedHashMap<>();
+    for (SecurityGtnetLookupDTO hit : sameSecurity) {
+      LocalDate peerEnd = hit.getActiveToDate();
+      if (peerEnd != null && peerEnd.isBefore(today)
+          && (security.getActiveToDate() == null || peerEnd.isBefore(security.getActiveToDate()))) {
+        addDomain(dateSources.computeIfAbsent(peerEnd, _ -> new LinkedHashSet<>()), hit);
+      }
+    }
+    return dateSources.entrySet().stream().sorted(Map.Entry.comparingByKey())
+        .map(e -> DefectSuggestion.ofActiveToDate(e.getKey(), new ArrayList<>(e.getValue()))).toList();
+  }
+
+  private static SecurityActionGtnetDTO withoutNote(SecurityActionGtnetDTO a) {
+    return new SecurityActionGtnetDTO(a.actionType(), a.actionDate(), a.isinOld(), a.isinNew(), a.currencyNew(),
+        a.fromFactor(), a.toFactor(), null, a.allotments() == null ? List.of() : a.allotments());
+  }
+
+  private static void addDomain(Set<String> domains, SecurityGtnetLookupDTO hit) {
+    if (hit.getSourceDomain() != null) {
+      domains.add(hit.getSourceDomain());
+    }
   }
 
   private static boolean sameSecurity(Security security, SecurityGtnetLookupDTO hit) {

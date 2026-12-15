@@ -1,5 +1,8 @@
 package grafioschtrader.defect;
 
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -8,15 +11,18 @@ import org.springframework.stereotype.Service;
 import grafiosch.entities.User;
 import grafioschtrader.connector.ConnectorHelper;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.gtnet.GTNetSecurityLookupService;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupRequest;
+import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.service.GlobalparametersService;
 
 /**
- * Asks other GTNet instances how they load a defective public security and offers what they use as corrections. Kept
- * apart from {@link SecuritycurrencyDefectService}, which the save of an instrument calls, so that the save does not
- * depend on GTNet.
+ * Asks other GTNet instances how they load a defective public security and offers what they use as corrections:
+ * connectors and product links for defective fields, and the security actions or the earlier end they recorded for the
+ * security as a whole. Kept apart from {@link SecuritycurrencyDefectService}, which the save of an instrument calls, so
+ * that the save does not depend on GTNet.
  *
  * <p>
  * ISIN, ticker and currency of a private security never leave this instance: a private security, a currency pair and a
@@ -36,6 +42,9 @@ public class DefectSuggestionService {
   @Autowired
   private GlobalparametersService globalparametersService;
 
+  @Autowired
+  private SecurityActionJpaRepository securityActionJpaRepository;
+
   /**
    * Returns every visible defective instrument and whether GTNet can suggest corrections.
    *
@@ -48,8 +57,8 @@ public class DefectSuggestionService {
   }
 
   /**
-   * Returns the corrections other GTNet instances offer for the defects of one security. The GTNet lookup runs once
-   * for all defects of the security.
+   * Returns the corrections other GTNet instances offer for the defects of one security. The GTNet lookup runs once for
+   * all defects of the security.
    *
    * @param user               the caller
    * @param idSecuritycurrency the instrument
@@ -60,7 +69,8 @@ public class DefectSuggestionService {
     Securitycurrency<?> instrument = securitycurrencyDefectService.loadVisibleInstrument(user, idSecuritycurrency);
     if (!(instrument instanceof Security security) || security.getIdTenantPrivate() != null
         || DefectField.trimToNull(security.getCurrency()) == null
-        || DefectField.trimToNull(security.getIsin()) == null && DefectField.trimToNull(security.getTickerSymbol()) == null
+        || DefectField.trimToNull(security.getIsin()) == null
+            && DefectField.trimToNull(security.getTickerSymbol()) == null
         || !gtNetSecurityLookupService.hasSecurityMetadataSuppliers()) {
       return List.of();
     }
@@ -68,13 +78,22 @@ public class DefectSuggestionService {
     if (defects.isEmpty()) {
       return List.of();
     }
-    var hits = gtNetSecurityLookupService.lookupSecurity(new SecurityGtnetLookupRequest(
-        DefectField.trimToNull(security.getIsin()), security.getCurrency(),
-        DefectField.trimToNull(security.getTickerSymbol()))).getSecurities();
-    return DefectSuggestionFilter.suggest(security, defects, hits, (field, id) -> accepts(security, field, id),
-        new DefectSuggestionFilter.RetryLimits(globalparametersService.getMaxHistoryRetry(),
-            globalparametersService.getMaxIntraRetry(), globalparametersService.getMaxDividendRetry(),
-            globalparametersService.getMaxSplitRetry()));
+    var hits = gtNetSecurityLookupService
+        .lookupSecurity(new SecurityGtnetLookupRequest(DefectField.trimToNull(security.getIsin()),
+            security.getCurrency(), DefectField.trimToNull(security.getTickerSymbol())))
+        .getSecurities();
+    List<DefectSuggestion> suggestions = new ArrayList<>(
+        DefectSuggestionFilter.suggest(security, defects, hits, (field, id) -> accepts(security, field, id),
+            new DefectSuggestionFilter.RetryLimits(globalparametersService.getMaxHistoryRetry(),
+                globalparametersService.getMaxIntraRetry(), globalparametersService.getMaxDividendRetry(),
+                globalparametersService.getMaxSplitRetry())));
+    List<SecurityAction> localActions = DefectField.trimToNull(security.getIsin()) == null ? List.of()
+        : securityActionJpaRepository.findByIsinOld(security.getIsin());
+    suggestions.addAll(DefectSuggestionFilter.suggestReplacements(security, hits,
+        action -> localActions.stream()
+            .anyMatch(local -> action.identifies(local.getActionType(), local.getIsinOld(), local.getActionDate())),
+        LocalDate.now(ZoneOffset.UTC)));
+    return suggestions;
   }
 
   /**

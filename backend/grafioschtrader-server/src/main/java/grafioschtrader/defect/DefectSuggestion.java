@@ -1,15 +1,26 @@
 package grafioschtrader.defect;
 
+import java.time.LocalDate;
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+
+import grafiosch.BaseConstants;
+import grafioschtrader.gtnet.model.SecurityActionGtnetDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = """
-    A correction for one defect of a public security, offered by other GTNet instances that load the same security.
-    Taking it over opens the normal edit dialog with the suggested value; the save keeps all its checks and rights.""")
+    A correction for a defective public security, offered by other GTNet instances that load the same security. It
+    repairs one defective field, or it replaces or ends the security with a security action or an earlier active until
+    date. Taking it over opens the normal dialog with the suggested values; the save keeps all its checks and rights.""")
 public class DefectSuggestion {
 
-  @Schema(description = "Column name of the defective field the suggestion repairs, e.g. id_connector_history")
+  @Schema(description = "What the suggestion repairs")
+  public final DefectSuggestionKind kind;
+
+  @Schema(description = """
+      Column name of the defective field the suggestion repairs, e.g. id_connector_history; null for a security action
+      and an active until date""")
   public final String field;
 
   @Schema(description = "Domains of the GTNet instances that use this value for the security")
@@ -24,12 +35,55 @@ public class DefectSuggestion {
   @Schema(description = "Suggested product link for the field product_link, otherwise null")
   public final String productLink;
 
+  @Schema(description = "The security action of the instances in sourceDomains for the kind SECURITY_ACTION")
+  public final SecurityActionGtnetDTO securityAction;
+
+  @Schema(description = "The earlier active until date of the instances in sourceDomains for the kind ACTIVE_TO_DATE")
+  @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT)
+  public final LocalDate activeToDate;
+
+  /**
+   * A correction of one defective field: a connector when connectorId is set, otherwise a product link.
+   */
   public DefectSuggestion(String field, List<String> sourceDomains, String connectorId, String urlExtension,
       String productLink) {
+    this(connectorId != null ? DefectSuggestionKind.CONNECTOR : DefectSuggestionKind.PRODUCT_LINK, field, sourceDomains,
+        connectorId, urlExtension, productLink, null, null);
+  }
+
+  private DefectSuggestion(DefectSuggestionKind kind, String field, List<String> sourceDomains, String connectorId,
+      String urlExtension, String productLink, SecurityActionGtnetDTO securityAction, LocalDate activeToDate) {
+    this.kind = kind;
     this.field = field;
     this.sourceDomains = List.copyOf(sourceDomains);
     this.connectorId = connectorId;
     this.urlExtension = urlExtension;
     this.productLink = productLink;
+    this.securityAction = securityAction;
+    this.activeToDate = activeToDate;
+  }
+
+  /**
+   * A security action other instances recorded for the security.
+   *
+   * @param securityAction the action as the instances recorded it
+   * @param sourceDomains  the domains of these instances
+   * @return the suggestion
+   */
+  public static DefectSuggestion ofSecurityAction(SecurityActionGtnetDTO securityAction, List<String> sourceDomains) {
+    return new DefectSuggestion(DefectSuggestionKind.SECURITY_ACTION, null, sourceDomains, null, null, null,
+        securityAction, null);
+  }
+
+  /**
+   * An earlier active until date other instances set for the security.
+   *
+   * @param activeToDate  the date
+   * @param sourceDomains the domains of these instances
+   * @return the suggestion
+   */
+  public static DefectSuggestion ofActiveToDate(LocalDate activeToDate, List<String> sourceDomains) {
+    return new DefectSuggestion(DefectSuggestionKind.ACTIVE_TO_DATE, null, sourceDomains, null, null, null, null,
+        activeToDate);
   }
 }
