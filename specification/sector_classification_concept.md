@@ -2,8 +2,7 @@
 
 **Code baseline:** backend 0.40.7.1, highest Flyway script `V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql`.
 
-Describe in the user manual how the look-through depends on the product link and how GT reports a link the issuer no
-longer knows (§3.1). Optionally, record the index an ETF tracks and propose a proxy on the same index (§9.4).
+Optionally, record the index an ETF tracks and propose a proxy on the same index (§9.4).
 
 ## 1. Decisions
 
@@ -30,24 +29,6 @@ longer knows (§3.1). Optionally, record the index an ETF tracks and propose a p
 Use the last published composition. Keep a partial list at its published weights and display the uncovered
 amount. Aggregated sector distributions provide sector coverage only. In particular, keep the top ten of Yahoo
 `topHoldings` out of the company report. A nested fund stays in the remainder (Q6).
-
-### 3.1 Product link the issuer no longer knows
-
-An issuer connector finds a fund through its product link (`IssuerCompositionConnector.reference`): the host of the
-link proves the issuer and its path supplies the product number, ISIN or ticker. When the issuer closes or merges the
-fund or moves its page, the attempt ends as `SectorOutcome.NOT_FOUND`, and a failed answer keeps the match method of
-the reference. `ProductLinkNotice.due` asks for a message on the second `NOT_FOUND` in a row with the same identity
-stamp through `PRODUCT_LINK` or `ISIN`, once per identity stamp (`security_sector_attempt.link_notice_stamp`). The
-creator of the security, which for a private one is its owner, receives one message per load of type
-`USER_SECURITY_PRODUCT_LINK_BROKEN`, internal and external mail by default, and the same decision records the
-instrument defect `product_link`. Outages, changed file structures, incomplete files and an `ISSUER_REF` match are
-never reported; a usable answer through the link clears the stamp and the defect.
-
-The user manual has to describe this before the file is deleted: the field description of **Product hyperlink** in
-the security dialog says that the look-through depends on it, which part of the link each issuer reads (iShares
-product number, Xtrackers ISIN, SPDR and VanEck ticker, Invesco, Amundi and L&G the issuer page) and that only HTTPS
-links are requested. The sector panel page describes the message, its remedies (correct the **Product hyperlink**,
-ask an administrator for an issuer reference, or choose a proxy) and that the fund keeps its last holdings meanwhile.
 
 ## 4. Taxonomy
 
