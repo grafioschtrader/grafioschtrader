@@ -20,6 +20,9 @@ public class MailSendForwardDefault extends MailSendForwardDefaultBase {
     mailSendForwardDefaultMap.put(MessageGTComType.USER_SECURITY_MISSING_CONNECTOR,
         new MailSendForwardDefaultConfig(MessageTargetType.INTERNAL_AND_EXTERNAL_MAIL, intExtTargetTypeSet, false, true,
             false, false));
+    mailSendForwardDefaultMap.put(MessageGTComType.USER_SECURITY_PRODUCT_LINK_BROKEN,
+        new MailSendForwardDefaultConfig(MessageTargetType.INTERNAL_AND_EXTERNAL_MAIL, intExtTargetTypeSet, false, true,
+            false, false));
     // Registering a device is the opt-in, so an alarm is pushed to every registered device by default. NO_MAIL is
     // offered for "push only"; at least one channel must remain.
     mailSendForwardDefaultMap.put(MessageGTComType.USER_ALGO_ALARM_TRIGGERED,

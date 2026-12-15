@@ -35,10 +35,13 @@ public class SectorLoadService {
   private final EquityClassificationService classification;
   private final EquityIssueService issues;
   private final BondIssuerJpaRepository bondIssuers;
+  private final ProductLinkNoticeSender productLinkNotices;
 
   public SectorLoadService(FeatureConfig features, GlobalparametersService parameters,
       SecuritySectorConfigJpaRepository configs, SectorConfigService configuration, SectorProfileService profiles,
-      EquityClassificationService classification, EquityIssueService issues, BondIssuerJpaRepository bondIssuers) {
+      EquityClassificationService classification, EquityIssueService issues, BondIssuerJpaRepository bondIssuers,
+      ProductLinkNoticeSender productLinkNotices) {
+    this.productLinkNotices = productLinkNotices;
     this.bondIssuers = bondIssuers;
     this.features = features;
     this.parameters = parameters;
@@ -78,8 +81,13 @@ public class SectorLoadService {
         parameters.getSectorRefreshFundOtherDays(), today, parameters.getSectorLoadDate());
     int equityDays = parameters.getSectorRefreshEquityDays();
     profiles.recomputePending();
-    for (Request request : requests(idSecuritycurrency, today)) {
-      profiles.refresh(request, run);
+    try {
+      for (Request request : requests(idSecuritycurrency, today)) {
+        profiles.refresh(request, run);
+      }
+    } finally {
+      // The notice stamps are already stored, so a cancelled run still sends what it decided.
+      productLinkNotices.send(run.productLinkNotices());
     }
     classification.classifyDue(today, equityDays, run);
     profiles.recomputePending();

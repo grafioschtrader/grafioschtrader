@@ -720,3 +720,6 @@ WHERE sc.id_connector_history = 'gt.datafeed.onvista'
 UPDATE securitycurrency
 SET id_connector_history = NULL, url_history_extend = NULL, retry_history_load = 0
 WHERE id_connector_history = 'gt.datafeed.onvista';
+
+-- Identity stamp of the last message about a product link the issuer no longer knows; a new link is reported again.
+ALTER TABLE security_sector_attempt ADD COLUMN IF NOT EXISTS link_notice_stamp CHAR(64) NULL;

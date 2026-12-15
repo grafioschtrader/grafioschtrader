@@ -2,8 +2,8 @@
 
 **Code baseline:** backend 0.40.7.1, highest Flyway script `V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql`.
 
-Tell the creator of a fund when its issuer no longer knows the product of its product link (§9.4). Optionally, record
-the index an ETF tracks and propose a proxy on the same index (§9.5).
+Describe in the user manual how the look-through depends on the product link and how GT reports a link the issuer no
+longer knows (§3.1). Optionally, record the index an ETF tracks and propose a proxy on the same index (§9.4).
 
 ## 1. Decisions
 
@@ -30,6 +30,24 @@ the index an ETF tracks and propose a proxy on the same index (§9.5).
 Use the last published composition. Keep a partial list at its published weights and display the uncovered
 amount. Aggregated sector distributions provide sector coverage only. In particular, keep the top ten of Yahoo
 `topHoldings` out of the company report. A nested fund stays in the remainder (Q6).
+
+### 3.1 Product link the issuer no longer knows
+
+An issuer connector finds a fund through its product link (`IssuerCompositionConnector.reference`): the host of the
+link proves the issuer and its path supplies the product number, ISIN or ticker. When the issuer closes or merges the
+fund or moves its page, the attempt ends as `SectorOutcome.NOT_FOUND`, and a failed answer keeps the match method of
+the reference. `ProductLinkNotice.due` asks for a message on the second `NOT_FOUND` in a row with the same identity
+stamp through `PRODUCT_LINK` or `ISIN`, once per identity stamp (`security_sector_attempt.link_notice_stamp`). The
+creator of the security, which for a private one is its owner, receives one message per load of type
+`USER_SECURITY_PRODUCT_LINK_BROKEN`, internal and external mail by default, and the same decision records the
+instrument defect `product_link`. Outages, changed file structures, incomplete files and an `ISSUER_REF` match are
+never reported; a usable answer through the link clears the stamp and the defect.
+
+The user manual has to describe this before the file is deleted: the field description of **Product hyperlink** in
+the security dialog says that the look-through depends on it, which part of the link each issuer reads (iShares
+product number, Xtrackers ISIN, SPDR and VanEck ticker, Invesco, Amundi and L&G the issuer page) and that only HTTPS
+links are requested. The sector panel page describes the message, its remedies (correct the **Product hyperlink**,
+ask an administrator for an issuer reference, or choose a proxy) and that the fund keeps its last holdings meanwhile.
 
 ## 4. Taxonomy
 
@@ -103,12 +121,6 @@ only positions the caller may already see, through the same authorization as the
 
 ### 8.1 Checks by step
 
-- **5a** — In `ProductLinkNoticeTest`, a pure test of the decision over two consecutive attempt rows of one fund.
-  Check that a second `NOT_FOUND` with the same identity stamp and the match method `PRODUCT_LINK` or `ISIN` asks for a
-  message, that the first one does not, that `TRANSIENT_FAILURE`, `STRUCTURE_CHANGED`, `INSUFFICIENT` and an
-  `ISSUER_REF` match never do, that a changed identity stamp starts the count again, that no second message follows
-  for the same stamp, and that a valid answer in between clears the notice. Check that the messages of one run are
-  grouped into one per user.
 - **6a** — In `BenchmarkIndexTest`, a pure test of the resolution. Check that two SIX texts of the same index, such as
   `SMI Total Return` and `SMI Swiss Market Index`, resolve to one key, that a hedged and a net return variant
   resolve to the key of the base index, that an unmapped text yields no key and is reported as unmapped, and that a
@@ -121,8 +133,7 @@ only positions the caller may already see, through the same authorization as the
 
 | Stage | Content | Steps |
 |---|---|---|
-| 5 | Message about a product link the issuer no longer knows (§9.4) | 5a |
-| 6 | Optional: tracked index and proxy proposal (§9.5) | 6a |
+| 6 | Optional: tracked index and proxy proposal (§9.4) | 6a |
 
 The steps are done one after another, each by an agent that starts without the context of the previous one. A step
 is complete in itself: it compiles, it leaves the application working with `gt.use.sector=false`, and it is committed
@@ -158,60 +169,15 @@ before the next step starts.
 
 | Step | Content | Needs |
 |---|---|---|
-| 5a | Message to the creator about a product link the issuer no longer knows (§9.4). Checks in §8.1. | — |
-| 6a | Optional. Tracked index of an ETF and proxy proposal on the same index (§9.5). Checks in §8.1. | — |
+| 6a | Optional. Tracked index of an ETF and proxy proposal on the same index (§9.4). Checks in §8.1. | — |
 
 ### 9.3 State after each step
 
 | Step | State |
 |---|---|
-| 5a | The creator of a fund learns that its product link no longer leads to holdings. |
 | 6a | An ETF without holdings is offered the ETFs on the same index as proxy. |
 
-### 9.4 Message about a broken product link (stage 5)
-
-An issuer connector finds a fund through its product link (`IssuerCompositionConnector.reference`): the host of the
-link proves the issuer and its path supplies the product number, ISIN or ticker. When the issuer closes or merges the
-fund or moves its page, the request answers HTTP 404 or an answer without the product, recorded as
-`SectorOutcome.NOT_FOUND` in `security_sector_attempt`. The fund keeps its last usable profile, and only the sector
-panel shows the failure under the last attempt per source. Nobody is told. Only the creator, or for a private fund
-its owner, can correct the link, so the message goes to them.
-
-**Step 5a — message to the creator.**
-
-- **Match method on failure**: `SectorResponse.fundFailure` and the `Rejection` path of `IssuerCompositionConnector`
-  keep the `SectorMatchMethod` of the reference in the `CompositionAnswer`, so a failed attempt knows whether it came
-  from the product link.
-- **Decision** in `SectorAttemptService.save`, before the row is overwritten: a message is due when the new outcome is
-  `NOT_FOUND`, the source is an issuer connector, the match method is `PRODUCT_LINK` or `ISIN` (the link proved the
-  issuer and the ISIN of the security addressed the product), the previous outcome of the same row was also
-  `NOT_FOUND` with the same `identity_stamp`, and `link_notice_stamp` differs from that stamp. `NOT_FOUND` is
-  retried only after the refresh interval, so the two attempts lie at least that interval apart and a short outage of
-  the issuer never triggers a message. An `ISSUER_REF` match is the administrator's choice and is not reported.
-  Outages, changed file structures and incomplete files (`TRANSIENT_FAILURE`, `STRUCTURE_CHANGED`, `INSUFFICIENT`)
-  are faults of the issuer or of GT, never of the link, and are not reported either.
-- **Schema**, appended to both migrations: `security_sector_attempt.link_notice_stamp CHAR(64) NULL`, the identity
-  stamp of the last message. A changed product link changes the identity stamp (`SectorConfigService`), so a new
-  link that fails again is reported again. A `VALID` or `PARTIAL` outcome clears the column.
-- **Recipient**: `created_by` of the security, which for a private security is its owner. A security whose
-  `active_to_date` has passed is not reported.
-- **Sending**: the load collects the due messages and sends them after the run, one message per user in the user's
-  language through `SendMailInternalExternalService.sendMailInternAndOrExternal`, as
-  `PeriodicallyDividendUpdCheckTask` does for missing dividend connectors. A new `MessageGTComType`
-  `USER_SECURITY_PRODUCT_LINK_BROKEN` gets the next free value of the user band and a default in
-  `MailSendForwardDefault` like `USER_SECURITY_MISSING_CONNECTOR` (internal and external mail). Each line names the
-  security, its ISIN, the product link, the source and the reason, followed once by the remedies: correct the
-  **Product hyperlink**, ask an administrator for an issuer reference, or choose a proxy. Subject, lines and the label
-  of the message type are English and German keys of the application bundle.
-- **Instrument defect**: the same decision also records a row with the field `product_link` in
-  `securitycurrency_defect`, and a later `VALID` or `PARTIAL` outcome clears it. The table and the wiring are
-  stage 3 of `Instrument_Defects_Specification.md`.
-- **Manual**: the field description of **Product hyperlink** in the security dialog says that the look-through
-  depends on it, which part of the link each issuer reads (iShares product number, Xtrackers ISIN, SPDR and VanEck
-  ticker, Invesco, Amundi and L&G the issuer page) and that only HTTPS links are requested. The sector panel page
-  describes the message.
-
-### 9.5 Tracked index and proxy proposal (stage 6, optional)
+### 9.4 Tracked index and proxy proposal (stage 6, optional)
 
 Many ETFs track the same index, and an ETF of an issuer without connector reaches holdings only through a proxy that
 someone has to find by hand. The fund data of SIX that `SixSecuritySearch` already requests

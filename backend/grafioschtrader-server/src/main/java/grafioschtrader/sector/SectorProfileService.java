@@ -205,14 +205,14 @@ public class SectorProfileService {
         continue;
       }
       Fetch fetch = fetch(request, dataset, run);
-      SectorOutcome result = evaluate(request, fetch, results, interval);
+      SectorOutcome result = evaluate(request, fetch, results, interval, run);
       SectorOutcome outcome = result == SectorOutcome.SUPERSEDED ? result : results.getLast().calculation().outcome();
       run.record(source, outcome, dataset.connector().stopsSource(fetch.answer()));
       if (result != null) {
         return result;
       }
     }
-    return finish(request, results, interval, false);
+    return finish(request, results, interval, false, run);
   }
 
   private static void applyReplication(SecuritySectorConfig config, CompositionAnswer answer) {
@@ -241,7 +241,8 @@ public class SectorProfileService {
   }
 
   /** A rejected file must not leave new identities or observations that could affect a different fund. */
-  private SectorOutcome evaluate(Request request, Fetch fetch, List<Attempt> results, int interval) {
+  private SectorOutcome evaluate(Request request, Fetch fetch, List<Attempt> results, int interval,
+      SectorLoadRun run) {
     Decision decision = transaction.execute(status -> {
       Locked locked = lock(request);
       if (locked == null) {
@@ -256,7 +257,8 @@ public class SectorProfileService {
           && (locked.config().getAggregateSource() != fetch.source()
               || fetch.answer().content() instanceof HoldingsContent)) {
         results.add(new Attempt(fetch, new SectorCalculation(SectorOutcome.INSUFFICIENT, null, List.of(), List.of())));
-        attempts.finish(locked.config(), request.config(), results, interval, false);
+        attempts.finish(locked.config(), request.config(), results, interval, false, request.security(),
+            run::addProductLinkNotice);
         proxies.publish(request.security(), locked.config(), profile, request.config());
         return Decision.REPLACE;
       }
@@ -272,7 +274,8 @@ public class SectorProfileService {
       } else {
         store.publish(profile, action, fetch.source(), fetch.answer(), fetch.time(), calculation.distribution(), null);
         proxies.propagate(request.id());
-        attempts.finish(locked.config(), request.config(), results, interval, true);
+        attempts.finish(locked.config(), request.config(), results, interval, true, request.security(),
+            run::addProductLinkNotice);
       }
       return action;
     });
@@ -281,7 +284,7 @@ public class SectorProfileService {
     }
     return switch (decision) {
     case NEXT -> null;
-    case KEEP -> finish(request, results, interval, true);
+    case KEEP -> finish(request, results, interval, true, run);
     default -> results.getLast().calculation().outcome();
     };
   }
@@ -306,7 +309,8 @@ public class SectorProfileService {
     return SectorPublicationPolicy.assess(SectorCalculator.calculate(answer, mappings, cutoff, assetclassType));
   }
 
-  private SectorOutcome finish(Request request, List<Attempt> results, int interval, boolean accepted) {
+  private SectorOutcome finish(Request request, List<Attempt> results, int interval, boolean accepted,
+      SectorLoadRun run) {
     if (results.isEmpty() && request.config().getReplication() != Replication.SYNTHETIC) {
       return SectorOutcome.SKIPPED;
     }
@@ -316,7 +320,8 @@ public class SectorProfileService {
         return SectorOutcome.SUPERSEDED;
       }
       results.forEach(result -> applyReplication(locked.config(), result.fetch().answer()));
-      attempts.finish(locked.config(), request.config(), results, interval, accepted);
+      attempts.finish(locked.config(), request.config(), results, interval, accepted, request.security(),
+          run::addProductLinkNotice);
       if (locked.config().getReplication() == Replication.SYNTHETIC && locked.profile().getContentHash() == null) {
         return proxies.publish(request.security(), locked.config(), locked.profile(), request.config());
       }

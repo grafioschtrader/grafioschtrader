@@ -82,6 +82,12 @@ public class SecuritySectorAttempt {
   @Column(name = "next_due")
   private LocalDate nextDue;
 
+  @Schema(description = """
+      Identity stamp of the security when its creator was last told that the issuer no longer knows the product of its
+      product link; null after a usable answer""")
+  @Column(name = "link_notice_stamp", columnDefinition = "CHAR(64)")
+  private String linkNoticeStamp;
+
   public Integer getIdSecuritycurrency() {
     return idSecuritycurrency;
   }
@@ -192,6 +198,14 @@ public class SecuritySectorAttempt {
 
   public void setNextDue(LocalDate nextDue) {
     this.nextDue = nextDue;
+  }
+
+  public String getLinkNoticeStamp() {
+    return linkNoticeStamp;
+  }
+
+  public void setLinkNoticeStamp(String linkNoticeStamp) {
+    this.linkNoticeStamp = linkNoticeStamp;
   }
 
   /** Composite primary key of {@link SecuritySectorAttempt}. */

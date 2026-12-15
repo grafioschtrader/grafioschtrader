@@ -21,16 +21,14 @@ Weitere Fehler lassen sich nur von Hand am Instrument beheben:
   Durchblick auf die Bestände eines ETF an diesem Link.
 
 GT hält solche Defekte bereits fest, liefert sie über REST und zeigt sie im Reiter **Instrumentdefekte**, der zum
-Beheben den normalen Bearbeitungsdialog öffnet (§3). Diese Spezifikation trägt auch den defekten Produktlink ein und
-lässt den Reiter, wenn die Instanz im GTNet ist, Korrekturen vorschlagen, die andere Instanzen für dasselbe
-Wertpapier verwenden.
+Beheben den normalen Bearbeitungsdialog öffnet (§3). Diese Spezifikation lässt den Reiter, wenn die Instanz im GTNet
+ist, Korrekturen vorschlagen, die andere Instanzen für dasselbe Wertpapier verwenden.
 
 | Stufe | Inhalt | DB-Änderung |
 |---|---|---|
-| 3 | Defekter Produktlink aus Job 58 | nein |
 | 4 | Korrekturvorschläge aus dem GTNet | nein |
 
-Alle Stufen werden mit Release 0.41.0 ausgeliefert.
+Die Stufe wird mit Release 0.41.0 ausgeliefert.
 
 ## 2. Entscheidungen
 
@@ -44,7 +42,7 @@ Alle Stufen werden mit Release 0.41.0 ausgeliefert.
 | Beheben | Mit dem normalen Bearbeitungsdialog (`SecurityEditComponent`, `CurrencypairEditComponent`). Für ein fremdes Instrument erstellen Benutzer mit `ROLE_LIMIT_EDIT` und `ROLE_USER` daraus einen Änderungsvorschlag an den Ersteller, wie überall im Dialog. `ROLE_ALL_EDIT` und `ROLE_ADMIN` speichern direkt. |
 | Erledigt | Das Speichern des Instruments löscht die gespeicherten Defekte, die es behebt (§3). Der Reiter markiert das Instrument als **Gelöst**; beim nächsten Öffnen erscheint es nicht mehr. |
 | Fehlender Dividendenkonnektor | Job 43 schickt seine Nachricht `USER_SECURITY_MISSING_CONNECTOR` weiterhin und trägt zusätzlich den Defekt ein. |
-| Defekter Produktlink | Dieselbe Entscheidung, die nach Schritt 5a der Sektor-Spezifikation die Nachricht an den Ersteller auslöst, trägt auch den Defekt ein. Ein einzelnes `NOT_FOUND` ist kein Defekt. |
+| Defekter Produktlink | Dieselbe Entscheidung, die die Nachricht `USER_SECURITY_PRODUCT_LINK_BROKEN` an den Ersteller auslöst, trägt auch den Defekt ein (§3.1). Ein einzelnes `NOT_FOUND` ist kein Defekt. |
 | GTNet | Vorschläge nur für öffentliche Wertpapiere, nur von Instanzen, die `SECURITY_METADATA` anbieten (dieselbe Einstellung wie die GTNet-Suche im Wertpapierdialog), und nur mit Konnektoren, die diese Instanz selbst aktiviert hat und für das Wertpapier speichern würde. ISIN, Ticker und Währung eines privaten Wertpapiers verlassen die Instanz nie. |
 | Übernehmen | Das Kontextmenü eines Vorschlags öffnet den Bearbeitungsdialog mit dem vorgeschlagenen Wert. Gespeichert wird über den normalen Weg, mit dessen Prüfungen und Rechten. |
 | Darstellung | Eine TreeTable mit zwei Ebenen (Instrument, Defekt). Die GTNet-Vorschläge eines Defekts stehen in einer Tabelle in dessen aufgeklappter Detailzeile. |
@@ -69,6 +67,12 @@ Alle Stufen werden mit Release 0.41.0 ausgeliefert.
   eine vorhandene Zeile behält ihren alten Wert. Die Migration der onvista-Entfernung trägt so vor dem `UPDATE` jedes
   aktive Instrument mit `gt.datafeed.onvista` für historische Kurse ein, und Job 43 jedes Wertpapier, für das er die
   Nachricht `USER_SECURITY_MISSING_CONNECTOR` schickt. Jede spätere Entfernung eines Konnektors folgt demselben Muster.
+- Job 58 (`SECURITY_SECTOR_LOAD`) trägt die Zeile `product_link` mit dem Link als `old_value` ein, wo
+  `SectorAttemptService.save` über `ProductLinkNotice.due` die Nachricht an den Ersteller als fällig erkennt: zweites
+  `NOT_FOUND` mit derselben `identity_stamp` bei einem Emittenten-Konnektor über `PRODUCT_LINK` oder `ISIN`,
+  abweichender `link_notice_stamp`, nicht leerer Link und `activeToDate` nicht vor heute. Ein späteres `VALID` oder
+  `PARTIAL` eines Emittenten über den Link löscht die Zeile über `clear`, auch wenn der Emittent die Seite
+  wiederherstellt.
 - `SecuritycurrencyDefectService` liefert gespeicherte und berechnete Defekte zusammen. Berechnet werden
   `RETRY_EXHAUSTED` (Zähler auf oder über einer Grenze grösser als 0) und `CONNECTOR_UNAVAILABLE` (Konnektor-ID nicht
   unter den aktivierten Konnektoren der Instanz für Feld und Instrumentart). Pro Instrument und Feld erscheint ein
@@ -129,8 +133,6 @@ Alle Stufen werden mit Release 0.41.0 ausgeliefert.
 - `SecurityLookupHandler` liefert nur öffentliche Wertpapiere. Findet er nichts über ISIN und Währung, sucht er über
   den Ticker. `mergeOrAddHint` fasst die Hinweise einer Konnektorfamilie zusammen und behält nur die URL-Erweiterung
   des ersten Felds. Für Währungspaare gibt es keine GTNet-Suche.
-- `SectorAttemptService.save(SecuritySectorConfig, Attempt, int)` kennt das Wertpapier selbst nicht;
-  `SectorProfileService` hält es im laufenden Auftrag.
 
 ### 3.4 Reiter Instrumentdefekte
 
@@ -148,25 +150,9 @@ Alle Stufen werden mit Release 0.41.0 ausgeliefert.
   sonst liest es `GET /{idSecuritycurrency}` und ersetzt den Knoten des Instruments, ohne Defekte mit gesetztem
   **Gelöst** (`resolved`).
 
-## 4. Stufe 3 – Defekter Produktlink aus Job 58
+## 4. Stufe 4 – Korrekturvorschläge aus dem GTNet
 
-Voraussetzung: Schritt 5a der Sektor-Spezifikation (Nachricht über einen defekten Produktlink) ist umgesetzt.
-
-- `SectorAttemptService` erhält von `SectorProfileService` `productLink` und `activeToDate` des Wertpapiers zum
-  Versuch dazu.
-- Wo `SectorAttemptService.save` die Nachricht als fällig erkennt (zweites `NOT_FOUND` mit derselben
-  `identity_stamp`, Quelle ein Emittenten-Konnektor, Match-Methode `PRODUCT_LINK` oder `ISIN`, abweichender
-  `link_notice_stamp`, `activeToDate` nicht vor heute), ruft es zusätzlich
-  `recordDefect(idSecuritycurrency, DefectField.PRODUCT_LINK.getColumn(), productLink, null)` auf, sofern
-  `productLink` nicht leer ist.
-- Ein späteres `VALID` oder `PARTIAL` für dieses Wertpapier löscht die Zeile `product_link` über
-  `SecuritycurrencyDefectService.clear(idSecuritycurrency, DefectField.PRODUCT_LINK)`. So verschwindet der Defekt auch
-  dann, wenn der Emittent die Seite wiederherstellt.
-- Test: `ProductLinkNoticeTest` aus Schritt 5a prüft zusätzlich, dass dieselbe Entscheidung den Defekt einträgt.
-
-## 5. Stufe 4 – Korrekturvorschläge aus dem GTNet
-
-### 5.1 Verfügbarkeit und Endpunkt
+### 4.1 Verfügbarkeit und Endpunkt
 
 - `GTNetSecurityLookupService.hasSecurityMetadataSuppliers()` gilt, wenn `isGNetOperational()` gilt und
   `findSecurityMetadataSuppliers()` ohne die eigene Instanz nicht leer ist. Die Antwort von `GET /` setzt damit
@@ -181,7 +167,7 @@ Voraussetzung: Schritt 5a der Sektor-Spezifikation (Nachricht über einen defekt
   URL-Erweiterung gleich ist. Sonst überträgt eine Instanz für Intraday, Dividende oder Split die URL-Erweiterung des
   historischen Felds. Das wirkt für Instanzen ab 0.41.0.
 
-### 5.2 Filter
+### 4.2 Filter
 
 Die reine Klasse `DefectSuggestionFilter` (`grafioschtrader-server/.../grafioschtrader/defect/`) bildet aus den
 `SecurityGtnetLookupDTO`, den lokal aktivierten Konnektoren, den Retry-Grenzen und dem Wertpapier die Vorschläge.
@@ -202,7 +188,7 @@ Die reine Klasse `DefectSuggestionFilter` (`grafioschtrader-server/.../grafiosch
 - Beim Vergleich werden URL-Erweiterungen und Links getrimmt, und eine leere Zeichenkette gilt als `null`.
 - Gleiche Vorschläge mehrerer Instanzen werden zu einem zusammengefasst; `sourceDomains` sammelt die Instanzen.
 
-### 5.3 Frontend
+### 4.3 Frontend
 
 - Mit `gtnetSuggestionsAvailable` ist ein Defekt-Knoten (Ebene 2) aufklappbar (`expandable`, `canExpandFn`), wenn
   sein Instrument ein öffentliches Wertpapier mit Währung und mit ISIN oder Ticker ist. Die Detailzeile
@@ -215,7 +201,7 @@ Die reine Klasse `DefectSuggestionFilter` (`grafioschtrader-server/.../grafiosch
   `prepareExistingSecuritycurrency()` an: zuerst den Konnektor, danach die URL-Erweiterung, wie
   `applyMatchedConnectors`; bei `product_link` den Produktlink. Speichern und Gelöst laufen wie in §3.4.
 
-### 5.4 Test
+### 4.4 Test
 
 `DefectSuggestionFilterTest` prüft als reiner Test über echte DTO-Objekte:
 
@@ -227,9 +213,9 @@ Die reine Klasse `DefectSuggestionFilter` (`grafioschtrader-server/.../grafiosch
 - Ein leerer oder gleicher Produktlink fällt weg, ein abweichender wird vorgeschlagen.
 - Zwei Instanzen mit demselben Vorschlag ergeben einen Vorschlag mit zwei Quellen.
 
-## 6. Umsetzungsregeln
+## 5. Umsetzungsregeln
 
-- Die Stufen werden der Reihe nach umgesetzt. Jede Stufe kompiliert, läuft für sich und wird einzeln committet, mit
+- Die Stufe kompiliert, läuft für sich und wird einzeln committet, mit
   der Commit-Nachricht `Defects step <n>: <summary>` und der Attributionszeile. Committet wird, wenn der Benutzer
   zustimmt. Kein Branch, Arbeit auf `master`.
 - Zu Beginn jeder Stufe gilt der Code, nicht dieses Dokument: Namen und Stellen aus §3 werden neu geprüft.
@@ -239,10 +225,10 @@ Die reine Klasse `DefectSuggestionFilter` (`grafioschtrader-server/.../grafiosch
 - Tests werden in der Stufe geschrieben und laufen, wenn der Benutzer es verlangt; dann mindestens die Tests der Stufe,
   `NlsBundleGuardTest`, `ExportDefinitionCoverageTest` und bei Frontend-Anteil `npm test`. Kein Mockito.
 - Am Ende jeder Stufe werden die *Code baseline* aufgefrischt und die erledigte Stufe aus diesem Dokument entfernt.
-  Nach der letzten Stufe übernimmt das gt-user-manual (`update-user-manual`) den Reiter und die Grenzen aus §7; danach
+  Nach der letzten Stufe übernimmt das gt-user-manual (`update-user-manual`) den Reiter und die Grenzen aus §6; danach
   wird diese Datei gelöscht.
 
-## 7. Grenzen
+## 6. Grenzen
 
 - Ein Konnektor, den eine frühere Release entfernt hat (ariva, stockworld), erzeugt keinen Defekt, weil seine
   Migration nichts eingetragen hat.
@@ -256,9 +242,9 @@ Die reine Klasse `DefectSuggestionFilter` (`grafioschtrader-server/.../grafiosch
   `RETRY_EXHAUSTED` sichtbar. Dieser berechnete Defekt lässt sich nicht verwerfen; er verschwindet, wenn jemand den
   Konnektor ersetzt oder leert. Ein gespeicherter `CONNECTOR_REMOVED` lässt sich dagegen verwerfen.
 - Eine Gegenstelle vor 0.41.0 überträgt für Intraday, Dividende und Split desselben Konnektors die URL-Erweiterung des
-  historischen Felds (§5.1). Ein solcher Vorschlag scheitert beim Speichern an der URL-Prüfung des Konnektors.
+  historischen Felds (§4.1). Ein solcher Vorschlag scheitert beim Speichern an der URL-Prüfung des Konnektors.
 
-## 8. Abnahme
+## 7. Abnahme
 
 - Nach der Migration zeigt der Reiter jedes aktive Wertpapier und jedes Währungspaar, das vorher onvista für
   historische Kurse nutzte, mit dem Feld `id_connector_history`, der Ursache `CONNECTOR_REMOVED` und der alten

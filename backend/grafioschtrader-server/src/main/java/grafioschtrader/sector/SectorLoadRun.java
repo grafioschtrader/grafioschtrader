@@ -3,6 +3,7 @@ package grafioschtrader.sector;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,7 @@ public final class SectorLoadRun {
   private final LocalDate loadDate;
   private final Map<SectorSource, SourceSummary> summaries = new EnumMap<>(SectorSource.class);
   private final Map<SectorSource, Long> lastRequest = new EnumMap<>(SectorSource.class);
+  private final List<ProductLinkNotice> productLinkNotices = new ArrayList<>();
 
   /** Only counts and the rejected-key flag travel to the task monitor. */
   private static final class SourceSummary {
@@ -116,6 +118,16 @@ public final class SectorLoadRun {
   /** @return whether a source rejected its key or failed on every attempt */
   public boolean hasFailedSource() {
     return summaries.values().stream().anyMatch(SourceSummary::failed);
+  }
+
+  /** Collects a fund whose product link no longer leads to the fund; the messages are sent after the run. */
+  void addProductLinkNotice(ProductLinkNotice notice) {
+    productLinkNotices.add(notice);
+  }
+
+  /** @return the funds of this run whose creators are told about a product link the issuer no longer knows */
+  List<ProductLinkNotice> productLinkNotices() {
+    return List.copyOf(productLinkNotices);
   }
 
   /** @return one diagnostic per provider queried during either phase of this run */

@@ -78,10 +78,13 @@ public abstract class IssuerCompositionConnector implements IFundCompositionConn
     if (!isAvailable() || !supports(fund, config)) {
       return SectorResponse.fundFailure(SectorOutcome.SKIPPED, "No proven issuer", 0);
     }
+    // A failure keeps the match method, so that a fund not found through its product link can be reported.
+    Reference reference = reference(fund, config);
+    SectorMatchMethod method = reference == null ? null : reference.method();
     try {
-      return load(fund, reference(fund, config));
+      return load(fund, reference).withMatchMethod(method);
     } catch (Rejection rejection) {
-      return rejection.answer();
+      return rejection.answer().withMatchMethod(method);
     }
   }
 

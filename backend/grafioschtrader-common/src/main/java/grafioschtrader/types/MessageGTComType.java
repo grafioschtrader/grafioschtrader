@@ -18,6 +18,9 @@ public enum MessageGTComType implements IMessageComType {
   // Algo alarm notification sent to user when an alert condition triggers
   USER_ALGO_ALARM_TRIGGERED((byte) 6),
 
+  // The issuer of a fund no longer knows the product that the product link of the security names
+  USER_SECURITY_PRODUCT_LINK_BROKEN((byte) 7),
+
   // Maybe a historical data provider is not working anymore
   MAIN_ADMIN_HISTORY_PROVIDER_NOT_WORKING(MailSettingForward.MAIN_ADMIN_BASE_VALUE),
 

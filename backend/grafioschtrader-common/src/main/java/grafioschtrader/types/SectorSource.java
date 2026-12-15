@@ -16,6 +16,17 @@ public enum SectorSource {
     return value;
   }
 
+  /**
+   * Whether the source is the issuer of the fund, reached through the product link or an issuer reference. Only such
+   * a source can tell that the product link no longer leads to the fund.
+   */
+  public boolean isIssuer() {
+    return switch (this) {
+    case ISHARES, XTRACKERS, SPDR, INVESCO, VANECK, AMUNDI, LANDG -> true;
+    default -> false;
+    };
+  }
+
   public static SectorSource getByValue(byte value) {
     for (var item : values()) {
       if (item.value == value) {
