@@ -116,8 +116,17 @@ export class SectorDecisionDialogComponent
           this.select('aggregateSource', AGGREGATE_SOURCES, false)
         ];
       case 'proxy': {
-        const proxy = DynamicFieldHelper.createFieldSelectNumberHeqF('idProxySecuritycurrency', false);
-        proxy.valueKeyHtmlOptions = [new ValueKeyHtmlSelectOptions(null, ''), ...(this.data.proxyOptions ?? [])];
+        // A searchable list: an index may have many physically replicating funds as candidates
+        const proxy = DynamicFieldHelper.createFieldDropdownNumberHeqF('idProxySecuritycurrency', false, {
+          filter: true
+        });
+        const none = this.translateService.instant('UNASSIGNED');
+        proxy.groupItem = [
+          new GroupItem(null, none, none, null),
+          ...(this.data.proxyOptions ?? [])
+            .filter((option) => option.key != null)
+            .map((option) => new GroupItem(Number(option.key), option.value, option.value, null))
+        ];
         return [proxy];
       }
       case 'sector':
