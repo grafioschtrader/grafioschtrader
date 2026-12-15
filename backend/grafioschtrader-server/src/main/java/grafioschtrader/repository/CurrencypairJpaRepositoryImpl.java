@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -294,7 +295,7 @@ public class CurrencypairJpaRepositoryImpl extends SecuritycurrencyService<Curre
   @Override
   protected boolean historyNeedToBeReloaded(final Currencypair securityCurrencyChanged,
       final Currencypair securitycurreny2) {
-    return !(securityCurrencyChanged.getIdConnectorHistory().equals(securitycurreny2.getIdConnectorHistory())
+    return !(Objects.equals(securityCurrencyChanged.getIdConnectorHistory(), securitycurreny2.getIdConnectorHistory())
         && ObjectUtils.nullSafeEquals(securityCurrencyChanged.getUrlHistoryExtend(),
             securitycurreny2.getUrlHistoryExtend())
         && securityCurrencyChanged.getFromCurrency().equals(securitycurreny2.getFromCurrency())

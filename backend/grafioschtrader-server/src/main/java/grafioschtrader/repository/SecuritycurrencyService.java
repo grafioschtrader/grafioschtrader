@@ -8,6 +8,7 @@ package grafioschtrader.repository;
 import java.lang.annotation.Annotation;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,8 @@ import grafiosch.repository.GlobalparametersJpaRepository;
 import grafioschtrader.connector.ConnectorHelper;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
+import grafioschtrader.defect.DefectField;
+import grafioschtrader.defect.SecuritycurrencyDefectService;
 import grafioschtrader.dto.ISecuritycurrencyIdDateCloseCreateType;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Historyquote;
@@ -75,6 +78,9 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
 
   @Autowired
   protected HistoryquoteJpaRepository historyquoteJpaRepository;
+
+  @Autowired
+  protected SecuritycurrencyDefectService securitycurrencyDefectService;
 
   @PersistenceContext
   protected EntityManager entityManager;
@@ -291,8 +297,13 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
         historyAccessHasChanged = true;
         createEditSecuritycurrency.setFullLoadTimestamp(null);
       }
+      List<DefectField> changedConnectors = changedConnectorFields(securitycurrency, createEditSecuritycurrency);
       DataHelper.updateEntityWithUpdatable(securitycurrency, createEditSecuritycurrency, updatePropertyLevelClasses);
       createEditSecuritycurrency.clearUnusedFields();
+      // The client sends the retry counters back; a changed connector starts with a full retry budget anyway.
+      for (DefectField field : changedConnectors) {
+        field.resetRetry(createEditSecuritycurrency);
+      }
     } else {
       createEditSecuritycurrency = securitycurrency;
     }
@@ -301,25 +312,65 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
     createEditSecuritycurrency = afterMainEntitySaved(getJpaRepository().save(createEditSecuritycurrency),
         beforSaveSecuritycurrency);
     afterSave(createEditSecuritycurrency, cloneSecuritycurrency, user, historyAccessHasChanged);
-
+    if (existingEntity != null) {
+      securitycurrencyDefectService.resolveAfterSave(createEditSecuritycurrency);
+    }
     return createEditSecuritycurrency;
+  }
+
+  /**
+   * Returns the connector fields whose connector or URL extension the save changes, including a change to none.
+   *
+   * @param securitycurrency the instrument as sent by the client
+   * @param existingEntity   the stored instrument before the changes are applied
+   * @return the changed connector fields
+   */
+  private List<DefectField> changedConnectorFields(S securitycurrency, S existingEntity) {
+    return Arrays.stream(DefectField.values())
+        .filter(f -> f.isConnectorField() && f.connectorChanged(securitycurrency, existingEntity)).toList();
   }
 
   protected void checkAndClearSecuritycurrencyConnectors(final S securitycurrency) {
     if (securitycurrency.getIdConnectorIntra() != null) {
       FeedSupport fd = IFeedConnector.FeedSupport.FS_INTRA;
-      IFeedConnector fc = ConnectorHelper.getConnectorByConnectorId(feedConnectorbeans,
-          securitycurrency.getIdConnectorIntra(), fd);
+      IFeedConnector fc = getRegisteredConnector(securitycurrency.getIdConnectorIntra(), fd);
       validateConnectorSupports(securitycurrency, fc, fd);
       fc.checkAndClearSecuritycurrencyUrlExtend(securitycurrency, fd);
     }
     if (securitycurrency.getIdConnectorHistory() != null) {
       FeedSupport fd = IFeedConnector.FeedSupport.FS_HISTORY;
-      IFeedConnector fc = ConnectorHelper.getConnectorByConnectorId(feedConnectorbeans,
-          securitycurrency.getIdConnectorHistory(), fd);
+      IFeedConnector fc = getRegisteredConnector(securitycurrency.getIdConnectorHistory(), fd);
       validateConnectorSupports(securitycurrency, fc, fd);
       fc.checkAndClearSecuritycurrencyUrlExtend(securitycurrency, fd);
     }
+  }
+
+  /**
+   * Returns the connector registered under the given id for the feed capability. An unknown id, such as a deleted
+   * generic connector, is rejected as a validation error of its field, so the instrument can be saved only with a valid
+   * or an empty connector.
+   *
+   * @param idConnector the connector id of the instrument
+   * @param fd          the feed capability of the field
+   * @return the connector, never null
+   * @throws DataViolationException when no connector with this id supports the capability
+   */
+  protected IFeedConnector getRegisteredConnector(String idConnector, FeedSupport fd) {
+    IFeedConnector fc = ConnectorHelper.getConnectorByConnectorId(feedConnectorbeans, idConnector, fd);
+    if (fc == null) {
+      throw new DataViolationException(connectorFieldKey(fd), "gt.connector.subscription.failure",
+          new Object[] { idConnector, fd.name() });
+    }
+    return fc;
+  }
+
+  private static String connectorFieldKey(FeedSupport slot) {
+    return switch (slot) {
+    case FS_HISTORY -> "id.connector.history";
+    case FS_INTRA -> "id.connector.intra";
+    case FS_DIVIDEND -> "id.connector.dividend";
+    case FS_SPLIT -> "id.connector.split";
+    };
   }
 
   /**
@@ -360,13 +411,7 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
       return;
     }
     if (!connector.supports(mic, country, act, specInst)) {
-      String fieldKey = switch (slot) {
-      case FS_HISTORY -> "id.connector.history";
-      case FS_INTRA -> "id.connector.intra";
-      case FS_DIVIDEND -> "id.connector.dividend";
-      case FS_SPLIT -> "id.connector.split";
-      };
-      throw new DataViolationException(fieldKey, "gt.connector.unsupported.assetclass",
+      throw new DataViolationException(connectorFieldKey(slot), "gt.connector.unsupported.assetclass",
           new Object[] { connector.getReadableName() });
     }
   }

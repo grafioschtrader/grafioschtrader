@@ -61,6 +61,7 @@ import grafioschtrader.entities.SecurityTransfer;
 import grafioschtrader.entities.Securityaccount;
 import grafioschtrader.entities.Securitycashaccount;
 import grafioschtrader.entities.Securitycurrency;
+import grafioschtrader.entities.SecuritycurrencyDefect;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.entities.StandingOrder;
 import grafioschtrader.entities.StandingOrderCashaccount;
@@ -364,6 +365,8 @@ public class MyDataExportDeleteDefinition {
       UNION SELECT o.id_securitycurrency FROM %s""".formatted(ALGO_SECURITY_FROM, ORDER_IMPORT_SECURITY_FROM);
   private static final String BANKRUPT_SECURITY_SELECT = """
       bs.* FROM bankrupt_security bs WHERE bs.id_securitycurrency IN (%s)""".formatted(TENANT_SECURITY_IDS);
+  private static final String SECURITYCURRENCY_DEFECT_SELECT = """
+      d.* FROM securitycurrency_defect d WHERE d.id_securitycurrency IN (%s)""".formatted(TENANT_SECURITY_IDS);
   private static String HISTORYQUOTEPERIOD_SELECT = """
       hp.* FROM historyquote_period hp JOIN security s ON hp.id_securitycurrency = s.id_securitycurrency WHERE s.id_tenant_private = ?
       UNION SELECT DISTINCT hp.* FROM watchlist w JOIN watchlist_sec_cur wsc ON w.id_watchlist = wsc.id_watchlist JOIN historyquote_period hp ON wsc.id_securitycurrency = hp.id_securitycurrency
@@ -574,6 +577,10 @@ public class MyDataExportDeleteDefinition {
       // reassigned to the system user.
       new ExportDefinition(BankruptSecurity.TABNAME, TENANT_USER.NONE, BANKRUPT_SECURITY_SELECT,
           ExportDefinition.EXPORT_USE | ExportDefinition.CHANGE_USER_ID_FOR_CREATED_BY),
+      // Stored defects of the exported securities. Rows of private securities go with them through ON DELETE CASCADE,
+      // rows of public ones describe the instrument and stay.
+      new ExportDefinition(SecuritycurrencyDefect.TABNAME, TENANT_USER.NONE, SECURITYCURRENCY_DEFECT_SELECT,
+          ExportDefinition.EXPORT_USE),
       // Risk-free rate mapping — shared reference data; the FK-referenced FRED synthetic
       // securitycurrency/security/historyquote rows are pulled in via UNION clauses above.
       new ExportDefinition(RiskFreeRateMapping.TABNAME, TENANT_USER.NONE, null,

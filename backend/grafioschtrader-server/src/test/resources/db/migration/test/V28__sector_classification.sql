@@ -675,3 +675,27 @@ ALTER TABLE security_sector_config ADD COLUMN IF NOT EXISTS private_bond_issuer_
 ALTER TABLE security_sector_config DROP FOREIGN KEY IF EXISTS FK_SecSectorConfig_BondIssuer;
 ALTER TABLE security_sector_config ADD CONSTRAINT FK_SecSectorConfig_BondIssuer
   FOREIGN KEY (id_bond_issuer) REFERENCES bond_issuer (id_bond_issuer) ON DELETE SET NULL;
+
+-- Instrument defects: one row per instrument and field whose repair needs a user. A migration that removes a
+-- connector records the affected instruments here before it clears the field, so nobody loses track of them.
+CREATE TABLE IF NOT EXISTS securitycurrency_defect (
+  id_securitycurrency_defect INT NOT NULL AUTO_INCREMENT,
+  id_securitycurrency INT NOT NULL,
+  field VARCHAR(30) NOT NULL,
+  old_value VARCHAR(254) NULL,
+  old_url_extend VARCHAR(254) NULL,
+  detected_time DATETIME NOT NULL,
+  PRIMARY KEY (id_securitycurrency_defect),
+  UNIQUE KEY uk_securitycurrency_defect (id_securitycurrency, field),
+  CONSTRAINT fk_securitycurrency_defect_sc FOREIGN KEY (id_securitycurrency)
+    REFERENCES securitycurrency (id_securitycurrency) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Record every active instrument that loses the onvista history feed before the field is cleared below.
+INSERT IGNORE INTO securitycurrency_defect
+  (id_securitycurrency, field, old_value, old_url_extend, detected_time)
+SELECT sc.id_securitycurrency, 'id_connector_history', sc.id_connector_history, sc.url_history_extend,
+  UTC_TIMESTAMP()
+FROM securitycurrency sc LEFT JOIN security s ON s.id_securitycurrency = sc.id_securitycurrency
+WHERE sc.id_connector_history = 'gt.datafeed.onvista'
+  AND (sc.dtype = 'C' OR s.active_to_date >= UTC_DATE());

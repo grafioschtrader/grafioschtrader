@@ -1071,19 +1071,13 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
     super.checkAndClearSecuritycurrencyConnectors(security);
     if (security.getIdConnectorDividend() != null) {
       FeedSupport fd = IFeedConnector.FeedSupport.FS_DIVIDEND;
-      IFeedConnector fc = ConnectorHelper.getConnectorByConnectorId(feedConnectorbeans,
-          security.getIdConnectorDividend(), fd);
+      IFeedConnector fc = getRegisteredConnector(security.getIdConnectorDividend(), fd);
       validateConnectorSupports(security, fc, fd);
       fc.checkAndClearSecuritycurrencyUrlExtend(security, fd);
     }
     if (security.getIdConnectorSplit() != null) {
       FeedSupport fd = IFeedConnector.FeedSupport.FS_SPLIT;
-      IFeedConnector fc = ConnectorHelper.getConnectorByConnectorId(feedConnectorbeans, security.getIdConnectorSplit(),
-          fd);
-      if (fc == null) {
-        throw new DataViolationException("id.connector.split", "gt.connector.subscription.failure",
-            new Object[] { security.getIdConnectorSplit(), fd.name() });
-      }
+      IFeedConnector fc = getRegisteredConnector(security.getIdConnectorSplit(), fd);
       validateConnectorSupports(security, fc, fd);
       fc.checkAndClearSecuritycurrencyUrlExtend(security, fd);
     }

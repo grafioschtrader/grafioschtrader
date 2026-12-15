@@ -26,6 +26,7 @@ import grafioschtrader.connector.calendar.IDividendCalendarFeedConnector;
 import grafioschtrader.connector.calendar.IDividendCalendarFeedConnector.CalendarDividends;
 import grafioschtrader.connector.instrument.BaseFeedApiKeyConnector;
 import grafioschtrader.connector.instrument.IFeedConnector;
+import grafioschtrader.defect.DefectField;
 import grafioschtrader.dto.SecurityKeyISINCurrency;
 import grafioschtrader.entities.Dividend;
 import grafioschtrader.entities.Security;
@@ -59,6 +60,9 @@ public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
 
   @Autowired
   private SecuritysplitJpaRepository securitysplitJpaRepository;
+
+  @Autowired
+  private SecuritycurrencyDefectJpaRepository securitycurrencyDefectJpaRepository;
 
   private final Logger log = LoggerFactory.getLogger(this.getClass());
 
@@ -123,6 +127,9 @@ public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
                 .map(c -> c.getDivident(security.getIdSecuritycurrency())).collect(Collectors.toList()));
           } else if (security.isDividendCapableInstrument()) {
             missingConnectorSecurities.put(security.getIdSecuritycurrency(), security);
+            // The defect stays until a save sets a dividend connector; an existing row keeps its old value.
+            securitycurrencyDefectJpaRepository.recordDefect(security.getIdSecuritycurrency(),
+                DefectField.ID_CONNECTOR_DIVIDEND.getColumn(), null, null);
           }
 
         }

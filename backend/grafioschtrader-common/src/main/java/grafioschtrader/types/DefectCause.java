@@ -1,0 +1,19 @@
+package grafioschtrader.types;
+
+/**
+ * Cause of an instrument defect. The cause is never stored: a stored defect derives it from its field and old value, a
+ * computed defect from the check that finds it. The constant names are the NLS keys under which the frontend shows the
+ * cause.
+ */
+public enum DefectCause {
+  /** A migration removed the connector of this field; the stored row keeps the old connector id. */
+  CONNECTOR_REMOVED,
+  /** Job 43 found an ex-date of a dividend paying security that has no dividend connector. */
+  DIVIDEND_CONNECTOR_MISSING,
+  /** The product link of a fund no longer leads to its holdings at the issuer. */
+  PRODUCT_LINK_BROKEN,
+  /** The retry counter of the connector reached the configured limit, so the connector is no longer requested. */
+  RETRY_EXHAUSTED,
+  /** The connector id is not an activated connector of this instance for the field and the kind of instrument. */
+  CONNECTOR_UNAVAILABLE
+}

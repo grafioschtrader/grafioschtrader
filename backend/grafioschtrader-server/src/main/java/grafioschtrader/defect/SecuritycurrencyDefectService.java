@@ -1,0 +1,248 @@
+package grafioschtrader.defect;
+
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import grafiosch.BaseConstants;
+import grafiosch.common.UserAccessHelper;
+import grafiosch.entities.User;
+import grafiosch.exceptions.DataViolationException;
+import grafioschtrader.connector.instrument.IFeedConnector;
+import grafioschtrader.entities.Currencypair;
+import grafioschtrader.entities.Security;
+import grafioschtrader.entities.Securitycurrency;
+import grafioschtrader.entities.SecuritycurrencyDefect;
+import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
+import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.ConnectorUsage;
+import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.RetryExhaustedRow;
+import grafioschtrader.service.GlobalparametersService;
+import grafioschtrader.types.DefectCause;
+
+/**
+ * Collects the defects of instruments whose repair needs a user, and removes stored defects once a save of the
+ * instrument repairs them.
+ *
+ * <p>
+ * Stored defects come from {@code securitycurrency_defect}, written by a migration that removed a connector or by a
+ * job. Two causes are computed on every call: a connector whose retry counter has reached its limit
+ * ({@link DefectCause#RETRY_EXHAUSTED}) and a connector id that is not an activated connector of this instance for the
+ * field and the kind of instrument ({@link DefectCause#CONNECTOR_UNAVAILABLE}). Per instrument and field at most one
+ * defect is reported: a stored one before {@code CONNECTOR_UNAVAILABLE} before {@code RETRY_EXHAUSTED}.
+ * </p>
+ *
+ * <p>
+ * Every user sees the defective public instruments and the private securities of the own tenant, an administrator no
+ * others. Securities whose {@code active_to_date} lies before today (UTC) and instruments in {@code bankrupt_security}
+ * never appear.
+ * </p>
+ */
+@Service
+public class SecuritycurrencyDefectService {
+
+  @Autowired
+  private SecuritycurrencyDefectJpaRepository securitycurrencyDefectJpaRepository;
+
+  @Autowired
+  private GlobalparametersService globalparametersService;
+
+  @Autowired(required = false)
+  private List<IFeedConnector> feedConnectors = new ArrayList<>();
+
+  /**
+   * Returns every visible defective instrument with its defects, ordered by name.
+   *
+   * @param user the caller, whose tenant decides about private securities and whose rights decide about dismissal
+   * @return the defective instruments
+   */
+  public InstrumentDefectList getVisibleDefects(User user) {
+    return new InstrumentDefectList(collectGroups(user, null), false);
+  }
+
+  /**
+   * Returns the defects of one instrument after checking that the caller may see it.
+   *
+   * @param user               the caller
+   * @param idSecuritycurrency the instrument
+   * @return the instrument with its defects; the list of defects is empty when it has none
+   * @throws SecurityException when the instrument does not exist or is a private security of another tenant
+   */
+  public InstrumentDefectGroup getDefectGroup(User user, Integer idSecuritycurrency) {
+    Securitycurrency<?> securitycurrency = loadVisibleInstrument(user, idSecuritycurrency);
+    List<InstrumentDefectGroup> groups = collectGroups(user, idSecuritycurrency);
+    return groups.isEmpty() ? toGroup(securitycurrency, List.of()) : groups.getFirst();
+  }
+
+  /**
+   * Dismisses a stored defect, for example a false alarm of job 43. A later job or migration may record it again.
+   * Computed defects cannot be dismissed; deleting a row that is already gone is no error.
+   *
+   * @param user               the caller, who needs the right to edit the instrument
+   * @param idSecuritycurrency the instrument
+   * @param field              column name of the field, one of {@link DefectField}
+   */
+  public void dismiss(User user, Integer idSecuritycurrency, String field) {
+    Securitycurrency<?> securitycurrency = loadVisibleInstrument(user, idSecuritycurrency);
+    if (DefectField.fromColumn(field).isEmpty()) {
+      throw new DataViolationException("defect.field", "gt.defect.field.invalid", new Object[] { field });
+    }
+    if (!UserAccessHelper.hasRightsOrPrivilegesForEditingOrDelete(user, securitycurrency)) {
+      throw new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH);
+    }
+    securitycurrencyDefectJpaRepository.deleteDefect(idSecuritycurrency, field);
+  }
+
+  /**
+   * Deletes the stored defect of one field regardless of its state, for a job that finds the field working again.
+   *
+   * @param idSecuritycurrency the instrument
+   * @param field              the defect field
+   */
+  public void clear(Integer idSecuritycurrency, DefectField field) {
+    securitycurrencyDefectJpaRepository.deleteDefect(idSecuritycurrency, field.getColumn());
+  }
+
+  /**
+   * Deletes the stored defects that a save of the instrument has repaired: a connector field that is set again, a
+   * missing dividend connector of a security that can no longer have one, a product link that differs from the broken
+   * one, and every defect of a security that is no longer active. Called in the transaction of the save.
+   *
+   * @param saved the instrument as it was saved
+   */
+  public void resolveAfterSave(Securitycurrency<?> saved) {
+    Integer id = saved.getIdSecuritycurrency();
+    List<SecuritycurrencyDefect> stored = securitycurrencyDefectJpaRepository.findByIdSecuritycurrency(id);
+    if (stored.isEmpty()) {
+      return;
+    }
+    boolean inactive = saved instanceof Security s && s.getActiveToDate() != null
+        && s.getActiveToDate().isBefore(today());
+    for (SecuritycurrencyDefect defect : stored) {
+      if (inactive || DefectField.fromColumn(defect.getField()).map(f -> isResolved(f, defect, saved)).orElse(false)) {
+        securitycurrencyDefectJpaRepository.deleteDefect(id, defect.getField());
+      }
+    }
+  }
+
+  private boolean isResolved(DefectField field, SecuritycurrencyDefect defect, Securitycurrency<?> saved) {
+    if (field.isConnectorField()) {
+      return field.getValue(saved) != null
+          || field == DefectField.ID_CONNECTOR_DIVIDEND && saved instanceof Security s && !s.canHaveDividendConnector();
+    }
+    return !Objects.equals(DefectField.trimToNull(field.getValue(saved)), DefectField.trimToNull(defect.getOldValue()));
+  }
+
+  private Securitycurrency<?> loadVisibleInstrument(User user, Integer idSecuritycurrency) {
+    List<Securitycurrency<?>> found = securitycurrencyDefectJpaRepository.findInstruments(List.of(idSecuritycurrency));
+    if (found.isEmpty() || !isVisible(user, found.getFirst())) {
+      throw new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH);
+    }
+    return found.getFirst();
+  }
+
+  private boolean isVisible(User user, Securitycurrency<?> securitycurrency) {
+    return !(securitycurrency instanceof Security s) || s.getIdTenantPrivate() == null
+        || s.getIdTenantPrivate().equals(user.getIdTenant());
+  }
+
+  private List<InstrumentDefectGroup> collectGroups(User user, Integer idSecuritycurrency) {
+    LocalDate today = today();
+    Map<Integer, Map<String, InstrumentDefect>> defects = new LinkedHashMap<>();
+    Set<Integer> storedIds = new HashSet<>();
+    for (SecuritycurrencyDefect d : securitycurrencyDefectJpaRepository.findVisibleStoredDefects(today,
+        user.getIdTenant(), idSecuritycurrency)) {
+      storedIds.add(d.getIdSecuritycurrency());
+      defects.computeIfAbsent(d.getIdSecuritycurrency(), _ -> new LinkedHashMap<>()).put(d.getField(),
+          new InstrumentDefect(d.getField(), causeOfStored(d), d.getOldValue(), d.getOldUrlExtend(),
+              d.getDetectedTime(), null, false));
+    }
+    addUnavailableConnectors(defects, today, user.getIdTenant(), idSecuritycurrency);
+    addRetryExhausted(defects, today, user.getIdTenant(), idSecuritycurrency);
+    if (defects.isEmpty()) {
+      return List.of();
+    }
+    List<InstrumentDefectGroup> groups = new ArrayList<>();
+    for (Securitycurrency<?> sc : securitycurrencyDefectJpaRepository
+        .findInstruments(new ArrayList<>(defects.keySet()))) {
+      boolean mayEdit = storedIds.contains(sc.getIdSecuritycurrency())
+          && UserAccessHelper.hasRightsOrPrivilegesForEditingOrDelete(user, sc);
+      groups.add(toGroup(sc, defects.get(sc.getIdSecuritycurrency()).values().stream()
+          .map(d -> d.detectedTime != null && mayEdit ? d.asDismissible() : d).toList()));
+    }
+    groups.sort(
+        Comparator.comparing((InstrumentDefectGroup g) -> g.name, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
+    return groups;
+  }
+
+  private void addUnavailableConnectors(Map<Integer, Map<String, InstrumentDefect>> defects, LocalDate today,
+      Integer idTenant, Integer idSecuritycurrency) {
+    for (ConnectorUsage usage : securitycurrencyDefectJpaRepository.findConnectorUsages()) {
+      Optional<DefectField> field = DefectField.fromColumn(usage.getField());
+      if (field.isEmpty() || isAvailable(field.get(), usage.getIdConnector(), "C".equals(usage.getDtype()))) {
+        continue;
+      }
+      for (Integer id : securitycurrencyDefectJpaRepository.findVisibleIdsByConnector(today, idTenant,
+          idSecuritycurrency, usage.getField(), usage.getIdConnector(), usage.getDtype())) {
+        defects.computeIfAbsent(id, _ -> new LinkedHashMap<>()).putIfAbsent(usage.getField(), new InstrumentDefect(
+            usage.getField(), DefectCause.CONNECTOR_UNAVAILABLE, usage.getIdConnector(), null, null, null, false));
+      }
+    }
+  }
+
+  private void addRetryExhausted(Map<Integer, Map<String, InstrumentDefect>> defects, LocalDate today, Integer idTenant,
+      Integer idSecuritycurrency) {
+    for (RetryExhaustedRow row : securitycurrencyDefectJpaRepository.findRetryExhaustedDefects(today, idTenant,
+        idSecuritycurrency, globalparametersService.getMaxHistoryRetry(), globalparametersService.getMaxIntraRetry(),
+        globalparametersService.getMaxDividendRetry(), globalparametersService.getMaxSplitRetry())) {
+      defects.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new LinkedHashMap<>()).putIfAbsent(row.getField(),
+          new InstrumentDefect(row.getField(), DefectCause.RETRY_EXHAUSTED, row.getIdConnector(), null, null,
+              row.getRetryCount(), false));
+    }
+  }
+
+  /**
+   * Tells whether the connector id is an activated connector of this instance that supports the field and the kind of
+   * instrument. A deleted generic connector and a connector whose API key was removed both fail this check.
+   */
+  private boolean isAvailable(DefectField field, String idConnector, boolean currencypair) {
+    return feedConnectors.stream()
+        .anyMatch(fc -> fc.getID().equals(idConnector) && fc.isActivated()
+            && fc.getSecuritycurrencyFeedSupport().containsKey(field.getFeedSupport())
+            && (currencypair ? fc.supportsCurrency() : fc.supportsSecurity()));
+  }
+
+  private DefectCause causeOfStored(SecuritycurrencyDefect defect) {
+    if (DefectField.PRODUCT_LINK.getColumn().equals(defect.getField())) {
+      return DefectCause.PRODUCT_LINK_BROKEN;
+    }
+    if (DefectField.ID_CONNECTOR_DIVIDEND.getColumn().equals(defect.getField()) && defect.getOldValue() == null) {
+      return DefectCause.DIVIDEND_CONNECTOR_MISSING;
+    }
+    return DefectCause.CONNECTOR_REMOVED;
+  }
+
+  private static InstrumentDefectGroup toGroup(Securitycurrency<?> sc, List<InstrumentDefect> defects) {
+    if (sc instanceof Security s) {
+      return new InstrumentDefectGroup(s.getIdSecuritycurrency(), "S", s.getName(), s.getIsin(), s.getCurrency(),
+          s.getIdTenantPrivate(), s.getTickerSymbol(), defects);
+    }
+    Currencypair cp = (Currencypair) sc;
+    return new InstrumentDefectGroup(cp.getIdSecuritycurrency(), "C", cp.getName(), null, cp.getToCurrency(), null,
+        null, defects);
+  }
+
+  private static LocalDate today() {
+    return LocalDate.now(ZoneOffset.UTC);
+  }
+}

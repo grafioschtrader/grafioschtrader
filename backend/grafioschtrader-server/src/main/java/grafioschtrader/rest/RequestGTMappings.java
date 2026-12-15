@@ -112,6 +112,9 @@ public interface RequestGTMappings {
   public static final String BANKRUPTSECURITY = "bankruptsecurity";
   public static final String BANKRUPTSECURITY_MAP = RequestMappings.API + BANKRUPTSECURITY;
 
+  public static final String SECURITYCURRENCYDEFECT = "securitycurrencydefect";
+  public static final String SECURITYCURRENCYDEFECT_MAP = RequestMappings.API + SECURITYCURRENCYDEFECT;
+
   public static final String RISKFREERATEMAPPING = "riskfreeratemapping";
   public static final String RISKFREERATEMAPPING_MAP = RequestMappings.API + RISKFREERATEMAPPING;
 
