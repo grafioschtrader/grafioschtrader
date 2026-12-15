@@ -715,3 +715,8 @@ SELECT sc.id_securitycurrency, 'id_connector_history', sc.id_connector_history, 
 FROM securitycurrency sc LEFT JOIN security s ON s.id_securitycurrency = sc.id_securitycurrency
 WHERE sc.id_connector_history = 'gt.datafeed.onvista'
   AND (sc.dtype = 'C' OR s.active_to_date >= UTC_DATE());
+
+-- Retire the onvista history feed for both securities and currency pairs. Keep existing quotes and other feeds.
+UPDATE securitycurrency
+SET id_connector_history = NULL, url_history_extend = NULL, retry_history_load = 0
+WHERE id_connector_history = 'gt.datafeed.onvista';

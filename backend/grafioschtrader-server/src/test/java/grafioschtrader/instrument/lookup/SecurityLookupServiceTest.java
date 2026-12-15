@@ -393,17 +393,17 @@ class SecurityLookupServiceTest {
   @DisplayName("A connector keeps the instrument id of its own provider when that listing is merged into another")
   void ownProviderDataAfterMerge() throws Exception {
     ISecuritySearchProvider six = fakeSix();
-    SecurityBaseDataDto onvistaData = new SecurityBaseDataDto("onvista", "BOND/1/eod_history?idNotation=9", BOND_ISIN,
-        "CHF", "XSWX", "GIV 21-27", "GIV21", null, null, null, null, null, null, null, null, null, Map.of());
-    ISecuritySearchProvider onvista = new ISecuritySearchProvider() {
+    SecurityBaseDataDto consorsbankData = new SecurityBaseDataDto("consorsbank", "_9,SWX", BOND_ISIN, "CHF", "XSWX",
+        "GIV 21-27", "GIV21", null, null, null, null, null, null, null, null, null, Map.of());
+    ISecuritySearchProvider consorsbank = new ISecuritySearchProvider() {
       @Override
       public String getProviderId() {
-        return "onvista";
+        return "consorsbank";
       }
 
       @Override
       public Optional<String> getFeedConnectorShortId() {
-        return Optional.of("onvista");
+        return Optional.of("consorsbank");
       }
 
       @Override
@@ -413,10 +413,10 @@ class SecurityLookupServiceTest {
 
       @Override
       public SecuritySearchResult search(SecuritySearchQuery query) {
-        return new SecuritySearchResult("onvista", SecuritySearchStatus.OK,
-            List.of(new SecuritySearchCandidateDto("onvista", "GIV21", "BOND/1/eod_history?idNotation=9", "SWX",
-                BOND_ISIN, IdentityEvidence.RETURNED, "CHF", IdentityEvidence.RETURNED, "XSWX",
-                IdentityEvidence.RETURNED, "GIV 21-27", "BOND")),
+        return new SecuritySearchResult("consorsbank", SecuritySearchStatus.OK,
+            List.of(new SecuritySearchCandidateDto("consorsbank", "GIV21", "_9,SWX", "SWX", BOND_ISIN,
+                IdentityEvidence.RETURNED, "CHF", IdentityEvidence.RETURNED, "XSWX", IdentityEvidence.RETURNED,
+                "GIV 21-27", "BON")),
             0, null);
       }
 
@@ -427,34 +427,35 @@ class SecurityLookupServiceTest {
 
       @Override
       public SecurityBaseDataResult getSecurityBaseData(SecuritySearchCandidateDto candidate, Locale locale) {
-        return SecurityBaseDataResult.ok("onvista", onvistaData);
+        return SecurityBaseDataResult.ok("consorsbank", consorsbankData);
       }
     };
-    IFeedConnector onvistaConnector = connector("onvista", true, FeedSupport.FS_HISTORY);
-    when(onvistaConnector.getShortID()).thenReturn("onvista");
-    when(onvistaConnector.deriveUrlExtension(any(), eq(FeedSupport.FS_HISTORY))).thenAnswer(inv -> {
+    IFeedConnector consorsbankConnector = connector("consorsbank", true, FeedSupport.FS_HISTORY);
+    when(consorsbankConnector.getShortID()).thenReturn("consorsbank");
+    when(consorsbankConnector.deriveUrlExtension(any(), eq(FeedSupport.FS_HISTORY))).thenAnswer(inv -> {
       SecurityBaseDataDto data = inv.getArgument(0);
-      return "onvista".equals(data.providerId()) ? Optional.of(data.providerInstrumentId()) : Optional.empty();
+      return "consorsbank".equals(data.providerId()) ? Optional.of(data.providerInstrumentId()) : Optional.empty();
     });
-    // A connector without a provider of its own, like comdirect, reads the notation of the onvista listing
+    // A connector without a provider of its own, like comdirect, reads the notation of the Consorsbank listing
     IFeedConnector comdirectConnector = connector("comdirect", true, FeedSupport.FS_HISTORY);
     when(comdirectConnector.getShortID()).thenReturn("comdirect");
     when(comdirectConnector.deriveUrlExtension(any(), eq(FeedSupport.FS_HISTORY))).thenAnswer(inv -> {
       SecurityBaseDataDto data = inv.getArgument(0);
-      return "onvista".equals(data.providerId()) ? Optional.of("notation " + data.providerInstrumentId())
+      return "consorsbank".equals(data.providerId()) ? Optional.of("notation " + data.providerInstrumentId())
           : Optional.empty();
     });
-    SecurityLookupService service = new SecurityLookupService(new SecuritySearchService(List.of(six, onvista)),
-        List.of(six, onvista), List.of(onvistaConnector, comdirectConnector), new ConnectorProbe(),
+    SecurityLookupService service = new SecurityLookupService(new SecuritySearchService(List.of(six, consorsbank)),
+        List.of(six, consorsbank), List.of(consorsbankConnector, comdirectConnector), new ConnectorProbe(),
         assetclassJpaRepository, stockexchangeJpaRepository);
 
     SecurityLookupCandidateDto candidate = service.lookup(BOND_ISIN, "CHF", "XSWX", null, BONDS, Locale.GERMAN)
         .candidates().getFirst();
-    assertEquals(List.of("six", "onvista"), candidate.providerIds(), "the onvista row is merged into the SIX row");
+    assertEquals(List.of("six", "consorsbank"), candidate.providerIds(),
+        "the Consorsbank row is merged into the SIX row");
     Map<String, String> extensions = candidate.historyConnectors().stream()
         .collect(Collectors.toMap(ConnectorAlternativeDto::idConnector, ConnectorAlternativeDto::urlExtension));
-    assertEquals("BOND/1/eod_history?idNotation=9", extensions.get("gt.datafeed.onvista"));
-    assertEquals("notation BOND/1/eod_history?idNotation=9", extensions.get("gt.datafeed.comdirect"),
+    assertEquals("_9,SWX", extensions.get("gt.datafeed.consorsbank"));
+    assertEquals("notation _9,SWX", extensions.get("gt.datafeed.comdirect"),
         "the master data of the other providers of the row are passed as well");
   }
 

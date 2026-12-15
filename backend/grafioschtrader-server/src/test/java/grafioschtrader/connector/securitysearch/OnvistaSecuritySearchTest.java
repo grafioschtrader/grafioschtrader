@@ -19,7 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
-import grafioschtrader.connector.instrument.onvista.OnvistaFeedConnector;
+import grafioschtrader.connector.instrument.comdirect.ComdirectFeedConnector;
 import grafioschtrader.dto.SecurityBaseDataDto;
 import grafioschtrader.dto.SecuritySearchCandidateDto;
 import grafioschtrader.entities.MicProviderMap;
@@ -45,8 +45,8 @@ class OnvistaSecuritySearchTest {
   void setUp() {
     server = new FixtureHttpServer();
     repository = mock(MicProviderMapRepository.class);
-    when(repository.findByIdProviderMic_IdProvider(OnvistaSecuritySearch.PROVIDER_ID)).thenReturn(List.of(
-        row("XETR", "GER"), row("XFRA", "FRA"), row("XSTU", "STU"), row("XMUN", "MUN"), row("XSWX", "SWX")));
+    when(repository.findByIdProviderMic_IdProvider(OnvistaSecuritySearch.PROVIDER_ID)).thenReturn(
+        List.of(row("XETR", "GER"), row("XFRA", "FRA"), row("XSTU", "STU"), row("XMUN", "MUN"), row("XSWX", "SWX")));
   }
 
   @AfterEach
@@ -63,23 +63,26 @@ class OnvistaSecuritySearchTest {
   }
 
   @Test
-  @DisplayName("Share: one candidate per mapped venue; the instrument id is the URL extension of the connector")
+  @DisplayName("The independent onvista search supplies the venue notation for comdirect")
   void share() {
     server.fixture("/instruments/query?q=", "onvista/query-sap.json")
         .fixture("/instruments/query", "onvista/query-sap.json")
         .fixture("/instruments/STOCK/82849/snapshot", "onvista/snapshot-sap.json");
-    SecuritySearchResult result = onvista().search(SecuritySearchQuery.of(SAP, "EUR", "XSTU", null));
+    var search = onvista();
+    assertTrue(search.getFeedConnectorShortId().isEmpty());
+    assertTrue(search.covers(AssetclassType.EQUITIES, SpecialInvestmentInstruments.DIRECT_INVESTMENT));
+    SecuritySearchResult result = search.search(SecuritySearchQuery.of(SAP, "EUR", "XSTU", null));
     assertEquals(SecuritySearchStatus.OK, result.status());
-    SecuritySearchCandidateDto stuttgart = result.candidates().stream().filter(c -> "XSTU".equals(c.mic()))
-        .findFirst().orElseThrow();
+    SecuritySearchCandidateDto stuttgart = result.candidates().stream().filter(c -> "XSTU".equals(c.mic())).findFirst()
+        .orElseThrow();
     assertTrue(stuttgart.providerInstrumentId().startsWith("STOCK/82849/eod_history?idNotation="));
     assertEquals("SAP", stuttgart.providerSymbol());
     assertEquals("EUR", stuttgart.currency());
     assertTrue(result.candidates().stream().noneMatch(c -> c.mic() == null), "Tradegate, gettex have no GT MIC");
 
-    SecurityBaseDataDto data = onvista().getSecurityBaseData(stuttgart, Locale.GERMAN).data();
-    assertEquals(Optional.of(stuttgart.providerInstrumentId()),
-        new OnvistaFeedConnector().deriveUrlExtension(data, FeedSupport.FS_HISTORY));
+    SecurityBaseDataDto data = search.getSecurityBaseData(stuttgart, Locale.GERMAN).data();
+    assertEquals(Optional.of("aktien/detail/uebersicht.html?ID_NOTATION=22031"),
+        new ComdirectFeedConnector().deriveUrlExtension(data, FeedSupport.FS_INTRA));
     assertEquals(new InstrumentType(AssetclassType.EQUITIES, SpecialInvestmentInstruments.DIRECT_INVESTMENT),
         OnvistaInstrumentTypeMapper.map(stuttgart.providerInstrumentType()).orElseThrow());
   }
@@ -87,8 +90,8 @@ class OnvistaSecuritySearchTest {
   @Test
   @DisplayName("Bond: WKN as ticker; maturity, issue date, nominal, semi-annual coupon and issuer country")
   void bond() {
-    server.fixture("/instruments/query", "onvista/query-ust.json")
-        .fixture("/bonds/ISIN:" + UST + "/snapshot", "onvista/bond-snapshot-ust.json");
+    server.fixture("/instruments/query", "onvista/query-ust.json").fixture("/bonds/ISIN:" + UST + "/snapshot",
+        "onvista/bond-snapshot-ust.json");
     SecuritySearchCandidateDto frankfurt = onvista().search(SecuritySearchQuery.of(UST, "USD", "XFRA", null))
         .candidates().stream().filter(c -> "XFRA".equals(c.mic())).findFirst().orElseThrow();
     assertEquals("A3LUB5", frankfurt.providerSymbol());
@@ -102,15 +105,12 @@ class OnvistaSecuritySearchTest {
   }
 
   @Test
-  @DisplayName("Without a matching instrument no candidate; foreign master data gives no onvista URL extension")
-  void noMatchAndForeignData() {
-    assertNull(OnvistaSecuritySearch.findInstrument("{\"list\":[{\"isin\":\"DE0007164600\",\"entityType\":\"WARRANT\""
-        + ",\"entityValue\":\"1\"}]}", UST));
-    assertTrue(OnvistaSecuritySearch.parseSnapshot("{\"instrument\":{\"isin\":\"" + SAP + "\"}}", SAP, Map.of())
-        .isEmpty());
-    SecurityBaseDataDto yahoo = new SecurityBaseDataDto("yahoo", "SAP.DE", SAP, "EUR", "XETR", null, "SAP", null, null,
-        null, null, null, null, null, null, null, Map.of());
-    assertTrue(new OnvistaFeedConnector().deriveUrlExtension(yahoo, FeedSupport.FS_HISTORY).isEmpty());
+  @DisplayName("The onvista search discards unmatched instruments and incomplete snapshots")
+  void noMatchAndIncompleteSnapshot() {
+    assertNull(OnvistaSecuritySearch.findInstrument(
+        "{\"list\":[{\"isin\":\"DE0007164600\",\"entityType\":\"WARRANT\"" + ",\"entityValue\":\"1\"}]}", UST));
+    assertTrue(
+        OnvistaSecuritySearch.parseSnapshot("{\"instrument\":{\"isin\":\"" + SAP + "\"}}", SAP, Map.of()).isEmpty());
     assertEquals(DistributionFrequency.DF_YEAR, OnvistaSecuritySearch.couponFrequency("Jahr"));
     assertNull(OnvistaSecuritySearch.couponFrequency("unbekannt"));
     assertEquals(new InstrumentType(null, SpecialInvestmentInstruments.MUTUAL_FUND),

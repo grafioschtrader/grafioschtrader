@@ -18,7 +18,6 @@ import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
 import grafioschtrader.connector.instrument.boursorama.BoursoramaFeedConnector;
 import grafioschtrader.connector.instrument.coinmarketcap.CoinMarketCapFeedConnector;
 import grafioschtrader.connector.instrument.consorsbank.ConsorsbankFeedConnector;
-import grafioschtrader.connector.instrument.onvista.OnvistaFeedConnector;
 import grafioschtrader.dto.CurrencypairLookupData;
 import grafioschtrader.dto.CurrencypairSearchHit;
 import grafioschtrader.repository.MicProviderMapRepository;
@@ -48,8 +47,8 @@ class CurrencypairSearchTest {
   }
 
   @Test
-  @DisplayName("onvista: the FactSet notation of EUR/CAD gives the onvista and the Consorsbank URL extension")
-  void onvistaNotationServesOnvistaAndConsorsbank() {
+  @DisplayName("The onvista FactSet notation of EUR/CAD gives the Consorsbank URL extension")
+  void onvistaNotationServesConsorsbank() {
     server.fixture("/instruments/query", "onvista/query-eurcad.json").fixture("/instruments/CURRENCY/EURCAD/snapshot",
         "onvista/snapshot-eurcad.json");
     CurrencypairSearchResult result = new OnvistaSecuritySearch(mock(MicProviderMapRepository.class), server.baseUrl(),
@@ -60,8 +59,6 @@ class CurrencypairSearchTest {
     assertEquals("8361803", hit.notation());
     assertEquals("@W$", hit.exchangeCode());
     CurrencypairLookupData data = data("EUR", "CAD", hit);
-    assertEquals(Optional.of("CURRENCY/EURCAD/eod_history?idNotation=8361803"),
-        new OnvistaFeedConnector().deriveCurrencyUrlExtension(data, FeedSupport.FS_HISTORY));
     assertEquals(Optional.of("_8361803,@W$"),
         new ConsorsbankFeedConnector().deriveCurrencyUrlExtension(data, FeedSupport.FS_INTRA));
   }

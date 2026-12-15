@@ -47,9 +47,9 @@ import grafioschtrader.types.SpecialInvestmentInstruments;
  * <p>
  * Most connectors build their request from the two currencies alone ({@link FeedIdentifier#CURRENCY}) and are probed
  * without an extension. A connector that needs one ({@link FeedIdentifier#CURRENCY_URL}) derives it through
- * {@link IFeedConnector#deriveCurrencyUrlExtension}: CoinMarketCap from fixed ids, onvista and Consorsbank from the
- * FactSet notation the onvista search delivers, Boursorama from the symbol its search delivers. A connector that
- * derives nothing - finanzen.ch, finanzen.net and comdirect need a page name that no search delivers - is not offered.
+ * {@link IFeedConnector#deriveCurrencyUrlExtension}: CoinMarketCap from fixed ids, Consorsbank from the FactSet
+ * notation the onvista search delivers, Boursorama from the symbol its search delivers. A connector that derives
+ * nothing - finanzen.ch, finanzen.net and comdirect need a page name that no search delivers - is not offered.
  * </p>
  *
  * <p>

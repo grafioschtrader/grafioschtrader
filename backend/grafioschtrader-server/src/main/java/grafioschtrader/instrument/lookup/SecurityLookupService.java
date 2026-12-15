@@ -120,8 +120,8 @@ public class SecurityLookupService {
 
   private static final Duration SEARCH_DEADLINE = Duration.ofSeconds(20);
   /**
-   * The history probe requests the whole history GT loads for a new security; a connector that reads it in pieces,
-   * e.g. onvista or Xetra, needs longer than one request, so the deadline equals that of the currency pair lookup.
+   * The history probe requests the whole history GT loads for a new security. Connectors such as Xetra need several
+   * requests to read it, so the deadline equals that of the currency pair lookup.
    */
   private static final Duration PROBE_DEADLINE = Duration.ofSeconds(45);
 
@@ -540,13 +540,13 @@ public class SecurityLookupService {
 
   /**
    * Derives the URL extension of a connector. The master data of the connector's own search provider come first - a
-   * merged listing names only the primary provider, so the onvista notation or the Yahoo symbol would otherwise be lost
-   * when that row was absorbed by an exchange provider; the merged master data follow, from which a connector such as
-   * Yahoo builds an extension out of ticker and exchange; the master data of the other providers come last, for a
-   * connector such as comdirect that has no search of its own but reads the notation of a Consorsbank or onvista
-   * listing. Since the merged ticker is the first ticker any provider delivered, a ticker-based derivation gains
-   * nothing from the last group. A derivation that fails on one source, e.g. because the exchange mapping cannot be
-   * read, is logged and the next source is tried; a connector that derives from none is not offered.
+   * merged listing names only the primary provider, so the Consorsbank notation or Yahoo symbol could be lost when that
+   * row was absorbed by an exchange provider; the merged master data follow, from which a connector such as Yahoo
+   * builds an extension out of ticker and exchange; the master data of the other providers come last, for a connector
+   * such as comdirect that has no search of its own but reads the notation of a Consorsbank or onvista listing. Since
+   * the merged ticker is the first ticker any provider delivered, a ticker-based derivation gains nothing from the last
+   * group. A derivation that fails on one source, e.g. because the exchange mapping cannot be read, is logged and the
+   * next source is tried; a connector that derives from none is not offered.
    */
   private Optional<String> deriveUrlExtension(IFeedConnector connector, SecurityBaseDataDto baseData,
       List<SecurityBaseDataDto> providerBaseData, FeedSupport feedSupport) {

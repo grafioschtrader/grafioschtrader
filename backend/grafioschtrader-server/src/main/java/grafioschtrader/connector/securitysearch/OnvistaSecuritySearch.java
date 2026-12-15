@@ -8,26 +8,29 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import grafioschtrader.GlobalConstants;
-import grafioschtrader.connector.instrument.onvista.OnvistaRequestBudget;
+import grafioschtrader.connector.instrument.IFeedConnector.AssetclassCategory;
 import grafioschtrader.dto.CurrencypairSearchHit;
 import grafioschtrader.dto.SecurityBaseDataDto;
 import grafioschtrader.dto.SecuritySearchCandidateDto;
 import grafioschtrader.entities.MicProviderMap;
 import grafioschtrader.repository.MicProviderMapRepository;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.DistributionFrequency;
 import grafioschtrader.types.IdentityEvidence;
-import io.github.bucket4j.Bucket;
+import grafioschtrader.types.SpecialInvestmentInstruments;
+import io.github.bucket4j.Bandwidth;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -43,8 +46,8 @@ import tools.jackson.databind.JsonNode;
  * </p>
  *
  * <p>
- * The provider instrument id {@code {TYPE}/{id}/eod_history?idNotation={notation}} is the URL extension of the onvista
- * connector. The ticker is the home symbol on an exchange of the instrument's home country and the onvista symbol
+ * The provider instrument id {@code {TYPE}/{id}/eod_history?idNotation={notation}} carries the venue's FactSet notation
+ * for comdirect. The ticker is the home symbol on an exchange of the instrument's home country and the onvista symbol
  * elsewhere (Apple: AAPL on Nasdaq, APC in Frankfurt); a bond on a German venue has the WKN as ticker.
  * </p>
  */
@@ -54,9 +57,11 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider implements
   public static final String PROVIDER_ID = "onvista";
 
   static final String TYPE_BOND = "BOND";
-  /** onvista type of a fiat currency pair; it is also the first part of the URL extension of such a pair. */
-  public static final String TYPE_CURRENCY = "CURRENCY";
+  private static final String TYPE_CURRENCY = "CURRENCY";
   private static final String GERMANY = "DE";
+  private static final Set<AssetclassCategory> COVERED_CATEGORIES = EnumSet.of(AssetclassCategory.CURRENCY_PAIR,
+      AssetclassCategory.NON_INVESTABLE_INDICES, AssetclassCategory.EQUITIES, AssetclassCategory.FIXED_INCOME,
+      AssetclassCategory.ETF, AssetclassCategory.ISSUER_RISK_PRODUCT);
 
   private static final String DEFAULT_BASE_URL = "https://api.onvista.de/api/v1/";
 
@@ -66,7 +71,7 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider implements
 
   @Autowired
   public OnvistaSecuritySearch(MicProviderMapRepository micProviderMapRepository) {
-    this(micProviderMapRepository, DEFAULT_BASE_URL, DEFAULT_REQUEST_TIMEOUT, OnvistaRequestBudget.API);
+    this(micProviderMapRepository, DEFAULT_BASE_URL, DEFAULT_REQUEST_TIMEOUT);
   }
 
   /**
@@ -77,14 +82,9 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider implements
    * @param requestTimeout           timeout of a single request
    */
   OnvistaSecuritySearch(MicProviderMapRepository micProviderMapRepository, String baseUrl, Duration requestTimeout) {
-    this(micProviderMapRepository, baseUrl, requestTimeout,
-        Bucket.builder().addLimit(OnvistaRequestBudget.BANDWIDTH).build());
-  }
-
-  private OnvistaSecuritySearch(MicProviderMapRepository micProviderMapRepository, String baseUrl,
-      Duration requestTimeout, Bucket bucket) {
-    // onvista answers bursts with HTTP 429; the history connector draws from the same budget
-    super(bucket, requestTimeout, DEFAULT_MAX_TOKEN_WAIT);
+    // The security and currency searches share a burst of four requests, then one request per second.
+    super(Bandwidth.builder().capacity(4).refillGreedy(4, Duration.ofSeconds(4)).build(), requestTimeout,
+        DEFAULT_MAX_TOKEN_WAIT);
     this.micProviderMapRepository = micProviderMapRepository;
     this.baseUrl = baseUrl;
   }
@@ -94,10 +94,9 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider implements
     return PROVIDER_ID;
   }
 
-  /** Exchanges and instrument types are those of {@code OnvistaFeedConnector}. */
   @Override
-  public Optional<String> getFeedConnectorShortId() {
-    return Optional.of(PROVIDER_ID);
+  public boolean covers(AssetclassType categoryType, SpecialInvestmentInstruments sii) {
+    return COVERED_CATEGORIES.stream().anyMatch(category -> category.matches(categoryType, sii));
   }
 
   @Override
@@ -113,8 +112,8 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider implements
 
   /**
    * Finds a fiat currency pair with two requests: {@code instruments/query?searchValue={from}{to}} names the pair as
-   * {@code CURRENCY} instrument, and its snapshot the notation of the FactSet synthetic rate ({@code @W$}), which the
-   * onvista and the Consorsbank connector request.
+   * {@code CURRENCY} instrument, and its snapshot the notation of the FactSet synthetic rate ({@code @W$}) used by the
+   * Consorsbank connector.
    */
   @Override
   public CurrencypairSearchResult searchCurrencypair(String fromCurrency, String toCurrency) {
