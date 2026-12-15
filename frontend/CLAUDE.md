@@ -665,7 +665,9 @@ this.multiSortMeta.push({ field: 'myDateField', order: -1 }); // -1 = descending
 `<configurable-table>`, `<editable-table>` and `<configurable-tree-table>` alike, and to a template held in a shared
 constant as much as to an inline one. Without it Optimus UI positions the menu relative to the nearest positioned
 ancestor, so it opens shifted to the right and downwards from the pointer — in a tab view, a split panel, a grid of
-several tables or a nested table. Nothing fails to compile and no test notices it.
+several tables or a nested table. Nothing fails to compile and no test notices it. A component that renders
+`<p-contextMenu>` itself, with a `#cmDiv` target around a form or a chart, binds `appendTo="body"` on it for the same
+reason (`CorrelationComponent`).
 
 ```html
 <configurable-table

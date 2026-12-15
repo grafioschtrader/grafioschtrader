@@ -71,7 +71,7 @@ import { CorrelationSetEditComponent } from './correlation-set-edit.component';
         [translateService]="translateService"
         #form="dynamicForm"
         (submitBt)="saveAndCalculate($event)" />
-      <p-contextMenu [target]="cmDiv" [model]="contextMenuItems" />
+      <p-contextMenu [target]="cmDiv" [model]="contextMenuItems" appendTo="body" />
       <br />
       @if (calculation.isLoading()) {
         <div class="progress-bar-box">
