@@ -65,6 +65,7 @@ export const AppHelpIds: Record<string, string> = {
   // Watchlist
   HELP_WATCHLIST: 'watchlistinstrument',
   HELP_WATCHLIST_CORRELATION: 'watchlistinstrument/correlation',
+  HELP_WATCHLIST_INSTRUMENT_DEFECTS: 'watchlistinstrument/instrumentdefects',
   HELP_WATCHLIST_SEASONALITY_HEATMAP: 'watchlistinstrument/seasonalityheatmap',
   HELP_WATCHLIST_WATCHLIST: 'watchlistinstrument/watchlist',
   HELP_WATCHLIST_PERFORMANCE: 'watchlistinstrument/watchlist/performance',

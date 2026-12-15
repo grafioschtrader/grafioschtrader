@@ -474,8 +474,26 @@ export const APP_ROUTES: Routes = [
       {
         path: AppSettings.WATCHLIST_KEY + '/:id',
         loadComponent: () =>
-          import('./correlation/component/correlation.component').then((m) => m.CorrelationComponent),
-        canActivate: [authGuard]
+          import('./watchlist/component/watchlist-root-tab-menu.component').then(
+            (m) => m.WatchlistRootTabMenuComponent
+          ),
+        canActivate: [authGuard],
+        children: [
+          {
+            path: AppSettings.CORRELATION_TAB_KEY,
+            loadComponent: () =>
+              import('./correlation/component/correlation.component').then((m) => m.CorrelationComponent),
+            canActivate: [authGuard]
+          },
+          {
+            path: AppSettings.INSTRUMENT_DEFECT_TAB_KEY,
+            loadComponent: () =>
+              import('./securitycurrency/component/instrument-defect-tree-table.component').then(
+                (m) => m.InstrumentDefectTreeTableComponent
+              ),
+            canActivate: [authGuard]
+          }
+        ]
       },
       {
         path: AppSettings.WATCHLIST_TAB_MENU_KEY + '/:id',

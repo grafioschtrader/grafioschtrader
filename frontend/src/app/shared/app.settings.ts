@@ -62,6 +62,12 @@ export class AppSettings {
   public static readonly DIVIDEND_METRICS_CHART = 'dividendmetricschart';
 
   public static readonly WATCHLIST_KEY = AppSettings.WATCHLIST.toLowerCase();
+  /** Tab of the watchlist root node with the correlation matrix, the default tab. */
+  public static readonly CORRELATION_TAB_KEY = 'correlation';
+  /** Tab of the watchlist root node listing the instruments whose connectors or product links need a repair. */
+  public static readonly INSTRUMENT_DEFECT_TAB_KEY = 'instrumentdefects';
+  /** REST resource of the instrument defects. */
+  public static readonly SECURITYCURRENCY_DEFECT_KEY = 'securitycurrencydefect';
   public static readonly SECURITY_DIVIDEND_KEY = AppSettings.DIVIDEND.toLowerCase();
 
   public static readonly USER_MESSAGE_KEY = 'usermessage';

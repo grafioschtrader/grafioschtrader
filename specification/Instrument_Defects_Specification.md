@@ -20,14 +20,13 @@ Weitere Fehler lassen sich nur von Hand am Instrument beheben:
 - Der Produktlink eines Fonds führt beim Emittenten ins Leere (Job 58, `SECURITY_SECTOR_LOAD`). Ab 0.41.0 hängt der
   Durchblick auf die Bestände eines ETF an diesem Link.
 
-GT hält solche Defekte bereits fest und liefert sie über REST (§3). Diese Spezifikation führt einen neuen Reiter
-**Instrumentdefekte** ein. Er sammelt alle Instrumente mit einem solchen Fehler und öffnet zum Beheben den normalen
-Bearbeitungsdialog. Ist die Instanz im GTNet, schlägt der Reiter Korrekturen vor, die andere Instanzen für dasselbe
+GT hält solche Defekte bereits fest, liefert sie über REST und zeigt sie im Reiter **Instrumentdefekte**, der zum
+Beheben den normalen Bearbeitungsdialog öffnet (§3). Diese Spezifikation trägt auch den defekten Produktlink ein und
+lässt den Reiter, wenn die Instanz im GTNet ist, Korrekturen vorschlagen, die andere Instanzen für dasselbe
 Wertpapier verwenden.
 
 | Stufe | Inhalt | DB-Änderung |
 |---|---|---|
-| 2 | Reiter **Instrumentdefekte** neben der Korrelationsmatrix | nein |
 | 3 | Defekter Produktlink aus Job 58 | nein |
 | 4 | Korrekturvorschläge aus dem GTNet | nein |
 
@@ -113,11 +112,6 @@ Alle Stufen werden mit Release 0.41.0 ausgeliefert.
   ab (`IntradayThruConnector.isDue`).
 - `SecuritycurrencyService.validateConnectorSupports` lehnt ab `gt.force.connector.match >= 1` einen Konnektor ab,
   dessen `supports(...)` für Börse und Anlageklasse des Instruments `false` liefert.
-- Der Baumknoten **Watchlist - Korrelationsmatrix** (`WatchlistMainTreeContributor.getRootNodes`, NLS
-  `WATCHLIST_CORRELATION_MATRIX`) führt über die Route `AppSettings.WATCHLIST_KEY + '/:id'` direkt auf
-  `CorrelationComponent`, die `:id` nicht liest. Die Playwright-Specs `180-correlation-matrix` und
-  `185-correlation-notification` öffnen die Korrelationsmatrix über diesen Knoten. Reiter-Hosts ohne eigenen Parameter
-  nutzen `SharedTabMenuComponent` (`AlgoOverviewTabMenuComponent`).
 - `ConfigurableTreeTableComponent` hat eine gemeinsame Kopfzeile für alle Ebenen, eine aufklappbare Detailzeile
   (`expandable`, `canExpandFn`, `expandedRowTemplate`), das Kontextmenü über `showContextMenu` und
   `contextMenuAppendTo`. Eine Boolean-Spalte zeigt ein Häkchen nur mit `templateName: 'check'`.
@@ -138,57 +132,23 @@ Alle Stufen werden mit Release 0.41.0 ausgeliefert.
 - `SectorAttemptService.save(SecuritySectorConfig, Attempt, int)` kennt das Wertpapier selbst nicht;
   `SectorProfileService` hält es im laufenden Auftrag.
 
-## 4. Stufe 2 – Reiter Instrumentdefekte
+### 3.4 Reiter Instrumentdefekte
 
-### 4.1 Navigation
+- Der Baumknoten **Watchlist - Korrelationsmatrix** führt über die Route `AppSettings.WATCHLIST_KEY + '/:id'` auf
+  `WatchlistRootTabMenuComponent` mit den Reitern **Korrelationsmatrix** (`CORRELATION_TAB_KEY`, Standard,
+  `CorrelationComponent`) und **Instrumentdefekte** (`INSTRUMENT_DEFECT_TAB_KEY`).
+- `InstrumentDefectTreeTableComponent` (`securitycurrency/component/`, `TreeTableConfigBase`) liest
+  `InstrumentDefectService.getVisibleDefects()` beim Öffnen und über **Aktualisieren** und baut zwei Ebenen aus
+  Zeilen `DefectRow` mit dem Schlüssel `rowKey`: das Instrument (Gruppe) und darunter seine Defekte. Feld und Ursache
+  sind beim Aufbau übersetzt. Das Kontextmenü wird in `ngOnInit` übersetzt und bei jeder Auswahl neu veröffentlicht:
+  **Bearbeiten**, **Verwerfen** (nur bei `dismissible`) und **Aktualisieren**.
+- **Bearbeiten** (`openEditDialog`) lädt das Instrument frisch über `getSecurityByIdSecuritycurrency` bzw.
+  `getCurrencypairByIdSecuritycurrency` und öffnet `SecurityEditComponent` bzw. `CurrencypairEditComponent`.
+  `handleCloseEditDialog` meldet nach `ProcessedAction.UPDATED` ohne Bearbeitungsrecht `PROPOSAL_SENT_TO_CREATOR`;
+  sonst liest es `GET /{idSecuritycurrency}` und ersetzt den Knoten des Instruments, ohne Defekte mit gesetztem
+  **Gelöst** (`resolved`).
 
-- Die Route `AppSettings.WATCHLIST_KEY + '/:id'` des Knotens **Watchlist - Korrelationsmatrix** lädt eine neue
-  `WatchlistRootTabMenuComponent` mit `<app-shared-tab-menu>` wie `AlgoOverviewTabMenuComponent`. Ihre Kindrouten:
-  **Korrelationsmatrix** (`defaultRoute`, die bisherige `CorrelationComponent`) und **Instrumentdefekte**
-  (`InstrumentDefectTreeTableComponent`). Knoten, Knotenname und Pfad bleiben, damit die Specs 180 und 185 weiter über
-  den Knoten zur Korrelationsmatrix finden; beide werden nach der Änderung gegen den neuen Standard-Reiter geprüft.
-- NLS-Schlüssel, englisch und deutsch, in `grafioschtrader-common/.../message/messages*.properties`:
-  `INSTRUMENT_DEFECTS` (*Instrument defects* / *Instrumentdefekte*), `RESOLVED` (*Resolved* / *Gelöst*) und die
-  Spaltentitel. Die Ursachen sind schon übersetzt (§3.1). `RESOLVED` und `INSTRUMENT_DEFECTS` sind noch frei.
-
-### 4.2 Darstellung
-
-Eine `configurable-tree-table` (`TreeTableConfigBase`, `ColumnConfig` mit `DataType`, keine rohen Pipes) ohne
-Wurzelknoten, mit zwei Ebenen: Instrument und Defekt. Die Kopfzeile gilt für beide Ebenen; jede Spalte hat einen
-Datentyp, und eine Ebene lässt die Spalten leer, die sie nicht belegt:
-
-| Spalte | Datentyp | Ebene 1: Instrument | Ebene 2: Defekt |
-|---|---|---|---|
-| Instrument / Feld | String | Name | Feld (übersetzt, `ID_CONNECTOR_*`, `PRODUCT_LINK`) |
-| Kennung / Ursache | String | ISIN bzw. Währungspaar | Ursache (übersetzt) |
-| Währung / alter Wert | String | Währung | `oldValue` |
-| alte URL-Erweiterung | String | – | `oldUrlExtend` |
-| erkannt am | DateTimeString | – | `detectedTime` |
-| Retry | NumericInteger | – | `retryCount` |
-| privat | Boolean, `templateName: 'check'` | `idTenantPrivate != null` | – |
-| Gelöst | Boolean, `templateName: 'check'` | gelöst (§4.3) | – |
-
-- Breiten setzt `ColumnConfig.width` pro Spalte.
-- Das Kontextmenü: `[showContextMenu]="true"`, `[contextMenuAppendTo]="'body'"`, die Einträge in `ngOnInit`
-  vorbereitet, damit schon der erste Rechtsklick ein Menü zeigt.
-
-### 4.3 Bearbeiten und Gelöst
-
-- Kontextmenü auf Ebene 1 und 2: **Bearbeiten** lädt das Instrument mit
-  `SecurityService.getSecurityByIdSecuritycurrency` bzw. `CurrencypairService.getCurrencypairByIdSecuritycurrency`
-  und öffnet damit `SecurityEditComponent` bzw. `CurrencypairEditComponent`. Ob der Dialog speichert oder einen
-  Änderungsvorschlag erzeugt, entscheidet er wie überall selbst.
-- Schliesst der Dialog mit `ProcessedAction.UPDATED`:
-  - Hat der Benutzer kein Bearbeitungsrecht am Instrument (`AuditHelper.hasRightsForEditingOrDeleteAuditable` ist
-    `false`), war es ein Änderungsvorschlag. Der Reiter meldet *Änderungsvorschlag an den Ersteller gesendet* und lässt
-    die Zeile unverändert.
-  - Sonst lädt er `GET /{idSecuritycurrency}`. Liefert er keine Defekte mehr, setzt er **Gelöst** und lässt die Zeile
-    stehen; sonst ersetzt er die Kinder des Knotens. Beim nächsten Öffnen des Reiters fehlt das gelöste Instrument.
-- Kontextmenü auf Ebene 2, nur bei `dismissible`: **Verwerfen** ruft `DELETE` auf und entfernt den Knoten.
-- Der Reiter lädt seine Daten nur beim Öffnen und beim Aktualisieren, nicht über die Watchlist-Ereignisse. Nach jeder
-  Änderung bekommt das Signal der Knoten eine neue Array-Referenz (`OnPush`, ohne Zone).
-
-## 5. Stufe 3 – Defekter Produktlink aus Job 58
+## 4. Stufe 3 – Defekter Produktlink aus Job 58
 
 Voraussetzung: Schritt 5a der Sektor-Spezifikation (Nachricht über einen defekten Produktlink) ist umgesetzt.
 
@@ -204,9 +164,9 @@ Voraussetzung: Schritt 5a der Sektor-Spezifikation (Nachricht über einen defekt
   dann, wenn der Emittent die Seite wiederherstellt.
 - Test: `ProductLinkNoticeTest` aus Schritt 5a prüft zusätzlich, dass dieselbe Entscheidung den Defekt einträgt.
 
-## 6. Stufe 4 – Korrekturvorschläge aus dem GTNet
+## 5. Stufe 4 – Korrekturvorschläge aus dem GTNet
 
-### 6.1 Verfügbarkeit und Endpunkt
+### 5.1 Verfügbarkeit und Endpunkt
 
 - `GTNetSecurityLookupService.hasSecurityMetadataSuppliers()` gilt, wenn `isGNetOperational()` gilt und
   `findSecurityMetadataSuppliers()` ohne die eigene Instanz nicht leer ist. Die Antwort von `GET /` setzt damit
@@ -221,7 +181,7 @@ Voraussetzung: Schritt 5a der Sektor-Spezifikation (Nachricht über einen defekt
   URL-Erweiterung gleich ist. Sonst überträgt eine Instanz für Intraday, Dividende oder Split die URL-Erweiterung des
   historischen Felds. Das wirkt für Instanzen ab 0.41.0.
 
-### 6.2 Filter
+### 5.2 Filter
 
 Die reine Klasse `DefectSuggestionFilter` (`grafioschtrader-server/.../grafioschtrader/defect/`) bildet aus den
 `SecurityGtnetLookupDTO`, den lokal aktivierten Konnektoren, den Retry-Grenzen und dem Wertpapier die Vorschläge.
@@ -242,7 +202,7 @@ Die reine Klasse `DefectSuggestionFilter` (`grafioschtrader-server/.../grafiosch
 - Beim Vergleich werden URL-Erweiterungen und Links getrimmt, und eine leere Zeichenkette gilt als `null`.
 - Gleiche Vorschläge mehrerer Instanzen werden zu einem zusammengefasst; `sourceDomains` sammelt die Instanzen.
 
-### 6.3 Frontend
+### 5.3 Frontend
 
 - Mit `gtnetSuggestionsAvailable` ist ein Defekt-Knoten (Ebene 2) aufklappbar (`expandable`, `canExpandFn`), wenn
   sein Instrument ein öffentliches Wertpapier mit Währung und mit ISIN oder Ticker ist. Die Detailzeile
@@ -250,12 +210,12 @@ Die reine Klasse `DefectSuggestionFilter` (`grafioschtrader-server/.../grafiosch
   Konnektor, URL-Erweiterung bzw. Produktlink. Ohne Vorschlag zeigt sie *Keine Korrektur im GTNet gefunden*.
 - Die Vorschläge werden einmal pro Wertpapier geladen. Ein Zustand pro `idSecuritycurrency` (lädt, geladen) verhindert,
   dass das Aufklappen eines zweiten Defekts desselben Wertpapiers GTNet ein zweites Mal fragt.
-- Kontextmenü der Vorschlagstabelle: **Übernehmen** lädt das Wertpapier frisch wie in §4.3 und öffnet
+- Kontextmenü der Vorschlagstabelle: **Übernehmen** lädt das Wertpapier frisch wie in §3.4 und öffnet
   `SecurityEditComponent` mit dem neuen optionalen Input `defectSuggestionPrefill`. `initialize()` wendet ihn nach
   `prepareExistingSecuritycurrency()` an: zuerst den Konnektor, danach die URL-Erweiterung, wie
-  `applyMatchedConnectors`; bei `product_link` den Produktlink. Speichern und Gelöst laufen wie in §4.3.
+  `applyMatchedConnectors`; bei `product_link` den Produktlink. Speichern und Gelöst laufen wie in §3.4.
 
-### 6.4 Test
+### 5.4 Test
 
 `DefectSuggestionFilterTest` prüft als reiner Test über echte DTO-Objekte:
 
@@ -267,7 +227,7 @@ Die reine Klasse `DefectSuggestionFilter` (`grafioschtrader-server/.../grafiosch
 - Ein leerer oder gleicher Produktlink fällt weg, ein abweichender wird vorgeschlagen.
 - Zwei Instanzen mit demselben Vorschlag ergeben einen Vorschlag mit zwei Quellen.
 
-## 7. Umsetzungsregeln
+## 6. Umsetzungsregeln
 
 - Die Stufen werden der Reihe nach umgesetzt. Jede Stufe kompiliert, läuft für sich und wird einzeln committet, mit
   der Commit-Nachricht `Defects step <n>: <summary>` und der Attributionszeile. Committet wird, wenn der Benutzer
@@ -279,10 +239,10 @@ Die reine Klasse `DefectSuggestionFilter` (`grafioschtrader-server/.../grafiosch
 - Tests werden in der Stufe geschrieben und laufen, wenn der Benutzer es verlangt; dann mindestens die Tests der Stufe,
   `NlsBundleGuardTest`, `ExportDefinitionCoverageTest` und bei Frontend-Anteil `npm test`. Kein Mockito.
 - Am Ende jeder Stufe werden die *Code baseline* aufgefrischt und die erledigte Stufe aus diesem Dokument entfernt.
-  Nach der letzten Stufe übernimmt das gt-user-manual (`update-user-manual`) den Reiter und die Grenzen aus §8; danach
+  Nach der letzten Stufe übernimmt das gt-user-manual (`update-user-manual`) den Reiter und die Grenzen aus §7; danach
   wird diese Datei gelöscht.
 
-## 8. Grenzen
+## 7. Grenzen
 
 - Ein Konnektor, den eine frühere Release entfernt hat (ariva, stockworld), erzeugt keinen Defekt, weil seine
   Migration nichts eingetragen hat.
@@ -296,9 +256,9 @@ Die reine Klasse `DefectSuggestionFilter` (`grafioschtrader-server/.../grafiosch
   `RETRY_EXHAUSTED` sichtbar. Dieser berechnete Defekt lässt sich nicht verwerfen; er verschwindet, wenn jemand den
   Konnektor ersetzt oder leert. Ein gespeicherter `CONNECTOR_REMOVED` lässt sich dagegen verwerfen.
 - Eine Gegenstelle vor 0.41.0 überträgt für Intraday, Dividende und Split desselben Konnektors die URL-Erweiterung des
-  historischen Felds (§6.1). Ein solcher Vorschlag scheitert beim Speichern an der URL-Prüfung des Konnektors.
+  historischen Felds (§5.1). Ein solcher Vorschlag scheitert beim Speichern an der URL-Prüfung des Konnektors.
 
-## 9. Abnahme
+## 8. Abnahme
 
 - Nach der Migration zeigt der Reiter jedes aktive Wertpapier und jedes Währungspaar, das vorher onvista für
   historische Kurse nutzte, mit dem Feld `id_connector_history`, der Ursache `CONNECTOR_REMOVED` und der alten

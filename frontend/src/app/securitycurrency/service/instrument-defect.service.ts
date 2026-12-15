@@ -1,0 +1,38 @@
+import { Service } from '@angular/core';
+import { Observable } from 'rxjs';
+import { catchError } from 'rxjs/operators';
+import { BaseSettings } from '../../lib/base.settings';
+import { AuthServiceWithLogout } from '../../lib/login/service/base.auth.service.with.logout';
+import { AppSettings } from '../../shared/app.settings';
+import type { InstrumentDefectGroup, InstrumentDefectList } from '../model/instrument-defect';
+
+/**
+ * Reads the defects of the instruments the user can see and dismisses a stored defect. Defects arise where a
+ * connector was removed, is no longer available or has exhausted its retries, and where a dividend connector or a
+ * product link is missing.
+ */
+@Service()
+export class InstrumentDefectService extends AuthServiceWithLogout<InstrumentDefectGroup> {
+  private static readonly BASE_URL = `${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYCURRENCY_DEFECT_KEY}`;
+
+  /** Every visible instrument with at least one defect. */
+  getVisibleDefects(): Observable<InstrumentDefectList> {
+    return this.httpClient
+      .get<InstrumentDefectList>(InstrumentDefectService.BASE_URL, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** The defects of one instrument; the list is empty once the instrument has been repaired. */
+  getDefectGroup(idSecuritycurrency: number): Observable<InstrumentDefectGroup> {
+    return this.httpClient
+      .get<InstrumentDefectGroup>(`${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Removes a stored defect without repairing the field. */
+  dismiss(idSecuritycurrency: number, field: string): Observable<void> {
+    return this.httpClient
+      .delete<void>(`${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}/${field}`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+}
