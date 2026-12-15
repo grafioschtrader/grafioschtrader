@@ -7,12 +7,18 @@ import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { Helper } from '../../lib/helper/helper';
 import { TranslateHelper } from '../../lib/helper/translate.helper';
-import type { DefectSuggestion } from '../model/instrument-defect';
+import { BaseSettings } from '../../lib/base.settings';
+import { TranslateValue } from '../../lib/datashowbase/column.config';
+import { dateOfDefectSuggestion, describeDefectSuggestion } from '../model/defect-suggestion.text';
+import { type DefectSuggestion, DefectSuggestionKind } from '../model/instrument-defect';
 
 /** One suggestion as a table row; the domains are joined into one text. */
 interface SuggestionRow {
   rowKey: string;
+  suggestionKind: DefectSuggestionKind;
   sourceDomain: string;
+  description: string | null;
+  date: string | null;
   connectorId: string | null;
   urlExtension: string | null;
   productLink: string | null;
@@ -21,8 +27,10 @@ interface SuggestionRow {
 
 /**
  * Corrections that other GTNet instances offer for one defect, shown in the expanded row of the defect in the
- * instrument defects tab. Its context menu takes a selected suggestion over into the edit dialog of the security,
- * which the hosting tab opens.
+ * instrument defects tab, together with the security actions and earlier ends they recorded for the security as a
+ * whole. Its context menu takes a selected suggestion over; the hosting tab opens the edit dialog of the security or,
+ * for a security action, the create dialog of security actions. Only an administrator is offered to adopt a security
+ * action, because only an administrator may record one.
  */
 @Component({
   selector: 'defect-suggestion-table',
@@ -63,7 +71,10 @@ export class DefectSuggestionTableComponent extends TableConfigBase {
   readonly rows = computed<SuggestionRow[]>(() =>
     (this.suggestions() ?? []).map((s, index) => ({
       rowKey: String(index),
+      suggestionKind: s.kind,
       sourceDomain: s.sourceDomains.join(', '),
+      description: describeDefectSuggestion(s, (key) => this.translateService.instant(key)),
+      date: dateOfDefectSuggestion(s),
       connectorId: s.connectorId,
       urlExtension: s.urlExtension,
       productLink: s.productLink,
@@ -78,14 +89,27 @@ export class DefectSuggestionTableComponent extends TableConfigBase {
 
   constructor() {
     super();
+    this.addColumnFeqH(DataType.String, 'suggestionKind', true, false, {
+      width: 140,
+      translateValues: TranslateValue.NORMAL
+    });
     this.addColumnFeqH(DataType.String, 'sourceDomain', true, false, { width: 220 });
+    this.addColumnFeqH(DataType.String, 'description', true, false, { width: 320 });
+    this.addColumnFeqH(DataType.DateString, 'date', true, false, { width: 100 });
     this.addColumn(DataType.String, 'connectorId', 'CONNECTOR', true, false, { width: 200 });
     this.addColumnFeqH(DataType.String, 'urlExtension', true, false, { width: 200 });
     this.addColumnFeqH(DataType.String, 'productLink', true, false, { width: 320 });
     this.prepareTableAndTranslate();
 
     TranslateHelper.translateMenuItems$(
-      [{ label: 'APPLY', command: () => this.takeOverSelected() }],
+      [
+        { label: 'APPLY', id: 'apply', command: () => this.takeOverSelected() },
+        {
+          label: 'ADOPT_SECURITY_ACTION' + BaseSettings.DIALOG_MENU_SUFFIX,
+          id: 'adopt',
+          command: () => this.takeOverSelected()
+        }
+      ],
       this.translateService
     )
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -97,6 +121,7 @@ export class DefectSuggestionTableComponent extends TableConfigBase {
     effect(() => {
       const rows = this.rows();
       untracked(() => {
+        this.createTranslatedValueStore(rows);
         const key = this.selectedRow()?.rowKey;
         this.selectedRow.set(rows.find((row) => row.rowKey === key) ?? null);
         this.publishMenu();
@@ -116,9 +141,19 @@ export class DefectSuggestionTableComponent extends TableConfigBase {
     }
   }
 
-  /** The entry is available only with a selected suggestion. */
+  /**
+   * Adopting a security action is offered only to an administrator; the other kinds are taken over with the general
+   * entry. Both need a selected suggestion.
+   */
   private publishMenu(): void {
-    const selected = this.selectedRow() != null;
-    this.contextMenuItems.set(this.menuTemplate.map((item) => ({ ...item, disabled: !selected })));
+    const kind = this.selectedRow()?.suggestionKind ?? null;
+    const action = kind === DefectSuggestionKind.SECURITY_ACTION;
+    this.contextMenuItems.set(
+      this.menuTemplate.map((item) =>
+        item.id === 'adopt'
+          ? { ...item, visible: action && this.gps.hasRole(BaseSettings.ROLE_ADMIN) }
+          : { ...item, visible: !action, disabled: kind == null }
+      )
+    );
   }
 }

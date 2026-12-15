@@ -1,4 +1,5 @@
 import type { Security } from '../../entities/security';
+import type { SecurityActionAllotmentGtnet } from '../../securitycurrency/model/instrument-defect';
 import {
   savedTarget,
   type SpinOffAllotment,
@@ -44,6 +45,27 @@ export function rowOfAllotment(allotment: SpinOffAllotment, rowKey: number): Spi
     name: security?.name ?? null,
     isinNew: allotment.isinNew,
     currency: allotment.securityNew?.currency ?? null,
+    fromFactor: allotment.fromFactor,
+    toFactor: allotment.toFactor,
+    costAllocationPercent: allotment.costAllocation == null ? null : allotment.costAllocation * 100,
+    costAllocationSource: allotment.costAllocationSource,
+    taxTreatmentDe: allotment.taxTreatmentDe,
+    costAllocationDePercent: allotment.costAllocationDe == null ? null : allotment.costAllocationDe * 100
+  };
+}
+
+/**
+ * A row for a delivered security of a spin-off that another GTNet instance recorded. It names the target by ISIN and
+ * currency only; the server looks it up or creates it when the spin-off is saved.
+ */
+export function rowOfGtnetAllotment(allotment: SecurityActionAllotmentGtnet, rowKey: number): SpinOffAllotmentRow {
+  return {
+    rowKey,
+    idSecurityActionAllotment: null,
+    securityNew: null,
+    name: null,
+    isinNew: allotment.isinNew,
+    currency: allotment.currencyNew,
     fromFactor: allotment.fromFactor,
     toFactor: allotment.toFactor,
     costAllocationPercent: allotment.costAllocation == null ? null : allotment.costAllocation * 100,

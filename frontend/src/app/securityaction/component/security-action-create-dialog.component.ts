@@ -12,6 +12,7 @@ import { TranslateHelper } from '../../lib/helper/translate.helper';
 import { SecurityActionService } from '../service/security-action.service';
 import {
   SecurityAction,
+  SecurityActionPrefill,
   SecurityActionType,
   SpinOffAllocationProposal,
   SpinOffHistoryBasisSetting,
@@ -22,6 +23,7 @@ import {
   allotmentsOfRows,
   remainingShares,
   rowOfAllotment,
+  rowOfGtnetAllotment,
   SpinOffAllotmentRow,
   validateAllotmentRows
 } from '../model/spin-off-allotment.row';
@@ -43,6 +45,7 @@ import { SupplementCriteria } from '../../securitycurrency/model/supplement.crit
 import { InfoLevelType } from '../../lib/message/info.leve.type';
 import { SecuritycurrencySearchAndSetDialogComponent } from '../../securitycurrency/component/securitycurrency-search-and-set-dialog.component';
 import { GlobalparameterGTService } from '../../gtservice/globalparameter.gt.service';
+import { noteOfAdoptedSecurityAction } from '../../securitycurrency/model/defect-suggestion.text';
 import { SpinOffAllotmentTableComponent } from './spin-off-allotment-table.component';
 
 interface SecurityActionFormValue {
@@ -159,6 +162,8 @@ interface SecurityActionFormValue {
 export class SecurityActionCreateDialogComponent extends SimpleFormEditBase implements OnInit {
   readonly initialType = input<SecurityActionType>('ISIN_CHANGE');
   readonly actionToEdit = input<SecurityAction | null>(null);
+  /** A security action of another GTNet instance that the dialog opens with; ignored when an action is edited. */
+  readonly prefill = input<SecurityActionPrefill | null>(null);
   readonly busy = signal(false);
   readonly allocationProposal = signal<SpinOffAllocationProposal | null>(null);
   readonly providerSplits = signal<SpinOffProviderSplits | null>(null);
@@ -298,7 +303,9 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
 
   ngOnInit(): void {
     const editing = this.actionToEdit() !== null;
-    this.actionType.set(this.actionToEdit()?.actionType ?? this.initialType());
+    this.actionType.set(
+      this.actionToEdit()?.actionType ?? this.prefill()?.suggestion.securityAction?.actionType ?? this.initialType()
+    );
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 4, this.helpLink.bind(this));
     this.config = [
       DynamicFieldHelper.createFieldSelectStringHeqF('actionType', true, {
@@ -342,6 +349,8 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
         historyBasis: existing.historyBasisOrigin === 'ADMINISTRATOR' ? existing.historyBasis : 'AUTOMATIC',
         historyFactor: existing.historyBasisOrigin === 'ADMINISTRATOR' ? existing.historyFactor : null
       });
+    } else {
+      this.applyPrefill();
     }
     this.updateFields();
     this.control('historyBasis')
@@ -373,6 +382,33 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
       });
     if (existing?.actionType === 'SPIN_OFF') {
       this.loadProviderSplits();
+    }
+  }
+
+  /**
+   * Fills the form with a security action another GTNet instance recorded: the local old or parent security, the
+   * date, the ratio and the new ISIN of an ISIN change or the delivered securities of a spin-off, and a note naming
+   * the source instances. The administrator checks and saves it like an own entry.
+   */
+  private applyPrefill(): void {
+    const prefill = this.prefill();
+    const action = prefill?.suggestion.securityAction;
+    if (!prefill || !action) {
+      return;
+    }
+    this.selectedParent = prefill.securityOld;
+    this.form().transferBusinessObjectToForm({
+      actionType: action.actionType,
+      isinOld: prefill.securityOld.isin,
+      securityOld: this.securityLabel(prefill.securityOld),
+      isinNew: action.isinNew,
+      actionDate: action.actionDate,
+      fromFactor: action.fromFactor,
+      toFactor: action.toFactor,
+      note: noteOfAdoptedSecurityAction(prefill.suggestion)
+    });
+    if (action.actionType === 'SPIN_OFF') {
+      this.allotmentRows.set(action.allotments.map((allotment, i) => rowOfGtnetAllotment(allotment, i + 1)));
     }
   }
 

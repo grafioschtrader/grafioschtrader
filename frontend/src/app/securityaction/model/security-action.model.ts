@@ -1,3 +1,4 @@
+import type { DefectSuggestion } from '../../securitycurrency/model/instrument-defect';
 import { Security } from '../../entities/security';
 
 export type SecurityActionType = 'ISIN_CHANGE' | 'SPIN_OFF';
@@ -249,4 +250,13 @@ export interface SecurityActionTreeData {
   systemActions: SecurityAction[];
   appliedByCurrentTenant: { [key: number]: SecurityActionApplication };
   clientTransfers: SecurityTransfer[];
+}
+
+/**
+ * A security action another GTNet instance recorded, adopted from the instrument defects tab: the create dialog opens
+ * with it instead of empty. The old or parent security is the local one the defect belongs to.
+ */
+export interface SecurityActionPrefill {
+  securityOld: Security;
+  suggestion: DefectSuggestion;
 }

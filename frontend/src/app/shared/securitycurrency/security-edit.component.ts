@@ -53,7 +53,7 @@ import { SecurityBondTermsComponent } from './security-bond-terms.component';
 import { SecurityLookupDialogComponent } from '../../securitylookup/component/security-lookup-dialog.component';
 import { SecurityLookupSelection } from '../../securitylookup/model/security-lookup';
 import { chooseDistributionFrequency } from '../../securitylookup/model/security-lookup-selection';
-import type { DefectSuggestion } from '../../securitycurrency/model/instrument-defect';
+import { type DefectSuggestion, DefectSuggestionKind } from '../../securitycurrency/model/instrument-defect';
 
 export function isManualIssuerCountryChange(
   dataLoaded: boolean,
@@ -705,11 +705,16 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
   /**
    * Writes a GTNet correction of an instrument defect into the form: the connector first and then its URL extension,
    * as {@link applyMatchedConnectors} does, because only the chosen connector releases the URL field. A product link
-   * suggestion sets the product link.
+   * suggestion sets the product link, an active until date suggestion the end of the security.
    */
   private applyDefectSuggestionPrefill(): void {
     const prefill = this.defectSuggestionPrefill();
     if (!prefill) {
+      return;
+    }
+    if (prefill.kind === DefectSuggestionKind.ACTIVE_TO_DATE && prefill.activeToDate) {
+      const [year, month, day] = prefill.activeToDate.split('-').map(Number);
+      requireFormControl(this.configObject.activeToDate).setValue(new Date(year, month - 1, day));
       return;
     }
     if (prefill.productLink) {

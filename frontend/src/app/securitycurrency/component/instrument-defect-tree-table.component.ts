@@ -24,7 +24,14 @@ import { ProcessedActionData } from '../../lib/types/processed.action.data';
 import { HelpIds } from '../../lib/help/help.ids';
 import { CurrencypairEditComponent } from '../../shared/securitycurrency/currencypair-edit.component';
 import { SecurityEditComponent } from '../../shared/securitycurrency/security-edit.component';
-import type { DefectSuggestion, InstrumentDefect, InstrumentDefectGroup } from '../model/instrument-defect';
+import {
+  type DefectSuggestion,
+  DefectSuggestionKind,
+  type InstrumentDefect,
+  type InstrumentDefectGroup
+} from '../model/instrument-defect';
+import type { SecurityActionPrefill } from '../../securityaction/model/security-action.model';
+import { SecurityActionCreateDialogComponent } from '../../securityaction/component/security-action-create-dialog.component';
 import { CurrencypairService } from '../service/currencypair.service';
 import { InstrumentDefectService } from '../service/instrument-defect.service';
 import { SecurityService } from '../service/security.service';
@@ -105,6 +112,12 @@ interface DefectRow {
         [defectSuggestionPrefill]="suggestionPrefill()"
         [visibleEditSecurityDialog]="visibleEditSecurityDialog()" />
     }
+    @if (securityActionPrefill(); as prefill) {
+      <security-action-create
+        [visibleDialog]="true"
+        [prefill]="prefill"
+        (closeDialog)="handleCloseSecurityActionDialog($event)" />
+    }
     @if (visibleEditCurrencypairDialog()) {
       <currencypair-edit
         (closeDialog)="handleCloseEditDialog($event)"
@@ -116,7 +129,8 @@ interface DefectRow {
     ConfigurableTreeTableComponent,
     SecurityEditComponent,
     CurrencypairEditComponent,
-    DefectSuggestionTableComponent
+    DefectSuggestionTableComponent,
+    SecurityActionCreateDialogComponent
   ]
 })
 export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase implements OnInit, IGlobalMenuAttach {
@@ -140,6 +154,8 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   readonly editedCurrencypair = signal<Currencypair | null>(null);
   /** GTNet correction written into the security dialog when it was opened by taking a suggestion over. */
   readonly suggestionPrefill = signal<DefectSuggestion | null>(null);
+  /** A security action of another GTNet instance being adopted; the create dialog is shown while it is set. */
+  readonly securityActionPrefill = signal<SecurityActionPrefill | null>(null);
 
   /** Whether other GTNet instances can be asked for corrections, as the last load reported. */
   readonly suggestionsAvailable = signal(false);
@@ -158,7 +174,10 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
         const defect = row?.defect;
         if (row && defect && row.group.idSecuritycurrency in byId) {
           const suggestions = byId[row.group.idSecuritycurrency];
-          result[row.rowKey] = suggestions ? suggestions.filter((s) => s.field === defect.field) : null;
+          // A security action or an earlier end concerns the security as a whole and appears with each of its defects
+          result[row.rowKey] = suggestions
+            ? suggestions.filter((s) => s.field === defect.field || s.field == null)
+            : null;
         }
       }
     }
@@ -291,16 +310,37 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       });
   }
 
-  /** Loads the security afresh and opens its edit dialog with the suggested correction. */
+  /**
+   * Loads the security afresh and opens the dialog for the suggested correction: the create dialog of security actions
+   * for a security action, otherwise the edit dialog of the security with the suggested value.
+   */
   takeOverSuggestion(row: DefectRow, suggestion: DefectSuggestion): void {
     this.securityService
       .getSecurityByIdSecuritycurrency(row.group.idSecuritycurrency)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((security) => {
-        this.suggestionPrefill.set(suggestion);
-        this.editedSecurity.set(security);
-        this.visibleEditSecurityDialog.set(true);
+        if (suggestion.kind === DefectSuggestionKind.SECURITY_ACTION) {
+          this.securityActionPrefill.set({ securityOld: security, suggestion });
+        } else {
+          this.suggestionPrefill.set(suggestion);
+          this.editedSecurity.set(security);
+          this.visibleEditSecurityDialog.set(true);
+        }
       });
+  }
+
+  /**
+   * After an adopted security action was saved, the defects of its old security are read again: an ISIN change ends
+   * an old security that nobody holds on the action date, which resolves its defects. The suggestions are asked anew,
+   * so that the adopted action is no longer offered.
+   */
+  handleCloseSecurityActionDialog(processedActionData: ProcessedActionData): void {
+    const id = this.securityActionPrefill()?.securityOld.idSecuritycurrency;
+    this.securityActionPrefill.set(null);
+    if (processedActionData.action === ProcessedAction.NO_CHANGE || id == null) {
+      return;
+    }
+    this.reloadGroup(id);
   }
 
   hideContextMenu(): void {}
@@ -330,6 +370,11 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       this.messageToastService.showMessageI18n(InfoLevelType.INFO, 'PROPOSAL_SENT_TO_CREATOR');
       return;
     }
+    this.reloadGroup(id);
+  }
+
+  /** Reads the defects of one instrument again and drops its suggestions, so that the next expansion asks anew. */
+  private reloadGroup(id: number): void {
     this.instrumentDefectService
       .getDefectGroup(id)
       .pipe(

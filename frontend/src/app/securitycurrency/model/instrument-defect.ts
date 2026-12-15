@@ -1,3 +1,4 @@
+import type { SecurityActionType, SpinOffTaxTreatmentDe } from '../../securityaction/model/security-action.model';
 /**
  * Defects of instruments as `GET /api/securitycurrencydefect` returns them.
  *
@@ -59,12 +60,54 @@ export interface InstrumentDefect {
 }
 
 /**
- * A correction for one defect of a public security, offered by other GTNet instances that load the same security,
- * as `GET /api/securitycurrencydefect/{id}/suggestions` returns it.
+ * What a GTNet suggestion repairs. Corresponds to backend:
+ * grafioschtrader-server/src/main/java/grafioschtrader/defect/DefectSuggestionKind.java
+ */
+export enum DefectSuggestionKind {
+  CONNECTOR = 'CONNECTOR',
+  PRODUCT_LINK = 'PRODUCT_LINK',
+  SECURITY_ACTION = 'SECURITY_ACTION',
+  ACTIVE_TO_DATE = 'ACTIVE_TO_DATE'
+}
+
+/** A delivered security of a spin-off as another GTNet instance recorded it. */
+export interface SecurityActionAllotmentGtnet {
+  isinNew: string | null;
+  currencyNew: string | null;
+  fromFactor: number | null;
+  toFactor: number | null;
+  /** Share of the cost basis moved to the delivered security, 0 to 1. */
+  costAllocation: number | null;
+  costAllocationSource: string | null;
+  taxTreatmentDe: SpinOffTaxTreatmentDe | null;
+  /** Cost allocation under German tax law, 0 to 1. */
+  costAllocationDe: number | null;
+}
+
+/** An ISIN change or spin-off another GTNet instance recorded; securities are named by ISIN and currency. */
+export interface SecurityActionGtnet {
+  actionType: SecurityActionType;
+  /** "yyyy-MM-dd" */
+  actionDate: string;
+  isinOld: string;
+  /** New ISIN of an ISIN change; null for a spin-off. */
+  isinNew: string | null;
+  currencyNew: string | null;
+  fromFactor: number | null;
+  toFactor: number | null;
+  note: string | null;
+  allotments: SecurityActionAllotmentGtnet[];
+}
+
+/**
+ * A correction for a defective public security, offered by other GTNet instances that load the same security,
+ * as `GET /api/securitycurrencydefect/{id}/suggestions` returns it. It repairs one defective field, or it replaces or
+ * ends the security with a security action or an earlier active until date.
  */
 export interface DefectSuggestion {
-  /** Column name of the defective field the suggestion repairs. */
-  field: string;
+  kind: DefectSuggestionKind;
+  /** Column name of the defective field the suggestion repairs; null for a security action and an active until date. */
+  field: string | null;
   /** Domains of the GTNet instances that use this value. */
   sourceDomains: string[];
   /** Suggested connector id for a connector field, otherwise null. */
@@ -73,4 +116,8 @@ export interface DefectSuggestion {
   urlExtension: string | null;
   /** Suggested product link for the field product_link, otherwise null. */
   productLink: string | null;
+  /** The security action of the kind SECURITY_ACTION, otherwise null. */
+  securityAction: SecurityActionGtnet | null;
+  /** The earlier active until date of the kind ACTIVE_TO_DATE, "yyyy-MM-dd", otherwise null. */
+  activeToDate: string | null;
 }
