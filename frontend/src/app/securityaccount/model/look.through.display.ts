@@ -71,6 +71,8 @@ export interface LookThroughSourceDisplayRow {
   name: string;
   accountValueSecurityMC: number;
   leverageFactor: number;
+  /** Signed exposure of the whole position in the reporting currency. */
+  exposure: number;
   weightPercentage: number | null;
   amount: number;
 }
@@ -239,6 +241,7 @@ export function lookThroughSourceRows(sources: LookThroughSource[]): LookThrough
     name: source.name,
     accountValueSecurityMC: source.accountValueSecurityMC,
     leverageFactor: source.leverageFactor,
+    exposure: source.exposure,
     weightPercentage: source.weight == null ? null : source.weight * 100,
     amount: source.amount
   }));

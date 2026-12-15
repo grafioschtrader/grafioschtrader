@@ -104,7 +104,8 @@ public class SectorPanelService {
 
   /**
    * Collects the published state, the decisions and the last attempts of a security together with the actions the
-   * caller may perform. Currencies, margin instruments and non-investable indices have no sector panel.
+   * caller may perform. Currencies, Forex and non-investable indices have no sector panel. A CFD offers only the
+   * proxy.
    *
    * @param id security selected by the user
    * @return the panel, or null when the security does not exist, has no panel or is not readable
@@ -281,6 +282,9 @@ public class SectorPanelService {
       SecuritySectorProfile profile, EquityIssue issue) {
     if (editor == null || !SectorAccessService.writable(editor, security)) {
       return new PermissionsDto(false, false, false, false, false, false, false, false, false, false);
+    }
+    if (SectorProxyService.classifiableCfd(security)) {
+      return new PermissionsDto(false, false, false, true, false, false, false, false, false, false);
     }
     boolean open = security.getIdTenantPrivate() == null;
     boolean directEquity = security.isStockAndDirectInvestment();

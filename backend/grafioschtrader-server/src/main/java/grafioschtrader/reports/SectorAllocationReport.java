@@ -68,8 +68,9 @@ public class SectorAllocationReport {
     var allocation = new Allocation(macroGroups);
     for (var position : positions) {
       Integer id = position.getSecurity().getId();
-      if (position.accountValueSecurityMC != 0 && (id > 0 || includeCash)) {
-        allocation.add(position, classifications.get(id));
+      double exposure = SectorReportDataService.positionExposure(position);
+      if ((position.accountValueSecurityMC != 0 || exposure != 0) && (id > 0 || includeCash)) {
+        allocation.add(position, classifications.get(id), exposure);
       }
     }
     var rows = allocation.rows();
@@ -134,28 +135,29 @@ public class SectorAllocationReport {
       this.macroGroups = macroGroups;
     }
 
-    private void add(SecurityPositionSummary position, Classification classification) {
+    private void add(SecurityPositionSummary position, Classification classification, double exposure) {
       var security = position.getSecurity();
       AssetclassType held = security.getAssetClass().getCategoryType();
       double value = position.accountValueSecurityMC;
       denominator += value;
       if (security.getId() < 0) {
-        addBalance(held, ReportRowType.CASH, position, value, null);
+        addBalance(held, ReportRowType.CASH, position, value, null, value);
       } else if (SectorReportDataService.outsideClassification(security)) {
-        addBalance(held, ReportRowType.OUTSIDE_CLASSIFICATION, position, value, null);
+        addBalance(held, ReportRowType.OUTSIDE_CLASSIFICATION, position, value, null, value);
       } else {
-        addClassified(position, held, classification);
+        addClassified(position, held, classification, exposure);
       }
     }
 
     /**
-     * Attributes the leveraged exposure to the published entries. Each entry is a contribution of its own, so the
-     * canonical equity and the provider bond part of a mixed fund stay distinct even in the same sector.
+     * Attributes the exposure to the published entries. Each entry is a contribution of its own, so the canonical
+     * equity and the provider bond part of a mixed fund stay distinct even in the same sector. A CFD passes its
+     * notional; every other position passes the account value times the leverage factor.
      */
-    private void addClassified(SecurityPositionSummary position, AssetclassType held, Classification classification) {
+    private void addClassified(SecurityPositionSummary position, AssetclassType held, Classification classification,
+        double exposure) {
       var security = position.getSecurity();
       double value = position.accountValueSecurityMC;
-      double exposure = value * security.getLeverageFactor();
       classification.weights().forEach((key, weight) -> {
         AssetclassType reporting = key.sleeve().reportingClass(held);
         if (weight.grossWeight() > 0) {
@@ -165,21 +167,22 @@ public class SectorAllocationReport {
         if (amount != 0) {
           contributions.computeIfAbsent(RowKey.of(reporting, key.sector(), macroGroups), _ -> new ArrayList<>())
               .add(new ContributionDto(security.getId(), security.getName(), value, security.getLeverageFactor(),
-                  key.sector(), weight.weight(), amount, classification.profileFor(key, weight, held)));
+                  exposure, key.sector(), weight.weight(), amount, classification.profileFor(key, weight, held)));
         }
       });
       if (value != exposure) {
-        addBalance(held, ReportRowType.LEVERAGE_RESIDUAL, position, value - exposure, classification.profile());
+        addBalance(held, ReportRowType.LEVERAGE_RESIDUAL, position, value - exposure, classification.profile(),
+            exposure);
       }
     }
 
     private void addBalance(AssetclassType held, ReportRowType type, SecurityPositionSummary position, double amount,
-        ProfileDto profile) {
+        ProfileDto profile, double exposure) {
       var security = position.getSecurity();
       contributions.computeIfAbsent(new RowKey(held, type, null, null), _ -> new ArrayList<>())
           .add(new ContributionDto(security.getId(), security.getName(), position.accountValueSecurityMC,
-              type == ReportRowType.LEVERAGE_RESIDUAL ? security.getLeverageFactor() : 1.0, null, null, amount,
-              profile));
+              type == ReportRowType.LEVERAGE_RESIDUAL ? security.getLeverageFactor() : 1.0, exposure, null, null,
+              amount, profile));
     }
 
     private void addCoverage(EconomicSector sector, SectorAssignment assignment, double gross) {

@@ -22,6 +22,8 @@ export interface SectorContributionDisplayRow {
   sector: string | null;
   accountValueSecurityMC: number;
   leverageFactor: number;
+  /** Signed exposure of the whole position in the reporting currency. */
+  exposure: number;
   weightPercentage: number | null;
   amount: number;
   compositionKind: string | null;
@@ -67,6 +69,7 @@ export function sectorContributionRows(contributions: SectorContribution[]): Sec
     sector: contribution.sector,
     accountValueSecurityMC: contribution.accountValueSecurityMC,
     leverageFactor: contribution.leverageFactor,
+    exposure: contribution.exposure,
     weightPercentage: contribution.weight == null ? null : contribution.weight * 100,
     amount: contribution.amount,
     compositionKind: contribution.profile?.compositionKind ?? null,

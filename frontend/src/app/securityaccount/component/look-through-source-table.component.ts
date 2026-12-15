@@ -7,8 +7,8 @@ import { AppSettings } from '../../shared/app.settings';
 import { lookThroughSourceRows } from '../model/look.through.display';
 
 /**
- * The positions behind one row of the look-through: a direct holding with its value, a fund with its value, product
- * leverage, the weight of the company in the fund and the attributed amount.
+ * The positions behind one row of the look-through: a direct holding with its value, a fund or CFD with its value,
+ * product leverage, the exposure, the weight of the company in the fund and the attributed amount.
  */
 @Component({
   selector: 'look-through-source-table',
@@ -41,6 +41,7 @@ export class LookThroughSourceTableComponent extends TableConfigBase {
       templateName: 'greenRed'
     });
     this.addColumnFeqH(DataType.NumericRaw, 'leverageFactor', true, true);
+    this.addColumn(DataType.Numeric, 'exposure', 'EXPOSURE', true, false, { templateName: 'greenRed' });
     this.addColumn(DataType.Numeric, 'weightPercentage', 'WEIGHT', true, false, {
       headerSuffix: '%',
       maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
@@ -53,7 +54,7 @@ export class LookThroughSourceTableComponent extends TableConfigBase {
       const currency = this.currency();
       this.rows();
       untracked(() => {
-        ['accountValueSecurityMC', 'amount'].forEach((field) => {
+        ['accountValueSecurityMC', 'exposure', 'amount'].forEach((field) => {
           const column = this.requireColumnConfigByField(field);
           column.headerSuffix = currency;
           column.fixedCurrency = currency;

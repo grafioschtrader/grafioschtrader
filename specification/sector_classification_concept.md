@@ -2,19 +2,17 @@
 
 **Code baseline:** backend 0.40.7.1, highest Flyway script `V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql`.
 
-Extend *Look-through* (DE *Durchblick*) for a tenant or a portfolio. Count a CFD on a share, an ETF or an index with
-the exposure of its underlying (§9.4). Tell the creator of a fund when its issuer no longer knows the product of its
-product link (§9.5). Optionally, record the index an ETF tracks and propose a proxy on the same index (§9.6).
+Tell the creator of a fund when its issuer no longer knows the product of its product link (§9.4). Optionally, record
+the index an ETF tracks and propose a proxy on the same index (§9.5).
 
 ## 1. Decisions
 
 | Topic | Decision |
 |---|---|
 | Identity | Resolve an equity issue before grouping it by company (§5). Include equities without a GT security. |
-| Arithmetic | Use unrounded `double` amounts and signed weights. Apply leverage once. Show each gap as a row (§9.4). |
+| Arithmetic | Use unrounded `double` amounts and signed weights. Apply leverage once. Show each gap as a row. |
 | History | Use the latest composition for all valuation dates. State this in the answer for a past date. |
 | Visibility | Use the permissions of the position query and check the composition and proxy chain (§6). |
-| Margin instruments | A CFD counts with the signed notional of its underlying, reached through its proxy. Forex stays outside the classification (§9.4). |
 | Delivery | Implement the steps of §9 in order, with a separate commit for each step. Step 6a is optional and is implemented only when the user asks for it. |
 
 ## 2. Questions the reports answer
@@ -105,14 +103,6 @@ only positions the caller may already see, through the same authorization as the
 
 ### 8.1 Checks by step
 
-- **4d** — In `SectorReportIntegrationTest`, a portfolio holds a long CFD on a share with the share as proxy and a
-  short CFD on an index with a physical ETF on that index as proxy, both with a value per point of 1. Check that each
-  CFD contributes its signed notional to the sectors of its proxy under its own asset class, that the
-  `LEVERAGE_RESIDUAL` row holds account value minus notional, that leaves and class totals still sum to the
-  denominator, and that a CFD without proxy puts its whole notional into `UNCLASSIFIED`. Check that a Forex position
-  stays under `OUTSIDE_CLASSIFICATION` with its account value. In `LookThroughCalculatorTest` and
-  `CountryAllocationCalculatorTest`, check that a short notional reduces the net amount of a company and a country in
-  the CFD's class, and that the rows still sum to the denominator.
 - **5a** — In `ProductLinkNoticeTest`, a pure test of the decision over two consecutive attempt rows of one fund.
   Check that a second `NOT_FOUND` with the same identity stamp and the match method `PRODUCT_LINK` or `ISIN` asks for a
   message, that the first one does not, that `TRANSIENT_FAILURE`, `STRUCTURE_CHANGED`, `INSUFFICIENT` and an
@@ -131,9 +121,8 @@ only positions the caller may already see, through the same authorization as the
 
 | Stage | Content | Steps |
 |---|---|---|
-| 4 | Margin instruments (§9.4) | 4d |
-| 5 | Message about a product link the issuer no longer knows (§9.5) | 5a |
-| 6 | Optional: tracked index and proxy proposal (§9.6) | 6a |
+| 5 | Message about a product link the issuer no longer knows (§9.4) | 5a |
+| 6 | Optional: tracked index and proxy proposal (§9.5) | 6a |
 
 The steps are done one after another, each by an agent that starts without the context of the previous one. A step
 is complete in itself: it compiles, it leaves the application working with `gt.use.sector=false`, and it is committed
@@ -169,59 +158,17 @@ before the next step starts.
 
 | Step | Content | Needs |
 |---|---|---|
-| 4d | CFD exposure through the proxy of its underlying (§9.4). Checks in §8.1. | — |
-| 5a | Message to the creator about a product link the issuer no longer knows (§9.5). Checks in §8.1. | — |
-| 6a | Optional. Tracked index of an ETF and proxy proposal on the same index (§9.6). Checks in §8.1. | — |
+| 5a | Message to the creator about a product link the issuer no longer knows (§9.4). Checks in §8.1. | — |
+| 6a | Optional. Tracked index of an ETF and proxy proposal on the same index (§9.5). Checks in §8.1. | — |
 
 ### 9.3 State after each step
 
 | Step | State |
 |---|---|
-| 4d | CFDs on shares, ETFs and indices released in all three views. |
 | 5a | The creator of a fund learns that its product link no longer leads to holdings. |
 | 6a | An ETF without holdings is offered the ETFs on the same index as proxy. |
 
-### 9.4 Margin instruments (stage 4)
-
-`SectorProxyService.excluded` puts every margin instrument (`Security.isMarginInstrument()`: CFD and Forex) outside the
-classification, and `SectorReportDataService.load` and `LookThroughDataService.load` skip them. The allocation, the
-company report and the country view therefore show such a position once, with its account value, under
-`OUTSIDE_CLASSIFICATION` (`PositionKind.MARGIN` in `LookThroughCalculator` and `CountryAllocationCalculator`). The
-account value of a margin position is margin plus open result, so a short CFD of CHF 10,000 on a technology ETF appears
-as a few hundred francs and its sector risk is not visible.
-
-- **Scope**: a security of `SpecialInvestmentInstruments.CFD` whose asset class category is not `CURRENCY_PAIR`,
-  `CURRENCY_CASH` or `CURRENCY_FOREIGN`. `excluded` keeps Forex, `NON_INVESTABLE_INDICES` and the currency categories;
-  every caller of it (`SectorAccessService.lockForWrite`, `SectorConfigService`, `SectorPanelService` and both `load`
-  methods) then admits such a CFD.
-- **Underlying**: a CFD carries no ISIN (`Security.clearUnusedFields`) and no composition of its own. It reaches its
-  underlying only through `security_sector_config.id_proxy_securitycurrency`: a public direct equity, an ETF or a
-  fund, along the chain of `SectorProxyService.terminal`. `needsProxy` is true for a CFD, `validate` accepts a CFD as
-  owner, and no connector or holdings load runs for one. A CFD on an index points at a physical ETF on that index,
-  because a `NON_INVESTABLE_INDICES` security has no composition. The sector panel of a CFD offers only the proxy.
-  A CFD without proxy puts its whole notional into `UNCLASSIFIED`, as a leveraged product without proxy does.
-- **Exposure**: the exposure B of a CFD is its signed notional in the main currency: the sum, over the entries of
-  `SecurityPositionSummary.getTransactionsMarginOpenUnitsMap()` that are not `markForRemove`, of
-  `openUnits × openTransaction.getValuePerPoint() × price × reportExchangeRate`. `openUnits` is negative for a short,
-  because `SecurityBaseCalc.createCalcTransactionPos` negates the units of a margin `REDUCE`. `valueSecurityMC` is
-  used instead only if it holds the same amount at the cutoff, after the hypothetical close of the valuation has
-  adjusted `openUnitsTimeValuePerPoint`. The leverage factor of the security is not applied again: the notional is
-  already the full exposure.
-- **Arithmetic**: the account value V stays in the denominator. B is distributed by the weights of the proxy and
-  V − B closes as `LEVERAGE_RESIDUAL` of the reporting class. Each calculation takes B per position instead of V × L:
-  `SectorAllocationReport.Allocation.addClassified`, `LookThroughCalculator.Position` and
-  `CountryAllocationCalculator` receive B from the data services, which set V × L for every other position.
-  `PositionKind.MARGIN` remains for the positions still outside the classification.
-- **Reporting class**: the category of the CFD's own asset class, as for every position, so an equity CFD lands under
-  Equities and a commodity CFD with a proxy to an exchange-traded commodity under Commodities. Coverage counts
-  |B| × gross weight.
-- **Drill-down**: `SectorAllocationDto.ContributionDto` and the contribution rows of the company and country views
-  carry B. The contribution table shows it in a column `EXPOSURE` (*Exposure* / DE *Engagement*).
-- **Company and country views**: within the CFD's reporting class, a CFD with a direct equity as proxy contributes B
-  to that company, one with a fund as proxy contributes B times each holding weight. A short notional reduces the net
-  amount of a company and of a country. The overlap of funds leaves CFDs out.
-
-### 9.5 Message about a broken product link (stage 5)
+### 9.4 Message about a broken product link (stage 5)
 
 An issuer connector finds a fund through its product link (`IssuerCompositionConnector.reference`): the host of the
 link proves the issuer and its path supplies the product number, ISIN or ticker. When the issuer closes or merges the
@@ -256,12 +203,15 @@ its owner, can correct the link, so the message goes to them.
   security, its ISIN, the product link, the source and the reason, followed once by the remedies: correct the
   **Product hyperlink**, ask an administrator for an issuer reference, or choose a proxy. Subject, lines and the label
   of the message type are English and German keys of the application bundle.
+- **Instrument defect**: the same decision also records a row with the field `product_link` in
+  `securitycurrency_defect`, and a later `VALID` or `PARTIAL` outcome clears it. The table and the wiring are
+  stage 3 of `Instrument_Defects_Specification.md`.
 - **Manual**: the field description of **Product hyperlink** in the security dialog says that the look-through
   depends on it, which part of the link each issuer reads (iShares product number, Xtrackers ISIN, SPDR and VanEck
   ticker, Invesco, Amundi and L&G the issuer page) and that only HTTPS links are requested. The sector panel page
   describes the message.
 
-### 9.6 Tracked index and proxy proposal (stage 6, optional)
+### 9.5 Tracked index and proxy proposal (stage 6, optional)
 
 Many ETFs track the same index, and an ETF of an issuer without connector reaches holdings only through a proxy that
 someone has to find by hand. The fund data of SIX that `SixSecuritySearch` already requests

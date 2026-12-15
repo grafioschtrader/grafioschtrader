@@ -24,6 +24,11 @@ export interface SectorContribution {
   name: string;
   accountValueSecurityMC: number;
   leverageFactor: number;
+  /**
+   * Signed exposure of the whole position. For a CFD this is the notional; cash and positions outside the
+   * classification repeat the account value. Repeated on every slice, including the leverage residual.
+   */
+  exposure: number;
   /** Original sector of this share of the position, also in macro mode; null for a balance row. */
   sector: string | null;
   /** Signed fraction of the whole instrument in this asset class and sector; null for balance rows. */

@@ -91,12 +91,13 @@ public class LookThroughDataService {
   public LookThroughInput load(List<SecurityPositionSummary> summaries, boolean includeBonds) {
     Map<Integer, Classification> classifications = data.load(summaries);
     Map<Integer, Security> instruments = new LinkedHashMap<>();
-    summaries.stream().map(SecurityPositionSummary::getSecurity).filter(s -> s.getId() > 0 && !s.isMarginInstrument())
+    summaries.stream().map(SecurityPositionSummary::getSecurity)
+        .filter(s -> s.getId() > 0 && (!s.isMarginInstrument() || SectorProxyService.classifiableCfd(s)))
         .forEach(s -> instruments.putIfAbsent(s.getId(), s));
     Map<Integer, SecuritySectorProfile> published = profiles.findAllById(instruments.keySet()).stream()
         .collect(Collectors.toMap(SecuritySectorProfile::getIdSecuritycurrency, Function.identity()));
     List<Integer> fundIds = instruments.values().stream()
-        .filter(s -> kind(s) == PositionKind.FUND && published.containsKey(s.getId())).map(Security::getId).toList();
+        .filter(s -> lookedThrough(kind(s)) && published.containsKey(s.getId())).map(Security::getId).toList();
     Map<Integer, List<Holding>> compositions = new HashMap<>();
     if (!fundIds.isEmpty()) {
       for (FundHolding row : holdings.findByIdSecuritycurrencyIn(fundIds)) {
@@ -139,6 +140,9 @@ public class LookThroughDataService {
     if (security.getId() < 0) {
       return PositionKind.CASH;
     }
+    if (SectorProxyService.classifiableCfd(security)) {
+      return PositionKind.CFD;
+    }
     if (security.isMarginInstrument()) {
       return PositionKind.MARGIN;
     }
@@ -158,7 +162,7 @@ public class LookThroughDataService {
     Security security = summary.getSecurity();
     PositionKind kind = kind(security);
     Composition composition = null;
-    if (kind == PositionKind.FUND && published.containsKey(security.getId())) {
+    if (lookedThrough(kind) && published.containsKey(security.getId())) {
       var profile = published.get(security.getId());
       Double nonEquity = profile.getNonEquityWeight();
       composition = new Composition(compositions.getOrDefault(security.getId(), List.of()),
@@ -173,7 +177,13 @@ public class LookThroughDataService {
         security.getAssetClass().getCategoryType(),
         kind != PositionKind.CASH && SectorReportDataService.outsideClassification(security),
         issuer == null ? null : bonds.issuers().get(issuer), security.getIdTenantPrivate() != null,
-        classification == null ? null : classification.privateBondIssuerName());
+        classification == null ? null : classification.privateBondIssuerName(),
+        SectorReportDataService.positionExposure(summary));
+  }
+
+  /** A fund and a CFD are both distributed by the copied composition. The overlap of funds stays limited to funds. */
+  private static boolean lookedThrough(PositionKind kind) {
+    return kind == PositionKind.FUND || kind == PositionKind.CFD;
   }
 
   /**

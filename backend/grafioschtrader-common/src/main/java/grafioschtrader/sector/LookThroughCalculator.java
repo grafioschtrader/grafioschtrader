@@ -64,8 +64,10 @@ public final class LookThroughCalculator {
   public enum PositionKind {
     /** A cash account, included only when cash is part of the denominator. */
     CASH,
-    /** A CFD or Forex position, valued once without leverage outside the classification. */
+    /** A Forex position or a currency CFD, valued once without leverage outside the classification. */
     MARGIN,
+    /** A CFD on a share, fund or commodity, looked through by its proxy at the signed notional. */
+    CFD,
     /** A public direct equity, linked to its issue when one is known. */
     DIRECT_EQUITY,
     /** A direct equity private to the tenant, shown as a position of its own. */
@@ -176,20 +178,35 @@ public final class LookThroughCalculator {
    * @param leverage              leverage factor of the held instrument
    * @param kind                  how the position is looked through
    * @param idEquityIssue         issue of a public direct equity, null when unknown or not applicable
-   * @param composition           published composition of a FUND, null without a profile
+   * @param composition           published composition of a fund or a CFD, null without a profile
    * @param weights               published sleeve and sector weights, empty for cash, margin or synthetic fixtures
    * @param profile               origin of the published profile, null for cash and margin instruments
-   * @param issuerCountry         issuer country of the held security for direct positions; null for a fund
+   * @param issuerCountry         issuer country of the held security for direct positions; null for a fund or a CFD
    * @param assetclassType        category of the held instrument or cash account
    * @param outsideClassification whether to use the account value without a leverage or composition breakdown
    * @param bondIssuer            issuer linked to a direct bond, if known
    * @param privatePosition       whether the security is private to the active tenant
    * @param privateBondIssuerName free-text issuer name of a private direct bond, visible only to its owning tenant
+   * @param exposure              signed exposure in the reporting currency: the notional of a CFD, otherwise the
+   *                              account value times the leverage factor
    */
   public record Position(int idSecuritycurrency, String name, double value, double leverage, PositionKind kind,
       Integer idEquityIssue, Composition composition, Map<WeightKey, Weight> weights, ProfileDto profile,
       String issuerCountry, AssetclassType assetclassType, boolean outsideClassification, Issuer bondIssuer,
-      boolean privatePosition, String privateBondIssuerName) {
+      boolean privatePosition, String privateBondIssuerName, double exposure) {
+
+    /**
+     * Position whose exposure is the account value times the leverage factor. A CFD notional is passed on the
+     * canonical constructor instead.
+     */
+    public Position(int idSecuritycurrency, String name, double value, double leverage, PositionKind kind,
+        Integer idEquityIssue, Composition composition, Map<WeightKey, Weight> weights, ProfileDto profile,
+        String issuerCountry, AssetclassType assetclassType, boolean outsideClassification, Issuer bondIssuer,
+        boolean privatePosition, String privateBondIssuerName) {
+      this(idSecuritycurrency, name, value, leverage, kind, idEquityIssue, composition, weights, profile, issuerCountry,
+          assetclassType, outsideClassification, bondIssuer, privatePosition, privateBondIssuerName,
+          value * leverage);
+    }
 
     /** Position with unsplit sector weights in {@link SectorSleeve#HELD}, for country tests and fixtures. */
     public Position(int idSecuritycurrency, String name, double value, double leverage, PositionKind kind,
@@ -208,10 +225,11 @@ public final class LookThroughCalculator {
           profile, issuerCountry, null, kind == PositionKind.MARGIN, null, kind == PositionKind.PRIVATE_EQUITY, null);
     }
 
-    Position withValue(double newValue) {
-      return new Position(idSecuritycurrency, name, newValue, leverage, kind, idEquityIssue, composition, weights,
-          profile, issuerCountry, assetclassType, outsideClassification, bondIssuer, privatePosition,
-          privateBondIssuerName);
+    /** Sums the account value and the exposure of two positions of the same security. */
+    Position plus(Position other) {
+      return new Position(idSecuritycurrency, name, value + other.value, leverage, kind, idEquityIssue, composition,
+          weights, profile, issuerCountry, assetclassType, outsideClassification, bondIssuer, privatePosition,
+          privateBondIssuerName, exposure + other.exposure);
     }
 
     private static Map<WeightKey, Weight> heldWeights(Map<EconomicSector, Double> sectorWeights) {
@@ -272,9 +290,10 @@ public final class LookThroughCalculator {
   static List<Position> combine(List<Position> positions, boolean includeCash) {
     Map<Integer, Position> byId = new TreeMap<>();
     for (Position position : positions) {
-      byId.merge(position.idSecuritycurrency(), position, (a, b) -> a.withValue(a.value() + b.value()));
+      byId.merge(position.idSecuritycurrency(), position, Position::plus);
     }
-    return byId.values().stream().filter(p -> p.value() != 0 && (p.kind() != PositionKind.CASH || includeCash))
+    return byId.values().stream()
+        .filter(p -> (p.value() != 0 || p.exposure() != 0) && (p.kind() != PositionKind.CASH || includeCash))
         .toList();
   }
 
@@ -283,9 +302,9 @@ public final class LookThroughCalculator {
   }
 
   static SourceDto source(Position position, Double weight, double amount) {
+    boolean balance = position.kind() == PositionKind.CASH || position.outsideClassification();
     return new SourceDto(position.idSecuritycurrency(), position.name(), position.value(),
-        position.kind() == PositionKind.CASH || position.outsideClassification() ? 1.0 : position.leverage(), weight,
-        amount);
+        balance ? 1.0 : position.leverage(), balance ? position.value() : position.exposure(), weight, amount);
   }
 
   private static String classId(AssetclassType type) {
@@ -324,7 +343,7 @@ public final class LookThroughCalculator {
             null, null, value);
         return;
       }
-      double exposure = value * position.leverage();
+      double exposure = position.exposure();
       addSectorsAndGross(position, held, exposure);
       addClosing(held, ReportRowType.LEVERAGE_RESIDUAL, position, null, null, value - exposure);
       addExposure(position, held, exposure);
@@ -332,8 +351,8 @@ public final class LookThroughCalculator {
 
     private void addSectorsAndGross(Position position, AssetclassType held, double exposure) {
       if (position.weights().isEmpty()) {
-        double grossWeight = position.kind() == PositionKind.FUND && position.composition() != null
-            ? position.composition().grossWeight()
+        boolean lookedThrough = position.kind() == PositionKind.FUND || position.kind() == PositionKind.CFD;
+        double grossWeight = lookedThrough && position.composition() != null ? position.composition().grossWeight()
             : 1.0;
         grossByClass.merge(held, Math.abs(exposure) * grossWeight, Double::sum);
         return;
@@ -683,7 +702,8 @@ public final class LookThroughCalculator {
       for (SourceDto s : sources) {
         byId.merge(s.idSecuritycurrency(), s,
             (a, b) -> new SourceDto(a.idSecuritycurrency(), a.name(), a.accountValueSecurityMC(), a.leverageFactor(),
-                a.weight() != null && b.weight() != null ? a.weight() + b.weight() : null, a.amount() + b.amount()));
+                a.exposure(), a.weight() != null && b.weight() != null ? a.weight() + b.weight() : null,
+                a.amount() + b.amount()));
       }
       return List.copyOf(byId.values());
     }

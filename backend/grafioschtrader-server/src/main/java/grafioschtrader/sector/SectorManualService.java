@@ -246,7 +246,8 @@ public class SectorManualService {
   private void validateComposition(Security security, SecuritySectorConfig config, boolean holdings) {
     if (security.isStockAndDirectInvestment() && (holdings || security.getIdTenantPrivate() == null)
         || holdings && security.isBondDirectInvestment() || security.isDerivedInstrument()
-        || security.getLeverageFactor() != 1.0f || config.getIdProxySecuritycurrency() != null
+        || security.isMarginInstrument() || security.getLeverageFactor() != 1.0f
+        || config.getIdProxySecuritycurrency() != null
         || holdings && config.getReplication() == Replication.SYNTHETIC) {
       throw new DataViolationException("id.securitycurrency", "gt.sector.unsupported", null);
     }

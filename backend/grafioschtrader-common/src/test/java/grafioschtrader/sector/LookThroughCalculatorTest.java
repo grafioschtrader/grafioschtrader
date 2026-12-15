@@ -304,6 +304,25 @@ class LookThroughCalculatorTest {
     return result.cells().getFirst();
   }
 
+  @Test
+  @DisplayName("A short CFD notional of -400 reduces the company and the rows still sum to the account value")
+  void shortCfdNotional() {
+    Position share = new Position(10, "Share A", 1000.0, 1.0, PositionKind.DIRECT_EQUITY, SHARE_A.idEquityIssue(),
+        null, Map.of(EconomicSector.TECHNOLOGY, 1.0), null, null, AssetclassType.EQUITIES, false, null);
+    Position cfd = new Position(70, "Short CFD", 50.0, 1.0, PositionKind.CFD, null,
+        new Composition(List.of(holding(SHARE_A, 1.0)), 0.0), Map.of(), null, null, AssetclassType.EQUITIES, false,
+        null, false, null, -400.0);
+    LookThroughDto result = calculate(List.of(share, cfd), false);
+    assertEquals(600.0, company(result, SHARE_A).amount(), EPS);
+    assertEquals(450.0, closing(result, ReportRowType.LEVERAGE_RESIDUAL).amount(), EPS);
+    assertEquals(1050.0, result.denominator(), EPS);
+    assertEquals(1050.0, LookThroughCalculator.summedRows(result), EPS);
+    var source = company(result, SHARE_A).sources().stream().filter(s -> s.idSecuritycurrency() == 70).findFirst()
+        .orElseThrow();
+    assertEquals(-400.0, source.exposure(), EPS);
+    assertEquals(50.0, source.accountValueSecurityMC(), EPS);
+  }
+
   /** 300 and 200 CHF identified, 100 CHF unidentified equities and 400 CHF bonds per 1 000 CHF. */
   private static Position mixedFund(double leverage) {
     return fund(30, "Mixed fund", 1000.0, leverage, List.of(holding(SHARE_A, 0.3), holding(SHARE_B, 0.2)), 0.4);

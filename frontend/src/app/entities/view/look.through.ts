@@ -8,6 +8,11 @@ export interface LookThroughSource {
   name: string;
   accountValueSecurityMC: number;
   leverageFactor: number;
+  /**
+   * Signed exposure of the whole position. For a CFD this is the notional; cash and positions outside the
+   * classification repeat the account value. Repeated on every slice, including the leverage residual.
+   */
+  exposure: number;
   /** Weight of the company in the fund as a fraction; null for a direct holding and for a closing row. */
   weight: number | null;
   amount: number;

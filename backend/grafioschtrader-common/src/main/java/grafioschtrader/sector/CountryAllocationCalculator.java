@@ -75,9 +75,9 @@ public final class CountryAllocationCalculator {
       close(position.kind() == PositionKind.CASH ? CASH : OUTSIDE_CLASSIFICATION, position, null, value);
       return;
     }
-    double exposure = value * position.leverage();
+    double exposure = position.exposure();
     close(LEVERAGE_RESIDUAL, position, null, value - exposure);
-    if (position.kind() == PositionKind.FUND) {
+    if (position.kind() == PositionKind.FUND || position.kind() == PositionKind.CFD) {
       addFund(position, exposure);
     } else {
       addDirect(position, exposure);

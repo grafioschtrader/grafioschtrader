@@ -115,9 +115,9 @@ public class SectorReportDataService {
   }
 
   /**
-   * Whether a position stays outside the sector classification: margin instruments and instruments on currencies or
-   * non-investable indices, such as an ETF on a currency pair. Such a position enters a report once at its account
-   * value, without leverage, and never as unclassified.
+   * Whether a position stays outside the sector classification: Forex, a currency instrument or a non-investable index,
+   * such as an ETF on a currency pair. A CFD on a share, fund or commodity is classified through its proxy. An outside
+   * position enters a report once at its account value, without leverage, and never as unclassified.
    *
    * @param security held instrument, not a cash account
    * @return true when no sector profile applies to it
@@ -127,17 +127,51 @@ public class SectorReportDataService {
   }
 
   /**
+   * Signed exposure of one valued position. A classifiable CFD contributes its notional. Every other position
+   * contributes its account value times the leverage factor. The notional is {@code valueSecurityMC} when that figure
+   * still equals the sum over the open margin lots, and the sum when a close has overwritten it.
+   *
+   * @param summary position after the main-currency conversion
+   * @return unrounded exposure in the reporting currency
+   */
+  public static double positionExposure(SecurityPositionSummary summary) {
+    if (SectorProxyService.classifiableCfd(summary.getSecurity())) {
+      return marginNotional(summary);
+    }
+    return summary.accountValueSecurityMC * summary.getSecurity().getLeverageFactor();
+  }
+
+  /** Sum of {@code openUnits × valuePerPoint × closePrice × reportExchangeRate} over lots that are still open. */
+  private static double marginNotional(SecurityPositionSummary summary) {
+    double price = summary.closePrice == null ? 0.0 : summary.closePrice;
+    double rate = summary.reportExchangeRate;
+    double sum = 0.0;
+    for (var open : summary.getTransactionsMarginOpenUnitsMap().values()) {
+      if (!open.markForRemove && open.openTransaction != null) {
+        sum += open.openUnits * open.openTransaction.getValuePerPoint() * price * rate;
+      }
+    }
+    return sameAmount(sum, summary.valueSecurityMC) ? summary.valueSecurityMC : sum;
+  }
+
+  /** Equal within a tight relative tolerance, so the order of the lot sum does not hide an overwritten valuation. */
+  private static boolean sameAmount(double left, double right) {
+    double scale = Math.max(1.0, Math.max(Math.abs(left), Math.abs(right)));
+    return Math.abs(left - right) <= 1e-6 * scale;
+  }
+
+  /**
    * Reads the published profiles, weights, decisions and proxy targets of all classifiable positions at once. A
    * position without a profile is classified as fully UNCLASSIFIED. A position or proxy target the active tenant may
    * not read aborts the report rather than leaking a private composition.
    *
    * @param positions positions in the authorized reporting scope
-   * @return classification by security id, excluding cash and margin instruments
+   * @return classification by security id, excluding cash, Forex and currency CFDs
    */
   @Transactional(readOnly = true)
   public Map<Integer, Classification> load(List<SecurityPositionSummary> positions) {
     var instruments = positions.stream().map(SecurityPositionSummary::getSecurity)
-        .filter(s -> s.getId() > 0 && !s.isMarginInstrument()).toList();
+        .filter(s -> s.getId() > 0 && (!s.isMarginInstrument() || SectorProxyService.classifiableCfd(s))).toList();
     if (instruments.stream().anyMatch(s -> !access.canRead(s))) {
       throw new AccessDeniedException("No read access to this sector profile");
     }

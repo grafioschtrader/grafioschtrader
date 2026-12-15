@@ -181,6 +181,21 @@ class CountryAllocationCalculatorTest {
         EPS);
   }
 
+  @Test
+  @DisplayName("A short CFD notional of -400 reduces the country and the rows still sum to the account value")
+  void shortCfdNotional() {
+    Position share = direct(10, "Apple", 1000.0, APPLE, "US");
+    Position cfd = new Position(70, "Short CFD", 50.0, 1.0, PositionKind.CFD, null,
+        new Composition(List.of(holding(APPLE, 1.0)), 0.0), Map.of(), null, null, EQUITIES, false, null, false, null,
+        -400.0);
+    CountryAllocationDto result = calculate(List.of(share, cfd), false);
+    assertEquals(600.0, country(result, "US").amount(), EPS);
+    assertEquals(-400.0, country(result, "US").sources().get(1).exposure(), EPS);
+    assertEquals(450.0, closing(result, ReportRowType.LEVERAGE_RESIDUAL).amount(), EPS);
+    assertEquals(1050.0, result.denominator(), EPS);
+    assertEquals(1050.0, CountryAllocationCalculator.summedRows(result), EPS);
+  }
+
   private static CountryAllocationDto calculate(List<Position> positions, boolean includeCash) {
     return CountryAllocationCalculator.calculate("CHF", positions, ISSUES, includeCash, null);
   }

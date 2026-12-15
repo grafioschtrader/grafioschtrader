@@ -8,8 +8,8 @@ import { AppSettings } from '../../shared/app.settings';
 import { sectorContributionRows } from '../model/sector.allocation.display';
 
 /**
- * The positions behind one row of the sector allocation: account value, leverage, weight in the row and attributed
- * amount, with the origin of the distribution — composition kind, sector assignment of the contributing sleeve, the
+ * The positions behind one row of the sector allocation: account value, leverage, exposure, weight in the row and
+ * attributed amount, with the origin of the distribution — composition kind, sector assignment of the contributing sleeve, the
  * taxonomy of the provider and, for a proxy, the security whose composition stands in. Below a macro group each
  * contribution also names its original sector.
  */
@@ -47,6 +47,7 @@ export class SectorContributionTableComponent extends TableConfigBase {
       templateName: 'greenRed'
     });
     this.addColumnFeqH(DataType.NumericRaw, 'leverageFactor', true, true);
+    this.addColumn(DataType.Numeric, 'exposure', 'EXPOSURE', true, false, { templateName: 'greenRed' });
     this.addColumn(DataType.Numeric, 'weightPercentage', 'WEIGHT', true, false, {
       headerSuffix: '%',
       maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
@@ -70,7 +71,7 @@ export class SectorContributionTableComponent extends TableConfigBase {
       const showSector = this.showSector();
       untracked(() => {
         this.requireColumnConfigByField('sector').visible = showSector;
-        ['accountValueSecurityMC', 'amount'].forEach((field) => {
+        ['accountValueSecurityMC', 'exposure', 'amount'].forEach((field) => {
           const column = this.requireColumnConfigByField(field);
           column.headerSuffix = currency;
           column.fixedCurrency = currency;

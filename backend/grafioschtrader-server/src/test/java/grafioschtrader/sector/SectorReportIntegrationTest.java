@@ -29,6 +29,7 @@ import grafiosch.types.Language;
 import grafioschtrader.connector.sector.AggregatedContent;
 import grafioschtrader.connector.sector.CompositionAnswer;
 import grafioschtrader.connector.sector.RawSectorWeight;
+import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.BondIssuer;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Currencypair;
@@ -39,6 +40,7 @@ import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecuritySectorConfig;
 import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.entities.Securityaccount;
+import grafioschtrader.entities.Stockexchange;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.entities.TradingDaysPlus;
 import grafioschtrader.entities.TradingPlatformPlan;
@@ -49,6 +51,7 @@ import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.Assetclas
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.ContributionDto;
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.RowDto;
 import grafioschtrader.reportviews.securityaccount.SecurityPositionDynamicGroupSummary;
+import grafioschtrader.repository.AssetclassJpaRepository;
 import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
@@ -58,6 +61,7 @@ import grafioschtrader.rest.SecurityaccountResource;
 import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
 import grafioschtrader.types.AssetclassType;
+import grafioschtrader.types.DistributionFrequency;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HistoryquoteCreateType;
 import grafioschtrader.types.Replication;
@@ -69,6 +73,7 @@ import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorSleeve;
 import grafioschtrader.types.SectorSource;
 import grafioschtrader.types.SectorTaxonomy;
+import grafioschtrader.types.SpecialInvestmentInstruments;
 import grafioschtrader.types.TenantKindType;
 import grafioschtrader.types.TransactionType;
 import grafioschtrader.types.WeightBasis;
@@ -109,6 +114,10 @@ class SectorReportIntegrationTest {
   private SectorProfileStore store;
   @Autowired
   private CompanyKeyService companies;
+  @Autowired
+  private SectorConfigService configuration;
+  @Autowired
+  private AssetclassJpaRepository assetclasses;
 
   private Integer idTenant;
   private Integer idCashOnly;
@@ -517,6 +526,135 @@ class SectorReportIntegrationTest {
     assertThat(leaf(tenant, "FIXED_INCOME/SECTOR/TECHNOLOGY").amount()).isCloseTo(100 + 100 + 60, within(EPS));
     assertThat(leaf(tenant, "FIXED_INCOME/SECTOR/SOVEREIGN").amount()).isCloseTo(300 + 240, within(EPS));
     assertThat(tenant.rows()).extracting(RowDto::rowId).doesNotHaveDuplicates();
+  }
+
+  /**
+   * A long equity CFD, a short commodity CFD, an unproxied CFD and a Forex position. The two proxies are published
+   * only after their replication is physical, because a later change would drop a profile that is not protected.
+   */
+  @Test
+  @DisplayName("A CFD contributes its signed notional through the proxy and Forex stays at its account value")
+  void marginExposure() throws Exception {
+    login();
+    var share = securities.findByIsinAndCurrency("CH0038863350", "CHF");
+    var etf = securities.findByIsinAndCurrency("CH0237935652", "CHF");
+    configuration.setReplication(share.getId(), Replication.PHYSICAL, null);
+    manual.saveEquitySector(share.getId(), EconomicSector.TECHNOLOGY, "Share proxy");
+    configuration.setReplication(etf.getId(), Replication.PHYSICAL, null);
+    manual.saveDistribution(etf.getId(), Map.of(EconomicSector.TECHNOLOGY, 0.5, EconomicSector.ENERGY, 0.5),
+        "ETF proxy");
+
+    var exchange = share.getStockexchange();
+    var equities = assetClass(AssetclassType.EQUITIES, SpecialInvestmentInstruments.CFD, "Aktien CFD", "Equity CFD");
+    var commodities = assetClass(AssetclassType.COMMODITIES, SpecialInvestmentInstruments.CFD, "Rohstoff CFD",
+        "Commodity CFD");
+    var currencies = assetClass(AssetclassType.CURRENCY_PAIR, SpecialInvestmentInstruments.FOREX, "Devisen", "Forex");
+    var longCfd = marginSecurity("Long equity CFD", equities, exchange);
+    var shortCfd = marginSecurity("Short commodity CFD", commodities, exchange);
+    var plainCfd = marginSecurity("Unproxied equity CFD", equities, exchange);
+    var forex = marginSecurity("Forex pair", currencies, exchange);
+    em.flush();
+
+    if (em.find(TradingDaysPlus.class, TRADE_DATE) == null) {
+      em.persist(new TradingDaysPlus(TRADE_DATE));
+    }
+    var plan = new TradingPlatformPlan();
+    plan.setPlatformPlanNameByLanguage("Margin exposure", Language.ENGLISH);
+    plan.setPlatformPlanNameByLanguage("Margin-Engagement", Language.GERMAN);
+    em.persist(plan);
+    var held = portfolio("Margin");
+    var cash = cash(held, "CHF");
+    deposit(cash, 10000.0);
+    var depot = account(held, plan);
+    margin(depot, cash, longCfd, TransactionType.ACCUMULATE, 10.0, 100.0, 9);
+    margin(depot, cash, shortCfd, TransactionType.REDUCE, 4.0, 100.0, 10);
+    margin(depot, cash, plainCfd, TransactionType.ACCUMULATE, 2.0, 100.0, 11);
+    margin(depot, cash, forex, TransactionType.ACCUMULATE, 1.0, 100.0, 12);
+    LocalDate friday = SATURDAY.minusDays(1);
+    quote(longCfd.getId(), friday, 110.0);
+    quote(shortCfd.getId(), friday, 90.0);
+    quote(plainCfd.getId(), friday, 105.0);
+    quote(forex.getId(), friday, 101.0);
+    configuration.setProxy(longCfd.getId(), share.getId());
+    configuration.setProxy(shortCfd.getId(), etf.getId());
+    em.flush();
+    em.clear();
+
+    assertMarginExposure(held.getId(), longCfd.getId(), shortCfd.getId(), plainCfd.getId(), forex.getId());
+  }
+
+  /** 151 CHF of account value: 110 equities, 40 commodities and 1 Forex. */
+  private void assertMarginExposure(Integer idPortfolio, Integer idLong, Integer idShort, Integer idPlain,
+      Integer idForex) throws Exception {
+    var report = allocation(idPortfolio, false);
+    assertTotal(report, 151);
+    assertThat(report.rows()).extracting(RowDto::rowId).containsExactly("EQUITIES/SECTOR/TECHNOLOGY",
+        "EQUITIES/UNCLASSIFIED", "EQUITIES/LEVERAGE_RESIDUAL", "COMMODITIES/SECTOR/ENERGY",
+        "COMMODITIES/SECTOR/TECHNOLOGY", "COMMODITIES/LEVERAGE_RESIDUAL", "CURRENCY_PAIR/OUTSIDE_CLASSIFICATION");
+    assertThat(report.assetclassTotals()).extracting(AssetclassTotalDto::assetclassType)
+        .containsExactly(AssetclassType.EQUITIES, AssetclassType.COMMODITIES, AssetclassType.CURRENCY_PAIR);
+    assertThat(report.assetclassTotals()).extracting(AssetclassTotalDto::amount).satisfiesExactly(
+        amount -> assertThat(amount).isCloseTo(110, within(EPS)),
+        amount -> assertThat(amount).isCloseTo(40, within(EPS)),
+        amount -> assertThat(amount).isCloseTo(1, within(EPS)));
+    assertThat(report.assetclassTotals().stream().mapToDouble(AssetclassTotalDto::amount).sum()).isCloseTo(151,
+        within(EPS));
+
+    assertContribution(report, "EQUITIES/SECTOR/TECHNOLOGY", idLong, 100, 1, 1100, 1.0, 1100);
+    assertContribution(report, "EQUITIES/UNCLASSIFIED", idPlain, 10, 1, 210, 1.0, 210);
+    assertContribution(report, "EQUITIES/LEVERAGE_RESIDUAL", idLong, 100, 1, 1100, null, -1000);
+    assertContribution(report, "EQUITIES/LEVERAGE_RESIDUAL", idPlain, 10, 1, 210, null, -200);
+    assertContribution(report, "COMMODITIES/SECTOR/TECHNOLOGY", idShort, 40, 1, -360, 0.5, -180);
+    assertContribution(report, "COMMODITIES/SECTOR/ENERGY", idShort, 40, 1, -360, 0.5, -180);
+    assertContribution(report, "COMMODITIES/LEVERAGE_RESIDUAL", idShort, 40, 1, -360, null, 400);
+    assertContribution(report, "CURRENCY_PAIR/OUTSIDE_CLASSIFICATION", idForex, 1, 1, 1, null, 1);
+  }
+
+  private Assetclass assetClass(AssetclassType category, SpecialInvestmentInstruments instrument, String de,
+      String en) {
+    var found = assetclasses.findByCategoryTypeAndSpecialInvestmentInstrument(category.getValue(),
+        instrument.getValue());
+    if (!found.isEmpty()) {
+      return found.getFirst();
+    }
+    var created = new Assetclass(category, instrument, de, en);
+    em.persist(created);
+    return created;
+  }
+
+  private Security marginSecurity(String name, Assetclass assetClass, Stockexchange exchange) {
+    var security = new Security(name, "CHF", assetClass, exchange, LocalDate.of(2000, 1, 3), LocalDate.of(2099, 12, 31),
+        DistributionFrequency.DF_NONE, null, null);
+    security.setLeverageFactor(1f);
+    security.setFullLoadTimestamp(LocalDateTime.of(2024, 1, 1, 0, 0));
+    em.persist(security);
+    return security;
+  }
+
+  /** An opening margin trade. The cash amount is zero because only costs move the cash account. */
+  private void margin(Securityaccount depot, Cashaccount cash, Security security, TransactionType type, double units,
+      double quotation, int hour) throws Exception {
+    var trade = new Transaction(depot.getId(), cash, security, 0.0, units, quotation, type, 0.0, 0.0, null,
+        TRADE_DATE.atTime(hour, 0), null, null, null, null);
+    trade.setAssetInvestmentValue2(1.0);
+    trade.setSecurityRisk(units * quotation * (type == TransactionType.ACCUMULATE ? 1.0 : -1.0));
+    trade.setIdTenant(idTenant);
+    transactions.saveOnlyAttributes(trade, null, null);
+  }
+
+  private static void assertContribution(SectorAllocationDto report, String rowId, Integer id, double accountValue,
+      double leverage, double exposure, Double weight, double amount) {
+    var row = leaf(report, rowId).contributions().stream().filter(c -> c.idSecuritycurrency().equals(id)).findFirst()
+        .orElseThrow();
+    assertThat(row.accountValueSecurityMC()).isCloseTo(accountValue, within(EPS));
+    assertThat(row.leverageFactor()).isCloseTo(leverage, within(EPS));
+    assertThat(row.exposure()).isCloseTo(exposure, within(EPS));
+    if (weight == null) {
+      assertThat(row.weight()).isNull();
+    } else {
+      assertThat(row.weight()).isCloseTo(weight, within(EPS));
+    }
+    assertThat(row.amount()).isCloseTo(amount, within(EPS));
   }
 
   private void login() {

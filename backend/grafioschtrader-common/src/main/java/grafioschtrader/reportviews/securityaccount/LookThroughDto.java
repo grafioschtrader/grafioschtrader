@@ -122,12 +122,17 @@ public record LookThroughDto(@Schema(description = "Reporting currency of every 
 
   @Schema(description = """
       Contribution of one held position to a row. The weight is the signed fraction of the instrument in the row and
-      is null for a direct holding, a leverage offset, a margin instrument and cash.""")
+      is null for a direct holding, a leverage offset, a position outside the classification and cash. Exposure is the
+      whole position and is repeated on every slice.""")
   public record SourceDto(
       @Schema(description = "Held security; negative for a cash account") Integer idSecuritycurrency,
       @Schema(description = "Name of the security or cash account") String name,
       @Schema(description = "Unrounded account value of the position in the reporting currency") double accountValueSecurityMC,
-      @Schema(description = "Leverage factor of the held instrument") double leverageFactor,
+      @Schema(description = "Leverage factor of the held instrument; 1 for cash and positions outside the classification") double leverageFactor,
+      @Schema(description = """
+          Signed exposure of the whole position in the reporting currency. For a CFD this is the notional; for every
+          other classified position it is the account value times the leverage factor. Cash and positions outside the
+          classification repeat their account value""") double exposure,
       @Schema(description = "Signed fraction of the instrument attributed to the row") Double weight,
       @Schema(description = "Attributed amount in the reporting currency") double amount) {
   }
@@ -139,7 +144,9 @@ public record LookThroughDto(@Schema(description = "Reporting currency of every 
       @Schema(description = "Name of the security") String name,
       @Schema(description = "Unrounded account value in the reporting currency") double accountValueSecurityMC,
       @Schema(description = "Leverage factor of the held instrument") double leverageFactor,
-      @Schema(description = "Account value times leverage factor") double exposure,
+      @Schema(description = """
+          Signed exposure distributed across the composition. For a CFD this is the notional; otherwise the account
+          value times the leverage factor""") double exposure,
       @Schema(description = "Exposure attributed to identified equity issues and bond issuers") double identified,
       @Schema(description = "Exposure that the published composition does not break down") double remainder,
       @Schema(description = "Exposure to other assets such as fund cash, money market, commodities and derivatives") double nonEquity,

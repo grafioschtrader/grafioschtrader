@@ -63,19 +63,25 @@ public record SectorAllocationDto(@Schema(description = "Reporting currency of e
   }
 
   @Schema(description = """
-      Contribution of one holding at its unrounded account value. The weight is a signed fraction and is absent
-      for cash, margin instruments and the computed leverage difference.""")
+      Contribution of one holding. The weight is a signed fraction and is absent for cash, positions outside the
+      classification and the computed leverage difference. Exposure is the whole position and is repeated on every
+      slice, including the leverage residual.""")
   public record ContributionDto(
       @Schema(description = "Held security; negative for a cash account")
       Integer idSecuritycurrency,
       @Schema(description = "Name of the security or cash account") String name,
       @Schema(description = "Unrounded account value of the whole position in the reporting currency")
       double accountValueSecurityMC,
-      @Schema(description = "Leverage factor of the instrument; 1 for cash and margin instruments")
+      @Schema(description = "Leverage factor of the instrument; 1 for cash and positions outside the classification")
       double leverageFactor,
+      @Schema(description = """
+          Signed exposure of the whole position in the reporting currency. For a CFD this is the notional; for every
+          other classified position it is the account value times the leverage factor. Cash and positions outside the
+          classification repeat their account value""")
+      double exposure,
       @Schema(description = "Sector of this share of the position, null for a balance row") EconomicSector sector,
       @Schema(description = "Signed fraction of the whole instrument in this asset class and sector") Double weight,
-      @Schema(description = "Attributed amount: account value times leverage factor times weight") double amount,
+      @Schema(description = "Attributed amount: exposure times weight") double amount,
       @Schema(description = """
           Origin of the distribution with the assignment of the contributing sleeve; null for cash and positions
           outside the classification""") ProfileDto profile) {
@@ -122,8 +128,8 @@ public record SectorAllocationDto(@Schema(description = "Reporting currency of e
   }
 
   @Schema(description = """
-      Coverage in percentage points of the gross exposure, the sum of the absolute leveraged account values times the
-      gross weights before netting. Canonical and estimated shares refer to the business sectors only. Cash accounts,
+      Coverage in percentage points of the gross exposure, the sum of the absolute exposures times the gross weights
+      before netting. Canonical and estimated shares refer to the business sectors only. Cash accounts,
       positions outside the classification and leverage differences do not enter the calculation.""")
   public record CoverageDto(@Schema(description = "Share with a business sector") Double economic,
       @Schema(description = "Within the business sector share, the part assigned canonically") Double canonical,

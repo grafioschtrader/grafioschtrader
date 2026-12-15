@@ -58,19 +58,33 @@ class SectorProxyService {
     this.resolver = resolver;
   }
 
+  /** Forex, a currency instrument and a non-investable index stay outside the classification. */
   static boolean excluded(Security security) {
-    if (security.isMarginInstrument() || security.getAssetClass()
-        .getSpecialInvestmentInstrument() == SpecialInvestmentInstruments.NON_INVESTABLE_INDICES) {
-      return true;
-    }
+    var instrument = security.getAssetClass().getSpecialInvestmentInstrument();
+    return instrument == SpecialInvestmentInstruments.FOREX
+        || instrument == SpecialInvestmentInstruments.NON_INVESTABLE_INDICES || currencyCategory(security);
+  }
+
+  /** A CFD on a share, a fund or a commodity. A currency CFD stays with the excluded currency categories. */
+  static boolean classifiableCfd(Security security) {
+    return security.getAssetClass().getSpecialInvestmentInstrument() == SpecialInvestmentInstruments.CFD
+        && !currencyCategory(security);
+  }
+
+  private static boolean currencyCategory(Security security) {
     return switch (security.getAssetClass().getCategoryType()) {
     case CURRENCY_PAIR, CURRENCY_CASH, CURRENCY_FOREIGN -> true;
     default -> false;
     };
   }
 
+  /**
+   * A CFD has no ISIN and no composition of its own, so every CFD, including a currency CFD, is resolved through a
+   * proxy and never through a connector.
+   */
   static boolean needsProxy(Security security, SecuritySectorConfig config) {
-    return security.isDerivedInstrument() || security.getLeverageFactor() != 1.0f
+    return security.getAssetClass().getSpecialInvestmentInstrument() == SpecialInvestmentInstruments.CFD
+        || security.isDerivedInstrument() || security.getLeverageFactor() != 1.0f
         || config.getIdProxySecuritycurrency() != null
         || config.getReplication() == Replication.SYNTHETIC && config.getAggregateSource() == null;
   }
@@ -100,7 +114,8 @@ class SectorProxyService {
         return null;
       }
       if (config.getIdProxySecuritycurrency() == null) {
-        return target.isDerivedInstrument() ? null : next;
+        // A CFD is never a terminal: without a further proxy it has no composition to copy.
+        return target.isDerivedInstrument() || classifiableCfd(target) ? null : next;
       }
       owner = target;
       next = config.getIdProxySecuritycurrency();
