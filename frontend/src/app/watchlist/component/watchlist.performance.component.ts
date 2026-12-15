@@ -170,24 +170,28 @@ export class WatchlistPerformanceComponent extends WatchlistTable implements OnI
     });
     this.addColumn(DataType.Numeric, 'securitycurrency.sChangePercentage', 'DAILY_CHANGE', true, true, {
       headerSuffix: '%',
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       templateName: 'greenRed',
       gainLossColor: true,
       filterType: FilterType.likeDataType
     });
     this.addColumn(DataType.Numeric, 'ytdChangePercentage', 'YTD', true, true, {
       headerSuffix: '%',
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       templateName: 'greenRed',
       gainLossColor: true,
       filterType: FilterType.likeDataType
     });
     this.addColumn(DataType.Numeric, 'timeFrameChangePercentage', 'TIME_FRAME', true, true, {
       headerSuffix: '%',
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       templateName: 'greenRed',
       gainLossColor: true,
       filterType: FilterType.likeDataType
     });
     this.addColumn(DataType.Numeric, 'timeFrameAnnualChangePercentage', 'TIME_FRAME_ANNUAL', true, true, {
       headerSuffix: '%',
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       templateName: 'greenRed',
       gainLossColor: true,
       filterType: FilterType.likeDataType
@@ -205,6 +209,7 @@ export class WatchlistPerformanceComponent extends WatchlistTable implements OnI
 
     this.addColumnFeqH(DataType.Numeric, 'positionGainLossPercentage', true, true, {
       headerSuffix: '%',
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       templateName: 'greenRed',
       gainLossColor: true,
       filterType: FilterType.likeDataType,
@@ -221,6 +226,7 @@ export class WatchlistPerformanceComponent extends WatchlistTable implements OnI
     });
     this.addColumn(DataType.Numeric, 'positionGainLossPercentageMC', 'POSITION_GAIN_LOSS_PERCENTAGE_MC', false, true, {
       headerSuffix: '%',
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       templateName: 'greenRed',
       gainLossColor: true,
       filterType: FilterType.likeDataType
@@ -356,7 +362,7 @@ export class WatchlistPerformanceComponent extends WatchlistTable implements OnI
         'POSITION_GAIN_LOSS_PERCENTAGE',
         true,
         true,
-        { headerSuffix: '%', gainLossColor: true }
+        { headerSuffix: '%', fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION, gainLossColor: true }
       ),
       ShowRecordConfigBase.createColumnConfig(DataType.Numeric, 'valueSecurityMC', 'VALUE_SECURITY_MC', true, true, {
         headerSuffix: currency

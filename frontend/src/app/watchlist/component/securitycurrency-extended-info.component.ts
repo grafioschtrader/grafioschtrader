@@ -85,6 +85,7 @@ export class SecuritycurrencyExtendedInfoComponent extends SecuritycurrencyBaseI
     this.addFieldProperty(DataType.Numeric, this.SECURITYCURRENCY + 'sChangePercentage', 'DAILY_CHANGE', {
       fieldsetName: this.QUOTATION_DATA,
       headerSuffix: '%',
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       templateName: 'greenRed',
       gainLossColor: true
     });
