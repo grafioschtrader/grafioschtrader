@@ -654,6 +654,23 @@ INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, ta
   (13, 'assetClass', 'Equity', 'EQUITY', NULL),
   (13, 'assetClass', 'Other', 'NON_EQUITY', NULL);
 
+-- Xtrackers holdings files name the sector of an equity position, mostly in GICS terms; funds on an ICB index use
+-- Technology and Telecommunications. The value 'unknown' stays unmapped.
+INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
+  (5, 'sector', 'Communication Services', 'COMMUNICATION', 1),
+  (5, 'sector', 'Consumer Discretionary', 'CONSUMER_CYCLICAL', 1),
+  (5, 'sector', 'Consumer Staples', 'CONSUMER_DEFENSIVE', 1),
+  (5, 'sector', 'Energy', 'ENERGY', 1),
+  (5, 'sector', 'Financials', 'FINANCIALS', 1),
+  (5, 'sector', 'Health Care', 'HEALTH_CARE', 1),
+  (5, 'sector', 'Industrials', 'INDUSTRIALS', 1),
+  (5, 'sector', 'Information Technology', 'TECHNOLOGY', 1),
+  (5, 'sector', 'Materials', 'MATERIALS', 1),
+  (5, 'sector', 'Real Estate', 'REAL_ESTATE', 1),
+  (5, 'sector', 'Utilities', 'UTILITIES', 1),
+  (5, 'sector', 'Technology', 'TECHNOLOGY', 3),
+  (5, 'sector', 'Telecommunications', 'COMMUNICATION', 3);
+
 -- An issuer may be shared by a direct bond and multiple sleeves of several public funds.
 CREATE TABLE IF NOT EXISTS bond_issuer (
   id_bond_issuer INT NOT NULL AUTO_INCREMENT PRIMARY KEY,

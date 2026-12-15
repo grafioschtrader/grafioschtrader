@@ -12,7 +12,11 @@ import tools.jackson.databind.MappingIterator;
 import tools.jackson.dataformat.csv.CsvMapper;
 import tools.jackson.dataformat.csv.CsvSchema;
 
-/** Offline equity lookup for one repository revision. Multiple rows must agree on the ISIN and the sector. */
+/**
+ * Offline equity lookup for one repository revision. Multiple rows must agree on the ISIN and the sector. A row marked
+ * as delisted only counts when no listed row exists for the same key: the index keeps delisted rows of former
+ * companies under a reused symbol or a wrong ISIN, which would otherwise make a well-known equity ambiguous.
+ */
 final class FinanceDatabaseIndex {
 
   private static final CsvMapper CSV = CsvMapper.builder().build();
@@ -20,8 +24,8 @@ final class FinanceDatabaseIndex {
   // Only these MIC-specific suffixes occur in the FinanceDatabase equity files. Strip before normalising separators.
   private static final Map<String, String> SUFFIX = suffixes();
 
-  private final Map<String, Match> byIsin = new HashMap<>();
-  private final Map<Listing, Match> byListing = new HashMap<>();
+  private final Rows<String> byIsin = new Rows<>();
+  private final Rows<Listing> byListing = new Rows<>();
 
   private static Map<String, String> suffixes() {
     Map<String, String> suffixes = new HashMap<>();
@@ -73,12 +77,13 @@ final class FinanceDatabaseIndex {
         String isin = EquityIdentifiers.validIsin(row.isin());
         String sector = row.sector() == null || row.sector().isBlank() ? null : row.sector().strip();
         Match match = new Match(isin, sector, country(row.country()), false);
+        boolean delisted = row.delisted() != null && "true".equalsIgnoreCase(row.delisted().strip());
         if (isin != null) {
-          byIsin.merge(isin, match, Match::combine);
+          byIsin.merge(isin, match, delisted);
         }
         Listing listing = listing(row);
         if (listing != null) {
-          byListing.merge(listing, match, Match::combine);
+          byListing.merge(listing, match, delisted);
         }
       }
     }
@@ -108,5 +113,20 @@ final class FinanceDatabaseIndex {
       result = result.combine(byListing.get(listing));
     }
     return result.combine(byIsin.get(result.isin()));
+  }
+
+  /** Rows of one key, listed and delisted apart, so that a listed row supersedes every delisted row of its key. */
+  private static final class Rows<K> {
+    private final Map<K, Match> listed = new HashMap<>();
+    private final Map<K, Match> delisted = new HashMap<>();
+
+    void merge(K key, Match match, boolean isDelisted) {
+      (isDelisted ? delisted : listed).merge(key, match, Match::combine);
+    }
+
+    Match get(K key) {
+      Match match = listed.get(key);
+      return match == null ? delisted.get(key) : match;
+    }
   }
 }
