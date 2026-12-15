@@ -1,5 +1,7 @@
 import { AppHelper } from '../../lib/helper/app.helper';
 import { WatchlistService } from '../../watchlist/service/watchlist.service';
+import { TimeSeriesQuotesService } from '../../historyquote/service/time.series.quotes.service';
+import { AppSettings } from '../../shared/app.settings';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MenuItem, TreeNode } from '@openng/optimus-ui/api';
@@ -123,6 +125,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   private readonly currencypairService = inject(CurrencypairService);
   private readonly activePanelService = inject(ActivePanelService);
   private readonly watchlistService = inject(WatchlistService);
+  private readonly timeSeriesQuotesService = inject(TimeSeriesQuotesService);
   private readonly messageToastService = inject(MessageToastService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -225,6 +228,13 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
           command: () => this.openEditDialog()
         },
         { label: 'DISMISS_DEFECT', id: 'dismiss', command: () => this.dismissSelectedDefect() },
+        { separator: true },
+        { label: 'LINE_CHART', id: 'lineChart', command: () => this.showEod(AppSettings.TIME_SERIE_QUOTES) },
+        {
+          label: 'HISTORY_QUOTES_TABLE',
+          id: 'historyquoteTable',
+          command: () => this.showEod(AppSettings.HISTORYQUOTE_P_KEY)
+        },
         { separator: true },
         { label: 'STOCKEXCHANGE_LINK', id: 'stockexchangeLink', command: () => this.openLink('stockexchangeLink') },
         { label: 'PRODUCT_LINK', id: 'productLink', command: () => this.openLink('productLink') },
@@ -403,6 +413,22 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
 
   /** Shows the edit entry only with a selected row and the dismiss entry only on a dismissible defect. */
   /**
+   * Shows the end-of-day prices of the selected instrument in the lower display area, as the watchlist does.
+   *
+   * @param routeKey the line chart or the table of the end-of-day prices
+   */
+  private showEod(routeKey: string): void {
+    const group = this.selectedNode()?.data?.group;
+    if (group) {
+      this.timeSeriesQuotesService.showEodOfInstrument(
+        routeKey,
+        group.idSecuritycurrency,
+        group.dtype === 'S' ? group.currency : null
+      );
+    }
+  }
+
+  /**
    * Opens a hyperlink of the selected instrument, a data provider link created on request ("lazy") as in the watchlist.
    *
    * @param linkField the link of the instrument group
@@ -433,6 +459,9 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
           return { ...item, disabled: !row };
         case 'dismiss':
           return { ...item, visible: !!row?.defect?.dismissible };
+        case 'lineChart':
+        case 'historyquoteTable':
+          return { ...item, disabled: !row };
         case 'stockexchangeLink':
         case 'productLink':
         case 'intradayUrl':

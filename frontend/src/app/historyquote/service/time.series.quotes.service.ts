@@ -134,6 +134,21 @@ export class TimeSeriesQuotesService {
     this.navigateToRoute(routeKey);
   }
 
+  /**
+   * Opens the end-of-day prices of one instrument in the lower display area, without the scope of a portfolio or a
+   * security account. Used by views that build their own context menu instead of taking the one of getMenuItems.
+   *
+   * @param routeKey - AppSettings.TIME_SERIE_QUOTES for the line chart or AppSettings.HISTORYQUOTE_P_KEY for the table
+   * @param idSecuritycurrency - The security or currency pair
+   * @param currencySecurity - Currency of a security; null for a currency pair
+   */
+  showEodOfInstrument(routeKey: string, idSecuritycurrency: number, currencySecurity: string | null): void {
+    this.idSecuritycurrency = idSecuritycurrency;
+    this.currencySecurity = currencySecurity;
+    this.optionalParameters = { idPortfolio: null, idSecurityaccount: null, noMarketValue: false };
+    this.showEodChartTable(routeKey, true);
+  }
+
   private showEodChartTable(routeKey: string, initializeTimeSeriesParam: boolean): void {
     if (initializeTimeSeriesParam) {
       this.timeSeriesParams = [];
