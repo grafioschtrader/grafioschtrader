@@ -228,7 +228,7 @@ export class FeeModelComparisonComponent extends ShowRecordConfigBase implements
         'MEAN_RELATIVE_ERROR',
         true,
         false,
-        { maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION }
+        { fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION }
       ),
       ShowRecordConfigBase.createColumnConfig(DataType.Numeric, 'rmse', 'RMSE', true, false, { maxFractionDigits: 2 })
     ];

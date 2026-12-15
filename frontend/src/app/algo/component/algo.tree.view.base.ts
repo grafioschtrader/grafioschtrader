@@ -100,7 +100,7 @@ export abstract class AlgoTreeViewBase extends TreeTableConfigBase {
       fieldValueFN: this.getReadableUniqueName.bind(this)
     });
     return this.addColumn(DataType.Numeric, 'percentage', 'ALGO_PERCENTAGE', true, false, {
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       width: 80
     });
   }
@@ -118,7 +118,7 @@ export abstract class AlgoTreeViewBase extends TreeTableConfigBase {
   ): ColumnConfig[] {
     return [true, false].map((lower) =>
       this.addColumnFeqH(DataType.Numeric, lower ? 'lowerPercentage' : 'upperPercentage', true, false, {
-        maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+        fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
         width: 80,
         fieldValueFN: (row: unknown) => this.formatRangeValue(valueFn(row, lower))
       })
@@ -139,7 +139,7 @@ export abstract class AlgoTreeViewBase extends TreeTableConfigBase {
     true,
     false,
     {
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
     }
   );
 
@@ -174,7 +174,7 @@ export abstract class AlgoTreeViewBase extends TreeTableConfigBase {
    */
   protected addTotalDateAndIdColumns(withHoldings = false): void {
     this.addColumnFeqH(DataType.NumericShowZero, 'addedPercentage', true, false, {
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       width: 80
     });
     this.addColumnFeqH(DataType.DateString, 'security.activeFromDate', true, false, { width: 80 });

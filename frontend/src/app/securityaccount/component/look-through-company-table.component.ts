@@ -123,12 +123,12 @@ export class LookThroughCompanyTableComponent extends TableConfigBase {
       columnGroupConfigs: [new ColumnGroupConfig('amount')]
     });
     this.addColumn(DataType.Numeric, 'percentage', 'SHARE_OF_TOTAL_PERCENTAGE', true, false, {
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       templateName: 'greenRed',
       columnGroupConfigs: [new ColumnGroupConfig('percentage')]
     });
     this.addColumn(DataType.Numeric, 'percentageOfAssetclass', 'SHARE_OF_ASSETCLASS_PERCENTAGE', true, false, {
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       templateName: 'greenRed'
     });
     this.addColumnFeqH(DataType.Boolean, 'netShort', true, true, { templateName: 'check' });

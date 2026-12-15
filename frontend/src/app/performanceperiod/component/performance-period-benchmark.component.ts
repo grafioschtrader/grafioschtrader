@@ -228,7 +228,7 @@ export class PerformancePeriodBenchmarkComponent extends SingleRecordConfigBase 
     this.addFieldProperty(DataType.NumericShowZero, field, headerKey, {
       fieldsetName,
       headerSuffix: percentSuffix ? '%' : undefined,
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
     });
   }
 

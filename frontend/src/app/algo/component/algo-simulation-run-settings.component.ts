@@ -107,7 +107,7 @@ export class AlgoSimulationRunSettingsComponent extends AlgoTreeViewBase impleme
     super();
     this.addNameAndPercentageColumns();
     this.addColumnFeqH(DataType.NumericShowZero, 'usedPercentage', true, false, {
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       fieldValueFN: this.getUsedPercentage.bind(this)
     });
     this.addRangeColumns((row, lower) => this.lookupUsedLimit(row, lower));

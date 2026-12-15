@@ -251,7 +251,7 @@ export class TenantPerformanceTreetableComponent extends TreeTableConfigBase {
     });
     this.addColumn(DataType.NumericShowZero, this.WINDOW_TWR_FIELD, 'TWR_PERCENT', true, false, {
       headerSuffix: '%',
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       fieldValueFN: this.getTwrColumn.bind(this),
       templateName: 'greenRed',
       gainLossColor: true,

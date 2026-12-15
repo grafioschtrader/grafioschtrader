@@ -81,7 +81,7 @@ export class LookThroughFundTableComponent extends TableConfigBase {
     this.addColumnFeqH(DataType.Numeric, 'leverageResidual', true, true, { templateName: 'greenRed' });
     this.addColumnFeqH(DataType.Numeric, 'identifiedWeight', true, true, {
       headerSuffix: '%',
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       fieldValueFN: (fund: LookThroughFund) => (fund.identifiedWeight == null ? null : fund.identifiedWeight * 100)
     });
     this.addColumnFeqH(DataType.NumericInteger, 'holdingCount', true, true);

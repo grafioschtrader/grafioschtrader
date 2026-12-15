@@ -275,7 +275,7 @@ export class SecurityPositionChartComponent implements IGlobalMenuAttach, OnDest
 
   private readonly amountField = ShowRecordConfigBase.createColumnConfig(DataType.Numeric, 'value', '');
   private readonly percentField = ShowRecordConfigBase.createColumnConfig(DataType.Numeric, 'value', '', true, true, {
-    maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+    fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
   });
   private readonly unitsField = ShowRecordConfigBase.createColumnConfig(DataType.Numeric, 'value', '');
   private readonly daysField = ShowRecordConfigBase.createColumnConfig(DataType.NumericInteger, 'value', '');

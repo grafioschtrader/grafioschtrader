@@ -73,7 +73,7 @@ export class LookThroughOverlapMatrixComponent extends TableConfigBase {
       this.addColumn(DataType.Numeric, `f${fund.idSecuritycurrency}`, fund.name, true, false, {
         width: 90,
         headerSuffix: '%',
-        maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+        fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
       })
     );
     this.translateHeadersAndColumns();

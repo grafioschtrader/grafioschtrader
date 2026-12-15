@@ -66,7 +66,7 @@ export class LookThroughSourceTableComponent extends TableConfigBase {
     this.addColumn(DataType.Numeric, 'exposure', 'EXPOSURE', true, false, { templateName: 'greenRed' });
     this.addColumn(DataType.Numeric, 'weightPercentage', 'WEIGHT', true, false, {
       headerSuffix: '%',
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       templateName: 'greenRed'
     });
     this.addColumn(DataType.Numeric, 'amount', 'AMOUNT', true, false, { templateName: 'greenRed' });

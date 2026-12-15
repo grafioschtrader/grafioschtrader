@@ -72,7 +72,7 @@ export class FeeModelComparisonTableComponent extends TableConfigBase implements
       maxFractionDigits: 2
     });
     this.addColumnFeqH(DataType.Numeric, 'relativeError', true, true, {
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       fieldValueFN: (dataobject: any, field: ColumnConfig, valueField: any) => {
         const rawValue = Helper.getValueByPath(dataobject, field.field);
         if (rawValue != null) {

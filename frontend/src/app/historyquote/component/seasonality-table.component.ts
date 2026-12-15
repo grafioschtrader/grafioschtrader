@@ -128,7 +128,7 @@ export class SeasonalityTableComponent extends TableConfigBase {
     '',
     true,
     true,
-    { minFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION, maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION }
+    { fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION }
   );
 
   constructor() {
@@ -176,15 +176,13 @@ export class SeasonalityTableComponent extends TableConfigBase {
         width: 64,
         fieldValueFN: this.getPeriodReturn.bind(this),
         userValue: index,
-        minFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
-        maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+        fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
       });
       cc.headerTranslated = label;
     });
     this.addColumn(DataType.Numeric, 'annualReturn', 'ANNUAL_RETURN', true, false, {
       width: 72,
-      minFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
     });
     this.translateHeadersAndColumns();
     // Month/quarter headers are not NLS keys, so restore them after the translation pass overwrote them.

@@ -162,7 +162,7 @@ export class HoldingMoversTreetableComponent extends TreeTableConfigBase {
       width: HoldingMoversTreetableComponent.PERCENTAGE_WIDTH,
       templateName: 'greenRed',
       headerGroupKey,
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
     });
   }
 

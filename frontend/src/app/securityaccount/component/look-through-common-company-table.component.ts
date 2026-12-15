@@ -33,11 +33,11 @@ export class LookThroughCommonCompanyTableComponent extends TableConfigBase {
     this.addColumnFeqH(DataType.String, 'companyKey', true, true);
     this.addColumnFeqH(DataType.Numeric, 'percentageA', true, false, {
       headerSuffix: '%',
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
     });
     this.addColumnFeqH(DataType.Numeric, 'percentageB', true, false, {
       headerSuffix: '%',
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
     });
     this.prepareTableAndTranslate();
   }

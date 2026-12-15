@@ -122,7 +122,7 @@ export class PerformancePeriodMetricsComponent extends SingleRecordConfigBase {
     this.addFieldPropertyFeqH(DataType.NumericShowZero, field, {
       fieldsetName,
       headerSuffix: '%',
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
     });
   }
 

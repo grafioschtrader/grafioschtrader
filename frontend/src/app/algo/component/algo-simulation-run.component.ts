@@ -777,19 +777,19 @@ export class AlgoSimulationRunComponent extends SingleRecordConfigBase implement
     this.addFieldPropertyFeqH(DataType.Numeric, 'totalReturn', {
       fieldsetName: this.RUN_PERFORMANCE,
       headerSuffix: '%',
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       fieldValueFN: this.percentageValue.bind(this)
     });
     this.addFieldPropertyFeqH(DataType.Numeric, 'annualizedReturn', {
       fieldsetName: this.RUN_PERFORMANCE,
       headerSuffix: '%',
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       fieldValueFN: this.percentageValue.bind(this)
     });
     this.addFieldPropertyFeqH(DataType.Numeric, 'maxDrawdown', {
       fieldsetName: this.RUN_PERFORMANCE,
       headerSuffix: '%',
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       fieldValueFN: this.percentageValue.bind(this)
     });
     this.addFieldPropertyFeqH(DataType.NumericInteger, 'maxDrawdownDurationDays', {

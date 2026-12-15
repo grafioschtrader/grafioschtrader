@@ -58,7 +58,7 @@ export class LookThroughOverlapPairTableComponent extends TableConfigBase {
     });
   }
 
-  private percent(): { headerSuffix: string; maxFractionDigits: number } {
-    return { headerSuffix: '%', maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION };
+  private percent(): { headerSuffix: string; fixedFractionDigits: number } {
+    return { headerSuffix: '%', fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION };
   }
 }

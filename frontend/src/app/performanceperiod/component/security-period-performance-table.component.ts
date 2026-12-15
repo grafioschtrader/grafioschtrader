@@ -215,7 +215,7 @@ export class SecurityPeriodPerformanceTableComponent extends TableConfigBase {
     this.addColumn(DataType.Numeric, field, headerKey, visible, true, {
       cellTooltipFN,
       headerSuffix: percentSuffix ? '%' : undefined,
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       filterType: FilterType.likeDataType,
       templateName: GREEN_RED
     });

@@ -57,7 +57,7 @@ export class LookThroughClassAmountTableComponent extends TableConfigBase {
     });
     this.addColumnFeqH(DataType.Numeric, 'amount', true, false, { templateName: 'greenRed' });
     this.addColumn(DataType.Numeric, 'percentage', 'SHARE_OF_TOTAL_PERCENTAGE', true, false, {
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       templateName: 'greenRed'
     });
     this.prepareTableAndTranslate();

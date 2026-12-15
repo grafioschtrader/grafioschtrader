@@ -150,7 +150,7 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
     null,
     true,
     true,
-    { maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION }
+    { fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION }
   );
   private readonly plotlyConfig = { ...PlotlyLocales.setPlotyLocales(this.gps), displaylogo: false, responsive: true };
 

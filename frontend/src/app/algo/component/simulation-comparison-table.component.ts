@@ -160,7 +160,7 @@ export class SimulationComparisonTableComponent extends TableConfigBase implemen
     const filter = FilterType.likeDataType;
     const percent: OptionalParams = {
       headerSuffix: '%',
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION,
       filterType: filter
     };
     this.addColumn(DataType.String, 'tenantName', 'SIMULATION_ENVIRONMENT', true, false, { filterType: filter });

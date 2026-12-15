@@ -186,7 +186,7 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
   private percentField(field: string, headerKey: string): ColumnConfig {
     return ShowRecordConfigBase.createColumnConfig(DataType.Numeric, field, headerKey, true, false, {
       headerSuffix: '%',
-      maxFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
+      fixedFractionDigits: AppSettings.FID_PERCENTAGE_FRACTION
     });
   }
 }
