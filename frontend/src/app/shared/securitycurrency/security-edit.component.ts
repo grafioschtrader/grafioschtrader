@@ -53,6 +53,7 @@ import { SecurityBondTermsComponent } from './security-bond-terms.component';
 import { SecurityLookupDialogComponent } from '../../securitylookup/component/security-lookup-dialog.component';
 import { SecurityLookupSelection } from '../../securitylookup/model/security-lookup';
 import { chooseDistributionFrequency } from '../../securitylookup/model/security-lookup-selection';
+import type { DefectSuggestion } from '../../securitycurrency/model/instrument-defect';
 
 export function isManualIssuerCountryChange(
   dataLoaded: boolean,
@@ -202,6 +203,11 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
 
   // Input from parent view
   readonly visibleEditSecurityDialog = input(false);
+  /**
+   * Correction of an instrument defect suggested by GTNet, written into the form once the security is loaded. The
+   * user still saves through the normal path with all its checks and rights.
+   */
+  readonly defectSuggestionPrefill = input<DefectSuggestion | null>(null);
 
   // Tab management
   activeTabValue: string = 'security';
@@ -697,10 +703,54 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
   }
 
   /**
+   * Writes a GTNet correction of an instrument defect into the form: the connector first and then its URL extension,
+   * as {@link applyMatchedConnectors} does, because only the chosen connector releases the URL field. A product link
+   * suggestion sets the product link.
+   */
+  private applyDefectSuggestionPrefill(): void {
+    const prefill = this.defectSuggestionPrefill();
+    if (!prefill) {
+      return;
+    }
+    if (prefill.productLink) {
+      requireFormControl(this.configObject.productLink).setValue(prefill.productLink);
+      return;
+    }
+    const connector = prefill.connectorId ?? undefined;
+    const extension = prefill.urlExtension ?? undefined;
+    switch (prefill.field) {
+      case 'id_connector_history':
+        this.applyMatchedConnectors({ matchedHistoryConnector: connector, matchedHistoryUrlExtension: extension });
+        break;
+      case 'id_connector_intra':
+        this.applyMatchedConnectors({ matchedIntraConnector: connector, matchedIntraUrlExtension: extension });
+        break;
+      case 'id_connector_dividend':
+        this.applyMatchedConnectors({ matchedDividendConnector: connector, matchedDividendUrlExtension: extension });
+        break;
+      case 'id_connector_split':
+        this.applyMatchedConnectors({ matchedSplitConnector: connector, matchedSplitUrlExtension: extension });
+        break;
+    }
+  }
+
+  /**
    * Applies matched connector IDs and URL extensions from GTNet lookup.
    * These fields are populated by the backend after matching against local connectors.
    */
-  private applyMatchedConnectors(dto: SecurityGtnetLookupDTO): void {
+  private applyMatchedConnectors(
+    dto: Pick<
+      SecurityGtnetLookupDTO,
+      | 'matchedHistoryConnector'
+      | 'matchedHistoryUrlExtension'
+      | 'matchedIntraConnector'
+      | 'matchedIntraUrlExtension'
+      | 'matchedDividendConnector'
+      | 'matchedDividendUrlExtension'
+      | 'matchedSplitConnector'
+      | 'matchedSplitUrlExtension'
+    >
+  ): void {
     // History connector
     if (dto.matchedHistoryConnector && this.configObject[this.ID_CONNECTOR_HISTORY]) {
       requireFormControl(this.configObject[this.ID_CONNECTOR_HISTORY]).setValue(dto.matchedHistoryConnector);
@@ -931,6 +981,7 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
           <Security>securityCurrencypairCallParamValue,
           this.proposeChangeEntityWithEntity()
         );
+        this.applyDefectSuggestionPrefill();
 
         // Check for accessible GTNet peers and show lookup button if available
         this.checkGtnetLookupAvailability();

@@ -37,7 +37,6 @@ import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
 import grafioschtrader.defect.DefectField;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
 import grafioschtrader.dto.ISecuritycurrencyIdDateCloseCreateType;
-import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitycurrency;
@@ -389,28 +388,7 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
     if (connector == null || globalparametersService.getForceConnectorMatch() < 1) {
       return;
     }
-    String mic = null;
-    String country = null;
-    AssetclassType act = null;
-    SpecialInvestmentInstruments specInst = null;
-    if (securitycurrency instanceof Security s) {
-      Stockexchange se = s.getStockexchange();
-      if (se != null) {
-        mic = se.getMic();
-        country = se.getCountryCode();
-      }
-      if (s.getAssetClass() != null) {
-        act = s.getAssetClass().getCategoryType();
-        specInst = s.getAssetClass().getSpecialInvestmentInstrument();
-      }
-    } else if (securitycurrency instanceof Currencypair cp) {
-      act = AssetclassType.CURRENCY_PAIR;
-      specInst = cp.getIsCryptocurrency() ? SpecialInvestmentInstruments.CFD : SpecialInvestmentInstruments.FOREX;
-    }
-    if (act == null || specInst == null) {
-      return;
-    }
-    if (!connector.supports(mic, country, act, specInst)) {
+    if (!ConnectorHelper.supportsInstrument(securitycurrency, connector)) {
       throw new DataViolationException(connectorFieldKey(slot), "gt.connector.unsupported.assetclass",
           new Object[] { connector.getReadableName() });
     }

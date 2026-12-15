@@ -6,7 +6,7 @@
 export interface InstrumentDefectList {
   /** Instruments with at least one defect, ordered by name. */
   groups: InstrumentDefectGroup[];
-  /** True when GTNet offers suggestions for at least one defect; not used before GTNet suggestions exist. */
+  /** True when other GTNet instances can suggest corrections for the defects of public securities. */
   gtnetSuggestionsAvailable: boolean;
 }
 
@@ -43,4 +43,21 @@ export interface InstrumentDefect {
   retryCount: number | null;
   /** True when the caller may dismiss this stored defect. */
   dismissible: boolean;
+}
+
+/**
+ * A correction for one defect of a public security, offered by other GTNet instances that load the same security,
+ * as `GET /api/securitycurrencydefect/{id}/suggestions` returns it.
+ */
+export interface DefectSuggestion {
+  /** Column name of the defective field the suggestion repairs. */
+  field: string;
+  /** Domains of the GTNet instances that use this value. */
+  sourceDomains: string[];
+  /** Suggested connector id for a connector field, otherwise null. */
+  connectorId: string | null;
+  /** Suggested URL extension of the connector; null when it needs none. */
+  urlExtension: string | null;
+  /** Suggested product link for the field product_link, otherwise null. */
+  productLink: string | null;
 }

@@ -1,5 +1,7 @@
 package grafioschtrader.rest;
 
+import java.util.List;
+
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,6 +15,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import grafiosch.entities.User;
+import grafioschtrader.defect.DefectSuggestion;
+import grafioschtrader.defect.DefectSuggestionService;
 import grafioschtrader.defect.InstrumentDefectGroup;
 import grafioschtrader.defect.InstrumentDefectList;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
@@ -41,13 +45,17 @@ public class SecuritycurrencyDefectResource {
   @Autowired
   private SecuritycurrencyDefectService securitycurrencyDefectService;
 
+  @Autowired
+  private DefectSuggestionService defectSuggestionService;
+
   @Operation(summary = "All visible defective instruments", description = """
       Returns every defective public instrument and the defective private securities of the caller's tenant, ordered
-      by name. Inactive securities and instruments without price data are left out.""", tags = {
+      by name. Inactive securities and instruments without price data are left out. gtnetSuggestionsAvailable tells
+      whether other GTNet instances can suggest corrections.""", tags = {
       RequestGTMappings.SECURITYCURRENCYDEFECT })
   @GetMapping(produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<InstrumentDefectList> getAll() {
-    return new ResponseEntity<>(securitycurrencyDefectService.getVisibleDefects(getUser()), HttpStatus.OK);
+    return new ResponseEntity<>(defectSuggestionService.getVisibleDefects(getUser()), HttpStatus.OK);
   }
 
   @Operation(summary = "Defects of one instrument", description = """
@@ -58,6 +66,17 @@ public class SecuritycurrencyDefectResource {
       @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
     return new ResponseEntity<>(securitycurrencyDefectService.getDefectGroup(getUser(), idSecuritycurrency),
         HttpStatus.OK);
+  }
+
+  @Operation(summary = "GTNet corrections for the defects of a security", description = """
+      Asks the other GTNet instances that offer security metadata how they load this public security and returns the
+      corrections this instance could save. Empty for a currency pair, a private security, a security without
+      currency or without both ISIN and ticker, and when no other instance can be asked.""", tags = {
+      RequestGTMappings.SECURITYCURRENCYDEFECT })
+  @GetMapping(value = "/{idSecuritycurrency}/suggestions", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<List<DefectSuggestion>> getSuggestions(
+      @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
+    return new ResponseEntity<>(defectSuggestionService.getSuggestions(getUser(), idSecuritycurrency), HttpStatus.OK);
   }
 
   @Operation(summary = "Dismiss a stored defect", description = """

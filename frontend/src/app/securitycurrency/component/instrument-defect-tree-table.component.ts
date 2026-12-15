@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MenuItem, TreeNode } from '@openng/optimus-ui/api';
 import { Observable, Subject, switchMap } from 'rxjs';
@@ -20,10 +20,11 @@ import { ProcessedActionData } from '../../lib/types/processed.action.data';
 import { HelpIds } from '../../lib/help/help.ids';
 import { CurrencypairEditComponent } from '../../shared/securitycurrency/currencypair-edit.component';
 import { SecurityEditComponent } from '../../shared/securitycurrency/security-edit.component';
-import type { InstrumentDefect, InstrumentDefectGroup } from '../model/instrument-defect';
+import type { DefectSuggestion, InstrumentDefect, InstrumentDefectGroup } from '../model/instrument-defect';
 import { CurrencypairService } from '../service/currencypair.service';
 import { InstrumentDefectService } from '../service/instrument-defect.service';
 import { SecurityService } from '../service/security.service';
+import { DefectSuggestionTableComponent } from './defect-suggestion-table.component';
 
 /**
  * One row of the tree: an instrument on the first level, one of its defects on the second. Both levels share the
@@ -55,6 +56,10 @@ interface DefectRow {
  * that instrument again: once none remain, it marks the instrument as resolved and keeps the row until the next load.
  * A stored defect that the user may edit can also be dismissed without a repair.
  *
+ * When other GTNet instances offer security metadata, a defect of a public security with currency and with ISIN or
+ * ticker can be expanded. Its detail row lists the corrections those instances use; taking one over opens the edit
+ * dialog with the suggested value. The suggestions are read once per security, for all its defects together.
+ *
  * The data is read when the tab opens and on refresh only, not on the events of the watchlists.
  */
 @Component({
@@ -75,14 +80,24 @@ interface DefectRow {
         [contextMenuItems]="contextMenuItems()"
         [showContextMenu]="true"
         [contextMenuAppendTo]="'body'"
-        [valueGetterFn]="valueGetter">
+        [valueGetterFn]="valueGetter"
+        [expandable]="suggestionsAvailable()"
+        [canExpandFn]="canExpandDefect"
+        [expandedRowTemplate]="suggestionTemplate"
+        (rowExpand)="onRowExpand($event)">
         <h4 caption>{{ title() }}</h4>
       </configurable-tree-table>
     </div>
+    <ng-template #suggestionTemplate let-row>
+      <defect-suggestion-table
+        [suggestions]="suggestionsByRowKey()[row.rowKey] ?? null"
+        (takeOver)="takeOverSuggestion(row, $event)" />
+    </ng-template>
     @if (visibleEditSecurityDialog()) {
       <security-edit
         (closeDialog)="handleCloseEditDialog($event)"
         [securityCurrencypairCallParam]="editedSecurity()"
+        [defectSuggestionPrefill]="suggestionPrefill()"
         [visibleEditSecurityDialog]="visibleEditSecurityDialog()" />
     }
     @if (visibleEditCurrencypairDialog()) {
@@ -92,7 +107,12 @@ interface DefectRow {
         [visibleEditCurrencypairDialog]="visibleEditCurrencypairDialog()" />
     }
   `,
-  imports: [ConfigurableTreeTableComponent, SecurityEditComponent, CurrencypairEditComponent]
+  imports: [
+    ConfigurableTreeTableComponent,
+    SecurityEditComponent,
+    CurrencypairEditComponent,
+    DefectSuggestionTableComponent
+  ]
 })
 export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase implements OnInit, IGlobalMenuAttach {
   private readonly instrumentDefectService = inject(InstrumentDefectService);
@@ -111,6 +131,44 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   readonly editedSecurity = signal<Security | null>(null);
   readonly visibleEditCurrencypairDialog = signal(false);
   readonly editedCurrencypair = signal<Currencypair | null>(null);
+  /** GTNet correction written into the security dialog when it was opened by taking a suggestion over. */
+  readonly suggestionPrefill = signal<DefectSuggestion | null>(null);
+
+  /** Whether other GTNet instances can be asked for corrections, as the last load reported. */
+  readonly suggestionsAvailable = signal(false);
+  /**
+   * GTNet suggestions per security: absent while not requested, null while the request runs. One request serves all
+   * defects of the security, so expanding a second defect asks GTNet no second time.
+   */
+  private readonly suggestionsById = signal<Record<number, DefectSuggestion[] | null>>({});
+  /** Suggestions per defect row, for the expanded detail rows; null while they are loaded. */
+  readonly suggestionsByRowKey = computed<Record<string, DefectSuggestion[] | null>>(() => {
+    const byId = this.suggestionsById();
+    const result: Record<string, DefectSuggestion[] | null> = {};
+    for (const node of this.defectNodes()) {
+      for (const child of node.children ?? []) {
+        const row = child.data;
+        const defect = row?.defect;
+        if (row && defect && row.group.idSecuritycurrency in byId) {
+          const suggestions = byId[row.group.idSecuritycurrency];
+          result[row.rowKey] = suggestions ? suggestions.filter((s) => s.field === defect.field) : null;
+        }
+      }
+    }
+    return result;
+  });
+
+  /** A defect row can be expanded when GTNet may be asked about its instrument. */
+  readonly canExpandDefect = (row: DefectRow): boolean => {
+    const group = row.group;
+    return (
+      row.defect != null &&
+      group.dtype === 'S' &&
+      group.idTenantPrivate == null &&
+      !!group.currency &&
+      !!(group.isin || group.tickerSymbol)
+    );
+  };
 
   /** Translated entries of the context menu, prepared once so that the first right click already shows them. */
   private menuTemplate: MenuItem[] = [];
@@ -132,11 +190,17 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     this.loadRequests
       .pipe(
         switchMap(() => this.instrumentDefectService.getVisibleDefects()),
-        switchMap((list) => this.buildNodes(list.groups)),
+        switchMap((list) =>
+          this.buildNodes(list.groups).pipe(
+            map((nodes) => ({ nodes, suggestionsAvailable: list.gtnetSuggestionsAvailable }))
+          )
+        ),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((nodes) => {
+      .subscribe(({ nodes, suggestionsAvailable }) => {
         this.selectedNode.set(null);
+        this.suggestionsById.set({});
+        this.suggestionsAvailable.set(suggestionsAvailable);
         this.defectNodes.set(nodes);
         this.publishMenu();
       });
@@ -191,6 +255,34 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     this.publishMenu();
   }
 
+  /** Reads the GTNet suggestions of the security on the first expansion of one of its defects. */
+  onRowExpand(row: DefectRow): void {
+    const id = row.group.idSecuritycurrency;
+    if (!row.defect || id in this.suggestionsById()) {
+      return;
+    }
+    this.suggestionsById.update((byId) => ({ ...byId, [id]: null }));
+    this.instrumentDefectService
+      .getSuggestions(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (suggestions) => this.suggestionsById.update((byId) => ({ ...byId, [id]: suggestions })),
+        error: () => this.forgetSuggestions(id)
+      });
+  }
+
+  /** Loads the security afresh and opens its edit dialog with the suggested correction. */
+  takeOverSuggestion(row: DefectRow, suggestion: DefectSuggestion): void {
+    this.securityService
+      .getSecurityByIdSecuritycurrency(row.group.idSecuritycurrency)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((security) => {
+        this.suggestionPrefill.set(suggestion);
+        this.editedSecurity.set(security);
+        this.visibleEditSecurityDialog.set(true);
+      });
+  }
+
   hideContextMenu(): void {}
 
   callMeDeactivate(): void {}
@@ -209,6 +301,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     this.visibleEditCurrencypairDialog.set(false);
     this.editedSecurity.set(null);
     this.editedCurrencypair.set(null);
+    this.suggestionPrefill.set(null);
     const id = entity?.idSecuritycurrency;
     if (processedActionData.action !== ProcessedAction.UPDATED || entity == null || id == null) {
       return;
@@ -223,7 +316,19 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
         switchMap((group) => this.buildNodes([group])),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((nodes) => this.replaceGroupNode(id, nodes[0]));
+      .subscribe((nodes) => {
+        this.forgetSuggestions(id);
+        this.replaceGroupNode(id, nodes[0]);
+      });
+  }
+
+  /** Drops the suggestions of a security, so that the next expansion asks GTNet again. */
+  private forgetSuggestions(id: number): void {
+    this.suggestionsById.update((byId) => {
+      const rest = { ...byId };
+      delete rest[id];
+      return rest;
+    });
   }
 
   /** Loads the instrument afresh, so that the dialog edits its current state, and opens the matching dialog. */
@@ -237,6 +342,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
         .getSecurityByIdSecuritycurrency(group.idSecuritycurrency)
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe((security) => {
+          this.suggestionPrefill.set(null);
           this.editedSecurity.set(security);
           this.visibleEditSecurityDialog.set(true);
         });

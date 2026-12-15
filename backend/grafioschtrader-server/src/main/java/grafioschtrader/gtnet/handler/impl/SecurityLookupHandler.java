@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -282,9 +283,20 @@ public class SecurityLookupHandler extends AbstractGNetMessageHandler {
     return hints;
   }
 
+  /**
+   * Adds the capability to the hint of the same connector family and URL extension, or adds the new hint. Fields of one
+   * family with different URL extensions stay separate hints, so that every field reaches the requester with its own
+   * extension.
+   */
   private void mergeOrAddHint(List<ConnectorHint> hints, ConnectorHint newHint, ConnectorCapability capability) {
-    hints.stream().filter(h -> h.getConnectorFamily().equals(newHint.getConnectorFamily())).findFirst()
-        .ifPresentOrElse(existing -> existing.getCapabilities().add(capability), () -> hints.add(newHint));
+    hints.stream()
+        .filter(h -> h.getConnectorFamily().equals(newHint.getConnectorFamily())
+            && Objects.equals(trimToNull(h.getUrlExtensionPattern()), trimToNull(newHint.getUrlExtensionPattern())))
+        .findFirst().ifPresentOrElse(existing -> existing.getCapabilities().add(capability), () -> hints.add(newHint));
+  }
+
+  private static String trimToNull(String value) {
+    return value == null || value.isBlank() ? null : value.trim();
   }
 
   private ConnectorHint createConnectorHint(String connectorId, String urlExtension, ConnectorCapability capability) {

@@ -4,7 +4,7 @@ import { catchError } from 'rxjs/operators';
 import { BaseSettings } from '../../lib/base.settings';
 import { AuthServiceWithLogout } from '../../lib/login/service/base.auth.service.with.logout';
 import { AppSettings } from '../../shared/app.settings';
-import type { InstrumentDefectGroup, InstrumentDefectList } from '../model/instrument-defect';
+import type { DefectSuggestion, InstrumentDefectGroup, InstrumentDefectList } from '../model/instrument-defect';
 
 /**
  * Reads the defects of the instruments the user can see and dismisses a stored defect. Defects arise where a
@@ -26,6 +26,19 @@ export class InstrumentDefectService extends AuthServiceWithLogout<InstrumentDef
   getDefectGroup(idSecuritycurrency: number): Observable<InstrumentDefectGroup> {
     return this.httpClient
       .get<InstrumentDefectGroup>(`${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Asks the other GTNet instances for corrections of all defects of one public security. Empty when GTNet cannot be
+   * asked for this instrument or knows nothing better.
+   */
+  getSuggestions(idSecuritycurrency: number): Observable<DefectSuggestion[]> {
+    return this.httpClient
+      .get<DefectSuggestion[]>(
+        `${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}/suggestions`,
+        this.getHeaders()
+      )
       .pipe(catchError(this.handleError.bind(this)));
   }
 

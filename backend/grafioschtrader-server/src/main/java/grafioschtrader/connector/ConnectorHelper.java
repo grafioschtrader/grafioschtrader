@@ -14,6 +14,12 @@ import grafiosch.entities.User;
 import grafioschtrader.connector.instrument.BaseFeedApiKeyConnector;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
+import grafioschtrader.entities.Currencypair;
+import grafioschtrader.entities.Security;
+import grafioschtrader.entities.Securitycurrency;
+import grafioschtrader.entities.Stockexchange;
+import grafioschtrader.types.AssetclassType;
+import grafioschtrader.types.SpecialInvestmentInstruments;
 
 /**
  * Utility class providing static helper methods for feed connector operations and management. This class serves as a
@@ -68,6 +74,38 @@ public class ConnectorHelper {
    * @return the matching connector if found, or null if no connector matches
    * @see IFeedConnector#getIdNumber()
    */
+  /**
+   * Tells whether the connector supports the stock exchange and the asset class of the instrument, the check that
+   * {@code gt.force.connector.match >= 1} enforces on save. The (mic, country) tuple comes from the stock exchange of a
+   * security; a currency pair has none and counts as {@code CFD} when it is a cryptocurrency, otherwise as
+   * {@code FOREX}. An instrument without the metadata to evaluate, such as a security without asset class, passes.
+   *
+   * @param securitycurrency the instrument
+   * @param connector        the connector to check
+   * @return false only when the connector refuses the instrument
+   */
+  public static boolean supportsInstrument(Securitycurrency<?> securitycurrency, IFeedConnector connector) {
+    String mic = null;
+    String country = null;
+    AssetclassType act = null;
+    SpecialInvestmentInstruments specInst = null;
+    if (securitycurrency instanceof Security s) {
+      Stockexchange se = s.getStockexchange();
+      if (se != null) {
+        mic = se.getMic();
+        country = se.getCountryCode();
+      }
+      if (s.getAssetClass() != null) {
+        act = s.getAssetClass().getCategoryType();
+        specInst = s.getAssetClass().getSpecialInvestmentInstrument();
+      }
+    } else if (securitycurrency instanceof Currencypair cp) {
+      act = AssetclassType.CURRENCY_PAIR;
+      specInst = cp.getIsCryptocurrency() ? SpecialInvestmentInstruments.CFD : SpecialInvestmentInstruments.FOREX;
+    }
+    return act == null || specInst == null || connector.supports(mic, country, act, specInst);
+  }
+
   public static IFeedConnector getConnectorByIdNumber(final List<IFeedConnector> feedConnectors, final int idNumber) {
     for (final IFeedConnector feedConnector : feedConnectors) {
       if (feedConnector.getIdNumber() == idNumber) {

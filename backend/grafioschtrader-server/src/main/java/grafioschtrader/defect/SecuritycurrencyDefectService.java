@@ -143,7 +143,12 @@ public class SecuritycurrencyDefectService {
     return !Objects.equals(DefectField.trimToNull(field.getValue(saved)), DefectField.trimToNull(defect.getOldValue()));
   }
 
-  private Securitycurrency<?> loadVisibleInstrument(User user, Integer idSecuritycurrency) {
+  /**
+   * Loads an instrument after checking that the caller may see it.
+   *
+   * @throws SecurityException when the instrument does not exist or is a private security of another tenant
+   */
+  Securitycurrency<?> loadVisibleInstrument(User user, Integer idSecuritycurrency) {
     List<Securitycurrency<?>> found = securitycurrencyDefectJpaRepository.findInstruments(List.of(idSecuritycurrency));
     if (found.isEmpty() || !isVisible(user, found.getFirst())) {
       throw new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH);
