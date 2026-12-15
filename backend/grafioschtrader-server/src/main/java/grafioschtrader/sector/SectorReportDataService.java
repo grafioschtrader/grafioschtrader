@@ -320,7 +320,26 @@ public class SectorReportDataService {
       note = messages.getMessage("gt.sector.report.history", null, user.createAndGetJavaLocale());
     }
     return new SectorReportInfoDto(from, to, stale.summary(), unconfirmed.summary(), confirmation.summary(),
-        pending.summary(), new PriceMissingDto(missing.size(), missing), note);
+        pending.summary(), new PriceMissingDto(missing.size(), missing), note, productLinks(positions));
+  }
+
+  /**
+   * Collects the product hyperlinks of the held securities, so that a report row naming a security can open the page
+   * of its issuer without loading the security. Cash positions and securities without a link are left out.
+   *
+   * @param positions positions of the report
+   * @return product hyperlinks keyed by the id of the security
+   */
+  public static Map<Integer, String> productLinks(List<SecurityPositionSummary> positions) {
+    Map<Integer, String> links = new HashMap<>();
+    for (var position : positions) {
+      var security = position.getSecurity();
+      if (security.getId() != null && security.getId() > 0 && security.getProductLink() != null
+          && !security.getProductLink().isBlank()) {
+        links.putIfAbsent(security.getId(), security.getProductLink());
+      }
+    }
+    return links;
   }
 
   private static class AffectedPositions {

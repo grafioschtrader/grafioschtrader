@@ -2,6 +2,7 @@ package grafioschtrader.reportviews.securityaccount;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 
@@ -31,7 +32,11 @@ public record SectorReportInfoDto(
     @Schema(description = """
         Translated note that the current classification and composition were used; null when the valuation date
         is today""")
-    String historyNote) {
+    String historyNote,
+    @Schema(description = """
+        Product hyperlink of every held security that has one, keyed by the id of the security, so that a row naming
+        a held security can open the page of its issuer""")
+    Map<Integer, String> productLinks) {
 
   @Schema(description = "Position count and signed account value in the reporting currency, once per position")
   public record AffectedDto(@Schema(description = "Number of affected positions") int count,

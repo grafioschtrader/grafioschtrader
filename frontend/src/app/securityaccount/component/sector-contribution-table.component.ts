@@ -1,17 +1,19 @@
-import { Component, computed, effect, input, untracked } from '@angular/core';
+import { Component, computed, effect, input, linkedSignal, untracked } from '@angular/core';
 import type { SectorContribution } from '../../entities/view/sector.allocation';
 import { ConfigurableTableComponent } from '../../lib/datashowbase/configurable-table.component';
 import { TranslateValue } from '../../lib/datashowbase/column.config';
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { AppSettings } from '../../shared/app.settings';
-import { sectorContributionRows } from '../model/sector.allocation.display';
+import { SectorContributionDisplayRow, sectorContributionRows } from '../model/sector.allocation.display';
+import { productLinkMenu } from '../model/product.link.menu';
 
 /**
  * The positions behind one row of the sector allocation: account value, leverage, exposure, weight in the row and
  * attributed amount, with the origin of the distribution — composition kind, sector assignment of the contributing sleeve, the
  * taxonomy of the provider and, for a proxy, the security whose composition stands in. Below a macro group each
- * contribution also names its original sector.
+ * contribution also names its original sector. The context menu of a selected row opens the product page of its
+ * security.
  */
 @Component({
   selector: 'sector-contribution-table',
@@ -24,7 +26,10 @@ import { sectorContributionRows } from '../model/sector.allocation.display';
       [customSortFn]="customSorter"
       [multiSortMeta]="multiSortMeta"
       [valueGetterFn]="valueGetter"
-      [contextMenuEnabled]="false"
+      [(selection)]="selectedRow"
+      [showContextMenu]="true"
+      [contextMenuItems]="contextMenuItems()"
+      [contextMenuAppendTo]="'body'"
       [scrollable]="false"
       [baseLocale]="baseLocale" />
   `,
@@ -36,8 +41,25 @@ export class SectorContributionTableComponent extends TableConfigBase {
   readonly currency = input.required<string>();
   /** Shows the original sector of each contribution, for a row of a macro group. */
   readonly showSector = input(false);
+  /** Product hyperlinks of the held securities, keyed by the id of the security. */
+  readonly productLinks = input.required<Record<number, string>>();
 
   readonly rows = computed(() => sectorContributionRows(this.contributions()));
+
+  /** The row the context menu refers to; kept across a refresh while a row with the same key remains. */
+  readonly selectedRow = linkedSignal<SectorContributionDisplayRow[], SectorContributionDisplayRow | null>({
+    source: this.rows,
+    computation: (rows, previous) =>
+      rows.find((row) => previous?.value != null && row.rowKey === previous.value.rowKey) ?? null
+  });
+  /** Opens the product page of the selected security. */
+  readonly contextMenuItems = computed(() =>
+    productLinkMenu(
+      this.translateService.instant('PRODUCT_LINK'),
+      this.productLinks(),
+      this.selectedRow()?.idSecuritycurrency
+    )
+  );
 
   constructor() {
     super();

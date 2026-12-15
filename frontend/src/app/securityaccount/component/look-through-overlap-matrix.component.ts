@@ -1,4 +1,4 @@
-import { Component, computed, effect, input, untracked } from '@angular/core';
+import { Component, computed, effect, input, linkedSignal, untracked } from '@angular/core';
 import { TranslateModule } from '@ngx-translate/core';
 import type { LookThroughOverlap } from '../../entities/view/look.through';
 import { ConfigurableTableComponent } from '../../lib/datashowbase/configurable-table.component';
@@ -6,11 +6,13 @@ import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { AppSettings } from '../../shared/app.settings';
 import { LookThroughOverlapMatrixRow, lookThroughOverlapMatrix } from '../model/look.through.display';
+import { productLinkMenu } from '../model/product.link.menu';
 
 /**
  * Company overlap of every pair of held funds in percentage points, one row and one column per fund. The diagonal is
  * the identified share of the fund, the most it can overlap with any other fund. An empty cell is a pair that cannot
- * be compared; the list below the matrix names the reason.
+ * be compared; the list below the matrix names the reason. The context menu of a selected fund opens its product
+ * page.
  */
 @Component({
   selector: 'look-through-overlap-matrix',
@@ -23,7 +25,10 @@ import { LookThroughOverlapMatrixRow, lookThroughOverlapMatrix } from '../model/
       [customSortFn]="customSorter"
       [multiSortMeta]="multiSortMeta"
       [valueGetterFn]="valueGetter"
-      [contextMenuEnabled]="false"
+      [(selection)]="selectedRow"
+      [showContextMenu]="true"
+      [contextMenuItems]="contextMenuItems()"
+      [contextMenuAppendTo]="'body'"
       [scrollable]="false"
       [baseLocale]="baseLocale">
       <h5 caption>{{ 'COMPANY_OVERLAP' | translate }}</h5>
@@ -35,6 +40,22 @@ export class LookThroughOverlapMatrixComponent extends TableConfigBase {
   readonly overlap = input.required<LookThroughOverlap>();
 
   readonly rows = computed<LookThroughOverlapMatrixRow[]>(() => lookThroughOverlapMatrix(this.overlap()));
+
+  /** The row the context menu refers to; kept across a refresh while a row with the same key remains. */
+  readonly selectedRow = linkedSignal<LookThroughOverlapMatrixRow[], LookThroughOverlapMatrixRow | null>({
+    source: this.rows,
+    computation: (rows, previous) =>
+      rows.find((row) => previous?.value != null && row.idSecuritycurrency === previous.value.idSecuritycurrency) ??
+      null
+  });
+  /** Opens the product page of the selected security. */
+  readonly contextMenuItems = computed(() =>
+    productLinkMenu(
+      this.translateService.instant('PRODUCT_LINK'),
+      this.overlap().productLinks,
+      this.selectedRow()?.idSecuritycurrency
+    )
+  );
 
   constructor() {
     super();

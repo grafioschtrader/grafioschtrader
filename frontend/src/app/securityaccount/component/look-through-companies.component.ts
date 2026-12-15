@@ -134,7 +134,7 @@ interface LookThroughFormModel {
         }
         <look-through-company-table [lookThrough]="data" [grouping]="grouping()" />
         @if (data.funds.length > 0) {
-          <look-through-fund-table [funds]="data.funds" [currency]="data.currency" />
+          <look-through-fund-table [funds]="data.funds" [currency]="data.currency" [productLinks]="data.productLinks" />
         }
         <sector-report-info [info]="data" />
       }

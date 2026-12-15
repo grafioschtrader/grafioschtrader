@@ -116,7 +116,8 @@ public class LookThroughReport {
     var input = data.load(positions, false);
     var funds = LookThroughDataService.heldFunds(input.positions()).stream()
         .map(p -> new OverlapFund(p.idSecuritycurrency(), p.name(), p.composition())).toList();
-    return FundOverlapCalculator.calculate(funds, input.issues());
+    return FundOverlapCalculator.calculate(funds, input.issues())
+        .withProductLinks(SectorReportDataService.productLinks(positions));
   }
 
   /** A position closed at the valuation date has neither value nor exposure, so closed positions are not requested. */

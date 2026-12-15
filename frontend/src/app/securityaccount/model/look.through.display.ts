@@ -68,6 +68,8 @@ export interface CountryDisplayRow extends CountryAllocationRow {
 /** A source of a row flattened for its drill-down table, with its weight in percent. */
 export interface LookThroughSourceDisplayRow {
   rowKey: number;
+  /** Held security; a cash balance has a negative id. */
+  idSecuritycurrency: number;
   name: string;
   accountValueSecurityMC: number;
   leverageFactor: number;
@@ -238,6 +240,7 @@ export function countryNamesFor(language: string): (code: string) => string {
 export function lookThroughSourceRows(sources: LookThroughSource[]): LookThroughSourceDisplayRow[] {
   return sources.map((source, index) => ({
     rowKey: index,
+    idSecuritycurrency: source.idSecuritycurrency,
     name: source.name,
     accountValueSecurityMC: source.accountValueSecurityMC,
     leverageFactor: source.leverageFactor,

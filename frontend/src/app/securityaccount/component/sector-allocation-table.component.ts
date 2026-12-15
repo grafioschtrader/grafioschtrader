@@ -36,7 +36,8 @@ import { SectorContributionTableComponent } from './sector-contribution-table.co
       <sector-contribution-table
         [contributions]="row.contributions"
         [currency]="allocation().currency"
-        [showSector]="row.rowType === 'MACRO_GROUP'" />
+        [showSector]="row.rowType === 'MACRO_GROUP'"
+        [productLinks]="allocation().productLinks" />
     </ng-template>
   `,
   imports: [ConfigurableTableComponent, SectorContributionTableComponent]

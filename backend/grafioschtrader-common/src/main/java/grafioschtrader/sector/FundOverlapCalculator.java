@@ -59,7 +59,7 @@ public final class FundOverlapCalculator {
       }
     }
     return new LookThroughOverlapDto(ordered.stream().map(Weights::fundDto).toList(), cells,
-        all.stream().filter(w -> !w.comparable()).map(Weights::fundDto).toList());
+        all.stream().filter(w -> !w.comparable()).map(Weights::fundDto).toList(), Map.of());
   }
 
   private static OverlapCellDto cell(Weights a, Weights b, Map<Integer, Issue> issues) {

@@ -50,7 +50,10 @@ import { LookThroughSourceTableComponent } from './look-through-source-table.com
           [captionKey]="grouping() === byCompany ? 'BY_ASSETCLASS' : 'OTHER_ASSETCLASSES'" />
       }
       @if (row.sources.length > 0) {
-        <look-through-source-table [sources]="row.sources" [currency]="lookThrough().currency" />
+        <look-through-source-table
+          [sources]="row.sources"
+          [currency]="lookThrough().currency"
+          [productLinks]="lookThrough().productLinks" />
       }
       @if (row.issues.length > 0) {
         <look-through-issue-table [issues]="row.issues" [currency]="lookThrough().currency" />

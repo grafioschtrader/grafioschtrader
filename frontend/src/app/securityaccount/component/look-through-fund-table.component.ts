@@ -1,4 +1,4 @@
-import { Component, effect, input, untracked } from '@angular/core';
+import { Component, computed, effect, input, linkedSignal, untracked } from '@angular/core';
 import { TranslateModule } from '@ngx-translate/core';
 import type { LookThroughFund } from '../../entities/view/look.through';
 import { TranslateValue } from '../../lib/datashowbase/column.config';
@@ -6,11 +6,12 @@ import { ConfigurableTableComponent } from '../../lib/datashowbase/configurable-
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { AppSettings } from '../../shared/app.settings';
+import { productLinkMenu } from '../model/product.link.menu';
 
 /**
  * The held funds as headings over their part of the rows: the value split into the identified companies, the part not
  * broken down, non-equity and the leverage offset. These amounts are already contained in the summed rows above and
- * are therefore not summed again.
+ * are therefore not summed again. The context menu of a selected fund opens its product page.
  */
 @Component({
   selector: 'look-through-fund-table',
@@ -23,7 +24,10 @@ import { AppSettings } from '../../shared/app.settings';
       [customSortFn]="customSorter"
       [multiSortMeta]="multiSortMeta"
       [valueGetterFn]="valueGetter"
-      [contextMenuEnabled]="false"
+      [(selection)]="selectedRow"
+      [showContextMenu]="true"
+      [contextMenuItems]="contextMenuItems()"
+      [contextMenuAppendTo]="'body'"
       [scrollable]="false"
       [baseLocale]="baseLocale">
       <h5 caption>{{ 'LOOK_THROUGH_FUNDS' | translate }}</h5>
@@ -35,6 +39,24 @@ export class LookThroughFundTableComponent extends TableConfigBase {
   readonly funds = input.required<LookThroughFund[]>();
   /** Main currency of the report. */
   readonly currency = input.required<string>();
+  /** Product hyperlinks of the held securities, keyed by the id of the security. */
+  readonly productLinks = input.required<Record<number, string>>();
+
+  /** The row the context menu refers to; kept across a refresh while a row with the same key remains. */
+  readonly selectedRow = linkedSignal<LookThroughFund[], LookThroughFund | null>({
+    source: this.funds,
+    computation: (rows, previous) =>
+      rows.find((row) => previous?.value != null && row.idSecuritycurrency === previous.value.idSecuritycurrency) ??
+      null
+  });
+  /** Opens the product page of the selected security. */
+  readonly contextMenuItems = computed(() =>
+    productLinkMenu(
+      this.translateService.instant('PRODUCT_LINK'),
+      this.productLinks(),
+      this.selectedRow()?.idSecuritycurrency
+    )
+  );
 
   private static readonly AMOUNT_FIELDS = [
     'accountValueSecurityMC',

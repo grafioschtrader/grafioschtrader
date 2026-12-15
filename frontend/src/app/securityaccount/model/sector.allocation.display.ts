@@ -17,6 +17,8 @@ export interface SectorAllocationDisplayRow extends SectorAllocationRow {
 export interface SectorContributionDisplayRow {
   /** Position in the list, unique within one row of the allocation. */
   rowKey: number;
+  /** Held security; a cash balance has a negative id. */
+  idSecuritycurrency: number;
   name: string;
   /** Original sector of the contribution, shown in macro mode; null for a balance row. */
   sector: string | null;
@@ -65,6 +67,7 @@ export function sectorRowLabelKey(row: SectorAllocationRow): string {
 export function sectorContributionRows(contributions: SectorContribution[]): SectorContributionDisplayRow[] {
   return contributions.map((contribution, index) => ({
     rowKey: index,
+    idSecuritycurrency: contribution.idSecuritycurrency,
     name: contribution.name,
     sector: contribution.sector,
     accountValueSecurityMC: contribution.accountValueSecurityMC,

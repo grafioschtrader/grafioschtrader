@@ -27,4 +27,6 @@ export interface SectorReportInfo {
   priceMissing: SectorPriceMissing;
   /** Translated note for a past valuation date: today's classification and composition were used. */
   historyNote?: string | null;
+  /** Product hyperlink of every held security that has one, keyed by the id of the security. */
+  productLinks: Record<number, string>;
 }

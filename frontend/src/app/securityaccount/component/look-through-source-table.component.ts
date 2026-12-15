@@ -1,14 +1,16 @@
-import { Component, computed, effect, input, untracked } from '@angular/core';
+import { Component, computed, effect, input, linkedSignal, untracked } from '@angular/core';
 import type { LookThroughSource } from '../../entities/view/look.through';
 import { ConfigurableTableComponent } from '../../lib/datashowbase/configurable-table.component';
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { AppSettings } from '../../shared/app.settings';
-import { lookThroughSourceRows } from '../model/look.through.display';
+import { LookThroughSourceDisplayRow, lookThroughSourceRows } from '../model/look.through.display';
+import { productLinkMenu } from '../model/product.link.menu';
 
 /**
  * The positions behind one row of the look-through: a direct holding with its value, a fund or CFD with its value,
- * product leverage, the exposure, the weight of the company in the fund and the attributed amount.
+ * product leverage, the exposure, the weight of the company in the fund and the attributed amount. The context menu
+ * of a selected row opens the product page of its security.
  */
 @Component({
   selector: 'look-through-source-table',
@@ -21,7 +23,10 @@ import { lookThroughSourceRows } from '../model/look.through.display';
       [customSortFn]="customSorter"
       [multiSortMeta]="multiSortMeta"
       [valueGetterFn]="valueGetter"
-      [contextMenuEnabled]="false"
+      [(selection)]="selectedRow"
+      [showContextMenu]="true"
+      [contextMenuItems]="contextMenuItems()"
+      [contextMenuAppendTo]="'body'"
       [scrollable]="false"
       [baseLocale]="baseLocale" />
   `,
@@ -31,8 +36,25 @@ export class LookThroughSourceTableComponent extends TableConfigBase {
   readonly sources = input.required<LookThroughSource[]>();
   /** Main currency of the report. */
   readonly currency = input.required<string>();
+  /** Product hyperlinks of the held securities, keyed by the id of the security. */
+  readonly productLinks = input.required<Record<number, string>>();
 
   readonly rows = computed(() => lookThroughSourceRows(this.sources()));
+
+  /** The row the context menu refers to; kept across a refresh while a row with the same key remains. */
+  readonly selectedRow = linkedSignal<LookThroughSourceDisplayRow[], LookThroughSourceDisplayRow | null>({
+    source: this.rows,
+    computation: (rows, previous) =>
+      rows.find((row) => previous?.value != null && row.rowKey === previous.value.rowKey) ?? null
+  });
+  /** Opens the product page of the selected security. */
+  readonly contextMenuItems = computed(() =>
+    productLinkMenu(
+      this.translateService.instant('PRODUCT_LINK'),
+      this.productLinks(),
+      this.selectedRow()?.idSecuritycurrency
+    )
+  );
 
   constructor() {
     super();

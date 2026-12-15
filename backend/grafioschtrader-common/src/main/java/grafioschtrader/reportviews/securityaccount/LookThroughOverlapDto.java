@@ -1,6 +1,7 @@
 package grafioschtrader.reportviews.securityaccount;
 
 import java.util.List;
+import java.util.Map;
 
 import grafioschtrader.types.OverlapStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -15,7 +16,19 @@ List<OverlapFundDto> funds,
     @Schema(description = "One cell for each unordered pair of funds") List<OverlapCellDto> cells,
     @Schema(description = """
         Held funds with a published profile but without identified holdings, by name. They cannot be compared and
-        appear in no cell.""") List<OverlapFundDto> withoutHoldings) {
+        appear in no cell.""") List<OverlapFundDto> withoutHoldings,
+    @Schema(description = "Product hyperlink of every held security that has one, keyed by the id of the security")
+    Map<Integer, String> productLinks) {
+
+  /**
+   * Returns this overlap with the product hyperlinks of the held securities, which only the report layer knows.
+   *
+   * @param links product hyperlinks keyed by the id of the security
+   * @return a copy carrying the links
+   */
+  public LookThroughOverlapDto withProductLinks(Map<Integer, String> links) {
+    return new LookThroughOverlapDto(funds, cells, withoutHoldings, links);
+  }
 
   @Schema(description = "A held fund of the matrix")
   public record OverlapFundDto(@Schema(description = "Held security") Integer idSecuritycurrency,

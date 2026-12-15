@@ -32,7 +32,10 @@ import { LookThroughSourceTableComponent } from './look-through-source-table.com
       footerCellClass="row-total"
       [baseLocale]="baseLocale" />
     <ng-template #details let-row>
-      <look-through-source-table [sources]="row.sources" [currency]="allocation().currency" />
+      <look-through-source-table
+        [sources]="row.sources"
+        [currency]="allocation().currency"
+        [productLinks]="allocation().productLinks" />
     </ng-template>
   `,
   imports: [ConfigurableTableComponent, LookThroughSourceTableComponent]

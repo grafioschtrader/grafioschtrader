@@ -238,6 +238,8 @@ export interface LookThroughOverlap {
   cells: LookThroughOverlapCell[];
   /** Held funds with a profile but without single holdings, which no pair contains. */
   withoutHoldings: LookThroughOverlapFund[];
+  /** Product hyperlink of every held security that has one, keyed by the id of the security. */
+  productLinks: Record<number, string>;
 }
 
 /** Exposure to one country or a closing row of the class. */
