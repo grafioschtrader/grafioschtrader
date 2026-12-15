@@ -671,6 +671,13 @@ INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, ta
   (5, 'sector', 'Technology', 'TECHNOLOGY', 3),
   (5, 'sector', 'Telecommunications', 'COMMUNICATION', 3);
 
+-- The European SPDR holdings files name the sector in GICS terms, a fund on a Russell index in ICB terms. The value
+-- 'Unassigned' is dropped by the connector.
+INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
+  (6, 'sector', 'Basic Materials', 'MATERIALS', 3),
+  (6, 'sector', 'Technology', 'TECHNOLOGY', 3),
+  (6, 'sector', 'Telecommunications', 'COMMUNICATION', 3);
+
 -- An issuer may be shared by a direct bond and multiple sleeves of several public funds.
 CREATE TABLE IF NOT EXISTS bond_issuer (
   id_bond_issuer INT NOT NULL AUTO_INCREMENT PRIMARY KEY,

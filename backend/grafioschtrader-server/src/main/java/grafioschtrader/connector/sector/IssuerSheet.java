@@ -64,7 +64,8 @@ record IssuerSheet(List<List<String>> metadata, Map<String, Integer> columns, Li
   }
 
   /**
-   * The date of a metadata cell starting with {@code As of}, or of the cell next to an {@code As of} label.
+   * The date of a metadata cell starting with {@code As of}, or of the cell next to an {@code As of} or
+   * {@code Holdings As Of} label.
    *
    * @return the effective date, null when the file states none
    */
@@ -72,7 +73,8 @@ record IssuerSheet(List<List<String>> metadata, Map<String, Integer> columns, Li
     for (List<String> row : metadata) {
       for (int c = 0; c < row.size(); c++) {
         String text = row.get(c);
-        if (text == null || !text.strip().toLowerCase(Locale.ROOT).startsWith("as of")) {
+        String label = text == null ? null : text.strip().toLowerCase(Locale.ROOT);
+        if (label == null || !label.startsWith("as of") && !label.startsWith("holdings as of")) {
           continue;
         }
         LocalDate date = XlsxSheetReader.date(text);

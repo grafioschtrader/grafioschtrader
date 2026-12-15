@@ -229,6 +229,52 @@ class IssuerCompositionParserTest {
   }
 
   @Test
+  @DisplayName("SPDR Europe reads Holdings As Of, skips currency and futures rows without weight, drops Unassigned")
+  void spdrEuropeanHoldings() throws Exception {
+    // Rows of the 2026-12-14 file of ZPRR GY (IE00BJ38QD84), shortened.
+    Sheet sheet = new Sheet();
+    sheet.row(1, "Fund Name:", "State Street SPDR Russell 2000 U.S. Small Cap UCITS ETF (Acc)");
+    sheet.row(2, "ISIN:", "IE00BJ38QD84");
+    sheet.row(3, "Ticker Symbol:", "ZPRR GY");
+    sheet.row(4, "Holdings As Of:", "14-Dec-2026");
+    sheet.row(5, "ISIN", "SEDOL", "Security Name", "Currency", "Number of Shares", "Percent of Fund",
+        "Trade Country Name", "Local Price", "Sector Classification", "Industry Classification", "Base Market Value");
+    sheet.row(6, "US74758T3032", "B7XJTN8", "Qualys Inc.", "USD", 56491.0, 60.0, "United States", 232.44, "Technology",
+        "Software", 1.3130768E7);
+    sheet.row(7, "US14174T1079", "BMP8TL6", "CareTrust REIT Inc.", "USD", 379072.0, "39.999999", "United States", 39.41,
+        "Real Estate", "Health Care Reits", 1.4939228E7);
+    sheet.row(8, "Unassigned", "Unassigned", "CONTRA SCPHARMACEUTICA", "USD", 97.0, "1.0E-6", "United States", 0.32,
+        "Unassigned", "Unassigned", 31.04);
+    sheet.row(9, "Unassigned", "Unassigned", "1RTY MAR27", "USD", 115.0, "-", "None", 132150.0, "Unassigned",
+        "Unassigned", 1.519725E7);
+    sheet.row(10, "Unassigned", "Unassigned", "U.S. Dollar", "USD", 1.1788536E7, "-", "United States", 1.0,
+        "Unassigned", "Unassigned", 1.1788536E7);
+    sheet.row(11, "Marketing communication");
+
+    CompositionAnswer answer = SpdrCompositionConnector.parseEuropean(sheet.xlsx(), UNZIPPED, ROWS, true,
+        SectorMatchMethod.PRODUCT_LINK);
+
+    assertThat(answer.outcome()).isEqualTo(SectorOutcome.VALID);
+    assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 14));
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
+        new RawPosition("US74758T3032", null, null, "Qualys Inc.", null, "Equity", "Technology", 60.0),
+        new RawPosition("US14174T1079", null, null, "CareTrust REIT Inc.", null, "Equity", "Real Estate", 39.999999),
+        new RawPosition(null, null, null, "CONTRA SCPHARMACEUTICA", null, "Equity", null, 0.000001));
+
+    // A bond fund has no sector column and names its cash rows Cash_<currency>.
+    Sheet bonds = new Sheet();
+    bonds.row(1, "Holdings As Of:", "14-Dec-2026");
+    bonds.row(2, "ISIN", "SEDOL", "Security Name", "Currency Local", "PAR Value Local", "Percent of Fund");
+    bonds.row(3, "FR001400H7V7", "BQ1RTT0", "France (Republic Of)", "EUR", 1.0E7, 99.9);
+    bonds.row(4, "-", "-", "Cash_EUR", "EUR", 472771.33, 0.1);
+    assertThat(((HoldingsContent) SpdrCompositionConnector
+        .parseEuropean(bonds.xlsx(), UNZIPPED, ROWS, false, SectorMatchMethod.PRODUCT_LINK).content()).positions())
+            .containsExactly(
+                new RawPosition("FR001400H7V7", null, null, "France (Republic Of)", null, "Other", null, 99.9),
+                new RawPosition(null, null, null, "Cash_EUR", null, "Cash", null, 0.1));
+  }
+
+  @Test
   @DisplayName("The decompressed size and the row count of a workbook are limited while reading")
   void workbookLimits() throws IOException {
     Sheet sheet = new Sheet();
@@ -271,6 +317,15 @@ class IssuerCompositionParserTest {
     assertThat(identifier(spdr, "https://www.ssga.com/us/en/intermediary/etfs/spdr-sp-500-etf-trust-spy"))
         .isEqualTo("SPY");
     assertThat(identifier(spdr, "https://www.ssga.com/us/en/intermediary/fixed-income")).isNull();
+    assertThat(identifier(spdr, "https://www.ssga.com/ch/de_ch/intermediary/etfs/"
+        + "state-street-spdr-russell-2000-us-small-cap-ucits-etf-acc-zprr-gy")).isEqualTo("ZPRR-GY");
+    assertThat(
+        identifier(spdr, "https://www.ssga.com/ch/de_ch/institutional/etfs/funds/spdr-msci-em-asia-ucits-etf-spya-gy"))
+            .isEqualTo("SPYA-GY");
+    assertThat(identifier(spdr, "https://www.ssga.com/ch/de_ch/intermediary/etfs/spdr-msci-europe-ucits-etf-str-fp"))
+        .isEqualTo("STR-FP");
+    assertThat(spdr.validReference("zprr gy")).isEqualTo("ZPRR-GY");
+    assertThat(spdr.validReference("SPY")).isEqualTo("SPY");
   }
 
   @Test
