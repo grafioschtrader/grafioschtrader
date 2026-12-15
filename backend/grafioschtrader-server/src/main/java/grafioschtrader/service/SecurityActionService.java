@@ -56,6 +56,7 @@ import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
 import grafioschtrader.service.IsinChangePairDetector.PerformedPair;
+import grafioschtrader.defect.SecuritycurrencyDefectService;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.TaskTypeExtended;
 import grafioschtrader.types.TransactionType;
@@ -119,6 +120,9 @@ public class SecurityActionService {
   @Autowired
   private TenantJpaRepository tenantJpaRepository;
 
+  @Autowired
+  private SecuritycurrencyDefectService securitycurrencyDefectService;
+
   public SpinOffPreviewDto previewSpinOff(Integer action, Integer tenant) {
     return spinOffApplyService.preview(action, tenant);
   }
@@ -171,7 +175,8 @@ public class SecurityActionService {
    * existing security; otherwise it creates the successor through the normal save path of a security, so that its
    * connectors are checked and its prices, dividends and splits are loaded by the usual tasks. The successor is the
    * proposal of {@link SuccessorSecurityProposer}, built from the security lookup for the new ISIN, or, without one, a
-   * copy of the old security. Counts affected tenants and sends internal mail notifications.
+   * copy of the old security. Counts affected tenants and sends internal mail notifications. An old security without
+   * any transaction is ended on the action date, see {@link #endUntradedOldSecurity}.
    *
    * @param action   the ISIN change as the administrator entered it
    * @param proposal the successor proposed from the lookup; empty when the old security is to be copied. It is ignored
@@ -224,6 +229,9 @@ public class SecurityActionService {
     List<Integer> affectedTenantIds = transactions.stream().map(Transaction::getIdTenant).distinct()
         .collect(Collectors.toList());
     action.setAffectedCount(affectedTenantIds.size());
+    if (transactions.isEmpty()) {
+      endUntradedOldSecurity(securityOld, action.getActionDate());
+    }
 
     final SecurityAction savedAction = securityActionJpaRepository.save(action);
 
@@ -834,6 +842,26 @@ public class SecurityActionService {
       taskDataChangeJpaRepository
           .save(new TaskDataChange(TaskTypeExtended.HOLDINGS_SECURITY_REBUILD, TaskDataExecPriority.PRIO_NORMAL,
               LocalDateTime.now().plusMinutes(1), idSecuritycurrency, Security.class.getSimpleName()));
+    }
+  }
+
+  /**
+   * Ends an old security that no tenant ever traded: its trading ends on the action date, where the successor begins.
+   * Nobody has to apply the ISIN change then, and without the end the old security stayed active, kept being requested
+   * under an ISIN its data providers no longer know, and appeared among the instrument defects. An old security with
+   * transactions stays active, because the tenants book its position over to the successor on the action date only
+   * when they apply the change. An end that is already earlier is kept. Deleting the ISIN change does not restore the
+   * previous end.
+   *
+   * @param securityOld the old security, managed in the transaction of the ISIN change
+   * @param actionDate  the date of the ISIN change
+   */
+  private void endUntradedOldSecurity(Security securityOld, LocalDate actionDate) {
+    LocalDate end = actionDate.isBefore(securityOld.getActiveFromDate()) ? securityOld.getActiveFromDate() : actionDate;
+    if (securityOld.getActiveToDate() == null || securityOld.getActiveToDate().isAfter(end)) {
+      securityOld.setActiveToDate(end);
+      securityJpaRepository.save(securityOld);
+      securitycurrencyDefectService.resolveAfterSave(securityOld);
     }
   }
 
