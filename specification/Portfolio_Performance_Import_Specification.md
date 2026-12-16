@@ -10,9 +10,8 @@ withdrawals and cash transfers are then indistinguishable from bookings entered 
 and securities transfers have no exact GT counterpart; they are booked by the rules of decisions 7–9 and remain visible
 differences (§12).
 
-The work is split into three stages (§11). Stage 1 reads and analyses a file without writing anything. Stage 2
-imports the structure and the bookings. Stage 3 adds watchlists and the prices of securities without a history
-connector.
+The read-only analysis supplies the proposed mapping. Stage 2 imports the structure and bookings. Stage 3 adds
+watchlists and prices for securities without a history connector (§11).
 
 ## 1. Decisions
 
@@ -36,84 +35,37 @@ connector.
 
 ### 2.1 Container detection
 
-`PpFileReader.read(byte[] content, String password)` inspects the first bytes:
-
-| First bytes | Container | Handling |
-|-------------|-----------|----------|
-| `PK\x03\x04` | ZIP | Entry `data.portfolio` → protobuf; entry `data.xml` → rejected as XML |
-| `PPPBV1` (6 bytes) | protobuf | Skip the signature, parse `PClient` |
-| `PORTFOLIO` (9 bytes ASCII) | encrypted | §2.2 |
-| `<?xml` or `<client` | XML | Rejected, message `gt.ppimport.xml.not.supported` |
-| anything else | — | Rejected, message `gt.ppimport.unknown.format` |
-
-Limits against hostile input: the upload is bounded by `spring.servlet.multipart.max-file-size` (50 MB). A ZIP entry is
-read only up to 256 MB uncompressed; a larger entry rejects the file. Protobuf parsing uses a `CodedInputStream` with
-the default recursion limit.
+Use `grafioschtrader.ppimport.PpFileReader.read(byte[] content, String password)` for each upload. It accepts
+`PPPBV1` followed by protobuf, ZIP with `data.portfolio`, and encrypted files (§2.2). The multipart limit is 50 MB.
+The reader limits expanded ZIP data to 256 MB. XML files require conversion in PP.
 
 ### 2.2 Encrypted files
 
-After the 9-byte signature follow one method byte (0 = AES-128, 1 = AES-256) and a 16-byte IV. The key is derived with
-`PBKDF2WithHmacSHA1` from the password the user enters in the upload dialog, with the iteration count and the fixed
-16-byte salt of PP's `ClientFactory`. The cipher is `AES/CBC/PKCS5Padding`. The decrypted payload starts with a 4-byte
-content type (1 = XML, 2 = protobuf) and a 4-byte version, followed by a ZIP stream with the entry `data`; the reader
-strips a `PPPBV1` signature at its start when present. Content type 1 is rejected like any XML file. A padding failure
-means a wrong password and yields `gt.ppimport.wrong.password`; it is not counted as a failed login.
-
-The password travels in the multipart request (`password` part, never a URL parameter), is never logged and is
-cleared from the byte array after the key derivation.
+Pass the password as a multipart part for each request. Keep it out of URLs, logs and persistent storage.
+The encrypted PP fixtures use the nine bytes `PORTFOLIO`, a method byte and a 16-byte IV. The reader derives the
+AES key with PBKDF2-HMAC-SHA1, 65,536 iterations and the 16-byte salt in `PpFileReader`. The decrypted header holds
+a four-byte type (1 XML, 2 protobuf) and a four-byte version. The ZIP entry `data` begins with `PPPBV1` in all three
+encrypted binary fixtures.
 
 ### 2.3 Values
 
-`PpModelConverter` turns the parsed `PClient` into immutable records (`PpClientData`) with GT units:
+Use `PpModelConverter.convert(document.client())` to obtain `PpClientData`. Its amounts and prices are in major
+currency units, including the conversions of `MinorCurrencyUnit`. Shares and quotations have already been divided
+by 10⁸ and monetary amounts by 100. Booking times are UTC wall-clock values. Use the converted values directly.
+Keep the version warning above the highest tested version (69). When the file contains accounts or securities
+but no bookings, warn the user and skip the import, including creation of the proposed structure.
 
-| PP field | Scale | GT value |
-|----------|-------|----------|
-| `amount`, unit `amount`, unit `fxAmount` | long × 10⁻² (`Values.Amount`), for every currency | `double` money |
-| `shares` | long × 10⁻⁸ (`Values.Share`) | `double` units |
-| price `close` | long × 10⁻⁸ (`Values.Quote`) | `double` quotation |
-| `fxRateToBase` (`PDecimalValue`: scale, precision, bytes) | unscaled big-endian integer × 10⁻ˢᶜᵃˡᵉ | `double`, converted inside the converter, no `BigDecimal` beyond it |
-| `date` (`google.protobuf.Timestamp`) | seconds since epoch | `LocalDateTime` read in UTC; GT's `transaction_time` is a wall-clock time |
-| `exDate` (`PLocalDateTime`) | epoch day + second of day | `LocalDate` |
-| security event `date`, price `date` | epoch day | `LocalDate` |
+### 2.4 Booking records
 
-Currency codes of the minor units that `MinorCurrencyUnit` knows (`GBX`, `GBp` → `GBP`; `ZAX`, `ZAc` → `ZAR`) are
-converted before the mapping: amounts, quotations, fees and taxes are divided by 100 and the code becomes the major
-currency. `ValidCurrencyCode` would reject the minor code. The analysis lists each conversion.
+GT's wire projection is `grafioschtrader-server/src/main/protobuf/pp.proto`. The generated types are nested in
+`grafioschtrader.ppimport.PpWire`. The planner consumes one `PpClientData.PpBooking` per operation.
+The PP writer at the commit of §10.1 emits a purchase or sale with both account references. Transfers carry the
+destination in `otherAccount` or `otherPortfolio`. A foreign cash transfer uses the forex amount of the gross unit.
+The converter also groups linked records by UUID and takes the costs from one side.
 
-`PClient.version` is reported in the analysis. A version above the highest one covered by the test fixtures (§10)
-produces a warning. A file whose `transactions` list is empty while it holds accounts or securities produces a warning
-and imports nothing, because a future format that moves the bookings to another field would read that way.
-
-### 2.4 Fields the reader uses
-
-- `PClient`: `version`, `baseCurrency`, `securities`, `accounts`, `portfolios`, `transactions`, `watchlists`, and the
-  sizes of `plans`, `taxonomies`, `dashboards` for the analysis.
-- `PSecurity`: `uuid`, `name`, `currencyCode`, `targetCurrencyCode`, `isin`, `wkn`, `tickerSymbol`, `isRetired`,
-  `prices`, `events`, `feed`.
-- `PHistoricalPrice`: `date`, `close` (stage 3). `high`, `low` and `volume` exist only on `PFullHistoricalPrice`
-  (`latest`), which the reader does not use.
-- `PSecurityEvent`: `type` (`STOCK_SPLIT`, `NOTE`, `DIVIDEND_PAYMENT`), `date`, `details`.
-- `PAccount`: `uuid`, `name`, `currencyCode`, `note`, `isRetired`.
-- `PPortfolio`: `uuid`, `name`, `note`, `isRetired`, `referenceAccount` (account uuid).
-- `PTransaction`: `uuid`, `type`, `account`, `portfolio`, `otherAccount`, `otherPortfolio`, `otherUuid`, `date`,
-  `currencyCode`, `amount`, `shares`, `note`, `security`, `units`, `exDate`.
-- `PTransactionUnit`: `type` (`GROSS_VALUE`, `TAX`, `FEE`), `amount`, `currencyCode`, `fxAmount`, `fxCurrencyCode`,
-  `fxRateToBase`.
-- `PWatchlist`: `name`, `securities` (stage 3).
-
-`PTransaction.type` has one enum for both sides: `PURCHASE`, `SALE`, `INBOUND_DELIVERY`, `OUTBOUND_DELIVERY`,
-`SECURITY_TRANSFER`, `CASH_TRANSFER`, `DEPOSIT`, `REMOVAL`, `DIVIDEND`, `INTEREST`, `INTEREST_CHARGE`, `TAX`,
-`TAX_REFUND`, `FEE`, `FEE_REFUND`. The names in GT's `.proto` are GT's own; binding are the enum numbers of PP's
-format. PP keeps `amount` positive; the direction follows from the type. A purchase or sale carries `portfolio` and
-`account`; its two sides are linked by `otherUuid`. The converter groups linked records into one `PpBooking`, so a
-purchase is processed once whether the file holds it as one record with both references or as two linked records, and
-its units are taken from one record only. `CASH_TRANSFER` uses `otherAccount`, `SECURITY_TRANSFER` uses
-`otherPortfolio`, and both are grouped the same way.
-
-Stage 1 confirms against the fixture files of §10, before the converter is finished: the enum numbers, the record
-layout of a purchase and of the two transfers (one or two records, which one carries the units), the iteration count
-and salt of the encryption, the `PPPBV1` signature inside the `data` entry, that `date` holds the wall-clock time as
-UTC, and how PP stores the target amount of a cash transfer between two currencies.
+Verify against the own fixture (§10.2) the record and unit layout of purchases and both transfers, the deposit amount
+of cross-currency transfers, and the time of a booking away from midnight. The historic files establish the enum
+numbers for deposits, inbound deliveries, dividends, fees and taxes.
 
 ## 3. Structure mapping
 
@@ -131,7 +83,7 @@ account becomes a portfolio without securities account.
 The user may rename a proposed portfolio and merge components. Splitting a component is not offered. Per portfolio
 the user chooses:
 
-- the currency, default `PClient.baseCurrency` (the currency PP calculates performance in), with the currency held by
+- the currency, default `PpClientData.baseCurrency()` (PP's performance currency), with the currency held by
   most of its accounts shown beside it;
 - the cost basis method, default `null`, which follows the method of the tenant now and later; `AVERAGE_COST`, `FIFO`
   or `LIFO` fix it (`Portfolio.costBasisMethod`).
@@ -197,11 +149,9 @@ withdrawal, two per delivery and per cash transfer, four per securities transfer
 
 ## 4. Endpoints
 
-`PortfolioPerformanceImportResource` in `grafioschtrader.rest`, mapped to the new constants
-`RequestGTMappings.PPIMPORT = "ppimport"` and `PPIMPORT_MAP = RequestMappings.API + PPIMPORT`, beside
-`SECURITYLOOKUP_MAP`. The services of §5–§7 live in a new package `grafioschtrader.ppimport` of
-`grafioschtrader-server`. All three endpoints take `multipart/form-data` with the parts `file`, `password` (optional)
-and, for the last two, `mapping` (JSON of `PpImportMapping`).
+Extend `grafioschtrader.rest.PortfolioPerformanceImportResource` at `RequestGTMappings.PPIMPORT_MAP` with the last
+two operations below. Reuse `PpAnalysisService`, `PpStructure` and `PpLedger` in `grafioschtrader.ppimport`.
+All three endpoints take multipart parts `file` and optional `password`. The last two also take `mapping` as JSON.
 
 | Method | Path | Result | Writes |
 |--------|------|--------|--------|
@@ -480,7 +430,8 @@ and each booking whose pair has no close on that day is a warning, because a lat
 
 ### 7.1 Execution
 
-`PpImportService.execute(content, password, mapping, boolean dryRun)` runs inside a `TransactionTemplate`. It checks
+Add `PpImportService` in the backend package `grafioschtrader.ppimport`. Its method
+`execute(content, password, mapping, boolean dryRun)` runs inside a `TransactionTemplate`. It checks
 the limits of §3.5, locks the tenant with `TenantJpaRepository.lockMonitoringTenant`, creates portfolios, accounts and
 securities accounts, saves the planned bookings in planner order, then sets the `activeToDate` of retired accounts and
 securities accounts. `PortfolioJpaRepositoryImpl.saveOnlyAttributes` queues a
@@ -517,27 +468,19 @@ decrypted protobuf bytes until it ends, and it would pass `idTenant` and the use
 
 ## 8. Frontend
 
-- **Entry:** a context menu entry `'IMPORT_PORTFOLIO_PERFORMANCE' + BaseSettings.DIALOG_MENU_SUFFIX` on the
-  `PortfolioRoot` node of `portfolio-main-tree.contributor.ts`, after `CREATE|PORTFOLIO`. Its command checks the
-  portfolio limit with `BusinessHelper.isLimitCheckOk` like the entry before it, and loads the dialog with a dynamic
-  `import()`, because the contributor is loaded eagerly.
-- **Upload:** a new dialog `PpImportUploadDialogComponent` extending `SimpleDynamicFormBase` on `<signal-dynamic-form>`,
-  with a file field accepting `.portfolio` and `.zip` and a password field. `UploadFileDialogComponent` does not fit: it
-  needs an entity id and discards the response. The multipart request leaves `Content-Type` to the browser; on failure
-  the dialog calls `this.form().enableSubmit()`.
-- **State:** a `@Service()` holds the `File`, the password and the analysis in memory for the session. The mapping route
-  without a file in that service (after a reload) returns to the upload.
-- **Mapping view** (lazy route, folder `ppimport`): a parent component holding the analysis and the actions *dry run*
-  and *import*, and child components:
-  - portfolios: an editable table (`TableEditConfigBase`, batch mode) with name (25), currency (options from
+Extend the lazy `ppimport` route and `PpAnalysisComponent` with the actions *dry run* and *import*. Reuse
+`PpImportUploadDialogComponent` and the in-memory `PpImportService` for repeated uploads. Keep the file and password
+private to the service. Use the following child components.
+
+- portfolios: an editable table (`TableEditConfigBase`, batch mode) with name (25), currency (options from
     `GlobalparameterGTService.getCurrencies()`), cost basis method (nullable, options from the backend) and merge
     target;
-  - securities accounts: an editable table with trading platform plan (`EditInputType.Select`, numeric key converted
+- securities accounts: an editable table with trading platform plan (`EditInputType.Select`, numeric key converted
     with `Number`), delivery account and the `connectIdSecurityaccount` choice;
-  - securities: an editable table with candidate, split handling with the detector's counts, and bond handling; the
+- securities: an editable table with candidate, split handling with the detector's counts, and bond handling; the
     actions *search security* (`SecuritycurrencySearchAndSetDialogComponent`) and *create security* (§5.2) are entries
     of the row context menu, because batch mode renders no custom cell template;
-  - errors and warnings: a read-only table on `TableConfigBase` with `<configurable-table>`.
+- errors and warnings: reuse the findings section of `PpAnalysisTableComponent`.
 
   Every table binds `[contextMenuAppendTo]="'body'"`; the editable ones implement `IGlobalMenuAttach` with
   `ActivePanelService` and the `consumedGT` guard. All proposals and option lists come from `PpAnalysisResult`; the
@@ -546,7 +489,7 @@ decrypted protobuf bytes until it ends, and it would pass `idTenant` and the use
   `Portfolio`; `PortfolioMainTreeContributor.shouldRefreshOnDataChange`, which reacts only to `Cashaccount` today, also
   accepts `Portfolio`.
 - **Types:** `PpAnalysisResult`, `PpImportMapping` and `PpImportReport` are TypeScript interfaces registered in
-  `src/report-response.ratchet.spec.ts`. A new help id goes into `AppHelpIds`.
+  `src/report-response.ratchet.spec.ts`. Use `AppHelpIds.HELP_PP_IMPORT`.
 - **Texts:** keys in `grafioschtrader-common/src/main/resources/message/messages.properties` and
   `messages_de.properties`, among them `IMPORT_PORTFOLIO_PERFORMANCE` and the error keys
   `gt.ppimport.xml.not.supported`, `gt.ppimport.unknown.format`, `gt.ppimport.wrong.password`,
@@ -589,10 +532,10 @@ together with PP's `LICENSE` (Eclipse Public License 1.0) and a `SOURCE.md` that
 
 - **File versions** (`name.abuchen.portfolio.tests/src/fileversions/`): `client52`, `client53` and `client69`, each as
   `.xml`, `.binary.portfolio` and `.binary+pwd.portfolio` (password `123456`, from PP's
-  `ReadingHistoricClientFilesTest`), plus `client52.xml+pwd.portfolio` and `client53.xml+pwd.portfolio`. They are tiny
-  (one security, one dividend in `client69`), but they cover the containers and file versions: `PpFileReaderTest`
-  reads every binary variant, decrypts the encrypted ones, rejects the XML ones (plain and encrypted) and confirms the
-  format details of §2.4 that concern the signature and the encryption.
+  `ReadingHistoricClientFilesTest`), plus `client52.xml+pwd.portfolio` and `client53.xml+pwd.portfolio`.
+  Versions 52 and 53 contain four securities, a deposit and an inbound delivery with a fee. Version 69 contains
+  one security and a dividend with tax and an ex-date.
+
 - **Demo portfolio** (`name.abuchen.portfolio.ui/.../ui/parts/kommer.xml`, the sample PP offers on its welcome page):
   18 purchases, 81 dividends, 5 deposits, 4 inbound and 3 outbound deliveries, one `STOCK_SPLIT` event, prices, EUR,
   USD and GBP, ETFs, shares, Bitcoin without ISIN and three indices. The raw file is XML whose names contain message
@@ -632,11 +575,9 @@ control only where the unit basis is the same; after a split PP shows adjusted u
 
 ### 10.3 Test classes
 
-- `PpFileReaderTest` — the three containers of the own fixture and the file versions of §10.1, a wrong password, an
-  XML file, an oversized ZIP entry.
-- `PpModelConverterTest` — scaling, minor-unit currencies, grouping of linked records, dates.
-- `PpSplitDetectorTest` — `F = 2` with original and with adjusted units against an adjusted GT close, overlapping bands,
-  a missing close.
+- Extend `PpFileReaderTest` and `PpModelConverterTest` with the three containers of the own fixture and the
+  cross-checks in §2.4. Verify the split proposal with the demo portfolio in addition to `PpSplitDetectorTest`.
+
 - `PpImportPlannerTest` — worked examples computed by hand from the fixture: purchase and sale with fee and tax in the
   same and in a foreign currency, a dividend with ex-date before the payment date and with zero PP shares, a securities
   transfer at cost checked against `RealizedGainCalculator`, a standalone tax, a fee refund, a day with deposit and
@@ -654,78 +595,10 @@ control only where the unit basis is the same; after a split PP shows adjusted u
 
 | Stage | Content | Size |
 |-------|---------|------|
-| 1 | `.proto` and code generation, `PpFileReader`, `PpModelConverter`, `PpSplitDetector`, `/analyze`, upload dialog and a read-only analysis view; the PP files of §10.1 in place and the format details of §2.4 confirmed against them | about 1 week |
 | 2 | Mapping view, security dialog prefill, `PpImportPlanner`, `PpImportService`, `/dryrun`, `/import`, report; tests of §10 | about 3 weeks |
 | 3 | Watchlists and prices, see below | about 3–4 days |
 
-### 11.1 Stage 1
-
-Stage 1 reads a file and reports what an import would do. It writes nothing to the database, creates no currency
-pair and offers no import.
-
-**Build.** `protobuf-java` and `io.github.ascopes:protobuf-maven-plugin` in `grafioschtrader-server`. The generated
-sources stay under `target/generated-sources`, outside Spotless. The backend build must still end with zero compiler
-warnings under `<showDeprecation>`. The plugin downloads a platform-specific `protoc` from Maven Central; the Docker,
-ARM64 and offline builds are checked for it.
-
-**Backend.**
-
-- GT's `.proto` (decision 13), `PpFileReader` (§2.1, §2.2), `PpModelConverter` (§2.3, §2.4) and `PpSplitDetector`
-  (§5.4).
-- `PortfolioPerformanceImportResource` with `/analyze` only (§4), and a `PpAnalysisService` that builds
-  `PpAnalysisResult`. Stage 1 fills the parts that need no mapping: format and version, `baseCurrency`, counts per PP
-  booking type with the GT booking type, the proposed portfolios of §3.1 with their accounts and securities accounts,
-  per account the end balance with the signs of §6.2 and the negative-balance flag, per security the candidates of
-  §5.1 and the split finding of §5.4, the currency pairs that are missing (listed, not created), the content that is
-  not imported, the limit shortfalls of §3.5, and every error and warning of §9 that does not depend on a choice of
-  the user. The database is only read.
-- Not in stage 1: `PpImportMapping`, the option lists of the mapping, `PpImportPlanner`, `PpImportService`, `/dryrun`,
-  `/import`, `PpImportReport`, the creation of currency pairs (§6.9) and the checks that need a mapped security (bond
-  factor of §6.7, exchange-rate deviation of §6.9, active period and first quote of §5.3). The date rules of §6.8 need
-  no mapping and are checked in stage 1.
-- NLS keys of §8 that stage 1 uses, in `messages.properties` and `messages_de.properties` of `grafioschtrader-common`.
-
-**Frontend.**
-
-- The menu entry, the upload dialog and the state service of §8.
-- A read-only analysis view (lazy route, folder `ppimport`): a parent component with the summary and child tables on
-  `TableConfigBase` for the proposed portfolios with their accounts, the securities with candidates and split finding,
-  and the errors and warnings. No editable table and no action that saves.
-- `PpAnalysisResult` as TypeScript interfaces, registered in `src/report-response.ratchet.spec.ts`, and the help id in
-  `AppHelpIds`.
-
-**Fixtures and tests.**
-
-- The PP file versions of §10.1 (`client52`, `client53`, `client69`) are taken from the pinned PP commit into
-  `testdata/portfolioperformance/pp/`, with PP's `LICENSE` and `SOURCE.md`.
-- The own fixture (§10.2) and the binary files of the demo portfolio and of the three issue files (§10.1) are saved
-  by hand in PP and added to the folders of §10 when they exist. Tests that need them are written once they are in
-  place; stage 1 does not wait for them.
-- `PpFileReaderTest`, `PpModelConverterTest` and `PpSplitDetectorTest` (§10.3), as far as the available files allow.
-  The format details of §2.4 that the PP file versions confirm (signature, encryption, file versions) are confirmed in
-  stage 1; the others (record layout of a purchase and of the transfers, cash transfer between two currencies, time
-  of `date`) stay open until the own fixture exists.
-- No change to the numbered `ResourceTestSuite_*` and no Playwright spec in stage 1.
-
-**Delivery rules.**
-
-- Work on `master` without a branch; commit, do not push. Commit only the files of the stage, with explicit paths
-  (`git commit -- <paths>`): the working tree may hold unrelated uncommitted changes.
-- Do not run Spotless in the backend, neither bare nor limited to modules; most backend sources are not yet
-  formatted and a run rewrites hundreds of files. Keep lines at 120 characters by hand. In the frontend, format only
-  the changed files with `npx prettier --write <files>`.
-- Checks: `cd backend && mvn clean install -DskipTests` without `[WARNING]` compiler lines, the new unit tests,
-  `cd frontend && npm test`, `npx tsc -p tsconfig.spec.json --noEmit` and the builds of both hosts. The e2e roundtrip
-  and the numbered resource suites are not run. A backend started for a manual check runs with the `e2e` profile
-  after its target database has been verified through `/api/gtinfo`.
-
-**Completion.** When stage 1 is committed, this specification is updated as the `specification` skill prescribes for
-staged delivery: the code baseline is refreshed, the stage 1 row and this section are removed, the format details of
-§2.4 confirmed in stage 1 are stated as facts and the open ones remain, and every reference to a class that now exists
-is checked against its actual name and package. The user manual is not changed before stage 2, because stage 1 imports
-nothing.
-
-### 11.2 Stage 3
+### 11.1 Stage 3
 
 **Watchlists.** One new `Watchlist` per PP watchlist, created with an empty `securitycurrencyList` (a newly
 constructed watchlist has `null` there), name rules of §3.2, members restricted to mapped securities and deduplicated
