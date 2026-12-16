@@ -112,7 +112,8 @@ class GenericConnectorResourceTest extends BaseIntegrationTest {
             + "FROM generic_connector_endpoint WHERE id_generic_connector = ? AND feed_support = 'FS_HISTORY'",
         idGenericConnector);
     assertThat(row.get("url_extension_template")).isEqualTo("{isin}");
-    assertThat(((Number) row.get("ever_used_successfully")).intValue()).isEqualTo(1);
+    // The driver maps TINYINT(1) to Boolean
+    assertThat(row.get("ever_used_successfully")).isEqualTo(Boolean.TRUE);
   }
 
   @Test
@@ -120,7 +121,8 @@ class GenericConnectorResourceTest extends BaseIntegrationTest {
   @DisplayName("The creator deletes the definition")
   void deleteDefinition() {
     authenticatedClient(RestTestHelper.USER).delete()
-        .uri(RequestGTMappings.GENERIC_CONNECTOR_MAP + "/{id}", idGenericConnector).exchange().expectStatus().isOk();
+        .uri(RequestGTMappings.GENERIC_CONNECTOR_MAP + "/{id}", idGenericConnector).exchange().expectStatus()
+        .isNoContent();
     assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM generic_connector_def WHERE short_id = ?",
         Integer.class, SHORT_ID)).isZero();
   }
