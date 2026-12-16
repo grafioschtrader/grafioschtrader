@@ -10,6 +10,7 @@ export const AppHelpIds: Record<string, string> = {
   // Tenant, portfolio, security and cash account
   HELP_CLIENT: 'tenantportfolio/client',
   HELP_PORTFOLIO: 'tenantportfolio/portfolio',
+  HELP_PP_IMPORT: 'tenantportfolio/portfolioperformance',
   HELP_PORTFOLIO_ACCOUNT: 'tenantportfolio/cashaccount',
   HELP_PORTFOLIO_SECURITYACCOUNT: 'tenantportfolio/securityaccounts',
   HELP_PORTFOLIO_SECURITYACCOUNT_TRANSACTIONIMPORT:

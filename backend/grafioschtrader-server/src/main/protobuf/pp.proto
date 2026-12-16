@@ -1,0 +1,63 @@
+syntax = "proto3";
+package grafioschtrader.ppimport;
+option java_outer_classname = "PpWire";
+
+// GT read projection. Opaque length-delimited fields are counted without interpreting their contents.
+message PClient {
+  int32 version = 1;
+  string base = 12;
+  repeated Instrument instruments = 2;
+  repeated Cash cash = 3;
+  repeated Depot depots = 4;
+  repeated Entry entries = 5;
+  repeated Watch watches = 7;
+  repeated bytes plans = 6;
+  repeated bytes taxonomies = 8;
+  repeated bytes dashboards = 9;
+  repeated bytes properties = 10;
+  Settings settings = 11;
+  repeated Extension extensions = 99;
+}
+message Settings { repeated bytes bookmarks = 1; repeated bytes attributes = 2; repeated bytes configs = 3; }
+message Extension { string url = 1; bytes payload = 2; }
+message Rates { repeated bytes series = 2; }
+message Watch { string name = 1; repeated string members = 2; }
+message Cash {
+  string id = 1; string name = 2; string currency = 3; string note = 4; bool retired = 5;
+  repeated bytes attributes = 6;
+}
+message Depot {
+  string id = 1; string name = 2; string note = 3; bool retired = 4; string reference = 5;
+  repeated bytes attributes = 6;
+}
+message Instrument {
+  string id = 1; string name = 3; string currency = 4; string target = 5;
+  string isin = 7; string ticker = 8; string wkn = 9; string feed = 11; bool retired = 20;
+  repeated Quote prices = 13;
+  repeated Event events = 18;
+  repeated bytes attributes = 17;
+}
+message Quote { int64 day = 1; int64 close = 2; }
+message Event {
+  enum Kind { STOCK_SPLIT = 0; NOTE = 1; DIVIDEND_PAYMENT = 2; }
+  Kind kind = 1; int64 day = 2; string details = 3;
+}
+message Entry {
+  enum Kind {
+    PURCHASE = 0; SALE = 1; INBOUND_DELIVERY = 2; OUTBOUND_DELIVERY = 3;
+    SECURITY_TRANSFER = 4; CASH_TRANSFER = 5; DEPOSIT = 6; REMOVAL = 7;
+    DIVIDEND = 8; INTEREST = 9; INTEREST_CHARGE = 10; TAX = 11; TAX_REFUND = 12; FEE = 13; FEE_REFUND = 14;
+  }
+  string id = 1; Kind kind = 2; string account = 3; string depot = 4;
+  string other_account = 5; string other_depot = 6; string link = 7;
+  Time date = 9; string currency = 10; int64 amount = 11; int64 shares = 12;
+  string note = 13; string instrument = 14; repeated Cost costs = 15; ExDate ex = 18;
+}
+message Time { int64 seconds = 1; int32 nanos = 2; }
+message ExDate { int64 day = 1; int32 second = 2; }
+message Cost {
+  enum Kind { GROSS_VALUE = 0; TAX = 1; FEE = 2; }
+  Kind kind = 1; int64 amount = 2; string currency = 3; int64 foreign = 4;
+  string fx = 5; Decimal rate = 6;
+}
+message Decimal { uint32 scale = 1; uint32 precision = 2; bytes unscaled = 3; }

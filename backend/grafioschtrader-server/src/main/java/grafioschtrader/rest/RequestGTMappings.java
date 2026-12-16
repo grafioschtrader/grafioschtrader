@@ -68,6 +68,8 @@ public interface RequestGTMappings {
   public static final String GTNETSECURITYLOOKUP = "gtnetsecuritylookup";
   public static final String GTNETSECURITYLOOKUP_MAP = RequestMappings.API + GTNETSECURITYLOOKUP;
 
+  public static final String PPIMPORT = "ppimport";
+  public static final String PPIMPORT_MAP = RequestMappings.API + PPIMPORT;
   public static final String SECURITYLOOKUP = "securitylookup";
   public static final String SECURITYLOOKUP_MAP = RequestMappings.API + SECURITYLOOKUP;
 

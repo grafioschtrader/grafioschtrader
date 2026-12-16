@@ -30,6 +30,11 @@ export const APP_ROUTES: Routes = [
     children: [
       ...DASHBOARD_ROUTES,
       {
+        path: 'ppimport',
+        loadComponent: () => import('./ppimport/component/pp-analysis.component').then((m) => m.PpAnalysisComponent),
+        canActivate: [authGuard]
+      },
+      {
         //   path: AppSettings.TENANT_TAB_MENU_KEY + '/:id', component: TenantTabMenuComponent, canActivate: [authGuard],
         path: AppSettings.TENANT_TAB_MENU_KEY,
         loadComponent: () =>

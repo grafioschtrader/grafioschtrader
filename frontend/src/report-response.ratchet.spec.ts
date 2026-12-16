@@ -5,6 +5,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const RESPONSE_CONTRACTS: Record<string, string[]> = {
+  'app/ppimport/model/pp-analysis-result.ts': ['PpAnalysisResult', 'PpProposal', 'PpInstrumentMatch'],
   'app/algo/model/algo.security.ts': ['AlgoSecurityStrategyImplType'],
   'app/entities/view/globalparameters.client.ts': ['GlobalparametersClient'],
   'app/lib/proposechange/model/propose.change.entity.whit.entity.ts': ['ProposeChangeEntityWithEntity'],

@@ -35,6 +35,9 @@ const loadFeeModelEdit: DialogComponentLoader = () =>
 const loadPortfolioEditDynamic: DialogComponentLoader = () =>
   import('../component/portfolio.edit.dynamic.component').then((m) => m.PortfolioEditDynamicComponent);
 
+const loadPpUpload: DialogComponentLoader = () =>
+  import('../../ppimport/component/pp-import-upload-dialog.component').then((m) => m.PpImportUploadDialogComponent);
+
 const loadSecurityaccountEditDynamic: DialogComponentLoader = () =>
   import('../../securityaccount/component/securityaccount.edit.dynamic.component').then(
     (m) => m.SecurityaccountEditDynamicComponent
@@ -159,6 +162,18 @@ export class PortfolioMainTreeContributor extends MainTreeContributor {
                     this.callbacks?.refreshTree();
                   }
                 });
+            }
+          }
+        });
+        menuItems.push({
+          label: 'IMPORT_PORTFOLIO_PERFORMANCE' + BaseSettings.DIALOG_MENU_SUFFIX,
+          command: () => {
+            if (
+              BusinessHelper.isLimitCheckOk(this.tenantLimits[TenantLimitTypes.MAX_PORTFOLIO], this.messageToastService)
+            ) {
+              this.callbacks
+                ?.handleEdit(loadPpUpload, selectedNodeData, null, 'IMPORT_PORTFOLIO_PERFORMANCE')
+                .subscribe();
             }
           }
         });

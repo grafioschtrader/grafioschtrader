@@ -21,10 +21,15 @@
 	<properties>
 		<start-class>grafioschtrader.GrafioschtraderApplication</start-class>
 		<!-- <maven.test.skip>true</maven.test.skip> -->
+		<pp.protobuf.version>4.33.5</pp.protobuf.version>
 	</properties>
 
-
 	<dependencies>
+		<dependency>
+			<groupId>com.google.protobuf</groupId>
+			<artifactId>protobuf-java</artifactId>
+			<version>${pp.protobuf.version}</version>
+		</dependency>
 		<!-- When building a war file, disable when building jar with included 
 			tomcat -->
 
@@ -411,6 +416,14 @@
 
 	<build>
 		<plugins>
+			<plugin>
+				<groupId>io.github.ascopes</groupId>
+				<artifactId>protobuf-maven-plugin</artifactId>
+				<version>3.10.2</version>
+				<configuration>
+					<protocVersion>${pp.protobuf.version}</protocVersion>
+				</configuration>
+			</plugin>
 			<!-- Code formatting. Configuration lives in the parent pom; run "mvn spotless:apply". -->
 			<plugin>
 				<groupId>com.diffplug.spotless</groupId>
