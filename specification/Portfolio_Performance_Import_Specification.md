@@ -658,19 +658,83 @@ control only where the unit basis is the same; after a split PP shows adjusted u
 | 2 | Mapping view, security dialog prefill, `PpImportPlanner`, `PpImportService`, `/dryrun`, `/import`, report; tests of §10 | about 3 weeks |
 | 3 | Watchlists and prices, see below | about 3–4 days |
 
-**Build (stage 1).** `protobuf-java` and `io.github.ascopes:protobuf-maven-plugin` in `grafioschtrader-server`. The
-generated sources stay under `target/generated-sources`, outside Spotless. The backend build must still end with zero
-compiler warnings under `<showDeprecation>`. The plugin downloads a platform-specific `protoc` from Maven Central; the
-Docker, ARM64 and offline builds are checked for it.
+### 11.1 Stage 1
 
-**Watchlists (stage 3).** One new `Watchlist` per PP watchlist, created with an empty `securitycurrencyList` (a newly
+Stage 1 reads a file and reports what an import would do. It writes nothing to the database, creates no currency
+pair and offers no import.
+
+**Build.** `protobuf-java` and `io.github.ascopes:protobuf-maven-plugin` in `grafioschtrader-server`. The generated
+sources stay under `target/generated-sources`, outside Spotless. The backend build must still end with zero compiler
+warnings under `<showDeprecation>`. The plugin downloads a platform-specific `protoc` from Maven Central; the Docker,
+ARM64 and offline builds are checked for it.
+
+**Backend.**
+
+- GT's `.proto` (decision 13), `PpFileReader` (§2.1, §2.2), `PpModelConverter` (§2.3, §2.4) and `PpSplitDetector`
+  (§5.4).
+- `PortfolioPerformanceImportResource` with `/analyze` only (§4), and a `PpAnalysisService` that builds
+  `PpAnalysisResult`. Stage 1 fills the parts that need no mapping: format and version, `baseCurrency`, counts per PP
+  booking type with the GT booking type, the proposed portfolios of §3.1 with their accounts and securities accounts,
+  per account the end balance with the signs of §6.2 and the negative-balance flag, per security the candidates of
+  §5.1 and the split finding of §5.4, the currency pairs that are missing (listed, not created), the content that is
+  not imported, the limit shortfalls of §3.5, and every error and warning of §9 that does not depend on a choice of
+  the user. The database is only read.
+- Not in stage 1: `PpImportMapping`, the option lists of the mapping, `PpImportPlanner`, `PpImportService`, `/dryrun`,
+  `/import`, `PpImportReport`, the creation of currency pairs (§6.9) and the checks that need a mapped security (bond
+  factor of §6.7, exchange-rate deviation of §6.9, active period and first quote of §5.3). The date rules of §6.8 need
+  no mapping and are checked in stage 1.
+- NLS keys of §8 that stage 1 uses, in `messages.properties` and `messages_de.properties` of `grafioschtrader-common`.
+
+**Frontend.**
+
+- The menu entry, the upload dialog and the state service of §8.
+- A read-only analysis view (lazy route, folder `ppimport`): a parent component with the summary and child tables on
+  `TableConfigBase` for the proposed portfolios with their accounts, the securities with candidates and split finding,
+  and the errors and warnings. No editable table and no action that saves.
+- `PpAnalysisResult` as TypeScript interfaces, registered in `src/report-response.ratchet.spec.ts`, and the help id in
+  `AppHelpIds`.
+
+**Fixtures and tests.**
+
+- The PP file versions of §10.1 (`client52`, `client53`, `client69`) are taken from the pinned PP commit into
+  `testdata/portfolioperformance/pp/`, with PP's `LICENSE` and `SOURCE.md`.
+- The own fixture (§10.2) and the binary files of the demo portfolio and of the three issue files (§10.1) are saved
+  by hand in PP and added to the folders of §10 when they exist. Tests that need them are written once they are in
+  place; stage 1 does not wait for them.
+- `PpFileReaderTest`, `PpModelConverterTest` and `PpSplitDetectorTest` (§10.3), as far as the available files allow.
+  The format details of §2.4 that the PP file versions confirm (signature, encryption, file versions) are confirmed in
+  stage 1; the others (record layout of a purchase and of the transfers, cash transfer between two currencies, time
+  of `date`) stay open until the own fixture exists.
+- No change to the numbered `ResourceTestSuite_*` and no Playwright spec in stage 1.
+
+**Delivery rules.**
+
+- Work on `master` without a branch; commit, do not push. Commit only the files of the stage, with explicit paths
+  (`git commit -- <paths>`): the working tree may hold unrelated uncommitted changes.
+- Do not run Spotless in the backend, neither bare nor limited to modules; most backend sources are not yet
+  formatted and a run rewrites hundreds of files. Keep lines at 120 characters by hand. In the frontend, format only
+  the changed files with `npx prettier --write <files>`.
+- Checks: `cd backend && mvn clean install -DskipTests` without `[WARNING]` compiler lines, the new unit tests,
+  `cd frontend && npm test`, `npx tsc -p tsconfig.spec.json --noEmit` and the builds of both hosts. The e2e roundtrip
+  and the numbered resource suites are not run. A backend started for a manual check runs with the `e2e` profile
+  after its target database has been verified through `/api/gtinfo`.
+
+**Completion.** When stage 1 is committed, this specification is updated as the `specification` skill prescribes for
+staged delivery: the code baseline is refreshed, the stage 1 row and this section are removed, the format details of
+§2.4 confirmed in stage 1 are stated as facts and the open ones remain, and every reference to a class that now exists
+is checked against its actual name and package. The user manual is not changed before stage 2, because stage 1 imports
+nothing.
+
+### 11.2 Stage 3
+
+**Watchlists.** One new `Watchlist` per PP watchlist, created with an empty `securitycurrencyList` (a newly
 constructed watchlist has `null` there), name rules of §3.2, members restricted to mapped securities and deduplicated
 when two PP securities map to the same GT security (primary key `(id_watchlist, id_securitycurrency)`). Members are
 added with `WatchlistJpaRepositoryImpl.addSecuritycurrenciesToWatchlist`, which checks `KEY_WATCHLIST_LENGTH` and
 `KEY_SECURITIES_CURRENCIES`; the analysis checks them beforehand together with `KEY_WATCHLIST`. The watchlist tree
 contributor reloads its watchlists on `ProcessedAction.CREATED`.
 
-**Prices (stage 3).** PP prices are written for a mapped security only when it has no history connector, is not a
+**Prices.** PP prices are written for a mapped security only when it has no history connector, is not a
 derived instrument (`Security.isDerivedInstrument()`), its stock exchange is not `isNoMarketValue()`, and the user may
 edit its history (`UserAccessHelper.hasRightsOrPrivilegesForEditingOrDelete`, the check of
 `HistoryquoteJpaRepositoryImpl.getUserAndCheckSecurityAccess`). Other securities are listed as skipped in analysis and
