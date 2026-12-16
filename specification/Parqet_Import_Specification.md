@@ -242,7 +242,7 @@ gives the dividend yield and turns every dividend before a split into an undecid
 - `PpClientData.Account` and `Depot`: `group` (§3.2). `PpStructure` joins equal groups and names the proposal after
   the group.
 - `PpClientData` gains `notePrefix` (§3.3) and `Set<String> pending`, the ids of bookings awaiting a rate (§5.2).
-  Both are empty for PP files, where `notePrefix` is `PP`.
+  For PP files `notePrefix` is `PP` and `pending` is empty.
 - `PpFindingCode` gains `PQ_CURRENCY`, `PQ_FXRATE`, `PQ_PRICE`, `PQ_TAX_CREDIT`, `PQ_HOLDING`, `PQ_DELIVERY_VALUE`,
   `PQ_TYPE`, `PQ_ZONE`, `PQ_INTEREST` and `PQ_RATE_OPEN`. Their keys follow `key()` (`pq.currency`, …), so all texts
   stay under `gt.ppimport.` and resolve through the existing `"gt.ppimport." + key` lookups. They are added to
