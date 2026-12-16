@@ -49,6 +49,7 @@ export interface GenericConnectorEndpointData {
   currencyPairSeparator: string | null;
   currencyPairSuffix: string | null;
   tickerUppercase: boolean;
+  urlExtensionTemplate: string | null;
   maxDataPoints: number | null;
   paginationEnabled: boolean;
   endpointOptions: string[];

@@ -9,14 +9,18 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import grafioschtrader.connector.ConnectorHelper;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
+import grafioschtrader.connector.instrument.generic.GenericFeedConnectorFactory;
 import grafioschtrader.dto.ConnectorAlternativeDto;
 import grafioschtrader.dto.SecurityBaseDataDto;
 import grafioschtrader.dto.SecurityLookupCandidateDto;
@@ -58,14 +62,37 @@ public class SuccessorSecurityProposer {
   private final SecurityLookupService securityLookupService;
   private final SecurityJpaRepository securityJpaRepository;
   private final ConnectorProbe connectorProbe;
-  private final List<IFeedConnector> feedConnectors;
+  /**
+   * The same source as that of {@link SecurityLookupService}, so that the connector of a proposal - generic ones
+   * included - is found again when its history is checked.
+   */
+  private final Supplier<List<IFeedConnector>> feedConnectors;
 
+  /**
+   * Creates the proposer with the programmed connectors injected by Spring and the generic connectors of the factory,
+   * which are read anew at every proposal.
+   *
+   * @param genericFeedConnectorFactory lazy, because the factory reaches the instrument services
+   */
+  @Autowired
   public SuccessorSecurityProposer(SecurityLookupService securityLookupService,
-      SecurityJpaRepository securityJpaRepository, ConnectorProbe connectorProbe, List<IFeedConnector> feedConnectors) {
+      SecurityJpaRepository securityJpaRepository, ConnectorProbe connectorProbe, List<IFeedConnector> feedConnectors,
+      @Lazy GenericFeedConnectorFactory genericFeedConnectorFactory) {
+    this(securityLookupService, securityJpaRepository, connectorProbe,
+        GenericFeedConnectorFactory.withRegisteredConnectors(feedConnectors, genericFeedConnectorFactory));
+  }
+
+  /**
+   * Creates the proposer with a source of connectors that is read once at the start of every proposal.
+   *
+   * @param feedConnectors supplies all connectors, programmed and generic
+   */
+  SuccessorSecurityProposer(SecurityLookupService securityLookupService, SecurityJpaRepository securityJpaRepository,
+      ConnectorProbe connectorProbe, Supplier<List<IFeedConnector>> feedConnectors) {
     this.securityLookupService = securityLookupService;
     this.securityJpaRepository = securityJpaRepository;
     this.connectorProbe = connectorProbe;
-    this.feedConnectors = List.copyOf(feedConnectors);
+    this.feedConnectors = feedConnectors;
   }
 
   /** Connector chosen for one feed, with the URL extension and the frequency its probe derived. */
@@ -125,10 +152,13 @@ public class SuccessorSecurityProposer {
     if (old.getStockexchange() == null || old.getAssetClass() == null) {
       return Optional.empty();
     }
+    List<IFeedConnector> connectors = feedConnectors.get();
     SecurityLookupResponse response;
     try {
+      // The ticker of the predecessor is a search term only: whether it belongs to the new ISIN is unconfirmed, so the
+      // fallback without any listing keeps to connectors keyed by the ISIN
       response = securityLookupService.lookup(isinNew, old.getCurrency(), old.getStockexchange().getMic(),
-          old.getTickerSymbol(), old.getAssetClass().getIdAssetClass(), locale);
+          old.getTickerSymbol(), old.getAssetClass().getIdAssetClass(), locale, false);
     } catch (RuntimeException e) {
       log.warn("Lookup of {} for security action on {} failed: {}", isinNew, old.getIsin(), e.toString());
       return Optional.empty();
@@ -141,7 +171,7 @@ public class SuccessorSecurityProposer {
     }
     Map<SecurityLookupCandidateDto, Predicate<ConnectorAlternativeDto>> coverage = new IdentityHashMap<>();
     Function<SecurityLookupCandidateDto, Predicate<ConnectorAlternativeDto>> fromActionDate = c -> coverage
-        .computeIfAbsent(c, _ -> memoize(a -> deliversHistoryFrom(old, c, isinNew, a, actionDate, today)));
+        .computeIfAbsent(c, _ -> memoize(a -> deliversHistoryFrom(connectors, old, c, isinNew, a, actionDate, today)));
     SecurityLookupCandidateDto candidate = chooseCandidate(candidates, old, fromActionDate);
     Security successor = buildSuccessor(old, isinNew, actionDate, candidate, candidates, spinOff);
     applyConnectors(successor, old, candidate, response, fromActionDate.apply(candidate));
@@ -275,12 +305,13 @@ public class SuccessorSecurityProposer {
    * on a transient security with the new ISIN and the master data of the listing. A date that has not been reached yet
    * cannot be checked and is accepted.
    */
-  private boolean deliversHistoryFrom(Security old, SecurityLookupCandidateDto candidate, String isinNew,
-      ConnectorAlternativeDto alternative, LocalDate actionDate, LocalDate today) {
+  private boolean deliversHistoryFrom(List<IFeedConnector> connectors, Security old,
+      SecurityLookupCandidateDto candidate, String isinNew, ConnectorAlternativeDto alternative, LocalDate actionDate,
+      LocalDate today) {
     if (actionDate == null || actionDate.isAfter(today)) {
       return true;
     }
-    IFeedConnector connector = ConnectorHelper.getConnectorByConnectorId(feedConnectors, alternative.idConnector(),
+    IFeedConnector connector = ConnectorHelper.getConnectorByConnectorId(connectors, alternative.idConnector(),
         FeedSupport.FS_HISTORY);
     if (connector == null) {
       return false;

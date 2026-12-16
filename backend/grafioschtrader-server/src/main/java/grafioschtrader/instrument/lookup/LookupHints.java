@@ -36,6 +36,7 @@ final class LookupHints {
   static final String OTHER_MIC = "LOOKUP_HINT_OTHER_MIC";
   static final String PROVIDER_FAILED = "LOOKUP_HINT_PROVIDER_FAILED";
   static final String BASE_DATA_FAILED = "LOOKUP_HINT_BASE_DATA_FAILED";
+  static final String QUERY_ONLY = "LOOKUP_HINT_QUERY_ONLY";
   static final String TYPE_MISMATCH = "INSTRUMENT_TYPE_MISMATCH_TOOLTIP";
   static final String ACTIVE_FROM_MISSING = "LOOKUP_HINT_ACTIVE_FROM_MISSING";
   static final String ACTIVE_TO_MISSING = "LOOKUP_HINT_ACTIVE_TO_MISSING";
@@ -133,6 +134,23 @@ final class LookupHints {
     }
     addMissingFieldHints(hints, baseData, context);
     hints.addAll(conflictHints(listing));
+    return sorted(hints);
+  }
+
+  /**
+   * Creates the hints of the candidate built from the query alone, when no provider lists the instrument on the queried
+   * exchange but a price connector delivered data. The hint on the missing listing replaces the one on failed master
+   * data, which would say the same less precisely.
+   *
+   * @param baseData the master data of the query: ISIN, currency, MIC and possibly the ticker of the form
+   * @param mic      MIC of the queried exchange
+   * @param context  asset class and probe facts
+   * @return the hints, most important first
+   */
+  static List<SecurityLookupHint> queryOnlyHints(SecurityBaseDataDto baseData, String mic, CandidateContext context) {
+    List<SecurityLookupHint> hints = new ArrayList<>();
+    hints.add(SecurityLookupHint.of(Severity.WARNING, "providerId", QUERY_ONLY, Map.of("mic", mic)));
+    addMissingFieldHints(hints, baseData, context);
     return sorted(hints);
   }
 

@@ -636,8 +636,10 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
    * Applies matched connector configurations and URL extensions when provided by backend.
    */
   private applyGtnetLookupData(dto: SecurityGtnetLookupDTO): void {
-    // Set direct field values
-    requireFormControl(this.configObject.name).setValue(dto.name);
+    // Set direct field values; a candidate built from the query alone has no name, so a name typed before stays
+    if (dto.name) {
+      requireFormControl(this.configObject.name).setValue(dto.name);
+    }
     if (dto.isin) {
       requireFormControl(this.configObject.isin).setValue(dto.isin);
     }

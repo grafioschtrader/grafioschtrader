@@ -63,17 +63,18 @@ class SuccessorSecurityProposerTest {
     IFeedConnector alpha = historyConnector(ALPHA, false);
     IFeedConnector beta = historyConnector(BETA, true);
     proposer = new SuccessorSecurityProposer(securityLookupService, mock(SecurityJpaRepository.class),
-        new ConnectorProbe(), List.of(six, alpha, beta));
+        new ConnectorProbe(), () -> List.of(six, alpha, beta));
     old = oldSecurity();
   }
 
   @Test
   @DisplayName("The connector of the predecessor is kept, with the URL extension derived for the new ISIN")
   void sameConnectorWithNewUrlExtension() {
-    lookupAnswers(true, candidate("Novartis AG", false,
-        List.of(alternative(ALPHA, "A", ConnectorProbeStatus.OK), alternative(SIX, NEW_ISIN + "CHF4",
-            ConnectorProbeStatus.OK)),
-        List.of(alternative(DIVVY, NEW_ISIN, ConnectorProbeStatus.NO_DATA))));
+    lookupAnswers(true,
+        candidate("Novartis AG", false,
+            List.of(alternative(ALPHA, "A", ConnectorProbeStatus.OK),
+                alternative(SIX, NEW_ISIN + "CHF4", ConnectorProbeStatus.OK)),
+            List.of(alternative(DIVVY, NEW_ISIN, ConnectorProbeStatus.NO_DATA))));
 
     Security successor = propose();
 
@@ -89,10 +90,11 @@ class SuccessorSecurityProposerTest {
   @Test
   @DisplayName("Without a working predecessor connector the first one delivering prices from the change date is chosen")
   void firstConnectorDeliveringFromActionDate() {
-    lookupAnswers(true, candidate("NOVARTIS N", false,
-        List.of(alternative(SIX, NEW_ISIN + "CHF4", ConnectorProbeStatus.UNKNOWN_SYMBOL),
-            alternative(ALPHA, "A", ConnectorProbeStatus.OK), alternative(BETA, "B", ConnectorProbeStatus.OK)),
-        List.of()));
+    lookupAnswers(true,
+        candidate("NOVARTIS N", false,
+            List.of(alternative(SIX, NEW_ISIN + "CHF4", ConnectorProbeStatus.UNKNOWN_SYMBOL),
+                alternative(ALPHA, "A", ConnectorProbeStatus.OK), alternative(BETA, "B", ConnectorProbeStatus.OK)),
+            List.of()));
 
     Security successor = propose();
 
@@ -105,9 +107,9 @@ class SuccessorSecurityProposerTest {
   @Test
   @DisplayName("An instrument that distributes nothing receives no dividend connector, not even the old one")
   void distributesNothingClearsDividendConnector() {
-    lookupAnswers(true, candidate("Novartis AG", true,
-        List.of(alternative(SIX, NEW_ISIN + "CHF4", ConnectorProbeStatus.OK)),
-        List.of(alternative(DIVVY, NEW_ISIN, ConnectorProbeStatus.NO_DATA))));
+    lookupAnswers(true,
+        candidate("Novartis AG", true, List.of(alternative(SIX, NEW_ISIN + "CHF4", ConnectorProbeStatus.OK)),
+            List.of(alternative(DIVVY, NEW_ISIN, ConnectorProbeStatus.NO_DATA))));
 
     Security successor = propose();
 
@@ -119,7 +121,8 @@ class SuccessorSecurityProposerTest {
   @DisplayName("Without a listing no proposal is made, so the predecessor is copied")
   void noListingNoProposal() {
     when(securityLookupService.lookup(anyString(), anyString(), anyString(), any(), any(Integer.class),
-        any(Locale.class))).thenReturn(new SecurityLookupResponse(List.of(), List.of(), true, true, List.of()));
+        any(Locale.class), eq(false)))
+            .thenReturn(new SecurityLookupResponse(List.of(), List.of(), true, true, List.of()));
 
     assertTrue(proposer.propose(old, NEW_ISIN, ACTION_DATE, Locale.ENGLISH, TODAY).isEmpty());
   }
@@ -127,7 +130,7 @@ class SuccessorSecurityProposerTest {
   @Test
   void spinOffUsesTheRequestedCurrencyAndOnlyTheChildListing() {
     var listing = candidate("Independent child", true, List.of(), List.of());
-    when(securityLookupService.lookup(eq(NEW_ISIN), eq("USD"), eq("XSWX"), any(), eq(1), any(Locale.class)))
+    when(securityLookupService.lookup(eq(NEW_ISIN), eq("USD"), eq("XSWX"), any(), eq(1), any(Locale.class), eq(false)))
         .thenReturn(new SecurityLookupResponse(List.of(listing), List.of(), true, true, List.of()));
 
     Security child = proposer.proposeSpinOffChild(old, NEW_ISIN, "USD", ACTION_DATE, Locale.ENGLISH).orElseThrow();
@@ -156,7 +159,7 @@ class SuccessorSecurityProposerTest {
   }
 
   private void lookupAnswers(boolean dividendApplicable, SecurityLookupCandidateDto candidate) {
-    when(securityLookupService.lookup(eq(NEW_ISIN), eq("CHF"), eq("XSWX"), any(), eq(1), any(Locale.class)))
+    when(securityLookupService.lookup(eq(NEW_ISIN), eq("CHF"), eq("XSWX"), any(), eq(1), any(Locale.class), eq(false)))
         .thenReturn(new SecurityLookupResponse(List.of(candidate), List.of(), dividendApplicable, true, List.of()));
   }
 

@@ -18,15 +18,19 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedIdentifier;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
+import grafioschtrader.connector.instrument.generic.GenericFeedConnectorFactory;
 import grafioschtrader.connector.securitysearch.CurrencypairSearchResult;
 import grafioschtrader.connector.securitysearch.ICurrencypairSearchProvider;
 import grafioschtrader.dto.ConnectorAlternativeDto;
@@ -75,13 +79,34 @@ public class CurrencypairLookupService {
   static final int SCALE_MIN_AGREEING = 2;
 
   private final List<ICurrencypairSearchProvider> searchProviders;
-  private final List<IFeedConnector> feedConnectors;
+  /** Read once per lookup, so that generic connectors activated or changed after the start take part. */
+  private final Supplier<List<IFeedConnector>> feedConnectors;
   private final ConnectorProbe connectorProbe;
 
+  /**
+   * Creates the service with the programmed connectors injected by Spring and the generic connectors of the factory,
+   * which are read anew at every lookup.
+   *
+   * @param genericFeedConnectorFactory lazy, because the factory reaches the instrument services
+   */
+  @Autowired
   public CurrencypairLookupService(List<ICurrencypairSearchProvider> searchProviders,
-      List<IFeedConnector> feedConnectors, ConnectorProbe connectorProbe) {
+      List<IFeedConnector> feedConnectors, @Lazy GenericFeedConnectorFactory genericFeedConnectorFactory,
+      ConnectorProbe connectorProbe) {
+    this(searchProviders,
+        GenericFeedConnectorFactory.withRegisteredConnectors(feedConnectors, genericFeedConnectorFactory),
+        connectorProbe);
+  }
+
+  /**
+   * Creates the service with a source of connectors that is read once at the start of every lookup.
+   *
+   * @param feedConnectors supplies all connectors, programmed and generic
+   */
+  CurrencypairLookupService(List<ICurrencypairSearchProvider> searchProviders,
+      Supplier<List<IFeedConnector>> feedConnectors, ConnectorProbe connectorProbe) {
     this.searchProviders = List.copyOf(searchProviders);
-    this.feedConnectors = List.copyOf(feedConnectors);
+    this.feedConnectors = feedConnectors;
     this.connectorProbe = connectorProbe;
   }
 
@@ -99,10 +124,11 @@ public class CurrencypairLookupService {
     if (from.equals(to)) {
       throw new IllegalArgumentException("The two currencies of a pair must differ");
     }
+    List<IFeedConnector> connectors = feedConnectors.get();
     boolean cryptocurrency = isCryptocurrency(from) || isCryptocurrency(to);
     List<CurrencypairSearchResult> results = search(from, to, cryptocurrency);
     List<CurrencypairSearchHit> hits = results.stream().flatMap(r -> r.hits().stream()).toList();
-    Map<FeedSupport, List<ConnectorAlternativeDto>> alternatives = probeConnectors(
+    Map<FeedSupport, List<ConnectorAlternativeDto>> alternatives = probeConnectors(connectors,
         new CurrencypairLookupData(from, to, hits), cryptocurrency);
     List<ProviderStatus> providerStatus = results.stream()
         .map(r -> new ProviderStatus(r.providerId(), r.status(), r.detail())).toList();
@@ -162,12 +188,13 @@ public class CurrencypairLookupService {
   /**
    * Probes the qualifying connectors of both feeds in parallel, each on its own transient currency pair.
    *
+   * @param connectors     snapshot of all connectors taken at the start of the lookup
    * @param data           currencies and search hits for deriving URL extensions
    * @param cryptocurrency true when one of the currencies is a cryptocurrency
    * @return the sorted alternatives per feed
    */
-  private Map<FeedSupport, List<ConnectorAlternativeDto>> probeConnectors(CurrencypairLookupData data,
-      boolean cryptocurrency) {
+  private Map<FeedSupport, List<ConnectorAlternativeDto>> probeConnectors(List<IFeedConnector> connectors,
+      CurrencypairLookupData data, boolean cryptocurrency) {
     Map<FeedSupport, List<PendingProbe>> pending = new EnumMap<>(FeedSupport.class);
     long deadlineNanos = System.nanoTime() + PROBE_DEADLINE.toNanos();
     LocalDate today = LocalDate.now();
@@ -176,7 +203,7 @@ public class CurrencypairLookupService {
     try {
       for (FeedSupport feedSupport : List.of(FeedSupport.FS_HISTORY, FeedSupport.FS_INTRA)) {
         List<PendingProbe> feedProbes = new ArrayList<>();
-        for (IFeedConnector connector : qualifyingConnectors(feedSupport, cryptocurrency)) {
+        for (IFeedConnector connector : qualifyingConnectors(connectors, feedSupport, cryptocurrency)) {
           Optional<String> urlExtension = needsUrlExtension(connector, feedSupport)
               ? deriveUrlExtension(connector, data, feedSupport)
               : Optional.of("");
@@ -218,10 +245,11 @@ public class CurrencypairLookupService {
    * A connector that offers the feed for currency pairs, is activated and supports pairs of this kind - fiat pairs or
    * cryptocurrency pairs - by the same rule as the connector selection of the currency pair form.
    */
-  private List<IFeedConnector> qualifyingConnectors(FeedSupport feedSupport, boolean cryptocurrency) {
+  private static List<IFeedConnector> qualifyingConnectors(List<IFeedConnector> connectors, FeedSupport feedSupport,
+      boolean cryptocurrency) {
     SpecialInvestmentInstruments sii = cryptocurrency ? SpecialInvestmentInstruments.CFD
         : SpecialInvestmentInstruments.FOREX;
-    return feedConnectors.stream()
+    return connectors.stream()
         .filter(fc -> fc.isActivated() && servesCurrencypairs(fc, feedSupport)
             && fc.supports(null, null, AssetclassType.CURRENCY_PAIR, sii))
         .sorted(Comparator.comparing(IFeedConnector::getReadableName, String::compareToIgnoreCase)).toList();

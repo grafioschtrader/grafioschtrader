@@ -26,7 +26,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
 import java.util.regex.Matcher;
@@ -45,6 +47,7 @@ import grafiosch.entities.User;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.instrument.FeedConnectorHelper;
+import grafioschtrader.dto.SecurityBaseDataDto;
 import grafioschtrader.dto.TokenConfig;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.GenericConnectorDef;
@@ -224,6 +227,25 @@ public class GenericFeedConnector extends BaseFeedConnector {
     } catch (Exception e) {
       return "Failure!";
     }
+  }
+
+  // ======================== URL Extension Derivation ========================
+
+  /**
+   * Derives the URL extension of a security for the security lookup from the rule of the matching security endpoint
+   * ({@link GenericUrlExtensionTemplate}). When the endpoint writes its ticker in capitals, so does the result, because
+   * the lookup checks the extension against the URL pattern before {@link #buildTicker} would capitalise it.
+   *
+   * @return the extension, or empty when the endpoint is missing, has no rule or a value of the rule is missing
+   */
+  @Override
+  public Optional<String> deriveUrlExtension(SecurityBaseDataDto baseData, FeedSupport feedSupport) {
+    GenericConnectorEndpoint endpoint = findEndpoint(feedSupport.name(), "SECURITY");
+    if (endpoint == null || endpoint.getUrlExtensionTemplate() == null) {
+      return Optional.empty();
+    }
+    return GenericUrlExtensionTemplate.apply(endpoint.getUrlExtensionTemplate(), baseData)
+        .map(extension -> endpoint.isTickerUppercase() ? extension.toUpperCase(Locale.ROOT) : extension);
   }
 
   // ======================== Historical Data ========================

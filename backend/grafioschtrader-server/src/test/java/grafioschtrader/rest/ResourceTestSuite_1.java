@@ -17,12 +17,16 @@ import org.junit.platform.suite.api.Suite;
  *
  * <p>
  * {@link SecurityOutsideActiveRangeResourceTest} needs only the promoted administrator and the users with a tenant.
+ *
+ * <p>
+ * {@link GenericConnectorResourceTest} needs only the registered users; it creates and deletes its own definition.
  */
 @Suite
 @SelectClasses({ UserResourceTest.class, EntityLimitResourceTest.class, ImportTransactionPlatformResourceTest.class,
     TenantResourceTest.class, SimulationContextResourceTest.class, TradingPlatformPlanResourceTest.class,
     StockexchangeResourceTest.class, TradingCalendarRuleSetResourceTest.class, AssetclassResourceTest.class,
-    SecurityResourceTest.class, GTNetExchangeAuthorizationTest.class, SecurityOutsideActiveRangeResourceTest.class })
+    SecurityResourceTest.class, GenericConnectorResourceTest.class, GTNetExchangeAuthorizationTest.class,
+    SecurityOutsideActiveRangeResourceTest.class })
 public class ResourceTestSuite_1 {
 
 }

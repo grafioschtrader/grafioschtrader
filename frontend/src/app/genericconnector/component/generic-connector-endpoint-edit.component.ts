@@ -51,6 +51,7 @@ interface EndpointFormModel {
   tickerBuildStrategy: string | null;
   currencyPairSeparator: string | null;
   currencyPairSuffix: string | null;
+  urlExtensionTemplate: string | null;
   endpointOptions: string[] | null;
 }
 
@@ -219,6 +220,13 @@ export class GenericConnectorEndpointEditComponent
     disabled(p.currencyPairSuffix, {
       when: ({ valueOf }) => valueOf(p.tickerBuildStrategy) === TickerBuildStrategy.URL_EXTEND
     });
+    // A URL extension rule applies to a security endpoint whose ticker is the URL extension; while feed or strategy
+    // is still empty the field stays locked as well
+    disabled(p.urlExtensionTemplate, {
+      when: ({ valueOf }) =>
+        !valueOf(p.feedSupportInstrumentType)?.endsWith('|SECURITY') ||
+        valueOf(p.tickerBuildStrategy) !== TickerBuildStrategy.URL_EXTEND
+    });
   };
 
   constructor() {
@@ -253,6 +261,9 @@ export class GenericConnectorEndpointEditComponent
       DynamicFieldHelper.createFieldInputStringHeqF('currencyPairSeparator', 4, false),
       DynamicFieldHelper.createFieldInputStringHeqF('currencyPairSuffix', 20, false),
       DynamicFieldHelper.createFieldCheckboxHeqF('tickerUppercase'),
+      DynamicFieldHelper.createFieldInputStringHeqF('urlExtensionTemplate', 64, false, {
+        labelHelpText: 'URL_EXTENSION_TEMPLATE_HELP'
+      }),
       DynamicFieldHelper.createFieldInputNumberHeqF('maxDataPoints', false, 7, 0, false),
       DynamicFieldHelper.createFieldCheckboxHeqF('paginationEnabled'),
       DynamicFieldHelper.createFieldMultiSelectStringHeqF('endpointOptions', false),

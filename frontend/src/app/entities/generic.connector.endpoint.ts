@@ -26,6 +26,8 @@ export class GenericConnectorEndpoint {
   currencyPairSeparator: string | null = null;
   currencyPairSuffix: string | null = null;
   tickerUppercase: boolean = false;
+  /** Rule that builds the URL extension of a security in the security lookup, e.g. {ticker}.GTX; null when none. */
+  urlExtensionTemplate: string | null = null;
   maxDataPoints: number | null = null;
   paginationEnabled: boolean = false;
   everUsedSuccessfully: boolean = false;

@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -31,7 +32,9 @@ import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedIdentifier;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
 import grafioschtrader.connector.instrument.euronext.EuronextFeedConnector;
+import grafioschtrader.connector.instrument.generic.GenericFeedConnector;
 import grafioschtrader.connector.instrument.six.SixFeedConnector;
+import grafioschtrader.connector.securitysearch.FixtureHttpServer;
 import grafioschtrader.connector.securitysearch.ISecuritySearchProvider;
 import grafioschtrader.connector.securitysearch.InstrumentType;
 import grafioschtrader.connector.securitysearch.SearchCandidateMatcher;
@@ -154,7 +157,7 @@ class SecurityLookupServiceTest {
 
   private SecurityLookupService service(List<IFeedConnector> connectors) {
     ISecuritySearchProvider six = fakeSix();
-    return new SecurityLookupService(new SecuritySearchService(List.of(six)), List.of(six), connectors,
+    return new SecurityLookupService(new SecuritySearchService(List.of(six)), List.of(six), () -> connectors,
         new ConnectorProbe(), assetclassJpaRepository, stockexchangeJpaRepository);
   }
 
@@ -170,7 +173,7 @@ class SecurityLookupServiceTest {
     IFeedConnector inactive = connector("inactive", false, FeedSupport.FS_HISTORY);
 
     SecurityLookupResponse response = service(List.of(six, inactive)).lookup(BOND_ISIN, "CHF", "XSWX", null, BONDS,
-        Locale.GERMAN);
+        Locale.GERMAN, true);
 
     assertEquals(1, response.candidates().size(), "the EUR listing does not match the queried currency");
     SecurityLookupCandidateDto candidate = response.candidates().getFirst();
@@ -197,14 +200,15 @@ class SecurityLookupServiceTest {
   @DisplayName("A provider type contradicting the chosen asset class flags the listing; failed master data keeps values")
   void mismatchAndFailedBaseData() throws Exception {
     SecurityLookupCandidateDto candidate = service(List.of())
-        .lookup(BOND_ISIN, "CHF", "XSWX", null, SHARES, Locale.GERMAN).candidates().getFirst();
+        .lookup(BOND_ISIN, "CHF", "XSWX", null, SHARES, Locale.GERMAN, true).candidates().getFirst();
     assertTrue(candidate.instrumentTypeMismatch(), "SIX lists a bond, shares were chosen");
     assertEquals(3, candidate.matchedAssetClassId());
     assertEquals(List.of(LookupHints.TYPE_MISMATCH), hintKeys(candidate.hints()));
 
     baseDataResult = SecurityBaseDataResult.failure(SixSecuritySearch.PROVIDER_ID, SecuritySearchStatus.TIMEOUT,
         "slow");
-    candidate = service(List.of()).lookup(BOND_ISIN, "CHF", "XSWX", null, BONDS, Locale.GERMAN).candidates().getFirst();
+    candidate = service(List.of()).lookup(BOND_ISIN, "CHF", "XSWX", null, BONDS, Locale.GERMAN, true).candidates()
+        .getFirst();
     assertEquals(SecuritySearchStatus.TIMEOUT, candidate.baseDataStatus());
     assertEquals("0.125 GIV 21-27", candidate.name());
     assertEquals("GIV21", candidate.tickerSymbol());
@@ -258,8 +262,8 @@ class SecurityLookupServiceTest {
   void instrumentOnlyOnOtherExchange() throws Exception {
     ISecuritySearchProvider yahoo = fakeYahooChegg();
     SecurityLookupResponse response = new SecurityLookupService(new SecuritySearchService(List.of(yahoo)),
-        List.of(yahoo), List.of(), new ConnectorProbe(), assetclassJpaRepository, stockexchangeJpaRepository)
-            .lookup("US1630921096", "USD", "XNAS", null, SHARES, Locale.GERMAN);
+        List.of(yahoo), () -> List.of(), new ConnectorProbe(), assetclassJpaRepository, stockexchangeJpaRepository)
+            .lookup("US1630921096", "USD", "XNAS", null, SHARES, Locale.GERMAN, true);
 
     assertTrue(response.candidates().isEmpty());
     assertEquals(1, response.hints().size());
@@ -293,7 +297,7 @@ class SecurityLookupServiceTest {
     when(divvy.getDividendHistoryWithFrequency(any(), any())).thenReturn(new DividendHistoryResult(dividends, null));
 
     SecurityLookupCandidateDto candidate = service(List.of(divvy))
-        .lookup("CH0012005267", "CHF", "XSWX", null, SHARES, Locale.GERMAN).candidates().getFirst();
+        .lookup("CH0012005267", "CHF", "XSWX", null, SHARES, Locale.GERMAN, true).candidates().getFirst();
     assertEquals(AssetclassType.EQUITIES, candidate.categoryType());
     ConnectorAlternativeDto dividend = candidate.dividendConnectors().getFirst();
     assertNull(dividend.urlExtension());
@@ -305,13 +309,13 @@ class SecurityLookupServiceTest {
     when(divvy.getDividendHistoryWithFrequency(any(), any()))
         .thenReturn(new DividendHistoryResult(dividends, DistributionFrequency.DF_SEMI_ANNUAL));
     assertEquals(DistributionFrequency.DF_SEMI_ANNUAL,
-        service(List.of(divvy)).lookup("CH0012005267", "CHF", "XSWX", null, SHARES, Locale.GERMAN).candidates()
+        service(List.of(divvy)).lookup("CH0012005267", "CHF", "XSWX", null, SHARES, Locale.GERMAN, true).candidates()
             .getFirst().dividendConnectors().getFirst().distributionFrequency(),
         "a frequency stated by the provider takes precedence over the derivation");
 
     when(divvy.getDividendHistoryWithFrequency(any(), any())).thenReturn(new DividendHistoryResult(List.of(), null));
-    assertTrue(service(List.of(divvy)).lookup("CH0012005267", "CHF", "XSWX", null, SHARES, Locale.GERMAN).candidates()
-        .getFirst().distributesNothing(), "no dividend in five years of a listing older than a year");
+    assertTrue(service(List.of(divvy)).lookup("CH0012005267", "CHF", "XSWX", null, SHARES, Locale.GERMAN, true)
+        .candidates().getFirst().distributesNothing(), "no dividend in five years of a listing older than a year");
   }
 
   /**
@@ -375,10 +379,10 @@ class SecurityLookupServiceTest {
       return new DividendHistoryResult(List.of(), DistributionFrequency.DF_QUARTERLY);
     });
     SecurityLookupService service = new SecurityLookupService(new SecuritySearchService(List.of(yahoo)), List.of(yahoo),
-        List.of(divvy), new ConnectorProbe(), assetclassJpaRepository, stockexchangeJpaRepository);
+        () -> List.of(divvy), new ConnectorProbe(), assetclassJpaRepository, stockexchangeJpaRepository);
 
     List<SecurityLookupCandidateDto> candidates = service
-        .lookup("US0378331005", "USD", "XNAS", null, SHARES, Locale.GERMAN).candidates();
+        .lookup("US0378331005", "USD", "XNAS", null, SHARES, Locale.GERMAN, true).candidates();
     assertEquals(1, candidates.size(), "an unmapped exchange and another currency are other listings");
     SecurityLookupCandidateDto apple = candidates.getFirst();
     assertEquals("AAPL", apple.tickerSymbol());
@@ -445,10 +449,10 @@ class SecurityLookupServiceTest {
           : Optional.empty();
     });
     SecurityLookupService service = new SecurityLookupService(new SecuritySearchService(List.of(six, consorsbank)),
-        List.of(six, consorsbank), List.of(consorsbankConnector, comdirectConnector), new ConnectorProbe(),
+        List.of(six, consorsbank), () -> List.of(consorsbankConnector, comdirectConnector), new ConnectorProbe(),
         assetclassJpaRepository, stockexchangeJpaRepository);
 
-    SecurityLookupCandidateDto candidate = service.lookup(BOND_ISIN, "CHF", "XSWX", null, BONDS, Locale.GERMAN)
+    SecurityLookupCandidateDto candidate = service.lookup(BOND_ISIN, "CHF", "XSWX", null, BONDS, Locale.GERMAN, true)
         .candidates().getFirst();
     assertEquals(List.of("six", "consorsbank"), candidate.providerIds(),
         "the Consorsbank row is merged into the SIX row");
@@ -493,14 +497,14 @@ class SecurityLookupServiceTest {
     when(sixConnector.getShortID()).thenReturn("six");
     when(sixConnector.supports(any(), any(), eq(AssetclassType.FIXED_INCOME), any())).thenReturn(false);
     SecurityLookupService service = new SecurityLookupService(new SecuritySearchService(List.of(sixWithCompanion)),
-        List.of(sixWithCompanion), List.of(sixConnector), new ConnectorProbe(), assetclassJpaRepository,
+        List.of(sixWithCompanion), () -> List.of(sixConnector), new ConnectorProbe(), assetclassJpaRepository,
         stockexchangeJpaRepository);
 
-    SecurityLookupResponse bonds = service.lookup(BOND_ISIN, "CHF", "XSWX", null, BONDS, Locale.GERMAN);
+    SecurityLookupResponse bonds = service.lookup(BOND_ISIN, "CHF", "XSWX", null, BONDS, Locale.GERMAN, true);
     assertTrue(bonds.providerStatus().isEmpty(), "the connector does not support bonds, so SIX is not asked");
     assertTrue(bonds.candidates().isEmpty());
 
-    SecurityLookupResponse shares = service.lookup(BOND_ISIN, "CHF", "XSWX", null, SHARES, Locale.GERMAN);
+    SecurityLookupResponse shares = service.lookup(BOND_ISIN, "CHF", "XSWX", null, SHARES, Locale.GERMAN, true);
     assertEquals(1, shares.providerStatus().size(), "an inactive connector still declares the coverage");
   }
 
@@ -611,5 +615,212 @@ class SecurityLookupServiceTest {
     assertTrue(
         euronext.supports("XPAR", "FR", AssetclassType.EQUITIES, SpecialInvestmentInstruments.DIRECT_INVESTMENT));
     assertTrue(euronext.supports("XMSM", "IE", AssetclassType.EQUITIES, SpecialInvestmentInstruments.ETF));
+  }
+
+  // ======================== Generic connectors ========================
+
+  private static final String ETF_ISIN = "IE00B1FZS574";
+  private static final String SHARE_ISIN = "DE000A0S9GB0";
+  private static final String GTX_PATTERN = "^[A-Z0-9]+\\.GTX$";
+  private static final Assetclass ETFS = assetclass(5, AssetclassType.EQUITIES, SpecialInvestmentInstruments.ETF);
+
+  /** A Yahoo provider listing the instrument with ISIN and ticker on the queried exchange. */
+  private static ISecuritySearchProvider listingProvider(String isin, String currency, String mic, String ticker) {
+    return new ISecuritySearchProvider() {
+      @Override
+      public String getProviderId() {
+        return "yahoo";
+      }
+
+      @Override
+      public boolean supports(SecuritySearchQuery query) {
+        return true;
+      }
+
+      @Override
+      public SecuritySearchResult search(SecuritySearchQuery query) {
+        return new SecuritySearchResult(getProviderId(), SecuritySearchStatus.OK,
+            List.of(
+                new SecuritySearchCandidateDto(getProviderId(), ticker, ticker, null, isin, IdentityEvidence.RETURNED,
+                    currency, IdentityEvidence.RETURNED, mic, IdentityEvidence.RETURNED, "Name", null)),
+            0, null);
+      }
+
+      @Override
+      public SecurityBaseDataResult getSecurityBaseData(SecuritySearchCandidateDto candidate, Locale locale) {
+        return SecurityBaseDataResult.ok(getProviderId(), new SecurityBaseDataDto(getProviderId(), ticker, isin,
+            currency, mic, "Name", ticker, null, null, null, null, null, null, null, null, null, Map.of()));
+      }
+    };
+  }
+
+  /** A Yahoo provider that finds nothing, as at OTC-X or the Munich segments without a search provider. */
+  private static ISecuritySearchProvider emptyProvider() {
+    return new ISecuritySearchProvider() {
+      @Override
+      public String getProviderId() {
+        return "yahoo";
+      }
+
+      @Override
+      public boolean supports(SecuritySearchQuery query) {
+        return true;
+      }
+
+      @Override
+      public SecuritySearchResult search(SecuritySearchQuery query) {
+        return new SecuritySearchResult(getProviderId(), SecuritySearchStatus.NO_MATCH, List.of(), 0, null);
+      }
+    };
+  }
+
+  private SecurityLookupService service(ISecuritySearchProvider provider, Supplier<List<IFeedConnector>> connectors) {
+    return new SecurityLookupService(new SecuritySearchService(List.of(provider)), List.of(provider), connectors,
+        new ConnectorProbe(), assetclassJpaRepository, stockexchangeJpaRepository);
+  }
+
+  private void knownExchange(String mic, boolean noMarketValue) {
+    Stockexchange stockexchange = new Stockexchange();
+    stockexchange.setMic(mic);
+    stockexchange.setCountryCode("CH");
+    stockexchange.setNoMarketValue(noMarketValue);
+    when(stockexchangeJpaRepository.findByMic(mic)).thenReturn(Optional.of(stockexchange));
+  }
+
+  private static GenericFeedConnector isinConnector(FixtureHttpServer server, String shortId, String mic) {
+    return new GenericFeedConnector(GenericConnectorDefs.securityDef(shortId, server.baseUrl(),
+        GenericConnectorDefs.ISIN_PATTERN, "{isin}", true, mic, "EQUITIES,ETF"), null);
+  }
+
+  private static GenericFeedConnector gettexConnector(FixtureHttpServer server, String mic, boolean tickerUppercase) {
+    return new GenericFeedConnector(GenericConnectorDefs.securityDef("gettex", server.baseUrl(), GTX_PATTERN,
+        "{ticker}.GTX", tickerUppercase, mic, "EQUITIES,ETF"), null);
+  }
+
+  private static ConnectorAlternativeDto history(SecurityLookupCandidateDto candidate, String shortId) {
+    return candidate.historyConnectors().stream().filter(a -> a.idConnector().equals("gt.datafeed." + shortId))
+        .findFirst().orElseThrow(() -> new AssertionError(shortId + " is not among the history connectors"));
+  }
+
+  @Test
+  @DisplayName("A generic connector registered after the service was built takes part in the next lookup")
+  void connectorRegisteredAfterStart() {
+    try (FixtureHttpServer server = new FixtureHttpServer()) {
+      server.status("/history/" + ETF_ISIN, 200, GenericConnectorDefs.HISTORY_CSV);
+      List<IFeedConnector> registered = new ArrayList<>();
+      SecurityLookupService service = service(listingProvider(ETF_ISIN, "CHF", "XBRN", "IUSA"),
+          () -> List.copyOf(registered));
+      assertTrue(service.lookup(ETF_ISIN, "CHF", "XBRN", null, ETFS, Locale.GERMAN, true).candidates().getFirst()
+          .historyConnectors().isEmpty());
+
+      registered.add(isinConnector(server, "bxswiss", "XBRN"));
+
+      ConnectorAlternativeDto bxswiss = history(
+          service.lookup(ETF_ISIN, "CHF", "XBRN", null, ETFS, Locale.GERMAN, true).candidates().getFirst(), "bxswiss");
+      assertEquals(ConnectorProbeStatus.OK, bxswiss.probeStatus());
+      assertEquals(ETF_ISIN, bxswiss.urlExtension(), "the rule {isin} derives the ISIN of the listing");
+      assertEquals(10.7, bxswiss.sampleValue());
+    }
+  }
+
+  @Test
+  @DisplayName("{ticker}.GTX: a lower-case ticker passes the URL pattern only with ticker_uppercase")
+  void tickerRuleAndUppercase() {
+    try (FixtureHttpServer server = new FixtureHttpServer()) {
+      server.status("/history/XEON.GTX", 200, GenericConnectorDefs.HISTORY_CSV);
+      ConnectorAlternativeDto upper = history(
+          service(listingProvider(SHARE_ISIN, "EUR", "XMUN", "xeon"),
+              () -> List.of(gettexConnector(server, "XMUN", true)))
+                  .lookup(SHARE_ISIN, "EUR", "XMUN", null, SHARES, Locale.GERMAN, true).candidates().getFirst(),
+          "gettex");
+      assertEquals("XEON.GTX", upper.urlExtension());
+      assertEquals(ConnectorProbeStatus.OK, upper.probeStatus());
+
+      ConnectorAlternativeDto lower = history(
+          service(listingProvider(SHARE_ISIN, "EUR", "XMUN", "xeon"),
+              () -> List.of(gettexConnector(server, "XMUN", false)))
+                  .lookup(SHARE_ISIN, "EUR", "XMUN", null, SHARES, Locale.GERMAN, true).candidates().getFirst(),
+          "gettex");
+      assertEquals("xeon.GTX", lower.urlExtension());
+      assertEquals(ConnectorProbeStatus.REGEX_FAILED, lower.probeStatus());
+    }
+  }
+
+  @Test
+  @DisplayName("Fallback: without any listing a generic connector keyed by the ISIN yields a candidate of the query")
+  void queryOnlyCandidate() {
+    knownExchange("OTXB", false);
+    try (FixtureHttpServer server = new FixtureHttpServer()) {
+      server.status("/history/CH0016290014", 200, GenericConnectorDefs.HISTORY_CSV);
+      SecurityLookupResponse response = service(emptyProvider(), () -> List.of(isinConnector(server, "otcx", "OTXB")))
+          .lookup("CH0016290014", "CHF", "OTXB", null, SHARES, Locale.GERMAN, true);
+
+      assertEquals(1, response.candidates().size());
+      SecurityLookupCandidateDto candidate = response.candidates().getFirst();
+      assertEquals(SecurityLookupService.QUERY_ONLY_SOURCE, candidate.providerId());
+      assertEquals("CH0016290014", candidate.providerInstrumentId());
+      assertEquals(SecuritySearchStatus.NO_MATCH, candidate.baseDataStatus());
+      assertNull(candidate.name());
+      assertEquals("CH0016290014", history(candidate, "otcx").urlExtension());
+      List<String> keys = hintKeys(candidate.hints());
+      assertTrue(keys.contains(LookupHints.QUERY_ONLY));
+      assertFalse(keys.contains(LookupHints.BASE_DATA_FAILED));
+      assertEquals(Map.of("mic", "OTXB"), candidate.hints().stream()
+          .filter(h -> h.messageKey().equals(LookupHints.QUERY_ONLY)).findFirst().orElseThrow().args());
+    }
+  }
+
+  @Test
+  @DisplayName("Fallback: a connector without prices yields no candidate")
+  void queryOnlyWithoutPrices() {
+    knownExchange("OTXB", false);
+    try (FixtureHttpServer server = new FixtureHttpServer()) {
+      server.status("/history/CH0016290014", 200, "date,close\n");
+      assertTrue(service(emptyProvider(), () -> List.of(isinConnector(server, "otcx", "OTXB")))
+          .lookup("CH0016290014", "CHF", "OTXB", null, SHARES, Locale.GERMAN, true).candidates().isEmpty());
+      assertEquals(1, server.requests().size(), "the connector was probed");
+    }
+  }
+
+  @Test
+  @DisplayName("Fallback: the ticker of the form is used only when the caller vouches for it")
+  void queryOnlyTicker() {
+    knownExchange("MUNC", false);
+    try (FixtureHttpServer server = new FixtureHttpServer()) {
+      server.status("/history/XEON.GTX", 200, GenericConnectorDefs.HISTORY_CSV);
+      Supplier<List<IFeedConnector>> connectors = () -> List.of(gettexConnector(server, "MUNC", true));
+
+      SecurityLookupCandidateDto candidate = service(emptyProvider(), connectors)
+          .lookup(SHARE_ISIN, "EUR", "MUNC", "xeon", SHARES, Locale.GERMAN, true).candidates().getFirst();
+      assertEquals("XEON.GTX", history(candidate, "gettex").urlExtension());
+      assertEquals(SecurityLookupService.QUERY_ONLY_SOURCE, candidate.fieldSources().get("tickerSymbol"));
+
+      server.requests().clear();
+      assertTrue(service(emptyProvider(), connectors)
+          .lookup(SHARE_ISIN, "EUR", "MUNC", "xeon", SHARES, Locale.GERMAN, false).candidates().isEmpty());
+      assertTrue(server.requests().isEmpty(), "without a ticker gettex derives nothing and is not probed");
+    }
+  }
+
+  @Test
+  @DisplayName("Fallback does not apply to an invalid ISIN, an exchange without market value or without a connector")
+  void queryOnlyNotApplicable() {
+    knownExchange("OTXB", false);
+    knownExchange("PRIV", true);
+    try (FixtureHttpServer server = new FixtureHttpServer()) {
+      server.status("/history/CH0016290014", 200, GenericConnectorDefs.HISTORY_CSV);
+      Supplier<List<IFeedConnector>> otcx = () -> List.of(isinConnector(server, "otcx", "OTXB PRIV"));
+
+      assertTrue(service(emptyProvider(), otcx).lookup("CH001629001X", "CHF", "OTXB", null, SHARES, Locale.GERMAN, true)
+          .candidates().isEmpty());
+      assertTrue(service(emptyProvider(), otcx).lookup("CH0016290014", "CHF", "PRIV", null, SHARES, Locale.GERMAN, true)
+          .candidates().isEmpty());
+      Supplier<List<IFeedConnector>> withoutRule = () -> List
+          .of(new GenericFeedConnector(GenericConnectorDefs.securityDef("otcx", server.baseUrl(),
+              GenericConnectorDefs.ISIN_PATTERN, null, true, "OTXB", "EQUITIES"), null));
+      assertTrue(service(emptyProvider(), withoutRule)
+          .lookup("CH0016290014", "CHF", "OTXB", null, SHARES, Locale.GERMAN, true).candidates().isEmpty());
+      assertTrue(server.requests().isEmpty());
+    }
   }
 }

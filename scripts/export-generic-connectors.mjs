@@ -171,6 +171,7 @@ function main() {
       'htmlExtractRegex', html_extract_regex, 'htmlSplitDelimiter', html_split_delimiter,
       'tickerBuildStrategy', ticker_build_strategy, 'currencyPairSeparator', currency_pair_separator,
       'currencyPairSuffix', currency_pair_suffix, 'tickerUppercase', ticker_uppercase,
+      'urlExtensionTemplate', url_extension_template,
       'maxDataPoints', max_data_points, 'paginationEnabled', pagination_enabled,
       'endpointOptions', endpoint_options) FROM generic_connector_endpoint`);
 
@@ -239,6 +240,7 @@ function main() {
       currencyPairSeparator: e.currencyPairSeparator,
       currencyPairSuffix: e.currencyPairSuffix,
       tickerUppercase: bool(e.tickerUppercase),
+      urlExtensionTemplate: e.urlExtensionTemplate ?? null,
       maxDataPoints: e.maxDataPoints,
       paginationEnabled: bool(e.paginationEnabled),
       endpointOptions: decodeEndpointOptions(e.endpointOptions),

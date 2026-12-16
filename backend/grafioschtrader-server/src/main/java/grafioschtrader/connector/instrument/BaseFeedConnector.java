@@ -662,6 +662,8 @@ public abstract class BaseFeedConnector implements IFeedConnector {
    * rate limits. Used by data providers that have strict rate limiting requirements.
    *
    * @param bucket the token bucket to use for rate limiting
+   * @throws IllegalStateException when the waiting thread is interrupted, e.g. by the deadline of a lookup probe; the
+   *                               interrupt flag stays set
    */
   protected void waitForTokenOrGo(Bucket bucket) {
     do {
@@ -673,8 +675,9 @@ public abstract class BaseFeedConnector implements IFeedConnector {
         try {
           Thread.sleep(waitForRefill);
         } catch (InterruptedException e) {
+          // Waiting on would spin, because every further sleep throws at once while the flag is set
           Thread.currentThread().interrupt();
-          log.warn("Interrupted while waiting for rate-limit token", e);
+          throw new IllegalStateException("Interrupted while waiting for rate-limit token", e);
         }
       }
     } while (true);

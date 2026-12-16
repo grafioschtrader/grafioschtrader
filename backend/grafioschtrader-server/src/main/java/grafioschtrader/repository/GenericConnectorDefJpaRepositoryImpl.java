@@ -2,8 +2,10 @@ package grafioschtrader.repository;
 
 import java.lang.annotation.Annotation;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -17,10 +19,12 @@ import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafiosch.repository.BaseRepositoryImpl;
 import grafiosch.repository.RepositoryHelper;
+import grafioschtrader.connector.instrument.generic.GenericUrlExtensionTemplate;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.entities.GenericConnectorEndpoint;
 import grafioschtrader.entities.GenericConnectorFieldMapping;
 import grafioschtrader.entities.GenericConnectorHttpHeader;
+import grafioschtrader.types.TickerBuildStrategy;
 
 /**
  * Implementation of custom repository methods for GenericConnectorDef. Handles selective attribute updates based on
@@ -51,6 +55,8 @@ public class GenericConnectorDefJpaRepositoryImpl extends BaseRepositoryImpl<Gen
         "token.config.yaml");
 
     validateCollectionSizes(entity);
+    normalizeUrlExtensionTemplates(entity);
+    validateUrlExtensionTemplates(entity);
 
     // Usage-based permission check for non-admin users
     if (existingEntity != null) {
@@ -60,6 +66,7 @@ public class GenericConnectorDefJpaRepositoryImpl extends BaseRepositoryImpl<Gen
       }
     }
 
+    keepEverUsedSuccessfully(entity, existingEntity);
     if (existingEntity != null) {
       // Sync nested collections that updateEntityWithUpdatable cannot handle
       existingEntity.getEndpoints().clear();
@@ -112,6 +119,65 @@ public class GenericConnectorDefJpaRepositoryImpl extends BaseRepositoryImpl<Gen
   private void checkSize(List<?> collection, int max, String field, String messageKey) {
     if (collection != null && collection.size() > max) {
       throw new DataViolationException(field, messageKey, new Object[] { max });
+    }
+  }
+
+  /**
+   * Turns a blank URL extension rule into null and strips any other. The string normalisation of the update path
+   * reaches the fields of the definition only, not those of its endpoints.
+   */
+  private void normalizeUrlExtensionTemplates(GenericConnectorDef entity) {
+    if (entity.getEndpoints() != null) {
+      for (GenericConnectorEndpoint endpoint : entity.getEndpoints()) {
+        String template = endpoint.getUrlExtensionTemplate();
+        endpoint.setUrlExtensionTemplate(template == null || template.isBlank() ? null : template.strip());
+      }
+    }
+  }
+
+  /**
+   * A URL extension rule is allowed only at a security endpoint whose ticker is the URL extension, and it must consist
+   * of the known placeholders and the allowed characters alone.
+   *
+   * @throws DataViolationException when a rule is set at another endpoint or is malformed
+   */
+  private void validateUrlExtensionTemplates(GenericConnectorDef entity) {
+    if (entity.getEndpoints() == null) {
+      return;
+    }
+    for (GenericConnectorEndpoint endpoint : entity.getEndpoints()) {
+      String template = endpoint.getUrlExtensionTemplate();
+      if (template != null) {
+        if (!"SECURITY".equals(endpoint.getInstrumentType())
+            || endpoint.getTickerBuildStrategy() != TickerBuildStrategy.URL_EXTEND) {
+          throw new DataViolationException("url.extension.template",
+              "gt.connector.url.extension.template.not.applicable", null);
+        }
+        if (!GenericUrlExtensionTemplate.isValid(template)) {
+          throw new DataViolationException("url.extension.template", "gt.connector.url.extension.template.invalid",
+              new Object[] { template });
+        }
+      }
+    }
+  }
+
+  /**
+   * {@code ever_used_successfully} is a one-way flag set only when data was fetched through the endpoint, so the value
+   * of a request is ignored for every user: an existing endpoint keeps its stored flag, a new one starts unused.
+   *
+   * @param entity         the posted definition, whose endpoints replace the stored ones
+   * @param existingEntity the stored definition, null on create
+   */
+  private void keepEverUsedSuccessfully(GenericConnectorDef entity, GenericConnectorDef existingEntity) {
+    if (entity.getEndpoints() == null) {
+      return;
+    }
+    Map<Integer, Boolean> stored = existingEntity == null ? Map.of()
+        : existingEntity.getEndpoints().stream().filter(ep -> ep.getIdEndpoint() != null).collect(Collectors
+            .toMap(GenericConnectorEndpoint::getIdEndpoint, GenericConnectorEndpoint::isEverUsedSuccessfully));
+    for (GenericConnectorEndpoint endpoint : entity.getEndpoints()) {
+      endpoint.setEverUsedSuccessfully(
+          endpoint.getIdEndpoint() != null && stored.getOrDefault(endpoint.getIdEndpoint(), false));
     }
   }
 

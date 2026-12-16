@@ -196,6 +196,14 @@ public class GenericConnectorEndpoint extends BaseID<Integer> implements Seriali
   @LockedWhenUsed
   private boolean tickerUppercase = true;
 
+  @Size(max = 64)
+  @Column(name = "url_extension_template")
+  @Schema(description = """
+      Rule that builds the URL extension of a security from master data found by the security lookup. Placeholders:
+      {isin}, {ticker}, {currency}, {mic}; all other characters are copied. Null when the extension cannot be derived.
+      Only for SECURITY endpoints with ticker build strategy URL_EXTEND.""")
+  private String urlExtensionTemplate;
+
   @Column(name = "max_data_points")
   @Schema(description = "Maximum data points per request, used with pagination")
   @LockedWhenUsed
@@ -429,6 +437,14 @@ public class GenericConnectorEndpoint extends BaseID<Integer> implements Seriali
 
   public void setTickerUppercase(boolean tickerUppercase) {
     this.tickerUppercase = tickerUppercase;
+  }
+
+  public String getUrlExtensionTemplate() {
+    return urlExtensionTemplate;
+  }
+
+  public void setUrlExtensionTemplate(String urlExtensionTemplate) {
+    this.urlExtensionTemplate = urlExtensionTemplate;
   }
 
   public Integer getMaxDataPoints() {

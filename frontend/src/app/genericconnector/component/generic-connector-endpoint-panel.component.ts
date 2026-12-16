@@ -148,6 +148,9 @@ export class GenericConnectorEndpointPanelComponent extends SingleRecordConfigBa
       templateName: 'check',
       fieldsetName: 'TICKER_SETTINGS'
     });
+    this.addFieldPropertyFeqH(DataType.String, 'urlExtensionTemplate', {
+      fieldsetName: 'TICKER_SETTINGS'
+    });
 
     this.addFieldPropertyFeqH(DataType.NumericInteger, 'maxDataPoints', {
       fieldsetName: 'PAGINATION_SETTINGS'

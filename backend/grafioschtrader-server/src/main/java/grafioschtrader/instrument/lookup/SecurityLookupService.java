@@ -14,14 +14,19 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
+import grafioschtrader.connector.instrument.generic.GenericFeedConnectorFactory;
 import grafioschtrader.connector.securitysearch.BivaSecuritySearch;
 import grafioschtrader.connector.securitysearch.BoursoramaInstrumentTypeMapper;
 import grafioschtrader.connector.securitysearch.BoursoramaSecuritySearch;
@@ -111,6 +116,12 @@ public class SecurityLookupService {
   /** Source of a field that a rule derived rather than a provider delivered. */
   static final String DERIVED_SOURCE = "derived";
 
+  /**
+   * Provider id and field source of the candidate built from the query alone, when no provider lists the instrument on
+   * the queried exchange.
+   */
+  static final String QUERY_ONLY_SOURCE = "query";
+
   /** Providers asked by the lookup. */
   static final Set<String> LOOKUP_PROVIDERS = Set.of(SixSecuritySearch.PROVIDER_ID, XetraSecuritySearch.PROVIDER_ID,
       ViennaSecuritySearch.PROVIDER_ID, EuronextSecuritySearch.PROVIDER_ID, YahooHelper.YAHOO,
@@ -127,17 +138,39 @@ public class SecurityLookupService {
 
   private final SecuritySearchService securitySearchService;
   private final List<ISecuritySearchProvider> providers;
-  private final List<IFeedConnector> feedConnectors;
+  /** Read once per lookup, so that generic connectors activated or changed after the start take part. */
+  private final Supplier<List<IFeedConnector>> feedConnectors;
   private final ConnectorProbe connectorProbe;
   private final AssetclassJpaRepository assetclassJpaRepository;
   private final StockexchangeJpaRepository stockexchangeJpaRepository;
 
+  /**
+   * Creates the service with the programmed connectors injected by Spring and the generic connectors of the factory,
+   * which are read anew at every lookup.
+   *
+   * @param genericFeedConnectorFactory lazy, because the factory reaches the instrument services
+   */
+  @Autowired
   public SecurityLookupService(SecuritySearchService securitySearchService, List<ISecuritySearchProvider> providers,
-      List<IFeedConnector> feedConnectors, ConnectorProbe connectorProbe,
+      List<IFeedConnector> feedConnectors, @Lazy GenericFeedConnectorFactory genericFeedConnectorFactory,
+      ConnectorProbe connectorProbe, AssetclassJpaRepository assetclassJpaRepository,
+      StockexchangeJpaRepository stockexchangeJpaRepository) {
+    this(securitySearchService, providers,
+        GenericFeedConnectorFactory.withRegisteredConnectors(feedConnectors, genericFeedConnectorFactory),
+        connectorProbe, assetclassJpaRepository, stockexchangeJpaRepository);
+  }
+
+  /**
+   * Creates the service with a source of connectors that is read once at the start of every lookup.
+   *
+   * @param feedConnectors supplies all connectors, programmed and generic
+   */
+  SecurityLookupService(SecuritySearchService securitySearchService, List<ISecuritySearchProvider> providers,
+      Supplier<List<IFeedConnector>> feedConnectors, ConnectorProbe connectorProbe,
       AssetclassJpaRepository assetclassJpaRepository, StockexchangeJpaRepository stockexchangeJpaRepository) {
     this.securitySearchService = securitySearchService;
     this.providers = List.copyOf(providers);
-    this.feedConnectors = List.copyOf(feedConnectors);
+    this.feedConnectors = feedConnectors;
     this.connectorProbe = connectorProbe;
     this.assetclassJpaRepository = assetclassJpaRepository;
     this.stockexchangeJpaRepository = stockexchangeJpaRepository;
@@ -146,38 +179,42 @@ public class SecurityLookupService {
   /**
    * Looks up the listings of an instrument.
    *
-   * @param isin         ISIN of the instrument; must be syntactically valid
-   * @param currency     trading currency
-   * @param mic          MIC of the exchange the security is created on
-   * @param ticker       ticker entered in the form, may be null; a fallback search term for providers that know an ISIN
-   *                     only for another listing
-   * @param idAssetClass asset class chosen in the form
-   * @param locale       language of the user, used for links to pages offered in several languages
+   * @param isin             ISIN of the instrument; must be syntactically valid
+   * @param currency         trading currency
+   * @param mic              MIC of the exchange the security is created on
+   * @param ticker           ticker entered in the form, may be null; a fallback search term for providers that know an
+   *                         ISIN only for another listing
+   * @param idAssetClass     asset class chosen in the form
+   * @param locale           language of the user, used for links to pages offered in several languages
+   * @param tickerInFallback true when the ticker belongs to the instrument for sure, e.g. because the user typed it, so
+   *                         that the fallback without any listing may derive URL extensions from it; false for a ticker
+   *                         of unconfirmed origin, e.g. that of the predecessor of an ISIN change
    * @return candidates and the status of every provider that was asked
    * @throws IllegalArgumentException when the asset class does not exist
    */
   public SecurityLookupResponse lookup(String isin, String currency, String mic, String ticker, Integer idAssetClass,
-      Locale locale) {
+      Locale locale, boolean tickerInFallback) {
     Assetclass assetclass = assetclassJpaRepository.findById(idAssetClass)
         .orElseThrow(() -> new IllegalArgumentException("Unknown asset class " + idAssetClass));
-    return lookup(isin, currency, mic, ticker, assetclass, locale);
+    return lookup(isin, currency, mic, ticker, assetclass, locale, tickerInFallback);
   }
 
   /**
    * Looks up the listings of an instrument of the given asset class.
    *
    * @param assetclass asset class chosen in the form; its type and financial instrument select providers and connectors
-   * @see #lookup(String, String, String, String, Integer, Locale)
+   * @see #lookup(String, String, String, String, Integer, Locale, boolean)
    */
   SecurityLookupResponse lookup(String isin, String currency, String mic, String ticker, Assetclass assetclass,
-      Locale locale) {
+      Locale locale, boolean tickerInFallback) {
+    List<IFeedConnector> connectors = feedConnectors.get();
     SecuritySearchQuery query = SecuritySearchQuery.of(isin, currency, mic, ticker);
     Stockexchange stockexchange = query.mic() == null ? null
         : stockexchangeJpaRepository.findByMic(query.mic()).orElse(null);
     ChosenType chosen = new ChosenType(assetclass.getIdAssetClass(), assetclass.getCategoryType(),
         assetclass.getSpecialInvestmentInstrument());
     FeedApplicability applicable = feedApplicability(chosen, stockexchange);
-    Set<String> covering = coveringProviders(query.mic(), stockexchange, chosen);
+    Set<String> covering = coveringProviders(connectors, query.mic(), stockexchange, chosen);
     List<SecuritySearchResult> results = new ArrayList<>(
         securitySearchService.search(query, covering, SEARCH_DEADLINE));
     List<LookupListing> listings = collectListings(results, query, locale);
@@ -191,8 +228,13 @@ public class SecurityLookupService {
     List<ProviderStatus> providerStatus = results.stream()
         .map(r -> new ProviderStatus(r.providerId(), r.status(), r.detail())).toList();
     List<SecurityLookupCandidateDto> candidates = LookupListingMerger.merge(listings).stream()
-        .map(listing -> createCandidate(listing, query.isin(), query.mic(), stockexchange, chosen, applicable, locale))
+        .map(listing -> createCandidate(connectors, listing, query.isin(), query.mic(), stockexchange, chosen,
+            applicable, locale))
         .toList();
+    if (candidates.isEmpty()) {
+      candidates = queryOnlyCandidate(connectors, query, stockexchange, chosen, applicable, locale, tickerInFallback)
+          .map(List::of).orElse(List.of());
+    }
     return new SecurityLookupResponse(candidates, providerStatus, applicable.dividend(), applicable.split(),
         LookupHints.queryHints(results, query.mic(), candidates.isEmpty()));
   }
@@ -288,11 +330,12 @@ public class SecurityLookupService {
    * that connector supports - exchange and type - regardless of whether the connector is activated, since the search
    * does not use it. A provider without one decides by itself.
    */
-  private Set<String> coveringProviders(String mic, Stockexchange stockexchange, ChosenType chosen) {
+  private Set<String> coveringProviders(List<IFeedConnector> connectors, String mic, Stockexchange stockexchange,
+      ChosenType chosen) {
     String countryCode = stockexchange == null ? null : stockexchange.getCountryCode();
     return providers.stream().filter(p -> LOOKUP_PROVIDERS.contains(p.getProviderId()))
         .filter(p -> p.getFeedConnectorShortId()
-            .map(shortId -> feedConnectors.stream().filter(fc -> shortId.equals(fc.getShortID()))
+            .map(shortId -> connectors.stream().filter(fc -> shortId.equals(fc.getShortID()))
                 .anyMatch(fc -> fc.supports(mic, countryCode, chosen.categoryType(), chosen.sii())))
             .orElseGet(() -> p.covers(chosen.categoryType(), chosen.sii())))
         .map(ISecuritySearchProvider::getProviderId).collect(Collectors.toSet());
@@ -360,8 +403,9 @@ public class SecurityLookupService {
     return LookupListing.of(candidate, baseDataResult, baseData, deriveInstrumentType(candidate, baseData));
   }
 
-  private SecurityLookupCandidateDto createCandidate(LookupListing listing, String queriedIsin, String mic,
-      Stockexchange stockexchange, ChosenType chosen, FeedApplicability applicable, Locale locale) {
+  private SecurityLookupCandidateDto createCandidate(List<IFeedConnector> connectors, LookupListing listing,
+      String queriedIsin, String mic, Stockexchange stockexchange, ChosenType chosen, FeedApplicability applicable,
+      Locale locale) {
     SecuritySearchCandidateDto candidate = listing.candidate();
     SecurityBaseDataResult baseDataResult = listing.baseDataResult();
     SecurityBaseDataDto baseData = listing.baseData();
@@ -370,9 +414,10 @@ public class SecurityLookupService {
     SpecialInvestmentInstruments reportedSii = instrumentType.map(InstrumentType::specialInvestmentInstrument)
         .orElse(null);
     SpecialInvestmentInstruments sii = chosen.sii();
-    Map<FeedSupport, List<ConnectorAlternativeDto>> alternatives = connectorAlternatives(
-        withIsinForProbes(baseData, queriedIsin), listing.providerBaseData(), mic, stockexchange, chosen.categoryType(),
-        sii, applicable);
+    SecurityBaseDataDto probeData = withIsinForProbes(baseData, queriedIsin);
+    Map<FeedSupport, List<ConnectorAlternativeDto>> alternatives = connectorAlternatives(plannedProbes(connectors,
+        probeData, listing.providerBaseData(), mic, stockexchange, chosen.categoryType(), sii, applicable), probeData,
+        stockexchange, chosen.categoryType(), sii);
     Map<String, String> fieldSources = new LinkedHashMap<>(listing.fieldSources());
     String productLink = baseData.productLink();
     if (productLink == null && (productLink = ProductLinkResolver.resolve(baseData, sii, locale)) != null) {
@@ -397,6 +442,75 @@ public class SecurityLookupService {
         baseData.providerAttributes(), alternatives.get(FeedSupport.FS_HISTORY), alternatives.get(FeedSupport.FS_INTRA),
         alternatives.get(FeedSupport.FS_DIVIDEND), alternatives.get(FeedSupport.FS_SPLIT), distributesNothing,
         listing.providerIds(), fieldSources, hints);
+  }
+
+  /**
+   * Builds a candidate from the query alone when no provider lists the instrument on the queried exchange, e.g. at
+   * OTC-X or Munich, where no search provider exists but a generic connector finds prices by the ISIN. It applies only
+   * to a valid ISIN with currency and a known exchange that has a market value. Only connectors that derive their URL
+   * extension from ISIN, currency, MIC and ticker, or need none, can be probed; when no price connector qualifies, no
+   * request is made. The candidate is returned only when a history or intraday connector delivered prices, so that an
+   * ISIN no connector knows still yields no candidate.
+   *
+   * @param connectors       snapshot of all connectors taken at the start of the lookup
+   * @param tickerInFallback whether the ticker of the query may be used for deriving URL extensions
+   * @return the candidate, or empty when the fallback does not apply or no price connector delivered data
+   */
+  private Optional<SecurityLookupCandidateDto> queryOnlyCandidate(List<IFeedConnector> connectors,
+      SecuritySearchQuery query, Stockexchange stockexchange, ChosenType chosen, FeedApplicability applicable,
+      Locale locale, boolean tickerInFallback) {
+    if (!query.hasValidIsin() || query.currency() == null || query.mic() == null || stockexchange == null
+        || stockexchange.isNoMarketValue()) {
+      return Optional.empty();
+    }
+    SecurityBaseDataDto baseData = new SecurityBaseDataDto(QUERY_ONLY_SOURCE, query.isin(), query.isin(),
+        query.currency(), query.mic(), null, tickerInFallback ? query.ticker() : null, null, null, null, null, null,
+        null, null, null, null, Map.of());
+    Map<FeedSupport, List<PlannedProbe>> planned = plannedProbes(connectors, baseData, List.of(), query.mic(),
+        stockexchange, chosen.categoryType(), chosen.sii(), applicable);
+    if (planned.get(FeedSupport.FS_HISTORY).isEmpty() && planned.get(FeedSupport.FS_INTRA).isEmpty()) {
+      return Optional.empty();
+    }
+    Map<FeedSupport, List<ConnectorAlternativeDto>> alternatives = connectorAlternatives(planned, baseData,
+        stockexchange, chosen.categoryType(), chosen.sii());
+    boolean pricesDelivered = Stream.of(FeedSupport.FS_HISTORY, FeedSupport.FS_INTRA)
+        .flatMap(feedSupport -> alternatives.get(feedSupport).stream())
+        .anyMatch(a -> a.probeStatus() == ConnectorProbeStatus.OK);
+    return pricesDelivered ? Optional.of(createQueryOnlyCandidate(baseData, alternatives, chosen, applicable, locale))
+        : Optional.empty();
+  }
+
+  /**
+   * Creates the candidate of the fallback. It has no name and no provider master data; the ISIN serves as provider
+   * instrument id, because the dialog selects and expands candidate rows by that id.
+   */
+  private SecurityLookupCandidateDto createQueryOnlyCandidate(SecurityBaseDataDto baseData,
+      Map<FeedSupport, List<ConnectorAlternativeDto>> alternatives, ChosenType chosen, FeedApplicability applicable,
+      Locale locale) {
+    Map<String, String> fieldSources = new LinkedHashMap<>();
+    fieldSources.put("currency", QUERY_ONLY_SOURCE);
+    if (baseData.tickerSymbol() != null) {
+      fieldSources.put("tickerSymbol", QUERY_ONLY_SOURCE);
+    }
+    String productLink = ProductLinkResolver.resolve(baseData, chosen.sii(), locale);
+    if (productLink != null) {
+      fieldSources.put("productLink", DERIVED_SOURCE);
+    }
+    String stockexchangeLink = StockexchangeLinkResolver.resolve(baseData.mic(), baseData.tickerSymbol(),
+        baseData.isin(), null, chosen.sii(), locale);
+    if (stockexchangeLink != null) {
+      fieldSources.put("stockexchangeLink", DERIVED_SOURCE);
+    }
+    boolean distributesNothing = distributesNothing(baseData, alternatives.get(FeedSupport.FS_DIVIDEND));
+    List<SecurityLookupHint> hints = LookupHints.queryOnlyHints(baseData, baseData.mic(),
+        new LookupHints.CandidateContext(isBondDirectInvestment(chosen), applicable.dividend(), distributesNothing,
+            alternatives.get(FeedSupport.FS_DIVIDEND)));
+    return new SecurityLookupCandidateDto(QUERY_ONLY_SOURCE, baseData.isin(), null, baseData.isin(),
+        baseData.currency(), baseData.mic(), null, baseData.tickerSymbol(), null, null, null, null, null, productLink,
+        stockexchangeLink, null, null, chosen.idAssetClass(), false, SecuritySearchStatus.NO_MATCH, null, Map.of(),
+        alternatives.get(FeedSupport.FS_HISTORY), alternatives.get(FeedSupport.FS_INTRA),
+        alternatives.get(FeedSupport.FS_DIVIDEND), alternatives.get(FeedSupport.FS_SPLIT), distributesNothing,
+        List.of(QUERY_ONLY_SOURCE), fieldSources, hints);
   }
 
   /**
@@ -445,41 +559,62 @@ public class SecurityLookupService {
     };
   }
 
+  /** A connector to probe for a feed, with the URL extension it derived, or null when it needs none. */
+  record PlannedProbe(IFeedConnector connector, String urlExtension) {
+  }
+
   /**
-   * Collects and probes the connectors of every feed. A connector qualifies when it is activated, offers the feed for
-   * securities, derives a URL extension or needs none, and supports exchange and the chosen type. The dividend and the
-   * split feed are left out when they do not apply to the chosen asset class, e.g. a bond gets neither, because its
-   * coupons are no dividends and it has no splits. The history connectors are sorted by
-   * {@link ConnectorProbe#sortByReach}, so that the one reaching furthest back comes first.
+   * Collects the connectors of every feed without starting a probe. A connector qualifies when it is activated, offers
+   * the feed for securities, derives a URL extension or needs none, and supports exchange and the chosen type. The
+   * dividend and the split feed are left out when they do not apply to the chosen asset class, e.g. a bond gets
+   * neither, because its coupons are no dividends and it has no splits.
    *
+   * @param connectors       snapshot of all connectors taken at the start of the lookup
    * @param baseData         master data of the listing, merged from all providers; the probes run on it
    * @param providerBaseData master data each provider of the listing delivered itself, for deriving URL extensions
+   * @return the connectors to probe per feed, every feed present
    */
-  private Map<FeedSupport, List<ConnectorAlternativeDto>> connectorAlternatives(SecurityBaseDataDto baseData,
-      List<SecurityBaseDataDto> providerBaseData, String mic, Stockexchange stockexchange, AssetclassType categoryType,
-      SpecialInvestmentInstruments sii, FeedApplicability applicable) {
+  private Map<FeedSupport, List<PlannedProbe>> plannedProbes(List<IFeedConnector> connectors,
+      SecurityBaseDataDto baseData, List<SecurityBaseDataDto> providerBaseData, String mic, Stockexchange stockexchange,
+      AssetclassType categoryType, SpecialInvestmentInstruments sii, FeedApplicability applicable) {
     String countryCode = stockexchange == null ? null : stockexchange.getCountryCode();
+    Map<FeedSupport, List<PlannedProbe>> planned = new EnumMap<>(FeedSupport.class);
+    for (FeedSupport feedSupport : FeedSupport.values()) {
+      List<PlannedProbe> feedProbes = new ArrayList<>();
+      if (!isFeedExcluded(feedSupport, applicable)) {
+        for (IFeedConnector connector : qualifyingConnectors(connectors, feedSupport, mic, countryCode, categoryType,
+            sii)) {
+          if (needsUrlExtension(connector, feedSupport)) {
+            deriveUrlExtension(connector, baseData, providerBaseData, feedSupport)
+                .ifPresent(urlExtension -> feedProbes.add(new PlannedProbe(connector, urlExtension)));
+          } else {
+            feedProbes.add(new PlannedProbe(connector, null));
+          }
+        }
+      }
+      planned.put(feedSupport, feedProbes);
+    }
+    return planned;
+  }
+
+  /**
+   * Probes the planned connectors of every feed in parallel under one deadline. The history connectors are sorted by
+   * {@link ConnectorProbe#sortByReach}, so that the one reaching furthest back comes first.
+   *
+   * @param planned  the connectors per feed, from {@link #plannedProbes}
+   * @param baseData master data of the listing; the probes run on it
+   */
+  private Map<FeedSupport, List<ConnectorAlternativeDto>> connectorAlternatives(
+      Map<FeedSupport, List<PlannedProbe>> planned, SecurityBaseDataDto baseData, Stockexchange stockexchange,
+      AssetclassType categoryType, SpecialInvestmentInstruments sii) {
     Map<FeedSupport, List<PendingProbe>> pending = new EnumMap<>(FeedSupport.class);
     long deadlineNanos = System.nanoTime() + PROBE_DEADLINE.toNanos();
     // Not closed by try-with-resources: close() would wait for a connector that ignores the interrupt.
     ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     try {
-      for (FeedSupport feedSupport : FeedSupport.values()) {
-        List<PendingProbe> feedProbes = new ArrayList<>();
-        if (!isFeedExcluded(feedSupport, applicable)) {
-          for (IFeedConnector connector : qualifyingConnectors(feedSupport, mic, countryCode, categoryType, sii)) {
-            if (needsUrlExtension(connector, feedSupport)) {
-              deriveUrlExtension(connector, baseData, providerBaseData, feedSupport)
-                  .ifPresent(urlExtension -> feedProbes.add(startProbe(executor, connector, feedSupport, baseData,
-                      urlExtension, stockexchange, categoryType, sii)));
-            } else {
-              feedProbes
-                  .add(startProbe(executor, connector, feedSupport, baseData, null, stockexchange, categoryType, sii));
-            }
-          }
-        }
-        pending.put(feedSupport, feedProbes);
-      }
+      planned.forEach(
+          (feedSupport, feedProbes) -> pending.put(feedSupport, feedProbes.stream().map(p -> startProbe(executor,
+              p.connector(), feedSupport, baseData, p.urlExtension(), stockexchange, categoryType, sii)).toList()));
       Map<FeedSupport, List<ConnectorAlternativeDto>> alternatives = new EnumMap<>(FeedSupport.class);
       pending.forEach((feedSupport, feedProbes) -> alternatives.put(feedSupport,
           feedProbes.stream().map(p -> p.await(deadlineNanos)).toList()));
@@ -589,9 +724,9 @@ public class SecurityLookupService {
         || feedSupport == FeedSupport.FS_SPLIT && !applicable.split();
   }
 
-  private List<IFeedConnector> qualifyingConnectors(FeedSupport feedSupport, String mic, String countryCode,
-      AssetclassType categoryType, SpecialInvestmentInstruments sii) {
-    return feedConnectors.stream()
+  private static List<IFeedConnector> qualifyingConnectors(List<IFeedConnector> connectors, FeedSupport feedSupport,
+      String mic, String countryCode, AssetclassType categoryType, SpecialInvestmentInstruments sii) {
+    return connectors.stream()
         .filter(fc -> fc.isActivated() && fc.supportsSecurity()
             && fc.getSecuritycurrencyFeedSupport().containsKey(feedSupport)
             && fc.supports(mic, countryCode, categoryType, sii))

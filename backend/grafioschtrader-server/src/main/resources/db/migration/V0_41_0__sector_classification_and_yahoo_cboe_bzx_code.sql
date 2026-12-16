@@ -747,3 +747,20 @@ WHERE id_connector_history = 'gt.datafeed.onvista';
 
 -- Identity stamp of the last message about a product link the issuer no longer knows; a new link is reported again.
 ALTER TABLE security_sector_attempt ADD COLUMN IF NOT EXISTS link_notice_stamp CHAR(64) NULL;
+
+-- Rule of a generic connector endpoint that derives the URL extension of a security in the security lookup.
+ALTER TABLE generic_connector_endpoint
+  ADD COLUMN IF NOT EXISTS url_extension_template VARCHAR(64) NULL AFTER ticker_uppercase;
+
+UPDATE generic_connector_endpoint e JOIN generic_connector_def d ON d.id_generic_connector = e.id_generic_connector
+  SET e.url_extension_template = '{isin}'
+  WHERE d.short_id IN ('bxswiss', 'otcx') AND e.instrument_type = 'SECURITY' AND e.ticker_build_strategy = 1
+    AND e.url_extension_template IS NULL;
+UPDATE generic_connector_endpoint e JOIN generic_connector_def d ON d.id_generic_connector = e.id_generic_connector
+  SET e.url_extension_template = '{ticker}.GTX'
+  WHERE d.short_id = 'gettex' AND e.instrument_type = 'SECURITY' AND e.ticker_build_strategy = 1
+    AND e.url_extension_template IS NULL;
+
+-- The ECB rates of fxubc_gen exist for fiat pairs only; without a category it was also probed for cryptocurrencies.
+UPDATE generic_connector_def SET supported_categories = 'CURRENCY_PAIR'
+  WHERE short_id = 'fxubc_gen' AND supported_categories IS NULL;

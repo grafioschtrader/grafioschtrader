@@ -45,6 +45,6 @@ public class SecurityLookupResource {
       @Parameter(description = "Ticker entered in the form, a fallback search term") @RequestParam(required = false) String ticker) {
     final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     return ResponseEntity.ok(
-        securityLookupService.lookup(isin, currency, mic, ticker, idAssetClass, user.createAndGetJavaLocale()));
+        securityLookupService.lookup(isin, currency, mic, ticker, idAssetClass, user.createAndGetJavaLocale(), true));
   }
 }

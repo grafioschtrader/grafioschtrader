@@ -225,6 +225,10 @@ async function createEndpoint(page: Page, ep: GenericConnectorEndpointData): Pro
   }
 
   await setCheckbox(dialog, 'tickerUppercase', ep.tickerUppercase);
+  // The rule is locked unless the endpoint is a security endpoint whose ticker is the URL extension.
+  if (ep.urlExtensionTemplate && (await dialog.locator('input#urlExtensionTemplate').isEnabled())) {
+    await fillText(dialog, 'input#urlExtensionTemplate', ep.urlExtensionTemplate);
+  }
   if (ep.maxDataPoints != null) {
     await fillNumber(dialog, 'maxDataPoints', ep.maxDataPoints);
   }

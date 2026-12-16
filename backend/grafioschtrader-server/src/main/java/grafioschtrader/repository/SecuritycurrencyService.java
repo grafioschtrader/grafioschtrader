@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -38,7 +39,6 @@ import grafioschtrader.defect.DefectField;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
 import grafioschtrader.dto.ISecuritycurrencyIdDateCloseCreateType;
 import grafioschtrader.entities.Historyquote;
-import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.entities.Stockexchange;
 import grafioschtrader.priceupdate.historyquote.IHistoryquoteEntityAccess;
@@ -88,8 +88,18 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
 
   protected IIntradayLoad<S> intradayThruConnector;
 
+  /**
+   * Programmed connectors injected by Spring plus the generic connectors that {@code GenericFeedConnectorFactory} adds
+   * and removes at runtime. A copy-on-write list, because price loading and the lookups read it while a reload of the
+   * generic connectors changes it. {@code HistoryquoteThruConnector} and {@code IntradayThruConnector} hold the same
+   * reference.
+   */
+  protected List<IFeedConnector> feedConnectorbeans = new CopyOnWriteArrayList<>();
+
   @Autowired(required = false)
-  public List<IFeedConnector> feedConnectorbeans = new ArrayList<>();
+  void setFeedConnectorbeans(List<IFeedConnector> feedConnectors) {
+    this.feedConnectorbeans = new CopyOnWriteArrayList<>(feedConnectors);
+  }
 
   // public abstract JpaRepository<S, Integer> getJpaRepository();
 

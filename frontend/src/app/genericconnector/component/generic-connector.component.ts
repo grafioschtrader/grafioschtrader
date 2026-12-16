@@ -521,13 +521,8 @@ export class GenericConnectorComponent
           this.selectedEntity = updated;
           this.selectedEndpoint.set(this.findSelectedEndpoint(updated));
         }
+        // The server reloads the generic connectors itself after saving an activated definition
         this.readData();
-        // The reload endpoint is admin-only; calling it as a non-admin creator raises a
-        // SecurityException that counts towards the user's security breach limit and locks the
-        // account after a few saves. Non-activated connectors are not registered anyway.
-        if (this.gps.hasRole(BaseSettings.ROLE_ADMIN)) {
-          this.genericConnectorDefService.reloadConnectors().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
-        }
       });
   }
 }

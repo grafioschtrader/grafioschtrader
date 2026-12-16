@@ -33,6 +33,7 @@ import grafioschtrader.repository.GenericConnectorDefJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 
 /**
  * REST resource for managing generic feed connector definitions. Any user can create connectors (with daily limits),
@@ -75,6 +76,32 @@ public class GenericConnectorResource extends UpdateCreateDeleteAuditResource<Ge
       return true;
     }
     throw new SecurityException("No editing rights for this generic connector");
+  }
+
+  /**
+   * Creates a definition and, when it is activated, reloads the generic connectors, so that it takes part in the
+   * lookups and price loading without a restart.
+   */
+  @Override
+  public ResponseEntity<GenericConnectorDef> create(@Valid @RequestBody GenericConnectorDef entity) throws Exception {
+    return reloadWhenActivated(super.create(entity));
+  }
+
+  /**
+   * Saves a definition and, when it is activated, reloads the generic connectors, so that a changed endpoint or URL
+   * extension rule takes effect at once, for whichever dialog or client saved it.
+   */
+  @Override
+  public ResponseEntity<GenericConnectorDef> update(@Valid @RequestBody final GenericConnectorDef entity)
+      throws Exception {
+    return reloadWhenActivated(super.update(entity));
+  }
+
+  private ResponseEntity<GenericConnectorDef> reloadWhenActivated(ResponseEntity<GenericConnectorDef> response) {
+    if (response.getBody() != null && response.getBody().isActivated()) {
+      genericFeedConnectorFactory.reload();
+    }
+    return response;
   }
 
   /**
