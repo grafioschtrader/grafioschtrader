@@ -123,6 +123,9 @@ public class SecurityActionService {
   @Autowired
   private SecuritycurrencyDefectService securitycurrencyDefectService;
 
+  @Autowired
+  private GlobalparametersService globalparametersService;
+
   public SpinOffPreviewDto previewSpinOff(Integer action, Integer tenant) {
     return spinOffApplyService.preview(action, tenant);
   }
@@ -671,8 +674,45 @@ public class SecurityActionService {
     double closePrice = getAsTradedClose(transfer.getSecurity().getIdSecuritycurrency(), transfer.getTransferDate(),
         "transfer.date", "gt.security.transfer.no.price.on.date");
 
+    String securityCurrency = transfer.getSecurity().getCurrency();
+    LocalDate transferDate = transfer.getTransferDate();
+    TransferRate sellRate = resolveTransferRate(securityCurrency, sourceCashaccount.getCurrency(), transferDate);
+    TransferRate buyRate = resolveTransferRate(securityCurrency, targetCashaccount.getCurrency(), transferDate);
+    boolean sameCurrency = sourceCashaccount.getCurrency().equals(targetCashaccount.getCurrency());
+    Integer idTransferCurrencypair = sameCurrency ? null
+        : findOrCreateCurrencypair(sourceCashaccount.getCurrency(), targetCashaccount.getCurrency())
+            .getIdSecuritycurrency();
+    SecurityTransferCashAmounts amounts = SecurityTransferCashAmounts.of(transfer.getUnits(), closePrice,
+        sellRate.rate(), buyRate.rate(), globalparametersService.getPrecisionForCurrency(sourceCashaccount.getCurrency()),
+        globalparametersService.getPrecisionForCurrency(targetCashaccount.getCurrency()), sameCurrency);
+
     return new TransferContext(idTenant, transfer, sourceAccount, targetAccount, sourceCashaccount, targetCashaccount,
-        closePrice);
+        closePrice, sellRate, buyRate, idTransferCurrencypair, amounts);
+  }
+
+  /**
+   * Resolves the exchange rate of the transfer date from {@code fromCurrency} into {@code toCurrency}. The currency
+   * pair is created when it does not exist yet, as a booking entered by hand would do; its history is then loaded
+   * before the rate is read.
+   *
+   * @return the pair and its rate, or a rate without pair when both currencies are equal
+   * @throws DataViolationException when GT has no rate of the pair for the transfer date
+   */
+  private TransferRate resolveTransferRate(String fromCurrency, String toCurrency, LocalDate transferDate) {
+    if (fromCurrency.equals(toCurrency)) {
+      return new TransferRate(null, null);
+    }
+    Currencypair currencypair = findOrCreateCurrencypair(fromCurrency, toCurrency);
+    Double rate = currencypairJpaRepository.getClosePriceForDate(currencypair, transferDate);
+    if (rate == null) {
+      throw new DataViolationException("transfer.date", "gt.security.transfer.no.exchange.rate",
+          new Object[] { fromCurrency, toCurrency, transferDate });
+    }
+    return new TransferRate(currencypair.getIdSecuritycurrency(), rate);
+  }
+
+  private Currencypair findOrCreateCurrencypair(String fromCurrency, String toCurrency) {
+    return currencypairJpaRepository.findOrCreateCurrencypairByFromAndToCurrency(fromCurrency, toCurrency, false);
   }
 
   /**
@@ -692,10 +732,11 @@ public class SecurityActionService {
    * enforces closedUntil, trading period, overdraft, units integrity, and adjusts holdings.
    */
   private Transaction createAndSaveSellTransaction(TransferContext ctx, Integer idSecurityTransfer) {
-    double cashAmount = ctx.transfer.getUnits() * ctx.closePrice;
     Transaction sellTx = new Transaction(ctx.sourceAccount.getIdSecuritycashAccount(), ctx.sourceCashaccount,
-        ctx.transfer.getSecurity(), cashAmount, ctx.transfer.getUnits(), ctx.closePrice, TransactionType.REDUCE, null,
-        null, null, ctx.transfer.getTransferDate().atTime(12, 0), null, null, null, null);
+        ctx.transfer.getSecurity(), ctx.amounts.sellAmount(), ctx.transfer.getUnits(), ctx.closePrice,
+        TransactionType.REDUCE, null, null, null, ctx.transfer.getTransferDate().atTime(12, 0), ctx.sellRate.rate(),
+        ctx.sellRate.idCurrencypair(), null, null);
+    sellTx.setAcceptableRoundingStep(ctx.amounts.sellRoundingDiff());
     sellTx.setIdTenant(ctx.idTenant);
     sellTx.setIdSecurityTransfer(idSecurityTransfer);
     sellTx.setNote("System-Created");
@@ -714,22 +755,26 @@ public class SecurityActionService {
    * cash holdings.
    */
   private CashAccountTransfer createAndSaveCashTransfer(TransferContext ctx, Integer idSecurityTransfer) {
-    double cashAmount = ctx.transfer.getUnits() * ctx.closePrice;
     LocalDateTime transferTime = ctx.transfer.getTransferDate().atTime(12, 0);
 
-    Transaction withdrawalTx = new Transaction(ctx.sourceCashaccount, -cashAmount, TransactionType.WITHDRAWAL,
-        transferTime);
+    Transaction withdrawalTx = new Transaction(ctx.sourceCashaccount, -ctx.amounts.sellAmount(),
+        TransactionType.WITHDRAWAL, transferTime);
     withdrawalTx.setIdTenant(ctx.idTenant);
     withdrawalTx.setIdSecurityTransfer(idSecurityTransfer);
     withdrawalTx.setNote("System-Created");
 
-    Transaction depositTx = new Transaction(ctx.targetCashaccount, cashAmount, TransactionType.DEPOSIT, transferTime);
+    Transaction depositTx = new Transaction(ctx.targetCashaccount, ctx.amounts.buyAmount(), TransactionType.DEPOSIT,
+        transferTime);
     depositTx.setIdTenant(ctx.idTenant);
     depositTx.setIdSecurityTransfer(idSecurityTransfer);
     depositTx.setNote("System-Created");
 
-    setCurrencyExRateIfNeeded(withdrawalTx, depositTx, ctx.sourceCashaccount, ctx.targetCashaccount,
-        ctx.transfer.getTransferDate());
+    if (ctx.idTransferCurrencypair != null) {
+      withdrawalTx.setCurrencyExRate(ctx.amounts.transferRate());
+      withdrawalTx.setIdCurrencypair(ctx.idTransferCurrencypair);
+      depositTx.setCurrencyExRate(ctx.amounts.transferRate());
+      depositTx.setIdCurrencypair(ctx.idTransferCurrencypair);
+    }
 
     CashAccountTransfer cashTransfer = new CashAccountTransfer(withdrawalTx, depositTx);
     return transactionJpaRepository.updateCreateCashaccountTransfer(cashTransfer, new CashAccountTransfer());
@@ -740,10 +785,10 @@ public class SecurityActionService {
    * enforces closedUntil, trading period, overdraft, units integrity, and adjusts holdings.
    */
   private Transaction createAndSaveBuyTransaction(TransferContext ctx, Integer idSecurityTransfer) {
-    double cashAmount = -(ctx.transfer.getUnits() * ctx.closePrice);
     Transaction buyTx = new Transaction(ctx.targetAccount.getIdSecuritycashAccount(), ctx.targetCashaccount,
-        ctx.transfer.getSecurity(), cashAmount, ctx.transfer.getUnits(), ctx.closePrice, TransactionType.ACCUMULATE,
-        null, null, null, ctx.transfer.getTransferDate().atTime(12, 0), null, null, null, null);
+        ctx.transfer.getSecurity(), -ctx.amounts.buyAmount(), ctx.transfer.getUnits(), ctx.closePrice,
+        TransactionType.ACCUMULATE, null, null, null, ctx.transfer.getTransferDate().atTime(12, 0),
+        ctx.buyRate.rate(), ctx.buyRate.idCurrencypair(), null, null);
     buyTx.setIdTenant(ctx.idTenant);
     buyTx.setIdSecurityTransfer(idSecurityTransfer);
     buyTx.setNote("System-Created");
@@ -753,30 +798,6 @@ public class SecurityActionService {
       throw e;
     } catch (Exception e) {
       throw new RuntimeException(e);
-    }
-  }
-
-  /**
-   * Sets currency exchange rate on withdrawal and deposit transactions when source and target cashaccounts have
-   * different currencies. Looks up the currencypair and its close price for the transfer date.
-   */
-  private void setCurrencyExRateIfNeeded(Transaction withdrawalTx, Transaction depositTx, Cashaccount sourceCash,
-      Cashaccount targetCash, LocalDate transferDate) {
-    if (sourceCash.getCurrency().equals(targetCash.getCurrency())) {
-      return;
-    }
-    Currencypair currencypair = DataBusinessHelper.getCurrencypairWithSetOfFromAndTo(sourceCash.getCurrency(),
-        targetCash.getCurrency());
-    Currencypair found = currencypairJpaRepository.findByFromCurrencyAndToCurrency(currencypair.getFromCurrency(),
-        currencypair.getToCurrency());
-    if (found != null) {
-      Double exRate = currencypairJpaRepository.getClosePriceForDate(found, transferDate);
-      if (exRate != null) {
-        withdrawalTx.setCurrencyExRate(exRate);
-        withdrawalTx.setIdCurrencypair(found.getIdSecuritycurrency());
-        depositTx.setCurrencyExRate(exRate);
-        depositTx.setIdCurrencypair(found.getIdSecuritycurrency());
-      }
     }
   }
 
@@ -930,10 +951,15 @@ public class SecurityActionService {
     final Cashaccount sourceCashaccount;
     final Cashaccount targetCashaccount;
     final double closePrice;
+    final TransferRate sellRate;
+    final TransferRate buyRate;
+    final Integer idTransferCurrencypair;
+    final SecurityTransferCashAmounts amounts;
 
     TransferContext(Integer idTenant, SecurityTransfer transfer, Securityaccount sourceAccount,
-        Securityaccount targetAccount, Cashaccount sourceCashaccount, Cashaccount targetCashaccount,
-        double closePrice) {
+        Securityaccount targetAccount, Cashaccount sourceCashaccount, Cashaccount targetCashaccount, double closePrice,
+        TransferRate sellRate, TransferRate buyRate, Integer idTransferCurrencypair,
+        SecurityTransferCashAmounts amounts) {
       this.idTenant = idTenant;
       this.transfer = transfer;
       this.sourceAccount = sourceAccount;
@@ -941,6 +967,19 @@ public class SecurityActionService {
       this.sourceCashaccount = sourceCashaccount;
       this.targetCashaccount = targetCashaccount;
       this.closePrice = closePrice;
+      this.sellRate = sellRate;
+      this.buyRate = buyRate;
+      this.idTransferCurrencypair = idTransferCurrencypair;
+      this.amounts = amounts;
     }
+  }
+
+  /**
+   * Exchange rate of the transfer date for the conversion of the security value into a cash account currency.
+   *
+   * @param idCurrencypair the currency pair, {@code null} when no conversion is needed
+   * @param rate           the rate of that pair, {@code null} when no conversion is needed
+   */
+  private record TransferRate(Integer idCurrencypair, Double rate) {
   }
 }

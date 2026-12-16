@@ -758,7 +758,7 @@ public class Security extends Securitycurrency<Security>
 
   @Override
   public boolean tenantHasAccess(Integer idTenant) {
-    return this.idTenantPrivate == null || idTenant == this.idTenantPrivate;
+    return this.idTenantPrivate == null || this.idTenantPrivate.equals(idTenant);
   }
 
   @Override
