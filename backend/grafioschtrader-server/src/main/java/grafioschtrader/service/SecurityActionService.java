@@ -209,6 +209,9 @@ public class SecurityActionService {
         || (action.getFromFactor() != null && (action.getFromFactor() <= 0 || action.getToFactor() <= 0))) {
       throw new DataViolationException("from.factor", "gt.security.action.split.ratio.invalid", null);
     }
+    if (action.getFractionPrice() != null && !(action.getFractionPrice() > 0)) {
+      throw new DataViolationException("fraction.price", "gt.security.action.fraction.price.invalid", null);
+    }
 
     // Use existing security if new ISIN already exists, otherwise create a copy
     List<Security> existingNew = securityJpaRepository.findByIsin(action.getIsinNew());
@@ -278,6 +281,10 @@ public class SecurityActionService {
    * event of this ISIN change are removed by {@link #removeRedundantSuccessorSplits}.
    * </p>
    * <p>
+   * An ISIN change with a fraction price, typically the merger of two funds, books a third transaction per securities
+   * account: the sale of the fractional part of the converted units at that price, see {@link #sellFraction}.
+   * </p>
+   * <p>
    * A securities account in which the tenant has already carried out the ISIN change receives no second pair; see
    * {@link IsinChangePairDetector}. A pair the system created in an application whose records were lost is taken over
    * by this application and priced again, see {@link #adoptSystemPair}. A pair the user entered stays untouched and is
@@ -340,8 +347,12 @@ public class SecurityActionService {
     Map<Integer, Double> unitsByAccount = remainingUnitsByAccount(allTenantTransactions, action.getActionDate(),
         performedAccounts);
 
-    int rows = 2 * (int) unitsByAccount.keySet().stream().filter(idSecurityaccount -> securityaccountJpaRepository
-        .findByIdSecuritycashAccountAndIdTenant(idSecurityaccount, idTenant) != null).count();
+    // Sale and purchase per securities account, and the sale of a fraction settled in cash
+    int rowsPerAccount = action.getFractionPrice() == null ? 2 : 3;
+    int rows = rowsPerAccount * (int) unitsByAccount.keySet().stream()
+        .filter(idSecurityaccount -> securityaccountJpaRepository
+            .findByIdSecuritycashAccountAndIdTenant(idSecurityaccount, idTenant) != null)
+        .count();
     transactionJpaRepository.throwWhenTransactionLimitReached(idTenant, rows);
 
     // Closing price on action date, in the share basis that was traded on that day; only needed for a new pair
@@ -464,7 +475,43 @@ public class SecurityActionService {
     buyTx = transactionJpaRepository.save(buyTx);
     sellTx.setConnectedIdTransaction(buyTx.getIdTransaction());
     transactionJpaRepository.save(sellTx);
+    sellFraction(action, idTenant, idSecurityaccount, securityaccount, buyUnits, appId);
     return new Transaction[] { sellTx, buyTx };
+  }
+
+  /**
+   * Settles the fractional part of the converted units in cash when the ISIN change carries a fraction price: a sale of
+   * that part of the successor at the fraction price on the action date. The purchase of the pair still takes over all
+   * converted units at the value of the old position, so the sale realizes the gain or loss of the fraction and credits
+   * the cash settlement to the cash account, as the bank's statement shows it. It is tagged with the application, so
+   * that reversing the ISIN change deletes it with the pair.
+   *
+   * @param buyUnits the converted units of the successor, fraction included
+   */
+  private void sellFraction(SecurityAction action, Integer idTenant, Integer idSecurityaccount,
+      Securityaccount securityaccount, double buyUnits, Integer appId) {
+    double fraction = fractionToSettle(buyUnits, action.getFractionPrice());
+    if (fraction > 0) {
+      transactionJpaRepository.save(createSecurityTransaction(idTenant, idSecurityaccount, securityaccount,
+          action.getSecurityNew(), fraction, action.getFractionPrice(), TransactionType.REDUCE, action.getActionDate(),
+          appId));
+    }
+  }
+
+  /**
+   * The part of the converted units that the fund or issuer pays out in cash instead of delivering it. Units that are
+   * whole within the rounding of the converted units have no fraction.
+   *
+   * @param units         the converted units of the successor
+   * @param fractionPrice the price of the cash settlement, null when fractions are delivered
+   * @return the fraction to sell, 0 when there is none or fractions are delivered
+   */
+  static double fractionToSettle(double units, Double fractionPrice) {
+    if (fractionPrice == null) {
+      return 0;
+    }
+    double fraction = DataBusinessHelper.round(units - Math.floor(DataBusinessHelper.round(units)));
+    return fraction > 0 && fraction < 1 ? fraction : 0;
   }
 
   /**

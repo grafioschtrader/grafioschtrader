@@ -103,6 +103,14 @@ public class SecurityAction extends BaseID<Integer> {
   @Column(name = "to_factor")
   private Integer toFactor;
 
+  @Schema(description = """
+      Price per unit of the successor, in its currency, at which the fund or issuer settled the fractional part of the
+      converted units in cash. When set, applying the ISIN change keeps only whole units of the successor and sells the
+      fraction at this price, so the cash settlement reaches the cash account. Null delivers the fractional units.
+      Only an ISIN change can carry it.""")
+  @Column(name = "fraction_price")
+  private Double fractionPrice;
+
   @Schema(description = "Target securities of a spin-off, one to ten; empty for an ISIN change")
   @OneToMany(mappedBy = "securityAction", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
   @OrderBy("idSecurityActionAllotment")
@@ -367,5 +375,13 @@ public class SecurityAction extends BaseID<Integer> {
 
   public void setToFactor(Integer toFactor) {
     this.toFactor = toFactor;
+  }
+
+  public Double getFractionPrice() {
+    return fractionPrice;
+  }
+
+  public void setFractionPrice(Double fractionPrice) {
+    this.fractionPrice = fractionPrice;
   }
 }

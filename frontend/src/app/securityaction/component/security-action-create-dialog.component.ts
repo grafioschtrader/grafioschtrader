@@ -53,6 +53,7 @@ interface SecurityActionFormValue {
   isinNew?: string;
   fromFactor?: number;
   toFactor?: number;
+  fractionPrice?: number;
   note?: string;
   historyBasis?: SpinOffHistoryBasisSetting;
   historyFactor?: number;
@@ -320,6 +321,7 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
       DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'actionDate', true, { disabled: editing }),
       DynamicFieldHelper.createFieldInputNumberHeqF('fromFactor', false, 10, 0, false),
       DynamicFieldHelper.createFieldInputNumberHeqF('toFactor', false, 10, 0, false),
+      DynamicFieldHelper.createFieldInputNumberHeqF('fractionPrice', false, 9, 6, false),
       DynamicFieldHelper.createFieldSelectStringHeqF('historyBasis', false, {
         labelHelpText: 'SPIN_OFF_HISTORY_HELP'
       }),
@@ -461,7 +463,7 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
   private updateFields(): void {
     const spinOff = this.spinOff();
     const editing = this.actionToEdit() !== null;
-    for (const name of ['isinOld', 'isinNew', 'fromFactor', 'toFactor']) {
+    for (const name of ['isinOld', 'isinNew', 'fromFactor', 'toFactor', 'fractionPrice']) {
       this.configObject[name].invisible = spinOff;
       this.control(name)[spinOff ? 'disable' : 'enable']({ emitEvent: false });
     }
@@ -650,6 +652,7 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
           actionDate,
           fromFactor: spinOff ? null : (value.fromFactor ?? null),
           toFactor: spinOff ? null : (value.toFactor ?? null),
+          fractionPrice: spinOff ? null : value.fractionPrice || null,
           note: value.note || null,
           allotments,
           affectedCount: 0,

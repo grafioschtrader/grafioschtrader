@@ -55,6 +55,11 @@ export interface SecurityAction {
   /** Split ratio of an ISIN change; null for a spin-off, whose ratios are on the allotments */
   fromFactor: number | null;
   toFactor: number | null;
+  /**
+   * Price per unit of the successor at which a fund merger settles the fractional units in cash; null delivers the
+   * fractions. Only an ISIN change carries it.
+   */
+  fractionPrice?: number | null;
   /** Targets of a spin-off, one to ten; empty for an ISIN change */
   allotments: SpinOffAllotment[];
   /** Factor of the split the split connector reports on the action date, which GT drops; written by the server */

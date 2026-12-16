@@ -765,6 +765,9 @@ UPDATE generic_connector_endpoint e JOIN generic_connector_def d ON d.id_generic
 UPDATE generic_connector_def SET supported_categories = 'CURRENCY_PAIR'
   WHERE short_id = 'fxubc_gen' AND supported_categories IS NULL;
 
+-- Price at which a fund merger recorded as ISIN change settles the fractional units of the successor in cash.
+ALTER TABLE security_action ADD COLUMN IF NOT EXISTS fraction_price DOUBLE NULL AFTER to_factor;
+
 -- SECTION-BEGIN release_note
 -- Release note shown on the login screen: issues #338, #339, #340 and #341 of V0.41.0. The leading DELETE keeps the
 -- insert idempotent against the unique key (version, language).

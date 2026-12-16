@@ -731,3 +731,6 @@ WHERE id_connector_history = 'gt.datafeed.onvista';
 
 -- Identity stamp of the last message about a product link the issuer no longer knows; a new link is reported again.
 ALTER TABLE security_sector_attempt ADD COLUMN IF NOT EXISTS link_notice_stamp CHAR(64) NULL;
+
+-- Price at which a fund merger recorded as ISIN change settles the fractional units of the successor in cash.
+ALTER TABLE security_action ADD COLUMN IF NOT EXISTS fraction_price DOUBLE NULL AFTER to_factor;

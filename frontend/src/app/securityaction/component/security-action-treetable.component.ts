@@ -172,6 +172,7 @@ export class SecurityActionTreetableComponent
     this.addColumnFeqH(DataType.NumericInteger, 'toFactor', true, false, {
       width: 60
     });
+    this.addColumnFeqH(DataType.Numeric, 'fractionPrice', false, true, { width: 80 });
     this.addColumnFeqH(DataType.Numeric, 'units', true, false, { width: 100 });
     // The transfer price; there is no QUOTATION key, PRICE is the label of a price per unit
     this.addColumn(DataType.Numeric, 'quotation', 'PRICE', true, false, {
@@ -272,6 +273,7 @@ export class SecurityActionTreetableComponent
             actionDate: action.actionDate,
             fromFactor: action.fromFactor,
             toFactor: action.toFactor,
+            fractionPrice: action.fractionPrice ?? null,
             affectedCount: action.affectedCount,
             appliedCount: action.appliedCount,
             status: status,
@@ -331,6 +333,7 @@ export class SecurityActionTreetableComponent
             actionDate: action.actionDate,
             fromFactor: action.fromFactor,
             toFactor: action.toFactor,
+            fractionPrice: action.fractionPrice ?? null,
             status: 'APPLIED',
             nodeLevel: NodeLevel.CLIENT_ISIN_CHANGE,
             entity: action,
