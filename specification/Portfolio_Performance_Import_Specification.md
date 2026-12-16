@@ -230,8 +230,8 @@ DTOs live in `grafioschtrader-common/.../grafioschtrader/dto/` with `@Schema` de
 The resource recomputes the analysis from the uploaded file and validates the mapping against it: every uuid must
 occur in the file; every referenced security must be resolved; every securities account must have a trading platform
 plan; every undecided split and every bond must carry a choice; and every mapped security id must be visible to the
-user, checked with `SecurityJpaRepository.findByIdTenantPrivateIsNullOrIdTenantPrivateAndIdSecuritycurrency`
-(`Security.tenantHasAccess` compares two `Integer` with `==` and fails for tenant ids above 127). A mapped security of a
+user, checked with `SecurityJpaRepository.findByIdTenantPrivateIsNullOrIdTenantPrivateAndIdSecuritycurrency`, which
+reads the security and its visibility in one query. A mapped security of a
 booked PP security is refused when its currency differs from the PP security's currency, when it is a margin instrument
 (`Security.isMarginInstrument()`) or when its asset class is a non-investable index
 (`SpecialInvestmentInstruments.NON_INVESTABLE_INDICES`).
