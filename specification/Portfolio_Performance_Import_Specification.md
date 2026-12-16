@@ -580,8 +580,39 @@ Warnings:
 
 ## 10. Tests
 
-Fixtures in `grafioschtrader-server/src/test/resources/testdata/portfolioperformance/`, created in PP from an invented
-portfolio with:
+### 10.1 Files from the PP project
+
+Two sets of files of the PP repository serve as fixtures. They live in
+`grafioschtrader-server/src/test/resources/testdata/portfolioperformance/pp/`, unmodified or only re-saved by PP,
+together with PP's `LICENSE` (Eclipse Public License 1.0) and a `SOURCE.md` that names the upstream path and commit
+(`b58ecc6f500a250f5c66ccbce44fcefa0993d534` at the time of writing). Nothing outside this folder is taken from PP.
+
+- **File versions** (`name.abuchen.portfolio.tests/src/fileversions/`): `client52`, `client53` and `client69`, each as
+  `.xml`, `.binary.portfolio` and `.binary+pwd.portfolio` (password `123456`, from PP's
+  `ReadingHistoricClientFilesTest`), plus `client52.xml+pwd.portfolio` and `client53.xml+pwd.portfolio`. They are tiny
+  (one security, one dividend in `client69`), but they cover the containers and file versions: `PpFileReaderTest`
+  reads every binary variant, decrypts the encrypted ones, rejects the XML ones (plain and encrypted) and confirms the
+  format details of §2.4 that concern the signature and the encryption.
+- **Demo portfolio** (`name.abuchen.portfolio.ui/.../ui/parts/kommer.xml`, the sample PP offers on its welcome page):
+  18 purchases, 81 dividends, 5 deposits, 4 inbound and 3 outbound deliveries, one `STOCK_SPLIT` event, prices, EUR,
+  USD and GBP, ETFs, shares, Bitcoin without ISIN and three indices. The raw file is XML whose names contain message
+  placeholders that PP resolves only when it opens the sample from the welcome page. It is therefore opened there and
+  saved by PP as `kommer.binary.portfolio` and `kommer.binary+pwd.portfolio`; `SOURCE.md` records the PP version used.
+  `PpImportResourceTest` imports it end to end: deliveries (§6.5), the split finding (§5.4), foreign currencies
+  (§6.2), the hint without ISIN (§5.1), and the refusal of the indices as non-investable (§4) when the user maps them.
+  Its `expected-kommer.json` is written from the result after each value has been checked by hand against PP.
+
+The PP files `Issue4446FIFOTransferWithSameDayPurchase.xml`, `Issue672CapitalGainsIfSecurityIsTransferred.xml` and
+`IssueCurrencyGainsRoundingError.xml` (`name.abuchen.portfolio.tests/src/issues/`) model the securities transfer on a
+day with a purchase and the rounding of currency gains. They are re-saved as binary files in the same folder and
+extend `PpImportPlannerTest` (§6.6, §6.2).
+
+### 10.2 Own fixture
+
+None of the PP files contains a cash transfer between two currencies, a standalone tax, a fee refund, an interest
+charge, a minor-unit currency or a bond in percent. These come from an own fixture in
+`grafioschtrader-server/src/test/resources/testdata/portfolioperformance/`, created in PP from an invented portfolio
+with:
 
 - two accounts in different currencies and two accounts in the same currency within one component, two portfolios;
 - purchases and sales in a foreign currency with fees and taxes, a fee in a third currency;
@@ -599,7 +630,10 @@ documented in the test. `expected.json` beside them holds the expected GT result
 account as GT stores them, and balance per account with the signs of §6.2. PP's statement of assets serves as a second
 control only where the unit basis is the same; after a split PP shows adjusted units and GT the booked ones.
 
-- `PpFileReaderTest` — the three containers, a wrong password, an XML file, an oversized ZIP entry.
+### 10.3 Test classes
+
+- `PpFileReaderTest` — the three containers of the own fixture and the file versions of §10.1, a wrong password, an
+  XML file, an oversized ZIP entry.
 - `PpModelConverterTest` — scaling, minor-unit currencies, grouping of linked records, dates.
 - `PpSplitDetectorTest` — `F = 2` with original and with adjusted units against an adjusted GT close, overlapping bands,
   a missing close.
@@ -620,7 +654,7 @@ control only where the unit basis is the same; after a split PP shows adjusted u
 
 | Stage | Content | Size |
 |-------|---------|------|
-| 1 | `.proto` and code generation, `PpFileReader`, `PpModelConverter`, `PpSplitDetector`, `/analyze`, upload dialog and a read-only analysis view; the format details of §2.4 confirmed | about 1 week |
+| 1 | `.proto` and code generation, `PpFileReader`, `PpModelConverter`, `PpSplitDetector`, `/analyze`, upload dialog and a read-only analysis view; the PP files of §10.1 in place and the format details of §2.4 confirmed against them | about 1 week |
 | 2 | Mapping view, security dialog prefill, `PpImportPlanner`, `PpImportService`, `/dryrun`, `/import`, report; tests of §10 | about 3 weeks |
 | 3 | Watchlists and prices, see below | about 3–4 days |
 
