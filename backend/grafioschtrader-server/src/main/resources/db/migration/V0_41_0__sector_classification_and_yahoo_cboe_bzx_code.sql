@@ -764,3 +764,13 @@ UPDATE generic_connector_endpoint e JOIN generic_connector_def d ON d.id_generic
 -- The ECB rates of fxubc_gen exist for fiat pairs only; without a category it was also probed for cryptocurrencies.
 UPDATE generic_connector_def SET supported_categories = 'CURRENCY_PAIR'
   WHERE short_id = 'fxubc_gen' AND supported_categories IS NULL;
+
+-- SECTION-BEGIN release_note
+-- Release note shown on the login screen: issues #338, #339, #340 and #341 of V0.41.0. The leading DELETE keeps the
+-- insert idempotent against the unique key (version, language).
+DELETE FROM release_note WHERE version = '0.41.0';
+INSERT INTO release_note (version, language, note) VALUES ('0.41.0', 'EN',
+  'Look-through of funds: sectors, companies, countries and overlap for the client and each portfolio, built from the files of the fund issuers, data providers, an uploaded holdings file or a manual distribution; a company held directly and through funds counts once, and leverage and short positions are taken into account. Instrument defects: a new tab lists instruments with a removed or missing connector, a broken product link or an exhausted retry limit, together with the corrections other GTNet instances use, including the ISIN changes and spin-offs they recorded. The onvista history connector was removed; the affected instruments appear there. The security and currency pair lookup also offers generic connectors: a rule per endpoint derives the URL extension, and a security that no data provider lists can still be found through a connector that delivers prices.');
+INSERT INTO release_note (version, language, note) VALUES ('0.41.0', 'DE',
+  'Durchblick in Fonds: Sektoren, Unternehmen, Länder und Überschneidung für den Klienten und jedes Portfolio, gebildet aus den Dateien der Fondsanbieter, aus Datenanbietern, einer hochgeladenen Bestandesdatei oder einer manuellen Verteilung; ein direkt und über Fonds gehaltenes Unternehmen zählt einmal, Hebel und Short-Positionen werden berücksichtigt. Instrumentdefekte: Ein neuer Reiter listet Instrumente mit entferntem oder fehlendem Konnektor, defektem Produkt-Hyperlink oder erreichtem Wiederholungslimit, zusammen mit den Korrekturen, die andere GTNet-Instanzen verwenden, einschliesslich der von ihnen erfassten ISIN-Änderungen und Abspaltungen. Der historische Konnektor von onvista wurde entfernt; die betroffenen Instrumente erscheinen dort. Die Suche für Wertpapiere und Währungspaare bietet auch generische Konnektoren an: Eine Regel je Endpunkt leitet die URL-Erweiterung ab, und ein Wertpapier, das kein Datenanbieter führt, lässt sich über einen Konnektor finden, der Kurse liefert.');
+-- SECTION-END release_note
