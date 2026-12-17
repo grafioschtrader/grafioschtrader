@@ -47,6 +47,7 @@ import { HistoryquoteEditComponent } from './historyquote-edit.component';
 import { HistoryquoteQualityFillGapsDialogComponent } from './historyquote-quality-fill-gaps-dialog.component';
 import { HistoryquoteQualityComponent } from './historyquote-quality.component';
 import { HistoryquoteTableBase } from './historyquote-table.base';
+import { historyquoteExportFileName } from '../model/historyquote.export.filename';
 
 /**
  * Shows the history quotes in a table. Hosted by {@link HistoryquoteHostComponent}, which feeds
@@ -469,7 +470,11 @@ export class HistoryquoteTableComponent extends HistoryquoteTableBase<Historyquo
       },
       {
         label: 'EXPORT_CSV',
-        command: () => this.downloadCSvFile(historyquotesWithMissings.historyquoteList)
+        command: () =>
+          this.downloadCSvFile(
+            historyquotesWithMissings.historyquoteList,
+            historyquoteExportFileName(historyquotesWithMissings.securitycurrency)
+          )
       }
     ];
   }

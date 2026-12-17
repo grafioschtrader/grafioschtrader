@@ -195,15 +195,16 @@ export abstract class TableCrudSupportMenu<T extends BaseID>
    * empty. Uses the platform-specific line separator.
    *
    * @param data - Array of data objects to export
+   * @param fileName - Name of the downloaded file; defaults to the lower-case entity name with the suffix '.csv'
    */
-  downloadCSvFile(data: any[]): void {
+  downloadCSvFile(data: any[], fileName: string = this.entityName.toLocaleLowerCase() + '.csv'): void {
     const lineSeparator = navigator.appVersion.indexOf('Win') !== -1 ? '\r\n' : '\n';
     const replacer = (key: string, value: unknown) => (value === null ? undefined : value);
     const header: string[] = Object.keys(data[0]).filter((name) => this.getColumnConfigByField(name)?.export);
     const csv = data.map((row) => header.map((fieldName) => JSON.stringify(row[fieldName], replacer)).join(';'));
     csv.unshift(header.join(';'));
     const blob = new Blob([csv.join(lineSeparator)], { type: 'text/csv' });
-    saveAs(blob, this.entityName.toLocaleLowerCase() + '.csv');
+    saveAs(blob, fileName);
   }
 
   /** Initializes the component by loading data. Called during ngOnInit. */

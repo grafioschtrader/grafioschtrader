@@ -38,6 +38,7 @@ import { HistoryquoteService } from '../service/historyquote.service';
 import { HistoryquoteLegacyApplySplitDialogComponent } from './historyquote-legacy-apply-split-dialog.component';
 import { HistoryquoteLegacyEditComponent } from './historyquote-legacy-edit.component';
 import { HistoryquoteTableBase } from './historyquote-table.base';
+import { historyquoteExportFileName } from '../model/historyquote.export.filename';
 
 /**
  * Displays archived {@code historyquote_legacy} rows for one security. Hosted by
@@ -237,7 +238,8 @@ export class HistoryquoteLegacyComponent extends HistoryquoteTableBase<Historyqu
       },
       {
         label: 'EXPORT_CSV',
-        command: () => this.downloadCSvFile(this.entityList())
+        command: () =>
+          this.downloadCSvFile(this.entityList(), historyquoteExportFileName(this.securitycurrency, 'hq_legacy'))
       }
     ];
   }
