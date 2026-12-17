@@ -1,0 +1,11 @@
+date;Type;holding;HoldingName;holdingnickname;assetType;Identifier;wkn;broker;currency;originalcurrency;fxrate;price;shares;amount;tax;fee;exchange;note
+02.01.2025;Deposit;hld_eur;Cash EUR;Verrechnung;Cash;;;trade_republic;EUR;;;;;"1.000,00";0;0;;Opening deposit
+2025-01-03;Buy;hld_omv;OMV AG;;Security;AT0000743059;874341;trade_republic;EUR;;;38,76;10;387,60;0;1;XWBO;
+2025-01-06;Dividend;hld_omv;OMV AG;;Security;AT0000743059;874341;trade_republic;EUR;;;2;10;20;5;0;;
+2025-01-08;Sell;hld_omv;OMV AG;;Security;AT0000743059;874341;trade_republic;EUR;;;38,48;4;153,92;-2;1;;
+2025-01-08;Buy;hld_intc;Intel Corp;;Security;US4581401001;855681;DKB;GBP;USD;0,8097;19,88;2;32,19;0;0;;
+2025-01-09;TransferIn;hld_can;Canal+;;Security;FR001400T0D6;;DKB;GBP;;;;10;0;0;0;;
+2025-01-09;Interest;hld_eur;Cash EUR;Verrechnung;Cash;;;trade_republic;EUR;;;;;3;1;0;;
+2025-01-09;Cost;hld_eur;Cash EUR;Verrechnung;Cash;;;trade_republic;EUR;;;;;2;0;0;;Account fee
+2025-01-10;Withdrawal;hld_eur;Cash EUR;Verrechnung;Cash;;;trade_republic;EUR;;;;;100;0;0;;
+2025-01-01;Buy;hld_omv;OMV AG;;Security;AT0000743059;874341;trade_republic;EUR;;;38,44;1;38,44;0;0;;

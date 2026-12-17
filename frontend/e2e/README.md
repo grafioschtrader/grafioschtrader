@@ -231,6 +231,16 @@ Set `PP_BENCHMARK=1` to include a timed dry run with 5,000 deposits. This requir
 It checks funding, reconciliations, rollback and committed cash balances. The test removes its own
 bookings, accounts and portfolios before and after each run.
 
+## Parqet import (520-*)
+
+`520-parqet-import.spec.ts` uploads `parqet/parqet-import.csv` as `alledit` without its last row, a purchase on
+1 January. It checks the recognised format, the two listings with an open currency (OMV, Canal+), the synthetic
+settlement account `DKB GBP`, the dry-run balances and funding from `expected-import.json`, and the committed cash
+total of the portfolio `PQ 520`. Like 515 it removes its bookings, accounts and portfolio before and after each run,
+and `PP_E2E_DB_PASSWORD` adds the hold table check. The analysis, dry run and import count against the daily import
+limit of `alledit` (20 requests). Run with
+`npx playwright test e2e/520-parqet-import.spec.ts --project=grafioschtrader-e2e --no-deps`.
+
 ## MCP OAuth consent notification (500-*)
 
 `500-mcp-oauth-consent-notification.spec.ts` opens the consent page `/oauth/authorize` an MCP client sends the user

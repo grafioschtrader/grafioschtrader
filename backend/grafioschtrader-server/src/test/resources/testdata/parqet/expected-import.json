@@ -1,0 +1,11 @@
+{
+  "accounts": {
+    "Verrechnung": { "balance": 681.32, "funding": 0 },
+    "DKB GBP": { "balance": 0, "funding": 32.19 }
+  },
+  "units": {
+    "AT0000743059": 6,
+    "US4581401001": 2,
+    "FR001400T0D6": 10
+  }
+}
