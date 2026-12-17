@@ -272,6 +272,11 @@ export interface SecurityActionTreeData {
   systemActions: SecurityAction[];
   appliedByCurrentTenant: { [key: number]: SecurityActionApplication };
   clientTransfers: SecurityTransfer[];
+  /**
+   * IDs of the system actions that concern the current tenant. A user who is not an administrator receives only these
+   * actions in systemActions.
+   */
+  affectedByCurrentTenant: number[];
 }
 
 /**

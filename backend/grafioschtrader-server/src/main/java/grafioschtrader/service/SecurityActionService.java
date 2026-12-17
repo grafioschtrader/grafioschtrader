@@ -3,6 +3,8 @@ package grafioschtrader.service;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -17,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import grafiosch.BaseConstants;
+import grafiosch.common.UserAccessHelper;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
@@ -149,8 +152,10 @@ public class SecurityActionService {
   }
 
   /**
-   * Returns tree data for the SecurityAction TreeTable: all system actions, the current tenant's application status,
-   * and the tenant's own security transfers.
+   * Returns tree data for the SecurityAction TreeTable: the system actions, the current tenant's application status,
+   * the actions that concern the tenant, and the tenant's own security transfers. An administrator receives every
+   * system action, because administrators maintain them; any other user only those that concern the own tenant, see
+   * {@link #affectsTenant}.
    */
   public SecurityActionTreeData getTreeData() {
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
@@ -161,6 +166,10 @@ public class SecurityActionService {
     List<SecurityActionApplication> applications = securityActionApplicationJpaRepository.findByIdTenant(idTenant);
     Map<Integer, SecurityActionApplication> appliedMap = applications.stream()
         .collect(Collectors.toMap(a -> a.getSecurityAction().getIdSecurityAction(), a -> a));
+    Set<Integer> affected = affectedActionIds(idTenant, systemActions, appliedMap.keySet());
+    if (!UserAccessHelper.isAdmin(user)) {
+      systemActions = systemActions.stream().filter(a -> affected.contains(a.getIdSecurityAction())).toList();
+    }
 
     List<SecurityTransfer> clientTransfers = securityTransferJpaRepository
         .findByIdTenantOrderByTransferDateDesc(idTenant);
@@ -171,7 +180,59 @@ public class SecurityActionService {
       transfer.setReversible(count == 0);
     }
 
-    return new SecurityActionTreeData(systemActions, appliedMap, clientTransfers);
+    return new SecurityActionTreeData(systemActions, appliedMap, clientTransfers, affected);
+  }
+
+  /**
+   * IDs of the system actions that concern a tenant. The transactions of the tenant on all old securities are read in
+   * one query; an action the tenant has applied always concerns it.
+   *
+   * @param idTenant         the tenant
+   * @param systemActions    all system actions
+   * @param appliedActionIds the actions the tenant has applied, including reversed applications
+   * @return the IDs of the actions that concern the tenant
+   */
+  private Set<Integer> affectedActionIds(Integer idTenant, List<SecurityAction> systemActions,
+      Set<Integer> appliedActionIds) {
+    Set<Integer> oldSecurityIds = systemActions.stream().map(a -> a.getSecurityOld().getIdSecuritycurrency())
+        .collect(Collectors.toSet());
+    Map<Integer, List<Transaction>> tradesBySecurity = oldSecurityIds.isEmpty() ? Map.of()
+        : transactionJpaRepository.findByIdTenantAndSecurity_idSecuritycurrencyIn(idTenant, oldSecurityIds).stream()
+            .collect(Collectors.groupingBy(t -> t.getSecurity().getIdSecuritycurrency()));
+    Map<Integer, List<Securitysplit>> splitsBySecurity = new HashMap<>();
+    Set<Integer> affected = new HashSet<>();
+    for (SecurityAction action : systemActions) {
+      Integer idSecurityOld = action.getSecurityOld().getIdSecuritycurrency();
+      List<Transaction> trades = tradesBySecurity.getOrDefault(idSecurityOld, List.of());
+      if (appliedActionIds.contains(action.getIdSecurityAction()) || !trades.isEmpty() && affectsTenant(action, trades,
+          splitsBySecurity.computeIfAbsent(idSecurityOld,
+              securitysplitJpaRepository::findByIdSecuritycurrencyOrderBySplitDateAsc))) {
+        affected.add(action.getIdSecurityAction());
+      }
+    }
+    return affected;
+  }
+
+  /**
+   * Whether an action concerns a tenant that has not applied it. Both kinds concern a tenant that held the old security
+   * when the action took effect, that is at the end of the day before the action date, the entitlement of a spin-off.
+   * An ISIN change also concerns a tenant that bought on the action date itself, or that has transactions after it,
+   * because applying moves them to the new security. A tenant that sold everything before the action date is not
+   * concerned.
+   *
+   * @param action the system action
+   * @param trades the tenant's transactions on the old security
+   * @param splits the splits of the old security, ascending by date
+   * @return true when the tenant has to apply the action
+   */
+  static boolean affectsTenant(SecurityAction action, List<Transaction> trades, List<Securitysplit> splits) {
+    LocalDate actionDate = action.getActionDate();
+    if (!SpinOffApplyService.entitlement(trades, splits, actionDate).isEmpty()) {
+      return true;
+    }
+    return action.getActionType() == SecurityActionType.ISIN_CHANGE
+        && (trades.stream().anyMatch(t -> t.getTransactionDate().isAfter(actionDate))
+            || !remainingUnitsByAccount(trades, actionDate, Set.of()).isEmpty());
   }
 
   /**

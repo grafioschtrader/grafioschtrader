@@ -171,8 +171,10 @@ export interface ApiSecurityActionApplication {
 }
 
 export interface ApiSecurityActionTreeData {
+  /** Every action for an administrator, only those that concern the own tenant for any other user */
   systemActions: ApiSecurityAction[];
   appliedByCurrentTenant: Record<string, ApiSecurityActionApplication>;
+  affectedByCurrentTenant?: number[];
 }
 
 interface ApiMail {

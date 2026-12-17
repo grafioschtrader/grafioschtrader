@@ -2,6 +2,7 @@ package grafioschtrader.dto;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.SecurityActionApplication;
@@ -25,13 +26,21 @@ public class SecurityActionTreeData {
   @Schema(description = "The current tenant's security transfers ordered by date descending")
   public List<SecurityTransfer> clientTransfers;
 
+  @Schema(description = """
+      IDs of the system actions that concern the current tenant: the tenant held the old security when the action took
+      effect, has transactions on it after the action date, or has applied the action. A user who is not an
+      administrator receives only these actions in systemActions.""")
+  public Set<Integer> affectedByCurrentTenant;
+
   public SecurityActionTreeData() {
   }
 
   public SecurityActionTreeData(List<SecurityAction> systemActions,
-      Map<Integer, SecurityActionApplication> appliedByCurrentTenant, List<SecurityTransfer> clientTransfers) {
+      Map<Integer, SecurityActionApplication> appliedByCurrentTenant, List<SecurityTransfer> clientTransfers,
+      Set<Integer> affectedByCurrentTenant) {
     this.systemActions = systemActions;
     this.appliedByCurrentTenant = appliedByCurrentTenant;
     this.clientTransfers = clientTransfers;
+    this.affectedByCurrentTenant = affectedByCurrentTenant;
   }
 }

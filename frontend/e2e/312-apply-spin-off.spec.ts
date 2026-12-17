@@ -2,7 +2,7 @@ import { expect, Page, test } from '@playwright/test';
 
 import { loginAsFixtureUser } from './helpers';
 import {
-  ApiSecurityAction,
+  ApiSecurityActionTreeData,
   applySpinOff,
   authHeaders,
   findSpinOff,
@@ -24,6 +24,13 @@ import {
  * the entitlement protection allows only after the reversals.
  */
 const APPLICATIONS = loadE2ESpinOffApplications();
+
+/** The parent as the security search returns it; the purchase sends it back unchanged. */
+interface ApiSecurity {
+  idSecuritycurrency: number;
+  isin: string;
+  currency: string;
+}
 
 /**
  * How long the preview may stay refused because the parent refresh, enqueued by 307, has not run yet. The refresh itself
@@ -65,20 +72,22 @@ for (const fixture of APPLICATIONS) {
       await loginAsFixtureUser(page, fixture.nickname);
       await openSecurityActions(page);
 
+      // A tenant sees only the spin-offs it is entitled to, so before the purchase only those of an earlier run
+      const findActions = (data: ApiSecurityActionTreeData) =>
+        fixture.spinOffs.map((spinOff) =>
+          findSpinOff(data, {
+            actionDate: spinOff.actionDate,
+            parentIsin: fixture.parentIsin,
+            parentCurrency: fixture.parentCurrency
+          })
+        );
       let tree = await getSecurityActionTree(page);
-      const actions = fixture.spinOffs.map((spinOff) => {
-        const action = findSpinOff(tree, {
-          actionDate: spinOff.actionDate,
-          parentIsin: fixture.parentIsin,
-          parentCurrency: fixture.parentCurrency
-        });
-        expect(action, `spin-off ${fixture.parentIsin} on ${spinOff.actionDate} recorded by 307`).toBeDefined();
-        return action!;
-      });
 
       await test.step('cleanup of an earlier run', async () => {
-        for (const action of [...actions].reverse()) {
-          await reverseActiveApplication(page, action, tree.appliedByCurrentTenant[action.idSecurityAction]);
+        for (const action of [...findActions(tree)].reverse()) {
+          if (action) {
+            await reverseActiveApplication(page, action, tree.appliedByCurrentTenant[action.idSecurityAction]);
+          }
         }
         // The purchase before the deposit, so the cash account never turns negative
         const ownBookings = (await tenantTransactions(page))
@@ -93,7 +102,13 @@ for (const fixture of APPLICATIONS) {
         }
       });
 
-      const accountId = await createEntitlementPurchase(page, fixture, actions[0]);
+      const accountId = await createEntitlementPurchase(page, fixture, await findParent(page, fixture));
+      tree = await getSecurityActionTree(page);
+      const actions = findActions(tree).map((action, index) => {
+        const actionDate = fixture.spinOffs[index].actionDate;
+        expect(action, `spin-off ${fixture.parentIsin} on ${actionDate} recorded by 307`).toBeDefined();
+        return action!;
+      });
 
       await test.step('wait until the parent refresh has decided the history bases', async () => {
         for (const action of actions) {
@@ -165,6 +180,17 @@ function actionOfLeg(t: ApiTransaction, fixture: SpinOffApplyFixture): boolean {
   return t.security != null && isins.has(t.security.isin);
 }
 
+/** The parent of the fixture, found by ISIN and currency through the security search. */
+async function findParent(page: Page, fixture: SpinOffApplyFixture): Promise<ApiSecurity> {
+  const response = await page.request.get(`/api/security/search?isin=${fixture.parentIsin}`, {
+    headers: await authHeaders(page)
+  });
+  expect(response.ok(), `searching the parent ${fixture.parentIsin}: ${await response.text()}`).toBeTruthy();
+  const parent = ((await response.json()) as ApiSecurity[]).find((s) => s.currency === fixture.parentCurrency);
+  expect(parent, `parent ${fixture.parentIsin} in ${fixture.parentCurrency}`).toBeDefined();
+  return parent!;
+}
+
 /** All transactions of the logged-in tenant. */
 async function tenantTransactions(page: Page): Promise<ApiTransaction[]> {
   const response = await page.request.get('/api/transaction', { headers: await authHeaders(page) });
@@ -190,7 +216,7 @@ function units(transactions: ApiTransaction[], isin: string): number {
 async function createEntitlementPurchase(
   page: Page,
   fixture: SpinOffApplyFixture,
-  action: ApiSecurityAction
+  parent: ApiSecurity
 ): Promise<number> {
   return test.step(`buy ${fixture.units} ${fixture.parentIsin} on ${fixture.purchaseDate}`, async () => {
     const headers = await authHeaders(page);
@@ -216,7 +242,6 @@ async function createEntitlementPurchase(
       expect(deposit.ok(), `creating the set-up deposit: ${await deposit.text()}`).toBeTruthy();
     }
 
-    const parent = action.securityOld!;
     const basicDate = fixture.purchaseDate.replaceAll('-', '');
     const close = await page.request.get(`/api/historyquote/${parent.idSecuritycurrency}/${basicDate}/true`, {
       headers

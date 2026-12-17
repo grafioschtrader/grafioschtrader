@@ -296,6 +296,17 @@ public interface TransactionJpaRepository extends JpaRepository<Transaction, Int
 
   List<Transaction> findBySecurity_idSecuritycurrency(Integer idSecuritycurrency);
 
+  /**
+   * All transactions of one tenant on any of the given securities. The view of the security actions uses it to tell in
+   * one query which actions concern the tenant.
+   *
+   * @param idTenant              the tenant
+   * @param idsSecuritycurrency   the old securities of the actions
+   * @return the transactions in no particular order
+   */
+  List<Transaction> findByIdTenantAndSecurity_idSecuritycurrencyIn(Integer idTenant,
+      Collection<Integer> idsSecuritycurrency);
+
   List<Transaction> findBySecurity_idSecuritycurrencyAndTransactionTimeBefore(Integer idSecuritycurrency,
       LocalDateTime cutoff);
 

@@ -127,6 +127,8 @@ export class SecurityActionTreetableComponent
   readonly visibleCreateDialog = signal(false);
   readonly createType = signal<SecurityActionType>('ISIN_CHANGE');
   readonly actionToEdit = signal<SecurityAction | null>(null);
+  /** An administrator sees every system action; this switch narrows them to those that concern the own tenant */
+  readonly showOnlyAffected = signal(false);
 
   private selectedNode: TreeNode | null = null;
   private readonly destroyRef = inject(DestroyRef);
@@ -245,21 +247,23 @@ export class SecurityActionTreetableComponent
   }
 
   private buildTree(data: SecurityActionTreeData, translations: any): TreeNode[] {
+    const affectedIds = new Set<number>(data.affectedByCurrentTenant ?? []);
     const systemRoot: TreeNode = {
       data: {
         name: translations['SYSTEM_ACTIONS'],
         nodeLevel: NodeLevel.SYSTEM_ROOT,
         nodeKey: 'sys_root'
       },
-      children: (data.systemActions || []).map((action) => {
+      children: this.visibleSystemActions(data, affectedIds).map((action) => {
         const app = action.idSecurityAction == null ? undefined : data.appliedByCurrentTenant[action.idSecurityAction];
+        const affected = action.idSecurityAction != null && affectedIds.has(action.idSecurityAction);
         let status = '';
         if (app && !app.reversed) {
           status = 'APPLIED';
         } else if (app && app.reversed) {
           status = 'REVERSED';
         } else {
-          status = 'NOT_APPLIED';
+          status = affected ? 'APPLICATION_OPEN' : 'NOT_AFFECTED';
         }
         const allotments = action.allotments ?? [];
         const spinOff = action.actionType === 'SPIN_OFF';
@@ -281,6 +285,7 @@ export class SecurityActionTreetableComponent
             nodeLevel: NodeLevel.SYSTEM_ACTION,
             entity: action,
             application: app,
+            affected,
             nodeKey: 'sa_' + action.idSecurityAction
           },
           // One child row per target; it opens the same menu as the spin-off it belongs to
@@ -296,6 +301,7 @@ export class SecurityActionTreetableComponent
                   nodeLevel: NodeLevel.SYSTEM_ACTION,
                   entity: action,
                   application: app,
+                  affected,
                   nodeKey: 'sal_' + a.idSecurityActionAllotment
                 },
                 leaf: true
@@ -358,6 +364,22 @@ export class SecurityActionTreetableComponent
     return [systemRoot, clientRoot];
   }
 
+  /**
+   * The system actions to show. The server sends a user who is not an administrator only the actions that concern the
+   * own tenant; an administrator receives all and can narrow them with the switch in the show menu.
+   *
+   * @param data - The tree data from the server
+   * @param affectedIds - IDs of the actions that concern the own tenant
+   * @returns The actions to show as rows
+   * @private
+   */
+  private visibleSystemActions(data: SecurityActionTreeData, affectedIds: Set<number>): SecurityAction[] {
+    const actions = data.systemActions || [];
+    return this.showOnlyAffected()
+      ? actions.filter((a) => a.idSecurityAction != null && affectedIds.has(a.idSecurityAction))
+      : actions;
+  }
+
   /** The ISINs of the targets of a spin-off for the head row, the first two and the number of the rest. */
   private shortIsins(isins: string[]): string {
     return isins.length <= 2 ? isins.join(', ') : isins.slice(0, 2).join(', ') + ' +' + (isins.length - 2);
@@ -371,7 +393,7 @@ export class SecurityActionTreetableComponent
     this.menuSubscription?.unsubscribe();
     this.menuSubscription = forkJoin([
       TranslateHelper.translateMenuItems$(this.prepareEditMenu(), this.translateService),
-      TranslateHelper.translateMenuItems$(this.getColumnsShow(), this.translateService)
+      TranslateHelper.translateMenuItems$([...this.getColumnsShow(), ...this.getFilterShow()], this.translateService)
     ]).subscribe(([menuItems, showMenu]) => {
       this.contextMenuItems.set(menuItems);
       this.activePanelService.activatePanel(this, {
@@ -379,6 +401,29 @@ export class SecurityActionTreetableComponent
         editMenu: menuItems
       });
     });
+  }
+
+  /**
+   * The switch of an administrator between every system action and those that concern the own tenant. Other users
+   * receive only the latter from the server, so they need no switch.
+   *
+   * @returns The switch as show menu item, empty for a user who is not an administrator
+   * @private
+   */
+  private getFilterShow(): MenuItem[] {
+    if (!this.isAdmin) {
+      return [];
+    }
+    return [
+      {
+        label: 'SHOW_ONLY_AFFECTED_ACTIONS',
+        icon: this.showOnlyAffected() ? BaseSettings.ICONNAME_SQUARE_CHECK : BaseSettings.ICONNAME_SQUARE_EMTPY,
+        command: () => {
+          this.showOnlyAffected.update((value) => !value);
+          this.clearSelectionAndReload();
+        }
+      }
+    ];
   }
 
   private prepareEditMenu(): MenuItem[] {
@@ -399,15 +444,16 @@ export class SecurityActionTreetableComponent
     } else if (level === NodeLevel.SYSTEM_ACTION) {
       const action: SecurityAction = this.selectedNode.data.entity;
       const app: SecurityActionApplication = this.selectedNode.data.application;
+      const affected: boolean = this.selectedNode.data.affected;
       if (action.actionType === 'SPIN_OFF') {
-        menuItems.push(
-          app && !app.reversed
-            ? { label: 'REVERSE_SPIN_OFF', command: () => this.confirmSpinOffReversal(action) }
-            : {
-                label: 'APPLY_SPIN_OFF' + BaseSettings.DIALOG_MENU_SUFFIX,
-                command: () => this.spinOffToApply.set(action.idSecurityAction)
-              }
-        );
+        if (app && !app.reversed) {
+          menuItems.push({ label: 'REVERSE_SPIN_OFF', command: () => this.confirmSpinOffReversal(action) });
+        } else if (affected) {
+          menuItems.push({
+            label: 'APPLY_SPIN_OFF' + BaseSettings.DIALOG_MENU_SUFFIX,
+            command: () => this.spinOffToApply.set(action.idSecurityAction)
+          });
+        }
         if (app && !app.reversed) {
           menuItems.push({
             label: 'SPIN_OFF_WITHHOLDING' + BaseSettings.DIALOG_MENU_SUFFIX,
@@ -415,7 +461,7 @@ export class SecurityActionTreetableComponent
           });
         }
       }
-      if (action.actionType === 'ISIN_CHANGE' && (!app || app.reversed)) {
+      if (action.actionType === 'ISIN_CHANGE' && affected && (!app || app.reversed)) {
         menuItems.push({
           label: 'APPLY_ISIN_CHANGE',
           command: () => this.applyIsinChange()
