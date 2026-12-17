@@ -139,6 +139,21 @@ public interface SecurityJpaRepository extends SecurityCurrencypairJpaRepository
   List<ISecurityOutsideActiveRange> getSecuritiesOutsideActiveRange(LocalDate today);
 
   /**
+   * Counts the references to a security that forbid deleting it, everything except watchlists and the data the security
+   * owns (prices, dividends, splits, periods and the rows deleted with it by cascade): transactions, security transfers,
+   * standing orders, security actions and spin-off targets, algorithmic trading, correlation sets, derived instruments
+   * and their links, risk-free rate mappings, benchmarks of portfolios, tenants and indicator columns, the sector
+   * configuration and compositions of other securities, and the tax corrections and settings of a tenant.
+   *
+   * Named query: Security.countUsagesOutsideWatchlists
+   *
+   * @param idSecuritycurrency the security
+   * @return the number of such references, 0 when only watchlists refer to it
+   */
+  @Query(nativeQuery = true)
+  int countUsagesOutsideWatchlists(Integer idSecuritycurrency);
+
+  /**
    * Lists the transactions of main tenants outside the active range of one security and their positions still open
    * after its end, with tenant, portfolio and securities account. A dividend or fee may carry no securities account, so
    * portfolio and account of a transaction row can be null.

@@ -4,8 +4,8 @@ import { TimeSeriesQuotesService } from '../../historyquote/service/time.series.
 import { AppSettings } from '../../shared/app.settings';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { MenuItem, TreeNode } from '@openng/optimus-ui/api';
-import { Observable, Subject, switchMap } from 'rxjs';
+import { ConfirmationService, MenuItem, TreeNode } from '@openng/optimus-ui/api';
+import { combineLatest, Observable, Subject, switchMap } from 'rxjs';
 import { map } from 'rxjs/operators';
 import type { Currencypair } from '../../entities/currencypair';
 import type { Security } from '../../entities/security';
@@ -28,7 +28,8 @@ import {
   type DefectSuggestion,
   DefectSuggestionKind,
   type InstrumentDefect,
-  type InstrumentDefectGroup
+  type InstrumentDefectGroup,
+  type InstrumentDeletionCheck
 } from '../model/instrument-defect';
 import type { SecurityActionPrefill } from '../../securityaction/model/security-action.model';
 import { SecurityActionCreateDialogComponent } from '../../securityaction/component/security-action-create-dialog.component';
@@ -66,7 +67,9 @@ interface DefectRow {
  * The user repairs an instrument in its edit dialog, opened from the context menu. A user without the right to edit
  * the instrument creates a change request for its creator instead. After a direct save the tab reads the defects of
  * that instrument again: once none remain, it marks the instrument as resolved and keeps the row until the next load.
- * A stored defect that the user may edit can also be dismissed without a repair.
+ * A stored defect that the user may edit can also be dismissed without a repair. A security that nothing but
+ * watchlists refers to can be deleted by a user who may edit it; it is then removed from the watchlists of every
+ * tenant, which the user confirms separately.
  *
  * When other GTNet instances offer security metadata, a defect of a public security with currency and with ISIN or
  * ticker can be expanded. Its detail row lists the corrections those instances use; taking one over opens the edit
@@ -141,12 +144,15 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   private readonly watchlistService = inject(WatchlistService);
   private readonly timeSeriesQuotesService = inject(TimeSeriesQuotesService);
   private readonly messageToastService = inject(MessageToastService);
+  private readonly confirmationService = inject(ConfirmationService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly defectNodes = signal<TreeNode<DefectRow>[]>([]);
   readonly selectedNode = signal<TreeNode<DefectRow> | null>(null);
   readonly contextMenuItems = signal<MenuItem[]>([]);
   readonly title = signal('');
+  /** Deletion check of the selected security; the delete entry is shown only while it allows the deletion */
+  private readonly deletionCheck = signal<{ id: number; check: InstrumentDeletionCheck } | null>(null);
 
   readonly visibleEditSecurityDialog = signal(false);
   readonly editedSecurity = signal<Security | null>(null);
@@ -247,6 +253,11 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
           command: () => this.openEditDialog()
         },
         { label: 'DISMISS_DEFECT', id: 'dismiss', command: () => this.dismissSelectedDefect() },
+        {
+          label: 'DELETE_RECORD|INSTRUMENT' + BaseSettings.DIALOG_MENU_SUFFIX,
+          id: 'deleteInstrument',
+          command: () => this.deleteSelectedInstrument()
+        },
         { separator: true },
         { label: 'LINE_CHART', id: 'lineChart', command: () => this.showEod(AppSettings.TIME_SERIE_QUOTES) },
         {
@@ -287,11 +298,101 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   onNodeSelect(event: { node: TreeNode<DefectRow> }): void {
     this.selectedNode.set(event.node);
     this.publishMenu();
+    this.readDeletionCheck(event.node.data?.group);
   }
 
   onNodeUnselect(): void {
     this.selectedNode.set(null);
     this.publishMenu();
+  }
+
+  /**
+   * Asks the server whether the selected security can be deleted and publishes the menu again with the answer. A
+   * currency pair is never deleted here.
+   *
+   * @param group - The instrument of the selected row
+   * @private
+   */
+  private readDeletionCheck(group: InstrumentDefectGroup | undefined): void {
+    if (!group || group.dtype !== 'S') {
+      return;
+    }
+    const id = group.idSecuritycurrency;
+    if (this.deletionCheck()?.id === id) {
+      return;
+    }
+    this.instrumentDefectService
+      .getDeletionCheck(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((check) => {
+        this.deletionCheck.set({ id, check });
+        this.publishMenu();
+      });
+  }
+
+  /**
+   * Deletes the selected security after confirmation. When watchlists contain it, a second confirmation names how many
+   * and how many of them belong to other tenants, because the deletion removes it from all of them.
+   *
+   * @private
+   */
+  private deleteSelectedInstrument(): void {
+    const group = this.selectedNode()?.data?.group;
+    const deletion = this.deletionCheck();
+    if (!group || deletion?.id !== group.idSecuritycurrency || !deletion.check.deletable) {
+      return;
+    }
+    const check = deletion.check;
+    AppHelper.confirmationDialog(
+      this.translateService,
+      this.confirmationService,
+      'MSG_CONFIRM_DELETE_RECORD|INSTRUMENT',
+      () => {
+        if (check.watchlistCount === 0) {
+          this.deleteInstrument(group.idSecuritycurrency);
+          return;
+        }
+        combineLatest([
+          this.translateService.get('INSTRUMENT_DELETE_FROM_WATCHLISTS', {
+            count: check.watchlistCount,
+            otherCount: check.otherTenantWatchlistCount
+          }),
+          this.translateService.get('MSG_GENERAL_HEADER')
+        ])
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe(([message, header]) =>
+            // Shown after the first dialog has closed, so that both do not compete for the one confirmation outlet
+            setTimeout(() =>
+              this.confirmationService.confirm({
+                message,
+                header,
+                accept: () => this.deleteInstrument(group.idSecuritycurrency)
+              })
+            )
+          );
+      }
+    );
+  }
+
+  /**
+   * Deletes the security on the server and removes its row from the tree.
+   *
+   * @param id - The security to delete
+   * @private
+   */
+  private deleteInstrument(id: number): void {
+    this.instrumentDefectService
+      .deleteInstrument(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'MSG_DELETE_RECORD', {
+          i18nRecord: 'INSTRUMENT'
+        });
+        this.defectNodes.update((nodes) => nodes.filter((node) => node.data?.group.idSecuritycurrency !== id));
+        this.deletionCheck.set(null);
+        this.selectedNode.set(null);
+        this.publishMenu();
+      });
   }
 
   /** Reads the GTNet suggestions of the security on the first expansion of one of its defects. */
@@ -504,6 +605,13 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
           return { ...item, disabled: !row };
         case 'dismiss':
           return { ...item, visible: !!row?.defect?.dismissible };
+        case 'deleteInstrument': {
+          const deletion = this.deletionCheck();
+          return {
+            ...item,
+            visible: !!row && deletion?.id === row.group.idSecuritycurrency && deletion.check.deletable
+          };
+        }
         case 'lineChart':
         case 'historyquoteTable':
           return { ...item, disabled: !row };

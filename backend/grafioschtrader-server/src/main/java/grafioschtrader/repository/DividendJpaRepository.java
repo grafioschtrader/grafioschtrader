@@ -14,6 +14,8 @@ public interface DividendJpaRepository extends JpaRepository<Dividend, Integer>,
 
   Long deleteByIdSecuritycurrencyAndCreateType(Integer idSecuritycurrency, byte createType);
 
+  Long deleteByIdSecuritycurrency(Integer idSecuritycurrency);
+
   List<Dividend> findByIdSecuritycurrencyInAndCreateTypeOrderByIdSecuritycurrencyAscExDateAsc(List<Integer> securityIds,
       byte createType);
 

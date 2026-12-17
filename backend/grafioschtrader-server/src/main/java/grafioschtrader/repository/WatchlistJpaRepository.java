@@ -22,6 +22,26 @@ public interface WatchlistJpaRepository extends JpaRepository<Watchlist, Integer
 
   Watchlist findByName(String name);
 
+  /**
+   * The tenant of every watchlist that contains an instrument, once per watchlist.
+   *
+   * @param idSecuritycurrency the security or currency pair
+   * @return one tenant id per watchlist containing the instrument
+   */
+  @Query(value = """
+      SELECT w.id_tenant FROM watchlist_sec_cur s JOIN watchlist w ON w.id_watchlist = s.id_watchlist
+      WHERE s.id_securitycurrency = ?1""", nativeQuery = true)
+  List<Integer> findTenantsOfWatchlistsContaining(Integer idSecuritycurrency);
+
+  /**
+   * Removes an instrument from every watchlist of every tenant, before the instrument itself is deleted.
+   *
+   * @param idSecuritycurrency the security or currency pair
+   * @return the number of watchlists it was removed from
+   */
+  @UpdateQuery(value = "DELETE FROM watchlist_sec_cur WHERE id_securitycurrency = ?1", nativeQuery = true)
+  int removeFromAllWatchlists(Integer idSecuritycurrency);
+
   List<Watchlist> findByIdTenantOrderByName(Integer idTenant);
 
   Watchlist findByIdWatchlistAndIdTenant(Integer idWatchlist, Integer idTenant);

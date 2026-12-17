@@ -4,6 +4,18 @@ import type { SecurityActionType, SpinOffTaxTreatmentDe } from '../../securityac
  *
  * Shape of the backend DTOs InstrumentDefectList, InstrumentDefectGroup and InstrumentDefect.
  */
+/**
+ * Whether the user may delete a defective security, which is only offered when nothing but watchlists refers to it,
+ * and from how many watchlists the deletion would remove it.
+ */
+export interface InstrumentDeletionCheck {
+  deletable: boolean;
+  /** Watchlists of all tenants that contain the security */
+  watchlistCount: number;
+  /** Those of them that belong to other tenants */
+  otherTenantWatchlistCount: number;
+}
+
 export interface InstrumentDefectList {
   /** Instruments with at least one defect, ordered by name. */
   groups: InstrumentDefectGroup[];

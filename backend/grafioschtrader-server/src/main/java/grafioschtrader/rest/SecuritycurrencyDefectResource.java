@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.RestController;
 import grafiosch.entities.User;
 import grafioschtrader.defect.DefectSuggestion;
 import grafioschtrader.defect.DefectSuggestionService;
+import grafioschtrader.defect.InstrumentDeletionCheck;
+import grafioschtrader.defect.InstrumentDeletionService;
 import grafioschtrader.defect.InstrumentDefectGroup;
 import grafioschtrader.defect.InstrumentDefectList;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
@@ -47,6 +49,9 @@ public class SecuritycurrencyDefectResource {
 
   @Autowired
   private DefectSuggestionService defectSuggestionService;
+
+  @Autowired
+  private InstrumentDeletionService instrumentDeletionService;
 
   @Operation(summary = "All visible defective instruments", description = """
       Returns every defective public instrument and the defective private securities of the caller's tenant, ordered
@@ -88,6 +93,27 @@ public class SecuritycurrencyDefectResource {
       @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency,
       @Parameter(description = FIELD_DESCRIPTION, required = true) @PathVariable final String field) {
     securitycurrencyDefectService.dismiss(getUser(), idSecuritycurrency, field);
+    return ResponseEntity.noContent().build();
+  }
+
+  @Operation(summary = "Whether a defective security can be deleted", description = """
+      Tells whether the caller may delete the security, which requires the right to edit it and that nothing but
+      watchlists refers to it, and from how many watchlists, of all tenants and of other tenants, the deletion would
+      remove it. A currency pair is never deletable here.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
+  @GetMapping(value = "/{idSecuritycurrency}/deletion", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<InstrumentDeletionCheck> getDeletionCheck(
+      @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
+    return new ResponseEntity<>(instrumentDeletionService.check(getUser(), idSecuritycurrency), HttpStatus.OK);
+  }
+
+  @Operation(summary = "Delete a defective security", description = """
+      Removes the security from the watchlists of every tenant and deletes it with its prices, dividends and splits.
+      Refused when the caller may not edit it or when anything but watchlists refers to it.""", tags = {
+      RequestGTMappings.SECURITYCURRENCYDEFECT })
+  @DeleteMapping(value = "/{idSecuritycurrency}")
+  public ResponseEntity<Void> deleteInstrument(
+      @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
+    instrumentDeletionService.delete(getUser(), idSecuritycurrency);
     return ResponseEntity.noContent().build();
   }
 

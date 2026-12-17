@@ -4,7 +4,12 @@ import { catchError } from 'rxjs/operators';
 import { BaseSettings } from '../../lib/base.settings';
 import { AuthServiceWithLogout } from '../../lib/login/service/base.auth.service.with.logout';
 import { AppSettings } from '../../shared/app.settings';
-import type { DefectSuggestion, InstrumentDefectGroup, InstrumentDefectList } from '../model/instrument-defect';
+import type {
+  DefectSuggestion,
+  InstrumentDefectGroup,
+  InstrumentDefectList,
+  InstrumentDeletionCheck
+} from '../model/instrument-defect';
 
 /**
  * Reads the defects of the instruments the user can see and dismisses a stored defect. Defects arise where a
@@ -39,6 +44,23 @@ export class InstrumentDefectService extends AuthServiceWithLogout<InstrumentDef
         `${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}/suggestions`,
         this.getHeaders()
       )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Whether the security can be deleted and from how many watchlists the deletion would remove it. */
+  getDeletionCheck(idSecuritycurrency: number): Observable<InstrumentDeletionCheck> {
+    return this.httpClient
+      .get<InstrumentDeletionCheck>(
+        `${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}/deletion`,
+        this.getHeaders()
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Removes the security from every watchlist and deletes it with its prices, dividends and splits. */
+  deleteInstrument(idSecuritycurrency: number): Observable<void> {
+    return this.httpClient
+      .delete<void>(`${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}`, this.getHeaders())
       .pipe(catchError(this.handleError.bind(this)));
   }
 
