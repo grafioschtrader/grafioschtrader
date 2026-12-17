@@ -71,7 +71,6 @@ import grafioschtrader.entities.Tenant;
 import grafioschtrader.entities.TradingPlatformPlan;
 import grafioschtrader.entities.Transaction;
 import grafioschtrader.entities.Watchlist;
-import grafioschtrader.mcp.McpToolResults.AlertList;
 import grafioschtrader.mcp.McpToolResults.PositionAlert;
 import grafioschtrader.mcp.McpToolResults.PriceAlert;
 import grafioschtrader.mcp.McpToolResults.PriceChangeAlert;
@@ -98,10 +97,10 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>
  * The class works with its own user and tenant, which it removes at the start and at the end, so it does not depend on
- * the order of a suite. Most cases call {@link McpAlertToolService} directly with the authentication the security
- * chain would install: the request bucket of the MCP server allows only ten calls a minute per user, which a test of
- * this size would exceed over HTTP. The HTTP cases are the three that concern the transport: the 403 answer of the
- * scope filter, a listing with a reading token and a creation with a writing token.
+ * the order of a suite. Most cases call {@link McpAlertToolService} directly with the authentication the security chain
+ * would install: the request bucket of the MCP server allows only ten calls a minute per user, which a test of this
+ * size would exceed over HTTP. The HTTP cases are the three that concern the transport: the 403 answer of the scope
+ * filter, a listing with a reading token and a creation with a writing token.
  * </p>
  *
  * <p>
@@ -303,8 +302,7 @@ class McpAlertToolTest extends BaseIntegrationTest {
   @Order(5)
   @DisplayName("Two simultaneous first creations give one node, one strategy and the same id")
   void concurrentCreation() throws Exception {
-    ExecutorService pool = Executors.newFixedThreadPool(2);
-    try {
+    try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
       List<Callable<Integer>> calls = new ArrayList<>();
       for (int i = 0; i < 2; i++) {
         calls.add(() -> {
@@ -321,8 +319,6 @@ class McpAlertToolTest extends BaseIntegrationTest {
         ids.add(future.get());
       }
       assertThat(ids.get(0)).isEqualTo(ids.get(1));
-    } finally {
-      pool.shutdown();
     }
     assertThat(algoSecurities.findByIdTenantAndIdAlgoSecurityParentIsNull(idTenant)).hasSize(1);
     assertThat(strategyCount()).isEqualTo(1);
@@ -365,12 +361,14 @@ class McpAlertToolTest extends BaseIntegrationTest {
     // The fixture security is ended yesterday for the duration of this case only.
     java.sql.Date activeTo = jdbcTemplate.queryForObject(
         "SELECT active_to_date FROM security WHERE id_securitycurrency = ?", java.sql.Date.class, idOtherSecurity);
-    jdbcTemplate.update("UPDATE security SET active_to_date = UTC_DATE() - INTERVAL 1 DAY WHERE id_securitycurrency = ?",
+    jdbcTemplate.update(
+        "UPDATE security SET active_to_date = UTC_DATE() - INTERVAL 1 DAY WHERE id_securitycurrency = ?",
         idOtherSecurity);
     entityManagerFactory.getCache().evictAll();
     try {
-      assertCode(() -> service.createPriceAlert(caller(AccessTokenScope.WRITE), idOtherSecurity, "CHF", 1.0, null, null,
-          null), McpErrorCode.DOMAIN_ERROR, "gt.mcp.alert.security.inactive");
+      assertCode(
+          () -> service.createPriceAlert(caller(AccessTokenScope.WRITE), idOtherSecurity, "CHF", 1.0, null, null, null),
+          McpErrorCode.DOMAIN_ERROR, "gt.mcp.alert.security.inactive");
     } finally {
       jdbcTemplate.update("UPDATE security SET active_to_date = ? WHERE id_securitycurrency = ?", activeTo,
           idOtherSecurity);
@@ -448,8 +446,8 @@ class McpAlertToolTest extends BaseIntegrationTest {
     assertThat(strategy.getAlgoStrategyImplementations())
         .isEqualTo(AlgoStrategyImplementationType.AS_HOLDING_TOP_GAIN_LOSE);
     assertThat(AlertConfigAdapter.read(strategy, HoldingGainLosePercentAlert.class).getGainPercentage()).isEqualTo(10);
-    Double expected = new TransactionTemplate(transactionManager).execute(
-        _ -> holdings.observe(idTenant, em.find(Security.class, idSecurity), 121.0).gainLossPercentage());
+    Double expected = new TransactionTemplate(transactionManager)
+        .execute(_ -> holdings.observe(idTenant, em.find(Security.class, idSecurity), 121.0).gainLossPercentage());
     assertThat(alert.currentGainLossPercent()).isEqualTo(DataBusinessHelper.roundPercentage(expected));
     assertThat(alert.shortPosition()).isFalse();
   }
@@ -487,13 +485,12 @@ class McpAlertToolTest extends BaseIntegrationTest {
   @Order(30)
   @DisplayName("A price change alert over one day measures against yesterday's close")
   void createPriceChangeAlert() throws Exception {
-    PriceChangeAlert alert = service.createPriceChangeAlert(caller(AccessTokenScope.WRITE), idSecurity, 1.0, 10.0,
-        10.0, null, null);
+    PriceChangeAlert alert = service.createPriceChangeAlert(caller(AccessTokenScope.WRITE), idSecurity, 1.0, 10.0, 10.0,
+        null, null);
     AlgoStrategy strategy = strategy(alert.alert().idAlgoStrategy());
     assertThat(strategy.getAlgoStrategyImplementations())
         .isEqualTo(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_PERIOD_PRICE_GAIN_LOSE_PERCENT);
-    assertThat(AlertConfigAdapter.read(strategy, PeriodPriceGainLosePercentAlert.class).getDaysInPeriod())
-        .isEqualTo(1);
+    assertThat(AlertConfigAdapter.read(strategy, PeriodPriceGainLosePercentAlert.class).getDaysInPeriod()).isEqualTo(1);
     assertThat(alert.referenceDate()).isEqualTo(LocalDate.now(ZoneOffset.UTC).minusDays(1));
   }
 
@@ -504,12 +501,14 @@ class McpAlertToolTest extends BaseIntegrationTest {
     McpCaller caller = caller(AccessTokenScope.WRITE);
     assertCode(() -> service.createPriceChangeAlert(caller, idSecurity, 1.5, 10.0, null, null, null),
         McpErrorCode.INVALID_ARGUMENT, "gt.mcp.alert.whole.number");
-    List<Integer> withoutCloses = jdbcTemplate.queryForList("""
-        SELECT s.id_securitycurrency FROM security s WHERE s.id_tenant_private IS NULL AND s.active_to_date >= UTC_DATE()
-          AND (s.active_from_date IS NULL OR s.active_from_date <= UTC_DATE())
-          AND NOT EXISTS (SELECT 1 FROM historyquote h WHERE h.id_securitycurrency = s.id_securitycurrency)
-          AND NOT EXISTS (SELECT 1 FROM currencypair c WHERE c.id_securitycurrency = s.id_securitycurrency)
-        ORDER BY s.id_securitycurrency LIMIT 1""", Integer.class);
+    List<Integer> withoutCloses = jdbcTemplate.queryForList(
+        """
+            SELECT s.id_securitycurrency FROM security s WHERE s.id_tenant_private IS NULL AND s.active_to_date >= UTC_DATE()
+              AND (s.active_from_date IS NULL OR s.active_from_date <= UTC_DATE())
+              AND NOT EXISTS (SELECT 1 FROM historyquote h WHERE h.id_securitycurrency = s.id_securitycurrency)
+              AND NOT EXISTS (SELECT 1 FROM currencypair c WHERE c.id_securitycurrency = s.id_securitycurrency)
+            ORDER BY s.id_securitycurrency LIMIT 1""",
+        Integer.class);
     assumeTrue(!withoutCloses.isEmpty(), "the test data holds an active security without closes");
     assertCode(() -> service.createPriceChangeAlert(caller, withoutCloses.getFirst(), 1.0, 10.0, null, null, null),
         McpErrorCode.DOMAIN_ERROR, "gt.mcp.alert.no.reference");
@@ -524,10 +523,9 @@ class McpAlertToolTest extends BaseIntegrationTest {
   @DisplayName("A READ token calling create_position_alert gets HTTP 403 with an insufficient_scope challenge")
   void readTokenIsRefusedByTheFilter() {
     String header = mcpRequest(readToken, "tools/call",
-        Map.of("name", "create_position_alert", "arguments", Map.of("idSecuritycurrency", idSecurity,
-            "gainPercentage", 10)))
-        .exchange().expectStatus().isForbidden().returnResult(String.class).getResponseHeaders()
-        .getFirst(HttpHeaders.WWW_AUTHENTICATE);
+        Map.of("name", "create_position_alert", "arguments",
+            Map.of("idSecuritycurrency", idSecurity, "gainPercentage", 10))).exchange().expectStatus().isForbidden()
+                .returnResult(String.class).getResponseHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE);
     assertThat(header).contains("error=\"insufficient_scope\"").contains("mcp.write");
     assertThat(strategyCount()).isZero();
   }
@@ -636,8 +634,9 @@ class McpAlertToolTest extends BaseIntegrationTest {
   }
 
   private int strategyCount() {
-    return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM algo_strategy s JOIN algo_rule_strategy r ON r.id_algo_rule_strategy = s.id_algo_rule_strategy WHERE r.id_tenant = ?", Integer.class,
-        idTenant);
+    return jdbcTemplate.queryForObject(
+        "SELECT COUNT(*) FROM algo_strategy s JOIN algo_rule_strategy r ON r.id_algo_rule_strategy = s.id_algo_rule_strategy WHERE r.id_tenant = ?",
+        Integer.class, idTenant);
   }
 
   private int changeCount(String entityName) {
@@ -659,8 +658,9 @@ class McpAlertToolTest extends BaseIntegrationTest {
         "SELECT COUNT(*) FROM historyquote WHERE id_securitycurrency = ? AND date = ?", Integer.class, idSecurity,
         yesterday);
     if (existing == 0) {
-      jdbcTemplate.update("INSERT INTO historyquote (id_securitycurrency, date, close, create_type) VALUES (?, ?, 110, 0)",
-          idSecurity, yesterday);
+      jdbcTemplate.update(
+          "INSERT INTO historyquote (id_securitycurrency, date, close, create_type) VALUES (?, ?, 110, 0)", idSecurity,
+          yesterday);
       insertedHistoryquote = jdbcTemplate.queryForObject(
           "SELECT id_history_quote FROM historyquote WHERE id_securitycurrency = ? AND date = ?", Integer.class,
           idSecurity, yesterday);
@@ -678,12 +678,12 @@ class McpAlertToolTest extends BaseIntegrationTest {
       em.persist(cashaccount);
       Securityaccount securityaccount = new Securityaccount("MCP alert securities", portfolio);
       securityaccount.setIdTenant(idTenant);
-      securityaccount.setTradingPlatformPlan(em
-          .createQuery("SELECT p FROM TradingPlatformPlan p", TradingPlatformPlan.class).setMaxResults(1)
-          .getSingleResult());
+      securityaccount
+          .setTradingPlatformPlan(em.createQuery("SELECT p FROM TradingPlatformPlan p", TradingPlatformPlan.class)
+              .setMaxResults(1).getSingleResult());
       em.persist(securityaccount);
-      Transaction purchase = new Transaction(cashaccount, -PURCHASE_UNITS * PURCHASE_PRICE,
-          TransactionType.ACCUMULATE, PURCHASE_TIME);
+      Transaction purchase = new Transaction(cashaccount, -PURCHASE_UNITS * PURCHASE_PRICE, TransactionType.ACCUMULATE,
+          PURCHASE_TIME);
       purchase.setIdTenant(idTenant);
       purchase.setTaxableInterest(false);
       purchase.setSecuritycurrency(em.find(Security.class, idSecurity));
@@ -769,7 +769,6 @@ class McpAlertToolTest extends BaseIntegrationTest {
   private RequestHeadersSpec<?> mcpRequest(String token, String method, Map<String, Object> params) {
     return restTestClient.post().uri(MCP).header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
         .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM).contentType(MediaType.APPLICATION_JSON)
-        .body(JSON.writeValueAsString(
-            Map.of("jsonrpc", "2.0", "id", ++requestId, "method", method, "params", params)));
+        .body(JSON.writeValueAsString(Map.of("jsonrpc", "2.0", "id", ++requestId, "method", method, "params", params)));
   }
 }
