@@ -58,6 +58,7 @@ import { FxMarkupPreviewComponent } from './fx-markup-preview.component';
         [style]="{ width: '900px' }"
         (onShow)="onShow($event)"
         (onHide)="onHide($event)"
+        [focusOnShow]="false"
         [modal]="true">
         <ng-container *ngTemplateOutlet="feeModelContent" />
       </p-dialog>
