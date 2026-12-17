@@ -59,6 +59,60 @@ class PpCurrencyCompletionTest {
     assertEquals(108.15, items.get(4).amount(), 1e-8);
   }
 
+  private PpClientData parqet(String instrumentCurrency, PpBooking booking) {
+    return new PpClientData(0, "EUR", List.of(new Account("e", "Cash", "EUR", "", false)),
+        List.of(new Depot("d", "Broker", "", "", false)),
+        List.of(new Instrument("o", "Open", instrumentCurrency, "", "", "", "", "", false, List.of(), List.of(), "",
+            false, true, "")),
+        List.of(booking), List.of(), Map.of(), Map.of(), true, List.of(), List.of(), "PQ", Set.of(), Map.of(),
+        List.of(), "", Map.of());
+  }
+
+  private static grafioschtrader.entities.Security security(String currency) {
+    var security = new grafioschtrader.entities.Security();
+    security.setCurrency(currency);
+    return security;
+  }
+
+  @Test
+  @DisplayName("An open instrument takes the mapped currency, and its EUR dividend is converted at the close")
+  void openCurrency() {
+    var dividend = new PpBooking("div", Kind.DIVIDEND, "e", "d", "", "", day.atStartOfDay(), null, "EUR", 15, 10, "",
+        "o", List.of(new Unit(Unit.Kind.TAX, 5, "EUR", 0, "", 0)), null);
+    var open = new PpCurrencyCompletion(_ -> 2, PpCurrencyCompletion.OPEN_CURRENCY);
+    var mapped = Map.of("o", security("USD"));
+    var data = open.complete(parqet("EUR", dividend), mapped, Map.of(rate("USD", "EUR"), .8));
+    assertEquals("USD", data.instruments().getFirst().currency());
+    var completed = data.bookings().getFirst();
+    assertEquals(15, completed.amount());
+    assertEquals(25, completed.grossValue("USD"), 1e-9);
+    assertEquals("USD", completed.gross().fx());
+    var pending = open.complete(parqet("EUR", dividend), mapped, Map.of());
+    assertEquals(Set.of("div"), pending.pending());
+  }
+
+  @Test
+  @DisplayName("A valueless delivery is valued at the split-adjusted close on today's basis")
+  void valuelessDelivery() {
+    var delivery = new PpBooking("in", Kind.INBOUND_DELIVERY, "e", "d", "", "", day.atStartOfDay(), null, "EUR", 0, 3,
+        "", "o", List.of(new Unit(Unit.Kind.FEE, 1, "EUR", 0, "", 0)), null);
+    var prices = Map.of(new PpCurrencyCompletion.SecurityDay("o", day), 100d);
+    var closes = Map.of(rate("USD", "EUR"), .9);
+    var mapped = Map.of("o", security("USD"));
+    // A 2:1 split after the delivery: ORIGINAL units are doubled to today's basis, ADJUSTED ones already are.
+    var original = new PpCurrencyCompletion(_ -> 2, PpCurrencyCompletion.OPEN_CURRENCY).valuing(b -> b.shares() * 2)
+        .complete(parqet("EUR", delivery), mapped, closes, prices).bookings().getFirst();
+    assertEquals(541, original.amount(), 1e-9);
+    assertEquals(600, original.grossValue("USD"), 1e-9);
+    var adjusted = new PpCurrencyCompletion(_ -> 2, PpCurrencyCompletion.OPEN_CURRENCY).valuing(b -> b.shares())
+        .complete(parqet("EUR", delivery), mapped, closes, prices).bookings().getFirst();
+    assertEquals(271, adjusted.amount(), 1e-9);
+    var withoutClose = new PpCurrencyCompletion(_ -> 2).valuing(b -> b.shares()).complete(parqet("EUR", delivery),
+        mapped, closes, Map.of());
+    assertEquals(0, withoutClose.bookings().getFirst().amount());
+    assertTrue(withoutClose.pending().isEmpty());
+  }
+
   @Test
   @DisplayName("Missing market data leaves a pending trade and no balance")
   void pending() {

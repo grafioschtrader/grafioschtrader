@@ -3,6 +3,7 @@ package grafioschtrader.ppimport;
 import static org.assertj.core.api.Assertions.*;
 
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,16 +39,16 @@ class PpMappingOptionsTest {
   @Test
   @DisplayName("Restricts targets and drops stale accounts when aMerge is undone")
   void restrictsTargetsAndDropsStaleAccountsWhenAMergeIsUndone() {
-    var merged = PpMappingOptions.derive(PROPOSALS, mapping(MAIN));
+    var merged = PpMappingOptions.derive(PROPOSALS, mapping(MAIN), Set.of());
     assertThat(merged.groups().getFirst().targets()).isEmpty();
     assertThat(merged.groups().getLast().merge()).isEqualTo("a");
     assertThat(merged.depots().getFirst().settlement()).isEqualTo("b");
     assertThat(merged.connections()).singleElement().satisfies(c -> assertThat(c.cash()).isEqualTo("b"));
-    var separate = PpMappingOptions.derive(PROPOSALS, mapping(null));
+    var separate = PpMappingOptions.derive(PROPOSALS, mapping(null), Set.of());
     assertThat(separate.connections()).isEmpty();
     assertThat(separate.depots().getFirst().settlement()).isNull();
     assertThat(separate.groups().getFirst().targets()).hasSize(1);
-    assertThatThrownBy(() -> PpMappingOptions.derive(PROPOSALS, mapping(OTHER)))
+    assertThatThrownBy(() -> PpMappingOptions.derive(PROPOSALS, mapping(OTHER), Set.of()))
         .isInstanceOf(DataViolationException.class);
   }
 

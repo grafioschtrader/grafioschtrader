@@ -138,7 +138,7 @@ function listing(s: PpInstrumentMatch): ListingRow {
     currency: s.currency,
     candidate: String(s.candidates.find((c) => c.proposed)?.idSecuritycurrency ?? ''),
     options: s.candidates
-      .filter((c) => c.currency === s.currency)
+      .filter((c) => s.currencyOpen || c.currency === s.currency)
       .map((c) => ({ key: String(c.idSecuritycurrency), value: c.name })),
     needsBond: s.bond,
     needsSplit: original + adjusted + undecided > 0,

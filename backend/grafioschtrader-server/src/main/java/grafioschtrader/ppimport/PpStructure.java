@@ -25,6 +25,8 @@ final class PpStructure {
   private final Map<String, Account> cash = new HashMap<>();
   private final Map<String, Depot> depots = new HashMap<>();
   private final Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+  /** Source portfolio by node, for sources that name it instead of linking accounts by reference. */
+  private final Map<String, String> groups = new HashMap<>();
   private final PpClientData data;
   private final PpLedger ledger;
   private final PpLedger.Diagnostic diagnostic;
@@ -55,6 +57,22 @@ final class PpStructure {
     });
     data.bookings().stream().filter(b -> b.kind() == Kind.PURCHASE || b.kind() == Kind.SALE)
         .forEach(b -> connect(b.depot(), b.account()));
+    data.accounts().forEach(a -> group(a.id(), a.group()));
+    data.depots().forEach(d -> group(d.id(), d.group()));
+  }
+
+  /** Chain all members of one source portfolio, so that they form one component whatever their bookings. */
+  private void group(String id, String group) {
+    if (group == null) {
+      return;
+    }
+    String previous = groups.entrySet().stream().filter(e -> e.getValue().equals(group)).map(Map.Entry::getKey)
+        .findFirst().orElse(null);
+    groups.put(id, group);
+    if (previous != null) {
+      edges.get(id).add(previous);
+      edges.get(previous).add(id);
+    }
   }
 
   private void node(String id) {
@@ -166,7 +184,8 @@ final class PpStructure {
         diagnostic.report(false, row.name(), PpFindingCode.RETIRED);
       }
     }
-    String name = unique(firstDepot == null ? rows.getFirst().name() : firstDepot, names,
+    String group = ids.stream().map(groups::get).filter(g -> g != null).findFirst().orElse(null);
+    String name = unique(group != null ? group : firstDepot == null ? rows.getFirst().name() : firstDepot, names,
         GlobalConstants.FIELD_SIZE_MAX_Portfolio_Name);
     frequencies.forEach((currency, count) -> {
       if (count > 1) {

@@ -135,6 +135,10 @@ export interface PpProposal {
 export interface PpInstrumentMatch {
   feed: string | null;
   excludable: boolean;
+  /** The source leaves the listing currency open, so a listing in any currency may be chosen. */
+  currencyOpen?: boolean;
+  /** Trading venue named by the source, empty when unknown. */
+  exchange?: string;
   /** PP security identifier shared by bookings and watchlists. */
   uuid: string;
   /** Source security name. */

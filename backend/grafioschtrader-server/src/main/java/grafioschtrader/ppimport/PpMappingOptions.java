@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import grafiosch.dto.ValueKeyHtmlSelectOptions;
 import grafioschtrader.dto.PpAnalysisResult.AccountRow;
@@ -33,10 +34,11 @@ final class PpMappingOptions {
    *
    * @param proposals original connected components
    * @param mapping   editor state or null for the initial preview
+   * @param settled   depots whose bookings all name their cash account, offered without settlement account
    * @return available choices per group and depot
    * @throws grafiosch.exceptions.DataViolationException if a merge references invalid components
    */
-  static LayoutOptions derive(List<Proposal> proposals, PpImportMapping mapping) {
+  static LayoutOptions derive(List<Proposal> proposals, PpImportMapping mapping, Set<String> settled) {
     var components = new LinkedHashMap<List<String>, Proposal>();
     proposals.forEach(p -> components.put(p.accounts().stream().map(AccountRow::uuid).sorted().toList(), p));
     var choices = new HashMap<List<String>, Group>();
@@ -77,7 +79,7 @@ final class PpMappingOptions {
     }
     var depots = new ArrayList<DepotOptions>();
     var connections = new ArrayList<ConnectionOptions>();
-    roots.values().forEach(rows -> accounts(rows, previous, depots, connections));
+    roots.values().forEach(rows -> accounts(rows, previous, depots, connections, settled));
     return new LayoutOptions(groups, depots, connections);
   }
 
@@ -86,7 +88,7 @@ final class PpMappingOptions {
   }
 
   private static void accounts(List<AccountRow> rows, Map<String, DepotChoice> previous, List<DepotOptions> depots,
-      List<ConnectionOptions> connections) {
+      List<ConnectionOptions> connections, Set<String> settled) {
     var all = new ArrayList<ValueKeyHtmlSelectOptions>();
     var currencies = new LinkedHashMap<String, List<ValueKeyHtmlSelectOptions>>();
     for (var account : rows) {
@@ -103,7 +105,8 @@ final class PpMappingOptions {
       var old = previous.get(depot.uuid());
       String reference = depot.reference();
       boolean fixed = reference != null && !reference.isBlank();
-      var allowed = fixed ? all.stream().filter(a -> a.key.equals(reference)).toList() : all;
+      var allowed = settled.contains(depot.uuid()) ? List.<ValueKeyHtmlSelectOptions>of()
+          : fixed ? all.stream().filter(a -> a.key.equals(reference)).toList() : all;
       String settlement = fixed ? reference : old == null ? null : old.settlement();
       depots.add(new DepotOptions(depot.uuid(), depot.name(),
           allowed.stream().anyMatch(a -> a.key.equals(settlement)) ? settlement : null, allowed));

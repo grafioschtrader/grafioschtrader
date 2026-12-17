@@ -74,6 +74,8 @@ public class PpAnalysisService {
   private MessageSource messages;
   @Autowired
   private PpWatchlistsAndPrices extras;
+  /** Calendar days before a delivery within which a close still values it. */
+  private static final int DELIVERY_CLOSE_DAYS = 10;
 
   /**
    * Rebuild dependent choices and findings for the current tenant.
@@ -116,7 +118,7 @@ public class PpAnalysisService {
       candidates.put(s.id(), choices);
       var id = choices.stream().filter(Candidate::proposed).map(Candidate::idSecuritycurrency).findFirst().orElse(null);
       if (id != null)
-        mapped.put(s.id(), resolve(user.getIdTenant(), s.currency(), id, watchOnly));
+        mapped.put(s.id(), resolve(user.getIdTenant(), s.currencyOpen() ? null : s.currency(), id, watchOnly));
       else if (!watchOnly && !excluded.contains(s.id()))
         report.report(true, s.name(), PpFindingCode.UNRESOLVED);
     }
@@ -125,7 +127,9 @@ public class PpAnalysisService {
     var required = PpCurrencyCompletion.required(source, mapped);
     java.util.function.ToIntFunction<String> digits = code -> precision.getOrDefault(code,
         BaseConstants.FID_STANDARD_FRACTION_DIGITS);
-    var completed = new PpCurrencyCompletion(digits).complete(source, mapped, rates.existing(required));
+    var completed = completion(digits, source, mapped, mapping).complete(source, mapped, rates.existing(required),
+        deliveryCloses(source, mapped));
+    deliveryValues(source, completed, report);
     var ledger = new PpLedger(completed, tenant.getCurrency(), tenant.getClosedUntil(), calendar, digits, report);
     required.forEach(r -> ledger.pairs.add(r.pair().from() + "/" + r.pair().to()));
     if (data.fundCash()) {
@@ -163,8 +167,25 @@ public class PpAnalysisService {
     shortfalls.forEach(report::limit);
     return new PpAnalysisResult(format, data.version(), data.baseCurrency(), ledger.counts(), proposals, matches,
         missing, ignored, shortfalls, findings,
-        options(locale, preview ? PpMappingOptions.derive(proposals, mapping) : null),
+        options(locale, preview ? PpMappingOptions.derive(proposals, mapping, selfSettled(completed)) : null),
         data.zone().isBlank() ? null : data.zone());
+  }
+
+  /**
+   * Depots of a funded source whose every booking names its cash account need no settlement account.
+   *
+   * @param data completed source
+   * @return depot ids without settlement choice
+   */
+  private static java.util.Set<String> selfSettled(PpClientData data) {
+    if (!data.fundCash())
+      return java.util.Set.of();
+    var named = new HashSet<String>();
+    var unnamed = new HashSet<String>();
+    data.bookings().stream().filter(b -> !b.depot().isBlank())
+        .forEach(b -> (b.account().isBlank() ? unnamed : named).add(b.depot()));
+    named.removeAll(unnamed);
+    return named;
   }
 
   private Options options(Locale locale, LayoutOptions layout) {
@@ -233,16 +254,19 @@ public class PpAnalysisService {
       inspect(mapped, bookings, report, ratios, closes);
     }
     return new InstrumentMatch(s.id(), s.name(), s.currency(), s.isin(), s.ticker(), s.wkn(), s.target(), candidates,
-        detect(id, s, bookings, report, closes, funded), bond, ratios, watchOnly, funded ? s.feed() : null, funded);
+        detect(id, s, bookings, report, closes, funded), bond, ratios, watchOnly, funded ? s.feed() : null, funded,
+        s.currencyOpen(), s.exchange());
   }
 
   private List<Candidate> candidates(Integer tenant, Instrument s, Integer selected, boolean watchOnly,
       PpLedger.Diagnostic report, boolean funded) {
     var candidates = new ArrayList<Candidate>();
     if (selected != null) {
-      candidates.add(candidate(resolve(tenant, s.currency(), selected, watchOnly), true));
+      candidates.add(candidate(resolve(tenant, s.currencyOpen() ? null : s.currency(), selected, watchOnly), true));
     } else if (s.noProposal()) {
       report.report(false, s.name(), PpFindingCode.NO_PROPOSAL);
+    } else if (s.currencyOpen() && !s.isin().isBlank()) {
+      openCandidates(tenant, s, watchOnly, candidates);
     } else if (s.target().isBlank() && !s.isin().isBlank()) {
       Security exact = securities.findByIsinAndCurrency(s.isin(), s.currency());
       if (exact != null) {
@@ -283,10 +307,78 @@ public class PpAnalysisService {
   }
 
   /**
+   * Collect every visible listing with the ISIN for an instrument whose currency the source leaves open. A single
+   * eligible listing is proposed; of several, the one in the proposed currency is, and the others stay hints.
+   */
+  private void openCandidates(Integer tenant, Instrument s, boolean watchOnly, List<Candidate> candidates) {
+    var listings = securities.findByIsin(s.isin()).stream().filter(g -> visible(g, tenant)).toList();
+    var eligible = listings.stream().filter(g -> watchOnly || !g.isMarginInstrument()
+        && g.getAssetClass().getSpecialInvestmentInstrument() != SpecialInvestmentInstruments.NON_INVESTABLE_INDICES)
+        .toList();
+    Security proposed = eligible.size() == 1 ? eligible.getFirst()
+        : eligible.stream().filter(g -> g.getCurrency().equals(s.currency())).findFirst().orElse(null);
+    listings.forEach(g -> candidates.add(candidate(g, g == proposed)));
+  }
+
+  /**
+   * Currency completion with the rules for sources that leave the quote currency or a delivery value open.
+   *
+   * @param digits  currency precision
+   * @param source  included bookings
+   * @param mapped  GT securities by instrument
+   * @param mapping editor choices of split basis and bond denomination, null before the first edit
+   * @return completion for this source
+   */
+  PpCurrencyCompletion completion(java.util.function.ToIntFunction<String> digits, PpClientData source,
+      Map<String, Security> mapped, PpImportMapping mapping) {
+    Map<String, PpImportMapping.Selection> choices = new HashMap<>();
+    if (mapping != null && mapping.securities() != null)
+      mapping.securities().stream().filter(Objects::nonNull).forEach(c -> choices.put(c.uuid(), c));
+    Map<String, List<Securitysplit>> history = new HashMap<>();
+    return new PpCurrencyCompletion(digits, PpCurrencyCompletion.OPEN_CURRENCY).valuing(b -> {
+      var security = mapped.get(b.instrument());
+      var choice = choices.get(b.instrument());
+      double shares = security != null && isBond(security) && choice != null
+          && choice.bond() == PpBondDenomination.NOMINAL ? b.shares() / 100 : b.shares();
+      if (security == null || choice != null && choice.split() == PpSplitBasis.ADJUSTED)
+        return shares;
+      var splitsOf = history.computeIfAbsent(b.instrument(),
+          _ -> splits.findByIdSecuritycurrencyOrderBySplitDateAsc(security.getIdSecuritycurrency()));
+      return shares * Securitysplit.calcSplitFatorForFromDate(splitsOf, b.date());
+    });
+  }
+
+  /**
+   * Load the split-adjusted close of each valueless delivery: that of its day, or the last one within ten days before.
+   * A security whose exchange keeps no market value gets none, so its delivery stays without value and is an error.
+   */
+  Map<PpCurrencyCompletion.SecurityDay, Double> deliveryCloses(PpClientData source, Map<String, Security> mapped) {
+    Map<PpCurrencyCompletion.SecurityDay, Double> prices = new HashMap<>();
+    for (var b : source.bookings()) {
+      var security = mapped.get(b.instrument());
+      if (!PpCurrencyCompletion.valueless(b) || security == null
+          || security.getStockexchange() != null && security.getStockexchange().isNoMarketValue())
+        continue;
+      quotes
+          .findFirstByIdSecuritycurrencyAndDateLessThanEqualOrderByDateDesc(security.getIdSecuritycurrency(), b.date())
+          .filter(q -> !q.getDate().isBefore(b.date().minusDays(DELIVERY_CLOSE_DAYS)))
+          .ifPresent(q -> prices.put(new PpCurrencyCompletion.SecurityDay(b.instrument(), b.date()), q.getClose()));
+    }
+    return prices;
+  }
+
+  private static void deliveryValues(PpClientData source, PpClientData completed, PpLedger.Diagnostic report) {
+    var valueless = source.bookings().stream().filter(PpCurrencyCompletion::valueless).map(PpBooking::id)
+        .collect(Collectors.toSet());
+    completed.bookings().stream().filter(b -> valueless.contains(b.id()) && b.amount() != 0)
+        .forEach(b -> report.report(false, b.id() + " " + report.date(b.date()), PpFindingCode.PQ_DELIVERY_VALUE));
+  }
+
+  /**
    * Look up and validate a tenant-visible security.
    *
    * @param tenant    tenant id
-   * @param currency  required quote currency
+   * @param currency  required quote currency, null when the source leaves it open
    * @param id        selected GT security id
    * @param watchOnly whether the security has no bookings
    * @return eligible security
@@ -301,13 +393,13 @@ public class PpAnalysisService {
    * Check whether a visible security can be used for this source instrument.
    *
    * @param security  lookup result or null
-   * @param currency  expected quote currency
+   * @param currency  expected quote currency, null to accept any
    * @param watchOnly whether to permit non-tradable instruments
    * @return the validated security
    * @throws grafiosch.exceptions.DataViolationException if absent, in another currency or unsuitable for trading
    */
   static Security requireEligible(Security security, String currency, boolean watchOnly) {
-    if (security == null || !currency.equals(security.getCurrency())
+    if (security == null || currency != null && !currency.equals(security.getCurrency())
         || !watchOnly && (security.isMarginInstrument() || security.getAssetClass()
             .getSpecialInvestmentInstrument() == SpecialInvestmentInstruments.NON_INVESTABLE_INDICES)) {
       throw PpFileReader.invalid("mapping");

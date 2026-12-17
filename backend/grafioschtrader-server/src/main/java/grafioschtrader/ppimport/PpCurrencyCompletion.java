@@ -2,6 +2,7 @@ package grafioschtrader.ppimport;
 
 import java.time.LocalDate;
 import java.util.*;
+import java.util.function.ToDoubleFunction;
 import java.util.function.ToIntFunction;
 
 import grafiosch.common.DataHelper;
@@ -19,12 +20,46 @@ final class PpCurrencyCompletion {
     PpClientData apply(PpClientData data, Map<String, Security> securities, Map<SecurityDay, Double> prices);
   }
 
+  /**
+   * An instrument whose source does not state the quote currency takes the currency of its mapped security. The ledger,
+   * the split detector and the planner read the currency from the instrument, so they then work with it.
+   */
+  static final Rule OPEN_CURRENCY = (data, securities,
+      _) -> data.withInstruments(data.instruments().stream()
+          .map(i -> i.currencyOpen() && securities.containsKey(i.id())
+              ? i.withCurrency(securities.get(i.id()).getCurrency())
+              : i)
+          .toList());
+
   private final ToIntFunction<String> precision;
   private final List<Rule> rules;
+  private ToDoubleFunction<PpBooking> deliveryUnits;
 
   PpCurrencyCompletion(ToIntFunction<String> precision, Rule... rules) {
     this.precision = precision;
     this.rules = List.of(rules);
+  }
+
+  /**
+   * Value deliveries that the source records without an amount at the security's close of their day.
+   *
+   * @param units units on today's split basis, in which the split-adjusted GT close is quoted
+   * @return this completion
+   */
+  PpCurrencyCompletion valuing(ToDoubleFunction<PpBooking> units) {
+    deliveryUnits = units;
+    return this;
+  }
+
+  /**
+   * Recognise a delivery that the source records without value.
+   *
+   * @param b source booking
+   * @return true for an inbound or outbound delivery with zero amount
+   */
+  static boolean valueless(PpBooking b) {
+    return (b.kind() == PpBooking.Kind.INBOUND_DELIVERY || b.kind() == PpBooking.Kind.OUTBOUND_DELIVERY)
+        && b.amount() == 0 && b.gross() == null;
   }
 
   PpClientData complete(PpClientData data, Map<String, Security> securities, Map<Rate, Double> closes) {
@@ -42,6 +77,13 @@ final class PpCurrencyCompletion {
     var result = new ArrayList<PpBooking>();
     for (var b : data.bookings()) {
       var route = currencies.route(b);
+      if (deliveryUnits != null && valueless(b) && !open.contains(b.id())) {
+        var valued = value(b, currencies, closes, prices);
+        if (valued == null && route != null && rate(closes, route.second()) <= 0)
+          open.add(b.id());
+        result.add(valued == null ? b : valued);
+        continue;
+      }
       if (route == null || open.contains(b.id())) {
         result.add(b);
         continue;
@@ -104,6 +146,31 @@ final class PpCurrencyCompletion {
       return 1;
     var value = closes.get(key);
     return value == null || !Double.isFinite(value) ? 0 : value;
+  }
+
+  /**
+   * Value a delivery without amount from the split-adjusted close of its security. Without a close the booking stays
+   * valueless, which the ledger reports as missing quotation.
+   */
+  private PpBooking value(PpBooking b, Currencies currencies, Map<Rate, Double> closes,
+      Map<SecurityDay, Double> prices) {
+    Double close = prices.get(new SecurityDay(b.instrument(), b.date()));
+    String a = currencies.accounts().get(b.account().isBlank() ? b.depot() : b.account());
+    String s = currencies.instruments().get(b.instrument());
+    if (close == null || close <= 0 || a == null || s == null)
+      return null;
+    double r = s.equals(a) ? 1 : rate(closes, new Rate(new Pair(s, a), b.date()));
+    if (r <= 0)
+      return null;
+    double foreign = deliveryUnits.applyAsDouble(b) * close;
+    double local = DataHelper.round(foreign * r, precision.applyAsInt(a));
+    double costs = b.units().stream().filter(u -> u.kind() != Unit.Kind.GROSS_VALUE).mapToDouble(Unit::amount).sum();
+    var units = new ArrayList<>(b.units());
+    if (!s.equals(a))
+      units.add(new Unit(Unit.Kind.GROSS_VALUE, local, a, foreign, s, r));
+    double amount = b.kind() == PpBooking.Kind.INBOUND_DELIVERY ? local + costs : local - costs;
+    return new PpBooking(b.id(), b.kind(), b.account(), b.depot(), b.otherAccount(), b.otherDepot(), b.time(),
+        b.exDate(), a, amount, b.shares(), b.note(), b.instrument(), units, b.targetAmount());
   }
 
   private PpBooking convert(PpBooking b, Route route, double k, double r) {

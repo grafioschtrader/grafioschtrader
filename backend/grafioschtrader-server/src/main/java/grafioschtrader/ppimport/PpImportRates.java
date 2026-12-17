@@ -85,7 +85,8 @@ public class PpImportRates {
           .add(new Rate(new Pair(layout.cash.get(b.account()), layout.cash.get(b.otherAccount())), b.date()));
       case PURCHASE, SALE, DIVIDEND -> include(b, b.account(), securities, layout, tenant, daily, needed);
       case INBOUND_DELIVERY, OUTBOUND_DELIVERY, SECURITY_TRANSFER -> {
-        include(b, layout.settlement.get(b.depot()), securities, layout, tenant, daily, needed);
+        include(b, b.account().isBlank() ? layout.settlement.get(b.depot()) : b.account(), securities, layout, tenant,
+            daily, needed);
         if (b.kind() == PpClientData.PpBooking.Kind.SECURITY_TRANSFER) {
           include(b, layout.settlement.get(b.otherDepot()), securities, layout, tenant, daily, needed);
         }

@@ -1,0 +1,22 @@
+Type;DATE;time;Holding;holdingname;HoldingNickname;assettype;identifier;wkn;broker;currency;originalcurrency;fxrate;price;shares;amount;tax;fee;exchange;note;
+Deposit;2024-01-02;;hld_cash1;Tagesgeld;TR Cash;Cash;;;trade_republic;EUR;;;;;10000;0;0;;;
+Buy;2024-01-03;09:15;hld_aapl;Apple Inc.;;Security;US0378331005;865985;trade_republic;EUR;USD;0,9;180;10;1620;0;1;XETRA;;
+Dividend;2024-02-15;;hld_aapl;Apple Inc.;;Security;US0378331005;865985;trade_republic;EUR;;;0,5;10;20;5;0;;;
+TransferIn;2024-01-04;;hld_cash2;Girokonto;;Cash;;;ING;EUR;;;;;500;0;0;;;
+Buy;04.01.2024;10:00:00;hld_msft;Microsoft Corp.;;Security;US5949181045;870747;DKB;EUR;;;600;2;1.200,00;0;1;;;
+Sell;2024-03-01;;hld_msft;Microsoft Corp.;;Security;US5949181045;870747;DKB;EUR;;;650;1;650;-10;1;;;
+TransferIn;2024-03-04;;hld_msft;Microsoft Corp.;;Security;US5949181045;870747;;EUR;;;;3;0;0;0;;;
+Interest;2024-03-31;;hld_cash1;Tagesgeld;TR Cash;Cash;;;trade_republic;EUR;;;;;5;1;0;;;
+Interest;2024-04-30;;hld_cash1;Tagesgeld;TR Cash;Cash;;;trade_republic;EUR;;;;;-2;0;0;;;
+Cost;2024-05-02;;hld_cash1;Tagesgeld;TR Cash;Cash;;;trade_republic;EUR;;;;;3;2;1;;;
+Cost;2024-05-03;;hld_cash1;Tagesgeld;TR Cash;Cash;;;trade_republic;EUR;;;;;0;0;-4;;;
+Withdrawal;2024-05-06;;hld_cash2;Girokonto;;Cash;;;ING;EUR;;;;;100;0;0;;;
+Buy;2024-05-07;;hld_btc;Bitcoin;;Crypto;BTC;;trade_republic;EUR;;;30000;0,1;3000;0;0;;;
+Split;2024-05-08;;hld_msft;Microsoft Corp.;;Security;US5949181045;870747;DKB;EUR;;;;2;0;0;0;;;
+Buy;2050-01-03;;hld_msft;Microsoft Corp.;;Security;US5949181045;870747;DKB;EUR;;;600;1;600;0;0;;;
+Buy;2024-05-09;;hld_msft;Microsoft Corp.;;Security;US5949181045;870747;DKB;EUR;;;600;2;"1,200.00";0;0;;"Line one
+line two; with ""quote""";
+Interest;2024-05-10;;hld_msft;Microsoft Corp.;;Security;US5949181045;870747;DKB;EUR;;;;0;-5;0;0;;;
+Transfer_Out;2024-05-13;;hld_msft;Microsoft Corp.;;Security;US5949181045;870747;DKB;USD;;;700;1;700;0;0;;;
+Buy;2024-05-14;;hld_msft;Microsoft Corp.;;Security;US5949181045;870747;DKB;;;;600;1;600;0;0;;;
+Buy;2024-05-15;;hld_msft;Microsoft Corp.;;Security;US5949181045;870747;DKB;EUR;;;600;1;650;0;0;;;

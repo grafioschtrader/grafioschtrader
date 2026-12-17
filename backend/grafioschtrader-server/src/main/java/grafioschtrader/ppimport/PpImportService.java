@@ -239,11 +239,12 @@ public class PpImportService {
         } else {
           history.put(s.uuid(), splits.findByIdSecuritycurrencyOrderBySplitDateAsc(id));
         }
-        securities.put(s.uuid(), analysis.resolve(tenant, s.currency(), id, s.watchOnly()));
+        securities.put(s.uuid(), analysis.resolve(tenant, s.currencyOpen() ? null : s.currency(), id, s.watchOnly()));
       }
       fx = rates.prepare(data, layout, owner.getCurrency(), securities, dryRun);
       market = new Market(owner.getCostBasisMethod(), parameters.getCurrencyPrecision(), history, fx.closes());
-      data = new PpCurrencyCompletion(market::digits).complete(data, securities, fx.closes());
+      data = analysis.completion(market::digits, data, securities, mapping).complete(data, securities, fx.closes(),
+          analysis.deliveryCloses(data, securities));
       if (!data.pending().isEmpty())
         throw PpFileReader.invalid("currencypair.no.rate");
       planner = PpImportPlanner.plan(data, layout, market);

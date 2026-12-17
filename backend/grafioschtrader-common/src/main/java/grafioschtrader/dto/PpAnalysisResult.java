@@ -111,7 +111,16 @@ public record PpAnalysisResult(@Schema(description = "Detected container and enc
       @Schema(description = "Price comparisons for the selected listing.") List<Ratio> ratios,
       @Schema(description = "True if only watchlists use this instrument, allowing omission.") boolean watchOnly,
       @Schema(description = "Quote source") String feed,
-      @Schema(description = "May omit this instrument and its bookings") boolean excludable) {
+      @Schema(description = "May omit this instrument and its bookings") boolean excludable, @Schema(description = """
+          The source does not state the listing currency, so a GT security in any currency is accepted and its \
+          currency replaces the proposed one.""") boolean currencyOpen,
+      @Schema(description = "Trading venue named by the source, empty when unknown.") String exchange) {
+    public InstrumentMatch(String uuid, String name, String currency, String isin, String ticker, String wkn,
+        String targetCurrency, List<Candidate> candidates, SplitFinding split, boolean bond, List<Ratio> ratios,
+        boolean watchOnly, String feed, boolean excludable) {
+      this(uuid, name, currency, isin, ticker, wkn, targetCurrency, candidates, split, bond, ratios, watchOnly, feed,
+          excludable, false, "");
+    }
   }
 
   @Schema(description = "Booking amount divided by the market value at the latest available adjusted close.")

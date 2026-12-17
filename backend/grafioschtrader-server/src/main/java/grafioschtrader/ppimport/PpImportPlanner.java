@@ -282,7 +282,7 @@ final class PpImportPlanner {
     boolean delivery = b.kind() == Kind.INBOUND_DELIVERY || b.kind() == Kind.OUTBOUND_DELIVERY;
     boolean buy = b.kind() == Kind.PURCHASE || b.kind() == Kind.INBOUND_DELIVERY;
     boolean dividend = b.kind() == Kind.DIVIDEND;
-    String account = delivery ? layout.settlement.get(b.depot()) : b.account();
+    String account = delivery && b.account().isBlank() ? layout.settlement.get(b.depot()) : b.account();
     String depot = dividend ? dividendDepot(b) : b.depot();
     var holding = holding(b, depot);
     double units = units(b);

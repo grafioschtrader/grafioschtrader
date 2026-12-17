@@ -49,6 +49,11 @@ public record PpClientData(int version, String baseCurrency, List<Account> accou
         fundCash, balances, rejections, notePrefix, open, platforms, notices, zone, sourceTypes);
   }
 
+  PpClientData withInstruments(List<Instrument> items) {
+    return new PpClientData(version, baseCurrency, accounts, depots, items, bookings, watches, ignored, conversions,
+        fundCash, balances, rejections, notePrefix, pending, platforms, notices, zone, sourceTypes);
+  }
+
   public record Balance(String account, LocalDate date, double value, String note) {
   }
 
@@ -70,8 +75,12 @@ public record PpClientData(int version, String baseCurrency, List<Account> accou
    * @param currency account currency
    * @param note     account note
    * @param retired  whether to close after the last booking
+   * @param group    source portfolio that keeps the account in one proposal, null when the references decide
    */
-  public record Account(String id, String name, String currency, String note, boolean retired) {
+  public record Account(String id, String name, String currency, String note, boolean retired, String group) {
+    public Account(String id, String name, String currency, String note, boolean retired) {
+      this(id, name, currency, note, retired, null);
+    }
   }
 
   /**
@@ -82,8 +91,12 @@ public record PpClientData(int version, String baseCurrency, List<Account> accou
    * @param reference reference cash account UUID
    * @param note      depot note
    * @param retired   whether to close after the last booking
+   * @param group     source portfolio that keeps the depot in one proposal, null when the references decide
    */
-  public record Depot(String id, String name, String reference, String note, boolean retired) {
+  public record Depot(String id, String name, String reference, String note, boolean retired, String group) {
+    public Depot(String id, String name, String reference, String note, boolean retired) {
+      this(id, name, reference, note, retired, null);
+    }
   }
 
   /**
@@ -120,26 +133,46 @@ public record PpClientData(int version, String baseCurrency, List<Account> accou
   /**
    * Security metadata and market history.
    *
-   * @param id          PP UUID
-   * @param name        display name
-   * @param currency    quote currency
-   * @param target      target currency for currency instruments
-   * @param isin        international identifier
-   * @param wkn         German security identifier
-   * @param ticker      exchange ticker
-   * @param feed        PP quote provider
-   * @param retired     source retirement flag
-   * @param prices      historical prices
-   * @param events      corporate actions
-   * @param connectorId matching GT feed, empty when unknown
-   * @param noProposal  require a manual choice even if a ticker happens to match
+   * @param id           PP UUID
+   * @param name         display name
+   * @param currency     quote currency
+   * @param target       target currency for currency instruments
+   * @param isin         international identifier
+   * @param wkn          German security identifier
+   * @param ticker       exchange ticker
+   * @param feed         PP quote provider
+   * @param retired      source retirement flag
+   * @param prices       historical prices
+   * @param events       corporate actions
+   * @param connectorId  matching GT feed, empty when unknown
+   * @param noProposal   require a manual choice even if a ticker happens to match
+   * @param currencyOpen the source does not state the quote currency, so the mapped security decides it
+   * @param exchange     trading venue named by the source, empty when unknown
    */
   public record Instrument(String id, String name, String currency, String target, String isin, String wkn,
       String ticker, String feed, boolean retired, List<Quote> prices, List<Event> events, String connectorId,
-      boolean noProposal) {
+      boolean noProposal, boolean currencyOpen, String exchange) {
     public Instrument(String id, String name, String currency, String target, String isin, String wkn, String ticker,
         String feed, boolean retired, List<Quote> prices, List<Event> events) {
       this(id, name, currency, target, isin, wkn, ticker, feed, retired, prices, events, "", false);
+    }
+
+    public Instrument(String id, String name, String currency, String target, String isin, String wkn, String ticker,
+        String feed, boolean retired, List<Quote> prices, List<Event> events, String connectorId, boolean noProposal) {
+      this(id, name, currency, target, isin, wkn, ticker, feed, retired, prices, events, connectorId, noProposal, false,
+          "");
+    }
+
+    /**
+     * Fix an open quote currency to that of the mapped security.
+     *
+     * @param mapped currency of the GT security
+     * @return this instrument when its currency is stated or already equal
+     */
+    Instrument withCurrency(String mapped) {
+      return currency.equals(mapped) ? this
+          : new Instrument(id, name, mapped, target, isin, wkn, ticker, feed, retired, prices, events, connectorId,
+              noProposal, currencyOpen, exchange);
     }
   }
 

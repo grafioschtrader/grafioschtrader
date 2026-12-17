@@ -134,7 +134,9 @@ final class PpLayout {
         require(cash.containsKey(b.otherAccount()) && !b.account().equals(b.otherAccount()));
       }
       switch (b.kind()) {
-      case INBOUND_DELIVERY, OUTBOUND_DELIVERY -> require(settlement.containsKey(b.depot()));
+      // A delivery that names its account is settled there; only one without account needs the depot's settlement.
+      case INBOUND_DELIVERY, OUTBOUND_DELIVERY -> require(b.account().isBlank() ? settlement.containsKey(b.depot())
+          : cash.containsKey(b.account()) && owners.get(b.account()) == owners.get(b.depot()));
       case SECURITY_TRANSFER -> require(settlement.containsKey(b.depot()) && settlement.containsKey(b.otherDepot())
           && !b.depot().equals(b.otherDepot()));
       default -> require(

@@ -185,7 +185,7 @@ final class PpLedger {
     case CASH_TRANSFER -> transfer(b);
     case INBOUND_DELIVERY, OUTBOUND_DELIVERY, SECURITY_TRANSFER -> {
       issue(b, false, PpFindingCode.NEUTRAL);
-      security(b, references.get(b.depot()));
+      security(b, b.account().isBlank() ? references.get(b.depot()) : b.account());
       if (b.kind() == Kind.SECURITY_TRANSFER) {
         securityPair(b, references.get(b.otherDepot()));
       }

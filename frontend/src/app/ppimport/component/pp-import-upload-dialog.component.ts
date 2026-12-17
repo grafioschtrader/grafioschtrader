@@ -47,7 +47,7 @@ export class PpImportUploadDialogComponent
   ngOnInit(): void {
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 4, this.helpLink.bind(this));
     this.config = [
-      DynamicFieldHelper.createFileUpload(DataType.File, 'file', 'FILE', '.portfolio,.zip,.json', true),
+      DynamicFieldHelper.createFileUpload(DataType.File, 'file', 'FILE', '.portfolio,.zip,.json,.csv', true),
       DynamicFieldHelper.createFieldDAInputString(DataType.Password, 'password', 'PP_PASSWORD', null, false),
       DynamicFieldHelper.createSubmitButton('PP_ANALYZE')
     ];

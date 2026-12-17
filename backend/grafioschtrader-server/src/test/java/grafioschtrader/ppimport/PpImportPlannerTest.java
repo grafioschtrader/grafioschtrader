@@ -187,6 +187,20 @@ class PpImportPlannerTest {
     assertEquals(new CashCompletion(1, 200, 0, 0, 0, 0), plan.completion.summary("b"));
   }
 
+  @Test
+  @DisplayName("A delivery that names its account is settled there and counts its fee once")
+  void deliveryInOwnAccount() {
+    var delivery = new PpBooking("in", Kind.INBOUND_DELIVERY, "b", "d", "", "", day.atTime(10, 0), null, "CHF", 51, 5,
+        "", "s", List.of(new Unit(Unit.Kind.FEE, 1, "CHF", 0, "", 0)), null);
+    var plan = plan("CHF", List.of(delivery), List.of());
+    var legs = plan.operations.stream().filter(o -> o.source().id().equals("in")).findFirst().orElseThrow().legs();
+    assertEquals(List.of("b", "b"), legs.stream().map(PpImportPlanner.Leg::account).toList());
+    assertEquals(51, legs.getFirst().amount());
+    assertEquals(-51, legs.getLast().amount());
+    assertEquals(5, legs.getLast().units());
+    assertEquals(0, plan.balances.get("b"));
+  }
+
   private PpImportPlanner plan(String currency, List<PpBooking> bookings, List<Balance> balances) {
     var stock = new Instrument("s", "Test", currency, "", "", "", "", "", false, List.of(), List.of());
     var data = new PpClientData(69, "CHF",
