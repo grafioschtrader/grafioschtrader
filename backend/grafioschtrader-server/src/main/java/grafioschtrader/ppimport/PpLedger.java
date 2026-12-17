@@ -17,31 +17,82 @@ import grafioschtrader.GlobalConstants;
 import grafioschtrader.dto.PpAnalysisResult.BookingCount;
 import grafioschtrader.ppimport.PpClientData.PpBooking;
 import grafioschtrader.ppimport.PpWire.Entry.Kind;
+import grafioschtrader.types.PpFindingCode;
 
 /** Cash and date checks for the proposed structure, before any user choices or GT transactions exist. */
 final class PpLedger {
   private static final LocalDate EARLIEST = LocalDate.parse(GlobalConstants.OLDEST_TRADING_DAY);
   private static final List<Kind> ORDER = List.of(Kind.DEPOSIT, Kind.CASH_TRANSFER, Kind.INBOUND_DELIVERY,
-      Kind.PURCHASE, Kind.DIVIDEND, Kind.INTEREST, Kind.SALE, Kind.OUTBOUND_DELIVERY, Kind.SECURITY_TRANSFER,
-      Kind.FEE, Kind.FEE_REFUND, Kind.TAX, Kind.TAX_REFUND, Kind.INTEREST_CHARGE, Kind.REMOVAL);
+      Kind.PURCHASE, Kind.DIVIDEND, Kind.INTEREST, Kind.SALE, Kind.OUTBOUND_DELIVERY, Kind.SECURITY_TRANSFER, Kind.FEE,
+      Kind.FEE_REFUND, Kind.TAX, Kind.TAX_REFUND, Kind.INTEREST_CHARGE, Kind.REMOVAL);
 
+  /** Receives findings and formats source values for the requesting user. */
   interface Diagnostic {
-    void report(boolean error, String source, String key);
+    /**
+     * Collect a validation result.
+     *
+     * @param error  whether the finding blocks import
+     * @param source localized source context
+     * @param key    category used for translation and later rechecks
+     */
+    void report(boolean error, String source, PpFindingCode key);
+
+    /**
+     * @return locale for rendering dates and counts in the source context
+     */
+    default java.util.Locale locale() {
+      return java.util.Locale.ROOT;
+    }
+
+    /**
+     * @param day source calendar day
+     * @return localized date without a time zone conversion
+     */
+    default String date(LocalDate day) {
+      return java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+          .withLocale(locale()).format(day);
+    }
+
+    /**
+     * @param count number of source or resulting rows
+     * @return localized integer using the user's separators
+     */
+    default String number(int count) {
+      return java.text.NumberFormat.getIntegerInstance(locale()).format(count);
+    }
   }
 
+  /** Currency by source cash account. */
   final Map<String, String> currencies = new HashMap<>();
+  /** Reference cash account UUID by depot. */
   final Map<String, String> references = new HashMap<>();
+  /** Projected cash balances before mapping. */
   final Map<String, Double> balances = new HashMap<>();
+  /** Cash accounts with an interim overdraft. */
   final Set<String> negative = new HashSet<>();
+  /** Source accounts and depots referenced by bookings. */
   final Set<String> used = new HashSet<>();
+  /** Directed currency pairs required by the source. */
   final Set<String> pairs = new java.util.TreeSet<>();
+  /** Chronological operations grouped by security UUID. */
   final Map<String, List<PpBooking>> byInstrument = new HashMap<>();
   private final Map<Kind, Integer> counts = new EnumMap<>(Kind.class);
   private final Diagnostic diagnostic;
   private final ToIntFunction<String> precision;
   private final Map<String, String> instruments = new HashMap<>();
+  /** Estimated number of GT transaction rows. */
   int rows;
 
+  /**
+   * Validate dates and project cash movements before the user decides how to merge accounts.
+   *
+   * @param data           source snapshot
+   * @param tenantCurrency tenant reporting currency
+   * @param closed         last closed date or null
+   * @param tradingDays    GT trading calendar
+   * @param precision      currency fraction digits
+   * @param diagnostic     destination for validation findings
+   */
   PpLedger(PpClientData data, String tenantCurrency, LocalDate closed, Set<LocalDate> tradingDays,
       ToIntFunction<String> precision, Diagnostic diagnostic) {
     this.diagnostic = diagnostic;
@@ -53,10 +104,12 @@ final class PpLedger {
       pair(a.currency(), tenantCurrency);
     });
     data.depots().forEach(d -> references.put(d.id(), d.reference()));
-    data.instruments().forEach(s -> instruments.put(s.id(), s.currency()));
-    var ordered = data.bookings().stream().sorted(Comparator.comparing(PpBooking::time)
-        .thenComparingInt(b -> ORDER.indexOf(b.kind()))).toList();
-    for (var b : ordered) {
+    data.instruments().forEach(s -> {
+      if (s.id().isBlank() || instruments.put(s.id(), s.currency()) != null) {
+        throw PpFileReader.invalid("unknown.format");
+      }
+    });
+    for (var b : ordered(data)) {
       dates(b, closed, tradingDays);
       apply(b);
     }
@@ -66,63 +119,70 @@ final class PpLedger {
     });
   }
 
+  /**
+   * Sort linked operations by timestamp and posting priority.
+   *
+   * @param data normalized source file
+   * @return stable execution sequence
+   */
+  static List<PpBooking> ordered(PpClientData data) {
+    return data.bookings().stream()
+        .sorted(Comparator.comparing(PpBooking::time).thenComparingInt(b -> ORDER.indexOf(b.kind()))).toList();
+  }
+
   private void dates(PpBooking b, LocalDate closed, Set<LocalDate> tradingDays) {
     if (b.date().isBefore(EARLIEST)) {
-      issue(b, true, "early");
+      issue(b, true, PpFindingCode.EARLY);
     }
     if (b.kind() == Kind.DIVIDEND && b.exDate() != null && b.exDate().isBefore(EARLIEST)) {
-      issue(b, true, "exdate");
+      issue(b, true, PpFindingCode.EXDATE);
     }
     if (closed != null && !b.date().isAfter(closed)) {
-      issue(b, true, "closed");
+      issue(b, true, PpFindingCode.CLOSED);
     }
     if (switch (b.kind()) {
-      case PURCHASE, SALE, DIVIDEND, INBOUND_DELIVERY, OUTBOUND_DELIVERY, SECURITY_TRANSFER -> true;
-      default -> false;
+    case PURCHASE, SALE, DIVIDEND, INBOUND_DELIVERY, OUTBOUND_DELIVERY, SECURITY_TRANSFER -> true;
+    default -> false;
     } && !tradingDays.contains(b.date())) {
-      issue(b, true, "trading");
+      issue(b, true, PpFindingCode.TRADING);
     }
   }
 
   private void apply(PpBooking b) {
     counts.merge(b.kind(), 1, Integer::sum);
-    rows += switch (b.kind()) {
-      case INBOUND_DELIVERY, OUTBOUND_DELIVERY, CASH_TRANSFER -> 2;
-      case SECURITY_TRANSFER -> 4;
-      default -> 1;
-    };
+    rows += PpImportPlanner.legCount(b.kind());
     used.addAll(List.of(b.account(), b.otherAccount(), b.depot(), b.otherDepot()));
     if (!b.instrument().isBlank()) {
       byInstrument.computeIfAbsent(b.instrument(), _ -> new ArrayList<>()).add(b);
       if (!instruments.containsKey(b.instrument())) {
-        issue(b, true, "reference");
+        issue(b, true, PpFindingCode.REFERENCE);
       }
     }
     switch (b.kind()) {
-      case PURCHASE, SALE, DIVIDEND -> {
-        security(b, b.account());
-        change(b, b.account(), b.kind() == Kind.PURCHASE ? -b.amount() : b.amount());
+    case PURCHASE, SALE, DIVIDEND -> {
+      security(b, b.account());
+      change(b, b.account(), b.kind() == Kind.PURCHASE ? -b.amount() : b.amount());
+    }
+    case CASH_TRANSFER -> transfer(b);
+    case INBOUND_DELIVERY, OUTBOUND_DELIVERY, SECURITY_TRANSFER -> {
+      issue(b, false, PpFindingCode.NEUTRAL);
+      security(b, references.get(b.depot()));
+      if (b.kind() == Kind.SECURITY_TRANSFER) {
+        securityPair(b, references.get(b.otherDepot()));
       }
-      case CASH_TRANSFER -> transfer(b);
-      case INBOUND_DELIVERY, OUTBOUND_DELIVERY, SECURITY_TRANSFER -> {
-        issue(b, false, "neutral");
-        security(b, references.get(b.depot()));
-        if (b.kind() == Kind.SECURITY_TRANSFER) {
-          securityPair(b, references.get(b.otherDepot()));
-        }
+    }
+    default -> {
+      if (b.kind() == Kind.TAX || b.kind() == Kind.TAX_REFUND) {
+        issue(b, false, PpFindingCode.TAX);
       }
-      default -> {
-        if (b.kind() == Kind.TAX || b.kind() == Kind.TAX_REFUND) {
-          issue(b, false, "tax");
-        }
-        if (!b.instrument().isEmpty()) {
-          issue(b, false, "lost");
-        }
-        change(b, b.account(), switch (b.kind()) {
-          case REMOVAL, FEE, TAX, INTEREST_CHARGE -> -b.amount();
-          default -> b.amount();
-        });
+      if (!b.instrument().isEmpty()) {
+        issue(b, false, PpFindingCode.LOST);
       }
+      change(b, b.account(), switch (b.kind()) {
+      case REMOVAL, FEE, TAX, INTEREST_CHARGE -> -b.amount();
+      default -> b.amount();
+      });
+    }
     }
   }
 
@@ -130,13 +190,13 @@ final class PpLedger {
     securityPair(b, account);
     if (b.instrument().isBlank() || (b.kind() != Kind.DIVIDEND && !references.containsKey(b.depot()))
         || (b.kind() == Kind.SECURITY_TRANSFER && !references.containsKey(b.otherDepot()))) {
-      issue(b, true, "reference");
+      issue(b, true, PpFindingCode.REFERENCE);
     }
     if (b.kind() != Kind.DIVIDEND && b.shares() == 0) {
-      issue(b, true, "units");
+      issue(b, true, PpFindingCode.UNITS);
     }
     if (b.kind() != Kind.SECURITY_TRANSFER && b.grossValue(instruments.get(b.instrument())) <= 0) {
-      issue(b, true, "quotation");
+      issue(b, true, PpFindingCode.QUOTATION);
     }
   }
 
@@ -152,7 +212,7 @@ final class PpLedger {
     String to = currencies.get(b.otherAccount());
     change(b, b.account(), -b.amount());
     if (from == null || to == null) {
-      issue(b, true, "reference");
+      issue(b, true, PpFindingCode.REFERENCE);
       return;
     }
     pair(from, to);
@@ -163,7 +223,7 @@ final class PpLedger {
     double rate = from.equals(to) ? 1 : DataHelper.round(deposit / net, BaseConstants.FID_MAX_FRACTION_DIGITS);
     if (net <= 0 || deposit <= 0 || rate <= 0
         || rounded(-deposit / rate - b.fees(), from) != rounded(-b.amount(), from)) {
-      issue(b, true, "transfer");
+      issue(b, true, PpFindingCode.TRANSFER);
     }
     change(b, b.otherAccount(), deposit);
   }
@@ -171,7 +231,7 @@ final class PpLedger {
   private void change(PpBooking b, String account, double delta) {
     String currency = currencies.get(account);
     if (currency == null) {
-      issue(b, true, "reference");
+      issue(b, true, PpFindingCode.REFERENCE);
       return;
     }
     double balance = rounded(balances.getOrDefault(account, 0d) + rounded(delta, currency), currency);
@@ -185,8 +245,8 @@ final class PpLedger {
     return DataHelper.round(value, precision.applyAsInt(currency));
   }
 
-  private void issue(PpBooking b, boolean error, String key) {
-    diagnostic.report(error, b.date() + " " + b.kind() + " " + b.id(), key);
+  private void issue(PpBooking b, boolean error, PpFindingCode key) {
+    diagnostic.report(error, diagnostic.date(b.date()) + " " + b.kind() + " " + b.id(), key);
   }
 
   private void pair(String from, String to) {
@@ -195,18 +255,23 @@ final class PpLedger {
     }
   }
 
+  /**
+   * Summarize the transactions by PP kind.
+   *
+   * @return source counts and corresponding GT operation types
+   */
   List<BookingCount> counts() {
     return counts.entrySet().stream().map(e -> new BookingCount(e.getKey().name(), e.getValue(), switch (e.getKey()) {
-      case PURCHASE -> "ACCUMULATE";
-      case SALE -> "REDUCE";
-      case REMOVAL -> "WITHDRAWAL";
-      case INTEREST, INTEREST_CHARGE -> "INTEREST_CASHACCOUNT";
-      case FEE_REFUND, TAX, TAX_REFUND -> "FEE";
-      case CASH_TRANSFER -> "CashAccountTransfer";
-      case INBOUND_DELIVERY -> "DEPOSIT + ACCUMULATE";
-      case OUTBOUND_DELIVERY -> "REDUCE + WITHDRAWAL";
-      case SECURITY_TRANSFER -> "REDUCE + WITHDRAWAL, DEPOSIT + ACCUMULATE";
-      default -> e.getKey().name();
+    case PURCHASE -> "ACCUMULATE";
+    case SALE -> "REDUCE";
+    case REMOVAL -> "WITHDRAWAL";
+    case INTEREST, INTEREST_CHARGE -> "INTEREST_CASHACCOUNT";
+    case FEE_REFUND, TAX, TAX_REFUND -> "FEE";
+    case CASH_TRANSFER -> "CashAccountTransfer";
+    case INBOUND_DELIVERY -> "DEPOSIT + ACCUMULATE";
+    case OUTBOUND_DELIVERY -> "REDUCE + WITHDRAWAL";
+    case SECURITY_TRANSFER -> "REDUCE + WITHDRAWAL, DEPOSIT + ACCUMULATE";
+    default -> e.getKey().name();
     })).toList();
   }
 }

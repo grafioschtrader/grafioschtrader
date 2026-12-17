@@ -160,13 +160,13 @@ function queryJsonRows(ctx, label, sql) {
  * (HoldCashaccountBalance.getCashaccountBalanceByTenant joins portfolio -> securitycashaccount ->
  * cashaccount), so a wrong id_tenant/id_portfolio in the hold row is detectable.
  */
-const ACCT_CTE = `acct AS (
+const accountCte = tenantFilter => `acct AS (
     SELECT c.id_securitycash_account AS ca, sc.id_portfolio AS pf, p.id_tenant AS tn,
            c.currency AS cc, p.currency AS pc, te.currency AS tc
     FROM cashaccount c
     JOIN securitycashaccount sc ON sc.id_securitycash_account = c.id_securitycash_account
     JOIN portfolio p ON p.id_portfolio = sc.id_portfolio
-    JOIN tenant te ON te.id_tenant = p.id_tenant)`;
+    JOIN tenant te ON te.id_tenant = p.id_tenant${tenantFilter === null ? '' : ` WHERE p.id_tenant = ${tenantFilter}`})`;
 
 /**
  * Reproduces HoldCashaccountBalanceJpaRepositoryImpl: one row per (cash account, tt_date) with at
@@ -183,7 +183,7 @@ function balanceSql(tenantFilter, tol) {
            SUM(IF(t.transaction_type = 7, t.cashaccount_amount, 0)) AS fc,
            SUM(IF(t.transaction_type BETWEEN 4 AND 5, t.cashaccount_amount, 0)) AS ar,
            SUM(IF(t.transaction_type = 6, t.cashaccount_amount, 0)) AS dv
-    FROM transaction t${tenantFilter ? `\n    WHERE t.id_tenant = ${tenantFilter}` : ''}
+    FROM transaction t${tenantFilter === null ? '' : `\n    WHERE t.id_tenant = ${tenantFilter}`}
     GROUP BY t.id_cash_account, t.tt_date
   ), expected AS (
     SELECT ca, d,
@@ -192,7 +192,7 @@ function balanceSql(tenantFilter, tol) {
            SUM(dv) OVER w AS dv,
            LEAD(d) OVER w AS next_d
     FROM daily WINDOW w AS (PARTITION BY ca ORDER BY d)
-  ), ${ACCT_CTE}
+  ), ${accountCte(tenantFilter)}
   SELECT JSON_OBJECT('tenant', a.tn, 'account', e.ca, 'date', e.d, 'defect', 'MISSING_ROW',
                      'expected', ROUND(e.balance, 4), 'actual', NULL)
     FROM expected e JOIN acct a ON a.ca = e.ca
@@ -263,12 +263,12 @@ function depositSql(tenantFilter, tol) {
   return `WITH daily AS (
     SELECT t.id_cash_account AS ca, t.tt_date AS d, SUM(t.cashaccount_amount) AS total
     FROM transaction t
-    WHERE t.transaction_type <= 1${tenantFilter ? ` AND t.id_tenant = ${tenantFilter}` : ''}
+    WHERE t.transaction_type <= 1${tenantFilter === null ? '' : ` AND t.id_tenant = ${tenantFilter}`}
     GROUP BY t.id_cash_account, t.tt_date
   ), expected AS (
     SELECT ca, d, SUM(total) OVER w AS deposit, LEAD(d) OVER w AS next_d
     FROM daily WINDOW w AS (PARTITION BY ca ORDER BY d)
-  ), ${ACCT_CTE}
+  ), ${accountCte(tenantFilter)}
   SELECT JSON_OBJECT('tenant', a.tn, 'account', e.ca, 'date', e.d, 'defect', 'MISSING_ROW',
                      'expected', ROUND(e.deposit, 4), 'actual', NULL)
     FROM expected e JOIN acct a ON a.ca = e.ca
@@ -337,7 +337,7 @@ function securitySql(tenantFilter, tol) {
            SUM(IF(t.transaction_type = 4, 1, -1) * t.units) AS f
     FROM transaction t
     WHERE t.transaction_type BETWEEN 4 AND 5 AND t.id_security_account IS NOT NULL
-      ${tenantFilter ? `AND t.id_tenant = ${tenantFilter}` : ''}
+      ${tenantFilter === null ? '' : `AND t.id_tenant = ${tenantFilter}`}
     GROUP BY t.id_tenant, t.id_security_account, t.id_securitycurrency, t.tt_date
   ), boundary AS (
     SELECT DISTINCT sa, sec, d FROM tx
@@ -364,6 +364,7 @@ function securitySql(tenantFilter, tol) {
     JOIN securitycashaccount sc ON sc.id_securitycash_account = sac.id_securitycash_account
     JOIN portfolio p ON p.id_portfolio = sc.id_portfolio
     JOIN tenant te ON te.id_tenant = p.id_tenant
+    ${tenantFilter === null ? '' : `WHERE p.id_tenant = ${tenantFilter}`}
   )
   SELECT JSON_OBJECT('tenant', x.tn, 'account', h.id_securitycash_account,
                      'security', h.id_securitycurrency, 'date', h.from_hold_date,

@@ -11,11 +11,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+import grafioschtrader.GlobalConstants;
 import grafioschtrader.dto.PpAnalysisResult.AccountRow;
 import grafioschtrader.dto.PpAnalysisResult.Proposal;
 import grafioschtrader.ppimport.PpClientData.Account;
 import grafioschtrader.ppimport.PpClientData.Depot;
 import grafioschtrader.ppimport.PpWire.Entry.Kind;
+import grafioschtrader.types.PpFindingCode;
 
 /** Reference accounts and trades constrain which accounts must remain together. */
 final class PpStructure {
@@ -26,6 +28,14 @@ final class PpStructure {
   private final PpLedger ledger;
   private final PpLedger.Diagnostic diagnostic;
 
+  /**
+   * Connect custody and cash accounts through references and bookings.
+   *
+   * @param data       source file
+   * @param existing   reserved tenant portfolio names
+   * @param ledger     validated cash projections
+   * @param diagnostic sink for structural findings
+   */
   PpStructure(PpClientData data, List<String> existing, PpLedger ledger, PpLedger.Diagnostic diagnostic) {
     this.ledger = ledger;
     this.diagnostic = diagnostic;
@@ -53,13 +63,19 @@ final class PpStructure {
 
   private void connect(String depot, String account) {
     if (!depots.containsKey(depot) || !cash.containsKey(account)) {
-      diagnostic.report(true, depot, "reference");
+      diagnostic.report(true, depot, PpFindingCode.REFERENCE);
       return;
     }
     edges.get(depot).add(account);
     edges.get(account).add(depot);
   }
 
+  /**
+   * Suggest a portfolio for each connected component.
+   *
+   * @param base PP reporting currency
+   * @return candidate groups and settlement choices
+   */
   List<Proposal> proposals(String base) {
     var result = new ArrayList<Proposal>();
     var visited = new HashSet<String>();
@@ -89,9 +105,9 @@ final class PpStructure {
       Map<String, LocalDate> firstAcquisition = new HashMap<>();
       for (var b : bookings) {
         String depot = switch (b.kind()) {
-          case PURCHASE, INBOUND_DELIVERY -> b.depot();
-          case SECURITY_TRANSFER -> b.otherDepot();
-          default -> "";
+        case PURCHASE, INBOUND_DELIVERY -> b.depot();
+        case SECURITY_TRANSFER -> b.otherDepot();
+        default -> "";
         };
         if (owner.containsKey(depot) && b.shares() > 0) {
           firstAcquisition.putIfAbsent(owner.get(depot).name(), b.date());
@@ -102,13 +118,13 @@ final class PpStructure {
           continue;
         }
         LocalDate first = firstAcquisition.get(owner.get(b.account()).name());
-        String source = b.date() + " " + b.kind() + " " + b.id();
+        String source = diagnostic.date(b.date()) + " " + b.kind() + " " + b.id();
         if ((first == null || first.isAfter(b.exDate() == null ? b.date() : b.exDate()))
             && !references.contains(b.account())) {
-          diagnostic.report(true, source, "dividend.no.securityaccount");
+          diagnostic.report(true, source, PpFindingCode.DIVIDEND_NO_SECURITYACCOUNT);
         }
         if (b.shares() == 0 && (first == null || first.isAfter(b.date()))) {
-          diagnostic.report(true, source, "dividend.no.holding");
+          diagnostic.report(true, source, PpFindingCode.DIVIDEND_NO_HOLDING);
         }
       }
     }
@@ -124,39 +140,55 @@ final class PpStructure {
       Account a = cash.get(id);
       if (a != null) {
         frequencies.merge(a.currency(), 1, Integer::sum);
-        rows.add(new AccountRow(id, unique(a.name(), cashNames), false, a.currency(),
-            ledger.balances.getOrDefault(id, 0d), ledger.negative.contains(id), a.retired()));
+        rows.add(new AccountRow(id,
+            unique(a.name(), cashNames, GlobalConstants.FIELD_SIZE_MAX_Securitycashaccount_Name), false, a.currency(),
+            ledger.balances.getOrDefault(id, 0d), ledger.negative.contains(id), a.retired(), null));
         if (ledger.negative.contains(id)) {
-          diagnostic.report(false, a.name(), "negative");
+          diagnostic.report(false, a.name(), PpFindingCode.NEGATIVE);
         }
       } else {
         Depot d = depots.get(id);
         if (firstDepot == null) {
           firstDepot = d.name();
         }
-        rows.add(new AccountRow(id, unique(d.name(), depotNames), true, null, null, false, d.retired()));
+        rows.add(
+            new AccountRow(id, unique(d.name(), depotNames, GlobalConstants.FIELD_SIZE_MAX_Securitycashaccount_Name),
+                true, null, null, false, d.retired(), d.reference()));
       }
       var row = rows.getLast();
       if (row.retired() && !ledger.used.contains(id)) {
-        diagnostic.report(false, row.name(), "retired");
+        diagnostic.report(false, row.name(), PpFindingCode.RETIRED);
       }
     }
-    String name = unique(firstDepot == null ? rows.getFirst().name() : firstDepot, names);
+    String name = unique(firstDepot == null ? rows.getFirst().name() : firstDepot, names,
+        GlobalConstants.FIELD_SIZE_MAX_Portfolio_Name);
     frequencies.forEach((currency, count) -> {
       if (count > 1) {
-        diagnostic.report(false, name + " " + currency, "multiple");
+        diagnostic.report(false, name + " " + currency, PpFindingCode.MULTIPLE);
       }
     });
-    String frequent = frequencies.entrySet().stream().max(Map.Entry.comparingByValue())
-        .map(Map.Entry::getKey).orElse(null);
+    String frequent = frequencies.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey)
+        .orElse(null);
     return new Proposal(name, base, frequent, rows);
   }
 
-  private static String unique(String raw, Set<String> taken) {
+  /**
+   * Reserve a distinct name, leaving room for a numeric suffix when necessary.
+   *
+   * @param raw       requested name
+   * @param taken     reserved names, updated in place
+   * @param maxLength target entity field length
+   * @return the reserved display name
+   */
+  static String unique(String raw, Set<String> taken, int maxLength) {
     String name = raw.isBlank() ? "PP" : raw.strip();
-    for (int n = 1; ; n++) {
+    for (int n = 1;; n++) {
       String suffix = n == 1 ? "" : " " + n;
-      int end = name.offsetByCodePoints(0, Math.min(25 - suffix.length(), name.codePointCount(0, name.length())));
+      int end = Math.min(maxLength - suffix.length(), name.length());
+      // Bean Validation measures UTF-16 code units. Never split a supplementary character.
+      if (end > 0 && Character.isHighSurrogate(name.charAt(end - 1))) {
+        end--;
+      }
       String candidate = name.substring(0, end).stripTrailing() + suffix;
       if (taken.add(candidate)) {
         return candidate;

@@ -23,6 +23,13 @@ import grafioschtrader.ppimport.PpWire.PClient;
 public final class PpModelConverter {
   private final Map<String, Integer> conversions = new HashMap<>();
 
+  /**
+   * Normalize currencies, scaled numbers and linked bookings.
+   *
+   * @param client decoded PP client
+   * @return snapshot with monetary values in major units
+   * @throws grafiosch.exceptions.DataViolationException for malformed source references
+   */
   public static PpClientData convert(PClient client) {
     try {
       return new PpModelConverter().snapshot(client);
@@ -32,10 +39,10 @@ public final class PpModelConverter {
   }
 
   private PpClientData snapshot(PClient client) throws InvalidProtocolBufferException {
-    var accounts = client.getCashList().stream().map(a -> new Account(a.getId(), a.getName(),
-        currency(a.getCurrency()), a.getNote(), a.getRetired())).toList();
-    var depots = client.getDepotsList().stream().map(d -> new Depot(d.getId(), d.getName(), d.getReference(),
-        d.getNote(), d.getRetired())).toList();
+    var accounts = client.getCashList().stream()
+        .map(a -> new Account(a.getId(), a.getName(), currency(a.getCurrency()), a.getNote(), a.getRetired())).toList();
+    var depots = client.getDepotsList().stream()
+        .map(d -> new Depot(d.getId(), d.getName(), d.getReference(), d.getNote(), d.getRetired())).toList();
     var instruments = client.getInstrumentsList().stream().map(this::instrument).toList();
     var watches = client.getWatchesList().stream().map(w -> new Watch(w.getName(), List.copyOf(w.getMembersList())))
         .toList();
@@ -55,18 +62,16 @@ public final class PpModelConverter {
         rates += PpWire.Rates.parseFrom(ext.getPayload()).getSeriesCount();
       }
     }
-    return Map.of("plans", client.getPlansCount(), "taxonomies", client.getTaxonomiesCount(),
-        "dashboards", client.getDashboardsCount(), "settings", client.getPropertiesCount() + settings.getConfigsCount(),
-        "bookmarks", settings.getBookmarksCount(), "attributes", attributes, "rates", rates,
-        "watchlists", client.getWatchesCount(), "prices",
-        client.getInstrumentsList().stream().mapToInt(PpWire.Instrument::getPricesCount).sum());
+    return Map.of("plans", client.getPlansCount(), "taxonomies", client.getTaxonomiesCount(), "dashboards",
+        client.getDashboardsCount(), "settings", client.getPropertiesCount() + settings.getConfigsCount(), "bookmarks",
+        settings.getBookmarksCount(), "attributes", attributes, "rates", rates);
   }
 
   private Instrument instrument(PpWire.Instrument s) {
-    var prices = s.getPricesList().stream().map(p -> new Quote(LocalDate.ofEpochDay(p.getDay()),
-        major(p.getClose() / 1e8, s.getCurrency()))).toList();
-    var events = s.getEventsList().stream().map(e -> new Event(e.getKind(), LocalDate.ofEpochDay(e.getDay()),
-        e.getDetails())).toList();
+    var prices = s.getPricesList().stream()
+        .map(p -> new Quote(LocalDate.ofEpochDay(p.getDay()), major(p.getClose() / 1e8, s.getCurrency()))).toList();
+    var events = s.getEventsList().stream()
+        .map(e -> new Event(e.getKind(), LocalDate.ofEpochDay(e.getDay()), e.getDetails())).toList();
     return new Instrument(s.getId(), s.getName(), currency(s.getCurrency()), currency(s.getTarget()), s.getIsin(),
         s.getWkn(), s.getTicker(), s.getFeed(), s.getRetired(), prices, events);
   }

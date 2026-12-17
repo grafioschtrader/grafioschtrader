@@ -22,21 +22,48 @@ import grafioschtrader.ppimport.PpWire.PClient;
 
 /** Recognizes PP containers by content. No archive entry is extracted to disk. */
 public final class PpFileReader {
-  private static final byte[] SALT = {112, 67, 103, 107, -92, -125, -112, -95, -97, -114, 117, -56, -53, -69, -25, -28};
+  /** Cap total expanded input across all archive entries, including ignored entries. */
+  private static final int MAX_EXPANDED_BYTES = 256 * 1024 * 1024;
+  /** Iteration count fixed by the PP encrypted container format. */
+  private static final int PBKDF2_ITERATIONS = 65_536;
+  private static final byte[] SALT = { 112, 67, 103, 107, -92, -125, -112, -95, -97, -114, 117, -56, -53, -69, -25,
+      -28 };
   private static final String MAGIC = "PPPBV1";
   private final int budget;
 
-  public record Document(String format, PClient client) {}
-
-  public PpFileReader() {
-    this(256 * 1024 * 1024);
+  /**
+   * Decoded PP document.
+   *
+   * @param format detected container format
+   * @param client wire model
+   */
+  public record Document(String format, PClient client) {
   }
 
+  /**
+   * Use the standard expansion limit.
+   */
+  public PpFileReader() {
+    this(MAX_EXPANDED_BYTES);
+  }
+
+  /**
+   * Configure a custom expansion limit for boundary tests.
+   *
+   * @param budget maximum expanded bytes across archive entries
+   */
   PpFileReader(int budget) {
     this.budget = budget;
   }
 
-  /** Returns the wire model or a localizable validation error, without exposing parser input. */
+  /**
+   * Decode a supported container without disclosing parser input.
+   *
+   * @param content  uploaded bytes
+   * @param password optional decryption password
+   * @return decoded document
+   * @throws grafiosch.exceptions.DataViolationException on invalid, oversized or unsupported input
+   */
   public Document read(byte[] content, String password) {
     try {
       if (starts(content, "PORTFOLIO")) {
@@ -46,9 +73,9 @@ public final class PpFileReader {
             throw invalid("wrong.password");
           }
           return switch (ByteBuffer.wrap(plain).getInt()) {
-            case 1 -> throw invalid("xml.not.supported");
-            case 2 -> archive(plain, 8);
-            default -> throw invalid("wrong.password");
+          case 1 -> throw invalid("xml.not.supported");
+          case 2 -> archive(plain, 8);
+          default -> throw invalid("wrong.password");
           };
         } finally {
           Arrays.fill(plain, (byte) 0);
@@ -70,7 +97,7 @@ public final class PpFileReader {
       throw invalid("unknown.format");
     }
     char[] chars = password == null ? new char[0] : password.toCharArray();
-    PBEKeySpec spec = new PBEKeySpec(chars, SALT, 65536, input[9] == 0 ? 128 : 256);
+    PBEKeySpec spec = new PBEKeySpec(chars, SALT, PBKDF2_ITERATIONS, input[9] == 0 ? 128 : 256);
     Arrays.fill(chars, '\0');
     byte[] key = null;
     try {
@@ -128,7 +155,13 @@ public final class PpFileReader {
         && prefix.equals(new String(data, 0, prefix.length(), StandardCharsets.US_ASCII));
   }
 
+  /**
+   * Create a localizable validation error for the upload field.
+   *
+   * @param key PP message suffix
+   * @return exception with the PP file label
+   */
   static DataViolationException invalid(String key) {
-    return new DataViolationException("gt.ppimport.file", "gt.ppimport." + key, null);
+    return new DataViolationException("pp.file", "gt.ppimport." + key, null);
   }
 }

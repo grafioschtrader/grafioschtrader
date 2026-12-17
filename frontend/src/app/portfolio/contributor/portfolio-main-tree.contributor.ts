@@ -277,7 +277,7 @@ export class PortfolioMainTreeContributor extends MainTreeContributor {
   }
 
   shouldRefreshOnDataChange(processedActionData: ProcessedActionData): boolean {
-    return processedActionData.data instanceof Cashaccount;
+    return processedActionData.data instanceof Cashaccount || processedActionData.data instanceof Portfolio;
   }
 
   override handleDelete(treeNode: TreeNode, id: number): Observable<any> | null {

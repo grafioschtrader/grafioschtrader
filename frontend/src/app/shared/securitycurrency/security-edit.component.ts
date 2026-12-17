@@ -65,6 +65,18 @@ export function isManualIssuerCountryChange(
   return dataLoaded && !applyingPrefill && controlDirty && issuerCountry !== lastPrefill;
 }
 
+/** Initial values for creating a security from a lookup or an external record. */
+export interface SecurityPrefill {
+  /** International security identifier. */
+  isin: string;
+  /** Listing currency. */
+  currency: string;
+  /** Display name. */
+  name: string;
+  /** Exchange ticker. */
+  ticker: string;
+}
+
 /**
  * Edit a security with possible security split and history quote period
  */
@@ -208,6 +220,8 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
    * user still saves through the normal path with all its checks and rights.
    */
   readonly defectSuggestionPrefill = input<DefectSuggestion | null>(null);
+  /** Initial values for a new listing. An existing entity always takes precedence. */
+  readonly securityPrefill = input<SecurityPrefill | null>(null);
 
   // Tab management
   activeTabValue: string = 'security';
@@ -956,6 +970,13 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
           true
         );
         this.prepareExistingSecuritycurrency(this.configObject.name);
+        const initial = this.securityPrefill();
+        if (initial && !this.securityCurrencypairCallParam()) {
+          requireFormControl(this.configObject.name).setValue(initial.name);
+          requireFormControl(this.configObject.currency).setValue(initial.currency);
+          requireFormControl(this.configObject.isin).setValue(initial.isin);
+          requireFormControl(this.configObject.tickerSymbol).setValue(initial.ticker);
+        }
         const securityCurrencypairCallParamValue = this.securityCurrencypairCallParam();
         const isPrivatePaper =
           securityCurrencypairCallParamValue && (<Security>securityCurrencypairCallParamValue).idTenantPrivate !== null;

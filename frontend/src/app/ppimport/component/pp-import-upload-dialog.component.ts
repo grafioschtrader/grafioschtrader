@@ -11,12 +11,15 @@ import { TranslateHelper } from '../../lib/helper/translate.helper';
 import { AppHelpIds } from '../../shared/help/help.ids';
 import { PpImportService } from '../service/pp-import.service';
 
+/** Local form values used only for the initial analysis. */
 interface Upload {
+  /** Selected PP file. */
   file: FileList | null;
+  /** Optional decryption password. */
   password: string | null;
 }
 
-/** Opens the analysis only after the server has accepted the file. Failed requests can be retried in place. */
+/** Starts the PP import by collecting the file and password. Only a successful analysis opens the mapping view. */
 @Component({
   imports: [SignalDynamicFormComponent, TranslateModule],
   template: `<p>{{ 'PP_READ_ONLY' | translate }}</p>
@@ -30,14 +33,17 @@ export class PpImportUploadDialogComponent
   extends SimpleDynamicFormBase<SignalDynamicFormComponent<Upload>>
   implements OnInit
 {
+  /** Width shared by menu and direct-route launches. */
   static readonly DIALOG_WIDTH = 490;
   private readonly service = inject(PpImportService);
   private readonly router = inject(Router);
 
+  /** Connect the upload dialog to the import help page. */
   constructor() {
     super(AppHelpIds.HELP_PP_IMPORT);
   }
 
+  /** Configure the translated signal form and supported file extensions. */
   ngOnInit(): void {
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 4, this.helpLink.bind(this));
     this.config = [
@@ -48,6 +54,10 @@ export class PpImportUploadDialogComponent
     this.configObject = TranslateHelper.prepareFieldsAndErrors(this.translateService, this.config, false);
   }
 
+  /**
+   * Pass the browser file to the service and let the user retry after an error.
+   * @param value Submitted password and form values.
+   */
   submit(value: Record<string, unknown>): void {
     const file: File | undefined = this.configObject.file.elementRef?.nativeElement?.files?.[0];
     if (!file) {

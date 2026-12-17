@@ -106,6 +106,8 @@ public abstract class LimitKeyConfig {
   public static final String ENTITY_NAME_ALGO_ALERT_ACTION = "AlgoAlertAction";
   /** Pseudo entity of the daily budget of round trips to a language model. */
   public static final String ENTITY_NAME_AI_REQUEST = "AIRequest";
+  /** Shared daily user allowance for Portfolio Performance analysis and rehearsal requests. */
+  public static final String ENTITY_NAME_PP_IMPORT_REQUEST = "PpImportRequest";
   /** One imported constituent of a private fund counts as one write. */
   public static final String ENTITY_NAME_SECTOR_HOLDINGS_ROW = "SectorHoldingsRow";
   public static final LimitKey KEY_TENANT_AI_PROVIDER = LimitKey.max("TenantAIProvider", OwnerScope.TENANT);
@@ -202,6 +204,8 @@ public abstract class LimitKeyConfig {
 
   // Derived daily keys the application checks explicitly rather than through the generic CUD path.
   public static final LimitKey KEY_DAY_GTNET_SECURITY_IMPORT = LimitKey.dayCud(ENTITY_NAME_GTNET_SECURITY_IMPORT);
+  /** Charged once per analysis or dry run, independent of the number of source rows. */
+  public static final LimitKey KEY_DAY_PP_IMPORT_REQUEST = LimitKey.dayCud(ENTITY_NAME_PP_IMPORT_REQUEST);
   public static final LimitKey KEY_DAY_HISTORYQUOTE_READ = LimitKey.dayRead(ENTITY_NAME_HISTORYQUOTE_READ);
   public static final LimitKey KEY_DAY_MCP_TOOL_CALL = LimitKey.dayRead(ENTITY_NAME_MCP_TOOL_CALL);
   public static final LimitKey KEY_DAY_TRADING_DAYS_MINUS_YEAR = LimitKey.dayCud(ENTITY_NAME_TRADING_DAYS_MINUS_YEAR);
@@ -422,6 +426,7 @@ public abstract class LimitKeyConfig {
     // Round trips to a language model, budgeted per user and day by AIRequestGate; the reservations are kept in the
     // user-private request log.
     LimitKeyRegistry.registerCudPseudoEntityName(ENTITY_NAME_AI_REQUEST, AIRequestLog.class);
+    LimitKeyRegistry.registerCudPseudoEntityName(ENTITY_NAME_PP_IMPORT_REQUEST, Portfolio.class);
     // Both budgets cover only the tenant's private securities. The profile itself can also hold shared data.
     LimitKeyRegistry.registerCudPseudoEntityName(ENTITY_NAME_SECTOR_HOLDINGS_ROW, Tenant.class);
     LimitKeyRegistry.registerCudPseudoEntityName(SecuritySectorProfile.class.getSimpleName(), Tenant.class);

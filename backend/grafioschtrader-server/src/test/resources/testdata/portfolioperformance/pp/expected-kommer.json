@@ -1,0 +1,13 @@
+{
+  "balances": {
+    "Deposit Account": 593.87, "Call Money Account": 500,
+    "Foreign Currency Accounts USD": 324, "Foreign Currency Accounts GBP": 2000
+  },
+  "units": {
+    "Brokerage Account/IE00B4WXJJ64": 24, "Brokerage Account/IE00B1YZSC51": 61,
+    "Brokerage Account/IE00BDFL4P12": 331, "Brokerage Account/IE00B0M63177": 64,
+    "Brokerage Account/IE00B14X4M10": 39, "Brokerage Account/LU0392495023": 10,
+    "Brokerage Account/US0231351067": 1, "Brokerage Account/DE0007100000": 10,
+    "Brokerage Account/US67066G1040": 2, "Cryptocurrency/Bitcoin": 0.00180296
+  }
+}

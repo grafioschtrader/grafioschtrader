@@ -135,6 +135,7 @@ export interface ValidationErrorEvent<T> {
         [columns]="renderedFields()"
         [value]="rows()"
         [dataKey]="dataKey()"
+        [rowTrackBy]="trackEditorRow"
         [selectionMode]="selectionMode()"
         [selection]="selection()"
         (selectionChange)="selection.set($event)"
@@ -196,6 +197,7 @@ export interface ValidationErrorEvent<T> {
           <tr
             [pEditableRow]="rowData"
             [pSelectableRow]="rowData"
+            (contextmenu)="rowContext.emit(rowData)"
             [pContextMenuRow]="contextMenuEnabled() ? rowData : null">
             <!-- Expansion toggle cell -->
             @if (expandable()) {
@@ -225,6 +227,10 @@ export interface ValidationErrorEvent<T> {
                         }" />
                       @if (showValidationErrors() && getFieldError(rowData, field)) {
                         <small class="p-error">{{ getFieldError(rowData, field) }}</small>
+                      }
+                    } @else if (field.templateName === 'check') {
+                      @if (getValue(rowData, field)) {
+                        <i class="gt-icon pi pi-check" aria-hidden="true"></i>
                       }
                     } @else {
                       {{ getValue(rowData, field) }}
@@ -357,7 +363,7 @@ export interface ValidationErrorEvent<T> {
               class="form-control input-sm"
               [attr.data-field]="field.field"
               [class.required-input]="isFieldRequired(field)"
-              [(ngModel)]="rowData[field.field]"
+              [ngModel]="rowData[field.field]"
               (ngModelChange)="onFieldChange(field, rowData, $event)"
               [style.width.px]="field.width">
               @for (option of getOptionsForField(field, rowData); track option.key) {
@@ -374,7 +380,7 @@ export interface ValidationErrorEvent<T> {
               pInputText
               type="number"
               [class.required-input]="isFieldRequired(field)"
-              [(ngModel)]="rowData[field.field]"
+              [ngModel]="rowData[field.field]"
               (ngModelChange)="onFieldChange(field, rowData, $event)"
               [min]="$safeNavigationMigration(field.cec?.min)"
               [max]="$safeNavigationMigration(field.cec?.max)"
@@ -385,7 +391,7 @@ export interface ValidationErrorEvent<T> {
           <!-- Optimus InputNumber -->
           @case (EditInputType.InputNumber) {
             <p-inputNumber
-              [(ngModel)]="rowData[field.field]"
+              [ngModel]="rowData[field.field]"
               (ngModelChange)="onFieldChange(field, rowData, $event)"
               [locale]="numberLocale() ?? baseLocale().locale"
               [minFractionDigits]="field.minFractionDigits || 0"
@@ -399,7 +405,7 @@ export interface ValidationErrorEvent<T> {
           <!-- DatePicker -->
           @case (EditInputType.DatePicker) {
             <p-datepicker
-              [(ngModel)]="rowData[field.field]"
+              [ngModel]="rowData[field.field]"
               (ngModelChange)="onFieldChange(field, rowData, $event)"
               [dateFormat]="baseLocale().dateFormat"
               [minDate]="$safeNavigationMigration(field.cec?.minDate)"
@@ -415,7 +421,7 @@ export interface ValidationErrorEvent<T> {
           <!-- Checkbox -->
           @case (EditInputType.Checkbox) {
             <p-checkbox
-              [(ngModel)]="rowData[field.field]"
+              [ngModel]="rowData[field.field]"
               (ngModelChange)="onFieldChange(field, rowData, $event)"
               [binary]="true" />
           }
@@ -425,7 +431,7 @@ export interface ValidationErrorEvent<T> {
             <textarea
               pTextarea
               [class.required-input]="isFieldRequired(field)"
-              [(ngModel)]="rowData[field.field]"
+              [ngModel]="rowData[field.field]"
               (ngModelChange)="onFieldChange(field, rowData, $event)"
               [maxlength]="$safeNavigationMigration(field.cec?.maxLength)"
               [rows]="field.cec?.rows || 3"
@@ -445,7 +451,7 @@ export interface ValidationErrorEvent<T> {
               type="text"
               [attr.data-field]="field.field"
               [class.required-input]="isFieldRequired(field)"
-              [(ngModel)]="rowData[field.field]"
+              [ngModel]="rowData[field.field]"
               (ngModelChange)="onFieldChange(field, rowData, $event)"
               [maxlength]="$safeNavigationMigration(field.cec?.maxLength)"
               [placeholder]="field.cec?.placeholder || ''" />
@@ -495,6 +501,12 @@ export class EditableTableComponent<T extends object = any> {
   /** Property name used as the unique identifier for each row (required) */
   readonly dataKey = input<string>();
 
+  /** Publish new edited rows for an immutable batch owner instead of writing into its input. Requires a data key. */
+  readonly immutableBatch = input(false);
+
+  /** Keep the input element focused when its immutable row is replaced. Default editors retain identity tracking. */
+  readonly trackEditorRow = (_index: number, row: T) => (this.immutableBatch() ? this.getRowKey(row) : row);
+
   // ============================================================================
   // Selection Configuration
   // ============================================================================
@@ -505,10 +517,10 @@ export class EditableTableComponent<T extends object = any> {
   /** Currently selected row */
   readonly selection = model<T | null>(null);
 
-  /** Emits when selection changes */
-
   /** Emits when a row is selected */
   readonly rowSelect = output<any>();
+  /** The row under the context menu can differ from the last left-click selection. */
+  readonly rowContext = output<T>();
 
   /** Emits when a row is unselected */
   readonly rowUnselect = output<any>();
@@ -963,6 +975,16 @@ export class EditableTableComponent<T extends object = any> {
   /** Handles field value changes during editing */
   onFieldChange(field: ColumnConfig, row: T, newValue: any): void {
     const rowKey = this.getRowKey(row);
+    if (this.immutableBatch()) {
+      this.fieldValueChange.emit({
+        row: { ...row, [field.field]: newValue },
+        field,
+        oldValue: row[field.field as keyof T],
+        newValue
+      });
+      return;
+    }
+    row[field.field as keyof T] = newValue;
     const oldValue = this.clonedRows[rowKey]?.[field.field as keyof T];
 
     // Call column-specific change handler if configured

@@ -291,6 +291,8 @@ export class AppSettings {
 
   public static readonly FIELD_SIZE_MAX_G_WEB_URL = 'FIELD_SIZE_MAX_G_WEB_URL';
   public static readonly FIELD_SIZE_MAX_Stockexchange_Website = 'FIELD_SIZE_MAX_Stockexchange_Website';
+  /** Portfolio name limit published with the authenticated user's field sizes. */
+  public static readonly FIELD_SIZE_MAX_Portfolio_Name = 'FIELD_SIZE_MAX_Portfolio_Name';
   public static readonly FIELD_SIZE_MAX_Security_Ticker_Symbol = 'FIELD_SIZE_MAX_Security_Ticker_Symbol';
 
   /**

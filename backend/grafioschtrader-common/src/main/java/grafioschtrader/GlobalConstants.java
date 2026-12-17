@@ -66,6 +66,15 @@ public class GlobalConstants extends BaseConstants {
    */
   public static final int FIELD_SIZE_MAX_Security_Ticker_Symbol = 12;
 
+  /** Shared by portfolio validation, import proposals and the editable mapping table. */
+  public static final int FIELD_SIZE_MAX_Portfolio_Name = 25;
+
+  /** Name limit shared by cash and securities accounts. */
+  public static final int FIELD_SIZE_MAX_Securitycashaccount_Name = 25;
+
+  /** Maximum length of a tenant's watchlist name. */
+  public static final int FIELD_SIZE_MAX_Watchlist_Name = 25;
+
   /** Daily correlation parameters: step, min value and max value. */
   public static final String CORR_DAILY = "10,20,120";
 

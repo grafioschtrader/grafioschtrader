@@ -1,0 +1,7 @@
+{
+  "balances": { "Euro": 8892.25, "Reserve": 100, "Pence": 1, "Dollar": 90, "Second": 0 },
+  "units": {
+    "Primary/Equity": 6, "Secondary/Equity": 2, "Primary/Original": 2, "Primary/Adjusted": 2,
+    "Primary/Bond": 10, "Primary/Pence share": 2, "Primary/Foreign": 6
+  }
+}

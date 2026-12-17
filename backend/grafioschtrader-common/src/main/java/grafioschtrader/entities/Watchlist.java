@@ -5,6 +5,8 @@
  */
 package grafioschtrader.entities;
 
+import grafioschtrader.GlobalConstants;
+
 import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -50,7 +52,7 @@ public class Watchlist extends TenantBaseID implements Serializable {
   @Schema(description = "Name of the watchlist, is determined by the user and must be unique for the tenant.")
   @Basic(optional = false)
   @NotNull
-  @Size(min = 1, max = 25)
+  @Size(min = 1, max = GlobalConstants.FIELD_SIZE_MAX_Watchlist_Name)
   @PropertyAlwaysUpdatable
   private String name;
 

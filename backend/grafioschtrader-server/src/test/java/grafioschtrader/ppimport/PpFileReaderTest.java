@@ -19,6 +19,27 @@ import grafiosch.exceptions.DataViolationException;
 class PpFileReaderTest {
   private final PpFileReader reader = new PpFileReader();
 
+  @Test
+  @DisplayName("Same transfer portfolio in three containers")
+  void sameTransferPortfolioInThreeContainers() throws IOException {
+    var plain = sample("security-test", null);
+    var zipped = sample("security-test-zip", null);
+    var encrypted = sample("security-test-aes256", "pp-fixture");
+    assertEquals("AES-256", encrypted.format());
+    assertEquals("ZIP", zipped.format());
+    assertEquals(plain.client(), zipped.client());
+    assertEquals(PpModelConverter.convert(plain.client()), PpModelConverter.convert(encrypted.client()));
+    assertEquals(6, plain.client().getEntriesCount());
+    assertEquals(5000, sample("benchmark", null).client().getEntriesCount());
+  }
+
+  private PpFileReader.Document sample(String name, String password) throws IOException {
+    try (var input = getClass().getResourceAsStream("/testdata/portfolioperformance/" + name + ".portfolio")) {
+      assertNotNull(input, name);
+      return reader.read(input.readAllBytes(), password);
+    }
+  }
+
   static byte[] fixture(int version, String suffix) throws IOException {
     String name = "/testdata/portfolioperformance/pp/client" + version + "." + suffix;
     try (var stream = PpFileReaderTest.class.getResourceAsStream(name)) {
@@ -28,7 +49,8 @@ class PpFileReaderTest {
   }
 
   @ParameterizedTest
-  @ValueSource(ints = {52, 53, 69})
+  @DisplayName("Encrypted and zipped PP files decode to the same client")
+  @ValueSource(ints = { 52, 53, 69 })
   void encryptedAndZippedFilesHaveIdenticalContent(int version) throws IOException {
     var zipped = reader.read(fixture(version, "binary.portfolio"), null);
     assertEquals("ZIP", zipped.format());
@@ -41,8 +63,8 @@ class PpFileReaderTest {
     if (version < 69) {
       var bookings = PpModelConverter.convert(zipped.client()).bookings();
       assertEquals(2, bookings.size());
-      var delivery = bookings.stream().filter(b -> b.kind() == PpWire.Entry.Kind.INBOUND_DELIVERY)
-          .findFirst().orElseThrow();
+      var delivery = bookings.stream().filter(b -> b.kind() == PpWire.Entry.Kind.INBOUND_DELIVERY).findFirst()
+          .orElseThrow();
       assertEquals(0.09, delivery.shares());
       assertEquals(10, delivery.fees());
       rejects(reader, fixture(version, "xml+pwd.portfolio"), "123456", "xml.not.supported");
@@ -50,12 +72,13 @@ class PpFileReaderTest {
   }
 
   @Test
+  @DisplayName("Bare protobuf and malformed inputs")
   void bareProtobufAndMalformedInputs() throws IOException {
     var bytes = new ByteArrayOutputStream();
     bytes.write("PPPBV1".getBytes(StandardCharsets.US_ASCII));
-    bytes.write(new byte[]{8, 69});
+    bytes.write(new byte[] { 8, 69 });
     assertEquals(69, reader.read(bytes.toByteArray(), null).client().getVersion());
-    rejects(reader, new byte[]{1, 2}, null, "unknown.format");
+    rejects(reader, new byte[] { 1, 2 }, null, "unknown.format");
     rejects(new PpFileReader(32), fixture(69, "binary.portfolio"), null, "oversize");
     bytes.reset();
     try (var zip = new ZipOutputStream(bytes)) {

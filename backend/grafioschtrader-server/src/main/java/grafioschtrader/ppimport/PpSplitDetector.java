@@ -7,11 +7,22 @@ import java.util.NavigableMap;
 import grafioschtrader.dto.PpAnalysisResult.SplitFinding;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.ppimport.PpClientData.PpBooking;
+import grafioschtrader.types.PpSplitBasis;
 
 /** Compares implied trade prices with adjusted closes. Overlapping bands provide no evidence. */
 public final class PpSplitDetector {
-  private PpSplitDetector() {}
+  private PpSplitDetector() {
+  }
 
+  /**
+   * Compare implied trade prices to adjusted closes before later splits.
+   *
+   * @param bookings operations for one security
+   * @param currency security quote currency
+   * @param splits   GT split history
+   * @param closes   dated adjusted closes
+   * @return votes and the proposed basis, null proposal on a tie
+   */
   public static SplitFinding detect(List<PpBooking> bookings, String currency, List<Securitysplit> splits,
       NavigableMap<LocalDate, Double> closes) {
     int original = 0;
@@ -19,7 +30,7 @@ public final class PpSplitDetector {
     int undecided = 0;
     for (var booking : bookings) {
       LocalDate date = booking.date();
-      if (booking.shares() == 0 || splits.stream().noneMatch(s -> s.getSplitDate().isAfter(date))) {
+      if (!booking.hasTradePrice() || splits.stream().noneMatch(s -> s.getSplitDate().isAfter(date))) {
         continue;
       }
       double factor = Securitysplit.calcSplitFatorForFromDate(splits, date);
@@ -41,6 +52,6 @@ public final class PpSplitDetector {
       }
     }
     return new SplitFinding(original, adjusted, undecided,
-        original == adjusted ? null : original > adjusted ? "ORIGINAL" : "ADJUSTED");
+        original == adjusted ? null : original > adjusted ? PpSplitBasis.ORIGINAL : PpSplitBasis.ADJUSTED);
   }
 }

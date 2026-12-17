@@ -768,6 +768,13 @@ UPDATE generic_connector_def SET supported_categories = 'CURRENCY_PAIR'
 -- Price at which a fund merger recorded as ISIN change settles the fractional units of the successor in cash.
 ALTER TABLE security_action ADD COLUMN IF NOT EXISTS fraction_price DOUBLE NULL AFTER to_factor;
 
+-- Daily allowance for Portfolio Performance analyses and dry runs. Each request is charged once, including failed
+-- attempts. INSERT IGNORE preserves an administrator's override.
+INSERT IGNORE INTO entity_limit
+  (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, limit_value,
+   created_by, last_modified_by, last_modified_time, version)
+SELECT 1, 'PpImportRequest', NULL, NULL, NULL, 5, 0, 0, CURRENT_TIMESTAMP, 0;
+
 -- SECTION-BEGIN release_note
 -- Release note shown on the login screen: issues #338, #339, #340 and #341 of V0.41.0. The leading DELETE keeps the
 -- insert idempotent against the unique key (version, language).

@@ -5,6 +5,8 @@
  */
 package grafioschtrader.entities;
 
+import grafioschtrader.GlobalConstants;
+
 import static jakarta.persistence.InheritanceType.JOINED;
 
 import java.io.Serializable;
@@ -55,7 +57,7 @@ public abstract class Securitycashaccount extends TenantBaseID implements Serial
 
   @Schema(description = "Name of the custody account or a cash account.")
   @NotBlank
-  @Size(min = 1, max = 25)
+  @Size(min = 1, max = GlobalConstants.FIELD_SIZE_MAX_Securitycashaccount_Name)
   @Basic(optional = false)
   @Column(name = "name")
   @PropertyAlwaysUpdatable

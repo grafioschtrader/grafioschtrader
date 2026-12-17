@@ -49,7 +49,7 @@ public class Portfolio extends TenantBaseID implements Serializable {
   @Schema(description = "Name of portfolio, it is unique for a tenant")
   @Basic(optional = false)
   @NotBlank
-  @Size(min = 1, max = 25)
+  @Size(min = 1, max = GlobalConstants.FIELD_SIZE_MAX_Portfolio_Name)
   @PropertyAlwaysUpdatable
   private String name;
 

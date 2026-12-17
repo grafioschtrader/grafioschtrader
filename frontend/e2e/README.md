@@ -214,6 +214,17 @@ asserted on its fieldset.
 
 Run with `npx playwright test e2e/497-performance-benchmark.spec.ts --project=grafioschtrader-e2e --no-deps`.
 
+## Portfolio Performance import (510-*)
+
+`510-portfolio-performance-import.spec.ts` tests file upload, mapping changes, dry run, import and persisted cash
+and share balances. It exercises the main and listing menus, verifies that changing a choice invalidates the dry
+run, rejects a commit without a receipt and checks server-derived account choices after merging and separating
+portfolios. It checks that duplicate listings count once in the new watchlist and an unresolved member is
+skipped. It deletes its own transactions in reverse order before removing the accounts, portfolios and watchlist.
+The standalone run temporarily supplies 9 January 2024 if the global trading calendar lacks that date.
+Set `PP_E2E_DB_PASSWORD` to the test database password to check the hold tables before teardown on a local instance.
+Set `PP_BENCHMARK=1` to include a timed dry run with 5,000 deposits. This requires room for 5,000 transaction rows.
+
 ## MCP OAuth consent notification (500-*)
 
 `500-mcp-oauth-consent-notification.spec.ts` opens the consent page `/oauth/authorize` an MCP client sends the user
