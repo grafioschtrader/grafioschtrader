@@ -23,6 +23,7 @@ export class SecurityLookupService extends AuthServiceWithLogout<any> {
    * @param mic - MIC of the exchange the security is created on; null when the exchange has none, then the parameter
    *   is omitted and the listings are not restricted to one exchange
    * @param idAssetClass - Asset class chosen in the form; selects the providers and connectors
+   * @param idStockexchange - Identifies a selected exchange without a MIC
    * @param ticker - Ticker entered in the form, a fallback search term; may be empty
    * @returns The candidates and the status of every provider that was asked
    */
@@ -31,9 +32,13 @@ export class SecurityLookupService extends AuthServiceWithLogout<any> {
     currency: string,
     mic: string | null | undefined,
     idAssetClass: number,
-    ticker?: string
+    ticker?: string,
+    idStockexchange?: number | null
   ): Observable<SecurityLookupResponse> {
     let params = new HttpParams().set('isin', isin).set('currency', currency).set('idAssetClass', idAssetClass);
+    if (idStockexchange != null) {
+      params = params.set('idStockexchange', idStockexchange);
+    }
     if (mic != null) {
       params = params.set('mic', mic);
     }

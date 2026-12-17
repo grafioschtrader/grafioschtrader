@@ -182,8 +182,8 @@ public class IntradayThruCalculation<S extends Securitycurrency<S>> extends Base
       LocalDateTime now) {
     final long lessThenPossible = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         - 1000L * scIntradayUpdateTimeout;
-    return security.getSTimestamp() == null
-        || security.getSTimestamp().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() < lessThenPossible;
+    return security.getIntradayUpdateTime() == null || security.getIntradayUpdateTime().atZone(ZoneId.systemDefault())
+        .toInstant().toEpochMilli() < lessThenPossible;
   }
 
   /**

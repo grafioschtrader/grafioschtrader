@@ -312,6 +312,10 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
       // The client sends the retry counters back; a changed connector starts with a full retry budget anyway.
       for (DefectField field : changedConnectors) {
         field.resetRetry(createEditSecuritycurrency);
+        // Field-based updates bypass the setters that normally discard a previous source's valuation time.
+        if (field == DefectField.ID_CONNECTOR_INTRA) {
+          createEditSecuritycurrency.setSTimestamp(createEditSecuritycurrency.getIntradayUpdateTime());
+        }
       }
     } else {
       createEditSecuritycurrency = securitycurrency;

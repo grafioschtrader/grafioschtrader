@@ -27,6 +27,7 @@ public abstract class Securitycurrency_ extends grafiosch.entities.Auditable_ {
   public static volatile SingularAttribute<Securitycurrency<?>, Double> sChangePercentage;
   public static volatile SingularAttribute<Securitycurrency<?>, Double> sLow;
   public static volatile SingularAttribute<Securitycurrency<?>, String> stockexchangeLink;
+  public static volatile SingularAttribute<Securitycurrency<?>, LocalDateTime> sQuoteTime;
   public static volatile SingularAttribute<Securitycurrency<?>, LocalDateTime> sTimestamp;
   public static volatile SingularAttribute<Securitycurrency<?>, LocalDateTime> fullLoadTimestamp;
 

@@ -1,4 +1,17 @@
-import { ConnectorAlternative, SecurityLookupCandidate } from './security-lookup';
+import { ConnectorAlternative, SecurityLookupCandidate, SecurityLookupSelection } from './security-lookup';
+
+/** Apply only the chosen price feeds. A Swiss fund listing key never replaces the ticker in the form. */
+export function selectedPriceFields(selection: SecurityLookupSelection) {
+  return {
+    tickerSymbol: [selection.history, selection.intra].some((feed) => feed?.idConnector === 'gt.datafeed.cashch')
+      ? undefined
+      : selection.candidate.tickerSymbol,
+    matchedHistoryConnector: selection.history?.idConnector,
+    matchedHistoryUrlExtension: selection.history?.urlExtension,
+    matchedIntraConnector: selection.intra?.idConnector,
+    matchedIntraUrlExtension: selection.intra?.urlExtension
+  };
+}
 
 /** The four feeds of a security, each with its own connector table in the lookup dialog. */
 export type LookupFeed = 'history' | 'intra' | 'dividend' | 'split';

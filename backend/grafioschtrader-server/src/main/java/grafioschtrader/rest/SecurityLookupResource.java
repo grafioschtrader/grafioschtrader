@@ -41,10 +41,11 @@ public class SecurityLookupResource {
       @Parameter(description = """
           MIC of the exchange, e.g. XSWX. Absent when the chosen stock exchange has no MIC; the listings are then not
           restricted to one exchange.""") @RequestParam(required = false) String mic,
+      @Parameter(description = "Selected exchange, including markets without a MIC") @RequestParam(required = false) Integer idStockexchange,
       @Parameter(description = "Asset class chosen in the form", required = true) @RequestParam Integer idAssetClass,
       @Parameter(description = "Ticker entered in the form, a fallback search term") @RequestParam(required = false) String ticker) {
     final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
-    return ResponseEntity.ok(
-        securityLookupService.lookup(isin, currency, mic, ticker, idAssetClass, user.createAndGetJavaLocale(), true));
+    return ResponseEntity.ok(securityLookupService.lookup(isin, currency, mic, ticker, idAssetClass,
+        user.createAndGetJavaLocale(), true, idStockexchange));
   }
 }

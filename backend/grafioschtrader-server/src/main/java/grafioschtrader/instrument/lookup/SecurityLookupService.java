@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
+import grafioschtrader.connector.instrument.generic.CashChFund;
 import grafioschtrader.connector.instrument.generic.GenericFeedConnectorFactory;
 import grafioschtrader.connector.securitysearch.BivaSecuritySearch;
 import grafioschtrader.connector.securitysearch.BoursoramaInstrumentTypeMapper;
@@ -194,9 +195,15 @@ public class SecurityLookupService {
    */
   public SecurityLookupResponse lookup(String isin, String currency, String mic, String ticker, Integer idAssetClass,
       Locale locale, boolean tickerInFallback) {
+    return lookup(isin, currency, mic, ticker, idAssetClass, locale, tickerInFallback, null);
+  }
+
+  /** The optional exchange ID identifies the selected market even when it has no MIC. */
+  public SecurityLookupResponse lookup(String isin, String currency, String mic, String ticker, Integer idAssetClass,
+      Locale locale, boolean tickerInFallback, Integer idStockexchange) {
     Assetclass assetclass = assetclassJpaRepository.findById(idAssetClass)
         .orElseThrow(() -> new IllegalArgumentException("Unknown asset class " + idAssetClass));
-    return lookup(isin, currency, mic, ticker, assetclass, locale, tickerInFallback);
+    return lookup(isin, currency, mic, ticker, assetclass, locale, tickerInFallback, idStockexchange);
   }
 
   /**
@@ -207,7 +214,16 @@ public class SecurityLookupService {
    */
   SecurityLookupResponse lookup(String isin, String currency, String mic, String ticker, Assetclass assetclass,
       Locale locale, boolean tickerInFallback) {
-    List<IFeedConnector> connectors = feedConnectors.get();
+    return lookup(isin, currency, mic, ticker, assetclass, locale, tickerInFallback, null);
+  }
+
+  private SecurityLookupResponse lookup(String isin, String currency, String mic, String ticker, Assetclass assetclass,
+      Locale locale, boolean tickerInFallback, Integer idStockexchange) {
+    List<IFeedConnector> registered = feedConnectors.get();
+    List<IFeedConnector> fundConnectors = registered.stream()
+        .filter(fc -> CashChFund.SHORT_ID.equals(fc.getShortID()) && fc.isActivated()).toList();
+    List<IFeedConnector> connectors = registered.stream().filter(fc -> !CashChFund.SHORT_ID.equals(fc.getShortID()))
+        .toList();
     SecuritySearchQuery query = SecuritySearchQuery.of(isin, currency, mic, ticker);
     Stockexchange stockexchange = query.mic() == null ? null
         : stockexchangeJpaRepository.findByMic(query.mic()).orElse(null);
@@ -227,16 +243,39 @@ public class SecurityLookupService {
     }
     List<ProviderStatus> providerStatus = results.stream()
         .map(r -> new ProviderStatus(r.providerId(), r.status(), r.detail())).toList();
-    List<SecurityLookupCandidateDto> candidates = LookupListingMerger.merge(listings).stream()
-        .map(listing -> createCandidate(connectors, listing, query.isin(), query.mic(), stockexchange, chosen,
-            applicable, locale))
-        .toList();
-    if (candidates.isEmpty()) {
-      candidates = queryOnlyCandidate(connectors, query, stockexchange, chosen, applicable, locale, tickerInFallback)
-          .map(List::of).orElse(List.of());
+    // SWF is a provider market, not a MIC. Keep exchange listings separate even for the same ISIN.
+    Stockexchange fundMarket = fundConnectors.isEmpty() || idStockexchange == null || query.mic() != null ? null
+        : stockexchangeJpaRepository.findById(idStockexchange).filter(exchange -> CashChFund.eligible(query.isin(),
+            query.currency(), exchange, chosen.categoryType(), chosen.sii())).orElse(null);
+    List<SecurityLookupCandidateDto> candidates = new ArrayList<>();
+    boolean fundListingFound = false;
+    for (LookupListing listing : LookupListingMerger.merge(listings)) {
+      boolean fundListing = fundMarket != null && !fundListingFound && matchesFundListing(listing, query, chosen);
+      candidates.add(createCandidate(fundListing ? registered : connectors, listing, query.isin(), query.mic(),
+          fundListing ? fundMarket : stockexchange, chosen, applicable, locale));
+      fundListingFound |= fundListing;
+    }
+    if (fundMarket != null && !fundListingFound) {
+      queryOnlyCandidate(fundConnectors, query, fundMarket, chosen, applicable, locale, tickerInFallback)
+          .ifPresent(candidates::add);
+    } else if (candidates.isEmpty() && query.mic() != null) {
+      queryOnlyCandidate(connectors, query, stockexchange, chosen, applicable, locale, tickerInFallback)
+          .ifPresent(candidates::add);
     }
     return new SecurityLookupResponse(candidates, providerStatus, applicable.dividend(), applicable.split(),
         LookupHints.queryHints(results, query.mic(), candidates.isEmpty()));
+  }
+
+  private static boolean matchesFundListing(LookupListing listing, SecuritySearchQuery query, ChosenType chosen) {
+    SecuritySearchCandidateDto candidate = listing.candidate();
+    return candidate.mic() == null && (candidate.isin() == null || query.isin().equals(candidate.isin()))
+        && !contradictsCurrency(candidate, query.currency())
+        && listing.providerBaseData().stream()
+            .allMatch(data -> data.mic() == null && (data.isin() == null || query.isin().equals(data.isin()))
+                && (data.currency() == null || query.currency().equals(data.currency())))
+        && query.currency().equals(listing.baseData().currency())
+        && !contradictsChosenType(listing.instrumentType(), chosen)
+        && listing.instrumentType().map(type -> type.specialInvestmentInstrument() == chosen.sii()).orElse(true);
   }
 
   /** Keeps the listings on the queried exchange in the queried currency, each with its master data. */
@@ -452,14 +491,14 @@ public class SecurityLookupService {
    * request is made. The candidate is returned only when a history or intraday connector delivered prices, so that an
    * ISIN no connector knows still yields no candidate.
    *
-   * @param connectors       snapshot of all connectors taken at the start of the lookup
+   * @param connectors       eligible connectors, limited to the verified fund market for a query without a MIC
    * @param tickerInFallback whether the ticker of the query may be used for deriving URL extensions
    * @return the candidate, or empty when the fallback does not apply or no price connector delivered data
    */
   private Optional<SecurityLookupCandidateDto> queryOnlyCandidate(List<IFeedConnector> connectors,
       SecuritySearchQuery query, Stockexchange stockexchange, ChosenType chosen, FeedApplicability applicable,
       Locale locale, boolean tickerInFallback) {
-    if (!query.hasValidIsin() || query.currency() == null || query.mic() == null || stockexchange == null
+    if (!query.hasValidIsin() || query.currency() == null || connectors.isEmpty() || stockexchange == null
         || stockexchange.isNoMarketValue()) {
       return Optional.empty();
     }

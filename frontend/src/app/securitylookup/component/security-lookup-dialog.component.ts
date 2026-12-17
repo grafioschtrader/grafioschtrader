@@ -103,6 +103,7 @@ export class SecurityLookupDialogComponent {
   readonly currency = input<string>();
   /** MIC of the stock exchange chosen in the security form */
   readonly mic = input<string | null>();
+  readonly idStockexchange = input<number | null>();
   /** Asset class chosen in the form; selects the providers and connectors */
   readonly idAssetClass = input<number>();
   /** Ticker entered in the form; helps providers that know the ISIN only for another listing */
@@ -239,7 +240,7 @@ export class SecurityLookupDialogComponent {
     this.cancelPendingRequest();
     this.loading.set(true);
     this.lookupSubscription = this.securityLookupService
-      .lookup(isin, currency, this.mic(), assetClassId, this.tickerSymbol())
+      .lookup(isin, currency, this.mic(), assetClassId, this.tickerSymbol(), this.idStockexchange())
       .subscribe({
         next: (response) => {
           this.nameCandidate.set(preselectNameCandidate(response.candidates));

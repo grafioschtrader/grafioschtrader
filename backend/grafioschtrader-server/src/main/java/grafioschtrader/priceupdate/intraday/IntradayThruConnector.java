@@ -268,19 +268,19 @@ public class IntradayThruConnector<S extends Securitycurrency<S>> extends BaseIn
   /**
    * The intraday state of one instrument before its connector was asked, so that a failed request leaves no trace.
    */
-  private record IntradayFields(Double sLast, LocalDateTime sTimestamp, Double sOpen, Double sHigh, Double sLow,
-      Double sPrevClose, Double sChangePercentage, Long sVolume) {
+  private record IntradayFields(Double sLast, LocalDateTime sTimestamp, LocalDateTime quoteTime, Double sOpen,
+      Double sHigh, Double sLow, Double sPrevClose, Double sChangePercentage, Long sVolume) {
 
     static <S extends Securitycurrency<S>> IntradayFields of(final S securitycurrency) {
-      return new IntradayFields(securitycurrency.getSLast(), securitycurrency.getSTimestamp(),
-          securitycurrency.getSOpen(), securitycurrency.getSHigh(), securitycurrency.getSLow(),
-          securitycurrency.getSPrevClose(), securitycurrency.getSChangePercentage(),
+      return new IntradayFields(securitycurrency.getSLast(), securitycurrency.getIntradayUpdateTime(),
+          securitycurrency.getSQuoteTime(), securitycurrency.getSOpen(), securitycurrency.getSHigh(),
+          securitycurrency.getSLow(), securitycurrency.getSPrevClose(), securitycurrency.getSChangePercentage(),
           securitycurrency instanceof Security security ? security.getSVolume() : null);
     }
 
     <S extends Securitycurrency<S>> void restore(final S securitycurrency) {
       securitycurrency.setSLast(sLast);
-      securitycurrency.setSTimestamp(sTimestamp);
+      securitycurrency.setIntradayTimes(sTimestamp, quoteTime);
       securitycurrency.setSOpen(sOpen);
       securitycurrency.setSHigh(sHigh);
       securitycurrency.setSLow(sLow);
@@ -391,8 +391,8 @@ public class IntradayThruConnector<S extends Securitycurrency<S>> extends BaseIn
   private boolean allowDelayedIntradayUpdate(final S securitycurrency, final IFeedConnector feedConnector,
       final int scIntradayUpdateTimeout) {
     final long lessThenPossible = System.currentTimeMillis() - 1000L * scIntradayUpdateTimeout;
-    return securitycurrency.getSLast() == null
-        || securitycurrency.getSTimestamp().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    return securitycurrency.getSLast() == null || securitycurrency.getIntradayUpdateTime() == null
+        || securitycurrency.getIntradayUpdateTime().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             + feedConnector.getIntradayDelayedSeconds() * 1000L < lessThenPossible;
   }
 }

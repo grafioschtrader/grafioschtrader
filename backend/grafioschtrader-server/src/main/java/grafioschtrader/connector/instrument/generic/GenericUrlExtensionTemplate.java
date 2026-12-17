@@ -5,6 +5,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import grafioschtrader.dto.SecurityBaseDataDto;
+import grafioschtrader.validation.ISINValidator;
 
 /**
  * Rule of a generic connector endpoint that builds the URL extension of a security from the master data the security
@@ -12,15 +13,17 @@ import grafioschtrader.dto.SecurityBaseDataDto;
  * in the lookup use the same placeholder list, so a rule that can be saved can also be applied.
  *
  * <p>
- * Placeholders are {@code {isin}}, {@code {ticker}}, {@code {currency}} and {@code {mic}}; letters, digits and the
- * characters {@code . _ ~ : = ^ -} are copied. Characters with a meaning in a URL ({@code / ? # & %}), blanks and any
- * other brace are not allowed, so that a derived extension cannot change the structure of the request URL.
+ * Placeholders are {@code {isin}}, {@code {ticker}}, {@code {currency}}, {@code {mic}} and {@code {valorCH}}; letters,
+ * digits and the characters {@code . _ ~ : = ^ -} are copied. Characters with a meaning in a URL ({@code / ? # & %}),
+ * blanks and any other brace are not allowed, so that a derived extension cannot change the structure of the request
+ * URL.
  * </p>
  */
 public final class GenericUrlExtensionTemplate {
 
-  private static final Pattern VALID = Pattern.compile("^(?:[A-Za-z0-9._~:=^-]|\\{(?:isin|ticker|currency|mic)\\})+$");
-  private static final Pattern PLACEHOLDER = Pattern.compile("\\{(isin|ticker|currency|mic)\\}");
+  private static final Pattern VALID = Pattern
+      .compile("^(?:[A-Za-z0-9._~:=^-]|\\{(?:isin|ticker|currency|mic|valorCH)\\})+$");
+  private static final Pattern PLACEHOLDER = Pattern.compile("\\{(isin|ticker|currency|mic|valorCH)\\}");
 
   private GenericUrlExtensionTemplate() {
   }
@@ -61,9 +64,19 @@ public final class GenericUrlExtensionTemplate {
     return Optional.of(result.toString());
   }
 
+  /** Swiss national number without the ISIN check digit and leading zeros. */
+  static String swissValor(String isin) {
+    if (isin == null || !isin.matches("CH[0-9]{10}") || !new ISINValidator().isValid(isin, null)) {
+      return null;
+    }
+    String valor = isin.substring(2, 11).replaceFirst("^0+", "");
+    return valor.isEmpty() ? null : valor;
+  }
+
   private static String valueOf(String placeholder, SecurityBaseDataDto baseData) {
     String value = switch (placeholder) {
     case "isin" -> baseData.isin();
+    case "valorCH" -> swissValor(baseData.isin());
     case "ticker" -> baseData.tickerSymbol();
     case "currency" -> baseData.currency();
     case "mic" -> baseData.mic();

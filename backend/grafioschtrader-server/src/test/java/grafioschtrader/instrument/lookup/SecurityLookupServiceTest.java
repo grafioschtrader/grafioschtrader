@@ -823,4 +823,82 @@ class SecurityLookupServiceTest {
       assertTrue(server.requests().isEmpty());
     }
   }
+
+  @Test
+  void fundMarketWithoutMicUsesOnlyVerifiedFundPrices() {
+    String isin = CashChFundTest.ISIN;
+    Stockexchange market = CashChFundTest.market();
+    when(stockexchangeJpaRepository.findById(42)).thenReturn(Optional.of(market));
+    when(assetclassJpaRepository.findById(99))
+        .thenReturn(Optional.of(assetclass(99, AssetclassType.EQUITIES, SpecialInvestmentInstruments.MUTUAL_FUND)));
+    try (var server = new FixtureHttpServer()) {
+      var connector = CashChFundTest.connector(server);
+      var def = connector.getConnectorDef();
+      var intra = def.getEndpoints().getLast();
+      intra.setUrlTemplate(intra.getUrlTemplate().replace(CashChFundTest.PATH, "/quote"));
+      server.status(CashChFundTest.PATH, 200, CashChFundTest.HISTORY);
+      server.status("/quote", 200, CashChFundTest.QUOTE);
+      var lookup = service(emptyProvider(), () -> List.of(connector));
+      def.setActivated(false);
+      assertTrue(lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42).candidates().isEmpty());
+      def.setActivated(true);
+      var candidate = lookup.lookup(isin, "CHF", null, "KEEP", 99, Locale.GERMAN, true, 42).candidates().getFirst();
+      assertTrue(hintKeys(candidate.hints()).contains("LOOKUP_HINT_QUERY_ONLY_NO_MIC"));
+      var history = history(candidate, "cashch");
+      assertEquals(ConnectorProbeStatus.OK, history.probeStatus());
+      assertEquals(CashChFundTest.KEY, history.urlExtension());
+      assertEquals(LocalDate.of(2025, 2, 3), history.oldestDate());
+      assertEquals(1, history.sampleCount());
+      assertEquals(123.45, history.sampleValue());
+      assertEquals(history.oldestDate(), candidate.intraConnectors().getFirst().sampleDate());
+      assertEquals("KEEP", candidate.tickerSymbol());
+      assertEquals(2, server.requests().size());
+      var swissListing = service(listingProvider(isin, "CHF", "XSWX", "LISTED"), () -> List.of(connector))
+          .lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42).candidates();
+      assertEquals(2, swissListing.size());
+      assertTrue(swissListing.getFirst().historyConnectors().isEmpty());
+      assertEquals(CashChFundTest.KEY, history(swissListing.getLast(), "cashch").urlExtension());
+      var matching = service(listingProvider(isin, "CHF", null, "FUND"), () -> List.of(connector))
+          .lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42).candidates();
+      assertEquals(1, matching.size());
+      assertEquals(CashChFundTest.KEY, history(matching.getFirst(), "cashch").urlExtension());
+      assertEquals(6, server.requests().size());
+      server.status("/quote", 200, CashChFundTest.QUOTE.replace("SWF", "SWX"));
+      server.status(CashChFundTest.PATH, 200, "{}");
+      assertTrue(lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42).candidates().isEmpty());
+      def.setActivated(false);
+      assertTrue(lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42).candidates().isEmpty());
+      assertEquals(8, server.requests().size());
+    }
+  }
+
+  @Test
+  void incompatibleMarketAndInstrumentNeverProbeCash() {
+    String isin = CashChFundTest.ISIN;
+    Stockexchange market = CashChFundTest.market();
+    when(stockexchangeJpaRepository.findById(42)).thenReturn(Optional.of(market));
+    when(assetclassJpaRepository.findById(99))
+        .thenReturn(Optional.of(assetclass(99, AssetclassType.EQUITIES, SpecialInvestmentInstruments.MUTUAL_FUND)));
+    when(assetclassJpaRepository.findById(98))
+        .thenReturn(Optional.of(assetclass(98, AssetclassType.REAL_ESTATE, SpecialInvestmentInstruments.MUTUAL_FUND)));
+    when(assetclassJpaRepository.findById(3)).thenReturn(Optional.of(SHARES));
+    when(assetclassJpaRepository.findById(5)).thenReturn(Optional.of(ETFS));
+    try (var server = new FixtureHttpServer()) {
+      var connector = CashChFundTest.connector(server);
+      var lookup = service(emptyProvider(), () -> List.of(connector));
+      for (int id : List.of(3, 5, 98)) {
+        lookup.lookup(isin, "CHF", null, null, id, Locale.GERMAN, true, 42);
+      }
+      lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true);
+      lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 999);
+      lookup.lookup(isin, "EUR", null, null, 99, Locale.GERMAN, true, 42);
+      lookup.lookup(isin, "CHF", "XSWX", null, 99, Locale.GERMAN, true, 42);
+      market.setSecondaryMarket(true);
+      lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42);
+      market.setSecondaryMarket(false);
+      market.setNoMarketValue(true);
+      lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42);
+      assertTrue(server.requests().isEmpty());
+    }
+  }
 }

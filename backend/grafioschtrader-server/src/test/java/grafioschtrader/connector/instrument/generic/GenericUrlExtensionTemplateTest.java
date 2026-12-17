@@ -25,6 +25,19 @@ class GenericUrlExtensionTemplateTest {
   }
 
   @Test
+  void derivesSwissFundKey() {
+    assertTrue(GenericUrlExtensionTemplate.isValid("{valorCH}-393-1"));
+    assertEquals(Optional.of("2340656-393-1"),
+        GenericUrlExtensionTemplate.apply("{valorCH}-393-1", baseData("CH0023406561", null, "CHF", null)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = { "", "US0378331005", "CH0023406560", "CH00234065A1", "CH0000000000" })
+  void invalidSwissValor(String isin) {
+    assertTrue(GenericUrlExtensionTemplate.apply("{valorCH}-393-1", baseData(isin, null, "CHF", null)).isEmpty());
+  }
+
+  @Test
   @DisplayName("All four placeholders are replaced with the stripped master data")
   void applyAllPlaceholders() {
     assertEquals(Optional.of("DE000A0S9GB0-XEON-EUR-XMUN"), GenericUrlExtensionTemplate

@@ -12,6 +12,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -131,12 +132,17 @@ public abstract class Securitycurrency<S> extends Auditable implements Serializa
   @Column(name = "s_change_percentage")
   protected Double sChangePercentage;
 
-  @Schema(description = "Time of the last instraday price update")
+  @Schema(description = "Time of the last intraday price update")
   @Basic(optional = false)
   @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = BaseConstants.STANDARD_DATE_TIME_FORMAT)
   @Column(name = "s_timestamp")
   // @NotNull
   protected LocalDateTime sTimestamp;
+
+  /** UTC valuation time supplied by a feed. The polling interval remains tied to sTimestamp. */
+  @Column(name = "s_quote_time")
+  @JsonIgnore
+  private LocalDateTime sQuoteTime;
 
   @Schema(description = "Opening price for the last or current trading day")
   @Column(name = "s_open")
@@ -259,8 +265,11 @@ public abstract class Securitycurrency<S> extends Auditable implements Serializa
   }
 
   public void setIdConnectorIntra(String idConnectorIntra) {
-    this.idConnectorIntra = (idConnectorIntra != null && idConnectorIntra.trim().length() > 0) ? idConnectorIntra
-        : null;
+    String next = idConnectorIntra != null && !idConnectorIntra.isBlank() ? idConnectorIntra : null;
+    if (!Objects.equals(this.idConnectorIntra, next)) {
+      sQuoteTime = null;
+    }
+    this.idConnectorIntra = next;
   }
 
   @JsonProperty("sLow")
@@ -342,11 +351,28 @@ public abstract class Securitycurrency<S> extends Auditable implements Serializa
 
   @JsonProperty("sTimestamp")
   public LocalDateTime getSTimestamp() {
+    return sQuoteTime != null ? sQuoteTime : sTimestamp;
+  }
+
+  /** Timestamp used for throttling and restoring an unsuccessful update. */
+  @JsonIgnore
+  public LocalDateTime getIntradayUpdateTime() {
     return sTimestamp;
   }
 
+  @JsonIgnore
+  public LocalDateTime getSQuoteTime() {
+    return sQuoteTime;
+  }
+
+  /** A replacement price from another feed, history or GTNet carries its own timestamp. */
   public void setSTimestamp(LocalDateTime sTimestamp) {
-    this.sTimestamp = sTimestamp;
+    setIntradayTimes(sTimestamp, null);
+  }
+
+  public void setIntradayTimes(LocalDateTime updatedAt, LocalDateTime quotedAt) {
+    this.sTimestamp = updatedAt;
+    this.sQuoteTime = quotedAt;
   }
 
   @JsonProperty("sLast")
@@ -405,6 +431,9 @@ public abstract class Securitycurrency<S> extends Auditable implements Serializa
   }
 
   public void setUrlIntraExtend(String urlIntraExtend) {
+    if (!Objects.equals(this.urlIntraExtend, urlIntraExtend)) {
+      sQuoteTime = null;
+    }
     this.urlIntraExtend = urlIntraExtend;
   }
 

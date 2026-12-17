@@ -6,7 +6,8 @@ import {
   isAllUpperCase,
   isUsableAlternative,
   preselectAlternative,
-  preselectNameCandidate
+  preselectNameCandidate,
+  selectedPriceFields
 } from './security-lookup-selection';
 
 function alternative(idConnector: string, probeStatus: string): ConnectorAlternative {
@@ -22,6 +23,22 @@ describe('security lookup connector selection', () => {
     expect(chooseDistributionFrequency(null, null)).toBeUndefined();
     expect(preselectNameCandidate(null)).toBeNull();
     expect(preselectNameCandidate(undefined)).toBeNull();
+  });
+
+  it('keeps the form ticker and unselected feeds when applying a Swiss fund listing', () => {
+    const candidate = { tickerSymbol: 'OTHER' } as SecurityLookupCandidate;
+    const feed = { ...alternative('gt.datafeed.cashch', 'OK'), urlExtension: '2340656-393-1' };
+    const selection = { candidate, nameCandidate: candidate, history: feed, intra: null, dividend: null, split: null };
+    const history = selectedPriceFields(selection);
+    expect(history.tickerSymbol).toBeUndefined();
+    expect(history.matchedHistoryConnector).toBe(feed.idConnector);
+    expect(history.matchedHistoryUrlExtension).toBe(feed.urlExtension);
+    expect(history.matchedIntraConnector).toBeUndefined();
+    expect(history.matchedIntraUrlExtension).toBeUndefined();
+    const both = selectedPriceFields({ ...selection, intra: feed });
+    expect(both.matchedIntraConnector).toBe(feed.idConnector);
+    expect(both.matchedIntraUrlExtension).toBe(feed.urlExtension);
+    expect(selectedPriceFields({ ...selection, history: null }).tickerSymbol).toBe('OTHER');
   });
 
   it('accepts only a successful probe for price feeds', () => {

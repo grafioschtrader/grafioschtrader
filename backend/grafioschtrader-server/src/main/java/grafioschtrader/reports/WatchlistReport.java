@@ -34,6 +34,7 @@ import grafiosch.exceptions.DataViolationException;
 import grafiosch.repository.UDFSpecialTypeDisableUserRepository;
 import grafiosch.types.UDFDataType;
 import grafioschtrader.common.DataBusinessHelper;
+import grafioschtrader.connector.instrument.generic.CashChFund;
 import grafioschtrader.dto.IMinMaxDateHistoryquote;
 import grafioschtrader.dto.ISecuritycurrencyIdDateClose;
 import grafioschtrader.dto.ISecuritycurrencyIdDateCloseCreateType;
@@ -428,8 +429,8 @@ public class WatchlistReport {
     entityManager.clear();
     var securities = createSecuritycurrencyPositionList(prices.securities);
     var currencies = createSecuritycurrencyPositionList(prices.currencypairs);
-    securities.forEach(p -> replaceLastPriceByHistoryquote(closes, p));
-    currencies.forEach(p -> replaceLastPriceByHistoryquote(closes, p));
+    securities.forEach(p -> applyLatestHistoryquote(closes, p));
+    currencies.forEach(p -> applyLatestHistoryquote(closes, p));
     setStaleTradingSessions(securities, currencies);
     roundIndexPrices(securities);
     var group = new SecuritycurrencyGroup(securities, currencies, updated.claim().lastTimestamp(), idWatchlist);
@@ -460,7 +461,7 @@ public class WatchlistReport {
     var closes = updated.closes().join();
     entityManager.clear();
     var securities = createSecuritycurrencyPositionList(prices.securities);
-    securities.forEach(p -> replaceLastPriceByHistoryquote(closes, p));
+    securities.forEach(p -> applyLatestHistoryquote(closes, p));
     Set<Integer> heldIds = Arrays.stream(watchlistJpaRepository
         .watchlistSecuritiesHasOpenOrClosedTransactionForThisTenant(idWatchlist, user.getIdTenant())).boxed()
         .collect(Collectors.toSet());
@@ -680,11 +681,7 @@ public class WatchlistReport {
     final List<SecuritycurrencyPosition<S>> securitycurrencyPositionList = createSecuritycurrencyPositionList(
         securitycurrenyList);
     // The substitution has to happen first, every return below is measured against the last price.
-    securitycurrencyPositionList.forEach(position -> replaceLastPriceByHistoryquote(historyquoteMaxDateMap, position));
-    securitycurrencyPositionList.stream()
-        .filter(position -> position.lastpriceOrigin == LastpriceOrigin.INTRADAY
-            && position.securitycurrency.getSChangePercentage() == null)
-        .forEach(position -> setDailyChangeByUsingHistoryquote(historyquoteMaxDateMap, position));
+    securitycurrencyPositionList.forEach(position -> applyLatestHistoryquote(historyquoteMaxDateMap, position));
     securitycurrencyPositionList.forEach(position -> adjustDailyChangeForDividends(totalReturnAdjuster, position));
     securitycurrencyPositionList.stream()
         .forEach(position -> setYtdGainLoss(historyquoteLastDayPrevYear, position, totalReturnAdjuster));
@@ -758,7 +755,7 @@ public class WatchlistReport {
    * @param position               the position whose price may be replaced
    */
   //@formatter:on
-  private <S extends Securitycurrency<S>> void replaceLastPriceByHistoryquote(
+  static <S extends Securitycurrency<S>> void applyLatestHistoryquote(
       final Map<Integer, ISecuritycurrencyIdDateCloseCreateType> historyquoteMaxDateMap,
       final SecuritycurrencyPosition<S> position) {
     final Securitycurrency<S> securitycurrency = position.securitycurrency;
@@ -772,6 +769,13 @@ public class WatchlistReport {
         : securitycurrency.getSTimestamp().toLocalDate();
     if (securitycurrency.getSLast() != null && lastPriceDate != null
         && !historyquote.getDate().isAfter(lastPriceDate)) {
+      // The latest historical NAV can be the very same valuation. It is not a previous close.
+      if (position.lastpriceOrigin == LastpriceOrigin.INTRADAY && securitycurrency.getSChangePercentage() == null
+          && !CashChFund.ID.equals(securitycurrency.getIdConnectorIntra())) {
+        securitycurrency.setSPrevClose(historyquote.getClose());
+        securitycurrency.setSChangePercentage(
+            (securitycurrency.getSLast() - historyquote.getClose()) / historyquote.getClose() * 100);
+      }
       return;
     }
     securitycurrency.setSLast(historyquote.getClose());
@@ -1012,27 +1016,6 @@ public class WatchlistReport {
       instrumentLogoService.attachResolvedLogos(securities);
     }
     return securityPositionList;
-  }
-
-  /**
-   * Sets the daily percentage change for an instrument using its last price and the previous day's close from
-   * historical data.
-   *
-   * @param <S>                      Type of instrument.
-   * @param historyquoteMaxDateMap   Map of instrument ID to its most recent historical quote.
-   * @param securitycurrencyPosition The position to update.
-   */
-  private <S extends Securitycurrency<S>> void setDailyChangeByUsingHistoryquote(
-      final Map<Integer, ISecuritycurrencyIdDateCloseCreateType> historyquoteMaxDateMap,
-      final SecuritycurrencyPosition<S> securitycurrencyPosition) {
-    final ISecuritycurrencyIdDateClose historyquote = historyquoteMaxDateMap
-        .get(securitycurrencyPosition.securitycurrency.getIdSecuritycurrency());
-    if (historyquote != null && securitycurrencyPosition.securitycurrency.getSLast() != null) {
-      securitycurrencyPosition.securitycurrency.setSPrevClose(historyquote.getClose());
-      securitycurrencyPosition.securitycurrency
-          .setSChangePercentage((securitycurrencyPosition.securitycurrency.getSLast() - historyquote.getClose())
-              / historyquote.getClose() * 100);
-    }
   }
 
   /**

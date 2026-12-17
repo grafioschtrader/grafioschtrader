@@ -780,6 +780,77 @@ SELECT 1, 'PpImportRequest', NULL, NULL, NULL, 5, 0, 0, CURRENT_TIMESTAMP, 0;
 UPDATE security SET retry_dividend_load = 0
   WHERE id_connector_dividend = 'gt.datafeed.divvydiary' AND active_to_date >= CURRENT_DATE AND retry_dividend_load > 0;
 
+-- Swiss fund NAVs. Keep the definition inactive until an administrator enables it.
+ALTER TABLE securitycurrency ADD COLUMN IF NOT EXISTS s_quote_time DATETIME NULL AFTER s_timestamp;
+
+DELIMITER //
+CREATE OR REPLACE PROCEDURE SeedCashChFund()
+BEGIN
+  DECLARE connector_id INT;
+  DECLARE nls_id INT;
+
+  IF EXISTS (SELECT 1 FROM generic_connector_def WHERE short_id = 'cashch'
+             AND NOT (domain_url <=> 'https://www.cash.ch')) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Connector cashch already exists for a different domain';
+  END IF;
+
+  SELECT MAX(id_generic_connector), MAX(description_nls) INTO connector_id, nls_id
+    FROM generic_connector_def WHERE short_id = 'cashch';
+  IF connector_id IS NULL THEN
+    INSERT INTO generic_connector_def (short_id, readable_name, domain_url, needs_api_key, rate_limit_type,
+      intraday_delay_seconds, regex_url_pattern, supports_security, supports_currency, need_history_gap_filler,
+      gbx_divider_enabled, activated, supported_categories)
+    VALUES ('cashch', 'cash.ch', 'https://www.cash.ch', 0, 0, 900, '^[1-9][0-9]{0,8}-393-1$', 1, 0, 0, 0, 0, 'MUTUAL_FUND');
+    SET connector_id = LAST_INSERT_ID();
+  END IF;
+  IF nls_id IS NULL THEN
+    INSERT INTO multilinguestring () VALUES ();
+    SET nls_id = LAST_INSERT_ID();
+    UPDATE generic_connector_def SET description_nls = nls_id WHERE id_generic_connector = connector_id;
+  END IF;
+  INSERT INTO multilinguestrings (id_string, language, text) VALUES
+    (nls_id, 'de', 'Nur für Schweizer Fonds mit täglichem Nettoinventarwert (NAV) am Fondsmarkt SWF in CHF.<br>
+<b>Die Kurshistorie reicht nur etwa 10 Jahre zurück.</b> Bei älteren Fonds können die ersten Jahre fehlen.<br>
+[historical]
+Prüfen Sie in der Wertpapiersuche das älteste Kursdatum. Übernehmen Sie den geprüften Schlüssel oder geben Sie ihn als Valor-Markt-Währung ein, z. B. <b>2340656-393-1</b>. Verwenden Sie keine Börsennotierung (SWX).
+[intra]
+Verwenden Sie denselben Schlüssel. Angezeigt wird der letzte veröffentlichte NAV. Er kann vom Vortag oder einem früheren Bewertungstag stammen. Vortageskurs und Tagesänderung bleiben leer.'),
+    (nls_id, 'en', 'For Swiss funds with a daily net asset value (NAV) quoted in CHF on the SWF fund market only.<br>
+<b>Price history covers only about 10 years.</b> The earliest years of older funds may be missing.<br>
+[historical]
+Check the oldest price date in the security lookup. Use the verified key or enter it as Swiss security number-market-currency, e.g. <b>2340656-393-1</b>. Do not use a stock exchange listing (SWX).
+[intra]
+Use the same key. The latest published NAV may be from the previous day or an earlier valuation date. Previous close and daily change are left blank.')
+  ON DUPLICATE KEY UPDATE id_string = id_string;
+
+  INSERT INTO generic_connector_endpoint (id_generic_connector, feed_support, instrument_type, url_template,
+    http_method, response_format, number_format, date_format_type, date_format_pattern, json_data_structure,
+    json_data_path, ticker_build_strategy, ticker_uppercase, url_extension_template, pagination_enabled, max_data_points)
+  VALUES
+    (connector_id, 'FS_HISTORY', 'SECURITY',
+     '/_/api/graphql/prod?query=query%20GetChartTimeserieWithCredentials(%24id%3AString!%24frequency%3AString%24from%3AString%24to%3AString%24max%3AString)%7Bintegration%7Bid%20solid%7Bid%20chart(listingKey%3A%24id%20frequency%3A%24frequency%20from%3A%24from%20to%3A%24to%20max%3A%24max)%7Btimeserie%7Bid%20listingKey%20name%20isin%20companyName%20digits%20bcOpen%20bcClose%20scGrouped%20timeZone%20prices%7Bid%20close%20open%20volume%20high%20low%20date%7D%7D%7D%7D%7D%7D&variables=%7B%22id%22%3A%22{ticker}%22%2C%22frequency%22%3A%221d%22%2C%22from%22%3A%22{fromDate}%22%2C%22to%22%3A%22{toDate}%22%2C%22max%22%3A%2230000%22%7D',
+     'GET', 1, 4, 3, 'yyyy-MM-dd[''T''HH:mm:ssX]', 1, 'data.integration.solid.chart.timeserie.prices',
+     1, 0, '{valorCH}-393-1', 0, NULL),
+    (connector_id, 'FS_INTRA', 'SECURITY',
+     '/_/api/graphql/prod?query=query%20GetQuotesTableDataWithCredentials(%24listingKeys%3AString!)%7BquoteList(listingKeys%3A%24listingKeys)%7BquoteList%7Bcount%20edges%7Bnode%7B...on%20Instrument%7BinstrumentKey%20isin%20mName%20mCur%20market%20lval%20lvalDatetime%20currentPrice%20dayBefore%20dayBeforeDate%20iNetVperprV%20iNetVperprVPr%20high%20low%7D%7D%7D%7D%7D%7D&variables=%7B%22listingKeys%22%3A%22{ticker}%22%7D',
+     'GET', 1, 4, 5, NULL, 3, 'data.quoteList.quoteList.edges.0.node', 1, 0, '{valorCH}-393-1', 0, NULL)
+  ON DUPLICATE KEY UPDATE id_endpoint = id_endpoint;
+
+  INSERT INTO generic_connector_field_mapping (id_endpoint, target_field, source_expression, is_required)
+  SELECT e.id_endpoint, f.target_field, f.source_expression, 1
+    FROM generic_connector_endpoint e
+    JOIN (SELECT 'FS_HISTORY' AS feed_support, 'date' AS target_field, 'date' AS source_expression
+          UNION ALL SELECT 'FS_HISTORY', 'close', 'close'
+          UNION ALL SELECT 'FS_INTRA', 'last', 'lval'
+          UNION ALL SELECT 'FS_INTRA', 'timestamp', 'lvalDatetime') f ON f.feed_support = e.feed_support
+    WHERE e.id_generic_connector = connector_id AND e.instrument_type = 'SECURITY'
+      AND NOT EXISTS (SELECT 1 FROM generic_connector_field_mapping m
+                      WHERE m.id_endpoint = e.id_endpoint AND m.target_field = f.target_field);
+END //
+DELIMITER ;
+CALL SeedCashChFund();
+DROP PROCEDURE IF EXISTS SeedCashChFund;
+
 -- SECTION-BEGIN release_note
 -- Release note shown on the login screen: issues #338, #339, #340 and #341 of V0.41.0. The leading DELETE keeps the
 -- insert idempotent against the unique key (version, language).

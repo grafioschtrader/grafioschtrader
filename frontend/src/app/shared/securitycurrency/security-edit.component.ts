@@ -52,7 +52,7 @@ import { GtnetSecurityLookupService } from '../../gtnet/service/gtnet-security-l
 import { SecurityBondTermsComponent } from './security-bond-terms.component';
 import { SecurityLookupDialogComponent } from '../../securitylookup/component/security-lookup-dialog.component';
 import { SecurityLookupSelection } from '../../securitylookup/model/security-lookup';
-import { chooseDistributionFrequency } from '../../securitylookup/model/security-lookup-selection';
+import { chooseDistributionFrequency, selectedPriceFields } from '../../securitylookup/model/security-lookup-selection';
 import { type DefectSuggestion, DefectSuggestionKind } from '../../securitycurrency/model/instrument-defect';
 
 export function isManualIssuerCountryChange(
@@ -170,6 +170,7 @@ export interface SecurityPrefill {
         [isin]="requireFormControl(configObject.isin).value"
         [currency]="requireFormControl(configObject.currency).value"
         [mic]="getSelectedStockexchangeMic()"
+        [idStockexchange]="requireFormControl(configObject.stockexchange).value"
         [idAssetClass]="requireFormControl(configObject.assetClass).value"
         [tickerSymbol]="requireFormControl(configObject.tickerSymbol).value"
         (closeDialog)="handleCloseSecurityLookupDialog($event)" />
@@ -619,7 +620,7 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
       currency: c.currency,
       // The name may come from another listing of the same instrument whose providers spell it better
       name: (selection.nameCandidate ?? c).name,
-      tickerSymbol: c.tickerSymbol,
+      ...selectedPriceFields(selection),
       categoryType: c.categoryType,
       specialInvestmentInstrument: c.specialInvestmentInstrument,
       matchedAssetClassId: c.matchedAssetClassId,
@@ -633,10 +634,6 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
       stockexchangeLink: c.stockexchangeLink,
       activeFromDate: c.activeFromDate ? Helper.parseDateOnlyAsLocal(c.activeFromDate) : undefined,
       activeToDate: c.activeToDate ? Helper.parseDateOnlyAsLocal(c.activeToDate) : undefined,
-      matchedHistoryConnector: selection.history?.idConnector,
-      matchedHistoryUrlExtension: selection.history?.urlExtension,
-      matchedIntraConnector: selection.intra?.idConnector,
-      matchedIntraUrlExtension: selection.intra?.urlExtension,
       matchedDividendConnector: selection.dividend?.idConnector,
       matchedDividendUrlExtension: selection.dividend?.urlExtension,
       matchedSplitConnector: selection.split?.idConnector,

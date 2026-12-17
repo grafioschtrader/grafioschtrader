@@ -149,7 +149,9 @@ final class LookupHints {
    */
   static List<SecurityLookupHint> queryOnlyHints(SecurityBaseDataDto baseData, String mic, CandidateContext context) {
     List<SecurityLookupHint> hints = new ArrayList<>();
-    hints.add(SecurityLookupHint.of(Severity.WARNING, "providerId", QUERY_ONLY, Map.of("mic", mic)));
+    hints.add(
+        mic == null ? SecurityLookupHint.of(Severity.WARNING, "providerId", "LOOKUP_HINT_QUERY_ONLY_NO_MIC", Map.of())
+            : SecurityLookupHint.of(Severity.WARNING, "providerId", QUERY_ONLY, Map.of("mic", mic)));
     addMissingFieldHints(hints, baseData, context);
     return sorted(hints);
   }
