@@ -32,6 +32,8 @@ import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
 import grafioschtrader.dto.CashAccountTransfer;
 import grafioschtrader.dto.IMinMaxDateHistoryquote;
+import grafioschtrader.dto.MergerApplyRequestDto;
+import grafioschtrader.dto.MergerPreviewDto;
 import grafioschtrader.dto.SecurityActionTreeData;
 import grafioschtrader.dto.SpinOffApplyRequestDto;
 import grafioschtrader.dto.SpinOffPreviewDto;
@@ -119,6 +121,9 @@ public class SecurityActionService {
   private SpinOffApplyService spinOffApplyService;
 
   @Autowired
+  private MergerApplyService mergerApplyService;
+
+  @Autowired
   private SpinOffParentRefreshService spinOffParentRefreshService;
 
   @Autowired
@@ -132,6 +137,24 @@ public class SecurityActionService {
 
   public SpinOffPreviewDto previewSpinOff(Integer action, Integer tenant) {
     return spinOffApplyService.preview(action, tenant);
+  }
+
+  /** The proposed merger bookings of the current tenant. */
+  public MergerPreviewDto previewMerger(Integer idSecurityAction) {
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    return mergerApplyService.preview(idSecurityAction, user.getIdTenant());
+  }
+
+  /**
+   * Applies a merger for the current tenant with one decision per entitled securities account.
+   *
+   * @param idSecurityAction the merger
+   * @param request          the plan version of the confirmed preview and the decisions
+   * @return the application with the number of booked and skipped accounts
+   */
+  public SecurityActionApplication applyMerger(Integer idSecurityAction, MergerApplyRequestDto request) {
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    return mergerApplyService.apply(idSecurityAction, user.getIdTenant(), request);
   }
 
   /** The child bookings of the current tenant's active application of a spin-off with their withheld tax. */
@@ -254,7 +277,8 @@ public class SecurityActionService {
   @Transactional
   public SecurityAction createSecurityAction(SecurityAction action, Optional<Security> proposal) throws Exception {
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
-    if (action.getActionType() == SecurityActionType.SPIN_OFF) {
+    if (action.getActionType() == SecurityActionType.SPIN_OFF
+        || action.getActionType() == SecurityActionType.MERGER) {
       throw new DataViolationException("action.type", "gt.security.action.immutable", null);
     }
     action.setAllotments(List.of());
@@ -384,6 +408,10 @@ public class SecurityActionService {
         .orElseThrow(() -> new DataViolationException("id.security.action", "gt.security.action.not.found", null));
     if (action.getActionType() == SecurityActionType.SPIN_OFF) {
       return spinOffApplyService.apply(idSecurityAction, idTenant, request);
+    }
+    if (action.getActionType() == SecurityActionType.MERGER) {
+      // A merger is applied with its own decisions per account through applyMerger
+      throw new DataViolationException("action.type", "gt.security.action.immutable", null);
     }
     tenantJpaRepository.lockMonitoringTenant(idTenant);
 
@@ -674,7 +702,8 @@ public class SecurityActionService {
   }
 
   /**
-   * Reverses an applied ISIN change for the current tenant. Reverts bulk-reassigned transactions back to the old
+   * Reverses an applied ISIN change for the current tenant; a spin-off and a merger are reversed by their own services.
+   * Reverts bulk-reassigned transactions back to the old
    * security, deletes the system-created SELL/BUY pair, marks the application as reversed, and schedules a holdings
    * rebuild task.
    */
@@ -695,6 +724,10 @@ public class SecurityActionService {
     SecurityAction action = application.getSecurityAction();
     if (action.getActionType() == SecurityActionType.SPIN_OFF) {
       spinOffApplyService.reverse(idSecurityAction, idTenant);
+      return;
+    }
+    if (action.getActionType() == SecurityActionType.MERGER) {
+      mergerApplyService.reverse(idSecurityAction, idTenant);
       return;
     }
     Integer appId = application.getIdSecurityActionApp();
@@ -1082,7 +1115,7 @@ public class SecurityActionService {
    * @param securityOld the old security, managed in the transaction of the ISIN change
    * @param actionDate  the date of the ISIN change
    */
-  private void endOldSecurityWithoutHoldings(Security securityOld, LocalDate actionDate) {
+  void endOldSecurityWithoutHoldings(Security securityOld, LocalDate actionDate) {
     LocalDate end = actionDate.isBefore(securityOld.getActiveFromDate()) ? securityOld.getActiveFromDate() : actionDate;
     if (securityOld.getActiveToDate() == null || securityOld.getActiveToDate().isAfter(end)) {
       securityOld.setActiveToDate(end);

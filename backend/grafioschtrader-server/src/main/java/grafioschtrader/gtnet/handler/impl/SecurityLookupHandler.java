@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,10 +31,12 @@ import grafioschtrader.connector.instrument.generic.GenericFeedConnector;
 import grafioschtrader.dto.IHistoryquoteQuality;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.model.ConnectorHint;
 import grafioschtrader.gtnet.model.ConnectorHint.ConnectorCapability;
+import grafioschtrader.gtnet.model.MergerGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityActionGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
 import grafioschtrader.gtnet.model.SubCategoryDetector;
@@ -47,6 +48,7 @@ import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.service.GTNetExchangeLogService;
+import grafioschtrader.types.SecurityActionType;
 
 /**
  * Handler for GT_NET_SECURITY_LOOKUP_SEL_C requests from remote instances.
@@ -171,31 +173,50 @@ public class SecurityLookupHandler extends AbstractGNetMessageHandler {
 
     // Convert to DTOs, excluding private securities
     List<Security> publicSecurities = securities.stream().filter(s -> s.getIdTenantPrivate() == null).toList();
-    Map<Integer, List<SecurityActionGtnetDTO>> actions = securityActionsOf(publicSecurities);
+    SharedActions shared = securityActionsOf(publicSecurities);
     return publicSecurities.stream().map(s -> {
       SecurityGtnetLookupDTO dto = toDTO(s);
-      dto.setSecurityActions(actions.getOrDefault(s.getIdSecuritycurrency(), List.of()));
+      dto.setSecurityActions(shared.actions().getOrDefault(s.getIdSecuritycurrency(), List.of()));
+      dto.setMergers(shared.mergers().getOrDefault(s.getIdSecuritycurrency(), List.of()));
       return dto;
     }).toList();
   }
 
   /**
-   * Loads in one query the ISIN changes and spin-offs in which the securities are the old or parent security. Actions
-   * naming a private security as successor or delivered security are left out.
+   * The shareable actions of the securities of a response, per security id and ordered by action date: ISIN changes
+   * and spin-offs in one list, mergers in the other.
+   */
+  private record SharedActions(Map<Integer, List<SecurityActionGtnetDTO>> actions,
+      Map<Integer, List<MergerGtnetDTO>> mergers) {
+  }
+
+  /**
+   * Loads in one query the security actions in which the securities are the old or parent security. Actions naming a
+   * private security as successor or delivered security are left out. Mergers go into a list of their own: a peer that
+   * does not know the action type MERGER would discard the whole answer on the unknown enum value, while it ignores the
+   * unknown property of the other list.
    *
    * @param securities the public securities of the response
-   * @return the shareable actions per security id, ordered by action date
+   * @return the shareable ISIN changes and spin-offs and the shareable mergers, per security id
    */
-  private Map<Integer, List<SecurityActionGtnetDTO>> securityActionsOf(List<Security> securities) {
+  private SharedActions securityActionsOf(List<Security> securities) {
     if (securities.isEmpty()) {
-      return Map.of();
+      return new SharedActions(Map.of(), Map.of());
     }
-    return securityActionJpaRepository
-        .findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(
-            securities.stream().map(Security::getIdSecuritycurrency).toList())
-        .stream().filter(SecurityActionGtnetDTO::isShareable)
-        .collect(Collectors.groupingBy(a -> a.getSecurityOld().getIdSecuritycurrency(), LinkedHashMap::new,
-            Collectors.mapping(SecurityActionGtnetDTO::of, Collectors.toList())));
+    Map<Integer, List<SecurityActionGtnetDTO>> actions = new LinkedHashMap<>();
+    Map<Integer, List<MergerGtnetDTO>> mergers = new LinkedHashMap<>();
+    for (SecurityAction action : securityActionJpaRepository.findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(
+        securities.stream().map(Security::getIdSecuritycurrency).toList())) {
+      Integer idSecurity = action.getSecurityOld().getIdSecuritycurrency();
+      if (action.getActionType() == SecurityActionType.MERGER) {
+        if (MergerGtnetDTO.isShareable(action)) {
+          mergers.computeIfAbsent(idSecurity, _ -> new ArrayList<>()).add(MergerGtnetDTO.of(action));
+        }
+      } else if (SecurityActionGtnetDTO.isShareable(action)) {
+        actions.computeIfAbsent(idSecurity, _ -> new ArrayList<>()).add(SecurityActionGtnetDTO.of(action));
+      }
+    }
+    return new SharedActions(actions, mergers);
   }
 
   protected SecurityGtnetLookupDTO toDTO(Security security) {

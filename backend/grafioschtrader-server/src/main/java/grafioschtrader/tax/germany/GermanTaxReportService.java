@@ -112,8 +112,8 @@ public class GermanTaxReportService {
     final Map<Integer, List<Securitysplit>> splitMap = securitysplitJpaRepository
         .getSecuritysplitMapByIdTenant(idTenant);
     final GermanTaxYearReport report = new GermanTaxLotEngine(new RepositoryMarketData(),
-        new TenantPortfolios(tenant.getPortfolioList()), splitMap, today, spinOffs(idTenant)).calculate(taxYear,
-            securityTransactions, cashInterest);
+        new TenantPortfolios(tenant.getPortfolioList()), splitMap, today, spinOffs(idTenant), mergers(idTenant))
+            .calculate(taxYear, securityTransactions, cashInterest);
     return report;
   }
 
@@ -129,6 +129,17 @@ public class GermanTaxReportService {
       }
     }
     return spinOffs;
+  }
+
+  /** The tax treatment and cash amount of every merger the tenant applied, by the id of the application. */
+  private Map<Integer, GermanTaxMerger> mergers(Integer idTenant) {
+    final Map<Integer, GermanTaxMerger> mergers = new HashMap<>();
+    for (SecurityActionApplication application : securityActionApplicationJpaRepository.findByIdTenant(idTenant)) {
+      if (!application.isReversed() && application.getSecurityAction().getActionType() == SecurityActionType.MERGER) {
+        mergers.put(application.getIdSecurityActionApp(), GermanTaxMerger.of(application));
+      }
+    }
+    return mergers;
   }
 
   /** Whether the tenant may use the German tax help: it reports in euro and its country is Germany. */

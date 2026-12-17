@@ -28,6 +28,7 @@ import grafioschtrader.reportviews.germantax.GermanTaxYearReport.PortfolioAssign
 import grafioschtrader.tax.germany.GermanTaxMarketData.Distribution;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.FundTaxClass;
+import grafioschtrader.types.MergerTaxTreatmentDe;
 import grafioschtrader.types.SecurityActionRole;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 import grafioschtrader.types.SpinOffTaxTreatmentDe;
@@ -890,6 +891,189 @@ class GermanTaxLotEngineTest {
         sum(report, GermanTaxKeys.BLOCK_FUNDS, GermanTaxKeys.LINE_FUND_DISPOSAL, FundTaxClass.EQUITY_FUND).complete)
             .isFalse();
     assertThat(report.warnings).extracting(w -> w.code).contains(GermanTaxKeys.WARN_ISIN_CHANGE_FUND);
+  }
+
+  // ------------------------------------------------------------------------------------------ merger
+
+  // Slack into Salesforce: 100 Slack bought 2020 for 3000 USD at 0.90 (2700 EUR), merger on 21 July 2021 at 0.85 EUR
+  // per USD with 26.79 USD and 97 Salesforce per 1250 Slack, Salesforce close 240, fraction 0.76 settled at 240.
+  private static final LocalDateTime MERGER_TIME = LocalDateTime.of(2021, 7, 21, 0, 0);
+
+  @Test
+  @DisplayName("Merger as share swap: the cash is income, the lots continue in the successor, the fraction is a sale")
+  void mergerShareSwap() {
+    mergerRates();
+    Cashaccount usd = cashaccount("USD");
+    Security slack = stock("USD");
+    Security salesforce = stock("USD");
+    Transaction purchase = buy(DEPOT_A, slack, usd, 100, 30, LocalDateTime.of(2020, 1, 10, 10, 0));
+    Transaction[] legs = mergerLegs(slack, salesforce, usd);
+    Transaction laterSale = sell(DEPOT_A, salesforce, usd, 7, 250, LocalDateTime.of(2022, 3, 10, 10, 0));
+    GermanTaxMerger swap = new GermanTaxMerger(MergerTaxTreatmentDe.SHARE_SWAP, 26.79, true);
+
+    GermanTaxYearReport year2021 = runWithMerger(swap, 2021, purchase, legs[0], legs[1], legs[2], laterSale);
+    GermanTaxYearReport year2022 = runWithMerger(swap, 2022, purchase, legs[0], legs[1], legs[2], laterSale);
+
+    // 100 x 26.79 x 0.85
+    assertThat(sum(year2021, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS).amountEur)
+        .isEqualTo(2_277.15, within(0.005));
+    assertThat(sumOrNull(year2021, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_GAINS)).isNull();
+    GermanTaxDetail fraction = year2021.details.stream().filter(d -> legs[2].getIdTransaction().equals(d.idTransaction))
+        .findFirst().orElseThrow();
+    // cost 2700 x 0.76 / 7.76, proceeds 182.40 x 0.85
+    assertThat(fraction.costEur).isEqualTo(264.43, within(0.005));
+    assertThat(fraction.proceedsEur).isEqualTo(155.04, within(0.005));
+    assertThat(fraction.gainEur).isEqualTo(-109.39, within(0.01));
+    assertThat(fraction.lots.getFirst().acquisitionTime).isEqualTo(purchase.getTransactionTime());
+    assertThat(year2021.warnings).extracting(w -> w.code).doesNotContain(GermanTaxKeys.WARN_UNPAIRED_BOOKING,
+        GermanTaxKeys.WARN_MERGER_UNDETERMINED);
+
+    // The year after: no income, the remaining 7 units carry 2700 - 264.43
+    assertThat(sumOrNull(year2022, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS)).isNull();
+    assertThat(year2022.details.getFirst().costEur).isEqualTo(2_435.57, within(0.01));
+  }
+
+  @Test
+  @DisplayName("Merger as taxable exchange: the old shares are sold at the consideration, the successor is a new lot")
+  void mergerTaxableExchange() {
+    mergerRates();
+    Cashaccount usd = cashaccount("USD");
+    Security slack = stock("USD");
+    Security salesforce = stock("USD");
+    Transaction purchase = buy(DEPOT_A, slack, usd, 100, 30, LocalDateTime.of(2020, 1, 10, 10, 0));
+    Transaction[] legs = mergerLegs(slack, salesforce, usd);
+
+    GermanTaxYearReport report = runWithMerger(
+        new GermanTaxMerger(MergerTaxTreatmentDe.TAXABLE_EXCHANGE, 26.79, true), 2021, purchase, legs[0], legs[1],
+        legs[2]);
+
+    assertThat(sumOrNull(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS)).isNull();
+    GermanTaxDetail exchange = report.details.stream()
+        .filter(d -> legs[0].getIdTransaction().equals(d.idTransaction)).findFirst().orElseThrow();
+    // 4541.40 x 0.85 - 2700
+    assertThat(exchange.gainEur).isEqualTo(1_160.19, within(0.005));
+    GermanTaxDetail fraction = report.details.stream()
+        .filter(d -> legs[2].getIdTransaction().equals(d.idTransaction)).findFirst().orElseThrow();
+    // new lot 1862.40 x 0.85 = 1583.04 for 7.76 units, dated on the merger
+    assertThat(fraction.costEur).isEqualTo(155.04, within(0.005));
+    assertThat(fraction.gainEur).isEqualTo(0.0, within(0.01));
+    assertThat(fraction.lots.getFirst().acquisitionTime).isEqualTo(MERGER_TIME);
+  }
+
+  @Test
+  @DisplayName("Merger with undetermined treatment: income and the lots are incomplete")
+  void mergerUndetermined() {
+    mergerRates();
+    Cashaccount usd = cashaccount("USD");
+    Security slack = stock("USD");
+    Security salesforce = stock("USD");
+    Transaction purchase = buy(DEPOT_A, slack, usd, 100, 30, LocalDateTime.of(2020, 1, 10, 10, 0));
+    Transaction[] legs = mergerLegs(slack, salesforce, usd);
+
+    GermanTaxYearReport report = runWithMerger(
+        new GermanTaxMerger(MergerTaxTreatmentDe.UNDETERMINED, 26.79, true), 2021, purchase, legs[0], legs[1],
+        legs[2]);
+
+    assertThat(report.warnings).extracting(w -> w.code).containsOnlyOnce(GermanTaxKeys.WARN_MERGER_UNDETERMINED);
+    GermanTaxSum dividends = sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS);
+    assertThat(dividends.complete).isFalse();
+    assertThat(dividends.amountEur).isNull();
+    GermanTaxDetail income = report.details.stream()
+        .filter(d -> legs[0].getIdTransaction().equals(d.idTransaction)).findFirst().orElseThrow();
+    assertThat(income.complete).isFalse();
+    assertThat(income.grossEur).isNull();
+    assertThat(sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_LOSSES).complete).isFalse();
+  }
+
+  @Test
+  @DisplayName("Merger in shares only from EUR into USD: no income although sale and purchase differ in euro")
+  void mergerInSharesOnlyHasNoIncome() {
+    market.rate("USD", MERGER_TIME.toLocalDate(), 0.85);
+    Cashaccount eur = cashaccount("EUR");
+    Security oldStock = stock("EUR");
+    Security successor = stock("USD");
+    Transaction purchase = buy(DEPOT_A, oldStock, eur, 100, 20, at(2020, 1));
+    // 100 old units for 50 successor units at 50 USD: sale 2500 EUR, purchase 2500 USD
+    Transaction sale = sell(DEPOT_A, oldStock, eur, 100, 21.25, MERGER_TIME);
+    Transaction buyNew = buy(DEPOT_A, successor, eur, 50, 50, MERGER_TIME);
+    connect(sale, buyNew);
+
+    GermanTaxYearReport report = runWithMerger(new GermanTaxMerger(MergerTaxTreatmentDe.SHARE_SWAP, null, true),
+        2021, purchase, sale, buyNew);
+
+    assertThat(report.sums).isEmpty();
+    assertThat(report.details).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Merger in cash only: an ordinary sale")
+  void mergerInCashOnlyIsASale() {
+    mergerRates();
+    Cashaccount usd = cashaccount("USD");
+    Security slack = stock("USD");
+    Transaction purchase = buy(DEPOT_A, slack, usd, 100, 30, LocalDateTime.of(2020, 1, 10, 10, 0));
+    Transaction sale = sell(DEPOT_A, slack, usd, 100, 45, MERGER_TIME);
+    sale.setIdSecurityActionApp(1);
+
+    GermanTaxYearReport report = runWithMerger(new GermanTaxMerger(null, 45.0, false), 2021, purchase, sale);
+
+    // 4500 x 0.85 - 2700
+    assertThat(sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_GAINS).amountEur).isEqualTo(1_125.0,
+        within(0.005));
+    assertThat(sumOrNull(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS)).isNull();
+  }
+
+  @Test
+  @DisplayName("Merger connected to the user's own pair with 7 delivered units: the lots move with 7 / 100")
+  void mergerLinkedUserPair() {
+    mergerRates();
+    Cashaccount usd = cashaccount("USD");
+    Security slack = stock("USD");
+    Security salesforce = stock("USD");
+    Transaction purchase = buy(DEPOT_A, slack, usd, 100, 30, LocalDateTime.of(2020, 1, 10, 10, 0));
+    LocalDateTime recorded = MERGER_TIME.withHour(10);
+    Transaction sale = sell(DEPOT_A, slack, usd, 100, 28.61, recorded);
+    Transaction buyNew = buy(DEPOT_A, salesforce, usd, 7, 240, recorded);
+    connect(sale, buyNew);
+    Transaction laterSale = sell(DEPOT_A, salesforce, usd, 7, 250, LocalDateTime.of(2021, 9, 10, 10, 0));
+    market.rate("USD", laterSale.getTransactionDate(), 0.85);
+
+    GermanTaxYearReport report = runWithMerger(new GermanTaxMerger(MergerTaxTreatmentDe.SHARE_SWAP, 26.79, true),
+        2021, purchase, sale, buyNew, laterSale);
+
+    assertThat(sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS).amountEur)
+        .isEqualTo(2_277.15, within(0.005));
+    GermanTaxDetail later = report.details.stream()
+        .filter(d -> laterSale.getIdTransaction().equals(d.idTransaction)).findFirst().orElseThrow();
+    assertThat(later.costEur).isEqualTo(2_700.0, within(EXACT));
+  }
+
+  private void mergerRates() {
+    market.rate("USD", LocalDate.of(2020, 1, 10), 0.90);
+    market.rate("USD", MERGER_TIME.toLocalDate(), 0.85);
+    market.rate("USD", LocalDate.of(2022, 3, 10), 0.85);
+  }
+
+  /** Sale, purchase and fraction of the merger of application 1 in depot A, as the merger books them. */
+  private Transaction[] mergerLegs(Security old, Security successor, Cashaccount cashaccount) {
+    Transaction sale = sell(DEPOT_A, old, cashaccount, 100, 45.414, MERGER_TIME);
+    Transaction buyNew = buy(DEPOT_A, successor, cashaccount, 7.76, 240, MERGER_TIME);
+    Transaction fraction = sell(DEPOT_A, successor, cashaccount, 0.76, 240, MERGER_TIME);
+    connect(sale, buyNew);
+    fraction.setIdSecurityActionApp(1);
+    return new Transaction[] { sale, buyNew, fraction };
+  }
+
+  private static void connect(Transaction sale, Transaction purchase) {
+    sale.setIdSecurityActionApp(1);
+    purchase.setIdSecurityActionApp(1);
+    sale.setConnectedIdTransaction(purchase.getIdTransaction());
+    purchase.setConnectedIdTransaction(sale.getIdTransaction());
+  }
+
+  private GermanTaxYearReport runWithMerger(GermanTaxMerger merger, int taxYear, Transaction... transactions) {
+    return new GermanTaxLotEngine(market, portfolios, Map.of(), TODAY, Map.of(), Map.of(1, merger))
+        .calculate(taxYear, List.of(transactions), List.of());
   }
 
   // ------------------------------------------------------------------------------------------ gaps

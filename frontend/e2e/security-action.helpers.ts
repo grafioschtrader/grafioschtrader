@@ -147,7 +147,7 @@ export interface ApiSpinOffAllotment {
 
 export interface ApiSecurityAction {
   idSecurityAction: number;
-  actionType?: 'ISIN_CHANGE' | 'SPIN_OFF';
+  actionType?: 'ISIN_CHANGE' | 'SPIN_OFF' | 'MERGER';
   securityOld?: ApiSecurityRef | null;
   securityNew?: ApiSecurityRef | null;
   isinOld: string;
@@ -456,10 +456,9 @@ export async function createIsinChange(page: Page, fixture: IsinChangeFixture, l
 
     const createDialog = page.locator('security-action-create .p-dialog');
     await createDialog.waitFor({ state: 'visible', timeout: 10_000 });
-    // onShow renews the dialog session and initialize() resets the form: a security chosen before both have run is lost.
     await expect(createDialog.locator('select#actionType')).toHaveValue('ISIN_CHANGE', { timeout: 10_000 });
     await createDialog
-      .locator('form-input-button')
+      .locator('signal-form-input-button')
       .filter({ has: page.locator('#isinOld') })
       .getByRole('button')
       .click();
@@ -607,7 +606,7 @@ async function typeCellNumber(input: Locator, value: number): Promise<void> {
 }
 
 /** Chooses an instrument of an input-button field through the security search dialog. */
-async function chooseSecurity(
+export async function chooseSecurity(
   page: Page,
   dialog: Locator,
   field: string,
@@ -615,7 +614,7 @@ async function chooseSecurity(
   currency: string
 ): Promise<void> {
   await dialog
-    .locator('form-input-button')
+    .locator('signal-form-input-button')
     .filter({ has: page.locator(`#${field}`) })
     .getByRole('button')
     .click();
@@ -668,7 +667,7 @@ function parseFixtureRow(line: string, lineNumber: number): IsinChangeFixture {
   };
 }
 
-function systemActionsRow(page: Page): Locator {
+export function systemActionsRow(page: Page): Locator {
   return securityActionContainer(page)
     .locator('configurable-tree-table tbody tr')
     .filter({ has: page.locator('td').first().filter({ hasText: RX.systemActions }) })
@@ -682,7 +681,7 @@ function securityActionContainer(page: Page): Locator {
     .first();
 }
 
-async function openContextMenu(page: Page, row: Locator): Promise<Locator> {
+export async function openContextMenu(page: Page, row: Locator): Promise<Locator> {
   await row.waitFor({ state: 'visible', timeout: 15_000 });
   await row.click();
   await row.click({ button: 'right' });
@@ -705,7 +704,7 @@ async function typeText(input: Locator, value: string): Promise<void> {
   await input.blur();
 }
 
-async function typeDate(dialog: Locator, isoDate: string, locale: string): Promise<void> {
+export async function typeDate(dialog: Locator, isoDate: string, locale: string): Promise<void> {
   const input = dialog.locator('#actionDate input, input#actionDate').first();
   const shortDate = toShortDate(isoDate, locale);
   await input.click();
@@ -716,7 +715,7 @@ async function typeDate(dialog: Locator, isoDate: string, locale: string): Promi
   await expect(input).toHaveValue(shortDate);
 }
 
-async function typeNumber(dialog: Locator, field: string, value: number): Promise<void> {
+export async function typeNumber(dialog: Locator, field: string, value: number): Promise<void> {
   const input = dialog.locator(`#${field} input, input#${field}`).first();
   await input.click();
   await input.press('Control+a');

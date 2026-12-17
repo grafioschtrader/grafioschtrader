@@ -25,6 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import grafiosch.dto.ValueKeyHtmlSelectOptions;
 import grafiosch.entities.User;
+import grafioschtrader.dto.MergerApplyRequestDto;
+import grafioschtrader.dto.MergerPreviewDto;
 import grafioschtrader.dto.SecurityActionTreeData;
 import grafioschtrader.dto.SpinOffAllocationProposalDto;
 import grafioschtrader.dto.SpinOffAllocationRequestDto;
@@ -40,8 +42,10 @@ import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.SecurityTransfer;
 import grafioschtrader.instrument.SpinOffHistoryBasisService;
 import grafioschtrader.instrument.lookup.SuccessorSecurityProposer;
+import grafioschtrader.service.MergerActionService;
 import grafioschtrader.service.SecurityActionService;
 import grafioschtrader.service.SpinOffActionService;
+import grafioschtrader.types.MergerTaxTreatmentDe;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.SpinOffHistoryBasis;
 import grafioschtrader.types.SpinOffTaxTreatmentDe;
@@ -71,6 +75,9 @@ public class SecurityActionResource {
   @Autowired
   private SpinOffHistoryBasisService spinOffHistoryBasisService;
 
+  @Autowired
+  private MergerActionService mergerActionService;
+
   @Operation(summary = "Returns tree data for the SecurityAction TreeTable")
   @GetMapping("/tree")
   public ResponseEntity<SecurityActionTreeData> getTree() {
@@ -79,9 +86,10 @@ public class SecurityActionResource {
 
   /**
    * Creates a system action. Instrument lookup can take several seconds, so it runs before the save transaction. The
-   * targets of a spin-off are first checked for duplicates and for the parent, so that no lookup runs needlessly.
+   * targets of a spin-off are first checked for duplicates and for the parent, so that no lookup runs needlessly. A
+   * merger looks up its successor the same way.
    */
-  @Operation(summary = "Admin creates an ISIN change or spin-off")
+  @Operation(summary = "Admin creates an ISIN change, spin-off or merger")
   @PreAuthorize("hasRole('ADMIN')")
   @PostMapping
   public ResponseEntity<SecurityAction> createSecurityAction(@RequestBody SecurityAction securityAction)
@@ -91,6 +99,10 @@ public class SecurityActionResource {
       spinOffActionService.requireDistinctTargets(securityAction);
       return ResponseEntity.ok(spinOffActionService.record(securityAction,
           lookUpTargets(securityAction, user.createAndGetJavaLocale()), user));
+    }
+    if (securityAction.getActionType() == SecurityActionType.MERGER) {
+      return ResponseEntity.ok(mergerActionService.record(securityAction,
+          mergerActionService.lookUpSuccessor(securityAction, user.createAndGetJavaLocale()), user));
     }
     Optional<Security> proposal = successorSecurityProposer.propose(securityAction, user.createAndGetJavaLocale());
     return ResponseEntity.ok(securityActionService.createSecurityAction(securityAction, proposal));
@@ -133,6 +145,18 @@ public class SecurityActionResource {
     return enumOptions(SpinOffPreviewDto.Decision.values());
   }
 
+  @Operation(summary = "Returns the German tax treatment options for mergers with a successor")
+  @GetMapping("/merger/taxtreatments")
+  public List<ValueKeyHtmlSelectOptions> getMergerTaxTreatments() {
+    return enumOptions(MergerTaxTreatmentDe.values());
+  }
+
+  @Operation(summary = "Returns the decision options of a securities account in the merger preview")
+  @GetMapping("/merger/decisions")
+  public List<ValueKeyHtmlSelectOptions> getMergerDecisions() {
+    return enumOptions(MergerPreviewDto.Decision.values());
+  }
+
   @Operation(summary = "Admin previews an existing or proposed spin-off child instrument")
   @PreAuthorize("hasRole('ADMIN')")
   @GetMapping("/spinoff/child")
@@ -171,14 +195,19 @@ public class SecurityActionResource {
   }
 
   /**
-   * Corrects a spin-off. Without an active application targets may be added; a new target without a saved instrument is
-   * looked up before the correction transaction, like on recording.
+   * Corrects a spin-off or a merger. Without an active application targets may be added to a spin-off and every term of
+   * a merger may change; a new target or successor without a saved instrument is looked up before the correction
+   * transaction, like on recording.
    */
-  @Operation(summary = "Admin corrects the targets, allocations and tax treatments of a spin-off")
+  @Operation(summary = "Admin corrects a spin-off or a merger")
   @PreAuthorize("hasRole('ADMIN')")
   @PutMapping("/{id}")
   public SecurityAction correctSpinOff(@PathVariable Integer id, @RequestBody SecurityAction action) throws Exception {
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    if (action.getActionType() == SecurityActionType.MERGER) {
+      return mergerActionService.correct(id, action,
+          mergerActionService.lookUpSuccessor(action, user.createAndGetJavaLocale()));
+    }
     spinOffActionService.requireDistinctTargets(action);
     return spinOffActionService.correct(id, action, lookUpTargets(action, user.createAndGetJavaLocale()));
   }
@@ -217,6 +246,23 @@ public class SecurityActionResource {
     return ResponseEntity.ok(securityActionService.applySecurityAction(id, request));
   }
 
+  @Operation(summary = "Previews merger bookings for the current tenant")
+  @GetMapping("/{id}/merger/preview")
+  public MergerPreviewDto previewMerger(@PathVariable Integer id) {
+    return securityActionService.previewMerger(id);
+  }
+
+  /**
+   * Applies a merger with the plan version of the confirmed preview and one decision per securities account: book the
+   * bookings, connect the own bookings of the user, or skip the account.
+   */
+  @Operation(summary = "User applies a merger to their holdings")
+  @PostMapping("/{id}/merger/apply")
+  public ResponseEntity<SecurityActionApplication> applyMerger(@PathVariable Integer id,
+      @RequestBody MergerApplyRequestDto request) {
+    return ResponseEntity.ok(securityActionService.applyMerger(id, request));
+  }
+
   @Operation(summary = "Returns the child bookings of the tenant's applied spin-off with their withheld tax")
   @GetMapping("/{id}/spinoff/withholding")
   public List<SpinOffWithholdingRowDto> getSpinOffWithholding(@PathVariable Integer id) {
@@ -239,7 +285,7 @@ public class SecurityActionResource {
     return applySecurityAction(id, null);
   }
 
-  @Operation(summary = "User reverses an applied ISIN change")
+  @Operation(summary = "User reverses an applied ISIN change, spin-off or merger")
   @PostMapping("/{id}/reverse")
   public ResponseEntity<Void> reverseSecurityAction(@PathVariable Integer id) {
     securityActionService.reverseSecurityAction(id);

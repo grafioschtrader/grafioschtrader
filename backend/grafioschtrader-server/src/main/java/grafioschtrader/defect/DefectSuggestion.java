@@ -6,6 +6,7 @@ import java.util.List;
 import com.fasterxml.jackson.annotation.JsonFormat;
 
 import grafiosch.BaseConstants;
+import grafioschtrader.gtnet.model.MergerGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityActionGtnetDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -35,8 +36,13 @@ public class DefectSuggestion {
   @Schema(description = "Suggested product link for the field product_link, otherwise null")
   public final String productLink;
 
-  @Schema(description = "The security action of the instances in sourceDomains for the kind SECURITY_ACTION")
+  @Schema(description = """
+      The ISIN change or spin-off of the instances in sourceDomains for the kind SECURITY_ACTION; null for a merger""")
   public final SecurityActionGtnetDTO securityAction;
+
+  @Schema(description = """
+      The merger of the instances in sourceDomains for the kind SECURITY_ACTION; null for an ISIN change or spin-off""")
+  public final MergerGtnetDTO merger;
 
   @Schema(description = "The earlier active until date of the instances in sourceDomains for the kind ACTIVE_TO_DATE")
   @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT)
@@ -48,11 +54,12 @@ public class DefectSuggestion {
   public DefectSuggestion(String field, List<String> sourceDomains, String connectorId, String urlExtension,
       String productLink) {
     this(connectorId != null ? DefectSuggestionKind.CONNECTOR : DefectSuggestionKind.PRODUCT_LINK, field, sourceDomains,
-        connectorId, urlExtension, productLink, null, null);
+        connectorId, urlExtension, productLink, null, null, null);
   }
 
   private DefectSuggestion(DefectSuggestionKind kind, String field, List<String> sourceDomains, String connectorId,
-      String urlExtension, String productLink, SecurityActionGtnetDTO securityAction, LocalDate activeToDate) {
+      String urlExtension, String productLink, SecurityActionGtnetDTO securityAction, MergerGtnetDTO merger,
+      LocalDate activeToDate) {
     this.kind = kind;
     this.field = field;
     this.sourceDomains = List.copyOf(sourceDomains);
@@ -60,6 +67,7 @@ public class DefectSuggestion {
     this.urlExtension = urlExtension;
     this.productLink = productLink;
     this.securityAction = securityAction;
+    this.merger = merger;
     this.activeToDate = activeToDate;
   }
 
@@ -72,7 +80,19 @@ public class DefectSuggestion {
    */
   public static DefectSuggestion ofSecurityAction(SecurityActionGtnetDTO securityAction, List<String> sourceDomains) {
     return new DefectSuggestion(DefectSuggestionKind.SECURITY_ACTION, null, sourceDomains, null, null, null,
-        securityAction, null);
+        securityAction, null, null);
+  }
+
+  /**
+   * A merger other instances recorded for the security.
+   *
+   * @param merger        the merger as the instances recorded it
+   * @param sourceDomains the domains of these instances
+   * @return the suggestion
+   */
+  public static DefectSuggestion ofMerger(MergerGtnetDTO merger, List<String> sourceDomains) {
+    return new DefectSuggestion(DefectSuggestionKind.SECURITY_ACTION, null, sourceDomains, null, null, null, null,
+        merger, null);
   }
 
   /**
@@ -83,7 +103,7 @@ public class DefectSuggestion {
    * @return the suggestion
    */
   public static DefectSuggestion ofActiveToDate(LocalDate activeToDate, List<String> sourceDomains) {
-    return new DefectSuggestion(DefectSuggestionKind.ACTIVE_TO_DATE, null, sourceDomains, null, null, null, null,
+    return new DefectSuggestion(DefectSuggestionKind.ACTIVE_TO_DATE, null, sourceDomains, null, null, null, null, null,
         activeToDate);
   }
 }

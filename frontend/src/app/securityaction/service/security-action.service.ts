@@ -6,6 +6,8 @@ import { BaseSettings } from '../../lib/base.settings';
 import { Security } from '../../entities/security';
 import { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
 import {
+  MergerApplyRequest,
+  MergerPreview,
   SecurityAction,
   SecurityActionApplication,
   SecurityActionTreeData,
@@ -60,6 +62,30 @@ export class SecurityActionService
 
   getSpinOffDecisions(): Observable<ValueKeyHtmlSelectOptions[]> {
     return this.getOptions('spinoff/decisions');
+  }
+
+  getMergerTaxTreatments(): Observable<ValueKeyHtmlSelectOptions[]> {
+    return this.getOptions('merger/taxtreatments');
+  }
+
+  getMergerDecisions(): Observable<ValueKeyHtmlSelectOptions[]> {
+    return this.getOptions('merger/decisions');
+  }
+
+  previewMerger(id: number): Observable<MergerPreview> {
+    return this.httpClient
+      .get<MergerPreview>(`${SecurityActionService.BASE_URL}/${id}/merger/preview`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  applyMerger(id: number, request: MergerApplyRequest): Observable<SecurityActionApplication> {
+    return this.httpClient
+      .post<SecurityActionApplication>(
+        `${SecurityActionService.BASE_URL}/${id}/merger/apply`,
+        request,
+        this.getHeaders()
+      )
+      .pipe(catchError(this.handleError.bind(this)));
   }
 
   getSpinOffHistoryBases(): Observable<ValueKeyHtmlSelectOptions[]> {

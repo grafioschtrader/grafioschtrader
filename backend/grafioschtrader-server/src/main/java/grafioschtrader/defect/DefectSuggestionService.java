@@ -17,11 +17,12 @@ import grafioschtrader.gtnet.GTNetSecurityLookupService;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupRequest;
 import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.service.GlobalparametersService;
+import grafioschtrader.types.SecurityActionType;
 
 /**
  * Asks other GTNet instances how they load a defective public security and offers what they use as corrections:
- * connectors and product links for defective fields, and the security actions or the earlier end they recorded for the
- * security as a whole. Kept apart from {@link SecuritycurrencyDefectService}, which the save of an instrument calls, so
+ * connectors and product links for defective fields, and the security actions, mergers or the earlier end they
+ * recorded for the security as a whole. Kept apart from {@link SecuritycurrencyDefectService}, which the save of an instrument calls, so
  * that the save does not depend on GTNet.
  *
  * <p>
@@ -89,10 +90,13 @@ public class DefectSuggestionService {
                 globalparametersService.getMaxSplitRetry())));
     List<SecurityAction> localActions = DefectField.trimToNull(security.getIsin()) == null ? List.of()
         : securityActionJpaRepository.findByIsinOld(security.getIsin());
+    boolean mergerRecordedLocally = localActions.stream().anyMatch(local -> local
+        .getActionType() == SecurityActionType.MERGER
+        && security.getIdSecuritycurrency().equals(local.getSecurityOld().getIdSecuritycurrency()));
     suggestions.addAll(DefectSuggestionFilter.suggestReplacements(security, hits,
         action -> localActions.stream()
             .anyMatch(local -> action.identifies(local.getActionType(), local.getIsinOld(), local.getActionDate())),
-        LocalDate.now(ZoneOffset.UTC)));
+        mergerRecordedLocally, LocalDate.now(ZoneOffset.UTC)));
     return suggestions;
   }
 

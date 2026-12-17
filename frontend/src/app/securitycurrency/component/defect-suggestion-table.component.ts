@@ -4,6 +4,7 @@ import { TranslateModule } from '@ngx-translate/core';
 import { MenuItem } from '@openng/optimus-ui/api';
 import { ConfigurableTableComponent } from '../../lib/datashowbase/configurable-table.component';
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
+import { ShowRecordConfigBase } from '../../lib/datashowbase/show.record.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { Helper } from '../../lib/helper/helper';
 import { TranslateHelper } from '../../lib/helper/translate.helper';
@@ -67,13 +68,28 @@ export class DefectSuggestionTableComponent extends TableConfigBase {
   /** Emits the suggestion the user takes over. */
   readonly takeOver = output<DefectSuggestion>();
 
+  /** Formats the cash amount per old share of a merger in the description. */
+  private readonly cashAmountField = ShowRecordConfigBase.createColumnConfig(
+    DataType.Numeric,
+    'value',
+    null,
+    true,
+    false,
+    {
+      maxFractionDigits: this.gps.getMaxFractionDigits()
+    }
+  );
   readonly loading = computed(() => this.suggestions() == null);
   readonly rows = computed<SuggestionRow[]>(() =>
     (this.suggestions() ?? []).map((s, index) => ({
       rowKey: String(index),
       suggestionKind: s.kind,
       sourceDomain: s.sourceDomains.join(', '),
-      description: describeDefectSuggestion(s, (key) => this.translateService.instant(key)),
+      description: describeDefectSuggestion(
+        s,
+        (key) => this.translateService.instant(key),
+        (value) => this.getValueByPath({ value }, this.cashAmountField)
+      ),
       date: dateOfDefectSuggestion(s),
       connectorId: s.connectorId,
       urlExtension: s.urlExtension,

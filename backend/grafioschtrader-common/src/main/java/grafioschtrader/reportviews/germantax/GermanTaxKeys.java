@@ -102,6 +102,13 @@ public final class GermanTaxKeys {
   public static final String WARN_UNCOVERED_TRANSFER = "UNCOVERED_TRANSFER";
   /** Warning: the ISIN change of a fund may be a merger and follows own rules. */
   public static final String WARN_ISIN_CHANGE_FUND = "ISIN_CHANGE_FUND";
+  /**
+   * Warning: the German tax treatment of a merger is not recorded yet; it is calculated as a share swap and left
+   * incomplete.
+   */
+  public static final String WARN_MERGER_UNDETERMINED = "MERGER_UNDETERMINED";
+  /** Warning: a fund takes part in a merger, which follows § 23 InvStG instead of § 20 Abs. 4a EStG. */
+  public static final String WARN_MERGER_FUND = "MERGER_FUND";
   /** Warning: a purchase without consideration has no known cost. */
   public static final String WARN_PURCHASE_WITHOUT_CONSIDERATION = "PURCHASE_WITHOUT_CONSIDERATION";
 

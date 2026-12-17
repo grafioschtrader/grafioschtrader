@@ -39,7 +39,7 @@ class SpinOffAllocationTest {
   private final SecuritysplitJpaRepository splits = mock(SecuritysplitJpaRepository.class);
   private final CurrencypairJpaRepository pairs = mock(CurrencypairJpaRepository.class);
   private final SpinOffActionService service = new SpinOffActionService(mock(SecurityActionJpaRepository.class), null,
-      securities, null, quotes, splits, pairs, null, null, null, null);
+      securities, quotes, splits, pairs, null, null, null, null, null);
   private final Security child = equity(2, "USD", "US02079K3059");
 
   @BeforeEach

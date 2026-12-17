@@ -42,7 +42,6 @@ import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
 import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
-import grafioschtrader.repository.TransactionJpaRepository;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.SpinOffHistoryBasis;
@@ -66,7 +65,6 @@ public class SpinOffActionService {
   private final SecurityActionJpaRepository actions;
   private final SecurityActionApplicationJpaRepository applications;
   private final SecurityJpaRepository securities;
-  private final TransactionJpaRepository transactions;
   private final HistoryquoteJpaRepository quotes;
   private final SecuritysplitJpaRepository splits;
   private final CurrencypairJpaRepository currencyPairs;
@@ -74,16 +72,15 @@ public class SpinOffActionService {
   private final SendMailInternalExternalService mail;
   private final SuccessorSecurityProposer proposer;
   private final SpinOffParentRefreshService parentRefresh;
+  private final SecurityActionSupport support;
 
   public SpinOffActionService(SecurityActionJpaRepository actions, SecurityActionApplicationJpaRepository applications,
-      SecurityJpaRepository securities, TransactionJpaRepository transactions, HistoryquoteJpaRepository quotes,
-      SecuritysplitJpaRepository splits, CurrencypairJpaRepository currencyPairs, UserJpaRepository users,
-      SendMailInternalExternalService mail, SuccessorSecurityProposer proposer,
-      SpinOffParentRefreshService parentRefresh) {
+      SecurityJpaRepository securities, HistoryquoteJpaRepository quotes, SecuritysplitJpaRepository splits,
+      CurrencypairJpaRepository currencyPairs, UserJpaRepository users, SendMailInternalExternalService mail,
+      SuccessorSecurityProposer proposer, SpinOffParentRefreshService parentRefresh, SecurityActionSupport support) {
     this.actions = actions;
     this.applications = applications;
     this.securities = securities;
-    this.transactions = transactions;
     this.quotes = quotes;
     this.splits = splits;
     this.currencyPairs = currencyPairs;
@@ -91,6 +88,7 @@ public class SpinOffActionService {
     this.mail = mail;
     this.proposer = proposer;
     this.parentRefresh = parentRefresh;
+    this.support = support;
   }
 
   /**
@@ -169,7 +167,7 @@ public class SpinOffActionService {
     validateDistribution(allotments);
     validateNote(action.getNote());
 
-    Set<Integer> tenants = affectedTenants(parentId, action.getActionDate());
+    Set<Integer> tenants = support.affectedTenants(parentId, action.getActionDate());
     SecurityAction stored = new SecurityAction();
     stored.setActionType(SecurityActionType.SPIN_OFF);
     stored.setSecurityOld(parent);
@@ -677,30 +675,6 @@ public class SpinOffActionService {
       }
     }
     return null;
-  }
-
-  private record Account(Integer tenant, Integer securityAccount) {
-  }
-
-  private Set<Integer> affectedTenants(Integer parentId, LocalDate actionDate) {
-    List<Securitysplit> parentSplits = splits.findByIdSecuritycurrencyOrderBySplitDateAsc(parentId);
-    double actionFactor = Securitysplit.calcSplitFatorForFromDate(parentSplits, actionDate);
-    Map<Account, Double> units = new HashMap<>();
-    for (var trade : transactions.findBySecurity_idSecuritycurrencyAndTransactionTimeBefore(parentId,
-        actionDate.atStartOfDay())) {
-      int sign = switch (trade.getTransactionType()) {
-      case ACCUMULATE -> 1;
-      case REDUCE -> -1;
-      default -> 0;
-      };
-      if (sign != 0 && trade.getIdSecurityaccount() != null) {
-        double factor = Securitysplit.calcSplitFatorForFromDate(parentSplits, trade.getTransactionDate());
-        units.merge(new Account(trade.getIdTenant(), trade.getIdSecurityaccount()),
-            sign * trade.getUnits() * factor / actionFactor, Double::sum);
-      }
-    }
-    return units.entrySet().stream().filter(entry -> DataBusinessHelper.round(entry.getValue()) > 0)
-        .map(entry -> entry.getKey().tenant()).collect(Collectors.toSet());
   }
 
   private void notifyTenants(SecurityAction action, Integer adminId, Set<Integer> tenants) {

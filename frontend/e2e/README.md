@@ -1144,6 +1144,25 @@ npx playwright test e2e/307-create-spin-off.spec.ts --project=grafioschtrader-e2
 npx playwright test e2e/312-apply-spin-off.spec.ts --project=grafioschtrader-e2e --no-deps
 ```
 
+## Merger specs (308 and 313)
+
+`308-create-merger.spec.ts` reads the Playwright rows of `testdata/merger-securities.json` and creates missing
+instruments as administrator by ISIN and currency. Slack has no price feed. Salesforce loads its history from Yahoo
+(CRM). The administrator enters the terms of `testdata/merger.json` in the security action dialog. The test checks
+the conversion of 0.0776 into 1250 : 97, the cash amount and the German tax treatment in the tree. It also changes
+the merger to cash only and restores the original terms. A reversal keeps the application history, which prevents
+deletion. A repeat run edits the same merger when possible and verifies an active merger without changing it.
+
+`313-apply-merger.spec.ts` reverses any previous application for `user` and deletes only the purchase identified by
+the fixture note before buying 100 Slack shares on Swissquote. It waits for a successor close, confirms the booking
+in the preview and verifies seven Salesforce shares, USD 2,679 cash and USD 182.40 for the fraction at the fixture
+settlement price. It then reverses the merger through the context menu and checks that the original purchase remains.
+
+```
+npx playwright test e2e/308-create-merger.spec.ts --project=grafioschtrader-e2e --no-deps
+npx playwright test e2e/313-apply-merger.spec.ts --project=grafioschtrader-e2e --no-deps
+```
+
 ## Security-transfer spec (315-*)
 
 `315-security-transfer.spec.ts` reads the Playwright row from `testdata/security-transfer.csv`, logs in with the

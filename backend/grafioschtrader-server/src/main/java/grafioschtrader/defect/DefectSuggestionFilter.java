@@ -9,9 +9,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 import grafioschtrader.entities.Security;
+import grafioschtrader.gtnet.model.MergerGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityActionGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
 import grafioschtrader.types.DefectCause;
@@ -92,38 +96,36 @@ public final class DefectSuggestionFilter {
 
   /**
    * Builds the suggestions that replace or end the security as a whole, independent of a particular defect: the
-   * security actions other instances recorded and this instance lacks, and otherwise an earlier active until date that
-   * other instances set. Equal actions of several instances become one suggestion; their notes do not count for the
-   * comparison, and the note of the first instance is kept. Actions that differ in anything else, such as the date or
-   * the new ISIN, stay separate suggestions, as do different active until dates.
+   * security actions and mergers other instances recorded and this instance lacks, and otherwise an earlier active
+   * until date that other instances set. Equal actions of several instances become one suggestion; their notes do not
+   * count for the comparison, and the note of the first instance is kept. Actions that differ in anything else, such
+   * as the date or the new ISIN, stay separate suggestions, as do different active until dates. A merger of this
+   * instance on the security suppresses every merger suggestion whatever its date, because a security has at most one
+   * merger.
    *
-   * @param security        the defective public security
-   * @param hits            the answers of the GTNet lookup
-   * @param recordedLocally tells whether this instance already has an action, by type, old ISIN and action date
-   * @param today           the current day; only an active until date before it is suggested
-   * @return the security action suggestions in the order of their action dates, or else the active until date
-   *         suggestions
+   * @param security              the defective public security
+   * @param hits                  the answers of the GTNet lookup
+   * @param recordedLocally       tells whether this instance already has an ISIN change or spin-off, by type, old ISIN
+   *                              and action date
+   * @param mergerRecordedLocally whether this instance already has a merger of the security
+   * @param today                 the current day; only an active until date before it is suggested
+   * @return the security action and merger suggestions together in the order of their action dates, or else the
+   *         active until date suggestions
    */
   public static List<DefectSuggestion> suggestReplacements(Security security, List<SecurityGtnetLookupDTO> hits,
-      Predicate<SecurityActionGtnetDTO> recordedLocally, LocalDate today) {
+      Predicate<SecurityActionGtnetDTO> recordedLocally, boolean mergerRecordedLocally, LocalDate today) {
     List<SecurityGtnetLookupDTO> sameSecurity = hits.stream().filter(hit -> sameSecurity(security, hit)).toList();
-    Map<SecurityActionGtnetDTO, SecurityActionGtnetDTO> firstOfKey = new LinkedHashMap<>();
-    Map<SecurityActionGtnetDTO, Set<String>> actionSources = new LinkedHashMap<>();
-    for (SecurityGtnetLookupDTO hit : sameSecurity) {
-      for (SecurityActionGtnetDTO action : hit.getSecurityActions()) {
-        if (!recordedLocally.test(action)) {
-          SecurityActionGtnetDTO key = withoutNote(action);
-          firstOfKey.putIfAbsent(key, action);
-          addDomain(actionSources.computeIfAbsent(key, _ -> new LinkedHashSet<>()), hit);
-        }
-      }
+    List<Dated> actions = new ArrayList<>(grouped(sameSecurity, SecurityGtnetLookupDTO::getSecurityActions,
+        recordedLocally, DefectSuggestionFilter::withoutNote, SecurityActionGtnetDTO::actionDate,
+        DefectSuggestion::ofSecurityAction));
+    if (!mergerRecordedLocally) {
+      actions.addAll(grouped(sameSecurity, SecurityGtnetLookupDTO::getMergers, _ -> false, MergerGtnetDTO::withoutNote,
+          MergerGtnetDTO::actionDate, DefectSuggestion::ofMerger));
     }
-    if (!actionSources.isEmpty()) {
-      return actionSources.entrySet().stream()
-          .sorted(Comparator.comparing((Map.Entry<SecurityActionGtnetDTO, Set<String>> e) -> e.getKey().actionDate(),
-              Comparator.nullsLast(Comparator.naturalOrder())))
-          .map(e -> DefectSuggestion.ofSecurityAction(firstOfKey.get(e.getKey()), new ArrayList<>(e.getValue())))
-          .toList();
+    if (!actions.isEmpty()) {
+      return actions.stream()
+          .sorted(Comparator.comparing(Dated::date, Comparator.nullsLast(Comparator.naturalOrder())))
+          .map(Dated::suggestion).toList();
     }
     Map<LocalDate, Set<String>> dateSources = new LinkedHashMap<>();
     for (SecurityGtnetLookupDTO hit : sameSecurity) {
@@ -135,6 +137,42 @@ public final class DefectSuggestionFilter {
     }
     return dateSources.entrySet().stream().sorted(Map.Entry.comparingByKey())
         .map(e -> DefectSuggestion.ofActiveToDate(e.getKey(), new ArrayList<>(e.getValue()))).toList();
+  }
+
+  /** A suggestion with the action date it is ordered by. */
+  private record Dated(LocalDate date, DefectSuggestion suggestion) {
+  }
+
+  /**
+   * Turns the actions of all instances into one suggestion per distinct action, with the domains of the instances
+   * that recorded it and the note of the first of them.
+   *
+   * @param hits     the answers of the instances
+   * @param items    the actions of one answer
+   * @param recorded whether this instance already has the action
+   * @param key      the action without its note, as which equal actions compare
+   * @param date     the action date
+   * @param create   the suggestion for an action and its domains
+   * @return the suggestions in the order the actions first appear
+   */
+  private static <T> List<Dated> grouped(List<SecurityGtnetLookupDTO> hits,
+      Function<SecurityGtnetLookupDTO, List<T>> items, Predicate<T> recorded, UnaryOperator<T> key,
+      Function<T, LocalDate> date, BiFunction<T, List<String>, DefectSuggestion> create) {
+    Map<T, T> firstOfKey = new LinkedHashMap<>();
+    Map<T, Set<String>> sources = new LinkedHashMap<>();
+    for (SecurityGtnetLookupDTO hit : hits) {
+      for (T item : items.apply(hit)) {
+        if (!recorded.test(item)) {
+          T itemKey = key.apply(item);
+          firstOfKey.putIfAbsent(itemKey, item);
+          addDomain(sources.computeIfAbsent(itemKey, _ -> new LinkedHashSet<>()), hit);
+        }
+      }
+    }
+    return sources.entrySet().stream().map(e -> {
+      T first = firstOfKey.get(e.getKey());
+      return new Dated(date.apply(first), create.apply(first, new ArrayList<>(e.getValue())));
+    }).toList();
   }
 
   private static SecurityActionGtnetDTO withoutNote(SecurityActionGtnetDTO a) {

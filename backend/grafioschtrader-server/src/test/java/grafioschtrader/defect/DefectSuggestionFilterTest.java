@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import grafioschtrader.defect.DefectSuggestionFilter.LocalConnectors;
 import grafioschtrader.defect.DefectSuggestionFilter.RetryLimits;
 import grafioschtrader.entities.Security;
+import grafioschtrader.gtnet.model.MergerGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityActionGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
 import grafioschtrader.types.DefectCause;
@@ -148,6 +149,72 @@ class DefectSuggestionFilterTest {
     return dto;
   }
 
+  /** Slack into Salesforce: 26.79 USD and 97 shares per 1250, fractions settled at 240. */
+  private static MergerGtnetDTO merger(LocalDate date, String note) {
+    return new MergerGtnetDTO(date, ISIN, "CHF", "US79466L3024", "USD", 1250, 97, 26.79, 240.0, note);
+  }
+
+  private static SecurityGtnetLookupDTO hitWithMerger(String domain, MergerGtnetDTO merger) {
+    SecurityGtnetLookupDTO dto = hit(domain, null, null);
+    dto.setMergers(List.of(merger));
+    return dto;
+  }
+
+  @Test
+  @DisplayName("A merger of this instance suppresses the merger suggestion even with another date")
+  void localMergerSuppressesMergerSuggestion() {
+    List<DefectSuggestion> suggestions = DefectSuggestionFilter.suggestReplacements(security(),
+        List.of(hitWithMerger("a.example", merger(LocalDate.of(2021, 7, 21), null))), NOTHING_LOCAL, true, TODAY);
+
+    assertThat(suggestions).isEmpty();
+  }
+
+  @Test
+  @DisplayName("A local ISIN change of the same ISIN on the same day does not suppress a merger suggestion")
+  void localIsinChangeDoesNotSuppressMerger() {
+    LocalDate date = LocalDate.of(2021, 7, 21);
+    List<DefectSuggestion> suggestions = DefectSuggestionFilter.suggestReplacements(security(),
+        List.of(hitWithMerger("a.example", merger(date, null))),
+        action -> action.identifies(SecurityActionType.ISIN_CHANGE, ISIN, date), false, TODAY);
+
+    assertThat(suggestions).singleElement().satisfies(s -> {
+      assertThat(s.kind).isEqualTo(DefectSuggestionKind.SECURITY_ACTION);
+      assertThat(s.securityAction).isNull();
+      assertThat(s.merger.cashAmount()).isEqualTo(26.79);
+    });
+  }
+
+  @Test
+  @DisplayName("Two equal mergers with different notes become one suggestion with the note of the first instance")
+  void equalMergersAreMerged() {
+    LocalDate date = LocalDate.of(2021, 7, 21);
+    List<DefectSuggestion> suggestions = DefectSuggestionFilter.suggestReplacements(security(),
+        List.of(hitWithMerger("a.example", merger(date, "Salesforce")),
+            hitWithMerger("b.example", merger(date, "Übernahme"))),
+        NOTHING_LOCAL, false, TODAY);
+
+    assertThat(suggestions).singleElement().satisfies(s -> {
+      assertThat(s.sourceDomains).containsExactly("a.example", "b.example");
+      assertThat(s.merger.note()).isEqualTo("Salesforce");
+    });
+  }
+
+  @Test
+  @DisplayName("A merger suggestion suppresses the earlier active until date and sorts with the actions by date")
+  void mergerSuppressesActiveToDateAndSortsWithActions() {
+    LocalDate mergerDate = LocalDate.of(2021, 7, 21);
+    SecurityGtnetLookupDTO peer = hitWithMerger("a.example", merger(mergerDate, null));
+    peer.setActiveToDate(mergerDate);
+    List<DefectSuggestion> suggestions = DefectSuggestionFilter.suggestReplacements(
+        securityActiveTo(TODAY.plusYears(5)),
+        List.of(peer, hitWithActions("b.example", isinChange(LocalDate.of(2020, 3, 2), "CH1111111111", null))),
+        NOTHING_LOCAL, false, TODAY);
+
+    assertThat(suggestions).extracting(s -> s.kind).containsOnly(DefectSuggestionKind.SECURITY_ACTION);
+    assertThat(suggestions).extracting(s -> s.securityAction == null ? "merger" : "isinChange")
+        .containsExactly("isinChange", "merger");
+  }
+
   private static SecurityGtnetLookupDTO hitEndingOn(String domain, LocalDate activeToDate) {
     SecurityGtnetLookupDTO dto = hit(domain, null, null);
     dto.setActiveToDate(activeToDate);
@@ -168,7 +235,7 @@ class DefectSuggestionFilterTest {
         securityActiveTo(TODAY.plusYears(5)),
         List.of(hitWithActions("a.example", isinChange(date, "CH1111111111", "merger")),
             hitWithActions("b.example", isinChange(date, "CH1111111111", "Fusion"))),
-        NOTHING_LOCAL, TODAY);
+        NOTHING_LOCAL, false, TODAY);
 
     assertThat(suggestions).singleElement().satisfies(s -> {
       assertThat(s.kind).isEqualTo(DefectSuggestionKind.SECURITY_ACTION);
@@ -184,7 +251,7 @@ class DefectSuggestionFilterTest {
     List<DefectSuggestion> suggestions = DefectSuggestionFilter.suggestReplacements(security(),
         List.of(hitWithActions("a.example", isinChange(LocalDate.of(2021, 1, 4), "CH1111111111", null)),
             hitWithActions("b.example", isinChange(LocalDate.of(2020, 3, 2), "CH2222222222", null))),
-        NOTHING_LOCAL, TODAY);
+        NOTHING_LOCAL, false, TODAY);
 
     assertThat(suggestions).extracting(s -> s.securityAction.isinNew()).containsExactly("CH2222222222", "CH1111111111");
   }
@@ -197,7 +264,8 @@ class DefectSuggestionFilterTest {
     peer.setActiveToDate(date);
     List<DefectSuggestion> suggestions = DefectSuggestionFilter.suggestReplacements(
         securityActiveTo(TODAY.plusYears(5)), List.of(peer),
-        action -> action.identifies(SecurityActionType.ISIN_CHANGE, ISIN.toLowerCase(), date), TODAY);
+        action -> action.identifies(SecurityActionType.ISIN_CHANGE, ISIN.toLowerCase(), date), false,
+        TODAY);
 
     assertThat(suggestions).extracting(s -> s.kind).containsExactly(DefectSuggestionKind.ACTIVE_TO_DATE);
   }
@@ -210,7 +278,7 @@ class DefectSuggestionFilterTest {
         securityActiveTo(TODAY.plusYears(5)),
         List.of(hitWithActions("a.example", isinChange(date, "CH1111111111", null)),
             hitEndingOn("b.example", LocalDate.of(2019, 11, 29))),
-        NOTHING_LOCAL, TODAY);
+        NOTHING_LOCAL, false, TODAY);
 
     assertThat(suggestions).extracting(s -> s.kind).containsExactly(DefectSuggestionKind.SECURITY_ACTION);
   }
@@ -223,12 +291,12 @@ class DefectSuggestionFilterTest {
         securityActiveTo(LocalDate.of(2036, 1, 1)),
         List.of(hitEndingOn("a.example", pastEnd), hitEndingOn("b.example", pastEnd),
             hitEndingOn("c.example", TODAY.plusDays(1)), hitEndingOn("d.example", LocalDate.of(2018, 6, 1))),
-        NOTHING_LOCAL, TODAY);
+        NOTHING_LOCAL, false, TODAY);
 
     assertThat(suggestions).extracting(s -> s.activeToDate).containsExactly(LocalDate.of(2018, 6, 1), pastEnd);
     assertThat(suggestions.get(1).sourceDomains).containsExactly("a.example", "b.example");
     assertThat(DefectSuggestionFilter.suggestReplacements(securityActiveTo(LocalDate.of(2015, 1, 1)),
-        List.of(hitEndingOn("a.example", pastEnd)), NOTHING_LOCAL, TODAY)).isEmpty();
+        List.of(hitEndingOn("a.example", pastEnd)), NOTHING_LOCAL, false, TODAY)).isEmpty();
   }
 
   @Test
@@ -237,6 +305,6 @@ class DefectSuggestionFilterTest {
     SecurityGtnetLookupDTO other = hitWithActions("a.example",
         isinChange(LocalDate.of(2020, 3, 2), "CH1111111111", null));
     other.setIsin("US0000000001");
-    assertThat(DefectSuggestionFilter.suggestReplacements(security(), List.of(other), NOTHING_LOCAL, TODAY)).isEmpty();
+    assertThat(DefectSuggestionFilter.suggestReplacements(security(), List.of(other), NOTHING_LOCAL, false, TODAY)).isEmpty();
   }
 }

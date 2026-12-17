@@ -39,6 +39,18 @@ class SecurityActionAffectedTest {
   }
 
   @Test
+  @DisplayName("A merger concerns a tenant that held the old security into the action date, not one sold out before")
+  void mergerFollowsTheEntitlement() {
+    SecurityAction merger = action(SecurityActionType.MERGER);
+    List<Transaction> held = List.of(tx(TransactionType.ACCUMULATE, 100, "2021-01-04"));
+    List<Transaction> soldOut = List.of(tx(TransactionType.ACCUMULATE, 100, "2021-01-04"),
+        tx(TransactionType.REDUCE, 100, "2023-10-20"));
+
+    assertThat(SecurityActionService.affectsTenant(merger, held, List.of())).isTrue();
+    assertThat(SecurityActionService.affectsTenant(merger, soldOut, List.of())).isFalse();
+  }
+
+  @Test
   @DisplayName("A purchase on the action date concerns an ISIN change, but carries no spin-off entitlement")
   void purchaseOnActionDate() {
     List<Transaction> boughtOnActionDate = List.of(tx(TransactionType.ACCUMULATE, 10, "2023-10-23"));

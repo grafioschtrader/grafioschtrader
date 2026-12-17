@@ -13,6 +13,7 @@ import com.fasterxml.jackson.annotation.Nulls;
 
 import grafiosch.BaseConstants;
 import grafiosch.entities.BaseID;
+import grafioschtrader.types.MergerTaxTreatmentDe;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.SpinOffHistoryBasis;
 import grafioschtrader.types.SpinOffHistoryBasisOrigin;
@@ -36,9 +37,10 @@ import jakarta.validation.constraints.Size;
 /**
  * System-wide corporate action recorded by an administrator. An ISIN change names its predecessor and successor and an
  * optional split ratio on the action itself. A spin-off names its parent here and carries one to ten target securities
- * as {@link SecurityActionAllotment}; the successor, ISIN and ratio columns of the action stay empty for it.
+ * as {@link SecurityActionAllotment}; the successor, ISIN and ratio columns of the action stay empty for it. A merger
+ * names the old security, and the successor with its ratio, a cash amount per old unit, or both.
  */
-@Schema(description = "Represents an admin-created ISIN change or spin-off.")
+@Schema(description = "Represents an admin-created ISIN change, spin-off or merger.")
 @Entity
 @Table(name = SecurityAction.TABNAME)
 public class SecurityAction extends BaseID<Integer> {
@@ -59,7 +61,8 @@ public class SecurityAction extends BaseID<Integer> {
   @NotNull
   private Security securityOld;
 
-  @Schema(description = "Successor security of the ISIN change; null for a spin-off")
+  @Schema(description = """
+      Successor security of the ISIN change or merger; null for a spin-off and for a merger settled in cash only""")
   @ManyToOne(fetch = FetchType.EAGER)
   @JoinColumn(name = "id_security_new", referencedColumnName = "id_securitycurrency")
   private Security securityNew;
@@ -70,7 +73,8 @@ public class SecurityAction extends BaseID<Integer> {
   @Size(max = 12)
   private String isinOld;
 
-  @Schema(description = "ISIN of the successor of an ISIN change; null for a spin-off")
+  @Schema(description = """
+      ISIN of the successor of an ISIN change or merger; null for a spin-off and for a merger settled in cash only""")
   @Column(name = "isin_new")
   @Size(max = 12)
   private String isinNew;
@@ -95,12 +99,14 @@ public class SecurityAction extends BaseID<Integer> {
   private int appliedCount;
 
   @Schema(description = """
-      Old units of an ISIN change with a split. A pure ISIN change and a spin-off leave both factors empty.""")
+      Old units of an ISIN change with a split, or of the ratio of a merger with a successor. A pure ISIN change, a spin-off
+      and a merger settled in cash only leave both factors empty.""")
   @Column(name = "from_factor")
   private Integer fromFactor;
 
   @Schema(description = """
-      New units of an ISIN change with a split. A pure ISIN change and a spin-off leave both factors empty.""")
+      New units of an ISIN change with a split, or units of the successor of a merger for fromFactor old units. A pure ISIN
+      change, a spin-off and a merger settled in cash only leave both factors empty.""")
   @Column(name = "to_factor")
   private Integer toFactor;
 
@@ -108,9 +114,21 @@ public class SecurityAction extends BaseID<Integer> {
       Price per unit of the successor, in its currency, at which the fund or issuer settled the fractional part of the
       converted units in cash. When set, applying the ISIN change keeps only whole units of the successor and sells the
       fraction at this price, so the cash settlement reaches the cash account. Null delivers the fractional units.
-      Only an ISIN change can carry it.""")
+      An ISIN change and a merger with a successor can carry it.""")
   @Column(name = "fraction_price")
   private Double fractionPrice;
+
+  @Schema(description = """
+      Cash paid per old unit by a merger, in the currency of the old security. Null for a merger in shares only and for
+      every other action type.""")
+  @Column(name = "cash_amount")
+  private Double cashAmount;
+
+  @Schema(description = """
+      German tax treatment of a merger with a successor. Null for a merger settled in cash only, which is an ordinary
+      sale, and for every other action type.""")
+  @Column(name = "merger_tax_treatment_de")
+  private Byte mergerTaxTreatmentDe;
 
   @Schema(description = """
       True when a tenant holds the old security on the action date but no price for the sale and purchase pair exists:
@@ -401,4 +419,21 @@ public class SecurityAction extends BaseID<Integer> {
   public void setPairPriceMissing(boolean pairPriceMissing) {
     this.pairPriceMissing = pairPriceMissing;
   }
+
+  public Double getCashAmount() {
+    return cashAmount;
+  }
+
+  public void setCashAmount(Double cashAmount) {
+    this.cashAmount = cashAmount;
+  }
+
+  public MergerTaxTreatmentDe getMergerTaxTreatmentDe() {
+    return mergerTaxTreatmentDe == null ? null : MergerTaxTreatmentDe.getByValue(mergerTaxTreatmentDe);
+  }
+
+  public void setMergerTaxTreatmentDe(MergerTaxTreatmentDe mergerTaxTreatmentDe) {
+    this.mergerTaxTreatmentDe = mergerTaxTreatmentDe == null ? null : mergerTaxTreatmentDe.getValue();
+  }
+
 }

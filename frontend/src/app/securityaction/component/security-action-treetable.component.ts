@@ -32,6 +32,7 @@ import { InfoLevelType } from '../../lib/message/info.leve.type';
 import { SecurityActionCreateDialogComponent } from './security-action-create-dialog.component';
 import { ProcessedActionData } from '../../lib/types/processed.action.data';
 import { ProcessedAction } from '../../lib/types/processed.action';
+import { MergerApplyDialogComponent } from './merger-apply-dialog.component';
 import { SpinOffApplyDialogComponent } from './spin-off-apply-dialog.component';
 import { SpinOffWithholdingDialogComponent } from './spin-off-withholding-dialog.component';
 import { ConfirmationService } from '@openng/optimus-ui/api';
@@ -83,10 +84,10 @@ enum NodeLevel {
           (closeDialog)="handleCloseCreateDialog($event)" />
       }
       @if (spinOffToApply(); as actionId) {
-        <spin-off-apply-dialog
-          [actionId]="actionId"
-          [visibleDialog]="true"
-          (closeDialog)="closeSpinOffPreview($event)" />
+        <spin-off-apply-dialog [actionId]="actionId" [visibleDialog]="true" (closeDialog)="closePreview($event)" />
+      }
+      @if (mergerToApply(); as actionId) {
+        <merger-apply-dialog [actionId]="actionId" [visibleDialog]="true" (closeDialog)="closePreview($event)" />
       }
       @if (spinOffWithholding(); as actionId) {
         <spin-off-withholding-dialog
@@ -102,6 +103,7 @@ enum NodeLevel {
     SharedModule,
     ConfigurableTreeTableComponent,
     SecurityActionCreateDialogComponent,
+    MergerApplyDialogComponent,
     SpinOffApplyDialogComponent,
     SpinOffWithholdingDialogComponent
   ]
@@ -114,6 +116,7 @@ export class SecurityActionTreetableComponent
   private activePanelService: ActivePanelService = inject(ActivePanelService);
   private messageToastService: MessageToastService = inject(MessageToastService);
   private readonly confirmationService = inject(ConfirmationService);
+  readonly mergerToApply = signal<number | null>(null);
   readonly spinOffToApply = signal<number | null>(null);
   /** Spin-off whose withheld tax the tenant corrects, null while the dialog is closed */
   readonly spinOffWithholding = signal<number | null>(null);
@@ -175,6 +178,7 @@ export class SecurityActionTreetableComponent
     this.addColumnFeqH(DataType.NumericInteger, 'toFactor', true, false, {
       width: 60
     });
+    this.addColumnFeqH(DataType.Numeric, 'cashAmount', true, true, { width: 110, maxFractionDigits: 6 });
     this.addColumnFeqH(DataType.Numeric, 'fractionPrice', false, true, { width: 80 });
     this.addColumnFeqH(DataType.Numeric, 'units', true, false, { width: 100 });
     // The transfer price; there is no QUOTATION key, PRICE is the label of a price per unit
@@ -272,6 +276,8 @@ export class SecurityActionTreetableComponent
             name: action.securityOld?.name || action.isinOld,
             actionType: action.actionType,
             costAllocation: spinOff ? allotments.reduce((sum, a) => sum + (a.costAllocation ?? 0), 0) * 100 : null,
+            cashAmount: action.cashAmount ?? null,
+            taxTreatmentDe: action.actionType === 'MERGER' ? (action.mergerTaxTreatmentDe ?? null) : null,
             historyBasis: action.historyBasis ?? null,
             isinOld: action.isinOld,
             isinNew: spinOff ? this.shortIsins(allotments.map((a) => a.isinNew ?? '')) : action.isinNew,
@@ -439,22 +445,27 @@ export class SecurityActionTreetableComponent
           label: 'CREATE_ISIN_CHANGE' + BaseSettings.DIALOG_MENU_SUFFIX,
           command: () => this.openActionDialog('ISIN_CHANGE')
         },
+        { label: 'CREATE_MERGER' + BaseSettings.DIALOG_MENU_SUFFIX, command: () => this.openActionDialog('MERGER') },
         { label: 'CREATE_SPIN_OFF' + BaseSettings.DIALOG_MENU_SUFFIX, command: () => this.openActionDialog('SPIN_OFF') }
       );
     } else if (level === NodeLevel.SYSTEM_ACTION) {
       const action: SecurityAction = this.selectedNode.data.entity;
       const app: SecurityActionApplication = this.selectedNode.data.application;
       const affected: boolean = this.selectedNode.data.affected;
-      if (action.actionType === 'SPIN_OFF') {
+      const merger = action.actionType === 'MERGER';
+      if (action.actionType === 'SPIN_OFF' || merger) {
         if (app && !app.reversed) {
-          menuItems.push({ label: 'REVERSE_SPIN_OFF', command: () => this.confirmSpinOffReversal(action) });
+          menuItems.push({
+            label: merger ? 'REVERSE_MERGER' : 'REVERSE_SPIN_OFF',
+            command: () => this.confirmReversal(action)
+          });
         } else if (affected) {
           menuItems.push({
-            label: 'APPLY_SPIN_OFF' + BaseSettings.DIALOG_MENU_SUFFIX,
-            command: () => this.spinOffToApply.set(action.idSecurityAction)
+            label: (merger ? 'APPLY_MERGER' : 'APPLY_SPIN_OFF') + BaseSettings.DIALOG_MENU_SUFFIX,
+            command: () => (merger ? this.mergerToApply : this.spinOffToApply).set(action.idSecurityAction)
           });
         }
-        if (app && !app.reversed) {
+        if (!merger && app && !app.reversed) {
           menuItems.push({
             label: 'SPIN_OFF_WITHHOLDING' + BaseSettings.DIALOG_MENU_SUFFIX,
             command: () => this.spinOffWithholding.set(action.idSecurityAction)
@@ -474,10 +485,10 @@ export class SecurityActionTreetableComponent
         });
       }
       if (this.isAdmin) {
-        if (action.actionType === 'SPIN_OFF') {
+        if (action.actionType === 'SPIN_OFF' || merger) {
           menuItems.push({
-            label: 'EDIT_SPIN_OFF' + BaseSettings.DIALOG_MENU_SUFFIX,
-            command: () => this.openActionDialog('SPIN_OFF', action)
+            label: (merger ? 'EDIT_MERGER' : 'EDIT_SPIN_OFF') + BaseSettings.DIALOG_MENU_SUFFIX,
+            command: () => this.openActionDialog(action.actionType, action)
           });
         }
         if (action.appliedCount === 0) {
@@ -510,25 +521,35 @@ export class SecurityActionTreetableComponent
     this.visibleCreateDialog.set(true);
   }
 
-  closeSpinOffPreview(event: ProcessedActionData): void {
+  closePreview(event: ProcessedActionData): void {
+    this.mergerToApply.set(null);
     this.spinOffToApply.set(null);
     if (event.action === ProcessedAction.CREATED) {
       this.clearSelectionAndReload();
     }
   }
 
-  private confirmSpinOffReversal(action: SecurityAction): void {
+  private confirmReversal(action: SecurityAction): void {
     const id = action.idSecurityAction;
     if (id == null) return;
-    AppHelper.confirmationDialog(this.translateService, this.confirmationService, 'SPIN_OFF_REVERSE_CONFIRM', () => {
-      this.securityActionService
-        .reverseSecurityAction(id)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe(() => {
-          this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'REVERSE_SPIN_OFF_SUCCESS');
-          this.clearSelectionAndReload();
-        });
-    });
+    const merger = action.actionType === 'MERGER';
+    AppHelper.confirmationDialog(
+      this.translateService,
+      this.confirmationService,
+      merger ? 'MERGER_REVERSE_CONFIRM' : 'SPIN_OFF_REVERSE_CONFIRM',
+      () => {
+        this.securityActionService
+          .reverseSecurityAction(id)
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe(() => {
+            this.messageToastService.showMessageI18n(
+              InfoLevelType.SUCCESS,
+              merger ? 'REVERSE_MERGER_SUCCESS' : 'REVERSE_SPIN_OFF_SUCCESS'
+            );
+            this.clearSelectionAndReload();
+          });
+      }
+    );
   }
 
   private clearSelectionAndReload(): void {

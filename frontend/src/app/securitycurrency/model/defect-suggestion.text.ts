@@ -1,4 +1,9 @@
-import { DefectSuggestionKind, type DefectSuggestion, type SecurityActionGtnet } from './instrument-defect';
+import {
+  DefectSuggestionKind,
+  type DefectSuggestion,
+  type MergerGtnet,
+  type SecurityActionGtnet
+} from './instrument-defect';
 
 /**
  * Texts for the GTNet suggestions of the instrument defects tab, kept free of Angular so that they can be tested.
@@ -31,31 +36,65 @@ export function describeSecurityAction(action: SecurityActionGtnet, translate: (
 }
 
 /**
- * The text of the description column of a suggestion: the security action it offers, otherwise null, because the
- * other kinds show their values in their own columns.
+ * Describes what a merger of another instance delivers per old share: the successor with its ratio, the cash amount
+ * in the currency of the old security, or both.
+ *
+ * @param merger the merger as the other instance recorded it
+ * @param translate resolves an NLS key, here the type of the action
+ * @param formatAmount formats the cash amount for the user's locale
+ * @returns e.g. "Cash-and-stock merger: US83088V1026 → US79466L3024 USD (1250:97) + 26.79 USD"
  */
-export function describeDefectSuggestion(
-  suggestion: DefectSuggestion,
-  translate: (key: string) => string
-): string | null {
-  return suggestion.kind === DefectSuggestionKind.SECURITY_ACTION && suggestion.securityAction
-    ? describeSecurityAction(suggestion.securityAction, translate)
+export function describeMerger(
+  merger: MergerGtnet,
+  translate: (key: string) => string,
+  formatAmount: (value: number) => string
+): string {
+  const shares = merger.isinNew
+    ? [merger.isinNew, merger.currencyNew].filter((v) => !!v).join(' ') + ratio(merger.fromFactor, merger.toFactor)
     : null;
-}
-
-/** The date a suggestion names: the action date of a security action or the earlier active until date. */
-export function dateOfDefectSuggestion(suggestion: DefectSuggestion): string | null {
-  return suggestion.securityAction?.actionDate ?? suggestion.activeToDate ?? null;
+  const cash =
+    merger.cashAmount == null
+      ? null
+      : [formatAmount(merger.cashAmount), merger.currencyOld].filter((v) => !!v).join(' ');
+  const delivered = [shares, cash].filter((v) => v != null).join(' + ');
+  return `${translate('MERGER')}: ${merger.isinOld} → ${delivered}`;
 }
 
 /**
- * The note of an adopted security action: where it came from, followed by the note of the first instance.
+ * The text of the description column of a suggestion: the security action or merger it offers, otherwise null,
+ * because the other kinds show their values in their own columns.
+ *
+ * @param suggestion the suggestion
+ * @param translate resolves an NLS key, here the type of the action
+ * @param formatAmount formats the cash amount of a merger for the user's locale
+ */
+export function describeDefectSuggestion(
+  suggestion: DefectSuggestion,
+  translate: (key: string) => string,
+  formatAmount: (value: number) => string = String
+): string | null {
+  if (suggestion.kind !== DefectSuggestionKind.SECURITY_ACTION) {
+    return null;
+  }
+  if (suggestion.merger) {
+    return describeMerger(suggestion.merger, translate, formatAmount);
+  }
+  return suggestion.securityAction ? describeSecurityAction(suggestion.securityAction, translate) : null;
+}
+
+/** The date a suggestion names: the action date of a security action or merger, or the earlier active until date. */
+export function dateOfDefectSuggestion(suggestion: DefectSuggestion): string | null {
+  return suggestion.securityAction?.actionDate ?? suggestion.merger?.actionDate ?? suggestion.activeToDate ?? null;
+}
+
+/**
+ * The note of an adopted security action or merger: where it came from, followed by the note of the first instance.
  *
  * @param suggestion the adopted suggestion
  * @returns e.g. "GTNet: a.example, b.example" and on the next line the note of the other instance
  */
 export function noteOfAdoptedSecurityAction(suggestion: DefectSuggestion): string {
   const source = `GTNet: ${suggestion.sourceDomains.join(', ')}`;
-  const note = suggestion.securityAction?.note?.trim();
+  const note = (suggestion.securityAction?.note ?? suggestion.merger?.note)?.trim();
   return note ? `${source}\n${note}` : source;
 }

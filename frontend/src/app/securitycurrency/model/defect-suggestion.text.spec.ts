@@ -5,9 +5,15 @@ import {
   describeDefectSuggestion,
   noteOfAdoptedSecurityAction
 } from './defect-suggestion.text';
-import { DefectSuggestionKind, type DefectSuggestion, type SecurityActionGtnet } from './instrument-defect';
+import {
+  DefectSuggestionKind,
+  type DefectSuggestion,
+  type MergerGtnet,
+  type SecurityActionGtnet
+} from './instrument-defect';
 
-const translate = (key: string): string => ({ ISIN_CHANGE: 'ISIN change', SPIN_OFF: 'Spin-off' })[key] ?? key;
+const translate = (key: string): string =>
+  ({ ISIN_CHANGE: 'ISIN change', SPIN_OFF: 'Spin-off', MERGER: 'Cash-and-stock merger' })[key] ?? key;
 
 function suggestion(overrides: Partial<DefectSuggestion>): DefectSuggestion {
   return {
@@ -18,6 +24,7 @@ function suggestion(overrides: Partial<DefectSuggestion>): DefectSuggestion {
     urlExtension: null,
     productLink: null,
     securityAction: null,
+    merger: null,
     activeToDate: null,
     ...overrides
   };
@@ -58,6 +65,20 @@ const spinOff: SecurityActionGtnet = {
   ]
 };
 
+/** Slack into Salesforce: 26.79 USD and 97 Salesforce shares per 1250 Slack shares. */
+const slack: MergerGtnet = {
+  actionDate: '2021-07-21',
+  isinOld: 'US83088V1026',
+  currencyOld: 'USD',
+  isinNew: 'US79466L3024',
+  currencyNew: 'USD',
+  fromFactor: 1250,
+  toFactor: 97,
+  cashAmount: 26.79,
+  fractionPrice: 240,
+  note: ' Salesforce takeover '
+};
+
 describe('describeDefectSuggestion', () => {
   it('names the new ISIN of an ISIN change and leaves out a 1:1 ratio', () => {
     expect(describeDefectSuggestion(suggestion({ securityAction: isinChange }), translate)).toBe(
@@ -77,6 +98,28 @@ describe('describeDefectSuggestion', () => {
     );
   });
 
+  it('names successor, ratio and cash of each form of a merger, the cash formatted for the locale', () => {
+    const german = (value: number): string => value.toFixed(2).replace('.', ',');
+    expect(describeDefectSuggestion(suggestion({ merger: slack }), translate, german)).toBe(
+      'Cash-and-stock merger: US83088V1026 → US79466L3024 USD (1250:97) + 26,79 USD'
+    );
+    expect(describeDefectSuggestion(suggestion({ merger: { ...slack, cashAmount: null } }), translate)).toBe(
+      'Cash-and-stock merger: US83088V1026 → US79466L3024 USD (1250:97)'
+    );
+    const cashOnly: MergerGtnet = {
+      ...slack,
+      isinNew: null,
+      currencyNew: null,
+      fromFactor: null,
+      toFactor: null,
+      fractionPrice: null,
+      cashAmount: 45
+    };
+    expect(describeDefectSuggestion(suggestion({ merger: cashOnly }), translate)).toBe(
+      'Cash-and-stock merger: US83088V1026 → 45 USD'
+    );
+  });
+
   it('has no description for the other kinds, which show their values in own columns', () => {
     expect(
       describeDefectSuggestion(
@@ -93,6 +136,7 @@ describe('dateOfDefectSuggestion', () => {
     expect(
       dateOfDefectSuggestion(suggestion({ kind: DefectSuggestionKind.ACTIVE_TO_DATE, activeToDate: '2019-11-29' }))
     ).toBe('2019-11-29');
+    expect(dateOfDefectSuggestion(suggestion({ merger: slack }))).toBe('2021-07-21');
     expect(dateOfDefectSuggestion(suggestion({ kind: DefectSuggestionKind.CONNECTOR }))).toBeNull();
   });
 });
@@ -103,6 +147,9 @@ describe('noteOfAdoptedSecurityAction', () => {
       'GTNet: a.example, b.example\nmerged into the broad commodity ETF'
     );
     expect(noteOfAdoptedSecurityAction(suggestion({ securityAction: spinOff }))).toBe('GTNet: a.example, b.example');
+    expect(noteOfAdoptedSecurityAction(suggestion({ merger: slack }))).toBe(
+      'GTNet: a.example, b.example\nSalesforce takeover'
+    );
   });
 });
 

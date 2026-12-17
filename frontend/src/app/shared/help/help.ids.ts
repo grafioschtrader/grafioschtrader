@@ -108,6 +108,7 @@ export const AppHelpIds: Record<string, string> = {
   HELP_BASEDATA_SECURITY_ACTION: 'basedata/securityaction',
   HELP_BASEDATA_SECURITY_ACTION_SECURITY_TRANSFER: 'basedata/securityaction/securitytransfer',
   HELP_BASEDATA_SECURITY_ACTION_ISIN_RENAME: 'basedata/securityaction/securityisinrename',
+  HELP_BASEDATA_SECURITY_ACTION_MERGER: 'basedata/securityaction/merger',
   HELP_BASEDATA_SECURITY_ACTION_SPIN_OFF: 'basedata/securityaction/spinoff',
 
   // Admin data (application-specific extensions)
@@ -156,6 +157,7 @@ export const AppTaskTypeHelpIds: Record<number, string> = {
   [TaskTypeExtended.HOLD_TABLE_CONSISTENCY_CHECK]: HelpIds.HELP_TASK_DESCRIPTION,
   [TaskTypeExtended.HOLD_DAILY_TOTAL_UPDATE]: HelpIds.HELP_TASK_DESCRIPTION,
   [TaskTypeExtended.FUNDAMENTAL_DATA_LOAD]: AppHelpIds.HELP_TASK_DESCRIPTION_PRICE_DATA,
+  [TaskTypeExtended.SECURITY_SECTOR_LOAD]: AppHelpIds.HELP_TASK_DESCRIPTION_PRICE_DATA,
   [TaskTypeExtended.UDF_USER_SUGGEST_VALUES]: HelpIds.HELP_TASK_DESCRIPTION,
   [TaskTypeExtended.UNOFFICIAL_REGENERATE_CUSTODY_FEES]: HelpIds.HELP_TASK_DESCRIPTION
 };

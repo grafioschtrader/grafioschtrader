@@ -851,6 +851,12 @@ DELIMITER ;
 CALL SeedCashChFund();
 DROP PROCEDURE IF EXISTS SeedCashChFund;
 
+-- SECTION-BEGIN merger_security_action
+-- Merger as a security action: the cash paid per old unit and the German tax treatment of a merger with a successor.
+ALTER TABLE security_action ADD COLUMN IF NOT EXISTS cash_amount DOUBLE NULL AFTER fraction_price;
+ALTER TABLE security_action ADD COLUMN IF NOT EXISTS merger_tax_treatment_de TINYINT(4) NULL AFTER cash_amount;
+-- SECTION-END merger_security_action
+
 -- SECTION-BEGIN release_note
 -- Release note shown on the login screen: issues #338, #339, #340 and #341 of V0.41.0. The leading DELETE keeps the
 -- insert idempotent against the unique key (version, language).

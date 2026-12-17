@@ -1,16 +1,18 @@
-import { Component, computed, inject, input, OnInit, signal } from '@angular/core';
-import { Validators } from '@angular/forms';
+import { Component, computed, inject, Injector, input, OnInit, signal } from '@angular/core';
+import { disabled, hidden, max, metadata, min, required } from '@angular/forms/signals';
+import { toObservable } from '@angular/core/rxjs-interop';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { ConfirmationService } from '@openng/optimus-ui/api';
 import { DialogModule } from '@openng/optimus-ui/dialog';
 import { DialogService } from '@openng/optimus-ui/dynamicdialog';
-import { EMPTY, finalize, forkJoin, map, merge, Observable, of, switchMap } from 'rxjs';
+import { EMPTY, finalize, forkJoin, map, distinctUntilChanged, Observable, of, switchMap } from 'rxjs';
 import { DynamicFieldHelper } from '../../lib/helper/dynamic.field.helper';
 import { Helper } from '../../lib/helper/helper';
 import { BaseSettings } from '../../lib/base.settings';
 import { TranslateHelper } from '../../lib/helper/translate.helper';
 import { SecurityActionService } from '../service/security-action.service';
 import {
+  MergerTaxTreatmentDe,
   SecurityAction,
   SecurityActionPrefill,
   SecurityActionType,
@@ -28,8 +30,9 @@ import {
   validateAllotmentRows
 } from '../model/spin-off-allotment.row';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
-import { DYNAMIC_FORM_IMPORTS } from '../../lib/dynamic-form/dynamic-form.imports';
-import { requireFormControl } from '../../lib/dynamic-form/models/form-control-access';
+import { SignalDynamicFormComponent } from '../../lib/dynamic-form/signal/signal-dynamic-form.component';
+import { FIELD_DISPLAY, SignalFormRules, SignalValueLink } from '../../lib/dynamic-form/signal/signal-form.model';
+import { decimalOfRatio, MAX_FACTOR, ratioOfDecimal } from '../model/merger-ratio';
 import { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
 import { AppHelper } from '../../lib/helper/app.helper';
 import { ColumnConfig } from '../../lib/datashowbase/column.config';
@@ -49,34 +52,41 @@ import { noteOfAdoptedSecurityAction } from '../../securitycurrency/model/defect
 import { SpinOffAllotmentTableComponent } from './spin-off-allotment-table.component';
 
 interface SecurityActionFormValue {
-  isinOld?: string;
-  isinNew?: string;
-  fromFactor?: number;
-  toFactor?: number;
-  fractionPrice?: number;
-  note?: string;
-  historyBasis?: SpinOffHistoryBasisSetting;
-  historyFactor?: number;
+  actionType: SecurityActionType;
+  securityOld: string;
+  isinOld: string | null;
+  isinNew: string | null;
+  successorCurrency: string | null;
+  actionDate: Date | null;
+  cashAmount: number | null;
+  decimalRatio: number | null;
+  fromFactor: number | null;
+  toFactor: number | null;
+  fractionPrice: number | null;
+  mergerTaxTreatmentDe: MergerTaxTreatmentDe | null;
+  note: string | null;
+  historyBasis: SpinOffHistoryBasisSetting;
+  historyFactor: number | null;
 }
 
-/**
- * Administrator dialog for recording an ISIN change, or recording and correcting a spin-off. The form holds the head of
- * the action; the targets of a spin-off are edited in a table below it.
- */
+/** Records system actions and corrects mergers and spin-offs. Spin-off targets are edited below the form. */
 @Component({
   selector: 'security-action-create',
   template: `
     <p-dialog
       [header]="titleKey | translate"
       [visible]="visibleDialog()"
-      [style]="{ width: spinOff() ? '1180px' : '600px', maxWidth: '96vw' }"
+      [style]="{ width: spinOff() ? '1180px' : merger() ? '720px' : '600px', maxWidth: '96vw' }"
       (onShow)="onShow($event)"
       (onHide)="onHide($event)"
       [modal]="true">
-      <dynamic-form
+      <signal-dynamic-form
+        #form="signalDynamicForm"
         [config]="config"
         [formConfig]="formConfig"
-        [translateService]="translateService"
+        [source]="source()"
+        [rules]="rules"
+        [valueLinks]="valueLinks"
         (submitBt)="submit($event)" />
       @if (spinOff()) {
         @if (optionsLoaded()) {
@@ -97,7 +107,7 @@ interface SecurityActionFormValue {
         }
       }
       @if (busy()) {
-        <p role="status">{{ 'SPIN_OFF_LOADING' | translate }}</p>
+        <p role="status">{{ (merger() ? 'MERGER_LOADING' : 'SPIN_OFF_LOADING') | translate }}</p>
       }
       @if (allocationProposal(); as proposal) {
         @if (proposalDisplay(); as shown) {
@@ -157,10 +167,13 @@ interface SecurityActionFormValue {
       }
     </p-dialog>
   `,
-  imports: [DialogModule, ...DYNAMIC_FORM_IMPORTS, TranslateModule, SpinOffAllotmentTableComponent],
+  imports: [DialogModule, SignalDynamicFormComponent, TranslateModule, SpinOffAllotmentTableComponent],
   providers: [DialogService]
 })
-export class SecurityActionCreateDialogComponent extends SimpleFormEditBase implements OnInit {
+export class SecurityActionCreateDialogComponent
+  extends SimpleFormEditBase<SignalDynamicFormComponent<SecurityActionFormValue>>
+  implements OnInit
+{
   readonly initialType = input<SecurityActionType>('ISIN_CHANGE');
   readonly actionToEdit = input<SecurityAction | null>(null);
   /** A security action of another GTNet instance that the dialog opens with; ignored when an action is edited. */
@@ -175,8 +188,9 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
 
   readonly translateService = inject(TranslateService);
   private readonly actionType = signal<SecurityActionType>('ISIN_CHANGE');
+  readonly merger = computed(() => this.actionType() === 'MERGER');
   readonly spinOff = computed(() => this.actionType() === 'SPIN_OFF');
-  /** Targets and ratios are locked while an application of the spin-off is active. */
+  /** The booking terms of a merger or spin-off stay locked during an active application. */
   readonly structureLocked = computed(() => (this.actionToEdit()?.appliedCount ?? 0) > 0);
   /** The key of the first rule the targets violate, null for a valid distribution. */
   readonly distributionError = computed(() =>
@@ -282,7 +296,120 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
   private readonly confirmationService = inject(ConfirmationService);
   private readonly currencies = inject(GlobalparameterGTService);
   private readonly supplementCriteria = new SupplementCriteria(true, false);
-  private selectedParent: Security | null = null;
+  private readonly selectedParent = signal<Security | null>(null);
+  private readonly injector = inject(Injector);
+  private readonly types = signal<ValueKeyHtmlSelectOptions[]>([]);
+  private readonly historyBases = signal<ValueKeyHtmlSelectOptions[]>([]);
+  private readonly mergerTreatments = signal<ValueKeyHtmlSelectOptions[]>([]);
+
+  /** Start values including those supplied by a peer are ready before the dialog opens. */
+  readonly source = computed(() => {
+    const existing = this.actionToEdit();
+    if (existing) {
+      return {
+        ...existing,
+        securityOld: this.securityLabel(existing.securityOld),
+        successorCurrency: existing.securityNew?.currency ?? null,
+        decimalRatio: decimalOfRatio(existing.fromFactor, existing.toFactor),
+        historyBasis: existing.historyBasisOrigin === 'ADMINISTRATOR' ? existing.historyBasis : 'AUTOMATIC',
+        historyFactor: existing.historyBasisOrigin === 'ADMINISTRATOR' ? existing.historyFactor : null
+      };
+    }
+    const prefill = this.prefill();
+    const merger = prefill?.suggestion.merger;
+    if (prefill && merger) {
+      return {
+        actionType: 'MERGER' as const,
+        securityOld: this.securityLabel(prefill.securityOld),
+        isinNew: merger.isinNew,
+        successorCurrency: merger.currencyNew,
+        actionDate: merger.actionDate,
+        cashAmount: merger.cashAmount,
+        fromFactor: merger.fromFactor,
+        toFactor: merger.toFactor,
+        decimalRatio: decimalOfRatio(merger.fromFactor, merger.toFactor),
+        fractionPrice: merger.fractionPrice,
+        // The treatment does not travel: a successor starts undetermined, a takeover in cash only has none
+        mergerTaxTreatmentDe: merger.isinNew ? ('UNDETERMINED' as const) : null,
+        note: noteOfAdoptedSecurityAction(prefill.suggestion)
+      };
+    }
+    const action = prefill?.suggestion.securityAction;
+    if (!prefill || !action) return { actionType: this.initialType() };
+    return {
+      actionType: action.actionType,
+      isinOld: prefill.securityOld.isin,
+      securityOld: this.securityLabel(prefill.securityOld),
+      isinNew: action.isinNew,
+      actionDate: action.actionDate,
+      fromFactor: action.fromFactor,
+      toFactor: action.toFactor,
+      note: noteOfAdoptedSecurityAction(prefill.suggestion)
+    };
+  });
+
+  readonly rules: SignalFormRules<SecurityActionFormValue> = (p) => {
+    metadata(p.actionType, FIELD_DISPLAY, () => ({ valueKeyHtmlOptions: this.types() }));
+    metadata(p.historyBasis, FIELD_DISPLAY, () => ({ valueKeyHtmlOptions: this.historyBases() }));
+    metadata(p.mergerTaxTreatmentDe, FIELD_DISPLAY, () => ({ valueKeyHtmlOptions: this.mergerTreatments() }));
+    metadata(p.successorCurrency, FIELD_DISPLAY, () => ({ valueKeyHtmlOptions: this.currencyOptions() }));
+    metadata(p.cashAmount, FIELD_DISPLAY, () => ({ labelSuffix: this.selectedParent()?.currency ?? '' }));
+    metadata(p.securityOld, FIELD_DISPLAY, ({ valueOf }) => ({
+      labelKey: valueOf(p.actionType) === 'MERGER' ? 'MERGER_OLD_SECURITY' : 'SECURITY_OLD'
+    }));
+    hidden(p.isinOld, ({ valueOf }) => valueOf(p.actionType) !== 'ISIN_CHANGE');
+    hidden(p.securityOld, ({ valueOf }) => valueOf(p.actionType) === 'ISIN_CHANGE');
+    hidden(p.isinNew, ({ valueOf }) => valueOf(p.actionType) === 'SPIN_OFF');
+    required(p.isinNew, { when: ({ valueOf }) => valueOf(p.actionType) === 'ISIN_CHANGE' });
+    disabled(p.isinNew, { when: () => this.structureLocked() });
+    hidden(p.historyBasis, () => this.actionToEdit()?.actionType !== 'SPIN_OFF');
+    hidden(p.historyFactor, () => this.actionToEdit()?.actionType !== 'SPIN_OFF');
+    disabled(p.historyFactor, { when: ({ valueOf }) => valueOf(p.historyBasis) !== 'ADJUSTED' });
+    required(p.historyFactor);
+    min(p.historyFactor, 1.000001);
+    hidden(p.cashAmount, ({ valueOf }) => valueOf(p.actionType) !== 'MERGER');
+    disabled(p.cashAmount, { when: () => this.structureLocked() });
+    required(p.cashAmount, { when: ({ valueOf }) => !valueOf(p.isinNew) });
+    min(p.cashAmount, 0.000001);
+    for (const field of [p.fromFactor, p.toFactor]) {
+      required(field, { when: ({ valueOf }) => valueOf(p.actionType) === 'MERGER' });
+      min(field, 1);
+      max(field, MAX_FACTOR);
+    }
+    for (const field of [p.fromFactor, p.toFactor, p.fractionPrice]) {
+      hidden(field, ({ valueOf }) => valueOf(p.actionType) === 'SPIN_OFF');
+      disabled(field, {
+        when: ({ valueOf }) => this.structureLocked() || (valueOf(p.actionType) === 'MERGER' && !valueOf(p.isinNew))
+      });
+    }
+    hidden(p.successorCurrency, ({ valueOf }) => valueOf(p.actionType) !== 'MERGER');
+    hidden(p.decimalRatio, ({ valueOf }) => valueOf(p.actionType) !== 'MERGER');
+    hidden(p.mergerTaxTreatmentDe, ({ valueOf }) => valueOf(p.actionType) !== 'MERGER');
+    disabled(p.successorCurrency, { when: ({ valueOf }) => !valueOf(p.isinNew) || this.structureLocked() });
+    disabled(p.decimalRatio, { when: ({ valueOf }) => !valueOf(p.isinNew) || this.structureLocked() });
+    disabled(p.mergerTaxTreatmentDe, { when: ({ valueOf }) => !valueOf(p.isinNew) });
+    min(p.decimalRatio, 0.000001);
+    min(p.fractionPrice, 0.000001);
+  };
+
+  /** Only an explicit decimal edit replaces the exact ratio. A rounded display must never change saved factors. */
+  readonly valueLinks: SignalValueLink<SecurityActionFormValue>[] = [
+    ...(['fromFactor', 'toFactor'] as const).map((target): SignalValueLink<SecurityActionFormValue> => ({
+      sources: ['decimalRatio'],
+      target,
+      skipInitial: true,
+      derive: ({ decimalRatio }, current) =>
+        decimalRatio == null ? current : (ratioOfDecimal(decimalRatio)?.[target] ?? null)
+    })),
+    {
+      sources: ['fromFactor', 'toFactor'],
+      target: 'decimalRatio',
+      skipInitial: true,
+      // Clear a stale helper after a manual correction without converting exact ratios like 3:1 back and forth.
+      derive: ({ fromFactor, toFactor }, current) =>
+        decimalOfRatio(fromFactor ?? null, toFactor ?? null) === current ? current : null
+    }
+  ];
   private lookupRevision = 0;
   private priceRevision = 0;
 
@@ -291,7 +418,9 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
   }
 
   override helpLink(): void {
-    if (this.spinOff()) {
+    if (this.merger()) {
+      this.gps.toExternalHelpWebpage(this.gps.getUserLang(), HelpIds.HELP_BASEDATA_SECURITY_ACTION_MERGER);
+    } else if (this.spinOff()) {
       this.gps.toExternalHelpWebpage(this.gps.getUserLang(), HelpIds.HELP_BASEDATA_SECURITY_ACTION_SPIN_OFF);
     } else {
       super.helpLink();
@@ -299,13 +428,20 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
   }
 
   get titleKey(): string {
+    if (this.merger()) return this.actionToEdit() ? 'EDIT_MERGER' : 'CREATE_MERGER';
     return this.actionToEdit() ? 'EDIT_SPIN_OFF' : this.spinOff() ? 'CREATE_SPIN_OFF' : 'CREATE_ISIN_CHANGE';
   }
 
   ngOnInit(): void {
-    const editing = this.actionToEdit() !== null;
-    this.actionType.set(
-      this.actionToEdit()?.actionType ?? this.prefill()?.suggestion.securityAction?.actionType ?? this.initialType()
+    const existing = this.actionToEdit();
+    const editing = existing !== null;
+    this.actionType.set(this.source().actionType);
+    const prefill = this.prefill();
+    this.selectedParent.set(existing?.securityOld ?? prefill?.securityOld ?? null);
+    this.allotmentRows.set(
+      existing
+        ? (existing.allotments ?? []).map((a, i) => rowOfAllotment(a, i + 1))
+        : (prefill?.suggestion.securityAction?.allotments ?? []).map((a, i) => rowOfGtnetAllotment(a, i + 1))
     );
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 4, this.helpLink.bind(this));
     this.config = [
@@ -314,14 +450,20 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
         disabled: editing
       }),
       DynamicFieldHelper.createFieldInputButtonHeqF(DataType.String, 'isinOld', () => this.selectParent(), true),
-      DynamicFieldHelper.createFieldInputStringVSHeqF('isinNew', 12, true, ['ISIN']),
       DynamicFieldHelper.createFieldInputButtonHeqF(DataType.String, 'securityOld', () => this.selectParent(), true, {
         disabled: editing
       }),
-      DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'actionDate', true, { disabled: editing }),
+      DynamicFieldHelper.createFieldInputStringVSHeqF('isinNew', 12, false, ['ISIN']),
+      DynamicFieldHelper.createFieldSelectStringHeqF('successorCurrency', true),
+      DynamicFieldHelper.createFieldPcalendarHeqF(DataType.DateString, 'actionDate', true, {
+        disabled: editing && (this.spinOff() || this.structureLocked())
+      }),
+      DynamicFieldHelper.createFieldInputNumberHeqF('cashAmount', false, 9, 6, false),
+      DynamicFieldHelper.createFieldInputNumberHeqF('decimalRatio', false, 10, 6, false),
       DynamicFieldHelper.createFieldInputNumberHeqF('fromFactor', false, 10, 0, false),
       DynamicFieldHelper.createFieldInputNumberHeqF('toFactor', false, 10, 0, false),
       DynamicFieldHelper.createFieldInputNumberHeqF('fractionPrice', false, 9, 6, false),
+      DynamicFieldHelper.createFieldSelectStringHeqF('mergerTaxTreatmentDe', false, { defaultValue: 'UNDETERMINED' }),
       DynamicFieldHelper.createFieldSelectStringHeqF('historyBasis', false, {
         labelHelpText: 'SPIN_OFF_HISTORY_HELP'
       }),
@@ -335,102 +477,50 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
       ),
       DynamicFieldHelper.createSubmitButton()
     ];
-    this.configObject = TranslateHelper.prepareFieldsAndErrors(this.translateService, this.config);
+    this.configObject = TranslateHelper.prepareFieldsAndErrors(this.translateService, this.config, false);
+    this.configObject.allocation.invisible = !this.spinOff();
+    this.configObject.providerSplits.invisible = !this.spinOff();
   }
 
   protected override initialize(): void {
-    const existing = this.actionToEdit();
-    this.selectedParent = existing?.securityOld ?? null;
-    this.allotmentRows.set((existing?.allotments ?? []).map((allotment, i) => rowOfAllotment(allotment, i + 1)));
-    this.busy.set(false);
-    this.form().setDefaultValuesAndEnableSubmit();
-    if (existing) {
-      this.form().transferBusinessObjectToForm({
-        ...existing,
-        securityOld: this.securityLabel(existing.securityOld),
-        historyBasis: existing.historyBasisOrigin === 'ADMINISTRATOR' ? existing.historyBasis : 'AUTOMATIC',
-        historyFactor: existing.historyBasisOrigin === 'ADMINISTRATOR' ? existing.historyFactor : null
-      });
-    } else {
-      this.applyPrefill();
-    }
-    this.updateFields();
-    this.control('historyBasis')
-      .valueChanges.pipe(this.untilDialogClosed())
-      .subscribe(() => this.updateHistoryFactor());
-    this.control('actionType')
-      .valueChanges.pipe(this.untilDialogClosed())
-      .subscribe((type: SecurityActionType) => {
-        this.actionType.set(type);
+    const form = this.form();
+    toObservable(
+      computed(() => [form.value('actionType'), form.value('securityOld'), this.actionDate()]),
+      { injector: this.injector }
+    )
+      .pipe(
+        distinctUntilChanged((a, b) => a.every((v, i) => v === b[i])),
+        this.untilDialogClosed()
+      )
+      .subscribe(([type]) => {
+        this.actionType.set(type as SecurityActionType);
+        form.setButtonState('allocation', { invisible: !this.spinOff() });
+        form.setButtonState('providerSplits', { invisible: !this.spinOff() });
         this.invalidateLookup();
-        this.updateFields();
+        if (this.actionToEdit()?.actionType === 'SPIN_OFF') this.loadProviderSplits();
       });
-    merge(...['securityOld', 'actionDate'].map((field) => this.control(field).valueChanges))
-      .pipe(this.untilDialogClosed())
-      .subscribe(() => this.invalidateLookup());
     forkJoin({
+      mergerTreatments: this.securityActionService.getMergerTaxTreatments(),
       types: this.securityActionService.getActionTypes(),
       taxTreatments: this.securityActionService.getSpinOffTaxTreatments(),
       historyBases: this.securityActionService.getSpinOffHistoryBases(),
       currencies: this.currencies.getCurrencies()
     })
       .pipe(this.untilDialogClosed())
-      .subscribe(({ types, taxTreatments, historyBases, currencies }) => {
-        this.configObject.actionType.valueKeyHtmlOptions = this.translatedOptions(types);
-        this.configObject.historyBasis.valueKeyHtmlOptions = this.translatedOptions(historyBases);
+      .subscribe(({ types, taxTreatments, historyBases, currencies, mergerTreatments }) => {
+        this.types.set(this.translatedOptions(types));
+        this.historyBases.set(this.translatedOptions(historyBases));
+        this.mergerTreatments.set(this.translatedOptions(mergerTreatments));
         this.taxTreatmentOptions.set(this.translatedOptions(taxTreatments));
         this.currencyOptions.set(currencies);
         this.optionsLoaded.set(true);
       });
-    if (existing?.actionType === 'SPIN_OFF') {
-      this.loadProviderSplits();
-    }
-  }
-
-  /**
-   * Fills the form with a security action another GTNet instance recorded: the local old or parent security, the
-   * date, the ratio and the new ISIN of an ISIN change or the delivered securities of a spin-off, and a note naming
-   * the source instances. The administrator checks and saves it like an own entry.
-   */
-  private applyPrefill(): void {
-    const prefill = this.prefill();
-    const action = prefill?.suggestion.securityAction;
-    if (!prefill || !action) {
-      return;
-    }
-    this.selectedParent = prefill.securityOld;
-    this.form().transferBusinessObjectToForm({
-      actionType: action.actionType,
-      isinOld: prefill.securityOld.isin,
-      securityOld: this.securityLabel(prefill.securityOld),
-      isinNew: action.isinNew,
-      actionDate: action.actionDate,
-      fromFactor: action.fromFactor,
-      toFactor: action.toFactor,
-      note: noteOfAdoptedSecurityAction(prefill.suggestion)
-    });
-    if (action.actionType === 'SPIN_OFF') {
-      this.allotmentRows.set(action.allotments.map((allotment, i) => rowOfGtnetAllotment(allotment, i + 1)));
-    }
-  }
-
-  /** The history factor is entered only for an adjusted history basis set by the administrator. */
-  private updateHistoryFactor(): void {
-    const adjusted =
-      this.actionToEdit()?.actionType === 'SPIN_OFF' && this.control('historyBasis').value === 'ADJUSTED';
-    const field = this.configObject.historyFactor;
-    if (!adjusted) {
-      this.control('historyFactor').setValue(null, { emitEvent: false });
-    }
-    this.control('historyFactor')[adjusted ? 'enable' : 'disable']({ emitEvent: false });
-    DynamicFieldHelper.resetValidator(field, adjusted ? [Validators.required, Validators.min(1.000001)] : []);
-    this.viewChanged();
   }
 
   /** Reads the provider splits and the history basis of the parent around the ex-date from the server. */
   private loadProviderSplits(): void {
     if (this.busy()) return;
-    const idSecurityOld = this.selectedParent?.idSecuritycurrency;
+    const idSecurityOld = this.selectedParent()?.idSecuritycurrency;
     const actionDate = this.actionDate();
     if (idSecurityOld == null || !actionDate) {
       this.showInfo('SPIN_OFF_PROVIDER_SPLITS_INPUT');
@@ -454,29 +544,6 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
 
   private translatedOptions(options: ValueKeyHtmlSelectOptions[]): ValueKeyHtmlSelectOptions[] {
     return options.map(({ key, value }) => ({ key, value: this.translateService.instant(value) }));
-  }
-
-  private control(field: string) {
-    return requireFormControl(this.configObject[field]);
-  }
-
-  private updateFields(): void {
-    const spinOff = this.spinOff();
-    const editing = this.actionToEdit() !== null;
-    for (const name of ['isinOld', 'isinNew', 'fromFactor', 'toFactor', 'fractionPrice']) {
-      this.configObject[name].invisible = spinOff;
-      this.control(name)[spinOff ? 'disable' : 'enable']({ emitEvent: false });
-    }
-    this.configObject.securityOld.invisible = !spinOff;
-    this.control('securityOld')[spinOff && !editing ? 'enable' : 'disable']({ emitEvent: false });
-    this.configObject.allocation.invisible = !spinOff;
-    this.configObject.providerSplits.invisible = !spinOff;
-    const historyVisible = spinOff && editing;
-    this.configObject.historyBasis.invisible = !historyVisible;
-    this.configObject.historyFactor.invisible = !historyVisible;
-    this.control('historyBasis')[historyVisible ? 'enable' : 'disable']({ emitEvent: false });
-    this.updateHistoryFactor();
-    this.viewChanged();
   }
 
   private invalidateLookup(): void {
@@ -503,14 +570,14 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
     });
     ref?.onClose.pipe(this.untilDialogClosed()).subscribe((security: Security | null) => {
       if (!security) return;
-      this.selectedParent = security;
-      this.control('isinOld').setValue(security.isin);
-      this.control('securityOld').setValue(this.securityLabel(security));
+      this.selectedParent.set(security);
+      this.form().setValue('isinOld', security.isin);
+      this.form().setValue('securityOld', this.securityLabel(security));
     });
   }
 
   private actionDate(): string | null {
-    return Helper.formatDateStringAsString(this.configObject.actionDate, BaseSettings.FORMAT_DATE_SHORT_NATIVE);
+    return Helper.formatDateValueAsString(this.form().value('actionDate'), BaseSettings.FORMAT_DATE_SHORT_NATIVE);
   }
 
   private showInfo(key: string): void {
@@ -531,7 +598,7 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
    */
   private proposeAllocations(): void {
     if (this.busy()) return;
-    const idSecurityOld = this.selectedParent?.idSecuritycurrency;
+    const idSecurityOld = this.selectedParent()?.idSecuritycurrency;
     const actionDate = this.actionDate();
     const rows = this.allotmentRows();
     if (
@@ -624,52 +691,72 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
     );
   }
 
-  submit(value: SecurityActionFormValue): void {
+  submit(value: Partial<SecurityActionFormValue>): void {
     const editing = this.actionToEdit();
     const spinOff = this.spinOff();
     const actionDate = this.actionDate();
     if (!actionDate || this.busy()) {
-      this.configObject.submit.disabled = false;
+      this.form().enableSubmit();
       return;
     }
     const rows = this.allotmentRows();
     const error = spinOff ? validateAllotmentRows(rows) : null;
     if (error) {
       this.messageToastService.showMessageI18n(InfoLevelType.WARNING, error);
-      this.configObject.submit.disabled = false;
+      this.form().enableSubmit();
       return;
     }
-    const allotments = spinOff ? allotmentsOfRows(rows, editing?.allotments ?? []) : [];
-    const action: SecurityAction = editing
-      ? { ...editing, note: value.note || null, allotments, ...this.historyBasisRequest(editing, value) }
-      : {
-          idSecurityAction: null,
-          actionType: this.actionType(),
-          securityOld: this.selectedParent,
-          securityNew: null,
-          isinOld: spinOff ? (this.selectedParent?.isin ?? null) : (value.isinOld ?? null),
-          isinNew: spinOff ? null : (value.isinNew ?? null),
-          actionDate,
-          fromFactor: spinOff ? null : (value.fromFactor ?? null),
-          toFactor: spinOff ? null : (value.toFactor ?? null),
-          fractionPrice: spinOff ? null : value.fractionPrice || null,
-          note: value.note || null,
-          allotments,
-          affectedCount: 0,
-          appliedCount: 0,
-          createdBy: null,
-          creationTime: null
-        };
-    if (editing) {
+    const action = this.actionFromForm(value, actionDate);
+    if (editing && spinOff) {
       this.confirmationService.confirm({
         header: this.translateService.instant('EDIT_SPIN_OFF'),
         message: this.translateService.instant('SPIN_OFF_CORRECTION_CONFIRM'),
         accept: () => this.save(action, ProcessedAction.UPDATED),
-        reject: () => (this.configObject.submit.disabled = false)
+        reject: () => this.form().enableSubmit()
       });
     } else {
-      this.save(action, ProcessedAction.CREATED);
+      this.save(action, editing ? ProcessedAction.UPDATED : ProcessedAction.CREATED);
     }
+  }
+
+  /** Preserve the saved successor ID of an applied merger. A currency-only target requests a fresh lookup. */
+  private actionFromForm(value: Partial<SecurityActionFormValue>, actionDate: string): SecurityAction {
+    const existing = this.actionToEdit();
+    const note = value.note || null;
+    const allotments = this.spinOff() ? allotmentsOfRows(this.allotmentRows(), existing?.allotments ?? []) : [];
+    if (existing?.actionType === 'SPIN_OFF') {
+      return { ...existing, note, allotments, ...this.historyBasisRequest(existing, value) };
+    }
+    if (existing && this.structureLocked()) {
+      return {
+        ...existing,
+        note,
+        mergerTaxTreatmentDe: existing.securityNew ? (value.mergerTaxTreatmentDe ?? null) : null
+      };
+    }
+    const isinNew = this.spinOff() ? null : value.isinNew?.trim().toUpperCase() || null;
+    const mergerWithShares = this.merger() && !!isinNew;
+    const securityOld = this.selectedParent();
+    return {
+      idSecurityAction: existing?.idSecurityAction ?? null,
+      actionType: this.actionType(),
+      securityOld,
+      isinOld: securityOld?.isin ?? null,
+      securityNew: mergerWithShares ? { currency: value.successorCurrency ?? null } : null,
+      isinNew,
+      actionDate,
+      fromFactor: isinNew ? (value.fromFactor ?? null) : null,
+      toFactor: isinNew ? (value.toFactor ?? null) : null,
+      fractionPrice: isinNew ? (value.fractionPrice ?? null) : null,
+      cashAmount: this.merger() ? (value.cashAmount ?? null) : null,
+      mergerTaxTreatmentDe: mergerWithShares ? (value.mergerTaxTreatmentDe ?? null) : null,
+      note,
+      allotments,
+      affectedCount: existing?.affectedCount ?? 0,
+      appliedCount: existing?.appliedCount ?? 0,
+      createdBy: existing?.createdBy ?? null,
+      creationTime: existing?.creationTime ?? null
+    };
   }
 
   /**
@@ -679,7 +766,7 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
    */
   private historyBasisRequest(
     editing: SecurityAction,
-    value: SecurityActionFormValue
+    value: Partial<SecurityActionFormValue>
   ): Pick<SecurityAction, 'historyBasis' | 'historyFactor' | 'historyBasisOrigin'> {
     const setting = value.historyBasis ?? 'AUTOMATIC';
     if (setting === 'AUTOMATIC') {
@@ -711,11 +798,14 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
             i18nRecord: this.titleKey
           });
           if (saved?.pairPriceMissing) {
-            this.messageToastService.showMessageI18n(InfoLevelType.WARNING, 'ISIN_CHANGE_PAIR_PRICE_MISSING');
+            this.messageToastService.showMessageI18n(
+              InfoLevelType.WARNING,
+              saved.actionType === 'MERGER' ? 'MERGER_SUCCESSOR_PRICE_MISSING' : 'ISIN_CHANGE_PAIR_PRICE_MISSING'
+            );
           }
           this.closeDialog.emit(new ProcessedActionData(processed));
         },
-        error: () => (this.configObject.submit.disabled = false)
+        error: () => this.form().enableSubmit()
       });
   }
 }

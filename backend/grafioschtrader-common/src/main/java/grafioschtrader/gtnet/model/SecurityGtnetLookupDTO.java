@@ -92,6 +92,13 @@ public class SecurityGtnetLookupDTO {
   @JsonInclude(JsonInclude.Include.NON_EMPTY)
   private List<SecurityActionGtnetDTO> securityActions;
 
+  @Schema(description = """
+      Mergers the supplying instance recorded for the security as old security, at most one. They travel apart from
+      securityActions, because an instance that does not know the action type MERGER would reject the whole answer.
+      Absent when there is none or when the supplier predates the field.""")
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
+  private List<MergerGtnetDTO> mergers;
+
   // Connector retry counters
   @Schema(description = "Retry counter for historical price data loading")
   private Short retryHistoryLoad;
@@ -498,5 +505,14 @@ public class SecurityGtnetLookupDTO {
 
   public void setSecurityActions(List<SecurityActionGtnetDTO> securityActions) {
     this.securityActions = securityActions;
+  }
+
+  /** @return the mergers of the supplying instance; never null */
+  public List<MergerGtnetDTO> getMergers() {
+    return mergers == null ? List.of() : mergers;
+  }
+
+  public void setMergers(List<MergerGtnetDTO> mergers) {
+    this.mergers = mergers;
   }
 }

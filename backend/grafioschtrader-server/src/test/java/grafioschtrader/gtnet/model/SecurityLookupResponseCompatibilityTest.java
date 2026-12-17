@@ -17,8 +17,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * A GTNet peer reads a security lookup response with the object mapper Spring Boot configures. An instance of an
- * earlier version knows no {@code securityActions}; it must ignore the field rather than reject the whole response,
- * which is shown here with a field this version does not know either.
+ * earlier version knows no {@code securityActions} and no {@code mergers}; it must ignore such a field rather than reject
+ * the whole response, which is shown here with a field this version does not know either.
  */
 @SpringBootTest(classes = JacksonAutoConfiguration.class)
 @ActiveProfiles("test")
@@ -46,10 +46,29 @@ class SecurityLookupResponseCompatibilityTest {
   }
 
   @Test
-  @DisplayName("A security without actions sends no securityActions field")
+  @DisplayName("A merger arrives in its own list, beside the security actions")
+  void mergersArriveApart() {
+    String json = """
+        {"securities":[{"isin":"US83088V1026","currency":"USD",
+          "mergers":[{"actionDate":"2021-07-21","isinOld":"US83088V1026","currencyOld":"USD",
+            "isinNew":"US79466L3024","currencyNew":"USD","fromFactor":1250,"toFactor":97,"cashAmount":26.79,
+            "fractionPrice":240.0}]}]}""";
+
+    SecurityGtnetLookupDTO security = objectMapper.readValue(json, SecurityLookupResponseMsg.class).securities
+        .getFirst();
+    assertThat(security.getSecurityActions()).isEmpty();
+    assertThat(security.getMergers()).singleElement().satisfies(m -> {
+      assertThat(m.actionDate()).isEqualTo(LocalDate.of(2021, 7, 21));
+      assertThat(m.cashAmount()).isEqualTo(26.79);
+      assertThat(m.toFactor()).isEqualTo(97);
+    });
+  }
+
+  @Test
+  @DisplayName("A security without actions sends neither securityActions nor mergers")
   void emptyActionsAreNotSent() {
     SecurityGtnetLookupDTO security = new SecurityGtnetLookupDTO();
     security.setIsin("LU0259321452");
-    assertThat(objectMapper.writeValueAsString(security)).doesNotContain("securityActions");
+    assertThat(objectMapper.writeValueAsString(security)).doesNotContain("securityActions").doesNotContain("mergers");
   }
 }

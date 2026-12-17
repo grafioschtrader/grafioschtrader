@@ -9,7 +9,7 @@ public enum DefectSuggestionKind {
   CONNECTOR,
   /** Another product link for a broken one. */
   PRODUCT_LINK,
-  /** An ISIN change or spin-off another instance recorded and this instance lacks. */
+  /** An ISIN change, spin-off or merger another instance recorded and this instance lacks. */
   SECURITY_ACTION,
   /** An earlier active until date, from an instance that ended the security without a security action. */
   ACTIVE_TO_DATE

@@ -112,6 +112,29 @@ export interface SecurityActionGtnet {
 }
 
 /**
+ * A merger another GTNet instance recorded; securities are named by ISIN and currency. Its German tax treatment does
+ * not travel, every instance decides it itself.
+ */
+export interface MergerGtnet {
+  /** "yyyy-MM-dd" */
+  actionDate: string;
+  isinOld: string;
+  /** Currency of the old security, in which the cash amount is paid. */
+  currencyOld: string | null;
+  /** ISIN of the successor; null for a takeover in cash only. */
+  isinNew: string | null;
+  currencyNew: string | null;
+  /** Ratio of old to successor units, e.g. 1250 : 97; null for a takeover in cash only. */
+  fromFactor: number | null;
+  toFactor: number | null;
+  /** Cash per old unit in the currency of the old security; null for a merger in shares only. */
+  cashAmount: number | null;
+  /** Price per successor unit at which fractions are settled; null delivers them. */
+  fractionPrice: number | null;
+  note: string | null;
+}
+
+/**
  * A correction for a defective public security, offered by other GTNet instances that load the same security,
  * as `GET /api/securitycurrencydefect/{id}/suggestions` returns it. It repairs one defective field, or it replaces or
  * ends the security with a security action or an earlier active until date.
@@ -128,8 +151,10 @@ export interface DefectSuggestion {
   urlExtension: string | null;
   /** Suggested product link for the field product_link, otherwise null. */
   productLink: string | null;
-  /** The security action of the kind SECURITY_ACTION, otherwise null. */
+  /** The ISIN change or spin-off of the kind SECURITY_ACTION, otherwise null. */
   securityAction: SecurityActionGtnet | null;
+  /** The merger of the kind SECURITY_ACTION, otherwise null. */
+  merger: MergerGtnet | null;
   /** The earlier active until date of the kind ACTIVE_TO_DATE, "yyyy-MM-dd", otherwise null. */
   activeToDate: string | null;
 }

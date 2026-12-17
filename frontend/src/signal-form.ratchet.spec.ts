@@ -67,7 +67,6 @@ const REACTIVE_FORM_FILES: readonly string[] = [
   'app/performanceperiod/component/performance-report-dialog.component.ts',
   'app/performanceperiod/component/performance.period.component.ts',
   'app/portfolio/component/portfolio.edit.dynamic.component.ts',
-  'app/securityaction/component/security-action-create-dialog.component.ts',
   'app/securityaction/component/security-transfer-create-dialog.component.ts',
   'app/securitycurrency/component/security-derived-edit.component.ts',
   'app/securitycurrency/component/security-udf-edit.component.ts',

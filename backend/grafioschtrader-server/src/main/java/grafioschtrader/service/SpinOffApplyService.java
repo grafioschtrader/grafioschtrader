@@ -50,8 +50,6 @@ import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.entities.Transaction;
-import grafioschtrader.repository.CashaccountJpaRepository;
-import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
 import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
 import grafioschtrader.repository.SecurityActionJpaRepository;
@@ -79,31 +77,28 @@ public class SpinOffApplyService {
   private final SecurityActionApplicationJpaRepository applications;
   private final TransactionJpaRepository transactions;
   private final SecurityaccountJpaRepository accounts;
-  private final CashaccountJpaRepository cashAccounts;
   private final HistoryquoteJpaRepository quotes;
   private final SecuritysplitJpaRepository splits;
-  private final CurrencypairJpaRepository pairs;
   private final GlobalparametersService parameters;
   private final TaskDataChangeJpaRepository tasks;
   private final TenantJpaRepository tenants;
   private final EntityManager entityManager;
   private final SpinOffParentRefreshService parentRefresh;
   private final DailyLimitService dailyLimitService;
+  private final SecurityActionSupport support;
 
   public SpinOffApplyService(SecurityActionJpaRepository actions, SecurityActionApplicationJpaRepository applications,
-      TransactionJpaRepository transactions, SecurityaccountJpaRepository accounts,
-      CashaccountJpaRepository cashAccounts, HistoryquoteJpaRepository quotes, SecuritysplitJpaRepository splits,
-      CurrencypairJpaRepository pairs, GlobalparametersService parameters, TaskDataChangeJpaRepository tasks,
-      TenantJpaRepository tenants, EntityManager entityManager, SpinOffParentRefreshService parentRefresh,
-      DailyLimitService dailyLimitService) {
+      TransactionJpaRepository transactions, SecurityaccountJpaRepository accounts, HistoryquoteJpaRepository quotes,
+      SecuritysplitJpaRepository splits, SecurityActionSupport support, GlobalparametersService parameters,
+      TaskDataChangeJpaRepository tasks, TenantJpaRepository tenants, EntityManager entityManager,
+      SpinOffParentRefreshService parentRefresh, DailyLimitService dailyLimitService) {
     this.actions = actions;
     this.applications = applications;
     this.transactions = transactions;
     this.accounts = accounts;
-    this.cashAccounts = cashAccounts;
     this.quotes = quotes;
     this.splits = splits;
-    this.pairs = pairs;
+    this.support = support;
     this.parameters = parameters;
     this.tasks = tasks;
     this.tenants = tenants;
@@ -449,7 +444,8 @@ public class SpinOffApplyService {
         .orElseThrow(() -> new DataViolationException("action.date", "gt.security.action.spinoff.no.child.price",
             new Object[] { child.getIsin() + " " + child.getName() }));
     double close = childPrice.getClose() * Securitysplit.calcSplitFatorForFromDate(childSplits, date);
-    double fxToParent = exchangeRate(child.getCurrency(), parent.getCurrency(), childPrice.getDate()).multiplier();
+    double fxToParent = support.exchangeRate(child.getCurrency(), parent.getCurrency(), childPrice.getDate())
+        .multiplier();
     return new TargetPlan(allotment, child, childPrice.getDate(), close, fxToParent, childSplits,
         transactions.findByIdTenantAndIdSecurity(tenant, childId));
   }
@@ -461,14 +457,14 @@ public class SpinOffApplyService {
     if (account == null) {
       throw invalid("gt.security.action.no.holdings");
     }
-    Cashaccount cash = preferredCashaccount(account.getPortfolio().getId(), parent.getCurrency());
+    Cashaccount cash = support.preferredCashaccount(account.getPortfolio().getId(), parent.getCurrency());
     String currency = cash.getCurrency();
-    Rate parentRate = exchangeRate(parent.getCurrency(), currency, date);
+    Rate parentRate = support.exchangeRate(parent.getCurrency(), currency, date);
     int precision = parameters.getPrecisionForCurrency(currency);
     List<Rate> targetRates = new ArrayList<>();
     List<TargetInput> inputs = new ArrayList<>();
     for (TargetPlan target : targets) {
-      Rate rate = exchangeRate(target.security().getCurrency(), currency, date);
+      Rate rate = support.exchangeRate(target.security().getCurrency(), currency, date);
       targetRates.add(rate);
       inputs.add(new TargetInput(target.security().getIdSecuritycurrency(), target.allotment().getRatio(),
           target.close(), target.fxToParent(), rate.multiplier()));
@@ -537,12 +533,12 @@ public class SpinOffApplyService {
     return units;
   }
 
-  private static double unitsOnDate(Transaction tx, List<Securitysplit> splits, LocalDate date) {
+  static double unitsOnDate(Transaction tx, List<Securitysplit> splits, LocalDate date) {
     return tx.getUnits() * Securitysplit.calcSplitFatorForFromDate(splits, tx.getTransactionDate())
         / Securitysplit.calcSplitFatorForFromDate(splits, date);
   }
 
-  private List<Transaction> candidates(List<Transaction> trades, Integer account, LocalDate date) {
+  static List<Transaction> candidates(List<Transaction> trades, Integer account, LocalDate date) {
     return trades.stream()
         .filter(t -> account.equals(t.getIdSecurityaccount()) && t.getIdSecurityActionApp() == null
             && !t.isSimulationOpening() && !t.getTransactionDate().isBefore(date.minusDays(10))
@@ -583,29 +579,7 @@ public class SpinOffApplyService {
         trade.getTransactionType(), trade.getUnits(), trade.getQuotation());
   }
 
-  private Cashaccount preferredCashaccount(Integer portfolio, String preferredCurrency) {
-    List<Cashaccount> available = cashAccounts.findByPortfolio_IdPortfolio(portfolio);
-    return available.stream().filter(cash -> preferredCurrency.equals(cash.getCurrency())).findFirst()
-        .or(() -> available.stream().findFirst()).orElseThrow(() -> invalid("gt.security.transfer.no.cashaccount"));
-  }
-
-  private Rate exchangeRate(String from, String to, LocalDate date) {
-    if (from.equals(to)) {
-      return new Rate(null, 1);
-    }
-    var rates = pairs.findByFromCurrencyAndToCurrencyOrToCurrencyAndFromCurrency(from, to);
-    for (var pair : rates) {
-      Double close = pairs.getHistoricalClosePriceForDate(pair, date);
-      if (close != null && close > 0 && Double.isFinite(close)) {
-        return new Rate(pair.getId(),
-            DataBusinessHelper.divideMultiplyExchangeRate(1, close, from, to, !from.equals(pair.getFromCurrency())));
-      }
-    }
-    throw new DataViolationException("action.date", "gt.security.action.spinoff.no.fx.rate",
-        new Object[] { from, to, date });
-  }
-
-  private static boolean validClose(Historyquote quote) {
+  static boolean validClose(Historyquote quote) {
     return quote.getClose() > 0 && Double.isFinite(quote.getClose());
   }
 

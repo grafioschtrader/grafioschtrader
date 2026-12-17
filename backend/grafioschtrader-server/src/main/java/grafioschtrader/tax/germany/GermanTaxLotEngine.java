@@ -28,6 +28,7 @@ import grafioschtrader.tax.germany.GermanTaxClassifier.Kind;
 import grafioschtrader.tax.germany.GermanTaxMarketData.Distribution;
 import grafioschtrader.tax.germany.GermanTaxMarketData.PricePoint;
 import grafioschtrader.types.FundTaxClass;
+import grafioschtrader.types.MergerTaxTreatmentDe;
 import grafioschtrader.types.SpinOffTaxTreatmentDe;
 import grafioschtrader.types.TaxWithholding;
 import grafioschtrader.types.TransactionType;
@@ -80,6 +81,7 @@ public class GermanTaxLotEngine {
   private final Map<Integer, List<Securitysplit>> splitMap;
   private final LocalDate today;
   private final Map<Integer, GermanTaxSpinOffGroup> spinOffs;
+  private final Map<Integer, GermanTaxMerger> mergers;
 
   /**
    * An engine for a tenant without spin-offs.
@@ -104,11 +106,27 @@ public class GermanTaxLotEngine {
    */
   GermanTaxLotEngine(GermanTaxMarketData market, GermanTaxPortfolios portfolios,
       Map<Integer, List<Securitysplit>> splitMap, LocalDate today, Map<Integer, GermanTaxSpinOffGroup> spinOffs) {
+    this(market, portfolios, splitMap, today, spinOffs, Map.of());
+  }
+
+  /**
+   * @param market     closing rates, prices, distributions and base interest rates
+   * @param portfolios the portfolios of the tenant and their withholding
+   * @param splitMap   the splits by security id, to put the units of every purchase on the basis of today
+   * @param today      the current day of the client, the tax year of this day is provisional
+   * @param spinOffs   the tax treatment and allocation of each target of each applied spin-off, by the id of its
+   *                   application
+   * @param mergers    the tax treatment and cash amount of each applied merger, by the id of its application
+   */
+  GermanTaxLotEngine(GermanTaxMarketData market, GermanTaxPortfolios portfolios,
+      Map<Integer, List<Securitysplit>> splitMap, LocalDate today, Map<Integer, GermanTaxSpinOffGroup> spinOffs,
+      Map<Integer, GermanTaxMerger> mergers) {
     this.market = market;
     this.portfolios = portfolios;
     this.splitMap = splitMap;
     this.today = today;
     this.spinOffs = spinOffs;
+    this.mergers = mergers;
   }
 
   /**
@@ -144,15 +162,16 @@ public class GermanTaxLotEngine {
 
   /**
    * {@code SPIN_OFF} is the parent sale of a spin-off, whose child purchases the run keeps beside it;
-   * {@code SPIN_OFF_CHILD} is a child purchase whose parent sale is missing.
+   * {@code SPIN_OFF_CHILD} is a child purchase whose parent sale is missing; {@code MERGER} is the sale of the old
+   * security and the purchase of the successor of a merger.
    */
   private enum EventType {
-    BUY, SELL, DIVIDEND, MOVE, SWAP, SPIN_OFF, SPIN_OFF_CHILD
+    BUY, SELL, DIVIDEND, MOVE, SWAP, SPIN_OFF, SPIN_OFF_CHILD, MERGER
   }
 
   /**
-   * What happens at a point of time. A move and an ISIN change carry their purchase as partner; a spin-off carries its
-   * first child purchase, all its child purchases are kept by the run.
+   * What happens at a point of time. A move, an ISIN change and a merger carry their purchase as partner; a spin-off
+   * carries its first child purchase, all its child purchases are kept by the run.
    */
   private record Event(EventType type, Transaction tx, Transaction partner) {
   }
@@ -270,6 +289,8 @@ public class GermanTaxLotEngine {
     final Set<Transaction> spinOffsWithoutRepurchase = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
     /** The child purchases of the parent sale of each spin-off, in booking order. */
     final Map<Transaction, List<Transaction>> spinOffChildren = new IdentityHashMap<>();
+    /** The warnings of each merger, by its sale, created once for the lots and the cash income together. */
+    final Map<Transaction, List<GermanTaxWarning>> mergerCauses = new IdentityHashMap<>();
     int nextYearEnd = FIRST_PREPAYMENT_YEAR;
 
     Run(int taxYear) {
@@ -343,12 +364,15 @@ public class GermanTaxLotEngine {
           final Transaction buy = byId.get(t.getConnectedIdTransaction());
           if (buy != null && buy.getTransactionType() == TransactionType.ACCUMULATE
               && t.getIdSecurityActionApp().equals(buy.getIdSecurityActionApp()) && !partners.contains(buy)) {
-            pair = new Event(EventType.SWAP, t, buy);
+            pair = new Event(mergers.containsKey(t.getIdSecurityActionApp()) ? EventType.MERGER : EventType.SWAP, t,
+                buy);
           }
         }
         if (pair != null) {
+          // Both bookings of a pair are marked, because a merger takes the place of either of them
           partners.add(pair.partner());
-          pairEvents.put(t, pair);
+          partners.add(t);
+          pairEvents.put(anchor(pair), pair);
         }
       }
       final Map<String, SpinOffGroupLegs> spinOffLegs = new HashMap<>();
@@ -363,17 +387,25 @@ public class GermanTaxLotEngine {
           spinOffEvent(t, spinOffLegs.get(spinOffKey(t)), events);
           continue;
         }
-        if (partners.contains(t)) {
-          continue;
-        }
         final Event pair = pairEvents.get(t);
         if (pair != null) {
           events.add(pair);
-        } else {
+        } else if (!partners.contains(t)) {
           events.add(new Event(plainType(t), t, null));
         }
       }
       return events;
+    }
+
+    /**
+     * The booking at whose place a pair is processed: the sale, except for a merger, which takes the place of whichever
+     * of its two bookings comes first. The system purchase of a merger sorts before its sale on the same day, so the
+     * sale of a fraction of the successor always follows the event.
+     */
+    private Transaction anchor(Event pair) {
+      return pair.type() == EventType.MERGER && Transaction.CALC_ORDER.compare(pair.partner(), pair.tx()) < 0
+          ? pair.partner()
+          : pair.tx();
     }
 
     /** The legs of one spin-off in one security account share the application and the account. */
@@ -435,6 +467,7 @@ public class GermanTaxLotEngine {
       case DIVIDEND -> dividend(t, cl);
       case SPIN_OFF -> spinOff(event);
       case SPIN_OFF_CHILD -> spinOffChildAlone(t);
+      case MERGER -> merger(event);
       case MOVE, SWAP -> {
         if (cl.kind() == Kind.UNCLASSIFIED
             && classification(event.partner().getSecurity()).kind() == Kind.UNCLASSIFIED) {
@@ -508,20 +541,15 @@ public class GermanTaxLotEngine {
         return false;
       }
       final Consumption consumption = source.consume(units);
-      final boolean isinChange = event.type() == EventType.SWAP;
+      final boolean exchange = event.type() == EventType.SWAP || event.type() == EventType.MERGER;
       final Book target = book(buy.getIdSecurityaccount(), buy.getSecurity());
-      final double factor = isinChange ? unitsOf(buy) / units : 1.0;
-      final boolean fund = classification(sell.getSecurity()).isFund() || classification(buy.getSecurity()).isFund();
-      GermanTaxWarning fundWarning = null;
-      if (isinChange && fund) {
-        fundWarning = warn(GermanTaxKeys.WARN_ISIN_CHANGE_FUND, sell, null);
-        registerInTaxYear(fundWarning);
-      }
+      final double factor = exchange ? unitsOf(buy) / units : 1.0;
+      final List<GermanTaxWarning> lotWarnings = event.type() == EventType.MERGER ? mergerWarnings(sell, buy)
+          : exchangeWarnings(event, sell, buy);
+      lotWarnings.forEach(this::registerInTaxYear);
       for (GermanTaxLot part : consumption.parts()) {
         part.units *= factor;
-        if (fundWarning != null) {
-          part.markIncomplete(fundWarning);
-        }
+        lotWarnings.forEach(part::markIncomplete);
         target.add(part);
       }
       if (consumption.uncovered() > 0.0) {
@@ -535,9 +563,100 @@ public class GermanTaxLotEngine {
       return true;
     }
 
+    /** The warning of an ISIN change in which a fund takes part, which may be a fund merger with own rules. */
+    private List<GermanTaxWarning> exchangeWarnings(Event event, Transaction sell, Transaction buy) {
+      final boolean fund = classification(sell.getSecurity()).isFund() || classification(buy.getSecurity()).isFund();
+      return event.type() == EventType.SWAP && fund ? List.of(warn(GermanTaxKeys.WARN_ISIN_CHANGE_FUND, sell, null))
+          : List.of();
+    }
+
+    /**
+     * The warnings that leave the lots and the cash income of a merger incomplete: an undetermined treatment and a fund
+     * as old security or successor.
+     */
+    private List<GermanTaxWarning> mergerWarnings(Transaction sell, Transaction buy) {
+      return mergerCauses.computeIfAbsent(sell, _ -> newMergerWarnings(sell, buy));
+    }
+
+    private List<GermanTaxWarning> newMergerWarnings(Transaction sell, Transaction buy) {
+      final GermanTaxMerger merger = mergers.get(sell.getIdSecurityActionApp());
+      final List<GermanTaxWarning> result = new ArrayList<>();
+      if (merger.treatment() == null || merger.treatment() == MergerTaxTreatmentDe.UNDETERMINED) {
+        result.add(warn(GermanTaxKeys.WARN_MERGER_UNDETERMINED, sell, null));
+      }
+      if (classification(sell.getSecurity()).isFund() || classification(buy.getSecurity()).isFund()) {
+        result.add(warn(GermanTaxKeys.WARN_MERGER_FUND, sell, null));
+      }
+      return result;
+    }
+
+    // ------------------------------------------------------------------------------------------ merger
+
+    /**
+     * A merger in one securities account. Taxed as an exchange, the old shares are sold at the value of the
+     * consideration and the successor units are a new purchase. Otherwise the lots of the old shares continue in the
+     * successor with their purchase times and euro cost (§ 20 Abs. 4a Satz 1 EStG) and the cash paid per old unit is
+     * income of the year of the merger (Satz 2); an undetermined treatment or a fund leaves both incomplete.
+     */
+    private void merger(Event event) {
+      final Transaction sale = event.tx();
+      final Transaction purchase = event.partner();
+      final Classification oldCl = classification(sale.getSecurity());
+      final Classification newCl = classification(purchase.getSecurity());
+      final GermanTaxMerger merger = mergers.get(sale.getIdSecurityActionApp());
+      if (!merger.swapsShares()) {
+        sell(sale, oldCl);
+        if (newCl.kind() != Kind.UNCLASSIFIED) {
+          buy(purchase, newCl);
+          markPurchaseIncomplete(purchase, mergerWarnings(sale, purchase));
+        }
+        return;
+      }
+      mergerCash(sale, oldCl, merger, mergerWarnings(sale, purchase));
+      if (oldCl.kind() == Kind.UNCLASSIFIED && newCl.kind() == Kind.UNCLASSIFIED) {
+        return;
+      }
+      if (!tryMove(event, false)) {
+        pending.add(event);
+      }
+    }
+
+    /** Marks the lot of a purchase incomplete, for a fund that takes part in a merger taxed as an exchange. */
+    private void markPurchaseIncomplete(Transaction purchase, List<GermanTaxWarning> causes) {
+      causes.forEach(this::registerInTaxYear);
+      book(purchase.getIdSecurityaccount(), purchase.getSecurity()).lots.stream()
+          .filter(lot -> java.util.Objects.equals(purchase.getIdTransaction(), lot.idTransaction))
+          .forEach(lot -> causes.forEach(lot::markIncomplete));
+    }
+
+    /**
+     * The cash a merger pays besides the successor shares, income of the old security in the year of the merger: the
+     * units of the sale times the cash per old unit, at the euro rate of the sale. Neither the cost nor the tax of a
+     * connected booking of the user enters it, and it carries no creditable foreign tax.
+     *
+     * @param causes the warnings that leave the income incomplete
+     */
+    private void mergerCash(Transaction sale, Classification oldCl, GermanTaxMerger merger,
+        List<GermanTaxWarning> causes) {
+      if (merger.cashAmount() == null || sale.getTransactionTime().getYear() != taxYear) {
+        return;
+      }
+      final RateResult rate = eurRate(sale);
+      final double cash = sale.getUnits() * merger.cashAmount();
+      if (oldCl.kind() == Kind.UNCLASSIFIED) {
+        unclassified.add(new GermanTaxUnclassified("INCOME", oldCl.reason(), sale.getIdTransaction(),
+            sale.getSecurity().getIdSecuritycurrency(), sale.getSecurity().getName(), sale.getTransactionDate(),
+            rate.rate() == null ? null : money(cash * rate.rate())));
+        return;
+      }
+      final IncomeLine incomeLine = incomeLine(oldCl);
+      income(incomeLine.kind(), sale, oldCl, rate, cash, 0.0, incomeLine.category(), incomeLine.line(),
+          oldCl.fundTaxClass(), portfolios.portfolioOfSecurityaccount(sale.getIdSecurityaccount()), null, causes);
+    }
+
     /** A warning of an event of the tax year is part of the report even before a sum depends on it. */
     private void registerInTaxYear(GermanTaxWarning warning) {
-      if (warning.year != null && warning.year == taxYear) {
+      if (warning.year != null && warning.year == taxYear && !warnings.contains(warning)) {
         warnings.add(warning);
       }
     }
@@ -927,6 +1046,18 @@ public class GermanTaxLotEngine {
     /** Posts an income and the foreign tax recorded with it, both converted with the rate of their own currency. */
     private void income(String kind, Transaction t, Classification cl, RateResult rate, double gross, double tax,
         String category, String line, FundTaxClass fundTaxClass, Integer idPortfolio, String currency) {
+      income(kind, t, cl, rate, gross, tax, category, line, fundTaxClass, idPortfolio, currency, List.of());
+    }
+
+    /**
+     * Posts an income and the foreign tax recorded with it. A missing rate or a further cause leaves the sums of the
+     * income incomplete and the detail without euro amounts.
+     *
+     * @param extraCauses warnings besides a missing rate that make the income incomplete
+     */
+    private void income(String kind, Transaction t, Classification cl, RateResult rate, double gross, double tax,
+        String category, String line, FundTaxClass fundTaxClass, Integer idPortfolio, String currency,
+        List<GermanTaxWarning> extraCauses) {
       final Target target = target(idPortfolio);
       final GermanTaxDetail detail = detail(kind, t, cl, rate);
       if (currency != null) {
@@ -935,10 +1066,12 @@ public class GermanTaxLotEngine {
       detail.block = blockOf(target, category);
       detail.category = target == Target.FORM ? null : category;
       detail.idPortfolio = idPortfolio;
-      final List<GermanTaxWarning> causes = new ArrayList<>();
+      final List<GermanTaxWarning> causes = new ArrayList<>(extraCauses);
       if (rate.rate() == null) {
         causes
             .add(warn(GermanTaxKeys.WARN_MISSING_RATE, t, currency != null ? currency : t.getSecurity().getCurrency()));
+      }
+      if (!causes.isEmpty()) {
         postIncomplete(target, category, line, fundTaxClass, causes);
         if (tax > 0) {
           postTaxIncomplete(target, causes);

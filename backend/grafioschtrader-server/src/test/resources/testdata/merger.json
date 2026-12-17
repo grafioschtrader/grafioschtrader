@@ -1,0 +1,25 @@
+[
+  {
+    "createNickname": "admin",
+    "parentIsin": "US83088V1026",
+    "parentCurrency": "USD",
+    "actionDate": "2021-07-21",
+    "isinNew": "US79466L3024",
+    "successorCurrency": "USD",
+    "cashAmount": 26.79,
+    "decimalRatio": 0.0776,
+    "fromFactor": 1250,
+    "toFactor": 97,
+    "fractionPrice": 240,
+    "mergerTaxTreatmentDe": "SHARE_SWAP",
+    "nickname": "user",
+    "portfolio": "Swissquote",
+    "securityAccount": "Swissquote",
+    "cashAccount": "SQ USD",
+    "purchaseDate": "2021-07-19",
+    "units": 100,
+    "quotation": 44,
+    "note": "E2E merger entitlement 313",
+    "e2e": "e"
+  }
+]

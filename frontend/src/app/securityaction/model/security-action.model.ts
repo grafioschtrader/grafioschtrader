@@ -1,7 +1,9 @@
 import type { DefectSuggestion } from '../../securitycurrency/model/instrument-defect';
 import { Security } from '../../entities/security';
 
-export type SecurityActionType = 'ISIN_CHANGE' | 'SPIN_OFF';
+export type SecurityActionType = 'ISIN_CHANGE' | 'SPIN_OFF' | 'MERGER';
+export type MergerTaxTreatmentDe = 'UNDETERMINED' | 'SHARE_SWAP' | 'TAXABLE_EXCHANGE';
+export type MergerDecision = 'BOOK' | 'LINK' | 'SKIP';
 export type SpinOffTaxTreatmentDe = 'UNDETERMINED' | 'COST_SPLIT' | 'TAXABLE_DISTRIBUTION' | 'ZERO_COST_BASIS';
 export type SpinOffDecision = 'BOOK' | 'SKIP';
 export type SpinOffHistoryBasis = 'UNDETERMINED' | 'UNADJUSTED' | 'ADJUSTED';
@@ -10,7 +12,7 @@ export type SpinOffHistoryBasisOrigin = 'REFERENCE' | 'STEP' | 'ADMINISTRATOR';
 export type SpinOffHistoryBasisSetting = 'AUTOMATIC' | 'UNADJUSTED' | 'ADJUSTED';
 
 /**
- * The target of an allotment that the server looks up by its ISIN when the spin-off is saved. Only the trading currency
+ * Target of a spin-off or merger that the server looks up by ISIN on save. Only the trading currency
  * is sent; a complete instrument would carry nulls the server cannot map onto its primitive fields.
  */
 export interface SpinOffLookupTarget {
@@ -45,27 +47,29 @@ export interface SecurityAction {
   idSecurityAction: number | null;
   actionType: SecurityActionType;
   securityOld: Security | null;
-  /** Successor of an ISIN change; null for a spin-off */
-  securityNew: Security | null;
+  /** Successor of an ISIN change or stock merger, including a currency-only lookup on save. */
+  securityNew: Security | SpinOffLookupTarget | null;
+  /** Cash per old share in the old currency, absent for a stock-only merger. */
+  cashAmount?: number | null;
+  mergerTaxTreatmentDe?: MergerTaxTreatmentDe | null;
   isinOld: string | null;
-  /** ISIN of the successor of an ISIN change; null for a spin-off */
+  /** Successor ISIN for an ISIN change or a merger with shares */
   isinNew: string | null;
   actionDate: string;
   note: string | null;
-  /** Split ratio of an ISIN change; null for a spin-off, whose ratios are on the allotments */
+  /** Old units of an ISIN change or merger with shares */
   fromFactor: number | null;
+  /** New units of an ISIN change or merger with shares */
   toFactor: number | null;
   /**
-   * Price per unit of the successor at which a fund merger settles the fractional units in cash; null delivers the
-   * fractions. Only an ISIN change carries it.
+   * Settlement price per successor unit of an ISIN change or merger. Null delivers fractional units.
    */
   fractionPrice?: number | null;
   /**
-   * Set by the server in the answer to creating an ISIN change: a tenant holds the old security on the action date,
-   * but no price for the sale and purchase pair exists, so applying it would fail.
+   * The server found holdings but no price for the pair of an ISIN change or the successor of a merger.
    */
   pairPriceMissing?: boolean;
-  /** Targets of a spin-off, one to ten; empty for an ISIN change */
+  /** Targets of a spin-off, one to ten; empty for an ISIN change or merger */
   allotments: SpinOffAllotment[];
   /** Factor of the split the split connector reports on the action date, which GT drops; written by the server */
   providerSplitFactor?: number | null;
@@ -144,7 +148,7 @@ export interface SpinOffProviderSplits {
 export interface SecurityActionApplication {
   idSecurityActionApp: number;
   securityAction: SecurityAction;
-  /** System sale of an ISIN change; null for a spin-off */
+  /** First sale of an ISIN change or merger, null for a spin-off */
   idTransactionSell: number | null;
   idTransactionBuy: number | null;
   appliedTime: string;
@@ -182,6 +186,49 @@ export interface SpinOffAccountDecision {
 export interface SpinOffApplyRequest {
   planVersion: string;
   decisions: SpinOffAccountDecision[];
+}
+
+/** Both action previews describe a recorded transaction with the same fields. */
+export type MergerPreviewCandidate = SpinOffCandidate;
+
+/** Proposed merger legs in the account currency. Link fields identify recognized transactions in candidates. */
+export interface MergerPreviewAccount {
+  idSecurityaccount: number;
+  accountName: string;
+  cashCurrency: string;
+  units: number;
+  successorUnits: number;
+  fraction: number;
+  cashPart: number;
+  saleAmount: number;
+  purchaseAmount: number;
+  fractionAmount: number;
+  roundingDiff: number | null;
+  linkSale: number | null;
+  linkPurchase: number | null;
+  candidates: MergerPreviewCandidate[];
+  decision: MergerDecision;
+}
+
+export interface MergerPreview {
+  actionDate: string;
+  oldCurrency: string;
+  cashAmount: number | null;
+  fromFactor: number | null;
+  toFactor: number | null;
+  fractionPrice: number | null;
+  successorIsin: string | null;
+  successorName: string | null;
+  successorCurrency: string | null;
+  successorClose: number | null;
+  successorPriceDate: string | null;
+  planVersion: string;
+  accounts: MergerPreviewAccount[];
+}
+
+export interface MergerApplyRequest {
+  planVersion: string;
+  decisions: { idSecurityaccount: number; decision: MergerDecision }[];
 }
 
 export interface SpinOffCandidate {
