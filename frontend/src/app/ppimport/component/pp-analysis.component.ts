@@ -146,7 +146,7 @@ export class PpAnalysisComponent extends ShowRecordConfigBase implements OnInit,
       ];
       if (editor && !editor.committed()) {
         commands.push({ label: 'PP_DRY_RUN', disabled: busy || !editor.canRun(), command: () => editor.run(true) });
-        if (editor.report()?.verification)
+        if (editor.verification())
           commands.push({ label: 'PP_IMPORT_NOW', disabled: busy, command: () => editor.run(false) });
       }
       untracked(() => {

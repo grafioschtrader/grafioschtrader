@@ -12,6 +12,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.MultipartBodyBuilder;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,6 +33,7 @@ import grafiosch.repository.UserEntityChangeCountJpaRepository;
 import grafiosch.repository.UserJpaRepository;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.dto.PpAnalysisResult;
+import grafioschtrader.dto.PpImportJobStatus;
 import grafioschtrader.dto.PpImportMapping;
 import grafioschtrader.dto.PpImportMapping.DepotChoice;
 import grafioschtrader.dto.PpImportMapping.Group;
@@ -39,6 +42,7 @@ import grafioschtrader.dto.PpImportReport;
 import grafioschtrader.rest.PpImportResourceTest.Booking;
 import grafioschtrader.rest.PpImportResourceTest.Portfolio;
 import grafioschtrader.types.PpFindingCode;
+import grafioschtrader.types.PpImportJobState;
 import grafioschtrader.types.TransactionType;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -102,13 +106,38 @@ class ParqetImportResourceTest extends BaseIntegrationTest {
         .isOk().expectBody(PpAnalysisResult.class).returnResult().getResponseBody();
   }
 
-  private PpImportReport submit(byte[] bytes, PpImportMapping mapping, String proof) {
-    var response = authenticatedClient(USER).post().uri(PPIMPORT_MAP + (proof == null ? "/dryrun" : "/import"))
-        .header(BaseConstants.TIME_ZONE_HEADER, ZONE).contentType(MediaType.MULTIPART_FORM_DATA)
-        .body(parts(bytes, mapping, proof).build()).exchange().expectStatus().isOk().expectBody(PpImportReport.class)
-        .returnResult().getResponseBody();
+  /**
+   * Check or import through the background job endpoints, as the browser does: submit, submit again with the same
+   * request id, which must return the same job and therefore cannot import twice, then poll until the job ends.
+   */
+  private PpImportReport submit(byte[] bytes, PpImportMapping mapping, String proof) throws InterruptedException {
+    String requestId = UUID.randomUUID().toString();
+    var accepted = post(bytes, mapping, proof, requestId);
+    assertThat(accepted.dryRun()).isEqualTo(proof == null);
+    assertThat(post(bytes, mapping, proof, requestId).id()).isEqualTo(accepted.id());
+    authenticatedClient(RestTestHelper.LIMIT1).get().uri(PPIMPORT_MAP + "/jobs/" + accepted.id()).exchange()
+        .expectStatus().isNotFound();
+    PpImportJobStatus status = accepted;
+    for (int i = 0; i < 600 && status.state() != PpImportJobState.DONE
+        && status.state() != PpImportJobState.FAILED; i++) {
+      Thread.sleep(100);
+      status = authenticatedClient(USER).get().uri(PPIMPORT_MAP + "/jobs/" + accepted.id()).exchange().expectStatus()
+          .isOk().expectBody(PpImportJobStatus.class).returnResult().getResponseBody();
+    }
+    assertThat(status.state()).as("%s", status.message()).isEqualTo(PpImportJobState.DONE);
+    assertThat(status.total()).isPositive().isEqualTo(status.completed());
+    var response = status.report();
     assertThat(response.success()).as("%s", response.findings()).isTrue();
     return response;
+  }
+
+  private PpImportJobStatus post(byte[] bytes, PpImportMapping mapping, String proof, String requestId) {
+    var parts = parts(bytes, mapping, proof);
+    parts.part("dryRun", String.valueOf(proof == null));
+    parts.part("requestId", requestId);
+    return authenticatedClient(USER).post().uri(PPIMPORT_MAP + "/jobs").header(BaseConstants.TIME_ZONE_HEADER, ZONE)
+        .contentType(MediaType.MULTIPART_FORM_DATA).body(parts.build()).exchange().expectStatus()
+        .isEqualTo(HttpStatus.ACCEPTED).expectBody(PpImportJobStatus.class).returnResult().getResponseBody();
   }
 
   /** The file without its last row, the purchase on 1 January. */

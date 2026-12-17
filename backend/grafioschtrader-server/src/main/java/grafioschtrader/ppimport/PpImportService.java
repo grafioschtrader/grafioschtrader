@@ -31,6 +31,7 @@ import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 import grafiosch.exceptions.LimitEntityTransactionException;
+import grafiosch.security.UserAuthentication;
 import grafiosch.service.EntityLimitService;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.dto.CashAccountTransfer;
@@ -96,6 +97,10 @@ public class PpImportService {
   private EntityLimitService limits;
   @Autowired
   private MessageSource messages;
+  @Autowired
+  private PpImportOwners owners;
+  @Autowired
+  private PpRequestBudget budget;
 
   /**
    * Verify the receipt before any import side effects and recheck all choices against current tenant data.
@@ -111,16 +116,102 @@ public class PpImportService {
    */
   public PpImportReport execute(byte[] content, String password, PpImportMapping mapping, boolean dryRun,
       String verification) {
+    User user = writer();
+    var context = ImportContext.current(user, parameters);
+    String file = PpDryRunProof.fileDigest(content);
+    if (!dryRun) {
+      consume(user, verification, file, mapping, context);
+    }
+    return run(user, reader.read(content, password, context), mapping, dryRun, context, file, PpImportProgress.NONE);
+  }
+
+  /**
+   * The authenticated user, who must be able to write to the tenant the user acts for.
+   *
+   * @return the caller
+   * @throws SecurityException for read-only access or a missing tenant
+   */
+  public User writer() {
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     if (user.isTenantAccessReadOnly() || user.getIdTenant() == null) {
       throw new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH);
     }
+    return user;
+  }
+
+  /**
+   * Claim the receipt of a successful dry run for the same file, choices and zone.
+   *
+   * @throws DataViolationException if the receipt is missing, expired, reused or mismatched
+   */
+  void consume(User user, String verification, String file, PpImportMapping mapping, ImportContext context) {
+    proofs.consume(verification, user.getIdUser(), user.getIdTenant(), file, mapping, context.zone().getId());
+  }
+
+  /**
+   * Accept a background check or import inside its upload request: charge the daily allowance of a check or claim the
+   * receipt of an import, then decrypt, unpack and parse the file once to report a broken file at once. The ticket
+   * retains only the payload; the password and the uploaded array are not referenced by it.
+   *
+   * @param user         submitter with write access
+   * @param content      uploaded bytes
+   * @param password     optional decryption password
+   * @param mapping      choices for the file
+   * @param dryRun       whether to roll back even a successful transaction
+   * @param verification receipt of the successful check, required for an import
+   * @return payload and work for {@link PpImportJobs}
+   * @throws DataViolationException          if the receipt or the file is invalid
+   * @throws LimitEntityTransactionException if the daily allowance is exhausted
+   */
+  public PpImportJobs.Ticket admit(User user, byte[] content, String password, PpImportMapping mapping, boolean dryRun,
+      String verification) {
     var context = ImportContext.current(user, parameters);
-    if (!dryRun) {
-      proofs.consume(verification, user.getIdUser(), user.getIdTenant(), content, mapping, context.zone().getId());
+    String file = PpDryRunProof.fileDigest(content);
+    if (dryRun) {
+      budget.reserve(user);
+    } else {
+      consume(user, verification, file, mapping, context);
     }
-    var document = reader.read(content, password, context);
-    var run = new Run(user, document.data(), dryRun, context);
+    var payload = reader.unpack(content, password);
+    try {
+      reader.read(payload, context);
+    } catch (RuntimeException ex) {
+      payload.erase();
+      throw ex;
+    }
+    var owner = PpImportJobs.Owner.of(user);
+    return new PpImportJobs.Ticket(payload, context.locale(),
+        progress -> runJob(owner, payload, mapping, dryRun, context, file, progress));
+  }
+
+  /**
+   * Run a background import for the user and tenant that submitted it. The worker has no request, so the user is loaded
+   * and authorized again, and a fresh authentication is bound for the repositories and limit checks.
+   *
+   * @param owner    user, tenant and credentials version captured at submission
+   * @param payload  decrypted content retained since the upload
+   * @param mapping  choices of the submission
+   * @param dryRun   whether to roll back even a successful transaction
+   * @param context  calendar, currencies and language captured at submission
+   * @param file     digest of the original upload, for the receipt of a dry run
+   * @param progress receives the number of planned and saved source bookings
+   * @return localized report, as of the synchronous endpoints
+   * @throws SecurityException if the user lost write access to the tenant or changed credentials
+   */
+  PpImportReport runJob(PpImportJobs.Owner owner, ImportFileReader.Payload payload, PpImportMapping mapping,
+      boolean dryRun, ImportContext context, String file, PpImportProgress progress) {
+    User user = owners.reload(owner);
+    SecurityContextHolder.getContext().setAuthentication(new UserAuthentication(user));
+    try {
+      return run(writer(), reader.read(payload, context), mapping, dryRun, context, file, progress);
+    } finally {
+      SecurityContextHolder.clearContext();
+    }
+  }
+
+  private PpImportReport run(User user, ImportDocument document, PpImportMapping mapping, boolean dryRun,
+      ImportContext context, String file, PpImportProgress progress) {
+    var run = new Run(user, document.data(), dryRun, context, progress);
     try {
       run.prepare(document.format(), mapping);
       if (run.failed()) {
@@ -142,8 +233,7 @@ public class PpImportService {
       });
       boolean success = !run.failed();
       return run.report(success,
-          dryRun && success
-              ? proofs.issue(user.getIdUser(), user.getIdTenant(), content, mapping, context.zone().getId())
+          dryRun && success ? proofs.issue(user.getIdUser(), user.getIdTenant(), file, mapping, context.zone().getId())
               : null);
     } catch (DataViolationException | GeneralNotTranslatedWithArgumentsException | LimitEntityTransactionException ex) {
       run.failure(ex);
@@ -180,9 +270,11 @@ public class PpImportService {
     PpImportRates.Rates fx;
     private Market market;
     private int errors;
+    private final PpImportProgress progress;
 
-    private Run(User user, PpClientData data, boolean dryRun, ImportContext context) {
+    private Run(User user, PpClientData data, boolean dryRun, ImportContext context, PpImportProgress progress) {
       this.context = context;
+      this.progress = progress;
       this.today = context.today();
       this.user = user;
       this.tenant = user.getIdTenant();
@@ -312,11 +404,13 @@ public class PpImportService {
         created.put(group, portfolios.saveOnlyAttributes(portfolio, null, null));
       }
       createAccounts();
-      int pending = 0;
+      int pending = 0, done = 0;
+      progress.total(planner.operations.size());
       for (var operation : planner.operations) {
         if (!save(operation)) {
           return;
         }
+        progress.completed(++done);
         // Repository validation queries auto-flush. Bound dirty checking without committing a partial import.
         pending += operation.legs().size();
         if (pending >= FLUSH_INTERVAL) {

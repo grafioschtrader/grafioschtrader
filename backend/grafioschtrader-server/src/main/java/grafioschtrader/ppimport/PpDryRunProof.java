@@ -41,14 +41,14 @@ final class PpDryRunProof {
    *
    * @param user    acting user id
    * @param tenant  tenant id
-   * @param file    uploaded bytes
+   * @param file    digest of the uploaded bytes, see {@link #fileDigest}
    * @param mapping validated decisions
    * @return expiring single-use token
    */
-  String issue(int user, int tenant, byte[] file, PpImportMapping mapping, String zone) {
+  String issue(int user, int tenant, String file, PpImportMapping mapping, String zone) {
     String token = UUID.randomUUID().toString();
-    var receipt = new Receipt(user, tenant, digest(file),
-        digest(mapper.writeValueAsBytes(new Object[] { mapping, zone })), Instant.now().plus(VALIDITY));
+    var receipt = new Receipt(user, tenant, file, digest(mapper.writeValueAsBytes(new Object[] { mapping, zone })),
+        Instant.now().plus(VALIDITY));
     synchronized (receipts) {
       if (receipts.size() >= MAX_RECEIPTS) {
         receipts.pollFirstEntry();
@@ -64,20 +64,30 @@ final class PpDryRunProof {
    * @param token   submitted receipt
    * @param user    acting user id
    * @param tenant  tenant id
-   * @param file    uploaded bytes
+   * @param file    digest of the uploaded bytes, see {@link #fileDigest}
    * @param mapping submitted choices
    * @throws grafiosch.exceptions.DataViolationException if expired, reused or mismatched
    */
-  void consume(String token, int user, int tenant, byte[] file, PpImportMapping mapping, String zone) {
+  void consume(String token, int user, int tenant, String file, PpImportMapping mapping, String zone) {
     Receipt receipt;
     synchronized (receipts) {
       receipt = receipts.remove(token);
     }
     if (receipt == null || receipt.user() != user || receipt.tenant() != tenant
-        || !receipt.expires().isAfter(Instant.now()) || !receipt.file().equals(digest(file))
+        || !receipt.expires().isAfter(Instant.now()) || !receipt.file().equals(file)
         || !receipt.choices().equals(digest(mapper.writeValueAsBytes(new Object[] { mapping, zone })))) {
       throw PpFileReader.invalid("dryrun.required");
     }
+  }
+
+  /**
+   * Identify an upload by its digest, so that a background import retains no copy of the original file.
+   *
+   * @param bytes uploaded bytes, including any encryption
+   * @return hexadecimal SHA-256 digest
+   */
+  static String fileDigest(byte[] bytes) {
+    return digest(bytes);
   }
 
   private static String digest(byte[] bytes) {

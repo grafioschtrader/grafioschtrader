@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createDraft, mapping as encodeMapping } from '../src/app/ppimport/model/pp-mapping-draft';
 import type { PpAnalysisResult, PpImportReport } from '../src/app/ppimport/model/pp-analysis-result';
+import type { PpImportJobStatus } from '../src/app/ppimport/model/pp-import-job';
 import { loginAsFixtureUser } from './helpers';
+import { jobReport } from './pp-import-job.helpers';
 
 const name = 'PP 510 CHF';
 const transferNames = ['PP 510 EUR source', 'PP 510 EUR target'];
@@ -123,10 +125,10 @@ test('PP upload, mapping, rollback, watchlist deduplication and cash signs', asy
       await menubar.getByRole('menuitem', { name: /^(Edit|Bearbeiten)$/i }).click();
     };
     const check = menubar.getByRole('menuitem', { name: /probelauf starten|run import check/i });
-    const dry = post('dryrun');
+    const dry = jobReport(page, true);
     await openMenu();
     await check.click();
-    const checked: PpImportReport = await (await dry).json();
+    const checked: PpImportReport = await dry;
     expect(checked.success, JSON.stringify(checked.findings)).toBe(true);
     expect(checked.watchlistIds).toHaveLength(0);
     expect(await watches(page)).toHaveLength(0);
@@ -150,9 +152,9 @@ test('PP upload, mapping, rollback, watchlist deduplication and cash signs', asy
     await check.click();
     await expect(mapping.locator('section[aria-live]')).toBeVisible();
     await openMenu();
-    const save = post('import');
+    const save = jobReport(page, false);
     await commit.click();
-    const saved: PpImportReport = await (await save).json();
+    const saved: PpImportReport = await save;
     expect(saved.success, JSON.stringify(saved.findings)).toBe(true);
     expect(saved.watchlistIds).toHaveLength(1);
     expect(saved.verification).toBeNull();
@@ -202,7 +204,33 @@ test('PP merge options follow the server layout and retain plan choices', async 
   await expect(plan).toHaveValue(value);
 });
 
-async function dryRun(page: Page, source: string, count: number, commitTransfers = false) {
+/**
+ * Check a large file as a background job with every single request limited to 60 seconds, the read timeout of a
+ * typical reverse proxy. The job itself may run much longer.
+ */
+async function jobDryRun(
+  page: Page,
+  auth: Record<string, string>,
+  multipart: Record<string, { name: string; mimeType: string; buffer: Buffer }>
+): Promise<PpImportReport> {
+  const limit = { headers: auth, timeout: 60000 };
+  const submitted = await page.request.post('/api/ppimport/jobs', {
+    ...limit,
+    multipart: { ...multipart, dryRun: 'true', requestId: crypto.randomUUID() }
+  });
+  expect(submitted.status()).toBe(202);
+  let status: PpImportJobStatus = await submitted.json();
+  while (status.state === 'QUEUED' || status.state === 'RUNNING') {
+    await page.waitForTimeout(2000);
+    const polled = await page.request.get('/api/ppimport/jobs/' + status.id, limit);
+    expect(polled.ok()).toBeTruthy();
+    status = await polled.json();
+  }
+  expect(status.state, status.message ?? '').toBe('DONE');
+  return status.report as PpImportReport;
+}
+
+async function dryRun(page: Page, source: string, count: number, commitTransfers = false, viaJob = false) {
   await loginAsFixtureUser(page, 'alledit');
   if (commitTransfers) await cleanup(page, true);
   const file = { name: path.basename(source), mimeType: 'application/octet-stream', buffer: readFileSync(source) };
@@ -239,13 +267,17 @@ async function dryRun(page: Page, source: string, count: number, commitTransfers
     buffer: Buffer.from(JSON.stringify(choices))
   };
   const started = Date.now();
-  const result = await page.request.post('/api/ppimport/dryrun', {
-    headers: auth,
-    multipart: { file, mapping },
-    timeout: 600000
-  });
-  expect(result.ok()).toBeTruthy();
-  const report: PpImportReport = await result.json();
+  let report: PpImportReport;
+  if (viaJob) report = await jobDryRun(page, auth, { file, mapping });
+  else {
+    const result = await page.request.post('/api/ppimport/dryrun', {
+      headers: auth,
+      multipart: { file, mapping },
+      timeout: 600000
+    });
+    expect(result.ok()).toBeTruthy();
+    report = await result.json();
+  }
   expect(
     report.success,
     JSON.stringify([report.findings, report.rows?.filter((r) => r.status !== 'OK').slice(0, 3), analysis.shortfalls])
@@ -331,9 +363,13 @@ test('PP purchase, dividend, securities and cash transfers and sale', async ({ p
 });
 
 if (process.env['PP_BENCHMARK']) {
-  // Local grafioschtrader_t, 2026-12-16: 359,028 ms including rollback. Timing is diagnostic, not a threshold.
+  // Local grafioschtrader_t, 2026-12-16: 359,028 ms including rollback as one request. Timing is diagnostic, not a
+  // threshold; the job endpoints keep every request below the 60-second read timeout of a proxy.
   test('PP 5000 rows', async ({ page }) => {
-    test.setTimeout(650000);
-    console.log('Duration ms', await dryRun(page, path.join(path.dirname(fixture), 'benchmark.portfolio'), 5000));
+    test.setTimeout(900000);
+    console.log(
+      'Duration ms',
+      await dryRun(page, path.join(path.dirname(fixture), 'benchmark.portfolio'), 5000, false, true)
+    );
   });
 }

@@ -1,15 +1,18 @@
 import { inject, Service, signal } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, Observable, tap, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { catchError, Observable, of, tap, throwError } from 'rxjs';
 import { BaseSettings } from '../../lib/base.settings';
 import { AuthServiceWithLogout } from '../../lib/login/service/base.auth.service.with.logout';
 import { GlobalparameterService } from '../../lib/services/globalparameter.service';
 import type { PpAnalysisResult, PpImportMapping, PpImportReport } from '../model/pp-analysis-result';
+import { isConnectionFailure, PpImportJobStatus, PpJobConnectionError } from '../model/pp-import-job';
 
 /**
  * Carries the upload from the dialog to the import page. Each inspection, dry run and commit resends the file
- * and password so the server never needs to retain either between requests. The root service keeps both in memory
+ * and password so the server never needs to retain either between requests. Checks and imports run as background
+ * jobs on the server, which the page polls until they end. The root service keeps both in memory
  * until the import page is left, the tenant changes or the import succeeds. No browser storage is used.
  */
 @Service()
@@ -59,32 +62,63 @@ export class PpImportService extends AuthServiceWithLogout<PpAnalysisResult> {
   }
 
   /**
-   * Submit choices for rollback or commit. A successful commit releases the file and password.
+   * Submit a check or import as a background job, so that a large file does not outlast a proxy timeout. A repeated
+   * submission with the same request id returns the job of the first one.
    * @param mapping Choices for the original snapshot.
-   * @param verification Receipt from the successful dry run, or null to request a new check.
-   * @returns Report of planned or committed operations.
+   * @param verification Receipt of the successful check, null for a check.
+   * @param requestId Client-generated id of this submission.
+   * @returns Accepted job; a connection failure arrives as {@link PpJobConnectionError} without toast.
    */
-  execute(mapping: PpImportMapping, verification: string | null): Observable<PpImportReport> {
-    const upload = this.upload();
-    return this.send<PpImportReport>(verification ? 'import' : 'dryrun', mapping, verification).pipe(
-      tap((report) => {
-        if (report.success && !report.dryRun && upload && this.upload() === upload) {
-          this.upload.set({ ...upload, file: null, password: '' });
-        }
-      })
-    );
+  submitJob(mapping: PpImportMapping, verification: string | null, requestId: string): Observable<PpImportJobStatus> {
+    const body = this.body(mapping, verification);
+    if (!body) return throwError(() => new Error('Missing PP upload'));
+    body.append('dryRun', verification ? 'false' : 'true');
+    body.append('requestId', requestId);
+    return this.httpClient
+      .post<PpImportJobStatus>(BaseSettings.API_ENDPOINT + 'ppimport/jobs', body, this.getMultipartHeaders())
+      .pipe(catchError((error: HttpErrorResponse) => this.jobError(error)));
   }
 
-  /** Send a fresh multipart request. Missing uploads follow the observable error path. */
-  private send<T>(path: string, mapping: PpImportMapping, verification?: string | null): Observable<T> {
+  /**
+   * Read the state of an own job.
+   * @param id Job id from the submission.
+   * @returns The status, or null when the server no longer knows the job.
+   */
+  pollJob(id: string): Observable<PpImportJobStatus | null> {
+    return this.httpClient
+      .get<PpImportJobStatus>(BaseSettings.API_ENDPOINT + 'ppimport/jobs/' + encodeURIComponent(id))
+      .pipe(catchError((error: HttpErrorResponse) => (error.status === 404 ? of(null) : this.jobError(error))));
+  }
+
+  /**
+   * Release the file and password once an import has been committed.
+   * @param report Final report of a job.
+   */
+  completed(report: PpImportReport): void {
     const upload = this.upload();
-    if (!upload?.file || upload.tenant !== this.parameters.getIdTenant())
-      return throwError(() => new Error('Missing PP upload'));
+    if (report.success && !report.dryRun && upload) this.upload.set({ ...upload, file: null, password: '' });
+  }
+
+  private jobError(error: HttpErrorResponse): Observable<never> {
+    return isConnectionFailure(error) ? throwError(() => new PpJobConnectionError()) : this.handleError(error);
+  }
+
+  /** Multipart body of the current upload, or null when the upload was released or belongs to another tenant. */
+  private body(mapping: PpImportMapping, verification?: string | null): FormData | null {
+    const upload = this.upload();
+    if (!upload?.file || upload.tenant !== this.parameters.getIdTenant()) return null;
     const body = new FormData();
     body.append('file', upload.file);
     if (upload.password) body.append('password', upload.password);
     if (verification) body.append('verification', verification);
     body.append('mapping', new Blob([JSON.stringify(mapping)], { type: 'application/json' }));
+    return body;
+  }
+
+  /** Send a fresh multipart request. Missing uploads follow the observable error path. */
+  private send<T>(path: string, mapping: PpImportMapping, verification?: string | null): Observable<T> {
+    const body = this.body(mapping, verification);
+    if (!body) return throwError(() => new Error('Missing PP upload'));
     if (path === 'analyze') {
       const selections = Object.fromEntries(
         mapping.securities.filter((s) => s.idSecuritycurrency != null).map((s) => [s.uuid, s.idSecuritycurrency])

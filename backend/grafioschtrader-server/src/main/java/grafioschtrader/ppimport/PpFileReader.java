@@ -41,6 +41,16 @@ public final class PpFileReader {
   }
 
   /**
+   * Decrypted and unpacked protobuf payload, ready to be parsed without password or container.
+   *
+   * @param format        detected container format
+   * @param data          protobuf bytes, optionally preceded by the PP magic
+   * @param optionalMagic whether the payload may lack the PP magic, as inside an encrypted container
+   */
+  public record Unpacked(String format, byte[] data, boolean optionalMagic) {
+  }
+
+  /**
    * Use the standard expansion limit.
    */
   public PpFileReader() {
@@ -65,6 +75,40 @@ public final class PpFileReader {
    * @throws grafiosch.exceptions.DataViolationException on invalid, oversized or unsupported input
    */
   public Document read(byte[] content, String password) {
+    var unpacked = unpack(content, password);
+    try {
+      return parse(unpacked);
+    } finally {
+      if (unpacked.data() != content)
+        Arrays.fill(unpacked.data(), (byte) 0);
+    }
+  }
+
+  /**
+   * Parse a payload that {@link #unpack} produced.
+   *
+   * @param unpacked protobuf payload and its container format
+   * @return decoded document
+   * @throws grafiosch.exceptions.DataViolationException on invalid input
+   */
+  public Document parse(Unpacked unpacked) {
+    try {
+      return parse(unpacked.data(), unpacked.format(), unpacked.optionalMagic());
+    } catch (IOException _) {
+      throw invalid("unknown.format");
+    }
+  }
+
+  /**
+   * Decrypt and unpack a supported container into its protobuf payload, so that neither the password nor the original
+   * file has to be kept until the payload is parsed.
+   *
+   * @param content  uploaded bytes
+   * @param password optional decryption password
+   * @return the payload; for an unpacked protobuf file the uploaded array itself
+   * @throws grafiosch.exceptions.DataViolationException on invalid, oversized or unsupported input
+   */
+  public Unpacked unpack(byte[] content, String password) {
     try {
       if (starts(content, "PORTFOLIO")) {
         byte[] plain = decrypt(content, password);
@@ -84,7 +128,7 @@ public final class PpFileReader {
       if (starts(content, "PK\003\004")) {
         return archive(content, 0);
       }
-      return parse(content, "Protobuf", false);
+      return new Unpacked("Protobuf", content, false);
     } catch (BadPaddingException _) {
       throw invalid("wrong.password");
     } catch (IOException | GeneralSecurityException _) {
@@ -113,7 +157,7 @@ public final class PpFileReader {
     }
   }
 
-  private Document archive(byte[] content, int offset) throws IOException {
+  private Unpacked archive(byte[] content, int offset) throws IOException {
     boolean encrypted = offset != 0;
     try (var zip = new ZipInputStream(new ByteArrayInputStream(content, offset, content.length - offset))) {
       int remaining = budget;
@@ -128,7 +172,7 @@ public final class PpFileReader {
           throw invalid("oversize");
         }
         if (entry.getName().equals(encrypted ? "data" : "data.portfolio")) {
-          return parse(bytes, encrypted ? "AES-" + (content[9] == 0 ? 128 : 256) : "ZIP", encrypted);
+          return new Unpacked(encrypted ? "AES-" + (content[9] == 0 ? 128 : 256) : "ZIP", bytes, encrypted);
         }
       }
     }
@@ -161,7 +205,7 @@ public final class PpFileReader {
    * @param key PP message suffix
    * @return exception with the PP file label
    */
-  static DataViolationException invalid(String key) {
+  public static DataViolationException invalid(String key) {
     return new DataViolationException("pp.file", "gt.ppimport." + key, null);
   }
 }

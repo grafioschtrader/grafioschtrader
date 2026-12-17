@@ -56,7 +56,7 @@ class PpMappingOptionsTest {
   @DisplayName("Receipt is single use and bound to the principal file and choices")
   void receiptIsSingleUseAndBoundToThePrincipalFileAndChoices() {
     var proofs = new PpDryRunProof(JsonMapper.builder().build());
-    byte[] file = { 1 };
+    String file = PpDryRunProof.fileDigest(new byte[] { 1 });
     var choices = mapping(null);
     assertThatThrownBy(
         () -> proofs.consume(proofs.issue(1, 2, file, choices, "UTC"), 1, 2, file, choices, "Europe/Zurich"))
@@ -71,9 +71,8 @@ class PpMappingOptionsTest {
         .isInstanceOf(DataViolationException.class);
     assertThatThrownBy(() -> proofs.consume(proofs.issue(1, 2, file, choices, "UTC"), 1, 1, file, choices, "UTC"))
         .isInstanceOf(DataViolationException.class);
-    assertThatThrownBy(
-        () -> proofs.consume(proofs.issue(1, 2, file, choices, "UTC"), 1, 2, new byte[] { 2 }, choices, "UTC"))
-            .isInstanceOf(DataViolationException.class);
+    assertThatThrownBy(() -> proofs.consume(proofs.issue(1, 2, file, choices, "UTC"), 1, 2,
+        PpDryRunProof.fileDigest(new byte[] { 2 }), choices, "UTC")).isInstanceOf(DataViolationException.class);
     assertThatThrownBy(() -> proofs.consume(proofs.issue(1, 2, file, choices, "UTC"), 1, 2, file, mapping(MAIN), "UTC"))
         .isInstanceOf(DataViolationException.class);
   }

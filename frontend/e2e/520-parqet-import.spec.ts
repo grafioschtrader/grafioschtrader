@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import type { PpAnalysisResult, PpImportReport } from '../src/app/ppimport/model/pp-analysis-result';
 import { loginAsFixtureUser } from './helpers';
+import { jobReport } from './pp-import-job.helpers';
 
 const name = 'PQ 520';
 const fixture = path.resolve('../backend/grafioschtrader-server/src/test/resources/testdata/parqet/parqet-import.csv');
@@ -108,10 +109,10 @@ test('Parqet upload, open currencies, settlement accounts, dry run and import', 
     const openMenu = async () => {
       await menubar.getByRole('menuitem', { name: /^(Edit|Bearbeiten)$/i }).click();
     };
-    const dry = post('dryrun');
+    const dry = jobReport(page, true);
     await openMenu();
     await menubar.getByRole('menuitem', { name: /probelauf starten|run import check/i }).click();
-    const checked: PpImportReport = await (await dry).json();
+    const checked: PpImportReport = await dry;
     expect(checked.success, JSON.stringify(checked.findings)).toBe(true);
     expect(checked.verification).toBeTruthy();
     for (const account of checked.accounts) {
@@ -123,10 +124,10 @@ test('Parqet upload, open currencies, settlement accounts, dry run and import', 
     expect(await imported(page)).toHaveLength(0);
     await expect(mapping.locator('section[aria-live]')).toContainText(/Dry run successful|Probelauf erfolgreich/i);
 
-    const save = post('import');
+    const save = jobReport(page, false);
     await openMenu();
     await menubar.getByRole('menuitem', { name: /in neue portfolios|import into new/i }).click();
-    const saved: PpImportReport = await (await save).json();
+    const saved: PpImportReport = await save;
     expect(saved.success, JSON.stringify(saved.findings)).toBe(true);
     const portfolios = await imported(page);
     expect(portfolios).toHaveLength(1);

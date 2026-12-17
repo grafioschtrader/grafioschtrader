@@ -5,7 +5,8 @@ import { DialogService } from '@openng/optimus-ui/dynamicdialog';
 import { MenuItem } from '@openng/optimus-ui/api';
 import { ShowRecordConfigBase } from '../../lib/datashowbase/show.record.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
-import { EMPTY, finalize, take, switchMap } from 'rxjs';
+import { EMPTY, expand, finalize, last, Observable, of, retry, switchMap, take, tap, throwError, timer } from 'rxjs';
+import { ProgressBarModule } from '@openng/optimus-ui/progressbar';
 import { GlobalparameterGTService } from '../../gtservice/globalparameter.gt.service';
 import { Portfolio } from '../../entities/portfolio';
 import { Watchlist } from '../../entities/watchlist';
@@ -35,12 +36,19 @@ import {
 import type { PpAnalysisResult, PpImportReport, PpInstrumentMatch, PpOption } from '../model/pp-analysis-result';
 import { PpMappingTableComponent } from './pp-mapping-table.component';
 import { PpAnalysisTableComponent } from './pp-analysis-table.component';
+import { isFinished, pollDelay, PpImportJobStatus, PpJobConnectionError } from '../model/pp-import-job';
 
 /** Owns the editable snapshot, refreshes dependent choices and submits the server's receipt for a matching import. */
 @Component({
   selector: 'pp-mapping',
   providers: [DialogService],
-  imports: [TranslateModule, PpMappingTableComponent, PpAnalysisTableComponent, SecurityEditComponent],
+  imports: [
+    TranslateModule,
+    PpMappingTableComponent,
+    PpAnalysisTableComponent,
+    SecurityEditComponent,
+    ProgressBarModule
+  ],
   styles: [
     `
       section {
@@ -106,6 +114,28 @@ import { PpAnalysisTableComponent } from './pp-analysis-table.component';
           <p>{{ 'PP_INCOMPLETE' | translate }}</p>
         }
       }
+      @if (job() || notice() || failure()) {
+        <section aria-live="polite">
+          @if (job(); as j) {
+            @if (j.total) {
+              <p>
+                {{ jobCompleted.headerTranslated }} {{ getValueByPath(j, jobCompleted) }} /
+                {{ getValueByPath(j, jobTotal) }}
+              </p>
+              <p-progressBar [value]="(100 * j.completed) / j.total" [showValue]="false" [style]="{ height: '6px' }" />
+            } @else {
+              <p>{{ 'PP_JOB_QUEUED' | translate }}</p>
+              <p-progressBar mode="indeterminate" [style]="{ height: '6px' }" />
+            }
+          }
+          @if (notice(); as n) {
+            <p class="alert alert-warning">{{ n | translate }}</p>
+          }
+          @if (failure(); as f) {
+            <p class="alert alert-danger">{{ f }}</p>
+          }
+        </section>
+      }
       @if (report(); as r) {
         <section aria-live="polite">
           <h3>{{ (r.success ? (r.dryRun ? 'PP_VERIFIED' : 'PP_IMPORTED') : 'PP_ROLLBACK') | translate }}</h3>
@@ -154,8 +184,29 @@ export class PpMappingComponent extends ShowRecordConfigBase {
   });
   /** A committed snapshot cannot be imported again from the same page. */
   readonly committed = computed(() => !!this.report()?.success && !this.report()?.dryRun);
+  /** Receipt of the last successful check; survives a lost import response so the import can be sent again. */
+  readonly verification = linkedSignal<PpAnalysisResult, string | null>({
+    source: this.source,
+    computation: () => null
+  });
   /** Serialize requests and suppress edits while evidence is being updated. */
   readonly busy = signal(false);
+  /** Running background job, for its progress. */
+  readonly job = signal<PpImportJobStatus | null>(null);
+  /** Text key explaining an interrupted connection or a job the server no longer knows. */
+  readonly notice = signal<'PP_JOB_RECONNECT' | 'PP_JOB_LOST' | null>(null);
+  /** Localized reason of a job that ended without report. */
+  readonly failure = signal<string | null>(null);
+  /** Request id of the import sent with a receipt; resending that receipt reuses it, so no second import is made. */
+  private importRequest: { verification: string; requestId: string } | null = null;
+  /** Saved bookings of a running job. */
+  readonly jobCompleted = ShowRecordConfigBase.createColumnConfig(
+    DataType.NumericInteger,
+    'completed',
+    'PP_JOB_RUNNING'
+  );
+  /** Planned bookings of a running job. */
+  readonly jobTotal = ShowRecordConfigBase.createColumnConfig(DataType.NumericInteger, 'total', 'PP_JOB_RUNNING');
   /** Instrument whose creation dialog is open. */
   readonly creating = linkedSignal<PpAnalysisResult, PpInstrumentMatch | null>({
     source: this.source,
@@ -183,7 +234,7 @@ export class PpMappingComponent extends ShowRecordConfigBase {
   /** Load the GT currency catalogue and translate the report statistic. */
   constructor() {
     super();
-    this.fields = [this.priceCount];
+    this.fields = [this.priceCount, this.jobCompleted];
     this.translateHeadersAndColumns();
     inject(GlobalparameterGTService)
       .getCurrencies()
@@ -247,6 +298,7 @@ export class PpMappingComponent extends ShowRecordConfigBase {
   private publish(next: PpMappingDraft): void {
     if (this.busy() || this.committed()) return;
     this.report.set(null);
+    this.verification.set(null);
     this.draft.set(next);
   }
 
@@ -318,6 +370,7 @@ export class PpMappingComponent extends ShowRecordConfigBase {
     if (this.busy() || this.committed()) return;
     const original = this.draft();
     this.report.set(null);
+    this.verification.set(null);
     this.busy.set(true);
     this.service
       .inspect(mapping(next))
@@ -336,32 +389,89 @@ export class PpMappingComponent extends ShowRecordConfigBase {
   }
 
   /**
-   * Check or commit an unchanged snapshot using the receipt from its successful check.
+   * Check or commit an unchanged snapshot using the receipt from its successful check. Both run as a background job,
+   * polled until it ends. An import is never sent again automatically; sending the same receipt again by hand reuses
+   * its request id, so the server returns the first job instead of importing twice.
    * @param dry Whether to roll back all portfolio and booking changes.
    */
   run(dry: boolean): void {
     const d = this.draft();
     if (!d || this.busy() || this.committed() || !this.canRun()) return;
-    const proof = dry ? null : this.report()?.verification;
+    const proof = dry ? null : this.verification();
     if (!dry && !proof) return;
+    let requestId: string = crypto.randomUUID();
+    if (proof) {
+      if (this.importRequest?.verification === proof) requestId = this.importRequest.requestId;
+      this.importRequest = { verification: proof, requestId };
+    }
     this.report.set(null);
+    this.notice.set(null);
+    this.failure.set(null);
     this.busy.set(true);
     this.service
-      .execute(mapping(d), proof ?? null)
+      .submitJob(mapping(d), proof, requestId)
       .pipe(
+        switchMap((status) => this.follow(status)),
         takeUntilDestroyed(this.destroy),
-        finalize(() => this.busy.set(false))
+        finalize(() => {
+          this.busy.set(false);
+          this.job.set(null);
+        })
       )
       .subscribe({
-        next: (report) => {
-          if (report.success && !dry) {
-            this.changes.dataHasChanged(new ProcessedActionData(ProcessedAction.CREATED, new Portfolio()));
-            if (report.watchlistIds.length)
-              this.changes.dataHasChanged(new ProcessedActionData(ProcessedAction.CREATED, new Watchlist()));
-          }
-          if (d === this.draft()) this.report.set(report);
-        },
-        error: () => this.report.set(null)
+        next: (status) => this.finished(d, dry, status),
+        error: (error: unknown) => {
+          // A lost answer to an import leaves its outcome open: the job may run on the server.
+          if (error instanceof PpJobConnectionError) this.notice.set(dry ? 'PP_JOB_RECONNECT' : 'PP_JOB_LOST');
+        }
       });
+  }
+
+  /** Poll a job until it ends, waiting out connection failures without resubmitting anything. */
+  private follow(first: PpImportJobStatus): Observable<PpImportJobStatus | null> {
+    const poll = (id: string) =>
+      this.service.pollJob(id).pipe(
+        retry({
+          delay: (error: unknown, count: number) => {
+            if (!(error instanceof PpJobConnectionError)) return throwError(() => error);
+            this.notice.set('PP_JOB_RECONNECT');
+            return timer(pollDelay(count));
+          }
+        }),
+        tap(() => this.notice.set(null))
+      );
+    return of<PpImportJobStatus | null>(first).pipe(
+      expand((status) =>
+        status && !isFinished(status) ? timer(pollDelay(0)).pipe(switchMap(() => poll(status.id))) : EMPTY
+      ),
+      tap((status) => this.job.set(status)),
+      last()
+    );
+  }
+
+  /** Publish the outcome of a job for the snapshot it was started with. */
+  private finished(d: PpMappingDraft, dry: boolean, status: PpImportJobStatus | null): void {
+    if (!status) {
+      this.notice.set('PP_JOB_LOST');
+      return;
+    }
+    // The server consumed the receipt of a finished import, whatever its outcome.
+    if (!dry && d === this.draft()) this.verification.set(null);
+    const report = status.report;
+    if (status.state === 'FAILED' || !report) {
+      this.failure.set(status.message);
+      return;
+    }
+    if (report.success && !dry) {
+      this.service.completed(report);
+      this.importRequest = null;
+      this.changes.dataHasChanged(new ProcessedActionData(ProcessedAction.CREATED, new Portfolio()));
+      if (report.watchlistIds.length)
+        this.changes.dataHasChanged(new ProcessedActionData(ProcessedAction.CREATED, new Watchlist()));
+    }
+    if (d === this.draft()) {
+      this.report.set(report);
+      if (dry) this.verification.set(report.success ? report.verification : null);
+    }
   }
 }

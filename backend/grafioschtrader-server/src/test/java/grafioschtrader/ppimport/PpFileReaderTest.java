@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -46,6 +48,29 @@ class PpFileReaderTest {
       assertNotNull(stream, name);
       return stream.readAllBytes();
     }
+  }
+
+  @Test
+  @DisplayName("A background job reads the unpacked payload without password or original file")
+  void unpackedPayloadReadsLikeTheUpload() throws IOException {
+    var files = new ImportFileReader(List.of());
+    byte[] encrypted = fixture(53, "binary+pwd.portfolio");
+    var payload = files.unpack(encrypted, "123456");
+    Arrays.fill(encrypted, (byte) 0);
+    var document = files.read(payload, null);
+    assertTrue(document.format().startsWith("AES-"), document.format());
+    assertEquals(files.read(fixture(53, "binary.portfolio"), null, null).data(), document.data());
+
+    var bytes = new ByteArrayOutputStream();
+    bytes.write("PPPBV1".getBytes(StandardCharsets.US_ASCII));
+    bytes.write(new byte[] { 8, 69 });
+    byte[] bare = bytes.toByteArray();
+    var copy = files.unpack(bare, null);
+    assertNotSame(bare, copy.pp().data());
+    assertEquals(bare.length, copy.size());
+    copy.erase();
+    assertArrayEquals(new byte[bare.length], copy.pp().data());
+    assertEquals(69, files.read(bare, null, null).version());
   }
 
   @ParameterizedTest

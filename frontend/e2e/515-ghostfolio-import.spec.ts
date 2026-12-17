@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import type { PpAnalysisResult, PpImportReport } from '../src/app/ppimport/model/pp-analysis-result';
 import { loginAsFixtureUser } from './helpers';
+import { jobReport } from './pp-import-job.helpers';
 
 const names = ['GF 515 EUR', 'GF 515 USD', 'GF 515 CHF'];
 const fixture = path.resolve(
@@ -113,18 +114,18 @@ test('Ghostfolio upload, account funding, rollback and import', async ({ page })
       expect((await refreshed).ok()).toBeTruthy();
     };
     await toggle(/exclude security|wertpapier ausschliessen/i);
-    const reduced = post('dryrun');
+    const reduced = jobReport(page, true);
     await openMenu();
     await check.click();
-    const partial: PpImportReport = await (await reduced).json();
+    const partial: PpImportReport = await reduced;
     expect(partial.success, JSON.stringify(partial.findings)).toBe(true);
     expect(partial.rows.filter((r) => r.status === 'EXCLUDED').map((r) => r.uuid)).toEqual(['pence']);
     await toggle(/include security|wertpapier einbeziehen/i);
     await expect(mapping.locator('section[aria-live]')).toHaveCount(0);
-    const dry = post('dryrun');
+    const dry = jobReport(page, true);
     await openMenu();
     await check.click();
-    const checked: PpImportReport = await (await dry).json();
+    const checked: PpImportReport = await dry;
     expect(checked.success, JSON.stringify(checked.findings)).toBe(true);
 
     expect(checked.verification).toBeTruthy();
@@ -135,10 +136,10 @@ test('Ghostfolio upload, account funding, rollback and import', async ({ page })
     });
     expect(await imported(page)).toHaveLength(0);
     await expect(mapping.locator('section[aria-live]')).toContainText(/Dry run successful|Probelauf erfolgreich/i);
-    const save = post('import');
+    const save = jobReport(page, false);
     await openMenu();
     await menubar.getByRole('menuitem', { name: /in neue portfolios|import into new/i }).click();
-    const saved: PpImportReport = await (await save).json();
+    const saved: PpImportReport = await save;
     expect(saved.success, JSON.stringify(saved.findings)).toBe(true);
     const portfolios = await imported(page);
     expect(portfolios).toHaveLength(3);
