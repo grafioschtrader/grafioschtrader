@@ -253,6 +253,39 @@ class RealizedGainReportTest {
     assertThat(total.grandNetMC + total.grandSystemNetMC).isEqualTo(2_000.0, within(EXACT));
   }
 
+  // Buy 10 at 100, ISIN change at 120 into 33.5 units, fraction 0.5 sold at 40, the 33 units sold at 45 later.
+  // The fraction sale and the later sale carry the application as well, but only the pair sale is a system booking.
+  @Test
+  @DisplayName("Only the pair sale of an ISIN change is a system booking, not its fraction sale or a reassigned sale")
+  void isinChangeSalesOnTheMarket() {
+    Security oldStock = stock("CHF");
+    Security newStock = stock("CHF");
+    Cashaccount chf = cashaccount("CHF");
+    LocalDateTime changeTime = LocalDateTime.of(2024, 6, 3, 12, 0);
+    Transaction sellOld = sell(DEPOT_A, oldStock, chf, 10, 120, changeTime);
+    Transaction buyNew = buy(DEPOT_A, newStock, chf, 33.5, 1200 / 33.5, changeTime);
+    sellOld.setIdSecurityActionApp(7);
+    sellOld.setConnectedIdTransaction(buyNew.getIdTransaction());
+    buyNew.setIdSecurityActionApp(7);
+    buyNew.setConnectedIdTransaction(sellOld.getIdTransaction());
+    Transaction fractionSale = sell(DEPOT_A, newStock, chf, 0.5, 40, changeTime);
+    fractionSale.setIdSecurityActionApp(7);
+    Transaction laterSale = sell(DEPOT_A, newStock, chf, 33, 45, at(2024, 9));
+    laterSale.setIdSecurityActionApp(7);
+    Map<Security, List<Transaction>> transactions = new LinkedHashMap<>();
+    transactions.put(oldStock, List.of(buy(DEPOT_A, oldStock, chf, 10, 100, at(2024, 1)), sellOld));
+    transactions.put(newStock, List.of(buyNew, fractionSale, laterSale));
+
+    RealizedGainGrandTotal total = run(CostBasisMethods.all(CostBasisMethod.FIFO), null, chfOnly(), transactions);
+
+    RealizedGainYearGroup y2024 = total.years.getFirst();
+    assertThat(y2024.systemBookingCount).isEqualTo(1);
+    assertThat(y2024.saleCount).isEqualTo(2);
+    assertThat(y2024.systemGainMC).isEqualTo(200.0, within(0.01));
+    // 0.5 * (40 - 35.82) + 33 * (45 - 35.82) = 1505 - 1200
+    assertThat(y2024.yearNetMC).isEqualTo(305.0, within(0.01));
+  }
+
   // Buy 10 at 100 paying 20 accrued interest, sell 10 at 105 receiving 30
   @Test
   @DisplayName("The accrued interest rows of a bond sale are no sales and the gain excludes the interest")

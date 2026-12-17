@@ -147,12 +147,23 @@ public class RealizedGainCalculator {
     row.costBasisMethod = position.costBasisMethod;
     row.consumedLots = position.consumedLots;
     row.costBasisIncomplete = position.costBasisIncomplete;
-    row.systemBooking = transaction.getIdSecurityTransfer() != null || transaction.getIdSecurityActionApp() != null;
+    row.systemBooking = isSystemBooking(transaction);
     row.exchangeRate = saleRate(transaction, currencyMap);
     if (row.exchangeRate != null) {
       row.gainLossMC = DataHelper.round(row.gainLoss * row.exchangeRate, precisionMC);
     }
     return row;
+  }
+
+  /**
+   * A sale that sold nothing on the market: the sale of a transfer, of the pair of an ISIN change or of a spin-off leg.
+   * The other sales of an ISIN change carry its application as well, those reassigned to the successor and the sale of
+   * a fraction settled in cash, but they are market sales.
+   */
+  static boolean isSystemBooking(Transaction transaction) {
+    return transaction.getIdSecurityTransfer() != null
+        || transaction.getIdSecurityActionApp() != null && (transaction.getConnectedIdTransaction() != null
+            || transaction.getSecurityActionRole() != null);
   }
 
   private int precisionOf(RealizedGainPosition row) {

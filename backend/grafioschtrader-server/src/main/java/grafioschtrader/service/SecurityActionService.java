@@ -2,6 +2,7 @@ package grafioschtrader.service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -287,9 +288,10 @@ public class SecurityActionService {
    * <p>
    * A securities account in which the tenant has already carried out the ISIN change receives no second pair; see
    * {@link IsinChangePairDetector}. A pair the system created in an application whose records were lost is taken over
-   * by this application and priced again, see {@link #adoptSystemPair}. A pair the user entered stays untouched and is
-   * not tagged, so reversing the application leaves it in place. The returned application carries the number of such
-   * accounts.
+   * by this application and priced again, see {@link #adoptSystemPair}. A pair the user entered keeps its amounts and is
+   * only linked to the application, see {@link #linkUserPair}, so that the German tax help continues its lots instead
+   * of realizing a gain; reversing the application removes the link and leaves the pair in place. The returned
+   * application carries the number of such accounts.
    * </p>
    * <p>
    * <b>Why direct save() instead of saveOnlyAttributes():</b> The SELL/BUY pair is saved via
@@ -417,6 +419,8 @@ public class SecurityActionService {
       if (pair.systemCreated()) {
         Transaction[] adopted = adoptSystemPair(pair, action, appId);
         firstPair = firstPair == null ? adopted : firstPair;
+      } else {
+        linkUserPair(pair, appId);
       }
     }
     for (Map.Entry<Integer, Double> entry : unitsByAccount.entrySet()) {
@@ -538,6 +542,59 @@ public class SecurityActionService {
   }
 
   /**
+   * Links a pair the user entered to the application, the way a pair of the system is linked: both carry the application
+   * and point to each other. Amounts, prices and the note stay as entered. A pair of which one side is already linked to
+   * another transaction, such as a margin position, stays untouched.
+   */
+  private void linkUserPair(PerformedPair pair, Integer appId) {
+    Transaction sellTx = transactionJpaRepository.findById(pair.sell().getIdTransaction()).orElseThrow();
+    Transaction buyTx = transactionJpaRepository.findById(pair.buy().getIdTransaction()).orElseThrow();
+    if (sellTx.getConnectedIdTransaction() == null && buyTx.getConnectedIdTransaction() == null) {
+      sellTx.setIdSecurityActionApp(appId);
+      sellTx.setConnectedIdTransaction(buyTx.getIdTransaction());
+      buyTx.setIdSecurityActionApp(appId);
+      buyTx.setConnectedIdTransaction(sellTx.getIdTransaction());
+      transactionJpaRepository.saveAll(List.of(sellTx, buyTx));
+    }
+  }
+
+  /**
+   * Removes the link of the pairs the user entered from the application, so that they stay in place with their former
+   * state. They are the sales of the old security linked to a purchase; transactions reassigned to the successor are no
+   * sales of the old security.
+   */
+  private void unlinkUserPairs(List<Transaction> appTransactions, Integer idOldSecurity) {
+    transactionJpaRepository.saveAll(releaseUserPairs(appTransactions, idOldSecurity));
+  }
+
+  /**
+   * Clears application and link of the user's pairs among the transactions of an application.
+   *
+   * @param appTransactions the transactions carrying the application
+   * @param idOldSecurity   the old security of the ISIN change
+   * @return the released transactions, sale and purchase of every user pair
+   */
+  static List<Transaction> releaseUserPairs(List<Transaction> appTransactions, Integer idOldSecurity) {
+    Map<Integer, Transaction> byId = appTransactions.stream()
+        .collect(Collectors.toMap(Transaction::getIdTransaction, t -> t));
+    List<Transaction> unlinked = new ArrayList<>();
+    for (Transaction sellTx : appTransactions) {
+      Transaction buyTx = sellTx.getConnectedIdTransaction() == null ? null
+          : byId.get(sellTx.getConnectedIdTransaction());
+      if (sellTx.getTransactionType() == TransactionType.REDUCE && buyTx != null
+          && !IsinChangePairDetector.SYSTEM_CREATED.equals(sellTx.getNote())
+          && idOldSecurity.equals(sellTx.getSecurity().getIdSecuritycurrency())) {
+        for (Transaction t : List.of(sellTx, buyTx)) {
+          t.setIdSecurityActionApp(null);
+          t.setConnectedIdTransaction(null);
+          unlinked.add(t);
+        }
+      }
+    }
+    return unlinked;
+  }
+
+  /**
    * Reverses an applied ISIN change for the current tenant. Reverts bulk-reassigned transactions back to the old
    * security, deletes the system-created SELL/BUY pair, marks the application as reversed, and schedules a holdings
    * rebuild task.
@@ -562,9 +619,12 @@ public class SecurityActionService {
       return;
     }
     Integer appId = application.getIdSecurityActionApp();
-    assertNoSpinOffEntitlement(transactionJpaRepository.findByIdSecurityActionApp(appId));
+    List<Transaction> appTransactions = transactionJpaRepository.findByIdSecurityActionApp(appId);
+    assertNoSpinOffEntitlement(appTransactions);
 
-    // Step 1: Revert bulk-reassigned transactions back to old security
+    // Step 1: Release the pairs the user entered, then revert bulk-reassigned transactions back to old security
+    unlinkUserPairs(appTransactions, action.getSecurityOld().getIdSecuritycurrency());
+    transactionJpaRepository.flush();
     transactionJpaRepository.revertReassignedTransactions(action.getSecurityOld().getIdSecuritycurrency(), appId);
 
     // Step 2: Delete system-created SELL/BUY transactions
