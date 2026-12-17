@@ -62,12 +62,43 @@ async function cleanup(page: Page) {
   }
 }
 
+/**
+ * The Canal+ delivery without value is valued with GT's close of 9 January 2025 or of the ten days before. Canal+ comes
+ * from the JUnit suite and its prices only from a connector download, which can leave it without any. Add one close
+ * through the API then, as a user would, so the result does not depend on the provider.
+ * @returns id of the added close, or null when the database already had one
+ */
+async function ensureDeliveryClose(page: Page): Promise<number | null> {
+  const auth = await headers(page);
+  const search = await page.request.get('/api/security/search?isin=FR001400T0D6', { headers: auth });
+  expect(search.ok(), await search.text()).toBeTruthy();
+  const listing = ((await search.json()) as { idSecuritycurrency: number; currency: string }[]).find(
+    (s) => s.currency === 'GBP'
+  );
+  if (!listing) throw new Error('Canal+ in GBP is missing; it is created by SecurityResourceTest');
+  const quotes = await page.request.get(
+    `/api/historyquote/securitycurrency/${listing.idSecuritycurrency}?isCurrencypair=false`,
+    { headers: auth }
+  );
+  expect(quotes.ok()).toBeTruthy();
+  const list = ((await quotes.json()) as { historyquoteList: { date: string }[] }).historyquoteList;
+  if (list.some((q) => q.date >= '2024-12-30' && q.date <= '2025-01-09')) return null;
+  const created = await page.request.post('/api/historyquote', {
+    headers: auth,
+    data: { idSecuritycurrency: listing.idSecuritycurrency, date: '2025-01-09', close: 2 }
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  return ((await created.json()) as { idHistoryQuote: number }).idHistoryQuote;
+}
+
 test('Parqet upload, open currencies, settlement accounts, dry run and import', async ({ page }) => {
   const info = await page.request.get('/api/gtinfo');
   expect((await info.json()).databaseName).toBe('grafioschtrader_t');
   await loginAsFixtureUser(page, 'alledit');
   await cleanup(page);
+  let addedClose: number | null = null;
   try {
+    addedClose = await ensureDeliveryClose(page);
     // The last row, a purchase on 1 January, is no trading day and would block the import.
     const lines = readFileSync(fixture, 'utf8').trimEnd().split('\n');
     expect(lines.at(-1)).toMatch(/^2025-01-01;Buy/);
@@ -153,5 +184,9 @@ test('Parqet upload, open currencies, settlement accounts, dry run and import', 
     expect(rows.reduce((sum, t) => sum + t.cashaccountAmount, 0)).toBeCloseTo(total, 6);
   } finally {
     await cleanup(page);
+    if (addedClose != null) {
+      const removed = await page.request.delete('/api/historyquote/' + addedClose, { headers: await headers(page) });
+      expect(removed.ok(), 'historyquote ' + addedClose).toBeTruthy();
+    }
   }
 });

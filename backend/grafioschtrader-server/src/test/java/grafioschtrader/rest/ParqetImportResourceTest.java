@@ -48,12 +48,19 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Imports {@code testdata/parqet/parqet-import.csv}, which is written for the securities and closes of the test
- * database. Requires the shared user, calendar and listings installed by the ordered resource suite.
+ * database. Requires the shared user, calendar and listings installed by the ordered resource suite. The close that
+ * values the Canal+ delivery is added by the test when the database has none, because Canal+ prices come only from a
+ * connector download.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @DisplayName("Parqet portfolio import")
 class ParqetImportResourceTest extends BaseIntegrationTest {
   private static final String USER = RestTestHelper.ALLEDIT;
+  /** Listing delivered without value in the fixture, created by SecurityResourceTest. */
+  private static final String DELIVERED_ISIN = "FR001400T0D6";
+  private static final LocalDate DELIVERY_DAY = LocalDate.of(2025, 1, 9);
+  /** Look-back of PpAnalysisService for the close that values a delivery. */
+  private static final int DELIVERY_CLOSE_DAYS = 10;
   private static final String ZONE = "Europe/Zurich";
   private static final String NAME = "PQ Resource";
   private final JsonMapper json = JsonMapper.builder().build();
@@ -150,6 +157,38 @@ class ParqetImportResourceTest extends BaseIntegrationTest {
   @Test
   @DisplayName("Analyse, check, import and verify positions, balances, funding and hold tables")
   void importFile() throws Exception {
+    Integer addedClose = ensureDeliveryClose();
+    try {
+      importAndVerify();
+    } finally {
+      if (addedClose != null)
+        remove(HISTORYQUOTE_MAP, addedClose);
+    }
+  }
+
+  /**
+   * A delivery without value is valued with GT's close of the booking day or of the ten days before.
+   * SecurityResourceTest creates Canal+ and loads its history from a connector, which a roundtrip without network
+   * access, or with a refusing provider, leaves empty. Then add one close the way a user would, so the result does not
+   * depend on the provider.
+   *
+   * @return the id of the added close, null when the database already had one
+   */
+  private Integer ensureDeliveryClose() {
+    int id = jdbc.queryForObject("SELECT id_securitycurrency FROM security WHERE isin = ? AND currency = 'GBP'",
+        Integer.class, DELIVERED_ISIN);
+    int closes = jdbc.queryForObject(
+        "SELECT COUNT(*) FROM historyquote WHERE id_securitycurrency = ? AND date BETWEEN ? AND ?", Integer.class, id,
+        DELIVERY_DAY.minusDays(DELIVERY_CLOSE_DAYS), DELIVERY_DAY);
+    if (closes > 0)
+      return null;
+    var created = authenticatedClient(USER).post().uri(HISTORYQUOTE_MAP).contentType(MediaType.APPLICATION_JSON)
+        .body(Map.of("idSecuritycurrency", id, "date", DELIVERY_DAY.toString(), "close", 2.0)).exchange().expectStatus()
+        .is2xxSuccessful().expectBody(tools.jackson.databind.JsonNode.class).returnResult().getResponseBody();
+    return created.get("idHistoryQuote").intValue();
+  }
+
+  private void importAndVerify() throws Exception {
     var original = new ClassPathResource("testdata/parqet/parqet-import.csv").getContentAsByteArray();
     assertThat(analyze(original).findings()).filteredOn(PpAnalysisResult.Finding::error)
         .extracting(PpAnalysisResult.Finding::code).contains(PpFindingCode.TRADING);
