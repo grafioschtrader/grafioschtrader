@@ -13,13 +13,13 @@ import { PpImportService } from '../service/pp-import.service';
 
 /** Local form values used only for the initial analysis. */
 interface Upload {
-  /** Selected PP file. */
+  /** Selected portfolio file. */
   file: FileList | null;
   /** Optional decryption password. */
   password: string | null;
 }
 
-/** Starts the PP import by collecting the file and password. Only a successful analysis opens the mapping view. */
+/** Starts the portfolio import by collecting the file and password. Only a successful analysis opens the mapping view. */
 @Component({
   imports: [SignalDynamicFormComponent, TranslateModule],
   template: `<p>{{ 'PP_READ_ONLY' | translate }}</p>
@@ -47,7 +47,7 @@ export class PpImportUploadDialogComponent
   ngOnInit(): void {
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 4, this.helpLink.bind(this));
     this.config = [
-      DynamicFieldHelper.createFileUpload(DataType.File, 'file', 'FILE', '.portfolio,.zip', true),
+      DynamicFieldHelper.createFileUpload(DataType.File, 'file', 'FILE', '.portfolio,.zip,.json', true),
       DynamicFieldHelper.createFieldDAInputString(DataType.Password, 'password', 'PP_PASSWORD', null, false),
       DynamicFieldHelper.createSubmitButton('PP_ANALYZE')
     ];

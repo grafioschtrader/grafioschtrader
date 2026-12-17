@@ -20,17 +20,27 @@ public final class ClientClock {
   }
 
   public static ZoneId zone() {
+    var requested = requestedZone();
+    return requested == null ? ZoneOffset.UTC : requested;
+  }
+
+  /** @return whether the request supplied a valid zone, including explicit UTC */
+  public static boolean hasZone() {
+    return requestedZone() != null;
+  }
+
+  private static ZoneId requestedZone() {
     if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
       String zone = attributes.getRequest().getHeader(BaseConstants.TIME_ZONE_HEADER);
       if (zone != null) {
         try {
           return ZoneId.of(zone);
-        } catch (DateTimeException ignored) {
+        } catch (DateTimeException _) {
           // Older clients and invalid headers must not prevent a request from being handled.
         }
       }
     }
-    return ZoneOffset.UTC;
+    return null;
   }
 
   public static LocalDate today() {

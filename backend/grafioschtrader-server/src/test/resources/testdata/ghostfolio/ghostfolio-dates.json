@@ -1,0 +1,35 @@
+{
+  "accounts": [
+    {
+      "id": "e",
+      "name": "Dates",
+      "currency": "EUR"
+    }
+  ],
+  "activities": [
+    {
+      "id": "midnight",
+      "accountId": "e",
+      "type": "BUY",
+      "date": "2025-01-03T00:00:00.000Z",
+      "dataSource": "YAHOO",
+      "symbol": "OMV.VI",
+      "currency": "EUR",
+      "quantity": 1,
+      "unitPrice": 10,
+      "fee": 0
+    },
+    {
+      "id": "local",
+      "accountId": "e",
+      "type": "BUY",
+      "date": "2025-01-02T23:00:00.000Z",
+      "dataSource": "YAHOO",
+      "symbol": "OMV.VI",
+      "currency": "EUR",
+      "quantity": 1,
+      "unitPrice": 10,
+      "fee": 0
+    }
+  ]
+}

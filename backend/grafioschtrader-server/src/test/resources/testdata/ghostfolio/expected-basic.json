@@ -1,0 +1,22 @@
+{
+  "e": {
+    "balance": -4,
+    "units": {
+      "AT0000743059": 6
+    },
+    "funding": 81,
+    "deposits": 36,
+    "withdrawals": 85
+  },
+  "u": {
+    "balance": 0,
+    "units": {
+      "US4581401001": 2,
+      "FR001400T0D6": 10
+    }
+  },
+  "ghostfolio:unassigned": {
+    "balance": 5,
+    "units": {}
+  }
+}

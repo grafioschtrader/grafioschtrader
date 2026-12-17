@@ -11,21 +11,21 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-import grafiosch.common.ClientClock;
 import grafiosch.entities.User;
 import grafioschtrader.dto.PpAnalysisResult;
 import grafioschtrader.dto.PpImportMapping;
 import grafioschtrader.dto.PpImportReport;
+import grafioschtrader.ppimport.ImportContext;
+import grafioschtrader.ppimport.ImportFileReader;
 import grafioschtrader.ppimport.PpAnalysisService;
-import grafioschtrader.ppimport.PpFileReader;
 import grafioschtrader.ppimport.PpImportService;
-import grafioschtrader.ppimport.PpModelConverter;
 import grafioschtrader.ppimport.PpRequestBudget;
+import grafioschtrader.service.GlobalparametersService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
- * Accepts PP uploads for analysis, rehearsal and final import. No upload or password is retained between calls.
+ * Accepts portfolio exports for analysis, rehearsal and final import. No upload or password is retained between calls.
  * Analysis and rehearsal share a per-user daily budget. The final write consumes the rehearsal's receipt.
  */
 @Tag(name = "Portfolio Performance import")
@@ -37,14 +37,20 @@ public class PortfolioPerformanceImportResource {
   private final PpImportService importer;
 
   private final PpRequestBudget budget;
+  private final ImportFileReader reader;
+  private final GlobalparametersService parameters;
 
   /**
-   * @param analysis read-only portfolio and listing inspection
-   * @param importer shared validation and transaction workflow
-   * @param budget   per-user allowance for analysis and dry runs
+   * @param analysis   read-only portfolio and listing inspection
+   * @param importer   shared validation and transaction workflow
+   * @param reader     content-based dispatch for supported exports
+   * @param parameters currency catalogue for the request
+   * @param budget     per-user allowance for analysis and dry runs
    */
   public PortfolioPerformanceImportResource(PpAnalysisService analysis, PpImportService importer,
-      PpRequestBudget budget) {
+      PpRequestBudget budget, ImportFileReader reader, GlobalparametersService parameters) {
+    this.reader = reader;
+    this.parameters = parameters;
     this.budget = budget;
     this.analysis = analysis;
     this.importer = importer;
@@ -61,7 +67,7 @@ public class PortfolioPerformanceImportResource {
    * @throws IOException                                          if the multipart content cannot be read
    * @throws grafiosch.exceptions.LimitEntityTransactionException if the shared request allowance is exhausted
    */
-  @Operation(summary = "Analyze a Portfolio Performance file for the current tenant without saving it")
+  @Operation(summary = "Analyze a portfolio export for the current tenant without saving it")
   @PostMapping(value = "/analyze", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public PpAnalysisResult analyze(@RequestPart("file") MultipartFile file,
       @RequestPart(value = "mapping", required = false) PpImportMapping mapping,
@@ -69,9 +75,10 @@ public class PortfolioPerformanceImportResource {
       @RequestPart(value = "password", required = false) String password) throws IOException {
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     budget.reserve(user);
-    var document = new PpFileReader().read(file.getBytes(), password);
-    return analysis.analyze(user, document.format(), PpModelConverter.convert(document.client()),
-        selections == null ? Map.of() : selections, true, mapping, ClientClock.today());
+    var context = ImportContext.current(user, parameters);
+    var document = reader.read(file.getBytes(), password, context);
+    return analysis.analyze(user, document.format(), document.data(), selections == null ? Map.of() : selections, true,
+        mapping, context.today());
   }
 
   /**

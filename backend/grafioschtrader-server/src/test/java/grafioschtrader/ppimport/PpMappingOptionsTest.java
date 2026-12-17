@@ -22,11 +22,11 @@ class PpMappingOptionsTest {
   private static final List<String> OTHER = List.of("b");
   private static final List<Proposal> PROPOSALS = List.of(
       new Proposal("Main", "EUR", "EUR",
-          List.of(new AccountRow("d", "Depot", true, null, null, false, false, ""), cash("a"))),
+          List.of(new AccountRow("d", "Depot", true, null, null, false, false, "", null, null), cash("a"))),
       new Proposal("Other", "EUR", "EUR", List.of(cash("b"))));
 
   private static AccountRow cash(String id) {
-    return new AccountRow(id, id, false, "EUR", 0d, false, false, null);
+    return new AccountRow(id, id, false, "EUR", 0d, false, false, null, null, null);
   }
 
   private PpImportMapping mapping(List<String> merge) {
@@ -57,17 +57,23 @@ class PpMappingOptionsTest {
     var proofs = new PpDryRunProof(JsonMapper.builder().build());
     byte[] file = { 1 };
     var choices = mapping(null);
-    var token = proofs.issue(1, 2, file, choices);
-    proofs.consume(token, 1, 2, file, mapping(null));
-    assertThatThrownBy(() -> proofs.consume(token, 1, 2, file, choices)).isInstanceOf(DataViolationException.class);
-    assertThatThrownBy(() -> proofs.consume(null, 1, 2, file, choices)).isInstanceOf(DataViolationException.class);
-    assertThatThrownBy(() -> proofs.consume(proofs.issue(1, 2, file, choices), 2, 2, file, choices))
+    assertThatThrownBy(
+        () -> proofs.consume(proofs.issue(1, 2, file, choices, "UTC"), 1, 2, file, choices, "Europe/Zurich"))
+            .isInstanceOf(DataViolationException.class);
+    var token = proofs.issue(1, 2, file, choices, "UTC");
+    proofs.consume(token, 1, 2, file, mapping(null), "UTC");
+    assertThatThrownBy(() -> proofs.consume(token, 1, 2, file, choices, "UTC"))
         .isInstanceOf(DataViolationException.class);
-    assertThatThrownBy(() -> proofs.consume(proofs.issue(1, 2, file, choices), 1, 1, file, choices))
+    assertThatThrownBy(() -> proofs.consume(null, 1, 2, file, choices, "UTC"))
         .isInstanceOf(DataViolationException.class);
-    assertThatThrownBy(() -> proofs.consume(proofs.issue(1, 2, file, choices), 1, 2, new byte[] { 2 }, choices))
+    assertThatThrownBy(() -> proofs.consume(proofs.issue(1, 2, file, choices, "UTC"), 2, 2, file, choices, "UTC"))
         .isInstanceOf(DataViolationException.class);
-    assertThatThrownBy(() -> proofs.consume(proofs.issue(1, 2, file, choices), 1, 2, file, mapping(MAIN)))
+    assertThatThrownBy(() -> proofs.consume(proofs.issue(1, 2, file, choices, "UTC"), 1, 1, file, choices, "UTC"))
+        .isInstanceOf(DataViolationException.class);
+    assertThatThrownBy(
+        () -> proofs.consume(proofs.issue(1, 2, file, choices, "UTC"), 1, 2, new byte[] { 2 }, choices, "UTC"))
+            .isInstanceOf(DataViolationException.class);
+    assertThatThrownBy(() -> proofs.consume(proofs.issue(1, 2, file, choices, "UTC"), 1, 2, file, mapping(MAIN), "UTC"))
         .isInstanceOf(DataViolationException.class);
   }
 }

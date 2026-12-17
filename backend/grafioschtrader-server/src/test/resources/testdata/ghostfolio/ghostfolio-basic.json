@@ -1,0 +1,222 @@
+{
+  "meta": {
+    "version": "3.105.0"
+  },
+  "user": {
+    "settings": {
+      "currency": "CHF"
+    }
+  },
+  "platforms": [
+    {
+      "id": "p",
+      "name": "Example Bank"
+    }
+  ],
+  "tags": [
+    {
+      "id": "0c077abd-eca2-4cbb-818c-6cefbf2d169a"
+    },
+    {
+      "id": "f2e868af-8333-459f-b161-cbc6544c24bd"
+    }
+  ],
+  "accounts": [
+    {
+      "id": "e",
+      "name": "GF Euro",
+      "platformId": "p",
+      "currency": "EUR",
+      "tags": [
+        "f2e868af-8333-459f-b161-cbc6544c24bd"
+      ],
+      "balances": [
+        {
+          "date": "2025-01-02T00:00:00.000Z",
+          "value": 20,
+          "comment": "Statement"
+        },
+        {
+          "date": "2025-01-07T00:00:00.000Z",
+          "value": 25,
+          "comment": "Statement"
+        },
+        {
+          "date": "2025-01-10T00:00:00.000Z",
+          "value": -4,
+          "comment": "Statement"
+        }
+      ]
+    },
+    {
+      "id": "u",
+      "name": "GF Dollar",
+      "platformId": "p",
+      "currency": "USD",
+      "balances": []
+    }
+  ],
+  "assetProfiles": [
+    {
+      "symbol": "intel",
+      "dataSource": "MANUAL",
+      "name": "Intel",
+      "isin": "US4581401001",
+      "currency": "USD",
+      "assetClass": "EQUITY",
+      "countries": [
+        {
+          "code": "US",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "symbol": "cost",
+      "dataSource": "MANUAL",
+      "name": "Custody",
+      "currency": "EUR"
+    }
+  ],
+  "activities": [
+    {
+      "id": "buy",
+      "accountId": "e",
+      "type": "BUY",
+      "date": "2025-01-03T00:00:00.000Z",
+      "dataSource": "YAHOO",
+      "symbol": "OMV.VI",
+      "currency": "EUR",
+      "quantity": 10,
+      "unitPrice": 10,
+      "fee": 1
+    },
+    {
+      "id": "dividend",
+      "accountId": "e",
+      "type": "DIVIDEND",
+      "date": "2025-01-06T00:00:00.000Z",
+      "dataSource": "YAHOO",
+      "symbol": "OMV.VI",
+      "currency": "EUR",
+      "quantity": 10,
+      "unitPrice": 1,
+      "fee": 1
+    },
+    {
+      "id": "sell",
+      "accountId": "e",
+      "type": "SELL",
+      "date": "2025-01-08T00:00:00.000Z",
+      "dataSource": "YAHOO",
+      "symbol": "OMV.VI",
+      "currency": "EUR",
+      "quantity": 4,
+      "unitPrice": 15,
+      "fee": 1
+    },
+    {
+      "id": "charge",
+      "accountId": "e",
+      "type": "FEE",
+      "date": "2025-01-09T00:00:00.000Z",
+      "dataSource": "MANUAL",
+      "symbol": "cost",
+      "currency": null,
+      "quantity": 1,
+      "unitPrice": 2,
+      "fee": 1,
+      "comment": "January"
+    },
+    {
+      "id": "interest",
+      "accountId": null,
+      "type": "INTEREST",
+      "date": "2025-01-09T00:00:00.000Z",
+      "dataSource": "MANUAL",
+      "symbol": "cash",
+      "currency": "CHF",
+      "quantity": 1,
+      "unitPrice": 6,
+      "fee": 1,
+      "tags": [
+        "f2e868af-8333-459f-b161-cbc6544c24bd"
+      ]
+    },
+    {
+      "id": "custom",
+      "accountId": "u",
+      "type": "BUY",
+      "date": "2025-01-08T00:00:00.000Z",
+      "dataSource": "MANUAL",
+      "symbol": "intel",
+      "currency": "USD",
+      "quantity": 2,
+      "unitPrice": 20,
+      "fee": 1
+    },
+    {
+      "id": "pence",
+      "accountId": "u",
+      "type": "BUY",
+      "date": "2025-01-09T00:00:00.000Z",
+      "dataSource": "YAHOO",
+      "symbol": "CAN.L",
+      "currency": "GBp",
+      "quantity": 10,
+      "unitPrice": 100,
+      "fee": 10
+    },
+    {
+      "id": "draft",
+      "accountId": "e",
+      "type": "BUY",
+      "date": "2025-01-09T00:00:00.000Z",
+      "dataSource": "YAHOO",
+      "symbol": "OMV.VI",
+      "currency": "EUR",
+      "quantity": 1,
+      "unitPrice": 10,
+      "fee": 0,
+      "tags": [
+        "0c077abd-eca2-4cbb-818c-6cefbf2d169a"
+      ]
+    },
+    {
+      "id": "future",
+      "accountId": "e",
+      "type": "BUY",
+      "date": "2050-01-09T00:00:00.000Z",
+      "dataSource": "YAHOO",
+      "symbol": "OMV.VI",
+      "currency": "EUR",
+      "quantity": 1,
+      "unitPrice": 10,
+      "fee": 0
+    },
+    {
+      "id": "debt",
+      "accountId": "e",
+      "type": "LIABILITY",
+      "date": "2025-01-09T00:00:00.000Z",
+      "dataSource": "YAHOO",
+      "symbol": "OMV.VI",
+      "currency": "EUR",
+      "quantity": 1,
+      "unitPrice": 10,
+      "fee": 0
+    },
+    {
+      "id": "holiday",
+      "accountId": "e",
+      "type": "BUY",
+      "date": "2025-01-01T00:00:00.000Z",
+      "dataSource": "YAHOO",
+      "symbol": "OMV.VI",
+      "currency": "EUR",
+      "quantity": 1,
+      "unitPrice": 10,
+      "fee": 0
+    }
+  ]
+}

@@ -115,6 +115,9 @@ import { PpAnalysisTableComponent } from './pp-analysis-table.component';
           @if (r.findings?.length) {
             <pp-analysis-table [result]="d.analysis" [report]="r" section="findings" />
           }
+          @if (r.accounts?.length) {
+            <pp-analysis-table [result]="d.analysis" [report]="r" section="accounts" />
+          }
           @if (r.rows?.length) {
             <pp-analysis-table [result]="d.analysis" [report]="r" section="report" />
           }
@@ -165,10 +168,11 @@ export class PpMappingComponent extends ShowRecordConfigBase {
     const d = this.draft();
     return (
       !!d &&
-      d.analysis.counts.length > 0 &&
+      (d.analysis.counts.length > 0 || d.securities.rows.some((r) => r.excluded)) &&
       d.depots.rows.every((r) => !!r.tradingPlatformPlan) &&
       d.securities.rows.every(
         (r) =>
+          r.excluded ||
           (r.watchOnly && !r.candidate) ||
           (!!r.candidate && (!r.needsSplit || !!r.splitBasis) && (!r.needsBond || !!r.bondUnits))
       ) &&
@@ -254,6 +258,13 @@ export class PpMappingComponent extends ShowRecordConfigBase {
     if (this.busy() || this.committed()) return;
     const s = this.draft()?.analysis.securities.find((i) => i.uuid === action.id);
     if (!s) return;
+    if (action.toggleExclude) {
+      const draft = this.draft();
+      const row = draft?.securities.rows.find((r) => r.id === action.id);
+      if (draft && row?.excludable)
+        this.inspect({ ...draft, securities: replaceRow(draft.securities, { ...row, excluded: !row.excluded }) });
+      return;
+    }
     if (action.create) {
       this.creating.set(s);
       return;

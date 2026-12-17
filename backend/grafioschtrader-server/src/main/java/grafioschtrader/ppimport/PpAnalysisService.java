@@ -59,6 +59,8 @@ public class PpAnalysisService {
   @Autowired
   private CurrencypairJpaRepository pairs;
   @Autowired
+  private PpImportRates rates;
+  @Autowired
   private SecurityJpaRepository securities;
   @Autowired
   private SecuritysplitJpaRepository splits;
@@ -95,18 +97,53 @@ public class PpAnalysisService {
     var report = new PpDiagnostics(messages, locale, findings);
     var calendar = days.findAll().stream().map(TradingDaysPlus::getTradingDate).collect(Collectors.toSet());
     var precision = parameters.getCurrencyPrecision();
-    var ledger = new PpLedger(data, tenant.getCurrency(), tenant.getClosedUntil(), calendar,
-        code -> precision.getOrDefault(code, BaseConstants.FID_STANDARD_FRACTION_DIGITS), report);
-    var existing = portfolios.findByIdTenantOrderByName(user.getIdTenant()).stream().map(p -> p.getName()).toList();
-    var proposals = new PpStructure(data, existing, ledger, report).proposals(data.baseCurrency());
-    var relevant = new HashSet<>(ledger.byInstrument.keySet());
-    data.watches().forEach(w -> relevant.addAll(w.members()));
+    var excluded = PpLayout.excluded(data, mapping);
+    var source = PpLayout.included(data, excluded);
+    data.rejections().forEach(r -> report.report(true, r.subject(), r.code()));
+    data.notices().forEach(r -> report.report(false, r.subject(), r.code()));
+    var relevant = new HashSet<>(excluded);
+    var booked = source.bookings().stream().map(PpBooking::instrument).collect(Collectors.toSet());
+    relevant.addAll(booked);
+    source.watches().forEach(w -> relevant.addAll(w.members()));
     Map<String, Security> mapped = new HashMap<>();
-    var matches = data.instruments().stream().filter(s -> relevant.contains(s.id())).map(s -> match(user.getIdTenant(),
-        s, ledger.byInstrument.getOrDefault(s.id(), List.of()), selections.get(s.id()), report, mapped)).toList();
-    if (!mapped.keySet().containsAll(selections.keySet())) {
-      throw PpFileReader.invalid("mapping");
+    Map<String, List<Candidate>> candidates = new HashMap<>();
+    for (var s : source.instruments()) {
+      if (!relevant.contains(s.id()))
+        continue;
+      boolean watchOnly = !booked.contains(s.id()) && !excluded.contains(s.id());
+      var choices = excluded.contains(s.id()) ? List.<Candidate>of()
+          : candidates(user.getIdTenant(), s, selections.get(s.id()), watchOnly, report, data.fundCash());
+      candidates.put(s.id(), choices);
+      var id = choices.stream().filter(Candidate::proposed).map(Candidate::idSecuritycurrency).findFirst().orElse(null);
+      if (id != null)
+        mapped.put(s.id(), resolve(user.getIdTenant(), s.currency(), id, watchOnly));
+      else if (!watchOnly && !excluded.contains(s.id()))
+        report.report(true, s.name(), PpFindingCode.UNRESOLVED);
     }
+    if (!mapped.keySet().containsAll(selections.keySet()))
+      throw PpFileReader.invalid("mapping");
+    var required = PpCurrencyCompletion.required(source, mapped);
+    java.util.function.ToIntFunction<String> digits = code -> precision.getOrDefault(code,
+        BaseConstants.FID_STANDARD_FRACTION_DIGITS);
+    var completed = new PpCurrencyCompletion(digits).complete(source, mapped, rates.existing(required));
+    var ledger = new PpLedger(completed, tenant.getCurrency(), tenant.getClosedUntil(), calendar, digits, report);
+    required.forEach(r -> ledger.pairs.add(r.pair().from() + "/" + r.pair().to()));
+    if (data.fundCash()) {
+      for (var b : source.bookings()) {
+        var security = mapped.get(b.instrument());
+        if (security != null && !b.currency().equals(security.getCurrency()) && b.gross() == null)
+          report.report(false, b.id(), PpFindingCode.PRICE_CONVERTED);
+      }
+    }
+    var existing = portfolios.findByIdTenantOrderByName(user.getIdTenant()).stream().map(p -> p.getName()).toList();
+    var proposals = new PpStructure(completed, existing, ledger, report).proposals(data.baseCurrency());
+    var matches = completed.instruments().stream().filter(s -> relevant.contains(s.id()))
+        .map(s -> match(s,
+            ledger.byInstrument.getOrDefault(s.id(), List.of()).stream()
+                .filter(b -> !completed.pending().contains(b.id())).toList(),
+            report, mapped.get(s.id()), candidates.get(s.id()), !booked.contains(s.id()) && !excluded.contains(s.id()),
+            data.fundCash()))
+        .toList();
     var missing = ledger.pairs.stream().filter(pair -> {
       String[] codes = pair.split("/", 2);
       return pairs.findByFromCurrencyAndToCurrency(codes[0], codes[1]) == null;
@@ -121,12 +158,13 @@ public class PpAnalysisService {
     check(user, KEY_SECURITY_ACCOUNT, data.depots().size(), shortfalls);
     check(user, KEY_TRANSACTION, ledger.rows, shortfalls);
     if (preview && !data.bookings().isEmpty()) {
-      extras.plan(user, data, mapped, shortfalls, report, today);
+      extras.plan(user, completed, mapped, shortfalls, report, today);
     }
     shortfalls.forEach(report::limit);
     return new PpAnalysisResult(format, data.version(), data.baseCurrency(), ledger.counts(), proposals, matches,
         missing, ignored, shortfalls, findings,
-        options(locale, preview ? PpMappingOptions.derive(proposals, mapping) : null));
+        options(locale, preview ? PpMappingOptions.derive(proposals, mapping) : null),
+        data.zone().isBlank() ? null : data.zone());
   }
 
   private Options options(Locale locale, LayoutOptions layout) {
@@ -152,7 +190,7 @@ public class PpAnalysisService {
   }
 
   private void warnings(PpClientData data, PpLedger.Diagnostic report, List<Count> ignored) {
-    if (data.version() > LATEST_TESTED_VERSION) {
+    if (!data.fundCash() && data.version() > LATEST_TESTED_VERSION) {
       report.report(false, report.number(data.version()), PpFindingCode.VERSION);
     }
     if (data.bookings().isEmpty()
@@ -177,23 +215,13 @@ public class PpAnalysisService {
     }
   }
 
-  private InstrumentMatch match(Integer tenant, Instrument s, List<PpBooking> bookings, Integer selected,
-      PpLedger.Diagnostic report, Map<String, Security> resolved) {
-    boolean watchOnly = bookings.isEmpty();
-    var candidates = candidates(tenant, s, selected, watchOnly, report);
-    Integer id = candidates.stream().filter(Candidate::proposed).map(Candidate::idSecuritycurrency).findFirst()
-        .orElse(null);
-    if (id == null && !watchOnly) {
-      report.report(true, s.name(), PpFindingCode.UNRESOLVED);
-    }
-    Security mapped = id == null ? null : resolve(tenant, s.currency(), id, watchOnly);
-    if (mapped != null) {
-      resolved.put(s.id(), mapped);
-    }
+  private InstrumentMatch match(Instrument s, List<PpBooking> bookings, PpLedger.Diagnostic report, Security mapped,
+      List<Candidate> candidates, boolean watchOnly, boolean funded) {
+    Integer id = mapped == null ? null : mapped.getIdSecuritycurrency();
     boolean bond = !watchOnly && mapped != null && isBond(mapped);
     var ratios = new ArrayList<Ratio>();
     var closes = new TreeMap<LocalDate, Double>();
-    if (mapped != null && !watchOnly) {
+    if (mapped != null && !bookings.isEmpty()) {
       LocalDate first = bookings.getFirst().date();
       LocalDate last = bookings.getLast().date();
       quotes.findFirstByIdSecuritycurrencyAndDateLessThanEqualOrderByDateDesc(id, first)
@@ -205,14 +233,16 @@ public class PpAnalysisService {
       inspect(mapped, bookings, report, ratios, closes);
     }
     return new InstrumentMatch(s.id(), s.name(), s.currency(), s.isin(), s.ticker(), s.wkn(), s.target(), candidates,
-        detect(id, s, bookings, report, closes), bond, ratios, watchOnly);
+        detect(id, s, bookings, report, closes, funded), bond, ratios, watchOnly, funded ? s.feed() : null, funded);
   }
 
   private List<Candidate> candidates(Integer tenant, Instrument s, Integer selected, boolean watchOnly,
-      PpLedger.Diagnostic report) {
+      PpLedger.Diagnostic report, boolean funded) {
     var candidates = new ArrayList<Candidate>();
     if (selected != null) {
       candidates.add(candidate(resolve(tenant, s.currency(), selected, watchOnly), true));
+    } else if (s.noProposal()) {
+      report.report(false, s.name(), PpFindingCode.NO_PROPOSAL);
     } else if (s.target().isBlank() && !s.isin().isBlank()) {
       Security exact = securities.findByIsinAndCurrency(s.isin(), s.currency());
       if (exact != null) {
@@ -229,9 +259,23 @@ public class PpAnalysisService {
       }
       securities.findByIsin(s.isin()).stream().filter(g -> !g.getCurrency().equalsIgnoreCase(s.currency()))
           .filter(g -> visible(g, tenant)).forEach(g -> candidates.add(candidate(g, false)));
-    } else if (s.target().isBlank() && !s.ticker().isBlank()) {
-      Security hint = securities.findByTickerSymbolAndCurrency(s.ticker(), s.currency());
-      if (hint != null && visible(hint, tenant)) {
+    }
+    if (selected == null && !s.noProposal() && s.target().isBlank() && !s.ticker().isBlank()
+        && (s.isin().isBlank() || funded) && candidates.stream().noneMatch(Candidate::proposed)) {
+      if (!s.connectorId().isBlank()) {
+        var listings = securities.findByConnectorSymbol(s.connectorId(), s.ticker(), s.currency(), tenant);
+        for (var g : listings) {
+          boolean eligible = !g.isMarginInstrument() && g.getAssetClass()
+              .getSpecialInvestmentInstrument() != SpecialInvestmentInstruments.NON_INVESTABLE_INDICES;
+          candidates.add(candidate(g, listings.size() == 1 && eligible));
+        }
+      }
+      if (candidates.stream().anyMatch(Candidate::proposed))
+        return candidates;
+      String ticker = funded ? s.ticker().split("[.]", 2)[0] : s.ticker();
+      Security hint = securities.findByTickerSymbolAndCurrency(ticker, s.currency());
+      if (hint != null && visible(hint, tenant)
+          && candidates.stream().noneMatch(c -> c.idSecuritycurrency() == hint.getIdSecuritycurrency())) {
         candidates.add(candidate(hint, false));
       }
     }
@@ -311,12 +355,18 @@ public class PpAnalysisService {
   }
 
   private SplitFinding detect(Integer id, Instrument s, List<PpBooking> bookings, PpLedger.Diagnostic report,
-      TreeMap<LocalDate, Double> closes) {
+      TreeMap<LocalDate, Double> closes, boolean funded) {
     var history = id == null ? List.<Securitysplit>of() : splits.findByIdSecuritycurrencyOrderBySplitDateAsc(id);
     s.events().stream().filter(e -> e.kind() == PpClientData.Event.Kind.STOCK_SPLIT)
         .filter(e -> history.stream().noneMatch(split -> split.getSplitDate().equals(e.date())))
         .forEach(e -> report.report(false, s.name() + " " + report.date(e.date()), PpFindingCode.SPLIT));
     SplitFinding finding = PpSplitDetector.detect(bookings, s.currency(), history, closes);
+    if (funded) {
+      if (finding.proposal() == PpSplitBasis.ADJUSTED)
+        report.report(false, s.name(), PpFindingCode.SPLIT_ADJUSTED);
+      if (finding.proposal() == null)
+        return new SplitFinding(finding.original(), finding.adjusted(), finding.undecided(), PpSplitBasis.ORIGINAL);
+    }
     if (finding.proposal() == null && finding.original() + finding.adjusted() + finding.undecided() > 0) {
       report.report(true, s.name(), PpFindingCode.UNDECIDED);
     }

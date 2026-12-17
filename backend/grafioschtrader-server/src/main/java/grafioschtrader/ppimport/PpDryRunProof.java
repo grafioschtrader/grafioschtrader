@@ -45,10 +45,10 @@ final class PpDryRunProof {
    * @param mapping validated decisions
    * @return expiring single-use token
    */
-  String issue(int user, int tenant, byte[] file, PpImportMapping mapping) {
+  String issue(int user, int tenant, byte[] file, PpImportMapping mapping, String zone) {
     String token = UUID.randomUUID().toString();
-    var receipt = new Receipt(user, tenant, digest(file), digest(mapper.writeValueAsBytes(mapping)),
-        Instant.now().plus(VALIDITY));
+    var receipt = new Receipt(user, tenant, digest(file),
+        digest(mapper.writeValueAsBytes(new Object[] { mapping, zone })), Instant.now().plus(VALIDITY));
     synchronized (receipts) {
       if (receipts.size() >= MAX_RECEIPTS) {
         receipts.pollFirstEntry();
@@ -68,14 +68,14 @@ final class PpDryRunProof {
    * @param mapping submitted choices
    * @throws grafiosch.exceptions.DataViolationException if expired, reused or mismatched
    */
-  void consume(String token, int user, int tenant, byte[] file, PpImportMapping mapping) {
+  void consume(String token, int user, int tenant, byte[] file, PpImportMapping mapping, String zone) {
     Receipt receipt;
     synchronized (receipts) {
       receipt = receipts.remove(token);
     }
     if (receipt == null || receipt.user() != user || receipt.tenant() != tenant
         || !receipt.expires().isAfter(Instant.now()) || !receipt.file().equals(digest(file))
-        || !receipt.choices().equals(digest(mapper.writeValueAsBytes(mapping)))) {
+        || !receipt.choices().equals(digest(mapper.writeValueAsBytes(new Object[] { mapping, zone })))) {
       throw PpFileReader.invalid("dryrun.required");
     }
   }

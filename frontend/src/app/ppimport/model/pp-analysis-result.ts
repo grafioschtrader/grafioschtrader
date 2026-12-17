@@ -2,6 +2,7 @@
 export interface PpAnalysisResult {
   /** Container and encoding detected by the reader. */
   format: string;
+  zone: string | null;
   /** PP file schema version. */
   version: number;
   /** Reporting currency suggested for new portfolios. */
@@ -125,11 +126,15 @@ export interface PpProposal {
     retired: boolean;
     /** Reference cash account of a depot. */
     reference: string | null;
+    platform: string | null;
+    completion: PpCashCompletion | null;
   }[];
 }
 
 /** A PP instrument, its visible listings and evidence for share and bond choices. */
 export interface PpInstrumentMatch {
+  feed: string | null;
+  excludable: boolean;
   /** PP security identifier shared by bookings and watchlists. */
   uuid: string;
   /** Source security name. */
@@ -181,6 +186,16 @@ export interface PpInstrumentMatch {
   };
 }
 
+/** Generated movements in account currency, with positive withdrawal totals. */
+export interface PpCashCompletion {
+  fundingCount: number;
+  fundingSum: number;
+  depositCount: number;
+  depositSum: number;
+  withdrawalCount: number;
+  withdrawalSum: number;
+}
+
 /** A server-supplied choice for a native GT editor. */
 export interface PpOption {
   /** Stable submitted key. */
@@ -225,11 +240,13 @@ export interface PpImportMapping {
     split: string | null;
     /** Bond quantity interpretation. */
     bond: string | null;
+    exclude?: boolean | null;
   }[];
 }
 
 /** Outcome of a rolled-back check or a committed import. */
 export interface PpImportReport {
+  accounts: PpProposal['accounts'];
   /** Whether every operation succeeded. */
   success: boolean;
   /** Whether the transaction was deliberately rolled back. */
@@ -257,7 +274,7 @@ export interface PpImportReport {
     /** GT transaction legs. */
     operations: string;
     /** Distinguishes success, a failed booking and a consequential failure. */
-    status: 'OK' | 'ERROR' | 'CONSEQUENTIAL';
+    status: 'OK' | 'ERROR' | 'CONSEQUENTIAL' | 'EXCLUDED';
     /** Localized explanation of a failure. */
     message: string | null;
   }[];

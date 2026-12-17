@@ -18,7 +18,8 @@ public record PpImportReport(@Schema(description = "True when all operations pas
     @Schema(description = "Localized diagnostics from validation and persistence.") List<Finding> findings,
     @Schema(description = "Created watchlists, empty after rollback.") List<Integer> watchlistIds,
     @Schema(description = "Prices planned or saved on success, zero on failure.") int priceCount,
-    @Schema(description = "Single-use receipt for this user, file and mapping, null except after a successful dry run.") String verification) {
+    @Schema(description = "Single-use receipt for this user, file and mapping, null except after a successful dry run.") String verification,
+    @Schema(description = "Completed cash accounts after planning") List<PpAnalysisResult.AccountRow> accounts) {
 
   @Schema(description = "Result of a grouped PP operation, with the source date in ISO format and translated errors.")
   public record Row(@Schema(description = "PP booking UUID.") String uuid,

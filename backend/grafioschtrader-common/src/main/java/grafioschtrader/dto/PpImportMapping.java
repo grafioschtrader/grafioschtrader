@@ -31,6 +31,14 @@ public record PpImportMapping(@Schema(description = "One entry per original port
   public record Selection(@Schema(description = "PP instrument UUID.") String uuid,
       @Schema(description = "Selected visible GT listing, null while editing.") Integer idSecuritycurrency,
       @Schema(description = "Share basis, null when no historical split requires a choice.") PpSplitBasis split,
-      @Schema(description = "Bond denomination, null for other securities.") PpBondDenomination bond) {
+      @Schema(description = "Bond denomination, null for other securities.") PpBondDenomination bond,
+      @Schema(description = "Omit this security in a funded import") Boolean exclude) {
+    public Selection(String uuid, Integer idSecuritycurrency, PpSplitBasis split, PpBondDenomination bond) {
+      this(uuid, idSecuritycurrency, split, bond, null);
+    }
+
+    public boolean excluded() {
+      return Boolean.TRUE.equals(exclude);
+    }
   }
 }

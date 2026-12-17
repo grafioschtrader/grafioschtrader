@@ -88,13 +88,19 @@ export class PpMappingTableComponent<T extends EditRow>
     effect((cleanup) => {
       this.language();
       if (!this.listings()) return;
-      const items = ['PP_SEARCH', 'PP_CREATE'].map((key, index) => ({
+      const selected = this.selected();
+      const items: MenuItem[] = (selected?.excluded ? [] : ['PP_SEARCH', 'PP_CREATE']).map((key, index) => ({
         label: key + BaseSettings.DIALOG_MENU_SUFFIX,
         command: () => {
           const row = this.selected();
           if (row && !this.busy()) this.action.emit({ id: row.id, create: index === 1 });
         }
       }));
+      if (selected?.excludable)
+        items.push({
+          label: selected.excluded ? 'PP_INCLUDE' : 'PP_EXCLUDE',
+          command: () => this.action.emit({ id: selected.id, create: false, toggleExclude: true })
+        });
       const sub = TranslateHelper.translateMenuItems$(items, this.translateService).subscribe((menu) =>
         this.listingCommands.set(menu)
       );

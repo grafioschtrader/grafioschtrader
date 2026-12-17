@@ -25,6 +25,7 @@ final class PpStructure {
   private final Map<String, Account> cash = new HashMap<>();
   private final Map<String, Depot> depots = new HashMap<>();
   private final Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+  private final PpClientData data;
   private final PpLedger ledger;
   private final PpLedger.Diagnostic diagnostic;
 
@@ -37,6 +38,7 @@ final class PpStructure {
    * @param diagnostic sink for structural findings
    */
   PpStructure(PpClientData data, List<String> existing, PpLedger ledger, PpLedger.Diagnostic diagnostic) {
+    this.data = data;
     this.ledger = ledger;
     this.diagnostic = diagnostic;
     names.addAll(existing);
@@ -141,19 +143,23 @@ final class PpStructure {
       if (a != null) {
         frequencies.merge(a.currency(), 1, Integer::sum);
         rows.add(new AccountRow(id,
-            unique(a.name(), cashNames, GlobalConstants.FIELD_SIZE_MAX_Securitycashaccount_Name), false, a.currency(),
-            ledger.balances.getOrDefault(id, 0d), ledger.negative.contains(id), a.retired(), null));
+            unique(name(a.name()), cashNames, GlobalConstants.FIELD_SIZE_MAX_Securitycashaccount_Name), false,
+            a.currency(), ledger.openAccounts.contains(id) ? null : ledger.balances.getOrDefault(id, 0d),
+            ledger.negative.contains(id), a.retired(), null, data.platforms().get(id),
+            ledger.completion == null || ledger.openAccounts.contains(id) ? null : ledger.completion.summary(id)));
+        if (rows.getLast().completion() != null && !rows.getLast().completion().equals(PpCashCompletion.EMPTY))
+          diagnostic.report(false, a.name(), PpFindingCode.FUNDING);
         if (ledger.negative.contains(id)) {
           diagnostic.report(false, a.name(), PpFindingCode.NEGATIVE);
         }
       } else {
         Depot d = depots.get(id);
         if (firstDepot == null) {
-          firstDepot = d.name();
+          firstDepot = name(d.name());
         }
-        rows.add(
-            new AccountRow(id, unique(d.name(), depotNames, GlobalConstants.FIELD_SIZE_MAX_Securitycashaccount_Name),
-                true, null, null, false, d.retired(), d.reference()));
+        rows.add(new AccountRow(id,
+            unique(name(d.name()), depotNames, GlobalConstants.FIELD_SIZE_MAX_Securitycashaccount_Name), true, null,
+            null, false, d.retired(), d.reference(), data.platforms().get(d.reference()), null));
       }
       var row = rows.getLast();
       if (row.retired() && !ledger.used.contains(id)) {
@@ -180,6 +186,10 @@ final class PpStructure {
    * @param maxLength target entity field length
    * @return the reserved display name
    */
+  private String name(String value) {
+    return value.isBlank() ? data.notePrefix() : value;
+  }
+
   static String unique(String raw, Set<String> taken, int maxLength) {
     String name = raw.isBlank() ? "PP" : raw.strip();
     for (int n = 1;; n++) {

@@ -11,10 +11,13 @@ function draft() {
     negative: false,
     retired: false,
     balance: null,
-    reference: null
+    reference: null,
+    platform: null,
+    completion: null
   });
   const analysis: PpAnalysisResult = {
     format: 'binary',
+    zone: null,
     version: 69,
     baseCurrency: 'EUR',
     options: {
@@ -44,6 +47,8 @@ function draft() {
       ticker: '',
       wkn: '',
       bond: false,
+      feed: null,
+      excludable: false,
       watchOnly: uuid !== 'trade',
       ratios: [],
       targetCurrency: '',

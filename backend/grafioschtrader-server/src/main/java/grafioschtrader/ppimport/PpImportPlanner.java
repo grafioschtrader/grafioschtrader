@@ -78,9 +78,14 @@ final class PpImportPlanner {
    * @param tax       tax in quote currency
    * @param pair      currency conversion or null
    * @param rate      exchange rate or null
+   * @param funding   deposit generated solely to cover a shortfall
    */
   record Leg(TransactionType type, String account, String depot, double amount, double units, double quotation,
-      double fee, double tax, Pair pair, Double rate) {
+      double fee, double tax, Pair pair, Double rate, boolean funding) {
+    Leg(TransactionType type, String account, String depot, double amount, double units, double quotation, double fee,
+        double tax, Pair pair, Double rate) {
+      this(type, account, depot, amount, units, quotation, fee, tax, pair, rate, false);
+    }
   }
 
   /**
@@ -101,6 +106,7 @@ final class PpImportPlanner {
   record Position(String depot, Integer security) {
   }
 
+  final PpCashCompletion completion;
   private final PpLayout layout;
   private final Market market;
   private final Map<String, String> currencies = new HashMap<>();
@@ -119,6 +125,7 @@ final class PpImportPlanner {
   private PpImportPlanner(PpClientData data, PpLayout layout, Market market) {
     this.layout = layout;
     this.market = market;
+    completion = data.fundCash() ? new PpCashCompletion(data, balances, layout.cash, market::digits) : null;
     data.instruments().forEach(s -> currencies.put(s.id(), s.currency()));
   }
 
@@ -137,6 +144,8 @@ final class PpImportPlanner {
     Map<String, List<PpBooking>> afterPurchase = new HashMap<>();
     for (int i = 0; i < ordered.size(); i++) {
       var b = ordered.get(i);
+      if (planner.completion != null)
+        planner.completion.before(b.date(), planner::correct);
       var purchase = planner.coveringPurchase(ordered, i);
       if (purchase != null) {
         afterPurchase.computeIfAbsent(purchase.id(), _ -> new ArrayList<>()).add(b);
@@ -151,13 +160,32 @@ final class PpImportPlanner {
                 transfer.shares(), transfer.note(), transfer.instrument(), transfer.units(), transfer.targetAmount()));
       }
     }
+    if (planner.completion != null)
+      planner.completion.before(null, planner::correct);
     return planner;
   }
 
   private void append(PpBooking booking) {
-    List<Leg> legs = legs(booking);
-    operations.add(new PpPlannedBooking(booking, legs));
-    legs.forEach(l -> record(booking, l));
+    List<Leg> result = new ArrayList<>();
+    for (var leg : legs(booking)) {
+      if (completion != null) {
+        double amount = completion.funding(leg.account(), leg.amount());
+        if (amount > 0) {
+          var deposit = new Leg(DEPOSIT, leg.account(), null, amount, 0, 0, 0, 0, null, null, true);
+          result.add(deposit);
+          record(booking, deposit);
+        }
+      }
+      result.add(leg);
+      record(booking, leg);
+    }
+    operations.add(new PpPlannedBooking(booking, result));
+  }
+
+  private void correct(PpBooking booking) {
+    var correction = legs(booking);
+    operations.add(new PpPlannedBooking(booking, correction));
+    correction.forEach(l -> record(booking, l));
   }
 
   /**
@@ -304,7 +332,7 @@ final class PpImportPlanner {
     var gross = b.gross();
     if (b.kind() != Kind.SECURITY_TRANSFER && gross != null && gross.currency().equals(pair.to())
         && gross.fx().equals(pair.from()) && gross.fxAmount() > 0 && gross.amount() > 0) {
-      return gross.amount() / gross.fxAmount();
+      return completion != null && gross.rate() > 0 ? gross.rate() : gross.amount() / gross.fxAmount();
     }
     Double close = market.closes().get(new Rate(pair, b.date()));
     if (!allowMarket || close == null || close <= 0) {
@@ -337,6 +365,9 @@ final class PpImportPlanner {
   }
 
   private String dividendDepot(PpBooking b) {
+    if (!b.depot().isBlank() && layout.owners.get(b.depot()) == layout.owners.get(b.account())
+        && holding(b, b.depot()).at(b.exDate() == null ? b.date() : b.exDate()) > 0)
+      return b.depot();
     String selected = null;
     double largest = 0;
     for (var depot : layout.depots.keySet().stream().sorted().toList()) {

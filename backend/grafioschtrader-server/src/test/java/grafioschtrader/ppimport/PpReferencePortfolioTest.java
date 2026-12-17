@@ -239,14 +239,14 @@ class PpReferencePortfolioTest {
         assertEquals(s.name().equals("Original") ? PpSplitBasis.ORIGINAL : PpSplitBasis.ADJUSTED, finding.proposal());
       }
       matches.add(new InstrumentMatch(s.id(), s.name(), s.currency(), "", "", "", "", List.of(), finding, bond,
-          List.of(), false));
+          List.of(), false, null, false));
       selections
           .add(new Selection(s.id(), matches.size(), finding.proposal(), bond ? PpBondDenomination.NOMINAL : null));
     }
     var options = new Options(List.of(new ValueKeyHtmlSelectOptions("1", "Plan")), List.of(), List.of(), List.of(),
         null);
     var analysis = new PpAnalysisResult("Protobuf", 70, "EUR", ledger.counts(), proposals, matches, List.of(),
-        List.of(), List.of(), List.of(), options);
+        List.of(), List.of(), List.of(), options, null);
     var layout = new PpLayout(data, analysis, new PpImportMapping(groups, depots, selections),
         Set.of("EUR", "GBP", "USD"));
     return PpImportPlanner.plan(data, layout, new Market(CostBasisMethod.FIFO, Map.of(), history, Map.of()));

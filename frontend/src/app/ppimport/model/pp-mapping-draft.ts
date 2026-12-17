@@ -6,10 +6,13 @@ export interface ListingAction {
   id: string;
   /** Open the creation dialog when true, otherwise search existing listings. */
   create: boolean;
+  toggleExclude?: boolean;
 }
 
 /** Stable identity for a row independently of sort order. */
 export interface EditRow {
+  excludable?: boolean;
+  excluded?: boolean;
   /** Source identifier or composite connection key. */
   id: string;
   /** Label presented by the editor. */
@@ -58,6 +61,9 @@ export interface ConnectionRow extends EditRow {
 export interface ListingRow extends EditRow {
   /** Whether a missing listing can be omitted. */
   watchOnly: boolean;
+  feed: string;
+  ticker: string;
+  excluded: boolean;
   /** Source ISIN for matching. */
   isin: string;
   /** Additional identifier shown for lookup. */
@@ -123,6 +129,10 @@ function listing(s: PpInstrumentMatch): ListingRow {
     id: s.uuid,
     name: s.name,
     watchOnly: s.watchOnly,
+    excludable: s.excludable,
+    excluded: false,
+    feed: s.isin ? '' : (s.feed ?? ''),
+    ticker: s.ticker,
     isin: s.isin,
     wkn: s.wkn,
     currency: s.currency,
@@ -166,7 +176,7 @@ export function createDraft(
       currency: old?.currency ?? proposal.currency,
       costBasisMethod: old?.costBasisMethod ?? '',
       merge: g.merge ?? '',
-      sourceAccounts: proposal.accounts.map((a) => a.name).join(', ')
+      sourceAccounts: proposal.accounts.map((a) => (a.platform ? a.name + ' (' + a.platform + ')' : a.name)).join(', ')
     };
   });
   const oldListings = new Map(previous?.securities.rows.map((row) => [row.id, row]));
@@ -210,14 +220,17 @@ export function createDraft(
         { field: 'name' },
         { field: 'watchOnly', kind: 'boolean' },
         { field: 'isin' },
+        ...(analysis.securities.some((s) => s.excludable)
+          ? ([{ field: 'feed' }, { field: 'ticker' }, { field: 'excluded', kind: 'boolean' }] as const)
+          : []),
         { field: 'wkn' },
         { field: 'currency' },
-        { field: 'candidate', options: (r) => r.options },
+        { field: 'candidate', options: (r) => (r.excluded ? [] : r.options) },
         { field: 'original', kind: 'integer' },
         { field: 'adjusted', kind: 'integer' },
         { field: 'undecided', kind: 'integer' },
-        { field: 'splitBasis', options: (r) => (r.needsSplit ? splits : []) },
-        { field: 'bondUnits', options: (r) => (r.needsBond ? bonds : []) }
+        { field: 'splitBasis', options: (r) => (!r.excluded && r.needsSplit ? splits : []) },
+        { field: 'bondUnits', options: (r) => (!r.excluded && r.needsBond ? bonds : []) }
       ]
     }
   };
@@ -258,9 +271,10 @@ export function mapping(draft: PpMappingDraft): PpImportMapping {
       .filter((r) => !r.watchOnly || r.candidate)
       .map((r) => ({
         uuid: r.id,
-        idSecuritycurrency: Number(r.candidate) || null,
-        split: r.splitBasis || null,
-        bond: r.bondUnits || null
+        exclude: r.excluded,
+        idSecuritycurrency: r.excluded ? null : Number(r.candidate) || null,
+        split: r.excluded ? null : r.splitBasis || null,
+        bond: r.excluded ? null : r.bondUnits || null
       }))
   };
 }

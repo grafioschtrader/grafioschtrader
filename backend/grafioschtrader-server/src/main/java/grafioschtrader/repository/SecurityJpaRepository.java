@@ -37,6 +37,18 @@ public interface SecurityJpaRepository extends SecurityCurrencypairJpaRepository
     JpaSpecificationExecutor<Security>, SecurityJpaRepositoryCustom, UpdateCreateJpaRepository<Security> {
 
   /**
+   * Security.findByConnectorSymbol joins the security with its feed settings.
+   *
+   * @param connectorId full history or intraday connector ID
+   * @param symbol      case-insensitive symbol on that connector
+   * @param currency    required listing currency
+   * @param idTenant    tenant allowed to see its own private listings
+   * @return matching visible listings in ID order
+   */
+  @Query(nativeQuery = true)
+  List<Security> findByConnectorSymbol(String connectorId, String symbol, String currency, Integer idTenant);
+
+  /**
    * Securities that may take part in the GTNet price exchange, active ones only. A private security belongs to a single
    * tenant and is never exchanged with a peer, so it is left out here as everywhere else in GTNet.
    *
@@ -111,11 +123,11 @@ public interface SecurityJpaRepository extends SecurityCurrencypairJpaRepository
   List<Security> findByIdSecuritycurrencyInOrderByName(Set<Integer> idSecuritycurrencyIds);
 
   /**
-   * Lists every security that a main tenant traded outside its active range or still holds after its end. A
-   * transaction counts when the day of its {@code transaction_time} (local wall-clock time) lies before
-   * {@code active_from_date} or after {@code active_to_date}, whatever its type; a holding counts when its period is
-   * still open, its units are not zero and {@code active_to_date} lies before today. Only tenants of kind
-   * {@code TenantKindType.MAIN} are considered, because a simulation copy repeats the data of its source tenant.
+   * Lists every security that a main tenant traded outside its active range or still holds after its end. A transaction
+   * counts when the day of its {@code transaction_time} (local wall-clock time) lies before {@code active_from_date} or
+   * after {@code active_to_date}, whatever its type; a holding counts when its period is still open, its units are not
+   * zero and {@code active_to_date} lies before today. Only tenants of kind {@code TenantKindType.MAIN} are considered,
+   * because a simulation copy repeats the data of its source tenant.
    *
    * Named query: Security.getSecuritiesOutsideActiveRange
    *

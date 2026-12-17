@@ -42,9 +42,11 @@ export class PpAnalysisTableComponent extends TableConfigBase implements OnInit 
       case 'ratios':
         return data.securities.flatMap((s) => s.ratios.map((r) => ({ ...r, security: s.name })));
       case 'accounts':
+        if (this.report()) return this.report()?.accounts.map((a) => ({ ...a, ...a.completion })) ?? [];
         return data.portfolios.flatMap((p) =>
           p.accounts.map((a) => ({
             ...a,
+            ...a.completion,
             portfolio: p.name,
             frequentCurrency: p.frequentCurrency,
             accountType: a.depot ? 'SECURITYACCOUNT' : 'CASHACCOUNT'
@@ -88,6 +90,7 @@ export class PpAnalysisTableComponent extends TableConfigBase implements OnInit 
       bookingType: row.type === 'CASH_TRANSFER' ? 'PP_CASH_TRANSFER' : row.type,
       operations: row.operations
         .split(/[+,]/)
+        .filter(Boolean)
         .map((v) => (v.trim() === 'CashAccountTransfer' ? 'PP_CASH_TRANSFER' : v.trim()))
     };
   }
@@ -123,14 +126,28 @@ export class PpAnalysisTableComponent extends TableConfigBase implements OnInit 
         text('uuid');
         break;
       case 'accounts':
-        text('portfolio');
-        text('frequentCurrency');
-        category('accountType');
+        if (!this.report()) {
+          text('portfolio');
+          text('frequentCurrency');
+          category('accountType');
+        }
         text('name');
         text('currency');
         this.addColumnFeqH(DataType.NumericShowZero, 'balance', true, false, { currencyPrecisionField: 'currency' });
         this.addColumnFeqH(DataType.Boolean, 'negative', true, false, { templateName: 'check' });
-        this.addColumnFeqH(DataType.Boolean, 'retired', true, false, { templateName: 'check' });
+        if (
+          this.result().portfolios.some((p) => p.accounts.some((a) => a.completion || a.platform)) ||
+          this.result().securities.some((s) => s.excludable) ||
+          this.report()?.accounts.length
+        ) {
+          text('platform');
+          for (const key of ['funding', 'deposit', 'withdrawal']) {
+            integer(key + 'Count');
+            this.addColumnFeqH(DataType.NumericShowZero, key + 'Sum', true, false, {
+              currencyPrecisionField: 'currency'
+            });
+          }
+        } else this.addColumnFeqH(DataType.Boolean, 'retired', true, false, { templateName: 'check' });
         break;
       case 'securities':
         text('security');

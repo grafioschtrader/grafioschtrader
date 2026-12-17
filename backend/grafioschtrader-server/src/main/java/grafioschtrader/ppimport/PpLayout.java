@@ -75,6 +75,27 @@ final class PpLayout {
     securities(mapping, analysis);
   }
 
+  /** Validate omissions against the original snapshot, including on repeat analyses. */
+  static Set<String> excluded(PpClientData data, PpImportMapping mapping) {
+    Set<String> result = new HashSet<>();
+    if (mapping != null && mapping.securities() != null) {
+      for (var s : mapping.securities()) {
+        require(s != null);
+        if (s.excluded())
+          require(data.fundCash() && s.uuid() != null && result.add(s.uuid()));
+      }
+      if (!result.isEmpty())
+        require(data.instruments().stream().map(PpClientData.Instrument::id).toList().containsAll(result));
+    }
+    return result;
+  }
+
+  static PpClientData included(PpClientData data, Set<String> excluded) {
+    return excluded.isEmpty() ? data
+        : data.withBookings(data.bookings().stream().filter(b -> !excluded.contains(b.instrument())).toList(),
+            Set.of());
+  }
+
   private void accounts(PpClientData data, PpImportMapping mapping, PpAnalysisResult analysis) {
     var plans = new HashSet<Integer>();
     analysis.options().plans().forEach(p -> plans.add(Integer.valueOf(p.key)));
@@ -116,7 +137,8 @@ final class PpLayout {
       case INBOUND_DELIVERY, OUTBOUND_DELIVERY -> require(settlement.containsKey(b.depot()));
       case SECURITY_TRANSFER -> require(settlement.containsKey(b.depot()) && settlement.containsKey(b.otherDepot())
           && !b.depot().equals(b.otherDepot()));
-      default -> require(cash.containsKey(b.account()) && b.currency().equals(cash.get(b.account())));
+      default -> require(
+          cash.containsKey(b.account()) && (data.fundCash() || b.currency().equals(cash.get(b.account()))));
       }
     }
   }
@@ -128,7 +150,7 @@ final class PpLayout {
 
   private void securities(PpImportMapping mapping, PpAnalysisResult analysis) {
     for (var s : mapping.securities()) {
-      require(s != null && s.idSecuritycurrency() != null && selections.put(s.uuid(), s) == null);
+      require(s != null && (s.idSecuritycurrency() != null || s.excluded()) && selections.put(s.uuid(), s) == null);
     }
     var remaining = new HashSet<>(selections.keySet());
     for (var instrument : analysis.securities()) {
@@ -138,9 +160,17 @@ final class PpLayout {
       }
       remaining.remove(instrument.uuid());
       require(choice != null);
+      if (choice.excluded()) {
+        require(instrument.excludable());
+        continue;
+      }
       var split = instrument.split();
       boolean needed = split.original() + split.adjusted() + split.undecided() > 0;
-      require(!needed || choice.split() != null);
+      if (needed && choice.split() == null && instrument.excludable()) {
+        selections.put(instrument.uuid(),
+            new Selection(choice.uuid(), choice.idSecuritycurrency(), split.proposal(), choice.bond()));
+      } else
+        require(!needed || choice.split() != null);
       require(instrument.bond() == (choice.bond() != null));
     }
     require(remaining.isEmpty());

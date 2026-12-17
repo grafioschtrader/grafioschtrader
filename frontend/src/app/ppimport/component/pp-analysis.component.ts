@@ -63,6 +63,9 @@ import { PpMappingComponent } from './pp-mapping.component';
             }
           </p>
         }
+        @if (data.zone) {
+          <p>{{ 'ZONE' | translate }} {{ data.zone }}</p>
+        }
         @if (data.missingPairs?.length) {
           <p>{{ 'PP_PAIRS' | translate }} — {{ data.missingPairs.join(', ') }}</p>
         }

@@ -77,6 +77,9 @@ final class PpLedger {
   /** Chronological operations grouped by security UUID. */
   final Map<String, List<PpBooking>> byInstrument = new HashMap<>();
   private final Map<Kind, Integer> counts = new EnumMap<>(Kind.class);
+  private final PpClientData data;
+  final PpCashCompletion completion;
+  final Set<String> openAccounts = new HashSet<>();
   private final Diagnostic diagnostic;
   private final ToIntFunction<String> precision;
   private final Map<String, String> instruments = new HashMap<>();
@@ -95,7 +98,9 @@ final class PpLedger {
    */
   PpLedger(PpClientData data, String tenantCurrency, LocalDate closed, Set<LocalDate> tradingDays,
       ToIntFunction<String> precision, Diagnostic diagnostic) {
+    this.data = data;
     this.diagnostic = diagnostic;
+    completion = data.fundCash() ? new PpCashCompletion(data, balances, currencies, precision) : null;
     this.precision = precision;
     data.accounts().forEach(a -> {
       currencies.put(a.id(), a.currency());
@@ -109,10 +114,24 @@ final class PpLedger {
         throw PpFileReader.invalid("unknown.format");
       }
     });
+    for (var balance : data.balances()) {
+      if (balance.date().isBefore(EARLIEST))
+        diagnostic.report(true, balance.account() + " " + diagnostic.date(balance.date()), PpFindingCode.EARLY);
+      if (closed != null && !balance.date().isAfter(closed))
+        diagnostic.report(true, balance.account() + " " + diagnostic.date(balance.date()), PpFindingCode.CLOSED);
+    }
     for (var b : ordered(data)) {
+      if (completion != null)
+        completion.before(b.date(), this::correct);
+      if (data.pending().contains(b.id())) {
+        openAccounts.add(b.account().isBlank() ? references.get(b.depot()) : b.account());
+        issue(b, false, PpFindingCode.RATE_OPEN);
+      }
       dates(b, closed, tradingDays);
       apply(b);
     }
+    if (completion != null)
+      completion.before(null, this::correct);
     byInstrument.keySet().forEach(id -> {
       pair(instruments.get(id), data.baseCurrency());
       pair(instruments.get(id), tenantCurrency);
@@ -195,7 +214,8 @@ final class PpLedger {
     if (b.kind() != Kind.DIVIDEND && b.shares() == 0) {
       issue(b, true, PpFindingCode.UNITS);
     }
-    if (b.kind() != Kind.SECURITY_TRANSFER && b.grossValue(instruments.get(b.instrument())) <= 0) {
+    if (b.kind() != Kind.SECURITY_TRANSFER && !data.pending().contains(b.id())
+        && b.grossValue(data.fundCash() && b.gross() == null ? b.currency() : instruments.get(b.instrument())) <= 0) {
       issue(b, true, PpFindingCode.QUOTATION);
     }
   }
@@ -234,7 +254,28 @@ final class PpLedger {
       issue(b, true, PpFindingCode.REFERENCE);
       return;
     }
-    double balance = rounded(balances.getOrDefault(account, 0d) + rounded(delta, currency), currency);
+    if (openAccounts.contains(account))
+      return;
+    delta = rounded(delta, currency);
+    if (completion != null) {
+      double funding = completion.funding(account, delta);
+      if (funding > 0) {
+        rows++;
+        delta += funding;
+      }
+    }
+    update(account, delta);
+  }
+
+  private void correct(PpBooking b) {
+    if (!openAccounts.contains(b.account())) {
+      rows++;
+      update(b.account(), b.kind() == Kind.DEPOSIT ? b.amount() : -b.amount());
+    }
+  }
+
+  private void update(String account, double delta) {
+    double balance = rounded(balances.getOrDefault(account, 0d) + delta, currencies.get(account));
     balances.put(account, balance);
     if (balance < 0) {
       negative.add(account);
@@ -246,7 +287,7 @@ final class PpLedger {
   }
 
   private void issue(PpBooking b, boolean error, PpFindingCode key) {
-    diagnostic.report(error, diagnostic.date(b.date()) + " " + b.kind() + " " + b.id(), key);
+    diagnostic.report(error, diagnostic.date(b.date()) + " " + data.sourceType(b) + " " + b.id(), key);
   }
 
   private void pair(String from, String to) {
@@ -261,17 +302,20 @@ final class PpLedger {
    * @return source counts and corresponding GT operation types
    */
   List<BookingCount> counts() {
-    return counts.entrySet().stream().map(e -> new BookingCount(e.getKey().name(), e.getValue(), switch (e.getKey()) {
-    case PURCHASE -> "ACCUMULATE";
-    case SALE -> "REDUCE";
-    case REMOVAL -> "WITHDRAWAL";
-    case INTEREST, INTEREST_CHARGE -> "INTEREST_CASHACCOUNT";
-    case FEE_REFUND, TAX, TAX_REFUND -> "FEE";
-    case CASH_TRANSFER -> "CashAccountTransfer";
-    case INBOUND_DELIVERY -> "DEPOSIT + ACCUMULATE";
-    case OUTBOUND_DELIVERY -> "REDUCE + WITHDRAWAL";
-    case SECURITY_TRANSFER -> "REDUCE + WITHDRAWAL, DEPOSIT + ACCUMULATE";
-    default -> e.getKey().name();
-    })).toList();
+    return counts.entrySet().stream()
+        .map(e -> new BookingCount(data.sourceTypes().getOrDefault(e.getKey(), e.getKey().name()), e.getValue(),
+            switch (e.getKey()) {
+            case PURCHASE -> "ACCUMULATE";
+            case SALE -> "REDUCE";
+            case REMOVAL -> "WITHDRAWAL";
+            case INTEREST, INTEREST_CHARGE -> "INTEREST_CASHACCOUNT";
+            case FEE_REFUND, TAX, TAX_REFUND -> "FEE";
+            case CASH_TRANSFER -> "CashAccountTransfer";
+            case INBOUND_DELIVERY -> "DEPOSIT + ACCUMULATE";
+            case OUTBOUND_DELIVERY -> "REDUCE + WITHDRAWAL";
+            case SECURITY_TRANSFER -> "REDUCE + WITHDRAWAL, DEPOSIT + ACCUMULATE";
+            default -> e.getKey().name();
+            }))
+        .toList();
   }
 }

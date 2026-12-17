@@ -225,6 +225,12 @@ The standalone run temporarily supplies 9 January 2024 if the global trading cal
 Set `PP_E2E_DB_PASSWORD` to the test database password to check the hold tables before teardown on a local instance.
 Set `PP_BENCHMARK=1` to include a timed dry run with 5,000 deposits. This requires room for 5,000 transaction rows.
 
+## Ghostfolio import (515-*)
+
+`515-ghostfolio-import.spec.ts` uploads a copy of `ghostfolio-basic.json` without the holiday trade.
+It checks funding, reconciliations, rollback and committed cash balances. The test removes its own
+bookings, accounts and portfolios before and after each run.
+
 ## MCP OAuth consent notification (500-*)
 
 `500-mcp-oauth-consent-notification.spec.ts` opens the consent page `/oauth/authorize` an MCP client sends the user

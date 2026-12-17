@@ -24,7 +24,16 @@ public record PpAnalysisResult(@Schema(description = "Detected container and enc
     @Schema(description = "Source data excluded from import.") List<Count> ignored,
     @Schema(description = "Required rows exceeding current limits.") List<Shortfall> shortfalls,
     @Schema(description = "Localized diagnostics for the current choices.") List<Finding> findings,
-    @Schema(description = "Available choices for this user.") Options options) {
+    @Schema(description = "Available choices for this user.") Options options,
+    @Schema(description = "Zone used for source instants, null for local times.") String zone) {
+  @Schema(description = "Synthetic cash movements in account currency.")
+  public record CashCompletion(@Schema(description = "Funding deposits") int fundingCount,
+      @Schema(description = "Total funding") double fundingSum,
+      @Schema(description = "Upward corrections") int depositCount,
+      @Schema(description = "Total upward corrections") double depositSum,
+      @Schema(description = "Downward corrections") int withdrawalCount,
+      @Schema(description = "Total downward corrections") double withdrawalSum) {
+  }
 
   @Schema(description = "Mapping options supplied by GT, including localized plan names.")
   public record Options(@Schema(description = "Localized trading plans.") List<ValueKeyHtmlSelectOptions> plans,
@@ -83,10 +92,12 @@ public record PpAnalysisResult(@Schema(description = "Detected container and enc
       @Schema(description = "Closing cash balance in major units, null for a depot.") Double balance,
       @Schema(description = "Balance was below zero at least once.") boolean negative,
       @Schema(description = "PP marked this account as closed.") boolean retired,
-      @Schema(description = "PP reference account UUID, empty if unset and null for cash accounts.") String reference) {
+      @Schema(description = "PP reference account UUID, empty if unset and null for cash accounts.") String reference,
+      @Schema(description = "Source platform name") String platform,
+      @Schema(description = "Generated cash movements") CashCompletion completion) {
   }
 
-  @Schema(description = "A PP instrument and visible GT candidates. Only an eligible exact ISIN match is proposed.")
+  @Schema(description = "A PP instrument and visible GT candidates. Proposals must be eligible for the selected use.")
   public record InstrumentMatch(@Schema(description = "PP instrument UUID.") String uuid,
       @Schema(description = "Source name.") String name,
       @Schema(description = "Required listing currency.") String currency,
@@ -98,7 +109,9 @@ public record PpAnalysisResult(@Schema(description = "Detected container and enc
       @Schema(description = "Evidence for the share basis selection.") SplitFinding split,
       @Schema(description = "True when a bond denomination is required.") boolean bond,
       @Schema(description = "Price comparisons for the selected listing.") List<Ratio> ratios,
-      @Schema(description = "True if only watchlists use this instrument, allowing omission.") boolean watchOnly) {
+      @Schema(description = "True if only watchlists use this instrument, allowing omission.") boolean watchOnly,
+      @Schema(description = "Quote source") String feed,
+      @Schema(description = "May omit this instrument and its bookings") boolean excludable) {
   }
 
   @Schema(description = "Booking amount divided by the market value at the latest available adjusted close.")

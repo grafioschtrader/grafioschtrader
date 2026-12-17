@@ -31,8 +31,8 @@ import grafioschtrader.mcp.oauth.McpOAuthIntegrationTest;
  */
 @Suite
 @SelectClasses({ TradingDaysPlusResourceTest.class, TransactionResourceTest.class,
-    HoldCashaccountReplayRebuildTest.class, PpImportResourceTest.class, McpServerIntegrationTest.class,
-    McpOAuthIntegrationTest.class })
+    HoldCashaccountReplayRebuildTest.class, PpImportResourceTest.class, GhostfolioImportResourceTest.class,
+    McpServerIntegrationTest.class, McpOAuthIntegrationTest.class })
 public class ResourceTestSuite_50 {
 
 }

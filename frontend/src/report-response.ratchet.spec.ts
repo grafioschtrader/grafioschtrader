@@ -8,6 +8,7 @@ const RESPONSE_CONTRACTS: Record<string, string[]> = {
   'app/ppimport/model/pp-analysis-result.ts': [
     'PpAnalysisResult',
     'PpProposal',
+    'PpCashCompletion',
     'PpInstrumentMatch',
     'PpImportMapping',
     'PpImportReport'

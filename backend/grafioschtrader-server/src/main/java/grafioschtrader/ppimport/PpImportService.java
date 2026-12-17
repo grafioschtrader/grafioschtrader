@@ -26,7 +26,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import grafiosch.BaseConstants;
-import grafiosch.common.ClientClock;
 import grafiosch.common.PropertyAlwaysUpdatable;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
@@ -70,6 +69,8 @@ public class PpImportService {
   @Autowired
   private PpDryRunProof proofs;
   @Autowired
+  private ImportFileReader reader;
+  @Autowired
   private PpAnalysisService analysis;
   @Autowired
   private PpWatchlistsAndPrices extras;
@@ -99,7 +100,7 @@ public class PpImportService {
   /**
    * Verify the receipt before any import side effects and recheck all choices against current tenant data.
    *
-   * @param content      uploaded PP file
+   * @param content      uploaded export file
    * @param password     optional password for encrypted files
    * @param mapping      decisions from the mapping editor
    * @param dryRun       whether to roll back even a successful transaction
@@ -114,12 +115,12 @@ public class PpImportService {
     if (user.isTenantAccessReadOnly() || user.getIdTenant() == null) {
       throw new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH);
     }
+    var context = ImportContext.current(user, parameters);
     if (!dryRun) {
-      proofs.consume(verification, user.getIdUser(), user.getIdTenant(), content, mapping);
+      proofs.consume(verification, user.getIdUser(), user.getIdTenant(), content, mapping, context.zone().getId());
     }
-    var document = new PpFileReader().read(content, password);
-    var data = PpModelConverter.convert(document.client());
-    var run = new Run(user, data, dryRun);
+    var document = reader.read(content, password, context);
+    var run = new Run(user, document.data(), dryRun, context);
     try {
       run.prepare(document.format(), mapping);
       if (run.failed()) {
@@ -132,7 +133,7 @@ public class PpImportService {
             | LimitEntityTransactionException ex) {
           run.failure(ex);
         } catch (Exception ex) {
-          log.error("Unexpected failure while persisting a Portfolio Performance import", ex);
+          log.error("Unexpected failure while persisting a portfolio import", ex);
           run.failure(ex);
         }
         if (dryRun || run.failed()) {
@@ -141,12 +142,14 @@ public class PpImportService {
       });
       boolean success = !run.failed();
       return run.report(success,
-          dryRun && success ? proofs.issue(user.getIdUser(), user.getIdTenant(), content, mapping) : null);
+          dryRun && success
+              ? proofs.issue(user.getIdUser(), user.getIdTenant(), content, mapping, context.zone().getId())
+              : null);
     } catch (DataViolationException | GeneralNotTranslatedWithArgumentsException | LimitEntityTransactionException ex) {
       run.failure(ex);
       return run.report(false, null);
     } catch (RuntimeException ex) {
-      log.error("Unexpected failure preparing or completing a Portfolio Performance import", ex);
+      log.error("Unexpected failure preparing or completing a portfolio import", ex);
       run.failure(ex);
       return run.report(false, null);
     }
@@ -154,12 +157,13 @@ public class PpImportService {
 
   /** All mutable state belongs to one request, including the rollback report. */
   private final class Run {
-    private final LocalDate today = ClientClock.today();
+    private final LocalDate today;
+    private final ImportContext context;
     private final PpDiagnostics diagnostics;
     private final User user;
     private final Integer tenant;
     private final Locale locale;
-    private final PpClientData data;
+    private PpClientData data;
     private final boolean dryRun;
     private final List<Finding> findings = new ArrayList<>();
     private final List<Row> rows = new ArrayList<>();
@@ -177,7 +181,9 @@ public class PpImportService {
     private Market market;
     private int errors;
 
-    private Run(User user, PpClientData data, boolean dryRun) {
+    private Run(User user, PpClientData data, boolean dryRun, ImportContext context) {
+      this.context = context;
+      this.today = context.today();
       this.user = user;
       this.tenant = user.getIdTenant();
       this.locale = user.createAndGetJavaLocale();
@@ -192,16 +198,24 @@ public class PpImportService {
       }
       Map<String, Integer> ids = new HashMap<>();
       PpLayout.require(mapping != null && mapping.securities() != null);
+      var excluded = PpLayout.excluded(data, mapping);
       for (var s : mapping.securities()) {
-        PpLayout.require(s != null && s.uuid() != null && s.idSecuritycurrency() != null);
+        if (s.excluded())
+          continue;
+        PpLayout.require(s.uuid() != null && s.idSecuritycurrency() != null && !excluded.contains(s.uuid()));
         ids.put(s.uuid(), s.idSecuritycurrency());
       }
-      var result = analysis.analyze(user, format, data, ids, false, null, today);
-      var currencies = parameters.getCurrencies().stream().map(c -> c.key).collect(Collectors.toSet());
-      layout = new PpLayout(data, result, mapping, currencies);
+      var result = analysis.analyze(user, format, data, ids, false, mapping, today);
+      for (var b : data.bookings()) {
+        if (excluded.contains(b.instrument()))
+          rows.add(new Row(b.id(), b.date(), data.sourceType(b), b.instrument(), "", PpRowStatus.EXCLUDED, null));
+      }
+      data = PpLayout.included(data, excluded);
+      layout = new PpLayout(data, result, mapping, context.currencies());
       // Re-evaluate component-dependent findings after merges and choices. Limits use the merged row counts.
       var deferred = EnumSet.of(PpFindingCode.LIMIT, PpFindingCode.MULTIPLE, PpFindingCode.UNDECIDED,
-          PpFindingCode.PAIR, PpFindingCode.DIVIDEND_NO_SECURITYACCOUNT, PpFindingCode.DIVIDEND_NO_HOLDING);
+          PpFindingCode.PAIR, PpFindingCode.DIVIDEND_NO_SECURITYACCOUNT, PpFindingCode.DIVIDEND_NO_HOLDING,
+          PpFindingCode.RATE_OPEN, PpFindingCode.FUNDING);
       for (var f : result.findings()) {
         if (!deferred.contains(f.code())) {
           findings.add(f);
@@ -214,6 +228,8 @@ public class PpImportService {
       checkLimits(data.bookings().stream().mapToInt(b -> PpImportPlanner.legCount(b.kind())).sum());
       Map<String, List<Securitysplit>> history = new HashMap<>();
       for (var s : result.securities()) {
+        if (excluded.contains(s.uuid()))
+          continue;
         Integer id = ids.get(s.uuid());
         if (s.watchOnly()) {
           watchOnly.add(s.uuid());
@@ -227,8 +243,16 @@ public class PpImportService {
       }
       fx = rates.prepare(data, layout, owner.getCurrency(), securities, dryRun);
       market = new Market(owner.getCostBasisMethod(), parameters.getCurrencyPrecision(), history, fx.closes());
+      data = new PpCurrencyCompletion(market::digits).complete(data, securities, fx.closes());
+      if (!data.pending().isEmpty())
+        throw PpFileReader.invalid("currencypair.no.rate");
       planner = PpImportPlanner.plan(data, layout, market);
       fx.check(planner, diagnostics);
+      if (planner.completion != null)
+        for (var a : data.accounts()) {
+          if (!planner.completion.summary(a.id()).equals(PpCashCompletion.EMPTY))
+            diagnostics.report(false, a.name(), PpFindingCode.FUNDING);
+        }
       warnings();
     }
 
@@ -389,10 +413,11 @@ public class PpImportService {
           b.time());
       t.setIdTenant(tenant);
       String prefix = switch (b.kind()) {
-      case TAX, TAX_REFUND, INBOUND_DELIVERY, OUTBOUND_DELIVERY, SECURITY_TRANSFER -> "PP " + b.kind() + " ";
+      case TAX, TAX_REFUND, INBOUND_DELIVERY, OUTBOUND_DELIVERY, SECURITY_TRANSFER -> data.notePrefix() + " " + b.kind()
+          + " ";
       default -> "";
       };
-      t.setNote(trim(prefix + b.note()));
+      t.setNote(leg.funding() ? data.notePrefix() + " FUNDING" : trim(prefix + b.note()));
       if (leg.depot() != null) {
         t.setIdSecurityaccount(depotAccounts.get(leg.depot()).getId());
       }
@@ -420,7 +445,7 @@ public class PpImportService {
       var b = operation.source();
       String types = operation.legs().stream().map(l -> l.type().name()).collect(Collectors.joining(" + "));
       var security = securities.get(b.instrument());
-      return new Row(b.id(), b.date(), b.kind().name(), security == null ? null : security.getName(), types, status,
+      return new Row(b.id(), b.date(), data.sourceType(b), security == null ? null : security.getName(), types, status,
           message);
     }
 
@@ -451,7 +476,17 @@ public class PpImportService {
     private PpImportReport report(boolean success, String verification) {
       var ids = success && !dryRun ? created.values().stream().map(Portfolio::getId).toList() : List.<Integer>of();
       return new PpImportReport(success, dryRun, ids, rows, findings, success && !dryRun ? watchlistIds : List.of(),
-          success ? priceCount : 0, verification);
+          success ? priceCount : 0, verification, completedAccounts());
+    }
+
+    private List<grafioschtrader.dto.PpAnalysisResult.AccountRow> completedAccounts() {
+      if (planner == null || planner.completion == null)
+        return List.of();
+      return data.accounts().stream()
+          .map(a -> new grafioschtrader.dto.PpAnalysisResult.AccountRow(a.id(), layout.names.get(a.id()), false,
+              a.currency(), planner.balances.getOrDefault(a.id(), 0d), planner.overdraft.contains(a.id()), a.retired(),
+              null, data.platforms().get(a.id()), planner.completion.summary(a.id())))
+          .toList();
     }
   }
 

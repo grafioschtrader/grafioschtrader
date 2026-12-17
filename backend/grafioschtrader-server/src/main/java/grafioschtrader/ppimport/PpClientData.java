@@ -4,11 +4,14 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+
+import grafioschtrader.types.PpFindingCode;
 
 /**
- * Request-local snapshot in major currencies and GT units. Empty references represent absent PP fields.
+ * Request-local snapshot in major currencies and GT units. Empty references represent absent source fields.
  *
- * @param version      PP file version
+ * @param version      source format version
  * @param baseCurrency reporting currency
  * @param accounts     cash accounts
  * @param depots       securities accounts
@@ -17,10 +20,47 @@ import java.util.Map;
  * @param watches      watchlists
  * @param ignored      unsupported objects by category
  * @param conversions  minor currency conversions by currency
+ * @param fundCash     generate deposits to cover shortfalls and reconcile balances
+ * @param balances     dated account statements
+ * @param rejections   rows that block import
+ * @param notePrefix   source abbreviation for generated transaction notes
+ * @param pending      bookings awaiting market data
+ * @param platforms    platform labels keyed by account
+ * @param notices      non-blocking diagnostics from the reader
+ * @param zone         zone used to interpret instants, empty for local timestamps
+ * @param sourceTypes  original activity labels where different from model kinds
  */
 public record PpClientData(int version, String baseCurrency, List<Account> accounts, List<Depot> depots,
     List<Instrument> instruments, List<PpBooking> bookings, List<Watch> watches, Map<String, Integer> ignored,
-    Map<String, Integer> conversions) {
+    Map<String, Integer> conversions, boolean fundCash, List<Balance> balances, List<Rejection> rejections,
+    String notePrefix, Set<String> pending, Map<String, String> platforms, List<Notice> notices, String zone,
+    Map<PpBooking.Kind, String> sourceTypes) {
+
+  /** Defaults for sources that already contain a complete cash ledger. */
+  public PpClientData(int version, String baseCurrency, List<Account> accounts, List<Depot> depots,
+      List<Instrument> instruments, List<PpBooking> bookings, List<Watch> watches, Map<String, Integer> ignored,
+      Map<String, Integer> conversions) {
+    this(version, baseCurrency, accounts, depots, instruments, bookings, watches, ignored, conversions, false,
+        List.of(), List.of(), "PP", Set.of(), Map.of(), List.of(), "", Map.of());
+  }
+
+  PpClientData withBookings(List<PpBooking> items, Set<String> open) {
+    return new PpClientData(version, baseCurrency, accounts, depots, instruments, items, watches, ignored, conversions,
+        fundCash, balances, rejections, notePrefix, open, platforms, notices, zone, sourceTypes);
+  }
+
+  public record Balance(String account, LocalDate date, double value, String note) {
+  }
+
+  public record Rejection(PpFindingCode code, String subject) {
+  }
+
+  public record Notice(PpFindingCode code, String subject) {
+  }
+
+  String sourceType(PpBooking b) {
+    return sourceTypes.getOrDefault(b.kind(), b.kind().name());
+  }
 
   /**
    * Cash account in the source file.
@@ -80,20 +120,27 @@ public record PpClientData(int version, String baseCurrency, List<Account> accou
   /**
    * Security metadata and market history.
    *
-   * @param id       PP UUID
-   * @param name     display name
-   * @param currency quote currency
-   * @param target   target currency for currency instruments
-   * @param isin     international identifier
-   * @param wkn      German security identifier
-   * @param ticker   exchange ticker
-   * @param feed     PP quote provider
-   * @param retired  source retirement flag
-   * @param prices   historical prices
-   * @param events   corporate actions
+   * @param id          PP UUID
+   * @param name        display name
+   * @param currency    quote currency
+   * @param target      target currency for currency instruments
+   * @param isin        international identifier
+   * @param wkn         German security identifier
+   * @param ticker      exchange ticker
+   * @param feed        PP quote provider
+   * @param retired     source retirement flag
+   * @param prices      historical prices
+   * @param events      corporate actions
+   * @param connectorId matching GT feed, empty when unknown
+   * @param noProposal  require a manual choice even if a ticker happens to match
    */
   public record Instrument(String id, String name, String currency, String target, String isin, String wkn,
-      String ticker, String feed, boolean retired, List<Quote> prices, List<Event> events) {
+      String ticker, String feed, boolean retired, List<Quote> prices, List<Event> events, String connectorId,
+      boolean noProposal) {
+    public Instrument(String id, String name, String currency, String target, String isin, String wkn, String ticker,
+        String feed, boolean retired, List<Quote> prices, List<Event> events) {
+      this(id, name, currency, target, isin, wkn, ticker, feed, retired, prices, events, "", false);
+    }
   }
 
   /**

@@ -150,30 +150,65 @@ class PpImportPlannerTest {
     assertEquals(0, plan.balances.get("a"));
   }
 
+  @Test
+  @DisplayName("A one-cent shortfall stays one cent even after a large opening balance")
+  void minorUnitFunding() {
+    var plan = plan("CHF", List.of(booking(Kind.PURCHASE, 0, 100.01, 1)),
+        List.of(new Balance("a", day.minusDays(1), 100, "")));
+    assertEquals(.01, plan.completion.summary("a").fundingSum());
+    assertEquals(0, plan.balances.get("a"));
+  }
+
   private PpBooking booking(Kind kind, int offset, double amount, double shares, Unit... costs) {
     return new PpBooking(kind.name() + offset, kind, "a", "d", "", "e", day.plusDays(offset).atTime(10, 0),
         kind == Kind.DIVIDEND ? day : null, "CHF", amount, shares, "", "s", List.of(costs), null);
   }
 
   private PpImportPlanner plan(String currency, List<PpBooking> bookings) {
+    return plan(currency, bookings, null);
+  }
+
+  @Test
+  @DisplayName("Fund before purchases, reconcile after dividends and preserve the dividend depot after merging")
+  void funding() {
+    var other = new PpBooking("other", Kind.PURCHASE, "b", "e", "", "", day.atStartOfDay(), null, "CHF", 200, 20, "",
+        "s", List.of(), null);
+    var plan = plan("CHF", List.of(other, booking(Kind.PURCHASE, 0, 100, 10), booking(Kind.DIVIDEND, 0, 8, 0)),
+        List.of(new Balance("a", day.minusDays(1), 20, "open"), new Balance("a", day, 5, "end"),
+            new Balance("a", day.plusDays(1), -2, "debt")));
+    assertEquals(20, plan.operations.getFirst().legs().getFirst().amount());
+    assertEquals(80, plan.operations.get(2).legs().getFirst().amount());
+    assertEquals("d", plan.operations.get(3).legs().getFirst().depot());
+    assertEquals(10, plan.operations.get(3).legs().getFirst().units());
+    assertEquals(-3, plan.operations.get(4).legs().getFirst().amount());
+    assertEquals(-2, plan.balances.get("a"));
+    assertEquals(Set.of("a"), plan.overdraft);
+    assertEquals(new CashCompletion(1, 80, 1, 20, 2, 10), plan.completion.summary("a"));
+    assertEquals(new CashCompletion(1, 200, 0, 0, 0, 0), plan.completion.summary("b"));
+  }
+
+  private PpImportPlanner plan(String currency, List<PpBooking> bookings, List<Balance> balances) {
     var stock = new Instrument("s", "Test", currency, "", "", "", "", "", false, List.of(), List.of());
     var data = new PpClientData(69, "CHF",
         List.of(new Account("a", "A", "CHF", "", false), new Account("b", "B", "CHF", "", false)),
         List.of(new Depot("d", "D", "a", "", false), new Depot("e", "E", "b", "", false)), List.of(stock), bookings,
         List.of(), Map.of(), Map.of());
+    if (balances != null)
+      data = new PpClientData(1, "CHF", data.accounts(), data.depots(), data.instruments(), bookings, List.of(),
+          Map.of(), Map.of(), true, balances, List.of(), "T", Set.of(), Map.of(), List.of(), "", Map.of());
     var ledger = new PpLedger(data, "CHF", null, Set.of(), _ -> 2, (_, _, _) -> {
     });
     var structure = new PpStructure(data, List.of(), ledger, (_, _, _) -> {
     });
     var instrument = new InstrumentMatch("s", "Test", currency, "", "", "", "", List.of(),
-        new SplitFinding(0, 0, 0, null), false, List.of(), false);
+        new SplitFinding(0, 0, 0, null), false, List.of(), false, null, false);
     var options = new Options(List.of(new ValueKeyHtmlSelectOptions("1", "Plan")), List.of(), List.of(), List.of(),
         null);
     var analysis = new PpAnalysisResult("Protobuf", 69, "CHF", ledger.counts(), structure.proposals("CHF"),
-        List.of(instrument), List.of(), List.of(), List.of(), List.of(), options);
+        List.of(instrument), List.of(), List.of(), List.of(), List.of(), options, null);
     var mapping = new PpImportMapping(
         List.of(new Group(List.of("a", "d"), "P", "CHF", null, null),
-            new Group(List.of("b", "e"), "Q", "CHF", null, null)),
+            new Group(List.of("b", "e"), "Q", "CHF", null, balances == null ? null : List.of("a", "d"))),
         List.of(new DepotChoice("d", 1, "a", List.of()), new DepotChoice("e", 1, "b", List.of())),
         List.of(new Selection("s", 1, null, null)));
     return PpImportPlanner.plan(data, new PpLayout(data, analysis, mapping, Set.of("CHF")),

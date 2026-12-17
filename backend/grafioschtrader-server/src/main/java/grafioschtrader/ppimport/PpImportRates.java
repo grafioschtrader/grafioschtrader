@@ -72,7 +72,7 @@ public class PpImportRates {
   public Rates prepare(PpClientData data, PpLayout layout, String tenant, Map<String, Security> securities,
       boolean dryRun) {
     Set<Pair> needed = new HashSet<>();
-    Set<Rate> daily = new HashSet<>();
+    Set<Rate> daily = new HashSet<>(PpCurrencyCompletion.required(data, securities));
     layout.cash.forEach((id, currency) -> {
       String portfolio = layout.owners.get(id).currency();
       needed.add(new Pair(portfolio, currency));
@@ -105,6 +105,21 @@ public class PpImportRates {
     needed.add(new Pair(currency, tenant));
     needed.add(new Pair(currency, layout.owners.get(account).currency()));
     daily.add(new Rate(new Pair(currency, layout.cash.get(account)), b.date()));
+  }
+
+  /** Read existing closes only. Analysis never creates a pair. */
+  Map<Rate, Double> existing(Set<Rate> daily) {
+    Map<Rate, Double> closes = new HashMap<>();
+    var pairs = new HashMap<Pair, Currencypair>();
+    for (var rate : daily) {
+      var pair = rate.pair();
+      if (!pairs.containsKey(pair))
+        pairs.put(pair, repository.findByFromCurrencyAndToCurrency(pair.from(), pair.to()));
+      var cp = pairs.get(pair);
+      if (cp != null)
+        closes.put(rate, repository.getClosePriceForDate(cp, rate.date()));
+    }
+    return closes;
   }
 
   private Rates load(Set<Pair> needed, Set<Rate> daily, boolean dryRun) {

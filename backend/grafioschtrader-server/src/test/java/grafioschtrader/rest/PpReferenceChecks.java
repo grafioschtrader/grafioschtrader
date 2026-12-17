@@ -189,6 +189,11 @@ final class PpReferenceChecks {
    * @throws InterruptedException if the check is cancelled
    */
   void verifyHoldTables(String user, String password) throws IOException, InterruptedException {
+    verifyHoldTables(jdbc, tenant, user, password);
+  }
+
+  static void verifyHoldTables(JdbcTemplate jdbc, int tenant, String user, String password)
+      throws IOException, InterruptedException {
     String database = jdbc.queryForObject("select database()", String.class);
     assertThat(database).isEqualTo("grafioschtrader_t");
     Path root = Path.of("").toAbsolutePath();
