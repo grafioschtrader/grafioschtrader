@@ -7,6 +7,7 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -48,6 +49,7 @@ final class ParqetConverter {
   private final List<Notice> warnings = new ArrayList<>();
   private final Map<String, Integer> ignored = new LinkedHashMap<>(), conversions = new HashMap<>();
   private final Map<String, Integer> frequencies = new LinkedHashMap<>();
+  private final Set<String> percentQuoted = new HashSet<>();
   /** Holdings whose rows describe a cash account, keyed by holding. */
   private final Map<String, Map<String, String>> cash = new LinkedHashMap<>();
   private ImportContext context;
@@ -215,12 +217,21 @@ final class ParqetConverter {
     taxCredit(row, account, depot);
   }
 
-  /** {@code price × shares} must give the amount, also when one of them is in the original currency. */
+  /**
+   * {@code price × shares} must give the amount, also when one of them is in the original currency. A price in percent
+   * of the nominal value is a bond: it raises no deviation, but a hint once per instrument, because the bond choice of
+   * the mapping then divides the units by 100.
+   */
   private void checkPrice(Row row, double rate, Instrument security) {
     double value = row.price() * row.shares(), amount = Math.abs(row.amount());
-    for (double factor : new double[] { 1, rate, rate > 0 ? 1 / rate : 0, 0.01 })
+    for (double factor : new double[] { 1, rate, rate > 0 ? 1 / rate : 0 })
       if (factor > 0 && Math.abs(value * factor - amount) <= PRICE_TOLERANCE * amount)
         return;
+    if (Math.abs(value / 100 - amount) <= PRICE_TOLERANCE * amount) {
+      if (percentQuoted.add(security.id()))
+        warnings.add(new Notice(PpFindingCode.PQ_BOND_PERCENT, security.name()));
+      return;
+    }
     warnings.add(new Notice(PpFindingCode.PQ_PRICE, security.name() + " " + row.id()));
   }
 

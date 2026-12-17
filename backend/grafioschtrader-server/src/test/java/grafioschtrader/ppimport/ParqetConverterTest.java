@@ -3,6 +3,7 @@ package grafioschtrader.ppimport;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.TestInstance;
 
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.ppimport.PpClientData.Account;
+import grafioschtrader.ppimport.PpClientData.Notice;
 import grafioschtrader.ppimport.PpClientData.PpBooking;
 import grafioschtrader.ppimport.PpClientData.PpBooking.Kind;
 import grafioschtrader.ppimport.PpClientData.Rejection;
@@ -166,6 +168,19 @@ class ParqetConverterTest {
     var refund = row(12, "hld_cash1");
     assertEquals(Kind.FEE_REFUND, refund.kind());
     assertEquals(4, refund.amount());
+  }
+
+  @Test
+  @DisplayName("A price in percent of the nominal value gives one bond hint and no price deviation")
+  void bondInPercent() {
+    String csv = """
+        date;type;holding;holdingname;identifier;broker;currency;price;shares;amount;tax;fee
+        2025-01-06;Buy;hld_bond;Bond 2030;CH0012345678;DKB;CHF;98,5;1000;985;0;0
+        2025-01-07;Buy;hld_bond;Bond 2030;CH0012345678;DKB;CHF;99;1000;990;0;0
+        """;
+    var notices = ParqetReaderTest.read(csv.getBytes(StandardCharsets.UTF_8), null).data().notices();
+    assertEquals(List.of(PpFindingCode.PQ_BOND_PERCENT),
+        notices.stream().map(Notice::code).filter(c -> c.name().startsWith("PQ_")).toList());
   }
 
   @Test

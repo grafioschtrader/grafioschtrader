@@ -201,6 +201,25 @@ class PpImportPlannerTest {
     assertEquals(0, plan.balances.get("b"));
   }
 
+  @Test
+  @DisplayName("A tax credit on a sale is credited to the cash account as a fee credit")
+  void saleWithTaxCredit() {
+    var deposit = new PpBooking("dep", Kind.DEPOSIT, "a", "", "", "", day.atTime(9, 0), null, "CHF", 200, 0, "", "",
+        List.of(), null);
+    var buy = new PpBooking("buy", Kind.PURCHASE, "a", "d", "", "", day.atTime(10, 0), null, "CHF", 103, 10, "", "s",
+        List.of(new Unit(Unit.Kind.FEE, 3, "CHF", 0, "", 0)), null);
+    var sell = new PpBooking("sell", Kind.SALE, "a", "d", "", "", day.atTime(11, 0), null, "CHF", 89, 10, "", "s",
+        List.of(new Unit(Unit.Kind.FEE, 1, "CHF", 0, "", 0)), null);
+    var credit = new PpBooking("sell:tax", Kind.TAX_REFUND, "a", "d", "", "", day.atTime(11, 0), null, "CHF", 2, 0, "",
+        "", List.of(), null);
+    var plan = plan("CHF", List.of(deposit, buy, sell, credit), List.of());
+    var fee = plan.operations.stream().filter(o -> o.source().id().equals("sell:tax")).findFirst().orElseThrow().legs()
+        .getFirst();
+    assertEquals(TransactionType.FEE, fee.type());
+    assertEquals(2, fee.amount());
+    assertEquals(200 - 103 + 89 + 2, plan.balances.get("a"));
+  }
+
   private PpImportPlanner plan(String currency, List<PpBooking> bookings, List<Balance> balances) {
     var stock = new Instrument("s", "Test", currency, "", "", "", "", "", false, List.of(), List.of());
     var data = new PpClientData(69, "CHF",

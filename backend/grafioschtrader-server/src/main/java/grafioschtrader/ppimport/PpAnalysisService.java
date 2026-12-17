@@ -297,10 +297,11 @@ public class PpAnalysisService {
       if (candidates.stream().anyMatch(Candidate::proposed))
         return candidates;
       String ticker = funded ? s.ticker().split("[.]", 2)[0] : s.ticker();
-      Security hint = securities.findByTickerSymbolAndCurrency(ticker, s.currency());
-      if (hint != null && visible(hint, tenant)
-          && candidates.stream().noneMatch(c -> c.idSecuritycurrency() == hint.getIdSecuritycurrency())) {
-        candidates.add(candidate(hint, false));
+      // Several listings may share ticker and currency, so every match is offered as a hint.
+      for (Security hint : securities.findByTickerSymbol(ticker)) {
+        if ((s.currencyOpen() || hint.getCurrency().equalsIgnoreCase(s.currency())) && visible(hint, tenant)
+            && candidates.stream().noneMatch(c -> c.idSecuritycurrency() == hint.getIdSecuritycurrency()))
+          candidates.add(candidate(hint, false));
       }
     }
     return candidates;
