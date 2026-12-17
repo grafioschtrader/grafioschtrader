@@ -84,7 +84,7 @@ class SecuritycurrencyDefectServiceTest {
     intraRetry.setPropertyInt(-1);
     globalparametersJpaRepository.saveAndFlush(intraRetry);
 
-    Map<String, InstrumentDefect> defects = defectsByField(defectService.getDefectGroup(admin(1), id));
+    Map<String, InstrumentDefect> defects = defectsByField(defectService.getDefectGroup(loginAsAdmin(1), id));
 
     assertThat(defects.get(HISTORY)).isNotNull();
     assertThat(defects.get(HISTORY).cause).isEqualTo(DefectCause.RETRY_EXHAUSTED);
@@ -105,8 +105,9 @@ class SecuritycurrencyDefectServiceTest {
         INSERT INTO bankrupt_security (id_securitycurrency, created_by, last_modified_by, version)
         VALUES (?, 0, 0, 0)""", id);
 
-    assertThat(defectService.getDefectGroup(admin(1), id).defects).isEmpty();
-    assertThat(defectService.getVisibleDefects(admin(1)).groups).noneMatch(g -> g.idSecuritycurrency.equals(id));
+    User admin = loginAsAdmin(1);
+    assertThat(defectService.getDefectGroup(admin, id).defects).isEmpty();
+    assertThat(defectService.getVisibleDefects(admin).groups).noneMatch(g -> g.idSecuritycurrency.equals(id));
   }
 
   @Test
@@ -117,7 +118,7 @@ class SecuritycurrencyDefectServiceTest {
         globalparametersService.getMaxHistoryRetry(), id);
     defectRepository.recordDefect(id, HISTORY, ONVISTA, "STOCK/1/eod_history");
 
-    InstrumentDefect defect = defectsByField(defectService.getDefectGroup(admin(1), id)).get(HISTORY);
+    InstrumentDefect defect = defectsByField(defectService.getDefectGroup(loginAsAdmin(1), id)).get(HISTORY);
 
     assertThat(defect.cause).isEqualTo(DefectCause.CONNECTOR_REMOVED);
     assertThat(defect.oldValue).isEqualTo(ONVISTA);
@@ -135,9 +136,9 @@ class SecuritycurrencyDefectServiceTest {
     int owner = jdbc.queryForObject("SELECT MIN(id_tenant) FROM tenant", Integer.class);
     jdbc.update("UPDATE security SET id_tenant_private = ? WHERE id_securitycurrency = ?", owner, id);
     defectRepository.recordDefect(id, HISTORY, ONVISTA, null);
-    User stranger = admin(owner + 100_000);
 
-    assertThat(defectService.getVisibleDefects(admin(owner)).groups).anyMatch(g -> g.idSecuritycurrency == id);
+    assertThat(defectService.getVisibleDefects(loginAsAdmin(owner)).groups).anyMatch(g -> g.idSecuritycurrency == id);
+    User stranger = loginAsAdmin(owner + 100_000);
     assertThat(defectService.getVisibleDefects(stranger).groups).noneMatch(g -> g.idSecuritycurrency == id);
     assertThatThrownBy(() -> defectService.getDefectGroup(stranger, id)).isInstanceOf(SecurityException.class);
     assertThatThrownBy(() -> defectService.dismiss(stranger, id, HISTORY)).isInstanceOf(SecurityException.class);
@@ -149,12 +150,13 @@ class SecuritycurrencyDefectServiceTest {
   void limitedEditorCannotDismiss() {
     int id = activePublicYahooSecurity();
     defectRepository.recordDefect(id, HISTORY, ONVISTA, null);
-    User limited = user(1, Role.ROLE_LIMIT_EDIT);
+    User limited = loginAs(1, Role.ROLE_LIMIT_EDIT);
 
     assertThat(defectsByField(defectService.getDefectGroup(limited, id)).get(HISTORY).dismissible).isFalse();
     assertThatThrownBy(() -> defectService.dismiss(limited, id, HISTORY)).isInstanceOf(SecurityException.class);
-    assertThatThrownBy(() -> defectService.dismiss(admin(1), id, "name")).isInstanceOf(DataViolationException.class);
-    defectService.dismiss(admin(1), id, HISTORY);
+    User admin = loginAsAdmin(1);
+    assertThatThrownBy(() -> defectService.dismiss(admin, id, "name")).isInstanceOf(DataViolationException.class);
+    defectService.dismiss(admin, id, HISTORY);
     assertThat(defectRepository.findByIdSecuritycurrency(id)).isEmpty();
   }
 
@@ -167,7 +169,7 @@ class SecuritycurrencyDefectServiceTest {
         UPDATE securitycurrency SET id_connector_history = NULL, url_history_extend = NULL, retry_history_load = 4
         WHERE id_securitycurrency = ?""", id);
     defectRepository.recordDefect(id, HISTORY, ONVISTA, "STOCK/85938/eod_history?idNotation=9385690");
-    login(admin(1));
+    loginAsAdmin(1);
     Security existing = securityJpaRepository.findById(id).orElseThrow();
     Security sent = SerializationUtils.clone(existing);
     assertThat(sent.getRetryHistoryLoad()).isEqualTo((short) 4);
@@ -182,17 +184,41 @@ class SecuritycurrencyDefectServiceTest {
   }
 
   @Test
+  @DisplayName("A missing currency pair row does not prevent other defective instruments from showing their price links")
+  void missingCurrencyPairRow() {
+    User admin = loginAsAdmin(1);
+    int orphanId = -1;
+    jdbc.update("""
+        INSERT INTO securitycurrency (id_securitycurrency, dtype, id_connector_intra, gt_net_lastprice_send,
+          gt_net_historical_send, created_by, last_modified_by, version)
+        VALUES (?, 'C', ?, 0, 0, 0, 0, 0)""", orphanId, YAHOO);
+    defectRepository.recordDefect(orphanId, HISTORY, ONVISTA, null);
+    int id = eurCadId();
+    jdbc.update("""
+        UPDATE securitycurrency SET id_connector_history = ?, id_connector_intra = ?, retry_history_load = ?
+        WHERE id_securitycurrency = ?""", YAHOO, YAHOO, globalparametersService.getMaxHistoryRetry(), id);
+
+    List<InstrumentDefectGroup> groups = defectService.getVisibleDefects(admin).groups;
+
+    assertThat(groups).noneMatch(g -> g.idSecuritycurrency == orphanId);
+    assertThat(groups).filteredOn(g -> g.idSecuritycurrency == id).singleElement().satisfies(group -> {
+      assertThat(group.name).isEqualTo("EUR/CAD");
+      assertThat(group.getHistoricalUrl()).contains("/quote/EURCAD=X/history");
+      assertThat(group.getIntradayUrl()).endsWith("/chart/EURCAD=X");
+    });
+    assertThatThrownBy(() -> defectService.getDefectGroup(admin, orphanId)).isInstanceOf(SecurityException.class);
+  }
+
+  @Test
   @DisplayName("A currency pair without a history connector can be saved and keeps its defect")
   void currencypairWithoutHistoryConnector() throws Exception {
-    int id = jdbc.queryForObject(
-        "SELECT id_securitycurrency FROM currencypair WHERE from_currency = 'EUR' AND to_currency = 'CAD'",
-        Integer.class);
+    int id = eurCadId();
     // Without an intraday connector the save makes no network request to check its URL.
     jdbc.update("""
         UPDATE securitycurrency SET id_connector_history = NULL, url_history_extend = NULL, id_connector_intra = NULL,
         url_intra_extend = NULL WHERE id_securitycurrency = ?""", id);
     defectRepository.recordDefect(id, HISTORY, ONVISTA, null);
-    login(admin(1));
+    loginAsAdmin(1);
     Currencypair existing = currencypairJpaRepository.findById(id).orElseThrow();
     Currencypair sent = SerializationUtils.clone(existing);
 
@@ -200,6 +226,12 @@ class SecuritycurrencyDefectServiceTest {
         currencypairJpaRepository.getUpdatePropertyLevels(existing));
 
     assertThat(defectRepository.findByIdSecuritycurrency(id)).anyMatch(d -> d.getField().equals(HISTORY));
+  }
+
+  private int eurCadId() {
+    return jdbc.queryForObject(
+        "SELECT id_securitycurrency FROM currencypair WHERE from_currency = 'EUR' AND to_currency = 'CAD'",
+        Integer.class);
   }
 
   /** An active public security whose history and intraday connector is Yahoo, which needs no API key. */
@@ -219,21 +251,19 @@ class SecuritycurrencyDefectServiceTest {
     return group.defects.stream().collect(Collectors.toMap(d -> d.field, d -> d));
   }
 
-  private static User admin(int idTenant) {
-    return user(idTenant, Role.ROLE_ADMIN);
+  private static User loginAsAdmin(int idTenant) {
+    return loginAs(idTenant, Role.ROLE_ADMIN);
   }
 
-  private static User user(int idTenant, String role) {
+  /** Provider links use the authenticated user's permissions to decide whether an API key may be exposed. */
+  private static User loginAs(int idTenant, String role) {
     User user = new User(idTenant);
     user.setIdUser(1);
     user.setLocaleStr("de-CH");
     user.setRoles(List.of(new Role(role)));
-    return user;
-  }
-
-  private static void login(User user) {
     var authentication = new UsernamePasswordAuthenticationToken("defect", "", List.of());
     authentication.setDetails(user);
     SecurityContextHolder.getContext().setAuthentication(authentication);
+    return user;
   }
 }

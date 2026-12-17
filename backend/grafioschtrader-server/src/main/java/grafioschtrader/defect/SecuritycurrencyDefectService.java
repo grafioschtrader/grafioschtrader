@@ -176,9 +176,16 @@ public class SecuritycurrencyDefectService {
     return found.getFirst();
   }
 
+  /**
+   * Hibernate can instantiate the subtype from the discriminator even when its joined row is missing. Such a base row
+   * has no editable instrument and lacks the mandatory fields needed to build provider links.
+   */
   private boolean isVisible(User user, Securitycurrency<?> securitycurrency) {
-    return !(securitycurrency instanceof Security s) || s.getIdTenantPrivate() == null
-        || s.getIdTenantPrivate().equals(user.getIdTenant());
+    if (securitycurrency instanceof Currencypair cp) {
+      return DefectField.trimToNull(cp.getFromCurrency()) != null && DefectField.trimToNull(cp.getToCurrency()) != null;
+    }
+    return securitycurrency instanceof Security s && s.getName() != null
+        && (s.getIdTenantPrivate() == null || s.getIdTenantPrivate().equals(user.getIdTenant()));
   }
 
   private List<InstrumentDefectGroup> collectGroups(User user, Integer idSecuritycurrency) {
@@ -201,6 +208,9 @@ public class SecuritycurrencyDefectService {
     Map<Integer, LocalDate> lastHistoryDates = lastHistoryDates(defects);
     for (Securitycurrency<?> sc : securitycurrencyDefectJpaRepository
         .findInstruments(new ArrayList<>(defects.keySet()))) {
+      if (!isVisible(user, sc)) {
+        continue;
+      }
       boolean mayEdit = storedIds.contains(sc.getIdSecuritycurrency())
           && UserAccessHelper.hasRightsOrPrivilegesForEditingOrDelete(user, sc);
       groups.add(toGroup(sc,
