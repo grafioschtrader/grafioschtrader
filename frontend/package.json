@@ -1,6 +1,6 @@
 {
   "name": "grafioschtrader-client",
-  "version": "0.40.7.1",
+  "version": "0.41.0",
   "license": "Apache-2.0",
   "scripts": {
     "postinstall": "node scripts/fix-optimus-menubar-tracking.mjs",
@@ -81,6 +81,6 @@
   },
   "overrides": {
     "dompurify": "^3.4.14",
-    "vite": "8.3.5"
+    "vite": "8.3.8"
   }
 }

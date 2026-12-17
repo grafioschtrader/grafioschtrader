@@ -41,7 +41,7 @@ CREATE TABLE `ai_request_log` (
   KEY `KeySourceRequestTimeAIRL` (`key_source`,`request_time`),
   KEY `TenantProviderRequestTimeAIRL` (`id_tenant_ai_provider`,`request_time`),
   CONSTRAINT `FK_AIRequestLog_User` FOREIGN KEY (`id_user`) REFERENCES `user` (`id_user`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=679 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=684 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -72,7 +72,7 @@ CREATE TABLE `algo_alert_evaluation_state` (
   CONSTRAINT `FK_AlertEvaluation_Security` FOREIGN KEY (`id_securitycurrency`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE CASCADE,
   CONSTRAINT `FK_AlertEvaluation_Strategy` FOREIGN KEY (`id_algo_strategy`) REFERENCES `algo_strategy` (`id_algo_rule_strategy`) ON DELETE CASCADE,
   CONSTRAINT `FK_AlertEvaluation_Tenant` FOREIGN KEY (`id_tenant`) REFERENCES `tenant` (`id_tenant`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1030 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=1120 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -248,7 +248,7 @@ CREATE TABLE `algo_message_alert` (
   PRIMARY KEY (`id_algo_message_alert`),
   UNIQUE KEY `UK_AlarmDay` (`id_tenant`,`id_algo_strategy`,`id_security_currency`,`alarm_type`,`signal_direction`,`tranche_key`,`alert_day`),
   KEY `IX_AlarmDeliveryDue` (`delivery_status`,`next_attempt_at`,`delivery_lease_until`)
-) ENGINE=InnoDB AUTO_INCREMENT=248 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=284 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -286,7 +286,7 @@ CREATE TABLE `algo_recommendation` (
   CONSTRAINT `FK_AlgoRecommendation_AlgoTop` FOREIGN KEY (`id_algo_assetclass_security`) REFERENCES `algo_top_asset_security` (`id_algo_assetclass_security`) ON DELETE CASCADE,
   CONSTRAINT `FK_AlgoRecommendation_Securitycurrency` FOREIGN KEY (`id_securitycurrency`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE CASCADE,
   CONSTRAINT `FK_AlgoRecommendation_Tenant` FOREIGN KEY (`id_tenant`) REFERENCES `tenant` (`id_tenant`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=5811 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=6315 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -556,6 +556,30 @@ CREATE TABLE `bankrupt_security` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `bond_issuer`
+--
+
+DROP TABLE IF EXISTS `bond_issuer`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `bond_issuer` (
+  `id_bond_issuer` int(11) NOT NULL AUTO_INCREMENT,
+  `issuer_key` varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  `name` varchar(100) DEFAULT NULL,
+  `company_key` varchar(20) DEFAULT NULL,
+  `company_key_origin` tinyint(4) DEFAULT NULL,
+  `manual_reason` varchar(255) DEFAULT NULL,
+  `sector` tinyint(4) DEFAULT NULL,
+  `country_code` char(2) DEFAULT NULL,
+  `country_kind` tinyint(4) DEFAULT NULL,
+  `updated_time` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id_bond_issuer`),
+  UNIQUE KEY `UK_BondIssuer_Key` (`issuer_key`),
+  KEY `IDX_BondIssuer_Company` (`company_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `cashaccount`
 --
 
@@ -569,7 +593,7 @@ CREATE TABLE `cashaccount` (
   `borrowing_rate` double DEFAULT NULL,
   PRIMARY KEY (`id_securitycash_account`),
   CONSTRAINT `FK_CashAccount_SecurityCashAccount` FOREIGN KEY (`id_securitycash_account`) REFERENCES `securitycashaccount` (`id_securitycash_account`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=89321 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=89402 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -624,7 +648,7 @@ CREATE TABLE `correlation_set` (
   `include_dividends` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Add reinvested dividends to the prices before the returns are calculated',
   PRIMARY KEY (`id_correlation_set`),
   UNIQUE KEY `Unique_idTenant_name` (`id_tenant`,`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=9274 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=9284 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -664,7 +688,7 @@ CREATE TABLE `dividend` (
   PRIMARY KEY (`id_dividend`),
   KEY `FK_Dividend_Security` (`id_securitycurrency`),
   CONSTRAINT `FK_Dividend_Security` FOREIGN KEY (`id_securitycurrency`) REFERENCES `security` (`id_securitycurrency`)
-) ENGINE=InnoDB AUTO_INCREMENT=1155935 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=1159505 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -718,7 +742,88 @@ CREATE TABLE `entity_limit` (
   CONSTRAINT `FK_EntityLimit_Role` FOREIGN KEY (`id_role`) REFERENCES `role` (`id_role`),
   CONSTRAINT `FK_EntityLimit_User` FOREIGN KEY (`id_user`) REFERENCES `user` (`id_user`) ON DELETE CASCADE,
   CONSTRAINT `CK_EntityLimit_Scope` CHECK (`id_role` is null or `id_user` is null)
-) ENGINE=InnoDB AUTO_INCREMENT=306 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=331 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `equity_issue`
+--
+
+DROP TABLE IF EXISTS `equity_issue`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `equity_issue` (
+  `id_equity_issue` int(11) NOT NULL AUTO_INCREMENT,
+  `isin` char(12) DEFAULT NULL,
+  `name` varchar(120) DEFAULT NULL,
+  `company_key` varchar(20) DEFAULT NULL,
+  `company_key_origin` tinyint(4) DEFAULT NULL,
+  `country_code` char(2) DEFAULT NULL,
+  `country_source` tinyint(4) DEFAULT NULL,
+  `country_kind` tinyint(4) DEFAULT NULL,
+  `id_securitycurrency` int(11) DEFAULT NULL,
+  `sector` tinyint(4) DEFAULT NULL,
+  `sector_source` tinyint(4) DEFAULT NULL,
+  `sector_check` tinyint(4) NOT NULL DEFAULT 0,
+  `sector_as_of` date DEFAULT NULL,
+  `classify_due` date DEFAULT NULL,
+  `manual_reason` varchar(255) DEFAULT NULL,
+  `manual_id_user` int(11) DEFAULT NULL,
+  `merge_blocked` tinyint(4) NOT NULL DEFAULT 0,
+  `updated_time` datetime NOT NULL,
+  PRIMARY KEY (`id_equity_issue`),
+  UNIQUE KEY `UK_EquityIssue_Isin` (`isin`),
+  UNIQUE KEY `UK_EquityIssue_Security` (`id_securitycurrency`),
+  KEY `IDX_EquityIssue_Company` (`company_key`),
+  KEY `FK_EquityIssue_User` (`manual_id_user`),
+  CONSTRAINT `FK_EquityIssue_Security` FOREIGN KEY (`id_securitycurrency`) REFERENCES `security` (`id_securitycurrency`) ON DELETE SET NULL,
+  CONSTRAINT `FK_EquityIssue_User` FOREIGN KEY (`manual_id_user`) REFERENCES `user` (`id_user`) ON DELETE SET NULL
+) ENGINE=InnoDB AUTO_INCREMENT=7602 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `equity_issue_listing`
+--
+
+DROP TABLE IF EXISTS `equity_issue_listing`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `equity_issue_listing` (
+  `mic` char(4) NOT NULL,
+  `symbol` varchar(30) NOT NULL,
+  `id_equity_issue` int(11) NOT NULL,
+  `raw_symbol` varchar(30) NOT NULL,
+  `source` tinyint(4) NOT NULL,
+  `blocked` tinyint(4) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`mic`,`symbol`),
+  KEY `IDX_EquityIssueListing_Issue` (`id_equity_issue`),
+  CONSTRAINT `FK_EquityIssueListing_Issue` FOREIGN KEY (`id_equity_issue`) REFERENCES `equity_issue` (`id_equity_issue`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `equity_issue_observation`
+--
+
+DROP TABLE IF EXISTS `equity_issue_observation`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `equity_issue_observation` (
+  `id_equity_issue` int(11) NOT NULL,
+  `source` tinyint(4) NOT NULL,
+  `dataset` varchar(30) NOT NULL,
+  `raw_key` varchar(80) DEFAULT NULL,
+  `sector` tinyint(4) DEFAULT NULL,
+  `country_code` char(2) DEFAULT NULL,
+  `country_kind` tinyint(4) DEFAULT NULL,
+  `country_key` varchar(60) DEFAULT NULL,
+  `as_of_date` date DEFAULT NULL,
+  `attempt_time` datetime NOT NULL,
+  `outcome` tinyint(4) NOT NULL,
+  `http_status` smallint(6) DEFAULT NULL,
+  PRIMARY KEY (`id_equity_issue`,`source`,`dataset`),
+  CONSTRAINT `FK_EquityIssueObs_Issue` FOREIGN KEY (`id_equity_issue`) REFERENCES `equity_issue` (`id_equity_issue`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -742,6 +847,48 @@ CREATE TABLE `flyway_schema_history` (
   PRIMARY KEY (`installed_rank`),
   KEY `flyway_schema_history_s_idx` (`success`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `fund_bond_holding`
+--
+
+DROP TABLE IF EXISTS `fund_bond_holding`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `fund_bond_holding` (
+  `id_securitycurrency` int(11) NOT NULL,
+  `id_bond_issuer` int(11) NOT NULL,
+  `sleeve` tinyint(4) NOT NULL,
+  `weight` double NOT NULL,
+  `gross_weight` double NOT NULL,
+  PRIMARY KEY (`id_securitycurrency`,`id_bond_issuer`,`sleeve`),
+  KEY `FK_FundBondHolding_Issuer` (`id_bond_issuer`),
+  CONSTRAINT `FK_FundBondHolding_Issuer` FOREIGN KEY (`id_bond_issuer`) REFERENCES `bond_issuer` (`id_bond_issuer`) ON DELETE CASCADE,
+  CONSTRAINT `FK_FundBondHolding_Profile` FOREIGN KEY (`id_securitycurrency`) REFERENCES `security_sector_profile` (`id_securitycurrency`) ON DELETE CASCADE,
+  CONSTRAINT `FK_FundBondHolding_Security` FOREIGN KEY (`id_securitycurrency`) REFERENCES `security` (`id_securitycurrency`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `fund_holding`
+--
+
+DROP TABLE IF EXISTS `fund_holding`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `fund_holding` (
+  `id_securitycurrency` int(11) NOT NULL,
+  `id_equity_issue` int(11) NOT NULL,
+  `weight` double NOT NULL,
+  `gross_weight` double NOT NULL,
+  `file_name` varchar(120) DEFAULT NULL,
+  `file_sector` tinyint(4) DEFAULT NULL,
+  PRIMARY KEY (`id_securitycurrency`,`id_equity_issue`),
+  KEY `IDX_FundHolding_Issue` (`id_equity_issue`),
+  CONSTRAINT `FK_FundHolding_Issue` FOREIGN KEY (`id_equity_issue`) REFERENCES `equity_issue` (`id_equity_issue`),
+  CONSTRAINT `FK_FundHolding_Profile` FOREIGN KEY (`id_securitycurrency`) REFERENCES `security_sector_profile` (`id_securitycurrency`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -855,7 +1002,7 @@ CREATE TABLE `g_net_exchange_log` (
   PRIMARY KEY (`id_g_net_exchange_log`),
   KEY `FK_GNetExchangeLog_GNet` (`id_g_net`),
   CONSTRAINT `FK_GNetExchangeLog_GNet` FOREIGN KEY (`id_g_net`) REFERENCES `g_net` (`id_g_net`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=11543 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=11586 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -908,7 +1055,7 @@ CREATE TABLE `g_net_message` (
   KEY `FK_GNetMessage_GNetMessage` (`reply_to`),
   CONSTRAINT `FK_GNetMessage_GNet` FOREIGN KEY (`id_g_net`) REFERENCES `g_net` (`id_g_net`) ON DELETE CASCADE,
   CONSTRAINT `FK_GNetMessage_GNetMessage` FOREIGN KEY (`reply_to`) REFERENCES `g_net_message` (`id_g_net_message`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=10257 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=10537 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1067,6 +1214,7 @@ CREATE TABLE `generic_connector_endpoint` (
   `currency_pair_separator` varchar(4) DEFAULT NULL,
   `currency_pair_suffix` varchar(20) DEFAULT NULL,
   `ticker_uppercase` tinyint(1) NOT NULL DEFAULT 1,
+  `url_extension_template` varchar(64) DEFAULT NULL,
   `max_data_points` int(11) DEFAULT NULL,
   `pagination_enabled` tinyint(1) NOT NULL DEFAULT 0,
   `endpoint_options` bigint(20) DEFAULT NULL,
@@ -1347,7 +1495,7 @@ CREATE TABLE `historyquote` (
   UNIQUE KEY `IHistoryQuote_id_Date` (`id_securitycurrency`,`date`),
   KEY `FK_HistoryQuote_SecurityCurrency` (`id_securitycurrency`) USING BTREE,
   CONSTRAINT `FK_HistoryQuote_SecurityCurrency` FOREIGN KEY (`id_securitycurrency`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=9931528 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=9979009 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1372,7 +1520,7 @@ CREATE TABLE `historyquote_legacy` (
   UNIQUE KEY `uq_hql_sc_date` (`id_securitycurrency`,`date`),
   KEY `ix_hql_sc_transfer` (`id_securitycurrency`,`transfer_date`),
   CONSTRAINT `FK_HQL_Security` FOREIGN KEY (`id_securitycurrency`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=114114 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=146882 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1392,7 +1540,7 @@ CREATE TABLE `historyquote_period` (
   PRIMARY KEY (`id_historyquote_period`),
   KEY `FK_HistoryquotePeriod_Security` (`id_securitycurrency`),
   CONSTRAINT `FK_HistoryquotePeriod_Security` FOREIGN KEY (`id_securitycurrency`) REFERENCES `security` (`id_securitycurrency`)
-) ENGINE=InnoDB AUTO_INCREMENT=88 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=COMPACT COMMENT='Certain securities do not have public and daily prices. For example, time deposits, but a daily price is still required for the holding period.';
+) ENGINE=InnoDB AUTO_INCREMENT=114 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=COMPACT COMMENT='Certain securities do not have public and daily prices. For example, time deposits, but a daily price is still required for the holding period.';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1530,7 +1678,7 @@ CREATE TABLE `hold_daily_total` (
   KEY `FK_HoldDailyTotal_Portfolio` (`id_portfolio`),
   CONSTRAINT `FK_HoldDailyTotal_Portfolio` FOREIGN KEY (`id_portfolio`) REFERENCES `portfolio` (`id_portfolio`) ON DELETE CASCADE,
   CONSTRAINT `FK_HoldDailyTotal_Tenant` FOREIGN KEY (`id_tenant`) REFERENCES `tenant` (`id_tenant`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=5089400 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Derived daily total value (securities and balance) per tenant and portfolio, see HOLD_DAILY_TOTAL_UPDATE';
+) ENGINE=InnoDB AUTO_INCREMENT=5225320 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Derived daily total value (securities and balance) per tenant and portfolio, see HOLD_DAILY_TOTAL_UPDATE';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1667,7 +1815,7 @@ CREATE TABLE `imp_trans_head` (
   KEY `FK_ImpTransHead_Securityaccount` (`id_securitycash_account`),
   CONSTRAINT `FK_ImpTransHead_Securityaccount` FOREIGN KEY (`id_securitycash_account`) REFERENCES `securityaccount` (`id_securitycash_account`),
   CONSTRAINT `FK_ImpTransHead_Tenant` FOREIGN KEY (`id_tenant`) REFERENCES `tenant` (`id_tenant`)
-) ENGINE=InnoDB AUTO_INCREMENT=1134 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=COMPACT;
+) ENGINE=InnoDB AUTO_INCREMENT=1140 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=COMPACT;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1740,7 +1888,7 @@ CREATE TABLE `imp_trans_pos` (
   CONSTRAINT `FK_ImpTransPos_Cashaccount1` FOREIGN KEY (`id_cash_account`) REFERENCES `cashaccount` (`id_securitycash_account`),
   CONSTRAINT `FK_ImpTransPos_ImpTransHead` FOREIGN KEY (`id_trans_head`) REFERENCES `imp_trans_head` (`id_trans_head`),
   CONSTRAINT `transacton_maybe` CHECK (`id_transaction_maybe` is null or `id_transaction_maybe` is not null and `id_transaction` is null)
-) ENGINE=InnoDB AUTO_INCREMENT=38991 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=COMPACT;
+) ENGINE=InnoDB AUTO_INCREMENT=38997 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=COMPACT;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1759,7 +1907,7 @@ CREATE TABLE `imp_trans_pos_failed` (
   PRIMARY KEY (`id_imp_trans_pos_failed`),
   KEY `Fk_ImpTransPosFailed_ImpTransPos` (`id_trans_pos`),
   CONSTRAINT `Fk_ImpTransPosFailed_ImpTransPos` FOREIGN KEY (`id_trans_pos`) REFERENCES `imp_trans_pos` (`id_trans_pos`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=22073 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=COMPACT;
+) ENGINE=InnoDB AUTO_INCREMENT=22077 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=COMPACT;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1835,7 +1983,7 @@ CREATE TABLE `mail_entity` (
   `mark_date` date NOT NULL,
   `creation_date` date NOT NULL,
   PRIMARY KEY (`id_mail_entity`)
-) ENGINE=InnoDB AUTO_INCREMENT=844 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=863 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1861,7 +2009,7 @@ CREATE TABLE `mail_send_recv` (
   KEY `FK_MailInOut_Role` (`id_role_to`),
   KEY `id_reply_to_local` (`id_reply_to_local`),
   CONSTRAINT `FK_MailSendRecv_Role` FOREIGN KEY (`id_role_to`) REFERENCES `role` (`id_role`)
-) ENGINE=InnoDB AUTO_INCREMENT=1477 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=1517 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1997,7 +2145,7 @@ CREATE TABLE `portfolio` (
   KEY `FK_Portfolio_Benchmark` (`id_benchmark`),
   CONSTRAINT `FK_Portfolio_Benchmark` FOREIGN KEY (`id_benchmark`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE SET NULL,
   CONSTRAINT `FK_Portfolio_Tentant` FOREIGN KEY (`id_tenant`) REFERENCES `tenant` (`id_tenant`)
-) ENGINE=InnoDB AUTO_INCREMENT=22355 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=22376 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2077,6 +2225,23 @@ CREATE TABLE `propose_user_task` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `provider_value_map`
+--
+
+DROP TABLE IF EXISTS `provider_value_map`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `provider_value_map` (
+  `source` tinyint(4) NOT NULL,
+  `dataset` varchar(30) NOT NULL,
+  `provider_key` varchar(80) NOT NULL,
+  `target` varchar(30) NOT NULL,
+  `taxonomy` tinyint(4) DEFAULT NULL,
+  PRIMARY KEY (`source`,`dataset`,`provider_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `release_note`
 --
 
@@ -2090,7 +2255,7 @@ CREATE TABLE `release_note` (
   `note` varchar(1024) NOT NULL,
   PRIMARY KEY (`id_release_note`),
   UNIQUE KEY `uk_version_language` (`version`,`language`)
-) ENGINE=InnoDB AUTO_INCREMENT=31 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=35 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2243,6 +2408,7 @@ CREATE TABLE `security_action` (
   `creation_time` datetime NOT NULL DEFAULT current_timestamp(),
   `from_factor` int(11) DEFAULT NULL,
   `to_factor` int(11) DEFAULT NULL,
+  `fraction_price` double DEFAULT NULL,
   `provider_split_factor` double DEFAULT NULL,
   `history_basis` tinyint(4) DEFAULT NULL,
   `history_factor` double DEFAULT NULL,
@@ -2257,7 +2423,7 @@ CREATE TABLE `security_action` (
   CONSTRAINT `fk_sa_created_by` FOREIGN KEY (`created_by`) REFERENCES `user` (`id_user`),
   CONSTRAINT `fk_sa_security_new` FOREIGN KEY (`id_security_new`) REFERENCES `securitycurrency` (`id_securitycurrency`),
   CONSTRAINT `fk_sa_security_old` FOREIGN KEY (`id_security_old`) REFERENCES `securitycurrency` (`id_securitycurrency`)
-) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=11 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2310,7 +2476,7 @@ CREATE TABLE `security_action_application` (
   CONSTRAINT `fk_saa_tenant` FOREIGN KEY (`id_tenant`) REFERENCES `tenant` (`id_tenant`),
   CONSTRAINT `fk_saa_transaction_buy` FOREIGN KEY (`id_transaction_buy`) REFERENCES `transaction` (`id_transaction`),
   CONSTRAINT `fk_saa_transaction_sell` FOREIGN KEY (`id_transaction_sell`) REFERENCES `transaction` (`id_transaction`)
-) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=13 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2351,6 +2517,129 @@ CREATE TABLE `security_fundamental` (
   `state` tinyint(4) NOT NULL,
   PRIMARY KEY (`id_securitycurrency`,`metric`,`source`),
   CONSTRAINT `FK_SecurityFundamental_Security` FOREIGN KEY (`id_securitycurrency`) REFERENCES `security` (`id_securitycurrency`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `security_sector_attempt`
+--
+
+DROP TABLE IF EXISTS `security_sector_attempt`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_sector_attempt` (
+  `id_securitycurrency` int(11) NOT NULL,
+  `source` tinyint(4) NOT NULL,
+  `dataset` varchar(30) NOT NULL,
+  `attempt_time` datetime NOT NULL,
+  `identity_stamp` char(64) NOT NULL,
+  `outcome` tinyint(4) NOT NULL,
+  `http_status` smallint(6) DEFAULT NULL,
+  `reason` varchar(255) DEFAULT NULL,
+  `as_of_date` date DEFAULT NULL,
+  `unmapped` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`unmapped`)),
+  `unresolved` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`unresolved`)),
+  `raw_weights` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`raw_weights`)),
+  `retry_count` tinyint(4) NOT NULL DEFAULT 0,
+  `next_due` date DEFAULT NULL,
+  `link_notice_stamp` char(64) DEFAULT NULL,
+  PRIMARY KEY (`id_securitycurrency`,`source`,`dataset`),
+  CONSTRAINT `FK_SecSectorAttempt_Security` FOREIGN KEY (`id_securitycurrency`) REFERENCES `security` (`id_securitycurrency`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `security_sector_config`
+--
+
+DROP TABLE IF EXISTS `security_sector_config`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_sector_config` (
+  `id_securitycurrency` int(11) NOT NULL,
+  `replication` tinyint(4) NOT NULL,
+  `replication_origin` tinyint(4) NOT NULL,
+  `id_proxy_securitycurrency` int(11) DEFAULT NULL,
+  `proxy_origin` tinyint(4) DEFAULT NULL,
+  `issuer_source` tinyint(4) DEFAULT NULL,
+  `issuer_ref` varchar(80) DEFAULT NULL,
+  `identity_stamp` char(64) NOT NULL,
+  `needs_confirmation` tinyint(4) NOT NULL DEFAULT 0,
+  `refresh_requested_time` datetime DEFAULT NULL,
+  `id_user` int(11) DEFAULT NULL,
+  `updated_time` datetime NOT NULL,
+  `aggregate_source` tinyint(4) DEFAULT NULL,
+  `id_bond_issuer` int(11) DEFAULT NULL,
+  `private_bond_issuer_name` varchar(100) DEFAULT NULL,
+  PRIMARY KEY (`id_securitycurrency`),
+  KEY `FK_SecSectorConfig_Proxy` (`id_proxy_securitycurrency`),
+  KEY `FK_SecSectorConfig_User` (`id_user`),
+  KEY `FK_SecSectorConfig_BondIssuer` (`id_bond_issuer`),
+  CONSTRAINT `FK_SecSectorConfig_BondIssuer` FOREIGN KEY (`id_bond_issuer`) REFERENCES `bond_issuer` (`id_bond_issuer`) ON DELETE SET NULL,
+  CONSTRAINT `FK_SecSectorConfig_Proxy` FOREIGN KEY (`id_proxy_securitycurrency`) REFERENCES `security` (`id_securitycurrency`) ON DELETE SET NULL,
+  CONSTRAINT `FK_SecSectorConfig_Security` FOREIGN KEY (`id_securitycurrency`) REFERENCES `security` (`id_securitycurrency`) ON DELETE CASCADE,
+  CONSTRAINT `FK_SecSectorConfig_User` FOREIGN KEY (`id_user`) REFERENCES `user` (`id_user`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `security_sector_profile`
+--
+
+DROP TABLE IF EXISTS `security_sector_profile`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_sector_profile` (
+  `id_securitycurrency` int(11) NOT NULL,
+  `source` tinyint(4) NOT NULL,
+  `composition_kind` tinyint(4) NOT NULL,
+  `sector_assignment` tinyint(4) NOT NULL,
+  `id_composition_securitycurrency` int(11) DEFAULT NULL,
+  `id_equity_issue` int(11) DEFAULT NULL,
+  `quality` tinyint(4) NOT NULL,
+  `as_of_date` date DEFAULT NULL,
+  `published_date` date DEFAULT NULL,
+  `fetched_time` datetime NOT NULL,
+  `computed_time` datetime NOT NULL,
+  `content_hash` char(64) NOT NULL,
+  `raw_weight_sum` double DEFAULT NULL,
+  `gross_weight` double DEFAULT NULL,
+  `equity_weight` double DEFAULT NULL,
+  `identified_weight` double DEFAULT NULL,
+  `non_equity_weight` double DEFAULT NULL,
+  `unresolved_gross_weight` double DEFAULT NULL,
+  `source_version` varchar(40) DEFAULT NULL,
+  `recompute_pending` tinyint(4) NOT NULL DEFAULT 0,
+  `manual_reason` varchar(255) DEFAULT NULL,
+  `manual_id_user` int(11) DEFAULT NULL,
+  `unidentified_gross_weight` double DEFAULT NULL,
+  PRIMARY KEY (`id_securitycurrency`),
+  KEY `FK_SecSectorProfile_Target` (`id_composition_securitycurrency`),
+  KEY `FK_SecSectorProfile_Issue` (`id_equity_issue`),
+  KEY `FK_SecSectorProfile_User` (`manual_id_user`),
+  CONSTRAINT `FK_SecSectorProfile_Issue` FOREIGN KEY (`id_equity_issue`) REFERENCES `equity_issue` (`id_equity_issue`) ON DELETE CASCADE,
+  CONSTRAINT `FK_SecSectorProfile_Security` FOREIGN KEY (`id_securitycurrency`) REFERENCES `security` (`id_securitycurrency`) ON DELETE CASCADE,
+  CONSTRAINT `FK_SecSectorProfile_Target` FOREIGN KEY (`id_composition_securitycurrency`) REFERENCES `security` (`id_securitycurrency`) ON DELETE CASCADE,
+  CONSTRAINT `FK_SecSectorProfile_User` FOREIGN KEY (`manual_id_user`) REFERENCES `user` (`id_user`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `security_sector_weight`
+--
+
+DROP TABLE IF EXISTS `security_sector_weight`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `security_sector_weight` (
+  `id_securitycurrency` int(11) NOT NULL,
+  `sleeve` tinyint(4) NOT NULL DEFAULT 0,
+  `sector` tinyint(4) NOT NULL,
+  `weight` double NOT NULL,
+  `gross_weight` double NOT NULL DEFAULT 0,
+  `sector_assignment` tinyint(4) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id_securitycurrency`,`sleeve`,`sector`),
+  CONSTRAINT `FK_SecSectorWeight_Profile` FOREIGN KEY (`id_securitycurrency`) REFERENCES `security_sector_profile` (`id_securitycurrency`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -2427,7 +2716,7 @@ CREATE TABLE `securityaccount_trading_period` (
   PRIMARY KEY (`id_secaccount_trading_period`),
   KEY `idx_stp_secaccount` (`id_securitycash_account`),
   CONSTRAINT `fk_stp_securitycash_account` FOREIGN KEY (`id_securitycash_account`) REFERENCES `securitycashaccount` (`id_securitycash_account`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=12285 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=12350 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2449,7 +2738,7 @@ CREATE TABLE `securitycashaccount` (
   UNIQUE KEY `idPortfolio_dType_name` (`id_portfolio`,`dtype`,`name`) USING BTREE,
   KEY `FK_SecurityAccount_Portfolio` (`id_portfolio`),
   CONSTRAINT `FK_SecurityAccount_Portfolio` FOREIGN KEY (`id_portfolio`) REFERENCES `portfolio` (`id_portfolio`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=89321 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=89402 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2489,7 +2778,27 @@ CREATE TABLE `securitycurrency` (
   `last_modified_time` datetime NOT NULL DEFAULT current_timestamp(),
   `version` int(11) NOT NULL,
   PRIMARY KEY (`id_securitycurrency`)
-) ENGINE=InnoDB AUTO_INCREMENT=4370 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=4382 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `securitycurrency_defect`
+--
+
+DROP TABLE IF EXISTS `securitycurrency_defect`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `securitycurrency_defect` (
+  `id_securitycurrency_defect` int(11) NOT NULL AUTO_INCREMENT,
+  `id_securitycurrency` int(11) NOT NULL,
+  `field` varchar(30) NOT NULL,
+  `old_value` varchar(254) DEFAULT NULL,
+  `old_url_extend` varchar(254) DEFAULT NULL,
+  `detected_time` datetime NOT NULL,
+  PRIMARY KEY (`id_securitycurrency_defect`),
+  UNIQUE KEY `uk_securitycurrency_defect` (`id_securitycurrency`,`field`),
+  CONSTRAINT `fk_securitycurrency_defect_sc` FOREIGN KEY (`id_securitycurrency`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2510,7 +2819,7 @@ CREATE TABLE `securitysplit` (
   PRIMARY KEY (`id_securitysplit`),
   KEY `FK_Securitysplit_Security` (`id_securitycurrency`),
   CONSTRAINT `FK_Securitysplit_Security` FOREIGN KEY (`id_securitycurrency`) REFERENCES `security` (`id_securitycurrency`)
-) ENGINE=InnoDB AUTO_INCREMENT=1041 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=1045 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2650,7 +2959,7 @@ CREATE TABLE `stockexchange` (
   UNIQUE KEY `stockexchange_mic` (`mic`),
   KEY `FK_Stockexchange_TradingCalendarRuleSet` (`id_trading_calendar_rule_set`),
   CONSTRAINT `FK_Stockexchange_TradingCalendarRuleSet` FOREIGN KEY (`id_trading_calendar_rule_set`) REFERENCES `trading_calendar_rule_set` (`id_trading_calendar_rule_set`)
-) ENGINE=InnoDB AUTO_INCREMENT=287 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=288 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2708,7 +3017,7 @@ CREATE TABLE `task_data_change` (
   `failed_message_code` varchar(40) DEFAULT NULL,
   `failed_stack_trace` varchar(4096) DEFAULT NULL,
   PRIMARY KEY (`id_task_data_change`)
-) ENGINE=InnoDB AUTO_INCREMENT=26026 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=26355 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -2838,7 +3147,7 @@ CREATE TABLE `tenant` (
   PRIMARY KEY (`id_tenant`),
   KEY `FK_Tenant_Benchmark` (`id_benchmark`),
   CONSTRAINT `FK_Tenant_Benchmark` FOREIGN KEY (`id_benchmark`) REFERENCES `securitycurrency` (`id_securitycurrency`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=92 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=93 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -3028,7 +3337,7 @@ CREATE TABLE `transaction` (
   CONSTRAINT `c_currency_ex_rate` CHECK (`currency_ex_rate` is not null and `currency_ex_rate` > 0 and `id_currency_pair` is not null or `currency_ex_rate` is null and `id_currency_pair` is null),
   CONSTRAINT `s_units` CHECK (`units` is not null and `units` <> 0 and `id_securitycurrency` is not null or `id_securitycurrency` is null and `units` is null),
   CONSTRAINT `s_quotation` CHECK (`quotation` is not null and (`quotation` > 0 or `quotation` <> 0 and `transaction_type` between 6 and 7) and `id_securitycurrency` is not null or `quotation` is null and `id_securitycurrency` is null)
-) ENGINE=InnoDB AUTO_INCREMENT=1393348 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=1394443 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -3113,7 +3422,7 @@ CREATE TABLE `udf_metadata` (
   PRIMARY KEY (`id_udf_metadata`),
   KEY `I_UDF_Metadata_IdUser` (`id_user`),
   CONSTRAINT `FK_udfMetadata_user` FOREIGN KEY (`id_user`) REFERENCES `user` (`id_user`)
-) ENGINE=InnoDB AUTO_INCREMENT=6687 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=6699 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -3220,7 +3529,7 @@ CREATE TABLE `user` (
   UNIQUE KEY `UK_User_PasskeyUserHandle` (`passkey_user_handle`),
   KEY `FK_User_Tenant` (`id_tenant`),
   CONSTRAINT `FK_User_Tenant` FOREIGN KEY (`id_tenant`) REFERENCES `tenant` (`id_tenant`)
-) ENGINE=InnoDB AUTO_INCREMENT=75 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=76 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -3421,7 +3730,7 @@ CREATE TABLE `verificationtoken` (
   PRIMARY KEY (`id_verificationtoken`),
   KEY `FK_Verify_User` (`id_user`),
   CONSTRAINT `FK_VerificationToken_User` FOREIGN KEY (`id_user`) REFERENCES `user` (`id_user`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=46 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=47 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -3440,7 +3749,7 @@ CREATE TABLE `watchlist` (
   UNIQUE KEY `idtenant_name` (`id_tenant`,`name`) USING BTREE,
   KEY `FK_Watchlist_Tentant` (`id_tenant`),
   CONSTRAINT `FK_Watchlist_Tentant` FOREIGN KEY (`id_tenant`) REFERENCES `tenant` (`id_tenant`)
-) ENGINE=InnoDB AUTO_INCREMENT=64104 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=64161 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -3846,4 +4155,4 @@ DELIMITER ;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*M!100616 SET NOTE_VERBOSITY=@OLD_NOTE_VERBOSITY */;
 
--- Dump completed on 2026-12-10  7:41:20
+-- Dump completed on 2026-12-17 11:32:59

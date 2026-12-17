@@ -40,3 +40,4 @@
 "XBRN"|"BX Swiss"|"CH"|"false"|"true"|"09:00:00"|"17:30:00"|"Europe/Zurich"|"//www.bxswiss.com"|"d"
 "XIDX"|"jakarta stock exchange"|"ID"|"false"|"true"|"09:00:00"|"16:15:00"|"Asia/Jakarta"|"//www.idx.co.id"|"d"
 "XHEL"|"Helsinki stock exchange"|"FI"|"false"|"true"|"09:00:00"|"17:30:00"|"Europe/Helsinki"|"//www.nasdaqomxnordic.com"|"d"
+"ARCX"|"NYSE arca"|"US"|"false"|"true"|"09:30:00"|"16:00:00"|"America/New_York"|"//www.nyse.com"|"d"
