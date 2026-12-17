@@ -825,6 +825,50 @@ class GermanTaxLotEngineTest {
         within(EXACT));
   }
 
+  // Old share 10 at 100, ISIN change 1:3.35 into 33.5 units, fraction 0.5 settled in cash at 40, later sale of 33 at 45.
+  // Cost 1000 for 33.5 units: the fraction gains 20 - 14.93 = 5.07, the sale 1485 - 985.07 = 499.93.
+  @Test
+  @DisplayName("The cash settled fraction and a reassigned sale of an ISIN change are no unpaired bookings")
+  void isinChangeWithCashSettledFraction() {
+    Security oldStock = stock("EUR");
+    Security newStock = stock("EUR");
+    Cashaccount eur = cashaccount("EUR");
+    LocalDateTime changeTime = LocalDateTime.of(2025, 6, 1, 12, 0);
+    Transaction purchase = buy(DEPOT_A, oldStock, eur, 10, 100, at(2023, 1));
+    Transaction sellOld = sell(DEPOT_A, oldStock, eur, 10, 120, changeTime);
+    Transaction buyNew = buy(DEPOT_A, newStock, eur, 33.5, 1200 / 33.5, changeTime);
+    sellOld.setIdSecurityActionApp(7);
+    buyNew.setIdSecurityActionApp(7);
+    sellOld.setConnectedIdTransaction(buyNew.getIdTransaction());
+    buyNew.setConnectedIdTransaction(sellOld.getIdTransaction());
+    Transaction fractionSale = sell(DEPOT_A, newStock, eur, 0.5, 40, changeTime);
+    fractionSale.setIdSecurityActionApp(7);
+    Transaction reassignedSale = sell(DEPOT_A, newStock, eur, 33, 45, at(2025, 9));
+    reassignedSale.setIdSecurityActionApp(7);
+
+    GermanTaxYearReport report = run(2025, purchase, sellOld, buyNew, fractionSale, reassignedSale);
+
+    assertThat(report.warnings).extracting(w -> w.code).doesNotContain(GermanTaxKeys.WARN_UNPAIRED_BOOKING);
+    GermanTaxSum gains = sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_GAINS);
+    assertThat(gains.complete).isTrue();
+    assertThat(gains.amountEur).isEqualTo(505.0, within(0.011));
+  }
+
+  @Test
+  @DisplayName("A leg of an ISIN change whose partner is missing is an unpaired booking")
+  void isinChangeLegWithoutPartner() {
+    Security oldStock = stock("EUR");
+    Security newStock = stock("EUR");
+    Cashaccount eur = cashaccount("EUR");
+    Transaction buyNew = buy(DEPOT_A, newStock, eur, 20, 6, LocalDateTime.of(2025, 6, 1, 12, 0));
+    buyNew.setIdSecurityActionApp(7);
+    buyNew.setConnectedIdTransaction(999_999);
+
+    GermanTaxYearReport report = run(2025, buy(DEPOT_A, oldStock, eur, 10, 10, at(2023, 1)), buyNew);
+
+    assertThat(report.warnings).extracting(w -> w.code).contains(GermanTaxKeys.WARN_UNPAIRED_BOOKING);
+  }
+
   @Test
   @DisplayName("The ISIN change of a fund may be a merger: the lots become incomplete and a later sale has no amount")
   void isinChangeOfAFund() {
