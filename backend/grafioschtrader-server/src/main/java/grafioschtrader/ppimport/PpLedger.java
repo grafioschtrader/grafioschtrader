@@ -16,7 +16,7 @@ import grafiosch.common.DataHelper;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.dto.PpAnalysisResult.BookingCount;
 import grafioschtrader.ppimport.PpClientData.PpBooking;
-import grafioschtrader.ppimport.PpWire.Entry.Kind;
+import grafioschtrader.ppimport.PpClientData.PpBooking.Kind;
 import grafioschtrader.types.PpFindingCode;
 
 /** Cash and date checks for the proposed structure, before any user choices or GT transactions exist. */

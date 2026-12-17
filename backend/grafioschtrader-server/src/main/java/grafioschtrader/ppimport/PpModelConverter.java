@@ -33,7 +33,7 @@ public final class PpModelConverter {
   public static PpClientData convert(PClient client) {
     try {
       return new PpModelConverter().snapshot(client);
-    } catch (DateTimeException | InvalidProtocolBufferException | ArithmeticException _) {
+    } catch (DateTimeException | InvalidProtocolBufferException | ArithmeticException | IllegalArgumentException _) {
       throw PpFileReader.invalid("unknown.format");
     }
   }
@@ -71,7 +71,8 @@ public final class PpModelConverter {
     var prices = s.getPricesList().stream()
         .map(p -> new Quote(LocalDate.ofEpochDay(p.getDay()), major(p.getClose() / 1e8, s.getCurrency()))).toList();
     var events = s.getEventsList().stream()
-        .map(e -> new Event(e.getKind(), LocalDate.ofEpochDay(e.getDay()), e.getDetails())).toList();
+        .map(e -> new Event(Event.Kind.valueOf(e.getKind().name()), LocalDate.ofEpochDay(e.getDay()), e.getDetails()))
+        .toList();
     return new Instrument(s.getId(), s.getName(), currency(s.getCurrency()), currency(s.getTarget()), s.getIsin(),
         s.getWkn(), s.getTicker(), s.getFeed(), s.getRetired(), prices, events);
   }
@@ -103,7 +104,8 @@ public final class PpModelConverter {
     var time = LocalDateTime.ofEpochSecond(e.getDate().getSeconds(), e.getDate().getNanos(), ZoneOffset.UTC);
     var ex = e.hasEx() ? LocalDate.ofEpochDay(e.getEx().getDay()) : null;
     boolean cashTransfer = e.getKind() == Entry.Kind.CASH_TRANSFER;
-    return new PpBooking(e.getId(), e.getKind(), fallback(e.getAccount(), other.getAccount()), e.getDepot(),
+    return new PpBooking(e.getId(), PpBooking.Kind.valueOf(e.getKind().name()),
+        fallback(e.getAccount(), other.getAccount()), e.getDepot(),
         fallback(e.getOtherAccount(), cashTransfer ? other.getAccount() : ""),
         fallback(e.getOtherDepot(), other.getDepot()), time, ex, currency(e.getCurrency()),
         major(e.getAmount() / 100d, e.getCurrency()), e.getShares() / 1e8, e.getNote(),
@@ -115,8 +117,8 @@ public final class PpModelConverter {
     var value = u.getRate();
     double rate = value.getUnscaled().isEmpty() ? 0
         : new BigDecimal(new BigInteger(value.getUnscaled().toByteArray()), value.getScale()).doubleValue();
-    return new Unit(u.getKind(), major(u.getAmount() / 100d, u.getCurrency()), currency(u.getCurrency()),
-        major(u.getForeign() / 100d, u.getFx()), currency(u.getFx()), rate);
+    return new Unit(Unit.Kind.valueOf(u.getKind().name()), major(u.getAmount() / 100d, u.getCurrency()),
+        currency(u.getCurrency()), major(u.getForeign() / 100d, u.getFx()), currency(u.getFx()), rate);
   }
 
   private static String fallback(String value, String alternative) {

@@ -313,7 +313,7 @@ public class PpAnalysisService {
   private SplitFinding detect(Integer id, Instrument s, List<PpBooking> bookings, PpLedger.Diagnostic report,
       TreeMap<LocalDate, Double> closes) {
     var history = id == null ? List.<Securitysplit>of() : splits.findByIdSecuritycurrencyOrderBySplitDateAsc(id);
-    s.events().stream().filter(e -> e.kind() == PpWire.Event.Kind.STOCK_SPLIT)
+    s.events().stream().filter(e -> e.kind() == PpClientData.Event.Kind.STOCK_SPLIT)
         .filter(e -> history.stream().noneMatch(split -> split.getSplitDate().equals(e.date())))
         .forEach(e -> report.report(false, s.name() + " " + report.date(e.date()), PpFindingCode.SPLIT));
     SplitFinding finding = PpSplitDetector.detect(bookings, s.currency(), history, closes);

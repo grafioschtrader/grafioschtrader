@@ -28,8 +28,8 @@ import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.ppimport.PpClientData.*;
+import grafioschtrader.ppimport.PpClientData.PpBooking.Kind;
 import grafioschtrader.ppimport.PpImportPlanner.Market;
-import grafioschtrader.ppimport.PpWire.Entry.Kind;
 import grafioschtrader.types.CostBasisMethod;
 import grafioschtrader.types.PpBondDenomination;
 import grafioschtrader.types.PpFindingCode;
@@ -83,7 +83,7 @@ class PpReferencePortfolioTest {
             .map(Instrument::ticker).collect(Collectors.toSet()));
     assertTrue(data.instruments().stream().anyMatch(s -> s.name().equals("Bitcoin") && s.isin().isEmpty()));
     assertEquals(1, data.instruments().stream().flatMap(s -> s.events().stream())
-        .filter(e -> e.kind() == PpWire.Event.Kind.STOCK_SPLIT).count());
+        .filter(e -> e.kind() == PpClientData.Event.Kind.STOCK_SPLIT).count());
     checkExpected(data, plan(data), "pp/expected-kommer.json");
   }
 

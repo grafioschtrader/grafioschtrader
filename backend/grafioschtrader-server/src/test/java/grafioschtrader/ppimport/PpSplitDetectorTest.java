@@ -15,7 +15,7 @@ import grafioschtrader.dto.PpAnalysisResult.SplitFinding;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.ppimport.PpClientData.PpBooking;
-import grafioschtrader.ppimport.PpWire.Entry.Kind;
+import grafioschtrader.ppimport.PpClientData.PpBooking.Kind;
 import grafioschtrader.types.PpSplitBasis;
 
 @DisplayName("Share basis inferred from adjusted GT prices")

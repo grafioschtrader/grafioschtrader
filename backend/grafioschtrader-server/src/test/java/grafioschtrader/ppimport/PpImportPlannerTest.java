@@ -19,8 +19,8 @@ import grafioschtrader.entities.*;
 import grafioschtrader.instrument.CostBasisMethods;
 import grafioschtrader.instrument.SecurityCalcService;
 import grafioschtrader.ppimport.PpClientData.*;
+import grafioschtrader.ppimport.PpClientData.PpBooking.Kind;
 import grafioschtrader.ppimport.PpImportPlanner.Market;
-import grafioschtrader.ppimport.PpWire.Entry.Kind;
 import grafioschtrader.reports.RealizedGainCalculator;
 import grafioschtrader.reportviews.DateTransactionCurrencypairMap;
 import grafioschtrader.types.*;
@@ -50,8 +50,8 @@ class PpImportPlannerTest {
   @Test
   @DisplayName("Same currency taxes and fees stay in the security currency")
   void sameCurrencyTaxesAndFeesStayInTheSecurityCurrency() {
-    var fee = new Unit(PpWire.Cost.Kind.FEE, 2, "CHF", 0, "", 0);
-    var tax = new Unit(PpWire.Cost.Kind.TAX, 1, "CHF", 0, "", 0);
+    var fee = new Unit(PpClientData.Unit.Kind.FEE, 2, "CHF", 0, "", 0);
+    var tax = new Unit(PpClientData.Unit.Kind.TAX, 1, "CHF", 0, "", 0);
     var plan = plan("CHF",
         List.of(booking(Kind.PURCHASE, 0, 103, 10, fee, tax), booking(Kind.SALE, 1, 57, 5, fee, tax)));
     assertEquals(10, plan.operations.getFirst().legs().getFirst().quotation());
@@ -62,10 +62,10 @@ class PpImportPlannerTest {
   @Test
   @DisplayName("Foreign purchase sale and ex date dividend")
   void foreignPurchaseSaleAndExDateDividend() {
-    var gross = new Unit(PpWire.Cost.Kind.GROSS_VALUE, 80, "CHF", 100, "USD", 0.8);
-    var fee = new Unit(PpWire.Cost.Kind.FEE, 2, "CHF", 3, "EUR", 0);
-    var tax = new Unit(PpWire.Cost.Kind.TAX, 1, "CHF", 0, "", 0);
-    var dividend = new Unit(PpWire.Cost.Kind.GROSS_VALUE, 8, "CHF", 10, "USD", 0.8);
+    var gross = new Unit(PpClientData.Unit.Kind.GROSS_VALUE, 80, "CHF", 100, "USD", 0.8);
+    var fee = new Unit(PpClientData.Unit.Kind.FEE, 2, "CHF", 3, "EUR", 0);
+    var tax = new Unit(PpClientData.Unit.Kind.TAX, 1, "CHF", 0, "", 0);
+    var dividend = new Unit(PpClientData.Unit.Kind.GROSS_VALUE, 8, "CHF", 10, "USD", 0.8);
     var plan = plan("USD", List.of(booking(Kind.PURCHASE, 0, 83, 10, gross, fee, tax),
         booking(Kind.SALE, 1, 77, 5, gross, fee, tax), booking(Kind.DIVIDEND, 2, 7, 0, dividend, tax)));
     var buy = plan.operations.getFirst().legs().getFirst();
@@ -84,7 +84,7 @@ class PpImportPlannerTest {
   @Test
   @DisplayName("Same day transfer at fifo cost realizes no gain")
   void sameDayTransferAtFifoCostRealizesNoGain() {
-    var fee = new Unit(PpWire.Cost.Kind.FEE, 2, "CHF", 0, "", 0);
+    var fee = new Unit(PpClientData.Unit.Kind.FEE, 2, "CHF", 0, "", 0);
     var plan = plan("CHF", List.of(booking(Kind.PURCHASE, 0, 102, 10, fee), booking(Kind.PURCHASE, 1, 200, 10),
         booking(Kind.SECURITY_TRANSFER, 1, 999, 15)));
     var legs = plan.operations.getLast().legs();
@@ -133,8 +133,8 @@ class PpImportPlannerTest {
   @Test
   @DisplayName("Delivery amounts include fees and taxes exactly once")
   void deliveryAmountsIncludeFeesAndTaxesExactlyOnce() {
-    var fee = new Unit(PpWire.Cost.Kind.FEE, 2, "CHF", 0, "", 0);
-    var tax = new Unit(PpWire.Cost.Kind.TAX, 1, "CHF", 0, "", 0);
+    var fee = new Unit(PpClientData.Unit.Kind.FEE, 2, "CHF", 0, "", 0);
+    var tax = new Unit(PpClientData.Unit.Kind.TAX, 1, "CHF", 0, "", 0);
     var plan = plan("CHF", List.of(booking(Kind.INBOUND_DELIVERY, 0, 103, 10, fee, tax),
         booking(Kind.OUTBOUND_DELIVERY, 1, 57, 5, fee, tax)));
     var inbound = plan.operations.getFirst().legs().getLast();

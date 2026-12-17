@@ -14,8 +14,8 @@ import org.junit.jupiter.api.Test;
 
 import com.google.protobuf.ByteString;
 
+import grafioschtrader.ppimport.PpClientData.PpBooking.Kind;
 import grafioschtrader.ppimport.PpWire.*;
-import grafioschtrader.ppimport.PpWire.Entry.Kind;
 
 @DisplayName("PP units, linked trades and account proposals")
 class PpModelConverterTest {
@@ -72,9 +72,9 @@ class PpModelConverterTest {
   void dividendDoesNotJoinAnUnrelatedDepotOrBorrowItsHolding() {
     var client = PClient.newBuilder().setBase("EUR").addCash(Cash.newBuilder().setId("a").setCurrency("EUR"))
         .addDepots(Depot.newBuilder().setId("d")).addInstruments(Instrument.newBuilder().setId("s").setCurrency("EUR"))
-        .addEntries(Entry.newBuilder().setId("i").setKind(Kind.INBOUND_DELIVERY).setDepot("d").setInstrument("s")
+        .addEntries(Entry.newBuilder().setId("i").setKind(Entry.Kind.INBOUND_DELIVERY).setDepot("d").setInstrument("s")
             .setShares(100000000).setAmount(2500).setCurrency("EUR"))
-        .addEntries(Entry.newBuilder().setId("v").setKind(Kind.DIVIDEND).setAccount("a").setInstrument("s")
+        .addEntries(Entry.newBuilder().setId("v").setKind(Entry.Kind.DIVIDEND).setAccount("a").setInstrument("s")
             .setAmount(100).setCurrency("EUR"))
         .build();
     var data = PpModelConverter.convert(client);
@@ -93,10 +93,11 @@ class PpModelConverterTest {
         .setRate(Decimal.newBuilder().setScale(1).setUnscaled(ByteString.copyFrom(new byte[] { 8 })));
     var client = PClient.newBuilder().setBase("EUR").addCash(Cash.newBuilder().setId("a").setCurrency("EUR"))
         .addCash(Cash.newBuilder().setId("b").setCurrency("USD"))
-        .addEntries(Entry.newBuilder().setId("t").setKind(Kind.CASH_TRANSFER).setAccount("a").setOtherAccount("b")
+        .addEntries(Entry.newBuilder().setId("t").setKind(Entry.Kind.CASH_TRANSFER).setAccount("a").setOtherAccount("b")
             .setAmount(10000).setCurrency("EUR").addCosts(gross))
-        .addEntries(Entry.newBuilder().setId("d").setKind(Kind.DEPOSIT).setAccount("a").setAmount(10000))
-        .addEntries(Entry.newBuilder().setId("f").setKind(Kind.FEE_REFUND).setAccount("b").setAmount(155)).build();
+        .addEntries(Entry.newBuilder().setId("d").setKind(Entry.Kind.DEPOSIT).setAccount("a").setAmount(10000))
+        .addEntries(Entry.newBuilder().setId("f").setKind(Entry.Kind.FEE_REFUND).setAccount("b").setAmount(155))
+        .build();
     var data = PpModelConverter.convert(client);
     assertEquals(0.8, data.bookings().getFirst().gross().rate());
     var ledger = new PpLedger(data, "CHF", null, Set.of(), _ -> 2, (_, _, key) -> assertEquals("early", key.key()));

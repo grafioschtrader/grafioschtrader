@@ -109,7 +109,7 @@ final class PpLayout {
     data.accounts().forEach(a -> names.put(a.id(), unique(taken, owners.get(a.id()), a.name())));
     for (var b : data.bookings()) {
       require(b.depot().isBlank() || depots.containsKey(b.depot()));
-      if (b.kind() == PpWire.Entry.Kind.CASH_TRANSFER) {
+      if (b.kind() == PpClientData.PpBooking.Kind.CASH_TRANSFER) {
         require(cash.containsKey(b.otherAccount()) && !b.account().equals(b.otherAccount()));
       }
       switch (b.kind()) {

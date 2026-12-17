@@ -16,7 +16,7 @@ import grafioschtrader.dto.PpAnalysisResult.AccountRow;
 import grafioschtrader.dto.PpAnalysisResult.Proposal;
 import grafioschtrader.ppimport.PpClientData.Account;
 import grafioschtrader.ppimport.PpClientData.Depot;
-import grafioschtrader.ppimport.PpWire.Entry.Kind;
+import grafioschtrader.ppimport.PpClientData.PpBooking.Kind;
 import grafioschtrader.types.PpFindingCode;
 
 /** Reference accounts and trades constrain which accounts must remain together. */

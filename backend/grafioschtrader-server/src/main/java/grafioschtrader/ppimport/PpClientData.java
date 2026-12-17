@@ -5,8 +5,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
-import grafioschtrader.ppimport.PpWire.Entry.Kind;
-
 /**
  * Request-local snapshot in major currencies and GT units. Empty references represent absent PP fields.
  *
@@ -73,7 +71,10 @@ public record PpClientData(int version, String baseCurrency, List<Account> accou
    * @param date    effective date
    * @param details original event description
    */
-  public record Event(PpWire.Event.Kind kind, LocalDate date, String details) {
+  public record Event(Event.Kind kind, LocalDate date, String details) {
+    public enum Kind {
+      STOCK_SPLIT, NOTE, DIVIDEND_PAYMENT
+    }
   }
 
   /**
@@ -105,7 +106,10 @@ public record PpClientData(int version, String baseCurrency, List<Account> accou
    * @param fx       foreign currency or empty
    * @param rate     exchange rate supplied by PP
    */
-  public record Unit(PpWire.Cost.Kind kind, double amount, String currency, double fxAmount, String fx, double rate) {
+  public record Unit(Unit.Kind kind, double amount, String currency, double fxAmount, String fx, double rate) {
+    public enum Kind {
+      GROSS_VALUE, TAX, FEE
+    }
   }
 
   /**
@@ -127,9 +131,13 @@ public record PpClientData(int version, String baseCurrency, List<Account> accou
    * @param units        monetary components
    * @param targetAmount linked transfer credit or null
    */
-  public record PpBooking(String id, Kind kind, String account, String depot, String otherAccount, String otherDepot,
-      LocalDateTime time, LocalDate exDate, String currency, double amount, double shares, String note,
-      String instrument, List<Unit> units, Double targetAmount) {
+  public record PpBooking(String id, PpBooking.Kind kind, String account, String depot, String otherAccount,
+      String otherDepot, LocalDateTime time, LocalDate exDate, String currency, double amount, double shares,
+      String note, String instrument, List<Unit> units, Double targetAmount) {
+    public enum Kind {
+      PURCHASE, SALE, INBOUND_DELIVERY, OUTBOUND_DELIVERY, SECURITY_TRANSFER, CASH_TRANSFER, DEPOSIT, REMOVAL, DIVIDEND,
+      INTEREST, INTEREST_CHARGE, TAX, TAX_REFUND, FEE, FEE_REFUND
+    }
 
     /**
      * Extract the calendar date without a time zone conversion.
@@ -146,7 +154,7 @@ public record PpClientData(int version, String baseCurrency, List<Account> accou
      * @return gross component or null if absent
      */
     public Unit gross() {
-      return units.stream().filter(u -> u.kind() == PpWire.Cost.Kind.GROSS_VALUE).findFirst().orElse(null);
+      return units.stream().filter(u -> u.kind() == Unit.Kind.GROSS_VALUE).findFirst().orElse(null);
     }
 
     /**
@@ -155,7 +163,7 @@ public record PpClientData(int version, String baseCurrency, List<Account> accou
      * @return fees in booking currency
      */
     public double fees() {
-      return units.stream().filter(u -> u.kind() == PpWire.Cost.Kind.FEE).mapToDouble(Unit::amount).sum();
+      return units.stream().filter(u -> u.kind() == Unit.Kind.FEE).mapToDouble(Unit::amount).sum();
     }
 
     /** @return whether amount per share represents a trade price usable as evidence of a split */
@@ -177,8 +185,7 @@ public record PpClientData(int version, String baseCurrency, List<Account> accou
         Unit gross = gross();
         return gross != null && gross.fx().equals(securityCurrency) ? gross.fxAmount() : 0;
       }
-      double costs = units.stream().filter(u -> u.kind() != PpWire.Cost.Kind.GROSS_VALUE).mapToDouble(Unit::amount)
-          .sum();
+      double costs = units.stream().filter(u -> u.kind() != Unit.Kind.GROSS_VALUE).mapToDouble(Unit::amount).sum();
       return switch (kind) {
       // PP PortfolioTransaction.getGrossValueAmount treats deliveries like buys and sells.
       case PURCHASE, INBOUND_DELIVERY -> amount - costs;

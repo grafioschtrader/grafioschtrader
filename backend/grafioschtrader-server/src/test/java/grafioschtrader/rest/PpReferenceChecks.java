@@ -19,7 +19,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import grafioschtrader.dto.PpImportReport;
 import grafioschtrader.ppimport.PpClientData;
-import grafioschtrader.ppimport.PpWire.Entry.Kind;
+import grafioschtrader.ppimport.PpClientData.PpBooking.Kind;
 import grafioschtrader.types.TransactionType;
 
 /** Read back independent cash, position, watchlist and quote projections after the HTTP transaction has committed. */

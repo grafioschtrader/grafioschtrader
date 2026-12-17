@@ -63,7 +63,7 @@ class PpFileReaderTest {
     if (version < 69) {
       var bookings = PpModelConverter.convert(zipped.client()).bookings();
       assertEquals(2, bookings.size());
-      var delivery = bookings.stream().filter(b -> b.kind() == PpWire.Entry.Kind.INBOUND_DELIVERY).findFirst()
+      var delivery = bookings.stream().filter(b -> b.kind() == PpClientData.PpBooking.Kind.INBOUND_DELIVERY).findFirst()
           .orElseThrow();
       assertEquals(0.09, delivery.shares());
       assertEquals(10, delivery.fees());

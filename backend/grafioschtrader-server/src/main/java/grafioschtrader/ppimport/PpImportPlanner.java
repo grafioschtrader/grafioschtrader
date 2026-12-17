@@ -16,7 +16,7 @@ import grafiosch.BaseConstants;
 import grafiosch.common.DataHelper;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.ppimport.PpClientData.PpBooking;
-import grafioschtrader.ppimport.PpWire.Entry.Kind;
+import grafioschtrader.ppimport.PpClientData.PpBooking.Kind;
 import grafioschtrader.reportviews.securityaccount.CostLedger;
 import grafioschtrader.reportviews.securityaccount.CostLot;
 import grafioschtrader.types.CostBasisMethod;
@@ -237,7 +237,7 @@ final class PpImportPlanner {
   }
 
   private double tax(PpBooking b) {
-    return b.units().stream().filter(u -> u.kind() == PpWire.Cost.Kind.TAX).mapToDouble(u -> u.amount()).sum();
+    return b.units().stream().filter(u -> u.kind() == PpClientData.Unit.Kind.TAX).mapToDouble(u -> u.amount()).sum();
   }
 
   private double factor(PpBooking b) {
