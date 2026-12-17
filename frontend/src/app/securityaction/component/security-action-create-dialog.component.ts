@@ -706,10 +706,13 @@ export class SecurityActionCreateDialogComponent extends SimpleFormEditBase impl
         finalize(() => this.busy.set(false))
       )
       .subscribe({
-        next: () => {
+        next: (saved: SecurityAction) => {
           this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'MSG_RECORD_SAVED', {
             i18nRecord: this.titleKey
           });
+          if (saved?.pairPriceMissing) {
+            this.messageToastService.showMessageI18n(InfoLevelType.WARNING, 'ISIN_CHANGE_PAIR_PRICE_MISSING');
+          }
           this.closeDialog.emit(new ProcessedActionData(processed));
         },
         error: () => (this.configObject.submit.disabled = false)

@@ -60,6 +60,11 @@ export interface SecurityAction {
    * fractions. Only an ISIN change carries it.
    */
   fractionPrice?: number | null;
+  /**
+   * Set by the server in the answer to creating an ISIN change: a tenant holds the old security on the action date,
+   * but no price for the sale and purchase pair exists, so applying it would fail.
+   */
+  pairPriceMissing?: boolean;
   /** Targets of a spin-off, one to ten; empty for an ISIN change */
   allotments: SpinOffAllotment[];
   /** Factor of the split the split connector reports on the action date, which GT drops; written by the server */
@@ -148,7 +153,19 @@ export interface SecurityActionApplication {
   skippedAccounts?: number;
   /** Securities accounts in which the ISIN change had already been carried out; only set when applying it */
   alreadyPerformedCount?: number;
+  /** Price of one old unit at which the pair was booked; only set when applying it and a pair was booked */
+  pairPrice?: number | null;
+  /** Where the price of the pair comes from */
+  pairPriceSource?: IsinChangePriceSource | null;
+  /** Date of the closing price the pair was priced with; null for the exchange value of the fraction price */
+  pairPriceDate?: string | null;
 }
+
+/**
+ * Source of the price of the sale and purchase pair of an ISIN change, tried in this order.
+ * Values of the backend enum IsinChangePriceSource.
+ */
+export type IsinChangePriceSource = 'CLOSE_ON_ACTION_DATE' | 'FRACTION_EXCHANGE_VALUE' | 'LAST_CLOSE_BEFORE';
 
 /** Tax withheld on the allotment of one target, in the currency of the cash account. */
 export interface SpinOffWithholding {

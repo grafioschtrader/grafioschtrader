@@ -1,5 +1,6 @@
 package grafioschtrader.entities;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
@@ -7,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import grafiosch.BaseConstants;
 import grafiosch.entities.BaseID;
+import grafioschtrader.types.IsinChangePriceSource;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -75,6 +77,23 @@ public class SecurityActionApplication extends BaseID<Integer> {
 
   @Transient
   private Integer skippedAccounts;
+
+  @Schema(description = """
+      Price of one old unit at which the sale and purchase pair of the ISIN change was booked. Only set in the answer to
+      applying the ISIN change, and only when a pair was booked or taken over.""")
+  @Transient
+  private Double pairPrice;
+
+  @Schema(description = """
+      Where the price of the pair comes from: the close on the action date, the exchange value of the fraction price or
+      the last close of a price history that ended before the action date. Only set together with the pair price.""")
+  @Transient
+  private IsinChangePriceSource pairPriceSource;
+
+  @Schema(description = "Date of the closing price the pair was priced with; null for the exchange value of the fraction price")
+  @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT)
+  @Transient
+  private LocalDate pairPriceDate;
 
   @Override
   public Integer getId() {
@@ -159,5 +178,30 @@ public class SecurityActionApplication extends BaseID<Integer> {
 
   public void setSkippedAccounts(Integer skippedAccounts) {
     this.skippedAccounts = skippedAccounts;
+  }
+
+  public Double getPairPrice() {
+    return pairPrice;
+  }
+
+  public IsinChangePriceSource getPairPriceSource() {
+    return pairPriceSource;
+  }
+
+  public LocalDate getPairPriceDate() {
+    return pairPriceDate;
+  }
+
+  /**
+   * Reports the price of the booked pair in the answer to applying the ISIN change.
+   *
+   * @param price  price of one old unit
+   * @param source where the price comes from
+   * @param date   date of the closing price used, null for the exchange value of the fraction price
+   */
+  public void setPairPrice(double price, IsinChangePriceSource source, LocalDate date) {
+    this.pairPrice = price;
+    this.pairPriceSource = source;
+    this.pairPriceDate = date;
   }
 }

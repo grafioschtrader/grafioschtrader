@@ -29,6 +29,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -110,6 +111,14 @@ public class SecurityAction extends BaseID<Integer> {
       Only an ISIN change can carry it.""")
   @Column(name = "fraction_price")
   private Double fractionPrice;
+
+  @Schema(description = """
+      True when a tenant holds the old security on the action date but no price for the sale and purchase pair exists:
+      no close of the old security on that day, no fraction price in its currency and a price history that continues
+      after the action date. Applying the ISIN change fails until a quote is added. Only set in the answer to creating
+      the ISIN change.""")
+  @Transient
+  private boolean pairPriceMissing;
 
   @Schema(description = "Target securities of a spin-off, one to ten; empty for an ISIN change")
   @OneToMany(mappedBy = "securityAction", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
@@ -383,5 +392,13 @@ public class SecurityAction extends BaseID<Integer> {
 
   public void setFractionPrice(Double fractionPrice) {
     this.fractionPrice = fractionPrice;
+  }
+
+  public boolean isPairPriceMissing() {
+    return pairPriceMissing;
+  }
+
+  public void setPairPriceMissing(boolean pairPriceMissing) {
+    this.pairPriceMissing = pairPriceMissing;
   }
 }

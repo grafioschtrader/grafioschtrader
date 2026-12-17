@@ -180,7 +180,9 @@ public class SecurityActionService {
    * connectors are checked and its prices, dividends and splits are loaded by the usual tasks. The successor is the
    * proposal of {@link SuccessorSecurityProposer}, built from the security lookup for the new ISIN, or, without one, a
    * copy of the old security. Counts affected tenants and sends internal mail notifications. An old security that no
-   * tenant holds on the action date is ended on that date, see {@link #endOldSecurityWithoutHoldings}.
+   * tenant holds on the action date is ended on that date, see {@link #endOldSecurityWithoutHoldings}. When a tenant
+   * holds it on that date but no price for the pair can be found, the returned action is marked with
+   * {@link SecurityAction#isPairPriceMissing()}, because applying it would fail until a quote is added.
    *
    * @param action   the ISIN change as the administrator entered it
    * @param proposal the successor proposed from the lookup; empty when the old security is to be copied. It is ignored
@@ -236,11 +238,13 @@ public class SecurityActionService {
     List<Integer> affectedTenantIds = transactions.stream().map(Transaction::getIdTenant).distinct()
         .collect(Collectors.toList());
     action.setAffectedCount(affectedTenantIds.size());
-    if (remainingUnitsByAccount(transactions, action.getActionDate(), Set.of()).isEmpty()) {
+    boolean heldOnActionDate = !remainingUnitsByAccount(transactions, action.getActionDate(), Set.of()).isEmpty();
+    if (!heldOnActionDate) {
       endOldSecurityWithoutHoldings(securityOld, action.getActionDate());
     }
 
     final SecurityAction savedAction = securityActionJpaRepository.save(action);
+    savedAction.setPairPriceMissing(heldOnActionDate && findPairPrice(savedAction).isEmpty());
 
     // Send internal mail to each affected tenant's user
     for (Integer idTenant : affectedTenantIds) {
@@ -277,8 +281,10 @@ public class SecurityActionService {
    * security, then creates SELL/BUY pairs for the position remaining up to and including the action date. Finally
    * schedules a holdings rebuild task.
    * <p>
-   * The pair is priced with {@link #getAsTradedClose}, so it is booked in the share basis the units were traded in even
-   * when the old security has been re-based by a later split. Splits of the successor that only repeat the corporate
+   * The pair is priced with {@link #findPairPrice}, so it is booked in the share basis the units were traded in even
+   * when the old security has been re-based by a later split. Without a closing price on the action date it falls back
+   * to the exchange value of the fraction price and then to the last closing price of a history that ended before the
+   * action date; the returned application names the source. Splits of the successor that only repeat the corporate
    * event of this ISIN change are removed by {@link #removeRedundantSuccessorSplits}.
    * </p>
    * <p>
@@ -357,10 +363,11 @@ public class SecurityActionService {
         .count();
     transactionJpaRepository.throwWhenTransactionLimitReached(idTenant, rows);
 
-    // Closing price on action date, in the share basis that was traded on that day; only needed for a new pair
-    double closePrice = unitsByAccount.isEmpty() ? 0
-        : getAsTradedClose(action.getSecurityOld().getIdSecuritycurrency(), action.getActionDate(), "action.date",
-            "gt.security.action.no.price.on.date");
+    // Price of one old unit on the action date, in the share basis that was traded on that day; a new pair needs it
+    Optional<IsinChangePairPrice> pairPrice = findPairPrice(action);
+    if (!unitsByAccount.isEmpty() && pairPrice.isEmpty()) {
+      throw new DataViolationException("action.date", "gt.security.action.no.pair.price", null);
+    }
 
     // The successor may have inherited the corporate event of this ISIN change as a split of its own
     removeRedundantSuccessorSplits(action.getSecurityNew());
@@ -381,11 +388,15 @@ public class SecurityActionService {
     entityManager.clear();
 
     // Steps 2-5: Take over the pairs the system created before, then create the pairs that are still missing
-    Transaction[] firstPair = bookPairs(action, idTenant, performedPairs, unitsByAccount, closePrice, appId);
+    Transaction[] firstPair = bookPairs(action, idTenant, performedPairs, unitsByAccount, pairPrice, appId);
     application.setIdTransactionSell(firstPair == null ? null : firstPair[0].getIdTransaction());
     application.setIdTransactionBuy(firstPair == null ? null : firstPair[1].getIdTransaction());
     application = securityActionApplicationJpaRepository.save(application);
     application.setAlreadyPerformedCount(performedPairs.size());
+    if (firstPair != null && pairPrice.isPresent()) {
+      IsinChangePairPrice price = pairPrice.get();
+      application.setPairPrice(price.price(), price.source(), price.quoteDate());
+    }
 
     action.setAppliedCount(action.getAppliedCount() + 1);
     securityActionJpaRepository.save(action);
@@ -413,11 +424,12 @@ public class SecurityActionService {
    * @return sale and purchase of the first pair taken over or created, null when there is none
    */
   private Transaction[] bookPairs(SecurityAction action, Integer idTenant, List<PerformedPair> performedPairs,
-      Map<Integer, Double> unitsByAccount, double closePrice, Integer appId) {
+      Map<Integer, Double> unitsByAccount, Optional<IsinChangePairPrice> pairPrice, Integer appId) {
+    double closePrice = pairPrice.map(IsinChangePairPrice::price).orElse(0.0);
     Transaction[] firstPair = null;
     for (PerformedPair pair : performedPairs) {
       if (pair.systemCreated()) {
-        Transaction[] adopted = adoptSystemPair(pair, action, appId);
+        Transaction[] adopted = adoptSystemPair(pair, action, pairPrice, appId);
         firstPair = firstPair == null ? adopted : firstPair;
       } else {
         linkUserPair(pair, appId);
@@ -521,16 +533,22 @@ public class SecurityActionService {
   /**
    * Takes over a pair an earlier application of this ISIN change created and whose records were lost. The pair is
    * tagged with the application, so that reversing it deletes the pair, and it is priced again like a new pair: the
-   * sale with the closing price of its day in the share basis traded on that day, the purchase with the same amount.
-   * Older applications priced it with the split-adjusted close.
+   * sale on the action date with the price of the pair, a sale on another day with the closing price of its day, both
+   * in the share basis traded on that day, the purchase with the same amount. Older applications priced it with the
+   * split-adjusted close.
    *
+   * @param pairPrice the price of a pair on the action date, see {@link #findPairPrice}
    * @return sale and purchase as saved
    */
-  private Transaction[] adoptSystemPair(PerformedPair pair, SecurityAction action, Integer appId) {
+  private Transaction[] adoptSystemPair(PerformedPair pair, SecurityAction action,
+      Optional<IsinChangePairPrice> pairPrice, Integer appId) {
     Transaction sellTx = transactionJpaRepository.findById(pair.sell().getIdTransaction()).orElseThrow();
     Transaction buyTx = transactionJpaRepository.findById(pair.buy().getIdTransaction()).orElseThrow();
-    double sellPrice = getAsTradedClose(action.getSecurityOld().getIdSecuritycurrency(), sellTx.getTransactionDate(),
-        "action.date", "gt.security.action.no.price.on.date");
+    double sellPrice = sellTx.getTransactionDate().equals(action.getActionDate())
+        ? pairPrice.orElseThrow(
+            () -> new DataViolationException("action.date", "gt.security.action.no.pair.price", null)).price()
+        : getAsTradedClose(action.getSecurityOld().getIdSecuritycurrency(), sellTx.getTransactionDate(), "action.date",
+            "gt.security.action.no.price.on.date");
     double amount = sellTx.getUnits() * sellPrice;
     sellTx.setQuotation(sellPrice);
     sellTx.setCashaccountAmount(amount);
@@ -906,6 +924,25 @@ public class SecurityActionService {
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+  }
+
+  /**
+   * Determines the price of one old unit at which the ISIN change books its pair, see {@link IsinChangePairPrice}.
+   *
+   * @param action the ISIN change with old and new security
+   * @return the price and its source, empty when the old security has no usable quote and the action no fraction price
+   *         in the currency of the old security
+   */
+  Optional<IsinChangePairPrice> findPairPrice(SecurityAction action) {
+    Integer idSecurityOld = action.getSecurityOld().getIdSecuritycurrency();
+    LocalDate actionDate = action.getActionDate();
+    Historyquote latestQuote = historyquoteJpaRepository
+        .findFirstByIdSecuritycurrencyAndDateLessThanEqualOrderByDateDesc(idSecurityOld, actionDate).orElse(null);
+    double splitFactor = Securitysplit.calcSplitFatorForFromDate(
+        securitysplitJpaRepository.findByIdSecuritycurrencyOrderBySplitDateAsc(idSecurityOld), actionDate);
+    return IsinChangePairPrice.resolve(action, latestQuote,
+        historyquoteJpaRepository.existsByIdSecuritycurrencyAndDateGreaterThan(idSecurityOld, actionDate), splitFactor,
+        IsinChangePairPrice.sameCurrency(action));
   }
 
   /**

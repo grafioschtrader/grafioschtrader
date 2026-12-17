@@ -57,6 +57,16 @@ public interface HistoryquoteJpaRepository extends JpaRepository<Historyquote, I
       LocalDate date);
 
   /**
+   * Whether an instrument has a quote after a date. An ISIN change uses it to tell a price history that ended before
+   * the action date from one with a gap on that day.
+   *
+   * @param idSecuritycurrency the security or currency pair
+   * @param date               the date, exclusive
+   * @return true when at least one quote is dated after the date
+   */
+  boolean existsByIdSecuritycurrencyAndDateGreaterThan(Integer idSecuritycurrency, LocalDate date);
+
+  /**
    * The latest quote of one instrument on or before a date among the given creation types. The benchmark comparison
    * uses it as the seed value of a period, restricted to reliable quotes so that a filled row never serves as one.
    *

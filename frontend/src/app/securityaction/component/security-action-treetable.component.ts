@@ -26,6 +26,7 @@ import { Panel } from '@openng/optimus-ui/panel';
 import { SharedModule } from '@openng/optimus-ui/api';
 import { ConfigurableTreeTableComponent } from '../../lib/datashowbase/configurable-tree-table.component';
 import { BaseSettings } from '../../lib/base.settings';
+import { Helper } from '../../lib/helper/helper';
 import { MessageToastService } from '../../lib/message/message.toast.service';
 import { InfoLevelType } from '../../lib/message/info.leve.type';
 import { SecurityActionCreateDialogComponent } from './security-action-create-dialog.component';
@@ -513,11 +514,41 @@ export class SecurityActionTreetableComponent
         this.messageToastService.showMessageI18n(InfoLevelType.INFO, 'APPLY_ISIN_CHANGE_ALREADY_PERFORMED', {
           count: application.alreadyPerformedCount
         });
-      } else {
+      } else if (!this.showPairPriceFallback(application)) {
         this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'APPLY_ISIN_CHANGE_SUCCESS');
       }
       this.readData();
     });
+  }
+
+  /**
+   * Tells the user that the pair of an ISIN change was not priced with the close of the action date, together with
+   * the price and its source, so that an unexpected realized gain can be traced.
+   *
+   * @param application - The answer to applying the ISIN change
+   * @returns True when a message was shown
+   * @private
+   */
+  private showPairPriceFallback(application: SecurityActionApplication): boolean {
+    const price = application?.pairPrice;
+    if (price == null || application.pairPriceSource == null) {
+      return false;
+    }
+    const formattedPrice = AppHelper.numberFormat(this.gps, price, this.gps.getMaxFractionDigits());
+    if (application.pairPriceSource === 'FRACTION_EXCHANGE_VALUE') {
+      this.messageToastService.showMessageI18n(InfoLevelType.INFO, 'APPLY_ISIN_CHANGE_PRICE_FRACTION', {
+        price: formattedPrice
+      });
+      return true;
+    }
+    if (application.pairPriceSource === 'LAST_CLOSE_BEFORE') {
+      this.messageToastService.showMessageI18n(InfoLevelType.INFO, 'APPLY_ISIN_CHANGE_PRICE_LAST_CLOSE', {
+        price: formattedPrice,
+        date: Helper.formatDateValueAsString(application.pairPriceDate, this.gps.getDateFormat())
+      });
+      return true;
+    }
+    return false;
   }
 
   private reverseIsinChange(): void {
