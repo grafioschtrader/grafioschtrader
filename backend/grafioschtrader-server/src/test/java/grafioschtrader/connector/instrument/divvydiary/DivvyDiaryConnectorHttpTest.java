@@ -132,10 +132,10 @@ class DivvyDiaryConnectorHttpTest {
 
   @ParameterizedTest
   @ValueSource(booleans = { false, true })
-  @DisplayName("Both dividend methods stay anonymous even with a configured split key and ignore split payloads")
-  void dividendsNeverSendKey(boolean withKey) throws Exception {
+  @DisplayName("Both dividend methods send a configured key, stay anonymous without one and ignore split payloads")
+  void dividendsSendConfiguredKey(boolean withKey) throws Exception {
     if (withKey) {
-      setKey("test-split-key");
+      setKey("test-key");
     }
     var dividends = connector.getDividendHistory(security(), LocalDate.parse("2024-11-08"));
     var result = connector.getDividendHistoryWithFrequency(security(), LocalDate.parse("2024-11-08"));
@@ -144,7 +144,8 @@ class DivvyDiaryConnectorHttpTest {
     assertThat(dividends.getFirst().getPayDate()).isEqualTo(LocalDate.parse("2024-11-14"));
     assertThat(result.dividends()).hasSize(1);
     assertThat(result.providerFrequency()).isEqualTo(DistributionFrequency.DF_QUARTERLY);
-    assertThat(requestKeys).containsExactly("<absent>", "<absent>");
+    String expectedKey = withKey ? "test-key" : "<absent>";
+    assertThat(requestKeys).containsExactly(expectedKey, expectedKey);
   }
 
   @Test
@@ -244,8 +245,8 @@ class DivvyDiaryConnectorHttpTest {
     assertThatThrownBy(() -> connector.getSplitHistory(security(), FROM, TO)).isInstanceOf(IOException.class)
         .hasMessageContaining("HTTP " + status).hasMessageNotContaining("test-split-key");
     assertThatThrownBy(() -> connector.getDividendHistory(security(), FROM)).isInstanceOf(IOException.class)
-        .hasMessageContaining("HTTP " + status);
-    assertThat(requestKeys).containsExactly("test-split-key", "<absent>");
+        .hasMessageContaining("HTTP " + status).hasMessageNotContaining("test-split-key");
+    assertThat(requestKeys).containsExactly("test-split-key", "test-split-key");
   }
 
   @ParameterizedTest
@@ -259,7 +260,7 @@ class DivvyDiaryConnectorHttpTest {
         .hasMessageContaining("US89686D3035");
     assertThatThrownBy(() -> connector.getDividendHistoryWithFrequency(security(), FROM))
         .isInstanceOf(IOException.class).hasMessageContaining("US89686D3035");
-    assertThat(requestKeys).containsExactly("test-split-key", "<absent>");
+    assertThat(requestKeys).containsExactly("test-split-key", "test-split-key");
   }
 
   private void setKey(String value) {

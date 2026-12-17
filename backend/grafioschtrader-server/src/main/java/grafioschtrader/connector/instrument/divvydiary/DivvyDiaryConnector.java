@@ -30,8 +30,9 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * ISIN-based dividend history without authentication and split history with an administrator-configured API key.
- * Dividend requests never send the key, even when it is configured for splits.
+ * ISIN-based dividend and split history. Splits require an administrator-configured API key. Dividends are also
+ * available anonymously, but DivvyDiary rejects many scripted requests without a key with HTTP 403, so a configured key
+ * is sent with dividend requests as well.
  */
 @Component
 public class DivvyDiaryConnector extends BaseFeedApiKeyConnector {
@@ -58,7 +59,7 @@ public class DivvyDiaryConnector extends BaseFeedApiKeyConnector {
     this.bucket = Bucket.builder().addLimit(limit).build();
   }
 
-  /** Dividends remain available without a split API key. */
+  /** Dividends remain available without an API key. */
   @Override
   public boolean isActivated() {
     return true;
@@ -128,7 +129,7 @@ public class DivvyDiaryConnector extends BaseFeedApiKeyConnector {
     if (fromDate.isAfter(toDate)) {
       throw new IllegalArgumentException("Split history start date must not be after end date.");
     }
-    String body = fetch(security, getSplitHistoricalDownloadLink(security), Map.of("X-API-Key", apiKey));
+    String body = fetch(security, getSplitHistoricalDownloadLink(security), apiKeyHeader(apiKey));
     SplitHead head = objectMapper.readValue(body, SplitHead.class);
     List<Securitysplit> splits = new ArrayList<>();
     for (SplitDetail split : head.splits == null ? List.<SplitDetail>of() : head.splits) {
@@ -166,10 +167,18 @@ public class DivvyDiaryConnector extends BaseFeedApiKeyConnector {
     };
   }
 
+  /**
+   * Reads the dividends with the configured API key, or anonymously when no key is configured. Without a key DivvyDiary
+   * answers scripted requests more and more often with HTTP 403 "Scripts need an API key".
+   */
   private DividendHead fetchDividends(Security security) throws Exception {
-    // Keep the anonymous dividend request independent of the optional split credentials.
-    return objectMapper.readValue(fetch(security, getDividendHistoricalDownloadLink(security), null),
-        DividendHead.class);
+    String apiKey = getApiKey();
+    return objectMapper.readValue(fetch(security, getDividendHistoricalDownloadLink(security),
+        apiKey == null || apiKey.isBlank() ? null : apiKeyHeader(apiKey)), DividendHead.class);
+  }
+
+  private static Map<String, String> apiKeyHeader(String apiKey) {
+    return Map.of("X-API-Key", apiKey);
   }
 
   private String fetch(Security security, String url, Map<String, String> headers) throws Exception {
