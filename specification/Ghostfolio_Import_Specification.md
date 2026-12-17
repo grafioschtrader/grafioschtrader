@@ -8,10 +8,11 @@ securities accounts and bookings in the user's tenant.
 
 The import is a second reader for the import pipeline of Portfolio Performance files in `grafioschtrader.ppimport`.
 The Ghostfolio reader converts the file into `PpClientData`. From there `PpAnalysisService`, the mapping view,
-`PpImportPlanner`, `PpImportRates` and `PpImportService` do the work, with the endpoints of
-`PortfolioPerformanceImportResource`. The work starts once that pipeline offers `/dryrun` and `/import`. Rules that
-this document does not restate, such as names, limits, dates, closed period, bonds, the dry run and error handling,
-are those of that pipeline.
+`PpImportPlanner`, `PpImportRates` and `PpImportService` do the work, with the endpoints `/analyze`, `/dryrun` and
+`/import` of `PortfolioPerformanceImportResource`. Rules that this document does not restate, such as names, limits, dates, closed
+period, bonds, the dry run, its single-use receipt (`PpDryRunProof`), the daily allowance for analyses and dry runs
+(`LimitKeyConfig.KEY_DAY_PP_IMPORT_REQUEST`, charged by `PpRequestBudget`) and error handling, are those of that
+pipeline.
 
 Ghostfolio records no cash movements. Its accounts carry only balances at single dates. The import funds the cash
 accounts and reconciles them with those balances (§5). Every booking is then saved through the validating save path
@@ -22,7 +23,7 @@ of `TransactionJpaRepositoryImpl`, like a booking entered by hand.
 | # | Decision | Choice |
 |---|----------|--------|
 | 1 | File format | Only the JSON export of Ghostfolio. Ghostfolio's CSV import format (`Date, Code, DataSource, Currency, Price, Quantity, Action, Fee, Note`) has no accounts and no balances, so it is rejected as an unknown format. |
-| 2 | Pipeline | Same endpoints, same mapping view, same menu entry. The format is recognised from the content (§2.1). `PpClientData` serves as the model shared by both readers. The shared classes keep their names. |
+| 2 | Pipeline | Same endpoints, same mapping view, same menu entry. The format is recognised from the content (§2.1). `PpClientData` serves as the model shared by both readers. The shared classes keep their names. `PpClientData` carries the enums of PP's wire format, `PpWire.Entry.Kind` for bookings and `PpWire.Cost.Kind` for their units; the Ghostfolio converter produces those values. |
 | 3 | Target | New portfolios, cash accounts and securities accounts in the user's tenant, as for PP files. |
 | 4 | Cash | Before any booking that would make a cash account negative, the shortfall is deposited (*funding*). At each Ghostfolio balance date, the difference from the reported balance is deposited or withdrawn (*correction*). The balances on those dates then match Ghostfolio (§5.2). |
 | 5 | Exchange rates | Ghostfolio records an activity only in its own currency. When it differs from the cash account currency, the cash amount is computed with GT's close of the pair on the booking day (§5.1). |
@@ -30,8 +31,10 @@ of `TransactionJpaRepositoryImpl`, like a booking entered by hand.
 | 7 | Splits | The export writes the stored quantities, which Ghostfolio keeps as booked and adjusts only when it calculates. The proposal is therefore `ORIGINAL`. `PpSplitDetector` still runs; when the majority of its decided bookings says `ADJUSTED`, that becomes the proposal and the analysis warns. No choice is forced (§6.3). |
 | 8 | Securities | The importer never creates a security. Matching uses the ISIN where the file has one, otherwise data source and symbol against GT's connector settings (§6.1). |
 | 9 | Not imported | `LIABILITY` activities, activities of an unknown type, drafts, activities dated after today, tags, platforms, and the countries, sectors and holdings of custom asset profiles. The analysis counts them. |
-| 10 | Dates | An instant at exactly `00:00:00.000Z` stands for its UTC date. Any other instant is converted with the time zone the browser sends (§2.4). |
+| 10 | Dates | An instant at exactly `00:00:00.000Z` stands for its UTC date. Any other instant is converted with the browser's time zone, `ClientClock.zone()` (§2.4). |
 | 11 | Reader source | Ghostfolio is licensed under AGPL-3.0. GT reads only the documented structure of the export. No Ghostfolio code, type definition or test file is copied; the fixtures are written for GT (§10). |
+| 12 | Excluding a security | Offered only for files whose cash the import funds (`PpClientData.fundCash()`), i.e. Ghostfolio files (§4.2). Funding and correction (§5.2) keep the cash accounts consistent without the excluded bookings. In a PP file every booked security stays mandatory: an excluded purchase would leave the cash balance too high and later sales without units. |
+| 13 | Execution | Inside the request, like a PP import. Background execution of imports is not part of this work; when it is added, it holds the uploaded bytes of either format together with the zone resolved at admission. |
 
 ## 2. The Ghostfolio file
 
@@ -40,10 +43,11 @@ of `TransactionJpaRepositoryImpl`, like a booking entered by hand.
 Add `grafioschtrader.ppimport.ImportFileReader` with
 `read(byte[] content, String password, ZoneId zone)`, returning `ImportDocument(String format, int version,
 PpClientData data)`. `PortfolioPerformanceImportResource.analyze` and `PpImportService.execute` call it instead of
-`PpFileReader.read` followed by `PpModelConverter.convert`.
+`PpFileReader.read` followed by `PpModelConverter.convert`. Both pass `ClientClock.zone()`, resolved on the request
+thread (§2.4).
 
 - Content whose first non-whitespace byte is `{` goes to `GhostfolioReader`. The reader requires a root object with an
-  array `activities`; otherwise `gt.ppimport.unknown.format`.
+  array `activities`; otherwise it throws `PpFileReader.invalid("unknown.format")`.
 - Everything else goes to `PpFileReader` as today.
 - The password part is ignored for Ghostfolio files.
 
@@ -52,7 +56,7 @@ unknown fields. The multipart limit of 50 MB applies.
 
 `format` is `Ghostfolio <meta.version>`. `version` is the major number of `meta.version`, or 0 when `meta` is missing
 or the value is not a release number (`dev`). Ghostfolio's own import does not read `meta`, so a file without it is
-accepted. The tested version is 3.105.0. A file with a higher major version is a warning (`gt.ppimport.version`).
+accepted. The tested version is 3.105.0. A file with a higher major version is the warning `PpFindingCode.VERSION`.
 
 ### 2.2 Fields read
 
@@ -71,16 +75,20 @@ profile currency.
 ### 2.3 Values
 
 - `quantity`, `unitPrice` and `fee` are non-negative in Ghostfolio. A negative value is an error of the analysis
-  (`gt.gfimport.negative`).
+  (`GF_NEGATIVE`).
 - The value of an activity is `quantity × unitPrice` for every type, as Ghostfolio computes it.
 - `fee` is in the activity currency.
 - The activity currency `C` is the activity's `currency`, otherwise the currency of its asset profile. With neither,
-  the activity is an error (`gt.gfimport.currency`).
+  the activity is an error (`GF_CURRENCY`).
 - When `C` is a minor unit known to `MinorCurrencyUnit` (`GBp`, `GBX`, `ZAc`, `ZAX`), `unitPrice` and `fee` are divided
   by `MinorCurrencyUnit.MINOR_TO_MAJOR_DIVIDER` and `C` becomes the major currency. The conversion is counted in
-  `PpClientData.conversions` (warning `gt.ppimport.minor`). Ghostfolio's minor units `ILA` and `USX` are not in
+  `PpClientData.conversions` (warning `PpFindingCode.MINOR`). Ghostfolio's minor units `ILA` and `USX` are not in
   `MinorCurrencyUnit`.
-- A currency that is not among `GlobalparametersService.getCurrencies()` is an error (`gt.gfimport.currency`).
+- A currency that is not among `GlobalparametersService.getCurrencies()` is an error (`GF_CURRENCY`).
+
+The converter cannot throw for these cases, because the analysis must list every offending activity. It collects them
+in `PpClientData.rejections` (§3); `PpAnalysisService` reports each as an error, and `PpImportService` refuses a file
+with rejections.
 
 ### 2.4 Dates
 
@@ -89,16 +97,20 @@ entered in Ghostfolio's browser dialog is local midnight converted to UTC: `2023
 for a user in Zürich.
 
 - An instant at exactly `00:00:00.000Z` becomes that UTC date.
-- Any other instant is converted into the zone that the upload dialog sends as multipart part `timeZone`
-  (`Intl.DateTimeFormat().resolvedOptions().timeZone`), and its local date is taken. An unknown zone id falls back to
-  UTC with a warning.
+- Any other instant is converted into `ClientClock.zone()`, and its local date is taken. That is the zone of the
+  header `BaseConstants.TIME_ZONE_HEADER` (`x-time-zone`), which `authInterceptor` adds to every API request with
+  `Intl.DateTimeFormat().resolvedOptions().timeZone`. Without a valid header `ClientClock` returns UTC. The resource
+  then reports the warning `GF_ZONE` when the file contains instants other than UTC midnight.
 - `transactionTime` is that date at 00:00, a local wall-clock value like every GT booking time.
-- The same rule applies to `balances[].date`. The analysis shows the zone it used.
+- The same rule applies to `balances[].date`. The analysis shows the zone it used (§4.2).
+- The zone decides the booking dates, so it is part of the dry-run receipt: `PpDryRunProof.issue` and `consume` take
+  the zone id as a further argument and include it in the digest. An import is accepted only with the zone of its
+  dry run.
 
-Activities dated after today and activities whose `tags` contain Ghostfolio's draft tag
+Activities dated after today (`ClientClock.today()`) and activities whose `tags` contain Ghostfolio's draft tag
 `0c077abd-eca2-4cbb-818c-6cefbf2d169a` are not imported and are counted (decision 9). An activity or account tagged
 *Exclude from Analysis* (`f2e868af-8333-459f-b161-cbc6544c24bd`) is imported; the analysis warns with its count,
-because GT includes it in every evaluation.
+because GT includes it in every evaluation (`GF_EXCLUDED`).
 
 ## 3. Conversion into `PpClientData`
 
@@ -130,9 +142,19 @@ mapping view; the platform name of each account is shown there as a hint for gro
 
 The custom profiles of `FEE` and `INTEREST` activities become no instrument; their `name` goes into the booking's note.
 
-**Balances.** `PpClientData` gains `List<Balance> balances` with `Balance(String account, LocalDate date,
-double value, String note)` and the flag `boolean fundCash`. `PpModelConverter` sets an empty list and `false`; the
-Ghostfolio converter sets the account balances, without those dated after today, and `true`.
+**New components of `PpClientData`.** `PpModelConverter` sets the empty or false value of each:
+
+| Component | Type | Ghostfolio value |
+|-----------|------|------------------|
+| `balances` | `List<Balance>`, `Balance(String account, LocalDate date, double value, String note)` | the account balances, without those dated after today |
+| `fundCash` | `boolean` | `true` |
+| `rejections` | `List<Rejection>`, `Rejection(PpFindingCode code, String subject)` | activities with negative values or without a supported currency (§2.3), subject = activity id |
+| `platforms` | `Map<String, String>`, account id → platform name | from `accounts[].platformId` and `platforms[]` |
+
+**Counts.** Activities and content that are not imported go into the existing `PpClientData.ignored` map, which the
+analysis already reports as `PpFindingCode.IGNORED` with the label `gt.ppimport.<category>`. New categories: `drafts`,
+`future`, `liabilities`, `unknowntypes`, `zerofees`, `tags` and `profiledata` (countries, sectors and holdings of custom
+profiles).
 
 **Bookings.** One `PpBooking` per imported activity. The booking `id` is the Ghostfolio activity `id`, `currency` is
 `C`, and the note is the Ghostfolio `comment`, for `FEE` and `INTEREST` prefixed with the profile name.
@@ -144,10 +166,11 @@ Ghostfolio converter sets the account balances, without those dated after today,
 | `DIVIDEND` | `DIVIDEND` | account / its depot | `quantity` | `quantity × unitPrice − fee` | `FEE` = `fee` |
 | `INTEREST` | `INTEREST` | account | 0 | `quantity × unitPrice − fee` | none |
 | `FEE` | `FEE` | account | 0 | `fee + quantity × unitPrice` | none |
-| `LIABILITY`, other | not imported, counted in `ignored` | | | | |
+| `LIABILITY`, other | not imported, counted in `ignored` (`liabilities`, `unknowntypes`) | | | | |
 
-`exDate` stays `null`; Ghostfolio has no ex-date. A `FEE` whose amount is 0 is not imported and is counted. The amounts
-are still in `C`; §5.1 completes them into the cash account currency before the planner runs.
+`exDate` stays `null`; Ghostfolio has no ex-date. A `FEE` whose amount is 0 is not imported and is counted
+(`zerofees`). The amounts are still in `C`; §5.1 completes them into the cash account currency before the planner
+runs.
 
 ## 4. Structure and endpoints
 
@@ -161,18 +184,31 @@ deposits and withdrawals of §5.2. Ghostfolio has no retired accounts, so `activ
 
 ### 4.2 Endpoints and DTOs
 
-`/analyze`, `/dryrun` and `/import` at `RequestGTMappings.PPIMPORT_MAP` take the additional optional multipart part
-`timeZone` (§2.4). `PpAnalysisResult` and `PpImportReport` keep their shape:
+`/analyze`, `/dryrun` and `/import` at `RequestGTMappings.PPIMPORT_MAP` keep their multipart parts; the zone comes
+from the request header (§2.4). `format` names Ghostfolio and its version (§2.1), and the booking counts use the
+Ghostfolio type with the GT booking type it maps to. The DTOs gain these components, each `null` or `false` for a PP
+file:
 
-- `format` names Ghostfolio and its version (§2.1);
-- the booking counts use the Ghostfolio type with the GT booking type it maps to;
-- each account row of a Ghostfolio file shows the number and the sum of its funding and correction bookings (§5.3);
-- a balance that depends on a currency pair not yet created is `null` in the analysis and appears in the dry run
-  report.
+| DTO | Component | Content |
+|-----|-----------|---------|
+| `PpAnalysisResult` | `String zone` | the zone id used for the dates (§2.4) |
+| `PpAnalysisResult.AccountRow` | `String platform` | the Ghostfolio platform name of the account, a grouping hint |
+| `PpAnalysisResult.AccountRow` | `CashCompletion completion` | `CashCompletion(int fundingCount, double fundingSum, int depositCount, double depositSum, int withdrawalCount, double withdrawalSum)` of §5.3 |
+| `PpAnalysisResult.InstrumentMatch` | `String feed` | the Ghostfolio `dataSource`, shown beside the symbol where there is no ISIN |
+| `PpAnalysisResult.InstrumentMatch` | `boolean excludable` | `true` for every instrument of a file with `fundCash` |
+| `PpImportMapping.Selection` | `Boolean exclude` | `true` leaves the security and its bookings out |
+| `PpRowStatus` | `EXCLUDED` | report status of a booking of an excluded security |
 
-Excluding a security from the import uses `PpImportMapping.Selection` with `exclude = true`. Its bookings are not
-planned, and the report lists them as excluded. The mapping validation of the pipeline applies, including the refusal
-of a mapped security in another currency, of a margin instrument and of a non-investable index.
+`AccountRow.balance` of a cash account is `null` in the analysis when it depends on a currency pair that does not exist
+yet; the dry run report shows it. The TypeScript interfaces in `frontend/src/app/ppimport/model/pp-analysis-result.ts`
+follow the DTOs and stay registered in `src/report-response.ratchet.spec.ts`.
+
+`exclude = true` is valid only when `data.fundCash()` is true (decision 12); for a PP file the mapping validation of
+`PpAnalysisService` and `PpImportService` rejects it. An excluded security needs no `idSecuritycurrency`, split or bond
+choice. `PpLayout` drops its bookings before `PpImportPlanner.plan`, and the report lists them with
+`PpRowStatus.EXCLUDED`. The receipt digests the mapping, so a changed exclusion needs a new dry run. Otherwise the
+mapping validation of the pipeline applies, including the refusal of a mapped security in another currency, of a
+margin instrument and of a non-investable index.
 
 ## 5. Cash
 
@@ -182,7 +218,7 @@ of a mapped security in another currency, of a margin instrument and of a non-in
 GT closes of the pair on the booking date, `CurrencypairJpaRepositoryImpl.getClosePriceForDate`, loaded by
 `PpImportRates`. `PpImportRates.prepare` also collects the pairs *C → S* and *C → A* that this section needs.
 
-For `C ≠ S` the price is converted first. This is a warning (`gt.gfimport.price.converted`):
+For `C ≠ S` the price is converted first. This is the warning `GF_PRICE_CONVERTED`:
 
 ```
 unitPrice_S = unitPrice × close(C → S)
@@ -208,7 +244,8 @@ INTEREST, FEE      amount = round(amount_C × close(C → A), precision(A))
 `quotation = unitPrice_S` and `transactionCost = fee_S` from these units, as for a PP booking with a foreign gross
 value. It also adds `acceptableRoundingStep`. The rates are GT's own closes, so the pipeline's deviation check passes;
 a booking whose pair has no close on that day, and no last price within
-`GlobalConstants.EX_CHANGE_RATE_DAYS_LIMIT_LATEST_PRICE`, is an error (`gt.ppimport.currencypair.no.rate`).
+`GlobalConstants.EX_CHANGE_RATE_DAYS_LIMIT_LATEST_PRICE`, is an error with the message key
+`gt.ppimport.currencypair.no.rate`.
 
 In the analysis the step uses only pairs that exist. A booking that needs a pair not yet created keeps its amount
 open, and its cash account shows no balance (§4.2). The dry run creates the pairs first, as for PP files, and
@@ -250,8 +287,8 @@ closed period is an error as well; nothing is moved to another day.
 ### 5.3 What the user sees
 
 Per cash account, the analysis and the report show the number and sum of funding deposits, correction deposits and
-correction withdrawals, and the end balance. Funding and correction are a warning (`gt.gfimport.funding`) on every
-account that has them. These bookings are part of the deposits and withdrawals of the portfolio in every GT report.
+correction withdrawals, and the end balance (`AccountRow.completion`, §4.2). Funding and correction are the warning
+`GF_FUNDING` on every account that has them. These bookings are part of the deposits and withdrawals of the portfolio in every GT report.
 
 ## 6. Securities and bookings
 
@@ -281,7 +318,7 @@ Only instruments referenced by an imported booking are mapped. Candidates, in th
 
 GT keeps cryptocurrencies as currency pairs, on which no booking can be made (`Currencypair`). An instrument with
 data source `COINGECKO`, an asset subclass `CRYPTOCURRENCY`, or a Yahoo symbol ending in `-` followed by a currency
-code (`BTC-USD`) gets no proposal. The analysis says why. The user maps an existing GT security, such as an exchange
+code (`BTC-USD`) gets no proposal. The analysis says why (`GF_CRYPTO`). The user maps an existing GT security, such as an exchange
 traded product, or excludes the instrument. Custom `MANUAL` profiles of other asset classes, such as real estate, are
 handled the same way.
 
@@ -289,9 +326,10 @@ handled the same way.
 
 The pipeline's rules for purchases, sales, dividends, interest and fees apply to the completed bookings of §5.1:
 
-- A dividend is booked on the depot of its account. When that depot holds none of the security on the payment date,
-  the planner uses the securities account with the largest holding in the same GT portfolio. With none, the analysis
-  reports `gt.ppimport.dividend.no.securityaccount`.
+- A dividend is booked by the pipeline's rule in `PpImportPlanner.dividendDepot`: the securities account of the same
+  GT portfolio with the largest holding on the payment date, the one whose settlement account is the dividend's
+  account when no securities account holds any. With one Ghostfolio account per portfolio this is the account's own
+  depot. With none, the analysis reports `PpFindingCode.DIVIDEND_NO_SECURITYACCOUNT`.
 - A dividend with `quantity = 0` takes the holding on the payment date.
 - `FEE` and `INTEREST_CASHACCOUNT` carry no security and no securities account.
 - A purchase or sale with zero units is an error.
@@ -312,26 +350,28 @@ the split is then recorded on the GT security and the file analysed again.
 
 ## 7. Dry run and import
 
-Unchanged: `PpImportService.execute` reads the file through `ImportFileReader` (§2.1) with the `timeZone` of the
-request. It creates missing currency pairs in a separately committed step, runs the completion of §5.1, plans, and
-saves inside one `TransactionTemplate`. The dry run rolls everything back except the currency pairs.
+`PpImportService.execute` reads the file through `ImportFileReader` (§2.1) with `ClientClock.zone()` of the request
+and passes the zone id to `PpDryRunProof` (§2.4). It creates missing currency pairs in a separately committed step,
+runs the completion of §5.1, plans, and saves inside one `TransactionTemplate`. The dry run rolls everything back
+except the currency pairs. Analyses and dry runs of Ghostfolio files count against the same daily allowance as PP
+files.
 
 ## 8. Frontend
 
-- `PpImportUploadDialogComponent` accepts `.portfolio` and `.json`. It sends `timeZone` with every request of the
-  file; `PpImportService` (frontend) keeps it with the file and password. The password field stays optional; its help
-  text says it is needed only for encrypted PP files.
+- `PpImportUploadDialogComponent` accepts `.portfolio,.zip,.json` (`DynamicFieldHelper.createFileUpload`). The
+  password field stays optional; its help text says it is needed only for encrypted PP files.
 - The menu text `IMPORT_PORTFOLIO_PERFORMANCE` becomes *Import from Portfolio Performance or Ghostfolio* /
   *Aus Portfolio Performance oder Ghostfolio importieren*. The key stays.
-- `PpAnalysisComponent` shows the time zone used (§2.4).
-  - The portfolio table shows the platform name of each Ghostfolio account.
-  - The account table shows the funding and correction figures of §5.3.
-  - The securities table shows `dataSource` and symbol where there is no ISIN, and offers *exclude* in the row context
-    menu.
+- `PpAnalysisComponent` shows the zone of `PpAnalysisResult.zone` (§2.4).
+  - The account rows show the platform name and the funding and correction figures of `AccountRow.completion`.
+  - The security mapping (`PpMappingTableComponent`) shows `feed` and symbol where there is no ISIN. Its row context
+    menu offers *exclude* for an instrument with `excludable`; an excluded row needs no further choice.
+  - The report table translates `PpRowStatus.EXCLUDED`.
+- New `PpFindingCode` values: `GF_NEGATIVE`, `GF_CURRENCY`, `GF_PRICE_CONVERTED`, `GF_FUNDING`, `GF_CRYPTO`,
+  `GF_EXCLUDED`, `GF_ZONE`. Their message keys follow `PpFindingCode.key()`: `gt.ppimport.gf.negative` and so on.
 - New texts in `grafioschtrader-common/src/main/resources/message/messages.properties` and `messages_de.properties`:
-  `GF_UNASSIGNED`, `gt.gfimport.negative`, `gt.gfimport.currency`, `gt.gfimport.price.converted`,
-  `gt.gfimport.funding`, `gt.gfimport.crypto`, `gt.gfimport.draft`, `gt.gfimport.future`, `gt.gfimport.excluded`,
-  `gt.gfimport.liability`, `gt.gfimport.zone`.
+  the keys of the new finding codes, the `ignored` categories of §3 (`gt.ppimport.drafts`, …), `GF_UNASSIGNED`,
+  `EXCLUDED`, and the column headers of the new fields, derived from their names.
 
 ## 9. What the analysis reports
 
@@ -339,6 +379,7 @@ Errors, in addition to those of the pipeline:
 
 - negative `quantity`, `unitPrice` or `fee`;
 - missing or unsupported activity currency (§2.3);
+- `exclude` in the mapping of a PP file (§4.2);
 - funding or correction bookings before 2000-01-03 or within the closed period (§5.2);
 - missing close for a pair of §5.1.
 
@@ -349,7 +390,7 @@ Warnings, in addition:
 - instruments without proposal because they are cryptocurrencies or custom profiles (§6.1);
 - activities and accounts tagged *Exclude from Analysis* (§2.4);
 - drafts, activities after today, `LIABILITY` and unknown types, zero fees, with counts (decision 9);
-- an unknown time zone id (§2.4) and a file version above the tested one (§2.1).
+- a missing or invalid time zone header (§2.4) and a file version above the tested one (§2.1).
 
 ## 10. Tests
 
@@ -373,27 +414,31 @@ Fixtures in `grafioschtrader-server/src/test/resources/testdata/ghostfolio/`, wr
 Test classes:
 
 - `GhostfolioReaderTest`: recognition against PP files and Ghostfolio CSV, missing `meta`, the date rule with both
-  zones, minor units, drafts, future activities and the counts of decision 9.
+  zones, minor units, rejections, drafts, future activities and the counts of decision 9.
 - `GhostfolioConverterTest`: accounts, the unassigned account, depots and their references, instrument ids, the
   booking table of §3.
 - `PpImportPlannerTest`, extended: funding before a purchase on a day with a later dividend, the correction on a
   balance date with funding before it, an opening balance, a negative balance, an account without balances, the
   completion of §5.1 with `S ≠ A` and with `C ≠ S`, each computed by hand.
-- `GhostfolioImportResourceTest` (test database, in the numbered suite after the PP import test): the dry run leaves
-  only currency pairs, the import produces `expected-basic.json`, and `scripts/check-hold-tables.mjs` reports no
-  difference for the tenant.
+- `GhostfolioImportResourceTest` (test database, in `ResourceTestSuite_50` after `PpImportResourceTest`): the dry run
+  leaves only currency pairs, the import produces `expected-basic.json`, and `scripts/check-hold-tables.mjs` reports
+  no difference for the tenant. An import with a time zone header other than that of its dry run is refused; an
+  excluded security leaves its bookings out; `exclude` in the mapping of a PP file is refused. The test reuses the
+  raised daily allowance that the test migration `V29__pp_import_daily_budget.sql` grants the shared fixture user.
 - Playwright spec `515-ghostfolio-import.spec.ts`: upload, mapping, dry run and import of `ghostfolio-basic.json`
   after the purchase on 1 January has been removed from a copy. It cleans up at its start and in its teardown through
   REST in reverse order: bookings, then accounts, then portfolios.
 
 ## 11. Delivery
 
-One stage of about 1.5–2 weeks. It begins once the dry run and import of PP files are in `master`. The reader,
-converter and tests of §2, §3 and §10 do not depend on that and can be written first.
+One stage of about 1.5–2 weeks, before the background execution of imports (decision 13). The reader, converter and
+their tests (§2, §3, §10) come first, then the cash completion and the planner extension (§5), then the endpoints,
+receipt and frontend (§4, §7, §8).
 
 ## 12. Limitations visible to the user
 
-These go into the gt-user-manual when the feature ships:
+These go into the gt-user-manual when the feature ships, as a section or subpage under the page *Import from
+Portfolio Performance*, which keeps its title and is reached by the same help link:
 
 - Only the JSON export of Ghostfolio is read, not its CSV format.
 - Ghostfolio records no deposits, withdrawals or transfers. GT adds deposits where an account would become negative
@@ -409,4 +454,8 @@ These go into the gt-user-manual when the feature ships:
 - Purchases, sales and dividends on 1 January, 25 December or before 2000-01-03 are not imported; the analysis lists
   them.
 - Dates entered in Ghostfolio's browser dialog are converted with the time zone of the browser that uploads the file.
+- A security can be left out of a Ghostfolio import; its activities are then missing, and the funding covers the cash.
+  In a Portfolio Performance file every security with bookings must be mapped.
+- Analyses and import checks of Ghostfolio files count against the same daily allowance as those of Portfolio
+  Performance files.
 - Each import creates new portfolios; importing the same file twice creates them twice.

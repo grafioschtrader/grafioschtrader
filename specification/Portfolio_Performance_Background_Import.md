@@ -27,12 +27,13 @@ existing job. Never automatically resubmit an import after a missing result.
 ## Execution and privacy
 
 Decrypt and unpack inside the upload request with the limits of `PpFileReader`. Retain only the protobuf
-payload in memory alongside the mapping, identity and job metadata. Never queue the password, multipart object,
+payload of a PP file, or the JSON of a Ghostfolio file, in memory alongside the mapping, identity and job metadata. Never queue the password, multipart object,
 original file or security context. Exclude payloads and booking details from logs and persistent task parameters.
 Erase the byte buffer on completion, rejection, cancellation and shutdown. Expire reports and request identifiers
 after a bounded retention period. Use a single process or route polling to the owning process.
 
-Pass the user ID and tenant ID explicitly. Load the current user and recheck permissions at worker start.
+Pass the user ID, the tenant ID and the zone of `ClientClock.zone()`, resolved at admission, explicitly; the worker
+has no request header, and the zone decides the dates of a Ghostfolio file and belongs to its dry-run receipt. Load the current user and recheck permissions at worker start.
 Bind a fresh authentication for code that reads `SecurityContextHolder`, including repository and limit checks.
 Clear it in a finally block. Reuse the transaction boundaries of `PpImportService`, including the separate
 currency-pair preparation and tenant lock. Publish success only after commit or successful dry-run rollback.
