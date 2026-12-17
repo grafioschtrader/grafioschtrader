@@ -32,8 +32,9 @@ original file or security context. Exclude payloads and booking details from log
 Erase the byte buffer on completion, rejection, cancellation and shutdown. Expire reports and request identifiers
 after a bounded retention period. Use a single process or route polling to the owning process.
 
-Pass the user ID, the tenant ID and the zone of `ClientClock.zone()`, resolved at admission, explicitly; the worker
-has no request header, and the zone decides the dates of a Ghostfolio file and belongs to its dry-run receipt. Load the current user and recheck permissions at worker start.
+Pass the user ID, the tenant ID and the `ImportContext` built at admission explicitly; the worker has no request
+header, and the zone of the context decides the dates of a tracker export and belongs to its dry-run receipt. Load the
+current user and recheck permissions at worker start.
 Bind a fresh authentication for code that reads `SecurityContextHolder`, including repository and limit checks.
 Clear it in a finally block. Reuse the transaction boundaries of `PpImportService`, including the separate
 currency-pair preparation and tenant lock. Publish success only after commit or successful dry-run rollback.
