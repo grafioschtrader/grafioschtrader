@@ -30,6 +30,7 @@ public class ConnectorTestHelper {
   public final static String ISIN_Nestle = "CH0038863350";
   final static String ISIN_Apple = "US0378331005";
   final static String ISIN_Walmart = "US9311421039";
+  final static String ISIN_Zoetis = "US98978V1035";
 
   final static SecureRandom rnd = new SecureRandom();
 
@@ -220,18 +221,23 @@ public class ConnectorTestHelper {
   public static void standardDividendTest(BaseFeedConnector baseFeedConnector, Map<String, String> symbolMappingMap,
       Map<String, Integer> overrideExpectedRowsMap) throws ParseException {
     List<DividendCount> dividendCount = new ArrayList<>();
+    var countOnly = false;
+    String toDate = "2026-09-30";
     dividendCount.add(new DividendCount("Nestlé S.A", ISIN_Nestle, getSymbolMapping("NESN.SW", symbolMappingMap),
-        getExpectedRowsMapping(ISIN_Nestle, 24, overrideExpectedRowsMap), "2000-01-03", "2024-03-31",
+        getExpectedRowsMapping(ISIN_Nestle, 25, overrideExpectedRowsMap), "2000-01-03", toDate,
         GlobalConstants.STOCK_EX_MIC_SIX, GlobalConstants.MC_CHF, SpecialInvestmentInstruments.DIRECT_INVESTMENT));
     dividendCount.add(new DividendCount("Apple Inc", ISIN_Apple, getSymbolMapping("AAPL", symbolMappingMap),
-        getExpectedRowsMapping(ISIN_Apple, 47, overrideExpectedRowsMap), "2000-01-03", "2024-03-31", "America/New_York",
+        getExpectedRowsMapping(ISIN_Apple, 57, overrideExpectedRowsMap), "2000-01-03", toDate, "America/New_York",
         GlobalConstants.MC_USD, SpecialInvestmentInstruments.DIRECT_INVESTMENT));
     dividendCount.add(new DividendCount("iShares 20+ Year Treasury Bond ETF", ISIN_TLT,
-        getSymbolMapping("TLT", symbolMappingMap), getExpectedRowsMapping(ISIN_TLT, 258, overrideExpectedRowsMap),
-        "2000-01-03", "2024-03-31", "America/New_York", GlobalConstants.MC_USD, SpecialInvestmentInstruments.ETF));
+        getSymbolMapping("TLT", symbolMappingMap), getExpectedRowsMapping(ISIN_TLT, 288, overrideExpectedRowsMap),
+        "2000-01-03", toDate, "America/New_York", GlobalConstants.MC_USD, SpecialInvestmentInstruments.ETF));
     dividendCount.add(new DividendCount("Walmart Inc", ISIN_Walmart, getSymbolMapping("WMT", symbolMappingMap),
-        getExpectedRowsMapping(ISIN_Walmart, 97, overrideExpectedRowsMap), "2000-01-03", "2024-03-31",
-        "America/New_York", GlobalConstants.MC_USD, SpecialInvestmentInstruments.DIRECT_INVESTMENT));
+        getExpectedRowsMapping(ISIN_Walmart, 107, overrideExpectedRowsMap), "2000-01-03", toDate, "America/New_York",
+        GlobalConstants.MC_USD, SpecialInvestmentInstruments.DIRECT_INVESTMENT));
+    dividendCount.add(new DividendCount("Zoetis Inc", ISIN_Zoetis, getSymbolMapping("ZTS", symbolMappingMap),
+        getExpectedRowsMapping(ISIN_Zoetis, 54, overrideExpectedRowsMap), "2000-01-03", toDate, "America/New_York",
+        GlobalConstants.MC_USD, SpecialInvestmentInstruments.DIRECT_INVESTMENT));
 
     dividendCount.parallelStream().forEach(dc -> {
       List<Dividend> dividends = new ArrayList<>();
@@ -242,8 +248,11 @@ public class ConnectorTestHelper {
       } catch (final Exception e) {
         e.printStackTrace();
       }
-
-      Assertions.assertThat(dividends.size()).isEqualTo(dc.expectedRows);
+      if (countOnly) {
+        System.out.println(String.format("Name: %s, Anzahl = %d", dc.security.getName(), dividends.size()));
+      } else {
+        Assertions.assertThat(dividends.size()).isEqualTo(dc.expectedRows);
+      }
     });
   }
 

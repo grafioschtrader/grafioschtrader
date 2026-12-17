@@ -112,7 +112,7 @@ public class EodHistoricalDataConnectorTest extends BaseFeedConnectorCheck {
   @Test
   void getDividendHistoryTest() throws ParseException {
     ConnectorTestHelper.standardDividendTest(eodHistoricalDataConnector, getSymbolMapping(),
-        Map.of(ConnectorTestHelper.ISIN_TLT, 259));
+        Map.of(ConnectorTestHelper.ISIN_TLT, 289));
   }
 
   private Map<String, String> getSymbolMapping() {
