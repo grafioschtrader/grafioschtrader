@@ -775,6 +775,11 @@ INSERT IGNORE INTO entity_limit
    created_by, last_modified_by, last_modified_time, version)
 SELECT 1, 'PpImportRequest', NULL, NULL, NULL, 5, 0, 0, CURRENT_TIMESTAMP, 0;
 
+-- DivvyDiary rejected anonymous dividend requests with HTTP 403; they now send the configured API key. Active
+-- securities that exhausted their dividend retries this way are loaded again.
+UPDATE security SET retry_dividend_load = 0
+  WHERE id_connector_dividend = 'gt.datafeed.divvydiary' AND active_to_date >= CURRENT_DATE AND retry_dividend_load > 0;
+
 -- SECTION-BEGIN release_note
 -- Release note shown on the login screen: issues #338, #339, #340 and #341 of V0.41.0. The leading DELETE keeps the
 -- insert idempotent against the unique key (version, language).
