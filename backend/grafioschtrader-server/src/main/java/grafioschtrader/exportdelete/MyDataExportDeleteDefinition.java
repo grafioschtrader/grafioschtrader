@@ -409,15 +409,27 @@ public class MyDataExportDeleteDefinition {
       SectorSource.HOLDINGS_FILE.getValue(), SECTOR_SECURITY_IDS);
   private static final String HELD_ISSUE_IDS = """
       SELECT h.id_equity_issue FROM fund_holding h WHERE h.id_securitycurrency IN (%s)""".formatted(SECTOR_PROFILE_IDS);
+  // A manual sector, company key or split also travels when the security itself or an automatic composition refers to
+  // the issue. The composition stays local, and the next sector load finds the decided issue again by ISIN or listing.
+  private static final String EXPORTED_ISSUE_IDS = """
+      %s
+      UNION SELECT d.id_equity_issue FROM equity_issue d JOIN (%s) s ON s.id_securitycurrency = d.id_securitycurrency
+        OR EXISTS (SELECT 1 FROM security_sector_profile p
+          WHERE p.id_securitycurrency = s.id_securitycurrency AND p.id_equity_issue = d.id_equity_issue)
+        OR EXISTS (SELECT 1 FROM fund_holding h
+          WHERE h.id_securitycurrency = s.id_securitycurrency AND h.id_equity_issue = d.id_equity_issue)
+      WHERE d.sector_source = %d OR d.company_key_origin IN (%d, %d)""".formatted(HELD_ISSUE_IDS, SECTOR_SECURITY_IDS,
+      SectorSource.MANUAL.getValue(), CompanyKeyOrigin.MANUAL.getValue(), CompanyKeyOrigin.MANUAL_SPLIT.getValue());
 
   private static final String EQUITY_ISSUE_EXPORT = """
       i.id_equity_issue, i.isin, i.name, i.company_key, i.company_key_origin, i.country_code, i.country_source,
+      i.country_kind,
       CASE WHEN i.id_securitycurrency IN (%s) THEN i.id_securitycurrency END AS id_securitycurrency,
       i.sector, i.sector_source, i.sector_check, i.sector_as_of, i.classify_due, i.manual_reason,
       CASE WHEN i.manual_id_user = ? THEN i.manual_id_user END AS manual_id_user, i.merge_blocked, i.updated_time
-      FROM equity_issue i WHERE i.id_equity_issue IN (%s)""".formatted(SECTOR_SECURITY_IDS, HELD_ISSUE_IDS);
+      FROM equity_issue i WHERE i.id_equity_issue IN (%s)""".formatted(SECTOR_SECURITY_IDS, EXPORTED_ISSUE_IDS);
   private static final String EQUITY_ISSUE_LISTING_EXPORT = """
-      l.* FROM equity_issue_listing l WHERE l.id_equity_issue IN (%s)""".formatted(HELD_ISSUE_IDS);
+      l.* FROM equity_issue_listing l WHERE l.id_equity_issue IN (%s)""".formatted(EXPORTED_ISSUE_IDS);
   // Retain a manual grouping or split for a held issuer even if its automatic composition stays local.
   private static final String BOND_ISSUER_EXPORT = """
       b.* FROM bond_issuer b WHERE b.id_bond_issuer IN (

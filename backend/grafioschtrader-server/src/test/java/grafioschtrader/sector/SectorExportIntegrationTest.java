@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.zip.ZipInputStream;
 
@@ -51,11 +52,13 @@ import grafioschtrader.rest.GTIntegrationTestContext;
 import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompanyKeyOrigin;
+import grafioschtrader.types.CountryKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HistoryquoteCreateType;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorAssignment;
 import grafioschtrader.types.SectorSleeve;
+import grafioschtrader.types.SectorSource;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 import grafioschtrader.types.TenantKindType;
 import grafioschtrader.types.TransactionType;
@@ -91,6 +94,8 @@ class SectorExportIntegrationTest {
   private SectorManualService manual;
   @Autowired
   private SectorAdminService admin;
+  @Autowired
+  private CompanyKeyService companies;
   @Autowired
   private SectorAllocationReport reports;
 
@@ -156,6 +161,79 @@ class SectorExportIntegrationTest {
     login(b);
     assertThat(reports.getAllocation(null, DAY, false, false)).isEqualTo(expected);
     assertThat(sectorInserts(export().get("gt_data.sql"))).isEqualTo(sectorInserts(before));
+  }
+
+  /**
+   * The compositions of the automatic fund stay local, but the decisions about its issues and issuers travel. A
+   * decision about an issue that no security of the exporting tenant refers to does not.
+   */
+  @Test
+  @DisplayName("Manual decisions on equity issues and bond issuers travel without the automatic compositions")
+  void exportManualIssueDecisions() throws Exception {
+    User a = owner("SectorC", true);
+    User b = owner("SectorD", false);
+    login(a);
+    var share = securities.findByIsinAndCurrency("CH0038863350", "CHF");
+    manual.saveEquitySector(share.getId(), EconomicSector.CONSUMER_DEFENSIVE, "Share decision");
+    var bond = securities.findByIsinAndCurrency("CH0353945394", "CHF");
+    manual.setBondIssuer(bond.getId(), null, "Alpine Example");
+    var automatic = security(null, "Automatic fund", AssetclassType.MULTI_ASSET, SpecialInvestmentInstruments.ETF);
+    manual.importHoldings(automatic.getId(), (HEADER + """
+        2025-01-02;CH0000000114;XSWX;DECIDED;Decided;40;EQUITY;ENERGY
+        2025-01-02;CH0000000122;;;Undecided;20;EQUITY;ENERGY
+        2025-01-02;;;;Summit Example 2% 2030;20;BOND;TECHNOLOGY
+        2025-01-02;;;;Valley Example 2% 2030;20;BOND;TECHNOLOGY
+        """).getBytes(UTF_8), "Automatic");
+    var imported = security(null, "Imported bonds", AssetclassType.FIXED_INCOME, SpecialInvestmentInstruments.ETF);
+    manual.importHoldings(imported.getId(), (HEADER + """
+        2025-01-02;;;;Basin Example 2% 2030;100;BOND;TECHNOLOGY
+        """).getBytes(UTF_8), "Imported");
+    var outside = fund(null, "Outside fund");
+    manual.importHoldings(outside.getId(), (HEADER + """
+        2025-01-02;CH0000000148;;;Outside;100;EQUITY;ENERGY
+        """).getBytes(UTF_8), "Outside");
+    em.flush();
+    companies.saveCompanyKey(issues.findByIsin("CH0000000114").orElseThrow().getIdEquityIssue(), "GROUP", false,
+        "Same company");
+    companies.saveCompanyKey(issues.findByIsin("CH0000000148").orElseThrow().getIdEquityIssue(), "OUT", false,
+        "Outside decision");
+    companies.saveBondCompanyKey(issuerOf("Summit%"), "SUMMIT", false, "Same issuer");
+    var watchlist = new Watchlist(b.getIdTenant(), "Decisions");
+    watchlist.setSecuritycurrencyList(List.of(share, bond, automatic, imported));
+    em.persist(watchlist);
+    em.flush();
+    jdbc.update("UPDATE security_sector_profile SET source=?, manual_id_user=NULL, manual_reason=NULL "
+        + "WHERE id_securitycurrency=?", SectorSource.ISHARES.getValue(), automatic.getId());
+    jdbc.update("UPDATE equity_issue SET country_code='CH', country_kind=? WHERE isin='CH0038863350'",
+        CountryKind.LOCATION_OF_RISK.getValue());
+    em.clear();
+
+    login(b);
+    restore(export(), restored -> {
+      assertThat(restored.queryForList("SELECT isin FROM equity_issue", String.class))
+          .containsExactlyInAnyOrder("CH0038863350", "CH0000000114");
+      assertThat(restored.queryForObject("SELECT sector FROM equity_issue WHERE isin='CH0038863350'", Byte.class))
+          .isEqualTo(EconomicSector.CONSUMER_DEFENSIVE.getValue());
+      assertThat(restored.queryForObject("SELECT country_kind FROM equity_issue WHERE isin='CH0038863350'",
+          Byte.class)).isEqualTo(CountryKind.LOCATION_OF_RISK.getValue());
+      assertThat(restored.queryForObject("SELECT company_key FROM equity_issue WHERE isin='CH0000000114'",
+          String.class)).isEqualTo("GROUP");
+      assertThat(restored.queryForList("SELECT symbol FROM equity_issue_listing", String.class)).contains("DECIDED");
+      assertThat(restored.queryForList("SELECT id_securitycurrency FROM security_sector_profile", Integer.class))
+          .containsExactly(imported.getId());
+      assertThat(restored.queryForList("SELECT name FROM bond_issuer", String.class))
+          .containsExactlyInAnyOrder("Alpine Example", "Summit Example 2% 2030", "Basin Example 2% 2030");
+      assertThat(restored.queryForList("""
+          SELECT i.name FROM fund_bond_holding h JOIN bond_issuer i USING (id_bond_issuer)""", String.class))
+          .containsExactly("Basin Example 2% 2030");
+      assertThat(restored.queryForObject("""
+          SELECT i.name FROM security_sector_config c JOIN bond_issuer i USING (id_bond_issuer)
+          WHERE c.id_securitycurrency=?""", String.class, bond.getId())).isEqualTo("Alpine Example");
+    });
+  }
+
+  private Integer issuerOf(String name) {
+    return jdbc.queryForObject("SELECT id_bond_issuer FROM bond_issuer WHERE name LIKE ?", Integer.class, name);
   }
 
   private Security publicReference() {
@@ -321,7 +399,9 @@ class SectorExportIntegrationTest {
 
   private static List<String> sectorInserts(String sql) {
     return Arrays.stream(sql.split(";\n")).filter(line -> line.startsWith("INSERT INTO `security_sector_")
-        || line.startsWith("INSERT INTO `equity_issue") || line.startsWith("INSERT INTO `fund_holding`")).toList();
+        || line.startsWith("INSERT INTO `equity_issue") || line.startsWith("INSERT INTO `fund_holding`")
+        || line.startsWith("INSERT INTO `bond_issuer`") || line.startsWith("INSERT INTO `fund_bond_holding`"))
+        .toList();
   }
 
   /**
@@ -329,7 +409,7 @@ class SectorExportIntegrationTest {
    * disappear on close. Use the actual table definitions from the ZIP, omitting the foreign keys MariaDB does not
    * support on temporary tables. The same keys are checked explicitly after the import.
    */
-  private void restore(Map<String, String> archive, User user, ExportScope scope) throws Exception {
+  private void restore(Map<String, String> archive, Consumer<JdbcTemplate> assertions) throws Exception {
     try (var target = new SingleConnectionDataSource(environment.getRequiredProperty("spring.datasource.url"),
         environment.getRequiredProperty("spring.datasource.username"),
         environment.getRequiredProperty("spring.datasource.password"), true)) {
@@ -339,6 +419,13 @@ class SectorExportIntegrationTest {
       createEmptyTables(restored, archive);
       ScriptUtils.executeSqlScript(target.getConnection(),
           new ByteArrayResource(archive.get("gt_data.sql").getBytes(UTF_8)));
+      assertions.accept(restored);
+      assertReferences(restored);
+    }
+  }
+
+  private void restore(Map<String, String> archive, User user, ExportScope scope) throws Exception {
+    restore(archive, restored -> {
       assertThat(restored.queryForObject("""
           SELECT COUNT(*) FROM provider_value_map WHERE dataset='exchange' AND provider_key='XSWX' AND source=8""",
           Integer.class)).isOne();
@@ -379,8 +466,7 @@ class SectorExportIntegrationTest {
           SELECT sector_assignment FROM security_sector_weight WHERE id_securitycurrency=? AND sleeve=? AND sector=?""",
           Byte.class, scope.bond(), SectorSleeve.HELD.getValue(), EconomicSector.SOVEREIGN.getValue()))
               .isEqualTo(SectorAssignment.MANUAL.getValue());
-      assertReferences(restored);
-    }
+    });
   }
 
   @Test
@@ -461,7 +547,8 @@ class SectorExportIntegrationTest {
     var keys = jdbc.queryForList("""
         SELECT table_name, column_name, referenced_table_name, referenced_column_name
         FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND referenced_table_name IS NOT NULL
-        AND (table_name LIKE 'security_sector_%' OR table_name LIKE 'equity_issue%' OR table_name='fund_holding')""");
+        AND (table_name LIKE 'security_sector_%' OR table_name LIKE 'equity_issue%'
+        OR table_name IN ('fund_holding', 'fund_bond_holding'))""");
     assertThat(keys).isNotEmpty();
     for (var key : keys) {
       String orphans = """
