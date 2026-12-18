@@ -601,9 +601,11 @@ DROP PROCEDURE IF EXISTS MigrateSectorEquitySleeves;
 
 -- iShares en_CH holdings for 291773 and 251726, 2026-12-10. A state guarantee or state ownership alone
 -- does not identify a sovereign issuer. Leave ambiguous sectors available for mapping by the administrator.
+-- The UCITS Treasury Bond funds (IE00BSKRJZ44, IE00B14X4S71) name the same sector in the singular, 'Treasury'.
 INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
   (4, 'assetClass', 'Fixed Income', 'BOND', NULL),
   (4, 'bondSector', 'Treasuries', 'SOVEREIGN', 0),
+  (4, 'bondSector', 'Treasury', 'SOVEREIGN', 0),
   (4, 'bondSector', 'Sovereign', 'SOVEREIGN', 0),
   (4, 'bondSector', 'Banking', 'FINANCIALS', 0),
   (4, 'bondSector', 'Brokerage/Asset Managers/Exchanges', 'FINANCIALS', 0),
