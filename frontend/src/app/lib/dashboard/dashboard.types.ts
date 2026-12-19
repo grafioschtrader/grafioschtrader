@@ -1,4 +1,5 @@
 import { ClassDescriptorInputAndShow } from '../dynamicfield/field.descriptor.input.and.show';
+import { createUuid } from '../helper/uuid.helper';
 
 export type DashboardWidth = 'THIRD' | 'HALF' | 'TWO_THIRDS' | 'FULL';
 
@@ -107,7 +108,7 @@ export function insertDashboardWidget(
 export function widgetFromDescriptor(descriptor: DashboardDescriptor, remembered?: DashboardWidget): DashboardWidget {
   return (
     remembered ?? {
-      instanceId: crypto.randomUUID(),
+      instanceId: createUuid(),
       type: descriptor.type,
       width: descriptor.defaultWidth,
       config: { ...descriptor.defaultConfig }

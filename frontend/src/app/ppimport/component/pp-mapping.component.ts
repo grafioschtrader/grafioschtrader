@@ -5,6 +5,7 @@ import { DialogService } from '@openng/optimus-ui/dynamicdialog';
 import { MenuItem } from '@openng/optimus-ui/api';
 import { ShowRecordConfigBase } from '../../lib/datashowbase/show.record.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
+import { createUuid } from '../../lib/helper/uuid.helper';
 import { EMPTY, expand, finalize, last, Observable, of, retry, switchMap, take, tap, throwError, timer } from 'rxjs';
 import { ProgressBarModule } from '@openng/optimus-ui/progressbar';
 import { GlobalparameterGTService } from '../../gtservice/globalparameter.gt.service';
@@ -399,7 +400,7 @@ export class PpMappingComponent extends ShowRecordConfigBase {
     if (!d || this.busy() || this.committed() || !this.canRun()) return;
     const proof = dry ? null : this.verification();
     if (!dry && !proof) return;
-    let requestId: string = crypto.randomUUID();
+    let requestId: string = createUuid();
     if (proof) {
       if (this.importRequest?.verification === proof) requestId = this.importRequest.requestId;
       this.importRequest = { verification: proof, requestId };
