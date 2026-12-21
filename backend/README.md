@@ -34,6 +34,10 @@ everything that must survive an update or override a library default into `appli
 
 #### application.properties
 GT has some properties in the configuration file `backend/grafioschtrader-server/src/main/resources/application.properties`. **Properties whose value begins with *ENC* must be given a new value and then begin with *DEC*. The following properties should be checked and possibly adjusted**:
+- gt.connector.ajp.\* and gt.connector.http.\*: must match your web server. The default enables AJP on port 9090
+  for [Apache2](https://github.com/grafioschtrader/grafioschtrader/wiki/Install-and-Configure-Apache2); with
+  [nginx](https://github.com/grafioschtrader/grafioschtrader/wiki/Install-and-Configure-nginx) enable the HTTP connector
+  instead, otherwise the web server cannot reach the backend.
 - spring.datasource.url
 - spring.datasource.username
 - spring.datasource.password
