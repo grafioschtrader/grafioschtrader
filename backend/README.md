@@ -13,6 +13,25 @@ There are three [property](./grafioschtrader-server/src/main/resources) files in
 - **application.properties**: The values of this property file should be adjusted according to the configuration of your environment. Your settings will be kept during GT updates if you use the shell scripts provided by us. However, updates will delete the properties that are not present in the application.properties source. And non-existing properties are added by the source. Therefore, only values of the properties should be changed.
 - **application-production.properties**: Here you can make your own settings. These properties remain unaffected by an update. GT delivers an empty file here. A value in this property file overrides the value in the other two property files. Therefore, certain properties should only be overwritten with enough basic knowledge.
 
+#### Priority of the property files
+Spring Boot reads all of these files and merges them. If the same property is defined in more than one place, the
+source with the higher priority wins, from highest to lowest:
+
+1. **Command line arguments and environment variables**, e.g. `--server.port=8081` or `SERVER_PORT=8081`. They
+   override every file, which is how the Docker installation passes its settings.
+2. **application-production.properties**: active because `application.properties` sets
+   `spring.profiles.active=production`. A profile-specific file always beats the files without a profile.
+3. **grafiosch-application.properties**: the defaults of the grafiosch libraries, packaged in their JAR and imported
+   by `application.properties` with `spring.config.import`. An imported file takes precedence over the file that
+   imports it, so such a value cannot be changed in `application.properties`, only in
+   `application-production.properties`.
+4. **application.properties**
+5. **application.yaml**: at the same location a `.properties` file takes precedence over a `.yaml` file.
+
+Only the properties that are defined more than once are affected: everything else is simply taken from the file
+that defines it. In practice: leave `application.yaml` alone, adjust the values in `application.properties`, and put
+everything that must survive an update or override a library default into `application-production.properties`.
+
 #### application.properties
 GT has some properties in the configuration file `backend/grafioschtrader-server/src/main/resources/application.properties`. **Properties whose value begins with *ENC* must be given a new value and then begin with *DEC*. The following properties should be checked and possibly adjusted**:
 - spring.datasource.url
