@@ -225,7 +225,8 @@ web configuration before core changes, then compares web/DNS/TLS configuration a
 stage preflights remain active. Existing schema-1 core journals can enter `scope=bootstrap` only after approval;
 completed journals stay read-only. The result and exit-code contract below also applies to modeless installation.
 
-For domain installations using local TLS, `bind9-dnsutils` is a base package when `dig` is missing. With the
+For domain installations using local TLS, and for the DuckDNS updater with `DNS_FAMILY=both`, `bind9-dnsutils` is a
+base package when `dig` is missing. With the
 installer's own DuckDNS updater the full plan approves it with the other packages: the certificate names are the
 domain and `www`, and the DuckDNS step updates and verifies the records before any certificate. Without the updater
 the names depend on the current records, so install `bind9-dnsutils` first and run the modeless installer again;
@@ -631,11 +632,12 @@ the build:
 | `~/duckdns/token` (600) | the token only |
 | `/etc/systemd/system/grafioschtrader-duckdns.service`, `.timer` | runs the script as `grafioschtrader` every five minutes at a minute/second offset derived from the host name, and one minute after boot |
 
-Every request goes over IPv4, because `www.duckdns.org` has no IPv6 address, and always with an empty `ip=`.
-`DNS_FAMILY=ipv4` and `both` let DuckDNS take the requesting address for the A record; `ipv6` and `both` send
-`ipv6=<address>`, and an `ipv6` request that carries the address gains no A record. With `ipv6`, an A record left
-by an earlier updater is not removed: remove it on duckdns.org, otherwise the DNS check reports the mismatch. A
-systemd timer is used instead of cron because systemd is a precondition of the installer, while minimal cloud images
+Every request goes over IPv4, because `www.duckdns.org` has no IPv6 address. `DNS_FAMILY=ipv4` sends an empty `ip=`
+and lets DuckDNS take the requesting address for the A record. `ipv6` sends only `ipv6=<address>`. `both` sends
+`ipv6=<address>` and `ip=<address>`: DuckDNS detects no IPv4 address once `ipv6` is given, so the script reads the
+public IPv4 address with `dig` from Cloudflare (`whoami.cloudflare` at `1.1.1.1`) and sends no update when that
+fails. With `ipv6`, an A record left by an earlier updater is not removed: remove it on duckdns.org, otherwise the
+DNS check reports the mismatch. A systemd timer is used instead of cron because systemd is a precondition of the installer, while minimal cloud images
 ship no cron.
 
 The token never appears in a process argument, the log or a message. The script writes the token-bearing URL into
