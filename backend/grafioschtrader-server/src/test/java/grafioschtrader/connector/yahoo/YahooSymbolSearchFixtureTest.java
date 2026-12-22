@@ -12,6 +12,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import grafioschtrader.connector.securitysearch.FixtureHttpServer;
 import grafioschtrader.connector.securitysearch.SecuritySearchQuery;
@@ -101,6 +103,29 @@ class YahooSymbolSearchFixtureTest {
     assertEquals(1, result.rejectedCandidates());
     assertEquals("CSSPX.SW", result.uniqueCandidateOnMic("XSWX", "CSSPX").orElseThrow().providerSymbol());
     assertEquals(2, server.requests().size());
+  }
+
+  @Test
+  @DisplayName("The fallback by ticker takes no instrument whose symbol merely starts with it, such as BITIX for BITI")
+  void fallbackNeedsTheExactTicker() {
+    server.fixture(PATH, "yahoo/empty.json").status(PATH + "?q=BITI", 200, """
+        {"count":3,"quotes":[{"exchange":"PCX","longname":"ProShares Short Bitcoin ETF","quoteType":"ETF",
+        "symbol":"BITI"},{"exchange":"NGM","longname":"ProFunds Short Bitcoin ProFound Investor",
+        "quoteType":"MUTUALFUND","symbol":"BITIX"},{"exchange":"OPR","shortname":"BITI Dec 2026 54.000 put",
+        "quoteType":"OPTION","symbol":"BITI261218P00054000"}]}""");
+    SecuritySearchResult result = search().search(SecuritySearchQuery.of("US74347G1849", "USD", "XNAS", "BITI"));
+    assertEquals(List.of("BITI"), result.candidates().stream().map(c -> c.providerSymbol()).toList());
+    assertTrue(result.uniqueCandidateOnMic("XNAS", "BITI").isEmpty());
+  }
+
+  @ParameterizedTest
+  @CsvSource({ "BRK-B, BRK.B, true", "NOVO-B.CO, NOVO B, true", "0700.HK, 700, true", "SAP.DE, sap, true",
+      "SAP.DE, SAP.DE, true", "NOVNEE.SW, NOVN, false", "BITIX, BITI, false", "BIT, BITI, false" })
+  @DisplayName("Notations of the same ticker are recognized")
+  void tickerNotations(String symbol, String ticker, boolean same) {
+    YahooSymbolSearch.Quote quote = new YahooSymbolSearch.Quote();
+    quote.symbol = symbol;
+    assertEquals(same, YahooSymbolSearch.isTickerOrIndex(quote, ticker));
   }
 
   @Test

@@ -55,8 +55,9 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>
  * When the ISIN search yields no candidate on the queried exchange, the ticker is searched as well, because Yahoo often
- * knows an ISIN only for one of several listings. All Yahoo searches of the application share the request budget of
- * this bean (two tokens, one more every two seconds), as Yahoo answers bursts with HTTP 429.
+ * knows an ISIN only for one of several listings. Of its hits only those with exactly this ticker count, because a
+ * similar one belongs to another instrument. All Yahoo searches of the application share the request budget of this
+ * bean (two tokens, one more every two seconds), as Yahoo answers bursts with HTTP 429.
  * </p>
  *
  * <p>
@@ -134,7 +135,11 @@ public class YahooSymbolSearch extends BaseSecuritySearchProvider {
       candidates.addAll(toCandidates(query, mapping, requestQuotes(query.isin()), query.isin()));
     }
     if (query.ticker() != null && !hasCandidateOnQueriedMic(query, candidates)) {
-      candidates.addAll(toCandidates(query, mapping, requestQuotes(query.ticker()), query.ticker()));
+      List<Quote> quotes = requestQuotes(query.ticker());
+      if (query.isin() != null) {
+        quotes = quotes.stream().filter(quote -> isTickerOrIndex(quote, query.ticker())).toList();
+      }
+      candidates.addAll(toCandidates(query, mapping, quotes, query.ticker()));
     }
     return candidates;
   }
@@ -243,6 +248,22 @@ public class YahooSymbolSearch extends BaseSecuritySearchProvider {
               q.longname != null ? q.longname : q.shortname, q.quoteType));
     }
     return candidates;
+  }
+
+  /**
+   * Tells whether a quote found by the ticker may stand for the instrument whose ISIN was not found. Yahoo also answers
+   * with symbols that merely start with the ticker, e.g. the mutual fund {@code BITIX} and options for {@code BITI}.
+   * The notations of share classes ({@code BRK.B}, {@code BRK-B}) and leading zeros ({@code 0700.HK}) are ignored. An
+   * index is kept, because its symbol may differ from its code.
+   */
+  static boolean isTickerOrIndex(Quote quote, String ticker) {
+    return quote.symbol != null
+        && ("INDEX".equals(quote.quoteType) || foldTicker(quote.symbol).equals(foldTicker(ticker))
+            || foldTicker(exchangeTicker(quote.symbol)).equals(foldTicker(ticker)));
+  }
+
+  private static String foldTicker(String ticker) {
+    return ticker.toUpperCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "").replaceFirst("^0+(?=.)", "");
   }
 
   private static boolean isIndexOfTerm(Quote quote, String searchTerm) {
