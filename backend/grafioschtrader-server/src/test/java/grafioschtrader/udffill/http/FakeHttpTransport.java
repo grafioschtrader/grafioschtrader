@@ -35,7 +35,7 @@ public class FakeHttpTransport implements HttpTransport {
   }
 
   /** A request the transport received. */
-  public record Request(URI uri, List<InetAddress> addresses) {
+  public record Request(URI uri, List<InetAddress> addresses, String accept) {
   }
 
   private final Function<URI, Answer> answers;
@@ -46,9 +46,9 @@ public class FakeHttpTransport implements HttpTransport {
   }
 
   @Override
-  public <T> T get(URI uri, List<InetAddress> addresses, Duration timeout, String userAgent, ResponseHandler<T> handler)
-      throws IOException {
-    requests.add(new Request(uri, List.copyOf(addresses)));
+  public <T> T get(URI uri, List<InetAddress> addresses, Duration timeout, String userAgent, String accept,
+      ResponseHandler<T> handler) throws IOException {
+    requests.add(new Request(uri, List.copyOf(addresses), accept));
     Answer answer = answers.apply(uri);
     if (answer == null) {
       throw new IOException("Connection refused by the fake transport: " + uri);

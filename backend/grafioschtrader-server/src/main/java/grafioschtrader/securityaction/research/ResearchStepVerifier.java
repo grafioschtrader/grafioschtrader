@@ -5,6 +5,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,7 +49,7 @@ public class ResearchStepVerifier {
 
   /**
    * @param steps   the proved steps in the order of their dates
-   * @param dropped number of claimed steps that no source proves
+   * @param dropped number of claimed steps that no source proves or that do not belong to the case
    */
   record Verified(List<SecurityActionStep> steps, int dropped) {
   }
@@ -85,11 +86,12 @@ public class ResearchStepVerifier {
    * Checks the claimed steps in the order of their dates.
    *
    * @param security  the instrument of the case
+   * @param target    the reported ISIN, null without one
    * @param claims    the steps of the model
    * @param documents the sources that were read, by their id
    * @return the proved steps
    */
-  Verified verify(Security security, List<StepClaim> claims, Map<String, SourceDocument> documents) {
+  Verified verify(Security security, String target, List<StepClaim> claims, Map<String, SourceDocument> documents) {
     Chain chain = new Chain(security);
     List<SecurityActionStep> steps = new ArrayList<>();
     List<StepClaim> ordered = claims.stream().filter(claim -> claim != null)
@@ -102,7 +104,30 @@ public class ResearchStepVerifier {
         }
       });
     }
-    return new Verified(steps, claims.size() - steps.size());
+    List<SecurityActionStep> connected = connected(steps, security.getIsin(), target);
+    return new Verified(connected, claims.size() - connected.size());
+  }
+
+  /**
+   * Leaves out the steps that belong to another instrument or to the time after the case. A step belongs to the case if
+   * the steps before it lead from the instrument to it, or if it leads on to the reported ISIN. In the second case a
+   * step before it is still missing, which the case shows as a gap until it is known.
+   */
+  private static List<SecurityActionStep> connected(List<SecurityActionStep> steps, String isin, String target) {
+    Set<String> reached = new HashSet<>(Set.of(isin));
+    Set<String> leading = new HashSet<>();
+    // Each pass extends a chain by at least one step or has found all of them
+    for (int pass = 0; pass < steps.size(); pass++) {
+      for (SecurityActionStep step : steps) {
+        if (step.leadsToSuccessor() && reached.contains(step.isinOld())) {
+          reached.add(step.isinNew());
+        }
+        if (step.leadsToSuccessor() && (step.isinNew().equals(target) || leading.contains(step.isinNew()))) {
+          leading.add(step.isinOld());
+        }
+      }
+    }
+    return steps.stream().filter(step -> reached.contains(step.isinOld()) || leading.contains(step.isinOld())).toList();
   }
 
   private Optional<SecurityActionStep> verify(Chain chain, StepClaim claim, Map<String, SourceDocument> documents) {

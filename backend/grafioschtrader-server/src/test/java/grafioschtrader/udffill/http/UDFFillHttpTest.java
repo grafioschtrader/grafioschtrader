@@ -73,6 +73,18 @@ class UDFFillHttpTest {
   }
 
   @Test
+  @DisplayName("A document is not requested as JSON, which a site able to send both would choose and the reader refuses")
+  void documentIsNotRequestedAsJson() throws UDFFillHttpException {
+    FakeHttpTransport transport = new FakeHttpTransport(_ -> new Answer(200, "text/html", null, null, new byte[0]));
+
+    http(transport).fetchDocument("https://public.example/notice");
+    http(transport).fetch("https://public.example/api");
+    assertThat(transport.getRequests()).extracting(FakeHttpTransport.Request::accept).satisfiesExactly(
+        document -> assertThat(document).contains("text/html", "application/pdf").doesNotContain("json"),
+        text -> assertThat(text).contains("application/json"));
+  }
+
+  @Test
   @DisplayName("A redirect to a private address is refused before the second request")
   void refusesRedirectToPrivateAddress() {
     FakeHttpTransport transport = new FakeHttpTransport(

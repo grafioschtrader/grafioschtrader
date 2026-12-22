@@ -20,12 +20,13 @@ public interface HttpTransport {
    * @param addresses the checked addresses of its host; the transport must not resolve the host itself
    * @param timeout   connect and read timeout
    * @param userAgent the User-Agent header
+   * @param accept    the Accept header
    * @param handler   reads the response
    * @return what the handler returned
    * @throws IOException on a transport failure
    */
-  <T> T get(URI uri, List<InetAddress> addresses, Duration timeout, String userAgent, ResponseHandler<T> handler)
-      throws IOException;
+  <T> T get(URI uri, List<InetAddress> addresses, Duration timeout, String userAgent, String accept,
+      ResponseHandler<T> handler) throws IOException;
 
   /**
    * Reads one response.

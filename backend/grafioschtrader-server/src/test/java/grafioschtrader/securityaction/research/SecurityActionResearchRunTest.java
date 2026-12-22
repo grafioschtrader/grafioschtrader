@@ -181,6 +181,29 @@ class SecurityActionResearchRunTest {
         prompt -> biti26(prompt, "74350X207", 2, "2026-11-19", 0), Map.of())).hasSize(1);
   }
 
+  @Test
+  @DisplayName("A split of the reported security does not belong to the case, a proved step that leads to it does")
+  void onlyConnectedSteps() throws TaskBackgroundException {
+    FakeSearch search = new FakeSearch(Map.of("US74350X2071", List.of(PROSHARES_2026)));
+    // The change to the new identifier is claimed without a proof, and once more as a split of the new security
+    Finding split = run(security("ProShares Short Bitcoin ETF", "BITI", "US74347G1849"), "US74350X2071", search,
+        new FakeModels(List.of(prompt -> {
+          int ids = line(prompt, "S1", "74350X207");
+          int date = line(prompt, "S1", "November 19, 2026");
+          return result(isinChange("2026-11-19", "74347G184", "74350X207", 1, 1, "S1", ids, date, ids),
+              isinChange("2026-11-19", "74350X207", "74350X207", 2, 1, "S1", ids, date, ids));
+        })), Map.of(), () -> true, TIME);
+    assertThat(split.steps()).isEmpty();
+    assertThat(split.research().droppedSteps()).isEqualTo(2);
+    assertThat(split.research().outcome()).isEqualTo(SecurityActionResearchOutcome.UNCLEAR);
+
+    // The step from the first ISIN is unknown, the one to the reported ISIN is kept
+    Finding gap = run(BITI, "US74350X2071", search,
+        new FakeModels(List.of(prompt -> biti26(prompt, "74350X207", 2, "2026-11-19", 0))), Map.of(), () -> true, TIME);
+    assertThat(gap.steps()).extracting(SecurityActionResearchRunTest::describe)
+        .containsExactly("2026-11-19 US74347G1849 US74350X2071 2:1");
+  }
+
   private static String biti26(String prompt, String target, int from, String date, int additionalLines) {
     int ids = line(prompt, "S1", "74347G184");
     int effective = line(prompt, "S1", "November 19, 2026");

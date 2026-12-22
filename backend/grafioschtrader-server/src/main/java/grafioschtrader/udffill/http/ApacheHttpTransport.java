@@ -29,8 +29,8 @@ import org.apache.hc.core5.util.Timeout;
 public class ApacheHttpTransport implements HttpTransport {
 
   @Override
-  public <T> T get(URI uri, List<InetAddress> addresses, Duration timeout, String userAgent, ResponseHandler<T> handler)
-      throws IOException {
+  public <T> T get(URI uri, List<InetAddress> addresses, Duration timeout, String userAgent, String accept,
+      ResponseHandler<T> handler) throws IOException {
     Timeout t = Timeout.of(timeout);
     PoolingHttpClientConnectionManager connectionManager = PoolingHttpClientConnectionManagerBuilder.create()
         .setDnsResolver(new CheckedAddressesResolver(hostOf(uri), addresses))
@@ -41,7 +41,7 @@ public class ApacheHttpTransport implements HttpTransport {
         .setDefaultRequestConfig(requestConfig).disableRedirectHandling().disableCookieManagement().disableAuthCaching()
         .setUserAgent(userAgent).build()) {
       HttpGet get = new HttpGet(uri);
-      get.setHeader("Accept", "text/html, text/plain, application/json");
+      get.setHeader("Accept", accept);
       return client.execute(get, (ClassicHttpResponse response) -> {
         HttpEntity entity = response.getEntity();
         InputStream body = entity == null ? InputStream.nullInputStream() : entity.getContent();

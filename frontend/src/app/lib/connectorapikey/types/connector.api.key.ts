@@ -13,6 +13,8 @@ export class ConnectorApiKey implements BaseID {
 export interface SubscriptionTypeReadableName {
   readableName: string;
   subscriptionTypes: SubscriptionTypeValue[];
+  /** Message key of a text on what the key of the provider is used for */
+  noteKey?: string | null;
 }
 
 export interface ISubscriptionIdentifier {

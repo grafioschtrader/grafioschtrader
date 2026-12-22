@@ -30,6 +30,9 @@ import grafioschtrader.udffill.ai.AIChatModelProvider;
 @Service
 public class FeedConnectorApiKeyService implements IConnectorApiKeyReset {
 
+  /** Tells that a language model key of the installation is a fallback and that the tenants enter their own keys. */
+  private static final String MODEL_KEY_NOTE = "AI_INSTANCE_KEY_NOTE";
+
   @Autowired(required = false)
   private List<IFeedConnector> feedConnectorbeans = new ArrayList<>();
 
@@ -91,7 +94,7 @@ public class FeedConnectorApiKeyService implements IConnectorApiKeyReset {
     // The keys of the language model providers of the user-defined field fill have no subscription levels
     AIChatModelProvider.PROVIDERS.stream().filter(AIChatModelProvider.KEY_PROVIDERS::contains)
         .forEach(provider -> idSubTypeMap.put(provider,
-            new SubscriptionTypeReadableName(AIChatModelProvider.PROVIDER_NAMES.get(provider))));
+            new SubscriptionTypeReadableName(AIChatModelProvider.PROVIDER_NAMES.get(provider), MODEL_KEY_NOTE)));
     idSubTypeMap.put(BraveWebSearch.ID_PROVIDER, new SubscriptionTypeReadableName(BraveWebSearch.READABLE_NAME));
     return idSubTypeMap;
   }

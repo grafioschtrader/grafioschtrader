@@ -1,5 +1,5 @@
 import { requireFormControl } from '../../dynamic-form/models/form-control-access';
-import { Component, OnInit, input, inject } from '@angular/core';
+import { Component, OnInit, computed, input, inject, signal } from '@angular/core';
 
 import { SimpleEntityEditBase } from '../../edit/simple.entity.edit.base';
 import { ConnectorApiKey, SubscriptionTypeReadableName } from '../types/connector.api.key';
@@ -34,6 +34,9 @@ import { ValueKeyHtmlSelectOptions } from '../../dynamic-form/models/value.key.h
       [translateService]="translateService"
       #form="dynamicForm"
       (submitBt)="submit($event)" />
+    @if (noteKey(); as key) {
+      <p role="status">{{ key | translate }}</p>
+    }
   </p-dialog>`,
   imports: [DialogModule, ...DYNAMIC_FORM_IMPORTS, TranslateModule]
 })
@@ -46,6 +49,13 @@ export class ConnectorApiKeyEditComponent extends SimpleEntityEditBase<Connector
   readonly subscriptionTypeOptionsMap = input.required<{
     [providerId: string]: ValueKeyHtmlSelectOptions[];
   }>();
+
+  private readonly selectedProvider = signal<string | null>(null);
+  /** What the key of the selected provider is used for, null when the application has nothing to say about it */
+  readonly noteKey = computed(() => {
+    const provider = this.selectedProvider();
+    return provider ? (this.strn()[provider]?.noteKey ?? null) : null;
+  });
 
   constructor() {
     super(
@@ -95,6 +105,7 @@ export class ConnectorApiKeyEditComponent extends SimpleEntityEditBase<Connector
   }
 
   private updateSubscriptionTypeVisibility(providerId: string | null | undefined): void {
+    this.selectedProvider.set(providerId ?? null);
     const options = providerId == null ? [] : (this.subscriptionTypeOptionsMap()[providerId] ?? []);
     this.configObject.subscriptionType.valueKeyHtmlOptions = options;
     // A subscription belongs to its provider; switching providers must require a fresh selection.

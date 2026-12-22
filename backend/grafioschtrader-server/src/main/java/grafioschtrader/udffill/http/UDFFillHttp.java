@@ -53,6 +53,12 @@ public class UDFFillHttp {
       MAX_BODY_BYTES, "application/json", MAX_BODY_BYTES);
   private static final Map<String, Integer> DOCUMENT_CAPS = Map.of("text/html", MAX_BODY_BYTES, "text/plain",
       MAX_BODY_BYTES, CONTENT_TYPE_PDF, MAX_PDF_BYTES);
+  private static final String ACCEPT_TEXT = "text/html, text/plain, application/json";
+  /**
+   * Names only what a document may be. A site that can answer with JSON as well would otherwise choose it, and the
+   * notice would be refused.
+   */
+  private static final String ACCEPT_DOCUMENT = "text/html, " + CONTENT_TYPE_PDF + ", text/plain;q=0.8";
   private static final Set<Integer> REDIRECT_STATUS = Set.of(301, 302, 303, 307, 308);
 
   /**
@@ -152,7 +158,7 @@ public class UDFFillHttp {
   public FetchResult fetch(String url, int maxBodyBytes) throws UDFFillHttpException {
     Map<String, Integer> caps = new HashMap<>(TEXT_CAPS);
     caps.replaceAll((_, _) -> maxBodyBytes);
-    Hop hop = follow(url, caps);
+    Hop hop = follow(url, ACCEPT_TEXT, caps);
     return new FetchResult(hop.status(), hop.uri().toString(), mediaType(hop.contentType()), hop.retryAfter(),
         hop.body() == null ? null
             : new String(hop.body(), charsetOf(hop.contentType()).orElse(StandardCharsets.UTF_8)));
@@ -167,7 +173,7 @@ public class UDFFillHttp {
    *                              failure
    */
   public DocumentResult fetchDocument(String url) throws UDFFillHttpException {
-    Hop hop = follow(url, DOCUMENT_CAPS);
+    Hop hop = follow(url, ACCEPT_DOCUMENT, DOCUMENT_CAPS);
     return new DocumentResult(hop.status(), hop.uri().toString(), mediaType(hop.contentType()),
         charsetOf(hop.contentType()).map(Charset::name).orElse(null), hop.body());
   }
@@ -175,16 +181,17 @@ public class UDFFillHttp {
   /**
    * Follows the redirects of a URL.
    *
-   * @param url  the URL
-   * @param caps the accepted content types with the cap of the body after decompression
+   * @param url    the URL
+   * @param accept the Accept header
+   * @param caps   the accepted content types with the cap of the body after decompression
    */
-  private Hop follow(String url, Map<String, Integer> caps) throws UDFFillHttpException {
+  private Hop follow(String url, String accept, Map<String, Integer> caps) throws UDFFillHttpException {
     long deadline = System.nanoTime() + FETCH_TIMEOUT.toNanos();
     URI uri = parse(url);
     for (int redirects = 0;; redirects++) {
       checkUrl(uri);
       List<InetAddress> addresses = resolveChecked(hostOf(uri));
-      Hop hop = execute(uri, addresses, deadline, caps);
+      Hop hop = execute(uri, addresses, deadline, accept, caps);
       if (REDIRECT_STATUS.contains(hop.status()) && hop.location() != null) {
         if (redirects >= MAX_REDIRECTS) {
           throw new UDFFillHttpException("More than " + MAX_REDIRECTS + " redirects: " + url, true);
@@ -196,7 +203,7 @@ public class UDFFillHttp {
     }
   }
 
-  private Hop execute(URI uri, List<InetAddress> addresses, long deadline, Map<String, Integer> caps)
+  private Hop execute(URI uri, List<InetAddress> addresses, long deadline, String accept, Map<String, Integer> caps)
       throws UDFFillHttpException {
     Duration remaining = Duration.ofNanos(deadline - System.nanoTime());
     if (remaining.isNegative() || remaining.isZero()) {
@@ -204,7 +211,8 @@ public class UDFFillHttp {
     }
     Duration timeout = remaining.compareTo(REQUEST_TIMEOUT) < 0 ? remaining : REQUEST_TIMEOUT;
     try {
-      return transport.get(uri, addresses, timeout, userAgent, response -> readResponse(uri, response, deadline, caps));
+      return transport.get(uri, addresses, timeout, userAgent, accept,
+          response -> readResponse(uri, response, deadline, caps));
     } catch (RefusedIOException e) {
       throw new UDFFillHttpException(e.getMessage(), true);
     } catch (IOException e) {

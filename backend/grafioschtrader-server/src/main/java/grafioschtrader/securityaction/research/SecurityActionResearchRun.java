@@ -351,7 +351,7 @@ final class SecurityActionResearchRun {
 
   private Finding finding(Result result, String model) {
     List<ResearchAnswer.StepClaim> claims = result.steps() == null ? List.of() : result.steps();
-    Verified verified = services.verifier().verify(researched.security(), claims, documents);
+    Verified verified = services.verifier().verify(researched.security(), researched.isinTarget(), claims, documents);
     SecurityActionResearchOutcome outcome = !verified.steps().isEmpty() ? SecurityActionResearchOutcome.ACTIONS
         : claims.isEmpty() && SecurityActionResearchOutcome.NO_ACTION.name().equals(result.outcome())
             ? SecurityActionResearchOutcome.NO_ACTION

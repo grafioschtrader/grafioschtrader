@@ -17,7 +17,17 @@ public class SubscriptionTypeReadableName {
   @Schema(description = "List of available subscription types for this provider.")
   public List<ISubscriptionType> subscriptionTypes = new ArrayList<>();
 
+  @Schema(description = """
+      Message key of a text that tells the administrator what the key of this provider is used for. Null when the name
+      of the provider says enough.""")
+  public String noteKey;
+
   public SubscriptionTypeReadableName(String readableName) {
     this.readableName = readableName;
+  }
+
+  public SubscriptionTypeReadableName(String readableName, String noteKey) {
+    this(readableName);
+    this.noteKey = noteKey;
   }
 }
