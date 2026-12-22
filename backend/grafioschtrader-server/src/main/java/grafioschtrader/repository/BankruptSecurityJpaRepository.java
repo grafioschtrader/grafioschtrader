@@ -2,6 +2,7 @@ package grafioschtrader.repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -18,6 +19,16 @@ public interface BankruptSecurityJpaRepository
     extends JpaRepository<BankruptSecurity, Integer>, UpdateCreateJpaRepository<BankruptSecurity> {
 
   Optional<BankruptSecurity> findByIdSecuritycurrency(Integer idSecuritycurrency);
+
+  /**
+   * Ids of all marked instruments. The recurring dividend, split and sector queries leave them out: their
+   * {@code active_to_date} usually still lies in the future, so that date alone does not keep them away from the
+   * providers. A query requested for a single instrument is not affected.
+   *
+   * @return the marked instruments, empty when there are none
+   */
+  @Query("SELECT b.idSecuritycurrency FROM BankruptSecurity b")
+  Set<Integer> findMarkedIds();
 
   /**
    * Lists every marked instrument with the fields the maintenance table shows.

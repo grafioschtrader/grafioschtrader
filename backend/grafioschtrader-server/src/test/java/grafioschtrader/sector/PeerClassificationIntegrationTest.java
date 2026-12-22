@@ -530,7 +530,7 @@ class PeerClassificationIntegrationTest {
     return new EquityClassificationService(features, issues, listings, observations, securities, resolver,
         classification, financeDatabase, List.of(connector(SectorSource.YAHOO, "assetProfile"),
             connector(SectorSource.FINDB, "sector"), connector(SectorSource.EULERPOOL, "sector")),
-        exchange, manager, budget).classifyDue(TODAY, REFRESH_DAYS, run);
+        exchange, manager, budget).classifyDue(TODAY, REFRESH_DAYS, run, null);
   }
 
   /** A provider that knows the sectors of {@link #known} and records the ISINs it was asked for. */

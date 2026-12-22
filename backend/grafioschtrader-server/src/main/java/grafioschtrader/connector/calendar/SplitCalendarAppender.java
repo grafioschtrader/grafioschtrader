@@ -31,6 +31,7 @@ import grafioschtrader.entities.MicProviderMap;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.entities.TradingDaysPlus;
+import grafioschtrader.repository.BankruptSecurityJpaRepository;
 import grafioschtrader.repository.MicProviderMapRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
@@ -69,6 +70,9 @@ public class SplitCalendarAppender {
 
   @Autowired
   private MicProviderMapRepository micProviderMapRepository;
+
+  @Autowired
+  private BankruptSecurityJpaRepository bankruptSecurityJpaRepository;
 
   @Autowired(required = false)
   private List<ISplitCalendarFeedConnector> splitCalendarFeedConnectors = new ArrayList<>();
@@ -119,7 +123,8 @@ public class SplitCalendarAppender {
 
   /**
    * Processes split calendar data for each trading day using available connectors. Retrieves split data for each day
-   * and attempts to match securities by ticker and name similarity.
+   * and attempts to match securities by ticker and name similarity. Instruments marked as no longer receiving price
+   * data are left out.
    *
    * @param tradingDaysPlusList list of trading days to process
    * @param countryCodes        array of country codes for filtering split data
@@ -128,6 +133,7 @@ public class SplitCalendarAppender {
    */
   private void stepThruEveryCalendarDay(List<TradingDaysPlus> tradingDaysPlusList, String[] countryCodes,
       SimilarityScore<Double> similarityAlgo, Map<String, String> yahooSuffixByMic) {
+    Set<Integer> markedIds = bankruptSecurityJpaRepository.findMarkedIds();
     for (TradingDaysPlus tradingDaysPlus : tradingDaysPlusList) {
       for (ISplitCalendarFeedConnector calendarFeedConnector : splitCalendarFeedConnectors) {
         try {
@@ -135,6 +141,7 @@ public class SplitCalendarAppender {
               .getCalendarSplitForSingleDay(tradingDaysPlus.getTradingDate(), countryCodes);
           List<Security> securities = securityJpaRepository
               .findByTickerSymbolInOrderByIdSecuritycurrency(splitTickerMap.keySet());
+          securities.removeIf(security -> markedIds.contains(security.getIdSecuritycurrency()));
           matchSecurityNameWithSplitNameOthweiseRemoveIt(splitTickerMap, securities, similarityAlgo, yahooSuffixByMic);
           proposeSecuritsplitOverTaskDataChange(splitTickerMap, securities);
         } catch (Exception ex) {

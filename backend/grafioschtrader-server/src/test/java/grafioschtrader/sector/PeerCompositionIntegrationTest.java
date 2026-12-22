@@ -517,7 +517,7 @@ class PeerCompositionIntegrationTest {
     var peerEquities = new GTNetSectorExchangeService(client(), new SectorSources(features, "gtnet"), issues, listings,
         classification);
     new EquityClassificationService(features, issues, listings, observations, securities, resolver, classification,
-        financeDatabase, List.of(), peerEquities, manager, 500).classifyDue(DUE, 90, run);
+        financeDatabase, List.of(), peerEquities, manager, 500).classifyDue(DUE, 90, run, null);
     service.recomputePending();
   }
 

@@ -49,6 +49,9 @@ public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
   @Autowired
   private DividendJpaRepository dividendJpaRepository;
 
+  @Autowired
+  private BankruptSecurityJpaRepository bankruptSecurityJpaRepository;
+
   @Autowired(required = false)
   private List<IFeedConnector> feedConnectors = new ArrayList<>();
 
@@ -122,9 +125,10 @@ public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
   private void addDividendsByISIN(List<CalendarDividends> calendarDividends,
       Map<Integer, Security> missingConnectorSecurities) {
     Set<String> isinSet = calendarDividends.stream().map(c -> c.isin).collect(Collectors.toSet());
+    Set<Integer> markedIds = bankruptSecurityJpaRepository.findMarkedIds();
     Map<SecurityKeyISINCurrency, Security> securitiesMap = securityJpaRepository.findAllByIsinIn(isinSet).stream()
-        .collect(Collectors.toMap(security -> new SecurityKeyISINCurrency(security.getIsin(), security.getCurrency()),
-            Function.identity()));
+        .filter(security -> !markedIds.contains(security.getIdSecuritycurrency())).collect(Collectors.toMap(
+            security -> new SecurityKeyISINCurrency(security.getIsin(), security.getCurrency()), Function.identity()));
     if (!securitiesMap.isEmpty()) {
       Map<SecurityKeyISINCurrency, List<CalendarDividends>> cdMap = calendarDividends.stream()
           .collect(Collectors.groupingBy(cd -> new SecurityKeyISINCurrency(cd.isin, cd.currency)));

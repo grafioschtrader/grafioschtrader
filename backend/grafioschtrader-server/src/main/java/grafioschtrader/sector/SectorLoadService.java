@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.config.FeatureConfig;
 import grafioschtrader.gtnet.GTNetFundExchangeService;
+import grafioschtrader.repository.BankruptSecurityJpaRepository;
 import grafioschtrader.repository.BondIssuerJpaRepository;
 import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
 import grafioschtrader.sector.SectorConfigService.Request;
@@ -38,11 +39,14 @@ public class SectorLoadService {
   private final BondIssuerJpaRepository bondIssuers;
   private final ProductLinkNoticeSender productLinkNotices;
   private final GTNetFundExchangeService peerFunds;
+  private final BankruptSecurityJpaRepository bankruptSecurities;
 
   public SectorLoadService(FeatureConfig features, GlobalparametersService parameters,
       SecuritySectorConfigJpaRepository configs, SectorConfigService configuration, SectorProfileService profiles,
       EquityClassificationService classification, EquityIssueService issues, BondIssuerJpaRepository bondIssuers,
-      ProductLinkNoticeSender productLinkNotices, GTNetFundExchangeService peerFunds) {
+      ProductLinkNoticeSender productLinkNotices, GTNetFundExchangeService peerFunds,
+      BankruptSecurityJpaRepository bankruptSecurities) {
+    this.bankruptSecurities = bankruptSecurities;
     this.peerFunds = peerFunds;
     this.productLinkNotices = productLinkNotices;
     this.bondIssuers = bondIssuers;
@@ -96,7 +100,7 @@ public class SectorLoadService {
       // The notice stamps are already stored, so a cancelled run still sends what it decided.
       productLinkNotices.send(run.productLinkNotices());
     }
-    classification.classifyDue(today, equityDays, run);
+    classification.classifyDue(today, equityDays, run, idSecuritycurrency);
     profiles.recomputePending();
     issues.deleteUnreferenced();
     bondIssuers.deleteUnreferenced(CompanyKeyOrigin.CUSIP_ISSUER.getValue());
@@ -106,11 +110,19 @@ public class SectorLoadService {
     return run;
   }
 
-  /** Both scopes drain durable requests. Include unheld targets once even when several chains share them. */
+  /**
+   * Both scopes drain durable requests. Include unheld targets once even when several chains share them. An instrument
+   * marked as no longer receiving price data takes part only when it is the selected instrument itself; a durable
+   * request for it waits until the marker is removed.
+   */
   private List<Request> requests(Integer id, LocalDate today) {
     var queue = new ArrayDeque<>(id == null ? configs.findScopeIds(today) : List.of(id));
     queue.addAll(configs.findRequestedIds());
-    Set<Integer> seen = new HashSet<>();
+    // Marked instruments count as already seen, except the selected one.
+    Set<Integer> seen = new HashSet<>(bankruptSecurities.findMarkedIds());
+    if (id != null) {
+      seen.remove(id);
+    }
     List<Request> requests = new ArrayList<>();
     while (!queue.isEmpty()) {
       Integer candidate = queue.removeFirst();

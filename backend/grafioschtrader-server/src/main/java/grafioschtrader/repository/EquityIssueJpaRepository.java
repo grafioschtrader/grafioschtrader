@@ -72,16 +72,20 @@ public interface EquityIssueJpaRepository extends JpaRepository<EquityIssue, Int
 
   /**
    * Named query EquityIssue.findDueForClassification. Issues without a sector come first, then the largest absolute
-   * holding, oldest due date and smallest id. Column two marks public use for network eligibility.
+   * holding, oldest due date and smallest id. Column two marks public use for network eligibility. An issue is left out
+   * when it is used only by instruments of {@code bankrupt_security}, that is when no fund holds it and none of its
+   * other securities is unmarked.
    *
    * @param today        inclusive due date
    * @param manualSource source excluded from the automatic load
    * @param reloadAfter  due dates after this day belong to classifications obtained after the reset load date and are
    *                     due again; null when nothing is reset
+   * @param idSelected   instrument whose issue is included in spite of its marker; null for none
    * @return issue id and public use flag as numbers
    */
   @Query(nativeQuery = true)
-  List<Object[]> findDueForClassification(LocalDate today, byte manualSource, LocalDate reloadAfter);
+  List<Object[]> findDueForClassification(LocalDate today, byte manualSource, LocalDate reloadAfter,
+      Integer idSelected);
 
   /**
    * Named query EquityIssue.findPublicUse. An issue is in public use if a public fund holds it, if it belongs to the

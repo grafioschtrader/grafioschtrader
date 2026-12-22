@@ -158,23 +158,27 @@ public class EquityClassificationService {
    */
   @Transactional(propagation = Propagation.NEVER)
   public int classifyDue(LocalDate today, int refreshDays) throws InterruptedException {
-    return classifyDue(today, refreshDays, new SectorLoadRun());
+    return classifyDue(today, refreshDays, new SectorLoadRun(), null);
   }
 
   /**
    * Works in three passes: the local sources, one batched question to the GTNet peers about what is still open, and
    * Yahoo for the rest. It shares provider pauses and key refusals with the fund phase, but counts the network budget
    * per issue. An issue whose pass was not reached when the load is cancelled stays due. A classification sets its next
-   * due date to the day it was obtained plus the interval, so a due date after the load date of the run
-   * plus the interval marks one obtained after that date, which a reset load date repeats.
+   * due date to the day it was obtained plus the interval, so a due date after the load date of the run plus the
+   * interval marks one obtained after that date, which a reset load date repeats.
+   *
+   * @param idSelected instrument of a single load, whose issue is classified even when it is marked as no longer
+   *                   receiving price data; null for a full load
    */
   @Transactional(propagation = Propagation.NEVER)
-  int classifyDue(LocalDate today, int refreshDays, SectorLoadRun run) throws InterruptedException {
+  int classifyDue(LocalDate today, int refreshDays, SectorLoadRun run, Integer idSelected) throws InterruptedException {
     if (!features.isSector()) {
       return 0;
     }
     LocalDate reloadAfter = run.loadDate() == null ? null : run.loadDate().plusDays(refreshDays);
-    List<Object[]> due = issues.findDueForClassification(today, SectorSource.MANUAL.getValue(), reloadAfter);
+    List<Object[]> due = issues.findDueForClassification(today, SectorSource.MANUAL.getValue(), reloadAfter,
+        idSelected);
     if (financeDatabase.isAvailable() && !due.isEmpty()) {
       try {
         financeDatabase.loadCached();

@@ -37,7 +37,7 @@ public interface DividendJpaRepository extends JpaRepository<Dividend, Integer>,
    * Possible missing dividend income in the entity Dividend for securities. This is based on the date of the last
    * dividend payment and the periodicity of the expected payments. In addition, the dividend payments of the
    * transactions are also taken into account if the dividend payment is more recent than the date in the dividend
-   * entity.
+   * entity. An instrument marked as no longer receiving price data ({@code bankrupt_security}) is left out.
    *
    * @param daysAdded        additional days to account for in the dividend frequency interval
    * @param maxRetryDividend maximum allowed retry count for dividend loading
