@@ -1,5 +1,5 @@
 import { Security } from '../../entities/security';
-import { SecurityActionType } from './security-action.model';
+import { SecurityActionPrefill, SecurityActionType } from './security-action.model';
 
 export type SecurityActionHintState = 'OPEN' | 'READY' | 'NEEDS_INPUT' | 'RECORDED' | 'DISMISSED' | 'OBSOLETE';
 
@@ -134,12 +134,24 @@ export interface SecurityActionDraft {
   eventSplitToFactor: number | null;
 }
 
+/** A split that keeps the ISIN as the next step; it is entered in the security dialog and is no security action. */
+export interface SecurityActionSplitDraft {
+  stepKey: string;
+  event: string;
+  splitDate: string;
+  fromFactor: number;
+  toFactor: number;
+  evidence?: SecurityActionEvidence[];
+}
+
 export interface SecurityActionHintDetail {
   hint: SecurityActionHintRow;
   steps: SecurityActionStepView[];
   questions: string[];
   recorded: SecurityActionStep[];
   drafts: SecurityActionDraft[];
+  /** One entry per variant when the next step is a split with date and ratio that the security can have. */
+  splitDrafts: SecurityActionSplitDraft[];
   research: SecurityActionResearch | null;
 }
 
@@ -186,6 +198,28 @@ export function statedRatios(
   ].filter(
     (ratio): ratio is { isin: string | null; from: number; to: number } => ratio.from != null && ratio.to != null
   );
+}
+
+/** True for a split that keeps the ISIN. */
+export function isSplitEvent(event: string): boolean {
+  return event === 'SPLIT' || event === 'REVERSE_SPLIT';
+}
+
+/**
+ * Tells whether a hint continues with a split, for which the security dialog is the form.
+ *
+ * @param prefill what a dialog is opened with
+ * @returns the hint if its next step is a split, otherwise null
+ */
+export function splitHintOf(prefill: SecurityActionPrefill): HintPrefill | null {
+  return 'detail' in prefill && prefill.detail.steps.some((view) => view.next && isSplitEvent(view.step.event))
+    ? prefill
+    : null;
+}
+
+/** Identifies the next step of a hint, undefined when it has none. */
+export function nextStepKey(detail: SecurityActionHintDetail): string | undefined {
+  return detail.steps.find((view) => view.next)?.key;
 }
 
 /** The label of the event of a step; the actions GT records share their labels with the dialogs. */

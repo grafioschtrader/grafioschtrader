@@ -23,11 +23,14 @@ import {
   HintPrefill,
   isResearching,
   isUnsettled,
+  nextStepKey,
   SecurityActionHintReason,
   SecurityActionHintRow,
-  SecurityActionResearchOffer
+  SecurityActionResearchOffer,
+  splitHintOf
 } from '../model/security-action-hint';
 import { SecurityActionCreateDialogComponent } from './security-action-create-dialog.component';
+import { SecurityActionSplitDialogComponent } from './security-action-split-dialog.component';
 
 /** A row with the values that are shown translated. */
 type HintTableRow = SecurityActionHintRow & { hintSources: string; hintState: string; hintResearch: string };
@@ -42,7 +45,12 @@ const RESEARCH_POLL_MS = 5000;
  */
 @Component({
   selector: 'security-action-hint-table',
-  imports: [ConfigurableTableComponent, SecurityActionCreateDialogComponent, TranslatePipe],
+  imports: [
+    ConfigurableTableComponent,
+    SecurityActionCreateDialogComponent,
+    SecurityActionSplitDialogComponent,
+    TranslatePipe
+  ],
   template: `
     <div
       class="data-container"
@@ -73,7 +81,11 @@ const RESEARCH_POLL_MS = 5000;
       }
     </div>
     @if (prefill(); as opened) {
-      <security-action-create [visibleDialog]="true" [prefill]="opened" (closeDialog)="closeDialog($event)" />
+      @if (splitHintOf(opened); as hint) {
+        <security-action-split [prefill]="hint" (closeDialog)="closeSplitDialog(hint, $event)" />
+      } @else {
+        <security-action-create [visibleDialog]="true" [prefill]="opened" (closeDialog)="closeDialog($event)" />
+      }
     }
   `
 })
@@ -94,6 +106,7 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
   readonly selected = signal<HintTableRow | null>(null);
   readonly contextMenuItems = signal<MenuItem[]>([]);
   readonly prefill = signal<HintPrefill | null>(null);
+  protected readonly splitHintOf = splitHintOf;
   private readonly showClosed = signal(false);
   /** True while the peers are asked, so that the same question is not sent twice. */
   private readonly asking = signal(false);
@@ -366,6 +379,22 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
     }
   }
 
+  /** The security may have been saved without the split; then the same step is still the next one and is not offered. */
+  closeSplitDialog(opened: HintPrefill, processed: ProcessedActionData): void {
+    this.prefill.set(null);
+    this.loadRequests.next(false);
+    if (processed.action === ProcessedAction.UPDATED) {
+      this.securityActionService
+        .getHint(opened.detail.hint.idSecurityActionHint)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((detail) => {
+          if (isUnsettled(detail.hint) && nextStepKey(detail) !== nextStepKey(opened.detail)) {
+            this.confirmNextStep(detail.hint);
+          }
+        });
+    }
+  }
+
   /** Offers the further step of a chain, which belongs to the successor, or of a spin-off to the same security. */
   private offerNextStep(saved: SecurityAction): void {
     const successor = saved.securityNew;
@@ -381,12 +410,16 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(({ hints: [next] }) => {
         if (next) {
-          this.confirmationService.confirm({
-            header: this.translateService.instant('SECURITY_ACTION_HINT'),
-            message: this.translateService.instant('SECURITY_ACTION_HINT_CONTINUE', { name: next.name }),
-            accept: () => this.open(next.idSecurityActionHint)
-          });
+          this.confirmNextStep(next);
         }
       });
+  }
+
+  private confirmNextStep(hint: SecurityActionHintRow): void {
+    this.confirmationService.confirm({
+      header: this.translateService.instant('SECURITY_ACTION_HINT'),
+      message: this.translateService.instant('SECURITY_ACTION_HINT_CONTINUE', { name: hint.name }),
+      accept: () => this.open(hint.idSecurityActionHint)
+    });
   }
 }

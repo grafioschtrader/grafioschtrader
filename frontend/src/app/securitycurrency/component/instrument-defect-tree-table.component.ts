@@ -1,5 +1,5 @@
 import { SecurityActionService } from '../../securityaction/service/security-action.service';
-import { SecurityActionHintRow } from '../../securityaction/model/security-action-hint';
+import { SecurityActionHintRow, splitHintOf } from '../../securityaction/model/security-action-hint';
 import { AppHelper } from '../../lib/helper/app.helper';
 import { WatchlistService } from '../../watchlist/service/watchlist.service';
 import { TimeSeriesQuotesService } from '../../historyquote/service/time.series.quotes.service';
@@ -35,6 +35,7 @@ import {
 } from '../model/instrument-defect';
 import type { SecurityActionPrefill } from '../../securityaction/model/security-action.model';
 import { SecurityActionCreateDialogComponent } from '../../securityaction/component/security-action-create-dialog.component';
+import { SecurityActionSplitDialogComponent } from '../../securityaction/component/security-action-split-dialog.component';
 import { CurrencypairService } from '../service/currencypair.service';
 import { InstrumentDefectService } from '../service/instrument-defect.service';
 import { SecurityService } from '../service/security.service';
@@ -118,10 +119,14 @@ interface DefectRow {
         [visibleEditSecurityDialog]="visibleEditSecurityDialog()" />
     }
     @if (securityActionPrefill(); as prefill) {
-      <security-action-create
-        [visibleDialog]="true"
-        [prefill]="prefill"
-        (closeDialog)="handleCloseSecurityActionDialog($event)" />
+      @if (splitHintOf(prefill); as hint) {
+        <security-action-split [prefill]="hint" (closeDialog)="handleCloseSecurityActionDialog($event)" />
+      } @else {
+        <security-action-create
+          [visibleDialog]="true"
+          [prefill]="prefill"
+          (closeDialog)="handleCloseSecurityActionDialog($event)" />
+      }
     }
     @if (visibleEditCurrencypairDialog()) {
       <currencypair-edit
@@ -135,7 +140,8 @@ interface DefectRow {
     SecurityEditComponent,
     CurrencypairEditComponent,
     DefectSuggestionTableComponent,
-    SecurityActionCreateDialogComponent
+    SecurityActionCreateDialogComponent,
+    SecurityActionSplitDialogComponent
   ]
 })
 export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase implements OnInit, IGlobalMenuAttach {
@@ -169,6 +175,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   readonly suggestionPrefill = signal<DefectSuggestion | null>(null);
   /** A security action of another GTNet instance being adopted; the create dialog is shown while it is set. */
   readonly securityActionPrefill = signal<SecurityActionPrefill | null>(null);
+  protected readonly splitHintOf = splitHintOf;
 
   /** Whether other GTNet instances can be asked for corrections, as the last load reported. */
   readonly suggestionsAvailable = signal(false);

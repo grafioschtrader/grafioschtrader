@@ -15,24 +15,32 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.server.ResponseStatusException;
 
+import grafiosch.entities.Role;
+import grafiosch.entities.User;
+import grafiosch.repository.RoleJpaRepository;
 import grafioschtrader.connector.instrument.IsinRedirectException;
 import grafioschtrader.dto.SecurityActionHintDtos.HintDecision;
 import grafioschtrader.dto.SecurityActionHintDtos.HintDetail;
 import grafioschtrader.dto.SecurityActionProposal;
 import grafioschtrader.dto.SecurityActionStep;
+import grafioschtrader.dto.SecuritysplitDeleteAndCreateMultiple;
+import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityActionHint;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
 import grafioschtrader.service.SecurityActionHintService.PeerAnswer;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CreateType;
 import grafioschtrader.types.SecurityActionHintReason;
 import grafioschtrader.types.SecurityActionHintState;
 import grafioschtrader.types.SecurityActionQuestion;
 import grafioschtrader.types.SecurityActionStepEvent;
+import grafioschtrader.types.SpecialInvestmentInstruments;
 
 @GTIntegrationTestContext
 class SecurityActionHintIntegrationTest extends SecurityActionHintTestBase {
@@ -42,6 +50,8 @@ class SecurityActionHintIntegrationTest extends SecurityActionHintTestBase {
   private SecurityActionChainService chain;
   @Autowired
   private SecuritysplitJpaRepository splits;
+  @Autowired
+  private RoleJpaRepository roles;
 
   @Test
   @DisplayName("Simultaneous redirects of the dividend and split load open one case that counts both")
@@ -246,15 +256,103 @@ class SecurityActionHintIntegrationTest extends SecurityActionHintTestBase {
   }
 
   @Test
+  @DisplayName("A split that keeps the ISIN is ready with date and ratio, and storing it leads to the following step")
+  void splitInTheEditorSettlesItsStep() {
+    SecurityActionStep split = step(SecurityActionStepEvent.SPLIT, STEP_1, a, null, null, 1, 4, null);
+    assertThat(evaluate(null, split).state()).isEqualTo(SecurityActionHintState.READY);
+    assertThat(questions(null, step(SecurityActionStepEvent.SPLIT, STEP_1, a, null, null, null, null, null)))
+        .containsExactly(SecurityActionQuestion.TERM_MISSING);
+    assertThat(questions(null, step(SecurityActionStepEvent.SPLIT, null, a, null, null, 1, 4, null)))
+        .containsExactly(SecurityActionQuestion.TERM_MISSING);
+    assertThat(questions(null,
+        step(SecurityActionStepEvent.REVERSE_SPLIT, LocalDate.now().plusDays(3), a, null, null, 10, 1, null)))
+            .containsExactly(SecurityActionQuestion.FUTURE_DATE);
+
+    propose(a, split, isinChange(a, b, STEP_2, 5, 1));
+    HintDetail first = resource.getHint(hintOf(a).getId());
+    assertThat(first.hint().state()).isEqualTo(SecurityActionHintState.READY);
+    assertThat(first.drafts()).isEmpty();
+    assertThat(first.splitDrafts()).singleElement().satisfies(draft -> {
+      assertThat(draft.splitDate()).isEqualTo(STEP_1);
+      assertThat(draft.fromFactor()).isEqualTo(1);
+      assertThat(draft.toFactor()).isEqualTo(4);
+    });
+
+    ((User) SecurityContextHolder.getContext().getAuthentication().getDetails())
+        .setRoles(List.of(roles.findByRolename(Role.ROLE_ADMIN)));
+    var request = new SecuritysplitDeleteAndCreateMultiple();
+    request.idSecuritycurrency = a.getId();
+    request.setSecuritysplitsRead(new Securitysplit[0]);
+    Securitysplit entered = new Securitysplit(a.getId(), STEP_1, 1, 4, CreateType.ADD_MODIFIED_USER);
+    entered.setCreateModifyTime(SecurityActionHintService.now());
+    request.setSecuritysplits(new Securitysplit[] { entered });
+    Securitysplit meanwhile = new Securitysplit(a.getId(), STEP_1.minusYears(2), 1, 2, CreateType.CONNECTOR_CREATED);
+    meanwhile.setCreateModifyTime(SecurityActionHintService.now());
+    splits.save(meanwhile);
+    assertConflict(() -> splits.deleteAndCreateMultiple(request));
+    assertThat(splits.findByIdSecuritycurrencyOrderBySplitDateAsc(a.getId())).singleElement()
+        .satisfies(stored -> assertThat(stored.getSplitDate()).isEqualTo(STEP_1.minusYears(2)));
+
+    request.setSecuritysplitsRead(new Securitysplit[] { meanwhile });
+    request.setSecuritysplits(new Securitysplit[] { meanwhile, entered });
+    splits.deleteAndCreateMultiple(request);
+    HintDetail second = resource.getHint(hintOf(a).getId());
+    assertThat(second.hint().state()).isEqualTo(SecurityActionHintState.READY);
+    assertThat(second.splitDrafts()).isEmpty();
+    assertThat(second.drafts()).singleElement().satisfies(draft -> assertThat(draft.isinNew()).isEqualTo(b.getIsin()));
+  }
+
+  @Test
+  @DisplayName("The work list offers no split for an instrument that cannot have one")
+  void noSplitForABond() {
+    propose(a, step(SecurityActionStepEvent.SPLIT, STEP_1, a, null, null, 1, 4, null));
+    change(a,
+        security -> security.setAssetClass(em.createQuery("""
+            SELECT a FROM Assetclass a WHERE a.categoryType = :type AND a.specialInvestmentInstrument = :instrument
+            """, Assetclass.class).setParameter("type", AssetclassType.FIXED_INCOME.getValue())
+            .setParameter("instrument", SpecialInvestmentInstruments.DIRECT_INVESTMENT.getValue()).setMaxResults(1)
+            .getSingleResult()));
+    hintService.refresh(List.of(a.getId()));
+    HintDetail detail = resource.getHint(hintOf(a).getId());
+    assertThat(detail.hint().state()).isEqualTo(SecurityActionHintState.NEEDS_INPUT);
+    assertThat(detail.questions()).containsExactly(SecurityActionQuestion.SPLIT_NOT_POSSIBLE);
+    assertThat(detail.splitDrafts()).isEmpty();
+    assertThat(detail.drafts()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("A stored question GT no longer knows does not cost the proposal")
+  void proposalWithARemovedQuestionStaysReadable() {
+    propose(a, step(SecurityActionStepEvent.SPLIT, STEP_1, a, null, null, 1, 4, null));
+    String stored = hintOf(a).getResultJson();
+    jdbc.update("UPDATE security_action_hint SET state = ?, result_json = ? WHERE id_securitycurrency = ?",
+        SecurityActionHintState.NEEDS_INPUT.getValue(),
+        stored.replace("\"questions\":[]", "\"questions\":[\"NO_FORM\",\"GAP\"]"), a.getId());
+    assertThat(hintOf(a).getResultJson()).contains("NO_FORM");
+    SecurityActionProposal read = hintService.readProposal(hintOf(a));
+    assertThat(read.steps()).hasSize(1);
+    assertThat(read.questions()).containsExactly(SecurityActionQuestion.GAP);
+    hintService.refresh(List.of(a.getId()));
+    assertThat(hintOf(a).getState()).isEqualTo(SecurityActionHintState.READY);
+    assertThat(hintOf(a).getResultJson()).doesNotContain("NO_FORM");
+  }
+
+  @Test
   @DisplayName("Recorded actions and stored splits settle a step, other terms of the same day do not")
   void comparesWithWhatIsRecorded() {
-    assertThat(questions(null, step(SecurityActionStepEvent.SPLIT, STEP_1, a, null, null, 1, 4, null)))
-        .containsExactly(SecurityActionQuestion.NO_FORM);
     Securitysplit split = new Securitysplit(a.getId(), STEP_1.plusDays(2), 1, 4, CreateType.CONNECTOR_CREATED);
     split.setCreateModifyTime(SecurityActionHintService.now());
     splits.save(split);
     assertThat(evaluate(null, step(SecurityActionStepEvent.SPLIT, STEP_1, a, null, null, 1, 4, null)).state())
         .isEqualTo(SecurityActionHintState.RECORDED);
+    assertThat(evaluate(null, step(SecurityActionStepEvent.SPLIT, STEP_1, a, null, null, 1, 4, null),
+        step(SecurityActionStepEvent.SPLIT, STEP_1, a, null, null, 1, 3, null)).state())
+            .as("storing one variant decides against the other").isEqualTo(SecurityActionHintState.RECORDED);
+    assertThat(evaluate(null, step(SecurityActionStepEvent.SPLIT, STEP_1.plusDays(2), a, null, null, 1, 3, null)))
+        .as("a stored split of the day is not offered to be replaced").satisfies(evaluation -> {
+          assertThat(evaluation.questions()).containsExactly(SecurityActionQuestion.RECORDED_DIFFERENTLY);
+          assertThat(evaluation.next()).isEmpty();
+        });
 
     SecurityActionStep recorded = step(SecurityActionStepEvent.MERGER, STEP_2, a, null, null, null, null, 12.5);
     jdbc.update("""
@@ -281,6 +379,11 @@ class SecurityActionHintIntegrationTest extends SecurityActionHintTestBase {
   private void report(Security from, Security to, byte source, LocalDateTime startedAt) {
     hintService.reportRedirect(from, new IsinRedirectException("moved", from.getIsin(), to.getIsin(), 301), source,
         startedAt);
+  }
+
+  /** Stores the steps as a peer states them; the state of the case follows from the evaluation. */
+  private void propose(Security security, SecurityActionStep... steps) {
+    peers(security, answer("one.example", List.of(security), steps));
   }
 
   private void peers(Security security, PeerAnswer... answers) {

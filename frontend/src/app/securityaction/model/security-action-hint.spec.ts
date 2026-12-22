@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedFields, eventKey, hostOf, statedRatios } from './security-action-hint';
+import { changedFields, eventKey, HintPrefill, hostOf, splitHintOf, statedRatios } from './security-action-hint';
 
 describe('changedFields', () => {
   const proposed = { actionDate: '2024-11-07', isinNew: 'CH0000000001', fromFactor: 5, toFactor: 1, cashAmount: null };
@@ -17,6 +17,15 @@ describe('changedFields', () => {
 
 it('eventKey reuses the labels of the actions GT records', () => {
   expect(['MERGER', 'REVERSE_SPLIT'].map(eventKey)).toEqual(['MERGER', 'HINT_STEP_REVERSE_SPLIT']);
+});
+
+it('splitHintOf looks at the next step only', () => {
+  const hint = (...steps: [string, boolean][]): HintPrefill =>
+    ({ detail: { steps: steps.map(([event, next]) => ({ next, step: { event } })) } }) as unknown as HintPrefill;
+  const split = hint(['ISIN_CHANGE', false], ['REVERSE_SPLIT', true]);
+  expect(splitHintOf(split)).toBe(split);
+  expect(splitHintOf(hint(['SPLIT', false], ['ISIN_CHANGE', true]))).toBeNull();
+  expect(splitHintOf({ suggestion: {} } as unknown as Parameters<typeof splitHintOf>[0])).toBeNull();
 });
 
 it('hostOf names the publisher and survives an address it cannot read', () => {

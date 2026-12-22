@@ -11,6 +11,7 @@ import grafiosch.BaseConstants;
 import grafioschtrader.types.SecurityActionHintReason;
 import grafioschtrader.types.SecurityActionHintState;
 import grafioschtrader.types.SecurityActionQuestion;
+import grafioschtrader.types.SecurityActionStepEvent;
 import grafioschtrader.types.SecurityActionType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
@@ -87,11 +88,21 @@ public final class SecurityActionHintDtos {
           the units""") LocalDate eventSplitDate, Integer eventSplitFromFactor, Integer eventSplitToFactor) {
   }
 
+  @Schema(description = """
+      A split that keeps the ISIN as the next step. It is entered in the split editor of the instrument and is no
+      security action.""")
+  public record SplitDraft(String stepKey, SecurityActionStepEvent event, LocalDate splitDate, Integer fromFactor,
+      Integer toFactor, List<SecurityActionEvidence> evidence) {
+  }
+
   @Schema(description = "A case with its proposal")
   public record HintDetail(HintRow hint, List<StepView> steps,
       @Schema(description = "What prevents the next step from being taken over") Set<SecurityActionQuestion> questions,
       @Schema(description = "Actions GT has recorded for the instrument") List<SecurityActionStep> recorded,
       @Schema(description = "Next form, one draft per variant; empty when only a manual entry is possible") List<Draft> drafts,
+      @Schema(description = """
+          Splits to enter, one per variant, when the next step is a split with date and ratio and the instrument can
+          have splits; empty otherwise""") List<SplitDraft> splitDrafts,
       @Schema(description = "Outcome of the latest finished research, null without one") SecurityActionResearch research) {
   }
 

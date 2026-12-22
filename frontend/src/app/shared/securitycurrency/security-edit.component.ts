@@ -53,6 +53,7 @@ import { SecurityBondTermsComponent } from './security-bond-terms.component';
 import { SecurityLookupDialogComponent } from '../../securitylookup/component/security-lookup-dialog.component';
 import { SecurityLookupSelection } from '../../securitylookup/model/security-lookup';
 import { chooseDistributionFrequency, selectedPriceFields } from '../../securitylookup/model/security-lookup-selection';
+import { SplitEntry, withSplit } from './split-entry';
 import { type DefectSuggestion, DefectSuggestionKind } from '../../securitycurrency/model/instrument-defect';
 
 export function isManualIssuerCountryChange(
@@ -92,7 +93,7 @@ export interface SecurityPrefill {
       (onShow)="onShow($event)"
       (onHide)="onHide($event)"
       [modal]="true">
-      <p-tabs [value]="activeTabValue">
+      <p-tabs [value]="initialTab()">
         <p-tablist>
           <p-tab value="security">{{ 'SECURITY' | translate }}</p-tab>
           @if (canHaveSplits() || !dataLoaded()) {
@@ -224,8 +225,9 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
   /** Initial values for a new listing. An existing entity always takes precedence. */
   readonly securityPrefill = input<SecurityPrefill | null>(null);
 
-  // Tab management
-  activeTabValue: string = 'security';
+  /** Set when the dialog opens for the splits of the security, with or without a split to add to the stored ones. */
+  readonly splitEntry = input<SplitEntry | null>(null);
+  readonly initialTab = computed(() => (this.splitEntry() ? 'splits' : 'security'));
 
   readonly securityEditSupport = new SecurityEditSupport(this.translateService, this.gps, this);
   private initializedFormConfigPeriod?: FormConfig;
@@ -977,7 +979,10 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
         if (idxSplitPeriod >= 0) {
           if (this.securityEditSupport.hasMarketValue) {
             const stored = <Securitysplit[]>data[idxSplitPeriod];
-            const splitPropose = (<Security>this.securityCurrencypairCallParam())?.splitPropose;
+            const added = this.splitEntry()?.split;
+            const splitPropose = added
+              ? withSplit(stored, added)
+              : (<Security>this.securityCurrencypairCallParam())?.splitPropose;
             this.seetc().setDataList(splitPropose ?? stored, !!splitPropose, stored);
           } else {
             this.shpetc().setDataList(<HistoryquotePeriod[]>data[idxSplitPeriod], false);

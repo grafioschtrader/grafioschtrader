@@ -7,11 +7,18 @@ import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { ShowRecordConfigBase } from '../../lib/datashowbase/show.record.config.base';
 import {
   hostOf,
-  SecurityActionDraft,
+  isSplitEvent,
   SecurityActionEvidence,
   SecurityActionHintDetail,
+  SecurityActionStep,
   statedRatios
 } from '../model/security-action-hint';
+
+/** The terms of the step in the form with their sources. */
+export type EvidencedTerms = Pick<
+  SecurityActionStep,
+  'fromFactor' | 'toFactor' | 'allotments' | 'fractionPrice' | 'evidence'
+> & { event?: string };
 
 /**
  * What a research with a language model has found: its outcome, the pages read, and for the step of the form the public
@@ -88,7 +95,7 @@ export class SecurityActionEvidenceComponent {
 
   readonly detail = input.required<SecurityActionHintDetail>();
   /** The proposal the form was filled with, null when it is completed by hand. */
-  readonly draft = input<SecurityActionDraft | null>(null);
+  readonly draft = input<EvidencedTerms | null>(null);
   /** Emits when the user wants to remove the result of the research. */
   readonly discard = output<void>();
 
@@ -108,7 +115,11 @@ export class SecurityActionEvidenceComponent {
         isin: step.isinOld,
         ratios: statedRatios(step),
         sources: (step.evidence ?? []).map((evidence) => this.toSource(evidence)),
-        fractionsInCash: step.fractionPrice == null && !!step.evidence?.some((evidence) => evidence.fractionsInCash)
+        // The entry of a split has no price of a fraction the user could leave empty
+        fractionsInCash:
+          !isSplitEvent(step.event ?? '') &&
+          step.fractionPrice == null &&
+          !!step.evidence?.some((evidence) => evidence.fractionsInCash)
       }));
   });
 

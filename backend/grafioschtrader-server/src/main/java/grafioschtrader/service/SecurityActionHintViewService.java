@@ -24,6 +24,7 @@ import grafioschtrader.dto.SecurityActionHintDtos.HintList;
 import grafioschtrader.dto.SecurityActionHintDtos.HintRow;
 import grafioschtrader.dto.SecurityActionHintDtos.HintSource;
 import grafioschtrader.dto.SecurityActionHintDtos.ResearchRun;
+import grafioschtrader.dto.SecurityActionHintDtos.SplitDraft;
 import grafioschtrader.dto.SecurityActionHintDtos.StepView;
 import grafioschtrader.dto.SecurityActionProposal;
 import grafioschtrader.dto.SecurityActionStep;
@@ -108,10 +109,20 @@ public class SecurityActionHintViewService {
     List<StepView> steps = proposal.steps().stream()
         .map(step -> new StepView(step.key(), step, chain.isRecorded(security, step), nextKeys.contains(step.key())))
         .toList();
-    return new HintDetail(
-        toRow(hint, security, runs), steps, evaluation.questions(), chain.recordedSteps(security), evaluation.next()
-            .stream().filter(step -> !step.event().isSplit()).map(step -> toDraft(security, step)).toList(),
-        proposal.research());
+    List<Draft> drafts = evaluation.next().stream().filter(step -> !step.event().isSplit())
+        .map(step -> toDraft(security, step)).toList();
+    return new HintDetail(toRow(hint, security, runs), steps, evaluation.questions(), chain.recordedSteps(security),
+        drafts, toSplitDrafts(security, evaluation.next()), proposal.research());
+  }
+
+  private static List<SplitDraft> toSplitDrafts(Security security, List<SecurityActionStep> next) {
+    return !SecurityActionChainService.canHaveSplits(security) ? List.of()
+        : next.stream()
+            .filter(step -> step.event().isSplit() && step.actionDate() != null && step.fromFactor() != null
+                && step.toFactor() != null)
+            .map(step -> new SplitDraft(step.key(), step.event(), step.actionDate(), step.fromFactor(), step.toFactor(),
+                step.evidence()))
+            .toList();
   }
 
   private static HintRow toRow(SecurityActionHint hint, Security security, Map<Integer, ResearchRun> runs) {

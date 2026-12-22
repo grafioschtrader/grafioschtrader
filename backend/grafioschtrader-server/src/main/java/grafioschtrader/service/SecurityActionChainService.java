@@ -70,7 +70,10 @@ public class SecurityActionChainService {
         return true;
       }
       if (step.event().isSplit()) {
-        return splits.stream().anyMatch(split -> isSplit(step, split)) ? Boolean.TRUE : null;
+        if (splits.stream().anyMatch(split -> isSplit(step, split))) {
+          return true;
+        }
+        return splits.stream().anyMatch(split -> split.getSplitDate().equals(step.actionDate())) ? Boolean.FALSE : null;
       }
       List<SecurityActionStep> sameKey = steps.stream().filter(own -> own.key().equals(step.key())).toList();
       return sameKey.isEmpty() ? null : sameKey.stream().anyMatch(own -> own.sameTerms(step));
@@ -120,6 +123,7 @@ public class SecurityActionChainService {
     private final String target;
     private final SecurityActionProposal proposal;
     private final Recorded recorded;
+    private final List<SecurityActionStep> steps;
     private final Set<SecurityActionQuestion> questions = EnumSet.noneOf(SecurityActionQuestion.class);
 
     private Walk(Security security, String target, SecurityActionProposal proposal, Recorded recorded) {
@@ -127,6 +131,19 @@ public class SecurityActionChainService {
       this.target = target;
       this.proposal = proposal;
       this.recorded = recorded;
+      this.steps = withoutRejectedSplits();
+    }
+
+    /** With one variant of a split stored, the administrator has decided against the other variants of that day. */
+    private List<SecurityActionStep> withoutRejectedSplits() {
+      Set<String> decided = proposal.steps().stream().filter(this::isStoredSplit).map(SecurityActionStep::key)
+          .collect(Collectors.toSet());
+      return proposal.steps().stream().filter(step -> !decided.contains(step.key()) || isStoredSplit(step)).toList();
+    }
+
+    private boolean isStoredSplit(SecurityActionStep step) {
+      return step.event().isSplit() && step.startsAt(security.getIsin(), security.getCurrency())
+          && Boolean.TRUE.equals(recorded.matches(step));
     }
 
     private Evaluation evaluate(LocalDate today) {
@@ -147,7 +164,7 @@ public class SecurityActionChainService {
 
     /** The first step of the instrument GT does not know, with its variants. */
     private List<SecurityActionStep> nextSteps() {
-      List<SecurityActionStep> own = proposal.steps().stream()
+      List<SecurityActionStep> own = steps.stream()
           .filter(step -> step.startsAt(security.getIsin(), security.getCurrency())).toList();
       if (own.stream().anyMatch(step -> Boolean.FALSE.equals(recorded.matches(step)))) {
         questions.add(SecurityActionQuestion.RECORDED_DIFFERENTLY);
@@ -182,15 +199,14 @@ public class SecurityActionChainService {
       if (target != null && !reachedIsins.contains(target)) {
         questions.add(SecurityActionQuestion.TARGET_NOT_REACHED);
       }
-      if (used.size() < new HashSet<>(proposal.steps()).size()
-          && !questions.contains(SecurityActionQuestion.DIFFERENT_SUCCESSORS)
+      if (used.size() < new HashSet<>(steps).size() && !questions.contains(SecurityActionQuestion.DIFFERENT_SUCCESSORS)
           && !questions.contains(SecurityActionQuestion.DIFFERENT_TERMS)) {
         questions.add(SecurityActionQuestion.GAP);
       }
     }
 
     private List<SecurityActionStep> stepsAt(String isin, String currency, LocalDate from) {
-      return proposal.steps().stream().filter(step -> step.startsAt(isin, currency)
+      return steps.stream().filter(step -> step.startsAt(isin, currency)
           && (from == null || step.actionDate() == null || !step.actionDate().isBefore(from))).toList();
     }
 
@@ -211,8 +227,8 @@ public class SecurityActionChainService {
 
     /** Whether the form of the step can be filled in completely and saved today. */
     private void checkForm(SecurityActionStep step, LocalDate today) {
-      if (step.event().isSplit()) {
-        questions.add(SecurityActionQuestion.NO_FORM);
+      if (step.event().isSplit() && !canHaveSplits(security)) {
+        questions.add(SecurityActionQuestion.SPLIT_NOT_POSSIBLE);
       } else if (step.actionDate() == null || isTermMissing(step)) {
         questions.add(SecurityActionQuestion.TERM_MISSING);
       }
@@ -236,9 +252,18 @@ public class SecurityActionChainService {
       case SPIN_OFF -> step.allotments().isEmpty() || step.allotments().stream()
           .anyMatch(allotment -> allotment.isinNew() == null || allotment.currencyNew() == null
               || allotment.fromFactor() == null || allotment.toFactor() == null || allotment.costAllocation() == null);
-      case SPLIT, REVERSE_SPLIT, NAME_CHANGE -> false;
+      case SPLIT, REVERSE_SPLIT -> ratioMissing;
+      case NAME_CHANGE -> false;
       };
     }
+  }
+
+  /**
+   * Whether splits can be entered for an instrument. Its editor offers none for a bond or an instrument without market
+   * prices, and saving would remove them from an instrument without split data.
+   */
+  static boolean canHaveSplits(Security security) {
+    return security.canHaveSplitConnector() && !security.getStockexchange().isNoMarketValue();
   }
 
   /**

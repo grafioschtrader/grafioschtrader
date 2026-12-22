@@ -20,8 +20,8 @@ public enum SecurityActionQuestion {
   OTHER_CURRENCY,
   /** The next step takes effect after today. */
   FUTURE_DATE,
-  /** GT has no form for the next step. */
-  NO_FORM,
+  /** The next step is a split, but the instrument is one GT keeps no splits for. */
+  SPLIT_NOT_POSSIBLE,
   /** The proposal was too large, only its first step was kept. */
   INCOMPLETE
 }

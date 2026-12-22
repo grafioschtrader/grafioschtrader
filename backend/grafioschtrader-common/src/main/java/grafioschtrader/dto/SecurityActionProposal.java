@@ -10,8 +10,11 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 
 import grafioschtrader.types.SecurityActionQuestion;
 
@@ -21,13 +24,14 @@ import grafioschtrader.types.SecurityActionQuestion;
  * @param version       version of this format
  * @param steps         the steps in the order of their dates; steps with the same key are variants
  * @param dismissedKeys keys of the steps an administrator has rejected with the case
- * @param questions     what prevents the next step from being taken over, the result of the latest evaluation
+ * @param questions     what prevents the next step from being taken over, the result of the latest evaluation; a stored
+ *                      value this version does not know is left out, so that the proposal stays readable
  * @param incomplete    whether steps were left out because the proposal was too large
  * @param research      outcome of the latest research, null without one
  */
 public record SecurityActionProposal(int version, List<SecurityActionStep> steps, Set<String> dismissedKeys,
-    Set<SecurityActionQuestion> questions, boolean incomplete,
-    @JsonInclude(JsonInclude.Include.NON_NULL) SecurityActionResearch research) {
+    @JsonFormat(with = JsonFormat.Feature.READ_UNKNOWN_ENUM_VALUES_AS_NULL) @JsonSetter(contentNulls = Nulls.SKIP) Set<SecurityActionQuestion> questions,
+    boolean incomplete, @JsonInclude(JsonInclude.Include.NON_NULL) SecurityActionResearch research) {
 
   public static final int CURRENT_VERSION = 1;
 
