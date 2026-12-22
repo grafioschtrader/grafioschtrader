@@ -104,8 +104,11 @@ public class SecurityActionResource {
       return ResponseEntity.ok(mergerActionService.record(securityAction,
           mergerActionService.lookUpSuccessor(securityAction, user.createAndGetJavaLocale()), user));
     }
-    Optional<Security> proposal = successorSecurityProposer.propose(securityAction, user.createAndGetJavaLocale());
-    return ResponseEntity.ok(securityActionService.createSecurityAction(securityAction, proposal));
+    Security securityOld = securityActionService.resolveOldSecurity(securityAction);
+    Optional<Security> proposal = successorSecurityProposer.propose(securityOld, securityAction,
+        user.createAndGetJavaLocale());
+    return ResponseEntity
+        .ok(securityActionService.createSecurityAction(securityAction, securityOld.getIdSecuritycurrency(), proposal));
   }
 
   /**

@@ -102,19 +102,18 @@ public class SuccessorSecurityProposer {
   /**
    * Proposes the successor of an ISIN change.
    *
-   * @param action the ISIN change as the administrator entered it; only old and new ISIN and the date are read
+   * @param old    the old security the ISIN change is recorded for
+   * @param action the ISIN change as the administrator entered it; only the new ISIN and the date are read
    * @param locale language of the administrator, used for links to pages offered in several languages
-   * @return the unsaved successor, or empty when the old ISIN is unknown, the new ISIN already exists or the lookup
-   *         found no listing
+   * @return the unsaved successor, or empty when the new ISIN already exists in the currency of the old security or the
+   *         lookup found no listing
    */
-  public Optional<Security> propose(SecurityAction action, Locale locale) {
-    if (action.getIsinOld() == null || action.getIsinNew() == null
-        || !securityJpaRepository.findByIsin(action.getIsinNew()).isEmpty()) {
+  public Optional<Security> propose(Security old, SecurityAction action, Locale locale) {
+    if (action.getIsinNew() == null
+        || securityJpaRepository.findByIsinAndCurrency(action.getIsinNew(), old.getCurrency()) != null) {
       return Optional.empty();
     }
-    List<Security> oldSecurities = securityJpaRepository.findByIsin(action.getIsinOld());
-    return oldSecurities.isEmpty() ? Optional.empty()
-        : propose(oldSecurities.getFirst(), action.getIsinNew(), action.getActionDate(), locale, LocalDate.now());
+    return propose(old, action.getIsinNew(), action.getActionDate(), locale, LocalDate.now());
   }
 
   /**

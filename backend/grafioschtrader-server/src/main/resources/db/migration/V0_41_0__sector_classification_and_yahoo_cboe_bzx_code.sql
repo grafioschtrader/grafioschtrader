@@ -868,3 +868,27 @@ INSERT INTO release_note (version, language, note) VALUES ('0.41.0', 'EN',
 INSERT INTO release_note (version, language, note) VALUES ('0.41.0', 'DE',
   'Durchblick in Fonds: Sektoren, Unternehmen, Länder und Überschneidung für den Klienten und jedes Portfolio, gebildet aus den Dateien der Fondsanbieter, aus Datenanbietern, einer hochgeladenen Bestandesdatei oder einer manuellen Verteilung; ein direkt und über Fonds gehaltenes Unternehmen zählt einmal, Hebel und Short-Positionen werden berücksichtigt. Instrumentdefekte: Ein neuer Reiter listet Instrumente mit entferntem oder fehlendem Konnektor, defektem Produkt-Hyperlink oder erreichtem Wiederholungslimit, zusammen mit den Korrekturen, die andere GTNet-Instanzen verwenden, einschliesslich der von ihnen erfassten ISIN-Änderungen und Abspaltungen. Der historische Konnektor von onvista wurde entfernt; die betroffenen Instrumente erscheinen dort. Die Suche für Wertpapiere und Währungspaare bietet auch generische Konnektoren an: Eine Regel je Endpunkt leitet die URL-Erweiterung ab, und ein Wertpapier, das kein Datenanbieter führt, lässt sich über einen Konnektor finden, der Kurse liefert.');
 -- SECTION-END release_note
+
+-- SECTION-BEGIN security_action_app_move
+-- Transactions an ISIN change moved to its successor, one row per application and transaction, so that a chain of ISIN
+-- changes is reversed step by step. The transactions of applications made before are recognized by their tag: neither
+-- the system pair nor a pair the user entered, whose sale lies on the old security.
+CREATE TABLE IF NOT EXISTS security_action_app_move (
+  id_security_action_app INT NOT NULL,
+  id_transaction INT NOT NULL,
+  PRIMARY KEY (id_security_action_app, id_transaction),
+  KEY fk_saam_transaction (id_transaction),
+  CONSTRAINT fk_saam_application FOREIGN KEY (id_security_action_app)
+    REFERENCES security_action_application (id_security_action_app) ON DELETE CASCADE,
+  CONSTRAINT fk_saam_transaction FOREIGN KEY (id_transaction)
+    REFERENCES transaction (id_transaction) ON DELETE CASCADE
+);
+INSERT IGNORE INTO security_action_app_move (id_security_action_app, id_transaction)
+SELECT a.id_security_action_app, t.id_transaction FROM transaction t
+JOIN security_action_application a ON a.id_security_action_app = t.id_security_action_app AND a.is_reversed = 0
+JOIN security_action sa ON sa.id_security_action = a.id_security_action AND sa.action_type = 0
+LEFT JOIN transaction c ON c.id_transaction = t.con_id_transaction
+  AND c.id_security_action_app = t.id_security_action_app AND c.id_securitycurrency = sa.id_security_old
+WHERE NOT (t.note <=> 'System-Created') AND t.simulation_opening = 0
+  AND t.id_securitycurrency <> sa.id_security_old AND c.id_transaction IS NULL;
+-- SECTION-END security_action_app_move

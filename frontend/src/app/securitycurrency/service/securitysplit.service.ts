@@ -25,12 +25,13 @@ export class SecuritysplitService
   deleteAndCreateMultiple(
     idSecuritycurrency: number,
     securitysplits: Securitysplit[],
-    noteRequest: string
+    noteRequest: string,
+    securitysplitsRead: Securitysplit[]
   ): Observable<Securitysplit[]> {
     return this.httpClient
       .post<Securitysplit[]>(
         `${BaseSettings.API_ENDPOINT}${AppSettings.SECURITY_SPLIT_KEY}`,
-        { idSecuritycurrency, securitysplits, noteRequest },
+        { idSecuritycurrency, securitysplits, noteRequest, securitysplitsRead },
         this.getHeaders()
       )
       .pipe(catchError(this.handleError.bind(this)));

@@ -10,16 +10,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.BiPredicate;
+import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.SerializationUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 import grafiosch.common.UserAccessHelper;
 import grafiosch.entities.Globalparameters;
@@ -27,6 +33,7 @@ import grafiosch.entities.ProposeChangeEntity;
 import grafiosch.entities.ProposeChangeField;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.entities.User;
+import grafiosch.exceptions.DataViolationException;
 import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 import grafiosch.repository.ProposeChangeEntityJpaRepository;
 import grafiosch.repository.ProposeChangeFieldJpaRepository;
@@ -47,11 +54,16 @@ import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.repository.SecurityJpaRepository.SplitAdjustedHistoryquotes;
 import grafioschtrader.repository.SecurityJpaRepository.SplitAdjustedHistoryquotesResult;
 import grafioschtrader.service.GlobalparametersService;
+import grafioschtrader.service.SecurityActionTerms;
 import grafioschtrader.task.exec.UpdateSplitForSecurityTask;
 import grafioschtrader.types.CreateType;
+import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.TaskTypeExtended;
 
 public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositoryCustom {
+
+  /** Message key of the conflict when the stored splits differ from those the editor has read. */
+  private static final String SPLITS_CHANGED_KEY = "gt.securitysplit.changed.meanwhile";
 
   private final Logger log = LoggerFactory.getLogger(this.getClass());
 
@@ -63,6 +75,12 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
 
   @Autowired
   private SecurityActionJpaRepository securityActionJpaRepository;
+
+  @Autowired
+  private SecurityActionApplicationJpaRepository securityActionApplicationJpaRepository;
+
+  @Autowired
+  private PlatformTransactionManager transactionManager;
 
   @Autowired
   private HistoryquoteJpaRepository historyquoteJpaRepository;
@@ -110,26 +128,52 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
   @Transactional
   @Modifying
   public List<Securitysplit> deleteAndCreateMultiple(SecuritysplitDeleteAndCreateMultiple sdacm) {
+    // The first statement of the transaction, so that the splits read afterwards are as recent as the lock
+    Optional<Security> securityOpt = securityJpaRepository.findByIdForSecurityAction(sdacm.idSecuritycurrency);
     int maxSplits = globalparametersService.getMaxInstrumentSplits();
     if (sdacm.getSecuritysplits().length > maxSplits) {
       throw new GeneralNotTranslatedWithArgumentsException("gt.max.instrument.splits.exceeded",
           new Object[] { maxSplits });
     }
-    final BiPredicate<Securitysplit, Securitysplit> splitCompare = (ss1,
-        ss2) -> ss1.getSplitDate().equals(ss2.getSplitDate()) && ss1.getFromFactor().equals(ss2.getFromFactor())
-            && ss1.getToFactor().equals(ss2.getToFactor());
-
     List<Securitysplit> securitysplitsExisting = securitysplitJpaRepository
         .findByIdSecuritycurrencyOrderBySplitDateAsc(sdacm.idSecuritycurrency);
-    if (!DataBusinessHelper.compareCollectionsUnSorted(Arrays.asList(sdacm.getSecuritysplits()), securitysplitsExisting,
-        splitCompare)) {
+    List<Securitysplit> wanted = Arrays.asList(sdacm.getSecuritysplits());
+    if (securityOpt.isPresent() && !sameSplits(wanted, securitysplitsExisting)) {
       // Security split has changed
-      Optional<Security> securityOpt = securityJpaRepository.findById(sdacm.idSecuritycurrency);
-      if (securityOpt.isPresent()) {
-        return changeSecuritySplit(securityOpt.get(), sdacm, securitysplitsExisting);
+      if (!sameSplits(Arrays.asList(sdacm.getSecuritysplitsRead()), securitysplitsExisting)) {
+        throw new ResponseStatusException(HttpStatus.CONFLICT, SPLITS_CHANGED_KEY);
       }
+      requireUnchangedEventSplit(sdacm.idSecuritycurrency, wanted, securitysplitsExisting);
+      return changeSecuritySplit(securityOpt.get(), sdacm, securitysplitsExisting);
     }
     return securitysplitsExisting;
+  }
+
+  private static boolean sameSplits(List<Securitysplit> splits1, List<Securitysplit> splits2) {
+    return DataBusinessHelper.compareCollectionsUnSorted(splits1, splits2,
+        (ss1, ss2) -> ss1.getSplitDate().equals(ss2.getSplitDate()) && ss1.getFromFactor().equals(ss2.getFromFactor())
+            && ss1.getToFactor().equals(ss2.getToFactor()));
+  }
+
+  /**
+   * Refuses a change of the split that expresses a recorded ISIN change of this security while a tenant has applied it.
+   * The pair of the ISIN change was booked with the units this split gave; adding, changing or removing it would leave
+   * a remainder of the old position.
+   */
+  private void requireUnchangedEventSplit(Integer idSecuritycurrency, List<Securitysplit> wanted,
+      List<Securitysplit> existing) {
+    for (SecurityAction isinChange : securityActionJpaRepository.findIsinChangesOf(idSecuritycurrency)) {
+      if (!sameSplits(eventSplits(isinChange, wanted), eventSplits(isinChange, existing))
+          && !securityActionApplicationJpaRepository
+              .findBySecurityAction_IdSecurityActionAndReversedFalse(isinChange.getIdSecurityAction()).isEmpty()) {
+        throw new DataViolationException("split.date", "gt.security.action.event.split.applied",
+            new Object[] { isinChange.getActionDate() });
+      }
+    }
+  }
+
+  private static List<Securitysplit> eventSplits(SecurityAction isinChange, List<Securitysplit> splits) {
+    return splits.stream().filter(split -> SecurityActionTerms.isEventSplit(isinChange, split)).toList();
   }
 
   private List<Securitysplit> changeSecuritySplit(Security security, SecuritysplitDeleteAndCreateMultiple sdacm,
@@ -233,10 +277,10 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
   }
 
   /**
-   * Reads the splits through the connector and deletes the previous automatically created splits.
+   * Replaces the automatically created splits by those the connector delivered and brings the price history in line.
    *
-   * @param security
-   * @param securitysplitsRead The splits read from the persistence.
+   * @param security           the security the splits were read for
+   * @param securitysplitsRead the splits delivered by the connector
    * @param requestedSplitdate The date of this split is the most recent and comes from the split calendar. It can be
    *                           Null if it does not come from a split calendar.
    * @param checkHistory       false when the caller reloads the history itself
@@ -244,25 +288,23 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
    */
   private void updateSplitData(Security security, List<Securitysplit> securitysplitsRead, LocalDate requestedSplitdate,
       boolean checkHistory) throws Exception {
-    securitysplitsRead = removeSplitsOfPredecessor(security, securitysplitsRead);
-    securitysplitsRead = removeSplitsOfSpinOffs(security, securitysplitsRead);
-    securitysplitJpaRepository.deleteByIdSecuritycurrencyAndCreateType(security.getIdSecuritycurrency(),
-        CreateType.CONNECTOR_CREATED.getValue());
-    List<Securitysplit> existingSplits = securitysplitJpaRepository
-        .findByIdSecuritycurrencyOrderBySplitDateAsc(security.getIdSecuritycurrency());
-    List<Securitysplit> createdSplits = DividendSplitsHelper.updateDividendSplitData(security, securitysplitsRead,
-        existingSplits, this.securitysplitJpaRepository);
-    Optional<LocalDate> youngestSplitDate = createdSplits.stream().map(Securitysplit::getSplitDate)
-        .max(LocalDate::compareTo);
+    // A transaction of its own after the connector call: the lock is held only for the replacement, and the splits are
+    // read as recent as the lock although the calling task has begun its transaction before the call
+    TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+    transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    ReplacedSplits replaced = transaction
+        .execute(_ -> replaceConnectorSplits(security.getIdSecuritycurrency(), securitysplitsRead));
 
-    if (!checkHistory) {
+    if (!checkHistory || requestedSplitdate != null && replaced.omittedEventDates().contains(requestedSplitdate)) {
       return;
     }
+    Optional<LocalDate> youngestSplitDate = replaced.created().stream().map(Securitysplit::getSplitDate)
+        .max(LocalDate::compareTo);
     if (requestedSplitdate == null
         || !youngestSplitDate.isEmpty() && youngestSplitDate.get().isEqual(requestedSplitdate)) {
       // The requested split could be read via the connector or there is no requested
       // split.
-      historicalDataUpdateWhenAdjusted(security, securitysplitsRead, youngestSplitDate, !createdSplits.isEmpty(),
+      historicalDataUpdateWhenAdjusted(security, replaced.kept(), youngestSplitDate, !replaced.created().isEmpty(),
           requestedSplitdate != null);
     } else {
       // The expected split is not yet mapped via the connector.
@@ -275,6 +317,93 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
         taskDataChangeJpaRepository.save(taskDataChange);
       }
     }
+  }
+
+  /**
+   * Result of replacing the connector-created splits.
+   *
+   * @param kept              the splits that count as delivered by the connector
+   * @param created           the splits newly stored
+   * @param omittedEventDates dates of delivered splits left out because they express a recorded ISIN change
+   */
+  private record ReplacedSplits(List<Securitysplit> kept, List<Securitysplit> created,
+      Set<LocalDate> omittedEventDates) {
+  }
+
+  private ReplacedSplits replaceConnectorSplits(Integer idSecuritycurrency, List<Securitysplit> securitysplitsRead) {
+    Security security = securityJpaRepository.findByIdForSecurityAction(idSecuritycurrency).orElseThrow();
+    List<Securitysplit> stored = securitysplitJpaRepository
+        .findByIdSecuritycurrencyOrderBySplitDateAsc(idSecuritycurrency);
+    List<Securitysplit> kept = removeSplitsOfSpinOffs(security,
+        removeSplitsOfPredecessor(security, securitysplitsRead));
+    List<Securitysplit> beforeEvents = kept;
+    kept = removeEventSplitsOfSuccessor(security, stored, keepEventSplits(security, stored, kept));
+
+    List<Securitysplit> finalKept = kept;
+    Set<LocalDate> omitted = beforeEvents.stream().map(Securitysplit::getSplitDate)
+        .filter(date -> finalKept.stream().noneMatch(split -> split.getSplitDate().equals(date)))
+        .collect(Collectors.toSet());
+    securitysplitJpaRepository.deleteByIdSecuritycurrencyAndCreateType(idSecuritycurrency,
+        CreateType.CONNECTOR_CREATED.getValue());
+    List<Securitysplit> existingSplits = securitysplitJpaRepository
+        .findByIdSecuritycurrencyOrderBySplitDateAsc(idSecuritycurrency);
+    return new ReplacedSplits(kept,
+        DividendSplitsHelper.updateDividendSplitData(security, kept, existingSplits, this.securitysplitJpaRepository),
+        omitted);
+  }
+
+  /**
+   * Keeps the split that expresses a recorded ISIN change of this security in the state it is stored in: a stored one
+   * stays even if the connector no longer delivers it, one that is not stored is not added. The pair of the ISIN change
+   * is booked with the units of the old security on the action date, so a split that appears or disappears afterwards
+   * would leave a remainder.
+   *
+   * @param security the security the splits were read for
+   * @param stored   its stored splits
+   * @param read     the splits delivered by the connector
+   * @return the splits to store, unchanged for a security without an ISIN change
+   */
+  List<Securitysplit> keepEventSplits(Security security, List<Securitysplit> stored, List<Securitysplit> read) {
+    List<Securitysplit> result = read;
+    for (SecurityAction isinChange : securityActionJpaRepository.findIsinChangesOf(security.getIdSecuritycurrency())) {
+      Stream<Securitysplit> others = result.stream()
+          .filter(split -> !SecurityActionTerms.isEventSplit(isinChange, split));
+      Stream<Securitysplit> event = eventSplits(isinChange, stored).stream()
+          .filter(split -> split.getCreateType() == CreateType.CONNECTOR_CREATED)
+          .map(split -> new Securitysplit(split.getIdSecuritycurrency(), split.getSplitDate(), split.getFromFactor(),
+              split.getToFactor(), CreateType.CONNECTOR_CREATED));
+      result = Stream.concat(others, event).toList();
+    }
+    return result;
+  }
+
+  /**
+   * Drops the connector-read splits by which a provider reports the event of an ISIN change for the successor, which
+   * usually keeps the ticker of the old security. The successor is bought in the new share basis, so such a split a few
+   * days after the action date would convert its units a second time. When one was stored, the holdings of the
+   * successor are rebuilt.
+   *
+   * @param security the security the splits were read for
+   * @param stored   its stored splits
+   * @param read     the splits delivered by the connector
+   * @return the splits to store, unchanged when the security is not the successor of an ISIN change
+   */
+  private List<Securitysplit> removeEventSplitsOfSuccessor(Security security, List<Securitysplit> stored,
+      List<Securitysplit> read) {
+    List<Securitysplit> result = read;
+    for (SecurityAction isinChange : securityActionJpaRepository.findBySecurityNew_IdSecuritycurrencyAndActionType(
+        security.getIdSecuritycurrency(), SecurityActionType.ISIN_CHANGE.getValue())) {
+      SecurityActionTerms terms = SecurityActionTerms.of(isinChange, securitysplitJpaRepository
+          .findByIdSecuritycurrencyOrderBySplitDateAsc(isinChange.getSecurityOld().getIdSecuritycurrency()));
+      result = result.stream().filter(split -> !terms.isRepeatedBySuccessorSplit(isinChange, split)).toList();
+      if (stored.stream().anyMatch(split -> split.getCreateType() == CreateType.CONNECTOR_CREATED
+          && terms.isRepeatedBySuccessorSplit(isinChange, split))) {
+        taskDataChangeJpaRepository
+            .save(new TaskDataChange(TaskTypeExtended.HOLDINGS_SECURITY_REBUILD, TaskDataExecPriority.PRIO_NORMAL,
+                LocalDateTime.now().plusMinutes(1), security.getIdSecuritycurrency(), Security.class.getSimpleName()));
+      }
+    }
+    return result;
   }
 
   /**

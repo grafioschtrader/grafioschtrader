@@ -387,6 +387,9 @@ public class MyDataExportDeleteDefinition {
   private static String IMPORT_TRANS_FAILED_SELDEL = String.format(
       "f.* FROM %s f INNER JOIN %s p ON f.id_trans_pos = p.id_trans_pos WHERE p.id_tenant = ?",
       ImportTransactionPosFailed.TABNAME, ImportTransactionPos.TABNAME);
+  private static String SECURITY_ACTION_APP_MOVE_SELDEL = String.format(
+      "m.* FROM %s m INNER JOIN %s a ON m.id_security_action_app = a.id_security_action_app WHERE a.id_tenant = ?",
+      SecurityActionApplication.TABNAME_MOVE, SecurityActionApplication.TABNAME);
   private static String UDF_METADATA_SECUIRTY_SELDEL = String.format(
       " ums.* FROM %s ums JOIN %s m ON ums.id_udf_metadata = m.id_udf_metadata WHERE m.id_user = ? AND NOT EXISTS (SELECT 1 FROM udf_metadata_subscription s WHERE s.id_udf_metadata = m.id_udf_metadata)",
       UDFMetadataSecurity.TABNAME, UDFMetadata.TABNAME);
@@ -636,6 +639,8 @@ public class MyDataExportDeleteDefinition {
       new ExportDefinition(SecurityTransfer.TABNAME, TENANT_USER.ID_TENANT, null,
           ExportDefinition.EXPORT_USE | ExportDefinition.DELETE_USE),
       new ExportDefinition(SecurityActionApplication.TABNAME, TENANT_USER.ID_TENANT, null,
+          ExportDefinition.EXPORT_USE | ExportDefinition.DELETE_USE),
+      new ExportDefinition(SecurityActionApplication.TABNAME_MOVE, TENANT_USER.NONE, SECURITY_ACTION_APP_MOVE_SELDEL,
           ExportDefinition.EXPORT_USE | ExportDefinition.DELETE_USE),
       new ExportDefinition("tax_security_year_config", TENANT_USER.ID_TENANT, null,
           ExportDefinition.EXPORT_USE | ExportDefinition.DELETE_USE),

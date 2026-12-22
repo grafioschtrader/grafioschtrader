@@ -1,28 +1,39 @@
 package grafioschtrader.service;
 
 import java.time.LocalDate;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.entities.Cashaccount;
+import grafioschtrader.entities.Security;
+import grafioschtrader.entities.SecurityAction;
+import grafioschtrader.entities.SecurityActionAllotment;
+import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.Securitysplit;
+import grafioschtrader.entities.Transaction;
 import grafioschtrader.repository.CashaccountJpaRepository;
 import grafioschtrader.repository.CurrencypairJpaRepository;
+import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
+import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
 import grafioschtrader.service.SpinOffLegs.Rate;
+import grafioschtrader.types.SecurityActionType;
 
 /**
- * Lookups shared by the security actions that book with exchange rates and per securities account, the spin-off and the
- * merger: the rate between two currencies on a day, the cash account a portfolio books into, and the tenants that held
- * the old security when the action took effect.
+ * Lookups and checks shared by the security actions: the rate between two currencies on a day, the cash account a
+ * portfolio books into, the tenants that held the old security when the action took effect, and the order in which
+ * actions that build on each other are recorded, applied and reversed.
  */
 @Service
 public class SecurityActionSupport {
@@ -30,13 +41,18 @@ public class SecurityActionSupport {
   private final CurrencypairJpaRepository pairs;
   private final TransactionJpaRepository transactions;
   private final SecuritysplitJpaRepository splits;
+  private final SecurityActionJpaRepository actions;
+  private final SecurityActionApplicationJpaRepository applications;
 
   public SecurityActionSupport(CashaccountJpaRepository cashAccounts, CurrencypairJpaRepository pairs,
-      TransactionJpaRepository transactions, SecuritysplitJpaRepository splits) {
+      TransactionJpaRepository transactions, SecuritysplitJpaRepository splits, SecurityActionJpaRepository actions,
+      SecurityActionApplicationJpaRepository applications) {
     this.cashAccounts = cashAccounts;
     this.pairs = pairs;
     this.transactions = transactions;
     this.splits = splits;
+    this.actions = actions;
+    this.applications = applications;
   }
 
   /**
@@ -82,33 +98,153 @@ public class SecurityActionSupport {
 
   /**
    * The tenants that held the old security at the end of the day before the action date, the entitlement of a spin-off
-   * or a merger. A tenant whose position was sold out before is not concerned.
+   * or a merger. A tenant whose position was sold out before is not concerned. A tenant that still holds only a
+   * predecessor of the old security, because it has not applied an earlier action, is concerned as well.
    *
    * @param idSecurityOld the old or parent security
    * @param actionDate    the action date
    * @return the ids of the concerned tenants
    */
   public Set<Integer> affectedTenants(Integer idSecurityOld, LocalDate actionDate) {
-    List<Securitysplit> oldSplits = splits.findByIdSecuritycurrencyOrderBySplitDateAsc(idSecurityOld);
-    double actionFactor = Securitysplit.calcSplitFatorForFromDate(oldSplits, actionDate);
-    Map<Account, Double> units = new HashMap<>();
-    for (var trade : transactions.findBySecurity_idSecuritycurrencyAndTransactionTimeBefore(idSecurityOld,
-        actionDate.atStartOfDay())) {
-      int sign = switch (trade.getTransactionType()) {
-      case ACCUMULATE -> 1;
-      case REDUCE -> -1;
-      default -> 0;
-      };
-      if (sign != 0 && trade.getIdSecurityaccount() != null) {
-        double factor = Securitysplit.calcSplitFatorForFromDate(oldSplits, trade.getTransactionDate());
-        units.merge(new Account(trade.getIdTenant(), trade.getIdSecurityaccount()),
-            sign * trade.getUnits() * factor / actionFactor, Double::sum);
-      }
-    }
-    return units.entrySet().stream().filter(entry -> DataBusinessHelper.round(entry.getValue()) > 0)
-        .map(entry -> entry.getKey().tenant()).collect(Collectors.toSet());
+    LocalDate dayBefore = actionDate.minusDays(1);
+    Set<Integer> tenants = holders(transactions.findBySecurity_idSecuritycurrencyAndTransactionTimeBefore(idSecurityOld,
+        actionDate.atStartOfDay()), splits.findByIdSecuritycurrencyOrderBySplitDateAsc(idSecurityOld), dayBefore);
+    predecessorTrades(idSecurityOld, actionDate, dayBefore)
+        .forEach(p -> tenants.addAll(holders(p.trades(), p.splits(), p.endOfDay())));
+    return tenants;
   }
 
-  private record Account(Integer tenant, Integer securityaccount) {
+  private static Set<Integer> holders(List<Transaction> trades, List<Securitysplit> splits, LocalDate endOfDay) {
+    Set<Integer> accounts = SecurityActionService.remainingUnitsByAccount(trades, splits, endOfDay, Set.of()).keySet();
+    return trades.stream().filter(t -> accounts.contains(t.getIdSecurityaccount())).map(Transaction::getIdTenant)
+        .collect(Collectors.toCollection(HashSet::new));
+  }
+
+  /**
+   * Transactions on a predecessor of a security of the tenants that have not applied the action leading away from it.
+   *
+   * @param trades   the transactions of these tenants on the predecessor
+   * @param splits   the splits of the predecessor
+   * @param endOfDay the day at whose end the position decides whether a tenant will hold the later security: the day
+   *                 before the ex-date for a target of a spin-off, whose parent may be sold afterwards, otherwise the
+   *                 requested day
+   */
+  record PredecessorTrades(List<Transaction> trades, List<Securitysplit> splits, LocalDate endOfDay) {
+    boolean isHeld() {
+      return !SecurityActionService.remainingUnitsByAccount(trades, splits, endOfDay, Set.of()).isEmpty();
+    }
+  }
+
+  /**
+   * Reads the transactions with which tenants will come to a security once they apply the earlier actions of its chain.
+   *
+   * @param idSecurityOld the old security of an action
+   * @param actionDate    the date of this action
+   * @param endOfDay      the day at whose end a position in a predecessor counts
+   * @return one entry per earlier action, empty when no recorded action leads to the security
+   */
+  List<PredecessorTrades> predecessorTrades(Integer idSecurityOld, LocalDate actionDate, LocalDate endOfDay) {
+    List<PredecessorTrades> result = new ArrayList<>();
+    for (SecurityAction earlier : earlierActions(idSecurityOld, actionDate)) {
+      Integer idPredecessor = earlier.getSecurityOld().getIdSecuritycurrency();
+      Set<Integer> applied = applications
+          .findBySecurityAction_IdSecurityActionAndReversedFalse(earlier.getIdSecurityAction()).stream()
+          .map(SecurityActionApplication::getIdTenant).collect(Collectors.toSet());
+      List<Transaction> trades = transactions.findBySecurity_idSecuritycurrency(idPredecessor).stream()
+          .filter(t -> !applied.contains(t.getIdTenant())).toList();
+      result.add(new PredecessorTrades(trades, splits.findByIdSecuritycurrencyOrderBySplitDateAsc(idPredecessor),
+          earlier.getActionType() == SecurityActionType.SPIN_OFF ? earlier.getActionDate().minusDays(1) : endOfDay));
+    }
+    return result;
+  }
+
+  private List<SecurityAction> earlierActions(Integer idSecurity, LocalDate date) {
+    return SecurityActionChain.earlierActions(actions.findAllByOrderByActionDateDesc(), idSecurity, date);
+  }
+
+  /**
+   * Refuses to apply an action while an earlier action whose successor is its old security concerns the tenant and is
+   * not applied. The units of the earlier step would otherwise reach the old security only after this action has
+   * converted its position.
+   *
+   * @param action the action to apply
+   * @param tenant the tenant
+   */
+  void requireEarlierActionsApplied(SecurityAction action, Integer tenant) {
+    List<SecurityAction> earlier = earlierActions(action.getSecurityOld().getIdSecuritycurrency(),
+        action.getActionDate());
+    if (earlier.isEmpty()) {
+      return;
+    }
+    Set<Integer> applied = applications.findByIdTenant(tenant).stream().filter(a -> !a.isReversed())
+        .map(a -> a.getSecurityAction().getIdSecurityAction()).collect(Collectors.toSet());
+    earlier.stream().filter(e -> !applied.contains(e.getIdSecurityAction())).filter(e -> {
+      Integer idPredecessor = e.getSecurityOld().getIdSecuritycurrency();
+      return SecurityActionService.affectsTenant(e, transactions.findByIdTenantAndIdSecurity(tenant, idPredecessor),
+          splits.findByIdSecuritycurrencyOrderBySplitDateAsc(idPredecessor));
+    }).min(Comparator.comparing(SecurityAction::getActionDate)).ifPresent(e -> {
+      throw new DataViolationException("action.date", "gt.security.action.earlier.not.applied",
+          new Object[] { e.getActionDate(), e.getSecurityOld().getName() });
+    });
+  }
+
+  /**
+   * Refuses the reversal of an ISIN change or a merger while another active application of the tenant dated on or after
+   * it concerns the old security or the successor, for example a later ISIN change or spin-off of the successor.
+   *
+   * @param action      the action to reverse
+   * @param application its application
+   * @param tenant      the tenant
+   * @param messageKey  the message, with the date and the security of the dependent action
+   */
+  void requireNoDependentAction(SecurityAction action, SecurityActionApplication application, Integer tenant,
+      String messageKey) {
+    record Dependent(LocalDate date, Security security) {
+    }
+    List<Integer> concerned = Stream.of(action.getSecurityOld(), action.getSecurityNew()).filter(Objects::nonNull)
+        .map(Security::getIdSecuritycurrency).toList();
+    applications.findByIdTenant(tenant).stream().filter(a -> !a.isReversed() && !a.getId().equals(application.getId()))
+        .map(SecurityActionApplication::getSecurityAction)
+        .filter(other -> !other.getActionDate().isBefore(action.getActionDate()))
+        // A step of the same day that delivered the old security comes before this one and does not depend on it
+        .filter(other -> !SecurityActionChain.leadsTo(other, action.getSecurityOld().getIdSecuritycurrency()))
+        .flatMap(other -> Stream
+            .concat(Stream.of(other.getSecurityOld(), other.getSecurityNew()),
+                other.getAllotments().stream().map(SecurityActionAllotment::getSecurityNew))
+            .filter(s -> s != null && concerned.contains(s.getIdSecuritycurrency()))
+            .map(s -> new Dependent(other.getActionDate(), s)))
+        .min(Comparator.comparing(Dependent::date)).ifPresent(d -> {
+          throw new DataViolationException("action.date", messageKey,
+              new Object[] { d.date(), d.security().getName() });
+        });
+  }
+
+  /**
+   * Refuses to record an action for another instrument than the administrator named: the old security is public and has
+   * the old ISIN of the request, when it carries one.
+   *
+   * @param old     the instrument the request names by its id
+   * @param isinOld the old ISIN of the request, null when it carries none
+   */
+  static void requireNamedOldSecurity(Security old, String isinOld) {
+    if (old.getIdTenantPrivate() != null || isinOld != null && !isinOld.equals(old.getIsin())) {
+      throw new DataViolationException("isin.old", "gt.security.action.old.mismatch", null);
+    }
+  }
+
+  /**
+   * Refuses a second successor of a security: an ISIN change or a merger ends it, whatever the date. The caller holds
+   * the lock on the security, so two concurrent recordings cannot both pass.
+   *
+   * @param old the security that is replaced
+   */
+  void requireNoSuccessor(Security old) {
+    for (SecurityActionType type : List.of(SecurityActionType.ISIN_CHANGE, SecurityActionType.MERGER)) {
+      if (!actions.findBySecurityOld_IdSecuritycurrencyAndActionTypeOrderByActionDateAsc(old.getIdSecuritycurrency(),
+          type.getValue()).isEmpty()) {
+        throw new DataViolationException("isin.old", "gt.security.action.successor.duplicate",
+            new Object[] { old.getName() });
+      }
+    }
   }
 }

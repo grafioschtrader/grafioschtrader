@@ -23,6 +23,8 @@ export abstract class SplitPeriodTableBase<T> extends TableConfigBase {
   readonly selectedRow = signal<T | null>(null);
   dataChanged = false;
   readonly dataList = signal<T[]>([]);
+  /** The rows as they were read from the server; sent along on saving, so that it notices a change made meanwhile. */
+  private storedList: T[] = [];
   /** A new columns reference also updates the projected templates of the OnPush table. */
   readonly tableFields = computed(() => {
     this.fieldsRevision();
@@ -39,8 +41,16 @@ export abstract class SplitPeriodTableBase<T> extends TableConfigBase {
     this.multiSortMeta.push({ field: dataSortKey, order: 1 });
   }
 
-  setDataList(securitysplitList: T[], dataChanged: boolean) {
+  /**
+   * Shows the rows to edit.
+   *
+   * @param securitysplitList - The rows to show, the stored ones or those of a proposed change
+   * @param dataChanged - Whether the rows differ from the stored ones
+   * @param storedList - The rows stored on the server, by default the rows shown
+   */
+  setDataList(securitysplitList: T[], dataChanged: boolean, storedList: T[] = securitysplitList) {
     this.dataChanged = dataChanged;
+    this.storedList = [...storedList];
     this.selectedRow.set(null);
     this.dataList.set([...securitysplitList]);
     this.createTranslatedValueStoreAndFilterField(this.dataList());
@@ -96,11 +106,8 @@ export abstract class SplitPeriodTableBase<T> extends TableConfigBase {
     const id = security.idSecuritycurrency;
     if (id == null) return;
     if (this.dataChanged) {
-      const securitySplitsCleaned = plainToInstance(this.classz, this.dataList(), <any>{
-        excludeExtraneousValues: true
-      });
       this.deleteCreateMultipleService
-        .deleteAndCreateMultiple(id, securitySplitsCleaned, noteRequest)
+        .deleteAndCreateMultiple(id, this.cleaned(this.dataList()), noteRequest, this.cleaned(this.storedList))
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe((savedEntity) => {
           this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'MSG_RECORD_SAVED', {
@@ -112,6 +119,11 @@ export abstract class SplitPeriodTableBase<T> extends TableConfigBase {
       this.savedData.emit(new SaveSecuritySuccess(security, true));
     }
     this.savedData.emit(new SaveSecuritySuccess(security, false));
+  }
+
+  /** Copies the rows without the fields added for the table. */
+  private cleaned(rows: T[]): T[] {
+    return plainToInstance(this.classz, rows, <any>{ excludeExtraneousValues: true });
   }
 }
 

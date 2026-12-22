@@ -54,9 +54,9 @@ import jakarta.persistence.TypedQuery;
  *
  * <p>
  * An instrument private to the source cannot be shared, because the target may not read it. Each one is cloned as an
- * instrument private to the target, and every copied reference to it (transaction, standing order, transfer,
- * watchlist, correlation set, benchmark, user-defined field) points to the clone instead. The target loses its clones
- * with its other data at the next reset.
+ * instrument private to the target, and every copied reference to it (transaction, standing order, transfer, watchlist,
+ * correlation set, benchmark, user-defined field) points to the clone instead. The target loses its clones with its
+ * other data at the next reset.
  *
  * <p>
  * Entity copy order follows FK dependencies:
@@ -134,8 +134,7 @@ public class CopyTenantService {
    */
   private Map<Integer, Integer> copyPrivateSecurities(Integer sourceIdTenant, Integer targetIdTenant) {
     Map<Integer, Integer> clones = new HashMap<>();
-    List<Security> securities = em
-        .createQuery("SELECT s FROM Security s WHERE s.idTenantPrivate = ?1", Security.class)
+    List<Security> securities = em.createQuery("SELECT s FROM Security s WHERE s.idTenantPrivate = ?1", Security.class)
         .setParameter(1, sourceIdTenant).getResultList();
     em.clear();
     for (Security security : securities) {
@@ -589,8 +588,8 @@ public class CopyTenantService {
    * references (connected transaction already copied), while forward references are deferred to the second pass</li>
    * </ul>
    * Global references ({@code security}, {@code idCurrencypair}) are left unchanged, except that a private instrument
-   * of the source is replaced by its clone. The references to a security transfer and a security-action application
-   * are persisted as null; {@link #copySecurityTransfer} and {@link #copySecurityActionApplication} set them once the
+   * of the source is replaced by its clone. The references to a security transfer and a security-action application are
+   * persisted as null; {@link #copySecurityTransfer} and {@link #copySecurityActionApplication} set them once the
    * copied rows exist.
    *
    * @param sourceIdTenant     the source tenant ID
@@ -705,9 +704,9 @@ public class CopyTenantService {
   }
 
   /**
-   * Copies the security-action applications of the source tenant. The booked transactions are remapped; the action,
-   * the time of application and the reversal flag stay. The copied transactions of each application, including the
-   * legs of a spin-off, then point to the copy.
+   * Copies the security-action applications of the source tenant. The booked transactions are remapped; the action, the
+   * time of application and the reversal flag stay. The copied transactions of each application, including the legs of
+   * a spin-off, then point to the copy.
    *
    * @param sourceIdTenant the source tenant ID
    * @param targetIdTenant the target tenant ID
@@ -732,6 +731,25 @@ public class CopyTenantService {
     }
     em.flush();
     linkCopiedTransactions(transactionMap, 1, applicationMap);
+    copyReassignedTransactionRecords(sourceIdTenant, applicationMap, transactionMap);
+  }
+
+  /** Copies which transactions each application had moved to its successor, so that the copy can be reversed too. */
+  private void copyReassignedTransactionRecords(Integer sourceIdTenant, Map<Integer, Integer> applicationMap,
+      Map<Integer, Transaction> transactionMap) {
+    List<?> moves = em.createNativeQuery("""
+        SELECT m.id_security_action_app, m.id_transaction FROM security_action_app_move m
+        JOIN security_action_application a ON a.id_security_action_app = m.id_security_action_app
+        WHERE a.id_tenant = ?1""").setParameter(1, sourceIdTenant).getResultList();
+    for (Object move : moves) {
+      Object[] ids = (Object[]) move;
+      Integer idTransaction = mappedTransactionId(transactionMap, (Integer) ids[1]);
+      if (idTransaction != null) {
+        em.createNativeQuery("""
+            INSERT INTO security_action_app_move (id_security_action_app, id_transaction) VALUES (?1, ?2)""")
+            .setParameter(1, applicationMap.get(ids[0])).setParameter(2, idTransaction).executeUpdate();
+      }
+    }
   }
 
   private static Integer mappedTransactionId(Map<Integer, Transaction> transactionMap, Integer idSourceTransaction) {
@@ -762,8 +780,8 @@ public class CopyTenantService {
   /**
    * Gives the target tenant the settings of the source tenant: name, currency, tax and report settings, closing date,
    * cost basis method and report logo. The benchmark is taken when the target may read it, a private one of the source
-   * as its clone. The performance watchlist is
-   * always written, as the copy of the source's watchlist or as null, and the algorithmic top level becomes null.
+   * as its clone. The performance watchlist is always written, as the copy of the source's watchlist or as null, and
+   * the algorithmic top level becomes null.
    *
    * @param sourceIdTenant the source tenant ID
    * @param targetIdTenant the target tenant ID

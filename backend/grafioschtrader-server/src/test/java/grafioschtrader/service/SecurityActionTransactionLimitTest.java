@@ -36,6 +36,9 @@ class SecurityActionTransactionLimitTest {
     ReflectionTestUtils.setField(service, "securityActionJpaRepository", actions);
     ReflectionTestUtils.setField(service, "securityActionApplicationJpaRepository", applications);
     ReflectionTestUtils.setField(service, "securityaccountJpaRepository", accounts);
+    ReflectionTestUtils.setField(service, "securitysplitJpaRepository",
+        mock(grafioschtrader.repository.SecuritysplitJpaRepository.class));
+    ReflectionTestUtils.setField(service, "securityActionSupport", mock(SecurityActionSupport.class));
     var auth = new UsernamePasswordAuthenticationToken("limits", "");
     auth.setDetails(new User(7));
     SecurityContextHolder.getContext().setAuthentication(auth);
@@ -67,7 +70,7 @@ class SecurityActionTransactionLimitTest {
     doThrow(limit).when(transactions).throwWhenTransactionLimitReached(7, 4);
     assertThatThrownBy(() -> service.applySecurityAction(1)).isSameAs(limit);
     verify(applications, never()).save(any());
-    verify(transactions, never()).reassignTransactionsToNewSecurity(any(), any(), any(), any(), any(), any());
+    verify(transactions, never()).recordReassignedTransactions(any(), any(), any(), any(), any());
     verify(transactions, never()).save(any());
   }
 

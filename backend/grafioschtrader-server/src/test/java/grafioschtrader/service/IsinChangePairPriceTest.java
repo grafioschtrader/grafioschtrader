@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
@@ -16,9 +17,9 @@ import grafioschtrader.types.HistoryquoteCreateType;
 import grafioschtrader.types.IsinChangePriceSource;
 
 /**
- * Price of the sale and purchase pair of an ISIN change, modelled on the merger of the Swisscanto gold ETF
- * CH0044781232 into CH0139101601 on 23 October 2023: the old fund was last quoted on 18 October at CHF 1517.60, one
- * old unit became 3.3529068604 new units and the fraction was paid out at CHF 456.06.
+ * Price of the sale and purchase pair of an ISIN change, modelled on the merger of the Swisscanto gold ETF CH0044781232
+ * into CH0139101601 on 23 October 2023: the old fund was last quoted on 18 October at CHF 1517.60, one old unit became
+ * 3.3529068604 new units and the fraction was paid out at CHF 456.06.
  */
 class IsinChangePairPriceTest {
 
@@ -32,9 +33,8 @@ class IsinChangePairPriceTest {
   void fundMergerUsesExchangeValue() {
     SecurityAction action = action(456.06, "CHF");
 
-    IsinChangePairPrice price = IsinChangePairPrice
-        .resolve(action, quote(LAST_QUOTE_DATE, 1517.60), false, 1.0, IsinChangePairPrice.sameCurrency(action))
-        .orElseThrow();
+    IsinChangePairPrice price = IsinChangePairPrice.resolve(action, SecurityActionTerms.of(action, List.of()),
+        quote(LAST_QUOTE_DATE, 1517.60), false, 1.0, IsinChangePairPrice.sameCurrency(action)).orElseThrow();
 
     assertThat(price.source()).isEqualTo(IsinChangePriceSource.FRACTION_EXCHANGE_VALUE);
     assertThat(price.price()).isEqualTo(1529.1267, within(0.0001));
@@ -48,8 +48,8 @@ class IsinChangePairPriceTest {
   void closeOnActionDateWins() {
     SecurityAction action = action(456.06, "CHF");
 
-    IsinChangePairPrice price = IsinChangePairPrice
-        .resolve(action, quote(ACTION_DATE, 760.0), true, 2.0, IsinChangePairPrice.sameCurrency(action)).orElseThrow();
+    IsinChangePairPrice price = IsinChangePairPrice.resolve(action, SecurityActionTerms.of(action, List.of()),
+        quote(ACTION_DATE, 760.0), true, 2.0, IsinChangePairPrice.sameCurrency(action)).orElseThrow();
 
     assertThat(price.source()).isEqualTo(IsinChangePriceSource.CLOSE_ON_ACTION_DATE);
     assertThat(price.price()).isEqualTo(1520.0);
@@ -62,9 +62,8 @@ class IsinChangePairPriceTest {
     // The fraction price is in the currency of the new security and cannot price old units traded in another one
     SecurityAction action = action(456.06, "EUR");
 
-    IsinChangePairPrice price = IsinChangePairPrice
-        .resolve(action, quote(LAST_QUOTE_DATE, 1517.60), false, 1.0, IsinChangePairPrice.sameCurrency(action))
-        .orElseThrow();
+    IsinChangePairPrice price = IsinChangePairPrice.resolve(action, SecurityActionTerms.of(action, List.of()),
+        quote(LAST_QUOTE_DATE, 1517.60), false, 1.0, IsinChangePairPrice.sameCurrency(action)).orElseThrow();
 
     assertThat(price.source()).isEqualTo(IsinChangePriceSource.LAST_CLOSE_BEFORE);
     assertThat(price.price()).isEqualTo(1517.60);
@@ -76,8 +75,8 @@ class IsinChangePairPriceTest {
   void gapInContinuingHistoryHasNoPrice() {
     SecurityAction action = action(null, "CHF");
 
-    Optional<IsinChangePairPrice> price = IsinChangePairPrice.resolve(action, quote(LAST_QUOTE_DATE, 1517.60), true,
-        1.0, IsinChangePairPrice.sameCurrency(action));
+    Optional<IsinChangePairPrice> price = IsinChangePairPrice.resolve(action, SecurityActionTerms.of(action, List.of()),
+        quote(LAST_QUOTE_DATE, 1517.60), true, 1.0, IsinChangePairPrice.sameCurrency(action));
 
     assertThat(price).isEmpty();
   }

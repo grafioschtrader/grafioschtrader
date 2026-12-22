@@ -156,6 +156,7 @@ public class SpinOffActionService {
     // Lock the parent even when the duplicate check has no action row to lock yet.
     Security parent = validateParent(
         parentId == null ? null : securities.findByIdForSecurityAction(parentId).orElse(null));
+    SecurityActionSupport.requireNamedOldSecurity(parent, action.getIsinOld());
     requireActionDate(action.getActionDate());
     requireAllotmentCount(action.getAllotments());
     if (actions.findFirstBySecurityOld_IdSecuritycurrencyAndActionDateAndActionType(parentId, action.getActionDate(),

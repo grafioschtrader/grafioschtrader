@@ -930,14 +930,9 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
     if (securityCurrencypairCallParam && id != null) {
       if (this.securityEditSupport.hasMarketValue) {
         // Only load security splits for an existing security
-        const splitPropose = (<Security>securityCurrencypairCallParam).splitPropose;
-        if (splitPropose) {
-          // Propose change
-          this.seetc().setDataList(splitPropose, true);
-        } else {
-          idxSplitPeriod = observables.length;
-          observables.push(this.securitysplitService.getSecuritysplitsByIdSecuritycurrency(id));
-        }
+        // The stored splits are also read for a proposed change, because saving compares them with those on the server
+        idxSplitPeriod = observables.length;
+        observables.push(this.securitysplitService.getSecuritysplitsByIdSecuritycurrency(id));
       } else {
         const hpPropose = (<Security>securityCurrencypairCallParam).hpPropose;
         if (hpPropose) {
@@ -981,7 +976,9 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
 
         if (idxSplitPeriod >= 0) {
           if (this.securityEditSupport.hasMarketValue) {
-            this.seetc().setDataList(<Securitysplit[]>data[idxSplitPeriod], false);
+            const stored = <Securitysplit[]>data[idxSplitPeriod];
+            const splitPropose = (<Security>this.securityCurrencypairCallParam())?.splitPropose;
+            this.seetc().setDataList(splitPropose ?? stored, !!splitPropose, stored);
           } else {
             this.shpetc().setDataList(<HistoryquotePeriod[]>data[idxSplitPeriod], false);
           }

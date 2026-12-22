@@ -112,6 +112,7 @@ public class SpinOffApplyService {
     SecurityAction action = actions.findById(id).filter(a -> a.getActionType() == SecurityActionType.SPIN_OFF)
         .orElseThrow(() -> invalid("gt.security.action.not.found"));
     requireUnapplied(id, tenant);
+    support.requireEarlierActionsApplied(action, tenant);
     return buildPlan(action, tenant, false).preview();
   }
 
@@ -125,6 +126,7 @@ public class SpinOffApplyService {
     SecurityAction action = actions.findByIdForUpdate(id).orElseThrow(() -> invalid("gt.security.action.not.found"));
     entityManager.refresh(action);
     Optional<SecurityActionApplication> existing = requireUnapplied(id, tenant);
+    support.requireEarlierActionsApplied(action, tenant);
     if (request == null || request.decisions() == null) {
       throw stale();
     }

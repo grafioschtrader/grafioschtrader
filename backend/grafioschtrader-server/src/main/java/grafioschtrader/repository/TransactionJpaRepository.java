@@ -255,38 +255,49 @@ public interface TransactionJpaRepository extends JpaRepository<Transaction, Int
    * the residual-units sum, so its units would never be converted by the split ratio of the action.
    * </p>
    *
-   * Named query: {@code Transaction.reassignTransactionsToNewSecurity}. Opening transactions are excluded.
+   * Named query: {@code Transaction.recordReassignedTransactions}. Opening transactions are excluded.
    *
    * @param idTenant      the tenant owning the transactions
    * @param oldSecurityId the old security ID to match
-   * @param newSecurityId the new security ID to assign
-   * @param appId         the SecurityActionApplication ID to tag reassigned transactions
+   * @param appId         the application the transactions are moved by
    * @param fromDate      the action date (exclusive) after which transactions are reassigned
    * @param excludedIds   transactions that stay with the old security, e.g. a sale that already carried out the ISIN
    *                      change after the action date; must not be empty, pass {@code List.of(-1)} for none
+   * @return number of transactions recorded
+   */
+  @Transactional
+  @Modifying
+  @Query(nativeQuery = true)
+  int recordReassignedTransactions(@Param("idTenant") Integer idTenant, @Param("oldSecurityId") Integer oldSecurityId,
+      @Param("appId") Integer appId, @Param("fromDate") LocalDate fromDate,
+      @Param("excludedIds") List<Integer> excludedIds);
+
+  /**
+   * Moves the transactions recorded by {@link #recordReassignedTransactions} to the new security and tags them with the
+   * application. A sale or purchase that another application connected keeps its tag, because both sides of such a pair
+   * have to carry the same application.
+   *
+   * Named query: {@code Transaction.reassignTransactionsToNewSecurity}
+   *
+   * @param newSecurityId the new security ID to assign
+   * @param appId         the application the transactions are moved by
    * @return number of rows updated
    */
   @Transactional
   @Modifying
   @Query(nativeQuery = true)
-  int reassignTransactionsToNewSecurity(@Param("idTenant") Integer idTenant,
-      @Param("oldSecurityId") Integer oldSecurityId, @Param("newSecurityId") Integer newSecurityId,
-      @Param("appId") Integer appId, @Param("fromDate") LocalDate fromDate,
-      @Param("excludedIds") List<Integer> excludedIds);
+  int reassignTransactionsToNewSecurity(@Param("newSecurityId") Integer newSecurityId, @Param("appId") Integer appId);
 
   /**
-   * Reverts reassigned transactions back to the old security during ISIN change reversal. Only reverts
-   * non-system-created transactions (those that were bulk-reassigned, not the SELL/BUY pair).
-   * <p>
-   * The note is compared with the NULL-safe {@code <=>} operator, because an ordinary user transaction usually carries
-   * no note at all and {@code NULL != 'System-Created'} evaluates to NULL rather than TRUE. With a plain {@code !=}
-   * exactly those transactions would stay on the new security, keeping a dangling id_security_action_app.
-   * </p>
+   * Moves the transactions an application had moved back to the old security. Only the records of
+   * {@link #recordReassignedTransactions} decide, so a transaction the user booked directly on the new security stays
+   * there. The tag of a transaction becomes the application that moved it before, that is the one with the latest
+   * action date, or null.
    *
-   * Named query: {@code Transaction.revertReassignedTransactions}. Opening transactions are excluded.
+   * Named query: {@code Transaction.revertReassignedTransactions}
    *
    * @param oldSecurityId the original security ID to restore
-   * @param appId         the SecurityActionApplication ID identifying reassigned transactions
+   * @param appId         the application to reverse
    * @return number of rows updated
    */
   @Transactional
@@ -294,14 +305,27 @@ public interface TransactionJpaRepository extends JpaRepository<Transaction, Int
   @Query(nativeQuery = true)
   int revertReassignedTransactions(@Param("oldSecurityId") Integer oldSecurityId, @Param("appId") Integer appId);
 
+  /**
+   * Deletes the records of the transactions an application had moved, after they were moved back.
+   *
+   * Named query: {@code Transaction.deleteReassignedTransactionRecords}
+   *
+   * @param appId the reversed application
+   * @return number of rows deleted
+   */
+  @Transactional
+  @Modifying
+  @Query(nativeQuery = true)
+  int deleteReassignedTransactionRecords(@Param("appId") Integer appId);
+
   List<Transaction> findBySecurity_idSecuritycurrency(Integer idSecuritycurrency);
 
   /**
    * All transactions of one tenant on any of the given securities. The view of the security actions uses it to tell in
    * one query which actions concern the tenant.
    *
-   * @param idTenant              the tenant
-   * @param idsSecuritycurrency   the old securities of the actions
+   * @param idTenant            the tenant
+   * @param idsSecuritycurrency the old securities of the actions
    * @return the transactions in no particular order
    */
   List<Transaction> findByIdTenantAndSecurity_idSecuritycurrencyIn(Integer idTenant,

@@ -95,8 +95,8 @@ public class MergerActionService {
 
   /**
    * Records a merger. The old security is locked first, so that two concurrent recordings cannot both pass the check
-   * against a second merger. The concerned tenants receive an internal message; when no tenant holds the old security,
-   * it ends on the action date.
+   * against a second successor. The concerned tenants receive an internal message; when no tenant holds the old
+   * security, it ends on the action date.
    *
    * @param action   the merger as the administrator entered it
    * @param proposal the successor resolved by {@link #lookUpSuccessor}, null when the request names it by id or has
@@ -112,11 +112,8 @@ public class MergerActionService {
       throw new DataViolationException("isin.old", "gt.security.action.merger.old.missing", null);
     }
     requireActionDate(action.getActionDate());
-    if (!actions.findBySecurityOld_IdSecuritycurrencyAndActionTypeOrderByActionDateAsc(oldId,
-        SecurityActionType.MERGER.getValue()).isEmpty()) {
-      throw new DataViolationException("isin.old", "gt.security.action.merger.duplicate",
-          new Object[] { old.getName() });
-    }
+    SecurityActionSupport.requireNamedOldSecurity(old, action.getIsinOld());
+    support.requireNoSuccessor(old);
     Security successor = resolveSuccessor(old, action, proposal);
     validateTerms(action, successor);
 
@@ -261,8 +258,8 @@ public class MergerActionService {
         + (action.getIsinNew() == null ? "cash" : action.getIsinNew());
     StringBuilder body = new StringBuilder("Merger on %s.".formatted(action.getActionDate()));
     if (action.getCashAmount() != null) {
-      body.append(" Cash per old unit: %s %s.".formatted(action.getCashAmount(),
-          action.getSecurityOld().getCurrency()));
+      body.append(
+          " Cash per old unit: %s %s.".formatted(action.getCashAmount(), action.getSecurityOld().getCurrency()));
     }
     if (action.getIsinNew() != null) {
       body.append(" Old units : successor units = %d : %d.".formatted(action.getFromFactor(), action.getToFactor()));

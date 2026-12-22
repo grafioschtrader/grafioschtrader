@@ -6,7 +6,6 @@ import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
@@ -34,7 +33,6 @@ import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
-import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.entities.Tenant;
@@ -104,6 +102,7 @@ public class MergerApplyService {
     SecurityAction action = actions.findById(id).filter(a -> a.getActionType() == SecurityActionType.MERGER)
         .orElseThrow(() -> invalid("gt.security.action.not.found"));
     requireUnapplied(id, tenant);
+    support.requireEarlierActionsApplied(action, tenant);
     return buildPlan(action, tenant, false).preview();
   }
 
@@ -123,6 +122,7 @@ public class MergerApplyService {
         .orElseThrow(() -> invalid("gt.security.action.not.found"));
     entityManager.refresh(action);
     Optional<SecurityActionApplication> existing = requireUnapplied(id, tenant);
+    support.requireEarlierActionsApplied(action, tenant);
     if (request == null || request.decisions() == null) {
       throw stale(action);
     }
@@ -167,8 +167,8 @@ public class MergerApplyService {
   }
 
   /**
-   * Reverses the tenant's application. The bookings the system created are deleted, the fraction included; the
-   * bookings of the user that were connected keep their amounts and lose only the connection.
+   * Reverses the tenant's application. The bookings the system created are deleted, the fraction included; the bookings
+   * of the user that were connected keep their amounts and lose only the connection.
    *
    * @param id     the merger
    * @param tenant the tenant
@@ -186,7 +186,7 @@ public class MergerApplyService {
     if (tagged.stream().anyMatch(Transaction::isSimulationOpening)) {
       throw new GeneralNotTranslatedWithArgumentsException("gt.simulation.opening.protected", null);
     }
-    requireNoDependentAction(action, application, tenant);
+    support.requireNoDependentAction(action, application, tenant, "gt.security.action.merger.reverse.blocked.action");
     List<Transaction> system = tagged.stream().filter(MergerApplyService::systemCreated).toList();
     requireSuccessorStaysPositive(action, tenant, system);
 
@@ -214,9 +214,9 @@ public class MergerApplyService {
       throw new DataViolationException("action.date", "gt.security.action.merger.book.recorded",
           new Object[] { row.preview().accountName() });
     }
-    List<Transaction> legs = MergerLegs.book(action, tenant, application, row.cash(),
-        row.preview().idSecurityaccount(), row.preview().units(),
-        plan.successorClose() == null ? 0 : plan.successorClose(), row.amounts(), row.oldRate(), row.newRate());
+    List<Transaction> legs = MergerLegs.book(action, tenant, application, row.cash(), row.preview().idSecurityaccount(),
+        row.preview().units(), plan.successorClose() == null ? 0 : plan.successorClose(), row.amounts(), row.oldRate(),
+        row.newRate());
     Transaction sale = transactions.save(legs.get(0));
     if (legs.size() == 1) {
       return new Transaction[] { sale, null };
@@ -316,8 +316,8 @@ public class MergerApplyService {
    * @return the quote, empty when there is none in the window
    */
   static Optional<Historyquote> firstValidClose(HistoryquoteJpaRepository quotes, Integer id, LocalDate date) {
-    return quotes.findByIdSecuritycurrencyAndDateBetweenOrderByDate(id, date, date.plusDays(PRICE_WINDOW_DAYS))
-        .stream().filter(SpinOffApplyService::validClose).findFirst();
+    return quotes.findByIdSecuritycurrencyAndDateBetweenOrderByDate(id, date, date.plusDays(PRICE_WINDOW_DAYS)).stream()
+        .filter(SpinOffApplyService::validClose).findFirst();
   }
 
   /** Computes the amounts, the recognized own bookings and the proposed decision of one securities account. */
@@ -384,8 +384,8 @@ public class MergerApplyService {
    *
    * @param saleDay the day the purchase must be on, null for any day of the window
    */
-  private static Transaction purchase(List<Transaction> newWindow, double successorUnits, Trades trades,
-      LocalDate date, LocalDate saleDay) {
+  private static Transaction purchase(List<Transaction> newWindow, double successorUnits, Trades trades, LocalDate date,
+      LocalDate saleDay) {
     return newWindow.stream()
         .filter(t -> t.getTransactionType() == TransactionType.ACCUMULATE && linkable(t)
             && (saleDay == null || saleDay.equals(t.getTransactionDate()))
@@ -434,8 +434,8 @@ public class MergerApplyService {
       AccountPlan plan = plans.get(i);
       text.append("|S").append(row.idSecurityaccount()).append(',').append(row.units()).append(',')
           .append(row.cashCurrency()).append(',').append(plan.oldRate().multiplier()).append(',')
-          .append(plan.newRate().multiplier()).append(',').append(plan.fxNewToOld()).append(',')
-          .append(row.linkSale()).append(',').append(row.linkPurchase()).append(',').append(row.decision());
+          .append(plan.newRate().multiplier()).append(',').append(plan.fxNewToOld()).append(',').append(row.linkSale())
+          .append(',').append(row.linkPurchase()).append(',').append(row.decision());
     }
     try {
       return HexFormat.of()
@@ -472,29 +472,6 @@ public class MergerApplyService {
       }
     }
     return byAccount;
-  }
-
-  /**
-   * Refuses the reversal while another active application of the tenant dated on or after the merger concerns the old
-   * security or the successor, for example a later ISIN change or spin-off of the successor.
-   */
-  private void requireNoDependentAction(SecurityAction action, SecurityActionApplication application, Integer tenant) {
-    record Dependent(LocalDate date, Security security) {
-    }
-    List<Integer> concerned = Stream.of(action.getSecurityOld(), action.getSecurityNew()).filter(Objects::nonNull)
-        .map(Security::getIdSecuritycurrency).toList();
-    applications.findByIdTenant(tenant).stream().filter(a -> !a.isReversed() && !a.getId().equals(application.getId()))
-        .map(SecurityActionApplication::getSecurityAction)
-        .filter(other -> !other.getActionDate().isBefore(action.getActionDate()))
-        .flatMap(other -> Stream
-            .concat(Stream.of(other.getSecurityOld(), other.getSecurityNew()),
-                other.getAllotments().stream().map(SecurityActionAllotment::getSecurityNew))
-            .filter(s -> s != null && concerned.contains(s.getIdSecuritycurrency()))
-            .map(s -> new Dependent(other.getActionDate(), s)))
-        .min(Comparator.comparing(Dependent::date)).ifPresent(d -> {
-          throw new DataViolationException("action.date", "gt.security.action.merger.reverse.blocked.action",
-              new Object[] { d.date(), d.security().getName() });
-        });
   }
 
   /**

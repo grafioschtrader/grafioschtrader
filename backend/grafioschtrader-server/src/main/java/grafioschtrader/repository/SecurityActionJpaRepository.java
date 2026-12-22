@@ -51,6 +51,26 @@ public interface SecurityActionJpaRepository extends JpaRepository<SecurityActio
   boolean existsBySecurityNew_IdSecuritycurrencyAndActionType(Integer idSecuritycurrency, byte actionType);
 
   /**
+   * Returns the recorded actions of one type that lead to the given security.
+   *
+   * @param idSecuritycurrency the successor
+   * @param actionType         the type of the actions
+   * @return the actions whose new security it is, empty when there is none
+   */
+  List<SecurityAction> findBySecurityNew_IdSecuritycurrencyAndActionType(Integer idSecuritycurrency, byte actionType);
+
+  /**
+   * Returns the recorded ISIN changes that replace the given security. New ones are refused when one exists.
+   *
+   * @param idSecuritycurrency the old security
+   * @return its ISIN changes, oldest first
+   */
+  default List<SecurityAction> findIsinChangesOf(Integer idSecuritycurrency) {
+    return findBySecurityOld_IdSecuritycurrencyAndActionTypeOrderByActionDateAsc(idSecuritycurrency,
+        SecurityActionType.ISIN_CHANGE.getValue());
+  }
+
+  /**
    * Returns the recorded spin-offs whose parent is the given security, oldest first.
    *
    * @param idSecuritycurrency the parent security

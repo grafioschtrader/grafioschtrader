@@ -40,7 +40,7 @@ class SecurityActionOldSecurityEndTest {
         transaction(2, TransactionType.DIVIDEND, 50, LocalDate.of(2010, 1, 5)),
         transaction(2, TransactionType.REDUCE, 50, LocalDate.of(2010, 8, 5)));
 
-    assertThat(SecurityActionService.remainingUnitsByAccount(transactions, ACTION_DATE, Set.of())).isEmpty();
+    assertThat(SecurityActionService.remainingUnitsByAccount(transactions, List.of(), ACTION_DATE, Set.of())).isEmpty();
   }
 
   @Test
@@ -51,6 +51,7 @@ class SecurityActionOldSecurityEndTest {
         transaction(2, TransactionType.ACCUMULATE, 30, LocalDate.of(2019, 5, 2)),
         transaction(2, TransactionType.REDUCE, 30, ACTION_DATE.plusDays(1)));
 
-    assertThat(SecurityActionService.remainingUnitsByAccount(transactions, ACTION_DATE, Set.of())).containsOnlyKeys(2);
+    assertThat(SecurityActionService.remainingUnitsByAccount(transactions, List.of(), ACTION_DATE, Set.of()))
+        .containsOnlyKeys(2);
   }
 }

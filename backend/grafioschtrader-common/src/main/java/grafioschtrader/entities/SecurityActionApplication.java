@@ -32,6 +32,11 @@ import jakarta.validation.constraints.NotNull;
 public class SecurityActionApplication extends BaseID<Integer> {
 
   public static final String TABNAME = "security_action_application";
+  /**
+   * The transactions an ISIN change moved to its successor, one row per application and transaction. It has no entity:
+   * the named queries {@code Transaction.*Reassigned*} write and read it as a whole.
+   */
+  public static final String TABNAME_MOVE = "security_action_app_move";
 
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)

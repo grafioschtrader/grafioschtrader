@@ -29,7 +29,7 @@ class IsinChangePairDetectorTest {
     Transaction sell = trade(TransactionType.REDUCE, 1500, PSQ_DATE, IsinChangePairDetector.SYSTEM_CREATED);
     Transaction buy = trade(TransactionType.ACCUMULATE, 300, PSQ_DATE, IsinChangePairDetector.SYSTEM_CREATED);
 
-    List<PerformedPair> pairs = IsinChangePairDetector.detect(action(PSQ_DATE, 5, 1),
+    List<PerformedPair> pairs = IsinChangePairDetector.detect(action(PSQ_DATE, 5, 1), List.of(),
         List.of(trade(TransactionType.ACCUMULATE, 1500, LocalDate.of(2023, 11, 7), null), sell), List.of(buy));
 
     assertThat(pairs).containsExactly(new PerformedPair(sell, buy, true));
@@ -41,7 +41,7 @@ class IsinChangePairDetectorTest {
     Transaction sell = trade(TransactionType.REDUCE, 1500, PSQ_DATE.plusDays(3), "Bank statement");
     Transaction buy = trade(TransactionType.ACCUMULATE, 300, PSQ_DATE.plusDays(3), null);
 
-    List<PerformedPair> pairs = IsinChangePairDetector.detect(action(PSQ_DATE, 5, 1),
+    List<PerformedPair> pairs = IsinChangePairDetector.detect(action(PSQ_DATE, 5, 1), List.of(),
         List.of(trade(TransactionType.ACCUMULATE, 1500, LocalDate.of(2023, 11, 7), null), sell), List.of(buy));
 
     assertThat(pairs).containsExactly(new PerformedPair(sell, buy, false));
@@ -51,7 +51,7 @@ class IsinChangePairDetectorTest {
   @DisplayName("A position sold long before and a later purchase of the successor are no pair")
   void soldLongBefore() {
     LocalDate shDate = LocalDate.of(2024, 11, 6);
-    List<PerformedPair> pairs = IsinChangePairDetector.detect(action(shDate, 4, 1),
+    List<PerformedPair> pairs = IsinChangePairDetector.detect(action(shDate, 4, 1), List.of(),
         List.of(trade(TransactionType.ACCUMULATE, 500, LocalDate.of(2008, 3, 20), null),
             trade(TransactionType.REDUCE, 500, LocalDate.of(2008, 9, 15), null)),
         List.of(trade(TransactionType.ACCUMULATE, 462, LocalDate.of(2025, 8, 8), null)));
@@ -62,7 +62,7 @@ class IsinChangePairDetectorTest {
   @Test
   @DisplayName("A purchase whose units do not match the split ratio is no pair")
   void unitsDoNotMatchRatio() {
-    List<PerformedPair> pairs = IsinChangePairDetector.detect(action(PSQ_DATE, 5, 1),
+    List<PerformedPair> pairs = IsinChangePairDetector.detect(action(PSQ_DATE, 5, 1), List.of(),
         List.of(trade(TransactionType.ACCUMULATE, 1500, LocalDate.of(2023, 11, 7), null),
             trade(TransactionType.REDUCE, 1500, PSQ_DATE, null)),
         List.of(trade(TransactionType.ACCUMULATE, 1500, PSQ_DATE, null)));
