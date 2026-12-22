@@ -31,7 +31,7 @@ const RX = {
   system: /^System$/,
   light: /^(Hell|Light)$/,
   dark: /^(Dunkel|Dark)$/,
-  chart: /(Tagesendkurse\s+als\s+Linengrafik|EOD\s+as\s+line\s+chart)/i,
+  chart: /(Tagesendkurse\s+als\s+Liniengrafik|EOD\s+as\s+line\s+chart)/i,
   chartPdf: /(Diagramm\s+als\s+PDF|Chart\s+as\s+PDF)/i,
   createPdf: /(PDF\s+erstellen|Create\s+PDF)/i
 };

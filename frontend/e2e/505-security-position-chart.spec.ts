@@ -24,7 +24,7 @@ const STORE_KEY = /_securityposition_chart_type$/;
 
 const RX = {
   positionChart: /^\s*(Position chart|Positionschart)\s*$/,
-  lineChart: /^\s*(EOD as line chart|Tagesendkurse als Linengrafik)\s*$/,
+  lineChart: /^\s*(EOD as line chart|Tagesendkurse als Liniengrafik)\s*$/,
   maxDrawdown: /(Maximum drawdown|Maximaler Rückgang)/,
   currentDrawdown: /(Current drawdown|Aktueller Rückgang)/,
   openNote: /(Open position|Offene Position):/,

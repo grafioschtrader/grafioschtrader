@@ -49,7 +49,7 @@ const NESN: Instrument = { watchlist: '_Switzerland', ticker: 'NESN', name: 'Nes
 
 const RX = {
   addChart: /(Hinzuf.gen\s+als\s+Liniengrafik|Add\s+to\s+line\s+chart)/i,
-  chart: /(Tagesendkurse\s+als\s+Linengrafik|EOD\s+as\s+line\s+chart)/i,
+  chart: /(Tagesendkurse\s+als\s+Liniengrafik|EOD\s+as\s+line\s+chart)/i,
   confirmYes: /^(Ja|Yes)$/i,
   ema: /(Exponentieller\s+gleitender\s+Durchschnitt|Exponential\s+Moving\s+Average)/i,
   percentage: /^(Prozent|Percentage)$/i,
@@ -437,7 +437,7 @@ test.describe.serial('time-series chart interaction', () => {
     expect((await plotState(page)).priceScale).toBe('linear');
     await selectOptimusOption(page, chartType, /^OHLC$/i);
     await expect.poll(async () => (await plotState(page)).types[0], { timeout: 15_000 }).toBe('ohlc');
-    await selectOptimusOption(page, chartType, /(Tagesendkurse\s+als\s+Linengrafik|EOD\s+as\s+line\s+chart)/i);
+    await selectOptimusOption(page, chartType, /(Tagesendkurse\s+als\s+Liniengrafik|EOD\s+as\s+line\s+chart)/i);
     await expect.poll(async () => (await plotState(page)).types[0], { timeout: 15_000 }).toBe('scatter');
 
     await editIndicator(page, 'SMA', RX.sma, { taShortPeriod: 10, taMediumPeriod: 30, taLongPeriod: 100 });

@@ -135,6 +135,6 @@ test('delayed quality groups render, an older grouping cannot replace a newer on
   await securityRow.click();
   await tree.locator('tbody tr').first().click({ button: 'right' });
   await expect(
-    page.locator('.p-contextmenu:visible').getByText(/EOD as line chart|Tagesendkurse als Linengrafik/)
+    page.locator('.p-contextmenu:visible').getByText(/EOD as line chart|Tagesendkurse als Liniengrafik/)
   ).toBeVisible();
 });
