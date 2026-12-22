@@ -37,6 +37,8 @@ import grafioschtrader.dto.MergerPreviewDto;
 import grafioschtrader.dto.SecurityActionHintDtos.HintDecision;
 import grafioschtrader.dto.SecurityActionHintDtos.HintDetail;
 import grafioschtrader.dto.SecurityActionHintDtos.HintList;
+import grafioschtrader.dto.SecurityActionHintDtos.ResearchOffer;
+import grafioschtrader.dto.SecurityActionHintDtos.ResearchRequest;
 import grafioschtrader.dto.SecurityActionTreeData;
 import grafioschtrader.dto.SpinOffAllocationProposalDto;
 import grafioschtrader.dto.SpinOffAllocationRequestDto;
@@ -53,6 +55,7 @@ import grafioschtrader.entities.SecurityTransfer;
 import grafioschtrader.gtnet.SecurityActionPeerService;
 import grafioschtrader.instrument.SpinOffHistoryBasisService;
 import grafioschtrader.instrument.lookup.SuccessorSecurityProposer;
+import grafioschtrader.securityaction.research.SecurityActionResearchService;
 import grafioschtrader.service.MergerActionService;
 import grafioschtrader.service.SecurityActionHintService;
 import grafioschtrader.service.SecurityActionHintService.CaseReference;
@@ -103,6 +106,9 @@ public class SecurityActionResource {
 
   @Autowired
   private SecurityActionPeerService securityActionPeerService;
+
+  @Autowired
+  private SecurityActionResearchService securityActionResearchService;
 
   @Autowired
   private MessageSource messageSource;
@@ -202,6 +208,34 @@ public class SecurityActionResource {
   public HintDetail decideHint(@PathVariable Integer id, @Valid @RequestBody HintDecision decision) {
     securityActionHintService.decide(id, decision.revision(), decision.reason());
     return securityActionHintViewService.detail(id);
+  }
+
+  @Operation(summary = "Admin reads what a research with a language model costs and passes on")
+  @PreAuthorize("hasRole('ADMIN')")
+  @GetMapping("/hints/research")
+  public ResearchOffer getResearchOffer() {
+    return securityActionResearchService.offer(currentUser());
+  }
+
+  /** Answers 202 as well when a research of the case is waiting or running already. */
+  @Operation(summary = "Admin starts the research of a case in the background")
+  @PreAuthorize("hasRole('ADMIN')")
+  @PostMapping("/hints/{id}/research")
+  public ResponseEntity<Void> startResearch(@PathVariable Integer id, @Valid @RequestBody ResearchRequest request) {
+    securityActionResearchService.start(id, request.revision(), currentUser());
+    return ResponseEntity.accepted().build();
+  }
+
+  @Operation(summary = "Admin discards the outcome of a research with the steps that rest on it alone")
+  @PreAuthorize("hasRole('ADMIN')")
+  @DeleteMapping("/hints/{id}/research")
+  public HintDetail discardResearch(@PathVariable Integer id, @RequestParam Integer revision) {
+    securityActionHintService.discardResearch(id, revision);
+    return securityActionHintViewService.detail(id);
+  }
+
+  private static User currentUser() {
+    return (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
   }
 
   /**

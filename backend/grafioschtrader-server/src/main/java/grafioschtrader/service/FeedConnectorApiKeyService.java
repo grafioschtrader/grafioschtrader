@@ -18,6 +18,7 @@ import grafioschtrader.connector.instrument.generic.GenericFeedConnector;
 import grafioschtrader.connector.instrument.generic.GenericFeedConnectorFactory;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.repository.GenericConnectorDefJpaRepository;
+import grafioschtrader.securityaction.research.BraveWebSearch;
 import grafioschtrader.types.SubscriptionType;
 import grafioschtrader.udffill.ai.AIChatModelProvider;
 
@@ -47,6 +48,10 @@ public class FeedConnectorApiKeyService implements IConnectorApiKeyReset {
     if (AIChatModelProvider.KEY_PROVIDERS.contains(idProvider)) {
       // The key of a language model provider: only its cached client is dropped, no feed connector is reloaded
       aiChatModelProvider.reset(idProvider);
+      return;
+    }
+    if (BraveWebSearch.ID_PROVIDER.equals(idProvider)) {
+      // The key of the web search is read for every search, no feed connector depends on it
       return;
     }
     Optional<IFeedConnector> found = feedConnectorbeans.stream().filter(fc -> fc.getShortID().equals(idProvider))
@@ -87,6 +92,7 @@ public class FeedConnectorApiKeyService implements IConnectorApiKeyReset {
     AIChatModelProvider.PROVIDERS.stream().filter(AIChatModelProvider.KEY_PROVIDERS::contains)
         .forEach(provider -> idSubTypeMap.put(provider,
             new SubscriptionTypeReadableName(AIChatModelProvider.PROVIDER_NAMES.get(provider))));
+    idSubTypeMap.put(BraveWebSearch.ID_PROVIDER, new SubscriptionTypeReadableName(BraveWebSearch.READABLE_NAME));
     return idSubTypeMap;
   }
 }

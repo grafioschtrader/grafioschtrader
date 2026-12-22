@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedFields, eventKey } from './security-action-hint';
+import { changedFields, eventKey, hostOf, statedRatios } from './security-action-hint';
 
 describe('changedFields', () => {
   const proposed = { actionDate: '2024-11-07', isinNew: 'CH0000000001', fromFactor: 5, toFactor: 1, cashAmount: null };
@@ -17,4 +17,24 @@ describe('changedFields', () => {
 
 it('eventKey reuses the labels of the actions GT records', () => {
   expect(['MERGER', 'REVERSE_SPLIT'].map(eventKey)).toEqual(['MERGER', 'HINT_STEP_REVERSE_SPLIT']);
+});
+
+it('hostOf names the publisher and survives an address it cannot read', () => {
+  expect(hostOf('https://www.proshares.com/press-releases?x=https://other.example')).toBe('www.proshares.com');
+  expect(hostOf('no address')).toBe('no address');
+});
+
+it('statedRatios gives the ratio of the step or of each target of a spin-off and leaves out unknown ones', () => {
+  const target = { currencyNew: 'USD', costAllocation: null };
+  expect(statedRatios({ fromFactor: 5, toFactor: 1, allotments: [] })).toEqual([{ isin: null, from: 5, to: 1 }]);
+  expect(
+    statedRatios({
+      fromFactor: null,
+      toFactor: null,
+      allotments: [
+        { ...target, isinNew: 'A', fromFactor: 10, toFactor: 1 },
+        { ...target, isinNew: 'B', fromFactor: null, toFactor: null }
+      ]
+    })
+  ).toEqual([{ isin: 'A', from: 10, to: 1 }]);
 });

@@ -13,6 +13,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +31,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import grafioschtrader.connector.instrument.IsinRedirectException;
 import grafioschtrader.dto.SecurityActionProposal;
+import grafioschtrader.dto.SecurityActionResearch;
 import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
@@ -39,6 +42,7 @@ import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.service.SecurityActionChainService.Evaluation;
 import grafioschtrader.types.SecurityActionHintReason;
 import grafioschtrader.types.SecurityActionHintState;
+import grafioschtrader.types.SecurityActionResearchOutcome;
 import grafioschtrader.validation.ISINValidator;
 import tools.jackson.databind.ObjectMapper;
 
@@ -336,9 +340,13 @@ public class SecurityActionHintService {
       }
       SecurityActionHint hint = openCase(security);
       SecurityActionProposal known = readProposal(hint);
-      SecurityActionProposal combined = known.withSteps(SecurityActionProposal.reachableFrom(
-          SecurityActionProposal.combine(withoutReplacedStatements(known.steps(), answers), stated), security.getIsin(),
-          security.getCurrency(), null));
+      List<SecurityActionStep> all = SecurityActionProposal.combine(withoutReplacedStatements(known.steps(), answers),
+          stated);
+      List<SecurityActionStep> reachable = SecurityActionProposal.reachableFrom(all, security.getIsin(),
+          security.getCurrency(), null);
+      // A step a public source proves stays even when the one before it is unknown, which the evaluation reports
+      SecurityActionProposal combined = known
+          .withSteps(all.stream().filter(step -> !step.evidence().isEmpty() || reachable.contains(step)).toList());
       boolean missing = !chain.evaluate(hint, security, combined, LocalDate.now(ZoneOffset.UTC)).next().isEmpty();
       if (!stated.isEmpty() && missing) {
         hint.seen(SecurityActionHint.SOURCE_GTNET, now());
@@ -357,11 +365,86 @@ public class SecurityActionHintService {
           .filter(origin -> answers.stream()
               .noneMatch(answer -> answer.domain().equals(origin) && answer.answeredIsins().contains(step.isinOld())))
           .toList();
-      if (!origins.isEmpty()) {
-        kept.add(step.withOrigins(origins));
+      SecurityActionStep remaining = step.withOrigins(origins);
+      if (remaining.isStated()) {
+        kept.add(remaining);
       }
     }
     return kept;
+  }
+
+  // ---- research
+
+  /**
+   * Stores what a research has found. It replaces the public sources of an earlier one, unless it has settled nothing.
+   *
+   * @param idHint     the case
+   * @param isinOld    ISIN of the instrument when the research started
+   * @param isinTarget reported ISIN when the research started, null without one
+   * @param steps      the proved steps
+   * @param research   the outcome
+   * @return false when the case is settled or its target has changed; nothing is stored then
+   */
+  public boolean takeOverResearch(Integer idHint, String isinOld, String isinTarget, List<SecurityActionStep> steps,
+      SecurityActionResearch research) {
+    Integer idSecuritycurrency = hints.findIdSecuritycurrency(idHint).orElse(null);
+    if (idSecuritycurrency == null) {
+      return false;
+    }
+    AtomicBoolean stored = new AtomicBoolean();
+    inOwnTransaction(() -> {
+      Security security = securities.findByIdForSecurityAction(idSecuritycurrency).orElse(null);
+      SecurityActionHint hint = security == null ? null : hints.findForUpdate(idSecuritycurrency).orElse(null);
+      stored.set(isUnchanged(hint, idHint, isinOld, isinTarget));
+      if (stored.get()) {
+        SecurityActionProposal known = readProposal(hint);
+        List<SecurityActionStep> kept = research.outcome() == SecurityActionResearchOutcome.UNCLEAR ? known.steps()
+            : known.stepsWithoutEvidence();
+        evaluate(hint, security, known.withSteps(SecurityActionProposal.combine(kept, steps)).withResearch(research),
+            true, 0);
+      }
+    });
+    return stored.get();
+  }
+
+  /** Whether a case is still the one a research has started for. */
+  public static boolean isUnchanged(SecurityActionHint hint, Integer idHint, String isinOld, String isinTarget) {
+    return hint != null && hint.getIdSecurityActionHint().equals(idHint) && hint.getState().isUnsettled()
+        && hint.getIsinOld().equals(isinOld) && Objects.equals(hint.getIsinTarget(), isinTarget);
+  }
+
+  /**
+   * Removes the outcome of the latest research, its public sources and the steps that rest on them alone.
+   *
+   * @param idHint   the case
+   * @param revision the revision the request is based on
+   * @throws ResponseStatusException with status 409 when the case has changed
+   */
+  public void discardResearch(Integer idHint, Integer revision) {
+    changeLocked(idHint, (security, hint) -> {
+      if (!Objects.equals(hint.getRevision(), revision)) {
+        throw changed();
+      }
+      SecurityActionProposal known = readProposal(hint);
+      evaluate(hint, security, known.withSteps(known.stepsWithoutEvidence()).withResearch(null), true, 0);
+    });
+  }
+
+  /**
+   * Runs a change of a case in a transaction of its own that starts with the locks of the instrument and the case, so
+   * that everything read afterwards is as recent as the locks.
+   *
+   * @param idHint the case
+   * @param change receives the locked instrument and case
+   * @throws ResponseStatusException with status 409 when the case no longer exists
+   */
+  public void changeLocked(Integer idHint, BiConsumer<Security, SecurityActionHint> change) {
+    Integer idSecuritycurrency = hints.findIdSecuritycurrency(idHint).orElseThrow(SecurityActionHintService::changed);
+    inOwnTransaction(() -> {
+      Security security = securities.findByIdForSecurityAction(idSecuritycurrency)
+          .orElseThrow(SecurityActionHintService::changed);
+      change.accept(security, hints.findForUpdate(idSecuritycurrency).orElseThrow(SecurityActionHintService::changed));
+    });
   }
 
   // ---- administrator
@@ -423,7 +506,8 @@ public class SecurityActionHintService {
     return chain.evaluate(hint, security, readProposal(hint), LocalDate.now(ZoneOffset.UTC));
   }
 
-  private static ResponseStatusException changed() {
+  /** @return the refusal of a request that is based on an older state of a case */
+  public static ResponseStatusException changed() {
     return new ResponseStatusException(HttpStatus.CONFLICT, CHANGED_KEY);
   }
 

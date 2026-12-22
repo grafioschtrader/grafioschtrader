@@ -28,6 +28,53 @@ export interface SecurityActionHintRow {
   revision: number;
   reason: SecurityActionHintReason | null;
   stillReported: boolean;
+  /** The latest research while it runs or after it failed. */
+  research: SecurityActionResearchRun | null;
+}
+
+/** A research that is not finished; a finished one has left its outcome in the hint. */
+export interface SecurityActionResearchRun {
+  state: 'WAITING' | 'RUNNING' | 'FAILED';
+  /** Message key of the reason of a failure. */
+  messageKey: string | null;
+}
+
+/** What a research costs and passes on, shown before it is started. */
+export interface SecurityActionResearchOffer {
+  possible: boolean;
+  reasonKey: string | null;
+  providers: string[];
+  payingTenant: string | null;
+  maxModelCalls: number;
+  maxSearches: number;
+  /** Label keys of the values that go to the search service. */
+  searchFields: string[];
+  /** Label keys of the values that go to the language model in addition. */
+  modelFields: string[];
+}
+
+/** Outcome of the latest finished research of a hint. */
+export interface SecurityActionResearch {
+  outcome: 'ACTIONS' | 'NO_ACTION' | 'UNCLEAR';
+  finishedAt: string;
+  model: string;
+  urls: string[];
+  /** Steps of the language model that no source has proved. */
+  droppedSteps: number;
+  openPoints?: string;
+}
+
+/** A public source of a step with the quotations GT has copied from it. */
+export interface SecurityActionEvidence {
+  url: string;
+  title: string;
+  retrievedAt: string;
+  /** Page of a PDF document. */
+  page?: number;
+  identifiers: string;
+  date?: string;
+  terms?: string;
+  fractionsInCash: boolean;
 }
 
 export interface SecurityActionHintList {
@@ -58,6 +105,7 @@ export interface SecurityActionStep {
   cashAmount: number | null;
   allotments: SecurityActionStepAllotment[];
   origins: string[];
+  evidence?: SecurityActionEvidence[];
 }
 
 export interface SecurityActionStepView {
@@ -80,6 +128,7 @@ export interface SecurityActionDraft {
   cashAmount: number | null;
   allotments: SecurityActionStepAllotment[];
   origins: string[];
+  evidence?: SecurityActionEvidence[];
   eventSplitDate: string | null;
   eventSplitFromFactor: number | null;
   eventSplitToFactor: number | null;
@@ -91,6 +140,7 @@ export interface SecurityActionHintDetail {
   questions: string[];
   recorded: SecurityActionStep[];
   drafts: SecurityActionDraft[];
+  research: SecurityActionResearch | null;
 }
 
 /** Opens the create dialog for a hint: with the draft of the next step, or without one to complete it by hand. */
@@ -109,6 +159,33 @@ export interface HintReference {
 
 export function isUnsettled(hint: SecurityActionHintRow): boolean {
   return UNSETTLED_STATES.includes(hint.state);
+}
+
+/** True while a research of the hint waits for its turn or runs. */
+export function isResearching(hint: SecurityActionHintRow): boolean {
+  return hint.research != null && hint.research.state !== 'FAILED';
+}
+
+/** The host of an address, by which a user recognizes the publisher. */
+export function hostOf(url: string): string {
+  return URL.canParse(url) ? new URL(url).hostname : url;
+}
+
+/**
+ * The ratios of a step for a sentence that names the old and the new units.
+ *
+ * @param step a step or the draft of the form
+ * @returns the ratio of the step, or that of every target of a spin-off with its ISIN
+ */
+export function statedRatios(
+  step: Pick<SecurityActionStep, 'fromFactor' | 'toFactor' | 'allotments'>
+): { isin: string | null; from: number; to: number }[] {
+  return [
+    { isin: null, from: step.fromFactor, to: step.toFactor },
+    ...step.allotments.map((target) => ({ isin: target.isinNew, from: target.fromFactor, to: target.toFactor }))
+  ].filter(
+    (ratio): ratio is { isin: string | null; from: number; to: number } => ratio.from != null && ratio.to != null
+  );
 }
 
 /** The label of the event of a step; the actions GT records share their labels with the dialogs. */

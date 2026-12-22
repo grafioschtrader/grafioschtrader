@@ -26,7 +26,8 @@ import {
   SecurityActionHintList,
   SecurityActionHintReason,
   SecurityActionHintRow,
-  SecurityActionHintState
+  SecurityActionHintState,
+  SecurityActionResearchOffer
 } from '../model/security-action-hint';
 import { ServiceEntityUpdate } from '../../lib/edit/service.entity.update';
 import { SecurityService } from '../../securitycurrency/service/security.service';
@@ -133,6 +134,34 @@ export class SecurityActionService
         `${SecurityActionService.BASE_URL}/hints/${hint.idSecurityActionHint}/decision`,
         { revision: hint.revision, reason },
         this.getHeaders()
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Tells whether a research with a language model is possible, what it costs and what it passes on. */
+  getResearchOffer(): Observable<SecurityActionResearchOffer> {
+    return this.httpClient
+      .get<SecurityActionResearchOffer>(`${SecurityActionService.BASE_URL}/hints/research`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Starts the research of a hint in the background; the list of the hints tells its state. */
+  startResearch(hint: SecurityActionHintRow): Observable<void> {
+    return this.httpClient
+      .post<void>(
+        `${SecurityActionService.BASE_URL}/hints/${hint.idSecurityActionHint}/research`,
+        { revision: hint.revision },
+        this.getHeaders()
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Removes the outcome of the latest research with the steps that rest on it alone. */
+  discardResearch(hint: SecurityActionHintRow): Observable<SecurityActionHintDetail> {
+    return this.httpClient
+      .delete<SecurityActionHintDetail>(
+        `${SecurityActionService.BASE_URL}/hints/${hint.idSecurityActionHint}/research`,
+        { ...this.getHeaders(), params: { revision: hint.revision } }
       )
       .pipe(catchError(this.handleError.bind(this)));
   }

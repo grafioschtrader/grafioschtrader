@@ -12,7 +12,10 @@ public enum AIRequestPurpose {
   SUGGEST_VALUE((byte) 2),
 
   /** One request testing a tenant's saved key, without fallback. */
-  TEST_KEY((byte) 3);
+  TEST_KEY((byte) 3),
+
+  /** The model proposes the steps of a missing security action from public sources. */
+  RESEARCH_SECURITY_ACTION((byte) 4);
 
   private final Byte value;
 

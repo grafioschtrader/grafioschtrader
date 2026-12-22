@@ -13,8 +13,10 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -23,7 +25,8 @@ import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Component;
 
 /**
- * The one way the automatic filling of user-defined fields reads a public source. Every request is guarded:
+ * The one way the automatic filling of user-defined fields and the research of security actions read a public source.
+ * Every request is guarded:
  * <ul>
  * <li>https only, port 443 only, no user info in the URL;</li>
  * <li>the host is resolved once and every address is checked; the URL is refused when any address is loopback,
@@ -32,8 +35,8 @@ import org.springframework.stereotype.Component;
  * <li>the connection is made to the checked addresses only, so lookup and connect cannot diverge;</li>
  * <li>at most 3 redirects, each target through the same checks; no credentials or cookies;</li>
  * <li>10 s connect and read timeout per request, 20 s per fetch including redirects; the body is capped at 1 MB after
- * decompression unless the caller allows more; accepted content types are text/html, text/plain and
- * application/json.</li>
+ * decompression unless the caller allows more; accepted content types are text/html, text/plain and application/json,
+ * for {@link #fetchDocument} application/pdf up to 10 MB in place of application/json.</li>
  * </ul>
  * The DNS lookup and the transport are injected, so tests run without network.
  */
@@ -44,7 +47,12 @@ public class UDFFillHttp {
   public static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
   public static final Duration FETCH_TIMEOUT = Duration.ofSeconds(20);
   public static final int MAX_BODY_BYTES = 1024 * 1024;
-  private static final Set<String> ACCEPTED_CONTENT_TYPES = Set.of("text/html", "text/plain", "application/json");
+  public static final int MAX_PDF_BYTES = 10 * 1024 * 1024;
+  public static final String CONTENT_TYPE_PDF = "application/pdf";
+  private static final Map<String, Integer> TEXT_CAPS = Map.of("text/html", MAX_BODY_BYTES, "text/plain",
+      MAX_BODY_BYTES, "application/json", MAX_BODY_BYTES);
+  private static final Map<String, Integer> DOCUMENT_CAPS = Map.of("text/html", MAX_BODY_BYTES, "text/plain",
+      MAX_BODY_BYTES, CONTENT_TYPE_PDF, MAX_PDF_BYTES);
   private static final Set<Integer> REDIRECT_STATUS = Set.of(301, 302, 303, 307, 308);
 
   /**
@@ -63,7 +71,29 @@ public class UDFFillHttp {
     }
   }
 
-  private record Hop(int status, String contentType, String location, String retryAfter, String body) {
+  /**
+   * The answer of a source that may be a PDF document.
+   *
+   * @param status          the HTTP status of the last response
+   * @param finalUrl        the URL after redirects
+   * @param contentType     the content type of a 2xx response, null otherwise
+   * @param declaredCharset the character set the header names, null without one
+   * @param body            the bytes of a 2xx response, null for every other status
+   */
+  public record DocumentResult(int status, String finalUrl, String contentType, String declaredCharset, byte[] body) {
+
+    public boolean isSuccess() {
+      return status >= 200 && status < 300;
+    }
+
+    /** The character set of a text, UTF-8 when the header names none. */
+    public Charset charset() {
+      return declaredCharset == null ? StandardCharsets.UTF_8 : Charset.forName(declaredCharset);
+    }
+  }
+
+  /** One response; the header stays as it was sent, so that the caller can tell a missing character set. */
+  private record Hop(int status, String contentType, String location, String retryAfter, byte[] body, URI uri) {
   }
 
   /** Carries a refusal raised while the response is read out of the transport. */
@@ -120,12 +150,41 @@ public class UDFFillHttp {
    *                              failure
    */
   public FetchResult fetch(String url, int maxBodyBytes) throws UDFFillHttpException {
+    Map<String, Integer> caps = new HashMap<>(TEXT_CAPS);
+    caps.replaceAll((_, _) -> maxBodyBytes);
+    Hop hop = follow(url, caps);
+    return new FetchResult(hop.status(), hop.uri().toString(), mediaType(hop.contentType()), hop.retryAfter(),
+        hop.body() == null ? null
+            : new String(hop.body(), charsetOf(hop.contentType()).orElse(StandardCharsets.UTF_8)));
+  }
+
+  /**
+   * Fetches a web page or a PDF document with the same checks as {@link #fetch(String)}.
+   *
+   * @param url the URL
+   * @return the last response; the body is set for a 2xx response only
+   * @throws UDFFillHttpException when a check refuses the URL, a redirect target or the response, or on a transport
+   *                              failure
+   */
+  public DocumentResult fetchDocument(String url) throws UDFFillHttpException {
+    Hop hop = follow(url, DOCUMENT_CAPS);
+    return new DocumentResult(hop.status(), hop.uri().toString(), mediaType(hop.contentType()),
+        charsetOf(hop.contentType()).map(Charset::name).orElse(null), hop.body());
+  }
+
+  /**
+   * Follows the redirects of a URL.
+   *
+   * @param url  the URL
+   * @param caps the accepted content types with the cap of the body after decompression
+   */
+  private Hop follow(String url, Map<String, Integer> caps) throws UDFFillHttpException {
     long deadline = System.nanoTime() + FETCH_TIMEOUT.toNanos();
     URI uri = parse(url);
     for (int redirects = 0;; redirects++) {
       checkUrl(uri);
       List<InetAddress> addresses = resolveChecked(hostOf(uri));
-      Hop hop = execute(uri, addresses, deadline, maxBodyBytes);
+      Hop hop = execute(uri, addresses, deadline, caps);
       if (REDIRECT_STATUS.contains(hop.status()) && hop.location() != null) {
         if (redirects >= MAX_REDIRECTS) {
           throw new UDFFillHttpException("More than " + MAX_REDIRECTS + " redirects: " + url, true);
@@ -133,11 +192,11 @@ public class UDFFillHttp {
         uri = resolveLocation(uri, hop.location());
         continue;
       }
-      return new FetchResult(hop.status(), uri.toString(), hop.contentType(), hop.retryAfter(), hop.body());
+      return hop;
     }
   }
 
-  private Hop execute(URI uri, List<InetAddress> addresses, long deadline, int maxBodyBytes)
+  private Hop execute(URI uri, List<InetAddress> addresses, long deadline, Map<String, Integer> caps)
       throws UDFFillHttpException {
     Duration remaining = Duration.ofNanos(deadline - System.nanoTime());
     if (remaining.isNegative() || remaining.isZero()) {
@@ -145,8 +204,7 @@ public class UDFFillHttp {
     }
     Duration timeout = remaining.compareTo(REQUEST_TIMEOUT) < 0 ? remaining : REQUEST_TIMEOUT;
     try {
-      return transport.get(uri, addresses, timeout, userAgent,
-          response -> readResponse(response, deadline, maxBodyBytes));
+      return transport.get(uri, addresses, timeout, userAgent, response -> readResponse(uri, response, deadline, caps));
     } catch (RefusedIOException e) {
       throw new UDFFillHttpException(e.getMessage(), true);
     } catch (IOException e) {
@@ -154,18 +212,18 @@ public class UDFFillHttp {
     }
   }
 
-  private static Hop readResponse(HttpTransport.TransportResponse response, long deadline, int maxBodyBytes)
-      throws IOException {
+  private static Hop readResponse(URI uri, HttpTransport.TransportResponse response, long deadline,
+      Map<String, Integer> caps) throws IOException {
     int status = response.status();
     if (status < 200 || status >= 300) {
-      return new Hop(status, null, response.location(), response.retryAfter(), null);
+      return new Hop(status, null, response.location(), response.retryAfter(), null, uri);
     }
     String mediaType = mediaType(response.contentType());
-    if (mediaType == null || !ACCEPTED_CONTENT_TYPES.contains(mediaType)) {
+    if (mediaType == null || !caps.containsKey(mediaType)) {
       throw new RefusedIOException("Content type not accepted: " + response.contentType());
     }
-    byte[] body = readCapped(response.body(), deadline, maxBodyBytes);
-    return new Hop(status, mediaType, null, response.retryAfter(), new String(body, charsetOf(response.contentType())));
+    byte[] body = readCapped(response.body(), deadline, caps.get(mediaType));
+    return new Hop(status, response.contentType(), null, response.retryAfter(), body, uri);
   }
 
   private static byte[] readCapped(InputStream in, long deadline, int maxBodyBytes) throws IOException {
@@ -192,18 +250,19 @@ public class UDFFillHttp {
     return (semicolon < 0 ? contentType : contentType.substring(0, semicolon)).strip().toLowerCase(Locale.ROOT);
   }
 
-  private static Charset charsetOf(String contentType) {
-    for (String part : contentType.split(";")) {
+  /** The character set a header names, empty without one or for one Java does not know. */
+  private static Optional<Charset> charsetOf(String contentType) {
+    for (String part : contentType == null ? new String[0] : contentType.split(";")) {
       String p = part.strip();
       if (p.toLowerCase(Locale.ROOT).startsWith("charset=")) {
         try {
-          return Charset.forName(p.substring(8).replace("\"", "").strip());
+          return Optional.of(Charset.forName(p.substring(8).replace("\"", "").strip()));
         } catch (IllegalArgumentException e) {
-          return StandardCharsets.UTF_8;
+          return Optional.empty();
         }
       }
     }
-    return StandardCharsets.UTF_8;
+    return Optional.empty();
   }
 
   private static URI parse(String url) throws UDFFillHttpException {

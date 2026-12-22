@@ -103,6 +103,9 @@ export enum TaskTypeExtended {
   /** Asks the GTNet peers for security actions of the public instruments in use */
   SECURITY_ACTION_PEER_CHECK = 59,
 
+  /** Researches one case of a missing security action with a language model, started from the list of open hints. */
+  SECURITY_ACTION_RESEARCH = 60,
+
   /**
    * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.
    * Values 70 to 79 are reserved for unofficial tasks; the backend offers them only when gt.unofficial.tasks.users

@@ -32,6 +32,7 @@ import grafioschtrader.entities.InstrumentLogo;
 import grafioschtrader.entities.Portfolio;
 import grafioschtrader.entities.RiskFreeRateMapping;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.SecurityActionHint;
 import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.entities.Securityaccount;
 import grafioschtrader.entities.StandingOrder;
@@ -106,6 +107,8 @@ public abstract class LimitKeyConfig {
   public static final String ENTITY_NAME_ALGO_ALERT_ACTION = "AlgoAlertAction";
   /** Pseudo entity of the daily budget of round trips to a language model. */
   public static final String ENTITY_NAME_AI_REQUEST = "AIRequest";
+  /** Pseudo entity of the daily budget of web searches for missing security actions, paid by the installation. */
+  public static final String ENTITY_NAME_SECURITY_ACTION_SEARCH = "SecurityActionSearch";
   /** Shared daily user allowance for Portfolio Performance analysis and rehearsal requests. */
   public static final String ENTITY_NAME_PP_IMPORT_REQUEST = "PpImportRequest";
   /** One imported constituent of a private fund counts as one write. */
@@ -426,6 +429,7 @@ public abstract class LimitKeyConfig {
     // Round trips to a language model, budgeted per user and day by AIRequestGate; the reservations are kept in the
     // user-private request log.
     LimitKeyRegistry.registerCudPseudoEntityName(ENTITY_NAME_AI_REQUEST, AIRequestLog.class);
+    LimitKeyRegistry.registerCudPseudoEntityName(ENTITY_NAME_SECURITY_ACTION_SEARCH, SecurityActionHint.class);
     LimitKeyRegistry.registerCudPseudoEntityName(ENTITY_NAME_PP_IMPORT_REQUEST, Portfolio.class);
     // Both budgets cover only the tenant's private securities. The profile itself can also hold shared data.
     LimitKeyRegistry.registerCudPseudoEntityName(ENTITY_NAME_SECTOR_HOLDINGS_ROW, Tenant.class);

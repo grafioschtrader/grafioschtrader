@@ -24,7 +24,11 @@ public record SecurityActionStep(SecurityActionStepEvent event,
     @Schema(description = "Price per new unit in the currency of the successor") Double fractionPrice,
     @Schema(description = "Cash per old unit in the currency of the old instrument") Double cashAmount,
     @Schema(description = "Targets of a spin-off") List<Allotment> allotments,
-    @Schema(description = "Peers or other sources that state these terms") List<String> origins) {
+    @Schema(description = "GTNet peers that state these terms") List<String> origins,
+    @Schema(description = "Public sources that prove these terms, found by a research") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<SecurityActionEvidence> evidence) {
+
+  /** Largest number of public sources kept per step. */
+  public static final int MAX_EVIDENCE = 2;
 
   /** Relative difference up to which two amounts count as equal. */
   private static final double AMOUNT_TOLERANCE = 1e-6;
@@ -53,6 +57,15 @@ public record SecurityActionStep(SecurityActionStepEvent event,
     }
     allotments = allotments == null ? List.of() : allotments.stream().sorted(BY_TARGET).toList();
     origins = origins == null ? List.of() : origins;
+    evidence = evidence == null ? List.of() : evidence;
+  }
+
+  /** A step no public source proves, as a peer or GT itself states it. */
+  public SecurityActionStep(SecurityActionStepEvent event, LocalDate actionDate, String isinOld, String currencyOld,
+      String isinNew, String currencyNew, Integer fromFactor, Integer toFactor, Double fractionPrice, Double cashAmount,
+      List<Allotment> allotments, List<String> origins) {
+    this(event, actionDate, isinOld, currencyOld, isinNew, currencyNew, fromFactor, toFactor, fractionPrice, cashAmount,
+        allotments, origins, List.of());
   }
 
   private static int gcd(int a, int b) {
@@ -115,16 +128,38 @@ public record SecurityActionStep(SecurityActionStepEvent event,
     return a == null || b == null || Math.abs(a - b) <= AMOUNT_TOLERANCE * Math.max(Math.abs(a), Math.abs(b));
   }
 
-  /** Combines two statements of the same terms: the origins of both, and optional values from the one that has them. */
+  /**
+   * Combines two statements of the same terms: the origins and sources of both, and optional values from the one that
+   * has them.
+   */
   public SecurityActionStep combine(SecurityActionStep other) {
     return new SecurityActionStep(event, actionDate, isinOld, currencyOld, isinNew, currencyNew, fromFactor, toFactor,
         fractionPrice == null ? other.fractionPrice : fractionPrice, cashAmount,
         allotments.stream().allMatch(allotment -> allotment.costAllocation() != null) ? allotments : other.allotments,
-        List.copyOf(new TreeSet<>(Stream.concat(origins.stream(), other.origins.stream()).toList())));
+        List.copyOf(new TreeSet<>(Stream.concat(origins.stream(), other.origins.stream()).toList())),
+        combineEvidence(other.evidence));
+  }
+
+  private List<SecurityActionEvidence> combineEvidence(List<SecurityActionEvidence> others) {
+    return Stream
+        .concat(evidence.stream(),
+            others.stream().filter(other -> evidence.stream().noneMatch(own -> own.url().equals(other.url()))))
+        .limit(MAX_EVIDENCE).toList();
   }
 
   public SecurityActionStep withOrigins(List<String> newOrigins) {
     return new SecurityActionStep(event, actionDate, isinOld, currencyOld, isinNew, currencyNew, fromFactor, toFactor,
-        fractionPrice, cashAmount, allotments, newOrigins);
+        fractionPrice, cashAmount, allotments, newOrigins, evidence);
+  }
+
+  public SecurityActionStep withEvidence(List<SecurityActionEvidence> newEvidence) {
+    return new SecurityActionStep(event, actionDate, isinOld, currencyOld, isinNew, currencyNew, fromFactor, toFactor,
+        fractionPrice, cashAmount, allotments, origins, newEvidence);
+  }
+
+  /** @return true while a peer or a public source states the step; without one it leaves the proposal */
+  @JsonIgnore
+  public boolean isStated() {
+    return !origins.isEmpty() || !evidence.isEmpty();
   }
 }

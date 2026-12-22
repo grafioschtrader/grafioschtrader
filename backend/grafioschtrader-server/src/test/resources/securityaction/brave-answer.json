@@ -1,0 +1,22 @@
+{
+  "type": "search",
+  "query": {"original": "\"US74347G2912\" reverse split", "more_results_available": false},
+  "web": {
+    "type": "search",
+    "results": [
+      {
+        "type": "search_result",
+        "subtype": "generic",
+        "title": "ProShares Announces ETF Share Splits",
+        "url": "https://www.proshares.com/press-releases/proshares-announces-etf-share-splits",
+        "description": "The reverse split will be effective prior to market open on November 7, 2024.",
+        "is_source_local": false,
+        "language": "en",
+        "family_friendly": true,
+        "meta_url": {"scheme": "https", "hostname": "www.proshares.com", "path": "› press-releases"}
+      },
+      {"type": "search_result", "title": "Entry without an address", "description": "Not usable"},
+      {"type": "search_result", "url": "https://example.com/notice.pdf", "title": "Notice"}
+    ]
+  }
+}

@@ -229,7 +229,10 @@ public class SecurityActionChainService {
       boolean ratioMissing = step.fromFactor() == null || step.toFactor() == null;
       return switch (step.event()) {
       case ISIN_CHANGE -> step.isinNew() == null || ratioMissing;
-      case MERGER -> step.isinNew() == null ? step.cashAmount() == null : step.currencyNew() == null || ratioMissing;
+      // A ratio without a successor belongs to a merger whose shares are unknown, not to a takeover in cash
+      case MERGER -> step.isinNew() == null
+          ? step.cashAmount() == null || step.fromFactor() != null || step.toFactor() != null
+          : step.currencyNew() == null || ratioMissing;
       case SPIN_OFF -> step.allotments().isEmpty() || step.allotments().stream()
           .anyMatch(allotment -> allotment.isinNew() == null || allotment.currencyNew() == null
               || allotment.fromFactor() == null || allotment.toFactor() == null || allotment.costAllocation() == null);

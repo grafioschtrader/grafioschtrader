@@ -55,4 +55,9 @@ CREATE TABLE IF NOT EXISTS security_action_hint (
   CONSTRAINT fk_security_action_hint_security FOREIGN KEY (id_securitycurrency)
     REFERENCES security (id_securitycurrency) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- Daily web searches of one user for the research of missing security actions, paid with the key of the installation.
+INSERT IGNORE INTO entity_limit
+  (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, limit_value,
+   created_by, last_modified_by, last_modified_time, version)
+SELECT 1, 'SecurityActionSearch', NULL, NULL, NULL, 60, 0, 0, CURRENT_TIMESTAMP, 0;
 -- SECTION-END security_action_hint

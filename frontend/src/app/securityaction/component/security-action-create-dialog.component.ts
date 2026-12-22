@@ -22,7 +22,13 @@ import {
   SpinOffProviderSplits,
   SuggestionPrefill
 } from '../model/security-action.model';
-import { changedFields, HintPrefill, PROPOSED_FIELDS, SecurityActionDraft } from '../model/security-action-hint';
+import {
+  changedFields,
+  HintPrefill,
+  PROPOSED_FIELDS,
+  SecurityActionDraft,
+  SecurityActionHintDetail
+} from '../model/security-action-hint';
 import {
   allotmentsOfRows,
   remainingShares,
@@ -53,6 +59,7 @@ import { GlobalparameterGTService } from '../../gtservice/globalparameter.gt.ser
 import { noteOfAdoptedSecurityAction } from '../../securitycurrency/model/defect-suggestion.text';
 import { SpinOffAllotmentTableComponent } from './spin-off-allotment-table.component';
 import { SecurityActionHintPanelComponent } from './security-action-hint-panel.component';
+import { SecurityActionEvidenceComponent } from './security-action-evidence.component';
 
 interface SecurityActionFormValue {
   actionType: SecurityActionType;
@@ -98,6 +105,10 @@ interface SecurityActionFormValue {
           [variant]="variant()"
           [changed]="changedValues()"
           (variantChange)="selectVariant($event)" />
+        <security-action-evidence
+          [detail]="detail"
+          [draft]="drafts()[variant()] ?? null"
+          (discard)="discardResearch(detail)" />
       }
       @if (spinOff()) {
         @if (optionsLoaded()) {
@@ -183,7 +194,8 @@ interface SecurityActionFormValue {
     SignalDynamicFormComponent,
     TranslateModule,
     SpinOffAllotmentTableComponent,
-    SecurityActionHintPanelComponent
+    SecurityActionHintPanelComponent,
+    SecurityActionEvidenceComponent
   ],
   providers: [DialogService]
 })
@@ -914,6 +926,22 @@ export class SecurityActionCreateDialogComponent
           hintStep: this.drafts()[this.variant()]?.stepKey ?? null
         })
       : this.securityActionService.update(action);
+  }
+
+  /** Discards the paid result after a confirmation. The form is closed, because its proposal may no longer exist. */
+  discardResearch(detail: SecurityActionHintDetail): void {
+    this.confirmationService.confirm({
+      header: this.translateService.instant('SECURITY_ACTION_RESEARCH_DISCARD'),
+      message: this.translateService.instant('SECURITY_ACTION_RESEARCH_DISCARD_CONFIRM'),
+      accept: () =>
+        this.securityActionService
+          .discardResearch(detail.hint)
+          .pipe(this.untilDialogClosed())
+          .subscribe({
+            next: () => this.closeDialog.emit(new ProcessedActionData(ProcessedAction.NO_CHANGE)),
+            error: () => this.reloadHint()
+          })
+    });
   }
 
   /** After a refused recording the hint may be another one. The entries of the user stay. */

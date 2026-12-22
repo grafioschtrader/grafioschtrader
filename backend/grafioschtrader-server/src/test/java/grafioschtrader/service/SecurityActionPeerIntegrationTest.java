@@ -150,6 +150,7 @@ class SecurityActionPeerIntegrationTest extends SecurityActionHintTestBase {
             (M) peers.get(supplier.peer().getDomainRemoteName()).apply((List<String>) input));
       }
     };
-    return new SecurityActionPeerService(client, securities, hints, hintService, chain);
+    return new SecurityActionPeerService(client, securities, hints, hintService, chain,
+        new SecurityActionStepCheck(securities));
   }
 }

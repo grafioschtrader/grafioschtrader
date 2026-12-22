@@ -1,6 +1,7 @@
 package grafiosch.repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -72,6 +73,20 @@ public interface TaskDataChangeJpaRepository extends JpaRepository<TaskDataChang
    */
   boolean existsByIdTaskAndEntityAndIdEntityAndProgressStateType(byte idTask, String entity, Integer idEntity,
       byte progressStateType);
+
+  /**
+   * The latest task of a type for each of the given entities. A task that is enqueued on request tells the state of its
+   * entity this way, without a state of its own there.
+   *
+   * @param idTask     the task type value
+   * @param entity     the simple class name of the entity
+   * @param idEntities the entities, must not be empty
+   * @return one task per entity that has any
+   */
+  @Query("""
+      SELECT t FROM TaskDataChange t WHERE t.idTaskDataChange IN (SELECT MAX(l.idTaskDataChange)
+      FROM TaskDataChange l WHERE l.idTask = ?1 AND l.entity = ?2 AND l.idEntity IN ?3 GROUP BY l.idEntity)""")
+  List<TaskDataChange> findLatestPerEntity(byte idTask, String entity, Collection<Integer> idEntities);
 
   @Transactional
   void removeByIdTaskDataChangeAndProgressStateTypeNot(Integer idTaskDataChange, byte progressStateType);

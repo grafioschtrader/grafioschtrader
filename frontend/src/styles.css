@@ -93,9 +93,10 @@ label {
  * The instrument search dialog grows with its result table (up to 30 rows) and the advanced criteria. It holds no
  * overlay that would be clipped (native selects, calendar appended to body), so it gets back the vertical scrolling
  * Optimus gives every dialog within its max-height of 90 %. Matched by the host element, so none of its openers needs
- * a style class.
+ * a style class. The same applies to the security action dialog as soon as it shows the sources of a research.
  */
-.p-dialog:has(securitycurrency-search-and-set) .p-dialog-content {
+.p-dialog:has(securitycurrency-search-and-set) .p-dialog-content,
+.p-dialog:has(security-action-evidence) .p-dialog-content {
   overflow-y: auto;
 }
 

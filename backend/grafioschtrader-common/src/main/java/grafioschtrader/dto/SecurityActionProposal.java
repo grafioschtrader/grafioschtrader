@@ -11,6 +11,7 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import grafioschtrader.types.SecurityActionQuestion;
 
@@ -22,14 +23,16 @@ import grafioschtrader.types.SecurityActionQuestion;
  * @param dismissedKeys keys of the steps an administrator has rejected with the case
  * @param questions     what prevents the next step from being taken over, the result of the latest evaluation
  * @param incomplete    whether steps were left out because the proposal was too large
+ * @param research      outcome of the latest research, null without one
  */
 public record SecurityActionProposal(int version, List<SecurityActionStep> steps, Set<String> dismissedKeys,
-    Set<SecurityActionQuestion> questions, boolean incomplete) {
+    Set<SecurityActionQuestion> questions, boolean incomplete,
+    @JsonInclude(JsonInclude.Include.NON_NULL) SecurityActionResearch research) {
 
   public static final int CURRENT_VERSION = 1;
 
   public static final SecurityActionProposal EMPTY = new SecurityActionProposal(CURRENT_VERSION, List.of(), Set.of(),
-      Set.of(), false);
+      Set.of(), false, null);
 
   public SecurityActionProposal {
     steps = steps == null ? List.of() : steps.stream().sorted(SecurityActionStep.CHRONOLOGICAL).toList();
@@ -43,21 +46,31 @@ public record SecurityActionProposal(int version, List<SecurityActionStep> steps
   }
 
   public SecurityActionProposal withSteps(List<SecurityActionStep> newSteps) {
-    return new SecurityActionProposal(CURRENT_VERSION, newSteps, dismissedKeys, questions, false);
+    return new SecurityActionProposal(CURRENT_VERSION, newSteps, dismissedKeys, questions, false, research);
   }
 
   public SecurityActionProposal withDismissedKeys(Set<String> keys) {
-    return new SecurityActionProposal(CURRENT_VERSION, steps, keys, questions, incomplete);
+    return new SecurityActionProposal(CURRENT_VERSION, steps, keys, questions, incomplete, research);
   }
 
   public SecurityActionProposal withQuestions(Set<SecurityActionQuestion> newQuestions) {
-    return new SecurityActionProposal(CURRENT_VERSION, steps, dismissedKeys, newQuestions, incomplete);
+    return new SecurityActionProposal(CURRENT_VERSION, steps, dismissedKeys, newQuestions, incomplete, research);
+  }
+
+  public SecurityActionProposal withResearch(SecurityActionResearch newResearch) {
+    return new SecurityActionProposal(CURRENT_VERSION, steps, dismissedKeys, questions, incomplete, newResearch);
+  }
+
+  /** @return the steps without their public sources; one that rests on them alone is left out */
+  public List<SecurityActionStep> stepsWithoutEvidence() {
+    return steps.stream().map(step -> step.evidence().isEmpty() ? step : step.withEvidence(List.of()))
+        .filter(SecurityActionStep::isStated).toList();
   }
 
   /** Keeps what the next form needs when the whole proposal does not fit into the column. */
   public SecurityActionProposal firstStepOnly() {
     return new SecurityActionProposal(CURRENT_VERSION, steps.isEmpty() ? steps : List.of(steps.getFirst()), Set.of(),
-        questions, true);
+        questions, true, research);
   }
 
   /**

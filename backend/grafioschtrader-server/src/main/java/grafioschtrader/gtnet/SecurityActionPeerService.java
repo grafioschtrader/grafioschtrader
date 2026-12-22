@@ -41,9 +41,8 @@ import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.service.SecurityActionChainService;
 import grafioschtrader.service.SecurityActionHintService;
 import grafioschtrader.service.SecurityActionHintService.PeerAnswer;
+import grafioschtrader.service.SecurityActionStepCheck;
 import grafioschtrader.types.SecurityActionStepEvent;
-import grafioschtrader.validation.ISINValidator;
-import grafioschtrader.validation.ValidCurrencyCodeValidator;
 
 /**
  * Asks the GTNet peers for security actions and turns their answers into proposals. All peers are asked, because one
@@ -66,14 +65,17 @@ public class SecurityActionPeerService {
   private final SecurityActionHintJpaRepository hints;
   private final SecurityActionHintService hintService;
   private final SecurityActionChainService chain;
+  private final SecurityActionStepCheck stepCheck;
 
   public SecurityActionPeerService(GNetDatasetClient client, SecurityJpaRepository securities,
-      SecurityActionHintJpaRepository hints, SecurityActionHintService hintService, SecurityActionChainService chain) {
+      SecurityActionHintJpaRepository hints, SecurityActionHintService hintService, SecurityActionChainService chain,
+      SecurityActionStepCheck stepCheck) {
     this.client = client;
     this.securities = securities;
     this.hints = hints;
     this.hintService = hintService;
     this.chain = chain;
+    this.stepCheck = stepCheck;
   }
 
   /** Asks for all unsettled cases and all public instruments in use, see {@code findPeerCheckIds}. */
@@ -89,8 +91,9 @@ public class SecurityActionPeerService {
   public void checkCase(Integer idHint) {
     SecurityActionHint hint = hints.findById(idHint).orElseThrow();
     Set<String> successors = hintService.readProposal(hint).steps().stream()
-        .filter(SecurityActionStep::leadsToSuccessor).filter(step -> !isPrivateHere(step.isinNew(), step.currencyNew()))
-        .map(SecurityActionStep::isinNew).collect(Collectors.toSet());
+        .filter(SecurityActionStep::leadsToSuccessor)
+        .filter(step -> !stepCheck.isPrivateHere(step.isinNew(), step.currencyNew())).map(SecurityActionStep::isinNew)
+        .collect(Collectors.toSet());
     check(List.of(hint.getIdSecuritycurrency()), successors, new GNetDatasetSession(TIME_FOR_ONE_CASE));
   }
 
@@ -188,7 +191,7 @@ public class SecurityActionPeerService {
 
   // ---- checks of a received action
 
-  /** Converts an action of a peer, empty when a single value of it cannot be trusted. */
+  /** Converts an action of a peer, empty when a single value of it is missing or cannot be trusted. */
   private Optional<SecurityActionStep> toStep(Action action) {
     SecurityActionStepEvent event;
     try {
@@ -196,58 +199,37 @@ public class SecurityActionPeerService {
     } catch (IllegalArgumentException e) {
       return Optional.empty();
     }
-    List<SecurityActionDatasetV1.Allotment> allotments = action.allotments() == null ? List.of() : action.allotments();
-    boolean valid = action.actionDate() != null && isPublicInstrument(action.isinOld(), action.currencyOld())
-        && isAmount(action.fractionPrice()) && isAmount(action.cashAmount()) && switch (event) {
-        case ISIN_CHANGE -> isRatio(action.fromFactor(), action.toFactor())
-            && isPublicInstrument(action.isinNew(), action.currencyNew()) && action.cashAmount() == null;
-        case MERGER -> isMerger(action);
-        case SPIN_OFF -> !allotments.isEmpty() && allotments.size() <= SecurityActionDatasetV1.MAX_ALLOTMENTS
-            && allotments.stream().allMatch(this::isAllotment);
-        case SPLIT, REVERSE_SPLIT, NAME_CHANGE -> false;
-        };
-    return valid
-        ? Optional.of(new SecurityActionStep(event, action.actionDate(), action.isinOld(), action.currencyOld(),
-            action.isinNew(), action.currencyNew(), action.fromFactor(), action.toFactor(), action.fractionPrice(),
-            action.cashAmount(),
-            allotments.stream()
-                .map(allotment -> new SecurityActionStep.Allotment(allotment.isinNew(), allotment.currencyNew(),
-                    allotment.fromFactor(), allotment.toFactor(), allotment.costAllocation()))
-                .toList(),
-            List.of()))
-        : Optional.empty();
+    if (!isComplete(event, action)) {
+      return Optional.empty();
+    }
+    // Targets of an event that has none are no reason to refuse the action
+    List<SecurityActionStep.Allotment> allotments = event != SecurityActionStepEvent.SPIN_OFF ? List.of()
+        : action
+            .allotments().stream().map(allotment -> new SecurityActionStep.Allotment(allotment.isinNew(),
+                allotment.currencyNew(), allotment.fromFactor(), allotment.toFactor(), allotment.costAllocation()))
+            .toList();
+    SecurityActionStep step = new SecurityActionStep(event, action.actionDate(), action.isinOld(), action.currencyOld(),
+        action.isinNew(), action.currencyNew(), action.fromFactor(), action.toFactor(), action.fractionPrice(),
+        action.cashAmount(), allotments, List.of());
+    return stepCheck.isPlausible(step) ? Optional.of(step) : Optional.empty();
   }
 
-  private boolean isMerger(Action action) {
-    return action.isinNew() == null
+  /** Whether an action has every value the form needs, as a recorded one always has. */
+  private static boolean isComplete(SecurityActionStepEvent event, Action action) {
+    return action.actionDate() != null && action.currencyOld() != null && switch (event) {
+    case ISIN_CHANGE -> hasSuccessor(action);
+    case MERGER -> action.isinNew() == null
         ? action.cashAmount() != null && action.fromFactor() == null && action.toFactor() == null
-        : isRatio(action.fromFactor(), action.toFactor()) && isPublicInstrument(action.isinNew(), action.currencyNew());
+        : hasSuccessor(action);
+    case SPIN_OFF -> action.allotments() != null && !action.allotments().isEmpty()
+        && action.allotments().stream().allMatch(allotment -> allotment != null && allotment.isinNew() != null
+            && allotment.currencyNew() != null && allotment.fromFactor() != null && allotment.toFactor() != null);
+    case SPLIT, REVERSE_SPLIT, NAME_CHANGE -> false;
+    };
   }
 
-  private boolean isAllotment(SecurityActionDatasetV1.Allotment allotment) {
-    Double share = allotment == null ? null : allotment.costAllocation();
-    return allotment != null && isRatio(allotment.fromFactor(), allotment.toFactor())
-        && isPublicInstrument(allotment.isinNew(), allotment.currencyNew())
-        && (share == null || share > 0 && share < 1);
-  }
-
-  private static boolean isRatio(Integer from, Integer to) {
-    return from != null && to != null && from > 0 && to > 0;
-  }
-
-  private static boolean isAmount(Double amount) {
-    return amount == null || Double.isFinite(amount) && amount > 0;
-  }
-
-  /** Whether ISIN and currency are valid and do not name a private instrument of this instance. */
-  private boolean isPublicInstrument(String isin, String currency) {
-    return isin != null && !isin.isBlank() && new ISINValidator().isValid(isin, null) && currency != null
-        && !currency.isBlank() && new ValidCurrencyCodeValidator().isValid(currency, null)
-        && !isPrivateHere(isin, currency);
-  }
-
-  private boolean isPrivateHere(String isin, String currency) {
-    Security known = securities.findByIsinAndCurrency(isin, currency);
-    return known != null && known.getIdTenantPrivate() != null;
+  private static boolean hasSuccessor(Action action) {
+    return action.isinNew() != null && action.currencyNew() != null && action.fromFactor() != null
+        && action.toFactor() != null;
   }
 }

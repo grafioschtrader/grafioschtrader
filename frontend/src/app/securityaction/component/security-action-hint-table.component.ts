@@ -1,8 +1,8 @@
-import { Component, DestroyRef, inject, OnInit, output, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslatePipe } from '@ngx-translate/core';
 import { ConfirmationService, MenuItem } from '@openng/optimus-ui/api';
-import { finalize, Subject, switchMap } from 'rxjs';
+import { catchError, EMPTY, finalize, map, Subject, switchMap, timer } from 'rxjs';
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { ConfigurableTableComponent } from '../../lib/datashowbase/configurable-table.component';
 import { TranslateValue } from '../../lib/datashowbase/column.config';
@@ -21,18 +21,24 @@ import { SecurityAction } from '../model/security-action.model';
 import {
   HINT_REASONS,
   HintPrefill,
+  isResearching,
   isUnsettled,
   SecurityActionHintReason,
-  SecurityActionHintRow
+  SecurityActionHintRow,
+  SecurityActionResearchOffer
 } from '../model/security-action-hint';
 import { SecurityActionCreateDialogComponent } from './security-action-create-dialog.component';
 
 /** A row with the values that are shown translated. */
-type HintTableRow = SecurityActionHintRow & { hintSources: string; hintState: string };
+type HintTableRow = SecurityActionHintRow & { hintSources: string; hintState: string; hintResearch: string };
+
+/** Interval at which the list is read again while a research waits or runs. */
+const RESEARCH_POLL_MS = 5000;
 
 /**
  * Work list of the administrator with the hints to missing security actions. From here the next step of a hint is
- * recorded, the GTNet peers are asked, and a hint is dismissed or reopened.
+ * recorded, the GTNet peers are asked, a research with a language model is started, and a hint is dismissed or
+ * reopened.
  */
 @Component({
   selector: 'security-action-hint-table',
@@ -59,6 +65,9 @@ type HintTableRow = SecurityActionHintRow & { hintSources: string; hintState: st
         [contextMenuAppendTo]="'body'">
         <h4 caption>{{ 'SECURITY_ACTION_HINTS' | translate }}</h4>
       </configurable-table>
+      @if (researchRefusal(); as reason) {
+        <p role="status">{{ 'SECURITY_ACTION_RESEARCH_START' | translate }}: {{ reason | translate }}</p>
+      }
       @if (total() > rows().length) {
         <p role="status">{{ 'SECURITY_ACTION_HINTS_MORE' | translate: { shown: rows().length, total: total() } }}</p>
       }
@@ -88,7 +97,15 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
   private readonly showClosed = signal(false);
   /** True while the peers are asked, so that the same question is not sent twice. */
   private readonly asking = signal(false);
-  private readonly loadRequests = new Subject<void>();
+  /** Whether a research can be started, null until the server has answered. */
+  private readonly offer = signal<SecurityActionResearchOffer | null>(null);
+  /** Why no research of the selected hint can be started. */
+  readonly researchRefusal = computed(() => {
+    const hint = this.selected();
+    return hint && isUnsettled(hint) ? (this.offer()?.reasonKey ?? null) : null;
+  });
+  /** Requests to load the list; true for one that follows from a running research and not from the user. */
+  private readonly loadRequests = new Subject<boolean>();
 
   constructor() {
     super();
@@ -105,36 +122,75 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
       width: 160,
       translateValues: TranslateValue.NORMAL
     });
+    this.addColumnFeqH(DataType.String, 'hintResearch', true, true, { width: 180 });
     this.multiSortMeta.push({ field: 'lastSeen', order: -1 });
     this.prepareTableAndTranslate();
     this.loadRequests
       .pipe(
-        switchMap(() =>
-          this.securityActionService.getHints(
-            this.showClosed() ? ['OPEN', 'READY', 'NEEDS_INPUT', 'RECORDED', 'DISMISSED', 'OBSOLETE'] : []
+        switchMap((polled) =>
+          timer(polled ? RESEARCH_POLL_MS : 0).pipe(
+            switchMap(() =>
+              this.securityActionService.getHints(
+                this.showClosed() ? ['OPEN', 'READY', 'NEEDS_INPUT', 'RECORDED', 'DISMISSED', 'OBSOLETE'] : []
+              )
+            ),
+            map((list) => ({ list, polled })),
+            catchError(() => EMPTY)
           )
         ),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((list) => {
+      .subscribe(({ list, polled }) => {
         const rows = list.hints.map((hint) => ({
           ...hint,
           hintSources: hint.sources.map((source) => this.translateService.instant(source)).join(', '),
-          hintState: 'HINT_STATE_' + hint.state
+          hintState: 'HINT_STATE_' + hint.state,
+          hintResearch: this.describeResearch(hint)
         }));
         this.createTranslatedValueStore(rows);
         this.rows.set(rows);
         this.total.set(list.total);
         this.unsettledChange.emit(list.unsettled);
-        const id = this.selected()?.idSecurityActionHint;
-        this.selected.set(rows.find((row) => row.idSecurityActionHint === id) ?? null);
-        this.publishMenu();
+        const before = this.selected();
+        const after = rows.find((row) => row.idSecurityActionHint === before?.idSecurityActionHint) ?? null;
+        this.selected.set(after);
+        // A list that is read again on its own must neither activate the panel nor replace an open menu needlessly
+        if (!polled) {
+          this.publishMenu();
+        } else if (after?.revision !== before?.revision || after?.hintResearch !== before?.hintResearch) {
+          if (this.isActivated()) {
+            this.publishMenu();
+          } else {
+            this.contextMenuItems.set(this.translatedEditMenu());
+          }
+        }
+        if (rows.some(isResearching)) {
+          this.loadRequests.next(true);
+        }
       });
     this.destroyRef.onDestroy(() => this.activePanelService.destroyPanel(this));
   }
 
   ngOnInit(): void {
-    this.loadRequests.next();
+    this.loadRequests.next(false);
+    this.securityActionService
+      .getResearchOffer()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (offer) => {
+          this.offer.set(offer);
+          this.contextMenuItems.set(this.translatedEditMenu());
+        },
+        error: () => {}
+      });
+  }
+
+  private describeResearch(hint: SecurityActionHintRow): string {
+    const run = hint.research;
+    return run
+      ? this.translateService.instant('SECURITY_ACTION_RESEARCH_' + run.state) +
+          (run.messageKey ? ': ' + this.translateService.instant(run.messageKey) : '')
+      : '';
   }
 
   select(row: HintTableRow | HintTableRow[] | null): void {
@@ -166,7 +222,7 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
         icon: this.showClosed() ? BaseSettings.ICONNAME_SQUARE_CHECK : BaseSettings.ICONNAME_SQUARE_EMTPY,
         command: () => {
           this.showClosed.update((value) => !value);
-          this.loadRequests.next();
+          this.loadRequests.next(false);
         }
       },
       ...(this.getMenuShowOptions() ?? [])
@@ -174,6 +230,12 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
     TranslateHelper.translateMenuItems([...editMenu, ...showMenu], this.translateService);
     this.contextMenuItems.set(editMenu);
     this.activePanelService.activatePanel(this, { showMenu, editMenu });
+  }
+
+  private translatedEditMenu(): MenuItem[] {
+    const editMenu = this.editMenu();
+    TranslateHelper.translateMenuItems(editMenu, this.translateService);
+    return editMenu;
   }
 
   private editMenu(): MenuItem[] {
@@ -195,6 +257,11 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
         command: () => this.open(hint.idSecurityActionHint)
       },
       { label: 'SECURITY_ACTION_HINT_ASK_PEERS', disabled: this.asking(), command: () => this.askPeers(hint) },
+      {
+        label: 'SECURITY_ACTION_RESEARCH_START' + BaseSettings.DIALOG_MENU_SUFFIX,
+        disabled: !this.offer()?.possible || isResearching(hint),
+        command: () => this.confirmResearch(hint)
+      },
       {
         label: 'SECURITY_ACTION_HINT_DISMISS',
         items: HINT_REASONS.map((reason) => ({
@@ -220,7 +287,7 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
       .pipe(
         finalize(() => {
           this.asking.set(false);
-          this.loadRequests.next();
+          this.loadRequests.next(false);
         }),
         takeUntilDestroyed(this.destroyRef)
       )
@@ -230,12 +297,61 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
       });
   }
 
+  /** Tells what the research costs and passes on, as it is at this moment, and starts it on confirmation. */
+  private confirmResearch(hint: SecurityActionHintRow): void {
+    this.securityActionService
+      .getResearchOffer()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (offer) => {
+          this.offer.set(offer);
+          if (offer.possible) {
+            this.confirmationService.confirm({
+              header: this.translateService.instant('SECURITY_ACTION_RESEARCH_START'),
+              message: this.describeOffer(hint, offer),
+              accept: () => this.startResearch(hint)
+            });
+          }
+        },
+        error: () => {}
+      });
+  }
+
+  private describeOffer(hint: SecurityActionHintRow, offer: SecurityActionResearchOffer): string {
+    const text = (key: string, values?: object): string => this.translateService.instant(key, values);
+    const list = (keys: string[]): string => keys.map((key) => text(key)).join(', ');
+    return [
+      text('SECURITY_ACTION_RESEARCH_COST', {
+        name: hint.name,
+        calls: offer.maxModelCalls,
+        tenant: offer.payingTenant,
+        searches: offer.maxSearches
+      }),
+      text('SECURITY_ACTION_RESEARCH_PROVIDERS', { providers: offer.providers.join(', ') }),
+      text('SECURITY_ACTION_RESEARCH_DATA', { search: list(offer.searchFields), model: list(offer.modelFields) }),
+      text('SECURITY_ACTION_RESEARCH_CHECK')
+    ].join('<br><br>');
+  }
+
+  private startResearch(hint: SecurityActionHintRow): void {
+    this.securityActionService
+      .startResearch(hint)
+      .pipe(
+        finalize(() => this.loadRequests.next(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'SECURITY_ACTION_RESEARCH_STARTED'),
+        error: () => {}
+      });
+  }
+
   /** The list is loaded again after a refusal as well, because the hint has changed then. */
   private decide(hint: SecurityActionHintRow, reason: SecurityActionHintReason | null): void {
     this.securityActionService
       .decideHint(hint, reason)
       .pipe(
-        finalize(() => this.loadRequests.next()),
+        finalize(() => this.loadRequests.next(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({ error: () => {} });
@@ -243,7 +359,7 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
 
   closeDialog(processed: ProcessedActionData): void {
     this.prefill.set(null);
-    this.loadRequests.next();
+    this.loadRequests.next(false);
     if (processed.action === ProcessedAction.CREATED) {
       this.actionRecorded.emit();
       this.offerNextStep(processed.data);

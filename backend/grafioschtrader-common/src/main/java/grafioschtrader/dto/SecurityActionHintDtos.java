@@ -31,7 +31,33 @@ public final class SecurityActionHintDtos {
       SecurityActionHintState state,
       @Schema(description = "Has to be sent back with every request that changes the case") int revision,
       SecurityActionHintReason reason,
-      @Schema(description = "True when a source still reports a dismissed case") boolean stillReported) {
+      @Schema(description = "True when a source still reports a dismissed case") boolean stillReported,
+      @Schema(description = "Latest research while it runs or after it failed, null otherwise") ResearchRun research) {
+  }
+
+  /** State of the latest research of a case; the outcome of a finished one is part of the proposal. */
+  public enum ResearchRunState {
+    WAITING, RUNNING, FAILED
+  }
+
+  @Schema(description = "A research that is not finished")
+  public record ResearchRun(ResearchRunState state,
+      @Schema(description = "Message key of the reason of a failure") String messageKey) {
+  }
+
+  @Schema(description = "What a research with a language model costs and passes on, shown before it is started")
+  public record ResearchOffer(@Schema(description = "Whether a research can be started") boolean possible,
+      @Schema(description = "Message key of the reason why none can be started") String reasonKey,
+      @Schema(description = "Model providers of the home tenant with their model, in the order they are tried") List<String> providers,
+      @Schema(description = "Name of the tenant whose keys pay the model calls") String payingTenant,
+      @Schema(description = "Largest number of model calls, when every provider before the last one fails") int maxModelCalls,
+      @Schema(description = "Largest number of searches, paid with the key of the installation") int maxSearches,
+      @Schema(description = "Text keys of the values that go to the search service") List<String> searchFields,
+      @Schema(description = "Text keys of the values that go to the model provider in addition") List<String> modelFields) {
+  }
+
+  @Schema(description = "Request to research a case")
+  public record ResearchRequest(@NotNull @Schema(description = "Revision the request is based on") Integer revision) {
   }
 
   /** Sources of a case, in the order of the bits of {@code security_action_hint.sources}. */
@@ -55,7 +81,8 @@ public final class SecurityActionHintDtos {
       empty for a mere change of the identifier.""")
   public record Draft(String stepKey, SecurityActionType actionType, LocalDate actionDate, String isinNew,
       String currencyNew, Integer fromFactor, Integer toFactor, Double fractionPrice, Double cashAmount,
-      List<SecurityActionStep.Allotment> allotments, List<String> origins, @Schema(description = """
+      List<SecurityActionStep.Allotment> allotments, List<String> origins, List<SecurityActionEvidence> evidence,
+      @Schema(description = """
           Date of a stored split of the old instrument that expresses this ISIN change and therefore already converts
           the units""") LocalDate eventSplitDate, Integer eventSplitFromFactor, Integer eventSplitToFactor) {
   }
@@ -64,7 +91,8 @@ public final class SecurityActionHintDtos {
   public record HintDetail(HintRow hint, List<StepView> steps,
       @Schema(description = "What prevents the next step from being taken over") Set<SecurityActionQuestion> questions,
       @Schema(description = "Actions GT has recorded for the instrument") List<SecurityActionStep> recorded,
-      @Schema(description = "Next form, one draft per variant; empty when only a manual entry is possible") List<Draft> drafts) {
+      @Schema(description = "Next form, one draft per variant; empty when only a manual entry is possible") List<Draft> drafts,
+      @Schema(description = "Outcome of the latest finished research, null without one") SecurityActionResearch research) {
   }
 
   @Schema(description = "Decision of an administrator on a case")

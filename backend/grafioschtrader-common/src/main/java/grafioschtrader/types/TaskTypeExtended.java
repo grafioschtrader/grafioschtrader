@@ -74,6 +74,8 @@ public enum TaskTypeExtended implements ITaskType {
   SECURITY_SECTOR_LOAD((byte) 58),
   /** Ask the GTNet peers for security actions of the public instruments in use */
   SECURITY_ACTION_PEER_CHECK((byte) 59),
+  /** Researches one case of a missing security action on the web with a language model; started by an administrator */
+  SECURITY_ACTION_RESEARCH((byte) 60),
   /**
    * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.
    * The values 70 to 79 are reserved for unofficial tasks that an administrator creates in the task monitor. Their

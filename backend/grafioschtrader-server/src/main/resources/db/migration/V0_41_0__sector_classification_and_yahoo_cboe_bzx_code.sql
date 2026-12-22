@@ -1014,6 +1014,11 @@ CREATE TABLE IF NOT EXISTS security_action_hint (
 -- Splits of DivvyDiary: a redirect to a new ISIN exhausted the retries. Load them again so that it opens a case.
 UPDATE security SET retry_split_load = 0
   WHERE id_connector_split = 'gt.datafeed.divvydiary' AND active_to_date >= CURRENT_DATE AND retry_split_load > 0;
+-- Daily web searches of one user for the research of missing security actions, paid with the key of the installation.
+INSERT IGNORE INTO entity_limit
+  (limit_type, entity_name, relation_entity_name, count_scope, owner_scope, limit_value,
+   created_by, last_modified_by, last_modified_time, version)
+SELECT 1, 'SecurityActionSearch', NULL, NULL, NULL, 60, 0, 0, CURRENT_TIMESTAMP, 0;
 -- SECTION-END security_action_hint
 
 -- Two-level commodity breakdown weights (group and individual commodity or group remainder) per commodity security.
