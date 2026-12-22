@@ -122,6 +122,12 @@ public class EquityClassificationService {
       this.publicUse = publicUse;
       this.hadSector = hadSector;
     }
+
+    /** ISIN, else the first listing. Null without public use, because the task monitor must not name such an issue. */
+    String publicName() {
+      return !publicUse ? null
+          : key.isin() != null ? key.isin() : key.listings().stream().findFirst().map(Listing::key).orElse("ID " + id);
+    }
   }
 
   /** Counts an issue once, with its first request to a provider. Peers have a budget of their own. */
@@ -178,7 +184,8 @@ public class EquityClassificationService {
       } catch (InterruptedException e) {
         throw e;
       } catch (Exception e) {
-        run.record(SectorSource.FINDB, SectorOutcome.TRANSIENT_FAILURE, false);
+        run.record(SectorSource.FINDB, SectorOutcome.TRANSIENT_FAILURE, false, "index refresh",
+            e.getClass().getSimpleName());
         log.warn("FinanceDatabase refresh failed, keeping the previous index", e);
       }
     }
@@ -255,7 +262,7 @@ public class EquityClassificationService {
         run.beforeRequest(source, connector.getPause());
       }
       ClassificationAnswer answer = request(connector, candidate.key);
-      run.record(source, answer.outcome(), connector.stopsSource(answer));
+      run.record(source, answer.outcome(), connector.stopsSource(answer), candidate.publicName(), answer.reason());
       if (answer.outcome() == SectorOutcome.SKIPPED) {
         continue;
       }
@@ -273,9 +280,15 @@ public class EquityClassificationService {
       throws InterruptedException {
     Map<Integer, PeerClassification> peers = exchange
         .classify(open.stream().filter(candidate -> !hasLocalSector(candidate)).map(c -> c.id).toList());
-    peers.values()
-        .forEach(peer -> run.record(SectorSource.GTNET, peer.hasSector() ? SectorOutcome.VALID
-            : peer.isAnswered() ? SectorOutcome.NOT_FOUND : SectorOutcome.TRANSIENT_FAILURE, false));
+    for (Candidate candidate : open) {
+      PeerClassification peer = peers.get(candidate.id);
+      if (peer != null) {
+        run.record(SectorSource.GTNET,
+            peer.hasSector() ? SectorOutcome.VALID
+                : peer.isAnswered() ? SectorOutcome.NOT_FOUND : SectorOutcome.TRANSIENT_FAILURE,
+            false, candidate.publicName(), null);
+      }
+    }
     return peers;
   }
 

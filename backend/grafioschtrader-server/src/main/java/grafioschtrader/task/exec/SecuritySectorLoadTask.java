@@ -80,7 +80,7 @@ public class SecuritySectorLoadTask implements ITask {
       throw new TaskBackgroundException("gt.sector.load.failure", List.of(e.getClass().getSimpleName()), false);
     }
     List<String> lines = run.diagnostics();
-    log.info("Sector load {}", lines.isEmpty() ? "no provider requests" : String.join(", ", lines));
+    log.info("Sector load {}", lines.isEmpty() ? "no provider requests" : String.join(" | ", lines));
     if (run.hasFailedSource()) {
       throw new TaskBackgroundException("gt.sector.source.no.usable", lines, false);
     }

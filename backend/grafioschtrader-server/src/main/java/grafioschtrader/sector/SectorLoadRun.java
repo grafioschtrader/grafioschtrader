@@ -5,8 +5,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 
 import grafioschtrader.GlobalParamKeyDefault;
 import grafioschtrader.gtnet.PeerCompositionConnector;
@@ -15,6 +18,9 @@ import grafioschtrader.types.SectorSource;
 
 /** Provider limits, credentials rejected during this run and the refresh periods used for unsuccessful requests. */
 public final class SectorLoadRun {
+  /** The diagnostics end up in a task field of limited length, and a source may not know hundreds of instruments. */
+  private static final int MAX_NAMED = 10;
+
   private final int holdingsDays;
   private final int otherDays;
   private final LocalDate today;
@@ -24,19 +30,48 @@ public final class SectorLoadRun {
   private final List<ProductLinkNotice> productLinkNotices = new ArrayList<>();
   private Map<Integer, List<PeerCompositionConnector>> peerFunds = Map.of();
 
-  /** Only counts and the rejected-key flag travel to the task monitor. */
-  private static final class SourceSummary {
-    private int usable;
-    private int failed;
-    private boolean stopped;
+  /** Instruments with the same kind of unsuccessful answer. Those not in public use are counted but never named. */
+  private static final class Unsuccessful {
+    private final Set<String> named = new LinkedHashSet<>();
+    private int count;
+    private int notPublic;
 
-    boolean failed() {
-      return stopped || usable == 0 && failed > 0;
+    void add(String instrument, String reason) {
+      count++;
+      if (instrument == null) {
+        notPublic++;
+      } else {
+        named.add(reason == null ? instrument : instrument + " (" + reason + ")");
+      }
     }
 
     @Override
     public String toString() {
-      return "usable=" + usable + " failed=" + failed + " stopped=" + stopped;
+      List<String> parts = new ArrayList<>(named.stream().limit(MAX_NAMED).toList());
+      if (named.size() > MAX_NAMED) {
+        parts.add("+" + (named.size() - MAX_NAMED) + " more");
+      }
+      if (notPublic > 0) {
+        parts.add(notPublic + " not public");
+      }
+      return String.join(", ", parts);
+    }
+  }
+
+  /** What travels to the task monitor about one source. */
+  private static final class SourceSummary {
+    private final Unsuccessful notFound = new Unsuccessful();
+    private final Unsuccessful failures = new Unsuccessful();
+    private int usable;
+    private boolean stopped;
+
+    boolean failed() {
+      return stopped || usable == 0 && failures.count > 0;
+    }
+
+    @Override
+    public String toString() {
+      return "usable=" + usable + " notFound=" + notFound.count + " failed=" + failures.count + " stopped=" + stopped;
     }
   }
 
@@ -102,7 +137,17 @@ public final class SectorLoadRun {
     return summary != null && summary.stopped;
   }
 
-  void record(SectorSource source, SectorOutcome outcome, boolean stopped) {
+  /**
+   * Counts one answer of a source. That a source does not know an instrument is an answer and no failure.
+   *
+   * @param source     source that was asked
+   * @param outcome    result of the request
+   * @param stopped    whether the source rejected its key
+   * @param instrument ISIN or other public identifier for the diagnostics, null for an instrument that is not in public
+   *                   use, such as a position known only from the holdings file of a private fund
+   * @param reason     cause of a failure as stated by the connector, null to name the outcome instead
+   */
+  void record(SectorSource source, SectorOutcome outcome, boolean stopped, String instrument, String reason) {
     if (source == SectorSource.DERIVED
         || !stopped && (outcome == SectorOutcome.SKIPPED || outcome == SectorOutcome.SUPERSEDED)) {
       return;
@@ -112,14 +157,16 @@ public final class SectorLoadRun {
     if (!stopped
         && (outcome == SectorOutcome.VALID || outcome == SectorOutcome.PARTIAL || outcome == SectorOutcome.REFUSED)) {
       summary.usable++;
+    } else if (!stopped && outcome == SectorOutcome.NOT_FOUND) {
+      summary.notFound.add(instrument, null);
     } else {
-      summary.failed++;
+      summary.failures.add(instrument, reason == null ? outcome.name() : reason);
     }
   }
 
   /**
-   * Whether a source rejected its key or failed on every attempt. The GTNet peers do not count: one that is offline or
-   * knows none of the instruments is no fault of this installation.
+   * Whether a source rejected its key or failed without any usable answer. The GTNet peers do not count: one that is
+   * offline or knows none of the instruments is no fault of this installation.
    */
   public boolean hasFailedSource() {
     return summaries.entrySet().stream()
@@ -150,9 +197,27 @@ public final class SectorLoadRun {
     return List.copyOf(productLinkNotices);
   }
 
-  /** @return one diagnostic per provider queried during either phase of this run */
+  /**
+   * The reader may cut off the end, so the counts of all sources come first and the failures precede the unknown
+   * instruments.
+   *
+   * @return the counts per source queried during either phase of this run, then the instruments concerned
+   */
   public List<String> diagnostics() {
-    return summaries.entrySet().stream().map(e -> e.getKey().name() + ": " + e.getValue()).toList();
+    List<String> lines = new ArrayList<>();
+    summaries.forEach((source, summary) -> lines.add(source.name() + ": " + summary));
+    addInstruments(lines, "failed", summary -> summary.failures);
+    addInstruments(lines, "notFound", summary -> summary.notFound);
+    return lines;
+  }
+
+  private void addInstruments(List<String> lines, String label, Function<SourceSummary, Unsuccessful> selector) {
+    summaries.forEach((source, summary) -> {
+      Unsuccessful unsuccessful = selector.apply(summary);
+      if (unsuccessful.count > 0) {
+        lines.add(source.name() + " " + label + ": " + unsuccessful);
+      }
+    });
   }
 
   void beforeRequest(SectorSource source, Duration pause) throws InterruptedException {

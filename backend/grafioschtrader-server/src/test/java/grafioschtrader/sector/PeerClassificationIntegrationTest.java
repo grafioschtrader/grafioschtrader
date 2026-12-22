@@ -173,7 +173,8 @@ class PeerClassificationIntegrationTest {
     assertThat(asked.get(SectorSource.YAHOO)).containsExactly(ISINS.get(3));
     assertThat(ISINS.stream().map(isin -> issues.findByIsin(isin).orElseThrow().getSectorSource()))
         .containsExactly(SectorSource.FINDB, SectorSource.EULERPOOL, SectorSource.GTNET, SectorSource.YAHOO);
-    assertThat(run.diagnostics()).contains("GTNET: usable=1 failed=1 stopped=false");
+    assertThat(run.diagnostics()).contains("GTNET: usable=1 notFound=1 failed=0 stopped=false",
+        "GTNET notFound: " + ISINS.get(3));
   }
 
   @Test

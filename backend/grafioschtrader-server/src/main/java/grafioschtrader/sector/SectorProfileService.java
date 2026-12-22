@@ -261,7 +261,8 @@ public class SectorProfileService {
       Fetch fetch = fetch(request, dataset, run);
       Verdict verdict = evaluate(request, fetch, results, interval, run);
       SectorOutcome outcome = verdict == null ? SectorOutcome.SUPERSEDED : results.getLast().calculation().outcome();
-      run.record(dataset.connector().getSectorSource(), outcome, dataset.connector().stopsSource(fetch.answer()));
+      run.record(dataset.connector().getSectorSource(), outcome, dataset.connector().stopsSource(fetch.answer()),
+          publicName(request.security()), fetch.answer().reason());
       if (verdict == null) {
         return outcome;
       }
@@ -275,6 +276,12 @@ public class SectorProfileService {
       }
     }
     return finish(request, results, interval, kept != null, run);
+  }
+
+  /** Names a fund in the diagnostics of a load, which every administrator reads; null for a private one. */
+  private static String publicName(Security security) {
+    return security.getIdTenantPrivate() != null ? null
+        : security.getIsin() != null ? security.getIsin() : "ID " + security.getIdSecuritycurrency();
   }
 
   /** A rejected key, a retry that is not due yet or a peer that can no longer be asked. */

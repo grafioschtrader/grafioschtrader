@@ -8,7 +8,10 @@ import java.time.LocalDateTime;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** Decides which profiles a sector load skips, by interval and by the reset load date. */
+import grafioschtrader.types.SectorOutcome;
+import grafioschtrader.types.SectorSource;
+
+/** Which profiles a sector load skips, when it counts as failed and which instruments its diagnostics name. */
 class SectorLoadRunTest {
   private static final LocalDate TODAY = LocalDate.of(2026, 12, 14);
   private static final LocalDateTime FETCHED = LocalDateTime.of(2026, 12, 13, 18, 54);
@@ -33,5 +36,34 @@ class SectorLoadRunTest {
   void noAgeGate() {
     assertThat(new SectorLoadRun(7, 30).isCurrent(FETCHED, 7)).isFalse();
     assertThat(new SectorLoadRun(7, 30, TODAY, null).isCurrent(null, 7)).isFalse();
+  }
+
+  @Test
+  @DisplayName("An instrument unknown to its source does not fail the load, a source with nothing but failures does")
+  void unknownInstrumentIsNoFailure() {
+    var run = new SectorLoadRun(7, 30);
+    run.record(SectorSource.FINDB, SectorOutcome.NOT_FOUND, false, "US75102F1057", null);
+    run.record(SectorSource.ISHARES, SectorOutcome.VALID, false, "IE00B4L5Y983", null);
+    run.record(SectorSource.ISHARES, SectorOutcome.TRANSIENT_FAILURE, false, "IE00B5V87390", "HTTP 500");
+    assertThat(run.hasFailedSource()).isFalse();
+    assertThat(run.diagnostics()).containsExactly("FINDB: usable=0 notFound=1 failed=0 stopped=false",
+        "ISHARES: usable=1 notFound=0 failed=1 stopped=false", "ISHARES failed: IE00B5V87390 (HTTP 500)",
+        "FINDB notFound: US75102F1057");
+
+    run.record(SectorSource.EULERPOOL, SectorOutcome.TRANSIENT_FAILURE, false, "US75102F1057", "HTTP 503");
+    assertThat(run.hasFailedSource()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Diagnostics name a limited number of instruments and only count those not in public use")
+  void namedInstruments() {
+    var run = new SectorLoadRun(7, 30);
+    run.record(SectorSource.FINDB, SectorOutcome.NOT_FOUND, false, null, null);
+    for (int i = 10; i < 22; i++) {
+      run.record(SectorSource.FINDB, SectorOutcome.NOT_FOUND, false, "XNYS:T" + i, null);
+    }
+    assertThat(run.diagnostics()).containsExactly("FINDB: usable=0 notFound=13 failed=0 stopped=false",
+        "FINDB notFound: XNYS:T10, XNYS:T11, XNYS:T12, XNYS:T13, XNYS:T14, XNYS:T15, XNYS:T16, XNYS:T17, XNYS:T18, "
+            + "XNYS:T19, +2 more, 1 not public");
   }
 }
