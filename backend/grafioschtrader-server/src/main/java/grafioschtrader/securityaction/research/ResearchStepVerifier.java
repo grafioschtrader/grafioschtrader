@@ -29,6 +29,12 @@ import grafioschtrader.types.SecurityActionStepEvent;
  * Turns the steps a model claims into steps of a proposal. A step counts only if the lines the model names contain its
  * identifiers, its date and its terms; the server copies these lines as quotations. It cannot tell in which direction a
  * ratio applies or who publishes the source, which stays with the administrator.
+ *
+ * <p>
+ * The old and the new identifier of a changed ISIN have to stand together, because a notice may list many securities.
+ * They may stand apart only on a page about this one security, and only when the new identifier is the reported one.
+ * The ratio may come from a second source that names the security and the same date.
+ * </p>
  */
 @Component
 public class ResearchStepVerifier {
@@ -54,8 +60,16 @@ public class ResearchStepVerifier {
   record Verified(List<SecurityActionStep> steps, int dropped) {
   }
 
+  /** A line that names the share behind a depositary receipt, e.g. {@code ORD ISIN | NL0012088579}. */
+  private static final Pattern UNDERLYING_SHARE = Pattern
+      .compile("(?i)^\\W*(?:ORD|ordinary(?: shares?)?|underlying(?: shares?)?) (?:ISIN|CUSIP)\\b.*");
+
+  /** Lines that name the identifiers of a step, and the quotation that shows them. */
+  private record Naming(String text, String quotation) {
+  }
+
   /** What a source proves: the step with the identifiers as the source states them, and the quotations. */
-  private record Proof(SecurityActionStep step, SecurityActionEvidence evidence) {
+  private record Proof(SecurityActionStep step, List<SecurityActionEvidence> evidence) {
   }
 
   /** The units and the cash of a claim after the conversion into the notation of GT. */
@@ -64,10 +78,11 @@ public class ResearchStepVerifier {
   }
 
   /** The chain so far: the instruments the case and the proved steps name, with their currency. */
-  private record Chain(Security security, Map<String, String> isinByNational, Map<String, String> currencyByIsin) {
+  private record Chain(Security security, String target, Map<String, String> isinByNational,
+      Map<String, String> currencyByIsin) {
 
-    private Chain(Security security) {
-      this(security, new HashMap<>(), new HashMap<>());
+    private Chain(Security security, String target) {
+      this(security, target, new HashMap<>(), new HashMap<>());
       add(security.getIsin(), security.getCurrency());
     }
 
@@ -92,7 +107,7 @@ public class ResearchStepVerifier {
    * @return the proved steps
    */
   Verified verify(Security security, String target, List<StepClaim> claims, Map<String, SourceDocument> documents) {
-    Chain chain = new Chain(security);
+    Chain chain = new Chain(security, target);
     List<SecurityActionStep> steps = new ArrayList<>();
     List<StepClaim> ordered = claims.stream().filter(claim -> claim != null)
         .sorted(Comparator.comparing(claim -> dateOf(claim).orElse(LocalDate.MAX))).limit(MAX_STEPS).toList();
@@ -138,9 +153,10 @@ public class ResearchStepVerifier {
     SecurityActionStep proved = null;
     for (Reference reference : claim.sources()) {
       SourceDocument document = reference == null ? null : documents.get(reference.source());
-      Optional<Proof> proof = document == null ? Optional.empty() : prove(chain, event, claim, document, reference);
+      Optional<Proof> proof = document == null ? Optional.empty()
+          : prove(chain, event, claim, document, reference, termsOfOther(event, claim, reference, documents));
       if (proof.isPresent() && stepCheck.isPlausible(proof.get().step())) {
-        SecurityActionStep step = proof.get().step().withEvidence(List.of(proof.get().evidence()));
+        SecurityActionStep step = proof.get().step().withEvidence(proof.get().evidence());
         // A second source counts only if it proves the same
         if (proved == null) {
           proved = step;
@@ -188,17 +204,16 @@ public class ResearchStepVerifier {
 
   // ---- one source
 
+  /** @param otherTerms quotation of another source that states the ratio, used when this one does not */
   private static Optional<Proof> prove(Chain chain, SecurityActionStepEvent event, StepClaim claim,
-      SourceDocument document, Reference reference) {
-    String ids = document.text(reference.ids()).orElse(null);
+      SourceDocument document, Reference reference, Optional<SecurityActionEvidence> otherTerms) {
     String national = claim.isinOld() == null ? SecurityIdentifiers.nationalOf(chain.security().getIsin())
         : SecurityIdentifiers.nationalOfStated(claim.isinOld()).orElse(null);
-    if (ids == null || national == null) {
+    Naming naming = national == null ? null : naming(chain, event, claim, document, reference, national).orElse(null);
+    if (naming == null) {
       return Optional.empty();
     }
-    OptionalInt idsAt = event == SecurityActionStepEvent.ISIN_CHANGE
-        ? changedIdentifiers(ids, national, SecurityIdentifiers.nationalOfStated(claim.isinNew()).orElse(null))
-        : namesOld(chain.security(), ids, national);
+    String ids = naming.text();
     String isinOld = Optional.ofNullable(chain.isinByNational().get(national))
         .or(() -> SecurityIdentifiers.resolve(national, ids, chain.security().getIsin())).orElse(null);
     Optional<String> dateText = document.text(reference.date());
@@ -207,25 +222,125 @@ public class ResearchStepVerifier {
     OptionalInt dateAt = date == null || dateText.isEmpty() ? OptionalInt.empty()
         : QuotationMatcher.date(dateText.get(), date);
     OptionalInt termsAt = termsText.isEmpty() ? OptionalInt.empty() : terms(event, claim, termsText.get());
-    if (idsAt.isEmpty() || isinOld == null || date != null && dateAt.isEmpty()
-        || hasTerms(claim) && termsAt.isEmpty()) {
+    boolean needsOtherTerms = hasTerms(claim) && termsAt.isEmpty();
+    if (isinOld == null || date != null && dateAt.isEmpty() || needsOtherTerms && otherTerms.isEmpty()) {
       return Optional.empty();
     }
+    SecurityActionEvidence evidence = new SecurityActionEvidence(document.url(), document.title(),
+        document.retrievedAt(), document.lines().get(reference.ids().getFirst() - 1).page(), naming.quotation(),
+        dateAt.isEmpty() ? null : QuotationMatcher.cut(dateText.get(), dateAt.getAsInt()),
+        termsAt.isEmpty() ? null : QuotationMatcher.cut(termsText.get(), termsAt.getAsInt()),
+        FRACTIONS_IN_CASH.matcher(document.fullText()).find());
     String quoted = String.join("\n", ids, dateText.orElse(""), termsText.orElse(""));
     return step(chain, event, claim, document, isinOld, date,
         event == SecurityActionStepEvent.ISIN_CHANGE ? ids : document.fullText(), quoted)
-            .map(step -> new Proof(step,
-                new SecurityActionEvidence(document.url(), document.title(), document.retrievedAt(),
-                    document.lines().get(reference.ids().getFirst() - 1).page(),
-                    QuotationMatcher.cut(ids, idsAt.getAsInt()),
-                    dateAt.isEmpty() ? null : QuotationMatcher.cut(dateText.get(), dateAt.getAsInt()),
-                    termsAt.isEmpty() ? null : QuotationMatcher.cut(termsText.get(), termsAt.getAsInt()),
-                    FRACTIONS_IN_CASH.matcher(document.fullText()).find())));
+            .map(step -> new Proof(step, needsOtherTerms ? List.of(evidence, otherTerms.get()) : List.of(evidence)));
+  }
+
+  /** The identifiers in the referenced lines, or those of a changed ISIN that stand apart on a page of their own. */
+  private static Optional<Naming> naming(Chain chain, SecurityActionStepEvent event, StepClaim claim,
+      SourceDocument document, Reference reference, String national) {
+    String ids = document.text(reference.ids()).orElse(null);
+    if (ids == null) {
+      return Optional.empty();
+    }
+    if (event != SecurityActionStepEvent.ISIN_CHANGE) {
+      return naming(ids, namesOld(chain.security(), ids, national));
+    }
+    String nationalNew = SecurityIdentifiers.nationalOfStated(claim.isinNew()).orElse(null);
+    if (nationalNew == null || nationalNew.equals(national)) {
+      return Optional.empty();
+    }
+    return naming(ids, changedIdentifiers(ids, national, nationalNew))
+        .or(() -> separateIdentifiers(chain, document, ids, national, nationalNew));
+  }
+
+  private static Optional<Naming> naming(String ids, OptionalInt position) {
+    return position.isEmpty() ? Optional.empty()
+        : Optional.of(new Naming(ids, QuotationMatcher.cut(ids, position.getAsInt())));
+  }
+
+  /**
+   * The first line with the old and the first with the new identifier of a page about this one security. The case
+   * itself has to know both, the old one from the instrument or a proved step and the new one as the reported ISIN.
+   */
+  private static Optional<Naming> separateIdentifiers(Chain chain, SourceDocument document, String ids,
+      String nationalOld, String nationalNew) {
+    if (chain.target() == null || !chain.isinByNational().containsKey(nationalOld)
+        || !nationalNew.equals(SecurityIdentifiers.nationalOf(chain.target()))
+        || !namesOnly(ids, Set.of(nationalOld, nationalNew))) {
+      return Optional.empty();
+    }
+    String lineOld = null;
+    String lineNew = null;
+    for (SourceDocument.SourceLine line : document.lines()) {
+      Set<String> named = new HashSet<>(SecurityIdentifiers.nationalNumbers(line.text()));
+      boolean namesOld = named.remove(nationalOld);
+      boolean namesNew = named.remove(nationalNew);
+      if (!named.isEmpty() && (namesOld || namesNew || !UNDERLYING_SHARE.matcher(line.text()).matches())) {
+        return Optional.empty();
+      }
+      lineOld = lineOld == null && namesOld ? line.text() : lineOld;
+      lineNew = lineNew == null && namesNew ? line.text() : lineNew;
+    }
+    return lineOld == null || lineNew == null ? Optional.empty()
+        : Optional.of(new Naming(lineOld + "\n" + lineNew,
+            cutToHalf(lineOld, nationalOld) + "\n" + cutToHalf(lineNew, nationalNew)));
+  }
+
+  private static String cutToHalf(String line, String national) {
+    int position = SecurityIdentifiers.find(line).stream().filter(found -> found.national().equals(national))
+        .mapToInt(SecurityIdentifiers.Found::start).min().orElse(0);
+    return QuotationMatcher.cut(line, position, QuotationMatcher.MAX_QUOTATION / 2);
+  }
+
+  /** The text names at least one of the securities and no other. */
+  private static boolean namesOnly(String text, Set<String> nationals) {
+    Set<String> named = SecurityIdentifiers.nationalNumbers(text);
+    return !named.isEmpty() && nationals.containsAll(named);
+  }
+
+  /**
+   * The quotation of another referenced source that states the ratio of a changed ISIN. It has to name the old or the
+   * new security, no other one, and the date of the step.
+   */
+  private static Optional<SecurityActionEvidence> termsOfOther(SecurityActionStepEvent event, StepClaim claim,
+      Reference reference, Map<String, SourceDocument> documents) {
+    Optional<String> nationalOld = SecurityIdentifiers.nationalOfStated(claim.isinOld());
+    Optional<String> nationalNew = SecurityIdentifiers.nationalOfStated(claim.isinNew());
+    LocalDate date = dateOf(claim).orElse(null);
+    if (event != SecurityActionStepEvent.ISIN_CHANGE || nationalOld.isEmpty() || nationalNew.isEmpty() || date == null
+        || !hasTerms(claim)) {
+      return Optional.empty();
+    }
+    Set<String> nationals = Set.of(nationalOld.get(), nationalNew.get());
+    return claim.sources().stream()
+        .filter(other -> other != null && documents.containsKey(other.source())
+            && !other.source().equals(reference.source()))
+        .map(other -> termsEvidence(claim, documents.get(other.source()), other, nationals, date))
+        .flatMap(Optional::stream).findFirst();
+  }
+
+  private static Optional<SecurityActionEvidence> termsEvidence(StepClaim claim, SourceDocument document,
+      Reference reference, Set<String> nationals, LocalDate date) {
+    String ids = document.text(reference.ids()).orElse("");
+    String dateText = document.text(reference.date()).orElse("");
+    String termsText = document.text(reference.terms()).orElse("");
+    OptionalInt dateAt = QuotationMatcher.date(dateText, date);
+    OptionalInt termsAt = terms(SecurityActionStepEvent.ISIN_CHANGE, claim, termsText);
+    if (!namesOnly(ids, nationals) || dateAt.isEmpty() || termsAt.isEmpty()) {
+      return Optional.empty();
+    }
+    int idsAt = SecurityIdentifiers.find(ids).stream().mapToInt(SecurityIdentifiers.Found::start).min().orElse(0);
+    return Optional.of(new SecurityActionEvidence(document.url(), document.title(), document.retrievedAt(),
+        document.lines().get(reference.ids().getFirst() - 1).page(), QuotationMatcher.cut(ids, idsAt),
+        QuotationMatcher.cut(dateText, dateAt.getAsInt()), QuotationMatcher.cut(termsText, termsAt.getAsInt()),
+        FRACTIONS_IN_CASH.matcher(document.fullText()).find()));
   }
 
   /** The lines name exactly the old and the new security. */
   private static OptionalInt changedIdentifiers(String text, String nationalOld, String nationalNew) {
-    return nationalNew != null && SecurityIdentifiers.nationalNumbers(text).equals(Set.of(nationalOld, nationalNew))
+    return SecurityIdentifiers.nationalNumbers(text).equals(Set.of(nationalOld, nationalNew))
         ? SecurityIdentifiers.find(text).stream().mapToInt(SecurityIdentifiers.Found::start).min()
         : OptionalInt.empty();
   }

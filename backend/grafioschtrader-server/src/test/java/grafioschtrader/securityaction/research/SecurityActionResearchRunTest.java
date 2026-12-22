@@ -204,6 +204,65 @@ class SecurityActionResearchRunTest {
         .containsExactly("2026-11-19 US74347G1849 US74350X2071 2:1");
   }
 
+  // ---- identifiers that stand apart
+
+  private static final String DEPOSITARY = "https://example.com/depositary";
+  private static final String EXCHANGE = "https://example.com/exchange";
+  /** The lines of the depositary's page on TRVG that name identifiers, the date or the change. */
+  private static final String DEPOSITARY_PAGE = """
+      <p>CUSIP | 89686D105 (Inactive)</p><p>Exchange | NASDAQ</p><p>Country | Netherlands</p><p>Ratio</p>
+      <p>Structure | Sponsored</p><p>DR ISIN | US89686D1054</p><p>%s</p><p>Sector | Media</p>
+      <p>Inactive Date | 11/17/2023</p>
+      <p>Product Milestones | CUSIP change (new: 89686D303) due to reverse stock split effective 11/17/2023.</p>""";
+  private static final String UNDERLYING = "ORD ISIN | NL0012088579";
+  private static final String EXCHANGE_PAGE = """
+      <p>Trivago N.V. (TRVG) will effect a one-for-five (1-5) reverse split of its American Depositary Shares. The
+      reverse stock split will become effective on Friday, November 17, 2023. The CUSIP number will change to
+      89686D303.</p>""";
+
+  private static Finding trivago(String target, String depositaryPage, String exchangePage)
+      throws TaskBackgroundException {
+    Security security = security("Trivago NV", "TRVG", "US89686D1054");
+    FakeModels models = new FakeModels(List.of(prompt -> {
+      int ids = line(prompt, "S1", "89686D303)");
+      return result("""
+          {"event":"ISIN_CHANGE","date":"2023-11-17","isinOld":"US89686D1054","isinNew":"US89686D3035","oldUnits":5,\
+          "newUnits":1,"sources":[{"source":"S1","ids":[%d,%d],"date":[%d,%d]},\
+          {"source":"S2","ids":[1,1],"date":[1,1],"terms":[1,1]}]}""".formatted(ids, ids, ids, ids));
+    }));
+    return run(security, target, new FakeSearch(Map.of("US89686D1054", List.of(DEPOSITARY, EXCHANGE))), models,
+        Map.of(DEPOSITARY, depositaryPage, EXCHANGE, exchangePage), () -> true, TIME);
+  }
+
+  @Test
+  @DisplayName("TRVG: the depositary's page names both identifiers apart, the exchange states the ratio")
+  void identifiersApartAndRatioOfSecondSource() throws TaskBackgroundException {
+    SecurityActionStep step = trivago("US89686D3035", DEPOSITARY_PAGE.formatted(UNDERLYING), EXCHANGE_PAGE).steps()
+        .getFirst();
+    assertThat(describe(step)).isEqualTo("2023-11-17 US89686D1054 US89686D3035 5:1");
+    assertThat(step.evidence()).hasSize(2);
+    assertThat(step.evidence().getFirst().identifiers()).contains("89686D105", "89686D303")
+        .doesNotContain("NL0012088579");
+    assertThat(step.evidence().getFirst().terms()).isNull();
+    assertThat(step.evidence().getLast().url()).isEqualTo(EXCHANGE);
+    assertThat(step.evidence().getLast().terms()).contains("one-for-five");
+  }
+
+  @Test
+  @DisplayName("Identifiers apart prove nothing next to another security or without the reported ISIN")
+  void identifiersApartRefused() throws TaskBackgroundException {
+    String page = DEPOSITARY_PAGE.formatted(UNDERLYING);
+    assertThat(trivago("US89686D3035", DEPOSITARY_PAGE.formatted("Other fund | 74347G184"), EXCHANGE_PAGE).steps())
+        .isEmpty();
+    assertThat(trivago(null, page, EXCHANGE_PAGE).steps()).isEmpty();
+    assertThat(trivago("US74350X2071", page, EXCHANGE_PAGE).steps()).isEmpty();
+    // The second source has to name the security, its date and the ratio
+    assertThat(trivago("US89686D3035", page, EXCHANGE_PAGE.replace("89686D303", "74347G184")).steps()).isEmpty();
+    assertThat(trivago("US89686D3035", page, EXCHANGE_PAGE.replace("November 17", "November 20")).steps()).isEmpty();
+    assertThat(trivago("US89686D3035", page, EXCHANGE_PAGE.replace("one-for-five (1-5)", "announced")).steps())
+        .isEmpty();
+  }
+
   private static String biti26(String prompt, String target, int from, String date, int additionalLines) {
     int ids = line(prompt, "S1", "74347G184");
     int effective = line(prompt, "S1", "November 19, 2026");

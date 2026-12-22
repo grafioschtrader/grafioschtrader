@@ -153,10 +153,15 @@ final class QuotationMatcher {
 
   /** Shortens a quotation around the position of the value it proves. */
   static String cut(String text, int position) {
-    if (text.length() <= MAX_QUOTATION) {
+    return cut(text, position, MAX_QUOTATION);
+  }
+
+  /** Shortens a quotation to a given length, at least {@link #BEFORE_VALUE} and the length of the value. */
+  static String cut(String text, int position, int length) {
+    if (text.length() <= length) {
       return text;
     }
-    int start = Math.clamp(position - BEFORE_VALUE, 0, text.length() - MAX_QUOTATION);
-    return text.substring(start, start + MAX_QUOTATION);
+    int start = Math.clamp(position - BEFORE_VALUE, 0, text.length() - length);
+    return text.substring(start, start + length);
   }
 }

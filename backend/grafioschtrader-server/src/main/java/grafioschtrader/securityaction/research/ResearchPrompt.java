@@ -66,6 +66,12 @@ final class ResearchPrompt {
       - The ids lines of an ISIN_CHANGE have to contain the old and the new identifier of this security and must not
         contain an identifier of another security. In a table this is a single line. The ids lines of the other events
         have to name the old security.
+      - Some sources name both identifiers more than 5 lines apart. If such a source names no other security, except for
+        the share behind a depositary receipt, and the new identifier is the reported one, its ids lines may contain
+        only one of the two.
+      - If a source with both identifiers does not state the ratio, leave out its terms and name a second source for the
+        ratio. The ids lines of the second source have to contain the old or the new identifier and no other, its date
+        lines the same date. The number of shares behind a depositary receipt is not the ratio of the step.
       - The date lines have to contain the date, the terms lines both numbers of the ratio or the cash amount.
       - Prefer a notice of the issuer, the depositary, an exchange or a supervisory authority to a site that repeats it.
 
