@@ -24,7 +24,7 @@ import { ToastModule } from '@openng/optimus-ui/toast';
 @Component({
   selector: 'toast-message',
   template: `
-    <p-toast position="top-right" [preventOpenDuplicates]="true">
+    <p-toast position="top-right" [preventOpenDuplicates]="true" (onClose)="$event.message.data?.onDismiss?.()">
       <ng-template pTemplate="message" let-message>
         <div class="p-toast-message-text">
           <div class="p-toast-summary">{{ message.summary }}</div>
@@ -117,14 +117,15 @@ export class MessageToastComponent implements OnDestroy {
 
   private showMessage(message: string, title: string | undefined, messageConainer: MessageContainer): void {
     const isError = messageConainer.infoLevelType === InfoLevelType.ERROR;
+    const sticky = isError || !!messageConainer.onDismiss;
     const toastMessage: ToastMessageOptions = {
       severity: this.getSeverity(messageConainer.infoLevelType),
-      summary: messageConainer.titleKey ? messageConainer.titleKey : title,
+      summary: title,
       detail: message,
       closable: true,
-      sticky: isError,
-      life: isError ? undefined : 10000,
-      data: { enableHtml: messageConainer.enableHtml || isError }
+      sticky,
+      life: sticky ? undefined : 10000,
+      data: { enableHtml: messageConainer.enableHtml || isError, onDismiss: messageConainer.onDismiss }
     };
     this.messageService.add(toastMessage);
   }

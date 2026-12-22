@@ -70,6 +70,9 @@ export interface ConfigurationWithLogin {
    */
   demoAccount: boolean;
 
+  /** The published release newer than the installed version; set only for the main administrator. */
+  releaseUpdate?: ReleaseUpdate | null;
+
   /**
    * Current password policy compliance status.
    * Regular expression to check the password for the security aspect.
@@ -83,6 +86,18 @@ export interface ConfigurationWithLogin {
    * support user-defined fields and the formatting rules for different UDF data types.
    */
   udfConfig: UDFConfig;
+}
+
+/**
+ * A published release that is newer than the installed version.
+ */
+export interface ReleaseUpdate {
+  /** Version of the release, without the leading V */
+  version: string;
+  /** Version the server runs */
+  installedVersion: string;
+  /** Public page with the release notes */
+  url: string;
 }
 
 /**

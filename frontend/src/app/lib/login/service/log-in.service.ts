@@ -16,7 +16,9 @@ import { AppHelper } from '../../helper/app.helper';
 import { Optimus } from '@openng/optimus-ui/config';
 import { BaseSettings } from '../../base.settings';
 import { AfterLoginHandler } from './after-login.handler';
-import { ConfigurationWithLogin } from '../model';
+import { ConfigurationWithLogin, ReleaseUpdate } from '../model';
+import { InfoLevelType } from '../../message/info.leve.type';
+import { UserSettingsService } from '../../services/user.settings.service';
 import type { LoginMethods, PasskeyCredentialJSON, PasskeyOptions } from '../../signinsecurity/model/sign-in-security';
 
 @Service()
@@ -25,6 +27,7 @@ export class LoginService extends BaseAuthService<User> {
   translateService = inject(TranslateService);
   private gps = inject(GlobalparameterService);
   private optimusConfig = inject(Optimus);
+  private userSettingsService = inject(UserSettingsService);
   private afterLoginHandler = inject(AfterLoginHandler, { optional: true });
 
   public static setGlobalLang(translateService: TranslateService, optimusConfig: Optimus): void {
@@ -178,7 +181,29 @@ export class LoginService extends BaseAuthService<User> {
       this.afterLoginHandler.handleAfterLogin(configurationWithLogin);
     }
 
+    if (configurationWithLogin.releaseUpdate) {
+      this.announceRelease(configurationWithLogin.releaseUpdate);
+    }
+
     return configurationWithLogin.passwordRegexOk;
+  }
+
+  /**
+   * Tells the main administrator about a newer release. Once closed, the message stays away in this browser until the
+   * next release.
+   *
+   * @param release - The published release that is newer than the installed version
+   */
+  private announceRelease(release: ReleaseUpdate): void {
+    if (this.userSettingsService.readSingleValue(GlobalSessionNames.DISMISSED_RELEASE) !== release.version) {
+      this.messageToastService.showMessageI18nUntilDismissed(
+        InfoLevelType.INFO,
+        'NEW_RELEASE_AVAILABLE',
+        'NEW_RELEASE_AVAILABLE_DETAIL',
+        { version: release.version, installedVersion: release.installedVersion, url: release.url },
+        () => this.userSettingsService.saveSingleValue(GlobalSessionNames.DISMISSED_RELEASE, release.version)
+      );
+    }
   }
 
   logout(): void {

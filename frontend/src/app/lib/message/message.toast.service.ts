@@ -43,6 +43,29 @@ export class MessageToastService {
     this.showMessageSource.next(messageContainer);
   }
 
+  /**
+   * Shows a translated message with HTML markup that stays until the user closes it.
+   *
+   * @param infoLevelType Type of message.
+   * @param titleKey Message key of the title.
+   * @param key Message key of the message.
+   * @param interpolateParams Parameters of the message.
+   * @param onDismiss Called when the user closes the message.
+   */
+  showMessageI18nUntilDismissed(
+    infoLevelType: InfoLevelType,
+    titleKey: string,
+    key: string,
+    interpolateParams: Record<string, string>,
+    onDismiss: () => void
+  ) {
+    const mc = new MessageContainer(true, infoLevelType, key, interpolateParams);
+    mc.titleKey = titleKey;
+    mc.enableHtml = true;
+    mc.onDismiss = onDismiss;
+    this.showMessageSource.next(mc);
+  }
+
   showMessageI18nTitle(
     infoLevelType: InfoLevelType,
     titleKey: string,

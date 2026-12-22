@@ -7,6 +7,8 @@ export class MessageContainer {
   title?: string;
   /** The message contains HTML markup. */
   enableHtml?: boolean;
+  /** Called when the user closes the message. Such a message stays until it is closed. */
+  onDismiss?: () => void;
 
   constructor(
     public i8n: boolean,

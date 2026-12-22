@@ -105,6 +105,12 @@ public class ConfigurationWithLogin {
   public boolean demoAccount;
 
   /**
+   * The published release that is newer than the installed version; set only for the main administrator, who is the one
+   * to install it, and null when there is none.
+   */
+  public ReleaseUpdate releaseUpdate;
+
+  /**
    * Standard precision configuration for numeric field formatting.
    *
    * <p>

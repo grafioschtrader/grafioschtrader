@@ -83,6 +83,9 @@ export enum GlobalSessionNames {
   /** Base URL for external help documentation (e.g., "//APP.github.io/gt-user-manual"). */
   EXTERNAL_HELP_URL = 'externalHelpUrl',
 
+  /** Release whose announcement the main administrator has closed in this browser; kept in the local storage. */
+  DISMISSED_RELEASE = 'dismissedRelease',
+
   /** Stores the user's main tenant ID when switched to a simulation tenant. */
   MAIN_ID_TENANT = 'mainIdTenant',
 
