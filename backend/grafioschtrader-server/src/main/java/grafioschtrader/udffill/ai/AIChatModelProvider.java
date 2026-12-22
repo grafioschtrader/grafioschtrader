@@ -14,7 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.anthropic.AnthropicChatModel;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -310,7 +310,10 @@ public class AIChatModelProvider {
     return prompt.mutate().chatOptions(builder.build()).build();
   }
 
-  /** Tests exactly one owned row, including an inactive one, without instance fallback. */
+  /**
+   * Tests exactly one owned row, including an inactive one, without instance fallback. The question is a user message:
+   * Gemini takes a system message out of the contents and refuses a request whose contents are empty.
+   */
   public AIKeyTestResult testKey(Integer id, User user) {
     TenantAIProvider row = tenantProviders.findByIdTenantAIProviderAndIdTenant(id, user.getIdTenant())
         .orElseThrow(() -> new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH));
@@ -325,8 +328,7 @@ public class AIChatModelProvider {
       return new AIKeyTestResult(false, e.getMessage());
     }
     try {
-      ChatResponse response = getChatModel(choice)
-          .call(new Prompt(new SystemMessage("Reply with the single word OK.")));
+      ChatResponse response = getChatModel(choice).call(new Prompt(new UserMessage("Reply with the single word OK.")));
       Usage usage = response.getMetadata() == null ? null : response.getMetadata().getUsage();
       Integer input = usage == null ? null : usage.getPromptTokens();
       Integer output = usage == null ? null : usage.getCompletionTokens();

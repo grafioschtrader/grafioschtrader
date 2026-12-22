@@ -8,6 +8,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.*;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -51,7 +52,11 @@ class TenantAIProviderTest {
 
     @Override
     protected ChatModel getChatModel(AIProviderChoice choice) {
-      return _ -> {
+      return prompt -> {
+        // As Gemini does, which receives a system message apart from the contents
+        if (prompt.getInstructions().stream().allMatch(SystemMessage.class::isInstance)) {
+          throw new IllegalStateException("400 contents is not specified");
+        }
         if (choice.model().startsWith("fail")) {
           throw new IllegalStateException("401 invalid API key");
         }
