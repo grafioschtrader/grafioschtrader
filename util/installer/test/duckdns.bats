@@ -29,8 +29,13 @@ case "$*" in
     printf '    inet6 2001:db8::12/64 scope global dynamic mngtmpaddr\n    inet6 fd00::5/64 scope global\n' ;;
 esac
 IP
-  chmod +x "$SCRATCH/bin/curl" "$SCRATCH/bin/ip"
-  export CURL_ARGS="$SCRATCH/curl-args" CURL_CONFIGS="$SCRATCH/curl-configs" CURL_ANSWER=OK NO_IPV6=''
+  cat > "$SCRATCH/bin/dig" <<'DIG'
+#!/bin/bash
+[[ -z "$NO_IPV4" ]] || exit 9
+[[ "$*" == *'@1.1.1.1 ch txt whoami.cloudflare' ]] && echo '"198.51.100.12"'
+DIG
+  chmod +x "$SCRATCH/bin/curl" "$SCRATCH/bin/ip" "$SCRATCH/bin/dig"
+  export CURL_ARGS="$SCRATCH/curl-args" CURL_CONFIGS="$SCRATCH/curl-configs" CURL_ANSWER=OK NO_IPV6='' NO_IPV4=''
 }
 
 updater() {
@@ -41,7 +46,7 @@ updater() {
 
 @test "the updater passes the token only through a private curl configuration and logs no secret" {
   updater both
-  grep -qx "url = \"https://www.duckdns.org/update?domains=demo&token=$TOKEN&ip=&ipv6=2001:db8::12\"" "$CURL_CONFIGS"
+  grep -qx "url = \"https://www.duckdns.org/update?domains=demo&token=$TOKEN&ipv6=2001:db8::12&ip=198.51.100.12\"" "$CURL_CONFIGS"
   run grep -q "$TOKEN" "$CURL_ARGS" "$CORE_HOME/duckdns/duck.log"
   [ "$status" -ne 0 ]
   grep -q -- '^-4 ' "$CURL_ARGS"
@@ -50,11 +55,15 @@ updater() {
 }
 
 @test "address families: ipv4 sends no IPv6 address, ipv6 sends it over IPv4 transport and needs a stable address" {
+  # Only a request without an IPv6 address leaves the A record to DuckDNS; it needs no dig.
+  NO_IPV4=yes
   updater ipv4
-  grep -q 'ip=&ipv6="$' "$CURL_CONFIGS"
+  grep -q "token=$TOKEN&ip=\"$" "$CURL_CONFIGS"
   : > "$CURL_ARGS"
+  : > "$CURL_CONFIGS"
   # www.duckdns.org has no AAAA record; the IPv6 address is a parameter, never the transport.
   updater ipv6
+  grep -q "token=$TOKEN&ipv6=2001:db8::12\"$" "$CURL_CONFIGS"
   grep -q -- '^-4 ' "$CURL_ARGS"
   # A whole argument only: the temporary path of the config file may contain "-6" (bats-run-6…).
   run grep -qE -- '(^| )-6( |$)' "$CURL_ARGS"
@@ -63,6 +72,14 @@ updater() {
   run updater ipv6
   [ "$status" -eq 3 ]
   [[ "$(tail -n 1 "$CORE_HOME/duckdns/duck.log")" == *'KO no stable global IPv6 address' ]]
+}
+
+@test "dual stack sends no update when the public IPv4 address is unknown" {
+  NO_IPV4=yes
+  run updater both
+  [ "$status" -eq 3 ]
+  [[ "$(tail -n 1 "$CORE_HOME/duckdns/duck.log")" == *'KO no public IPv4 address' ]]
+  [ ! -e "$CURL_ARGS" ]
 }
 
 @test "KO, network failures and an invalid token file are distinct failures" {

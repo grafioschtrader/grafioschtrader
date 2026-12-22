@@ -59,8 +59,10 @@ gt_plan_packages() {
 # Planning and execution consume the same package/module selections.
 gt_base_package_names() {
   printf '%s\n' git curl wget ca-certificates gnupg sudo openssl logrotate whiptail tzdata
-  # Domain TLS checks DNS with dig. A dig from another package is used as it is.
-  if gt_dns_required && { ! gt_dns_tool_available || [[ -n "${PACKAGE[bind9-dnsutils]:-}" ]]; }; then
+  # Domain TLS checks DNS with dig, and the dual-stack DuckDNS updater reads the public IPv4 address with it. A dig
+  # from another package is used as it is.
+  if { gt_dns_required || gt_duckdns_needs_dig; } &&
+      { ! gt_dns_tool_available || [[ -n "${PACKAGE[bind9-dnsutils]:-}" ]]; }; then
     printf '%s\n' bind9-dnsutils
   fi
 }
@@ -333,6 +335,8 @@ gt_plan_storage() {
 }
 
 gt_dns_required() { [[ -n "${ANSWER[DOMAIN]:-}" && "${ANSWER[TLS_SOURCE]:-}" != proxy ]]; }
+# DuckDNS detects the IPv4 address itself unless the request carries an IPv6 address.
+gt_duckdns_needs_dig() { [[ "${ANSWER[DUCKDNS_UPDATER]:-no}" == yes && "${ANSWER[DNS_FAMILY]:-}" == both ]]; }
 gt_dns_tool_available() { command -v dig >/dev/null 2>&1; }
 
 # Plan-time notices about the installer's own DNS steps. The result never keeps them.

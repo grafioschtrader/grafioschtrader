@@ -328,8 +328,12 @@ if [[ ! "$token" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
   log 'KO token file invalid'
   exit 2
 fi
-ipv6=''
-if [[ "$family" != ipv4 ]]; then
+query="domains=${domains}&token=${token}"
+if [[ "$family" == ipv4 ]]; then
+  # An empty ip parameter leaves the A record to the address DuckDNS sees.
+  query+='&ip='
+else
+  ipv6=''
   # A delegated prefix changes, so the stable global address is read again on every run.
   interface=$(ip -6 route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}')
   if [[ -n "$interface" ]]; then
@@ -337,13 +341,18 @@ if [[ "$family" != ipv4 ]]; then
       awk '$1 == "inet6" && $2 !~ /^(f[cd]|fe[89ab])/ {sub(/\/.*/, "", $2); print $2; exit}')
   fi
   [[ "$ipv6" =~ ^[0-9a-f:]+$ ]] || { log 'KO no stable global IPv6 address'; exit 3; }
+  query+="&ipv6=${ipv6}"
+fi
+if [[ "$family" == both ]]; then
+  # DuckDNS detects no IPv4 address once ipv6 is given, so the public address has to be sent as well.
+  ipv4=$(dig -4 +short +time=5 +tries=1 @1.1.1.1 ch txt whoami.cloudflare 2>/dev/null | tr -d '"')
+  [[ "$ipv4" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { log 'KO no public IPv4 address'; exit 3; }
+  query+="&ip=${ipv4}"
 fi
 config=$(mktemp "$dir/.curl.XXXXXX") || exit 2
 trap 'rm -f -- "$config"' EXIT
-printf 'url = "https://www.duckdns.org/update?domains=%s&token=%s&ip=&ipv6=%s"\n' "$domains" "$token" "$ipv6" \
-  > "$config"
-# www.duckdns.org has IPv4 addresses only. The IPv6 address travels in the ipv6 parameter, and the empty ip
-# parameter leaves the A record to the address DuckDNS sees, which an IPv6-only domain never gains.
+printf 'url = "https://www.duckdns.org/update?%s"\n' "$query" > "$config"
+# www.duckdns.org has IPv4 addresses only. The IPv6 address travels in the ipv6 parameter.
 answer=$(curl -4 --proto '=https' --tlsv1.2 -fsS --connect-timeout 10 --max-time 30 -K "$config" \
   2>/dev/null) || { log "KO curl exit $?"; exit 2; }
 if [[ "$answer" == OK ]]; then log OK; exit 0; fi
@@ -386,6 +395,8 @@ gt_duckdns_update() {
       *'KO rejected by DuckDNS')
         gt_core_error 'DuckDNS rejected the update; check the token and the subdomain on duckdns.org.' ;;
       *'KO no stable global IPv6 address') gt_core_error 'No stable global IPv6 address for the DuckDNS AAAA record.' ;;
+      *'KO no public IPv4 address')
+        gt_core_error 'dig found no public IPv4 address for the DuckDNS A record.' ;;
       *) gt_core_error "DuckDNS update failed: ${reason#* }" ;;
     esac
     return 2

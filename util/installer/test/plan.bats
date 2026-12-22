@@ -488,6 +488,14 @@ domain_answers() {
   ! gt_base_package_names | grep -qx bind9-dnsutils
 }
 
+@test "the dual-stack DuckDNS updater plans dig even behind an upstream proxy" {
+  domain_answers
+  ANSWER[TLS_SOURCE]=proxy ANSWER[DUCKDNS_UPDATER]=yes ANSWER[DNS_FAMILY]=both DNS_TOOL_AVAILABLE=no
+  gt_base_package_names | grep -qx bind9-dnsutils
+  ANSWER[DNS_FAMILY]=ipv4
+  ! gt_base_package_names | grep -qx bind9-dnsutils
+}
+
 @test "AAAA records can be a nonempty normalized subset of stable host addresses" {
   domain_answers
   ANSWER[DNS_FAMILY]=ipv6 DNS_A=''
