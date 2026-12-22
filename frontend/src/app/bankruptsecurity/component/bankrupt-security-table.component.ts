@@ -1,6 +1,7 @@
 import { Component, signal, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslateModule } from '@ngx-translate/core';
+import { MenuItem } from '@openng/optimus-ui/api';
 import { DialogService } from '@openng/optimus-ui/dynamicdialog';
 import { plainToInstance } from 'class-transformer';
 import { Subscription } from 'rxjs';
@@ -12,6 +13,7 @@ import { TableCrudSupportMenu } from '../../lib/datashowbase/table.crud.support.
 import { AppSettings } from '../../shared/app.settings';
 import { HelpIds } from '../../lib/help/help.ids';
 import { BankruptSecurity, BankruptSecurityRow } from '../../entities/bankrupt.security';
+import { TimeSeriesQuotesService } from '../../historyquote/service/time.series.quotes.service';
 import { BankruptSecurityService } from '../service/bankrupt.security.service';
 import { BankruptSecurityEditComponent } from './bankrupt-security-edit.component';
 import { BankruptSecurityCallParam } from './bankrupt.security.call.param';
@@ -50,6 +52,7 @@ import { BankruptSecurityCallParam } from './bankrupt.security.call.param';
       }"
       [showContextMenu]="isActivated()"
       [contextMenuItems]="contextMenuItems()"
+      [contextMenuAppendTo]="'body'"
       [valueGetterFn]="valueGetter"
       (componentClick)="onComponentClick($event)">
       <h4 caption>{{ entityNameUpper | translate }}</h4>
@@ -69,6 +72,7 @@ import { BankruptSecurityCallParam } from './bankrupt.security.call.param';
 })
 export class BankruptSecurityTableComponent extends TableCrudSupportMenu<BankruptSecurity> {
   private bankruptSecurityService: BankruptSecurityService = inject(BankruptSecurityService);
+  private readonly timeSeriesQuotesService = inject(TimeSeriesQuotesService);
 
   readonly callParam = signal<BankruptSecurityCallParam | null>(null);
 
@@ -122,6 +126,23 @@ export class BankruptSecurityTableComponent extends TableCrudSupportMenu<Bankrup
   /** A marker belongs to whoever may edit the instrument; the backend refuses anything else outright. */
   protected override hasRightsForUpdateEntity(entity: BankruptSecurity): boolean {
     return AuditHelper.hasRightsForEditingOrDeleteEntity(this.gps, entity);
+  }
+
+  /** Offers the end-of-day prices of the marked instrument, where delivered and filled prices can be told apart. */
+  protected override addCustomMenusToSelectedEntity(entity: BankruptSecurity, menuItems: MenuItem[]): void {
+    const { idSecuritycurrency, currency } = entity as BankruptSecurityRow;
+    if (idSecuritycurrency == null) {
+      return;
+    }
+    const showEod = (routeKey: string): void =>
+      this.timeSeriesQuotesService.showEodOfInstrument(routeKey, idSecuritycurrency, currency);
+    if (menuItems.length > 0) {
+      menuItems.push({ separator: true });
+    }
+    menuItems.push(
+      { label: 'LINE_CHART', command: () => showEod(AppSettings.TIME_SERIE_QUOTES) },
+      { label: 'HISTORY_QUOTES_TABLE', command: () => showEod(AppSettings.HISTORYQUOTE_P_KEY) }
+    );
   }
 
   protected override prepareCallParam(entity: BankruptSecurity | null): void {
