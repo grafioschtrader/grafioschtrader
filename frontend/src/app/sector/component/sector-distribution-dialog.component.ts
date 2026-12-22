@@ -11,7 +11,7 @@ import { DynamicFieldHelper } from '../../lib/helper/dynamic.field.helper';
 import { TranslateHelper } from '../../lib/helper/translate.helper';
 import { GlobalparameterService } from '../../lib/services/globalparameter.service';
 import { AppHelpIds } from '../../shared/help/help.ids';
-import { EconomicSector } from '../../shared/types/economic.sector';
+import { DEBT_ONLY_SECTORS, EconomicSector, EconomicSectorName } from '../../shared/types/economic.sector';
 import { SectorSleeve } from '../../shared/types/sector.sleeve';
 import type { SectorDistributionEntry, SectorPanelWeight } from '../model/sector.panel';
 
@@ -19,7 +19,7 @@ import type { SectorDistributionEntry, SectorPanelWeight } from '../model/sector
 export interface SectorDistributionData {
   weights: SectorPanelWeight[];
   reason: string | null;
-  multiAsset: boolean;
+  assetclassType: string;
 }
 
 /** What the dialog closes with: signed fractions in HELD or keyed by sleeve and sector, plus the reason. */
@@ -86,7 +86,10 @@ const PERCENT_TOLERANCE = 1e-6;
                       class="form-select form-select-sm"
                       [value]="row.sector"
                       (change)="onSectorChange(row.id, $event)">
-                      @for (sector of sectors; track sector) {
+                      @if (!sectorsFor(row.sleeve).includes(row.sector)) {
+                        <option value="" disabled></option>
+                      }
+                      @for (sector of sectorsFor(row.sleeve); track sector) {
                         <option [value]="sector">{{ sector | translate }}</option>
                       }
                     </select>
@@ -145,7 +148,12 @@ const PERCENT_TOLERANCE = 1e-6;
   imports: [SignalDynamicFormComponent, TranslateModule, ButtonModule]
 })
 export class SectorDistributionDialogComponent implements OnInit {
-  private static readonly SECTORS = Object.keys(EconomicSector).filter((key) => isNaN(Number(key)));
+  private static readonly SECTORS = Object.keys(EconomicSector).filter((key): key is EconomicSectorName =>
+    isNaN(Number(key))
+  );
+  private static readonly EQUITY_SECTORS = SectorDistributionDialogComponent.SECTORS.filter(
+    (key) => !DEBT_ONLY_SECTORS.includes(key)
+  );
   private static readonly SLEEVES = Object.keys(SectorSleeve).filter((key) => isNaN(Number(key)));
 
   private readonly dynamicDialogConfig = inject(DynamicDialogConfig);
@@ -154,8 +162,8 @@ export class SectorDistributionDialogComponent implements OnInit {
   private readonly gps = inject(GlobalparameterService);
 
   private readonly data: SectorDistributionData = this.dynamicDialogConfig.data;
-  readonly multiAsset = this.data.multiAsset;
-  readonly sectors = SectorDistributionDialogComponent.SECTORS;
+  readonly multiAsset = this.data.assetclassType === 'MULTI_ASSET';
+  private readonly sectors = this.sectorsFor('HELD');
   readonly sleeves = SectorDistributionDialogComponent.SLEEVES;
 
   formConfig: FormConfig = AppHelper.getDefaultFormConfig(this.gps, 6, this.helpLink.bind(this));
@@ -187,7 +195,13 @@ export class SectorDistributionDialogComponent implements OnInit {
     const note = this.reason().trim();
     return (
       list.length > 0 &&
-      list.every((r) => r.percent !== null && Number.isFinite(r.percent) && r.percent !== 0) &&
+      list.every(
+        (r) =>
+          this.sectorsFor(r.sleeve).includes(r.sector) &&
+          r.percent !== null &&
+          Number.isFinite(r.percent) &&
+          r.percent !== 0
+      ) &&
       !this.hasDuplicateKey() &&
       this.sumValid() &&
       note.length > 0 &&
@@ -213,12 +227,19 @@ export class SectorDistributionDialogComponent implements OnInit {
     this.gps.toExternalHelpWebpage(this.gps.getUserLang(), AppHelpIds.HELP_SECTOR_PANEL);
   }
 
+  /** The held sleeve inherits the asset class of the instrument. */
+  sectorsFor(sleeve: string): readonly string[] {
+    return sleeve === 'EQUITIES' || (sleeve === 'HELD' && this.data.assetclassType === 'EQUITIES')
+      ? SectorDistributionDialogComponent.EQUITY_SECTORS
+      : SectorDistributionDialogComponent.SECTORS;
+  }
+
   addRow(): void {
     const used = new Set(this.rows().map((r) => `${r.sleeve}:${r.sector}`));
     let sleeve = 'EQUITIES';
     let sector = this.sectors[0];
     outer: for (const s of this.sleeves) {
-      for (const sec of this.sectors) {
+      for (const sec of this.sectorsFor(s)) {
         if (!used.has(`${s}:${sec}`)) {
           sleeve = s;
           sector = sec;
@@ -236,7 +257,13 @@ export class SectorDistributionDialogComponent implements OnInit {
   onSleeveChange(id: number, event: Event): void {
     const target = event.target;
     if (target instanceof HTMLSelectElement) {
-      this.rows.update((list) => list.map((row) => (row.id === id ? { ...row, sleeve: target.value } : row)));
+      const sleeve = target.value;
+      const options = this.sectorsFor(sleeve);
+      this.rows.update((list) =>
+        list.map((row) =>
+          row.id === id ? { ...row, sleeve, sector: options.includes(row.sector) ? row.sector : '' } : row
+        )
+      );
     }
   }
 

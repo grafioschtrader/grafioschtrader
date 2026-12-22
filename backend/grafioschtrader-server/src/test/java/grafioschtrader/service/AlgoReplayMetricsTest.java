@@ -247,8 +247,8 @@ class AlgoReplayMetricsTest {
     var series = List.of(priced(START, 100), priced(START.plusDays(1), 101));
 
     assertEquals(3, AlgoReplayMetrics.valuationSeries(series, priced(START.plusDays(3), 102)).size());
-    assertEquals(START.plusDays(3), AlgoReplayMetrics.valuationSeries(series, priced(START.plusDays(3), 102)).getLast()
-        .date());
+    assertEquals(START.plusDays(3),
+        AlgoReplayMetrics.valuationSeries(series, priced(START.plusDays(3), 102)).getLast().date());
     assertEquals(series, AlgoReplayMetrics.valuationSeries(series, priced(START.plusDays(1), 105)),
         "an end date that was evaluated as a trading day is not added twice");
     assertEquals(1, AlgoReplayMetrics.valuationSeries(List.of(), priced(START, 100)).size());
@@ -257,9 +257,9 @@ class AlgoReplayMetricsTest {
   @Test
   @DisplayName("The equity curve starts invested capital at the first valued day and adds every later flow")
   void equityCurveAccumulatesExternalFlows() {
-    var curve = AlgoHistoricalReplayService.equityCurve(List.of(new EquityPoint(START, 1000, true, 0),
-        new EquityPoint(START.plusDays(1), 1010, false, 0), new EquityPoint(START.plusDays(2), 1530, true, 500),
-        new EquityPoint(START.plusDays(3), 1320, true, -200)));
+    var curve = AlgoReplayResultService
+        .equityCurve(List.of(new EquityPoint(START, 1000, true, 0), new EquityPoint(START.plusDays(1), 1010, false, 0),
+            new EquityPoint(START.plusDays(2), 1530, true, 500), new EquityPoint(START.plusDays(3), 1320, true, -200)));
 
     assertEquals(3, curve.size(), "a day without a complete valuation is no point of the curve");
     assertEquals(START, curve.getFirst().date());

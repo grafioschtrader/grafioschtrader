@@ -1,4 +1,9 @@
-import { holdingSteps, interpolatedClose, totalReturnFactorAt } from '../model/security.chart.series';
+import {
+  hasNonPositiveClose,
+  holdingSteps,
+  interpolatedClose,
+  totalReturnFactorAt
+} from '../model/security.chart.series';
 import { requireInitialized } from '../../lib/helper/required-state';
 import type { PanelClickEvent } from '../../lib/mainmenubar/component/iglobal.menu.attach';
 import {
@@ -126,20 +131,22 @@ interface Data {
       (click)="onComponentClick($event)"
       (contextmenu)="onRightClick($event)">
       <div class="input-row">
-        <label for="fromDate">{{ 'FROM_DATE' | translate }}</label>
-        <p-datepicker
-          #cal
-          appendTo="body"
-          baseZIndex="100"
-          [(ngModel)]="fromDate"
-          id="fromDate"
-          [dateFormat]="dateFormat"
-          [disabledDays]="[0, 6]"
-          (onBlur)="onBlurFromDate($event)"
-          (onSelect)="onBlurFromDate($event)"
-          [minDate]="startDate"
-          [maxDate]="endDate" />
-        <i class="pi pi-undo reset-oldest-date" (click)="onResetOldestDate($event)"></i>
+        <div class="input-group">
+          <label for="fromDate">{{ 'FROM_DATE' | translate }}</label>
+          <p-datepicker
+            #cal
+            appendTo="body"
+            baseZIndex="100"
+            [(ngModel)]="fromDate"
+            id="fromDate"
+            [dateFormat]="dateFormat"
+            [disabledDays]="[0, 6]"
+            (onBlur)="onBlurFromDate($event)"
+            (onSelect)="onBlurFromDate($event)"
+            [minDate]="startDate"
+            [maxDate]="endDate" />
+          <i class="pi pi-undo reset-oldest-date" (click)="onResetOldestDate($event)"></i>
+        </div>
         <button type="button" (click)="fiveDays($event)">5{{ 'D' | translate }}</button>
         <button type="button" (click)="oneMonth($event)">1M</button>
         <button type="button" (click)="threeMonth($event)">3M</button>
@@ -155,43 +162,71 @@ interface Data {
           title="{{ 'OLDEST_TRADE_TOOLTIP' | translate }}">
           {{ 'OLDEST_TRADE' | translate }}
         </button>
-      </div>
-      <div class="input-row">
+
         @if (this.loadedData.length === 1) {
-          <label>{{ 'HOLDING' | translate }}</label>
-          <input type="checkbox" [(ngModel)]="showHolding" (change)="toggleCheckbox($event)" />
+          <div class="input-group">
+            <label>{{ 'HOLDING' | translate }}</label>
+            <input type="checkbox" [(ngModel)]="showHolding" (change)="toggleCheckbox($event)" />
+          </div>
         }
 
-        <label>{{ 'PERCENTAGE' | translate }}</label>
-        <input type="checkbox" [(ngModel)]="usePercentage" (change)="toggleCheckbox($event)" />
+        <div class="input-group">
+          <label>{{ 'PERCENTAGE' | translate }}</label>
+          <input type="checkbox" [(ngModel)]="usePercentage" (change)="toggleCheckbox($event)" />
+        </div>
 
-        <label>{{ 'CONNECT_GAPS' | translate }}</label>
-        <input type="checkbox" [(ngModel)]="connectGaps" (change)="toggleCheckbox($event)" />
+        @if (selectedChartType === ChartType.LINE) {
+          <div class="input-group">
+            <label for="logarithmicScale">{{ 'LOGARITHMIC' | translate }}</label>
+            <input
+              id="logarithmicScale"
+              type="checkbox"
+              [(ngModel)]="useLogarithmicScale"
+              [disabled]="usePercentage || nonPositivePrices"
+              (change)="toggleCheckbox($event)" />
+          </div>
+          @if (nonPositivePrices) {
+            <small role="status">{{ 'LOGARITHMIC_POSITIVE_PRICES_ONLY' | translate }}</small>
+          }
+        }
+
+        <div class="input-group">
+          <label>{{ 'CONNECT_GAPS' | translate }}</label>
+          <input type="checkbox" [(ngModel)]="connectGaps" (change)="toggleCheckbox($event)" />
+        </div>
 
         @if (hasSecurity()) {
-          <label title="{{ 'INCLUDE_DIVIDENDS_CHART_TOOLTIP' | translate }}">{{
-            'INCLUDE_DIVIDENDS' | translate
-          }}</label>
-          <input type="checkbox" [(ngModel)]="includeDividends" (change)="toggleIncludeDividends()" />
+          <div class="input-group">
+            <label title="{{ 'INCLUDE_DIVIDENDS_CHART_TOOLTIP' | translate }}">{{
+              'INCLUDE_DIVIDENDS' | translate
+            }}</label>
+            <input type="checkbox" [(ngModel)]="includeDividends" (change)="toggleIncludeDividends()" />
+          </div>
         }
 
         @if (this.loadedData.length === 1 && volumeAvailable) {
-          <label>{{ 'VOLUME' | translate }}</label>
-          <input type="checkbox" [(ngModel)]="showVolume" (change)="toggleCheckbox($event)" />
+          <div class="input-group">
+            <label>{{ 'VOLUME' | translate }}</label>
+            <input type="checkbox" [(ngModel)]="showVolume" (change)="toggleCheckbox($event)" />
+          </div>
         }
 
-        <label>{{ 'CURRENCY' | translate }}</label>
-        <p-select
-          [options]="currenciesOptions"
-          [(ngModel)]="requestedCurrency"
-          (onChange)="handleChangeCurrency($event)" />
+        <div class="input-group">
+          <label>{{ 'CURRENCY' | translate }}</label>
+          <p-select
+            [options]="currenciesOptions"
+            [(ngModel)]="requestedCurrency"
+            (onChange)="handleChangeCurrency($event)" />
+        </div>
 
         @if (this.loadedData.length === 1 && ohlcAvailable) {
-          <label>{{ 'CHART_TYPE' | translate }}</label>
-          <p-select
-            [options]="chartTypeOptions"
-            [(ngModel)]="selectedChartType"
-            (onChange)="handleChangeChartType($event)" />
+          <div class="input-group">
+            <label>{{ 'CHART_TYPE' | translate }}</label>
+            <p-select
+              [options]="chartTypeOptions"
+              [(ngModel)]="selectedChartType"
+              (onChange)="handleChangeChartType($event)" />
+          </div>
         }
       </div>
       <div #chart class="plot-container"></div>
@@ -205,7 +240,8 @@ interface Data {
     }
   `,
   styles: [
-    'button { border: 0; margin-left: 3px} .input-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }',
+    'button { border: 0; margin-left: 3px} .input-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; }',
+    '.input-group { display: flex; align-items: center; gap: 4px; white-space: nowrap; }',
     '.reset-oldest-date { font-size: 1.33333333em; line-height: 0.75em; padding: 0.2em 0.25em 0.15em; border: 0.08em solid var(--p-content-border-color); border-radius: 0.1em; }'
   ],
   imports: [FormsModule, DatePicker, Select, ContextMenu, TranslatePipe, IndicatorEditComponent],
@@ -242,6 +278,8 @@ export class TimeSeriesChartComponent implements AfterViewInit, OnDestroy, IGlob
   hasTrades = false;
   showHolding: boolean = true;
   usePercentage = false;
+  useLogarithmicScale = false;
+  nonPositivePrices = false;
   connectGaps = true;
   /**
    * Draws every security of the chart as total return series: the gross dividends are reinvested at the ex-date.
@@ -267,6 +305,7 @@ export class TimeSeriesChartComponent implements AfterViewInit, OnDestroy, IGlob
   contextMenuItems: MenuItem[] = [];
   requestedCurrency = '';
   currenciesOptions: SelectItem[] = [{ value: '', label: '' }];
+  protected readonly ChartType = ChartType;
   selectedChartType: ChartType = ChartType.LINE;
   chartTypeOptions: SelectItem[] = [];
   ohlcAvailable: boolean = false;
@@ -479,6 +518,7 @@ export class TimeSeriesChartComponent implements AfterViewInit, OnDestroy, IGlob
     }
     if (timeSeriesParams.length === 2) {
       this.usePercentage = true;
+      this.useLogarithmicScale = false;
       this.selectedChartType = ChartType.LINE;
     }
     this.chartRequest.set({
@@ -650,6 +690,12 @@ export class TimeSeriesChartComponent implements AfterViewInit, OnDestroy, IGlob
     );
     !userUserInputDate && this.evaluateOldestYoungestMatchDate();
     let traces = this.createAllQuotesLines();
+    // Check only the price lines, before adding transactions, holdings and volume on their respective axes.
+    const absoluteLines = this.selectedChartType === ChartType.LINE && !this.usePercentage;
+    this.nonPositivePrices = absoluteLines && hasNonPositiveClose(traces, this.youngestMatchDate);
+    if (!absoluteLines || this.nonPositivePrices) {
+      this.useLogarithmicScale = false;
+    }
     traces = traces.concat(this.createAllMarkerTraces());
     if (this.showHolding && this.loadedData.length === 1 && this.loadedData[0].currencySecurity) {
       const holdingsData = this.getHoldingTraceForSecurity(
@@ -1715,7 +1761,7 @@ export class TimeSeriesChartComponent implements AfterViewInit, OnDestroy, IGlob
         autorange: true,
         ticksuffix: this.usePercentage ? '%' : '',
         fixedrange: false,
-        type: 'linear'
+        type: this.useLogarithmicScale ? 'log' : 'linear'
       },
       newshape: {
         line: { color: 'cyan', width: 2 },

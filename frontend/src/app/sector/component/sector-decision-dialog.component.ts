@@ -10,7 +10,7 @@ import { AppHelper } from '../../lib/helper/app.helper';
 import { DynamicFieldHelper } from '../../lib/helper/dynamic.field.helper';
 import { TranslateHelper } from '../../lib/helper/translate.helper';
 import { AppHelpIds } from '../../shared/help/help.ids';
-import { EconomicSector } from '../../shared/types/economic.sector';
+import { DEBT_ONLY_SECTORS, EconomicSector } from '../../shared/types/economic.sector';
 
 /** The decision a sector decision dialog asks for. */
 export type SectorDecisionMode =
@@ -33,19 +33,21 @@ export interface SectorDecisionModel {
 /** Data passed to the dialog through the DynamicDialog configuration. */
 export interface SectorDecisionData {
   mode: SectorDecisionMode;
+  /** Help for the originating administration tab. The instrument panel uses its own page by default. */
+  helpId?: string;
   values: Partial<SectorDecisionModel>;
   /** Options of the proxy mode, loaded by the caller. */
   proxyOptions?: ValueKeyHtmlSelectOptions[];
   bondIssuerOptions?: ValueKeyHtmlSelectOptions[];
   privateBond?: boolean;
-  /** Whether SOVEREIGN is allowed in bondSector mode (true for FIXED_INCOME, false for CONVERTIBLE_BOND). */
+  /** Whether sovereign and government-related debt are allowed in bondSector mode (true for FIXED_INCOME, false for CONVERTIBLE_BOND). */
   allowSovereign?: boolean;
 }
 
 const ISSUERS = ['ISHARES', 'XTRACKERS', 'SPDR', 'INVESCO', 'VANECK', 'AMUNDI', 'LANDG'];
 const REPLICATIONS = ['PHYSICAL', 'SYNTHETIC', 'UNKNOWN'];
 const AGGREGATE_SOURCES = ['EULERPOOL', 'YAHOO'];
-const NO_SECTOR = ['SOVEREIGN', 'NON_EQUITY', 'UNCLASSIFIED'];
+const NO_SECTOR = [...DEBT_ONLY_SECTORS, 'NON_EQUITY', 'UNCLASSIFIED'];
 
 /**
  * Small decision dialog of the sector panel and of the conflict list: issuer reference, replication method, proxy,
@@ -95,6 +97,7 @@ export class SectorDecisionDialogComponent
 
   constructor() {
     super(AppHelpIds.HELP_SECTOR_PANEL);
+    this.helpId = this.data.helpId ?? this.helpId;
   }
 
   ngOnInit(): void {
@@ -151,7 +154,7 @@ export class SectorDecisionDialogComponent
       }
       case 'bondSector': {
         const business = Object.keys(EconomicSector).filter((key) => isNaN(Number(key)) && !NO_SECTOR.includes(key));
-        const options = this.data.allowSovereign ? [...business, 'SOVEREIGN'] : business;
+        const options = [...business, ...(this.data.allowSovereign ? DEBT_ONLY_SECTORS : ['CORPORATE_UNSPECIFIED'])];
         return [
           this.select('economicSector', options, true),
           DynamicFieldHelper.createFieldTextareaInputStringHeqF('manualReason', 255, true)

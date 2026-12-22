@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.util.Objects;
 
 import grafioschtrader.entities.SecuritySectorProfile;
+import grafioschtrader.sector.SectorCalculation.CommodityCoverage;
 import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.EconomicSector;
@@ -34,9 +35,13 @@ public final class SectorPublicationPolicy {
     case ISHARES -> 1;
     case XTRACKERS -> 2;
     case SPDR, INVESCO, VANECK, AMUNDI, LANDG -> 3;
-    case EULERPOOL -> kind == CompositionKind.HOLDINGS ? 4 : 5;
-    case YAHOO -> 6;
-    case DERIVED -> 7;
+    case EULERPOOL -> kind == CompositionKind.HOLDINGS ? 4 : 6;
+    case SIX -> 4;
+    // The holdings of a peer follow every local list of holdings and precede all aggregated weights.
+    case GTNET -> kind == CompositionKind.HOLDINGS ? 5 : 8;
+    case JUST_ETF -> 6;
+    case YAHOO, EXTRA_ETF -> 7;
+    case DERIVED -> 9;
     default -> throw new IllegalArgumentException("No fund composition for " + source);
     };
   }
@@ -78,6 +83,15 @@ public final class SectorPublicationPolicy {
    */
   public static Decision decide(SecuritySectorProfile current, boolean hasHoldings, SectorSource source, LocalDate asOf,
       Distribution next, LocalDate cutoff) {
+    return decide(current, hasHoldings, source, asOf, next, cutoff, null);
+  }
+
+  /**
+   * Applies the publication rules with the stored gross coverage for an undated commodity candidate. The caller reads
+   * the coverage under the same lock as the current profile.
+   */
+  public static Decision decide(SecuritySectorProfile current, boolean hasHoldings, SectorSource source, LocalDate asOf,
+      Distribution next, LocalDate cutoff, CommodityCoverage coverage) {
     if (protectedProfile(current)) {
       return Decision.KEEP;
     }
@@ -94,13 +108,61 @@ public final class SectorPublicationPolicy {
     if (!stale && (losesHoldings || hasHoldings && !next.hasHoldings() || previous != null && asOf == null)) {
       return Decision.KEEP;
     }
+    if (asOf == null && coverage != null) {
+      CommodityCoverage candidate = next.commodityCoverage();
+      if (candidate == null) {
+        return Decision.NEXT;
+      }
+      if (stale) {
+        if (candidate.groupCoverage() <= 0 || candidate.groupCoverage() < coverage.groupCoverage()
+            || candidate.typeCoverage() < coverage.typeCoverage()) {
+          return Decision.NEXT;
+        }
+      } else {
+        return undatedCommodity(current, coverage, source, next, candidate);
+      }
+    }
     if (Objects.equals(current.getContentHash(), next.contentHash())
         && current.getCompositionKind() == next.compositionKind()) {
-      return Objects.equals(previous, asOf) ? Decision.FETCHED : Decision.METADATA;
+      return Objects.equals(previous, asOf) ? confirmed(current.getSource(), source) : Decision.METADATA;
     }
     if (Objects.equals(previous, asOf)
         && rank(source, next.compositionKind()) > rank(current.getSource(), current.getCompositionKind())) {
       return Decision.KEEP;
+    }
+    return Decision.REPLACE;
+  }
+
+  /**
+   * The same content at the same date. A peer must not renew the age of a local composition, which is passed on to
+   * other peers with that age, while a local source takes over what so far came from a peer.
+   */
+  private static Decision confirmed(SectorSource current, SectorSource candidate) {
+    boolean fromPeer = current == SectorSource.GTNET;
+    if (fromPeer == (candidate == SectorSource.GTNET)) {
+      return Decision.FETCHED;
+    }
+    return fromPeer ? Decision.METADATA : Decision.KEEP;
+  }
+
+  /** A coarser answer from an earlier provider must allow the current provider to refresh its own data. */
+  private static Decision undatedCommodity(SecuritySectorProfile current, CommodityCoverage coverage,
+      SectorSource source, Distribution next, CommodityCoverage candidate) {
+    int comparison = Double.compare(candidate.groupCoverage(), coverage.groupCoverage());
+    if (comparison == 0) {
+      comparison = Double.compare(candidate.typeCoverage(), coverage.typeCoverage());
+    }
+    int priority = Integer.compare(rank(source, next.compositionKind()),
+        rank(current.getSource(), current.getCompositionKind()));
+    if (comparison < 0) {
+      return priority < 0 ? Decision.NEXT : Decision.KEEP;
+    }
+    if (comparison == 0 && priority > 0) {
+      return Decision.KEEP;
+    }
+    if (current.getCompositionKind() == next.compositionKind()
+        && Objects.equals(current.getContentHash(), next.contentHash())) {
+      return source == current.getSource() ? Decision.FETCHED : Decision.METADATA;
     }
     return Decision.REPLACE;
   }

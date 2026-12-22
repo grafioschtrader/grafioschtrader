@@ -63,16 +63,14 @@ public final class HoldingMoversPayload {
           value per point.""") double units,
       @Schema(description = "Direction of the net position, from the sign of the units") PositionDirection direction,
       @Schema(description = "True for a CFD or forex position, whose direction is always shown") boolean marginInstrument,
-      double price, double previousPrice,
-      @Schema(description = """
+      double price, double previousPrice, @Schema(description = """
           Move in percent as seen from the net position: the price move for a long position, its negative for a short
           one, so a falling price is a gain of a short position.""") double changePercentage,
       @Schema(description = "What the move did to the portfolio, in the tenant currency") double amountMC,
       @Schema(description = """
           Gain or loss of the open position since entry, valued at the price of the row, in the tenant currency. For a
           direct investment it includes the currency effect on the capital still invested. Null when it cannot be
-          determined, which is not the same as zero.""") Double openGainLossMC,
-      @Schema(description = """
+          determined, which is not the same as zero.""") Double openGainLossMC, @Schema(description = """
           Open gain or loss in percent of the cost basis of the open units, for a CFD or forex position of the entry
           value of the open contracts. Null when it cannot be determined.""") Double openGainLossPercentage,
       @Schema(description = "Date of the price used; equals the branch date unless a substitute was needed") @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate usedDate,

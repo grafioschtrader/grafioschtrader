@@ -28,6 +28,7 @@ import grafioschtrader.sector.LookThroughCalculator.Issuer;
 import grafioschtrader.sector.LookThroughCalculator.Position;
 import grafioschtrader.sector.LookThroughCalculator.PositionKind;
 import grafioschtrader.types.EconomicSector;
+import grafioschtrader.types.MarketClass;
 import grafioschtrader.types.ReportRowType;
 import grafioschtrader.types.SectorSleeve;
 
@@ -80,6 +81,24 @@ class CountryAllocationCalculatorTest {
       Collections.rotate(reordered, 1);
       assertEquals(withCash, calculate(reordered, true));
     }
+  }
+
+  @Test
+  void marketClassPrecedesAmountAndClosingRowsStayOutside() {
+    var positions = List.of(direct(1, "Swiss", 10, null, "CH"), direct(2, "Brazil", 20, null, "BR"),
+        direct(3, "Vietnam", 30, null, "VN"), direct(4, "Offshore", 40, null, "KY"),
+        direct(5, "Unknown", 50, null, null), direct(6, "US", 15, null, "US"));
+    var classes = Map.of("CH", MarketClass.DEVELOPED, "US", MarketClass.DEVELOPED, "BR", MarketClass.EMERGING, "VN",
+        MarketClass.FRONTIER);
+    var result = CountryAllocationCalculator.calculate("CHF", positions, Map.of(), classes, false, null);
+    assertEquals(List.of("US", "CH", "BR", "VN", "KY"),
+        countries(result).stream().map(CountryRowDto::countryCode).toList());
+    for (var row : countries(result)) {
+      assertEquals(classes.get(row.countryCode()), row.marketClass());
+    }
+    assertEquals(ReportRowType.UNKNOWN_COUNTRY, result.rows().getLast().rowType());
+    assertNull(result.rows().getLast().marketClass());
+    assertEquals(165, CountryAllocationCalculator.summedRows(result), EPS);
   }
 
   @Test
@@ -152,7 +171,7 @@ class CountryAllocationCalculatorTest {
             0.7, 1),
         Map.of(), null, null, MULTI_ASSET, false, null);
     var result = CountryAllocationCalculator.calculate("CHF", List.of(share, bond, equityFund, bondFund, mixed),
-        Map.of(5, novartis, 2, APPLE), false, null);
+        Map.of(5, novartis, 2, APPLE), Map.of(), false, null);
     assertEquals(
         List.of("EQUITIES/COUNTRY/CH", "EQUITIES/COUNTRY/US", "FIXED_INCOME/COUNTRY/CH", "FIXED_INCOME/COUNTRY/US",
             "FIXED_INCOME/UNKNOWN_COUNTRY", "MULTI_ASSET/UNKNOWN_COUNTRY", "CONVERTIBLE_BOND/COUNTRY/US"),
@@ -230,7 +249,7 @@ class CountryAllocationCalculatorTest {
   }
 
   private static CountryAllocationDto calculate(List<Position> positions, boolean includeCash) {
-    return CountryAllocationCalculator.calculate("CHF", positions, ISSUES, includeCash, null);
+    return CountryAllocationCalculator.calculate("CHF", positions, ISSUES, Map.of(), includeCash, null);
   }
 
   private static Position direct(int id, String name, double value, Issue issue, String issuerCountry) {

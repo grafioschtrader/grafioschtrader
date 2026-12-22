@@ -183,8 +183,8 @@ public class SecurityLookupHandler extends AbstractGNetMessageHandler {
   }
 
   /**
-   * The shareable actions of the securities of a response, per security id and ordered by action date: ISIN changes
-   * and spin-offs in one list, mergers in the other.
+   * The shareable actions of the securities of a response, per security id and ordered by action date: ISIN changes and
+   * spin-offs in one list, mergers in the other.
    */
   private record SharedActions(Map<Integer, List<SecurityActionGtnetDTO>> actions,
       Map<Integer, List<MergerGtnetDTO>> mergers) {

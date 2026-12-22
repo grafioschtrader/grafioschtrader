@@ -97,8 +97,8 @@ public class CopyTenantToDemoAccountsTask implements ITask {
   @Override
   public void doWork(TaskDataChange taskDataChange) {
     List<String> failures = new ArrayList<>();
-    Set<Integer> protectedTenants = Stream.of(DemoLanguage.values()).map(this::sourceIdTenant)
-        .filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
+    Set<Integer> protectedTenants = Stream.of(DemoLanguage.values()).map(this::sourceIdTenant).filter(Objects::nonNull)
+        .collect(Collectors.toUnmodifiableSet());
     if (taskDataChange.getIdEntity() == null) {
       for (DemoLanguage language : DemoLanguage.values()) {
         Optional<DemoSource> source = resolveSource(language, protectedTenants, failures);

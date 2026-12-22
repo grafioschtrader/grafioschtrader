@@ -17,6 +17,10 @@ export interface ExchangeKindTypeInfo {
   value: number;
   supportsPush: boolean;
   syncable: boolean;
+  /** Whether a peer needs an accepted data request before its dataset queries of this kind are answered. */
+  requiresGrant: boolean;
+  /** Whether only an administrator opens this kind; accepting a data request never does. */
+  opensOnlyManually: boolean;
 }
 
 /**

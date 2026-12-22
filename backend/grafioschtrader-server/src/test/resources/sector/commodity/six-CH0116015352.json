@@ -1,0 +1,12 @@
+{
+  "itemList": [
+    {
+      "general": {
+        "isin": "CH0116015352",
+        "assetClass": "Commodities",
+        "replicationMethod": "Synthetic"
+      },
+      "underlying": "CMCI WTI Crude Oil hedged CHF Total Return"
+    }
+  ]
+}

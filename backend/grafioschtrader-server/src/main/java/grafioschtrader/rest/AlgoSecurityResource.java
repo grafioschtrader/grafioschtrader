@@ -36,8 +36,7 @@ public class AlgoSecurityResource extends AlgoBaseResource<AlgoSecurity> {
   public ResponseEntity<List<AlgoSecurity>> getAllForTenant() {
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     return new ResponseEntity<>(
-        algoSecurityJpaRepository.findByIdTenantAndIdAlgoSecurityParentIsNull(user.getActualIdTenant()),
-        HttpStatus.OK);
+        algoSecurityJpaRepository.findByIdTenantAndIdAlgoSecurityParentIsNull(user.getActualIdTenant()), HttpStatus.OK);
   }
 
   @Operation(summary = "", description = "", tags = { RequestGTMappings.ALGOSECURITY })

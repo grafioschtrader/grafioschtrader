@@ -131,6 +131,9 @@ public class SecurityActionService {
   private MergerApplyService mergerApplyService;
 
   @Autowired
+  private SecurityActionHintService securityActionHintService;
+
+  @Autowired
   private SpinOffParentRefreshService spinOffParentRefreshService;
 
   @Autowired
@@ -364,6 +367,7 @@ public class SecurityActionService {
     SecurityAction savedAction = securityActionJpaRepository.save(action);
     savedAction.setPairPriceMissing(heldOnActionDate && findPairPrice(savedAction).isEmpty());
     notifyOfIsinChange(savedAction, user.getIdUser(), affectedTenantIds);
+    securityActionHintService.refresh(List.of(idSecurityOld));
     return savedAction;
   }
 
@@ -441,6 +445,7 @@ public class SecurityActionService {
     securityActionJpaRepository.deleteById(idSecurityAction);
     action.filter(a -> a.getActionType() == SecurityActionType.SPIN_OFF)
         .ifPresent(a -> spinOffParentRefreshService.enqueue(a.getSecurityOld().getIdSecuritycurrency()));
+    action.ifPresent(a -> securityActionHintService.refresh(List.of(a.getSecurityOld().getIdSecuritycurrency())));
   }
 
   /**
@@ -1185,6 +1190,7 @@ public class SecurityActionService {
         .toList();
     if (!redundant.isEmpty()) {
       securitysplitJpaRepository.deleteAll(redundant);
+      securityActionHintService.refresh(List.of(idSecuritycurrency));
       // The split affected every tenant holding the successor, not only the one applying the ISIN change.
       taskDataChangeJpaRepository
           .save(new TaskDataChange(TaskTypeExtended.HOLDINGS_SECURITY_REBUILD, TaskDataExecPriority.PRIO_NORMAL,

@@ -83,8 +83,8 @@ class EquityIssueServiceTest {
   private List<Integer> importFile(boolean identified) {
     String isin = identified ? ISIN : null;
     List<RawPosition> rows = List.of(
-        new RawPosition(isin, "SIX Swiss Exchange", "TEST.A", "Example", null, "Equity", "Health Care", 0.7),
-        new RawPosition(isin, "NASDAQ", "TEST.B", "Example", null, "Equity", "Health Care", 0.3));
+        new RawPosition(isin, "SIX Swiss Exchange", "TEST.A", "Example", null, "Equity", "Health Care", 0.7, null),
+        new RawPosition(isin, "NASDAQ", "TEST.B", "Example", null, "Equity", "Health Care", 0.3, null));
     SectorMappings mappings = resolver.resolveHoldings(SectorSource.ISHARES, rows, AS_OF, false);
     return rows.stream().map(row -> mappings.issues().get(row).idEquityIssue()).toList();
   }
@@ -112,8 +112,8 @@ class EquityIssueServiceTest {
   }
 
   private Integer resolveTit(String isin) {
-    RawPosition row = new RawPosition(isin, "Borsa Italiana", "TIT", "Telecom Italia", null, "Equity",
-        "Communication", 1.0);
+    RawPosition row = new RawPosition(isin, "Borsa Italiana", "TIT", "Telecom Italia", null, "Equity", "Communication",
+        1.0, null);
     var issue = resolver.resolveHoldings(SectorSource.ISHARES, List.of(row), AS_OF, false).issues().get(row);
     return issue == null ? null : issue.idEquityIssue();
   }
@@ -212,7 +212,7 @@ class EquityIssueServiceTest {
   @DisplayName("An issuer file's location of risk yields to Yahoo's issuer country; an unknown name awaits a mapping")
   void countryKinds() {
     RawPosition row = new RawPosition(ISIN, "SIX Swiss Exchange", "TEST.A", "Example", "South Korea", "Equity",
-        "Health Care", 0.5);
+        "Health Care", 0.5, null);
     Integer id = resolver.resolveHoldings(SectorSource.ISHARES, List.of(row), AS_OF, false).issues().get(row)
         .idEquityIssue();
     reload();
@@ -232,9 +232,9 @@ class EquityIssueServiceTest {
     assertThat(issue.getCountryKind()).isEqualTo(CountryKind.ISSUER);
 
     RawPosition unknown = new RawPosition("CH0012005267", "NASDAQ", "TESTC", "Example C", "Testland", "Equity",
-        "Health Care", 0.2);
-    Integer other = resolver.resolveHoldings(SectorSource.ISHARES, List.of(unknown), AS_OF, false).issues()
-        .get(unknown).idEquityIssue();
+        "Health Care", 0.2, null);
+    Integer other = resolver.resolveHoldings(SectorSource.ISHARES, List.of(unknown), AS_OF, false).issues().get(unknown)
+        .idEquityIssue();
     reload();
     assertThat(issues.findById(other).orElseThrow().getCountryCode()).isNull();
     assertThat(observations.findUnmappedCountries()).extracting(EquityIssueObservation::getCountryKey)
@@ -255,8 +255,8 @@ class EquityIssueServiceTest {
 
   private Integer resolve(boolean swiss, String isin) {
     RawPosition row = swiss
-        ? new RawPosition(isin, "SIX Swiss Exchange", "test/a", "Example", null, "Equity", "Test sector", 0.5)
-        : new RawPosition(isin, "XNAS", "Test-B", "Example", null, "EQUITY", "HEALTH_CARE", -0.1);
+        ? new RawPosition(isin, "SIX Swiss Exchange", "test/a", "Example", null, "Equity", "Test sector", 0.5, null)
+        : new RawPosition(isin, "XNAS", "Test-B", "Example", null, "EQUITY", "HEALTH_CARE", -0.1, null);
     SectorSource source = swiss ? SectorSource.ISHARES : SectorSource.HOLDINGS_FILE;
     var result = resolver.resolveHoldings(source, List.of(row), AS_OF, false).issues().get(row);
     return result == null ? null : result.idEquityIssue();

@@ -280,9 +280,10 @@ public class ConnectorProbe {
   }
 
   /**
-   * Requests the whole period GT loads for a new security through the same call as that first load: from the active-from
-   * date of the security on, raised to {@link GlobalConstants#OLDEST_TRADING_DAY} like the currency pair history. The
-   * oldest closing price tells the user how far back the connector reaches; the newest one is the sample value.
+   * Requests the whole period GT loads for a new security through the same call as that first load: from the
+   * active-from date of the security on, raised to {@link GlobalConstants#OLDEST_TRADING_DAY} like the currency pair
+   * history. The oldest closing price tells the user how far back the connector reaches; the newest one is the sample
+   * value.
    */
   private ConnectorAlternativeDto probeHistory(IFeedConnector connector, Security draft, String urlExtension,
       LocalDate today) throws Exception {

@@ -53,8 +53,7 @@ public class GTMcpAlertTools {
       the user wants it armed again. Report the notification from notification; if delivers is false, or push is on \
       with no registered device, tell the user that no message or no push will arrive. If intradayPrices is false, the \
       price may update only at the end of the day or less often - mention lastPriceTime. There is no free message \
-      text.""", annotations = @McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true,
-      openWorldHint = false))
+      text.""", annotations = @McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false))
   public CallToolResult createPriceAlert(
       @McpToolParam(description = "Id of the security from find_instrument (kind security)") Integer idSecuritycurrency,
       @McpToolParam(description = "ISO currency code of the thresholds; must be the currency of the listing") String currency,
@@ -62,8 +61,8 @@ public class GTMcpAlertTools {
       @McpToolParam(required = false, description = "Notify when the price rises above this value") Double upperValue,
       @McpToolParam(required = false, description = NOTIFY_ONCE) Boolean notifyOnce,
       @McpToolParam(required = false, description = REACTIVATE) Boolean reactivate) {
-    return executor.execute("create_price_alert", false, caller -> service.createPriceAlert(caller,
-        idSecuritycurrency, currency, lowerValue, upperValue, notifyOnce, reactivate));
+    return executor.execute("create_price_alert", false, caller -> service.createPriceAlert(caller, idSecuritycurrency,
+        currency, lowerValue, upperValue, notifyOnce, reactivate));
   }
 
   @McpTool(name = "create_position_alert", description = """
@@ -83,8 +82,7 @@ public class GTMcpAlertTools {
       and its current state; if it is switched off, tell the user and pass reactivate true only if the user wants it \
       armed again. Report the notification from notification; if delivers is false, or push is on with no registered \
       device, tell the user. If intradayPrices is false, the price may update only at the end of the day or less \
-      often - mention lastPriceTime. There is no free message text.""", annotations = @McpAnnotations(
-      readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false))
+      often - mention lastPriceTime. There is no free message text.""", annotations = @McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false))
   public CallToolResult createPositionAlert(
       @McpToolParam(description = "Id of the security from find_instrument or holdings") Integer idSecuritycurrency,
       @McpToolParam(required = false, description = "Whole number 1-500: notify when the position is at least this many percent up") Double gainPercentage,
@@ -110,8 +108,7 @@ public class GTMcpAlertTools {
       false and its current state; if it is switched off, tell the user and pass reactivate true only if the user \
       wants it armed again. Report the notification from notification; if delivers is false, or push is on with no \
       registered device, tell the user. If intradayPrices is false, the price may update only at the end of the day \
-      or less often - mention lastPriceTime. There is no free message text.""", annotations = @McpAnnotations(
-      readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false))
+      or less often - mention lastPriceTime. There is no free message text.""", annotations = @McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false))
   public CallToolResult createPriceChangeAlert(
       @McpToolParam(description = "Id of the security from find_instrument") Integer idSecuritycurrency,
       @McpToolParam(description = "Whole number 1-999 of calendar days; 1 means within a day") Double days,
@@ -143,9 +140,7 @@ public class GTMcpAlertTools {
       Requires write permission. Deletes one standalone alert of the types price, position or price_change of the \
       user, by the idAlgoStrategy from list_alerts or from a create tool. Any other id - an alert inside a strategy \
       hierarchy, another alert type, or an id that no longer exists - is answered with NOT_OWNED. If you repeat a \
-      delete that already succeeded, NOT_OWNED only means the alert is gone; do not report it as a failure.""",
-      annotations = @McpAnnotations(readOnlyHint = false, destructiveHint = true, idempotentHint = false,
-          openWorldHint = false))
+      delete that already succeeded, NOT_OWNED only means the alert is gone; do not report it as a failure.""", annotations = @McpAnnotations(readOnlyHint = false, destructiveHint = true, idempotentHint = false, openWorldHint = false))
   public CallToolResult deleteAlert(
       @McpToolParam(description = "Id of the alert from list_alerts or a create tool") Integer idAlgoStrategy) {
     return executor.execute("delete_alert", false, caller -> service.deleteAlert(caller, idAlgoStrategy));

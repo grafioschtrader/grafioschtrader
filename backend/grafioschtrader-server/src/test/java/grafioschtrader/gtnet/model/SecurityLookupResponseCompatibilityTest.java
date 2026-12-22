@@ -17,8 +17,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * A GTNet peer reads a security lookup response with the object mapper Spring Boot configures. An instance of an
- * earlier version knows no {@code securityActions} and no {@code mergers}; it must ignore such a field rather than reject
- * the whole response, which is shown here with a field this version does not know either.
+ * earlier version knows no {@code securityActions} and no {@code mergers}; it must ignore such a field rather than
+ * reject the whole response, which is shown here with a field this version does not know either.
  */
 @SpringBootTest(classes = JacksonAutoConfiguration.class)
 @ActiveProfiles("test")

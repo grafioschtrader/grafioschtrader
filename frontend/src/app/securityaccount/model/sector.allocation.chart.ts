@@ -1,5 +1,10 @@
 import type {
+  BondIssuerType,
+  BondStructureRow,
+  CommodityStructure,
+  CommodityStructureRow,
   CountryAllocationRow,
+  MarketClass,
   LookThrough,
   LookThroughClassAmount,
   LookThroughCompanyRow,
@@ -11,6 +16,7 @@ import type {
   SectorAllocationRow,
   SectorAssetclassTotal
 } from '../../entities/view/sector.allocation';
+import { commodityTypeLabelKey } from '../../shared/types/commodity.type';
 import { lookThroughRowTypeLabel } from './look.through.display';
 import { assetclassLabelKey, sectorRowLabelKey } from './sector.allocation.display';
 
@@ -23,7 +29,7 @@ export interface CompanyChartRow extends AllocationRow {
 }
 
 /** The asset-class-first reports share one hierarchy and differ only in their leaves. */
-type ChartLeaf = SectorAllocationRow | CountryAllocationRow | CompanyChartRow;
+type ChartLeaf = SectorAllocationRow | CountryAllocationRow | BondStructureRow | CompanyChartRow;
 export interface AllocationChartData extends Pick<
   Allocation<ChartLeaf>,
   'currency' | 'denominator' | 'assetclassTotals' | 'rows' | 'positiveTotal' | 'negativeTotal' | 'leverageResidual'
@@ -62,8 +68,23 @@ export interface CompanyTotalChartData {
   leverageResidual: number;
 }
 
-/** Either an asset-class-first allocation (sectors, countries, companies by class) or companies totalled across classes. */
-export type ChartData = AllocationChartData | CompanyTotalChartData;
+/** Chart input for the Commodities look-through tab: CommodityGroup -> CommodityType (or flat groups) + closings. */
+export interface CommodityStructureChartData extends Pick<
+  CommodityStructure,
+  | 'currency'
+  | 'groupOnly'
+  | 'rows'
+  | 'groupTotals'
+  | 'denominator'
+  | 'positiveTotal'
+  | 'negativeTotal'
+  | 'leverageResidual'
+> {
+  kind: 'commodities';
+}
+
+/** Either an asset-class-first allocation, companies totalled across classes, or a commodity breakdown. */
+export type ChartData = AllocationChartData | CompanyTotalChartData | CommodityStructureChartData;
 
 /** The views the user can choose; the keys are also their translation keys. */
 export enum SectorAllocationView {
@@ -131,6 +152,11 @@ const SECTOR_COLORS: Record<string, string> = {
   DEFENSIVE: '#4f9d69',
   SENSITIVE: '#7b4fc9',
   SOVEREIGN: '#3d5a80',
+  GOVERNMENT_RELATED: '#527d96',
+  CORPORATE: '#7185ad',
+  CORPORATE_UNSPECIFIED: '#7185ad',
+  UNKNOWN: '#adb5bd',
+  NON_BOND: '#8d99ae',
   NON_EQUITY: '#8d99ae',
   UNCLASSIFIED: '#adb5bd',
   UNKNOWN_COUNTRY: '#adb5bd',
@@ -141,6 +167,26 @@ const SECTOR_COLORS: Record<string, string> = {
   LEVERAGE_RESIDUAL: '#c9a227',
   OUTSIDE_CLASSIFICATION: '#6c757d',
   CASH: '#57a773'
+};
+
+const MARKET_COLORS: Record<MarketClass | 'MARKET_CLASS_NONE', string> = {
+  DEVELOPED: '#487fa8',
+  EMERGING: '#359181',
+  FRONTIER: '#c5813b',
+  MARKET_CLASS_NONE: '#919aa7'
+};
+
+/** Consistent palette per commodity group and closing row type. */
+const COMMODITY_GROUP_COLORS: Record<string, string> = {
+  PRECIOUS_METALS: '#c9a227',
+  ENERGY: '#b5651d',
+  INDUSTRIAL_METALS: '#5b7aa6',
+  AGRICULTURE: '#4f9d69',
+  LIVESTOCK: '#a3803c',
+  NON_COMMODITY: '#8d99ae',
+  UNCLASSIFIED: '#adb5bd',
+  LEVERAGE_RESIDUAL: '#c9a227',
+  OUTSIDE_CLASSIFICATION: '#6c757d'
 };
 
 /** Neutral colours of the asset class nodes in asset-class-first treemaps, used in order of appearance. */
@@ -166,6 +212,27 @@ const ROOT_COLOR = '#e9ecef';
 
 function isCompanyTotals(data: Pick<ChartData, 'denominator'> & { kind?: string }): data is CompanyTotalChartData {
   return data.kind === 'companyTotals';
+}
+
+function isCommodityStructure(
+  data: Pick<ChartData, 'denominator'> & { kind?: string }
+): data is CommodityStructureChartData {
+  return data.kind === 'commodities';
+}
+
+/** Adapts a CommodityStructure response to the shared chart union. */
+export function commodityStructureChartData(structure: CommodityStructure): CommodityStructureChartData {
+  return {
+    kind: 'commodities',
+    currency: structure.currency,
+    groupOnly: structure.groupOnly,
+    rows: structure.rows,
+    groupTotals: structure.groupTotals,
+    denominator: structure.denominator,
+    positiveTotal: structure.positiveTotal,
+    negativeTotal: structure.negativeTotal,
+    leverageResidual: structure.leverageResidual
+  };
 }
 
 function classStackColor(assetclassType: string | null): string {
@@ -369,6 +436,9 @@ function leafColor(row: ChartLeaf): string {
     const code = row.countryCode.charCodeAt(0) * 26 + row.countryCode.charCodeAt(1);
     return `hsl(${(code * 137) % 360}, 48%, 51%)`;
   }
+  if ('issuerType' in row && row.rowType === 'BOND_GROUP') {
+    return MARKET_COLORS[row.marketClass ?? 'MARKET_CLASS_NONE'];
+  }
   if ('labelName' in row) {
     const key = row.sector ?? row.rowType;
     return SECTOR_COLORS[key] ?? SECTOR_COLORS['UNCLASSIFIED'];
@@ -381,6 +451,11 @@ function leafColor(row: ChartLeaf): string {
 function leafLabel(row: ChartLeaf, format: SectorChartFormat): string {
   if ('countryCode' in row && row.countryCode) {
     return format.countryName?.(row.countryCode) ?? row.countryCode;
+  }
+  if ('issuerType' in row) {
+    return row.rowType === 'BOND_GROUP'
+      ? format.translate(row.marketClass ?? 'MARKET_CLASS_NONE')
+      : format.translate(lookThroughRowTypeLabel(row.rowType));
   }
   if ('labelName' in row) {
     if (COMPANY_ROW_TYPES.has(row.rowType)) {
@@ -513,7 +588,9 @@ export function sectorAllocationFigure(
     }
     const trace = isCompanyTotals(allocation)
       ? companyTotalHierarchyTrace(allocation, kind, title, format, lineColor, side)
-      : hierarchyTrace(allocation, kind, title, format, lineColor, side);
+      : isCommodityStructure(allocation)
+        ? commodityHierarchyTrace(allocation, kind, title, format, lineColor, side)
+        : hierarchyTrace(allocation, kind, title, format, lineColor, side);
     const note = residualNote(allocation.leverageResidual, format);
     return {
       data: [trace],
@@ -539,6 +616,9 @@ export function sectorAllocationFigure(
         yaxis: { automargin: true, autorange: 'reversed', categoryorder: 'array', categoryarray: yLabels }
       }
     };
+  }
+  if (isCommodityStructure(allocation)) {
+    return { data: [commodityBarTrace(allocation, format)], layout: { ...layout, ...barLayout() } };
   }
   return { data: [barTrace(allocation, format)], layout: { ...layout, ...barLayout() } };
 }
@@ -632,15 +712,64 @@ function hierarchyTrace(
       ASSETCLASS_COLORS[classIndex++ % ASSETCLASS_COLORS.length],
       nodeCustomData(`${title} / ${classLabel}`, classAmount, share(classAmount, allocation.denominator), null, format)
     );
+    // Sum only leaves drawn on this side. Closing rows stay directly under the asset class.
+    const markets = new Map<MarketClass | 'MARKET_CLASS_NONE', number>();
+    const issuerTypes = new Map<BondIssuerType, number>();
+    for (const row of classLeaves) {
+      if (row.rowType === 'COUNTRY' && 'countryCode' in row) {
+        const key = row.marketClass ?? 'MARKET_CLASS_NONE';
+        markets.set(key, (markets.get(key) ?? 0) + row.amount);
+      } else if (row.rowType === 'BOND_GROUP' && 'issuerType' in row && row.issuerType != null) {
+        issuerTypes.set(row.issuerType, (issuerTypes.get(row.issuerType) ?? 0) + row.amount);
+      }
+    }
+    const classPath = title + ' / ' + classLabel;
     classLeaves.forEach((row) => {
       const label = leafLabel(row, format);
+      let parent = classId;
+      let path = classPath;
+      if (row.rowType === 'COUNTRY' && 'countryCode' in row) {
+        const key = row.marketClass ?? 'MARKET_CLASS_NONE';
+        const marketLabel = format.translate(key);
+        parent = classId + '/MARKET_CLASS/' + key;
+        path += ' / ' + marketLabel;
+        const amount = markets.get(key);
+        if (amount != null) {
+          nodes.add(
+            parent,
+            classId,
+            marketLabel,
+            0,
+            MARKET_COLORS[key],
+            nodeCustomData(path, amount, share(amount, allocation.denominator), null, format)
+          );
+          markets.delete(key);
+        }
+      } else if (row.rowType === 'BOND_GROUP' && 'issuerType' in row && row.issuerType != null) {
+        const issuerKey = row.issuerType;
+        const issuerLabel = format.translate(issuerKey);
+        parent = classId + '/BOND_ISSUER_TYPE/' + issuerKey;
+        path += ' / ' + issuerLabel;
+        const amount = issuerTypes.get(issuerKey);
+        if (amount != null) {
+          nodes.add(
+            parent,
+            classId,
+            issuerLabel,
+            0,
+            SECTOR_COLORS[issuerKey] ?? SECTOR_COLORS['UNKNOWN'],
+            nodeCustomData(path, amount, share(amount, allocation.denominator), null, format)
+          );
+          issuerTypes.delete(issuerKey);
+        }
+      }
       nodes.add(
         row.rowId,
-        classId,
+        parent,
         label,
         Math.abs(row.amount),
         leafColor(row),
-        nodeCustomData(`${title} / ${classLabel} / ${label}`, row.amount, row.percentage, row, format)
+        nodeCustomData(path + ' / ' + label, row.amount, row.percentage, row, format)
       );
     });
   }
@@ -797,9 +926,13 @@ function companyTotalBarTraces(
 /** Bars about zero, one per leaf, labelled with class and leaf name. */
 function barTrace(allocation: AllocationChartData, format: SectorChartFormat): Record<string, unknown> {
   const rows = groupClassCompanies(allocation, allocation.rows);
-  const labels = rows.map(
-    (row) => `${format.translate(assetclassLabelKey(row.assetclassType))} / ${leafLabel(row, format)}`
-  );
+  const labels = rows.map((row) => {
+    const classLabel = format.translate(assetclassLabelKey(row.assetclassType));
+    if ('issuerType' in row && row.rowType === 'BOND_GROUP' && row.issuerType != null) {
+      return `${classLabel} / ${format.translate(row.issuerType)} / ${leafLabel(row, format)}`;
+    }
+    return `${classLabel} / ${leafLabel(row, format)}`;
+  });
   return {
     type: 'bar',
     orientation: 'h',
@@ -838,6 +971,154 @@ function nodeCustomData(
       : `<br>${format.translate('SHARE_OF_ASSETCLASS_PERCENTAGE')}: ` +
         `${format.percentage(row.percentageOfAssetclass)} %`;
   return [path, format.amount(amount), share, shareLine, classLine];
+}
+
+function commodityRowColor(row: CommodityStructureRow): string {
+  const key = row.commodityGroup ?? row.rowType;
+  return COMMODITY_GROUP_COLORS[key] ?? COMMODITY_GROUP_COLORS['UNCLASSIFIED'];
+}
+
+function commodityLeafLabel(row: CommodityStructureRow, format: SectorChartFormat): string {
+  if (row.rowType === 'COMMODITY_TYPE' && row.commodityGroup != null) {
+    return format.translate(commodityTypeLabelKey(row.commodityGroup, row.commodityType));
+  }
+  if (row.rowType === 'COMMODITY_GROUP' && row.commodityGroup != null) {
+    return format.translate(row.commodityGroup);
+  }
+  return format.translate(row.rowType);
+}
+
+function commodityCustomData(
+  path: string,
+  amount: number,
+  percentage: number | null,
+  percentageOfGroup: number | null,
+  format: SectorChartFormat
+): string[] {
+  const shareText = percentage == null ? '' : `${format.percentage(percentage)} %`;
+  const shareLine = percentage == null ? '' : `${format.translate('SHARE_OF_TOTAL_PERCENTAGE')}: ${shareText}`;
+  const groupLine =
+    percentageOfGroup == null
+      ? ''
+      : `<br>${format.translate('SHARE_OF_GROUP_PERCENTAGE')}: ${format.percentage(percentageOfGroup)} %`;
+  return [path, format.amount(amount), shareText, shareLine, groupLine];
+}
+
+/**
+ * Builds the commodity hierarchy of one side for treemap and sunburst: Root -> CommodityGroup -> CommodityType in
+ * detail mode (with groupTotals exclusively as parent nodes), or Root -> CommodityGroup in groupOnly mode, plus
+ * closing leaves directly under Root.
+ */
+function commodityHierarchyTrace(
+  data: CommodityStructureChartData,
+  kind: 'treemap' | 'sunburst',
+  title: string,
+  format: SectorChartFormat,
+  lineColor: string,
+  side: SectorChartSide
+): Record<string, unknown> {
+  const positive = side === SectorChartSide.POSITIVE;
+  const sideTotal = positive ? data.positiveTotal : data.negativeTotal;
+  const leaves = data.rows.filter((row) => row.rowType !== LEVERAGE_RESIDUAL && onSide(row.amount, side));
+  const nodes = new HierarchyNodes();
+  nodes.add(
+    ROOT_ID,
+    '',
+    rootLabel(side, sideTotal, data.denominator, format),
+    0,
+    ROOT_COLOR,
+    commodityCustomData(title, sideTotal, share(sideTotal, data.denominator), null, format)
+  );
+  if (data.groupOnly) {
+    leaves.forEach((row) => {
+      const label = commodityLeafLabel(row, format);
+      nodes.add(
+        row.rowId,
+        ROOT_ID,
+        label,
+        Math.abs(row.amount),
+        commodityRowColor(row),
+        commodityCustomData(`${title} / ${label}`, row.amount, row.percentage, null, format)
+      );
+    });
+    return hierarchySpec(kind, nodes, lineColor);
+  }
+
+  for (const total of data.groupTotals) {
+    const groupLeaves = leaves.filter(
+      (row) => row.rowType === 'COMMODITY_TYPE' && row.commodityGroup === total.commodityGroup
+    );
+    if (groupLeaves.length === 0) {
+      continue;
+    }
+    const groupId = `COMMODITY_GROUP/${total.commodityGroup}`;
+    const groupLabel = format.translate(total.commodityGroup);
+    const groupAmount = positive ? total.positiveAmount : total.negativeAmount;
+    const groupColor = COMMODITY_GROUP_COLORS[total.commodityGroup] ?? COMMODITY_GROUP_COLORS['UNCLASSIFIED'];
+    nodes.add(
+      groupId,
+      ROOT_ID,
+      groupLabel,
+      0,
+      groupColor,
+      commodityCustomData(`${title} / ${groupLabel}`, groupAmount, share(groupAmount, data.denominator), null, format)
+    );
+    groupLeaves.forEach((row) => {
+      const label = commodityLeafLabel(row, format);
+      nodes.add(
+        row.rowId,
+        groupId,
+        label,
+        Math.abs(row.amount),
+        groupColor,
+        commodityCustomData(
+          `${title} / ${groupLabel} / ${label}`,
+          row.amount,
+          row.percentage,
+          row.percentageOfGroup,
+          format
+        )
+      );
+    });
+  }
+
+  leaves
+    .filter((row) => row.rowType !== 'COMMODITY_TYPE' && row.rowType !== 'COMMODITY_GROUP')
+    .forEach((row) => {
+      const label = commodityLeafLabel(row, format);
+      nodes.add(
+        row.rowId,
+        ROOT_ID,
+        label,
+        Math.abs(row.amount),
+        commodityRowColor(row),
+        commodityCustomData(`${title} / ${label}`, row.amount, row.percentage, null, format)
+      );
+    });
+  return hierarchySpec(kind, nodes, lineColor);
+}
+
+/** Horizontal bars for commodities, sorted descending by signed amount. */
+function commodityBarTrace(data: CommodityStructureChartData, format: SectorChartFormat): Record<string, unknown> {
+  const ordered = [...data.rows].sort((a, b) => b.amount - a.amount || a.rowId.localeCompare(b.rowId));
+  const labels = ordered.map((row) => {
+    const label = commodityLeafLabel(row, format);
+    if (row.rowType === 'COMMODITY_TYPE' && row.commodityGroup != null) {
+      return `${format.translate(row.commodityGroup)} / ${label}`;
+    }
+    return label;
+  });
+  return {
+    type: 'bar',
+    orientation: 'h',
+    x: ordered.map((row) => row.amount),
+    y: labels,
+    marker: { color: ordered.map(commodityRowColor) },
+    customdata: ordered.map((row, index) =>
+      commodityCustomData(labels[index], row.amount, row.percentage, row.percentageOfGroup, format)
+    ),
+    hovertemplate: '<b>%{customdata[0]}</b><br>%{customdata[1]}<br>%{customdata[3]}%{customdata[4]}<extra></extra>'
+  };
 }
 
 function assetclassNodeId(assetclassType: string | null): string {

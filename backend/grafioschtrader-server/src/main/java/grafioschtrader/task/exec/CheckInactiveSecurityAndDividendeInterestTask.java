@@ -25,9 +25,9 @@ import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository.CheckSecurityTransIntegrity;
-import grafioschtrader.types.MessageGTComType;
 import grafioschtrader.task.DailyRunGuard;
 import grafioschtrader.task.DailyScheduledTrigger;
+import grafioschtrader.types.MessageGTComType;
 import grafioschtrader.types.TaskTypeExtended;
 import jakarta.mail.MessagingException;
 

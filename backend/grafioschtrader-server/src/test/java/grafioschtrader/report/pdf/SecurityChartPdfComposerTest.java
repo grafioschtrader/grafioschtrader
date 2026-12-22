@@ -39,16 +39,17 @@ class SecurityChartPdfComposerTest {
   }
 
   private static PDDocument chart() throws Exception {
-    String svg = new String(SecurityChartPdfComposerTest.class.getResourceAsStream("/pdf/plotly-time-series.svg")
-        .readAllBytes(), StandardCharsets.UTF_8);
+    String svg = new String(
+        SecurityChartPdfComposerTest.class.getResourceAsStream("/pdf/plotly-time-series.svg").readAllBytes(),
+        StandardCharsets.UTF_8);
     return CONVERTER.convert(ChartSvgSanitizer.sanitize(svg));
   }
 
   /** A booked transaction of 50 units at 101.20, paid from a CHF account. */
   private static Row booked(int number, LocalDate date, String type, Double gain, Double gainPercentage,
       boolean splitAdjusted, boolean gainIncomplete) {
-    return new Row(number, date, type, 50.0, 101.2, -5060.0, "CHF", gain, gainPercentage, splitAdjusted,
-        gainIncomplete, false, false);
+    return new Row(number, date, type, 50.0, 101.2, -5060.0, "CHF", gain, gainPercentage, splitAdjusted, gainIncomplete,
+        false, false);
   }
 
   private static Row booked(int number, LocalDate date, String type) {
@@ -96,10 +97,8 @@ class SecurityChartPdfComposerTest {
       assertTrue(lines.stream().anyMatch(l -> l.startsWith("2 ") && l.contains("14.03.2022") && l.contains("Buy")),
           text);
       assertTrue(lines.stream().anyMatch(l -> l.startsWith("5 ") && l.contains("01.06.2023")), text);
-      assertTrue(lines.stream().anyMatch(
-          l -> l.startsWith("7 ") && l.contains("02.07.2024") && l.contains("Sell") && l.contains("250.00")
-              && l.endsWith("12.50")),
-          "gain and gain percentage of the sale: " + text);
+      assertTrue(lines.stream().anyMatch(l -> l.startsWith("7 ") && l.contains("02.07.2024") && l.contains("Sell")
+          && l.contains("250.00") && l.endsWith("12.50")), "gain and gain percentage of the sale: " + text);
       assertFalse(lines.stream().anyMatch(l -> l.startsWith("2 ") && l.contains("250.00")), "a purchase has no gain");
       assertTrue(text.contains("Markers in the chart sit at split-adjusted prices"), text);
       assertFalse(text.contains("hypothetical"), "no open position, no hypothetical sale: " + text);
@@ -111,17 +110,16 @@ class SecurityChartPdfComposerTest {
   @DisplayName("The hypothetical sale closes the table without number, and each incomplete value is flagged")
   void hypotheticalSaleAndIncompleteValues() throws Exception {
     List<Row> rows = List.of(booked(1, LocalDate.of(2022, 3, 14), "ACCUMULATE"),
-        booked(2, LocalDate.of(2024, 7, 2), "REDUCE", 1234.5, 8.25, false, true),
-        hypothetical(600.0, 12.0, true));
+        booked(2, LocalDate.of(2024, 7, 2), "REDUCE", 1234.5, 8.25, false, true), hypothetical(600.0, 12.0, true));
 
     try (PDDocument document = Loader.loadPDF(compose(rows, Locale.ENGLISH, PDRectangle.A4))) {
       List<String> lines = lines(new PDFTextStripper().getText(document));
       String text = String.join("\n", lines);
-      int sale = indexOf(lines, l -> l.startsWith("2 ") && l.contains("1" + APOSTROPHE + "234.50 *")
-          && l.endsWith("8.25"));
+      int sale = indexOf(lines,
+          l -> l.startsWith("2 ") && l.contains("1" + APOSTROPHE + "234.50 *") && l.endsWith("8.25"));
       // The type column wraps, so the words of the type may stand on a line of their own
-      int hypothetical = indexOf(lines, l -> l.startsWith("14.11.2026") && l.contains("Sell")
-          && l.contains("600.00") && l.endsWith("12.00"));
+      int hypothetical = indexOf(lines,
+          l -> l.startsWith("14.11.2026") && l.contains("Sell") && l.contains("600.00") && l.endsWith("12.00"));
       assertTrue(sale >= 0, "the incomplete gain carries a star: " + text);
       assertTrue(hypothetical > sale, "the hypothetical sale is the last row and has no number: " + text);
       assertTrue(text.contains("The hypothetical sale values the units still held at the latest price"), text);
@@ -133,8 +131,8 @@ class SecurityChartPdfComposerTest {
   @Test
   @DisplayName("An open position without any marker in the view still shows its hypothetical sale")
   void hypotheticalSaleWithoutMarkers() throws Exception {
-    try (PDDocument document = Loader.loadPDF(
-        compose(List.of(hypothetical(600.0, 12.0, false)), Locale.ENGLISH, PDRectangle.A4))) {
+    try (PDDocument document = Loader
+        .loadPDF(compose(List.of(hypothetical(600.0, 12.0, false)), Locale.ENGLISH, PDRectangle.A4))) {
       List<String> lines = lines(new PDFTextStripper().getText(document));
       String text = String.join("\n", lines);
       assertTrue(text.contains("Transactions in the chart"), text);

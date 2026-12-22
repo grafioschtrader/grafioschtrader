@@ -48,7 +48,8 @@ public class EulerpoolCompositionConnector implements IFundCompositionConnector 
 
   @Override
   public boolean supports(Security fund, SecuritySectorConfig config) {
-    return fund.getIdTenantPrivate() == null && EquityIdentifiers.validIsin(fund.getIsin()) != null;
+    return fund.getIdTenantPrivate() == null && !IFundCompositionConnector.isCommodity(fund)
+        && EquityIdentifiers.validIsin(fund.getIsin()) != null;
   }
 
   @Override
@@ -93,7 +94,7 @@ public class EulerpoolCompositionConnector implements IFundCompositionConnector 
       if (holdings) {
         positions.add(new RawPosition(FundamentalFeedSupport.text(row, "/isin"), null,
             FundamentalFeedSupport.text(row, "/symbol"), FundamentalFeedSupport.text(row, "/name"), null,
-            FundamentalFeedSupport.text(row, "/assetType"), null, percentage));
+            FundamentalFeedSupport.text(row, "/assetType"), null, percentage, null));
       } else {
         weights.add(new RawSectorWeight(SECTORS, FundamentalFeedSupport.text(row, "/industry"), percentage));
       }

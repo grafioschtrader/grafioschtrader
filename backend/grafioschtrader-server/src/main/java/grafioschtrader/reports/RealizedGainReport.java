@@ -104,8 +104,8 @@ public class RealizedGainReport {
   /** All bookings that belong to a security, grouped by it in the order of their time. */
   private Map<Security, List<Transaction>> getTransactionsBySecurity(Integer idTenant, LocalDate today) {
     final Map<Integer, List<Transaction>> byIdSecurity = new LinkedHashMap<>();
-    for (Transaction transaction : transactionJpaRepository
-        .findByIdTenantAndTransactionDateBetweenForReport(idTenant, BEFORE_FIRST_TRANSACTION, today)) {
+    for (Transaction transaction : transactionJpaRepository.findByIdTenantAndTransactionDateBetweenForReport(idTenant,
+        BEFORE_FIRST_TRANSACTION, today)) {
       if (transaction.getSecurity() != null && transaction.getIdSecurityaccount() != null) {
         byIdSecurity.computeIfAbsent(transaction.getSecurity().getIdSecuritycurrency(), _ -> new ArrayList<>())
             .add(transaction);

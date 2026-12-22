@@ -71,8 +71,8 @@ public interface TenantJpaRepository
   int copyDemoHistoryquotes(Integer idSource, Integer idClone);
 
   /**
-   * Copies the price periods of a private instrument of a demo source, the prices of an instrument without a
-   * connector, to its clone in a demo tenant.
+   * Copies the price periods of a private instrument of a demo source, the prices of an instrument without a connector,
+   * to its clone in a demo tenant.
    *
    * Named query: Tenant.copyDemoHistoryquotePeriods
    *

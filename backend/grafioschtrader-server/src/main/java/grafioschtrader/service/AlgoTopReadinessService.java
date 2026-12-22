@@ -389,14 +389,15 @@ public class AlgoTopReadinessService {
           issues.add(issue("algo.readiness.exposure.weight", leaf.getId(), FIELD_PERCENTAGE, false, locale,
               leaf.getSecurity().getName(), ""));
         else if (isInert(leaf))
-          issues.add(issue(EXPOSURE_INERT, leaf.getId(), "upperPercentage", false, locale,
-              leaf.getSecurity().getName(), ""));
+          issues.add(
+              issue(EXPOSURE_INERT, leaf.getId(), "upperPercentage", false, locale, leaf.getSecurity().getName(), ""));
       }
   }
 
   /**
-   * A controlled leaf whose lower limit equals its upper limit is moved to the same amount in both regimes, so the signal
-   * changes nothing. Reported, not blocking: the user may hold a position constant on purpose while keeping the signal.
+   * A controlled leaf whose lower limit equals its upper limit is moved to the same amount in both regimes, so the
+   * signal changes nothing. Reported, not blocking: the user may hold a position constant on purpose while keeping the
+   * signal.
    */
   private static boolean isInert(AlgoSecurity leaf) {
     var range = AlgoAllocationRange.signalLeafRange(leaf);
@@ -416,7 +417,8 @@ public class AlgoTopReadinessService {
   /**
    * A top level that may invest all of net equity leaves no cash for transaction and custody fees: a replay then fails
    * at the first charge its cash cannot cover, and a real account would be overdrawn. Only reported, because a strategy
-   * may deliberately rely on an overdraft facility; the percentage cell is highlighted so the finding is not overlooked.
+   * may deliberately rely on an overdraft facility; the percentage cell is highlighted so the finding is not
+   * overlooked.
    */
   private void checkTopCashReserve(List<Issue> issues, AlgoTop top, Locale locale) {
     if (top.getPercentage() != null
@@ -445,8 +447,9 @@ public class AlgoTopReadinessService {
       AlgoAllocationRange.Role role = owned ? AlgoAllocationRange.Role.OWNED : AlgoAllocationRange.Role.STRATEGIC;
       addRangeIssue(issues, bucket, AlgoRebalancingService.label(bucket, locale, messageSource), role, locale);
       for (AlgoSecurity member : members) {
-        addRangeIssue(issues, member, member.getSecurity() == null ? String.valueOf(member.getIdAlgoAssetclassSecurity())
-            : member.getSecurity().getName(),
+        addRangeIssue(issues, member,
+            member.getSecurity() == null ? String.valueOf(member.getIdAlgoAssetclassSecurity())
+                : member.getSecurity().getName(),
             controlled.contains(member.getIdAlgoAssetclassSecurity()) ? AlgoAllocationRange.Role.SIGNAL : role, locale);
       }
     }

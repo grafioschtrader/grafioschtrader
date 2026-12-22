@@ -27,9 +27,11 @@ import grafioschtrader.dto.sector.SectorAdminDto.ConflictDto;
 import grafioschtrader.dto.sector.SectorAdminDto.IssueSectorRequest;
 import grafioschtrader.dto.sector.SectorAdminDto.MappingDto;
 import grafioschtrader.dto.sector.SectorAdminDto.MappingOverviewDto;
+import grafioschtrader.dto.sector.SectorAdminDto.MarketClassOverviewDto;
 import grafioschtrader.dto.sector.SectorAdminDto.ReplicationCandidateDto;
 import grafioschtrader.dto.sector.SectorPanelDto;
 import grafioschtrader.dto.sector.SectorPanelRequest.BondIssuerChoice;
+import grafioschtrader.dto.sector.SectorPanelRequest.CommodityDistribution;
 import grafioschtrader.dto.sector.SectorPanelRequest.Distribution;
 import grafioschtrader.dto.sector.SectorPanelRequest.EquitySector;
 import grafioschtrader.dto.sector.SectorPanelRequest.IssuerReference;
@@ -42,8 +44,10 @@ import grafioschtrader.sector.SectorAdminService;
 import grafioschtrader.sector.SectorConfigService;
 import grafioschtrader.sector.SectorManualService;
 import grafioschtrader.sector.SectorPanelService;
+import grafioschtrader.types.MarketClass;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Sector panel of a security and the administration views of the sector classification. Every endpoint answers 404
@@ -160,6 +164,17 @@ public class SectorResource {
         () -> manual.saveDistribution(idSecuritycurrency, request.entries(), request.weights(), request.reason()));
   }
 
+  @Operation(summary = "Save a manual commodity distribution", description = """
+      The administrator for a public commodity security, the owning tenant for its private one. The weights are signed
+      fractions per commodity group and type that add up to one and contain at least one economic group; the reason is
+      required.""", tags = { RequestGTMappings.SECTOR })
+  @PutMapping(value = "/{idSecuritycurrency}/commoditydistribution", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<SectorPanelDto> saveCommodityDistribution(@PathVariable Integer idSecuritycurrency,
+      @RequestBody CommodityDistribution request) {
+    return write(idSecuritycurrency,
+        () -> manual.saveCommodityDistribution(idSecuritycurrency, request.entries(), request.reason()));
+  }
+
   @Operation(summary = "Import a holdings file", description = """
       Replaces the composition of a fund with the rows of a UTF-8 file in the prescribed semicolon format. An error
       names its line and keeps the previous composition.""", tags = { RequestGTMappings.SECTOR })
@@ -194,6 +209,36 @@ public class SectorResource {
       @RequestBody EquitySector request) {
     return write(idSecuritycurrency,
         () -> manual.saveEquitySector(idSecuritycurrency, request.sector(), request.reason()));
+  }
+
+  @Operation(summary = "Market classes of issuer countries", tags = { RequestGTMappings.SECTOR })
+  @PreAuthorize("hasRole('ADMIN')")
+  @GetMapping(value = "/admin/marketclass", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<MarketClassOverviewDto> getMarketClasses() {
+    return features.isSector() ? ResponseEntity.ok(admin.marketClassOverview()) : ResponseEntity.notFound().build();
+  }
+
+  @Operation(summary = "Assign a market class", description = "Supply marketClass by name or explicitly set it to null to clear it.", tags = {
+      RequestGTMappings.SECTOR })
+  @PreAuthorize("hasRole('ADMIN')")
+  @PutMapping("/admin/marketclass/{countryCode}")
+  public ResponseEntity<Void> saveMarketClass(@PathVariable String countryCode, @RequestBody JsonNode request) {
+    if (!features.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    var value = request.get("marketClass");
+    if (value == null) {
+      return ResponseEntity.badRequest().build();
+    }
+    MarketClass marketClass;
+    try {
+      marketClass = value.isNull() ? null : MarketClass.valueOf(value.asString(""));
+    } catch (IllegalArgumentException _) {
+      return ResponseEntity.badRequest().build();
+    }
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    admin.saveMarketClass(countryCode, marketClass, user.getId());
+    return ResponseEntity.noContent().build();
   }
 
   @Operation(summary = "Provider mappings and unmapped keys", description = """

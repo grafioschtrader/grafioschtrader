@@ -31,7 +31,6 @@ class AlgoReplayLiquidationTest {
   private final AlgoReplayBooking booking = new AlgoReplayBooking(calendar, transactions, pairs,
       mock(HoldCashaccountBalanceJpaRepository.class), mock(GlobalparametersService.class),
       mock(org.springframework.context.MessageSource.class));
-  
 
   @BeforeEach
   void setup() throws Exception {

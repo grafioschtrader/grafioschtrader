@@ -26,7 +26,7 @@ class AlgoRebalancingFundingTest {
   void underweightIsFundedProportionallyFromOverweights() {
     // Bonds 30 % target, 20 % held: triggered. Equities +6, commodities +4: both inside the tolerance.
     var inputs = List.of(input(1, 30, 20_000), input(2, 30, 36_000), input(3, 20, 24_000), input(4, 20, 20_000));
-    var sales = AlgoRebalancingService.fundingSales(inputs, EQUITY, EQUITY, config, Set.of(), 0);
+    var sales = AlgoRebalancingPlanBuilder.fundingSales(inputs, EQUITY, EQUITY, config, Set.of(), 0);
     assertThat(sales).containsOnlyKeys(2, 3);
     assertThat(sales.get(2)).isCloseTo(6_000, within(1e-6));
     assertThat(sales.get(3)).isCloseTo(4_000, within(1e-6));
@@ -36,7 +36,7 @@ class AlgoRebalancingFundingTest {
   @DisplayName("Cash is spent first; only the part it cannot cover is sold")
   void cashCoversPartOfThePurchase() {
     var inputs = List.of(input(1, 30, 20_000), input(2, 30, 34_000), input(3, 40, 42_000));
-    var sales = AlgoRebalancingService.fundingSales(inputs, EQUITY, EQUITY, config, Set.of(), 4_000);
+    var sales = AlgoRebalancingPlanBuilder.fundingSales(inputs, EQUITY, EQUITY, config, Set.of(), 4_000);
     assertThat(sales.get(2)).isCloseTo(4_000, within(1e-6));
     assertThat(sales.get(3)).isCloseTo(2_000, within(1e-6));
   }
@@ -45,16 +45,16 @@ class AlgoRebalancingFundingTest {
   @DisplayName("Nothing is sold when the cash suffices or no class is triggered")
   void noFundingWithoutShortfall() {
     var triggered = List.of(input(1, 30, 20_000), input(2, 70, 70_000));
-    assertThat(AlgoRebalancingService.fundingSales(triggered, EQUITY, EQUITY, config, Set.of(), 10_000)).isEmpty();
+    assertThat(AlgoRebalancingPlanBuilder.fundingSales(triggered, EQUITY, EQUITY, config, Set.of(), 10_000)).isEmpty();
     var inside = List.of(input(1, 30, 25_000), input(2, 70, 75_000));
-    assertThat(AlgoRebalancingService.fundingSales(inside, EQUITY, EQUITY, config, Set.of(), 0)).isEmpty();
+    assertThat(AlgoRebalancingPlanBuilder.fundingSales(inside, EQUITY, EQUITY, config, Set.of(), 0)).isEmpty();
   }
 
   @Test
   @DisplayName("A class committed by the checkpoint counts as triggered although it is back inside its band")
   void committedClassIsFunded() {
     var inputs = List.of(input(1, 30, 25_000), input(2, 70, 75_000));
-    var sales = AlgoRebalancingService.fundingSales(inputs, EQUITY, EQUITY, config, Set.of(1), 0);
+    var sales = AlgoRebalancingPlanBuilder.fundingSales(inputs, EQUITY, EQUITY, config, Set.of(1), 0);
     assertThat(sales.get(2)).isCloseTo(5_000, within(1e-6));
   }
 
@@ -67,9 +67,10 @@ class AlgoRebalancingFundingTest {
     var strategic = input(2, 80, 90_000);
     RebalancingTop wide = config();
     wide.setThresholdPercentage(12);
-    assertThat(AlgoRebalancingService.classRequest(owned, EQUITY, EQUITY, wide, false, false))
-        .isCloseTo(10_000, within(1e-6));
-    var sales = AlgoRebalancingService.fundingSales(List.of(owned, strategic), EQUITY, EQUITY, wide, Set.of(), 5_000);
+    assertThat(AlgoRebalancingPlanBuilder.classRequest(owned, EQUITY, EQUITY, wide, false, false)).isCloseTo(10_000,
+        within(1e-6));
+    var sales = AlgoRebalancingPlanBuilder.fundingSales(List.of(owned, strategic), EQUITY, EQUITY, wide, Set.of(),
+        5_000);
     assertThat(sales).containsOnlyKeys(2);
     assertThat(sales.get(2)).isCloseTo(5_000, within(1e-6));
   }
@@ -77,16 +78,17 @@ class AlgoRebalancingFundingTest {
   @Test
   @DisplayName("An owned class inside its limits or with derived limits is never traded")
   void ownedClassInsideItsLimitsIsNotTraded() {
-    assertThat(AlgoRebalancingService.classRequest(ranged(1, 20, 18_000, true, 15.0, null), EQUITY, EQUITY, config,
+    assertThat(AlgoRebalancingPlanBuilder.classRequest(ranged(1, 20, 18_000, true, 15.0, null), EQUITY, EQUITY, config,
         true, true)).isNull();
-    assertThat(AlgoRebalancingService.classRequest(ranged(1, 20, 0, true, null, null), EQUITY, EQUITY, config, true,
-        true)).isNull();
+    assertThat(
+        AlgoRebalancingPlanBuilder.classRequest(ranged(1, 20, 0, true, null, null), EQUITY, EQUITY, config, true, true))
+            .isNull();
   }
 
   @Test
   @DisplayName("An owned class above its explicit upper limit is sold to that limit, not to its target")
   void ownedClassIsSoldToItsUpperLimit() {
-    assertThat(AlgoRebalancingService.classRequest(ranged(1, 20, 19_000, true, null, 15.0), EQUITY, EQUITY, config,
+    assertThat(AlgoRebalancingPlanBuilder.classRequest(ranged(1, 20, 19_000, true, null, 15.0), EQUITY, EQUITY, config,
         false, false)).isCloseTo(-4_000, within(1e-6));
   }
 
@@ -98,20 +100,20 @@ class AlgoRebalancingFundingTest {
     var input = ranged(1, 50, 61_000, false, null, 60.0);
     RebalancingTop wide = config();
     wide.setThresholdPercentage(20);
-    assertThat(AlgoRebalancingService.classRequest(input, EQUITY, EQUITY, wide, false, false))
-        .isCloseTo(-11_000, within(1e-6));
-    assertThat(AlgoRebalancingService.classRequest(ranged(1, 50, 59_000, false, null, 60.0), EQUITY, EQUITY, wide,
+    assertThat(AlgoRebalancingPlanBuilder.classRequest(input, EQUITY, EQUITY, wide, false, false)).isCloseTo(-11_000,
+        within(1e-6));
+    assertThat(AlgoRebalancingPlanBuilder.classRequest(ranged(1, 50, 59_000, false, null, 60.0), EQUITY, EQUITY, wide,
         false, false)).isNull();
   }
 
   @Test
   @DisplayName("Below the lower AlgoTop limit a strategic class below its target is triggered, one above it is not")
   void topBelowLowerLimitTriggersUnderweightStrategicClasses() {
-    assertThat(AlgoRebalancingService.classRequest(input(1, 30, 27_000), EQUITY, EQUITY, config, false, true))
+    assertThat(AlgoRebalancingPlanBuilder.classRequest(input(1, 30, 27_000), EQUITY, EQUITY, config, false, true))
         .isCloseTo(3_000, within(1e-6));
-    assertThat(AlgoRebalancingService.classRequest(input(1, 30, 27_000), EQUITY, EQUITY, config, false, false))
+    assertThat(AlgoRebalancingPlanBuilder.classRequest(input(1, 30, 27_000), EQUITY, EQUITY, config, false, false))
         .isNull();
-    assertThat(AlgoRebalancingService.classRequest(input(2, 30, 33_000), EQUITY, EQUITY, config, false, true))
+    assertThat(AlgoRebalancingPlanBuilder.classRequest(input(2, 30, 33_000), EQUITY, EQUITY, config, false, true))
         .isNull();
   }
 
@@ -121,31 +123,32 @@ class AlgoRebalancingFundingTest {
     RebalancingTop wide = config();
     wide.setThresholdPercentage(10);
     // Target 30 %, tolerance 10: the range is 20..40 % of the budget, so 20,000 holds and 19,999 trades.
-    assertThat(AlgoRebalancingService.classRequest(input(1, 30, 20_000), EQUITY, EQUITY, wide, false, false)).isNull();
-    assertThat(AlgoRebalancingService.classRequest(input(1, 30, 19_999), EQUITY, EQUITY, wide, false, false))
+    assertThat(AlgoRebalancingPlanBuilder.classRequest(input(1, 30, 20_000), EQUITY, EQUITY, wide, false, false))
+        .isNull();
+    assertThat(AlgoRebalancingPlanBuilder.classRequest(input(1, 30, 19_999), EQUITY, EQUITY, wide, false, false))
         .isCloseTo(10_001, within(1e-6));
     // Target 95 %, tolerance 10: the upper limit 105 % is not clamped, so 105,000 holds and 105,001 trades.
-    assertThat(AlgoRebalancingService.classRequest(input(2, 95, 105_000), EQUITY, EQUITY, wide, false, false))
+    assertThat(AlgoRebalancingPlanBuilder.classRequest(input(2, 95, 105_000), EQUITY, EQUITY, wide, false, false))
         .isNull();
-    assertThat(AlgoRebalancingService.classRequest(input(2, 95, 105_001), EQUITY, EQUITY, wide, false, false))
+    assertThat(AlgoRebalancingPlanBuilder.classRequest(input(2, 95, 105_001), EQUITY, EQUITY, wide, false, false))
         .isCloseTo(-10_001, within(1e-6));
   }
 
-  private static AlgoRebalancingService.BucketInput ranged(int id, double targetPercentage, double actual,
+  private static AlgoRebalancingPlanBuilder.BucketInput ranged(int id, double targetPercentage, double actual,
       boolean owned, Double lower, Double upper) {
     AlgoAssetclass bucket = new AlgoAssetclass();
     bucket.setIdAlgoAssetclassSecurity(id);
     bucket.setPercentage((float) targetPercentage);
     bucket.setLowerPercentage(lower);
     bucket.setUpperPercentage(upper);
-    return new AlgoRebalancingService.BucketInput(bucket, List.of(), owned, targetPercentage, actual,
+    return new AlgoRebalancingPlanBuilder.BucketInput(bucket, List.of(), owned, targetPercentage, actual,
         AlgoAllocationRange.classRange(bucket, targetPercentage, 1, owned, 8));
   }
 
-  private static AlgoRebalancingService.BucketInput input(int id, double targetPercentage, double actual) {
+  private static AlgoRebalancingPlanBuilder.BucketInput input(int id, double targetPercentage, double actual) {
     AlgoAssetclass bucket = new AlgoAssetclass();
     bucket.setIdAlgoAssetclassSecurity(id);
-    return new AlgoRebalancingService.BucketInput(bucket, List.of(), false, targetPercentage, actual);
+    return new AlgoRebalancingPlanBuilder.BucketInput(bucket, List.of(), false, targetPercentage, actual);
   }
 
   private static RebalancingTop config() {

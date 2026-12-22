@@ -38,8 +38,8 @@ public class DailyRunGuard {
   static final Duration LOOK_BACK = Duration.ofHours(24);
 
   /**
-   * Added to the clock when the latest due instant is determined, so that a cron method that the scheduler starts a
-   * few milliseconds before its instant still finds that instant and not the one of the day before.
+   * Added to the clock when the latest due instant is determined, so that a cron method that the scheduler starts a few
+   * milliseconds before its instant still finds that instant and not the one of the day before.
    */
   static final Duration ON_TIME_TOLERANCE = Duration.ofSeconds(5);
 
@@ -138,10 +138,10 @@ public class DailyRunGuard {
   }
 
   /**
-   * Saves a task that a caller enqueues on its own conditions and claims the latest scheduled instant of the daily
-   * job it stands for, in one transaction. The start-up price update uses it, so that the catch-up does not add a
-   * second price update for the morning instant the start-up task already covers. The task is saved even when the
-   * instant was claimed before.
+   * Saves a task that a caller enqueues on its own conditions and claims the latest scheduled instant of the daily job
+   * it stands for, in one transaction. The start-up price update uses it, so that the catch-up does not add a second
+   * price update for the morning instant the start-up task already covers. The task is saved even when the instant was
+   * claimed before.
    *
    * @param trigger        the daily job the task stands for
    * @param taskDataChange the task to save

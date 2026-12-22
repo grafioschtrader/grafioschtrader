@@ -25,9 +25,9 @@ public interface UserPasskeyJpaRepository extends JpaRepository<UserPasskey, Int
    * Records a verified sign-in. The counter must increase, except for the constant zero of synchronized passkeys; a
    * passkey deleted meanwhile changes no row and is therefore not restored.
    *
-   * @param credentialId    the credential id of the passkey
-   * @param signatureCount  the counter the authenticator reported in this assertion
-   * @param now             time of the sign-in, UTC
+   * @param credentialId   the credential id of the passkey
+   * @param signatureCount the counter the authenticator reported in this assertion
+   * @param now            time of the sign-in, UTC
    * @return 1 when the sign-in is accepted, 0 when the counter went backwards or the passkey no longer exists
    */
   @Transactional

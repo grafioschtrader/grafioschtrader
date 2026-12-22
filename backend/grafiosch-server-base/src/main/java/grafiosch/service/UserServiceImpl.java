@@ -307,8 +307,8 @@ public class UserServiceImpl implements UserService {
     User.checkLocaleStr(userOwnProjection.localeStr);
     userJpaRepository.updateNicknameLocale(idUser, userOwnProjection.nickname, userOwnProjection.localeStr,
         userOwnProjection.uiShowMyProperty);
-    return new SuccessfullyChanged(true, messages.getMessage("locale.nickname.success", null,
-        Locale.forLanguageTag(userOwnProjection.localeStr)));
+    return new SuccessfullyChanged(true,
+        messages.getMessage("locale.nickname.success", null, Locale.forLanguageTag(userOwnProjection.localeStr)));
   }
 
   @Override

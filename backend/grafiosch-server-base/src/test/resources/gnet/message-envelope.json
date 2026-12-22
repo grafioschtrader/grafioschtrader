@@ -35,14 +35,16 @@
         "acceptRequest": "AC_PUSH_OPEN",
         "serverState": "SS_OPEN",
         "maxLimit": 300,
-        "accepting": true
+        "accepting": true,
+        "datasets": ["stream-a:1", "stream-a:2"]
       },
       {
         "entityKind": 1,
         "acceptRequest": "AC_CLOSED",
         "serverState": "SS_CLOSED",
         "maxLimit": 150,
-        "accepting": false
+        "accepting": false,
+        "datasets": null
       }
     ],
     "lastModifiedTime": "2026-06-15T12:00:00"

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import grafiosch.entities.GNet;
 import grafiosch.entities.GNetMaintenanceWindow;
 import grafiosch.entities.GNetMessage;
+import grafiosch.gnet.GNetMessageSubmissionService;
 import grafiosch.gnet.model.GNetMessageAttemptView;
 import grafiosch.gnet.model.GNetWithMessages;
 import grafiosch.gnet.model.MsgRequest;
@@ -36,6 +37,9 @@ public class GNetResource extends UpdateCreateResource<GNet> {
   @Autowired
   private GNetJpaRepository gnetJpaRepository;
 
+  @Autowired
+  private GNetMessageSubmissionService messageSubmissionService;
+
   @Operation(summary = "Returns all existing GTNet entires", description = "", tags = { RequestMappings.GTNET })
   @GetMapping(value = "/gtnetwithmessage", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<GNetWithMessages> getAllGNetsWithMessages() {
@@ -46,7 +50,7 @@ public class GNetResource extends UpdateCreateResource<GNet> {
       RequestMappings.GTNET })
   @PostMapping(value = "/submitmsg", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<GNetWithMessages> submitMsg(@Valid @RequestBody final MsgRequest msgRequest) {
-    return new ResponseEntity<>(gnetJpaRepository.submitMsg(msgRequest), HttpStatus.OK);
+    return new ResponseEntity<>(messageSubmissionService.submitMsg(msgRequest), HttpStatus.OK);
   }
 
   @Operation(summary = "Client sends an admin message to multiple selected targets", description = "Creates one message and queues delivery to all selected targets via background job", tags = {
@@ -54,7 +58,7 @@ public class GNetResource extends UpdateCreateResource<GNet> {
   @PostMapping(value = "/submitmsgmulti", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<GNetWithMessages> submitMsgToMultiple(
       @Valid @RequestBody final MultiTargetMsgRequest multiTargetMsgRequest) {
-    return new ResponseEntity<>(gnetJpaRepository.submitMsgToMultiple(multiTargetMsgRequest), HttpStatus.OK);
+    return new ResponseEntity<>(messageSubmissionService.submitMsgToMultiple(multiTargetMsgRequest), HttpStatus.OK);
   }
 
   @Operation(summary = "Returns messages for a specific GTNet domain (lazy loading)", description = "Used when expanding a row in the GTNet setup table", tags = {

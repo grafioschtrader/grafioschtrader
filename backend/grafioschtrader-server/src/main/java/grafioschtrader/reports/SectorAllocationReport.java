@@ -49,10 +49,10 @@ public class SectorAllocationReport {
    * Securities and cash are always valued together, so switching the cash option changes only the cash rows and the
    * denominator.
    *
-   * @param idPortfolio           portfolio of the active tenant, null for all its portfolios
-   * @param untilDate             valuation date
-   * @param includeCash           include cash account balances in the rows and denominator
-   * @param macroGroups           group economic sectors by their sensitivity to the economic cycle
+   * @param idPortfolio portfolio of the active tenant, null for all its portfolios
+   * @param untilDate   valuation date
+   * @param includeCash include cash account balances in the rows and denominator
+   * @param macroGroups group economic sectors by their sensitivity to the economic cycle
    * @return allocation with class totals, contributions, gross coverage and publication dates
    * @throws Exception if the underlying position report fails
    */
@@ -61,8 +61,7 @@ public class SectorAllocationReport {
       boolean macroGroups) throws Exception {
     // Always price cash and securities together. Only the allocation below decides which balances to include. A
     // position closed at the valuation date has neither value nor exposure, so closed positions are never requested.
-    var summary = idPortfolio == null
-        ? valuation.getSecurityPositionGrandSummaryIdTenant(false, untilDate)
+    var summary = idPortfolio == null ? valuation.getSecurityPositionGrandSummaryIdTenant(false, untilDate)
         : valuation.getSecurityPositionGrandSummaryIdPortfolio(idPortfolio, false, untilDate);
     var positions = summary.securityPositionGroupSummaryList.stream()
         .flatMap(group -> group.securityPositionSummaryList.stream()).toList();
@@ -84,8 +83,8 @@ public class SectorAllocationReport {
   }
 
   /**
-   * Identifies a leaf: asset class first, then the business sectors or macro groups, Sovereigns and the other kinds of
-   * row in the order of {@link ReportRowType}.
+   * Identifies a leaf: asset class first, then the business sectors or macro groups, debt categories and the other
+   * kinds of row in the order of {@link ReportRowType}.
    */
   private record RowKey(AssetclassType assetclassType, ReportRowType type, EconomicSector sector,
       SectorMacroGroup macroGroup) {
@@ -94,9 +93,9 @@ public class SectorAllocationReport {
         .thenComparingInt(RowKey::rank).thenComparing(RowKey::sector, Comparator.nullsLast(Comparator.naturalOrder()))
         .thenComparing(RowKey::macroGroup, Comparator.nullsLast(Comparator.naturalOrder()));
 
-    /** Sovereigns follow the business sectors in sector and in macro mode. */
+    /** Debt categories follow the business sectors in sector and in macro mode. */
     private int rank() {
-      if (type == ReportRowType.MACRO_GROUP || type == ReportRowType.SECTOR && sector != EconomicSector.SOVEREIGN) {
+      if (type == ReportRowType.MACRO_GROUP || type == ReportRowType.SECTOR && sector.macroGroup() != null) {
         return 0;
       }
       return type == ReportRowType.SECTOR ? 1 : 2 + type.ordinal();
@@ -106,7 +105,8 @@ public class SectorAllocationReport {
       return switch (sector) {
       case NON_EQUITY -> new RowKey(assetclassType, ReportRowType.NON_EQUITY, sector, null);
       case UNCLASSIFIED -> new RowKey(assetclassType, ReportRowType.UNCLASSIFIED, sector, null);
-      case SOVEREIGN -> new RowKey(assetclassType, ReportRowType.SECTOR, sector, null);
+      case SOVEREIGN, GOVERNMENT_RELATED, CORPORATE_UNSPECIFIED -> new RowKey(assetclassType, ReportRowType.SECTOR,
+          sector, null);
       default -> macroGroups ? new RowKey(assetclassType, ReportRowType.MACRO_GROUP, null, sector.macroGroup())
           : new RowKey(assetclassType, ReportRowType.SECTOR, sector, null);
       };
@@ -133,6 +133,8 @@ public class SectorAllocationReport {
     private double canonical;
     private double categoryEstimate;
     private double sovereign;
+    private double governmentRelated;
+    private double corporateUnspecified;
     private double nonEquity;
     private double unclassified;
 
@@ -193,6 +195,8 @@ public class SectorAllocationReport {
     private void addCoverage(EconomicSector sector, SectorAssignment assignment, double gross) {
       switch (sector) {
       case SOVEREIGN -> sovereign += gross;
+      case GOVERNMENT_RELATED -> governmentRelated += gross;
+      case CORPORATE_UNSPECIFIED -> corporateUnspecified += gross;
       case NON_EQUITY -> nonEquity += gross;
       case UNCLASSIFIED -> unclassified += gross;
       default -> {
@@ -207,10 +211,10 @@ public class SectorAllocationReport {
     }
 
     private CoverageDto coverage() {
-      double gross = economic + sovereign + nonEquity + unclassified;
+      double gross = economic + sovereign + governmentRelated + corporateUnspecified + nonEquity + unclassified;
       return new CoverageDto(percentage(economic, gross), percentage(canonical, economic),
-          percentage(categoryEstimate, economic), percentage(sovereign, gross), percentage(nonEquity, gross),
-          percentage(unclassified, gross));
+          percentage(categoryEstimate, economic), percentage(sovereign, gross), percentage(governmentRelated, gross),
+          percentage(corporateUnspecified, gross), percentage(nonEquity, gross), percentage(unclassified, gross));
     }
 
     private List<RowDto> rows() {

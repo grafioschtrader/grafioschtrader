@@ -159,8 +159,8 @@ class SecurityPeriodPerformanceVerificationTest {
   /** Valuation days of the scope: trading days without holidays and days with missing quotes. */
   private TreeSet<LocalDate> validDays(FirstAndMissingTradingDays days) {
     TreeSet<LocalDate> valid = new TreeSet<>();
-    tradingDaysPlusJpaRepository.findByTradingDateBetweenOrderByTradingDate(days.firstEverTradingDay,
-        days.latestTradingDay).forEach(t -> {
+    tradingDaysPlusJpaRepository
+        .findByTradingDateBetweenOrderByTradingDate(days.firstEverTradingDay, days.latestTradingDay).forEach(t -> {
           LocalDate d = t.getTradingDate();
           if (!days.allHolydays.contains(d) && !days.missingQuoteDays.contains(d)) {
             valid.add(d);
@@ -196,8 +196,8 @@ class SecurityPeriodPerformanceVerificationTest {
     long start = System.nanoTime();
     SecurityPeriodPerformance result = portfolio == null
         ? securityPeriodPerformanceReport.getByTenant(tenant.getIdTenant(), "de", today, dateFrom, dateTo)
-        : securityPeriodPerformanceReport.getByPortfolio(tenant.getIdTenant(), "de", today,
-            portfolio.getIdPortfolio(), dateFrom, dateTo);
+        : securityPeriodPerformanceReport.getByPortfolio(tenant.getIdTenant(), "de", today, portfolio.getIdPortfolio(),
+            dateFrom, dateTo);
     long millis = (System.nanoTime() - start) / 1_000_000;
     slowestMillis = Math.max(slowestMillis, millis);
     periods++;
@@ -242,14 +242,12 @@ class SecurityPeriodPerformanceVerificationTest {
     Map<Integer, Double> gainFrom = referenceGains(tenant, portfolio, today, result.dateFrom());
     Map<Integer, Double> gainTo = referenceGains(tenant, portfolio, today, result.dateTo());
     for (SecurityPeriodPerformanceRow row : result.rows()) {
-      if (row.marginInstrument() || row.gainPeriod() == null
-          || withPricePeriods.contains(row.idSecuritycurrency())
+      if (row.marginInstrument() || row.gainPeriod() == null || withPricePeriods.contains(row.idSecuritycurrency())
           || !gainTo.containsKey(row.idSecuritycurrency())) {
         continue;
       }
       comparedRows++;
-      double expected = gainTo.get(row.idSecuritycurrency())
-          - gainFrom.getOrDefault(row.idSecuritycurrency(), 0.0);
+      double expected = gainTo.get(row.idSecuritycurrency()) - gainFrom.getOrDefault(row.idSecuritycurrency(), 0.0);
       if (Math.abs(expected - row.gainPeriod()) > GAIN_TOLERANCE) {
         gainDeviations++;
         System.out.printf("  GAIN %s %s..%s %s (%d): reference %.2f, report %.2f, remark %s%n", scope,
@@ -277,8 +275,7 @@ class SecurityPeriodPerformanceVerificationTest {
         tradingDaysPlusJpaRepository.hasTradingDayBetweenUntilYesterday(date, today), true, today);
     Map<Security, SecurityPositionSummary> summaries = new HashMap<>();
     securityPositionReplay.replay(accounts, summaries, tenant.isExcludeDivTax(), currencyMap,
-        costBasisMethodService.forTenant(tenant.getIdTenant()), t -> !t.getTransactionDate().isAfter(date), null,
-        null);
+        costBasisMethodService.forTenant(tenant.getIdTenant()), t -> !t.getTransactionDate().isAfter(date), null, null);
     securityJpaRepository.processOpenPositionsWithActualPrice(date, summaries);
     Map<Integer, Double> gains = new HashMap<>();
     summaries.forEach((security, summary) -> {

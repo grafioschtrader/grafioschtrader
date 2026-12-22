@@ -21,6 +21,7 @@ import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.connector.sector.CompositionAnswer;
 import grafioschtrader.connector.sector.HoldingsContent;
 import grafioschtrader.connector.sector.HoldingsFileImport;
+import grafioschtrader.dto.sector.SectorPanelRequest.CommodityWeightEntry;
 import grafioschtrader.dto.sector.SectorPanelRequest.WeightEntry;
 import grafioschtrader.entities.EquityIssue;
 import grafioschtrader.entities.Security;
@@ -84,6 +85,9 @@ public class SectorManualService {
   public void importHoldings(Integer id, byte[] file, String reason) {
     User user = access.editor();
     Security security = access.lockForWrite(user, id);
+    if (security.getAssetClass().getCategoryType() == AssetclassType.COMMODITIES) {
+      throw new DataViolationException("id.securitycurrency", "gt.sector.unsupported", null);
+    }
     String note = requireReason(reason);
     CompositionAnswer answer = files.parse(file);
     var rows = ((HoldingsContent) answer.content()).positions();
@@ -193,6 +197,9 @@ public class SectorManualService {
   public void saveSleeveDistribution(Integer id, Map<WeightKey, Double> weights, String reason) {
     User user = access.editor();
     Security security = access.lockForWrite(user, id);
+    if (security.getAssetClass().getCategoryType() == AssetclassType.COMMODITIES) {
+      throw new DataViolationException("id.securitycurrency", "gt.sector.unsupported", null);
+    }
     String note = requireReason(reason);
     if (security.isBondDirectInvestment()) {
       validateDirectBond(security, weights);
@@ -204,6 +211,33 @@ public class SectorManualService {
     String key = SecuritySectorProfile.class.getSimpleName();
     checkBudget(user, security, key, 1);
     publish(user, editable(security, false), note, SectorSource.MANUAL, localAnswer(), distribution);
+    if (security.getIdTenantPrivate() != null) {
+      limits.log(user.getIdUser(), key, OperationType.UPDATE, 1);
+    }
+  }
+
+  /**
+   * Saves a manual commodity distribution for a {@link AssetclassType#COMMODITIES} instrument, writing both
+   * {@code security_commodity_weight} and {@code security_sector_weight} {@code (HELD, NON_EQUITY, 1.0, 1.0)}
+   * atomically and propagating the update to dependent commodity proxies.
+   *
+   * @param id      commodity security receiving the manual distribution
+   * @param entries signed fractions keyed by commodity group and type
+   * @param reason  reason for the manual assignment
+   */
+  public void saveCommodityDistribution(Integer id, List<CommodityWeightEntry> entries, String reason) {
+    User user = access.editor();
+    Security security = access.lockForWrite(user, id);
+    String note = requireReason(reason);
+    SecuritySectorConfig config = configuration.configure(security, null);
+    validateCommodityComposition(security, config);
+    Distribution distribution = CommodityCalculator.manual(entries);
+    if (distribution == null) {
+      throw new DataViolationException("commodity.weights", "gt.sector.commodity.distribution", null);
+    }
+    String key = SecuritySectorProfile.class.getSimpleName();
+    checkBudget(user, security, key, 1);
+    publish(user, config, note, SectorSource.MANUAL, localAnswer(), distribution);
     if (security.getIdTenantPrivate() != null) {
       limits.log(user.getIdUser(), key, OperationType.UPDATE, 1);
     }
@@ -221,9 +255,9 @@ public class SectorManualService {
       throw new DataViolationException("sector.weights", "gt.sector.distribution", null);
     }
     EconomicSector sector = key.sector();
-    boolean allowed = sector.macroGroup() != null
+    boolean allowed = sector.macroGroup() != null || sector == EconomicSector.CORPORATE_UNSPECIFIED
         || security.getAssetClass().getCategoryType() == AssetclassType.FIXED_INCOME
-            && sector == EconomicSector.SOVEREIGN;
+            && (sector == EconomicSector.SOVEREIGN || sector == EconomicSector.GOVERNMENT_RELATED);
     if (!allowed) {
       throw new DataViolationException("economic.sector", "gt.sector.unsupported", null);
     }
@@ -244,11 +278,20 @@ public class SectorManualService {
   }
 
   private void validateComposition(Security security, SecuritySectorConfig config, boolean holdings) {
-    if (security.isStockAndDirectInvestment() && (holdings || security.getIdTenantPrivate() == null)
+    if (security.getAssetClass().getCategoryType() == AssetclassType.COMMODITIES
+        || security.isStockAndDirectInvestment() && (holdings || security.getIdTenantPrivate() == null)
         || holdings && security.isBondDirectInvestment() || security.isDerivedInstrument()
         || security.isMarginInstrument() || security.getLeverageFactor() != 1.0f
         || config.getIdProxySecuritycurrency() != null
         || holdings && config.getReplication() == Replication.SYNTHETIC) {
+      throw new DataViolationException("id.securitycurrency", "gt.sector.unsupported", null);
+    }
+  }
+
+  private void validateCommodityComposition(Security security, SecuritySectorConfig config) {
+    if (security.getAssetClass().getCategoryType() != AssetclassType.COMMODITIES || security.isDerivedInstrument()
+        || security.isMarginInstrument() || security.getLeverageFactor() != 1.0f
+        || config.getIdProxySecuritycurrency() != null) {
       throw new DataViolationException("id.securitycurrency", "gt.sector.unsupported", null);
     }
   }
@@ -278,7 +321,12 @@ public class SectorManualService {
     if (!SectorPublicationPolicy.protectedProfile(profile)) {
       throw new DataViolationException("id.securitycurrency", "gt.sector.unsupported", null);
     }
-    validateComposition(security, config, profile.getSource() == SectorSource.HOLDINGS_FILE);
+    if (profile.getSource() == SectorSource.MANUAL
+        && security.getAssetClass().getCategoryType() == AssetclassType.COMMODITIES) {
+      validateCommodityComposition(security, config);
+    } else {
+      validateComposition(security, config, profile.getSource() == SectorSource.HOLDINGS_FILE);
+    }
     config.setNeedsConfirmation(false);
     config.setRefreshRequestedTime(null);
     config.setIdUser(user.getIdUser());

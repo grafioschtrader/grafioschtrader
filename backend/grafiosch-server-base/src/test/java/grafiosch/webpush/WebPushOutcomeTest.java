@@ -18,9 +18,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 class WebPushOutcomeTest {
 
   @ParameterizedTest
-  @CsvSource({ "201,ACCEPTED", "202,ACCEPTED", "404,GONE", "410,GONE", "301,REJECTED", "400,REJECTED",
-      "401,REJECTED", "403,REJECTED", "413,REJECTED", "418,REJECTED", "429,TRANSIENT", "500,TRANSIENT",
-      "503,TRANSIENT", "0,TRANSIENT" })
+  @CsvSource({ "201,ACCEPTED", "202,ACCEPTED", "404,GONE", "410,GONE", "301,REJECTED", "400,REJECTED", "401,REJECTED",
+      "403,REJECTED", "413,REJECTED", "418,REJECTED", "429,TRANSIENT", "500,TRANSIENT", "503,TRANSIENT",
+      "0,TRANSIENT" })
   void mapsStatus(int status, WebPushOutcome expected) {
     assertThat(WebPushOutcome.ofStatus(status)).isEqualTo(expected);
   }
@@ -40,8 +40,9 @@ class WebPushOutcomeTest {
   void readsReason() {
     assertThat(HttpWebPushTransport.reason("{\"reason\":\"BadDeviceToken\"}".getBytes(StandardCharsets.UTF_8)))
         .isEqualTo("BadDeviceToken");
-    assertThat(HttpWebPushTransport.reason(("{\"reason\":\"" + "x".repeat(150) + "\"}").getBytes(StandardCharsets.UTF_8)))
-        .hasSize(100);
+    assertThat(
+        HttpWebPushTransport.reason(("{\"reason\":\"" + "x".repeat(150) + "\"}").getBytes(StandardCharsets.UTF_8)))
+            .hasSize(100);
     assertThat(HttpWebPushTransport.reason("plain text".getBytes(StandardCharsets.UTF_8))).isNull();
   }
 }

@@ -717,7 +717,8 @@ public class TransactionJpaRepositoryImpl extends BaseRepositoryImpl<Transaction
       Securityaccount securityaccount, boolean adjustHoldings) {
     if (transaction.isMarginInstrument()) {
       transaction.setTaxableInterest(null);
-    } else if (transaction.getTransactionType() == TransactionType.DIVIDEND && transaction.isTaxableInterest() == null) {
+    } else if (transaction.getTransactionType() == TransactionType.DIVIDEND
+        && transaction.isTaxableInterest() == null) {
       transaction.setTaxableInterest(false);
     }
     Transaction transactioinNew = saveTransactionAndCorrectCashaccountBalance(transaction, preImage, adjustHoldings,

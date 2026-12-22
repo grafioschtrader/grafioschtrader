@@ -30,8 +30,8 @@ import grafioschtrader.types.TaskTypeExtended;
 /**
  * Proves against the test database that a scheduled instant of a daily job is enqueued at most once, whoever enqueues
  * it. The test job borrows the task type of the price data monitor, which no daily trigger uses, and the cron
- * expression of the price update, which always has an instant in the last 24 hours. Its rows start a year from now,
- * so no background worker takes them; they and the claim row are removed before and after every test.
+ * expression of the price update, which always has an instant in the last 24 hours. Its rows start a year from now, so
+ * no background worker takes them; they and the claim row are removed before and after every test.
  */
 @GTIntegrationTestContext
 class DailyRunGuardIntegrationTest {
@@ -62,8 +62,8 @@ class DailyRunGuardIntegrationTest {
 
   @AfterEach
   void removeTestRows() {
-    jdbc.update("DELETE FROM task_data_change WHERE id_task = ? AND earliest_start_time > ?",
-        TEST_TASK_TYPE.getValue(), farFuture.minusDays(30));
+    jdbc.update("DELETE FROM task_data_change WHERE id_task = ? AND earliest_start_time > ?", TEST_TASK_TYPE.getValue(),
+        farFuture.minusDays(30));
     jdbc.update("DELETE FROM task_daily_claim WHERE id_task = ?", TEST_TASK_TYPE.getValue());
   }
 
@@ -96,8 +96,8 @@ class DailyRunGuardIntegrationTest {
   @Test
   @DisplayName("A tenant-specific task of the same type does not keep the daily run from being enqueued")
   void tenantRowDoesNotBlock() {
-    taskDataChangeJpaRepository.save(new TaskDataChange(TEST_TASK_TYPE, TaskDataExecPriority.PRIO_LOW, farFuture, 1,
-        Tenant.class.getSimpleName()));
+    taskDataChangeJpaRepository.save(
+        new TaskDataChange(TEST_TASK_TYPE, TaskDataExecPriority.PRIO_LOW, farFuture, 1, Tenant.class.getSimpleName()));
     assertThat(dailyRunGuard.enqueueOnce(trigger, farFuture)).isTrue();
     assertThat(countUntargeted()).isEqualTo(1);
   }
@@ -119,16 +119,17 @@ class DailyRunGuardIntegrationTest {
         new TaskDataChange(TEST_TASK_TYPE, TaskDataExecPriority.PRIO_HIGH, farFuture, null, null));
     assertThat(dailyRunGuard.enqueueOnce(trigger, farFuture)).isFalse();
     assertThat(countUntargeted()).isEqualTo(1);
-    assertThat(dailyRunGuard.isClaimed(trigger,
-        dailyRunGuard.latestDueInstant(trigger, DailyRunGuard.nowUtc()).orElseThrow())).isTrue();
+    assertThat(
+        dailyRunGuard.isClaimed(trigger, dailyRunGuard.latestDueInstant(trigger, DailyRunGuard.nowUtc()).orElseThrow()))
+            .isTrue();
   }
 
   @Test
   @DisplayName("The anchor of the morning chain is the earliest start of the waiting task without entity")
   void anchorIgnoresTenantRows() {
     LocalDateTime untargetedStart = farFuture.plusMinutes(5).withNano(0);
-    taskDataChangeJpaRepository.save(
-        new TaskDataChange(TEST_TASK_TYPE, TaskDataExecPriority.PRIO_HIGH, untargetedStart, null, null));
+    taskDataChangeJpaRepository
+        .save(new TaskDataChange(TEST_TASK_TYPE, TaskDataExecPriority.PRIO_HIGH, untargetedStart, null, null));
     taskDataChangeJpaRepository.save(new TaskDataChange(TEST_TASK_TYPE, TaskDataExecPriority.PRIO_HIGH,
         untargetedStart.plusHours(1), 1, Tenant.class.getSimpleName()));
     assertThat(taskDataChangeJpaRepository.findLatestEarliestStartOfUntargeted(TEST_TASK_TYPE.getValue(),

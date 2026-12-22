@@ -38,9 +38,8 @@ public class WebSocketController {
     if (user.isTenantAccessForbidden()) {
       return null;
     }
-    SecuritycurrencyGroup securitycurrencyGroup = watchlistReport
-        .getWatchlistwithPeriodPerformance(queryParam.idWatchlist, user.getIdTenant(), queryParam.daysFrameDate,
-            queryParam.includeDividends);
+    SecuritycurrencyGroup securitycurrencyGroup = watchlistReport.getWatchlistwithPeriodPerformance(
+        queryParam.idWatchlist, user.getIdTenant(), queryParam.daysFrameDate, queryParam.includeDividends);
     messagingTemplate.convertAndSendToUser(principal.getName(), "/queue/security", securitycurrencyGroup);
     return null;
   }

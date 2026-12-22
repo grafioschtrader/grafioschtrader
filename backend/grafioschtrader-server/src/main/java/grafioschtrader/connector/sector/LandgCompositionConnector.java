@@ -25,6 +25,7 @@ import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorMatchMethod;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorSource;
+import grafioschtrader.types.WeightBasis;
 import grafioschtrader.types.WeightUnit;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -36,7 +37,8 @@ import tools.jackson.dataformat.csv.CsvSchema;
 /**
  * Looks up an L&G UCITS ETF by share class ISIN in the Swiss fund centre. The product page requires the financial
  * adviser audience selection. Only the document id is taken from its downloads, so every request stays on the fund
- * centre host. The basket supplies weights as fractions and leaves cash as the uncovered remainder.
+ * centre host. The basket supplies weights as fractions and leaves cash as the uncovered remainder. Commodity funds
+ * instead publish index weights directly on the product page, including synthetic funds with collateral baskets.
  */
 @Component
 public class LandgCompositionConnector extends IssuerCompositionConnector {
@@ -73,6 +75,11 @@ public class LandgCompositionConnector extends IssuerCompositionConnector {
   }
 
   @Override
+  public List<String> getDatasets() {
+    return List.of("holdings", "commodity");
+  }
+
+  @Override
   protected Set<String> hosts() {
     return HOSTS;
   }
@@ -104,6 +111,9 @@ public class LandgCompositionConnector extends IssuerCompositionConnector {
       throws Rejection, IOException, InterruptedException {
     ShareClass share = shareClass(reference.value());
     String html = new String(request(BASE + share.path(), AUDIENCE), StandardCharsets.UTF_8);
+    if (IFundCompositionConnector.isCommodity(fund)) {
+      return parseCommodity(html, share.id(), reference.method());
+    }
     Product product = product(html, share.id());
     if (product.replication() == Replication.SYNTHETIC) {
       // All Commodities publishes a different portfolio file with synthetic exposures. Keep the issuer's evidence
@@ -169,26 +179,34 @@ public class LandgCompositionConnector extends IssuerCompositionConnector {
     throw new Rejection(SectorOutcome.STRUCTURE_CHANGED, "Missing L&G field " + name);
   }
 
-  /** Finds the requested class's document and the replication method regardless of the order of page sections. */
-  static Product product(String html, String shareClassId) throws Rejection {
+  private static JsonNode sections(String html) throws Rejection {
     Matcher script = STATIC_DATA.matcher(html);
     int end = script.find() ? html.indexOf("</script>", script.end()) : -1;
     JsonNode data = end < 0 ? null : FundamentalFeedSupport.parse(html.substring(script.end(), end));
     if (data == null || !data.path("pageSections").isArray()) {
       throw new Rejection(SectorOutcome.STRUCTURE_CHANGED, "Missing or invalid L&G static-data");
     }
-    String documentId = null;
-    Replication replication = Replication.UNKNOWN;
-    for (JsonNode section : data.path("pageSections")) {
-      JsonNode part = section.at("/canvas/part");
-      for (JsonNode entry : part.at("/downloads/part/data").path(shareClassId)) {
+    return data.path("pageSections");
+  }
+
+  /** Finds the requested class's document and the replication method regardless of the order of page sections. */
+  static Product product(String html, String shareClassId) throws Rejection {
+    JsonNode sections = sections(html);
+    for (JsonNode section : sections) {
+      for (JsonNode entry : section.at("/canvas/part/downloads/part/data").path(shareClassId)) {
         String id = group(DOCUMENT, entry.path("url").asString(""));
         if (id != null) {
-          documentId = id;
-          break;
+          return new Product(id, replication(sections, shareClassId));
         }
       }
-      JsonNode method = part.at("/fundFacts/part/replicationMethod/part/data");
+    }
+    throw new Rejection(SectorOutcome.NOT_FOUND, "No holdings link for the L&G share class");
+  }
+
+  private static Replication replication(JsonNode sections, String shareClassId) {
+    Replication replication = Replication.UNKNOWN;
+    for (JsonNode section : sections) {
+      JsonNode method = section.at("/canvas/part/fundFacts/part/replicationMethod/part/data");
       if (method.isObject()) {
         method = method.path(shareClassId);
       }
@@ -201,10 +219,67 @@ public class LandgCompositionConnector extends IssuerCompositionConnector {
         }
       }
     }
-    if (documentId == null) {
-      throw new Rejection(SectorOutcome.NOT_FOUND, "No holdings link for the L&G share class");
+    return replication;
+  }
+
+  /** The same sector table can occur on multiple tabs. Only one copy belongs to the index. */
+  static CompositionAnswer parseCommodity(String html, String shareClassId, SectorMatchMethod method) throws Rejection {
+    JsonNode sections = sections(html);
+    Replication replication = replication(sections, shareClassId);
+    JsonNode groups = table(sections, "/part/sector");
+    if (groups == null || !groups.path("data").isArray()) {
+      throw new Rejection(SectorOutcome.STRUCTURE_CHANGED, "Missing L&G sector table");
     }
-    return new Product(documentId, replication);
+    if (groups.path("data").isEmpty()) {
+      return new CompositionAnswer(SectorOutcome.INSUFFICIENT, null, null, null, false, null, null, replication, method,
+          null, "Empty L&G sector table", 200);
+    }
+    LocalDate asOf = FundamentalFeedSupport.date(groups, "/asAtDate");
+    if (asOf == null) {
+      throw new Rejection(SectorOutcome.STRUCTURE_CHANGED, "Invalid L&G sector date");
+    }
+    JsonNode types = table(sections, "/part/top10Holdings/part/list");
+    if (types == null || types.path("data").isEmpty()) {
+      types = table(sections, "/part/commodity");
+    }
+    List<RawCommodityWeight> details = types != null && asOf.equals(FundamentalFeedSupport.date(types, "/asAtDate"))
+        ? weights(types, true)
+        : List.of();
+    var content = new CommodityContent(CommodityPayloadKind.GROUP_AND_TOP_TYPES, weights(groups, false), details,
+        List.of());
+    return new CompositionAnswer(SectorOutcome.VALID, content, WeightUnit.PERCENT, WeightBasis.WHOLE_FUND, true, asOf,
+        null, replication, method, null, null, 200);
+  }
+
+  /** Returns the first populated table, retaining an empty one to distinguish no data from a changed layout. */
+  private static JsonNode table(JsonNode sections, String path) {
+    JsonNode empty = null;
+    for (JsonNode section : sections) {
+      for (JsonNode tab : section.at("/canvas/part/tabs/part")) {
+        JsonNode node = tab.at(path);
+        if (!node.isMissingNode()) {
+          empty = node.path("part");
+          if (empty.path("data").isArray() && !empty.path("data").isEmpty()) {
+            return empty;
+          }
+        }
+      }
+    }
+    return empty;
+  }
+
+  private static List<RawCommodityWeight> weights(JsonNode table, boolean skipOther) throws Rejection {
+    List<RawCommodityWeight> result = new ArrayList<>();
+    for (JsonNode row : table.path("data")) {
+      String name = row.path(0).asString("");
+      if (name.isBlank() || !row.isArray() || row.size() < 2) {
+        throw new Rejection(SectorOutcome.STRUCTURE_CHANGED, "Invalid L&G commodity row");
+      }
+      if (!skipOther || !OTHER.equalsIgnoreCase(name.strip())) {
+        result.add(new RawCommodityWeight(name, weight(row.path(1).asString(null))));
+      }
+    }
+    return result;
   }
 
   /**
@@ -242,7 +317,7 @@ public class LandgCompositionConnector extends IssuerCompositionConnector {
           throw new Rejection(SectorOutcome.STRUCTURE_CHANGED, "Unexpected L&G holdings columns");
         }
         positions.add(new RawPosition(EquityIdentifiers.validIsin(row[1]), null, null, optional(row[0]), null,
-            equityFund ? EQUITY : OTHER, null, weight(row[3])));
+            equityFund ? EQUITY : OTHER, null, weight(row[3]), null));
       }
       if (!Integer.toString(positions.size()).equals(group(RECORD_COUNT, text.substring(end)))) {
         throw new Rejection(SectorOutcome.STRUCTURE_CHANGED, "L&G record count mismatch");

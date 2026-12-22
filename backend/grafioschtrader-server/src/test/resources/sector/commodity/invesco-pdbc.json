@@ -1,0 +1,9 @@
+{
+  "cusip": "46090F100",
+  "effectiveDate": "2026-12-17",
+  "holdings": [
+    {"securityTypeCode": "MMT", "issuerName": "Invesco Premier US Government Money Portfolio", "percentageOfTotalNetAssets": 84.459907},
+    {"securityTypeCode": "HEDGE", "issuerName": "POWERSHARES CAYMAN FUND", "percentageOfTotalNetAssets": 15.540093},
+    {"securityTypeCode": "CURR", "issuerName": "USD Pending Dividends", "percentageOfTotalNetAssets": null}
+  ]
+}

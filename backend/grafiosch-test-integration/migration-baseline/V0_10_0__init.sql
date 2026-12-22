@@ -106,6 +106,7 @@ CREATE TABLE `g_net_entity` (
   `server_state` tinyint(1) NOT NULL,
   `accept_request` tinyint(1) NOT NULL,
   `max_limit` smallint(5) NOT NULL,
+  `datasets` varchar(500) DEFAULT NULL,
   PRIMARY KEY (`id_g_net_entity`),
   UNIQUE KEY `UQ_g_net_entity_kind` (`id_g_net`,`entity_kind`),
   KEY `FK_GNetEntity_GNet` (`id_g_net`),

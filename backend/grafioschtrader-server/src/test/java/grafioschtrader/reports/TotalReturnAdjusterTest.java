@@ -109,8 +109,7 @@ class TotalReturnAdjusterTest {
     tree.put(LocalDate.of(2025, 1, 31), new double[] { 3 });
     tree.put(LocalDate.of(2025, 2, 3), new double[] { 4 });
     tree.put(LocalDate.of(2025, 2, 27), new double[] { 5 });
-    TreeMap<LocalDate, double[]> sampled = ReportHelper.sampleLastDayOfPeriod(tree,
-        SamplingPeriodType.MONTHLY_RETURNS);
+    TreeMap<LocalDate, double[]> sampled = ReportHelper.sampleLastDayOfPeriod(tree, SamplingPeriodType.MONTHLY_RETURNS);
     assertEquals(List.of(LocalDate.of(2025, 1, 31), LocalDate.of(2025, 2, 27)), List.copyOf(sampled.keySet()));
     assertEquals(1, ReportHelper.sampleLastDayOfPeriod(tree, SamplingPeriodType.ANNUAL_RETURNS).size());
     assertEquals(5, ReportHelper.sampleLastDayOfPeriod(tree, SamplingPeriodType.DAILY_RETURNS).size());

@@ -6,7 +6,7 @@ import grafiosch.gnet.IExchangeKindType;
  * Exchange kind types specific to Grafioschtrader.
  *
  * Defines the types of data that can be exchanged between GTNet peers, including intraday prices, historical prices,
- * and security metadata.
+ * security metadata and sector data.
  *
  * @see IExchangeKindType for the interface contract
  */
@@ -21,6 +21,29 @@ public enum GTNetExchangeKindType implements IExchangeKindType {
     public boolean supportsPush() {
       return false;
     }
+
+    /** Metadata is answered to every connected peer as soon as this kind is open. */
+    @Override
+    public boolean requiresGrant() {
+      return false;
+    }
+  },
+  /** Sector and country of equities, composition of public funds. Exchanged only as datasets and by agreement. */
+  SECTOR_DATA((byte) 3) {
+    @Override
+    public boolean isSyncable() {
+      return false;
+    }
+
+    @Override
+    public boolean supportsPush() {
+      return false;
+    }
+
+    @Override
+    public boolean opensOnlyManually() {
+      return true;
+    }
   };
 
   private final Byte value;
@@ -32,14 +55,5 @@ public enum GTNetExchangeKindType implements IExchangeKindType {
   @Override
   public Byte getValue() {
     return this.value;
-  }
-
-  public static GTNetExchangeKindType getGTNetExchangeKindType(byte value) {
-    for (GTNetExchangeKindType exchangeKindType : GTNetExchangeKindType.values()) {
-      if (exchangeKindType.getValue() == value) {
-        return exchangeKindType;
-      }
-    }
-    return LAST_PRICE;
   }
 }

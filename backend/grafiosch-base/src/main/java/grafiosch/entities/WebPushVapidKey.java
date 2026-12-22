@@ -12,8 +12,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * The VAPID key pair (RFC 8292) of this instance, with which every Web Push request is signed. There is exactly one row,
- * created on first need. Every push subscription of a browser is bound to the public key it was created with, so
+ * The VAPID key pair (RFC 8292) of this instance, with which every Web Push request is signed. There is exactly one
+ * row, created on first need. Every push subscription of a browser is bound to the public key it was created with, so
  * replacing the pair makes every registered device inactive.
  *
  * <p>

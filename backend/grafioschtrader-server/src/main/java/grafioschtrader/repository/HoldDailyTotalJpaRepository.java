@@ -67,9 +67,8 @@ public interface HoldDailyTotalJpaRepository
   List<LocalDate> getHoldDatesByTenant(Integer idTenant, LocalDate fromDate, LocalDate toDate);
 
   /**
-   * The stored days of a portfolio within a range, see
-   * {@link #getHoldDatesByTenant(Integer, LocalDate, LocalDate)}. The tenant is part of the condition so that the index
-   * on tenant, portfolio and day is used.
+   * The stored days of a portfolio within a range, see {@link #getHoldDatesByTenant(Integer, LocalDate, LocalDate)}.
+   * The tenant is part of the condition so that the index on tenant, portfolio and day is used.
    *
    * @param idTenant    the tenant the portfolio belongs to
    * @param idPortfolio the portfolio
@@ -79,8 +78,7 @@ public interface HoldDailyTotalJpaRepository
    */
   @Query(value = "SELECT hold_date FROM hold_daily_total WHERE id_tenant = ?1 AND id_portfolio = ?2 "
       + "AND hold_date BETWEEN ?3 AND ?4", nativeQuery = true)
-  List<LocalDate> getHoldDatesByPortfolio(Integer idTenant, Integer idPortfolio, LocalDate fromDate,
-      LocalDate toDate);
+  List<LocalDate> getHoldDatesByPortfolio(Integer idTenant, Integer idPortfolio, LocalDate fromDate, LocalDate toDate);
 
   Optional<HoldDailyTotal> findFirstByIdTenantAndIdPortfolioIsNullAndHoldDateLessThanEqualOrderByHoldDateDesc(
       Integer idTenant, LocalDate date);

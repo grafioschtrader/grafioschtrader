@@ -211,8 +211,8 @@ class SimulationContextResourceTest extends BaseIntegrationTest {
     inOwnSimulation().post().uri(RequestGTMappings.ALGOTOP_MAP + "/evaluatealarms").exchange().expectStatus()
         .isBadRequest();
 
-    authenticatedClient(RestTestHelper.ALLEDIT).get().uri(ALGO_ALERT_MAP + "/notifications").exchange()
-        .expectStatus().isOk();
+    authenticatedClient(RestTestHelper.ALLEDIT).get().uri(ALGO_ALERT_MAP + "/notifications").exchange().expectStatus()
+        .isOk();
   }
 
   @Test

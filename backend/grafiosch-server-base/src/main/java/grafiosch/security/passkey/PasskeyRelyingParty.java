@@ -96,8 +96,7 @@ public class PasskeyRelyingParty {
       if (rpId.equalsIgnoreCase(host)) {
         origins.add(origin.replaceAll("/+$", ""));
       } else {
-        log.warn("g.webauthn.additional.origins: {} is dropped, its host is not the relying party id {}", origin,
-            rpId);
+        log.warn("g.webauthn.additional.origins: {} is dropped, its host is not the relying party id {}", origin, rpId);
       }
     }
     PublicKeyCredentialRpEntity rp = PublicKeyCredentialRpEntity.builder().id(rpId).name(displayName).build();
@@ -110,9 +109,9 @@ public class PasskeyRelyingParty {
     Webauthn4JRelyingPartyOperations operations = new Webauthn4JRelyingPartyOperations(userEntities, credentials, rp,
         Set.copyOf(origins));
     // The library default PREFERRED would let a passkey without user verification be a complete sign-in
-    operations.setCustomizeCreationOptions(options -> options.authenticatorSelection(AuthenticatorSelectionCriteria
-        .builder().userVerification(UserVerificationRequirement.REQUIRED).residentKey(ResidentKeyRequirement.REQUIRED)
-        .build()));
+    operations.setCustomizeCreationOptions(options -> options.authenticatorSelection(
+        AuthenticatorSelectionCriteria.builder().userVerification(UserVerificationRequirement.REQUIRED)
+            .residentKey(ResidentKeyRequirement.REQUIRED).build()));
     operations.setCustomizeRequestOptions(options -> options.userVerification(UserVerificationRequirement.REQUIRED));
     return operations;
   }

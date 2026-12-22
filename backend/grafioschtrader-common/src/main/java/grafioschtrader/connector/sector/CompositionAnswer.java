@@ -29,8 +29,8 @@ public record CompositionAnswer(SectorOutcome outcome, CompositionContent conten
     SectorMatchMethod matchMethod, String sourceVersion, String reason, int httpStatus) {
 
   /**
-   * Returns this answer with the given match method when it has none, so that a failed request still tells how the
-   * fund was identified.
+   * Returns this answer with the given match method when it has none, so that a failed request still tells how the fund
+   * was identified.
    */
   public CompositionAnswer withMatchMethod(SectorMatchMethod method) {
     return matchMethod != null || method == null ? this

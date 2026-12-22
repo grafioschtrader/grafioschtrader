@@ -240,9 +240,9 @@ public interface UserService extends UserDetailsService {
   boolean isPasswordAcceptedAtLogin(String username, String password) throws Exception;
 
   /**
-   * Restores the account settings of a demo account during its nightly reset: language and own-property marker from
-   * the owner of its source, both lockout counters at zero. Nickname, home tenant, password, roles and
-   * {@code auth_version} stay.
+   * Restores the account settings of a demo account during its nightly reset: language and own-property marker from the
+   * owner of its source, both lockout counters at zero. Nickname, home tenant, password, roles and {@code auth_version}
+   * stay.
    *
    * @param demo   the demo user
    * @param source the owner of the source tenant

@@ -26,10 +26,10 @@ import grafioschtrader.types.TransactionType;
  * redemption and the last coupon are booked one or two days later, and those days have no price.
  *
  * <p>
- * Only trading days of the stock exchange after the last existing price and after the current end are filled, all
- * with the same close. A gap before the current end is a regular missing price and stays visible in the calendar of
- * missing prices. The daily total value of the clients picks the new prices up by itself, because it scans the
- * creation time of the prices.
+ * Only trading days of the stock exchange after the last existing price and after the current end are filled, all with
+ * the same close. A gap before the current end is a regular missing price and stays visible in the calendar of missing
+ * prices. The daily total value of the clients picks the new prices up by itself, because it scans the creation time of
+ * the prices.
  * </p>
  */
 @Service
@@ -58,14 +58,13 @@ public class SecurityActiveToExtensionService {
   public ActiveToExtension getProposal(Integer idSecuritycurrency, LocalDate today) {
     Security security = getExtendableSecurity(idSecuritycurrency);
     List<IOutsideActiveRangeDetail> afterEnd = securityJpaRepository
-        .getOutsideActiveRangeDetail(idSecuritycurrency, today).stream()
-        .filter(row -> "T".equals(row.getRowKind()))
+        .getOutsideActiveRangeDetail(idSecuritycurrency, today).stream().filter(row -> "T".equals(row.getRowKind()))
         .filter(row -> row.getRowTime().toLocalDate().isAfter(security.getActiveToDate())).toList();
     if (afterEnd.isEmpty()) {
       throw new DataViolationException("active.to.date", "gt.active.to.extension.no.after.end", null);
     }
-    LocalDate activeToDate = afterEnd.stream().map(row -> row.getRowTime().toLocalDate())
-        .max(Comparator.naturalOrder()).orElseThrow();
+    LocalDate activeToDate = afterEnd.stream().map(row -> row.getRowTime().toLocalDate()).max(Comparator.naturalOrder())
+        .orElseThrow();
     Double close = afterEnd.stream()
         .filter(row -> row.getQuotation() != null && row.getTransactionType() != null
             && row.getTransactionType().byteValue() == TransactionType.REDUCE.getValue())
@@ -75,8 +74,8 @@ public class SecurityActiveToExtensionService {
   }
 
   /**
-   * Moves the active until date and adds a price with the requested close for every trading day of the stock
-   * exchange after the last existing price and after the current end, up to the new date.
+   * Moves the active until date and adds a price with the requested close for every trading day of the stock exchange
+   * after the last existing price and after the current end, up to the new date.
    *
    * @param idSecuritycurrency the security
    * @param request            the new active until date and the close
@@ -85,8 +84,7 @@ public class SecurityActiveToExtensionService {
    * @throws DataViolationException when the security cannot be extended or the date is out of bounds
    */
   @Transactional
-  public ActiveToExtensionResult extend(Integer idSecuritycurrency, ActiveToExtensionRequest request,
-      LocalDate today) {
+  public ActiveToExtensionResult extend(Integer idSecuritycurrency, ActiveToExtensionRequest request, LocalDate today) {
     Security security = getExtendableSecurity(idSecuritycurrency);
     LocalDate currentActiveTo = security.getActiveToDate();
     if (request.activeToDate.isBefore(currentActiveTo)) {
@@ -117,8 +115,10 @@ public class SecurityActiveToExtensionService {
     if (security.getAssetClass() != null && security.getAssetClass().getCategoryType() == AssetclassType.FIXED_INCOME) {
       return BOND_REDEMPTION_CLOSE;
     }
-    return historyquoteJpaRepository.findFirstByIdSecuritycurrencyAndDateLessThanEqualOrderByDateDesc(
-        security.getIdSecuritycurrency(), security.getActiveToDate()).map(Historyquote::getClose).orElse(null);
+    return historyquoteJpaRepository
+        .findFirstByIdSecuritycurrencyAndDateLessThanEqualOrderByDateDesc(security.getIdSecuritycurrency(),
+            security.getActiveToDate())
+        .map(Historyquote::getClose).orElse(null);
   }
 
   /**

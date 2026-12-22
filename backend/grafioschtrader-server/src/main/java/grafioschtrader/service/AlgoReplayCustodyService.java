@@ -431,13 +431,12 @@ public class AlgoReplayCustodyService {
         AlgoHistoricalValuationService.Snapshot snapshot) throws Exception {
       double rateTarget = rate(snapshot, target.getCurrency());
       List<AlgoHistoricalValuationService.Position> candidates = snapshot.positions().stream()
-          .filter(p -> id.equals(p.idSecurityaccount()) && p.units() > 1e-8 && !p.security().isMarginInstrument()
-              && snapshot.fx().containsKey(p.security().getCurrency())
-              && booking.hasLiquidationFx(state, p.security(), target, date))
-          .sorted(Comparator
-              .comparingDouble(
-                  (AlgoHistoricalValuationService.Position p) -> -p.closingValue() * rate(snapshot, p.security().getCurrency()))
-              .thenComparing(p -> p.security().getId()))
+          .filter(
+              p -> id.equals(p.idSecurityaccount()) && p.units() > 1e-8 && !p.security().isMarginInstrument()
+                  && snapshot.fx().containsKey(p.security().getCurrency()) && booking.hasLiquidationFx(state,
+                      p.security(), target, date))
+          .sorted(Comparator.comparingDouble((AlgoHistoricalValuationService.Position p) -> -p.closingValue()
+              * rate(snapshot, p.security().getCurrency())).thenComparing(p -> p.security().getId()))
           .toList();
       double missing = shortfall;
       for (var position : candidates) {

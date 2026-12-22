@@ -58,8 +58,8 @@ class StandingOrderSecurityAmountsTest {
   @Test
   @DisplayName("A sale deducts the costs and converts the proceeds into the cash account currency")
   void saleWithExchangeRate() {
-    SecurityOrderAmounts amounts = StandingOrderExecutionService.securityOrderAmounts(10d, null, false, false, 2d,
-        null, 5d, null, TransactionType.REDUCE, 100, 0.9, "USD", "CHF");
+    SecurityOrderAmounts amounts = StandingOrderExecutionService.securityOrderAmounts(10d, null, false, false, 2d, null,
+        5d, null, TransactionType.REDUCE, 100, 0.9, "USD", "CHF");
 
     assertThat(amounts.cashaccountAmount())
         .isCloseTo(DataBusinessHelper.divideMultiplyExchangeRate(1000 - 2 - 5, 0.9, "USD", "CHF"), within(EPS));
@@ -82,7 +82,7 @@ class StandingOrderSecurityAmountsTest {
   void zeroUnitsRefused() {
     assertThatThrownBy(() -> StandingOrderExecutionService.securityOrderAmounts(null, 50d, false, false, null, null,
         null, null, TransactionType.ACCUMULATE, 120, null, "CHF", "CHF"))
-        .isInstanceOf(StandingOrderBusinessException.class)
-        .hasMessage(StandingOrderExecutionService.ZERO_UNITS_KEY);
+            .isInstanceOf(StandingOrderBusinessException.class)
+            .hasMessage(StandingOrderExecutionService.ZERO_UNITS_KEY);
   }
 }

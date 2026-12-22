@@ -106,8 +106,8 @@ public class AlgoReplayFees {
   }
 
   /**
-   * What the given order costs, for a fee model that may also grade its fee by the size of the portfolio or of the whole
-   * environment.
+   * What the given order costs, for a fee model that may also grade its fee by the size of the portfolio or of the
+   * whole environment.
    *
    * @param portfolioTotal value of the portfolio of the security account in its currency, null when unknown
    * @param tenantTotal    value of the whole environment in its currency, null when unknown

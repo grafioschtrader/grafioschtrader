@@ -62,8 +62,8 @@ public class WebPushVapidKeyService {
     if (keys != null) {
       return Optional.of(keys);
     }
-    WebPushVapidKey row = transaction.execute(_ -> keyRepository.findById(WebPushVapidKey.SINGLE_ID)
-        .orElseGet(this::generateAndReread));
+    WebPushVapidKey row = transaction
+        .execute(_ -> keyRepository.findById(WebPushVapidKey.SINGLE_ID).orElseGet(this::generateAndReread));
     try {
       ECPrivateKey privateKey = P256.decodeScalar(P256.fromBase64Url(row.decryptPrivateKey()));
       keys = new VapidKeys(row.getPublicKey(), privateKey);

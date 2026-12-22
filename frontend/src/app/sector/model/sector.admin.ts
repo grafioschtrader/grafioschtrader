@@ -1,3 +1,19 @@
+import type { MarketClass } from '../../entities/view/look.through';
+
+/** Country usage across all funds and issues of this installation. */
+export interface MarketClassRow {
+  countryCode: string;
+  marketClass: MarketClass | null;
+  bondWeight: number;
+  bondIssuerCount: number;
+  equityIssueCount: number;
+}
+
+export interface MarketClassOverview {
+  rows: MarketClassRow[];
+  marketClasses: MarketClass[];
+}
+
 /** One row of provider_value_map. */
 export interface SectorMapping {
   source: string;
@@ -27,6 +43,8 @@ export interface SectorMappingOverview {
   assetClassTargets: string[];
   sectorTargets: string[];
   taxonomies: string[];
+  commodityGroups: string[];
+  commodityTypes: string[];
 }
 
 /** The last observation of one source and dataset for an issue. */

@@ -61,8 +61,8 @@ public class McpToolExecutor {
   private static final Pattern NESTED_TRANSLATION = Pattern.compile(":(.*?):T");
 
   /** Serializes the tool results: dates as ISO strings, null values kept, because null and 0 are different answers. */
-  private static final JsonMapper JSON_MAPPER = JsonMapper.builder()
-      .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+  private static final JsonMapper JSON_MAPPER = JsonMapper.builder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+      .build();
 
   private final McpToolCallLimitService limitService;
   private final MessageSource messageSource;
@@ -96,8 +96,8 @@ public class McpToolExecutor {
   }
 
   /**
-   * Executes a tool body with an explicitly named scope. The public entry derives the scope from
-   * {@link McpToolScopes}; this one exists so that a test can show the guarantee behind the scope filter directly.
+   * Executes a tool body with an explicitly named scope. The public entry derives the scope from {@link McpToolScopes};
+   * this one exists so that a test can show the guarantee behind the scope filter directly.
    *
    * @param toolName      the name of the tool, for the operation log
    * @param requiredScope the scope the tool needs
@@ -159,9 +159,9 @@ public class McpToolExecutor {
       if (enteredHeavy) {
         limitService.leaveHeavy(user.getIdUser());
       }
-      log.info("MCP tool={} idUser={} idUserAccessToken={} outcome={} durationMs={} rows={} correlationId={}",
-          toolName, user == null ? null : user.getIdUser(), principal == null ? null : principal.idUserAccessToken(),
-          outcome, (System.nanoTime() - start) / 1_000_000, rows, correlationId);
+      log.info("MCP tool={} idUser={} idUserAccessToken={} outcome={} durationMs={} rows={} correlationId={}", toolName,
+          user == null ? null : user.getIdUser(), principal == null ? null : principal.idUserAccessToken(), outcome,
+          (System.nanoTime() - start) / 1_000_000, rows, correlationId);
     }
   }
 
@@ -195,8 +195,8 @@ public class McpToolExecutor {
     return e.getDataViolation().stream()
         .map(dv -> (dv.isTranslateFieldName()
             ? messageSource.getMessage(dv.getField(), null, dv.getField(), locale(user))
-            : dv.getField()) + ": " + messageSource.getMessage(dv.getMessageKey(), dv.getData(), dv.getMessageKey(),
-                locale(user)))
+            : dv.getField()) + ": "
+            + messageSource.getMessage(dv.getMessageKey(), dv.getData(), dv.getMessageKey(), locale(user)))
         .collect(Collectors.joining("; "));
   }
 
@@ -210,9 +210,7 @@ public class McpToolExecutor {
   }
 
   private static AccessTokenPrincipal currentPrincipal() {
-    return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
-        && attributes.getRequest().getAttribute(AccessTokenPrincipal.REQUEST_ATTRIBUTE) instanceof AccessTokenPrincipal p
-            ? p
-            : null;
+    return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes && attributes
+        .getRequest().getAttribute(AccessTokenPrincipal.REQUEST_ATTRIBUTE) instanceof AccessTokenPrincipal p ? p : null;
   }
 }

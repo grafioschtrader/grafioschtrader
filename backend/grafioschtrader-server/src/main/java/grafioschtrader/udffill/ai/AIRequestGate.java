@@ -82,9 +82,8 @@ public class AIRequestGate {
                 new Object[] { instanceLimit });
           }
         }
-        AIRequestLog reservation = aiRequestLogJpaRepository
-            .save(new AIRequestLog(user.getIdUser(), now, purpose, keySource, choice.provider(), idTenantAIProvider,
-                truncate(choice.model(), 64)));
+        AIRequestLog reservation = aiRequestLogJpaRepository.save(new AIRequestLog(user.getIdUser(), now, purpose,
+            keySource, choice.provider(), idTenantAIProvider, truncate(choice.model(), 64)));
         dailyLimitService.log(user.getIdUser(), LimitKeyConfig.ENTITY_NAME_AI_REQUEST, OperationType.ADD, 1);
         return reservation.getIdAIRequestLog();
       });

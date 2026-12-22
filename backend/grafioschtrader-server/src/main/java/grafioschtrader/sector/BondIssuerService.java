@@ -153,7 +153,8 @@ class BondIssuerService {
     return rows.stream().map(row -> {
       var issuer = byId.get(row.getIdBondIssuer());
       return new BondHolding(row.getIdBondIssuer(), issuer.getIssuerKey(), row.getSleeve(), row.getWeight(),
-          row.getGrossWeight(), issuer.getName(), issuer.getSector(), issuer.getCountryCode());
+          row.getGrossWeight(), issuer.getName(), issuer.getSector(), issuer.getCountryCode(), row.getLocalWeight(),
+          row.getKnownWeight());
     }).toList();
   }
 
@@ -173,6 +174,8 @@ class BondIssuerService {
       }
       row.setWeight(position.weight());
       row.setGrossWeight(position.grossWeight());
+      row.setLocalWeight(position.localWeight());
+      row.setKnownWeight(position.knownWeight());
     }
     previous.values().forEach(em::remove);
   }

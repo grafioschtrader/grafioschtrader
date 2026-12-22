@@ -1,3 +1,4 @@
+import { HintPrefill } from './security-action-hint';
 import type { DefectSuggestion } from '../../securitycurrency/model/instrument-defect';
 import { Security } from '../../entities/security';
 
@@ -330,7 +331,10 @@ export interface SecurityActionTreeData {
  * A security action another GTNet instance recorded, adopted from the instrument defects tab: the create dialog opens
  * with it instead of empty. The old or parent security is the local one the defect belongs to.
  */
-export interface SecurityActionPrefill {
+export interface SuggestionPrefill {
   securityOld: Security;
   suggestion: DefectSuggestion;
 }
+
+/** What the create dialog opens with: an action of another GTNet instance, or a hint to a missing one. */
+export type SecurityActionPrefill = SuggestionPrefill | HintPrefill;

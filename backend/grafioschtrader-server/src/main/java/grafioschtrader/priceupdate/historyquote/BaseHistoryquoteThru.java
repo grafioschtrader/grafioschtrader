@@ -201,9 +201,9 @@ public abstract class BaseHistoryquoteThru<S extends Securitycurrency<S>> extend
    */
   static LocalDate moveSundayMondayBackToSaturday(LocalDate date) {
     return switch (date.getDayOfWeek()) {
-      case SUNDAY -> date.minusDays(1);
-      case MONDAY -> date.minusDays(2);
-      default -> date;
+    case SUNDAY -> date.minusDays(1);
+    case MONDAY -> date.minusDays(2);
+    default -> date;
     };
   }
 

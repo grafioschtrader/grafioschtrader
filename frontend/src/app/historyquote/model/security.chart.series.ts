@@ -22,6 +22,22 @@ export interface HoldingSteps {
 }
 
 /**
+ * A logarithmic price axis would hide zero and negative closes. The lines already start at the selected date,
+ * but a longer comparison series can extend beyond the last common date. Missing quotes are gaps.
+ *
+ * @param lines Absolute price lines after currency conversion
+ * @param throughDate Last common date (yyyy-MM-dd), or null for an unbounded period
+ */
+export function hasNonPositiveClose(
+  lines: { x: string[]; y: (number | null)[] }[],
+  throughDate: string | null
+): boolean {
+  return lines.some(({ x, y }) =>
+    y.some((close, index) => close != null && close <= 0 && (throughDate == null || x[index] <= throughDate))
+  );
+}
+
+/**
  * The total return factor of a date, i.e. that of the first ex-date after it. It places a real trade price on a line
  * adjusted for reinvested dividends.
  *

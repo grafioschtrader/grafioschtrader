@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 import grafioschtrader.GlobalParamKeyDefault;
+import grafioschtrader.gtnet.PeerCompositionConnector;
 import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorSource;
 
@@ -21,6 +22,7 @@ public final class SectorLoadRun {
   private final Map<SectorSource, SourceSummary> summaries = new EnumMap<>(SectorSource.class);
   private final Map<SectorSource, Long> lastRequest = new EnumMap<>(SectorSource.class);
   private final List<ProductLinkNotice> productLinkNotices = new ArrayList<>();
+  private Map<Integer, List<PeerCompositionConnector>> peerFunds = Map.of();
 
   /** Only counts and the rejected-key flag travel to the task monitor. */
   private static final class SourceSummary {
@@ -115,9 +117,27 @@ public final class SectorLoadRun {
     }
   }
 
-  /** @return whether a source rejected its key or failed on every attempt */
+  /**
+   * Whether a source rejected its key or failed on every attempt. The GTNet peers do not count: one that is offline or
+   * knows none of the instruments is no fault of this installation.
+   */
   public boolean hasFailedSource() {
-    return summaries.values().stream().anyMatch(SourceSummary::failed);
+    return summaries.entrySet().stream()
+        .anyMatch(entry -> entry.getKey() != SectorSource.GTNET && entry.getValue().failed());
+  }
+
+  /**
+   * Takes over what the GTNet peers offer. The offers belong to this run, so overlapping loads cannot see each other's.
+   *
+   * @param offers one connector per usable offer by fund, in the order to ask them
+   */
+  void setPeerFunds(Map<Integer, List<PeerCompositionConnector>> offers) {
+    peerFunds = Map.copyOf(offers);
+  }
+
+  /** @return the offers of the peers for one fund, empty for every fund outside a load */
+  List<PeerCompositionConnector> peerFunds(Integer idSecuritycurrency) {
+    return peerFunds.getOrDefault(idSecuritycurrency, List.of());
   }
 
   /** Collects a fund whose product link no longer leads to the fund; the messages are sent after the run. */

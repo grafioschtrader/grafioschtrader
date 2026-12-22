@@ -1,6 +1,6 @@
 import { requireFormControl } from '../../dynamic-form/models/form-control-access';
 import { requireInitialized } from '../../helper/required-state';
-import { Component, OnInit, input, inject } from '@angular/core';
+import { Component, inject, input, OnInit, signal } from '@angular/core';
 import {
   getAvailableMessageCodes,
   getRequestableKindNames,
@@ -49,6 +49,9 @@ import { DynamicFormComponent } from '../../dynamic-form/containers/dynamic-form
       (onShow)="onShow($event)"
       (onHide)="onHide($event)"
       [modal]="true">
+      @if (kindsWithoutAgreement()) {
+        <p>{{ 'GT_NET_REVOKE_NO_AGREEMENT_NOTE' | translate: { kinds: kindsWithoutAgreement() } }}</p>
+      }
       <dynamic-form
         [config]="config"
         [formConfig]="formConfig"
@@ -64,6 +67,11 @@ export class GNetMessageEditComponent extends SimpleFormEditBase implements OnIn
   private gnetService: GNetService = inject(GNetService);
 
   readonly msgCallParam = input.required<MsgCallParam>();
+  /**
+   * Translated names of the revocable kinds whose queries go on after a revocation because they need no agreement, empty
+   * when there is nothing to point out.
+   */
+  protected readonly kindsWithoutAgreement = signal('');
   private readonly MESSAGE_CODE = 'messageCode';
   private readonly VISIBILITY = 'visibility';
   private classDescriptorInputAndShows?: ClassDescriptorInputAndShow;
@@ -228,6 +236,9 @@ export class GNetMessageEditComponent extends SimpleFormEditBase implements OnIn
           : codeName === 'GT_NET_DATA_REVOKE_SEL_C'
             ? getRevocableKindNames(target, this.msgCallParam().exchangeKindTypes)
             : null;
+    this.kindsWithoutAgreement.set(
+      codeName === 'GT_NET_DATA_REVOKE_SEL_C' && kindNames ? this.translateKindsWithoutAgreement(kindNames) : ''
+    );
     if (kindNames) {
       // Clone the form definition to avoid mutating the cached original
       formDef = {
@@ -239,6 +250,13 @@ export class GNetMessageEditComponent extends SimpleFormEditBase implements OnIn
     }
     this.classDescriptorInputAndShows = formDef;
     this.createDynamicInputFields();
+  }
+
+  private translateKindsWithoutAgreement(kindNames: string[]): string {
+    return this.msgCallParam()
+      .exchangeKindTypes.filter((kind) => !kind.requiresGrant && kindNames.includes(kind.name))
+      .map((kind) => this.translateService.instant(kind.name))
+      .join(', ');
   }
 
   private createDynamicInputFields(): void {

@@ -52,18 +52,23 @@ export const AppHelpIds: Record<string, string> = {
    * historical replay, the only consumer of the model.
    */
   HELP_ALGO_HISTORICAL_RUN_TAX_MODEL: 'algoalert/historicalrun/taxmodel/',
-  /** The simulation run log of the administrator view: runtime statistics of every replay request. */
-  HELP_ALGO_SIMULATION_RUN_LOG: 'admindata/simulationrunlog',
-  HELP_SECTOR_MAPPING: 'admindata/sectormapping',
-  HELP_SECTOR_CONFLICT: 'admindata/sectorconflict',
-  HELP_SECTOR_REPLICATION: 'admindata/sectorreplication',
-  HELP_SECTOR_PANEL: 'watchlistinstrument/sectorpanel',
-  /** Securities traded or held outside their active range, a tab of the administrator view. */
-  HELP_SECURITY_OUTSIDE_ACTIVE_RANGE: 'admindata/securityoutsideactiverange',
   /** The alert overview and how alerts are evaluated, deduplicated and delivered. */
   HELP_ALGO_ALERT: 'algoalert/alert',
 
+  // Admin only. The first three override the library paths for the GT manual.
+  HELP_USER: 'admindata/adminonly',
+  HELP_ENTITY_LIMIT: 'admindata/adminonly/entitylimit',
+  HELP_CONNECTOR_API_KEY: 'admindata/adminonly/connectorapikey',
+  HELP_ALGO_SIMULATION_RUN_LOG: 'admindata/adminonly/simulationrunlog',
+  HELP_SECURITY_OUTSIDE_ACTIVE_RANGE: 'admindata/adminonly/securityoutsideactiverange',
+  HELP_SECTOR_MAPPING: 'admindata/adminonly/lookthrough',
+  HELP_SECTOR_CONFLICT: 'admindata/adminonly/lookthrough/sectorconflict',
+  HELP_SECTOR_COMPANY: 'admindata/adminonly/lookthrough/sectorcompany',
+  HELP_SECTOR_REPLICATION: 'admindata/adminonly/lookthrough/sectorreplication',
+  HELP_SECTOR_MARKET_CLASS: 'admindata/adminonly/lookthrough/sectormarketclass',
+
   // Watchlist
+  HELP_SECTOR_PANEL: 'watchlistinstrument/sectorpanel',
   HELP_WATCHLIST: 'watchlistinstrument',
   HELP_WATCHLIST_CORRELATION: 'watchlistinstrument/correlation',
   HELP_WATCHLIST_INSTRUMENT_DEFECTS: 'watchlistinstrument/instrumentdefects',
@@ -158,6 +163,7 @@ export const AppTaskTypeHelpIds: Record<number, string> = {
   [TaskTypeExtended.HOLD_DAILY_TOTAL_UPDATE]: HelpIds.HELP_TASK_DESCRIPTION,
   [TaskTypeExtended.FUNDAMENTAL_DATA_LOAD]: AppHelpIds.HELP_TASK_DESCRIPTION_PRICE_DATA,
   [TaskTypeExtended.SECURITY_SECTOR_LOAD]: AppHelpIds.HELP_TASK_DESCRIPTION_PRICE_DATA,
+  [TaskTypeExtended.SECURITY_ACTION_PEER_CHECK]: HelpIds.HELP_TASK_DESCRIPTION_GTNET,
   [TaskTypeExtended.UDF_USER_SUGGEST_VALUES]: HelpIds.HELP_TASK_DESCRIPTION,
   [TaskTypeExtended.UNOFFICIAL_REGENERATE_CUSTODY_FEES]: HelpIds.HELP_TASK_DESCRIPTION
 };

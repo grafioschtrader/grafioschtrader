@@ -45,9 +45,9 @@ import grafioschtrader.types.TransactionType;
 import jakarta.persistence.EntityManagerFactory;
 
 /**
- * The nightly reset of the demo accounts against the test database. The demo accounts use addresses of the demo
- * pattern of {@code application.properties} ({@code gt5@grafioschtrader.info}, {@code gt6@grafioschtrader.info}), which
- * the test database holds nowhere else. The reset commits in its own transactions, so this class is not transactional:
+ * The nightly reset of the demo accounts against the test database. The demo accounts use addresses of the demo pattern
+ * of {@code application.properties} ({@code gt5@grafioschtrader.info}, {@code gt6@grafioschtrader.info}), which the
+ * test database holds nowhere else. The reset commits in its own transactions, so this class is not transactional:
  * every test removes the fixture of a previous failed run first and its own afterwards.
  */
 @GTIntegrationTestContext
@@ -144,14 +144,16 @@ class DemoAccountResetTest {
     runScheduled();
 
     assertThat(count("SELECT COUNT(*) FROM security_transfer WHERE id_security_transfer = ?", old.idTransfer)).isZero();
-    assertThat(count("SELECT COUNT(*) FROM security_action_application WHERE id_security_action_app = ?",
-        old.idApplication)).isZero();
+    assertThat(
+        count("SELECT COUNT(*) FROM security_action_application WHERE id_security_action_app = ?", old.idApplication))
+            .isZero();
     assertThat(count("SELECT COUNT(*) FROM algo_top_asset_security WHERE id_tenant = ?", demo.getIdTenant())).isZero();
     assertThat(count("SELECT COUNT(*) FROM tenant_access WHERE id_user = ? OR id_tenant = ?", demo.getIdUser(),
         demo.getIdTenant())).isZero();
     assertThat(users.findById(viewer.getIdUser())).isEmpty();
-    assertThat(jdbc.queryForObject("SELECT id_user_redirect FROM mail_setting_forward WHERE id_mail_setting_forward = ?",
-        Integer.class, idForward)).isNull();
+    assertThat(
+        jdbc.queryForObject("SELECT id_user_redirect FROM mail_setting_forward WHERE id_mail_setting_forward = ?",
+            Integer.class, idForward)).isNull();
     assertThat(tenants.findById(client.getIdTenant())).isEmpty();
     assertThat(users.findById(client.getIdUser())).isEmpty();
     assertThat(tenants.findById(foreignClient.getIdTenant())).isPresent();
@@ -181,18 +183,19 @@ class DemoAccountResetTest {
     assertThat(count("""
         SELECT COUNT(*) FROM transaction t JOIN securitycashaccount c ON c.id_securitycash_account = t.id_cash_account
         LEFT JOIN securitycashaccount s ON s.id_securitycash_account = t.id_security_account
-        WHERE t.id_tenant = ? AND (c.id_tenant <> t.id_tenant OR s.id_tenant <> t.id_tenant)""", demoTenant))
-        .isZero();
+        WHERE t.id_tenant = ? AND (c.id_tenant <> t.id_tenant OR s.id_tenant <> t.id_tenant)""", demoTenant)).isZero();
     assertThat(count("""
         SELECT COUNT(*) FROM security_transfer st JOIN transaction s ON s.id_transaction = st.id_transaction_sell
         JOIN transaction b ON b.id_transaction = st.id_transaction_buy WHERE st.id_tenant = ? AND s.id_tenant = ?
         AND b.id_tenant = ? AND s.id_security_transfer = st.id_security_transfer
         AND b.id_security_transfer = st.id_security_transfer""", demoTenant, demoTenant, demoTenant)).isOne();
-    assertThat(count("""
-        SELECT COUNT(*) FROM security_action_application a JOIN transaction s ON s.id_transaction = a.id_transaction_sell
-        JOIN transaction b ON b.id_transaction = a.id_transaction_buy WHERE a.id_tenant = ? AND s.id_tenant = ?
-        AND b.id_tenant = ? AND s.id_security_action_app = a.id_security_action_app
-        AND b.id_security_action_app = a.id_security_action_app""", demoTenant, demoTenant, demoTenant)).isOne();
+    assertThat(count(
+        """
+            SELECT COUNT(*) FROM security_action_application a JOIN transaction s ON s.id_transaction = a.id_transaction_sell
+            JOIN transaction b ON b.id_transaction = a.id_transaction_buy WHERE a.id_tenant = ? AND s.id_tenant = ?
+            AND b.id_tenant = ? AND s.id_security_action_app = a.id_security_action_app
+            AND b.id_security_action_app = a.id_security_action_app""",
+        demoTenant, demoTenant, demoTenant)).isOne();
     assertThat(count("""
         SELECT COUNT(*) FROM tenant t JOIN watchlist w ON w.id_watchlist = t.id_watchlist_performance
         WHERE t.id_tenant = ? AND w.id_tenant = ? AND t.id_algo_top IS NULL""", demoTenant, demoTenant)).isOne();
@@ -209,8 +212,8 @@ class DemoAccountResetTest {
     Fill busyFill = fillTenant(busy);
     Integer idSimulation = insert("""
         INSERT INTO tenant (tenant_name, create_id_user, tenant_kind_type, currency, id_parent_tenant)
-        VALUES ('Demo reset simulation', ?, ?, 'CHF', ?)""", busy.getIdUser(), TenantKindType.SIMULATION_COPY.getValue(),
-        busy.getIdTenant());
+        VALUES ('Demo reset simulation', ?, ?, 'CHF', ?)""", busy.getIdUser(),
+        TenantKindType.SIMULATION_COPY.getValue(), busy.getIdTenant());
     String sourceBefore = snapshot(source.getIdTenant());
     assertThat(replayRegistry.reserve(idSimulation)).isTrue();
     try {
@@ -285,8 +288,9 @@ class DemoAccountResetTest {
     assertThat(count("""
         SELECT COUNT(*) FROM watchlist_sec_cur ws JOIN watchlist w ON w.id_watchlist = ws.id_watchlist
         WHERE w.id_tenant = ? AND ws.id_securitycurrency = ?""", demo.getIdTenant(), idPrivate)).isZero();
-    assertThat(jdbc.queryForList("SELECT id_benchmark FROM portfolio WHERE id_tenant = ?", Integer.class,
-        demo.getIdTenant())).containsExactly(idClone);
+    assertThat(
+        jdbc.queryForList("SELECT id_benchmark FROM portfolio WHERE id_tenant = ?", Integer.class, demo.getIdTenant()))
+            .containsExactly(idClone);
     assertThat(jdbc.queryForMap("""
         SELECT s.name, s.currency, sc.id_connector_history, sc.id_connector_intra, s.id_connector_dividend,
         s.id_connector_split FROM security s JOIN securitycurrency sc ON sc.id_securitycurrency = s.id_securitycurrency
@@ -298,8 +302,9 @@ class DemoAccountResetTest {
       assertThat(count("SELECT COUNT(*) FROM " + table + " WHERE id_securitycurrency = ?", idClone)).as(table)
           .isEqualTo(count("SELECT COUNT(*) FROM " + table + " WHERE id_securitycurrency = ?", idPrivate)).isPositive();
     }
-    assertThat(jdbc.queryForObject("SELECT SUM(close) FROM historyquote WHERE id_securitycurrency = ?", Double.class,
-        idClone)).isEqualTo(181.0);
+    assertThat(
+        jdbc.queryForObject("SELECT SUM(close) FROM historyquote WHERE id_securitycurrency = ?", Double.class, idClone))
+            .isEqualTo(181.0);
     assertThat(count("SELECT COUNT(*) FROM security WHERE id_tenant_private = ?", source.getIdTenant())).isOne();
   }
 
@@ -340,7 +345,8 @@ class DemoAccountResetTest {
   // ---------------------------------------------------------------------------------------------------------------
 
   private void runScheduled() {
-    task.doWork(new TaskDataChange(TaskTypeExtended.COPY_SOURCE_ACCOUNT_TO_DEMO_ACCOUNTS, TaskDataExecPriority.PRIO_LOW));
+    task.doWork(
+        new TaskDataChange(TaskTypeExtended.COPY_SOURCE_ACCOUNT_TO_DEMO_ACCOUNTS, TaskDataExecPriority.PRIO_LOW));
     emf.getCache().evictAll();
   }
 
@@ -372,9 +378,9 @@ class DemoAccountResetTest {
         VALUES (?, ?, ?, ?, '2024-02-01', 4, 100, ?, ?, ?)""", idTenant, idSecurity, sa1, sa2, sell, buy, NOTE);
     jdbc.update("UPDATE transaction SET id_security_transfer = ? WHERE id_transaction IN (?, ?)", idTransfer, sell,
         buy);
-    Integer idAction = jdbc.queryForList("SELECT id_security_action FROM security_action WHERE note = ?", Integer.class,
-        NOTE).stream().findFirst()
-        .orElseGet(() -> insert("""
+    Integer idAction = jdbc
+        .queryForList("SELECT id_security_action FROM security_action WHERE note = ?", Integer.class, NOTE).stream()
+        .findFirst().orElseGet(() -> insert("""
             INSERT INTO security_action (id_security_old, isin_old, action_date, created_by, note)
             VALUES (?, ?, '2024-03-01', ?, ?)""", idSecurity, isin, source.getIdUser(), NOTE));
     Integer actionSell = transaction(idTenant, ca, sa1, TransactionType.REDUCE, 6, LocalDate.of(2024, 3, 1));
@@ -416,9 +422,9 @@ class DemoAccountResetTest {
    */
   private String snapshot(Integer idTenant) {
     List<String> parts = new ArrayList<>();
-    parts.addAll(jdbc.queryForList(
-        "SELECT CONCAT(name, '/', dtype) FROM securitycashaccount WHERE id_tenant = ? ORDER BY name", String.class,
-        idTenant));
+    parts.addAll(
+        jdbc.queryForList("SELECT CONCAT(name, '/', dtype) FROM securitycashaccount WHERE id_tenant = ? ORDER BY name",
+            String.class, idTenant));
     parts.addAll(jdbc.queryForList("""
         SELECT CONCAT(c.name, '/', IFNULL(s.name, '-'), '/', t.transaction_type, '/', t.units, '/', t.tt_date, '/',
         t.id_security_transfer IS NOT NULL, '/', t.id_security_action_app IS NOT NULL)
@@ -431,10 +437,12 @@ class DemoAccountResetTest {
     parts.addAll(jdbc.queryForList("""
         SELECT CONCAT('application/', id_security_action, '/', is_reversed) FROM security_action_application
         WHERE id_tenant = ? ORDER BY 1""", String.class, idTenant));
-    parts.addAll(jdbc.queryForList("""
-        SELECT CONCAT('watchlist/', w.name, '/', COUNT(sc.id_securitycurrency)) FROM watchlist w
-        LEFT JOIN watchlist_sec_cur sc ON sc.id_watchlist = w.id_watchlist WHERE w.id_tenant = ? GROUP BY w.id_watchlist,
-        w.name ORDER BY 1""", String.class, idTenant));
+    parts.addAll(jdbc.queryForList(
+        """
+            SELECT CONCAT('watchlist/', w.name, '/', COUNT(sc.id_securitycurrency)) FROM watchlist w
+            LEFT JOIN watchlist_sec_cur sc ON sc.id_watchlist = w.id_watchlist WHERE w.id_tenant = ? GROUP BY w.id_watchlist,
+            w.name ORDER BY 1""",
+        String.class, idTenant));
     return String.join("\n", parts);
   }
 
@@ -455,14 +463,15 @@ class DemoAccountResetTest {
 
   /** A managed client: a tenant created by the advisor whose only user is a read-only login. */
   private User createClient(String email, Integer idAdvisor) {
-    Integer idTenant = tenants.saveAndFlush(new Tenant("Client " + email.substring(11, email.indexOf('@')), "CHF", idAdvisor,
-        TenantKindType.MAIN, false)).getIdTenant();
+    Integer idTenant = tenants.saveAndFlush(
+        new Tenant("Client " + email.substring(11, email.indexOf('@')), "CHF", idAdvisor, TenantKindType.MAIN, false))
+        .getIdTenant();
     return createUser(email, true, idTenant);
   }
 
   /**
-   * Removes read-only logins first, with the scope that keeps the data of their tenant, then the owners with their whole
-   * account. A tenant left without any user, such as a managed client, goes with its last login.
+   * Removes read-only logins first, with the scope that keeps the data of their tenant, then the owners with their
+   * whole account. A tenant left without any user, such as a managed client, goes with its last login.
    */
   private void removeFixture() {
     new TransactionTemplate(transactionManager).executeWithoutResult(_ -> {
@@ -482,8 +491,7 @@ class DemoAccountResetTest {
   private void removeUser(User user) {
     Integer idTenant = user.getIdTenant();
     jdbc.update("DELETE FROM tenant_access WHERE id_user = ? OR id_tenant = ?", user.getIdUser(), idTenant);
-    jdbc.update("UPDATE mail_setting_forward SET id_user_redirect = NULL WHERE id_user_redirect = ?",
-        user.getIdUser());
+    jdbc.update("UPDATE mail_setting_forward SET id_user_redirect = NULL WHERE id_user_redirect = ?", user.getIdUser());
     jdbc.update("DELETE FROM task_data_change WHERE entity = 'Tenant' AND id_entity = ?", idTenant);
     if (user.isHomeTenantReadOnly()) {
       new MySqlDeleteMyData(jdbc, user, DeleteScope.USER).deleteMyData();

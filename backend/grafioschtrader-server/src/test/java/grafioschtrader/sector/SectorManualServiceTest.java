@@ -2,6 +2,7 @@ package grafioschtrader.sector;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -79,6 +80,8 @@ class SectorManualServiceTest {
   @Autowired
   private SectorManualService manual;
   @Autowired
+  private SectorAdminService admin;
+  @Autowired
   private SectorConfigService configuration;
   @Autowired
   private SectorPanelService panels;
@@ -115,9 +118,27 @@ class SectorManualServiceTest {
   }
 
   @Test
+  @DisplayName("Unconfirmed funds without an exchange rate sort after funds with a zero holding value")
+  void replicationCandidatesWithoutExchangeRateSortLast() {
+    loginAdmin(tenant("Replication Admin"));
+    var foreign = security(null, "A Foreign ETF", AssetclassType.EQUITIES, SpecialInvestmentInstruments.ETF, null);
+    foreign.setCurrency("XTS"); // ISO test currency without a CHF exchange rate
+    var domestic = security(null, "Z Domestic ETF", AssetclassType.EQUITIES, SpecialInvestmentInstruments.ETF, null);
+    var ids = List.of(foreign.getId(), domestic.getId());
+    for (var id : ids) {
+      manual.importHoldings(id, file("Example", "ENERGY"), "Fund statement");
+    }
+    em.flush();
+
+    assertThat(admin.replicationCandidates("CHF")).filteredOn(row -> ids.contains(row.idSecuritycurrency()))
+        .extracting(row -> row.idSecuritycurrency(), row -> row.heldValue())
+        .containsExactly(tuple(domestic.getId(), 0.0), tuple(foreign.getId(), null));
+  }
+
+  @Test
   @DisplayName("Private names and fallback sectors never change another tenant's holdings or public observations")
   void privateHoldingsStayWithTheirFund() {
-    var publicRow = new RawPosition(ISIN, null, null, "Public name", null, "EQUITY", "HEALTH_CARE", 100);
+    var publicRow = new RawPosition(ISIN, null, null, "Public name", null, "EQUITY", "HEALTH_CARE", 100, null);
     resolver.resolveHoldings(SectorSource.HOLDINGS_FILE, List.of(publicRow), LocalDate.of(2026, 1, 1), false);
     Integer tenantB = tenant("Sector B");
     Integer fundB = privateSecurity(tenantB, "Fund B");
@@ -231,7 +252,12 @@ class SectorManualServiceTest {
     assertThat(panel.permissions().issuerReference()).isFalse();
     assertThat(panel.permissions().proxy()).isFalse();
 
-    // Convertible bonds reject SOVEREIGN; all direct bonds reject NON_EQUITY, splits, holdings, replication and proxy.
+    manual.saveDistribution(sovereign.getId(), Map.of(EconomicSector.GOVERNMENT_RELATED, 1.0), "Agency");
+    manual.saveDistribution(corporate.getId(), Map.of(EconomicSector.CORPORATE_UNSPECIFIED, 1.0), "Broad corporate");
+    manual.saveDistribution(convertible.getId(), Map.of(EconomicSector.CORPORATE_UNSPECIFIED, 1.0), "Broad corporate");
+    assertThatThrownBy(
+        () -> manual.saveDistribution(convertible.getId(), Map.of(EconomicSector.GOVERNMENT_RELATED, 1.0), "Invalid"))
+            .isInstanceOf(DataViolationException.class);
     assertThatThrownBy(
         () -> manual.saveDistribution(convertible.getId(), Map.of(EconomicSector.SOVEREIGN, 1.0), "Invalid"))
             .isInstanceOf(DataViolationException.class);
@@ -325,7 +351,7 @@ class SectorManualServiceTest {
         null);
     configuration.setReplication(mixed.getId(), Replication.PHYSICAL, null);
 
-    var equityRow = new RawPosition(ISIN, null, null, "Tech Share", null, "EQUITY", "TECHNOLOGY", 60);
+    var equityRow = new RawPosition(ISIN, null, null, "Tech Share", null, "EQUITY", "TECHNOLOGY", 60, null);
     var resolved = resolver.resolveHoldings(SectorSource.HOLDINGS_FILE, List.of(equityRow), LocalDate.of(2026, 2, 1),
         false);
     var issue = resolved.issues().get(equityRow);

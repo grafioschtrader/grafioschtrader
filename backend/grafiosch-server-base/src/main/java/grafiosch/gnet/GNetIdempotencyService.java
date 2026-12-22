@@ -44,7 +44,7 @@ public class GNetIdempotencyService {
 
   /**
    * @param gnetMessageJpaRepository the message repository
-   * @param messageCodeRegistry       the protocol registry, which answers what kind of message a code is
+   * @param messageCodeRegistry      the protocol registry, which answers what kind of message a code is
    */
   public GNetIdempotencyService(GNetMessageJpaRepository gnetMessageJpaRepository,
       GNetMessageCodeRegistry messageCodeRegistry) {
@@ -56,7 +56,7 @@ public class GNetIdempotencyService {
    * The row an earlier delivery of this envelope created.
    *
    * @param remoteGNet the local entry of the sending peer, null when the peer is not known yet
-   * @param me          the received envelope
+   * @param me         the received envelope
    * @return the row of the first delivery, empty when this envelope has not been seen before
    */
   public Optional<GNetMessage> findPreviousDelivery(GNet remoteGNet, MessageEnvelope me) {
@@ -84,7 +84,7 @@ public class GNetIdempotencyService {
    * instead of replayed.
    * </p>
    *
-   * @param myGNet      the local GTNet entry
+   * @param myGNet       the local GTNet entry
    * @param previousRow  the row the first delivery created
    * @param originalCode the message code of the delivery being repeated
    * @return the envelope to answer the repeat with

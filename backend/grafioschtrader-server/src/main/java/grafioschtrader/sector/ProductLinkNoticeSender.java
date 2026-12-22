@@ -18,9 +18,8 @@ import grafioschtrader.types.MessageGTComType;
 import jakarta.mail.MessagingException;
 
 /**
- * Tells the creators of funds that the issuer no longer knows the product their product link names. The messages of
- * one sector load are sent after the run, one per user in the user's language, as internal and external mail by
- * default.
+ * Tells the creators of funds that the issuer no longer knows the product their product link names. The messages of one
+ * sector load are sent after the run, one per user in the user's language, as internal and external mail by default.
  */
 @Service
 public class ProductLinkNoticeSender {
@@ -63,9 +62,10 @@ public class ProductLinkNoticeSender {
   private String message(List<ProductLinkNotice> notices, Locale locale) {
     StringBuilder text = new StringBuilder();
     for (ProductLinkNotice notice : notices) {
-      text.append(messages.getMessage("gt.sector.product.link.line", new Object[] { notice.name(),
-          notice.isin() == null ? "-" : notice.isin(), notice.productLink(), notice.source().name(),
-          notice.reason() == null ? "-" : notice.reason() }, locale)).append(BaseConstants.NEW_LINE);
+      text.append(messages.getMessage("gt.sector.product.link.line",
+          new Object[] { notice.name(), notice.isin() == null ? "-" : notice.isin(), notice.productLink(),
+              notice.source().name(), notice.reason() == null ? "-" : notice.reason() },
+          locale)).append(BaseConstants.NEW_LINE);
     }
     return text.append(BaseConstants.NEW_LINE)
         .append(messages.getMessage("gt.sector.product.link.remedy", null, locale)).toString();

@@ -62,8 +62,8 @@ import jakarta.persistence.PersistenceContext;
  * An alert with {@code notifyOnce} against the test database, evaluated through {@link AlgoAlertEvaluationCoordinator}
  * as the manual evaluation of the user interface does: it notifies exactly once and switches itself off, re-arming
  * resets its baselines, changing only notifyOnce keeps them, and an alert without notifyOnce notifies again on the next
- * UTC day. Two concurrent recordings of one alert produce one notification, the notification that switched an alert
- * off is still delivered after a failed attempt, and an older pending notification of the spent alert is cancelled.
+ * UTC day. Two concurrent recordings of one alert produce one notification, the notification that switched an alert off
+ * is still delivered after a failed attempt, and an older pending notification of the spent alert is cancelled.
  *
  * <p>
  * The day of an evaluation is set through the clock of the coordinator. The last price of the security is written
@@ -152,8 +152,8 @@ class AlgoAlertNotifyOnceTest {
       algoSecurities.deleteAll(algoSecurities.findByIdTenantAndIdAlgoSecurityParentIsNull(idTenant));
     });
     user = users.findById(user.getIdUser()).orElseThrow();
-    UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(user.getUsername(),
-        "", List.of());
+    UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(user.getUsername(), "",
+        List.of());
     authentication.setDetails(user);
     SecurityContextHolder.getContext().setAuthentication(authentication);
   }
@@ -181,8 +181,8 @@ class AlgoAlertNotifyOnceTest {
   @Test
   @DisplayName("Re-armed on the same UTC day the same signal adds nothing; the next UTC day notifies once more")
   void reArmedSameDayAndNextDay() {
-    Integer id = createAlert(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_ABSOLUTE_PRICE,
-        "{\"lowerValue\":100}", true);
+    Integer id = createAlert(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_ABSOLUTE_PRICE, "{\"lowerValue\":100}",
+        true);
     evaluate(day, 110);
     evaluate(day, 99);
     monitoring.setAlertEnabled(id, true);
@@ -193,16 +193,16 @@ class AlgoAlertNotifyOnceTest {
 
     evaluate(day.plusDays(1), 110);
     evaluate(day.plusDays(1), 99);
-    assertThat(messages(id)).hasSize(2).extracting(r -> r.get("alert_day").toString()).containsExactlyInAnyOrder(
-        day.toString(), day.plusDays(1).toString());
+    assertThat(messages(id)).hasSize(2).extracting(r -> r.get("alert_day").toString())
+        .containsExactlyInAnyOrder(day.toString(), day.plusDays(1).toString());
     assertThat(strategyRow(id).get("alert_enabled")).isIn(false, 0, (byte) 0);
   }
 
   @Test
   @DisplayName("Re-arming clears notifiedOnceAt and the baselines; the next evaluation only establishes one")
   void reArmingResetsBaselines() {
-    Integer id = createAlert(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_ABSOLUTE_PRICE,
-        "{\"lowerValue\":100}", true);
+    Integer id = createAlert(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_ABSOLUTE_PRICE, "{\"lowerValue\":100}",
+        true);
     evaluate(day, 110);
     evaluate(day, 99);
     monitoring.setAlertEnabled(id, true);
@@ -217,8 +217,8 @@ class AlgoAlertNotifyOnceTest {
   @Test
   @DisplayName("Changing only notifyOnce keeps the baseline, so the next crossing is reported")
   void notifyOnceChangeKeepsBaseline() {
-    Integer id = createAlert(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_ABSOLUTE_PRICE,
-        "{\"lowerValue\":120}", false);
+    Integer id = createAlert(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_ABSOLUTE_PRICE, "{\"lowerValue\":120}",
+        false);
     evaluate(day, 121);
     monitoring.setNotifyOnce(id, true);
     assertThat(alertStates(id)).isPositive();
@@ -245,8 +245,7 @@ class AlgoAlertNotifyOnceTest {
   @DisplayName("A position alert without notifyOnce notifies on each UTC day the condition holds")
   void positionAlertWithoutNotifyOnce() {
     bookPurchase();
-    Integer id = createAlert(AlgoStrategyImplementationType.AS_HOLDING_TOP_GAIN_LOSE, "{\"gainPercentage\":10}",
-        false);
+    Integer id = createAlert(AlgoStrategyImplementationType.AS_HOLDING_TOP_GAIN_LOSE, "{\"gainPercentage\":10}", false);
     evaluate(day, 121);
     evaluate(day.plusDays(1), 121);
     assertThat(messages(id)).extracting(r -> r.get("alert_day").toString()).containsExactlyInAnyOrder(day.toString(),
@@ -272,8 +271,7 @@ class AlgoAlertNotifyOnceTest {
         await(commitFirst);
       }));
       assertThat(firstRecorded.await(30, TimeUnit.SECONDS)).isTrue();
-      Future<?> second = executor
-          .submit(() -> recorder.record(scope, AlgoSignalKind.PRICE_ALERT, (byte) 1, "{}", day));
+      Future<?> second = executor.submit(() -> recorder.record(scope, AlgoSignalKind.PRICE_ALERT, (byte) 1, "{}", day));
       Thread.sleep(500);
       assertThat(second.isDone()).as("the second recording waits for the lock of the first").isFalse();
       commitFirst.countDown();
@@ -294,8 +292,8 @@ class AlgoAlertNotifyOnceTest {
   @DisplayName("The notification that switched the alert off survives a failed attempt and is delivered after retry")
   void triggerDeliveredAfterFailedAttempt() {
     deliverInternalMailOnly();
-    Integer id = createAlert(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_ABSOLUTE_PRICE,
-        "{\"lowerValue\":100}", true);
+    Integer id = createAlert(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_ABSOLUTE_PRICE, "{\"lowerValue\":100}",
+        true);
     evaluate(day, 110);
     evaluate(day, 99);
     Integer trigger = alarm(id, true);
@@ -323,8 +321,8 @@ class AlgoAlertNotifyOnceTest {
   @DisplayName("An older pending notification of an alert that switched itself off is cancelled, the trigger delivered")
   void olderPendingNotificationCancelled() {
     deliverInternalMailOnly();
-    Integer id = createAlert(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_ABSOLUTE_PRICE,
-        "{\"lowerValue\":100}", false);
+    Integer id = createAlert(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_ABSOLUTE_PRICE, "{\"lowerValue\":100}",
+        false);
     evaluate(day, 110);
     evaluate(day, 99);
     Integer older = alarm(id, false);
@@ -440,15 +438,14 @@ class AlgoAlertNotifyOnceTest {
         em.persist(cashaccount);
         securityaccount = new Securityaccount("Notify once securities", portfolio);
         securityaccount.setIdTenant(idTenant);
-        securityaccount.setTradingPlatformPlan(em
-            .createQuery("SELECT p FROM TradingPlatformPlan p", TradingPlatformPlan.class).setMaxResults(1)
-            .getSingleResult());
+        securityaccount
+            .setTradingPlatformPlan(em.createQuery("SELECT p FROM TradingPlatformPlan p", TradingPlatformPlan.class)
+                .setMaxResults(1).getSingleResult());
         em.persist(securityaccount);
       } else {
         cashaccount = em.createQuery("SELECT c FROM Cashaccount c WHERE c.idTenant = :t", Cashaccount.class)
             .setParameter("t", idTenant).getSingleResult();
-        securityaccount = em
-            .createQuery("SELECT s FROM Securityaccount s WHERE s.idTenant = :t", Securityaccount.class)
+        securityaccount = em.createQuery("SELECT s FROM Securityaccount s WHERE s.idTenant = :t", Securityaccount.class)
             .setParameter("t", idTenant).getSingleResult();
       }
       Transaction purchase = new Transaction(cashaccount, -1000.0, TransactionType.ACCUMULATE, PURCHASE_TIME);

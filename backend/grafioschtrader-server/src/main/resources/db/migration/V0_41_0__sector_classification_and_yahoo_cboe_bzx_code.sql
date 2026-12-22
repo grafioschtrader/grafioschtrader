@@ -718,6 +718,105 @@ ALTER TABLE security_sector_config DROP FOREIGN KEY IF EXISTS FK_SecSectorConfig
 ALTER TABLE security_sector_config ADD CONSTRAINT FK_SecSectorConfig_BondIssuer
   FOREIGN KEY (id_bond_issuer) REFERENCES bond_issuer (id_bond_issuer) ON DELETE SET NULL;
 
+-- Keep local overrides. Private securitisations need an explicit classification by the administrator.
+INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
+  (4, 'country', 'Turkey', 'TR', NULL),
+  (4, 'country', 'Hong Kong', 'HK', NULL),
+  (4, 'country', 'Korea (South)', 'KR', NULL),
+  (4, 'country', 'Macau', 'MO', NULL),
+  (4, 'country', 'Czech Republic', 'CZ', NULL),
+  (4, 'country', 'Trinidad and Tobago', 'TT', NULL),
+  (4, 'country', 'Virgin Islands (British)', 'VG', NULL),
+  (4, 'country', 'Democratic Rep of Congo', 'CD', NULL),
+  (4, 'country', 'Russian Federation', 'RU', NULL),
+  (4, 'bondSector', 'Owned No Guarantee', 'GOVERNMENT_RELATED', 0),
+  (4, 'bondSector', 'Government Guaranteed', 'GOVERNMENT_RELATED', 0),
+  (4, 'bondSector', 'Government Sponsored', 'GOVERNMENT_RELATED', 0),
+  (4, 'bondSector', 'Agency', 'GOVERNMENT_RELATED', 0),
+  (4, 'bondSector', 'Agency Fixed Rate', 'GOVERNMENT_RELATED', 0),
+  (4, 'bondSector', 'Local Government', 'GOVERNMENT_RELATED', 0),
+  (4, 'bondSector', 'Local Government Guarantee', 'GOVERNMENT_RELATED', 0),
+  (4, 'bondSector', 'Local Government No Guarantee', 'GOVERNMENT_RELATED', 0),
+  (4, 'bondSector', 'Local Authority', 'GOVERNMENT_RELATED', 0),
+  (4, 'bondSector', 'Supranational', 'GOVERNMENT_RELATED', 0),
+  (4, 'bondSector', 'Public Sector Collateralized', 'GOVERNMENT_RELATED', 0),
+  (4, 'bondSector', 'Corporates', 'CORPORATE_UNSPECIFIED', 0),
+  (4, 'bondSector', 'Industrial', 'CORPORATE_UNSPECIFIED', 0),
+  (4, 'bondSector', 'Financial Institutions', 'FINANCIALS', 0),
+  (4, 'bondSector', 'Utility', 'UTILITIES', 0),
+  (8, 'bondSector', 'GOVERNMENT_RELATED', 'GOVERNMENT_RELATED', 0),
+  (8, 'bondSector', 'CORPORATE_UNSPECIFIED', 'CORPORATE_UNSPECIFIED', 0);
+
+-- Earlier attempts did not record missing bond countries or currency weights. Request a fresh composition for each
+-- affected fund.
+ALTER TABLE fund_bond_holding ADD COLUMN IF NOT EXISTS local_weight DOUBLE NULL;
+ALTER TABLE fund_bond_holding ADD COLUMN IF NOT EXISTS known_weight DOUBLE NULL;
+
+UPDATE security_sector_config c SET c.refresh_requested_time = UTC_TIMESTAMP()
+WHERE c.refresh_requested_time IS NULL
+  AND EXISTS (SELECT 1 FROM fund_bond_holding h WHERE h.id_securitycurrency = c.id_securitycurrency);
+
+-- Market classes by issuer country, shared by the installation.
+CREATE TABLE IF NOT EXISTS country_market_class (
+  country_code CHAR(2) NOT NULL,
+  market_class TINYINT NOT NULL,
+  last_modified_by INT NULL,
+  last_modified_time DATETIME NOT NULL,
+  PRIMARY KEY (country_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- MSCI Annual Market Classification Review, June 2026. Includes WAEMU and standalone markets in Frontier.
+-- Keep administrator overrides on replay.
+INSERT IGNORE INTO country_market_class (country_code, market_class, last_modified_by, last_modified_time) VALUES
+  -- DEVELOPED
+  ('AT', 1, NULL, UTC_TIMESTAMP()), ('AU', 1, NULL, UTC_TIMESTAMP()),
+  ('BE', 1, NULL, UTC_TIMESTAMP()), ('CA', 1, NULL, UTC_TIMESTAMP()),
+  ('CH', 1, NULL, UTC_TIMESTAMP()), ('DE', 1, NULL, UTC_TIMESTAMP()),
+  ('DK', 1, NULL, UTC_TIMESTAMP()), ('ES', 1, NULL, UTC_TIMESTAMP()),
+  ('FI', 1, NULL, UTC_TIMESTAMP()), ('FR', 1, NULL, UTC_TIMESTAMP()),
+  ('GB', 1, NULL, UTC_TIMESTAMP()), ('HK', 1, NULL, UTC_TIMESTAMP()),
+  ('IE', 1, NULL, UTC_TIMESTAMP()), ('IL', 1, NULL, UTC_TIMESTAMP()),
+  ('IT', 1, NULL, UTC_TIMESTAMP()), ('JP', 1, NULL, UTC_TIMESTAMP()),
+  ('NL', 1, NULL, UTC_TIMESTAMP()), ('NO', 1, NULL, UTC_TIMESTAMP()),
+  ('NZ', 1, NULL, UTC_TIMESTAMP()), ('PT', 1, NULL, UTC_TIMESTAMP()),
+  ('SE', 1, NULL, UTC_TIMESTAMP()), ('SG', 1, NULL, UTC_TIMESTAMP()),
+  ('US', 1, NULL, UTC_TIMESTAMP()),
+  -- EMERGING
+  ('AE', 2, NULL, UTC_TIMESTAMP()), ('BR', 2, NULL, UTC_TIMESTAMP()),
+  ('CL', 2, NULL, UTC_TIMESTAMP()), ('CN', 2, NULL, UTC_TIMESTAMP()),
+  ('CO', 2, NULL, UTC_TIMESTAMP()), ('CZ', 2, NULL, UTC_TIMESTAMP()),
+  ('EG', 2, NULL, UTC_TIMESTAMP()), ('GR', 2, NULL, UTC_TIMESTAMP()),
+  ('HU', 2, NULL, UTC_TIMESTAMP()), ('ID', 2, NULL, UTC_TIMESTAMP()),
+  ('IN', 2, NULL, UTC_TIMESTAMP()), ('KR', 2, NULL, UTC_TIMESTAMP()),
+  ('KW', 2, NULL, UTC_TIMESTAMP()), ('MX', 2, NULL, UTC_TIMESTAMP()),
+  ('MY', 2, NULL, UTC_TIMESTAMP()), ('PE', 2, NULL, UTC_TIMESTAMP()),
+  ('PH', 2, NULL, UTC_TIMESTAMP()), ('PL', 2, NULL, UTC_TIMESTAMP()),
+  ('QA', 2, NULL, UTC_TIMESTAMP()), ('SA', 2, NULL, UTC_TIMESTAMP()),
+  ('TH', 2, NULL, UTC_TIMESTAMP()), ('TR', 2, NULL, UTC_TIMESTAMP()),
+  ('TW', 2, NULL, UTC_TIMESTAMP()), ('ZA', 2, NULL, UTC_TIMESTAMP()),
+  -- FRONTIER
+  ('AR', 3, NULL, UTC_TIMESTAMP()), ('BA', 3, NULL, UTC_TIMESTAMP()),
+  ('BD', 3, NULL, UTC_TIMESTAMP()), ('BF', 3, NULL, UTC_TIMESTAMP()),
+  ('BG', 3, NULL, UTC_TIMESTAMP()), ('BH', 3, NULL, UTC_TIMESTAMP()),
+  ('BJ', 3, NULL, UTC_TIMESTAMP()), ('BW', 3, NULL, UTC_TIMESTAMP()),
+  ('CI', 3, NULL, UTC_TIMESTAMP()), ('EE', 3, NULL, UTC_TIMESTAMP()),
+  ('GW', 3, NULL, UTC_TIMESTAMP()), ('HR', 3, NULL, UTC_TIMESTAMP()),
+  ('IS', 3, NULL, UTC_TIMESTAMP()), ('JM', 3, NULL, UTC_TIMESTAMP()),
+  ('JO', 3, NULL, UTC_TIMESTAMP()), ('KE', 3, NULL, UTC_TIMESTAMP()),
+  ('KZ', 3, NULL, UTC_TIMESTAMP()), ('LB', 3, NULL, UTC_TIMESTAMP()),
+  ('LK', 3, NULL, UTC_TIMESTAMP()), ('LT', 3, NULL, UTC_TIMESTAMP()),
+  ('LV', 3, NULL, UTC_TIMESTAMP()), ('MA', 3, NULL, UTC_TIMESTAMP()),
+  ('ML', 3, NULL, UTC_TIMESTAMP()), ('MT', 3, NULL, UTC_TIMESTAMP()),
+  ('MU', 3, NULL, UTC_TIMESTAMP()), ('NE', 3, NULL, UTC_TIMESTAMP()),
+  ('NG', 3, NULL, UTC_TIMESTAMP()), ('OM', 3, NULL, UTC_TIMESTAMP()),
+  ('PA', 3, NULL, UTC_TIMESTAMP()), ('PK', 3, NULL, UTC_TIMESTAMP()),
+  ('PS', 3, NULL, UTC_TIMESTAMP()), ('RO', 3, NULL, UTC_TIMESTAMP()),
+  ('RS', 3, NULL, UTC_TIMESTAMP()), ('RU', 3, NULL, UTC_TIMESTAMP()),
+  ('SI', 3, NULL, UTC_TIMESTAMP()), ('SN', 3, NULL, UTC_TIMESTAMP()),
+  ('TG', 3, NULL, UTC_TIMESTAMP()), ('TN', 3, NULL, UTC_TIMESTAMP()),
+  ('TT', 3, NULL, UTC_TIMESTAMP()), ('UA', 3, NULL, UTC_TIMESTAMP()),
+  ('VN', 3, NULL, UTC_TIMESTAMP()), ('ZW', 3, NULL, UTC_TIMESTAMP());
+
 -- Instrument defects: one row per instrument and field whose repair needs a user. A migration that removes a
 -- connector records the affected instruments here before it clears the field, so nobody loses track of them.
 CREATE TABLE IF NOT EXISTS securitycurrency_defect (
@@ -859,16 +958,6 @@ ALTER TABLE security_action ADD COLUMN IF NOT EXISTS cash_amount DOUBLE NULL AFT
 ALTER TABLE security_action ADD COLUMN IF NOT EXISTS merger_tax_treatment_de TINYINT(4) NULL AFTER cash_amount;
 -- SECTION-END merger_security_action
 
--- SECTION-BEGIN release_note
--- Release note shown on the login screen: issues #338, #339, #340 and #341 of V0.41.0. The leading DELETE keeps the
--- insert idempotent against the unique key (version, language).
-DELETE FROM release_note WHERE version = '0.41.0';
-INSERT INTO release_note (version, language, note) VALUES ('0.41.0', 'EN',
-  'Look-through of funds: sectors, companies, countries and overlap for the client and each portfolio, built from the files of the fund issuers, data providers, an uploaded holdings file or a manual distribution; a company held directly and through funds counts once, and leverage and short positions are taken into account. Instrument defects: a new tab lists instruments with a removed or missing connector, a broken product link or an exhausted retry limit, together with the corrections other GTNet instances use, including the ISIN changes and spin-offs they recorded. The onvista history connector was removed; the affected instruments appear there. The security and currency pair lookup also offers generic connectors: a rule per endpoint derives the URL extension, and a security that no data provider lists can still be found through a connector that delivers prices.');
-INSERT INTO release_note (version, language, note) VALUES ('0.41.0', 'DE',
-  'Durchblick in Fonds: Sektoren, Unternehmen, Länder und Überschneidung für den Klienten und jedes Portfolio, gebildet aus den Dateien der Fondsanbieter, aus Datenanbietern, einer hochgeladenen Bestandesdatei oder einer manuellen Verteilung; ein direkt und über Fonds gehaltenes Unternehmen zählt einmal, Hebel und Short-Positionen werden berücksichtigt. Instrumentdefekte: Ein neuer Reiter listet Instrumente mit entferntem oder fehlendem Konnektor, defektem Produkt-Hyperlink oder erreichtem Wiederholungslimit, zusammen mit den Korrekturen, die andere GTNet-Instanzen verwenden, einschliesslich der von ihnen erfassten ISIN-Änderungen und Abspaltungen. Der historische Konnektor von onvista wurde entfernt; die betroffenen Instrumente erscheinen dort. Die Suche für Wertpapiere und Währungspaare bietet auch generische Konnektoren an: Eine Regel je Endpunkt leitet die URL-Erweiterung ab, und ein Wertpapier, das kein Datenanbieter führt, lässt sich über einen Konnektor finden, der Kurse liefert.');
--- SECTION-END release_note
-
 -- SECTION-BEGIN security_action_app_move
 -- Transactions an ISIN change moved to its successor, one row per application and transaction, so that a chain of ISIN
 -- changes is reversed step by step. The transactions of applications made before are recognized by their tag: neither
@@ -892,3 +981,216 @@ LEFT JOIN transaction c ON c.id_transaction = t.con_id_transaction
 WHERE NOT (t.note <=> 'System-Created') AND t.simulation_opening = 0
   AND t.id_securitycurrency <> sa.id_security_old AND c.id_transaction IS NULL;
 -- SECTION-END security_action_app_move
+
+-- SECTION-BEGIN gtnet_dataset_exchange
+-- Datasets an instance announces per exchange kind, comma-separated entries name:version. For the own entry the
+-- application writes the column at startup, for a peer it holds what the peer published.
+ALTER TABLE g_net_entity ADD COLUMN IF NOT EXISTS datasets VARCHAR(500) NULL AFTER max_limit;
+-- SECTION-END gtnet_dataset_exchange
+
+-- SECTION-BEGIN security_action_hint
+-- Cases of missing security actions, one per instrument. Found by redirected dividend and split loads and by GTNet peers.
+CREATE TABLE IF NOT EXISTS security_action_hint (
+  id_security_action_hint INT NOT NULL AUTO_INCREMENT,
+  id_securitycurrency INT NOT NULL,
+  isin_old CHAR(12) NOT NULL,
+  isin_target CHAR(12) NULL,
+  sources TINYINT NOT NULL,
+  first_seen DATETIME NOT NULL,
+  last_seen DATETIME NOT NULL,
+  request_started_at DATETIME(6) NULL,
+  occurrences INT NOT NULL,
+  state TINYINT NOT NULL,
+  revision INT NOT NULL,
+  result_json MEDIUMTEXT NULL,
+  reason_code TINYINT NULL,
+  decided_at DATETIME NULL,
+  PRIMARY KEY (id_security_action_hint),
+  UNIQUE KEY uk_security_action_hint_security (id_securitycurrency),
+  KEY idx_security_action_hint_state (state, last_seen),
+  CONSTRAINT fk_security_action_hint_security FOREIGN KEY (id_securitycurrency)
+    REFERENCES security (id_securitycurrency) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- Splits of DivvyDiary: a redirect to a new ISIN exhausted the retries. Load them again so that it opens a case.
+UPDATE security SET retry_split_load = 0
+  WHERE id_connector_split = 'gt.datafeed.divvydiary' AND active_to_date >= CURRENT_DATE AND retry_split_load > 0;
+-- SECTION-END security_action_hint
+
+-- Two-level commodity breakdown weights (group and individual commodity or group remainder) per commodity security.
+CREATE TABLE IF NOT EXISTS security_commodity_weight (
+  id_securitycurrency INT NOT NULL,
+  commodity_group TINYINT NOT NULL,
+  commodity_type TINYINT NOT NULL,
+  weight DOUBLE NOT NULL,
+  gross_weight DOUBLE NOT NULL,
+  PRIMARY KEY (id_securitycurrency, commodity_group, commodity_type),
+  CONSTRAINT FK_SecCommodityWeight_Profile FOREIGN KEY (id_securitycurrency)
+    REFERENCES security_sector_profile (id_securitycurrency) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Re-queue existing DERIVED commodity profiles without commodity weights for refresh with the commodity connectors.
+UPDATE security_sector_config c
+JOIN security s ON s.id_securitycurrency = c.id_securitycurrency
+JOIN assetclass a ON a.id_asset_class = s.id_asset_class
+JOIN security_sector_profile p ON p.id_securitycurrency = c.id_securitycurrency
+SET c.refresh_requested_time = UTC_TIMESTAMP()
+WHERE a.category_type = 3 AND p.source = 1 AND c.refresh_requested_time IS NULL
+  AND NOT EXISTS (SELECT 1 FROM security_commodity_weight w WHERE w.id_securitycurrency = c.id_securitycurrency);
+
+-- Commodity provider mappings (normalised lowercase keys). Keep administrator overrides on replay.
+-- SectorSource: 10 Invesco, 13 L&G, 14 SIX, 15 justETF, 16 extraETF.
+INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
+  (13, 'commodityGroup', 'energy', 'ENERGY', NULL),
+  (13, 'commodityGroup', 'agriculture', 'AGRICULTURE', NULL),
+  (13, 'commodityGroup', 'industrial metals', 'INDUSTRIAL_METALS', NULL),
+  (13, 'commodityGroup', 'precious metals', 'PRECIOUS_METALS', NULL),
+  (13, 'commodityGroup', 'livestock', 'LIVESTOCK', NULL),
+  (13, 'commodityGroup', 'unclassified', 'UNCLASSIFIED', NULL),
+  (13, 'commodityType', 'gold', 'GOLD', NULL),
+  (13, 'commodityType', 'silver', 'SILVER', NULL),
+  (13, 'commodityType', 'platinum', 'PLATINUM', NULL),
+  (13, 'commodityType', 'palladium', 'PALLADIUM', NULL),
+  (13, 'commodityType', 'brent crude', 'BRENT_CRUDE', NULL),
+  (13, 'commodityType', 'wti crude oil', 'WTI_CRUDE', NULL),
+  (13, 'commodityType', 'crude oil', 'CRUDE_OIL', NULL),
+  (13, 'commodityType', 'natural gas', 'NATURAL_GAS', NULL),
+  (13, 'commodityType', 'natural gas ng', 'NATURAL_GAS', NULL),
+  (13, 'commodityType', 'natural gas ttf', 'NATURAL_GAS', NULL),
+  (13, 'commodityType', 'gas oil', 'GAS_OIL', NULL),
+  (13, 'commodityType', 'heating oil', 'HEATING_OIL', NULL),
+  (13, 'commodityType', 'rbob gasoline', 'GASOLINE', NULL),
+  (13, 'commodityType', 'uls diesel', 'HEATING_OIL', NULL),
+  (13, 'commodityType', 'copper (comex)', 'COPPER', NULL),
+  (13, 'commodityType', 'copper', 'COPPER', NULL),
+  (13, 'commodityType', 'aluminum', 'ALUMINUM', NULL),
+  (13, 'commodityType', 'aluminium', 'ALUMINUM', NULL),
+  (13, 'commodityType', 'zinc', 'ZINC', NULL),
+  (13, 'commodityType', 'nickel', 'NICKEL', NULL),
+  (13, 'commodityType', 'lead', 'LEAD', NULL),
+  (13, 'commodityType', 'tin', 'TIN', NULL),
+  (13, 'commodityType', 'corn', 'CORN', NULL),
+  (13, 'commodityType', 'wheat', 'WHEAT', NULL),
+  (13, 'commodityType', 'kansas wheat', 'WHEAT', NULL),
+  (13, 'commodityType', 'soybeans', 'SOYBEANS', NULL),
+  (13, 'commodityType', 'soybean oil', 'SOYBEANS', NULL),
+  (13, 'commodityType', 'soybean meal', 'SOYBEANS', NULL),
+  (13, 'commodityType', 'sugar', 'SUGAR', NULL),
+  (13, 'commodityType', 'coffee', 'COFFEE', NULL),
+  (13, 'commodityType', 'cocoa', 'COCOA', NULL),
+  (13, 'commodityType', 'cotton', 'COTTON', NULL),
+  (13, 'commodityType', 'live cattle', 'CATTLE', NULL),
+  (13, 'commodityType', 'lean hogs', 'LEAN_HOGS', NULL),
+  (10, 'commodityType', 'ice brent crude oil future', 'BRENT_CRUDE', NULL),
+  (10, 'commodityType', 'nymex light sweet crude oil future', 'WTI_CRUDE', NULL),
+  (10, 'commodityType', 'comex gold 100 troy ounces future', 'GOLD', NULL),
+  (10, 'commodityType', 'comex silver future', 'SILVER', NULL),
+  (10, 'commodityType', 'nymex platinum future', 'PLATINUM', NULL),
+  (10, 'commodityType', 'nymex henry hub natural gas futures', 'NATURAL_GAS', NULL),
+  (10, 'commodityType', 'ice gas oil future', 'GAS_OIL', NULL),
+  (10, 'commodityType', 'nymex ny harbor ulsd futures', 'HEATING_OIL', NULL),
+  (10, 'commodityType', 'nymex reformulated gasoline blendstock for oxygen blending rbob futures', 'GASOLINE', NULL),
+  (10, 'commodityType', 'lme primary aluminum future', 'ALUMINUM', NULL),
+  (10, 'commodityType', 'lme copper future', 'COPPER', NULL),
+  (10, 'commodityType', 'comex copper future', 'COPPER', NULL),
+  (10, 'commodityType', 'lme nickel future', 'NICKEL', NULL),
+  (10, 'commodityType', 'lme zinc future', 'ZINC', NULL),
+  (10, 'commodityType', 'lme lead future', 'LEAD', NULL),
+  (10, 'commodityType', 'cbot corn future', 'CORN', NULL),
+  (10, 'commodityType', 'cbot wheat future', 'WHEAT', NULL),
+  (10, 'commodityType', 'kcbt hard red winter wheat future', 'WHEAT', NULL),
+  (10, 'commodityType', 'cbot soybean future', 'SOYBEANS', NULL),
+  (10, 'commodityType', 'cbot soybean meal future', 'SOYBEANS', NULL),
+  (10, 'commodityType', 'cbot soybean oil future', 'SOYBEANS', NULL),
+  (10, 'commodityType', 'nybot csc number 11 world sugar future', 'SUGAR', NULL),
+  (10, 'commodityType', 'nybot csc c coffee future', 'COFFEE', NULL),
+  (10, 'commodityType', 'nybot csc cocoa future', 'COCOA', NULL),
+  (10, 'commodityType', 'nybot ctn number 2 cotton future', 'COTTON', NULL),
+  (10, 'commodityType', 'cme live cattle future', 'CATTLE', NULL),
+  (10, 'commodityType', 'cme feeder cattle future', 'CATTLE', NULL),
+  (10, 'commodityType', 'cme lean hogs future', 'LEAN_HOGS', NULL),
+  (14, 'commodityType', 'physical gold', 'GOLD', NULL),
+  (14, 'commodityType', 'physical silver', 'SILVER', NULL),
+  (14, 'commodityType', 'physical platinum', 'PLATINUM', NULL),
+  (14, 'commodityType', 'physical palladium', 'PALLADIUM', NULL),
+  (14, 'commodityType', 'cmci wti usd total return index', 'WTI_CRUDE', NULL),
+  (14, 'commodityType', 'cmci wti crude oil hedged chf total return', 'WTI_CRUDE', NULL),
+  (14, 'commodityType', 'lbma gold price pm', 'GOLD', NULL),
+  (14, 'commodityType', 'lbma silver price', 'SILVER', NULL),
+  (15, 'commodityType', 'precious metals, gold', 'GOLD', NULL),
+  (15, 'commodityType', 'precious metals, silver', 'SILVER', NULL),
+  (15, 'commodityType', 'precious metals, platinum', 'PLATINUM', NULL),
+  (15, 'commodityType', 'precious metals, palladium', 'PALLADIUM', NULL),
+  (15, 'commodityGroup', 'commodities, energy', 'ENERGY', NULL),
+  (15, 'commodityGroup', 'commodities, agriculture', 'AGRICULTURE', NULL),
+  (15, 'commodityGroup', 'commodities, industrial metals', 'INDUSTRIAL_METALS', NULL),
+  (15, 'commodityGroup', 'commodities, precious metals', 'PRECIOUS_METALS', NULL),
+  (15, 'commodityGroup', 'commodities, livestock', 'LIVESTOCK', NULL),
+  (16, 'commodityType', 'gold', 'GOLD', NULL),
+  (16, 'commodityType', 'silber', 'SILVER', NULL),
+  (16, 'commodityType', 'platin', 'PLATINUM', NULL),
+  (16, 'commodityType', 'palladium', 'PALLADIUM', NULL),
+  (16, 'commodityType', 'öl', 'CRUDE_OIL', NULL),
+  (16, 'commodityType', 'rohöl', 'CRUDE_OIL', NULL),
+  (16, 'commodityType', 'erdgas', 'NATURAL_GAS', NULL),
+  (16, 'commodityType', 'kupfer', 'COPPER', NULL),
+  (16, 'commodityType', 'aluminium', 'ALUMINUM', NULL),
+  (16, 'commodityType', 'nickel', 'NICKEL', NULL),
+  (16, 'commodityType', 'zink', 'ZINC', NULL),
+  (16, 'commodityType', 'mais', 'CORN', NULL),
+  (16, 'commodityType', 'weizen', 'WHEAT', NULL),
+  (16, 'commodityType', 'sojabohnen', 'SOYBEANS', NULL),
+  (16, 'commodityType', 'zucker', 'SUGAR', NULL),
+  (16, 'commodityType', 'kaffee', 'COFFEE', NULL),
+  (16, 'commodityType', 'kakao', 'COCOA', NULL),
+  (16, 'commodityType', 'baumwolle', 'COTTON', NULL),
+  (16, 'commodityGroup', 'edelmetalle', 'PRECIOUS_METALS', NULL),
+  (16, 'commodityGroup', 'energie', 'ENERGY', NULL),
+  (16, 'commodityGroup', 'industriemetalle', 'INDUSTRIAL_METALS', NULL),
+  (16, 'commodityGroup', 'agrarrohstoffe', 'AGRICULTURE', NULL),
+  (16, 'commodityGroup', 'landwirtschaft', 'AGRICULTURE', NULL),
+  (16, 'commodityGroup', 'viehwirtschaft', 'LIVESTOCK', NULL);
+
+-- SECTION-BEGIN gtnet_sector_data
+-- Sector data of GTNet peers. SectorSource 17 is GTNET, the source of everything obtained from a peer. A name may be
+-- passed on only if its source may be shared, so its source is kept; a name recorded before has none.
+ALTER TABLE equity_issue ADD COLUMN IF NOT EXISTS name_source TINYINT NULL AFTER name;
+-- Time of the last answer in substance: a failed attempt keeps the sector of the answer before. SectorOutcome 1 is
+-- VALID, 3 is NOT_FOUND.
+ALTER TABLE equity_issue_observation ADD COLUMN IF NOT EXISTS answer_time DATETIME NULL AFTER attempt_time;
+UPDATE equity_issue_observation SET answer_time = attempt_time WHERE answer_time IS NULL AND outcome IN (1, 3);
+-- Source of the sector at the peer, and the peer. The import of the GTNet tables deletes and recreates g_net.
+ALTER TABLE equity_issue_observation ADD COLUMN IF NOT EXISTS origin_source TINYINT NULL;
+ALTER TABLE equity_issue_observation ADD COLUMN IF NOT EXISTS id_g_net INT NULL;
+ALTER TABLE equity_issue_observation DROP FOREIGN KEY IF EXISTS FK_EquityIssueObs_GNet;
+ALTER TABLE equity_issue_observation ADD CONSTRAINT FK_EquityIssueObs_GNet FOREIGN KEY (id_g_net)
+  REFERENCES g_net (id_g_net) ON DELETE SET NULL;
+-- The same for the composition of a fund.
+ALTER TABLE security_sector_profile ADD COLUMN IF NOT EXISTS origin_source TINYINT NULL;
+ALTER TABLE security_sector_profile ADD COLUMN IF NOT EXISTS id_g_net INT NULL;
+ALTER TABLE security_sector_profile DROP FOREIGN KEY IF EXISTS FK_SecSectorProfile_GNet;
+ALTER TABLE security_sector_profile ADD CONSTRAINT FK_SecSectorProfile_GNet FOREIGN KEY (id_g_net)
+  REFERENCES g_net (id_g_net) ON DELETE SET NULL;
+-- A peer sends the names of the business sectors of GT. The sector of a newer version stays unmapped.
+INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, taxonomy) VALUES
+  (17, 'sector', 'ENERGY', 'ENERGY', NULL),
+  (17, 'sector', 'MATERIALS', 'MATERIALS', NULL),
+  (17, 'sector', 'INDUSTRIALS', 'INDUSTRIALS', NULL),
+  (17, 'sector', 'CONSUMER_CYCLICAL', 'CONSUMER_CYCLICAL', NULL),
+  (17, 'sector', 'CONSUMER_DEFENSIVE', 'CONSUMER_DEFENSIVE', NULL),
+  (17, 'sector', 'HEALTH_CARE', 'HEALTH_CARE', NULL),
+  (17, 'sector', 'FINANCIALS', 'FINANCIALS', NULL),
+  (17, 'sector', 'TECHNOLOGY', 'TECHNOLOGY', NULL),
+  (17, 'sector', 'COMMUNICATION', 'COMMUNICATION', NULL),
+  (17, 'sector', 'UTILITIES', 'UTILITIES', NULL),
+  (17, 'sector', 'REAL_ESTATE', 'REAL_ESTATE', NULL);
+-- SECTION-END gtnet_sector_data
+
+-- SECTION-BEGIN release_note
+-- Release note shown on the login screen: issues #338, #339, #340 and #341 of V0.41.0. The leading DELETE keeps the
+-- insert idempotent against the unique key (version, language).
+DELETE FROM release_note WHERE version = '0.41.0';
+INSERT INTO release_note (version, language, note) VALUES ('0.41.0', 'EN',
+  'Look-through of funds: sectors, companies, countries and overlap for the client and each portfolio, built from the files of the fund issuers, data providers, an uploaded holdings file or a manual distribution; a company held directly and through funds counts once, and leverage and short positions are taken into account. Instrument defects: a new tab lists instruments with a removed or missing connector, a broken product link or an exhausted retry limit, together with the corrections other GTNet instances use, including the ISIN changes and spin-offs they recorded. The onvista history connector was removed; the affected instruments appear there. The security and currency pair lookup also offers generic connectors: a rule per endpoint derives the URL extension, and a security that no data provider lists can still be found through a connector that delivers prices.');
+INSERT INTO release_note (version, language, note) VALUES ('0.41.0', 'DE',
+  'Durchblick in Fonds: Sektoren, Unternehmen, Länder und Überschneidung für den Klienten und jedes Portfolio, gebildet aus den Dateien der Fondsanbieter, aus Datenanbietern, einer hochgeladenen Bestandesdatei oder einer manuellen Verteilung; ein direkt und über Fonds gehaltenes Unternehmen zählt einmal, Hebel und Short-Positionen werden berücksichtigt. Instrumentdefekte: Ein neuer Reiter listet Instrumente mit entferntem oder fehlendem Konnektor, defektem Produkt-Hyperlink oder erreichtem Wiederholungslimit, zusammen mit den Korrekturen, die andere GTNet-Instanzen verwenden, einschliesslich der von ihnen erfassten ISIN-Änderungen und Abspaltungen. Der historische Konnektor von onvista wurde entfernt; die betroffenen Instrumente erscheinen dort. Die Suche für Wertpapiere und Währungspaare bietet auch generische Konnektoren an: Eine Regel je Endpunkt leitet die URL-Erweiterung ab, und ein Wertpapier, das kein Datenanbieter führt, lässt sich über einen Konnektor finden, der Kurse liefert.');
+-- SECTION-END release_note

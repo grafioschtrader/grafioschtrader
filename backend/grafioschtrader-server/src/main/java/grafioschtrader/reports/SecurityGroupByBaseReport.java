@@ -101,9 +101,9 @@ public class SecurityGroupByBaseReport<T> extends SecurityPositionSummaryReport 
 
   /**
    * Exchange rates of a report that must value a position the same way whatever else it shows. A historical valuation
-   * takes the last close of each pair up to the cutoff, also on a non-trading day; a current one the last price.
-   * Rates that are missing, non-finite or not positive are left out, so the position is marked as missing a price
-   * instead of failing the report.
+   * takes the last close of each pair up to the cutoff, also on a non-trading day; a current one the last price. Rates
+   * that are missing, non-finite or not positive are left out, so the position is marked as missing a price instead of
+   * failing the report.
    *
    * @param positions   positions of the report, whose currencies need a rate
    * @param currencyMap main currency, valuation date and the currency pairs of the tenant

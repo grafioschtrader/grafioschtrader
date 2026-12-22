@@ -37,7 +37,6 @@ public class AlgoSimulationRunLog extends BaseID<Integer> implements AdminEntity
   @Column(name = "id_run_log")
   private Integer idRunLog;
 
-
   @Schema(description = "Time the row was written, in UTC")
   @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME_SECOND)
   @Column(name = "finished_at")

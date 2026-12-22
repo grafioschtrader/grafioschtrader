@@ -93,7 +93,7 @@ public class AlgoAlarmEvaluationService {
   private AlgoAlarmDeliveryService delivery;
 
   @Autowired
-  private AlgoRebalancingService rebalancing;
+  private AlgoRebalancingMonitoringService rebalancing;
 
   @Autowired
   private AlgoMeanReversionEvaluationService meanReversion;

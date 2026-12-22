@@ -24,6 +24,7 @@ FINNHUB_ALL_IN_ONE
 FINNHUB_BASIC
 FINNHUB_FREE
 FINNHUB_STANDARD_OR_PROFESSIONAL
+HINT_GTNET
 STOCK_DATA_ORG_BASIC
 STOCK_DATA_ORG_FREE
 STOCK_DATA_ORG_STANDARD_OR_PRO
@@ -66,9 +67,7 @@ TICKER
 
 # --- REVIEW: probably a forgotten German translation, kept listed so the build stays green.
 # Decide and either translate (and delete the line here) or move the entry up to a section above.
-# COMMODITIES additionally has an English typo: "Commodites" -> "Commodities" (German: "Rohstoffe").
 # MULTI_ASSET -> German "Multi-Asset".
-COMMODITIES
 MULTI_ASSET
 # SYMBOL_IMP reads "Symbol import" in both; German would be "Symbol-Import".
 SYMBOL_IMP
@@ -130,3 +129,10 @@ INVESCO
 VANECK
 AMUNDI
 LANDG
+SIX
+JUST_ETF
+EXTRA_ETF
+# Commodity names identical in English and German.
+GOLD
+PALLADIUM
+NICKEL

@@ -52,7 +52,8 @@ const RESPONSE_CONTRACTS: Record<string, string[]> = {
   'app/lib/taskdatamonitor/types/task.data.change.ts': ['TaskDataChangeFormConstraints'],
   'app/entities/view/currencypair.with.transaction.ts': ['CurrencypairTransactionData'],
   'app/imptranstemplate/component/form.template.check.ts': ['FormTemplateCheckResult'],
-  'app/performanceperiod/model/trading-days.ts': ['FirstAndMissingTradingDays']
+  'app/performanceperiod/model/trading-days.ts': ['FirstAndMissingTradingDays'],
+  'app/entities/view/look.through.ts': ['CommodityStructure', 'CommodityStructureRow', 'CommodityGroupTotal']
 };
 
 /** Selected JSON contracts may share a file with enums and constructed entities. */

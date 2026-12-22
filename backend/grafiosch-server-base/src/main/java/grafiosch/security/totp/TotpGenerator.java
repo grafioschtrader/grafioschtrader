@@ -95,8 +95,8 @@ public class TotpGenerator {
       byte[] hash = mac.doFinal(new byte[] { (byte) (step >>> 56), (byte) (step >>> 48), (byte) (step >>> 40),
           (byte) (step >>> 32), (byte) (step >>> 24), (byte) (step >>> 16), (byte) (step >>> 8), (byte) step });
       int offset = hash[hash.length - 1] & 0x0f;
-      int binary = ((hash[offset] & 0x7f) << 24) | ((hash[offset + 1] & 0xff) << 16)
-          | ((hash[offset + 2] & 0xff) << 8) | (hash[offset + 3] & 0xff);
+      int binary = ((hash[offset] & 0x7f) << 24) | ((hash[offset + 1] & 0xff) << 16) | ((hash[offset + 2] & 0xff) << 8)
+          | (hash[offset + 3] & 0xff);
       return String.format("%0" + DIGITS + "d", binary % 1_000_000);
     } catch (GeneralSecurityException e) {
       throw new IllegalStateException(ALGORITHM + " is not available", e);

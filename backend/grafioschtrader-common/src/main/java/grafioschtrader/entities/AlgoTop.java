@@ -94,8 +94,8 @@ public class AlgoTop extends AlgoTopAssetSecurity {
 
   @Override
   public String toString() {
-    return "AlgoTop [name=" + name + ", idWatchlist=" + idWatchlist + ", idAlgoAssetclassSecurity=" + idAlgoAssetclassSecurity + ", idTenant=" + idTenant + ", percentage="
-        + percentage + "]";
+    return "AlgoTop [name=" + name + ", idWatchlist=" + idWatchlist + ", idAlgoAssetclassSecurity="
+        + idAlgoAssetclassSecurity + ", idTenant=" + idTenant + ", percentage=" + percentage + "]";
   }
 
 }

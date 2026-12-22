@@ -109,6 +109,7 @@ export class SectorReplicationTableComponent extends SectorAdminTableBase<Sector
   private editReplication(row: SectorReplicationCandidate): void {
     const data: SectorDecisionData = {
       mode: 'replication',
+      helpId: this.getHelpContextId(),
       values: { replication: row.nameRule ?? 'PHYSICAL', aggregateSource: null }
     };
     import('./sector-decision-dialog.component').then((m) => {

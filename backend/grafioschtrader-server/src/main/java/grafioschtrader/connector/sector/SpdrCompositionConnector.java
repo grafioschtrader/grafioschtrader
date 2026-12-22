@@ -143,7 +143,7 @@ public class SpdrCompositionConnector extends IssuerCompositionConnector {
       boolean cash = symbol != null && symbol.toUpperCase(Locale.ROOT).startsWith("CASH_");
       positions.add(new RawPosition(EquityIdentifiers.validIsin(IssuerSheet.cell(row, identifier)), null, symbol,
           optional(IssuerSheet.cell(row, name)), null, cash ? CASH : equityFund ? EQUITY : OTHER,
-          cash ? null : optional(IssuerSheet.cell(row, sector)), weight(IssuerSheet.cell(row, weight))));
+          cash ? null : optional(IssuerSheet.cell(row, sector)), weight(IssuerSheet.cell(row, weight)), null));
     }
     return holdings(positions, WeightUnit.PERCENT, sheet.asOfDate(), Replication.UNKNOWN, matchMethod);
   }
@@ -188,7 +188,7 @@ public class SpdrCompositionConnector extends IssuerCompositionConnector {
       String sectorName = cash ? null : optional(IssuerSheet.cell(row, sector));
       positions.add(new RawPosition(EquityIdentifiers.validIsin(IssuerSheet.cell(row, isin)), null, null, security,
           null, cash ? CASH : equityFund ? EQUITY : OTHER, UNASSIGNED.equalsIgnoreCase(sectorName) ? null : sectorName,
-          weight(weightText)));
+          weight(weightText), null));
     }
     if (rows && positions.isEmpty()) {
       throw new Rejection(SectorOutcome.INSUFFICIENT, "Missing weight");

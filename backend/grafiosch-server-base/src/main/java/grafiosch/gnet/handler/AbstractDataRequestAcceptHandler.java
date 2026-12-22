@@ -20,7 +20,7 @@ public abstract class AbstractDataRequestAcceptHandler extends AbstractDataRespo
    * RECEIVE data from them.
    *
    * @param remoteGNet the remote GTNet
-   * @param kind        the entity kind to update
+   * @param kind       the entity kind to update
    */
   protected void updateEntityForReceive(GNet remoteGNet, IExchangeKindType kind) {
     GNetEntity entity = remoteGNet.getOrCreateEntityByKind(kind.getValue());

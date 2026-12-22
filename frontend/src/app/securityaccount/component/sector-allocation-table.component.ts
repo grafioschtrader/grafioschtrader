@@ -10,7 +10,7 @@ import { SectorContributionTableComponent } from './sector-contribution-table.co
 
 /**
  * One flat row per leaf of the allocation in the order of the server: by asset class, within a class the sectors or
- * macro groups, then sovereigns, other assets, unclassified and the reconciliation rows. All leaves together sum to the
+ * macro groups, then debt categories, other assets, unclassified and the reconciliation rows. All leaves together sum to the
  * denominator in the footer; the class totals are shown by the chart. A row expands to the positions that contribute
  * to that branch only, so the Technology rows of the equities and of the bonds expand independently.
  */

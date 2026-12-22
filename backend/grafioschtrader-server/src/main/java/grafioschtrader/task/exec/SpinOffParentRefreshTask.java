@@ -61,8 +61,8 @@ public class SpinOffParentRefreshTask implements ITask {
   public void doWork(TaskDataChange taskDataChange) {
     TransactionTemplate transaction = new TransactionTemplate(platformTransactionManager);
     Integer idParent = taskDataChange.getIdEntity();
-    boolean exists = Boolean.TRUE.equals(transaction.execute(_ -> securityJpaRepository.findById(idParent)
-        .map(parent -> {
+    boolean exists = Boolean.TRUE
+        .equals(transaction.execute(_ -> securityJpaRepository.findById(idParent).map(parent -> {
           if (parent.getIdConnectorSplit() != null) {
             securitysplitJpaRepository.loadSplitDataOfSpinOffParent(parent);
           }

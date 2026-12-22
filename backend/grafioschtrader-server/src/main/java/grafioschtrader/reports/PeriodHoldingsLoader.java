@@ -155,8 +155,8 @@ public class PeriodHoldingsLoader {
     LocalDate storedFrom = from.isBefore(firstStored) ? firstStored : from;
     if (from.isBefore(storedFrom)) {
       LocalDate liveTo = storedFrom.minusDays(1);
-      unvalued.addAll(liveUnvalued(idTenant, idPortfolio, from, liveTo.isAfter(yesterday) ? yesterday : liveTo,
-          holidays));
+      unvalued
+          .addAll(liveUnvalued(idTenant, idPortfolio, from, liveTo.isAfter(yesterday) ? yesterday : liveTo, holidays));
     }
     LocalDate storedTo = currentBefore.minusDays(1).isAfter(yesterday) ? yesterday : currentBefore.minusDays(1);
     if (!storedTo.isBefore(storedFrom)) {
@@ -183,8 +183,8 @@ public class PeriodHoldingsLoader {
   /** The trading days of a range that are neither a holiday nor a valued day. */
   private Set<LocalDate> gaps(LocalDate fromDate, LocalDate toDate, Set<LocalDate> holidays, Set<LocalDate> valued) {
     Set<LocalDate> gaps = new HashSet<>();
-    for (TradingDaysPlus tradingDay : tradingDaysPlusJpaRepository.findByTradingDateBetweenOrderByTradingDateDesc(
-        fromDate, toDate)) {
+    for (TradingDaysPlus tradingDay : tradingDaysPlusJpaRepository
+        .findByTradingDateBetweenOrderByTradingDateDesc(fromDate, toDate)) {
       LocalDate day = tradingDay.getTradingDate();
       if (!holidays.contains(day) && !valued.contains(day)) {
         gaps.add(day);

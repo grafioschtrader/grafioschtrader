@@ -331,9 +331,9 @@ public class GlobalparametersJpaRepositoryImpl implements GlobalparametersJpaRep
         .findById(GlobalParamKeyBaseDefault.GLOB_KEY_PASSWORT_REGEX);
     PasswordRegexProperties prp = new PasswordRegexProperties();
     if (globalparametersOpt.isEmpty()) {
-      prp = new PasswordRegexProperties(
-          BaseConstants.STANDARD_PASSWORD_REGEX, UiLanguages.codes().stream().collect(Collectors
-              .toMap(lang -> lang, lang -> messages.getMessage("g.password.regex.default", null, Locale.of(lang)))),
+      prp = new PasswordRegexProperties(BaseConstants.STANDARD_PASSWORD_REGEX,
+          UiLanguages.codes().stream().collect(Collectors.toMap(lang -> lang,
+              lang -> messages.getMessage("g.password.regex.default", null, Locale.of(lang)))),
           false);
       Globalparameters gp = new Globalparameters(GlobalParamKeyBaseDefault.GLOB_KEY_PASSWORT_REGEX);
       gp.transformClassIntoBlobPropertis(prp);

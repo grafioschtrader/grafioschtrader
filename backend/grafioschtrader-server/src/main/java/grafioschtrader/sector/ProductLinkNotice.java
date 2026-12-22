@@ -17,12 +17,11 @@ import grafioschtrader.types.SectorSource;
  * security, which for a private security is its owner.
  *
  * <p>
- * The decision is made per attempt row of one source and dataset. A message is due on the second {@code NOT_FOUND}
- * in a row for the same identity stamp, when an issuer found the fund through its product link or through the ISIN
- * of a product link that proved the issuer. Because {@code NOT_FOUND} is retried only after the refresh interval, a
- * short outage of the issuer never leads to a message. Outages, changed file structures and incomplete files are
- * faults of the issuer or of GT and are never reported, nor is a fund identified by an issuer reference of the
- * administrator.
+ * The decision is made per attempt row of one source and dataset. A message is due on the second {@code NOT_FOUND} in a
+ * row for the same identity stamp, when an issuer found the fund through its product link or through the ISIN of a
+ * product link that proved the issuer. Because {@code NOT_FOUND} is retried only after the refresh interval, a short
+ * outage of the issuer never leads to a message. Outages, changed file structures and incomplete files are faults of
+ * the issuer or of GT and are never reported, nor is a fund identified by an issuer reference of the administrator.
  *
  * @param idSecuritycurrency the fund
  * @param idUser             recipient: the creator of the security
@@ -50,7 +49,8 @@ public record ProductLinkNotice(Integer idSecuritycurrency, Integer idUser, Stri
       SectorMatchMethod method, String identityStamp) {
     return outcome == SectorOutcome.NOT_FOUND && source.isIssuer()
         && (method == SectorMatchMethod.PRODUCT_LINK || method == SectorMatchMethod.ISIN) && previous != null
-        && previous.getOutcome() == SectorOutcome.NOT_FOUND && Objects.equals(identityStamp, previous.getIdentityStamp())
+        && previous.getOutcome() == SectorOutcome.NOT_FOUND
+        && Objects.equals(identityStamp, previous.getIdentityStamp())
         && !Objects.equals(identityStamp, previous.getLinkNoticeStamp());
   }
 
@@ -99,9 +99,7 @@ public record ProductLinkNotice(Integer idSecuritycurrency, Integer idUser, Stri
   public static Map<Integer, List<ProductLinkNotice>> byUser(List<ProductLinkNotice> notices) {
     return notices.stream()
         .collect(Collectors.groupingBy(ProductLinkNotice::idUser, TreeMap::new,
-            Collectors.collectingAndThen(Collectors.toList(),
-                list -> list.stream().distinct()
-                    .sorted(Comparator.comparing(ProductLinkNotice::name, String.CASE_INSENSITIVE_ORDER))
-                    .toList())));
+            Collectors.collectingAndThen(Collectors.toList(), list -> list.stream().distinct()
+                .sorted(Comparator.comparing(ProductLinkNotice::name, String.CASE_INSENSITIVE_ORDER)).toList())));
   }
 }

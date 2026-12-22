@@ -104,11 +104,12 @@ class EquityIssueMerger {
       into.setManualIdUser(from.getManualIdUser());
     }
     if (into.getName() == null) {
-      into.setName(from.getName());
+      into.setName(from.getName(), from.getNameSource());
     }
     if (into.getCountryCode() == null) {
       into.setCountryCode(from.getCountryCode());
       into.setCountrySource(from.getCountrySource());
+      into.setCountryKind(from.getCountryKind());
     }
     if (from.getClassifyDue() != null
         && (into.getClassifyDue() == null || from.getClassifyDue().isBefore(into.getClassifyDue()))) {
@@ -135,25 +136,42 @@ class EquityIssueMerger {
     }
   }
 
-  /** An observation belongs to a source and dataset. Keep the newer answer when both issues have one. */
+  /** An observation belongs to a source and dataset. Keep the later answer as a whole when both issues have one. */
   private void moveObservations(Integer oldId, Integer newId) {
     for (EquityIssueObservation source : observations.findByIdEquityIssue(oldId)) {
       var key = new EquityIssueObservationKey(newId, source.getSource().getValue(), source.getDataset());
       var target = observations.findById(key).orElseGet(EquityIssueObservation::new);
-      if (target.getAttemptTime() == null || source.getAttemptTime().isAfter(target.getAttemptTime())) {
+      if (replaces(source, target)) {
         target.setIdEquityIssue(newId);
         target.setSource(source.getSource());
         target.setDataset(source.getDataset());
         target.setAttemptTime(source.getAttemptTime());
+        target.setAnswerTime(source.getAnswerTime());
         target.setAsOfDate(source.getAsOfDate());
         target.setOutcome(source.getOutcome());
         target.setRawKey(source.getRawKey());
         target.setSector(source.getSector());
         target.setCountryCode(source.getCountryCode());
+        target.setCountryKind(source.getCountryKind());
+        target.setCountryKey(source.getCountryKey());
         target.setHttpStatus(source.getHttpStatus());
+        target.setOriginSource(source.getOriginSource());
+        target.setIdGNet(source.getIdGNet());
         observations.save(target);
       }
       observations.delete(source);
     }
+  }
+
+  /** An answer beats a row that never had one, however late its last failed attempt was. */
+  private static boolean replaces(EquityIssueObservation source, EquityIssueObservation target) {
+    if (target.getAttemptTime() == null) {
+      return true;
+    }
+    if (source.getAnswerTime() == null && target.getAnswerTime() == null) {
+      return source.getAttemptTime().isAfter(target.getAttemptTime());
+    }
+    return source.getAnswerTime() != null
+        && (target.getAnswerTime() == null || source.getAnswerTime().isAfter(target.getAnswerTime()));
   }
 }

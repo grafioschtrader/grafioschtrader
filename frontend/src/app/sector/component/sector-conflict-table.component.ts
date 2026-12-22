@@ -146,6 +146,7 @@ export class SectorConflictTableComponent extends SectorAdminTableBase<ConflictR
   private editSector(row: ConflictRow): void {
     const data: SectorDecisionData = {
       mode: 'sector',
+      helpId: this.getHelpContextId(),
       values: { economicSector: row.sector, manualReason: row.manualReason }
     };
     import('./sector-decision-dialog.component').then((m) => {

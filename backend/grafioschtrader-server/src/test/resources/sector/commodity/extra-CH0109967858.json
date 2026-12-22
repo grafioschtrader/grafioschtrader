@@ -1,0 +1,10 @@
+{
+  "results": [
+    {
+      "isin": "CH0109967858",
+      "is_synthetic_replication": true,
+      "commodity_type_name": "Öl",
+      "commodity_class_name": "Energie"
+    }
+  ]
+}

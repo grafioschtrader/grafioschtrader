@@ -72,8 +72,7 @@ class AlgoAllocationRangeTest {
   @Test
   @DisplayName("Converting a class range to shares of net equity multiplies target and widths by the top target")
   void onBaseConvertsToEquityShares() {
-    var range = AlgoAllocationRange.classRange(node(new AlgoAssetclass(), 50f, 40.0, 70.0), 50, 1, false, 8)
-        .onBase(80);
+    var range = AlgoAllocationRange.classRange(node(new AlgoAssetclass(), 50f, 40.0, 70.0), 50, 1, false, 8).onBase(80);
     assertThat(range.target()).isEqualTo(40);
     assertThat(range.lower()).isCloseTo(32, within(1e-9));
     assertThat(range.upper()).isCloseTo(56, within(1e-9));
@@ -84,11 +83,13 @@ class AlgoAllocationRangeTest {
   void violationDependsOnTheRole() {
     var leaf = node(new AlgoSecurity(), 40f, 30.0, 50.0);
     assertThat(AlgoAllocationRange.violation(leaf, AlgoAllocationRange.Role.STRATEGIC)).isNull();
-    assertThat(AlgoAllocationRange.violation(leaf, AlgoAllocationRange.Role.OWNED)).isEqualTo("lower ≤ upper ≤ percentage");
+    assertThat(AlgoAllocationRange.violation(leaf, AlgoAllocationRange.Role.OWNED))
+        .isEqualTo("lower ≤ upper ≤ percentage");
     var ceiling = node(new AlgoSecurity(), 40f, 10.0, 40.0);
     assertThat(AlgoAllocationRange.violation(ceiling, AlgoAllocationRange.Role.OWNED)).isNull();
-    assertThat(AlgoAllocationRange.violation(node(new AlgoSecurity(), 40f, 45.0, null),
-        AlgoAllocationRange.Role.STRATEGIC)).isEqualTo("lower ≤ percentage ≤ upper");
+    assertThat(
+        AlgoAllocationRange.violation(node(new AlgoSecurity(), 40f, 45.0, null), AlgoAllocationRange.Role.STRATEGIC))
+            .isEqualTo("lower ≤ percentage ≤ upper");
   }
 
   @Test

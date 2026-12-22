@@ -35,7 +35,7 @@ class GNetEnvelopeValidatorTest {
   private final GNetMessageCodeRegistry messageCodeRegistry = new GNetMessageCodeRegistry();
   private final GNetMessageJpaRepository messageRepository = mock(GNetMessageJpaRepository.class);
   private final GNetEnvelopeValidator validator = new GNetEnvelopeValidator(
-      new GNetProtocolLimits(4194304, 3, 512, 5, 7), messageCodeRegistry, new ObjectMapper(), messageRepository);
+      new GNetProtocolLimits(4194304, 3, 512, 5, 7, 4194304), messageCodeRegistry, new ObjectMapper(), messageRepository);
 
   @Test
   void acceptsAWellFormedEnvelope() {

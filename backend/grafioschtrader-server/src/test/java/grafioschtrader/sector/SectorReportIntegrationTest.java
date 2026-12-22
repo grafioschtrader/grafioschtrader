@@ -1,7 +1,9 @@
 package grafioschtrader.sector;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -15,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.transaction.AfterTransaction;
@@ -25,13 +28,17 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import grafiosch.entities.Role;
 import grafiosch.entities.User;
+import grafiosch.exceptions.DataViolationException;
 import grafiosch.types.Language;
 import grafioschtrader.connector.sector.AggregatedContent;
 import grafioschtrader.connector.sector.CompositionAnswer;
+import grafioschtrader.connector.sector.HoldingsContent;
+import grafioschtrader.connector.sector.RawPosition;
 import grafioschtrader.connector.sector.RawSectorWeight;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.BondIssuer;
 import grafioschtrader.entities.Cashaccount;
+import grafioschtrader.entities.CountryMarketClass;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.FundBondHolding;
 import grafioschtrader.entities.Historyquote;
@@ -57,6 +64,7 @@ import grafioschtrader.repository.HistoryquoteJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
+import grafioschtrader.rest.SectorResource;
 import grafioschtrader.rest.SecurityaccountResource;
 import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
@@ -64,6 +72,7 @@ import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.DistributionFrequency;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HistoryquoteCreateType;
+import grafioschtrader.types.MarketClass;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.ReportRowType;
 import grafioschtrader.types.SectorAssignment;
@@ -80,6 +89,7 @@ import grafioschtrader.types.WeightBasis;
 import grafioschtrader.types.WeightUnit;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import tools.jackson.databind.ObjectMapper;
 
 /** Reconciles the two sector views with the existing holdings report using real transactions and publications. */
 @GTIntegrationTestContext
@@ -99,6 +109,10 @@ class SectorReportIntegrationTest {
   @Autowired
   private SecurityaccountResource reports;
   @Autowired
+  private SectorResource sector;
+  @Autowired
+  private ObjectMapper mapper;
+  @Autowired
   private SecurityJpaRepository securities;
   @Autowired
   private TransactionJpaRepository transactions;
@@ -112,6 +126,8 @@ class SectorReportIntegrationTest {
   private EquityIssueService resolver;
   @Autowired
   private SectorProfileStore store;
+  @Autowired
+  private BondIssuerService bonds;
   @Autowired
   private CompanyKeyService companies;
   @Autowired
@@ -186,6 +202,67 @@ class SectorReportIntegrationTest {
   }
 
   @Test
+  void marketClassRequiresAnExplicitChoice() {
+    login();
+    var choice = mapper.createObjectNode().put("marketClass", "EMERGING");
+    assertThat(sector.saveMarketClass("CH", choice).getStatusCode().value()).isEqualTo(204);
+    em.flush();
+    em.clear();
+    assertThat(sector.saveMarketClass("CH", mapper.createObjectNode()).getStatusCode().value()).isEqualTo(400);
+    assertThat(sector.saveMarketClass("CH", mapper.createObjectNode().put("marketClass", 1)).getStatusCode().value())
+        .isEqualTo(400);
+    var row = em.find(CountryMarketClass.class, "CH");
+    assertThat(row.getMarketClass()).isEqualTo(MarketClass.EMERGING);
+    assertThat(row.getLastModifiedBy()).isZero();
+    assertThat(row.getLastModifiedTime()).isBetween(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1),
+        LocalDateTime.now(ZoneOffset.UTC).plusSeconds(1));
+    assertThat(sector.saveMarketClass("CH", mapper.createObjectNode().putNull("marketClass")).getStatusCode().value())
+        .isEqualTo(204);
+    em.flush();
+    em.clear();
+    assertThat(em.find(CountryMarketClass.class, "CH")).isNull();
+    sector.saveMarketClass("CH", choice);
+    em.flush();
+    assertThat(em.find(CountryMarketClass.class, "CH").getMarketClass()).isEqualTo(MarketClass.EMERGING);
+    for (String invalid : List.of("ZZ", "ch", "CHE")) {
+      var error = assertThrows(DataViolationException.class, () -> sector.saveMarketClass(invalid, choice));
+      assertThat(error.getDataViolation().getFirst().getMessageKey()).isEqualTo("gt.sector.marketclass.code");
+    }
+  }
+
+  @Test
+  @DisplayName("Reloading the same holdings with the iShares mappings fills countries and reduces unclassified debt")
+  void refreshBondMetadata() {
+    login();
+    var fund = securities.findByIsinAndCurrency("CH0226976816", "CHF");
+    var rows = List.of(new RawPosition(null, null, null, "Test Agency", "Turkey", "Fixed Income", "Agency", 60, null),
+        new RawPosition(null, null, null, "Test Company", "Russian Federation", "Fixed Income", "Corporates", 30, null),
+        new RawPosition(null, null, null, "Test Mortgage", "Narnia", "Fixed Income", "CMBS", 10, null));
+    var answer = new CompositionAnswer(SectorOutcome.VALID, new HoldingsContent(rows), WeightUnit.PERCENT,
+        WeightBasis.WHOLE_FUND, true, SATURDAY, null, Replication.PHYSICAL, null, null, null, 200);
+    var seeded = resolver.resolveHoldings(SectorSource.ISHARES, rows, SATURDAY, false);
+    var initial = new SectorMappings(seeded.assetClasses(), Map.of(), Map.of(), false);
+    var before = reloadDebt(fund.getId(), answer, initial);
+    assertThat(before).hasSize(3).allMatch(b -> b.countryCode() == null && b.sector() == null);
+    var after = reloadDebt(fund.getId(), answer, seeded);
+    assertThat(after).extracting(b -> b.name(), b -> b.countryCode(), b -> b.sector()).containsExactlyInAnyOrder(
+        tuple("Test Agency", "TR", EconomicSector.GOVERNMENT_RELATED),
+        tuple("Test Company", "RU", EconomicSector.CORPORATE_UNSPECIFIED), tuple("Test Mortgage", null, null));
+    assertThat(after.stream().filter(b -> b.sector() == null).mapToDouble(b -> b.grossWeight()).sum()).isCloseTo(0.1,
+        within(EPS));
+  }
+
+  private List<SectorCalculation.BondHolding> reloadDebt(Integer id, CompositionAnswer answer,
+      SectorMappings mappings) {
+    var distribution = SectorCalculator.calculate(answer, mappings, null, AssetclassType.FIXED_INCOME).distribution();
+    store.publish(store.forUpdate(id), Decision.REPLACE, SectorSource.ISHARES, answer,
+        LocalDateTime.now(ZoneOffset.UTC), distribution, null);
+    em.flush();
+    em.clear();
+    return bonds.positions(id);
+  }
+
+  @Test
   @DisplayName("A direct bond and a fund retain the same issuer and manual grouping across a recalculation")
   void bondIssuerRecalculation() {
     login();
@@ -223,6 +300,15 @@ class SectorReportIntegrationTest {
     var recalculated = em.find(SecuritySectorProfile.class, fund);
     assertThat(recalculated.isRecomputePending()).isFalse();
     assertThat(recalculated.getContentHash()).isEqualTo(hash);
+
+    sector.saveMarketClass("CH", mapper.createObjectNode().putNull("marketClass"));
+    var overview = sector.getMarketClasses().getBody();
+    assertThat(overview.marketClasses()).containsExactly(MarketClass.values());
+    var swiss = overview.rows().getFirst();
+    assertThat(swiss.countryCode()).isEqualTo("CH");
+    assertThat(swiss.marketClass()).isNull();
+    assertThat(swiss.bondIssuerCount()).isEqualTo(1);
+    assertThat(swiss.bondWeight()).isCloseTo(1.3, within(EPS));
   }
 
   @Test
@@ -348,9 +434,11 @@ class SectorReportIntegrationTest {
     var unpriced = securities.findByIsinAndCurrency("CH0008742519", "CHF");
     manual.saveEquitySector(share.getId(), EconomicSector.TECHNOLOGY, "Share of the example");
     manual.saveDistribution(bond.getId(), Map.of(EconomicSector.TECHNOLOGY, 1.0), "Issuer of the bond");
-    manual.saveDistribution(bondFund.getId(),
-        Map.of(EconomicSector.TECHNOLOGY, 0.2, EconomicSector.SOVEREIGN, 0.6, EconomicSector.UNCLASSIFIED, 0.2),
-        "Bond fund of the example");
+    manual
+        .saveDistribution(bondFund.getId(),
+            Map.of(EconomicSector.TECHNOLOGY, 0.2, EconomicSector.SOVEREIGN, 0.3, EconomicSector.GOVERNMENT_RELATED,
+                0.2, EconomicSector.CORPORATE_UNSPECIFIED, 0.1, EconomicSector.UNCLASSIFIED, 0.2),
+            "Bond fund of the example");
     manual.saveSleeveDistribution(mixed.getId(),
         Map.of(new WeightKey(SectorSleeve.EQUITIES, EconomicSector.TECHNOLOGY), 0.15,
             new WeightKey(SectorSleeve.EQUITIES, EconomicSector.INDUSTRIALS), 0.45,
@@ -409,10 +497,13 @@ class SectorReportIntegrationTest {
     var report = allocation(idPortfolio, false);
     assertTotal(report, 1000);
     assertThat(report.rows()).extracting(RowDto::rowId).containsExactly("EQUITIES/SECTOR/TECHNOLOGY",
-        "FIXED_INCOME/SECTOR/TECHNOLOGY", "FIXED_INCOME/SECTOR/SOVEREIGN", "FIXED_INCOME/UNCLASSIFIED");
+        "FIXED_INCOME/SECTOR/TECHNOLOGY", "FIXED_INCOME/SECTOR/SOVEREIGN", "FIXED_INCOME/SECTOR/GOVERNMENT_RELATED",
+        "FIXED_INCOME/SECTOR/CORPORATE_UNSPECIFIED", "FIXED_INCOME/UNCLASSIFIED");
     assertLeaf(report, "EQUITIES/SECTOR/TECHNOLOGY", 400, 40, 100);
     assertLeaf(report, "FIXED_INCOME/SECTOR/TECHNOLOGY", 200, 20, 100.0 / 3);
-    assertLeaf(report, "FIXED_INCOME/SECTOR/SOVEREIGN", 300, 30, 50);
+    assertLeaf(report, "FIXED_INCOME/SECTOR/SOVEREIGN", 150, 15, 25);
+    assertLeaf(report, "FIXED_INCOME/SECTOR/GOVERNMENT_RELATED", 100, 10, 100.0 / 6);
+    assertLeaf(report, "FIXED_INCOME/SECTOR/CORPORATE_UNSPECIFIED", 50, 5, 100.0 / 12);
     assertLeaf(report, "FIXED_INCOME/UNCLASSIFIED", 100, 10, 100.0 / 6);
     assertThat(report.assetclassTotals()).extracting(AssetclassTotalDto::assetclassType)
         .containsExactly(AssetclassType.EQUITIES, AssetclassType.FIXED_INCOME);
@@ -432,13 +523,18 @@ class SectorReportIntegrationTest {
 
     var coverage = report.coverage();
     assertThat(coverage.economic()).isCloseTo(60, within(EPS));
-    assertThat(coverage.sovereign()).isCloseTo(30, within(EPS));
+    assertThat(coverage.sovereign()).isCloseTo(15, within(EPS));
+    assertThat(coverage.governmentRelated()).isCloseTo(10, within(EPS));
+    assertThat(coverage.corporateUnspecified()).isCloseTo(5, within(EPS));
+    assertThat(coverage.categoryEstimate()).isZero();
     assertThat(coverage.unclassified()).isCloseTo(10, within(EPS));
     assertThat(coverage.canonical()).isCloseTo(400.0 * 100 / 600, within(EPS));
 
     var macro = reports.getSectorAllocationByPortfolio(idPortfolio, SATURDAY, false, true).getBody();
+    assertThat(macro.coverage()).isEqualTo(coverage);
     assertThat(macro.rows()).extracting(RowDto::rowId).containsExactly("EQUITIES/MACRO_GROUP/SENSITIVE",
-        "FIXED_INCOME/MACRO_GROUP/SENSITIVE", "FIXED_INCOME/SECTOR/SOVEREIGN", "FIXED_INCOME/UNCLASSIFIED");
+        "FIXED_INCOME/MACRO_GROUP/SENSITIVE", "FIXED_INCOME/SECTOR/SOVEREIGN", "FIXED_INCOME/SECTOR/GOVERNMENT_RELATED",
+        "FIXED_INCOME/SECTOR/CORPORATE_UNSPECIFIED", "FIXED_INCOME/UNCLASSIFIED");
     assertThat(leaf(macro, "FIXED_INCOME/MACRO_GROUP/SENSITIVE").contributions()).extracting(ContributionDto::sector)
         .containsOnly(EconomicSector.TECHNOLOGY);
 
@@ -456,6 +552,15 @@ class SectorReportIntegrationTest {
         });
     assertThat(LookThroughCalculator.summedRows(companies)).isCloseTo(1000, within(EPS));
     assertThat(LookThroughCalculator.summedTotalRows(companies)).isCloseTo(1000, within(EPS));
+
+    var before = reports.getCountriesByPortfolio(idPortfolio, SATURDAY, false).getBody();
+    assertThat(before.rows()).filteredOn(r -> "CH".equals(r.countryCode())).isNotEmpty()
+        .allMatch(r -> r.marketClass() == MarketClass.DEVELOPED);
+    sector.saveMarketClass("CH", mapper.createObjectNode().put("marketClass", "FRONTIER"));
+    var after = reports.getCountriesByPortfolio(idPortfolio, SATURDAY, false).getBody();
+    assertThat(after.rows()).filteredOn(r -> "CH".equals(r.countryCode())).isNotEmpty()
+        .allMatch(r -> r.marketClass() == MarketClass.FRONTIER);
+    assertThat(after.denominator()).isEqualTo(before.denominator());
   }
 
   /** A mixed fund of CHF 1000 with 60 % equities, 30 % bonds and 10 % fund cash; cash accounts change nothing. */
@@ -495,8 +600,8 @@ class SectorReportIntegrationTest {
     assertChartSides(report);
     double unclassified = leaf(report, "EQUITIES/UNCLASSIFIED").amount();
     assertThat(unclassified).isNegative();
-    assertThat(report.assetclassTotals()).filteredOn(t -> t.assetclassType() == AssetclassType.EQUITIES)
-        .singleElement().satisfies(equities -> {
+    assertThat(report.assetclassTotals()).filteredOn(t -> t.assetclassType() == AssetclassType.EQUITIES).singleElement()
+        .satisfies(equities -> {
           assertThat(equities.negativeAmount()).isCloseTo(unclassified, within(EPS));
           assertThat(equities.leverageResidual()).isCloseTo(200, within(EPS));
         });
@@ -522,13 +627,13 @@ class SectorReportIntegrationTest {
       double residual = leaves.stream().filter(row -> row.rowType() == ReportRowType.LEVERAGE_RESIDUAL)
           .mapToDouble(RowDto::amount).sum();
       var exposures = leaves.stream().filter(row -> row.rowType() != ReportRowType.LEVERAGE_RESIDUAL).toList();
-      assertThat(total.positiveAmount()).isCloseTo(
-          exposures.stream().mapToDouble(RowDto::amount).filter(a -> a > 0).sum(), within(EPS));
-      assertThat(total.negativeAmount()).isCloseTo(
-          exposures.stream().mapToDouble(RowDto::amount).filter(a -> a < 0).sum(), within(EPS));
+      assertThat(total.positiveAmount())
+          .isCloseTo(exposures.stream().mapToDouble(RowDto::amount).filter(a -> a > 0).sum(), within(EPS));
+      assertThat(total.negativeAmount())
+          .isCloseTo(exposures.stream().mapToDouble(RowDto::amount).filter(a -> a < 0).sum(), within(EPS));
       assertThat(total.leverageResidual()).isCloseTo(residual, within(EPS));
-      assertThat(total.positiveAmount() + total.negativeAmount() + total.leverageResidual())
-          .isCloseTo(total.amount(), within(EPS));
+      assertThat(total.positiveAmount() + total.negativeAmount() + total.leverageResidual()).isCloseTo(total.amount(),
+          within(EPS));
     }
     assertThat(report.positiveTotal() + report.negativeTotal() + report.leverageResidual())
         .isCloseTo(report.denominator(), within(EPS));
@@ -556,13 +661,13 @@ class SectorReportIntegrationTest {
         .isCloseTo(tenant.denominator(), within(EPS));
     assertThat(leaf(tenant, "EQUITIES/SECTOR/TECHNOLOGY").amount()).isCloseTo(400 + 100 + 150, within(EPS));
     assertThat(leaf(tenant, "FIXED_INCOME/SECTOR/TECHNOLOGY").amount()).isCloseTo(100 + 100 + 60, within(EPS));
-    assertThat(leaf(tenant, "FIXED_INCOME/SECTOR/SOVEREIGN").amount()).isCloseTo(300 + 240, within(EPS));
+    assertThat(leaf(tenant, "FIXED_INCOME/SECTOR/SOVEREIGN").amount()).isCloseTo(150 + 240, within(EPS));
     assertThat(tenant.rows()).extracting(RowDto::rowId).doesNotHaveDuplicates();
   }
 
   /**
-   * A long equity CFD, a short commodity CFD, an unproxied CFD and a Forex position. The two proxies are published
-   * only after their replication is physical, because a later change would drop a profile that is not protected.
+   * A long equity CFD, a short commodity CFD, an unproxied CFD and a Forex position. The two proxies are published only
+   * after their replication is physical, because a later change would drop a profile that is not protected.
    */
   @Test
   @DisplayName("A CFD contributes its signed notional through the proxy and Forex stays at its account value")
@@ -694,7 +799,8 @@ class SectorReportIntegrationTest {
     user.setIdUser(0);
     user.setLocaleStr("de-CH");
     user.setRoles(List.of(new Role(Role.ROLE_ADMIN)));
-    var authentication = new UsernamePasswordAuthenticationToken("sector", "", List.of());
+    var authentication = new UsernamePasswordAuthenticationToken("sector", "",
+        List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
     authentication.setDetails(user);
     SecurityContextHolder.getContext().setAuthentication(authentication);
   }

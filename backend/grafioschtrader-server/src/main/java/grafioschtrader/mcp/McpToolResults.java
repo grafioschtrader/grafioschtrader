@@ -8,11 +8,11 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 
 import grafioschtrader.mcp.McpToolExecutor.RowCount;
-import grafioschtrader.service.AlgoAlarmDeliveryService.NotificationPreview;
 import grafioschtrader.reportviews.performance.BenchmarkMetrics;
 import grafioschtrader.reportviews.performance.BenchmarkNotice;
 import grafioschtrader.reportviews.performance.PerformancePeriodMetrics;
 import grafioschtrader.reportviews.performance.ShadowPortfolioResult;
+import grafioschtrader.service.AlgoAlarmDeliveryService.NotificationPreview;
 
 /**
  * The compact answers of the reading tools. The tools never hand out the report objects themselves: those carry
@@ -115,8 +115,7 @@ public final class McpToolResults {
 
   public record PeriodPerformance(LocalDate dateFrom, LocalDate dateTo, String timeZone, String mainCurrency,
       Integer idPortfolio, String periodSplit, PeriodTotals firstDay, PeriodTotals lastDay, PeriodTotals difference,
-      PerformancePeriodMetrics metrics, PeriodBenchmark benchmark, List<PeriodWindowRow> periods)
-      implements RowCount {
+      PerformancePeriodMetrics metrics, PeriodBenchmark benchmark, List<PeriodWindowRow> periods) implements RowCount {
     @Override
     public int rowCount() {
       return periods.size();
@@ -124,8 +123,8 @@ public final class McpToolResults {
   }
 
   public record PeriodTotals(LocalDate date, double totalBalanceMC, double cashBalanceMC, double securitiesMC,
-      double externalCashTransferMC, double gainMC, double marginCloseGainMC, double totalGainMC,
-      double dividendRealMC, double interestCashaccountRealMC, double feeRealMC, double accumulateReduceMC) {
+      double externalCashTransferMC, double gainMC, double marginCloseGainMC, double totalGainMC, double dividendRealMC,
+      double interestCashaccountRealMC, double feeRealMC, double accumulateReduceMC) {
   }
 
   public record PeriodWindowRow(LocalDate startDate, LocalDate endDate, Double gainPeriodMC, Double twrPercent,
@@ -171,9 +170,9 @@ public final class McpToolResults {
   // security_transactions
   // ---------------------------------------------------------------------------------------------------------------
 
-  public record SecurityTransactions(LocalDate untilDate, String timeZone, String mainCurrency,
-      InstrumentItem security, SecurityPositionSummaryRow positionSummary, List<SecurityTransactionRow> transactions,
-      Page page) implements RowCount {
+  public record SecurityTransactions(LocalDate untilDate, String timeZone, String mainCurrency, InstrumentItem security,
+      SecurityPositionSummaryRow positionSummary, List<SecurityTransactionRow> transactions, Page page)
+      implements RowCount {
     @Override
     public int rowCount() {
       return transactions.size();
@@ -219,9 +218,9 @@ public final class McpToolResults {
     }
   }
 
-  public record CashaccountTransactionRow(Integer idTransaction, LocalDateTime transactionTime,
-      String transactionType, double cashaccountAmount, double runningSumOfSelection, Integer idSecuritycurrency,
-      String securityName, Integer idSecurityaccount, Integer connectedIdTransaction) {
+  public record CashaccountTransactionRow(Integer idTransaction, LocalDateTime transactionTime, String transactionType,
+      double cashaccountAmount, double runningSumOfSelection, Integer idSecuritycurrency, String securityName,
+      Integer idSecurityaccount, Integer connectedIdTransaction) {
   }
 
   // ---------------------------------------------------------------------------------------------------------------

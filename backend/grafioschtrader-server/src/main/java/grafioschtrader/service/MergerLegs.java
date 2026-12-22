@@ -12,11 +12,11 @@ import grafioschtrader.service.SpinOffLegs.Rate;
 import grafioschtrader.types.TransactionType;
 
 /**
- * Amounts and bookings of a merger in one securities account, without database access. The old position is sold at
- * the value of the consideration, the cash part plus the successor units at the successor's close, and the successor
- * units are bought at that close. The cash account therefore receives exactly the cash part. A fraction of the
- * successor paid in cash is sold at the fraction price. Sale and purchase are tagged with the application like the pair
- * of an ISIN change and carry no role, because a role marks a spin-off leg.
+ * Amounts and bookings of a merger in one securities account, without database access. The old position is sold at the
+ * value of the consideration, the cash part plus the successor units at the successor's close, and the successor units
+ * are bought at that close. The cash account therefore receives exactly the cash part. A fraction of the successor paid
+ * in cash is sold at the fraction price. Sale and purchase are tagged with the application like the pair of an ISIN
+ * change and carry no role, because a role marks a spin-off leg.
  */
 final class MergerLegs {
 

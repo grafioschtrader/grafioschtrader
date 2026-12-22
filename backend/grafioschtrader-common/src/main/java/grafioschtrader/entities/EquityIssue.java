@@ -42,6 +42,10 @@ public class EquityIssue {
   @Column(name = "name", length = NAME_LENGTH)
   private String name;
 
+  @Schema(description = "Source that supplied the name, null for a name recorded before the source was kept")
+  @Column(name = "name_source")
+  private Byte nameSource;
+
   @Schema(description = "Common identifier of share classes grouped into one company")
   @Column(name = "company_key", length = 20)
   private String companyKey;
@@ -115,8 +119,14 @@ public class EquityIssue {
     return name;
   }
 
-  public void setName(String name) {
+  /** Sets the name together with its source, because a name may only be passed on to a peer by its source. */
+  public void setName(String name, SectorSource nameSource) {
     this.name = name;
+    this.nameSource = nameSource == null ? null : nameSource.getValue();
+  }
+
+  public SectorSource getNameSource() {
+    return nameSource == null ? null : SectorSource.getByValue(nameSource);
   }
 
   public String getCompanyKey() {

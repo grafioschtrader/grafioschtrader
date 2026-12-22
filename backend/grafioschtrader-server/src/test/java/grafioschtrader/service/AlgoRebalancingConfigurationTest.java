@@ -44,8 +44,7 @@ class AlgoRebalancingConfigurationTest {
     }
   }
 
-  private static void assertViolation(ThrowingCallable call, String field,
-      String messageKey) {
+  private static void assertViolation(ThrowingCallable call, String field, String messageKey) {
     assertThatThrownBy(call).isInstanceOfSatisfying(DataViolationException.class,
         error -> assertThat(error.getDataViolation()).singleElement().satisfies(violation -> {
           assertThat(violation.getField()).isEqualTo(field);

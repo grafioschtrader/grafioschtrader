@@ -21,9 +21,9 @@ import grafioschtrader.types.SecurityActionType;
 
 /**
  * Asks other GTNet instances how they load a defective public security and offers what they use as corrections:
- * connectors and product links for defective fields, and the security actions, mergers or the earlier end they
- * recorded for the security as a whole. Kept apart from {@link SecuritycurrencyDefectService}, which the save of an instrument calls, so
- * that the save does not depend on GTNet.
+ * connectors and product links for defective fields, and the security actions, mergers or the earlier end they recorded
+ * for the security as a whole. Kept apart from {@link SecuritycurrencyDefectService}, which the save of an instrument
+ * calls, so that the save does not depend on GTNet.
  *
  * <p>
  * ISIN, ticker and currency of a private security never leave this instance: a private security, a currency pair and a
@@ -88,11 +88,11 @@ public class DefectSuggestionService {
             new DefectSuggestionFilter.RetryLimits(globalparametersService.getMaxHistoryRetry(),
                 globalparametersService.getMaxIntraRetry(), globalparametersService.getMaxDividendRetry(),
                 globalparametersService.getMaxSplitRetry())));
-    List<SecurityAction> localActions = DefectField.trimToNull(security.getIsin()) == null ? List.of()
-        : securityActionJpaRepository.findByIsinOld(security.getIsin());
-    boolean mergerRecordedLocally = localActions.stream().anyMatch(local -> local
-        .getActionType() == SecurityActionType.MERGER
-        && security.getIdSecuritycurrency().equals(local.getSecurityOld().getIdSecuritycurrency()));
+    // By the instrument, because the same ISIN may exist in several currencies
+    List<SecurityAction> localActions = securityActionJpaRepository
+        .findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(List.of(security.getIdSecuritycurrency()));
+    boolean mergerRecordedLocally = localActions.stream()
+        .anyMatch(local -> local.getActionType() == SecurityActionType.MERGER);
     suggestions.addAll(DefectSuggestionFilter.suggestReplacements(security, hits,
         action -> localActions.stream()
             .anyMatch(local -> action.identifies(local.getActionType(), local.getIsinOld(), local.getActionDate())),

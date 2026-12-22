@@ -37,7 +37,8 @@ class HelpIndexProviderTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = { "no json", "{\"schemaVersion\": 2, \"pages\": []}", "{\"schemaVersion\": 1, \"pages\": []}" })
+  @ValueSource(strings = { "no json", "{\"schemaVersion\": 2, \"pages\": []}",
+      "{\"schemaVersion\": 1, \"pages\": []}" })
   @DisplayName("An unusable index gives no help and is not requested again at once")
   void unusableIndexIsNotRepeated(String body) {
     assertFailsOnce(new FakeHttpTransport(_ -> Answer.json(body)));

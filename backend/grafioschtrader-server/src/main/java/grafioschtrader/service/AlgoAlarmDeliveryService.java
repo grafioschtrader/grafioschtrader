@@ -173,8 +173,8 @@ public class AlgoAlarmDeliveryService {
   }
 
   /**
-   * Ends a pass in which every open step completed. An alarm with push as its only channel fails visibly when no
-   * device accepted it, because no message records it.
+   * Ends a pass in which every open step completed. An alarm with push as its only channel fails visibly when no device
+   * accepted it, because no message records it.
    */
   private void finished(Integer id, String token) {
     AlgoMessageAlert locked = locked(id, token);
@@ -397,8 +397,9 @@ public class AlgoAlarmDeliveryService {
     a.setDeliveryPushTitle(WebPushPayload.cut(subject, WebPushPayload.TITLE_MAX));
     a.setDeliveryPushBody(WebPushPayload
         .cut(renderer.describe(a.getAlarmType(), instrument, a.getAlarmDetails(), locale), WebPushPayload.BODY_MAX));
-    a.setDeliveryPushShort(WebPushPayload.cut(messages.getMessage("algo.alarm.push.short",
-        new Object[] { a.getContextName() == null ? a.getIdAlgoStrategy() : a.getContextName() }, locale),
+    a.setDeliveryPushShort(WebPushPayload.cut(
+        messages.getMessage("algo.alarm.push.short",
+            new Object[] { a.getContextName() == null ? a.getIdAlgoStrategy() : a.getContextName() }, locale),
         WebPushPayload.TITLE_MAX));
   }
 

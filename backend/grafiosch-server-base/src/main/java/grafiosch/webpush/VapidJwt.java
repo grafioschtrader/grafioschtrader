@@ -17,8 +17,7 @@ import com.nimbusds.jwt.SignedJWT;
 /**
  * VAPID authorization of a push request, RFC 8292. The JWT is signed with ES256 through Nimbus, which produces the JOSE
  * signature {@code R || S}. A token is cached per pair of public key and audience and reused until one hour before it
- * expires; the public key in the cache key makes a token of a replaced key pair unusable even without
- * {@link #clear()}.
+ * expires; the public key in the cache key makes a token of a replaced key pair unusable even without {@link #clear()}.
  */
 public class VapidJwt {
   static final Duration LIFETIME = Duration.ofHours(12);

@@ -274,15 +274,15 @@ class SecurityPeriodSeriesTest {
     List<Flow> flows = List.of(flow(TUE, -110), flow(THU, 50));
     List<Span> spans = List.of(new Span(MON, TUE), new Span(THU, null));
     Map<LocalDate, Double> levels = Map.of(MON, 100.0, TUE, 101.0, WED, 150.0, THU, 151.0, FRI, 160.0);
-    Result r = SecurityPeriodSeries.calculate(new Input(MON, FRI, weekdays(MON, FRI), false, values, spans, flows,
-        MAIN_CURRENCY, levels::get));
+    Result r = SecurityPeriodSeries
+        .calculate(new Input(MON, FRI, weekdays(MON, FRI), false, values, spans, flows, MAIN_CURRENCY, levels::get));
     assertEquals(1.1 * 1.0 * 1.1 - 1, r.twr(), EPS);
     assertEquals(101.0 / 100 * 151.0 / 150 * 160.0 / 151 - 1, r.benchmarkTwr(), EPS);
     assertEquals(BenchmarkCoverage.BENCHMARK_COVERED, r.benchmarkCoverage());
 
     Map<LocalDate, Double> withoutMonday = Map.of(TUE, 101.0, WED, 150.0, THU, 151.0, FRI, 160.0);
-    Result uncovered = SecurityPeriodSeries.calculate(new Input(MON, FRI, weekdays(MON, FRI), false, values, spans,
-        flows, MAIN_CURRENCY, withoutMonday::get));
+    Result uncovered = SecurityPeriodSeries.calculate(
+        new Input(MON, FRI, weekdays(MON, FRI), false, values, spans, flows, MAIN_CURRENCY, withoutMonday::get));
     assertNull(uncovered.benchmarkTwr(), "a held interval without benchmark empties the comparison of the row");
     assertEquals(BenchmarkCoverage.BENCHMARK_PARTIAL, uncovered.benchmarkCoverage());
   }

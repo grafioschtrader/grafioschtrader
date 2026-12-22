@@ -1,6 +1,6 @@
-import { Service } from '@angular/core';
+import { inject, Service } from '@angular/core';
 import { Observable } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { catchError, map, switchMap } from 'rxjs/operators';
 import { AuthServiceWithLogout } from '../../lib/login/service/base.auth.service.with.logout';
 import { BaseSettings } from '../../lib/base.settings';
 import { Security } from '../../entities/security';
@@ -19,7 +19,17 @@ import {
   SpinOffProviderSplits,
   SpinOffWithholdingRow
 } from '../model/security-action.model';
+import {
+  HintPrefill,
+  HintReference,
+  SecurityActionHintDetail,
+  SecurityActionHintList,
+  SecurityActionHintReason,
+  SecurityActionHintRow,
+  SecurityActionHintState
+} from '../model/security-action-hint';
 import { ServiceEntityUpdate } from '../../lib/edit/service.entity.update';
+import { SecurityService } from '../../securitycurrency/service/security.service';
 
 @Service()
 export class SecurityActionService
@@ -27,6 +37,8 @@ export class SecurityActionService
   implements ServiceEntityUpdate<SecurityAction>
 {
   private static readonly BASE_URL = BaseSettings.API_ENDPOINT + 'securityaction';
+
+  private readonly securityService = inject(SecurityService);
 
   update(entity: SecurityAction): Observable<SecurityAction> {
     return entity.idSecurityAction == null
@@ -49,6 +61,79 @@ export class SecurityActionService
   createSecurityAction(action: SecurityAction): Observable<SecurityAction> {
     return this.httpClient
       .post<SecurityAction>(`${SecurityActionService.BASE_URL}`, action, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Records an action from a hint. The server refuses it with a conflict when the hint has changed since it was read.
+   *
+   * @param action the action to record
+   * @param reference the hint and the step taken over
+   */
+  recordFromHint(action: SecurityAction, reference: HintReference): Observable<SecurityAction> {
+    const { hintStep, ...params } = reference;
+    return this.httpClient
+      .post<SecurityAction>(SecurityActionService.BASE_URL, action, {
+        ...this.getHeaders(),
+        params: hintStep == null ? params : { ...params, hintStep }
+      })
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Reads the hints to missing security actions, the latest reported first (administrator).
+   *
+   * @param states the wanted states, empty for the hints that need a decision
+   * @param idSecuritycurrency only the hint of this instrument
+   */
+  getHints(states: SecurityActionHintState[] = [], idSecuritycurrency?: number): Observable<SecurityActionHintList> {
+    return this.httpClient
+      .get<SecurityActionHintList>(`${SecurityActionService.BASE_URL}/hints`, {
+        ...this.getHeaders(),
+        params: { size: 500, states, ...(idSecuritycurrency == null ? {} : { idSecuritycurrency }) }
+      })
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  getHint(idHint: number): Observable<SecurityActionHintDetail> {
+    return this.httpClient
+      .get<SecurityActionHintDetail>(`${SecurityActionService.BASE_URL}/hints/${idHint}`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Reads a hint together with its instrument, for the create dialog. */
+  getHintPrefill(idHint: number): Observable<HintPrefill> {
+    return this.getHint(idHint).pipe(
+      switchMap((detail) =>
+        this.securityService
+          .getSecurityByIdSecuritycurrency(detail.hint.idSecuritycurrency)
+          .pipe(map((securityOld) => ({ securityOld, detail })))
+      )
+    );
+  }
+
+  /** Asks the GTNet peers about a hint, which can take a minute. */
+  askPeers(idHint: number): Observable<SecurityActionHintDetail> {
+    return this.httpClient
+      .post<SecurityActionHintDetail>(
+        `${SecurityActionService.BASE_URL}/hints/${idHint}/peers`,
+        null,
+        this.getHeaders()
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Dismisses a hint with a reason, or reopens it without one. */
+  decideHint(
+    hint: SecurityActionHintRow,
+    reason: SecurityActionHintReason | null
+  ): Observable<SecurityActionHintDetail> {
+    return this.httpClient
+      .post<SecurityActionHintDetail>(
+        `${SecurityActionService.BASE_URL}/hints/${hint.idSecurityActionHint}/decision`,
+        { revision: hint.revision, reason },
+        this.getHeaders()
+      )
       .pipe(catchError(this.handleError.bind(this)));
   }
 

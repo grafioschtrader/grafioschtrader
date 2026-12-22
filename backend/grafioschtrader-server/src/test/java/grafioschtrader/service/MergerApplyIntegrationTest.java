@@ -135,14 +135,12 @@ class MergerApplyIntegrationTest {
       assertThat(row.fractionAmount()).isEqualTo(182.4);
       assertThat(row.decision()).isEqualTo(Decision.BOOK);
     });
-    SecurityActionApplication applied = resource.applyMerger(action.getId(), decide(preview, Decision.BOOK))
-        .getBody();
+    SecurityActionApplication applied = resource.applyMerger(action.getId(), decide(preview, Decision.BOOK)).getBody();
     assertThat(applied.getBookedAccounts()).isEqualTo(1);
     List<Transaction> legs = transactions.findByIdSecurityActionApp(applied.getId());
     assertThat(legs).hasSize(3).allMatch(t -> SYSTEM_CREATED.equals(t.getNote()));
     assertThat(legs.stream().mapToDouble(Transaction::getCashaccountAmount).sum()).isCloseTo(2861.4, within(1e-9));
-    Transaction sale = legs.stream().filter(t -> t.getSecurity().getId().equals(old.getId())).findFirst()
-        .orElseThrow();
+    Transaction sale = legs.stream().filter(t -> t.getSecurity().getId().equals(old.getId())).findFirst().orElseThrow();
     assertThat(sale.getConnectedIdTransaction()).isEqualTo(applied.getIdTransactionBuy());
 
     em.flush();
@@ -159,8 +157,8 @@ class MergerApplyIntegrationTest {
     assertThat(transactions.findByIdTenantAndIdSecurity(tenant.getId(), old.getId()))
         .noneMatch(t -> SYSTEM_CREATED.equals(t.getNote()));
 
-    var reapplied = resource
-        .applyMerger(action.getId(), decide(resource.previewMerger(action.getId()), Decision.BOOK)).getBody();
+    var reapplied = resource.applyMerger(action.getId(), decide(resource.previewMerger(action.getId()), Decision.BOOK))
+        .getBody();
     assertThat(reapplied.getId()).isEqualTo(applied.getId());
     assertThat(applications.findBySecurityAction_IdSecurityActionAndIdTenant(action.getId(), tenant.getId()))
         .hasValueSatisfying(a -> assertThat(a.isReversed()).isFalse());
@@ -186,8 +184,7 @@ class MergerApplyIntegrationTest {
     var applied = resource.applyMerger(action.getId(), decide(preview, Decision.LINK)).getBody();
     em.flush();
     em.clear();
-    assertThat(em.find(Transaction.class, ownSale.getId()).getConnectedIdTransaction())
-        .isEqualTo(ownPurchase.getId());
+    assertThat(em.find(Transaction.class, ownSale.getId()).getConnectedIdTransaction()).isEqualTo(ownPurchase.getId());
     assertThat(transactions.findByIdSecurityActionApp(applied.getId())).hasSize(2);
 
     resource.reverseSecurityAction(action.getId());
@@ -227,8 +224,9 @@ class MergerApplyIntegrationTest {
     SecurityAction action = record();
     Integer idAccount = account.security().getId();
 
-    assertViolation(() -> resource.applyMerger(action.getId(),
-        new MergerApplyRequestDto("outdated", List.of(new AccountDecision(idAccount, Decision.BOOK)))),
+    assertViolation(
+        () -> resource.applyMerger(action.getId(),
+            new MergerApplyRequestDto("outdated", List.of(new AccountDecision(idAccount, Decision.BOOK)))),
         "gt.security.action.merger.preview.stale");
   }
 
@@ -299,7 +297,7 @@ class MergerApplyIntegrationTest {
     request.setToFactor(97);
     request.setCashAmount(26.79);
     request.setFractionPrice(240.0);
-    return resource.createSecurityAction(request).getBody();
+    return resource.createSecurityAction(request, null, null, null).getBody();
   }
 
   private static MergerApplyRequestDto decide(MergerPreviewDto preview, Decision decision) {

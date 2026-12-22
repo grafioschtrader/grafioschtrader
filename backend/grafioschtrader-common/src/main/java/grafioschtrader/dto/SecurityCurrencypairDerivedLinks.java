@@ -76,9 +76,9 @@ public class SecurityCurrencypairDerivedLinks {
     if (refreshedInstruments.isEmpty()) {
       return;
     }
-    securities = securities.stream().map(s -> refreshedInstruments.get(s.getIdSecuritycurrency()) instanceof Security r
-        ? r
-        : s).collect(Collectors.toList());
+    securities = securities.stream()
+        .map(s -> refreshedInstruments.get(s.getIdSecuritycurrency()) instanceof Security r ? r : s)
+        .collect(Collectors.toList());
     currencypairs = currencypairs.stream()
         .map(c -> refreshedInstruments.get(c.getIdSecuritycurrency()) instanceof Currencypair r ? r : c)
         .collect(Collectors.toList());

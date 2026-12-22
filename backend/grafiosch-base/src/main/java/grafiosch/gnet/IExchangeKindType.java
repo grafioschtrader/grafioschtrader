@@ -55,4 +55,28 @@ public interface IExchangeKindType {
   default boolean supportsPush() {
     return true;
   }
+
+  /**
+   * Indicates whether a dataset query of this kind needs an agreement with the asking peer.
+   *
+   * With an agreement, an administrator decides for every single peer. Without one, a query is answered to every
+   * connected peer as soon as the own kind is open, which is how security metadata has always been handled.
+   *
+   * @return true if only a peer with an accepted data exchange may ask, false if the open kind is sufficient
+   */
+  default boolean requiresGrant() {
+    return true;
+  }
+
+  /**
+   * Indicates whether the own kind starts closed and is opened by a decision of the administrator only.
+   *
+   * It is meant for data an installation should not share before somebody has thought about it. The editor of the own
+   * entry shows such a kind as closed until it is saved, and an automatic answer to a data request never opens it.
+   *
+   * @return true if neither a default nor an automatic answer may open this kind
+   */
+  default boolean opensOnlyManually() {
+    return false;
+  }
 }

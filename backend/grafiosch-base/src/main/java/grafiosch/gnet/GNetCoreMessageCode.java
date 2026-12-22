@@ -145,7 +145,15 @@ public enum GNetCoreMessageCode implements GNetMessageCode {
   GT_NET_DATA_REQUEST_REJECTED_S((byte) 53),
 
   /** Revoke data exchange for specified entity kinds */
-  GT_NET_DATA_REVOKE_SEL_C((byte) 54);
+  GT_NET_DATA_REVOKE_SEL_C((byte) 54),
+
+  // Dataset exchange (55-56)
+
+  /** Question about one named and versioned dataset, whatever that dataset is about */
+  GT_NET_DATASET_SEL_C((byte) 55),
+
+  /** The answer to a dataset question */
+  GT_NET_DATASET_RESPONSE_S((byte) 56);
 
   private final byte value;
 

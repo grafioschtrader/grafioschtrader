@@ -7,8 +7,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * Purchases of an exposure signal must leave the cash reserve of an AlgoTop below 100 % untouched; otherwise the reserve
- * is used up by buying dips and reinvesting income, and a later custody fee cannot be paid.
+ * Purchases of an exposure signal must leave the cash reserve of an AlgoTop below 100 % untouched; otherwise the
+ * reserve is used up by buying dips and reinvesting income, and a later custody fee cannot be paid.
  */
 class AlgoExposureBuyableTest {
 

@@ -5,8 +5,6 @@
  */
 package grafioschtrader.entities;
 
-import grafioschtrader.GlobalConstants;
-
 import static jakarta.persistence.InheritanceType.JOINED;
 
 import java.io.Serializable;
@@ -21,6 +19,7 @@ import grafiosch.BaseConstants;
 import grafiosch.common.DynamicFormField;
 import grafiosch.common.PropertyAlwaysUpdatable;
 import grafiosch.entities.TenantBaseID;
+import grafioschtrader.GlobalConstants;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.Basic;
 import jakarta.persistence.Column;

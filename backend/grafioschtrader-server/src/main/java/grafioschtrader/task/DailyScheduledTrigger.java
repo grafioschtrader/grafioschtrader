@@ -4,9 +4,9 @@ import grafiosch.entities.TaskDataChange;
 import grafiosch.types.ITaskType;
 
 /**
- * A daily job that is put into the task queue by a cron expression and whose missed scheduled instant is made up
- * within 24 hours by {@link DailyRunCatchUp}. The cron method of the job, the catch-up and the start-up price update
- * all enqueue through {@link DailyRunGuard}, which claims each scheduled instant at most once.
+ * A daily job that is put into the task queue by a cron expression and whose missed scheduled instant is made up within
+ * 24 hours by {@link DailyRunCatchUp}. The cron method of the job, the catch-up and the start-up price update all
+ * enqueue through {@link DailyRunGuard}, which claims each scheduled instant at most once.
  */
 public interface DailyScheduledTrigger {
 

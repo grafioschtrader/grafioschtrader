@@ -67,8 +67,8 @@ public class GNetStatusCheckService {
    * <li>Thrown exception when the previous status was ONLINE &rarr; SOS_OFFLINE</li>
    * </ul>
    *
-   * @param peer    the remote peer to probe; must have a completed outbound handshake ({@code gnetConfig.tokenRemote}
-   *                not null)
+   * @param peer   the remote peer to probe; must have a completed outbound handshake ({@code gnetConfig.tokenRemote}
+   *               not null)
    * @param myGNet the local GTNet entry used as the sender identity
    * @return the (possibly updated and saved) peer entity
    */

@@ -18,9 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import grafiosch.entities.TaskDataChange;
+import grafiosch.gnet.GNetConfigTransferService;
 import grafiosch.gnet.GNetExportTables;
-import grafiosch.repository.GNetJpaRepository;
-import grafiosch.repository.GNetJpaRepositoryImpl;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.types.ProgressStateType;
 import grafiosch.types.TaskDataExecPriority;
@@ -50,7 +49,7 @@ public class GNetDataExportResource {
   private static final String[] NO_DELETE_ONLY_TABLES = {};
 
   @Autowired
-  private GNetJpaRepository gnetJpaRepository;
+  private GNetConfigTransferService configTransferService;
 
   @Autowired
   private TaskDataChangeJpaRepository taskDataChangeJpaRepository;
@@ -64,7 +63,7 @@ public class GNetDataExportResource {
   @PreAuthorize("hasRole('ADMIN')")
   @GetMapping(value = "/export", produces = MediaType.TEXT_PLAIN_VALUE)
   public ResponseEntity<String> exportGNetData() {
-    String sql = gnetJpaRepository.exportGNetConfig(header(), deleteOnlyTables(), exportAndDeleteTables());
+    String sql = configTransferService.exportGNetConfig(header(), deleteOnlyTables(), exportAndDeleteTables());
     HttpHeaders headers = new HttpHeaders();
     headers.setContentDisposition(ContentDisposition.attachment().filename("gtnet_export.sql").build());
     return new ResponseEntity<>(sql, headers, HttpStatus.OK);
@@ -76,7 +75,7 @@ public class GNetDataExportResource {
   @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<Void> importGNetData(@RequestParam() MultipartFile file) throws Exception {
     String sqlStatements = new String(file.getBytes(), StandardCharsets.UTF_8);
-    gnetJpaRepository.importGNetConfig(sqlStatements, header(), deleteOnlyTables(), exportAndDeleteTables());
+    configTransferService.importGNetConfig(sqlStatements, header(), deleteOnlyTables(), exportAndDeleteTables());
     schedulePostImportTasks();
     return ResponseEntity.ok().build();
   }
@@ -90,7 +89,7 @@ public class GNetDataExportResource {
   }
 
   private String[] exportAndDeleteTables() {
-    return exportTables == null ? GNetJpaRepositoryImpl.GTNET_BASE_TABLES_DELETE_ORDER
+    return exportTables == null ? GNetConfigTransferService.GTNET_BASE_TABLES_DELETE_ORDER
         : exportTables.exportAndDeleteTables();
   }
 

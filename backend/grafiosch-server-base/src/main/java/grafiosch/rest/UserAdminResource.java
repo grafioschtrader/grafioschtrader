@@ -86,8 +86,8 @@ public class UserAdminResource extends UpdateCreateResource<User> {
 
   @Operation(summary = "Remove the second factor of another user", description = """
       Deletes the authenticator app and the recovery codes of a user who lost both. The user's sessions end and the user
-      receives a notice; passkeys stay. Refused for the own account, which is managed in the sign-in security dialog.""",
-      tags = { RequestMappings.USERADMIN })
+      receives a notice; passkeys stay. Refused for the own account, which is managed in the sign-in security dialog.""", tags = {
+      RequestMappings.USERADMIN })
   @DeleteMapping(value = "{idUser}/secondfactor", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<SuccessfullyChanged> removeSecondFactor(
       @Parameter(description = "Id of the user who lost the second factor", required = true) @PathVariable Integer idUser) {

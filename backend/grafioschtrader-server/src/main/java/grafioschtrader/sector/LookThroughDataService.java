@@ -119,19 +119,24 @@ public class LookThroughDataService {
   private record BondData(Map<Integer, Issuer> issuers, Map<Integer, List<BondHolding>> holdings) {
   }
 
-  /** Resolve direct and indirect references in one batch, after the position and proxy access checks. */
+  /**
+   * Resolve direct and indirect references in one batch, after the position and proxy access checks. An issuer known
+   * only from a GTNet peer has no name and is shown with its key.
+   */
   private BondData loadBonds(List<Integer> fundIds, Map<Integer, Classification> classifications) {
     List<FundBondHolding> rows = fundIds.isEmpty() ? List.of() : bondHoldings.findByIdSecuritycurrencyIn(fundIds);
     Set<Integer> ids = classifications.values().stream().map(Classification::idBondIssuer).filter(Objects::nonNull)
         .collect(Collectors.toSet());
     rows.forEach(row -> ids.add(row.getIdBondIssuer()));
     Map<Integer, Issuer> byId = new HashMap<>();
-    issuers.findAllById(ids).forEach(i -> byId.put(i.getIdBondIssuer(), new Issuer(i.getIdBondIssuer(), i.getName(),
-        i.getSector(), i.getCompanyKey(), i.getCountryCode(), i.getCountryKind() == CountryKind.LOCATION_OF_RISK)));
+    issuers.findAllById(ids).forEach(i -> byId.put(i.getIdBondIssuer(),
+        new Issuer(i.getIdBondIssuer(), i.getName() == null ? i.getIssuerKey() : i.getName(), i.getSector(),
+            i.getCompanyKey(), i.getCountryCode(), i.getCountryKind() == CountryKind.LOCATION_OF_RISK)));
     Map<Integer, List<BondHolding>> byFund = new HashMap<>();
     for (var row : rows) {
-      byFund.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new ArrayList<>()).add(
-          new BondHolding(byId.get(row.getIdBondIssuer()), row.getSleeve(), row.getWeight(), row.getGrossWeight()));
+      byFund.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new ArrayList<>())
+          .add(new BondHolding(byId.get(row.getIdBondIssuer()), row.getSleeve(), row.getWeight(), row.getGrossWeight(),
+              row.getLocalWeight(), row.getKnownWeight()));
     }
     return new BondData(byId, byFund);
   }
@@ -178,7 +183,8 @@ public class LookThroughDataService {
         kind != PositionKind.CASH && SectorReportDataService.outsideClassification(security),
         issuer == null ? null : bonds.issuers().get(issuer), security.getIdTenantPrivate() != null,
         classification == null ? null : classification.privateBondIssuerName(),
-        SectorReportDataService.positionExposure(summary));
+        SectorReportDataService.positionExposure(summary),
+        kind == PositionKind.DIRECT_NON_EQUITY ? security.getCurrency() : null);
   }
 
   /** A fund and a CFD are both distributed by the copied composition. The overlap of funds stays limited to funds. */

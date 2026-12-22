@@ -35,8 +35,8 @@ public class GNetMessageContext {
   /**
    * Creates a new message context.
    *
-   * @param myGNet           the local GTNet configuration (this server)
-   * @param remoteGNet       the remote GTNet configuration (may be null for first handshake from unknown domain)
+   * @param myGNet            the local GTNet configuration (this server)
+   * @param remoteGNet        the remote GTNet configuration (may be null for first handshake from unknown domain)
    * @param request           the incoming message envelope
    * @param autoResponseRules list of auto-response rules for this message type, ordered by priority (may be empty)
    * @param objectMapper      Jackson ObjectMapper for payload conversion

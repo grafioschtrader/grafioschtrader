@@ -110,9 +110,10 @@ public class AlgoAssetclassJpaRepositoryImpl extends BaseRepositoryImpl<AlgoAsse
         idTenant);
     List<Security> securities = found.securities().stream()
         .filter(security -> !assigned.contains(security.getIdSecuritycurrency())).toList();
-    return SecuritycurrencyLists.of(new AdvancedSearchResult(
-        securityEligibility.filterCandidates(idTenant, idAlgoAssetclassSecurity, securities), found.values(),
-        found.notEvaluated()), List.of());
+    return SecuritycurrencyLists.of(
+        new AdvancedSearchResult(securityEligibility.filterCandidates(idTenant, idAlgoAssetclassSecurity, securities),
+            found.values(), found.notEvaluated()),
+        List.of());
   }
 
   @Override

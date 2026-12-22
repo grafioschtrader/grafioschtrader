@@ -77,9 +77,8 @@ class AdvancedSearchMatcherTest {
   @DisplayName("More than five criteria, or one field twice, is refused as too many")
   void tooManyCriteria() {
     List<AdvancedSearchCriterion> sixTimes = Collections.nCopies(6, text("a"));
-    assertThatThrownBy(() -> AdvancedSearchMatcher.validate(sixTimes, CATALOGUE))
-        .isInstanceOfSatisfying(DataViolationException.class,
-            e -> assertThat(violationKey(e)).isEqualTo("gt.advanced.search.too.many"));
+    assertThatThrownBy(() -> AdvancedSearchMatcher.validate(sixTimes, CATALOGUE)).isInstanceOfSatisfying(
+        DataViolationException.class, e -> assertThat(violationKey(e)).isEqualTo("gt.advanced.search.too.many"));
     assertThatThrownBy(() -> AdvancedSearchMatcher.validate(List.of(text("a"), text("b")), CATALOGUE))
         .isInstanceOfSatisfying(DataViolationException.class,
             e -> assertThat(violationKey(e)).isEqualTo("gt.advanced.search.too.many"));
@@ -90,9 +89,8 @@ class AdvancedSearchMatcherTest {
   void unknownField() {
     AdvancedSearchCriterion other = text("a");
     other.setField("U99");
-    assertThatThrownBy(() -> AdvancedSearchMatcher.validate(List.of(other), CATALOGUE))
-        .isInstanceOfSatisfying(DataViolationException.class,
-            e -> assertThat(violationKey(e)).isEqualTo("gt.advanced.search.unknown.field"));
+    assertThatThrownBy(() -> AdvancedSearchMatcher.validate(List.of(other), CATALOGUE)).isInstanceOfSatisfying(
+        DataViolationException.class, e -> assertThat(violationKey(e)).isEqualTo("gt.advanced.search.unknown.field"));
     assertThatThrownBy(() -> AdvancedSearchMatcher.validate(List.of(new AdvancedSearchCriterion()), CATALOGUE))
         .isInstanceOf(DataViolationException.class);
   }
@@ -112,8 +110,7 @@ class AdvancedSearchMatcherTest {
         text("  "), text("x".repeat(AdvancedSearchCriterion.MAX_TEXT_LENGTH + 1)), flag(null));
     for (AdvancedSearchCriterion criterion : invalid) {
       assertThatThrownBy(() -> AdvancedSearchMatcher.validate(List.of(criterion), CATALOGUE))
-          .as("criterion of %s", criterion.getField())
-          .isInstanceOfSatisfying(DataViolationException.class,
+          .as("criterion of %s", criterion.getField()).isInstanceOfSatisfying(DataViolationException.class,
               e -> assertThat(violationKey(e)).isEqualTo("gt.advanced.search.invalid.value"));
     }
   }

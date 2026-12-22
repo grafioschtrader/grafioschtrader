@@ -107,6 +107,8 @@ export interface SecurityActionGtnet {
   currencyNew: string | null;
   fromFactor: number | null;
   toFactor: number | null;
+  /** Price per successor unit at which fractions were settled; an older instance does not send it. */
+  fractionPrice?: number | null;
   note: string | null;
   allotments: SecurityActionAllotmentGtnet[];
 }

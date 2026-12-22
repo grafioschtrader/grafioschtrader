@@ -110,14 +110,14 @@ public class AlgoReplayBooking {
 
   /** Signal orders are persisted here, sharing funding, tax, fee and FX handling with rebalancing orders. */
   Transaction bookExposure(AlgoReplayState state, Security security, Integer idAlgoStrategy, String signalId,
-      AlgoHistoricalReplayService.PositionHolding holding, double units, TransactionType type, LocalDate decisionDate)
-      throws Exception {
+      AlgoReplayTerminalEventService.PositionHolding holding, double units, TransactionType type,
+      LocalDate decisionDate) throws Exception {
     return book(state, security, idAlgoStrategy, signalId, holding, units, type, decisionDate);
   }
 
   private Transaction book(AlgoReplayState state, Security security, Integer idAlgoStrategy, String signalId,
-      AlgoHistoricalReplayService.PositionHolding holding, double units, TransactionType type, LocalDate decisionDate)
-      throws Exception {
+      AlgoReplayTerminalEventService.PositionHolding holding, double units, TransactionType type,
+      LocalDate decisionDate) throws Exception {
     if (state.market.tradingExcluded(security))
       throw new IllegalArgumentException("REPLAY_INSTRUMENT_EXCLUDED");
     if (security.isMarginInstrument()) {

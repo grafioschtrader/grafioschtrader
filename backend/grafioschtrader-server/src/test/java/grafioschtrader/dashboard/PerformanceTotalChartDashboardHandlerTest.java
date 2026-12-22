@@ -150,8 +150,9 @@ class PerformanceTotalChartDashboardHandlerTest {
       for (int i = 0; i < dates.size(); i++) {
         quotes.add(new Quote(dates.get(i), level(i)));
       }
-      return new LoadedBenchmark(new BenchmarkDescriptor(1, "Index", "CHF", BenchmarkSource.BENCHMARK_SOURCE_TENANT,
-          "CHF", null, false, BenchmarkReturnBasis.AS_SUPPLIED, List.of()),
+      return new LoadedBenchmark(
+          new BenchmarkDescriptor(1, "Index", "CHF", BenchmarkSource.BENCHMARK_SOURCE_TENANT, "CHF", null, false,
+              BenchmarkReturnBasis.AS_SUPPLIED, List.of()),
           BenchmarkSeries.align(new BenchmarkSeries.Input(dates, quotes, null, "CHF", "CHF")));
     });
 
@@ -160,8 +161,8 @@ class PerformanceTotalChartDashboardHandlerTest {
     assertThat(chart.benchmarkName()).isEqualTo("Index");
     assertThat(chart.benchmarkStartDate()).isEqualTo(START);
     for (var point : List.of(chart.points().get(10), chart.points().getLast())) {
-      int day = fiveYears.indexOf(fiveYears.stream().filter(r -> r.getHoldDate().equals(point.date())).findFirst()
-          .orElseThrow());
+      int day = fiveYears
+          .indexOf(fiveYears.stream().filter(r -> r.getHoldDate().equals(point.date())).findFirst().orElseThrow());
       assertThat(point.shadowValueMC()).isCloseTo(1510.0 * level(day) / level(0), within(0.01));
     }
   }

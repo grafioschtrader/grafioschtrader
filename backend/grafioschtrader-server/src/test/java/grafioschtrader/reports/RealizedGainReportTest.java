@@ -72,8 +72,7 @@ class RealizedGainReportTest {
 
     RealizedGainGrandTotal total = run(CostBasisMethods.all(method), null, chfOnly(),
         Map.of(stock, List.of(buy(DEPOT_A, stock, chf, 100, 10, at(2024, 1)),
-            buy(DEPOT_A, stock, chf, 100, 20, at(2024, 2)),
-            sell(DEPOT_A, stock, chf, 100, 30, at(2024, 3)))));
+            buy(DEPOT_A, stock, chf, 100, 20, at(2024, 2)), sell(DEPOT_A, stock, chf, 100, 30, at(2024, 3)))));
 
     assertThat(total.years).extracting(year -> year.year).containsExactly(2024);
     RealizedGainPosition sale = total.years.getFirst().positions.getFirst();
@@ -94,9 +93,9 @@ class RealizedGainReportTest {
     Cashaccount chf = cashaccount("CHF");
 
     RealizedGainGrandTotal total = run(CostBasisMethods.all(CostBasisMethod.FIFO), null, chfOnly(),
-        Map.of(stock, List.of(buy(DEPOT_A, stock, chf, 300, 10, at(2024, 1)),
-            sell(DEPOT_A, stock, chf, 100, 15, at(2024, 2)),
-            sell(DEPOT_A, stock, chf, 100, 10, at(2024, 3)), sell(DEPOT_A, stock, chf, 100, 7, at(2025, 4)))));
+        Map.of(stock,
+            List.of(buy(DEPOT_A, stock, chf, 300, 10, at(2024, 1)), sell(DEPOT_A, stock, chf, 100, 15, at(2024, 2)),
+                sell(DEPOT_A, stock, chf, 100, 10, at(2024, 3)), sell(DEPOT_A, stock, chf, 100, 7, at(2025, 4)))));
 
     assertThat(total.years).extracting(year -> year.year).containsExactly(2025, 2024);
     RealizedGainYearGroup y2024 = total.years.get(1);
@@ -169,10 +168,8 @@ class RealizedGainReportTest {
     Transaction sell = sell(DEPOT_A, stock, chf, 1, 300, saleTime);
     CostBasisMethods fifo = CostBasisMethods.all(CostBasisMethod.FIFO);
 
-    RealizedGainGrandTotal withRate = run(fifo, null,
-        eurMap(rate(buyTime, "USD", 0.80), rate(buyTime, "CHF", 1.00), rate(saleTime, "USD", 0.90),
-            rate(saleTime, "CHF", 1.05)),
-        Map.of(stock, List.of(buy, sell)));
+    RealizedGainGrandTotal withRate = run(fifo, null, eurMap(rate(buyTime, "USD", 0.80), rate(buyTime, "CHF", 1.00),
+        rate(saleTime, "USD", 0.90), rate(saleTime, "CHF", 1.05)), Map.of(stock, List.of(buy, sell)));
     RealizedGainPosition sale = withRate.years.getFirst().positions.getFirst();
     assertThat(sale.exchangeRate).isEqualTo(0.90);
     assertThat(sale.gainLossMC).isEqualTo(180.0, within(EXACT));
@@ -194,8 +191,8 @@ class RealizedGainReportTest {
     Security stock = stock("CHF");
     Cashaccount chf = cashaccount("CHF");
     Map<Security, List<Transaction>> transactions = Map.of(stock,
-        List.of(buy(DEPOT_A, stock, chf, 100, 10, at(2024, 1)),
-        buy(DEPOT_B, stock, chf, 100, 20, at(2024, 2)), sell(DEPOT_A, stock, chf, 100, 30, at(2024, 3))));
+        List.of(buy(DEPOT_A, stock, chf, 100, 10, at(2024, 1)), buy(DEPOT_B, stock, chf, 100, 20, at(2024, 2)),
+            sell(DEPOT_A, stock, chf, 100, 30, at(2024, 3))));
     CostBasisMethods average = CostBasisMethods.all(CostBasisMethod.AVERAGE_COST);
 
     RealizedGainGrandTotal all = run(average, null, chfOnly(), transactions);
@@ -215,9 +212,9 @@ class RealizedGainReportTest {
     CostBasisMethods mixed = new CostBasisMethods(CostBasisMethod.AVERAGE_COST, Map.of(DEPOT_B, CostBasisMethod.FIFO));
 
     RealizedGainGrandTotal total = run(mixed, null, chfOnly(),
-        Map.of(stock, List.of(buy(DEPOT_A, stock, chf, 100, 10, at(2024, 1)),
-            sell(DEPOT_A, stock, chf, 50, 20, at(2024, 2)),
-            buy(DEPOT_B, stock, chf, 100, 10, at(2024, 3)), sell(DEPOT_B, stock, chf, 50, 20, at(2024, 4)))));
+        Map.of(stock,
+            List.of(buy(DEPOT_A, stock, chf, 100, 10, at(2024, 1)), sell(DEPOT_A, stock, chf, 50, 20, at(2024, 2)),
+                buy(DEPOT_B, stock, chf, 100, 10, at(2024, 3)), sell(DEPOT_B, stock, chf, 50, 20, at(2024, 4)))));
 
     assertThat(total.appliedMethod).isEqualTo(RealizedGainGrandTotal.MIXED_METHODS);
     assertThat(total.years.getFirst().positions).extracting(position -> position.costBasisMethod)
@@ -336,9 +333,8 @@ class RealizedGainReportTest {
     Security stock = stock("CHF");
     Cashaccount chf = cashaccount("CHF");
 
-    RealizedGainGrandTotal total = run(CostBasisMethods.all(CostBasisMethod.FIFO), null, chfOnly(),
-        Map.of(stock, List.of(buy(DEPOT_A, stock, chf, 50, 10, at(2024, 1)),
-            sell(DEPOT_A, stock, chf, 100, 30, at(2024, 2)))));
+    RealizedGainGrandTotal total = run(CostBasisMethods.all(CostBasisMethod.FIFO), null, chfOnly(), Map.of(stock,
+        List.of(buy(DEPOT_A, stock, chf, 50, 10, at(2024, 1)), sell(DEPOT_A, stock, chf, 100, 30, at(2024, 2)))));
 
     RealizedGainPosition sale = total.years.getFirst().positions.getFirst();
     assertThat(sale.costBasisIncomplete).isTrue();

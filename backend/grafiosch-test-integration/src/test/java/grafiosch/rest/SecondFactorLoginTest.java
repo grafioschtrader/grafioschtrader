@@ -194,9 +194,8 @@ class SecondFactorLoginTest extends BaseIntegrationTest {
     own(jwt).post().uri("/api/user/totp/setup").body(Map.of("password", PASSWORD)).exchange().expectStatus()
         .isBadRequest();
     TotpSetup second = own(jwt).post().uri("/api/user/totp/setup")
-        .body(Map.of("password", PASSWORD, "code", code(enrolStep + 1))).exchange().expectStatus().isOk().expectBody(
-            TotpSetup.class)
-        .returnResult().getResponseBody();
+        .body(Map.of("password", PASSWORD, "code", code(enrolStep + 1))).exchange().expectStatus().isOk()
+        .expectBody(TotpSetup.class).returnResult().getResponseBody();
     assertThat(second.secretBase32()).isNotEqualTo(TotpGenerator.base32Encode(secret));
     // The old secret still guards the sign-in
     assertThat(login(PASSWORD, recoveryCodes.get(0))).isNotBlank();
@@ -252,17 +251,17 @@ class SecondFactorLoginTest extends BaseIntegrationTest {
     own(jwt).post().uri("/api/user/totp/recoverycodes").body(Map.of("code", recoveryCodes.get(0))).exchange()
         .expectStatus().isBadRequest();
     var renewed = own(jwt).post().uri("/api/user/totp/recoverycodes").body(Map.of("code", code(enrolStep + 1)))
-        .exchange().expectStatus().isOk().expectHeader().valueEquals("Cache-Control", "no-store").expectBody(
-            RecoveryCodes.class)
-        .returnResult();
+        .exchange().expectStatus().isOk().expectHeader().valueEquals("Cache-Control", "no-store")
+        .expectBody(RecoveryCodes.class).returnResult();
     String afterRenew = renewed.getResponseHeaders().getFirst("x-auth-token");
     assertThat(renewed.getResponseBody().codes()).hasSize(10).doesNotContainAnyElementsOf(recoveryCodes);
     assertThatThrownBy(() -> jwtTokenHandler.parseUserFromToken(jwt)).isInstanceOf(BadCredentialsException.class);
-    own(afterRenew).post().uri("/api/user/totp/disable").body(Map.of("password", "wrong-password", "code",
-        renewed.getResponseBody().codes().get(0))).exchange().expectStatus().isBadRequest();
     own(afterRenew).post().uri("/api/user/totp/disable")
-        .body(Map.of("password", PASSWORD, "code", renewed.getResponseBody().codes().get(0))).exchange()
-        .expectStatus().isOk();
+        .body(Map.of("password", "wrong-password", "code", renewed.getResponseBody().codes().get(0))).exchange()
+        .expectStatus().isBadRequest();
+    own(afterRenew).post().uri("/api/user/totp/disable")
+        .body(Map.of("password", PASSWORD, "code", renewed.getResponseBody().codes().get(0))).exchange().expectStatus()
+        .isOk();
     assertThat(login(PASSWORD, null)).isNotBlank();
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_recovery_code WHERE id_user = ?", Integer.class,
         user.getIdUser())).isZero();

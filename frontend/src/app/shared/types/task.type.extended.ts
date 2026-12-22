@@ -100,6 +100,9 @@ export enum TaskTypeExtended {
   /** Refreshes sector profiles and classifies direct equities and fund holdings. */
   SECURITY_SECTOR_LOAD = 58,
 
+  /** Asks the GTNet peers for security actions of the public instruments in use */
+  SECURITY_ACTION_PEER_CHECK = 59,
+
   /**
    * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.
    * Values 70 to 79 are reserved for unofficial tasks; the backend offers them only when gt.unofficial.tasks.users

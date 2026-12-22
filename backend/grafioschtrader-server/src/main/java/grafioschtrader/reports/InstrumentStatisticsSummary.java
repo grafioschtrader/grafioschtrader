@@ -386,8 +386,8 @@ public class InstrumentStatisticsSummary {
     statsSummary.addProperties(TimePeriodType.MONTHLY, StatisticsSummary.STANDARD_DEVIATION);
     statsSummary.addProperties(TimePeriodType.ANNUAL, StatisticsSummary.STANDARD_DEVIATION);
 
-    TotalReturnAdjuster totalReturnAdjuster = TotalReturnAdjuster.load(dividendJpaRepository,
-        List.of(securityCurrency), LocalDate.now());
+    TotalReturnAdjuster totalReturnAdjuster = TotalReturnAdjuster.load(dividendJpaRepository, List.of(securityCurrency),
+        LocalDate.now());
     for (TimePeriodType key : statsSummary.statsPropertyMap.keySet()) {
       if (key != TimePeriodType.ANNUAL) {
         createStatisticsSummaryByPeriod(jdbcTemplate, dateFrom, dateTo, adjustCurrency, key, statsSummary,
@@ -409,10 +409,10 @@ public class InstrumentStatisticsSummary {
    * currency and main currency statistics for comprehensive evaluation.
    * </p>
    *
-   * @param jdbcTemplate   database template for price data loading
-   * @param dateFrom       start date for the analysis period
-   * @param dateTo         end date for the analysis period
-   * @param adjustCurrency whether to perform currency adjustment
+   * @param jdbcTemplate        database template for price data loading
+   * @param dateFrom            start date for the analysis period
+   * @param dateTo              end date for the analysis period
+   * @param adjustCurrency      whether to perform currency adjustment
    * @param timePeriodType      the time period granularity (daily or monthly)
    * @param statsSummary        the statistics summary object to populate
    * @param totalReturnAdjuster adds the reinvested dividends to the closes of the security

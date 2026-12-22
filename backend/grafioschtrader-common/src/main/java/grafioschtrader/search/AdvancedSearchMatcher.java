@@ -37,8 +37,7 @@ public final class AdvancedSearchMatcher {
    * @throws DataViolationException if there are too many criteria, a field is used twice, a field is not offered, or
    *                                the values do not fit the value type of the field
    */
-  public static void validate(List<AdvancedSearchCriterion> criteria,
-      Map<String, AdvancedSearchField> catalogue) {
+  public static void validate(List<AdvancedSearchCriterion> criteria, Map<String, AdvancedSearchField> catalogue) {
     if (criteria.size() > SecuritycurrencySearch.MAX_ADVANCED_CRITERIA) {
       throw violation("gt.advanced.search.too.many", SecuritycurrencySearch.MAX_ADVANCED_CRITERIA);
     }

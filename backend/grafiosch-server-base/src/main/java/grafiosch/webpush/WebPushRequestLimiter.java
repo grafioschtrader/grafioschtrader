@@ -11,9 +11,9 @@ import io.github.bucket4j.Bucket;
 
 /**
  * Request budgets per user for the two push operations that do not use the daily budget: the confirmation after a
- * sign-in, 30 per hour, because the session of the mobile application ends with every close; and the test
- * notification, 5 per 10 minutes, because each one is a request to a foreign push service. The buckets live in memory
- * and are forgotten after their period of inactivity.
+ * sign-in, 30 per hour, because the session of the mobile application ends with every close; and the test notification,
+ * 5 per 10 minutes, because each one is a request to a foreign push service. The buckets live in memory and are
+ * forgotten after their period of inactivity.
  */
 @Component
 public class WebPushRequestLimiter {
@@ -54,8 +54,9 @@ public class WebPushRequestLimiter {
       if (entries.size() >= CAPACITY) {
         return false;
       }
-      entry = new Entry(Bucket.builder().addLimit(
-          Bandwidth.builder().capacity(purpose.requests).refillGreedy(purpose.requests, purpose.period).build())
+      entry = new Entry(Bucket.builder()
+          .addLimit(
+              Bandwidth.builder().capacity(purpose.requests).refillGreedy(purpose.requests, purpose.period).build())
           .build(), now);
     }
     entries.put(key, new Entry(entry.bucket(), now));

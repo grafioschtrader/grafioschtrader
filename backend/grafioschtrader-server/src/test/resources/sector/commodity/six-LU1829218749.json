@@ -1,0 +1,12 @@
+{
+  "itemList": [
+    {
+      "general": {
+        "isin": "LU1829218749",
+        "assetClass": "Commodities",
+        "replicationMethod": "Synthetic"
+      },
+      "underlying": "Bloomberg Energy and Metals Equal-Weighted Total Return Ind "
+    }
+  ]
+}

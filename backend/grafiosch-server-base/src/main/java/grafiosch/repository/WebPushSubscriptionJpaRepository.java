@@ -12,9 +12,9 @@ import org.springframework.transaction.annotation.Transactional;
 import grafiosch.entities.WebPushSubscription;
 
 /**
- * The push subscriptions of the devices. Every access on behalf of a user is restricted by {@code id_user}; the
- * updates after a send are conditional on the endpoint hash, so a late answer never touches a row that another
- * activation took over meanwhile.
+ * The push subscriptions of the devices. Every access on behalf of a user is restricted by {@code id_user}; the updates
+ * after a send are conditional on the endpoint hash, so a late answer never touches a row that another activation took
+ * over meanwhile.
  */
 public interface WebPushSubscriptionJpaRepository
     extends JpaRepository<WebPushSubscription, Integer>, WebPushSubscriptionJpaRepositoryCustom {
@@ -73,8 +73,8 @@ public interface WebPushSubscriptionJpaRepository
   int deleteByIdUser(Integer idUser);
 
   /**
-   * Selects the recipients of a push sent to every user, such as an administrator announcement: the enabled users
-   * whose effective push flag for the message type is true and who have at least one device. Each user appears once.
+   * Selects the recipients of a push sent to every user, such as an administrator announcement: the enabled users whose
+   * effective push flag for the message type is true and who have at least one device. Each user appears once.
    *
    * Named query: WebPushSubscription.findPushRecipientsForMessageType
    *

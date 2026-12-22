@@ -1,5 +1,3 @@
-import { GNetExchangeKindType } from './gnet';
-
 /**
  * Period types for GTNet exchange log aggregation.
  */
@@ -35,13 +33,3 @@ export interface GNetExchangeLogTree {
   supplierTotal: GNetExchangeLogNode;
   consumerTotal: GNetExchangeLogNode;
 }
-
-/**
- * Tab configuration for the exchange log tab menu.
- * Maps GNetExchangeKindType to translation keys.
- */
-export const EXCHANGE_LOG_TABS: { entityKind: GNetExchangeKindType; labelKey: string }[] = [
-  { entityKind: GNetExchangeKindType.LAST_PRICE, labelKey: 'LAST_PRICE' },
-  { entityKind: GNetExchangeKindType.HISTORICAL_PRICES, labelKey: 'HISTORICAL_PRICES' },
-  { entityKind: GNetExchangeKindType.SECURITY_METADATA, labelKey: 'SECURITY_METADATA' }
-];

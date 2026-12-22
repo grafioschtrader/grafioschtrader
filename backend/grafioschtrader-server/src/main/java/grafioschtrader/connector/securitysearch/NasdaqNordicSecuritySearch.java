@@ -41,8 +41,7 @@ public class NasdaqNordicSecuritySearch extends BaseSecuritySearchProvider {
   public static final String PROVIDER_ID = "nasdaqnordic";
 
   /** Trading currency of the main market per Nordic MIC. */
-  static final Map<String, String> CURRENCY_BY_MIC = Map.of("XSTO", "SEK", "XCSE", "DKK", "XHEL", "EUR", "XICE",
-      "ISK");
+  static final Map<String, String> CURRENCY_BY_MIC = Map.of("XSTO", "SEK", "XCSE", "DKK", "XHEL", "EUR", "XICE", "ISK");
 
   private static final String ASSET_CLASS_ETF = "ETF";
   /** Asset class of an index; its symbol has no blank and is the index code, e.g. {@code OMXH25}. */
@@ -77,8 +76,9 @@ public class NasdaqNordicSecuritySearch extends BaseSecuritySearchProvider {
 
   @Override
   protected List<SecuritySearchCandidateDto> fetchCandidates(SecuritySearchQuery query) throws Exception {
-    return parse(sendExpectOk(HttpRequest.newBuilder(URI.create(
-        baseUrl + "nordic/search?searchText=" + URLEncoder.encode(query.isin(), StandardCharsets.UTF_8)))),
+    return parse(
+        sendExpectOk(HttpRequest.newBuilder(URI
+            .create(baseUrl + "nordic/search?searchText=" + URLEncoder.encode(query.isin(), StandardCharsets.UTF_8)))),
         query.isin(), query.mic());
   }
 
@@ -149,8 +149,8 @@ public class NasdaqNordicSecuritySearch extends BaseSecuritySearchProvider {
         : symbol.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
     String path = ASSET_CLASS_ETF.equals(assetClass) ? "etf"
         : ASSET_CLASS_INDEXES.equals(assetClass) ? "indexes" : "shares";
-    return "https://www.nasdaq.com/european-market-activity/" + path
-        + "/" + (slug.isEmpty() ? "instrument" : slug) + "?id=" + URLEncoder.encode(orderbookId, StandardCharsets.UTF_8);
+    return "https://www.nasdaq.com/european-market-activity/" + path + "/" + (slug.isEmpty() ? "instrument" : slug)
+        + "?id=" + URLEncoder.encode(orderbookId, StandardCharsets.UTF_8);
   }
 
   private static String text(JsonNode node, String field) {

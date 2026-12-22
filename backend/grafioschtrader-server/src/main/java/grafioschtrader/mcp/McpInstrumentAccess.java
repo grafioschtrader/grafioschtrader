@@ -31,9 +31,9 @@ public class McpInstrumentAccess {
   private final CashaccountJpaRepository cashaccountJpaRepository;
   private final CurrencypairJpaRepository currencypairJpaRepository;
 
-  public McpInstrumentAccess(SecurityJpaRepository securityJpaRepository,
-      PortfolioJpaRepository portfolioJpaRepository, SecurityaccountJpaRepository securityaccountJpaRepository,
-      CashaccountJpaRepository cashaccountJpaRepository, CurrencypairJpaRepository currencypairJpaRepository) {
+  public McpInstrumentAccess(SecurityJpaRepository securityJpaRepository, PortfolioJpaRepository portfolioJpaRepository,
+      SecurityaccountJpaRepository securityaccountJpaRepository, CashaccountJpaRepository cashaccountJpaRepository,
+      CurrencypairJpaRepository currencypairJpaRepository) {
     this.securityJpaRepository = securityJpaRepository;
     this.portfolioJpaRepository = portfolioJpaRepository;
     this.securityaccountJpaRepository = securityaccountJpaRepository;

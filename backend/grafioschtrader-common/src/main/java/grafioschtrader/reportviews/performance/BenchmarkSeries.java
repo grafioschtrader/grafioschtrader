@@ -102,8 +102,8 @@ public final class BenchmarkSeries {
     LocalDate lastInstrumentDate = lastQuoteDate(instrument, lastDate);
     LocalDate lastRateDate = rate == null ? null : lastQuoteDate(rate, lastDate);
     if (invalid != null) {
-      notices.add(BenchmarkNotice.of(BenchmarkNoticeCode.BENCHMARK_INVALID_PRICE, "date", invalid.date(), "leg",
-          invalidLeg));
+      notices.add(
+          BenchmarkNotice.of(BenchmarkNoticeCode.BENCHMARK_INVALID_PRICE, "date", invalid.date(), "leg", invalidLeg));
       return empty(n, lastInstrumentDate, lastRateDate, notices);
     }
 
@@ -131,8 +131,8 @@ public final class BenchmarkSeries {
       notices.add(BenchmarkNotice.of(BenchmarkNoticeCode.BENCHMARK_START_LATER, "startDate", dates.get(k)));
     }
     if (e < n - 1) {
-      notices.add(BenchmarkNotice.of(BenchmarkNoticeCode.BENCHMARK_STALE, "endDate", dates.get(e),
-          "lastInstrumentDate", lastInstrumentDate, "lastRateDate", lastRateDate));
+      notices.add(BenchmarkNotice.of(BenchmarkNoticeCode.BENCHMARK_STALE, "endDate", dates.get(e), "lastInstrumentDate",
+          lastInstrumentDate, "lastRateDate", lastRateDate));
     }
     return new Result(levels, instrumentLeg.observed, rateLeg.observed, k, e, lastInstrumentDate, lastRateDate,
         notices);
@@ -150,8 +150,7 @@ public final class BenchmarkSeries {
 
   private static Result empty(int n, LocalDate lastInstrumentDate, LocalDate lastRateDate,
       List<BenchmarkNotice> notices) {
-    return new Result(new Double[n], new boolean[n], new boolean[n], -1, -1, lastInstrumentDate, lastRateDate,
-        notices);
+    return new Result(new Double[n], new boolean[n], new boolean[n], -1, -1, lastInstrumentDate, lastRateDate, notices);
   }
 
   private static List<Quote> sorted(List<Quote> quotes) {

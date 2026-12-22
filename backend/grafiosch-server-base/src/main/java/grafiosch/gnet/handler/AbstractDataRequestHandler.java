@@ -11,6 +11,7 @@ import grafiosch.gnet.AcceptRequestTypes;
 import grafiosch.gnet.ExchangeKindTypeRegistry;
 import grafiosch.gnet.GNetServerStateTypes;
 import grafiosch.gnet.IExchangeKindType;
+import grafiosch.gnet.dataset.GNetDatasetRegistry;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -25,6 +26,9 @@ public abstract class AbstractDataRequestHandler extends AbstractRequestHandler 
 
   @Autowired
   protected ExchangeKindTypeRegistry exchangeKindRegistry;
+
+  @Autowired
+  private GNetDatasetRegistry datasetRegistry;
 
   /**
    * Extracts the entity kinds from the DataRequestMsg payload.
@@ -81,7 +85,7 @@ public abstract class AbstractDataRequestHandler extends AbstractRequestHandler 
    * Gets or creates a GNetEntity for the specified kind.
    *
    * @param gnet the GTNet to search/create entity in
-   * @param kind  the exchange kind
+   * @param kind the exchange kind
    * @return existing or newly created GNetEntity
    */
   protected GNetEntity getOrCreateEntity(GNet gnet, IExchangeKindType kind) {
@@ -100,7 +104,7 @@ public abstract class AbstractDataRequestHandler extends AbstractRequestHandler 
    * Updates an entity for accept: sets state to OPEN and creates config entity.
    *
    * @param gnet the GTNet containing the entity
-   * @param kind  the exchange kind to update
+   * @param kind the exchange kind to update
    */
   protected void updateEntityForAccept(GNet gnet, IExchangeKindType kind) {
     GNetEntity entity = getOrCreateEntity(gnet, kind);
@@ -112,7 +116,7 @@ public abstract class AbstractDataRequestHandler extends AbstractRequestHandler 
    * Grants the accepted kinds: creates the GNetConfigEntity, or switches a revoked one on again, through
    * {@link grafiosch.gnet.GNetGrantService#grant}. Called after initial entity creation to ensure IDs are available.
    *
-   * @param gnet the GTNet with entities to update
+   * @param gnet  the GTNet with entities to update
    * @param kinds the entity kinds to create config entities for
    */
   protected void createConfigEntitiesForAcceptedKinds(GNet gnet, Set<IExchangeKindType> kinds) {
@@ -123,10 +127,11 @@ public abstract class AbstractDataRequestHandler extends AbstractRequestHandler 
 
   /**
    * Updates myGNet's entity to reflect that this server offers the specified entity kind. Only sets acceptRequest to
-   * AC_OPEN if currently closed - preserves AC_PUSH_OPEN if already set.
+   * AC_OPEN if currently closed - preserves AC_PUSH_OPEN if already set. The datasets of the kind are announced with
+   * the same save, so the peer learns from the answer what it can ask for.
    *
    * @param myGNet the local GTNet
-   * @param kind    the exchange kind
+   * @param kind   the exchange kind
    */
   protected void updateMyEntityForAccept(GNet myGNet, IExchangeKindType kind) {
     GNetEntity entity = getOrCreateEntity(myGNet, kind);
@@ -134,5 +139,6 @@ public abstract class AbstractDataRequestHandler extends AbstractRequestHandler 
       entity.setAcceptRequest(AcceptRequestTypes.AC_OPEN);
     }
     entity.setServerState(GNetServerStateTypes.SS_OPEN);
+    datasetRegistry.publish(myGNet);
   }
 }

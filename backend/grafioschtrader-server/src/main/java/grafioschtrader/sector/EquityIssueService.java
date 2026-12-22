@@ -9,6 +9,9 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,16 +24,21 @@ import grafioschtrader.connector.sector.ClassificationAnswer;
 import grafioschtrader.connector.sector.EquityIdentifiers;
 import grafioschtrader.connector.sector.EquityIssueKey.Listing;
 import grafioschtrader.connector.sector.FinanceDatabaseSectorConnector;
+import grafioschtrader.connector.sector.PeerContent.Position;
 import grafioschtrader.connector.sector.RawPosition;
 import grafioschtrader.entities.EquityIssue;
 import grafioschtrader.entities.EquityIssueListing;
 import grafioschtrader.entities.EquityIssueListing.EquityIssueListingKey;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.StockexchangeMic;
 import grafioschtrader.repository.EquityIssueJpaRepository;
 import grafioschtrader.repository.EquityIssueListingJpaRepository;
 import grafioschtrader.repository.ProviderValueMapJpaRepository;
+import grafioschtrader.repository.StockexchangeMicJpaRepository;
 import grafioschtrader.sector.SectorMappings.Issue;
 import grafioschtrader.sector.SectorMappings.SectorKey;
+import grafioschtrader.types.CommodityGroup;
+import grafioschtrader.types.CommodityType;
 import grafioschtrader.types.CompanyKeyOrigin;
 import grafioschtrader.types.CountryKind;
 import grafioschtrader.types.EconomicSector;
@@ -53,12 +61,13 @@ public class EquityIssueService {
   private final FinanceDatabaseSectorConnector financeDatabase;
   private final EquityIssueMerger merger;
   private final EquityObservationService classification;
+  private final StockexchangeMicJpaRepository exchanges;
   private final int maxNewIssues;
   private final int maxBondIssuers;
 
   public EquityIssueService(EquityIssueJpaRepository issues, EquityIssueListingJpaRepository listings,
       ProviderValueMapJpaRepository mappings, FinanceDatabaseSectorConnector financeDatabase, EquityIssueMerger merger,
-      EquityObservationService classification,
+      EquityObservationService classification, StockexchangeMicJpaRepository exchanges,
       @Value("${gt.sector.holdings.file.max.new.issues:2000}") int maxNewIssues,
       @Value("${gt.sector.holdings.file.max.rows:5000}") int maxBondIssuers) {
     this.maxBondIssuers = maxBondIssuers;
@@ -69,6 +78,7 @@ public class EquityIssueService {
     this.financeDatabase = financeDatabase;
     this.merger = merger;
     this.classification = classification;
+    this.exchanges = exchanges;
   }
 
   /**
@@ -92,6 +102,8 @@ public class EquityIssueService {
       case "exchange" -> markets.put(mapping.getProviderKey(), mapping.getTarget());
       case "assetClass" -> types.put(mapping.getProviderKey(), HoldingType.valueOf(mapping.getTarget()));
       case EquityObservationService.COUNTRY -> countries.put(mapping.getProviderKey(), mapping.getTarget());
+      case CommodityMappings.GROUP_DATASET, CommodityMappings.TYPE_DATASET -> {
+      }
       default -> sectors.put(new SectorKey(mapping.getDataset(), mapping.getProviderKey()),
           EconomicSector.valueOf(mapping.getTarget()));
       }
@@ -128,6 +140,60 @@ public class EquityIssueService {
     return new SectorMappings(types, sectors, snapshot, privateFile, countries, maxBondIssuers);
   }
 
+  /**
+   * Loads the immutable commodity group and concrete commodity type mappings configured for one source.
+   *
+   * @param source connector source
+   * @return normalised lookup table for {@link CommodityCalculator}
+   */
+  @Transactional(readOnly = true)
+  public CommodityMappings loadCommodityMappings(SectorSource source) {
+    Map<String, CommodityGroup> groups = new HashMap<>();
+    Map<String, CommodityType> types = new HashMap<>();
+    for (var mapping : mappings.findBySource(source.getValue())) {
+      String key = CommodityMappings.normalizeKey(mapping.getProviderKey());
+      if (key == null) {
+        continue;
+      }
+      if (CommodityMappings.GROUP_DATASET.equals(mapping.getDataset())) {
+        groups.put(key, CommodityGroup.valueOf(mapping.getTarget()));
+      } else if (CommodityMappings.TYPE_DATASET.equals(mapping.getDataset())) {
+        CommodityType type = CommodityType.valueOf(mapping.getTarget());
+        if (type.isConcrete()) {
+          types.put(key, type);
+        }
+      }
+    }
+    return new CommodityMappings(groups, types);
+  }
+
+  /**
+   * Resolves the equities of a GTNet peer by ISIN or listing. The peer states no name and no sector, so nothing is
+   * observed: a new issue is classified like every other one. An ISIN comes first, as in a file.
+   *
+   * @param positions validated positions; one without a usable identifier stays unresolved
+   * @return the issues found or created
+   */
+  public Map<Position, Issue> resolvePeer(List<Position> positions) {
+    Set<String> markets = exchanges
+        .findAllById(positions.stream().map(Position::listing).filter(Objects::nonNull).map(Listing::mic)
+            .collect(Collectors.toSet()))
+        .stream().map(StockexchangeMic::getMic).collect(Collectors.toSet());
+    Map<Position, EquityIssue> resolved = new HashMap<>();
+    positions.stream()
+        .filter(row -> row.isin() != null || row.listing() != null && markets.contains(row.listing().mic()))
+        .sorted(Comparator.comparing(row -> row.isin() == null)).forEach(row -> {
+          EquityIssue issue = resolve(row.isin(), row.listing(), row.listing() == null ? null : row.listing().symbol(),
+              SectorSource.GTNET, null);
+          if (issue != null) {
+            resolved.put(row, issue);
+          }
+        });
+    Map<Position, Issue> snapshot = new HashMap<>();
+    resolved.forEach((row, issue) -> snapshot.put(row, snapshot(issue)));
+    return snapshot;
+  }
+
   private boolean knownEquity(SectorSource source, String isin) {
     if (source != SectorSource.EULERPOOL) {
       return false;
@@ -146,7 +212,7 @@ public class EquityIssueService {
 
   private void observeFileRow(SectorSource source, RawPosition row, LocalDate asOfDate, EquityIssue issue) {
     if (issue.getName() == null && row.name() != null) {
-      issue.setName(row.displayName(EquityIssue.NAME_LENGTH));
+      issue.setName(row.displayName(EquityIssue.NAME_LENGTH), source);
     }
     if (row.sectorKey() != null || row.country() != null) {
       var answer = new ClassificationAnswer(SectorOutcome.VALID, "sector", row.sectorKey(), null, row.country(),

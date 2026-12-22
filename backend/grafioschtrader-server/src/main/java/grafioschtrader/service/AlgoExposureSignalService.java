@@ -144,8 +144,8 @@ public class AlgoExposureSignalService {
       sum[2] += range.upper();
     }
     Map<Integer, LeafLimits> result = new HashMap<>();
-    sums.forEach((id, sum) -> result.put(id, sum[0] > 0 ? new LeafLimits(sum[1] / sum[0], sum[2] / sum[0])
-        : new LeafLimits(0, 0)));
+    sums.forEach((id, sum) -> result.put(id,
+        sum[0] > 0 ? new LeafLimits(sum[1] / sum[0], sum[2] / sum[0]) : new LeafLimits(0, 0)));
     return result;
   }
 
@@ -320,7 +320,7 @@ public class AlgoExposureSignalService {
     Security security = order.value.security();
     boolean buy = pending.regime == ExposureRegime.INVESTED;
     try {
-      if (!AlgoHistoricalReplayService.tradableOn(state, security, date, calendar))
+      if (!calendar.isTradableOn(state, security, date))
         throw new IllegalArgumentException("REPLAY_NO_FILL_DATE");
       Double unitValue = order.value.unitValue();
       if (unitValue == null || !Double.isFinite(unitValue) || unitValue <= 0)
@@ -346,7 +346,7 @@ public class AlgoExposureSignalService {
                 .map(s -> new Securitysplit(security.getId(), s.date(), s.from(), s.to(), CreateType.ADD_MODIFIED_USER))
                 .toList();
         var ledger = source.transactions(state.idTenant(), state.run.getEndDate().plusDays(1));
-        var holdings = AlgoHistoricalReplayService.terminalHoldings(ledger, security, fillDate, splits);
+        var holdings = AlgoReplayTerminalEventService.terminalHoldings(ledger, security, fillDate, splits);
         boolean complete = true;
         for (var holding : holdings) {
           double amount = pending.target == 0 ? holding.units() : Math.min(units, holding.units());

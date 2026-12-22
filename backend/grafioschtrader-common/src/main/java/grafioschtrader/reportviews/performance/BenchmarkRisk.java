@@ -106,14 +106,13 @@ public final class BenchmarkRisk {
           f = Math.pow(1 + rate, days / 365.0) - 1;
         }
       }
-      sample.add(new Observation(portfolio.intervalReturn(i),
-          benchmark.levels()[i] / benchmark.levels()[i - 1] - 1, f));
+      sample
+          .add(new Observation(portfolio.intervalReturn(i), benchmark.levels()[i] / benchmark.levels()[i - 1] - 1, f));
     }
     int n = sample.size();
     Double drawdown = maxDrawdown(benchmark, common);
     if (n < MIN_OBSERVATIONS) {
-      return new Result(n, null, drawdown, null, null, null, null, null, capture(sample, true),
-          capture(sample, false));
+      return new Result(n, null, drawdown, null, null, null, null, null, capture(sample, true), capture(sample, false));
     }
     double[] r = sample.stream().mapToDouble(Observation::r).toArray();
     double[] q = sample.stream().mapToDouble(Observation::q).toArray();
@@ -131,8 +130,7 @@ public final class BenchmarkRisk {
         sdA < ZERO_DEVIATION ? null : ratio(SQRT_TRADING_DAYS * mean(a) / sdA),
         sdQ < ZERO_DEVIATION ? null : ratio(covRQ / varQ),
         sdR < ZERO_DEVIATION || sdQ < ZERO_DEVIATION ? null : ratio(covRQ / (sdR * sdQ)),
-        rateMissing ? null : jensenAlpha(sample),
-        capture(sample, true), capture(sample, false));
+        rateMissing ? null : jensenAlpha(sample), capture(sample, true), capture(sample, false));
   }
 
   /** Both legs observed on the valuation date; an identity conversion counts as observed. */

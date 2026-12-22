@@ -13,11 +13,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
     the stored curve and the current price history, so a later request can differ after a price correction or a changed
     default benchmark; calculatedAt names the moment. Every return is in percent already and must not be scaled again,
     unlike the decimal ratios of the replay result.""")
-public record ReplayBenchmarkComparison(
-    @Schema(description = """
-        The comparison in the currency of the simulation environment: identity, source and return basis of the
-        benchmark, the effective dates, the linked returns with the relative risk, the shadow portfolio and the chart.
-        Flows count at the start of a day, as in the metrics of the replay, and annualized figures are formed from the
-        first day on.""") PerformanceBenchmarkResult comparison,
+public record ReplayBenchmarkComparison(@Schema(description = """
+    The comparison in the currency of the simulation environment: identity, source and return basis of the
+    benchmark, the effective dates, the linked returns with the relative risk, the shadow portfolio and the chart.
+    Flows count at the start of a day, as in the metrics of the replay, and annualized figures are formed from the
+    first day on.""") PerformanceBenchmarkResult comparison,
     @Schema(description = "Moment the comparison was calculated") @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME_SECOND) LocalDateTime calculatedAt) {
 }

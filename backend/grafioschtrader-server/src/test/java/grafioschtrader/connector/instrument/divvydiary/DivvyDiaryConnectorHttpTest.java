@@ -32,6 +32,7 @@ import grafiosch.repository.ConnectorApiKeyJpaRepository;
 import grafioschtrader.connector.ConnectorHelper;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedIdentifier;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
+import grafioschtrader.connector.instrument.IsinRedirectException;
 import grafioschtrader.connector.instrument.fred.FredFeedConnector;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitysplit;
@@ -261,6 +262,36 @@ class DivvyDiaryConnectorHttpTest {
     assertThatThrownBy(() -> connector.getDividendHistoryWithFrequency(security(), FROM))
         .isInstanceOf(IOException.class).hasMessageContaining("US89686D3035");
     assertThat(requestKeys).containsExactly("test-split-key", "test-split-key");
+  }
+
+  @Test
+  @DisplayName("Only a permanent redirect to another valid ISIN of the same host names a successor")
+  void successorOfARedirect() {
+    status = 301;
+    for (String valid : List.of("/symbols/US89686D3035", "US89686D3035/?from=old#top",
+        serverUrl() + "/symbols/US89686D3035")) {
+      location = valid;
+      assertThatThrownBy(() -> connector.getDividendHistoryWithFrequency(security(), FROM)).as(valid)
+          .isInstanceOfSatisfying(IsinRedirectException.class, redirect -> {
+            assertThat(redirect.getIsinOld()).isEqualTo(security().getIsin());
+            assertThat(redirect.getIsinTarget()).isEqualTo("US89686D3035");
+            assertThat(redirect.getHttpStatus()).isEqualTo(301);
+          });
+    }
+    for (String other : List.of("/symbols/US89686D3036", "/symbols/", "/symbols/" + security().getIsin(),
+        "/login?next=/symbols/US89686D3035", "https://example.com/symbols/US89686D3035", "/symbols/%zz")) {
+      location = other;
+      assertThatThrownBy(() -> connector.getDividendHistoryWithFrequency(security(), FROM)).as(other)
+          .isInstanceOf(IOException.class).isNotInstanceOf(IsinRedirectException.class);
+    }
+    status = 302;
+    location = "/symbols/US89686D3035";
+    assertThatThrownBy(() -> connector.getDividendHistoryWithFrequency(security(), FROM))
+        .isInstanceOf(IOException.class).isNotInstanceOf(IsinRedirectException.class);
+  }
+
+  private String serverUrl() {
+    return "http://127.0.0.1:" + server.getAddress().getPort();
   }
 
   private void setKey(String value) {

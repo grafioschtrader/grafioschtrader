@@ -17,7 +17,7 @@ public final class GNetTimeoutHelper {
    * Resolves the connection timeout in seconds for a target GTNet peer. First checks the per-peer setting, then falls
    * back to the global parameter value.
    *
-   * @param targetGNet                   the remote peer (may be null)
+   * @param targetGNet                    the remote peer (may be null)
    * @param globalparametersJpaRepository repository to read the global default from
    * @return timeout in seconds (per-peer if configured, otherwise the global default)
    */

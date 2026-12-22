@@ -135,8 +135,8 @@ class SpinOffHistoryBasisTest {
 
   private static Decision decide(SecurityAction spinOff, boolean sameSource, boolean storedUnadjusted,
       boolean loadedBefore, double sameDaySplitFactor, List<Historyquote> stored, List<Historyquote> delivered) {
-    return SpinOffHistoryBasisDecider.decide(new Input(spinOff, YAHOO, "GE", sameSource, storedUnadjusted,
-        loadedBefore, sameDaySplitFactor, stored, delivered));
+    return SpinOffHistoryBasisDecider.decide(new Input(spinOff, YAHOO, "GE", sameSource, storedUnadjusted, loadedBefore,
+        sameDaySplitFactor, stored, delivered));
   }
 
   private static void apply(SecurityAction spinOff, Decision decision) {

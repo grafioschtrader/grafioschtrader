@@ -15,6 +15,7 @@ import grafioschtrader.connector.sector.ClassificationAnswer;
 import grafioschtrader.connector.sector.EquityIdentifiers;
 import grafioschtrader.entities.EquityIssue;
 import grafioschtrader.entities.EquityIssueObservation;
+import grafioschtrader.entities.EquityIssueObservation.EquityIssueObservationKey;
 import grafioschtrader.entities.ProviderValueMap;
 import grafioschtrader.entities.ProviderValueMap.ProviderValueMapKey;
 import grafioschtrader.entities.SecuritySectorProfile;
@@ -23,6 +24,9 @@ import grafioschtrader.repository.EquityIssueObservationJpaRepository;
 import grafioschtrader.repository.ProviderValueMapJpaRepository;
 import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
+import grafioschtrader.types.AssetclassType;
+import grafioschtrader.types.CommodityGroup;
+import grafioschtrader.types.CommodityType;
 import grafioschtrader.types.CountryKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HoldingType;
@@ -31,7 +35,7 @@ import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorSource;
 
 /**
- * Maintains the last observation of each dataset and the canonical classification of an issue. Both a new answer and a
+ * Maintains the last answer of each dataset and the canonical classification of an issue. Both a new answer and a
  * corrected provider key use the same precedence and conflict checks, without asking a second source for confirmation.
  */
 @Service
@@ -39,12 +43,22 @@ import grafioschtrader.types.SectorSource;
 public class EquityObservationService {
 
   /** Dataset of provider_value_map that maps a country name the built-in list does not know to an ISO code. */
-  public static final String COUNTRY = "country";
+  public static final String COUNTRY = SectorMappings.COUNTRY;
+  /** Dataset of the observation and of the sector keys a GTNet peer supplies. */
+  public static final String PEER_DATASET = "sector";
   private static final int COUNTRY_KEY_LENGTH = 60;
 
-  static final List<SectorSource> PRIORITY = List.of(SectorSource.MANUAL, SectorSource.FINDB, SectorSource.EULERPOOL,
-      SectorSource.ISHARES, SectorSource.XTRACKERS, SectorSource.SPDR, SectorSource.INVESCO, SectorSource.VANECK,
-      SectorSource.AMUNDI, SectorSource.LANDG, SectorSource.HOLDINGS_FILE, SectorSource.YAHOO);
+  /** Precedence of the sources for the sector. A peer comes last: every local sector wins, whenever it arrives. */
+  private static final List<SectorSource> PRIORITY = List.of(SectorSource.MANUAL, SectorSource.FINDB,
+      SectorSource.EULERPOOL, SectorSource.ISHARES, SectorSource.XTRACKERS, SectorSource.SPDR, SectorSource.INVESCO,
+      SectorSource.VANECK, SectorSource.AMUNDI, SectorSource.LANDG, SectorSource.HOLDINGS_FILE, SectorSource.YAHOO,
+      SectorSource.GTNET);
+
+  /** Orders observations by the precedence of their source, the latest answer first within a source. */
+  public static final Comparator<EquityIssueObservation> BY_PRECEDENCE = Comparator
+      .comparingInt((EquityIssueObservation row) -> PRIORITY.indexOf(row.getSource()))
+      .thenComparing(EquityIssueObservation::getAnswerTime, Comparator.nullsLast(Comparator.reverseOrder()))
+      .thenComparing(EquityIssueObservation::getDataset);
 
   private final EquityIssueJpaRepository issues;
   private final EquityIssueObservationJpaRepository observations;
@@ -73,18 +87,43 @@ public class EquityObservationService {
   }
 
   /**
-   * Called with a managed issue while writing a composition or applying fetched observations.
+   * Called with a managed issue while writing a composition or applying fetched observations. An answer in substance
+   * replaces the whole row. Any other outcome records only the attempt and leaves the last answer as it is, so that an
+   * outage of a source does not erase the sector it supplied before.
    *
    * @param issue       managed issue the answer is about
    * @param source      source of the answer
    * @param answer      sector key, name and country as the source supplied them
    * @param countryKind meaning of the country in this source: issuer country or location of risk
+   * @return the managed observation
    */
-  void record(EquityIssue issue, SectorSource source, ClassificationAnswer answer, CountryKind countryKind) {
-    EquityIssueObservation row = new EquityIssueObservation();
+  EquityIssueObservation record(EquityIssue issue, SectorSource source, ClassificationAnswer answer,
+      CountryKind countryKind) {
+    EquityIssueObservation row = find(issue, source, answer.dataset()).orElseGet(EquityIssueObservation::new);
     row.setIdEquityIssue(issue.getIdEquityIssue());
     row.setSource(source);
     row.setDataset(answer.dataset());
+    row.setAttemptTime(LocalDateTime.now(ZoneOffset.UTC));
+    row.setOutcome(answer.outcome());
+    row.setHttpStatus(answer.httpStatus() == 0 ? null : (short) answer.httpStatus());
+    if (answer.outcome().isAnswer()) {
+      row.setAnswerTime(row.getAttemptTime());
+      replaceContent(row, source, answer, countryKind);
+    }
+    // A name of a peer only fills a gap
+    if (answer.name() != null && !answer.name().isBlank()
+        && (source != SectorSource.GTNET || issue.getName() == null)) {
+      issue.setName(answer.name(), source);
+    }
+    return observations.save(row);
+  }
+
+  private Optional<EquityIssueObservation> find(EquityIssue issue, SectorSource source, String dataset) {
+    return observations.findById(new EquityIssueObservationKey(issue.getIdEquityIssue(), source.getValue(), dataset));
+  }
+
+  private void replaceContent(EquityIssueObservation row, SectorSource source, ClassificationAnswer answer,
+      CountryKind countryKind) {
     row.setRawKey(answer.providerKey());
     // Holdings files fill an empty cell with a dash; a text without a letter names no country.
     String country = answer.country() == null || answer.country().chars().noneMatch(Character::isLetter) ? null
@@ -97,12 +136,34 @@ public class EquityObservationService {
     row.setCountryKind(country == null ? null : countryKind);
     row.setSector(mappedSector(source, answer));
     row.setAsOfDate(answer.asOfDate());
-    row.setAttemptTime(LocalDateTime.now(ZoneOffset.UTC));
-    row.setOutcome(answer.outcome());
-    row.setHttpStatus(answer.httpStatus() == 0 ? null : (short) answer.httpStatus());
-    observations.save(row);
-    if (answer.name() != null && !answer.name().isBlank()) {
-      issue.setName(answer.name());
+    row.setOriginSource(null);
+    row.setIdGNet(null);
+  }
+
+  /**
+   * Records what the peers said about an issue in the one observation all peers share. The content of a peer that has
+   * not answered this time stays, because a failure or an ended agreement does not make it wrong. Only a sector known
+   * here replaces a sector, and only the answer of the same peer withdraws it.
+   *
+   * @param issue managed issue the answers are about
+   * @param peers answers of this load
+   */
+  void recordPeers(EquityIssue issue, PeerClassification peers) {
+    var stored = find(issue, SectorSource.GTNET, PEER_DATASET)
+        .filter(row -> row.getRawKey() != null || row.getCountryKey() != null).orElse(null);
+    var best = peers.best();
+    boolean withdrawn = stored != null && peers.isAnsweredBy(stored.getIdGNet());
+    if (!peers.hasSector() && !withdrawn && (best == null || stored != null && stored.getSector() != null)) {
+      return;
+    }
+    var answer = best == null
+        ? new ClassificationAnswer(SectorOutcome.NOT_FOUND, PEER_DATASET, null, null, null, null, null, 0)
+        : new ClassificationAnswer(SectorOutcome.VALID, PEER_DATASET, best.sectorKey(), best.name(), best.country(),
+            best.sectorKey() == null ? null : best.asOfDate(), null, 0);
+    EquityIssueObservation row = record(issue, SectorSource.GTNET, answer, CountryKind.ISSUER);
+    if (best != null) {
+      row.setOriginSource(best.sectorKey() == null ? null : best.origin());
+      row.setIdGNet(best.idGNet());
     }
   }
 
@@ -123,6 +184,29 @@ public class EquityObservationService {
    */
   public ProviderValueMap saveMapping(ProviderValueMap mapping) {
     String dataset = mapping.getDataset();
+    if (CommodityMappings.isCommodityDataset(dataset)) {
+      String normalized = CommodityMappings.normalizeKey(mapping.getProviderKey());
+      if (normalized == null || normalized.length() > 80) {
+        throw new IllegalArgumentException("Invalid commodity mapping key");
+      }
+      if (CommodityMappings.GROUP_DATASET.equals(dataset)) {
+        CommodityGroup.valueOf(mapping.getTarget());
+      } else {
+        CommodityType type = CommodityType.valueOf(mapping.getTarget());
+        if (!type.isConcrete()) {
+          throw new IllegalArgumentException("Commodity type target must be concrete");
+        }
+      }
+      mapping.setProviderKey(normalized);
+      mapping.setTaxonomy(null);
+      ProviderValueMap saved = mappings.save(mapping);
+      byte source = mapping.getSource().getValue();
+      LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+      configurations.requestMappingRefresh(source, dataset, saved.getProviderKey(), now);
+      configurations.requestCommoditySourceRefresh(source, AssetclassType.COMMODITIES.getValue(),
+          SectorSource.MANUAL.getValue(), SectorSource.HOLDINGS_FILE.getValue(), now);
+      return saved;
+    }
     boolean exchange = "exchange".equals(dataset);
     boolean assetClass = "assetClass".equals(dataset);
     if (assetClass) {
@@ -137,12 +221,10 @@ public class EquityObservationService {
       applyCountryMapping(mapping);
     } else if (!assetClass && !exchange) {
       for (var row : observations.findBySourceAndDatasetAndRawKey(source, dataset, mapping.getProviderKey())) {
-        if (row.getOutcome() == SectorOutcome.VALID) {
-          issues.findForUpdate(row.getIdEquityIssue()).ifPresent(issue -> {
-            row.setSector(EconomicSector.valueOf(mapping.getTarget()));
-            select(issue);
-          });
-        }
+        issues.findForUpdate(row.getIdEquityIssue()).ifPresent(issue -> {
+          row.setSector(EconomicSector.valueOf(mapping.getTarget()));
+          select(issue);
+        });
       }
     }
     return saved;
@@ -151,10 +233,7 @@ public class EquityObservationService {
   /** Re-evaluates classification, country and agreement after an import, a merge or a changed mapping. */
   void select(EquityIssue issue) {
     List<EquityIssueObservation> rows = observations.findByIdEquityIssue(issue.getIdEquityIssue()).stream()
-        .sorted(Comparator.comparingInt((EquityIssueObservation row) -> PRIORITY.indexOf(row.getSource()))
-            .thenComparing(EquityIssueObservation::getAttemptTime, Comparator.reverseOrder())
-            .thenComparing(EquityIssueObservation::getDataset))
-        .toList();
+        .sorted(BY_PRECEDENCE).toList();
     EconomicSector previous = issue.getSector();
     boolean manual = issue.getSectorSource() == SectorSource.MANUAL && previous != null;
     if (!manual) {
@@ -164,16 +243,25 @@ public class EquityObservationService {
       issue.setSectorAsOf(winner == null ? null : winner.getAsOfDate());
     }
     if (issue.getCountrySource() != SectorSource.MANUAL) {
-      chooseCountry(rows).ifPresent(row -> {
+      chooseCountry(rows).ifPresentOrElse(row -> {
         issue.setCountryCode(row.getCountryCode());
         issue.setCountrySource(row.getSource());
         issue.setCountryKind(row.getCountryKind() == null ? CountryKind.ISSUER : row.getCountryKind());
-      });
+      }, () -> withdrawPeerCountry(issue));
     }
     issue.setSectorCheck(check(issue.getSector(), manual, rows));
     issue.setUpdatedTime(LocalDateTime.now(ZoneOffset.UTC));
     if (previous != issue.getSector()) {
       markDependentProfiles(issue.getIdEquityIssue());
+    }
+  }
+
+  /** A country without any observation left is kept, unless it was the statement of a peer. */
+  private static void withdrawPeerCountry(EquityIssue issue) {
+    if (issue.getCountrySource() == SectorSource.GTNET) {
+      issue.setCountryCode(null);
+      issue.setCountrySource(null);
+      issue.setCountryKind(null);
     }
   }
 
@@ -202,10 +290,11 @@ public class EquityObservationService {
     }
   }
 
+  /** A peer may have used the same source as this installation, so its agreement or contradiction proves nothing. */
   private static SectorCheck check(EconomicSector sector, boolean manual, List<EquityIssueObservation> rows) {
     int matches = manual ? 1 : 0;
     for (var row : rows) {
-      if (row.getSector() != null) {
+      if (row.getSector() != null && row.getSource() != SectorSource.GTNET) {
         if (row.getSector() != sector) {
           return SectorCheck.CONFLICT;
         }

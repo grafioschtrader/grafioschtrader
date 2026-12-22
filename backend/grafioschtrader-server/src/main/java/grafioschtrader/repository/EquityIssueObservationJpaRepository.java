@@ -9,7 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import grafioschtrader.entities.EquityIssueObservation;
 import grafioschtrader.entities.EquityIssueObservation.EquityIssueObservationKey;
 
-/** Last classification attempt for an equity issue by source and dataset. */
+/** Last answer and last attempt for an equity issue by source and dataset. */
 public interface EquityIssueObservationJpaRepository
     extends JpaRepository<EquityIssueObservation, EquityIssueObservationKey> {
 
@@ -40,10 +40,10 @@ public interface EquityIssueObservationJpaRepository
 
   /**
    * Observations that delivered a provider key without a mapping. Private files record no observation.
+   * A key is stored only by an answer and outlives a later failure, so the outcome of the last attempt does not matter.
    *
-   * @param valid value of SectorOutcome.VALID
    * @return observations whose key awaits a mapping by the administrator
    */
-  @Query("SELECT o FROM EquityIssueObservation o WHERE o.rawKey IS NOT NULL AND o.sector IS NULL AND o.outcome = ?1")
-  List<EquityIssueObservation> findUnmapped(byte valid);
+  @Query("SELECT o FROM EquityIssueObservation o WHERE o.rawKey IS NOT NULL AND o.sector IS NULL")
+  List<EquityIssueObservation> findUnmapped();
 }

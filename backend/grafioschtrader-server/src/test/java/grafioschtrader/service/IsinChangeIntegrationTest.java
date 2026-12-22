@@ -104,6 +104,8 @@ class IsinChangeIntegrationTest {
   private RoleJpaRepository roles;
   @Autowired
   private CopyTenantService copyTenantService;
+  @Autowired
+  private SecurityActionHintService hintService;
 
   private User admin;
   private Security a;
@@ -220,13 +222,15 @@ class IsinChangeIntegrationTest {
     Security aInUsd = equity("Chain A in USD", "CH998765470", "USD");
     SecurityAction byIsin = request(a, b, STEP_1, 5, 1);
     byIsin.setSecurityOld(null);
-    assertViolation(() -> resource.createSecurityAction(byIsin), "gt.security.action.old.ambiguous");
+    assertViolation(() -> resource.createSecurityAction(byIsin, null, null, null), "gt.security.action.old.ambiguous");
     SecurityAction otherIsin = request(a, c, STEP_1, 5, 1);
     otherIsin.setIsinOld(b.getIsin());
-    assertViolation(() -> resource.createSecurityAction(otherIsin), "gt.security.action.old.mismatch");
+    assertViolation(() -> resource.createSecurityAction(otherIsin, null, null, null),
+        "gt.security.action.old.mismatch");
     SecurityAction otherCurrency = request(aInUsd, b, STEP_1, 5, 1);
     otherCurrency.setSecurityNew(b);
-    assertViolation(() -> resource.createSecurityAction(otherCurrency), "gt.security.action.successor.currency");
+    assertViolation(() -> resource.createSecurityAction(otherCurrency, null, null, null),
+        "gt.security.action.successor.currency");
 
     SecurityAction saved = record(a, b, STEP_1, 5, 1);
     assertThat(saved.getSecurityOld().getId()).isEqualTo(a.getId());
@@ -237,7 +241,8 @@ class IsinChangeIntegrationTest {
     SecurityAction merger = request(a, c, STEP_2, 1, 1);
     merger.setActionType(SecurityActionType.MERGER);
     merger.setSecurityNew(c);
-    assertViolation(() -> resource.createSecurityAction(merger), "gt.security.action.successor.duplicate");
+    assertViolation(() -> resource.createSecurityAction(merger, null, null, null),
+        "gt.security.action.successor.duplicate");
   }
 
   @Test
@@ -246,7 +251,7 @@ class IsinChangeIntegrationTest {
     SecurityAction merger = request(a, c, STEP_1, 1, 1);
     merger.setActionType(SecurityActionType.MERGER);
     merger.setSecurityNew(c);
-    resource.createSecurityAction(merger);
+    resource.createSecurityAction(merger, null, null, null);
     assertViolation(() -> record(a, b, STEP_2, null, null), "gt.security.action.successor.duplicate");
   }
 
@@ -343,7 +348,8 @@ class IsinChangeIntegrationTest {
 
   private SecurityAction record(Security old, Security successor, LocalDate date, Integer from, Integer to)
       throws Exception {
-    SecurityAction saved = resource.createSecurityAction(request(old, successor, date, from, to)).getBody();
+    SecurityAction saved = resource.createSecurityAction(request(old, successor, date, from, to), null, null, null)
+        .getBody();
     em.flush();
     return saved;
   }
@@ -355,6 +361,7 @@ class IsinChangeIntegrationTest {
     ReflectionTestUtils.setField(importer, "securityActionJpaRepository", actions);
     ReflectionTestUtils.setField(importer, "historyquoteJpaRepository", quotes);
     ReflectionTestUtils.setField(importer, "taskDataChangeJpaRepository", tasks);
+    ReflectionTestUtils.setField(importer, "securityActionHintService", hintService);
     ReflectionTestUtils.invokeMethod(importer, "replaceConnectorSplits", security.getId(), read);
     em.flush();
   }

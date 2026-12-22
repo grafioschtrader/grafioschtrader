@@ -161,9 +161,8 @@ public class RealizedGainCalculator {
    * a fraction settled in cash, but they are market sales.
    */
   static boolean isSystemBooking(Transaction transaction) {
-    return transaction.getIdSecurityTransfer() != null
-        || transaction.getIdSecurityActionApp() != null && (transaction.getConnectedIdTransaction() != null
-            || transaction.getSecurityActionRole() != null);
+    return transaction.getIdSecurityTransfer() != null || transaction.getIdSecurityActionApp() != null
+        && (transaction.getConnectedIdTransaction() != null || transaction.getSecurityActionRole() != null);
   }
 
   private int precisionOf(RealizedGainPosition row) {

@@ -45,11 +45,11 @@ import grafioschtrader.types.SpecialInvestmentInstruments;
  * or loss of the open position since entry.
  *
  * <p>
- * The ranking is read from {@code hold_securityaccount_security}, so no transaction is replayed for it: what the move of
- * a position needs is its size, and that is what the holding periods record, for CFD and forex positions including the
- * value per point. A row stands for an instrument across all portfolios, where long and short holdings net out, or for
- * an instrument in one portfolio. The move is shown from the side of the net position, so a falling price is a gain of
- * a short position. Prices come from the closing history and, for the intraday branch, from the last snapshot a
+ * The ranking is read from {@code hold_securityaccount_security}, so no transaction is replayed for it: what the move
+ * of a position needs is its size, and that is what the holding periods record, for CFD and forex positions including
+ * the value per point. A row stands for an instrument across all portfolios, where long and short holdings net out, or
+ * for an instrument in one portfolio. The move is shown from the side of the net position, so a falling price is a gain
+ * of a short position. Prices come from the closing history and, for the intraday branch, from the last snapshot a
  * connector delivered. The report never fetches a price - a dashboard read has no business reaching out to a quote
  * provider - so the intraday branch states how old its snapshot is instead of presenting it as current.
  * </p>
@@ -123,8 +123,7 @@ public class HoldingMoversReport {
    * @param holdingDate the date whose holdings and transactions the row stands for
    */
   private record Candidate(Position position, double price, double previousPrice, double rate, LocalDate usedDate,
-      LocalDate usedPreviousDate, boolean substitute, LocalDate holdingDate, double changePercentage,
-      double amountMC) {
+      LocalDate usedPreviousDate, boolean substitute, LocalDate holdingDate, double changePercentage, double amountMC) {
 
     Request request() {
       return new Request(new Group(position.idSecuritycurrency(), position.idPortfolio()), holdingDate, price, rate,
@@ -216,13 +215,15 @@ public class HoldingMoversReport {
         closingBranch(context, topN, direction, BranchType.LAST_TRADING_DAY, lastSession, sessionBefore(lastSession)));
     ranked.add(closingBranch(context, topN, direction, BranchType.CHOSEN_DATE, chosen, sessionBefore(chosen)));
 
-    Map<Request, OpenValue> openValues = openPositionValuation.value(tenant, ranked.stream()
-        .flatMap(b -> Stream.concat(b.byPercentage().stream(), b.byAmount().stream())).map(Candidate::request)
-        .toList());
+    Map<Request, OpenValue> openValues = openPositionValuation.value(tenant,
+        ranked.stream().flatMap(b -> Stream.concat(b.byPercentage().stream(), b.byAmount().stream()))
+            .map(Candidate::request).toList());
     int precision = globalparametersService.getPrecisionForCurrency(tenant.getCurrency());
-    List<Branch> branches = ranked.stream().map(b -> new Branch(b.type(), b.date(), b.previousDate(), b.asOf(),
-        b.rankedCount(), b.substituteCount(), b.omittedCount(), b.reasonKey(),
-        output(b.byPercentage(), openValues, precision), output(b.byAmount(), openValues, precision))).toList();
+    List<Branch> branches = ranked.stream()
+        .map(b -> new Branch(b.type(), b.date(), b.previousDate(), b.asOf(), b.rankedCount(), b.substituteCount(),
+            b.omittedCount(), b.reasonKey(), output(b.byPercentage(), openValues, precision),
+            output(b.byAmount(), openValues, precision)))
+        .toList();
     return new Movers(tenant.getCurrency(), topN, groupByPortfolio, branches);
   }
 
@@ -310,11 +311,11 @@ public class HoldingMoversReport {
       }
       LocalDateTime snapshot = position.sTimestamp();
       boolean stale = snapshot == null || !snapshot.toLocalDate().isEqual(today);
-      rows.add(candidate(position, position.sLast(), previous, rate,
-          snapshot == null ? null : snapshot.toLocalDate(), null, stale, today));
+      rows.add(candidate(position, position.sLast(), previous, rate, snapshot == null ? null : snapshot.toLocalDate(),
+          null, stale, today));
     }
-    LocalDateTime asOf = held.stream().map(Position::sTimestamp).filter(Objects::nonNull)
-        .min(LocalDateTime::compareTo).orElse(null);
+    LocalDateTime asOf = held.stream().map(Position::sTimestamp).filter(Objects::nonNull).min(LocalDateTime::compareTo)
+        .orElse(null);
     return branch(BranchType.INTRADAY, null, null, asOf, rows, omitted, topN, direction);
   }
 
@@ -348,8 +349,7 @@ public class HoldingMoversReport {
 
   /** Of the exchanges behind a population, the ones holding no session on a date. Empty when they all trade. */
   private Set<Integer> exchangesWithoutSession(List<Position> held, LocalDate date) {
-    List<Integer> exchanges = held.stream().map(Position::idStockexchange).filter(Objects::nonNull).distinct()
-        .toList();
+    List<Integer> exchanges = held.stream().map(Position::idStockexchange).filter(Objects::nonNull).distinct().toList();
     return exchanges.isEmpty() ? Set.of()
         : new HashSet<>(tradingDaysMinusJpaRepository.getIdStockexchangeWithoutSessionOnDate(exchanges, date));
   }
@@ -385,11 +385,11 @@ public class HoldingMoversReport {
   }
 
   /**
-   * Turns one held position and its two prices into a ranked row. The percentage is seen from the net position, so
-   * both figures of the move always carry the same sign.
+   * Turns one held position and its two prices into a ranked row. The percentage is seen from the net position, so both
+   * figures of the move always carry the same sign.
    */
-  private Candidate candidate(Position position, double price, double previousPrice, double rate,
-      LocalDate usedDate, LocalDate usedPreviousDate, boolean substitute, LocalDate holdingDate) {
+  private Candidate candidate(Position position, double price, double previousPrice, double rate, LocalDate usedDate,
+      LocalDate usedPreviousDate, boolean substitute, LocalDate holdingDate) {
     double changePercentage = Math.signum(position.units()) * (price / previousPrice - 1) * 100;
     double amountMC = position.units() * (price - previousPrice) * rate;
     return new Candidate(position, price, previousPrice, rate, usedDate, usedPreviousDate, substitute, holdingDate,
@@ -408,14 +408,12 @@ public class HoldingMoversReport {
    * Keeps the rows that moved in the direction of the card and returns the most extreme of them. Ties break by
    * instrument and then by portfolio, so the same data always produces the same list.
    */
-  private List<Candidate> rank(List<Candidate> rows, ToDoubleFunction<Candidate> key, int topN,
-      Direction direction) {
+  private List<Candidate> rank(List<Candidate> rows, ToDoubleFunction<Candidate> key, int topN, Direction direction) {
     boolean winners = direction == Direction.WINNERS;
     Comparator<Candidate> byKey = Comparator.comparingDouble(key);
     return rows.stream().filter(row -> winners ? key.applyAsDouble(row) > 0 : key.applyAsDouble(row) < 0)
         .sorted((winners ? byKey.reversed() : byKey)
-            .thenComparing(row -> row.position().idSecuritycurrency(),
-                Comparator.nullsLast(Comparator.naturalOrder()))
+            .thenComparing(row -> row.position().idSecuritycurrency(), Comparator.nullsLast(Comparator.naturalOrder()))
             .thenComparing(row -> row.position().idPortfolio(), Comparator.nullsLast(Comparator.naturalOrder())))
         .limit(topN).toList();
   }
@@ -431,9 +429,9 @@ public class HoldingMoversReport {
         : DataHelper.round(open.gainLossMC(), precision);
     Double openPercentage = open == null ? null : open.percentage();
     return new Row(position.idSecuritycurrency(), position.idPortfolio(), position.portfolioName(), position.name(),
-        position.currency(), position.units(),
-        position.units() < 0 ? PositionDirection.SHORT : PositionDirection.LONG, position.margin(),
-        candidate.price(), candidate.previousPrice(), DataBusinessHelper.roundPercentage(candidate.changePercentage()),
+        position.currency(), position.units(), position.units() < 0 ? PositionDirection.SHORT : PositionDirection.LONG,
+        position.margin(), candidate.price(), candidate.previousPrice(),
+        DataBusinessHelper.roundPercentage(candidate.changePercentage()),
         DataHelper.round(candidate.amountMC(), precision), openGainLossMC,
         openPercentage == null ? null : DataBusinessHelper.roundPercentage(openPercentage), candidate.usedDate(),
         candidate.usedPreviousDate(), candidate.substitute());

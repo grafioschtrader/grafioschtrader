@@ -64,8 +64,8 @@ public class GNetRequestBudgetService {
    * On success the freshly stored count is copied back into the in-memory {@link GNetConfig}, so an auto-answer rule
    * comparing {@code dailyCount} sees the request it is deciding about rather than the state before it arrived.
    *
-   * @param remoteGNet the sender, null for a first handshake from an unknown domain
-   * @param myGNet     the local entry, whose {@code dailyRequestLimit} is the budget
+   * @param remoteGNet  the sender, null for a first handshake from an unknown domain
+   * @param myGNet      the local entry, whose {@code dailyRequestLimit} is the budget
    * @param messageCode the request's message code
    * @return true when the request may be served, false when the remote has used up its allowance for the day
    */
@@ -92,7 +92,7 @@ public class GNetRequestBudgetService {
   /**
    * Charges a request this server is about to send against the budget the target published to us.
    *
-   * @param targetGNet the remote we want to send to
+   * @param targetGNet  the remote we want to send to
    * @param messageCode the request's message code
    * @return true when the request may be sent, false when we have used up what that peer grants us today
    */

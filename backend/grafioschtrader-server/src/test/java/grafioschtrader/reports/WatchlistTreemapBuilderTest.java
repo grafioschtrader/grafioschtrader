@@ -146,8 +146,8 @@ class WatchlistTreemapBuilderTest {
   }
 
   private WatchlistTreemap build(Security... stocks) {
-    return WatchlistTreemapBuilder.build(
-        new Input(List.of(stocks), shares, marketCaps, rates, closes, Set.of(), "CHF", Language.GERMAN, 0, NOW));
+    return WatchlistTreemapBuilder
+        .build(new Input(List.of(stocks), shares, marketCaps, rates, closes, Set.of(), "CHF", Language.GERMAN, 0, NOW));
   }
 
   private static WatchlistTreemapNode node(WatchlistTreemap treemap, String id) {

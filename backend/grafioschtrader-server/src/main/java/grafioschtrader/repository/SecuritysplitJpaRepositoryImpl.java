@@ -18,6 +18,7 @@ import org.apache.commons.lang3.SerializationUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -46,14 +47,17 @@ import grafioschtrader.GlobalParamKeyDefault;
 import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.connector.ConnectorHelper;
 import grafioschtrader.connector.instrument.IFeedConnector;
+import grafioschtrader.connector.instrument.IsinRedirectException;
 import grafioschtrader.dto.IMinMaxDateHistoryquote;
 import grafioschtrader.dto.SecuritysplitDeleteAndCreateMultiple;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
+import grafioschtrader.entities.SecurityActionHint;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.repository.SecurityJpaRepository.SplitAdjustedHistoryquotes;
 import grafioschtrader.repository.SecurityJpaRepository.SplitAdjustedHistoryquotesResult;
 import grafioschtrader.service.GlobalparametersService;
+import grafioschtrader.service.SecurityActionHintService;
 import grafioschtrader.service.SecurityActionTerms;
 import grafioschtrader.task.exec.UpdateSplitForSecurityTask;
 import grafioschtrader.types.CreateType;
@@ -66,6 +70,10 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
   private static final String SPLITS_CHANGED_KEY = "gt.securitysplit.changed.meanwhile";
 
   private final Logger log = LoggerFactory.getLogger(this.getClass());
+
+  @Autowired
+  @Lazy
+  private SecurityActionHintService securityActionHintService;
 
   @Autowired
   private SecuritysplitJpaRepository securitysplitJpaRepository;
@@ -205,6 +213,7 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
       } else {
         securitysplitsExisting = new ArrayList<>();
       }
+      securityActionHintService.refresh(List.of(sdacm.idSecuritycurrency));
       // Adjust holdings
       taskDataChangeJpaRepository
           .save(new TaskDataChange(TaskTypeExtended.HOLDINGS_SECURITY_REBUILD, TaskDataExecPriority.PRIO_NORMAL,
@@ -245,6 +254,7 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
     List<String> errorMessages = new ArrayList<>();
     if (globalparametersService.getMaxSplitRetry() > security.getRetrySplitLoad()) {
       short retrySplitLoad = security.getRetrySplitLoad();
+      LocalDateTime startedAt = SecurityActionHintService.now();
       try {
         IFeedConnector connector = ConnectorHelper.getConnectorByConnectorId(feedConnectors,
             security.getIdConnectorSplit(), IFeedConnector.FeedSupport.FS_SPLIT);
@@ -262,6 +272,9 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
       } catch (final Exception ex) {
         retrySplitLoad++;
         log.error(ex.getMessage() + " " + security, ex);
+        if (ex instanceof IsinRedirectException redirect) {
+          securityActionHintService.reportRedirect(security, redirect, SecurityActionHint.SOURCE_SPLIT, startedAt);
+        }
         errorMessages.add(ex.getMessage());
       }
       security.setRetrySplitLoad(retrySplitLoad);
@@ -347,9 +360,10 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
         CreateType.CONNECTOR_CREATED.getValue());
     List<Securitysplit> existingSplits = securitysplitJpaRepository
         .findByIdSecuritycurrencyOrderBySplitDateAsc(idSecuritycurrency);
-    return new ReplacedSplits(kept,
-        DividendSplitsHelper.updateDividendSplitData(security, kept, existingSplits, this.securitysplitJpaRepository),
-        omitted);
+    List<Securitysplit> created = DividendSplitsHelper.updateDividendSplitData(security, kept, existingSplits,
+        this.securitysplitJpaRepository);
+    securityActionHintService.refresh(List.of(idSecuritycurrency));
+    return new ReplacedSplits(kept, created, omitted);
   }
 
   /**

@@ -23,6 +23,8 @@ import {
 } from '../model/security-action.model';
 
 import { Panel } from '@openng/optimus-ui/panel';
+import { Button } from '@openng/optimus-ui/button';
+import { SecurityActionHintTableComponent } from './security-action-hint-table.component';
 import { SharedModule } from '@openng/optimus-ui/api';
 import { ConfigurableTreeTableComponent } from '../../lib/datashowbase/configurable-tree-table.component';
 import { BaseSettings } from '../../lib/base.settings';
@@ -49,53 +51,64 @@ enum NodeLevel {
 
 @Component({
   template: `
-    <div
-      class="data-container"
-      (click)="onComponentClick($event)"
-      [class]="{
-        'active-border': isActivated(),
-        'passiv-border': !isActivated()
-      }">
-      <p-panel>
-        <p-header>
-          <h4>{{ 'SECURITY_ACTION' | translate }}</h4>
-        </p-header>
-      </p-panel>
-      <configurable-tree-table
-        [data]="treeNodes()"
-        [fields]="fields"
-        [fieldsRevision]="fieldsRevision()"
-        dataKey="nodeKey"
-        sortField="name"
-        [scrollable]="true"
-        [frozenColumnCount]="frozenColumnCount"
-        [(selection)]="tableSelection"
-        (nodeSelect)="onNodeSelect($event)"
-        (nodeUnselect)="onNodeUnselect($event)"
-        [contextMenuItems]="contextMenuItems()"
-        [showContextMenu]="!!contextMenuItems()"
-        [contextMenuAppendTo]="'body'"
-        [valueGetterFn]="valueGetter" />
-      @if (visibleCreateDialog()) {
-        <security-action-create
-          [visibleDialog]="visibleCreateDialog()"
-          [initialType]="createType()"
-          [actionToEdit]="actionToEdit()"
-          (closeDialog)="handleCloseCreateDialog($event)" />
-      }
-      @if (spinOffToApply(); as actionId) {
-        <spin-off-apply-dialog [actionId]="actionId" [visibleDialog]="true" (closeDialog)="closePreview($event)" />
-      }
-      @if (mergerToApply(); as actionId) {
-        <merger-apply-dialog [actionId]="actionId" [visibleDialog]="true" (closeDialog)="closePreview($event)" />
-      }
-      @if (spinOffWithholding(); as actionId) {
-        <spin-off-withholding-dialog
-          [actionId]="actionId"
-          [visibleDialog]="true"
-          (closeDialog)="spinOffWithholding.set(null)" />
-      }
-    </div>
+    @if (isAdmin) {
+      <p-button
+        [label]="(showHints() ? 'SECURITY_ACTION' : 'SECURITY_ACTION_HINTS') | translate"
+        [badge]="!showHints() && unsettledHints() > 0 ? '' + unsettledHints() : undefined"
+        [text]="true"
+        (onClick)="showHints.set(!showHints())" />
+    }
+    @if (showHints()) {
+      <security-action-hint-table (unsettledChange)="unsettledHints.set($event)" (actionRecorded)="readData()" />
+    } @else {
+      <div
+        class="data-container"
+        (click)="onComponentClick($event)"
+        [class]="{
+          'active-border': isActivated(),
+          'passiv-border': !isActivated()
+        }">
+        <p-panel>
+          <p-header>
+            <h4>{{ 'SECURITY_ACTION' | translate }}</h4>
+          </p-header>
+        </p-panel>
+        <configurable-tree-table
+          [data]="treeNodes()"
+          [fields]="fields"
+          [fieldsRevision]="fieldsRevision()"
+          dataKey="nodeKey"
+          sortField="name"
+          [scrollable]="true"
+          [frozenColumnCount]="frozenColumnCount"
+          [(selection)]="tableSelection"
+          (nodeSelect)="onNodeSelect($event)"
+          (nodeUnselect)="onNodeUnselect($event)"
+          [contextMenuItems]="contextMenuItems()"
+          [showContextMenu]="!!contextMenuItems()"
+          [contextMenuAppendTo]="'body'"
+          [valueGetterFn]="valueGetter" />
+        @if (visibleCreateDialog()) {
+          <security-action-create
+            [visibleDialog]="visibleCreateDialog()"
+            [initialType]="createType()"
+            [actionToEdit]="actionToEdit()"
+            (closeDialog)="handleCloseCreateDialog($event)" />
+        }
+        @if (spinOffToApply(); as actionId) {
+          <spin-off-apply-dialog [actionId]="actionId" [visibleDialog]="true" (closeDialog)="closePreview($event)" />
+        }
+        @if (mergerToApply(); as actionId) {
+          <merger-apply-dialog [actionId]="actionId" [visibleDialog]="true" (closeDialog)="closePreview($event)" />
+        }
+        @if (spinOffWithholding(); as actionId) {
+          <spin-off-withholding-dialog
+            [actionId]="actionId"
+            [visibleDialog]="true"
+            (closeDialog)="spinOffWithholding.set(null)" />
+        }
+      </div>
+    }
   `,
   imports: [
     TranslatePipe,
@@ -105,7 +118,9 @@ enum NodeLevel {
     SecurityActionCreateDialogComponent,
     MergerApplyDialogComponent,
     SpinOffApplyDialogComponent,
-    SpinOffWithholdingDialogComponent
+    SpinOffWithholdingDialogComponent,
+    SecurityActionHintTableComponent,
+    Button
   ]
 })
 export class SecurityActionTreetableComponent
@@ -127,6 +142,9 @@ export class SecurityActionTreetableComponent
   /** Translated menu of the selected node, shown as context menu and in the menu bar */
   readonly contextMenuItems = signal<MenuItem[] | null>(null);
   isAdmin: boolean;
+  /** Work list of the hints to missing actions instead of the tree, for administrators only */
+  readonly showHints = signal(false);
+  readonly unsettledHints = signal(0);
   readonly visibleCreateDialog = signal(false);
   readonly createType = signal<SecurityActionType>('ISIN_CHANGE');
   readonly actionToEdit = signal<SecurityAction | null>(null);
@@ -197,6 +215,12 @@ export class SecurityActionTreetableComponent
   ngOnInit(): void {
     this.readTableDefinition(AppSettings.SECURITY_ACTION_TREETABLE_SETTINGS_STORE);
     this.readData();
+    if (this.isAdmin) {
+      this.securityActionService
+        .getHints()
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((list) => this.unsettledHints.set(list.unsettled));
+    }
   }
 
   ngOnDestroy(): void {
@@ -231,7 +255,7 @@ export class SecurityActionTreetableComponent
     this.resetMenu();
   }
 
-  private readData(): void {
+  readData(): void {
     this.loadSubscription?.unsubscribe();
     this.loadSubscription = this.securityActionService
       .getTree()

@@ -61,9 +61,9 @@ public abstract class HoldingMoversDashboardHandler implements DashboardWidgetHa
   }
 
   /**
-   * Accepts the row count and, optionally, whether portfolios are separated; a layout saved before that setting
-   * existed holds the row count alone. The bounds repeat those of {@link HoldingMoversConfig} because its annotations
-   * describe the form for the client and are never executed against the stored settings.
+   * Accepts the row count and, optionally, whether portfolios are separated; a layout saved before that setting existed
+   * holds the row count alone. The bounds repeat those of {@link HoldingMoversConfig} because its annotations describe
+   * the form for the client and are never executed against the stored settings.
    */
   @Override
   public void validate(JsonNode config) {
@@ -97,8 +97,7 @@ public abstract class HoldingMoversDashboardHandler implements DashboardWidgetHa
   public Payload load(User user, JsonNode config) {
     JsonNode chosen = config.path(CHOSEN_DATE);
     LocalDate chosenDate = chosen.isString() ? LocalDate.parse(chosen.asString()) : null;
-    return new Payload(List.of(),
-        mapper.valueToTree(report.getMovers(user.getIdTenant(), config.path(TOP_N).asInt(3), chosenDate, direction,
-            config.path(GROUP_BY_PORTFOLIO).asBoolean(false))));
+    return new Payload(List.of(), mapper.valueToTree(report.getMovers(user.getIdTenant(), config.path(TOP_N).asInt(3),
+        chosenDate, direction, config.path(GROUP_BY_PORTFOLIO).asBoolean(false))));
   }
 }

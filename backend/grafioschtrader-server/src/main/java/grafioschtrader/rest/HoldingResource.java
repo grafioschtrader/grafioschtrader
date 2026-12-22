@@ -68,7 +68,8 @@ public class HoldingResource {
       Series of the security position chart in the scope of the view it was opened from: the tenant when neither
       idPortfolio nor idSecurityaccount is given, otherwise that portfolio or security account; both together are
       rejected. The response lists every holding phase; phaseFrom selects one by its first day, otherwise the newest
-      phase is calculated.""", tags = { RequestGTMappings.HOLDING })
+      phase is calculated.""", tags = {
+      RequestGTMappings.HOLDING })
   @GetMapping(value = "/securityposition/{idSecuritycurrency}", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<SecurityPositionSeriesResult> getSecurityPositionSeries(
       @PathVariable final Integer idSecuritycurrency, @RequestParam(required = false) final Integer idPortfolio,
@@ -118,7 +119,8 @@ public class HoldingResource {
 
   @Operation(summary = "Return of the period income report according to time period and period breakdown.", description = """
       Without idBenchmark the stored benchmark of the portfolio or of the tenant is compared; idBenchmark 0 compares
-      none, any other value compares that instrument for this request only.""", tags = { RequestGTMappings.HOLDING })
+      none, any other value compares that instrument for this request only.""", tags = {
+      RequestGTMappings.HOLDING })
   @GetMapping(value = "/{dateFrom}/{dateTo}/{periodSplit}", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<PerformancePeriod> getPeriodPerformance(
       @PathVariable() @DateTimeFormat(iso = ISO.DATE) final LocalDate dateFrom,
@@ -172,8 +174,8 @@ public class HoldingResource {
       RequestGTMappings.HOLDING })
   @GetMapping(value = "/openafteractiveto", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<OpenPositionAfterActiveTo>> getOpenPositionsAfterActiveTo() {
-    return new ResponseEntity<>(holdSecurityaccountSecurityRepository.getOpenPositionsAfterActiveTo(ClientClock.today()),
-        HttpStatus.OK);
+    return new ResponseEntity<>(
+        holdSecurityaccountSecurityRepository.getOpenPositionsAfterActiveTo(ClientClock.today()), HttpStatus.OK);
   }
 
 }

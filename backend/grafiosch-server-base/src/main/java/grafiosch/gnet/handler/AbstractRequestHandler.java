@@ -75,6 +75,11 @@ public abstract class AbstractRequestHandler extends AbstractGNetMessageHandler 
       return new HandlerResult.ImmediateResponse<>(response);
     }
 
+    // 4b. Some requests are left to the administrator whatever the rules say
+    if (!mayAnswerAutomatically(context)) {
+      return new HandlerResult.AwaitingManualResponse<>(storedRequest);
+    }
+
     // 5. Try automatic response via GNetMessageAnswer rules
     Optional<GNetResponseResolver.ResolvedResponse> autoResponse = responseResolver
         .resolveAutoResponse(context.getAutoResponseRules(), context.getRemoteGNet(), context.getParams());
@@ -145,6 +150,17 @@ public abstract class AbstractRequestHandler extends AbstractGNetMessageHandler 
    */
   protected Optional<? extends GNetMessageCode> checkPriorApproval(GNetMessageContext context) {
     return Optional.empty();
+  }
+
+  /**
+   * Whether the automatic response rules may decide this request. Override it when accepting the request would open
+   * something only an administrator may open; the request then waits as a whole for a manual answer.
+   *
+   * @param context the message context
+   * @return true when the rules and the default response of the handler apply
+   */
+  protected boolean mayAnswerAutomatically(GNetMessageContext context) {
+    return true;
   }
 
   /**

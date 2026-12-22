@@ -90,13 +90,14 @@ class BoursoramaSecuritySearchTest {
     SecuritySearchCandidateDto apple = on(
         BoursoramaSecuritySearch.parse(FixtureHttpServer.readFixture("boursorama/search-apple.html"), ROWS), "XNAS");
     assertEquals("AAPL", apple.providerInstrumentId());
-    assertEquals(Optional.of("1zSAP"), connector.deriveUrlExtension(
-        base("six", "SAP", "XETR"), FeedSupport.FS_HISTORY));
-    assertEquals(Optional.of("2aNESN"), connector.deriveUrlExtension(base("six", "NESN", "XSWX"), FeedSupport.FS_INTRA));
-    assertEquals(Optional.of("1uTTE.L"), connector.deriveUrlExtension(base("yahoo", "TTE", "XLON"),
-        FeedSupport.FS_HISTORY));
-    assertEquals(Optional.of("MSFT"), connector.deriveUrlExtension(base("yahoo", "MSFT", "XNAS"),
-        FeedSupport.FS_HISTORY));
+    assertEquals(Optional.of("1zSAP"),
+        connector.deriveUrlExtension(base("six", "SAP", "XETR"), FeedSupport.FS_HISTORY));
+    assertEquals(Optional.of("2aNESN"),
+        connector.deriveUrlExtension(base("six", "NESN", "XSWX"), FeedSupport.FS_INTRA));
+    assertEquals(Optional.of("1uTTE.L"),
+        connector.deriveUrlExtension(base("yahoo", "TTE", "XLON"), FeedSupport.FS_HISTORY));
+    assertEquals(Optional.of("MSFT"),
+        connector.deriveUrlExtension(base("yahoo", "MSFT", "XNAS"), FeedSupport.FS_HISTORY));
     assertTrue(connector.deriveUrlExtension(base("vienna", "ANDR", "XVIE"), FeedSupport.FS_HISTORY).isEmpty());
     SecurityBaseDataDto own = new SecurityBaseDataDto(BoursoramaSecuritySearch.PROVIDER_ID, "1rPTTE", null, "EUR",
         "XPAR", "TOTALENERGIES", "TTE", null, null, null, null, null, null, null, null, null, Map.of());

@@ -1,9 +1,9 @@
 package grafioschtrader.types;
 
 /**
- * Meaning of a country that a source states for an equity issue. A company profile names the country of the issuer;
- * an issuer's holdings file names the country whose risk the fund manager assigns to the position, which can differ,
- * for example for a company incorporated in Ireland and listed in New York.
+ * Meaning of a country that a source states for an equity issue. A company profile names the country of the issuer; an
+ * issuer's holdings file names the country whose risk the fund manager assigns to the position, which can differ, for
+ * example for a company incorporated in Ireland and listed in New York.
  */
 public enum CountryKind {
   /** Country of the issuer as a company profile states it. */

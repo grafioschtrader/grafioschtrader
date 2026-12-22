@@ -11,8 +11,8 @@ public enum AccessTokenScope {
   /** Reading tools only. */
   READ((byte) 1),
   /**
-   * Reading and writing tools. Every writing tool decides itself what it may write; the application lists the tools that
-   * need this scope.
+   * Reading and writing tools. Every writing tool decides itself what it may write; the application lists the tools
+   * that need this scope.
    */
   WRITE((byte) 2);
 

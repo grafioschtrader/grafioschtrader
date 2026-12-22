@@ -5,8 +5,6 @@
  */
 package grafioschtrader.entities;
 
-import grafioschtrader.GlobalConstants;
-
 import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -18,6 +16,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import grafiosch.BaseConstants;
 import grafiosch.common.PropertyAlwaysUpdatable;
 import grafiosch.entities.TenantBaseID;
+import grafioschtrader.GlobalConstants;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.Basic;
 import jakarta.persistence.Column;

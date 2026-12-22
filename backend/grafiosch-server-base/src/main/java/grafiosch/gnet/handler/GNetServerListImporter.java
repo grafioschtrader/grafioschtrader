@@ -37,7 +37,7 @@ public class GNetServerListImporter {
   /**
    * Imports the server list carried in a payload.
    *
-   * @param myGNet      the own GTNet entry, whose domain is skipped when it appears in the list
+   * @param myGNet       the own GTNet entry, whose domain is skipped when it appears in the list
    * @param sourceDomain the domain of the peer that supplied the list, used for logging only
    * @param payload      the payload holding a JSON array of {@link GNetPublicDTO}; null or JSON null imports nothing
    * @param objectMapper the mapper that converts the payload

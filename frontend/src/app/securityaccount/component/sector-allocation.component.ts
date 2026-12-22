@@ -99,6 +99,8 @@ export class SectorAllocationComponent extends ShowRecordConfigBase implements I
     this.percentField('coverage.canonical', 'SECTOR_COVERAGE_CANONICAL'),
     this.percentField('coverage.categoryEstimate', 'SECTOR_COVERAGE_CATEGORY_ESTIMATE'),
     this.percentField('coverage.sovereign', 'SOVEREIGN'),
+    this.percentField('coverage.governmentRelated', 'GOVERNMENT_RELATED'),
+    this.percentField('coverage.corporateUnspecified', 'CORPORATE_UNSPECIFIED'),
     this.percentField('coverage.nonEquity', 'OTHER_ASSETS'),
     this.percentField('coverage.unclassified', 'UNCLASSIFIED')
   ];

@@ -76,17 +76,16 @@ public class DemoAccountResetService {
    * @throws Exception                when a step fails, among them a {@code DataViolationException} with
    *                                  {@code gt.simulation.delete.run.active} while a simulation of the account runs
    */
-  @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED,
-      rollbackFor = Exception.class)
+  @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
   public void reset(DemoSource source, Integer idDemoUser) throws Exception {
     User demo = lockAndValidateTarget(source, idDemoUser);
     tenantJpaRepository.resetDemoAccountRelations(demo, source.protectedTenants());
     tenantJpaRepository.deleteDemoTenantData(demo, source.protectedTenants());
     copyTenantService.copyTenant(source.owner(), demo);
     userService.resetDemoAccountSettings(demo, source.owner());
-    taskDataChangeJpaRepository.save(new TaskDataChange(TaskTypeExtended.REBUILD_HOLDINGS_ALL_OR_SINGLE_TENANT,
-        TaskDataExecPriority.PRIO_NORMAL, LocalDateTime.now().plusMinutes(1), demo.getIdTenant(),
-        Tenant.class.getSimpleName()));
+    taskDataChangeJpaRepository.save(
+        new TaskDataChange(TaskTypeExtended.REBUILD_HOLDINGS_ALL_OR_SINGLE_TENANT, TaskDataExecPriority.PRIO_NORMAL,
+            LocalDateTime.now().plusMinutes(1), demo.getIdTenant(), Tenant.class.getSimpleName()));
   }
 
   /**

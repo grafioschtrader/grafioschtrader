@@ -13,8 +13,8 @@ import grafioschtrader.GlobalConstants;
  */
 public final class MarketSegmentMics {
 
-  private static final Map<String, List<String>> SEGMENTS_BY_OPERATING_MIC = Map
-      .of(GlobalConstants.STOCK_EX_MIC_NASDAQ, List.of("XNGS", "XNMS", "XNCM"));
+  private static final Map<String, List<String>> SEGMENTS_BY_OPERATING_MIC = Map.of(GlobalConstants.STOCK_EX_MIC_NASDAQ,
+      List.of("XNGS", "XNMS", "XNCM"));
 
   private MarketSegmentMics() {
   }

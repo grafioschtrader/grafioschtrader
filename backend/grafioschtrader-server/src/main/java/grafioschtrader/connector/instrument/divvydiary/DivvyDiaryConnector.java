@@ -1,6 +1,7 @@
 package grafioschtrader.connector.instrument.divvydiary;
 
 import java.io.IOException;
+import java.net.URI;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -10,6 +11,8 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Component;
 
@@ -17,12 +20,14 @@ import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 import grafioschtrader.connector.instrument.BaseFeedApiKeyConnector;
 import grafioschtrader.connector.instrument.DividendHistoryResult;
 import grafioschtrader.connector.instrument.FeedConnectorHelper;
+import grafioschtrader.connector.instrument.IsinRedirectException;
 import grafioschtrader.entities.Dividend;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.types.CreateType;
 import grafioschtrader.types.DistributionFrequency;
+import grafioschtrader.validation.ISINValidator;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import tools.jackson.databind.DeserializationFeature;
@@ -50,6 +55,7 @@ public class DivvyDiaryConnector extends BaseFeedApiKeyConnector {
   }
 
   private static final String DOMAIN_NAME = "https://api.divvydiary.com/";
+  private static final Pattern SYMBOL_PATH = Pattern.compile("/symbols/([A-Z0-9]{12})/?");
 
   public DivvyDiaryConnector() {
     super(supportedFeed, "divvydiary", "DivvyDiary", null, EnumSet.noneOf(UrlCheck.class));
@@ -187,11 +193,13 @@ public class DivvyDiaryConnector extends BaseFeedApiKeyConnector {
     // ("Java/25") with HTTP 403.
     HttpResponse<String> response = FeedConnectorHelper.getByHttpClient(url, null, headers);
     if (response.statusCode() != 200) {
-      String movedTo = getMovedToIsin(response);
+      String movedTo = getMovedToIsin(url, response, security.getIsin());
       if (movedTo != null) {
         // Not followed: the instrument got a new ISIN (ADR ratio change, reverse split), which GT has to adopt too.
-        throw new IOException("DivvyDiary has moved ISIN " + security.getIsin() + " to " + movedTo
-            + ". The ISIN of this security is probably outdated and should be changed to " + movedTo + ".");
+        throw new IsinRedirectException(
+            "DivvyDiary has moved ISIN " + security.getIsin() + " to " + movedTo
+                + ". The ISIN of this security is probably outdated and should be changed to " + movedTo + ".",
+            security.getIsin(), movedTo, response.statusCode());
       }
       // An unknown ISIN must fail, not look like an instrument without dividends.
       throw new IOException("HTTP " + response.statusCode() + " for " + url);
@@ -200,18 +208,30 @@ public class DivvyDiaryConnector extends BaseFeedApiKeyConnector {
   }
 
   /**
-   * Extracts the successor ISIN from a permanent redirect such as {@code Location: /symbols/US89686D3035}.
+   * Extracts the successor ISIN from a permanent redirect such as {@code Location: /symbols/US89686D3035}. Only a
+   * redirect to another valid ISIN of DivvyDiary itself is accepted, because it opens a case for the administrator.
    *
+   * @param url      the requested address, against which a relative location is resolved
    * @param response the response of the symbol request
-   * @return the ISIN the redirect points to, or null when the response is no permanent redirect to another symbol
+   * @param isinOld  the requested ISIN
+   * @return the ISIN the redirect points to, or null when the response is no such redirect
    */
-  private static String getMovedToIsin(HttpResponse<String> response) {
+  static String getMovedToIsin(String url, HttpResponse<?> response, String isinOld) {
     if (response.statusCode() != 301 && response.statusCode() != 308) {
       return null;
     }
-    return response.headers().firstValue("Location").filter(location -> location.contains("/symbols/"))
-        .map(location -> location.substring(location.lastIndexOf('/') + 1)).filter(isin -> !isin.isBlank())
-        .orElse(null);
+    URI requested = URI.create(url);
+    return response.headers().firstValue("Location").map(location -> {
+      try {
+        return requested.resolve(location.strip());
+      } catch (IllegalArgumentException e) {
+        return null;
+      }
+    }).filter(uri -> requested.getScheme().equalsIgnoreCase(uri.getScheme())
+        && requested.getAuthority().equalsIgnoreCase(uri.getAuthority()) && uri.getPath() != null)
+        .map(uri -> SYMBOL_PATH.matcher(uri.getPath())).filter(Matcher::matches).map(matcher -> matcher.group(1))
+        // The validator accepts an empty value, which the pattern excludes
+        .filter(isin -> !isin.equals(isinOld) && new ISINValidator().isValid(isin, null)).orElse(null);
   }
 
   private static List<Dividend> toDividends(Security security, DividendHead dividendHead, LocalDate fromDate) {

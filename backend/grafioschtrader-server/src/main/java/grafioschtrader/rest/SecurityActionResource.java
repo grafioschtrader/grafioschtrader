@@ -7,13 +7,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.MessageSource;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,11 +25,18 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import grafiosch.dto.ValueKeyHtmlSelectOptions;
 import grafiosch.entities.User;
+import grafiosch.error.ErrorWrapper;
+import grafiosch.error.SingleNativeMsgError;
+import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.dto.MergerApplyRequestDto;
 import grafioschtrader.dto.MergerPreviewDto;
+import grafioschtrader.dto.SecurityActionHintDtos.HintDecision;
+import grafioschtrader.dto.SecurityActionHintDtos.HintDetail;
+import grafioschtrader.dto.SecurityActionHintDtos.HintList;
 import grafioschtrader.dto.SecurityActionTreeData;
 import grafioschtrader.dto.SpinOffAllocationProposalDto;
 import grafioschtrader.dto.SpinOffAllocationRequestDto;
@@ -40,17 +50,24 @@ import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.SecurityTransfer;
+import grafioschtrader.gtnet.SecurityActionPeerService;
 import grafioschtrader.instrument.SpinOffHistoryBasisService;
 import grafioschtrader.instrument.lookup.SuccessorSecurityProposer;
 import grafioschtrader.service.MergerActionService;
+import grafioschtrader.service.SecurityActionHintService;
+import grafioschtrader.service.SecurityActionHintService.CaseReference;
+import grafioschtrader.service.SecurityActionHintViewService;
 import grafioschtrader.service.SecurityActionService;
 import grafioschtrader.service.SpinOffActionService;
 import grafioschtrader.types.MergerTaxTreatmentDe;
+import grafioschtrader.types.SecurityActionHintState;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.SpinOffHistoryBasis;
 import grafioschtrader.types.SpinOffTaxTreatmentDe;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 
 /**
  * REST controller for system security actions and user account transfers.
@@ -78,6 +95,26 @@ public class SecurityActionResource {
   @Autowired
   private MergerActionService mergerActionService;
 
+  @Autowired
+  private SecurityActionHintService securityActionHintService;
+
+  @Autowired
+  private SecurityActionHintViewService securityActionHintViewService;
+
+  @Autowired
+  private SecurityActionPeerService securityActionPeerService;
+
+  @Autowired
+  private MessageSource messageSource;
+
+  /** Answers the conflict of a case that has changed with its own status and a translated message. */
+  @ExceptionHandler(ResponseStatusException.class)
+  public ResponseEntity<ErrorWrapper> conflict(ResponseStatusException ex) {
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    return ResponseEntity.status(ex.getStatusCode()).body(new ErrorWrapper(
+        new SingleNativeMsgError(messageSource.getMessage(ex.getReason(), null, user.createAndGetJavaLocale()))));
+  }
+
   @Operation(summary = "Returns tree data for the SecurityAction TreeTable")
   @GetMapping("/tree")
   public ResponseEntity<SecurityActionTreeData> getTree() {
@@ -88,27 +125,83 @@ public class SecurityActionResource {
    * Creates a system action. Instrument lookup can take several seconds, so it runs before the save transaction. The
    * targets of a spin-off are first checked for duplicates and for the parent, so that no lookup runs needlessly. A
    * merger looks up its successor the same way.
+   *
+   * @param hintId       the case of a missing action this recording settles, null without one
+   * @param hintRevision the revision the form was opened with; the request is refused with 409 when it is outdated
+   * @param hintStep     key of the step taken over, null when the case is completed by hand
    */
   @Operation(summary = "Admin creates an ISIN change, spin-off or merger")
   @PreAuthorize("hasRole('ADMIN')")
   @PostMapping
-  public ResponseEntity<SecurityAction> createSecurityAction(@RequestBody SecurityAction securityAction)
-      throws Exception {
+  public ResponseEntity<SecurityAction> createSecurityAction(@RequestBody SecurityAction securityAction,
+      @RequestParam(required = false) Integer hintId, @RequestParam(required = false) Integer hintRevision,
+      @RequestParam(required = false) String hintStep) throws Exception {
+    CaseReference reference = hintId == null ? null : new CaseReference(hintId, hintRevision, hintStep);
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     if (securityAction.getActionType() == SecurityActionType.SPIN_OFF) {
       spinOffActionService.requireDistinctTargets(securityAction);
-      return ResponseEntity.ok(spinOffActionService.record(securityAction,
-          lookUpTargets(securityAction, user.createAndGetJavaLocale()), user));
+      Map<Integer, Security> targets = lookUpTargets(securityAction, user.createAndGetJavaLocale());
+      return ResponseEntity.ok(record(reference, idOfOldSecurity(securityAction),
+          () -> spinOffActionService.record(securityAction, targets, user)));
     }
     if (securityAction.getActionType() == SecurityActionType.MERGER) {
-      return ResponseEntity.ok(mergerActionService.record(securityAction,
-          mergerActionService.lookUpSuccessor(securityAction, user.createAndGetJavaLocale()), user));
+      var successor = mergerActionService.lookUpSuccessor(securityAction, user.createAndGetJavaLocale());
+      return ResponseEntity.ok(record(reference, idOfOldSecurity(securityAction),
+          () -> mergerActionService.record(securityAction, successor, user)));
     }
     Security securityOld = securityActionService.resolveOldSecurity(securityAction);
     Optional<Security> proposal = successorSecurityProposer.propose(securityOld, securityAction,
         user.createAndGetJavaLocale());
-    return ResponseEntity
-        .ok(securityActionService.createSecurityAction(securityAction, securityOld.getIdSecuritycurrency(), proposal));
+    return ResponseEntity.ok(record(reference, securityOld.getIdSecuritycurrency(), () -> securityActionService
+        .createSecurityAction(securityAction, securityOld.getIdSecuritycurrency(), proposal)));
+  }
+
+  private SecurityAction record(CaseReference reference, Integer idSecurityOld, Callable<SecurityAction> recording)
+      throws Exception {
+    return reference == null ? recording.call()
+        : securityActionHintService.recordFromCase(reference, idSecurityOld, recording);
+  }
+
+  private static Integer idOfOldSecurity(SecurityAction action) {
+    return action.getSecurityOld() == null ? null : action.getSecurityOld().getIdSecuritycurrency();
+  }
+
+  @Operation(summary = "Admin reads the cases of missing security actions, the latest reported first")
+  @PreAuthorize("hasRole('ADMIN')")
+  @GetMapping("/hints")
+  public HintList getHints(
+      @Parameter(description = "Wanted states, without one the cases that need a decision") @RequestParam(required = false) List<SecurityActionHintState> states,
+      @RequestParam(required = false) Integer idSecuritycurrency, @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "100") int size) {
+    return securityActionHintViewService.list(states, idSecuritycurrency, page, size);
+  }
+
+  @Operation(summary = "Admin reads a case with its steps and the values of the next form")
+  @PreAuthorize("hasRole('ADMIN')")
+  @GetMapping("/hints/{id}")
+  public HintDetail getHint(@PathVariable Integer id) {
+    return securityActionHintViewService.detail(id);
+  }
+
+  /** Runs without a transaction of its own, because the answers of the peers can take a minute. */
+  @Operation(summary = "Admin asks the GTNet peers about a case")
+  @PreAuthorize("hasRole('ADMIN')")
+  @PostMapping("/hints/{id}/peers")
+  public HintDetail askPeers(@PathVariable Integer id) {
+    if (!securityActionPeerService.hasSuppliers()) {
+      throw new DataViolationException("gtnet", "gt.security.action.hint.no.peer", null);
+    }
+    securityActionHintViewService.detail(id);
+    securityActionPeerService.checkCase(id);
+    return securityActionHintViewService.detail(id);
+  }
+
+  @Operation(summary = "Admin dismisses or reopens a case")
+  @PreAuthorize("hasRole('ADMIN')")
+  @PostMapping("/hints/{id}/decision")
+  public HintDetail decideHint(@PathVariable Integer id, @Valid @RequestBody HintDecision decision) {
+    securityActionHintService.decide(id, decision.revision(), decision.reason());
+    return securityActionHintViewService.detail(id);
   }
 
   /**

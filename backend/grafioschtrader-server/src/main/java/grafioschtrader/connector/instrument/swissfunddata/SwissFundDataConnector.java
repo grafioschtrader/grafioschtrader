@@ -45,8 +45,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>
  * Before SIX took the site over, the extension was a number of the old site that no longer resolves. A security that
  * still carries such a number is served through its ISIN: the share class id is looked up and kept in memory for the
- * lifetime of the application. Saving such a security requires the new id, because only a UUID passes the URL
- * extension check.
+ * lifetime of the application. Saving such a security requires the new id, because only a UUID passes the URL extension
+ * check.
  * </p>
  */
 @Component
@@ -177,8 +177,8 @@ public class SwissFundDataConnector extends BaseFeedConnector {
     if (shareClassId == null) {
       shareClassId = searchShareClassId(isin);
       shareClassIdByIsin.put(isin, shareClassId);
-      log.info("Security {} carries the former Swiss Fund Data number {}, its share class id is {}",
-          security.getName(), urlExtend, shareClassId);
+      log.info("Security {} carries the former Swiss Fund Data number {}, its share class id is {}", security.getName(),
+          urlExtend, shareClassId);
     }
     return shareClassId;
   }
@@ -198,8 +198,8 @@ public class SwissFundDataConnector extends BaseFeedConnector {
 
   /**
    * Picks the share class with exactly this ISIN from the answer of the search
-   * {@code {"groups":{"shareClasses":[{"id":"…","shareClassIsin":"…","shareClassLifecycle":"ACTIVE"}]}}}, an active
-   * one before a liquidated one.
+   * {@code {"groups":{"shareClasses":[{"id":"…","shareClassIsin":"…","shareClassLifecycle":"ACTIVE"}]}}}, an active one
+   * before a liquidated one.
    *
    * @param body the JSON answer of the search
    * @param isin the ISIN of the security

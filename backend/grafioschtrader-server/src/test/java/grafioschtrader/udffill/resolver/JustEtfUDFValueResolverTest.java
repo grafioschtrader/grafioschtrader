@@ -131,8 +131,8 @@ class JustEtfUDFValueResolverTest {
     assertThat(resolver.supportsDataType(UDFDataType.UDF_Numeric, "FUND_SIZE")).isTrue();
     assertThat(resolver.supportsDataType(UDFDataType.UDF_Boolean, "TER")).isFalse();
     assertThat(resolver.supportsDataType(UDFDataType.UDF_String, "TER")).isFalse();
-    assertThat(resolver.getArgumentOptions()).extracting(UDFFillArgumentOption::argument)
-        .containsExactly("TER", "FUND_SIZE", "ACTIVE");
+    assertThat(resolver.getArgumentOptions()).extracting(UDFFillArgumentOption::argument).containsExactly("TER",
+        "FUND_SIZE", "ACTIVE");
   }
 
   @Test
@@ -154,9 +154,9 @@ class JustEtfUDFValueResolverTest {
   @Test
   @DisplayName("An unknown ISIN is redirected to the search page: not found")
   void unknownIsin() {
-    FakeHttpTransport transport = new FakeHttpTransport(uri -> uri.getPath().endsWith("search.html")
-        ? html(recorded("search.html"))
-        : Answer.redirect("/de/search.html?query=" + ISIN + "&search=ETFS"));
+    FakeHttpTransport transport = new FakeHttpTransport(
+        uri -> uri.getPath().endsWith("search.html") ? html(recorded("search.html"))
+            : Answer.redirect("/de/search.html?query=" + ISIN + "&search=ETFS"));
 
     assertThat(resolver(transport).resolve(security(ISIN), JustEtfUDFValueResolver.TER))
         .isEqualTo(new NotFound(NotFoundReason.ZERO_HITS));
@@ -193,8 +193,7 @@ class JustEtfUDFValueResolverTest {
     assertThat(resolver(refused).resolve(security(ISIN), JustEtfUDFValueResolver.TER)).isInstanceOf(Retryable.class);
 
     sleeps.clear();
-    FakeHttpTransport limited = new FakeHttpTransport(
-        _ -> new Answer(429, "text/html", null, "7", new byte[0]));
+    FakeHttpTransport limited = new FakeHttpTransport(_ -> new Answer(429, "text/html", null, "7", new byte[0]));
     assertThat(resolver(limited).resolve(security(ISIN), JustEtfUDFValueResolver.TER)).isInstanceOf(Retryable.class);
     assertThat(sleeps).containsExactly(7000L);
   }

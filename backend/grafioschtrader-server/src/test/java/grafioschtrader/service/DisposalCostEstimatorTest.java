@@ -84,8 +84,7 @@ class DisposalCostEstimatorTest {
       models.put("CH", taxEstimator.parse(yaml));
     }
     return new DisposalCostEstimator.Session(DATE, collector, new TransactionCostEvalExEstimator(), taxEstimator,
-        new FxMarkupEngine(), models, List.of(), accounts::get, (_, _, _) -> null, Map.of("CHF", 2, "USD", 2),
-        totals);
+        new FxMarkupEngine(), models, List.of(), accounts::get, (_, _, _) -> null, Map.of("CHF", 2, "USD", 2), totals);
   }
 
   private Securityaccount account(int id, String ownYaml, String planYaml, String dealerCountry, Boolean exempt) {

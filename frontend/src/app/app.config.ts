@@ -163,26 +163,6 @@ export const appConfig: ApplicationConfig = {
       },
       multi: true
     },
-    // Sector classification: provider keys, conflicting sources, company keys and unconfirmed replication, only with
-    // the feature
-    {
-      provide: ADMIN_ONLY_TABS,
-      useFactory: () =>
-        inject(GlobalparameterService).useSector()
-          ? [
-              { label: 'SECTOR_MAPPING', route: AppSettings.SECTOR_MAPPING_KEY, icon: '', order: 60 },
-              { label: 'SECTOR_CONFLICT', route: AppSettings.SECTOR_CONFLICT_KEY, icon: '', order: 61 },
-              { label: 'SECTOR_COMPANY_KEYS', route: AppSettings.SECTOR_COMPANY_KEY, icon: '', order: 62 },
-              {
-                label: 'SECTOR_REPLICATION_CANDIDATES',
-                route: AppSettings.SECTOR_REPLICATION_KEY,
-                icon: '',
-                order: 63
-              }
-            ]
-          : [],
-      multi: true
-    },
     // File name of the personal data export, overrides the neutral default of the lib layer
     { provide: PERSONAL_DATA_ZIP_NAME, useValue: 'gtPersonalData.zip' },
     // Dashboard renderers by backend type code. The token is not multi, so this replaces the library map and has to

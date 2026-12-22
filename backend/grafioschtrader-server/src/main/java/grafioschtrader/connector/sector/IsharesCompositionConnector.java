@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -36,14 +37,15 @@ public class IsharesCompositionConnector extends IssuerCompositionConnector {
   private static final Pattern PRODUCT_PATH = Pattern
       .compile("/(?:produ(?:kte|cts|its|ctos|cten|kter|tos)|prodotti|tuotteet)/(\\d+)(?:/|$)");
   private static final Pattern PRODUCT_ID = Pattern.compile("[0-9]{1,80}");
+  private static final Pattern CURRENCY_CODE = Pattern.compile("[A-Z]{3}");
   private static final String HOLDINGS_POINTS = "/componentsByNameMap/holdings/containersByNameMap/all/"
       + "dataPointsByNameMap";
   private static final String STRUCTURE = "/componentsByNameMap/keyFundFacts/containersByNameMap/default/"
       + "dataPointsByNameMap/productStructure/value";
-  /** The ISIN, location of risk and issue name are optional. */
+  /** Only holdingPercent, assetClass and sectorName are required; identifiers and metadata columns may be absent. */
   private static final List<String> COLUMNS = List.of("holdingPercent", "isin", "exchange", "ticker", "assetClass",
-      "sectorName", "countryOfRisk", "issueName");
-  private static final Set<Integer> OPTIONAL_COLUMNS = Set.of(1, 6, 7);
+      "sectorName", "countryOfRisk", "issueName", "marketCurrencyCode");
+  private static final Set<Integer> OPTIONAL_COLUMNS = Set.of(1, 2, 3, 6, 7, 8);
 
   public IsharesCompositionConnector(SectorSources sources,
       @Value("${gt.sector.file.max.bytes:20971520}") long maxBytes) {
@@ -118,10 +120,13 @@ public class IsharesCompositionConnector extends IssuerCompositionConnector {
     int rows = weights.size();
     for (int c = 1; c < columns.size(); c++) {
       JsonNode column = columns.get(c);
-      // A present column must cover every row.
-      if (column.isMissingNode() && OPTIONAL_COLUMNS.contains(c)) {
-        continue;
+      if (column.isMissingNode()) {
+        if (OPTIONAL_COLUMNS.contains(c)) {
+          continue;
+        }
+        throw new Rejection(SectorOutcome.STRUCTURE_CHANGED, "Missing column " + COLUMNS.get(c));
       }
+      // A present column must cover every row.
       if (!column.isArray() || column.size() != rows) {
         throw new Rejection(SectorOutcome.STRUCTURE_CHANGED, "Unequal column " + COLUMNS.get(c));
       }
@@ -130,9 +135,17 @@ public class IsharesCompositionConnector extends IssuerCompositionConnector {
     for (int r = 0; r < rows; r++) {
       positions.add(new RawPosition(EquityIdentifiers.validIsin(cell(columns.get(1), r)), cell(columns.get(2), r),
           cell(columns.get(3), r), cell(columns.get(7), r), cell(columns.get(6), r), cell(columns.get(4), r),
-          cell(columns.get(5), r), weight(cell(columns.getFirst(), r))));
+          cell(columns.get(5), r), weight(cell(columns.getFirst(), r)), currency(cell(columns.get(8), r))));
     }
     return holdings(positions, WeightUnit.PERCENT, asOf(points), Replication.UNKNOWN, matchMethod);
+  }
+
+  private static String currency(String value) {
+    if (value == null) {
+      return null;
+    }
+    String code = value.strip().toUpperCase(Locale.ROOT);
+    return CURRENCY_CODE.matcher(code).matches() ? code : null;
   }
 
   /**

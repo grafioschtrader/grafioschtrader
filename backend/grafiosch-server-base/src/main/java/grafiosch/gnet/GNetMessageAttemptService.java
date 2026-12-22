@@ -55,6 +55,9 @@ public class GNetMessageAttemptService {
     if (result.httpError()) {
       return withDetail("HTTP " + result.httpStatusCode(), result.errorMessage());
     }
+    if (result.failureReason() != null) {
+      return withDetail("Peer returned an unusable response", result.errorMessage());
+    }
     if (result.response() == null) {
       return "Peer returned an empty response";
     }

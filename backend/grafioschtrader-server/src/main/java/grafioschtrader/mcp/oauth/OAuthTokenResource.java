@@ -51,8 +51,7 @@ public class OAuthTokenResource {
   }
 
   @Operation(summary = "OAuth token endpoint for the MCP server", tags = { "oauth" })
-  @PostMapping(value = McpOAuthEndpoints.TOKEN_PATH, consumes = APPLICATION_FORM_URLENCODED_VALUE,
-      produces = APPLICATION_JSON_VALUE)
+  @PostMapping(value = McpOAuthEndpoints.TOKEN_PATH, consumes = APPLICATION_FORM_URLENCODED_VALUE, produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<Map<String, Object>> token(@RequestParam MultiValueMap<String, String> parameters) {
     if (!endpoints.isOAuthAvailable()) {
       return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
@@ -66,8 +65,8 @@ public class OAuthTokenResource {
       return answer(exchangeCode(p));
     }
     if ("refresh_token".equals(grantType)) {
-      return answer(tokenService.refresh(p.get("refresh_token"), p.get("client_id"), p.get("resource"),
-          p.get("scope")));
+      return answer(
+          tokenService.refresh(p.get("refresh_token"), p.get("client_id"), p.get("resource"), p.get("scope")));
     }
     return answer(new Failure("unsupported_grant_type", null));
   }
@@ -110,7 +109,6 @@ public class OAuthTokenResource {
       }
       status = HttpStatus.BAD_REQUEST;
     }
-    return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).header("Pragma", "no-cache")
-        .body(body);
+    return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).header("Pragma", "no-cache").body(body);
   }
 }

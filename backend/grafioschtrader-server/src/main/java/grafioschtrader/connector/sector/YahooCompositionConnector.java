@@ -47,7 +47,8 @@ public class YahooCompositionConnector implements IFundCompositionConnector {
 
   @Override
   public boolean supports(Security fund, SecuritySectorConfig config) {
-    return fund.getIdTenantPrivate() == null && yahoo.symbol(fund) != null;
+    return fund.getIdTenantPrivate() == null && !IFundCompositionConnector.isCommodity(fund)
+        && yahoo.symbol(fund) != null;
   }
 
   @Override

@@ -28,8 +28,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
     The latest historical replay of one simulation environment with the figures derived from it, as one row of the
     comparison of all environments of the main tenant. Returns, the drawdown and the win rate are in percent already;
     amounts are in the currency of the environment.""")
-public record SimulationComparisonRow(
-    @Schema(description = "ID of the simulation environment") Integer idTenant,
+public record SimulationComparisonRow(@Schema(description = "ID of the simulation environment") Integer idTenant,
     @Schema(description = "Name of the simulation environment") String tenantName,
     @Schema(description = "Name of the strategy hierarchy the environment was created from") String algoTopName,
     @Schema(description = "Currency of the environment; every amount of the row is in it") String currency,

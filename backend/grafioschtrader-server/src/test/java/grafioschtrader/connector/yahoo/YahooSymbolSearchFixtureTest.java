@@ -94,8 +94,9 @@ class YahooSymbolSearchFixtureTest {
   @Test
   @DisplayName("A listing on another exchange is rejected and the ticker is searched as fallback")
   void wrongMicTriggersTickerFallback() {
-    server.fixture(PATH, "yahoo/isin-etf-other-exchange.json").status(PATH + "?q=CSSPX", 200, """
-        {"count":1,"quotes":[{"exchange":"EBS","shortname":"ISHARES CORE S&P 500","quoteType":"ETF","symbol":"CSSPX.SW"}]}""");
+    server.fixture(PATH, "yahoo/isin-etf-other-exchange.json").status(PATH + "?q=CSSPX", 200,
+        """
+            {"count":1,"quotes":[{"exchange":"EBS","shortname":"ISHARES CORE S&P 500","quoteType":"ETF","symbol":"CSSPX.SW"}]}""");
     SecuritySearchResult result = search().search(SecuritySearchQuery.of("IE00B5BMR087", "USD", "XSWX", "CSSPX"));
     assertEquals(1, result.rejectedCandidates());
     assertEquals("CSSPX.SW", result.uniqueCandidateOnMic("XSWX", "CSSPX").orElseThrow().providerSymbol());

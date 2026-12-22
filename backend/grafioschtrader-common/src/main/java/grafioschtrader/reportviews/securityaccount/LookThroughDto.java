@@ -2,6 +2,7 @@ package grafioschtrader.reportviews.securityaccount;
 
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 
 import grafioschtrader.dto.InstrumentLogoRefDto;
@@ -20,18 +21,15 @@ public record LookThroughDto(@Schema(description = "Reporting currency of every 
     @Schema(description = "Account value of the securities, with the cash accounts when requested") double denominator,
     @Schema(description = """
         Grouping by asset class: sum of the positive company and closing rows without the leverage residual, the area
-        of the positive side of treemap and sunburst""") double positiveTotal,
-    @Schema(description = """
+        of the positive side of treemap and sunburst""") double positiveTotal, @Schema(description = """
         Grouping by asset class: signed sum of the negative company and closing rows without the leverage residual;
         positiveTotal, negativeTotal and leverageResidual sum to the denominator""") double negativeTotal,
     @Schema(description = """
         Grouping per company: sum of the positive class amounts of the companies and of the positive total closing rows
-        without the leverage residual. It differs from positiveTotal because a total closing row nets its classes""")
-    double companyTotalsPositive,
+        without the leverage residual. It differs from positiveTotal because a total closing row nets its classes""") double companyTotalsPositive,
     @Schema(description = """
         Grouping per company: signed sum of the negative class amounts of the companies and of the negative total
-        closing rows without the leverage residual""") double companyTotalsNegative,
-    @Schema(description = """
+        closing rows without the leverage residual""") double companyTotalsNegative, @Schema(description = """
         Signed sum of the leverage residual rows, the same in both groupings; treemap and sunburst name it in a note
         instead of drawing it""") double leverageResidual,
     @Schema(description = "The cash accounts are part of the denominator and of the closing rows") boolean includeCash,
@@ -49,7 +47,7 @@ public record LookThroughDto(@Schema(description = "Reporting currency of every 
     @Schema(description = """
         Closing rows summed across all asset classes per row type, closing companyTotals on the denominator""") List<ClosingRowDto> totalClosingRows,
     @Schema(description = "Concentration figures across all asset classes, computed over companyTotals") ConcentrationDto concentration,
-    @Schema(description = "Non-sovereign bond issuers without a company key, whose amounts stay separate from shares") UnreviewedIssuersDto unreviewedIssuers,
+    @Schema(description = "Corporate and unclassified bond issuers without a company key, whose amounts stay separate from shares") UnreviewedIssuersDto unreviewedIssuers,
     @Schema(description = """
         At least one fund is held but no held fund publishes single equity or bond holdings, typically on a new
         installation whose sources supply sector distributions only""") boolean singleHoldingsMissing,
@@ -65,11 +63,9 @@ public record LookThroughDto(@Schema(description = "Reporting currency of every 
   public record AssetclassTotalDto(@Schema(description = "Reporting asset class") AssetclassType assetclassType,
       @Schema(description = "Signed sum of the company and closing rows of this class") double amount,
       @Schema(description = "Amount in percentage points of the denominator") Double percentage,
-      @Schema(description = "Sum of the positive company and closing rows of this class without the leverage residual")
-      double positiveAmount,
+      @Schema(description = "Sum of the positive company and closing rows of this class without the leverage residual") double positiveAmount,
       @Schema(description = """
-          Signed sum of the negative company and closing rows of this class without the leverage residual""")
-      double negativeAmount,
+          Signed sum of the negative company and closing rows of this class without the leverage residual""") double negativeAmount,
       @Schema(description = "Signed sum of the leverage residual row of this class") double leverageResidual,
       @Schema(description = "Concentration figures within this asset class, on the class total as denominator") ConcentrationDto concentration) {
   }
@@ -123,11 +119,9 @@ public record LookThroughDto(@Schema(description = "Reporting currency of every 
       @Schema(description = "Net total exposure across all classes") double amount,
       @Schema(description = "Amount in percentage points of the denominator") Double percentage,
       @Schema(description = """
-          Sum of the positive class amounts, the company node on the positive side of treemap and sunburst""")
-      double positiveAmount,
+          Sum of the positive class amounts, the company node on the positive side of treemap and sunburst""") double positiveAmount,
       @Schema(description = """
-          Signed sum of the negative class amounts, the company node on the negative side of treemap and sunburst""")
-      double negativeAmount,
+          Signed sum of the negative class amounts, the company node on the negative side of treemap and sunburst""") double negativeAmount,
       @Schema(description = "Breakdown of this company's exposure by reporting asset class") List<ClassAmountDto> classAmounts,
       @Schema(description = "Positions contributing to the company across all classes") List<SourceDto> sources,
       @Schema(description = "Every equity issue and bond issuer of the group across all classes") List<IssueDto> issues) {
@@ -145,7 +139,14 @@ public record LookThroughDto(@Schema(description = "Reporting currency of every 
       @Schema(description = "Global security of this equity ISIN for navigation") Integer idSecuritycurrency,
       @Schema(description = "Exposure through direct holdings") double direct,
       @Schema(description = "Exposure through funds") double throughFunds,
-      @Schema(description = "Net exposure to this issue or issuer") double amount) {
+      @Schema(description = "Net exposure to this issue or issuer") double amount,
+      @Schema(description = "Exposure in the issuer country's local currency; non-null on BOND_ISSUER items, null on LISTING items") Double localCurrencyAmount,
+      @Schema(description = "Exposure in a currency other than the issuer country's currency; non-null on BOND_ISSUER items, null on LISTING items") Double hardCurrencyAmount,
+      @Schema(description = "Exposure whose currency or country currency is unknown; non-null on BOND_ISSUER items, null on LISTING items") Double unknownCurrencyAmount,
+      @JsonIgnore List<SourceDto> sources) {
+    public IssueDto {
+      sources = sources == null ? List.of() : List.copyOf(sources);
+    }
   }
 
   @Schema(description = """
@@ -171,8 +172,7 @@ public record LookThroughDto(@Schema(description = "Reporting currency of every 
   public record FundDto(@Schema(description = "Held security") Integer idSecuritycurrency,
       @Schema(description = "Name of the security") String name,
       @Schema(description = "Unrounded account value in the reporting currency") double accountValueSecurityMC,
-      @Schema(description = "Leverage factor of the held instrument") double leverageFactor,
-      @Schema(description = """
+      @Schema(description = "Leverage factor of the held instrument") double leverageFactor, @Schema(description = """
           Signed exposure distributed across the composition. For a CFD this is the notional; otherwise the account
           value times the leverage factor""") double exposure,
       @Schema(description = "Exposure attributed to identified equity issues and bond issuers") double identified,
@@ -224,7 +224,7 @@ public record LookThroughDto(@Schema(description = "Reporting currency of every 
       @Schema(description = "Share of gross exposure attributed to identified equity issues and bond issuers") Double companyCoverage) {
   }
 
-  @Schema(description = "Non-sovereign bond issuers without a company key, which cannot yet join a company's shares")
+  @Schema(description = "Corporate and unclassified bond issuers without a company key, which cannot yet join a company's shares")
   public record UnreviewedIssuersDto(
       @Schema(description = "Number of distinct bond issuers without company key") int count,
       @Schema(description = "Summed signed exposure of those bond issuers in the reporting currency") double amount) {

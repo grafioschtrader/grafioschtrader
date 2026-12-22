@@ -27,7 +27,8 @@ public record SecurityActionGtnetDTO(@Schema(description = "ISIN_CHANGE or SPIN_
     @Schema(description = "Currency of the successor of an ISIN change; null for a spin-off") String currencyNew,
     @Schema(description = "Units of the old security the ratio refers to") Integer fromFactor,
     @Schema(description = "Units of the successor for fromFactor units of the old security") Integer toFactor,
-    @Schema(description = "Note of the recording instance") String note,
+    @Schema(description = "Price per successor unit at which fractions were settled; null when unknown or for a spin-off") Double fractionPrice,
+    @Schema(description = "Not sent any more, because a note is written for the own instance; older peers may send one") String note,
     @Schema(description = "Delivered securities of a spin-off; empty for an ISIN change") List<SecurityActionAllotmentGtnetDTO> allotments) {
 
   /**
@@ -40,7 +41,7 @@ public record SecurityActionGtnetDTO(@Schema(description = "ISIN_CHANGE or SPIN_
     Security successor = action.getSecurityNew();
     return new SecurityActionGtnetDTO(action.getActionType(), action.getActionDate(), action.getIsinOld(),
         action.getIsinNew(), successor == null ? null : successor.getCurrency(), action.getFromFactor(),
-        action.getToFactor(), action.getNote(),
+        action.getToFactor(), action.getFractionPrice(), null,
         action.getAllotments().stream().map(SecurityActionAllotmentGtnetDTO::of).toList());
   }
 

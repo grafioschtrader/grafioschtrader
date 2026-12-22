@@ -76,7 +76,7 @@ public class GNetResponseValidator {
     }
     if (response.messageCode == GNetCoreMessageCode.GT_NET_ERROR_S.getValue()) {
       log.warn("{}: the peer refused the request with {}", context, response.errorMsgCode);
-      return new GNetResponseResult.Failed<>("error: " + response.errorMsgCode);
+      return new GNetResponseResult.Refused<>(response.messageCode, response.errorMsgCode);
     }
     log.warn("{}: the peer answered with {} ({}), which is not an answer to this request", context,
         response.messageCode, response.errorMsgCode);

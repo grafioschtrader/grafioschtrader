@@ -1,8 +1,11 @@
 package grafiosch.gnet.m2m.model;
 
+import java.util.List;
+
 import grafiosch.entities.GNetEntity;
 import grafiosch.gnet.AcceptRequestTypes;
 import grafiosch.gnet.GNetServerStateTypes;
+import grafiosch.gnet.dataset.GNetDatasetAnnouncement;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
@@ -30,6 +33,11 @@ public class GNetEntityPublicDTO {
       For example, 300 for LAST_PRICE means a maximum of 300 instruments per request.""")
   private Short maxLimit;
 
+  @Schema(description = """
+      Datasets this server can answer within the kind, as entries 'name:version', for example 'security-action:1'.
+      Missing on an older server and when it offers none, in which case it is not asked for any dataset.""")
+  private List<String> datasets;
+
   public GNetEntityPublicDTO() {
   }
 
@@ -41,6 +49,7 @@ public class GNetEntityPublicDTO {
     this.acceptRequest = entity.getAcceptRequest();
     this.serverState = entity.getServerState();
     this.maxLimit = entity.getMaxLimit();
+    this.datasets = GNetDatasetAnnouncement.split(entity.getDatasets());
   }
 
   public byte getEntityKind() {
@@ -82,5 +91,13 @@ public class GNetEntityPublicDTO {
 
   public void setMaxLimit(Short maxLimit) {
     this.maxLimit = maxLimit;
+  }
+
+  public List<String> getDatasets() {
+    return datasets;
+  }
+
+  public void setDatasets(List<String> datasets) {
+    this.datasets = datasets;
   }
 }

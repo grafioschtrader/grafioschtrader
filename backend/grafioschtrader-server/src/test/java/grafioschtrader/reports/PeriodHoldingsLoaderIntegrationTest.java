@@ -128,8 +128,9 @@ class PeriodHoldingsLoaderIntegrationTest {
   @AfterAll
   void recomputeDailyTotals() {
     if (tamperedDay != null) {
-      jdbcTemplate.update("UPDATE hold_daily_total_state SET recalc_from_date = LEAST(recalc_from_date, ?) "
-          + "WHERE id_tenant = ?", tamperedDay, idAlledit);
+      jdbcTemplate.update(
+          "UPDATE hold_daily_total_state SET recalc_from_date = LEAST(recalc_from_date, ?) " + "WHERE id_tenant = ?",
+          tamperedDay, idAlledit);
     }
     holdDailyTotalService.updateTenant(idAlledit, today);
   }
@@ -322,8 +323,9 @@ class PeriodHoldingsLoaderIntegrationTest {
         .isEqualTo(live.stream().map(IPeriodHolding::getDate).toList());
     for (int i = 0; i < live.size(); i++) {
       for (Map.Entry<String, ToDoubleFunction<IPeriodHolding>> column : COLUMNS.entrySet()) {
-        assertThat(column.getValue().applyAsDouble(loaded.get(i))).as(scope + " " + live.get(i).getDate() + " "
-            + column.getKey()).isCloseTo(column.getValue().applyAsDouble(live.get(i)), within(TOLERANCE));
+        assertThat(column.getValue().applyAsDouble(loaded.get(i)))
+            .as(scope + " " + live.get(i).getDate() + " " + column.getKey())
+            .isCloseTo(column.getValue().applyAsDouble(live.get(i)), within(TOLERANCE));
       }
     }
   }

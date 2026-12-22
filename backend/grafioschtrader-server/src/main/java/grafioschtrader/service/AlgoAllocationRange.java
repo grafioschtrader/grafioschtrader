@@ -12,15 +12,15 @@ import grafioschtrader.entities.AlgoTopAssetSecurity;
  * <p>
  * Every consumer goes through this class, so the rebalancing, its breach alarms, the Mean Reversion capacity, the
  * readiness check and the tree display cannot disagree about a range. Values are parent-relative percent, exactly like
- * {@code percentage}: the AlgoTop in percent of net equity, a class in percent of the investment budget, a leaf in percent
- * of its class target amount.
+ * {@code percentage}: the AlgoTop in percent of net equity, a class in percent of the investment budget, a leaf in
+ * percent of its class target amount.
  * </p>
  *
  * <p>
- * A range is kept as target plus the width below and above it rather than as two absolute limits. A derived band is then
- * the configured width itself, so a comparison against it is the same floating point expression the rebalancing used
- * before ranges existed; computing {@code target + width} and subtracting the target again would move the boundary by a
- * rounding step.
+ * A range is kept as target plus the width below and above it rather than as two absolute limits. A derived band is
+ * then the configured width itself, so a comparison against it is the same floating point expression the rebalancing
+ * used before ranges existed; computing {@code target + width} and subtracting the target again would move the boundary
+ * by a rounding step.
  * </p>
  */
 public final class AlgoAllocationRange {
@@ -68,9 +68,9 @@ public final class AlgoAllocationRange {
     }
 
     /**
-     * The same range measured on a wider base, for example a class range in percent of the investment budget turned into
-     * a share of net equity. Each value is computed as {@code value * percentage / 100}, the expression the rebalancing
-     * used for its tolerances before ranges existed, so a derived band converts to the identical double.
+     * The same range measured on a wider base, for example a class range in percent of the investment budget turned
+     * into a share of net equity. Each value is computed as {@code value * percentage / 100}, the expression the
+     * rebalancing used for its tolerances before ranges existed, so a derived band converts to the identical double.
      *
      * @param percentage the size of the current base in percent of the new one
      * @return the converted range
@@ -125,10 +125,10 @@ public final class AlgoAllocationRange {
   }
 
   /**
-   * Range of a leaf an exposure signal controls: derived from 0 up to its weight, like an owned leaf. The signal moves the
-   * leaf to the upper limit when invested and to the lower limit when reduced, so the default range invests the whole
-   * strategic weight and sells everything. The weight is the ceiling: a signal can withhold strategic exposure, never
-   * add to it.
+   * Range of a leaf an exposure signal controls: derived from 0 up to its weight, like an owned leaf. The signal moves
+   * the leaf to the upper limit when invested and to the lower limit when reduced, so the default range invests the
+   * whole strategic weight and sells everything. The weight is the ceiling: a signal can withhold strategic exposure,
+   * never add to it.
    *
    * @param node the leaf, whose explicit limits are read
    * @return the range in percent of the class target amount
@@ -219,8 +219,8 @@ public final class AlgoAllocationRange {
   }
 
   /**
-   * Exposure caps of a Mean Reversion position, in tenant currency: what the AlgoTop, the bucket and the member may hold
-   * at most. A Mean Reversion bucket is owned, so with derived limits each cap is the target amount of its node.
+   * Exposure caps of a Mean Reversion position, in tenant currency: what the AlgoTop, the bucket and the member may
+   * hold at most. A Mean Reversion bucket is owned, so with derived limits each cap is the target amount of its node.
    *
    * @param top    gross exposure the AlgoTop may reach: {@code equity × top.upper / 100}
    * @param bucket exposure the bucket may reach: {@code budget × bucket.upper / 100}
@@ -230,8 +230,9 @@ public final class AlgoAllocationRange {
   }
 
   /**
-   * The caps decision and fill of a Mean Reversion strategy both check, on the bases the rebalancing uses: the investment
-   * budget is {@code equity × top.target / 100}, the class target amount {@code budget × bucket.target / 100}.
+   * The caps decision and fill of a Mean Reversion strategy both check, on the bases the rebalancing uses: the
+   * investment budget is {@code equity × top.target / 100}, the class target amount
+   * {@code budget × bucket.target / 100}.
    *
    * @param equity net equity in tenant currency
    * @param top    the AlgoTop, or its detached replay copy
@@ -252,8 +253,8 @@ public final class AlgoAllocationRange {
 
   /**
    * Save validation of the limits, the part that holds whatever role the node has: each limit finite within 0..100, the
-   * lower one not above the upper one, and no limit on a node without a target. The order against the target depends
-   * on the role, which changes when a strategy is added or removed, so that is a readiness rule instead.
+   * lower one not above the upper one, and no limit on a node without a target. The order against the target depends on
+   * the role, which changes when a strategy is added or removed, so that is a readiness rule instead.
    *
    * @param node the node to be saved
    * @throws DataViolationException on lower.percentage or upper.percentage with algo.range.order

@@ -2,6 +2,7 @@ package grafioschtrader.service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -45,10 +46,12 @@ public class MergerActionService {
   private final SuccessorSecurityProposer proposer;
   private final SecurityActionSupport support;
   private final SecurityActionService securityActionService;
+  private final SecurityActionHintService hintService;
 
   public MergerActionService(SecurityActionJpaRepository actions, SecurityJpaRepository securities,
       HistoryquoteJpaRepository quotes, UserJpaRepository users, SendMailInternalExternalService mail,
-      SuccessorSecurityProposer proposer, SecurityActionSupport support, SecurityActionService securityActionService) {
+      SuccessorSecurityProposer proposer, SecurityActionSupport support, SecurityActionService securityActionService,
+      SecurityActionHintService hintService) {
     this.actions = actions;
     this.securities = securities;
     this.quotes = quotes;
@@ -57,6 +60,7 @@ public class MergerActionService {
     this.proposer = proposer;
     this.support = support;
     this.securityActionService = securityActionService;
+    this.hintService = hintService;
   }
 
   /**
@@ -134,6 +138,7 @@ public class MergerActionService {
       saved.setPairPriceMissing(successor != null && MergerApplyService
           .firstValidClose(quotes, successor.getIdSecuritycurrency(), saved.getActionDate()).isEmpty());
     }
+    hintService.refresh(List.of(oldId));
     return saved;
   }
 
@@ -173,7 +178,9 @@ public class MergerActionService {
     copyTerms(request, successor, stored);
     stored.setAffectedCount(
         support.affectedTenants(stored.getSecurityOld().getIdSecuritycurrency(), stored.getActionDate()).size());
-    return actions.save(stored);
+    SecurityAction saved = actions.save(stored);
+    hintService.refresh(List.of(stored.getSecurityOld().getIdSecuritycurrency()));
+    return saved;
   }
 
   /** Whether a request keeps every term that the bookings of an applied merger depend on. */

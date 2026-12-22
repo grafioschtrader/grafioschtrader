@@ -89,8 +89,8 @@ class AlgoAlarmDeliveryPushIntegrationTest extends BaseIntegrationTest {
         "SELECT property_string FROM globalparameters WHERE property_name = 'g.public.base.url'", String.class);
     setPublicBaseUrl(PUBLIC_BASE_URL);
     tx.executeWithoutResult(_ -> monitoredTenant());
-    securities = jdbc.queryForList(
-        "SELECT id_securitycurrency FROM security ORDER BY id_securitycurrency LIMIT 2", Integer.class);
+    securities = jdbc.queryForList("SELECT id_securitycurrency FROM security ORDER BY id_securitycurrency LIMIT 2",
+        Integer.class);
   }
 
   @AfterEach
@@ -130,8 +130,7 @@ class AlgoAlarmDeliveryPushIntegrationTest extends BaseIntegrationTest {
     assertThat(state.get("external_completed_at")).isNotNull();
     assertThat(state.get("push_completed_at")).isNull();
     // The Retry-After of the push service moves the next attempt beyond the regular five minutes
-    assertThat(time(state.get("next_attempt_at")))
-        .isAfter(LocalDateTime.now(ZoneOffset.UTC).plusMinutes(100));
+    assertThat(time(state.get("next_attempt_at"))).isAfter(LocalDateTime.now(ZoneOffset.UTC).plusMinutes(100));
 
     makeDue(id);
     deliver(id);
@@ -255,8 +254,8 @@ class AlgoAlarmDeliveryPushIntegrationTest extends BaseIntegrationTest {
     Integer second = alarm(securities.get(1), LocalDateTime.now(ZoneOffset.UTC));
 
     deliver(first, second);
-    assertThat(recorder().requestsTo(device)).extracting(r -> r.header("Topic"))
-        .containsExactlyInAnyOrder("a" + first, "a" + second);
+    assertThat(recorder().requestsTo(device)).extracting(r -> r.header("Topic")).containsExactlyInAnyOrder("a" + first,
+        "a" + second);
   }
 
   @Test

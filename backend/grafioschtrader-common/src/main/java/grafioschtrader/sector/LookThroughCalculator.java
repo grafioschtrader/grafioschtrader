@@ -6,6 +6,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -53,9 +54,9 @@ public final class LookThroughCalculator {
   private static final int TOP = 10;
   private static final double EPS_ZERO = 1e-14;
   private static final Comparator<AssetclassType> CLASS_ORDER = Comparator.nullsLast(Comparator.naturalOrder());
-  private static final List<ReportRowType> CLOSING_ORDER = List.of(ReportRowType.PRIVATE_POSITION,
-      ReportRowType.NOT_IDENTIFIED, ReportRowType.FUND_REMAINDER, ReportRowType.NON_EQUITY,
-      ReportRowType.LEVERAGE_RESIDUAL, ReportRowType.OUTSIDE_CLASSIFICATION, ReportRowType.CASH);
+  static final List<ReportRowType> CLOSING_ORDER = List.of(ReportRowType.PRIVATE_POSITION, ReportRowType.NOT_IDENTIFIED,
+      ReportRowType.FUND_REMAINDER, ReportRowType.NON_EQUITY, ReportRowType.LEVERAGE_RESIDUAL,
+      ReportRowType.OUTSIDE_CLASSIFICATION, ReportRowType.CASH);
 
   private LookThroughCalculator() {
   }
@@ -109,8 +110,12 @@ public final class LookThroughCalculator {
     }
   }
 
-  /** Signed net fraction of the whole fund in one debt sleeve. */
-  public record BondHolding(Issuer issuer, SectorSleeve sleeve, double weight, double grossWeight) {
+  /** Signed net fraction of the whole fund in one debt sleeve, with optional local/known currency weights. */
+  public record BondHolding(Issuer issuer, SectorSleeve sleeve, double weight, double grossWeight, Double localWeight,
+      Double knownWeight) {
+    public BondHolding(Issuer issuer, SectorSleeve sleeve, double weight, double grossWeight) {
+      this(issuer, sleeve, weight, grossWeight, null, null);
+    }
   }
 
   /**
@@ -189,23 +194,34 @@ public final class LookThroughCalculator {
    * @param privateBondIssuerName free-text issuer name of a private direct bond, visible only to its owning tenant
    * @param exposure              signed exposure in the reporting currency: the notional of a CFD, otherwise the
    *                              account value times the leverage factor
+   * @param currency              denomination currency of a direct non-equity security
+   *                              ({@link PositionKind#DIRECT_NON_EQUITY}); null for funds, CFDs and equities
    */
   public record Position(int idSecuritycurrency, String name, double value, double leverage, PositionKind kind,
       Integer idEquityIssue, Composition composition, Map<WeightKey, Weight> weights, ProfileDto profile,
       String issuerCountry, AssetclassType assetclassType, boolean outsideClassification, Issuer bondIssuer,
-      boolean privatePosition, String privateBondIssuerName, double exposure) {
+      boolean privatePosition, String privateBondIssuerName, double exposure, String currency) {
+
+    /** Position without direct-bond currency metadata. */
+    public Position(int idSecuritycurrency, String name, double value, double leverage, PositionKind kind,
+        Integer idEquityIssue, Composition composition, Map<WeightKey, Weight> weights, ProfileDto profile,
+        String issuerCountry, AssetclassType assetclassType, boolean outsideClassification, Issuer bondIssuer,
+        boolean privatePosition, String privateBondIssuerName, double exposure) {
+      this(idSecuritycurrency, name, value, leverage, kind, idEquityIssue, composition, weights, profile, issuerCountry,
+          assetclassType, outsideClassification, bondIssuer, privatePosition, privateBondIssuerName, exposure, null);
+    }
 
     /**
-     * Position whose exposure is the account value times the leverage factor. A CFD notional is passed on the
-     * canonical constructor instead.
+     * Position whose exposure is the account value times the leverage factor. A CFD notional is passed on the canonical
+     * constructor instead.
      */
     public Position(int idSecuritycurrency, String name, double value, double leverage, PositionKind kind,
         Integer idEquityIssue, Composition composition, Map<WeightKey, Weight> weights, ProfileDto profile,
         String issuerCountry, AssetclassType assetclassType, boolean outsideClassification, Issuer bondIssuer,
         boolean privatePosition, String privateBondIssuerName) {
       this(idSecuritycurrency, name, value, leverage, kind, idEquityIssue, composition, weights, profile, issuerCountry,
-          assetclassType, outsideClassification, bondIssuer, privatePosition, privateBondIssuerName,
-          value * leverage);
+          assetclassType, outsideClassification, bondIssuer, privatePosition, privateBondIssuerName, value * leverage,
+          null);
     }
 
     /** Position with unsplit sector weights in {@link SectorSleeve#HELD}, for country tests and fixtures. */
@@ -229,7 +245,7 @@ public final class LookThroughCalculator {
     Position plus(Position other) {
       return new Position(idSecuritycurrency, name, value + other.value, leverage, kind, idEquityIssue, composition,
           weights, profile, issuerCountry, assetclassType, outsideClassification, bondIssuer, privatePosition,
-          privateBondIssuerName, exposure + other.exposure);
+          privateBondIssuerName, exposure + other.exposure, currency);
     }
 
     private static Map<WeightKey, Weight> heldWeights(Map<EconomicSector, Double> sectorWeights) {
@@ -293,8 +309,7 @@ public final class LookThroughCalculator {
       byId.merge(position.idSecuritycurrency(), position, Position::plus);
     }
     return byId.values().stream()
-        .filter(p -> (p.value() != 0 || p.exposure() != 0) && (p.kind() != PositionKind.CASH || includeCash))
-        .toList();
+        .filter(p -> (p.value() != 0 || p.exposure() != 0) && (p.kind() != PositionKind.CASH || includeCash)).toList();
   }
 
   static Double percentage(double amount, double denominator) {
@@ -305,6 +320,17 @@ public final class LookThroughCalculator {
     boolean balance = position.kind() == PositionKind.CASH || position.outsideClassification();
     return new SourceDto(position.idSecuritycurrency(), position.name(), position.value(),
         balance ? 1.0 : position.leverage(), balance ? position.value() : position.exposure(), weight, amount);
+  }
+
+  static List<SourceDto> mergeSources(List<SourceDto> sources) {
+    Map<Integer, SourceDto> byId = new TreeMap<>();
+    for (SourceDto s : sources) {
+      byId.merge(s.idSecuritycurrency(), s,
+          (a, b) -> new SourceDto(a.idSecuritycurrency(), a.name(), a.accountValueSecurityMC(), a.leverageFactor(),
+              a.exposure(), a.weight() != null && b.weight() != null ? a.weight() + b.weight() : null,
+              a.amount() + b.amount()));
+    }
+    return List.copyOf(byId.values());
   }
 
   private static String classId(AssetclassType type) {
@@ -397,8 +423,22 @@ public final class LookThroughCalculator {
       }
       if (position.bondIssuer() != null) {
         Issuer issuer = position.bondIssuer();
-        company(held, issuer.groupKey(), issuer.companyKey()).addBond(issuer, position, null, exposure,
-            directBondSector(position), position.issuerCountry());
+        String resolvedCountry = issuer.countryCode() != null ? issuer.countryCode() : position.issuerCountry();
+        String localCcy = BondHoldings.countryCurrency(resolvedCountry);
+        String posCcy = position.currency() == null || position.currency().isBlank() ? null
+            : position.currency().strip().toUpperCase(Locale.ROOT);
+        double localAmount = 0.0;
+        double hardAmount = 0.0;
+        double unknownAmount = 0.0;
+        if (posCcy == null || localCcy == null) {
+          unknownAmount = exposure;
+        } else if (posCcy.equals(localCcy)) {
+          localAmount = exposure;
+        } else {
+          hardAmount = exposure;
+        }
+        company(held, issuer.groupKey(), issuer.companyKey()).addBond(issuer, position, null, exposure, localAmount,
+            hardAmount, unknownAmount, directBondSector(position), position.issuerCountry());
         identifiedGrossByClass.merge(held, Math.abs(exposure), Double::sum);
         return;
       }
@@ -448,8 +488,20 @@ public final class LookThroughCalculator {
         if (issuer != null) {
           AssetclassType bondClass = bond.sleeve().reportingClass(held);
           double amount = exposure * bond.weight();
+          double localAmount;
+          double hardAmount;
+          double unknownAmount;
+          if (bond.knownWeight() == null || bond.localWeight() == null) {
+            localAmount = 0.0;
+            hardAmount = 0.0;
+            unknownAmount = amount;
+          } else {
+            localAmount = exposure * bond.localWeight();
+            hardAmount = exposure * (bond.knownWeight() - bond.localWeight());
+            unknownAmount = exposure * (bond.weight() - bond.knownWeight());
+          }
           company(bondClass, issuer.groupKey(), issuer.companyKey()).addBond(issuer, position, bond.weight(), amount,
-              null, null);
+              localAmount, hardAmount, unknownAmount, null, null);
           identifiedByClass.merge(bondClass, bond.weight(), Double::sum);
           identifiedGrossByClass.merge(bondClass, Math.abs(exposure) * bond.grossWeight(), Double::sum);
           identifiedWeight += bond.weight();
@@ -636,7 +688,8 @@ public final class LookThroughCalculator {
                 row.amount(), row.percentage(), null, row.sources()));
           }
         } else if (!ofType.isEmpty()) {
-          List<SourceDto> merged = mergeSources(ofType.stream().flatMap(r -> r.sources().stream()).toList());
+          List<SourceDto> merged = LookThroughCalculator
+              .mergeSources(ofType.stream().flatMap(r -> r.sources().stream()).toList());
           double amount = ofType.stream().mapToDouble(ClosingRowDto::amount).sum();
           result.add(new ClosingRowDto("TOTAL/" + type, null, type, null, null, amount, percentage(amount, denominator),
               null, merged));
@@ -692,7 +745,8 @@ public final class LookThroughCalculator {
       int count = 0;
       double amount = 0;
       for (CompanyTotalDto row : totals) {
-        if (row.rowType() == ReportRowType.BOND_ISSUER && row.sector() != EconomicSector.SOVEREIGN) {
+        if (row.rowType() == ReportRowType.BOND_ISSUER && row.sector() != EconomicSector.SOVEREIGN
+            && row.sector() != EconomicSector.GOVERNMENT_RELATED) {
           count++;
           amount += row.amount();
         }
@@ -707,17 +761,6 @@ public final class LookThroughCalculator {
               .thenComparing(Map.Entry::getKey))
           .map(Map.Entry::getValue).toList();
     }
-
-    private static List<SourceDto> mergeSources(List<SourceDto> sources) {
-      Map<Integer, SourceDto> byId = new TreeMap<>();
-      for (SourceDto s : sources) {
-        byId.merge(s.idSecuritycurrency(), s,
-            (a, b) -> new SourceDto(a.idSecuritycurrency(), a.name(), a.accountValueSecurityMC(), a.leverageFactor(),
-                a.exposure(), a.weight() != null && b.weight() != null ? a.weight() + b.weight() : null,
-                a.amount() + b.amount()));
-      }
-      return List.copyOf(byId.values());
-    }
   }
 
   /** Exposure of one equity issue or one bond issuer within a company accumulator. */
@@ -726,8 +769,12 @@ public final class LookThroughCalculator {
     private final ReportRowType rowType;
     private final Issue issue;
     private final Issuer issuer;
+    private final Map<Integer, SourceAccumulator> sources = new TreeMap<>();
     private double direct;
     private double throughFunds;
+    private double localCurrencyAmount;
+    private double hardCurrencyAmount;
+    private double unknownCurrencyAmount;
     private String fileName;
     private EconomicSector fileSector;
     private EconomicSector directSector;
@@ -747,24 +794,38 @@ public final class LookThroughCalculator {
       this.issuer = issuer;
     }
 
+    private void addSource(Position position, Double weight, double amount) {
+      sources.computeIfAbsent(position.idSecuritycurrency(), _ -> new SourceAccumulator(position)).add(weight, amount);
+    }
+
     private ItemAccumulator copy() {
       ItemAccumulator copy = issue != null ? new ItemAccumulator(issue) : new ItemAccumulator(issuer);
       copy.direct = direct;
       copy.throughFunds = throughFunds;
+      copy.localCurrencyAmount = localCurrencyAmount;
+      copy.hardCurrencyAmount = hardCurrencyAmount;
+      copy.unknownCurrencyAmount = unknownCurrencyAmount;
       copy.fileName = fileName;
       copy.fileSector = fileSector;
       copy.directSector = directSector;
       copy.directCountry = directCountry;
+      sources.forEach((id, src) -> copy.sources.computeIfAbsent(id, _ -> new SourceAccumulator(src.position))
+          .add(src.weight, src.amount));
       return copy;
     }
 
     private void merge(ItemAccumulator other) {
       direct += other.direct;
       throughFunds += other.throughFunds;
+      localCurrencyAmount += other.localCurrencyAmount;
+      hardCurrencyAmount += other.hardCurrencyAmount;
+      unknownCurrencyAmount += other.unknownCurrencyAmount;
       fileName = fileName == null ? other.fileName : fileName;
       fileSector = fileSector == null ? other.fileSector : fileSector;
       directSector = directSector == null ? other.directSector : directSector;
       directCountry = directCountry == null ? other.directCountry : directCountry;
+      other.sources.forEach((id, src) -> sources.computeIfAbsent(id, _ -> new SourceAccumulator(src.position))
+          .add(src.weight, src.amount));
     }
 
     private double amount() {
@@ -809,8 +870,11 @@ public final class LookThroughCalculator {
     }
 
     private IssueDto dto() {
+      List<SourceDto> sourceDtos = sources.values().stream().map(s -> source(s.position, s.weight, s.amount)).toList();
+      boolean bond = rowType == ReportRowType.BOND_ISSUER;
       return new IssueDto(rowId, rowType, idEquityIssue(), idBondIssuer(), isin(), name(), sector(), countryCode(),
-          idSecuritycurrency(), direct, throughFunds, amount());
+          idSecuritycurrency(), direct, throughFunds, amount(), bond ? localCurrencyAmount : null,
+          bond ? hardCurrencyAmount : null, bond ? unknownCurrencyAmount : null, sourceDtos);
     }
   }
 
@@ -855,23 +919,28 @@ public final class LookThroughCalculator {
         target.fileName = target.fileName == null ? holding.fileName() : target.fileName;
         target.fileSector = target.fileSector == null ? holding.fileSector() : target.fileSector;
       }
+      target.addSource(position, weight, amount);
       addSource(position, weight, amount);
     }
 
-    private void addBond(Issuer issuer, Position position, Double weight, double amount, EconomicSector fallbackSector,
-        String fallbackCountry) {
+    private void addBond(Issuer issuer, Position position, Double weight, double amount, double localAmount,
+        double hardAmount, double unknownAmount, EconomicSector fallbackSector, String fallbackCountry) {
       var target = items.computeIfAbsent("B:" + issuer.idBondIssuer(), _ -> new ItemAccumulator(issuer));
       if (weight == null) {
         target.direct += amount;
       } else {
         target.throughFunds += amount;
       }
+      target.localCurrencyAmount += localAmount;
+      target.hardCurrencyAmount += hardAmount;
+      target.unknownCurrencyAmount += unknownAmount;
       if (fallbackSector != null && target.directSector == null) {
         target.directSector = fallbackSector;
       }
       if (fallbackCountry != null && target.directCountry == null) {
         target.directCountry = fallbackCountry;
       }
+      target.addSource(position, weight, amount);
       addSource(position, weight, amount);
     }
 

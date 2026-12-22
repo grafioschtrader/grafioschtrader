@@ -2,6 +2,7 @@ package grafioschtrader.repository;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -140,10 +141,10 @@ public interface SecurityJpaRepository extends SecurityCurrencypairJpaRepository
 
   /**
    * Counts the references to a security that forbid deleting it, everything except watchlists and the data the security
-   * owns (prices, dividends, splits, periods and the rows deleted with it by cascade): transactions, security transfers,
-   * standing orders, security actions and spin-off targets, algorithmic trading, correlation sets, derived instruments
-   * and their links, risk-free rate mappings, benchmarks of portfolios, tenants and indicator columns, the sector
-   * configuration and compositions of other securities, and the tax corrections and settings of a tenant.
+   * owns (prices, dividends, splits, periods and the rows deleted with it by cascade): transactions, security
+   * transfers, standing orders, security actions and spin-off targets, algorithmic trading, correlation sets, derived
+   * instruments and their links, risk-free rate mappings, benchmarks of portfolios, tenants and indicator columns, the
+   * sector configuration and compositions of other securities, and the tax corrections and settings of a tenant.
    *
    * Named query: Security.countUsagesOutsideWatchlists
    *
@@ -175,6 +176,9 @@ public interface SecurityJpaRepository extends SecurityCurrencypairJpaRepository
   Optional<Security> findByIdForSecurityAction(Integer id);
 
   List<Security> findByIsin(String isin);
+
+  /** Public instruments of several ISINs. One ISIN can occur in several currencies. */
+  List<Security> findByIsinInAndIdTenantPrivateIsNull(Collection<String> isins);
 
   List<Security> findAllByIsinIn(Set<String> isinSet);
 

@@ -60,8 +60,8 @@ public abstract class GNetMessageHelper {
    * without going through the full message persistence flow.
    *
    * @param baseDataClient the HTTP client for M2M communication
-   * @param sourceGNet    the local GTNet entry (provides serverBusy and domain info)
-   * @param targetGNet    the remote GTNet entry to ping
+   * @param sourceGNet     the local GTNet entry (provides serverBusy and domain info)
+   * @param targetGNet     the remote GTNet entry to ping
    * @return SendResult containing reachability status and response
    */
   public static SendResult sendPingWithStatus(BaseDataClient baseDataClient, GNet sourceGNet, GNet targetGNet,

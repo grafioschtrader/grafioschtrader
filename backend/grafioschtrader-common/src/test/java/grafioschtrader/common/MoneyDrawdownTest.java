@@ -54,8 +54,8 @@ class MoneyDrawdownTest {
   @Test
   @DisplayName("A sale at the valuation price below the high leaves the drawdown unchanged on the following day")
   void saleAtValuationPrice() {
-    Result r = MoneyDrawdown.of(List.of(step(1, 1000.0, 1000, 0), step(2, 800.0, 0, 0), step(3, 400.0, 0, 400),
-        step(4, 400.0, 0, 0)));
+    Result r = MoneyDrawdown
+        .of(List.of(step(1, 1000.0, 1000, 0), step(2, 800.0, 0, 0), step(3, 400.0, 0, 400), step(4, 400.0, 0, 0)));
     assertEquals(-0.2, r.drawdown().get(1), EPS);
     assertEquals(-0.2, r.drawdown().get(2), EPS);
     assertEquals(-0.2, r.drawdown().get(3), EPS);

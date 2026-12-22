@@ -1,0 +1,74 @@
+package grafioschtrader.dto;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+
+import grafiosch.BaseConstants;
+import grafioschtrader.types.SecurityActionHintReason;
+import grafioschtrader.types.SecurityActionHintState;
+import grafioschtrader.types.SecurityActionQuestion;
+import grafioschtrader.types.SecurityActionType;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotNull;
+
+/** Transfer objects of the work list of missing security actions. */
+public final class SecurityActionHintDtos {
+
+  private SecurityActionHintDtos() {
+  }
+
+  @Schema(description = "One case of the work list")
+  public record HintRow(Integer idSecurityActionHint, Integer idSecuritycurrency, String name, String tickerSymbol,
+      String currency, @Schema(description = "ISIN of the instrument when the case was opened") String isinOld,
+      @Schema(description = "ISIN a dividend or split provider redirects to; it may skip a step") String isinTarget,
+      @Schema(description = "Sources that reported the case") List<HintSource> sources,
+      @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME_SECOND) LocalDateTime firstSeen,
+      @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME_SECOND) LocalDateTime lastSeen, int occurrences,
+      SecurityActionHintState state,
+      @Schema(description = "Has to be sent back with every request that changes the case") int revision,
+      SecurityActionHintReason reason,
+      @Schema(description = "True when a source still reports a dismissed case") boolean stillReported) {
+  }
+
+  /** Sources of a case, in the order of the bits of {@code security_action_hint.sources}. */
+  public enum HintSource {
+    HINT_DIVIDEND, HINT_SPLIT, HINT_GTNET
+  }
+
+  @Schema(description = "A page of the work list")
+  public record HintList(List<HintRow> hints, @Schema(description = "Number of cases that match the filter") long total,
+      @Schema(description = "Number of cases an administrator still has to decide, whatever the filter") long unsettled) {
+  }
+
+  @Schema(description = "A step of a case and how it relates to what GT has recorded")
+  public record StepView(@Schema(description = "Identifies the step in later requests") String key,
+      SecurityActionStep step, @Schema(description = "GT has recorded this step with these terms") boolean recorded,
+      @Schema(description = "This is the next missing step; variants of it are all marked") boolean next) {
+  }
+
+  @Schema(description = """
+      The values of the next form. An ISIN change with the ratio 1 to 1 has no factors here, because the form leaves them
+      empty for a mere change of the identifier.""")
+  public record Draft(String stepKey, SecurityActionType actionType, LocalDate actionDate, String isinNew,
+      String currencyNew, Integer fromFactor, Integer toFactor, Double fractionPrice, Double cashAmount,
+      List<SecurityActionStep.Allotment> allotments, List<String> origins, @Schema(description = """
+          Date of a stored split of the old instrument that expresses this ISIN change and therefore already converts
+          the units""") LocalDate eventSplitDate, Integer eventSplitFromFactor, Integer eventSplitToFactor) {
+  }
+
+  @Schema(description = "A case with its proposal")
+  public record HintDetail(HintRow hint, List<StepView> steps,
+      @Schema(description = "What prevents the next step from being taken over") Set<SecurityActionQuestion> questions,
+      @Schema(description = "Actions GT has recorded for the instrument") List<SecurityActionStep> recorded,
+      @Schema(description = "Next form, one draft per variant; empty when only a manual entry is possible") List<Draft> drafts) {
+  }
+
+  @Schema(description = "Decision of an administrator on a case")
+  public record HintDecision(@NotNull @Schema(description = "Revision the decision is based on") Integer revision,
+      @Schema(description = "Reason to dismiss the case; null reopens a dismissed one") SecurityActionHintReason reason) {
+  }
+}

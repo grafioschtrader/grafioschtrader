@@ -28,7 +28,7 @@ public record MergerGtnetDTO(
     @Schema(description = "Units of the successor for fromFactor units of the old security") Integer toFactor,
     @Schema(description = "Cash per old unit in the currency of the old security; null for a merger in shares only") Double cashAmount,
     @Schema(description = "Price per successor unit at which fractions are settled in cash; null delivers them") Double fractionPrice,
-    @Schema(description = "Note of the recording instance") String note) {
+    @Schema(description = "Not sent any more, because a note is written for the own instance; older peers may send one") String note) {
 
   /**
    * Copies the instance-agnostic part of a merger.
@@ -41,7 +41,7 @@ public record MergerGtnetDTO(
     Security successor = action.getSecurityNew();
     return new MergerGtnetDTO(action.getActionDate(), action.getIsinOld(), old == null ? null : old.getCurrency(),
         action.getIsinNew(), successor == null ? null : successor.getCurrency(), action.getFromFactor(),
-        action.getToFactor(), action.getCashAmount(), action.getFractionPrice(), action.getNote());
+        action.getToFactor(), action.getCashAmount(), action.getFractionPrice(), null);
   }
 
   /**

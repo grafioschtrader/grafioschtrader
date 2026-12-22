@@ -15,10 +15,10 @@ import org.springframework.stereotype.Service;
 import grafiosch.exceptions.DataViolationException;
 
 /**
- * Logo of the PDF report, one per tenant in the column {@code tenant.report_logo}. The column is deliberately not mapped
- * on {@code Tenant}: the entity is loaded for most requests and sent to the frontend, and a mapped BLOB would travel
- * with every load. {@link JdbcTemplate} is used instead of a native {@code @Modifying} query, because Hibernate evicts
- * every second-level cache region on a native bulk update without declared query spaces.
+ * Logo of the PDF report, one per tenant in the column {@code tenant.report_logo}. The column is deliberately not
+ * mapped on {@code Tenant}: the entity is loaded for most requests and sent to the frontend, and a mapped BLOB would
+ * travel with every load. {@link JdbcTemplate} is used instead of a native {@code @Modifying} query, because Hibernate
+ * evicts every second-level cache region on a native bulk update without declared query spaces.
  */
 @Service
 public class ReportLogoService {

@@ -126,9 +126,9 @@ public class AlgoReplayRunRegistry {
   }
 
   /**
-   * Marks the current thread as the replay worker of an environment and registers its measurement. When another
-   * replay is executing at that moment, every executing measurement - this one included - is marked as overlapped, so
-   * the run log can tell isolated runs from runs that shared the server with a second replay.
+   * Marks the current thread as the replay worker of an environment and registers its measurement. When another replay
+   * is executing at that moment, every executing measurement - this one included - is marked as overlapped, so the run
+   * log can tell isolated runs from runs that shared the server with a second replay.
    *
    * @param idTenant    the simulation environment being replayed
    * @param measurement the measurement of the run

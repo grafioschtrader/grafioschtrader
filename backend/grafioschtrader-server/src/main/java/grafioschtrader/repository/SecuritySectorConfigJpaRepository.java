@@ -59,6 +59,24 @@ public interface SecuritySectorConfigJpaRepository extends JpaRepository<Securit
       byte admin, int maxRows);
 
   /**
+   * Commodity securities that may act as a terminal proxy target for another commodity security.
+   *
+   * Named query: SecuritySectorConfig.findCommodityProxyCandidates
+   *
+   * @param audience            private tenant of the receiving security; null admits public securities only
+   * @param idOwner             receiving security, never a candidate itself
+   * @param pattern             LIKE pattern over name and ISIN
+   * @param commoditiesCategory value of AssetclassType.COMMODITIES
+   * @param cfdInstrument       value of SpecialInvestmentInstruments.CFD
+   * @param proxySource         value of SectorSource.PROXY
+   * @param maxRows             maximum number of rows
+   * @return rows of id, name, ISIN and currency, ordered by name
+   */
+  @Query(nativeQuery = true)
+  List<Object[]> findCommodityProxyCandidates(Integer audience, Integer idOwner, String pattern,
+      byte commoditiesCategory, byte cfdInstrument, byte proxySource, int maxRows);
+
+  /**
    * Public funds with published holdings whose replication is still unknown, for the confirmation list of the
    * administrator. The value held over all tenants is converted with the last rate of the currency pair into the given
    * currency; a missing pair yields null and sorts last.
@@ -81,4 +99,14 @@ public interface SecuritySectorConfigJpaRepository extends JpaRepository<Securit
   @Modifying
   @Query(nativeQuery = true)
   int requestMappingRefresh(byte source, String dataset, String key, LocalDateTime requestedTime);
+
+  /**
+   * Named query SecuritySectorConfig.requestCommoditySourceRefresh. Queue non-protected commodity securities whose
+   * current profile comes from the updated mapping source so re-mapped keys take effect on the next refresh.
+   */
+  @Transactional
+  @Modifying
+  @Query(nativeQuery = true)
+  int requestCommoditySourceRefresh(byte source, byte commoditiesCategory, byte manualSource, byte holdingsFileSource,
+      LocalDateTime requestedTime);
 }

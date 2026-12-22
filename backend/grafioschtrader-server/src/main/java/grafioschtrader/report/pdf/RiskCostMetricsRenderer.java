@@ -38,8 +38,7 @@ public class RiskCostMetricsRenderer implements SectionRenderer {
     List<Metric> costs = List.of(new Metric("AVERAGE_CAPITAL", m.averageCapitalMC(), "money"),
         new Metric("gt.report.booked.fees", m.feesWithoutRate() > 0 ? "n/a" : f.money(m.feesMC(), data.currency()),
             "text"),
-        p("FEE_RATIO_PERCENT", m.feeRatioPercent()),
-        p("FEE_RATIO_ANNUALIZED_PERCENT", m.feeRatioAnnualizedPercent()));
+        p("FEE_RATIO_PERCENT", m.feeRatioPercent()), p("FEE_RATIO_ANNUALIZED_PERCENT", m.feeRatioAnnualizedPercent()));
     List<Metric> basis = List.of(n("CALENDAR_DAYS", m.calendarDays()), n("EXPECTED_SESSIONS", m.expectedSessions()),
         n("VALUED_SESSIONS", m.valuedSessions()), n("GAP_INTERVALS", m.gapIntervals()),
         n("RETURN_OBSERVATIONS", m.returnObservations()), n("FEES_WITHOUT_RATE", m.feesWithoutRate()),

@@ -1,9 +1,11 @@
 package grafiosch.m2m.client;
 
+import java.io.IOException;
 import java.time.Duration;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.io.buffer.DataBufferLimitException;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.http.codec.json.JacksonJsonDecoder;
 import org.springframework.http.codec.json.JacksonJsonEncoder;
@@ -13,10 +15,12 @@ import org.springframework.web.reactive.function.client.WebClientRequestExceptio
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import grafiosch.gnet.GNetCoreMessageCode;
+import grafiosch.gnet.GNetProtocolLimits;
 import grafiosch.gnet.m2m.model.MessageEnvelope;
 import grafiosch.gnet.model.msg.ApplicationInfo;
 import grafiosch.rest.RequestMappings;
 import io.netty.channel.ChannelOption;
+import io.netty.handler.timeout.TimeoutException;
 import io.netty.resolver.ResolvedAddressTypes;
 import reactor.core.publisher.Mono;
 import reactor.netty.http.client.HttpClient;
@@ -52,8 +56,11 @@ public class BaseDataClient {
 
   private final ObjectMapper objectMapper;
 
-  public BaseDataClient(ObjectMapper objectMapper) {
+  private final GNetProtocolLimits protocolLimits;
+
+  public BaseDataClient(ObjectMapper objectMapper, GNetProtocolLimits protocolLimits) {
     this.objectMapper = objectMapper;
+    this.protocolLimits = protocolLimits;
   }
 
   /**
@@ -61,24 +68,31 @@ public class BaseDataClient {
    * network failures.
    */
   public record SendResult(boolean serverReachable, boolean httpError, int httpStatusCode, MessageEnvelope response,
-      boolean serverBusy, String errorMessage) {
+      boolean serverBusy, String errorMessage, String failureReason) {
+
+    /** {@link #failureReason()} of an answer that exceeds {@code g.gnet.max.response.bytes}. */
+    public static final String RESPONSE_TOO_LARGE = "RESPONSE_TOO_LARGE";
+
+    /** {@link #failureReason()} of an answer that arrived but cannot be read as an envelope. */
+    public static final String UNREADABLE_RESPONSE = "UNREADABLE_RESPONSE";
 
     /**
      * Message was successfully delivered and a response was received.
      */
     public static SendResult success(MessageEnvelope response) {
-      return new SendResult(true, false, 200, response, response != null && response.serverBusy, null);
+      return new SendResult(true, false, 200, response, response != null && response.serverBusy, null,
+          null);
     }
 
     /**
      * Server is unreachable due to network/connection error.
      */
     public static SendResult unreachable() {
-      return new SendResult(false, false, 0, null, false, null);
+      return new SendResult(false, false, 0, null, false, null, null);
     }
 
     public static SendResult unreachable(String errorMessage) {
-      return new SendResult(false, false, 0, null, false, errorMessage);
+      return new SendResult(false, false, 0, null, false, errorMessage, null);
     }
 
     /**
@@ -88,7 +102,18 @@ public class BaseDataClient {
      * @param errorMessage the error response body from the server, if available
      */
     public static SendResult httpError(int statusCode, String errorMessage) {
-      return new SendResult(true, true, statusCode, null, false, errorMessage);
+      return new SendResult(true, true, statusCode, null, false, errorMessage, null);
+    }
+
+    /**
+     * The server answered, but its answer could not be taken over. It is neither an HTTP error nor a lost connection,
+     * so the online status of the peer must not change because of it.
+     *
+     * @param failureReason {@link #RESPONSE_TOO_LARGE} or {@link #UNREADABLE_RESPONSE}
+     * @param errorMessage  what went wrong, for the log
+     */
+    public static SendResult unusable(String failureReason, String errorMessage) {
+      return new SendResult(true, false, 200, null, false, errorMessage, failureReason);
     }
 
     /**
@@ -109,10 +134,10 @@ public class BaseDataClient {
     }
 
     /**
-     * Returns true if delivery failed (unreachable or HTTP error).
+     * Returns true if delivery failed (unreachable, HTTP error or an answer that could not be taken over).
      */
     public boolean isFailed() {
-      return !serverReachable || httpError;
+      return !serverReachable || httpError || failureReason != null;
     }
 
     /**
@@ -249,17 +274,38 @@ public class BaseDataClient {
         log.info("GTNet server reached at {}", targetDomain);
       }
       return SendResult.success(response);
-    } catch (WebClientRequestException e) {
-      // Connection error - server is unreachable
-      log.warn("GTNet server unreachable at {}: {}", targetDomain, e.getMessage());
-      return SendResult.unreachable(e.getMessage());
-    } catch (WebClientResponseException e) {
+    } catch (RuntimeException e) {
+      return toFailedResult(targetDomain, e);
+    }
+  }
+
+  /**
+   * Classifies what went wrong. The size limit is looked for first, because the client may wrap it into an exception
+   * that otherwise stands for an error status or a lost connection.
+   */
+  private static SendResult toFailedResult(String targetDomain, RuntimeException exception) {
+    boolean connectionLost = exception instanceof WebClientRequestException;
+    for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+      if (cause instanceof DataBufferLimitException) {
+        log.warn("The answer of the GTNet server at {} is too large: {}", targetDomain, cause.getMessage());
+        return SendResult.unusable(SendResult.RESPONSE_TOO_LARGE, cause.getMessage());
+      }
+      // A connection that breaks or times out while the body arrives is reported by the client as a response error
+      connectionLost |= cause instanceof IOException || cause instanceof TimeoutException;
+    }
+    if (connectionLost) {
+      log.warn("GTNet server unreachable at {}: {}", targetDomain, exception.getMessage());
+      return SendResult.unreachable(exception.getMessage());
+    }
+    if (exception instanceof WebClientResponseException e && e.getStatusCode().isError()) {
       // Server responded with an error status (4xx, 5xx) - server is reachable but returned error
       String errorBody = e.getResponseBodyAsString();
       log.warn("GTNet server at {} returned error status {}: {} - Body: {}", targetDomain, e.getStatusCode(),
           e.getMessage(), errorBody);
       return SendResult.httpError(e.getStatusCode().value(), errorBody);
     }
+    log.warn("The answer of the GTNet server at {} cannot be read: {}", targetDomain, exception.getMessage());
+    return SendResult.unusable(SendResult.UNREADABLE_RESPONSE, exception.getMessage());
   }
 
   /**
@@ -281,6 +327,7 @@ public class BaseDataClient {
     }
 
     return WebClient.builder().clientConnector(new ReactorClientHttpConnector(httpClient)).codecs(configurer -> {
+      configurer.defaultCodecs().maxInMemorySize(protocolLimits.getMaxResponseBytes());
       configurer.defaultCodecs().jacksonJsonDecoder(new JacksonJsonDecoder((JsonMapper) objectMapper));
       configurer.defaultCodecs().jacksonJsonEncoder(new JacksonJsonEncoder((JsonMapper) objectMapper));
     }).baseUrl(domainName).build();

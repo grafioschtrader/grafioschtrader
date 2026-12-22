@@ -22,12 +22,11 @@ import grafioschtrader.types.WeightUnit;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Reads the complete holdings of a VanEck fund from the content blocks of the VanEck website, addressed by the
- * VanEck fund ticker. That ticker is not unique across domiciles: the US fund SMH and the Irish UCITS fund UCTSMH share
- * the trading symbol SMH. Neither answer names the fund ISIN, so a first request for the fund details checks that the
+ * Reads the complete holdings of a VanEck fund from the content blocks of the VanEck website, addressed by the VanEck
+ * fund ticker. That ticker is not unique across domiciles: the US fund SMH and the Irish UCITS fund UCTSMH share the
+ * trading symbol SMH. Neither answer names the fund ISIN, so a first request for the fund details checks that the
  * domicile matches the country of the security's ISIN, and supplies the product structure as evidence of the
- * replication method. A ticker taken from a product link of an Irish fund is tried with the prefix {@code UCT} as
- * well.
+ * replication method. A ticker taken from a product link of an Irish fund is tried with the prefix {@code UCT} as well.
  */
 @Component
 public class VanEckCompositionConnector extends IssuerCompositionConnector {
@@ -37,8 +36,8 @@ public class VanEckCompositionConnector extends IssuerCompositionConnector {
       + "?blockId=194738&pageId=233169&ticker=%s&epslanguage=de-CH";
   private static final Pattern SHORT_PATH = Pattern.compile("^/[a-z]{2}/[a-z]{2}/([a-z0-9]{2,10})/?$",
       Pattern.CASE_INSENSITIVE);
-  private static final Pattern LONG_PATH = Pattern.compile(
-      "/exchange-traded-funds/[a-z0-9-]+/([a-z0-9]{2,10})-[a-z0-9-]+/?$", Pattern.CASE_INSENSITIVE);
+  private static final Pattern LONG_PATH = Pattern
+      .compile("/exchange-traded-funds/[a-z0-9-]+/([a-z0-9]{2,10})-[a-z0-9-]+/?$", Pattern.CASE_INSENSITIVE);
   private static final Pattern TICKER = Pattern.compile("[A-Z][A-Z0-9]{0,29}");
   static final String UCITS_PREFIX = "UCT";
 
@@ -192,9 +191,8 @@ public class VanEckCompositionConnector extends IssuerCompositionConnector {
       String symbol = label == null || label.startsWith("-") ? null : label.split("\\s+")[0];
       positions.add(new RawPosition(EquityIdentifiers.validIsin(FundamentalFeedSupport.text(row, "/ISIN")), null,
           optional(symbol), FundamentalFeedSupport.text(row, "/HoldingName"),
-          FundamentalFeedSupport.text(row, "/Country"),
-          FundamentalFeedSupport.text(row, "/AssetClass"), FundamentalFeedSupport.text(row, "/Sector"),
-          weight(FundamentalFeedSupport.text(row, "/Weight"))));
+          FundamentalFeedSupport.text(row, "/Country"), FundamentalFeedSupport.text(row, "/AssetClass"),
+          FundamentalFeedSupport.text(row, "/Sector"), weight(FundamentalFeedSupport.text(row, "/Weight")), null));
     }
     return holdings(positions, WeightUnit.PERCENT, FundamentalFeedSupport.date(root, "/AsOfDate"), replication,
         matchMethod);

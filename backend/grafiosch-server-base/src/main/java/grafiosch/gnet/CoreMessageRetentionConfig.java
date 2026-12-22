@@ -40,4 +40,26 @@ public class CoreMessageRetentionConfig {
       }
     };
   }
+
+  /** Dataset queries and their answers. The consumer keeps the data it adopted itself, never these rows. */
+  @Bean
+  IMessageRetentionProvider datasetRetention() {
+    return new IMessageRetentionProvider() {
+      @Override
+      public String getConfigKey() {
+        return "DS";
+      }
+
+      @Override
+      public List<Byte> getMessageCodes() {
+        return Arrays.asList(GNetCoreMessageCode.GT_NET_DATASET_SEL_C.getValue(),
+            GNetCoreMessageCode.GT_NET_DATASET_RESPONSE_S.getValue());
+      }
+
+      @Override
+      public int getDefaultRetentionDays() {
+        return 5;
+      }
+    };
+  }
 }

@@ -98,10 +98,9 @@ public final class DefectSuggestionFilter {
    * Builds the suggestions that replace or end the security as a whole, independent of a particular defect: the
    * security actions and mergers other instances recorded and this instance lacks, and otherwise an earlier active
    * until date that other instances set. Equal actions of several instances become one suggestion; their notes do not
-   * count for the comparison, and the note of the first instance is kept. Actions that differ in anything else, such
-   * as the date or the new ISIN, stay separate suggestions, as do different active until dates. A merger of this
-   * instance on the security suppresses every merger suggestion whatever its date, because a security has at most one
-   * merger.
+   * count for the comparison, and the note of the first instance is kept. Actions that differ in anything else, such as
+   * the date or the new ISIN, stay separate suggestions, as do different active until dates. A merger of this instance
+   * on the security suppresses every merger suggestion whatever its date, because a security has at most one merger.
    *
    * @param security              the defective public security
    * @param hits                  the answers of the GTNet lookup
@@ -109,8 +108,8 @@ public final class DefectSuggestionFilter {
    *                              and action date
    * @param mergerRecordedLocally whether this instance already has a merger of the security
    * @param today                 the current day; only an active until date before it is suggested
-   * @return the security action and merger suggestions together in the order of their action dates, or else the
-   *         active until date suggestions
+   * @return the security action and merger suggestions together in the order of their action dates, or else the active
+   *         until date suggestions
    */
   public static List<DefectSuggestion> suggestReplacements(Security security, List<SecurityGtnetLookupDTO> hits,
       Predicate<SecurityActionGtnetDTO> recordedLocally, boolean mergerRecordedLocally, LocalDate today) {
@@ -123,8 +122,7 @@ public final class DefectSuggestionFilter {
           MergerGtnetDTO::actionDate, DefectSuggestion::ofMerger));
     }
     if (!actions.isEmpty()) {
-      return actions.stream()
-          .sorted(Comparator.comparing(Dated::date, Comparator.nullsLast(Comparator.naturalOrder())))
+      return actions.stream().sorted(Comparator.comparing(Dated::date, Comparator.nullsLast(Comparator.naturalOrder())))
           .map(Dated::suggestion).toList();
     }
     Map<LocalDate, Set<String>> dateSources = new LinkedHashMap<>();
@@ -144,8 +142,8 @@ public final class DefectSuggestionFilter {
   }
 
   /**
-   * Turns the actions of all instances into one suggestion per distinct action, with the domains of the instances
-   * that recorded it and the note of the first of them.
+   * Turns the actions of all instances into one suggestion per distinct action, with the domains of the instances that
+   * recorded it and the note of the first of them.
    *
    * @param hits     the answers of the instances
    * @param items    the actions of one answer
@@ -177,7 +175,7 @@ public final class DefectSuggestionFilter {
 
   private static SecurityActionGtnetDTO withoutNote(SecurityActionGtnetDTO a) {
     return new SecurityActionGtnetDTO(a.actionType(), a.actionDate(), a.isinOld(), a.isinNew(), a.currencyNew(),
-        a.fromFactor(), a.toFactor(), null, a.allotments() == null ? List.of() : a.allotments());
+        a.fromFactor(), a.toFactor(), a.fractionPrice(), null, a.allotments() == null ? List.of() : a.allotments());
   }
 
   private static void addDomain(Set<String> domains, SecurityGtnetLookupDTO hit) {

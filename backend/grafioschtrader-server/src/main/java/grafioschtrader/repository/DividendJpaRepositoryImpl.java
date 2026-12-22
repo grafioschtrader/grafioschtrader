@@ -2,6 +2,7 @@ package grafioschtrader.repository;
 
 import java.text.ParseException;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -16,6 +17,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 
 import grafiosch.entities.Globalparameters;
 import grafiosch.repository.GlobalparametersJpaRepository;
@@ -26,16 +28,23 @@ import grafioschtrader.connector.calendar.IDividendCalendarFeedConnector;
 import grafioschtrader.connector.calendar.IDividendCalendarFeedConnector.CalendarDividends;
 import grafioschtrader.connector.instrument.BaseFeedApiKeyConnector;
 import grafioschtrader.connector.instrument.IFeedConnector;
+import grafioschtrader.connector.instrument.IsinRedirectException;
 import grafioschtrader.defect.DefectField;
 import grafioschtrader.dto.SecurityKeyISINCurrency;
 import grafioschtrader.entities.Dividend;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.SecurityActionHint;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.entities.TradingDaysPlus;
 import grafioschtrader.service.GlobalparametersService;
+import grafioschtrader.service.SecurityActionHintService;
 import grafioschtrader.types.CreateType;
 
 public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
+
+  @Autowired
+  @Lazy
+  private SecurityActionHintService securityActionHintService;
 
   @Autowired
   private DividendJpaRepository dividendJpaRepository;
@@ -196,6 +205,7 @@ public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
     short retryDividendLoad = security.getRetryDividendLoad();
     IFeedConnector connector = ConnectorHelper.getConnectorByConnectorId(feedConnectors,
         security.getIdConnectorDividend(), IFeedConnector.FeedSupport.FS_DIVIDEND);
+    LocalDateTime startedAt = SecurityActionHintService.now();
     try {
       List<Dividend> dividendsConnectorRead = connector.getDividendHistory(security,
           LocalDate.parse(GlobalConstants.OLDEST_TRADING_DAY));
@@ -218,6 +228,9 @@ public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
     } catch (final Exception ex) {
       retryDividendLoad++;
       log.error(ex.getMessage() + " " + security, ex);
+      if (ex instanceof IsinRedirectException redirect) {
+        securityActionHintService.reportRedirect(security, redirect, SecurityActionHint.SOURCE_DIVIDEND, startedAt);
+      }
       // Only the message: the task keeps 4096 characters of all securities, one stack trace would fill them alone.
       // The stack trace is in the log.
       errorMessages.add(ex.getMessage() != null ? ex.getMessage() : ex.getClass().getName());

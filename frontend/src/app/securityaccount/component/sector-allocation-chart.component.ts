@@ -201,7 +201,7 @@ export class SectorAllocationChartComponent implements IGlobalMenuAttach, OnDest
 
   getHelpContextId(): string {
     const titleKey = this.chartService.chartInput()?.titleKey;
-    return titleKey === 'COUNTRIES' || titleKey === 'COMPANIES'
+    return titleKey === 'COUNTRIES' || titleKey === 'COMPANIES' || titleKey === 'BONDS' || titleKey === 'COMMODITIES'
       ? AppHelpIds.HELP_PORTFOLIOS_LOOK_THROUGH
       : HelpIds.HELP_PORTFOLIOS_SECTOR_ALLOCATION;
   }

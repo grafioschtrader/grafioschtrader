@@ -19,7 +19,7 @@ class GNetTokenRotationServiceTest {
   private static final int OVERLAP_DAYS = 7;
 
   private final GNetTokenRotationService rotationService = new GNetTokenRotationService(
-      new GNetProtocolLimits(4194304, 32, 2097152, 5, OVERLAP_DAYS));
+      new GNetProtocolLimits(4194304, 32, 2097152, 5, OVERLAP_DAYS, 4194304));
 
   @Test
   void movesTheReplacedTokenIntoTheOverlapWindow() {

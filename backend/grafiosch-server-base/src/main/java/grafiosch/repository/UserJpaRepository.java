@@ -73,8 +73,7 @@ public interface UserJpaRepository
    */
   @Transactional
   @Modifying
-  @Query(value = "UPDATE user SET passkey_user_handle = ?2 WHERE id_user = ?1 AND passkey_user_handle IS NULL",
-      nativeQuery = true)
+  @Query(value = "UPDATE user SET passkey_user_handle = ?2 WHERE id_user = ?1 AND passkey_user_handle IS NULL", nativeQuery = true)
   int setPasskeyUserHandleIfAbsent(Integer idUser, byte[] handle);
 
   /** The WebAuthn user handle of a user, null before the first passkey registration. */

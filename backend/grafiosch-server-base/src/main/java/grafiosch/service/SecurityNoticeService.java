@@ -37,8 +37,8 @@ public class SecurityNoticeService {
 
   /**
    * Announces a change to the sign-in of the user after the current transaction commits. The notice names the devices
-   * registered for push notifications, so a device someone else registered with the old credentials is noticed and
-   * can be removed from the device list.
+   * registered for push notifications, so a device someone else registered with the old credentials is noticed and can
+   * be removed from the device list.
    *
    * @param user     the affected user, for address and locale
    * @param eventKey message key naming the event; never a secret
@@ -51,8 +51,8 @@ public class SecurityNoticeService {
         new Object[] { event, LocalDateTime.now(ZoneOffset.UTC) + " UTC" }, locale);
     var devices = pushSubscriptions.findDeviceNamesByIdUser(user.getIdUser());
     if (!devices.isEmpty()) {
-      body += "\n\n" + messages.getMessage("security.notice.push.devices",
-          new Object[] { String.join(", ", devices) }, locale);
+      body += "\n\n"
+          + messages.getMessage("security.notice.push.devices", new Object[] { String.join(", ", devices) }, locale);
     }
     sendAfterCommit(user.getUsername(), messages.getMessage("security.notice.subject", null, locale), body);
   }

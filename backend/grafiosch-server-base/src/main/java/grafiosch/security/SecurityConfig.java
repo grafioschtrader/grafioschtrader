@@ -65,37 +65,34 @@ public class SecurityConfig {
 
   public static void configureGlobalParameters(HttpSecurity http) {
     try {
-      http.authorizeHttpRequests(
-          authz -> authz
-              .requestMatchers(HttpMethod.GET, RequestMappings.GLOBALPARAMETERS_MAP + "/locales",
-                  RequestMappings.GLOBALPARAMETERS_MAP + "/languages")
-              .permitAll()
-              .requestMatchers(HttpMethod.GET, RequestMappings.RELEASE_NOTE_MAP).permitAll()
-              .requestMatchers(HttpMethod.GET, RequestMappings.GLOBALPARAMETERS_MAP + "/passwordrequirements")
-              .permitAll().requestMatchers(HttpMethod.GET, RequestMappings.GLOBALPARAMETERS_MAP + "/userformdefinition")
-              .permitAll().requestMatchers(HttpMethod.GET, RequestMappings.GLOBALPARAMETERS_MAP + "/properties/*")
-              .permitAll().requestMatchers(HttpMethod.POST, RequestMappings.USER_MAP).permitAll()
-              .requestMatchers(HttpMethod.GET, RequestMappings.API + "user/tokenverify/*").permitAll()
-              .requestMatchers(HttpMethod.POST, RequestMappings.USER_MAP + "/passwordreset",
-                  RequestMappings.USER_MAP + "/passwordreset/confirm")
-              .permitAll().requestMatchers(HttpMethod.POST, RequestMappings.API + "login").permitAll()
-              .requestMatchers(HttpMethod.GET, RequestMappings.API + "login/methods").permitAll()
-              .requestMatchers(HttpMethod.POST, RequestMappings.API + "login/passkey/options",
-                  RequestMappings.API + "login/passkey")
-              .permitAll()
-              .requestMatchers(HttpMethod.PATCH, RequestMappings.TASK_DATA_CHANGE_MAP + "/**").hasRole(Role.ADMIN)
-              .requestMatchers(HttpMethod.POST, RequestMappings.TASK_DATA_CHANGE_MAP).hasRole(Role.ADMIN)
-              .requestMatchers(HttpMethod.PUT, RequestMappings.TASK_DATA_CHANGE_MAP).hasRole(Role.ADMIN)
-              .requestMatchers(HttpMethod.DELETE, RequestMappings.TASK_DATA_CHANGE_MAP + "/*").hasRole(Role.ADMIN)
-              .requestMatchers(RequestMappings.CONNECTOR_API_KEY_MAP + "/**").hasRole(Role.ADMIN)
-              .requestMatchers(RequestMappings.ENTITY_LIMIT_MAP + "/**").hasRole(Role.ADMIN)
-              .requestMatchers(RequestMappings.USERADMIN_MAP + "/**").hasRole(Role.ADMIN)
-              .requestMatchers(HttpMethod.POST, GTNET_ADMIN_WRITE_PATHS).hasRole(Role.ADMIN)
-              .requestMatchers(HttpMethod.PUT, GTNET_ADMIN_WRITE_PATHS).hasRole(Role.ADMIN)
-              .requestMatchers(HttpMethod.PATCH, GTNET_ADMIN_WRITE_PATHS).hasRole(Role.ADMIN)
-              .requestMatchers(HttpMethod.DELETE, GTNET_ADMIN_WRITE_PATHS).hasRole(Role.ADMIN)
-              .requestMatchers(HttpMethod.GET, GTNET_ADMIN_READ_PATHS).hasRole(Role.ADMIN)
-              .requestMatchers(RequestMappings.API + "**").hasAnyRole(Role.USER, Role.LIMIT_EDIT));
+      http.authorizeHttpRequests(authz -> authz
+          .requestMatchers(HttpMethod.GET, RequestMappings.GLOBALPARAMETERS_MAP + "/locales",
+              RequestMappings.GLOBALPARAMETERS_MAP + "/languages")
+          .permitAll().requestMatchers(HttpMethod.GET, RequestMappings.RELEASE_NOTE_MAP).permitAll()
+          .requestMatchers(HttpMethod.GET, RequestMappings.GLOBALPARAMETERS_MAP + "/passwordrequirements").permitAll()
+          .requestMatchers(HttpMethod.GET, RequestMappings.GLOBALPARAMETERS_MAP + "/userformdefinition").permitAll()
+          .requestMatchers(HttpMethod.GET, RequestMappings.GLOBALPARAMETERS_MAP + "/properties/*").permitAll()
+          .requestMatchers(HttpMethod.POST, RequestMappings.USER_MAP).permitAll()
+          .requestMatchers(HttpMethod.GET, RequestMappings.API + "user/tokenverify/*").permitAll()
+          .requestMatchers(HttpMethod.POST, RequestMappings.USER_MAP + "/passwordreset",
+              RequestMappings.USER_MAP + "/passwordreset/confirm")
+          .permitAll().requestMatchers(HttpMethod.POST, RequestMappings.API + "login").permitAll()
+          .requestMatchers(HttpMethod.GET, RequestMappings.API + "login/methods").permitAll()
+          .requestMatchers(HttpMethod.POST, RequestMappings.API + "login/passkey/options",
+              RequestMappings.API + "login/passkey")
+          .permitAll().requestMatchers(HttpMethod.PATCH, RequestMappings.TASK_DATA_CHANGE_MAP + "/**")
+          .hasRole(Role.ADMIN).requestMatchers(HttpMethod.POST, RequestMappings.TASK_DATA_CHANGE_MAP)
+          .hasRole(Role.ADMIN).requestMatchers(HttpMethod.PUT, RequestMappings.TASK_DATA_CHANGE_MAP).hasRole(Role.ADMIN)
+          .requestMatchers(HttpMethod.DELETE, RequestMappings.TASK_DATA_CHANGE_MAP + "/*").hasRole(Role.ADMIN)
+          .requestMatchers(RequestMappings.CONNECTOR_API_KEY_MAP + "/**").hasRole(Role.ADMIN)
+          .requestMatchers(RequestMappings.ENTITY_LIMIT_MAP + "/**").hasRole(Role.ADMIN)
+          .requestMatchers(RequestMappings.USERADMIN_MAP + "/**").hasRole(Role.ADMIN)
+          .requestMatchers(HttpMethod.POST, GTNET_ADMIN_WRITE_PATHS).hasRole(Role.ADMIN)
+          .requestMatchers(HttpMethod.PUT, GTNET_ADMIN_WRITE_PATHS).hasRole(Role.ADMIN)
+          .requestMatchers(HttpMethod.PATCH, GTNET_ADMIN_WRITE_PATHS).hasRole(Role.ADMIN)
+          .requestMatchers(HttpMethod.DELETE, GTNET_ADMIN_WRITE_PATHS).hasRole(Role.ADMIN)
+          .requestMatchers(HttpMethod.GET, GTNET_ADMIN_READ_PATHS).hasRole(Role.ADMIN)
+          .requestMatchers(RequestMappings.API + "**").hasAnyRole(Role.USER, Role.LIMIT_EDIT));
     } catch (Exception e) {
       throw new SecurityConfigCustomRuntimeException("Error configuring global parameters", e);
     }

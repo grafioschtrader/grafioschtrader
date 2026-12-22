@@ -45,6 +45,8 @@ import grafioschtrader.reports.SecurityGroupByAssetclassWithCashReport;
 import grafioschtrader.reports.SecurityGroupByBaseReport;
 import grafioschtrader.reports.SecurityGroupBySectorReport;
 import grafioschtrader.reports.SecurityPositionByCurrencyGrandSummaryReport;
+import grafioschtrader.reportviews.securityaccount.BondStructureDto;
+import grafioschtrader.reportviews.securityaccount.CommodityStructureDto;
 import grafioschtrader.reportviews.securityaccount.CountryAllocationDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughOverlapDto;
@@ -351,8 +353,7 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
     if (!featureConfig.isSector()) {
       return ResponseEntity.notFound().build();
     }
-    return ResponseEntity
-        .ok(sectorAllocationReport.getAllocation(null, untilDate, includeCash, macroGroups));
+    return ResponseEntity.ok(sectorAllocationReport.getAllocation(null, untilDate, includeCash, macroGroups));
   }
 
   @Operation(summary = "Look through the tenant's positions to the companies they hold", description = """
@@ -384,6 +385,33 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
       return ResponseEntity.notFound().build();
     }
     return ResponseEntity.ok(lookThroughReport.getCountries(null, untilDate, includeCash));
+  }
+
+  @Operation(summary = "Debt structure of the tenant's bond positions", description = """
+      Groups the fixed-income and convertible-bond classes of the tenant's look-through by bond issuer type and market
+      class of the issuer's country. Closing rows reconcile each bond class with the look-through total. Returns 404
+      when disabled.""", tags = { Securityaccount.TABNAME })
+  @GetMapping(value = "/tenantbondstructure", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<BondStructureDto> getBondStructureByTenant(
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity.ok(lookThroughReport.getBondStructure(null, untilDate));
+  }
+
+  @Operation(summary = "Commodity structure of the tenant's commodity positions", description = """
+      Two-level breakdown of open COMMODITIES positions by commodity group and, unless groupOnly is true, individual
+      commodity type, including gross coverage figures and closing rows. Returns 404 when disabled.""", tags = {
+      Securityaccount.TABNAME })
+  @GetMapping(value = "/tenantcommoditystructure", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<CommodityStructureDto> getCommodityStructureByTenant(
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
+      @RequestParam(defaultValue = "false") boolean groupOnly) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity.ok(lookThroughReport.getCommodityStructure(null, untilDate, groupOnly));
   }
 
   @Operation(summary = "Overlap of the funds held by the tenant", description = """
@@ -510,8 +538,7 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
     if (!featureConfig.isSector()) {
       return ResponseEntity.notFound().build();
     }
-    return ResponseEntity.ok(
-        sectorAllocationReport.getAllocation(idPortfolio, untilDate, includeCash, macroGroups));
+    return ResponseEntity.ok(sectorAllocationReport.getAllocation(idPortfolio, untilDate, includeCash, macroGroups));
   }
 
   @Operation(summary = "Look through one portfolio's positions to the companies they hold", description = """
@@ -525,8 +552,7 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
     if (!featureConfig.isSector()) {
       return ResponseEntity.notFound().build();
     }
-    return ResponseEntity
-        .ok(lookThroughReport.getLookThrough(idPortfolio, untilDate, includeCash));
+    return ResponseEntity.ok(lookThroughReport.getLookThrough(idPortfolio, untilDate, includeCash));
   }
 
   @Operation(summary = "Countries of the positions of one portfolio", description = """
@@ -539,8 +565,34 @@ public class SecurityaccountResource extends UpdateCreateDeleteWithTenantResourc
     if (!featureConfig.isSector()) {
       return ResponseEntity.notFound().build();
     }
-    return ResponseEntity
-        .ok(lookThroughReport.getCountries(idPortfolio, untilDate, includeCash));
+    return ResponseEntity.ok(lookThroughReport.getCountries(idPortfolio, untilDate, includeCash));
+  }
+
+  @Operation(summary = "Debt structure of the bond positions of one portfolio", description = """
+      Bond issuer type and market class breakdown for the fixed-income and convertible-bond classes of one portfolio,
+      valued in its currency. Returns 404 while the sector feature is switched off.""", tags = {
+      Securityaccount.TABNAME })
+  @GetMapping(value = "/{idPortfolio}/portfoliobondstructure", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<BondStructureDto> getBondStructureByPortfolio(@PathVariable Integer idPortfolio,
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity.ok(lookThroughReport.getBondStructure(idPortfolio, untilDate));
+  }
+
+  @Operation(summary = "Commodity structure of the commodity positions of one portfolio", description = """
+      Two-level breakdown of open COMMODITIES positions of one portfolio by commodity group and, unless groupOnly is
+      true, individual commodity type, valued in the portfolio currency. Returns 404 while disabled.""", tags = {
+      Securityaccount.TABNAME })
+  @GetMapping(value = "/{idPortfolio}/portfoliocommoditystructure", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<CommodityStructureDto> getCommodityStructureByPortfolio(@PathVariable Integer idPortfolio,
+      @RequestParam() @DateTimeFormat(iso = ISO.DATE) LocalDate untilDate,
+      @RequestParam(defaultValue = "false") boolean groupOnly) throws Exception {
+    if (!featureConfig.isSector()) {
+      return ResponseEntity.notFound().build();
+    }
+    return ResponseEntity.ok(lookThroughReport.getCommodityStructure(idPortfolio, untilDate, groupOnly));
   }
 
   @Operation(summary = "Overlap of the funds held in one portfolio", description = """

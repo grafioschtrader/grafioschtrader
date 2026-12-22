@@ -279,8 +279,7 @@ class AlgoHistoricalReplayIntegrationTest {
     strategy.setAlertEnabled(false);
     strategy.setStrategyConfig("{\"signalBinding\":\"" + (reference == null ? "SIGNAL_OWN" : "SIGNAL_REFERENCE")
         + "\",\"idReferenceSecurity\":" + reference + ",\"sampleFrequency\":\"" + frequency
-        + "\",\"enterExpression\":\"" + enter + "\",\"exitExpression\":\"" + exit
-        + "\"}");
+        + "\",\"enterExpression\":\"" + enter + "\",\"exitExpression\":\"" + exit + "\"}");
     em.persist(strategy);
     em.flush();
     return strategy;
@@ -1008,8 +1007,8 @@ class AlgoHistoricalReplayIntegrationTest {
     List<AlgoSimulationRunLog> logs = newRunLogs();
     assertThat(logs).hasSize(2).allSatisfy(log -> {
       assertThat(log.getOutcome()).isEqualTo(AlgoSimulationRunLogService.OUTCOME_COMPLETED);
-      assertThat(log.getStrategyImpls()).contains(String.valueOf(AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL
-          .getValue()));
+      assertThat(log.getStrategyImpls())
+          .contains(String.valueOf(AlgoStrategyImplementationType.AS_EXPOSURE_SIGNAL.getValue()));
       assertThat(log.getInstruments()).isPositive();
       assertThat(log.getMeanReversionScopes()).isZero();
       assertThat(log.getOpeningWithPositions()).isFalse();
@@ -1025,8 +1024,9 @@ class AlgoHistoricalReplayIntegrationTest {
     assertThat(monthly.getTradingDaysDone()).isEqualTo(monthlyDone);
     assertThat(List.of(monthly.getExposureSeriesDaily(), monthly.getExposureSeriesWeekly(),
         monthly.getExposureSeriesMonthly())).containsExactly(0, 0, 1);
-    assertThat(List.of(daily.getExposureSeriesDaily(), daily.getExposureSeriesWeekly(),
-        daily.getExposureSeriesMonthly())).containsExactly(1, 0, 0);
+    assertThat(
+        List.of(daily.getExposureSeriesDaily(), daily.getExposureSeriesWeekly(), daily.getExposureSeriesMonthly()))
+            .containsExactly(1, 0, 0);
     assertThat(daily.getExposureChecks()).isEqualTo(dailyResult.getTradingDaysDone())
         .isGreaterThan(monthly.getExposureChecks());
     assertThat(daily.getTransactionsBooked()).isEqualTo(generatedTrades(dailyResult).size());

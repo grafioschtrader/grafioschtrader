@@ -21,8 +21,8 @@ import grafioschtrader.types.ActiveRangeDeviationKind;
  * <p>
  * Every value is formatted here for the locale of the recipient and inserted into the message as a finished string, so
  * no {@code MessageFormat} number or date pattern is involved. Each part appears only when it applies: the security,
- * the transactions outside the range with what happens next, the open positions with the request to book the
- * redemption or sale, the consequence for the period performance and the note of the administrator.
+ * the transactions outside the range with what happens next, the open positions with the request to book the redemption
+ * or sale, the consequence for the period performance and the note of the administrator.
  * </p>
  */
 public class OutsideActiveRangeNoticeComposer {
@@ -70,10 +70,10 @@ public class OutsideActiveRangeNoticeComposer {
         .filter(row -> row.kind != ActiveRangeDeviationKind.OPEN_AFTER_END).toList();
     if (!transactions.isEmpty()) {
       paragraph(sb).append(msg("transactions", locale));
-      transactions.forEach(row -> line(sb).append(msg("transaction.line", locale, date(row.date, dateFormatter),
-          transactionType(row, locale), numberFormat.format(row.units),
-          row.quotation == null ? NO_VALUE : numberFormat.format(row.quotation), orNoValue(row.portfolioName),
-          orNoValue(row.securityaccountName))));
+      transactions.forEach(row -> line(sb)
+          .append(msg("transaction.line", locale, date(row.date, dateFormatter), transactionType(row, locale),
+              numberFormat.format(row.units), row.quotation == null ? NO_VALUE : numberFormat.format(row.quotation),
+              orNoValue(row.portfolioName), orNoValue(row.securityaccountName))));
       line(sb).append(msg("transactions.remedy", locale));
     }
 

@@ -14,8 +14,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
     Series of the security position chart: value, invested capital, results, returns and drawdown of one holding phase
     of one security, in the scope of the view the chart was opened from (tenant, portfolio or security account). The
     arrays are columnar: index i of every array belongs to dates[i].""")
-public record SecurityPositionSeriesResult(
-    @Schema(description = "The security") Integer idSecuritycurrency,
+public record SecurityPositionSeriesResult(@Schema(description = "The security") Integer idSecuritycurrency,
     @Schema(description = "Name of the security") String securityName,
     @Schema(description = "Currency of the security") String securityCurrency,
     @Schema(description = "Main currency of the scope: tenant currency or portfolio currency") String mainCurrency,
@@ -54,8 +53,7 @@ public record SecurityPositionSeriesResult(
   }
 
   @Schema(description = "The series of one currency; every array has one entry per date, null where a figure is missing")
-  public record CurrencySeries(
-      @Schema(description = "Currency of the series") String currency,
+  public record CurrencySeries(@Schema(description = "Currency of the series") String currency,
       @Schema(description = "Market value of the units held") List<Double> value,
       @Schema(description = "Cost of the units held, by the cost basis method of each security account") List<Double> invested,
       @Schema(description = "Cost of all purchases of the phase up to the point") List<Double> purchases,

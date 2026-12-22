@@ -56,8 +56,8 @@ public class GTMcpReadTools {
       Values of all portfolios at a date, grouped by portfolio or by currency: per cash account the cash balance, the \
       value and gain/loss of the securities booked against it, and gainLossCurrencyMC, the currency result of the cash \
       account. totals sum the whole tenant. valuationComplete is false when an exchange rate is missing \
-      (missingExchangeRates). """ + MC_RULE + " " + DATE_RULE, annotations = @McpAnnotations(readOnlyHint = true,
-      destructiveHint = false, openWorldHint = false))
+      (missingExchangeRates). """ + MC_RULE + " "
+      + DATE_RULE, annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
   public CallToolResult accountSummary(
       @McpToolParam(required = false, description = "Valuation date yyyy-MM-dd, default today") String untilDate,
       @McpToolParam(required = false, description = "portfolio (default) or currency") String groupBy) {
@@ -79,8 +79,8 @@ public class GTMcpReadTools {
       unrealizedGainLossSecurityMC (open position), all at the rate of the date. totalsOfAllPositions sum all \
       positions, not the page. orderBy: valueMC, gainLossMC, \
       gainLossCurrencyMC, shareOfTotalPercentage or name, optionally followed by :asc or :desc (default valueMC:desc). \
-      """ + MC_RULE + " " + DATE_RULE + " " + PAGING_RULE, annotations = @McpAnnotations(readOnlyHint = true,
-      destructiveHint = false, openWorldHint = false))
+      """ + MC_RULE + " " + DATE_RULE + " "
+      + PAGING_RULE, annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
   public CallToolResult holdings(
       @McpToolParam(required = false, description = "Valuation date yyyy-MM-dd, default today") String untilDate,
       @McpToolParam(required = false, description = "Include positions closed before the date, default false") Boolean includeClosedPositions,
@@ -105,10 +105,9 @@ public class GTMcpReadTools {
       dates both sides were compared on, notices, and metrics with portfolioTwrPercent, benchmarkTwrPercent and \
       excessReturnPercent (percentage points); every period carries benchmarkTwrPercent and excessTwrPercent, null \
       when it is not completely covered. benchmark is null without a benchmark. The range must lie within the \
-      trading days for which prices exist. """ + MC_RULE, annotations = @McpAnnotations(readOnlyHint = true,
-      destructiveHint = false, openWorldHint = false))
-  public CallToolResult periodPerformance(
-      @McpToolParam(description = "First day yyyy-MM-dd") String dateFrom,
+      trading days for which prices exist. """
+      + MC_RULE, annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
+  public CallToolResult periodPerformance(@McpToolParam(description = "First day yyyy-MM-dd") String dateFrom,
       @McpToolParam(description = "Last day yyyy-MM-dd") String dateTo,
       @McpToolParam(required = false, description = "week or year (default)") String periodSplit,
       @McpToolParam(required = false, description = "Restrict to one portfolio") Integer idPortfolio,
@@ -126,10 +125,9 @@ public class GTMcpReadTools {
       financeCostForexMC, feeMC, netIncomeMC, and per month netIncomeMonthMC and taxMonthMC (index 0 is January). \
       byAssetclass breaks the distributions down by asset class. Every year between the first and the last booking \
       is listed, also a year without income. totalsOfSelectedYears sum the listed years. Omit idsSecurityaccount or \
-      idsCashaccount to include all accounts. """ + MC_RULE, annotations = @McpAnnotations(readOnlyHint = true,
-      destructiveHint = false, openWorldHint = false))
-  public CallToolResult dividends(
-      @McpToolParam(required = false, description = "First year to list") Integer yearFrom,
+      idsCashaccount to include all accounts. """
+      + MC_RULE, annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
+  public CallToolResult dividends(@McpToolParam(required = false, description = "First year to list") Integer yearFrom,
       @McpToolParam(required = false, description = "Last year to list") Integer yearTo,
       @McpToolParam(required = false, description = "Security account ids from list_portfolios; omit for all") List<Integer> idsSecurityaccount,
       @McpToolParam(required = false, description = "Cash account ids from list_portfolios; omit for all") List<Integer> idsCashaccount) {
@@ -149,8 +147,8 @@ public class GTMcpReadTools {
       cost. The position summary splits its gain/loss into realized, income and unrealized. Works for any public \
       security and for the tenant's own private \
       ones, also without holdings. Find the id with find_instrument or holdings. orderBy: transactionTime:asc \
-      (default) or transactionTime:desc. """ + MC_RULE + " " + DATE_RULE + " " + PAGING_RULE,
-      annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
+      (default) or transactionTime:desc. """ + MC_RULE + " " + DATE_RULE + " "
+      + PAGING_RULE, annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
   public CallToolResult securityTransactions(
       @McpToolParam(description = "Id of the security (idSecuritycurrency)") Integer idSecuritycurrency,
       @McpToolParam(required = false, description = "Last day yyyy-MM-dd, default today") String untilDate,
@@ -167,8 +165,8 @@ public class GTMcpReadTools {
       in the currency of the account. runningSumOfSelection is the chronological sum of the selected bookings up to \
       and including the row; with a type filter or because earlier years are excluded it is not the account balance \
       - the balance comes from account_summary. sumOfSelection is the sum of the whole selection, not of the page. \
-      orderBy: transactionTime:asc (default) or transactionTime:desc. """ + PAGING_RULE,
-      annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
+      orderBy: transactionTime:asc (default) or transactionTime:desc. """
+      + PAGING_RULE, annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
   public CallToolResult cashaccountTransactions(
       @McpToolParam(description = "Id of the cash account from list_portfolios") Integer idCashaccount,
       @McpToolParam(description = "Calendar year, for example 2026") Integer year,
@@ -186,8 +184,7 @@ public class GTMcpReadTools {
       instruments of the same name can be told apart. For currency pairs pass a currency code or both, for example \
       EUR/CHF. At most 20 matches are returned; moreAvailable true means the list is cut and the text should be \
       narrowed.""", annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
-  public CallToolResult findInstrument(
-      @McpToolParam(description = "Search text, at least 2 characters") String text,
+  public CallToolResult findInstrument(@McpToolParam(description = "Search text, at least 2 characters") String text,
       @McpToolParam(required = false, description = "security (default) or currencypair") String kind) {
     return executor.execute("find_instrument", false, caller -> service.findInstrument(caller, text, kind));
   }

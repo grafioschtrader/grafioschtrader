@@ -14,8 +14,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
     dormant, and a historical replay never evaluates alerts at all. This overview lets the user see which alerts can
     actually report something.""")
 public record AlgoTopAlertGroupDto(@Schema(description = "ID of the AlgoTop node") Integer idAlgoTop,
-    @Schema(description = "Name of the hierarchy") String name,
-    @Schema(description = """
+    @Schema(description = "Name of the hierarchy") String name, @Schema(description = """
         Whether this hierarchy is the main tenant's assigned monitoring hierarchy. When false, none of its alerts is
         evaluated live.""") boolean assigned,
     @Schema(description = "Nodes carrying at least one alert, in tree order: top, then each bucket followed by its instruments") List<NodeAlerts> nodes) {
@@ -46,7 +45,6 @@ public record AlgoTopAlertGroupDto(@Schema(description = "ID of the AlgoTop node
           activatable and its alert switch is on.""") boolean effectiveActive,
       @Schema(description = "The alert switches itself off after its first notification") boolean notifyOnce,
       @Schema(description = """
-          UTC time of the notification with which the alert switched itself off; null while it is armed""")
-      @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME_SECOND) LocalDateTime notifiedOnceAt) {
+          UTC time of the notification with which the alert switched itself off; null while it is armed""") @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME_SECOND) LocalDateTime notifiedOnceAt) {
   }
 }

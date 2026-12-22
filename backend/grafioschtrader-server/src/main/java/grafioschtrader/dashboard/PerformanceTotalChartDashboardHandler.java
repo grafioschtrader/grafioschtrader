@@ -211,8 +211,7 @@ public class PerformanceTotalChartDashboardHandler implements DashboardWidgetHan
     LocalDate startDate = null;
     if (loaded.hasSpan()) {
       BenchmarkSeries.Result aligned = loaded.aligned();
-      List<DatedFlow> datedFlows = dailyFlows.stream().map(f -> new DatedFlow(f.getFlowDate(), f.getFlowMC()))
-          .toList();
+      List<DatedFlow> datedFlows = dailyFlows.stream().map(f -> new DatedFlow(f.getFlowDate(), f.getFlowMC())).toList();
       ShadowPortfolio.Result shadow = ShadowPortfolio.calculate(points, aligned.levels(), aligned.k(), aligned.e(),
           Convention.REPORT, datedFlows);
       for (int i = 0; i < dates.size(); i++) {
@@ -252,14 +251,15 @@ public class PerformanceTotalChartDashboardHandler implements DashboardWidgetHan
     List<BenchmarkNotice> notices = overlay == null ? List.of() : overlay.notices();
     if (rows.isEmpty()) {
       return new PerformanceTotalChart(currency, idPortfolio, range.name(), RANGES, Sampling.DAY, null,
-          series.recalcFromDate() == null, series.recalcFromDate() == null ? REASON_PENDING : REASON_NO_DATA,
-          List.of(), benchmarkName, benchmarkStartDate, notices);
+          series.recalcFromDate() == null, series.recalcFromDate() == null ? REASON_PENDING : REASON_NO_DATA, List.of(),
+          benchmarkName, benchmarkStartDate, notices);
     }
     LocalDate newestDate = rows.getLast().getHoldDate();
     boolean recalcPending = series.recalcFromDate() == null || !series.recalcFromDate().isAfter(newestDate);
     Sampled sampled = sample(rows);
-    List<Point> points = sampled.rows().stream().map(r -> new Point(r.getHoldDate(), r.getTotalBalanceMC(),
-        DataBusinessHelper.roundStandard(r.getExternalCashTransferMC()), shadowValue(overlay, r.getHoldDate())))
+    List<Point> points = sampled.rows().stream()
+        .map(r -> new Point(r.getHoldDate(), r.getTotalBalanceMC(),
+            DataBusinessHelper.roundStandard(r.getExternalCashTransferMC()), shadowValue(overlay, r.getHoldDate())))
         .toList();
     return new PerformanceTotalChart(currency, idPortfolio, range.name(), RANGES, sampled.sampling(), newestDate,
         recalcPending, null, points, benchmarkName, benchmarkStartDate, notices);

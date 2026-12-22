@@ -90,8 +90,9 @@ class CopyTenantCostBasisIntegrationTest {
     em.persist(portfolio);
     Securityaccount securityaccount = new Securityaccount(name, portfolio);
     securityaccount.setIdTenant(idTenant);
-    securityaccount.setTradingPlatformPlan(em.createQuery("SELECT p FROM TradingPlatformPlan p", TradingPlatformPlan.class)
-        .setMaxResults(1).getSingleResult());
+    securityaccount
+        .setTradingPlatformPlan(em.createQuery("SELECT p FROM TradingPlatformPlan p", TradingPlatformPlan.class)
+            .setMaxResults(1).getSingleResult());
     em.persist(securityaccount);
   }
 }

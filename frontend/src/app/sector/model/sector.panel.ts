@@ -35,6 +35,10 @@ export interface SectorPanelProfile {
   recomputePending: boolean;
   manualReason: string | null;
   manualUser: string | null;
+  /** Source of the composition at the GTNet peer; only set when a peer supplied it. */
+  originSource: string | null;
+  /** Peer that supplied the composition, null when it has been removed since. */
+  peerDomain: string | null;
 }
 
 /** Share of one economic sector within one asset class sleeve, a signed fraction. */
@@ -44,10 +48,25 @@ export interface SectorPanelWeight {
   weight: number;
 }
 
+/** Share of one commodity group and concrete type or group remainder, as returned by the sector panel. */
+export interface SectorPanelCommodityWeight {
+  commodityGroup: string;
+  commodityType: string;
+  weight: number;
+  grossWeight: number;
+}
+
 /** One signed sector weight within a sleeve submitted in a manual distribution. */
 export interface SectorDistributionEntry {
   sleeve: string;
   sector: string;
+  weight: number;
+}
+
+/** One signed commodity weight within a commodity group submitted in a manual commodity distribution. */
+export interface SectorCommodityDistributionEntry {
+  commodityGroup: string;
+  commodityType: string;
   weight: number;
 }
 
@@ -84,6 +103,10 @@ export interface SectorPanelIssue {
   sectorCheck: string;
   sectorAsOf: string | null;
   manualReason: string | null;
+  /** Source of the sector at the GTNet peer; only set when a peer supplied it. */
+  originSource: string | null;
+  /** Peer that supplied the sector, null when it has been removed since. */
+  peerDomain: string | null;
 }
 
 /** Panel actions the caller may perform; the backend checks them again. */
@@ -98,6 +121,7 @@ export interface SectorPanelPermissions {
   confirm: boolean;
   issueSector: boolean;
   bondIssuer: boolean;
+  editCommodityDistribution: boolean;
 }
 
 /** Configured limits for the import of a private security. */
@@ -125,6 +149,7 @@ export interface SectorPanel {
   config: SectorPanelConfig | null;
   profile: SectorPanelProfile | null;
   weights: SectorPanelWeight[];
+  commodityWeights: SectorPanelCommodityWeight[];
   topConstituents: SectorPanelConstituent[];
   constituentCount: number;
   attempts: SectorPanelAttempt[];

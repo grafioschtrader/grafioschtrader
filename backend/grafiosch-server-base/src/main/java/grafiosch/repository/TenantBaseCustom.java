@@ -75,8 +75,8 @@ public interface TenantBaseCustom {
   void deleteDemoTenantData(User demo, Set<Integer> protectedTenants) throws Exception;
 
   /**
-   * Deletes a read-only viewer login that shares the tenant of its owner, together with its own rows and the
-   * references other users hold on it. The data of the shared tenant stays.
+   * Deletes a read-only viewer login that shares the tenant of its owner, together with its own rows and the references
+   * other users hold on it. The data of the shared tenant stays.
    *
    * @param viewer the viewer login
    * @throws IllegalArgumentException when the user is not a read-only login

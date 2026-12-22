@@ -1,15 +1,21 @@
 import { Component, computed, effect, input, untracked } from '@angular/core';
+import type { SortMeta } from '@openng/optimus-ui/api';
 import type { CountryAllocation } from '../../entities/view/look.through';
 import { ColumnConfig, ColumnGroupConfig, TranslateValue } from '../../lib/datashowbase/column.config';
 import { ConfigurableTableComponent } from '../../lib/datashowbase/configurable-table.component';
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { AppSettings } from '../../shared/app.settings';
-import { CountryDisplayRow, countryAllocationRows, countryNamesFor } from '../model/look.through.display';
+import {
+  CountryDisplayRow,
+  compareCountryGroups,
+  countryAllocationRows,
+  countryNamesFor
+} from '../model/look.through.display';
 import { LookThroughSourceTableComponent } from './look-through-source-table.component';
 
 /**
- * Countries in descending order within each asset class, followed by the class's closing rows. Each row expands
+ * Countries by market class with signed subtotals, followed by closing rows. Each detail row expands
  * independently to its sources, even for a country that occurs in several classes.
  */
 @Component({
@@ -27,6 +33,7 @@ import { LookThroughSourceTableComponent } from './look-through-source-table.com
       [scrollable]="false"
       [expandable]="true"
       [canExpandFn]="canExpand"
+      [rowClassFn]="rowClass"
       [expandedRowTemplate]="details"
       [footerValueFn]="footerValue"
       footerCellClass="row-total"
@@ -48,6 +55,14 @@ export class LookThroughCountryTableComponent extends TableConfigBase {
   readonly rows = computed<CountryDisplayRow[]>(() =>
     countryAllocationRows(this.allocation(), this.countryName, (key) => this.translateService.instant(key))
   );
+
+  readonly rowClass = (row: CountryDisplayRow): string | null => (row.rowType === 'MARKET_CLASS' ? 'fw-bold' : null);
+
+  override customSortMultiple(data: CountryDisplayRow[], sortMeta: SortMeta[]): void {
+    data.sort((a, b) => b.amount - a.amount || a.rowId.localeCompare(b.rowId));
+    super.customSortMultiple(data, sortMeta);
+    data.sort(compareCountryGroups);
+  }
 
   readonly canExpand = (row: CountryDisplayRow): boolean => row.sources.length > 0;
 

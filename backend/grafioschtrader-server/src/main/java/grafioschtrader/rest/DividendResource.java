@@ -42,11 +42,11 @@ public class DividendResource {
         HttpStatus.OK);
   }
 
-  @Operation(summary = "Returns the dividend key figures of a security computed from its dividends and prices",
-      description = """
+  @Operation(summary = "Returns the dividend key figures of a security computed from its dividends and prices", description = """
       The figures describe the instrument as the shared dividend table records it, not the distributions of the
       tenant: trailing and forward yield, growth rates, years without cut, payout ratio and the series of the
-      dividend chart.""", tags = { Dividend.TABNAME })
+      dividend chart.""", tags = {
+      Dividend.TABNAME })
   @GetMapping(value = "/{idSecuritycurrency}/metrics", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<SecurityDividendMetrics> getDividendMetrics(@PathVariable final Integer idSecuritycurrency) {
     return new ResponseEntity<>(securityDividendMetricsReport.getMetrics(idSecuritycurrency, ClientClock.today()),
@@ -55,8 +55,8 @@ public class DividendResource {
 
   @Operation(summary = "Returns the series of the dividend chart of one or several securities", description = """
       With one security the chart shows its annual dividends, trailing yield and splits; with several it compares the
-      trailing yield and the annual dividend indexed to a common base year. At most ten securities are taken.""",
-      tags = { Dividend.TABNAME })
+      trailing yield and the annual dividend indexed to a common base year. At most ten securities are taken.""", tags = {
+      Dividend.TABNAME })
   @GetMapping(value = "/chart", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<SecurityDividendChart> getDividendChart(@RequestParam final List<Integer> ids) {
     return new ResponseEntity<>(securityDividendMetricsReport.getChart(ids, ClientClock.today()), HttpStatus.OK);

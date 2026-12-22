@@ -127,7 +127,7 @@ public class AmundiCompositionConnector extends IssuerCompositionConnector {
       positions.add(new RawPosition(EquityIdentifiers.validIsin(FundamentalFeedSupport.text(cells, "/isin")), null,
           null, FundamentalFeedSupport.text(cells, "/name"), FundamentalFeedSupport.text(cells, "/countryOfRisk"),
           FundamentalFeedSupport.text(cells, "/type"), FundamentalFeedSupport.text(cells, "/sector"),
-          weight(FundamentalFeedSupport.text(row, "/weight"))));
+          weight(FundamentalFeedSupport.text(row, "/weight")), null));
     }
     return holdings(positions, WeightUnit.FRACTION, asOf,
         replication(FundamentalFeedSupport.text(product, "/characteristics/FUND_REPLICATION_METHODOLOGY")),

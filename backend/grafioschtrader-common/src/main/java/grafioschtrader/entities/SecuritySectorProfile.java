@@ -112,6 +112,14 @@ public class SecuritySectorProfile {
   @Column(name = "manual_id_user")
   private Integer manualIdUser;
 
+  @Schema(description = "Source of the composition at the GTNet peer, null for a local or an unknown one")
+  @Column(name = "origin_source")
+  private Byte originSource;
+
+  @Schema(description = "GTNet peer that supplied or last confirmed the composition, null after its deletion")
+  @Column(name = "id_g_net")
+  private Integer idGNet;
+
   public Integer getIdSecuritycurrency() {
     return idSecuritycurrency;
   }
@@ -294,5 +302,21 @@ public class SecuritySectorProfile {
 
   public void setManualIdUser(Integer manualIdUser) {
     this.manualIdUser = manualIdUser;
+  }
+
+  public SectorSource getOriginSource() {
+    return originSource == null ? null : SectorSource.getByValue(originSource);
+  }
+
+  public void setOriginSource(SectorSource originSource) {
+    this.originSource = originSource == null ? null : originSource.getValue();
+  }
+
+  public Integer getIdGNet() {
+    return idGNet;
+  }
+
+  public void setIdGNet(Integer idGNet) {
+    this.idGNet = idGNet;
   }
 }

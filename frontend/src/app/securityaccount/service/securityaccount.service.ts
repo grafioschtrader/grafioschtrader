@@ -11,7 +11,13 @@ import {
   TransactionCostEstimateRequest,
   TransactionCostEstimateResult
 } from '../../entities/transaction.cost.estimate';
-import type { CountryAllocation, LookThrough, LookThroughOverlap } from '../../entities/view/look.through';
+import type {
+  BondStructure,
+  CommodityStructure,
+  CountryAllocation,
+  LookThrough,
+  LookThroughOverlap
+} from '../../entities/view/look.through';
 import type { SectorAllocation } from '../../entities/view/sector.allocation';
 import type { SecurityPositionGrandSummary } from '../../entities/view/security.position.grand.summary';
 import { BaseSettings } from '../../lib/base.settings';
@@ -121,6 +127,42 @@ export class SecurityaccountService
     options.params = options.params.append('includeCash', includeCash);
     return this.httpClient
       .get<CountryAllocation>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYACCOUNT_KEY}/${scope}`, options)
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Reads the bond structure (issuer type and market class) of the tenant or of one portfolio.
+   *
+   * @param idPortfolio - Portfolio of the active tenant; null for all its portfolios
+   * @param untilDate - Valuation date
+   * @returns The bond structure rows, class totals and coverage figures
+   */
+  getBondStructure(idPortfolio: number | null, untilDate: Date): Observable<BondStructure> {
+    const scope = idPortfolio == null ? 'tenantbondstructure' : `${idPortfolio}/portfoliobondstructure`;
+    const options = AppHelper.getOptionsWithUntilDate(untilDate, this.prepareHeaders());
+    return this.httpClient
+      .get<BondStructure>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYACCOUNT_KEY}/${scope}`, options)
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Reads the two-level commodity structure of the tenant or of one portfolio.
+   *
+   * @param idPortfolio - Portfolio of the active tenant; null for all its portfolios
+   * @param untilDate - Valuation date
+   * @param groupOnly - True to aggregate individual commodities to their economic commodity group
+   * @returns The commodity rows, group totals and gross coverage figures
+   */
+  getCommodityStructure(
+    idPortfolio: number | null,
+    untilDate: Date,
+    groupOnly: boolean
+  ): Observable<CommodityStructure> {
+    const scope = idPortfolio == null ? 'tenantcommoditystructure' : `${idPortfolio}/portfoliocommoditystructure`;
+    const options = AppHelper.getOptionsWithUntilDate(untilDate, this.prepareHeaders());
+    options.params = options.params.append('groupOnly', groupOnly);
+    return this.httpClient
+      .get<CommodityStructure>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITYACCOUNT_KEY}/${scope}`, options)
       .pipe(catchError(this.handleError.bind(this)));
   }
 

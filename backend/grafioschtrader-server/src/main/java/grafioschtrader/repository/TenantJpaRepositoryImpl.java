@@ -69,13 +69,14 @@ public class TenantJpaRepositoryImpl extends TenantBaseImpl<Tenant> implements T
 
   /**
    * The restored Flyway history already includes the sector migration. Reuse its seed statements so that a new
-   * installation can parse holdings without copying the previous installation's mappings or user limits. The MIC lookup
-   * needs the stockexchange_mic rows from the data script, so it must run after the export inserts.
+   * installation can parse holdings without copying the previous installation's mappings, market classes or user
+   * limits. The MIC lookup needs the stockexchange_mic rows from the data script, so it must run after the export
+   * inserts.
    */
   @Override
   protected String restoreDefaults() throws IOException {
     var migration = new ClassPathResource("db/migration/V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql");
-    return Pattern.compile("(?ms)^INSERT IGNORE INTO (?:provider_value_map|entity_limit)\\b.*?;$")
+    return Pattern.compile("(?ms)^INSERT IGNORE INTO (?:provider_value_map|country_market_class|entity_limit)\\b.*?;$")
         .matcher(migration.getContentAsString(StandardCharsets.UTF_8)).results().map(MatchResult::group)
         .collect(Collectors.joining("\n", "\n", "\n"));
   }

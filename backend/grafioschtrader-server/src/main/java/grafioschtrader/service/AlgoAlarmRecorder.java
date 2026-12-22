@@ -67,9 +67,8 @@ public class AlgoAlarmRecorder {
   public void record(AlgoAlertScope scope, AlgoSignalKind kind, byte direction, String trancheKey, String details,
       LocalDate day) {
     Integer idStrategy = scope.strategy().getIdAlgoRuleStrategy();
-    AlgoStrategy strategy = AlgoAlertEvaluationCoordinator.isAlertType(scope.strategy().getAlgoStrategyImplementations())
-        ? lockFresh(idStrategy)
-        : null;
+    AlgoStrategy strategy = AlgoAlertEvaluationCoordinator
+        .isAlertType(scope.strategy().getAlgoStrategyImplementations()) ? lockFresh(idStrategy) : null;
     if (!monitoring.permitsAlert(scope.idTenant(), idStrategy))
       return;
     boolean notifyOnce = strategy != null && strategy.isNotifyOnce();

@@ -210,8 +210,8 @@ class SecurityPositionFlowTest {
     return transaction;
   }
 
-  private Transaction dividend(Security security, Cashaccount cashaccount, double units, double perUnit,
-      Double taxCost, int dayOfMonth) {
+  private Transaction dividend(Security security, Cashaccount cashaccount, double units, double perUnit, Double taxCost,
+      int dayOfMonth) {
     Transaction transaction = new Transaction(DEPOT, cashaccount, security, units, perUnit, TransactionType.DIVIDEND,
         taxCost, null, null, day(dayOfMonth), null);
     transaction.setIdTransaction(nextId++);

@@ -105,10 +105,11 @@ class DemoAccountOAuthTest extends BaseIntegrationTest {
   @Test
   @DisplayName("The consent of a demo account redirects with access_denied and writes no authorization")
   void consentIsDenied() {
-    String id = requestStore.putRequest(new PendingRequest(CLIENT_ID, "Spike Assistant", "client.example",
-        REDIRECT_URI, "s1", "challenge", AccessTokenScope.READ, ISSUER + "/api/mcp", System.nanoTime()));
-    String redirect = restTestClient.mutate().defaultHeader("x-auth-token", jwtTokenHandler.createTokenForUser(demo, 60))
-        .build().post().uri("/api/oauth/consent").contentType(MediaType.APPLICATION_JSON)
+    String id = requestStore.putRequest(new PendingRequest(CLIENT_ID, "Spike Assistant", "client.example", REDIRECT_URI,
+        "s1", "challenge", AccessTokenScope.READ, ISSUER + "/api/mcp", System.nanoTime()));
+    String redirect = restTestClient.mutate()
+        .defaultHeader("x-auth-token", jwtTokenHandler.createTokenForUser(demo, 60)).build().post()
+        .uri("/api/oauth/consent").contentType(MediaType.APPLICATION_JSON)
         .body(Map.of("authorizationRequestId", id, "approve", true)).exchange().expectStatus().isOk()
         .expectBody(Map.class).returnResult().getResponseBody().get("redirect").toString();
 
@@ -184,8 +185,8 @@ class DemoAccountOAuthTest extends BaseIntegrationTest {
     user.setEnabled(true);
     user.setRoles(List.of(roles.findByRolename(Role.ROLE_USER)));
     user = users.saveAndFlush(user);
-    user.setIdTenant(tenants.saveAndFlush(new Tenant(nickname, "CHF", user.getIdUser(), TenantKindType.MAIN, false))
-        .getIdTenant());
+    user.setIdTenant(
+        tenants.saveAndFlush(new Tenant(nickname, "CHF", user.getIdUser(), TenantKindType.MAIN, false)).getIdTenant());
     return users.saveAndFlush(user);
   }
 

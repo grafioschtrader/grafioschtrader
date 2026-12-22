@@ -90,8 +90,8 @@ class XetraSecurityBaseDataTest {
   @Test
   @DisplayName("Bond terms: signed requests with the salt of the site give maturity, first day and coupon frequency")
   void bondTerms() {
-    server.fixture(PRICE_PATH, "xetra/price-information-bund-0440.json")
-        .fixture("/site/", "xetra/site-home.html").fixture("/site/main.19b2a10d0231cd30.js", "xetra/site-main.js")
+    server.fixture(PRICE_PATH, "xetra/price-information-bund-0440.json").fixture("/site/", "xetra/site-home.html")
+        .fixture("/site/main.19b2a10d0231cd30.js", "xetra/site-main.js")
         .fixture("/live/data/master_data_bond", "xetra/master-data-bond.json")
         .fixture("/live/data/interest_rate_widget", "xetra/interest-rate-bond.json")
         .fixture("/live/data/data_sheet_header", "xetra/data-sheet-header-bond.json");
@@ -139,9 +139,11 @@ class XetraSecurityBaseDataTest {
         Map.of("type", "Anleihe", "minimumTradableUnit", "100000"));
     assertEquals(100000, XetraSecuritySearch.withBondTerms(dzBank, null, null, null).denomination(),
         "the smallest tradable unit needs no signed request");
-    assertEquals(100000, XetraSecuritySearch.withBondTerms(dzBank,
-        new ObjectMapper().readTree("{\"isin\":\"DE000DFK0JD1\",\"minimumInvestmentAmount\":null}"), null, null)
-        .denomination());
+    assertEquals(100000,
+        XetraSecuritySearch
+            .withBondTerms(dzBank,
+                new ObjectMapper().readTree("{\"isin\":\"DE000DFK0JD1\",\"minimumInvestmentAmount\":null}"), null, null)
+            .denomination());
 
     assertEquals(DistributionFrequency.DF_SEMI_ANNUAL, XetraSecuritySearch.couponFrequency("2"));
     assertEquals(DistributionFrequency.DF_NONE, XetraSecuritySearch.couponFrequency("8"));

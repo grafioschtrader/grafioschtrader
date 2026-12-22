@@ -24,7 +24,7 @@ public record BenchmarkNotice(@Schema(description = "NLS key of the notice") Ben
    * Creates a notice from alternating names and values. A {@link LocalDate} value is written as an ISO string, null
    * values are left out.
    *
-   * @param code          the condition
+   * @param code           the condition
    * @param namesAndValues alternating parameter names and values
    * @return the notice
    */

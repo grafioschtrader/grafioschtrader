@@ -186,8 +186,7 @@ public class McpReadToolService {
     LocalDate untilDate = parseDateOrToday(caller, "untilDate", untilDateStr);
     AccountPositionGrandSummary grand = accountPositionGroupSummaryReport.getAccountGrandSummaryIdTenant(
         caller.idTenant(), group.equals("portfolio") ? new GroupPortfolio() : new GroupCurrency(), untilDate);
-    List<AccountGroup> groups = grand.getAccountPositionGroupSummaryList().stream().map(this::toAccountGroup)
-        .toList();
+    List<AccountGroup> groups = grand.getAccountPositionGroupSummaryList().stream().map(this::toAccountGroup).toList();
     AccountTotals totals = new AccountTotals(grand.getGrandValueMC(), grand.getGrandCashBalanceMC(),
         grand.getGrandValueSecuritiesMC(), grand.getGrandGainLossSecuritiesMC(), grand.getGrandGainLossCurrencyMC(),
         grand.getGrandAccountFeesMC(), grand.getGrandAccountInterestMC(), grand.getGrandExternalCashTransferMC(),
@@ -209,9 +208,9 @@ public class McpReadToolService {
 
   private AccountRow toAccountRow(CashaccountPositionSummary c) {
     Cashaccount cashaccount = c.getCashaccount();
-    return new AccountRow(cashaccount.getIdSecuritycashAccount(), cap(cashaccount.getName()),
-        cashaccount.getCurrency(), c.getCashBalance(), c.getCashBalanceMC(), c.getValueSecuritiesMC(),
-        c.getGainLossSecuritiesMC(), c.getGainLossCurrencyMC(), c.getValueMC());
+    return new AccountRow(cashaccount.getIdSecuritycashAccount(), cap(cashaccount.getName()), cashaccount.getCurrency(),
+        c.getCashBalance(), c.getCashBalanceMC(), c.getValueSecuritiesMC(), c.getGainLossSecuritiesMC(),
+        c.getGainLossCurrencyMC(), c.getValueMC());
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -241,9 +240,8 @@ public class McpReadToolService {
       groupSummary.securityPositionSummaryList.forEach(p -> rows.add(toHoldingRow(p, groupKey)));
     }
     rows.sort(holdingComparator(order));
-    HoldingTotals totals = new HoldingTotals(grand.getGrandAccountValueSecurityMC(),
-        grand.getGrandGainLossSecurityMC(), grand.getGrandGainLossCurrencyMC(),
-        rows.stream().noneMatch(HoldingRow::priceMissing));
+    HoldingTotals totals = new HoldingTotals(grand.getGrandAccountValueSecurityMC(), grand.getGrandGainLossSecurityMC(),
+        grand.getGrandGainLossCurrencyMC(), rows.stream().noneMatch(HoldingRow::priceMissing));
     return new Holdings(untilDate, caller.zoneId().getId(), grand.currency, group, idPortfolio, includeClosed, totals,
         groupTotals, pageRequest.slice(rows), pageRequest.page(rows.size(), order.text()));
   }
@@ -331,8 +329,8 @@ public class McpReadToolService {
   // period_performance
   // ---------------------------------------------------------------------------------------------------------------
 
-  public PeriodPerformance periodPerformance(McpCaller caller, String dateFromStr, String dateToStr,
-      String periodSplit, Integer idPortfolio, Integer idBenchmark) throws Exception {
+  public PeriodPerformance periodPerformance(McpCaller caller, String dateFromStr, String dateToStr, String periodSplit,
+      Integer idPortfolio, Integer idBenchmark) throws Exception {
     LocalDate dateFrom = parseRequiredDate("dateFrom", dateFromStr);
     LocalDate dateTo = parseRequiredDate("dateTo", dateToStr);
     if (dateTo.isBefore(dateFrom)) {
@@ -352,13 +350,13 @@ public class McpReadToolService {
           dateFrom, dateTo, weekYear, true, idBenchmark);
     } else {
       currency = access.requireOwnPortfolio(caller, idPortfolio, "idPortfolio").getCurrency();
-      period = performanceReport.getPeriodPerformanceByPortfolio(caller.idTenant(), caller.localeStr(),
-          caller.today(), idPortfolio, dateFrom, dateTo, weekYear, true, idBenchmark);
+      period = performanceReport.getPeriodPerformanceByPortfolio(caller.idTenant(), caller.localeStr(), caller.today(),
+          idPortfolio, dateFrom, dateTo, weekYear, true, idBenchmark);
     }
     int precision = globalparametersService.getPrecisionForCurrency(currency);
-    List<PeriodWindowRow> windows = period.getPeriodWindows().stream()
-        .map(w -> new PeriodWindowRow(w.startDate, w.endDate, roundNullable(w.gainPeriodMC, precision), w.twrPercent,
-            w.benchmarkTwrPercent, w.excessTwrPercent))
+    List<PeriodWindowRow> windows = period
+        .getPeriodWindows().stream().map(w -> new PeriodWindowRow(w.startDate, w.endDate,
+            roundNullable(w.gainPeriodMC, precision), w.twrPercent, w.benchmarkTwrPercent, w.excessTwrPercent))
         .toList();
     return new PeriodPerformance(dateFrom, dateTo, caller.zoneId().getId(), currency, idPortfolio, split,
         toPeriodTotals(period.getFirstDayTotals(), precision), toPeriodTotals(period.getLastDayTotals(), precision),
@@ -379,11 +377,13 @@ public class McpReadToolService {
       return null;
     }
     return new PeriodTotals(p.getDate(), DataHelper.round(p.getTotalBalanceMC(), precision),
-        DataHelper.round(p.getCashBalanceMC(), precision), DataHelper.round(p.getSecuritiesAndMarginGainMC(), precision),
+        DataHelper.round(p.getCashBalanceMC(), precision),
+        DataHelper.round(p.getSecuritiesAndMarginGainMC(), precision),
         DataHelper.round(p.getExternalCashTransferMC(), precision), DataHelper.round(p.getGainMC(), precision),
         DataHelper.round(p.getMarginCloseGainMC(), precision), DataHelper.round(p.getTotalGainMC(), precision),
-        DataHelper.round(p.getDividendRealMC(), precision), DataHelper.round(p.getInterestCashaccountRealMC(), precision),
-        DataHelper.round(p.getFeeRealMC(), precision), DataHelper.round(p.getAccumulateReduceMC(), precision));
+        DataHelper.round(p.getDividendRealMC(), precision),
+        DataHelper.round(p.getInterestCashaccountRealMC(), precision), DataHelper.round(p.getFeeRealMC(), precision),
+        DataHelper.round(p.getAccumulateReduceMC(), precision));
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -420,8 +420,8 @@ public class McpReadToolService {
         sum(years, DividendYear::dividendTaxMC, precision), sum(years, DividendYear::interestNetMC, precision),
         sum(years, DividendYear::cashInterestMC, precision), sum(years, DividendYear::feeMC, precision),
         sum(years, DividendYear::netIncomeMC, precision));
-    return new Dividends(chart.mainCurrency, yearFrom, yearTo, idsSecurityaccount, idsCashaccount, years,
-        byAssetclass, totals);
+    return new Dividends(chart.mainCurrency, yearFrom, yearTo, idsSecurityaccount, idsCashaccount, years, byAssetclass,
+        totals);
   }
 
   private List<Integer> requireIdsOrAll(McpCaller caller, String parameter, List<Integer> ids, boolean security) {
@@ -429,7 +429,8 @@ public class McpReadToolService {
       return new ArrayList<>(List.of(-1));
     }
     if (ids.isEmpty()) {
-      throw McpToolException.invalidArgument(parameter, "omit the parameter for all accounts, an empty list is invalid");
+      throw McpToolException.invalidArgument(parameter,
+          "omit the parameter for all accounts, an empty list is invalid");
     }
     if (security) {
       access.requireOwnSecurityaccounts(caller, ids, parameter);
@@ -445,8 +446,7 @@ public class McpReadToolService {
         y.getNetIncomeMC(), y.getNetIncomeMonthMC(), y.getTaxMonthMC());
   }
 
-  private static double sum(List<DividendYear> years, ToDoubleFunction<DividendYear> field,
-      int precision) {
+  private static double sum(List<DividendYear> years, ToDoubleFunction<DividendYear> field, int precision) {
     return DataHelper.round(years.stream().mapToDouble(field).sum(), precision);
   }
 
@@ -484,10 +484,10 @@ public class McpReadToolService {
     Transaction t = position.transaction;
     Cashaccount cashaccount = t.getCashaccount();
     return new SecurityTransactionRow(t.getIdTransaction(), t.getTransactionTime(), t.getTransactionType().name(),
-        t.getUnits(), t.getQuotation(), t.getCashaccountAmount(), cashaccount == null ? null : cashaccount.getCurrency(),
-        t.getCurrencyExRate(), t.getTransactionCost(), t.getTaxCost(), t.getIdSecurityaccount(),
-        cashaccount == null ? null : cashaccount.getIdSecuritycashAccount(), position.transactionGainLoss,
-        position.getTransactionGainLossMC(), position.getTransactionGainLossCurrencyMC(),
+        t.getUnits(), t.getQuotation(), t.getCashaccountAmount(),
+        cashaccount == null ? null : cashaccount.getCurrency(), t.getCurrencyExRate(), t.getTransactionCost(),
+        t.getTaxCost(), t.getIdSecurityaccount(), cashaccount == null ? null : cashaccount.getIdSecuritycashAccount(),
+        position.transactionGainLoss, position.getTransactionGainLossMC(), position.getTransactionGainLossCurrencyMC(),
         position.costBasisMethod == null ? null : position.costBasisMethod.name(), position.costBasisIncomplete,
         position.consumedLots == null ? null
             : position.consumedLots.stream().map(lot -> new ConsumedLot(lot.idTransaction, lot.transactionTime,
@@ -514,8 +514,8 @@ public class McpReadToolService {
     List<CashaccountTransactionRow> rows = new ArrayList<>(
         Arrays.stream(positions).map(McpReadToolService::toCashaccountTransactionRow).toList());
     double sumOfSelection = positions.length == 0 ? 0.0 : positions[0].balance;
-    Comparator<CashaccountTransactionRow> comparator = Comparator
-        .comparing(CashaccountTransactionRow::transactionTime).thenComparing(CashaccountTransactionRow::idTransaction);
+    Comparator<CashaccountTransactionRow> comparator = Comparator.comparing(CashaccountTransactionRow::transactionTime)
+        .thenComparing(CashaccountTransactionRow::idTransaction);
     rows.sort(order.descending() ? comparator.reversed() : comparator);
     return new CashaccountTransactions(cashaccount.getIdSecuritycashAccount(), cap(cashaccount.getName()),
         cashaccount.getCurrency(), year, types.stream().map(Enum::name).toList(), sumOfSelection,
@@ -591,9 +591,8 @@ public class McpReadToolService {
           : List.of(new CurrencypairItem(pair.getIdSecuritycurrency(), pair.getFromCurrency(), pair.getToCurrency()));
     } else {
       SecuritycurrencySearch search = searchCriteria(normalized, null, null);
-      var found = currencypairJpaRepository.findBy(new CurrencyPairSearchBuilder(null, null, search),
-          q -> q.sortBy(Sort.by("fromCurrency", "toCurrency", "idSecuritycurrency")).limit(MAX_SEARCH_RESULTS + 1)
-              .all());
+      var found = currencypairJpaRepository.findBy(new CurrencyPairSearchBuilder(null, null, search), q -> q
+          .sortBy(Sort.by("fromCurrency", "toCurrency", "idSecuritycurrency")).limit(MAX_SEARCH_RESULTS + 1).all());
       more = found.size() > MAX_SEARCH_RESULTS;
       items = found.stream().limit(MAX_SEARCH_RESULTS)
           .map(c -> new CurrencypairItem(c.getIdSecuritycurrency(), c.getFromCurrency(), c.getToCurrency())).toList();
@@ -677,8 +676,8 @@ public class McpReadToolService {
   /** A page of an already sorted list. */
   record PageRequest(int limit, int offset) {
     <T> List<T> slice(List<T> rows) {
-      return IntStream.range(Math.min(offset, rows.size()), Math.min(offset + limit, rows.size()))
-          .mapToObj(rows::get).toList();
+      return IntStream.range(Math.min(offset, rows.size()), Math.min(offset + limit, rows.size())).mapToObj(rows::get)
+          .toList();
     }
 
     Page page(int totalCount, String orderBy) {

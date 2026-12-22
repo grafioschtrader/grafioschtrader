@@ -75,8 +75,8 @@ public class MySqlDeleteMyData {
    * definition, if it's marked for deletion ({@link ExportDefinition#isDelete()}) or for changing user ID
    * ({@link ExportDefinition#isChangeUserId()}), it prepares and executes an update/delete query. Afterwards, it
    * performs a second pass to change 'created_by' fields for definitions marked with
-   * {@link ExportDefinition#isChangeUserIdForCreatedBy()}. For {@link DeleteScope#TENANT_DATA} a third pass empties
-   * the tables that an account deletion leaves to the cascades of the tenant and user rows.
+   * {@link ExportDefinition#isChangeUserIdForCreatedBy()}. For {@link DeleteScope#TENANT_DATA} a third pass empties the
+   * tables that an account deletion leaves to the cascades of the tenant and user rows.
    */
   public void deleteMyData() {
     ExportDefinition[] deleteDefinitions = definitionsOfScope(false);

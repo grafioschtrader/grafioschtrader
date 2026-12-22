@@ -19,6 +19,16 @@ public interface FundHoldingJpaRepository extends JpaRepository<FundHolding, Fun
   /** Compositions of several held instruments for one look-through report. */
   List<FundHolding> findByIdSecuritycurrencyIn(Collection<Integer> idSecuritycurrencies);
 
+  /**
+   * Named query FundHolding.countNameable. An issue without ISIN whose listings are all blocked has no public
+   * identifier.
+   *
+   * @param funds funds with holdings
+   * @return rows of fund id and number of holdings that have an ISIN or an unblocked listing, without empty funds
+   */
+  @Query(nativeQuery = true)
+  List<Object[]> countNameable(Collection<Integer> funds);
+
   List<FundHolding> findByIdEquityIssue(Integer idEquityIssue);
 
   /**

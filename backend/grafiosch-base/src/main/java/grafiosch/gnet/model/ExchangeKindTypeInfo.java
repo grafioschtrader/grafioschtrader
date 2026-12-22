@@ -24,6 +24,14 @@ public class ExchangeKindTypeInfo {
   @Schema(description = "Whether this kind participates in bulk synchronization")
   public boolean syncable;
 
+  @Schema(description = """
+      Whether a dataset query of this kind needs an accepted data exchange with the asking peer. Without this
+      requirement, queries continue after a revocation as long as the own kind is open.""")
+  public boolean requiresGrant;
+
+  @Schema(description = "Whether the own kind stays closed until an administrator opens it")
+  public boolean opensOnlyManually;
+
   public ExchangeKindTypeInfo() {
   }
 
@@ -32,5 +40,7 @@ public class ExchangeKindTypeInfo {
     this.value = kind.getValue();
     this.supportsPush = kind.supportsPush();
     this.syncable = kind.isSyncable();
+    this.requiresGrant = kind.requiresGrant();
+    this.opensOnlyManually = kind.opensOnlyManually();
   }
 }

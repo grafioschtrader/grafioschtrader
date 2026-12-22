@@ -136,8 +136,8 @@ class ReportExtensionsTest {
     }
     try (PDDocument document = Loader.loadPDF(pdf)) {
       var stripper = new PDFTextStripperByArea();
-      stripper.addRegion("logo", new Rectangle2D.Float(PdfDocumentWriter.MARGIN, 0,
-          PdfDocumentWriter.HEADER_LOGO_ADVANCE - 2, 60));
+      stripper.addRegion("logo",
+          new Rectangle2D.Float(PdfDocumentWriter.MARGIN, 0, PdfDocumentWriter.HEADER_LOGO_ADVANCE - 2, 60));
       stripper.extractRegions(document.getPage(0));
       return stripper.getTextForRegion("logo");
     }
@@ -156,8 +156,8 @@ class ReportExtensionsTest {
     var etf = HoldingsReportTest.position(6, "ETF", AssetclassType.EQUITIES, "USD", 500);
     var unpriced = HoldingsReportTest.position(7, "Unpriced", AssetclassType.EQUITIES, "EUR", 0);
     unpriced.priceMissing = true;
-    var data = new HoldingsData(HoldingsReportTest.summary(
-        List.of(cash, nestleA, nestleB, abb, alcon, bond, cfd, etf, unpriced)));
+    var data = new HoldingsData(
+        HoldingsReportTest.summary(List.of(cash, nestleA, nestleB, abb, alcon, bond, cfd, etf, unpriced)));
     var top = data.topPositions(5);
     assertEquals(List.of("Nestlé", "abb", "Alcon", "Bond", "ETF"),
         top.ranked().stream().map(HoldingsData.RankedPosition::name).toList());
@@ -230,8 +230,8 @@ class ReportExtensionsTest {
     positions.add(HoldingsReportTest.position(-1, "Cash", AssetclassType.CURRENCY_CASH, "CHF", 12000));
     String[] names = { "Nestlé", "Novartis", "Roche", "UBS", "Zurich Insurance", "ABB", "Holcim" };
     for (int i = 0; i < names.length; i++) {
-      positions.add(HoldingsReportTest.position(i + 1, names[i], i % 2 == 0 ? AssetclassType.EQUITIES
-          : AssetclassType.FIXED_INCOME, i < 4 ? "CHF" : "EUR", 20000 - i * 1700));
+      positions.add(HoldingsReportTest.position(i + 1, names[i],
+          i % 2 == 0 ? AssetclassType.EQUITIES : AssetclassType.FIXED_INCOME, i < 4 ? "CHF" : "EUR", 20000 - i * 1700));
     }
     byte[] logo = image(600, 180, "png");
     for (String language : List.of("de", "en")) {
@@ -276,8 +276,8 @@ class ReportExtensionsTest {
           || date.getMonthValue() == 9 && date.getDayOfMonth() >= 8 && date.getDayOfMonth() <= 12) {
         continue;
       }
-      double securities = index < 60 ? 80000 + index * 300 : index < 120 ? 98000 - (index - 60) * 330 : 78200
-          + (index - 120) * 60;
+      double securities = index < 60 ? 80000 + index * 300
+          : index < 120 ? 98000 - (index - 60) * 330 : 78200 + (index - 120) * 60;
       holdings.add(new Holding(date, 20000, securities, 0, 100000));
       index++;
     }

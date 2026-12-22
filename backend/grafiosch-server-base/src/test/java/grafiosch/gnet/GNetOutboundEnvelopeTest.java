@@ -24,7 +24,7 @@ import tools.jackson.databind.ObjectMapper;
 class GNetOutboundEnvelopeTest {
 
   private final GNetEnvelopeValidator validator = new GNetEnvelopeValidator(
-      new GNetProtocolLimits(4194304, 32, 2097152, 5, 7), new GNetMessageCodeRegistry(), new ObjectMapper(),
+      new GNetProtocolLimits(4194304, 32, 2097152, 5, 7, 4194304), new GNetMessageCodeRegistry(), new ObjectMapper(),
       mock(GNetMessageJpaRepository.class));
 
   @Test

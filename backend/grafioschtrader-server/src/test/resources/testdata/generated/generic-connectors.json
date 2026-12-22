@@ -159,6 +159,127 @@
   },
   {
     "e2e": "e",
+    "shortId": "cashch",
+    "readableName": "cash.ch",
+    "descriptionNLS": {
+      "map": {
+        "de": "Nur für Schweizer Fonds mit täglichem Nettoinventarwert (NAV) am Fondsmarkt SWF in CHF.<br>\n<b>Die Kurshistorie reicht nur etwa 10 Jahre zurück.</b> Bei älteren Fonds können die ersten Jahre fehlen.<br>\n[historical]\nPrüfen Sie in der Wertpapiersuche das älteste Kursdatum. Übernehmen Sie den geprüften Schlüssel oder geben Sie ihn als Valor-Markt-Währung ein, z. B. <b>2340656-393-1</b>. Verwenden Sie keine Börsennotierung (SWX).\n[intra]\nVerwenden Sie denselben Schlüssel. Angezeigt wird der letzte veröffentlichte NAV. Er kann vom Vortag oder einem früheren Bewertungstag stammen. Vortageskurs und Tagesänderung bleiben leer.",
+        "en": "For Swiss funds with a daily net asset value (NAV) quoted in CHF on the SWF fund market only.<br>\n<b>Price history covers only about 10 years.</b> The earliest years of older funds may be missing.<br>\n[historical]\nCheck the oldest price date in the security lookup. Use the verified key or enter it as Swiss security number-market-currency, e.g. <b>2340656-393-1</b>. Do not use a stock exchange listing (SWX).\n[intra]\nUse the same key. The latest published NAV may be from the previous day or an earlier valuation date. Previous close and daily change are left blank."
+      }
+    },
+    "domainUrl": "https://www.cash.ch",
+    "needsApiKey": false,
+    "rateLimitType": "NONE",
+    "rateLimitRequests": null,
+    "rateLimitPeriodSec": null,
+    "rateLimitConcurrent": null,
+    "intradayDelaySeconds": 900,
+    "regexUrlPattern": "^[1-9][0-9]{0,8}-393-1$",
+    "supportsSecurity": true,
+    "supportsCurrency": false,
+    "needHistoryGapFiller": false,
+    "gbxDividerEnabled": false,
+    "supportedCategories": "MUTUAL_FUND",
+    "geoRestrictions": null,
+    "tokenConfigYaml": null,
+    "httpHeaders": [],
+    "endpoints": [
+      {
+        "feedSupport": "FS_HISTORY",
+        "instrumentType": "SECURITY",
+        "urlTemplate": "/_/api/graphql/prod?query=query%20GetChartTimeserieWithCredentials(%24id%3AString!%24frequency%3AString%24from%3AString%24to%3AString%24max%3AString)%7Bintegration%7Bid%20solid%7Bid%20chart(listingKey%3A%24id%20frequency%3A%24frequency%20from%3A%24from%20to%3A%24to%20max%3A%24max)%7Btimeserie%7Bid%20listingKey%20name%20isin%20companyName%20digits%20bcOpen%20bcClose%20scGrouped%20timeZone%20prices%7Bid%20close%20open%20volume%20high%20low%20date%7D%7D%7D%7D%7D%7D&variables=%7B%22id%22%3A%22{ticker}%22%2C%22frequency%22%3A%221d%22%2C%22from%22%3A%22{fromDate}%22%2C%22to%22%3A%22{toDate}%22%2C%22max%22%3A%2230000%22%7D",
+        "httpMethod": "GET",
+        "responseFormat": "JSON",
+        "numberFormat": "PLAIN",
+        "dateFormatType": "PATTERN",
+        "dateFormatPattern": "yyyy-MM-dd['T'HH:mm:ssX]",
+        "jsonDataStructure": "ARRAY_OF_OBJECTS",
+        "jsonDataPath": "data.integration.solid.chart.timeserie.prices",
+        "jsonColumnNamesPath": null,
+        "jsonStatusPath": null,
+        "jsonStatusOkValue": null,
+        "csvDelimiter": null,
+        "csvSkipHeaderLines": 1,
+        "htmlCssSelector": null,
+        "htmlExtractMode": null,
+        "htmlTextCleanup": null,
+        "htmlExtractRegex": null,
+        "htmlSplitDelimiter": null,
+        "tickerBuildStrategy": "URL_EXTEND",
+        "currencyPairSeparator": null,
+        "currencyPairSuffix": null,
+        "tickerUppercase": false,
+        "urlExtensionTemplate": "{valorCH}-393-1",
+        "maxDataPoints": null,
+        "paginationEnabled": false,
+        "endpointOptions": [],
+        "fieldMappings": [
+          {
+            "targetField": "close",
+            "sourceExpression": "close",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": true
+          },
+          {
+            "targetField": "date",
+            "sourceExpression": "date",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": true
+          }
+        ]
+      },
+      {
+        "feedSupport": "FS_INTRA",
+        "instrumentType": "SECURITY",
+        "urlTemplate": "/_/api/graphql/prod?query=query%20GetQuotesTableDataWithCredentials(%24listingKeys%3AString!)%7BquoteList(listingKeys%3A%24listingKeys)%7BquoteList%7Bcount%20edges%7Bnode%7B...on%20Instrument%7BinstrumentKey%20isin%20mName%20mCur%20market%20lval%20lvalDatetime%20currentPrice%20dayBefore%20dayBeforeDate%20iNetVperprV%20iNetVperprVPr%20high%20low%7D%7D%7D%7D%7D%7D&variables=%7B%22listingKeys%22%3A%22{ticker}%22%7D",
+        "httpMethod": "GET",
+        "responseFormat": "JSON",
+        "numberFormat": "PLAIN",
+        "dateFormatType": "ISO_DATE_TIME",
+        "dateFormatPattern": null,
+        "jsonDataStructure": "SINGLE_OBJECT",
+        "jsonDataPath": "data.quoteList.quoteList.edges.0.node",
+        "jsonColumnNamesPath": null,
+        "jsonStatusPath": null,
+        "jsonStatusOkValue": null,
+        "csvDelimiter": null,
+        "csvSkipHeaderLines": 1,
+        "htmlCssSelector": null,
+        "htmlExtractMode": null,
+        "htmlTextCleanup": null,
+        "htmlExtractRegex": null,
+        "htmlSplitDelimiter": null,
+        "tickerBuildStrategy": "URL_EXTEND",
+        "currencyPairSeparator": null,
+        "currencyPairSuffix": null,
+        "tickerUppercase": false,
+        "urlExtensionTemplate": "{valorCH}-393-1",
+        "maxDataPoints": null,
+        "paginationEnabled": false,
+        "endpointOptions": [],
+        "fieldMappings": [
+          {
+            "targetField": "last",
+            "sourceExpression": "lval",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": true
+          },
+          {
+            "targetField": "timestamp",
+            "sourceExpression": "lvalDatetime",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "e2e": "e",
     "shortId": "fuw",
     "readableName": "Finanz und Wirtschaft",
     "descriptionNLS": {

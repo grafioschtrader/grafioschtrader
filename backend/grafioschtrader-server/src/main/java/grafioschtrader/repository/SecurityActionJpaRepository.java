@@ -18,22 +18,12 @@ public interface SecurityActionJpaRepository extends JpaRepository<SecurityActio
   List<SecurityAction> findAllByOrderByActionDateDesc();
 
   /**
-   * Finds the ISIN changes and spin-offs in which one of the securities is the old or parent security, for the security
-   * metadata lookup of other GTNet instances.
+   * Finds the actions in which one of the securities is the old or parent security.
    *
-   * @param idSecurities the securities of the lookup response
+   * @param idSecurities the old or parent securities
    * @return the actions, ordered by action date
    */
   List<SecurityAction> findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(List<Integer> idSecurities);
-
-  /**
-   * Finds the actions recorded for an old or parent ISIN, to tell an action of another GTNet instance from one this
-   * instance already has.
-   *
-   * @param isinOld the ISIN of the old or parent security
-   * @return the actions with this old ISIN
-   */
-  List<SecurityAction> findByIsinOld(String isinOld);
 
   /**
    * Tells whether the given security is the successor of an ISIN change, that is whether it was referenced as the new
@@ -58,6 +48,14 @@ public interface SecurityActionJpaRepository extends JpaRepository<SecurityActio
    * @return the actions whose new security it is, empty when there is none
    */
   List<SecurityAction> findBySecurityNew_IdSecuritycurrencyAndActionType(Integer idSecuritycurrency, byte actionType);
+
+  /**
+   * Returns all recorded actions that lead to the given security, that is its ISIN changes and mergers.
+   *
+   * @param idSecuritycurrency the successor
+   * @return the actions whose new security it is, empty when there is none
+   */
+  List<SecurityAction> findBySecurityNew_IdSecuritycurrency(Integer idSecuritycurrency);
 
   /**
    * Returns the recorded ISIN changes that replace the given security. New ones are refused when one exists.

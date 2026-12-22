@@ -182,7 +182,8 @@ public class TenantResource extends TenantBaseResource<Tenant> {
   @Operation(summary = "Latest replay of every simulation environment of the main tenant, for a comparison", description = """
       One row per environment that has been replayed at least once, with the metrics of its latest run and the figures
       derived from them: opening and end equity, gain, Calmar ratio and win rate. Returns are in percent already.
-      Empty inside a simulation environment.""", tags = { TenantBase.TABNAME })
+      Empty inside a simulation environment.""", tags = {
+      TenantBase.TABNAME })
   @GetMapping(value = "/simulations/comparison", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<SimulationComparisonRow>> getSimulationComparison() {
     return ResponseEntity.ok(simulationComparisonService.getComparison());
@@ -304,8 +305,8 @@ public class TenantResource extends TenantBaseResource<Tenant> {
   private ReportLogoService reportLogoService;
 
   @Operation(summary = "Returns the logo of the PDF report of the current tenant", description = """
-      The image is returned with the content type of its magic bytes, PNG or JPEG; without a logo the answer is 204.""",
-      tags = { TenantBase.TABNAME })
+      The image is returned with the content type of its magic bytes, PNG or JPEG; without a logo the answer is 204.""", tags = {
+      TenantBase.TABNAME })
   @GetMapping(value = "/reportlogo")
   public ResponseEntity<byte[]> getReportLogo() {
     final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();

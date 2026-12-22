@@ -28,10 +28,13 @@ import grafioschtrader.reportviews.securityaccount.SectorReportInfoDto.AffectedD
 import grafioschtrader.reportviews.securityaccount.SectorReportInfoDto.PriceMissingDto;
 import grafioschtrader.reportviews.securityaccount.SecurityPositionSummary;
 import grafioschtrader.repository.ProviderValueMapJpaRepository;
+import grafioschtrader.repository.SecurityCommodityWeightJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.repository.SecuritySectorWeightJpaRepository;
+import grafioschtrader.sector.SectorCalculation.CommodityKey;
+import grafioschtrader.sector.SectorCalculation.CommodityWeight;
 import grafioschtrader.sector.SectorCalculation.Weight;
 import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.types.AssetclassType;
@@ -52,6 +55,7 @@ public class SectorReportDataService {
   private final SecurityJpaRepository securities;
   private final SecuritySectorProfileJpaRepository profiles;
   private final SecuritySectorWeightJpaRepository weights;
+  private final SecurityCommodityWeightJpaRepository commodityWeights;
   private final SecuritySectorConfigJpaRepository configs;
   private final ProviderValueMapJpaRepository mappings;
   private final MessageSource messages;
@@ -59,12 +63,14 @@ public class SectorReportDataService {
 
   public SectorReportDataService(SectorAccessService access, SecurityJpaRepository securities,
       SecuritySectorProfileJpaRepository profiles, SecuritySectorWeightJpaRepository weights,
-      SecuritySectorConfigJpaRepository configs, ProviderValueMapJpaRepository mappings, MessageSource messages,
+      SecurityCommodityWeightJpaRepository commodityWeights, SecuritySectorConfigJpaRepository configs,
+      ProviderValueMapJpaRepository mappings, MessageSource messages,
       @Value("${gt.sector.max.age.days:120}") int maxAgeDays) {
     this.access = access;
     this.securities = securities;
     this.profiles = profiles;
     this.weights = weights;
+    this.commodityWeights = commodityWeights;
     this.configs = configs;
     this.mappings = mappings;
     this.messages = messages;
@@ -80,9 +86,20 @@ public class SectorReportDataService {
    * @param bondTaxonomy          vocabulary of the source for bond issuer sectors, null when it has none
    * @param idBondIssuer          issuer chosen for a direct bond, independently of its sector distribution
    * @param privateBondIssuerName free-text issuer of a private direct bond, visible only to its owning tenant
+   * @param commodityWeights      published commodity weights for {@link AssetclassType#COMMODITIES}, empty otherwise
    */
   public record Classification(Map<WeightKey, Weight> weights, ProfileDto profile, SectorTaxonomy equityTaxonomy,
-      SectorTaxonomy bondTaxonomy, Integer idBondIssuer, String privateBondIssuerName) {
+      SectorTaxonomy bondTaxonomy, Integer idBondIssuer, String privateBondIssuerName,
+      Map<CommodityKey, CommodityWeight> commodityWeights) {
+
+    public Classification(Map<WeightKey, Weight> weights, ProfileDto profile, SectorTaxonomy equityTaxonomy,
+        SectorTaxonomy bondTaxonomy, Integer idBondIssuer, String privateBondIssuerName) {
+      this(weights, profile, equityTaxonomy, bondTaxonomy, idBondIssuer, privateBondIssuerName, Map.of());
+    }
+
+    public Classification {
+      commodityWeights = commodityWeights == null ? Map.of() : Map.copyOf(commodityWeights);
+    }
 
     /** Sums the signed weights of all sleeves by sector, for dominant-sector grouping and company concentration. */
     public Map<EconomicSector, Double> bySector() {
@@ -189,6 +206,16 @@ public class SectorReportDataService {
           new WeightKey(row.getSleeve(), row.getSector()),
           new Weight(row.getWeight(), row.getGrossWeight(), row.getSectorAssignment()));
     }
+    var commodityIds = instruments.stream()
+        .filter(s -> s.getAssetClass().getCategoryType() == AssetclassType.COMMODITIES).map(Security::getId).toList();
+    Map<Integer, Map<CommodityKey, CommodityWeight>> commodityDistributions = new HashMap<>();
+    if (!commodityIds.isEmpty()) {
+      for (var row : commodityWeights.findByIdSecuritycurrencyIn(commodityIds)) {
+        commodityDistributions.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new TreeMap<>()).put(
+            new CommodityKey(row.getCommodityGroup(), row.getCommodityType()),
+            new CommodityWeight(row.getWeight(), row.getGrossWeight()));
+      }
+    }
 
     var targetIds = published.values().stream().map(SecuritySectorProfile::getIdCompositionSecuritycurrency)
         .filter(Objects::nonNull).distinct().toList();
@@ -238,7 +265,7 @@ public class SectorReportDataService {
           ? unclassified(profile.getSectorAssignment())
           : distributions.getOrDefault(id, unclassified(profile.getSectorAssignment()));
       result.put(id, new Classification(securityWeights, details, equityTaxonomy, bondTaxonomy, idBondIssuer,
-          privateBondIssuerName));
+          privateBondIssuerName, commodityDistributions.getOrDefault(id, Map.of())));
     }
     return result;
   }
@@ -324,8 +351,8 @@ public class SectorReportDataService {
   }
 
   /**
-   * Collects the product hyperlinks of the held securities, so that a report row naming a security can open the page
-   * of its issuer without loading the security. Cash positions and securities without a link are left out.
+   * Collects the product hyperlinks of the held securities, so that a report row naming a security can open the page of
+   * its issuer without loading the security. Cash positions and securities without a link are left out.
    *
    * @param positions positions of the report
    * @return product hyperlinks keyed by the id of the security

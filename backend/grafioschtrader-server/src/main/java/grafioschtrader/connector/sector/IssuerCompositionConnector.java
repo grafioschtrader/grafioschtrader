@@ -65,7 +65,16 @@ public abstract class IssuerCompositionConnector implements IFundCompositionConn
 
   @Override
   public boolean supports(Security fund, SecuritySectorConfig config) {
-    return fund.getIdTenantPrivate() == null && reference(fund, config) != null;
+    return fund.getIdTenantPrivate() == null && !IFundCompositionConnector.isCommodity(fund)
+        && reference(fund, config) != null;
+  }
+
+  @Override
+  public boolean supports(Security fund, SecuritySectorConfig config, String dataset) {
+    return "commodity".equals(dataset)
+        ? getDatasets().contains(dataset) && IFundCompositionConnector.publicCommodityFund(fund)
+            && reference(fund, config) != null
+        : "holdings".equals(dataset) && supports(fund, config);
   }
 
   @Override
@@ -75,7 +84,12 @@ public abstract class IssuerCompositionConnector implements IFundCompositionConn
 
   @Override
   public CompositionAnswer load(Security fund, SecuritySectorConfig config) throws Exception {
-    if (!isAvailable() || !supports(fund, config)) {
+    return load(fund, config, "holdings");
+  }
+
+  @Override
+  public CompositionAnswer load(Security fund, SecuritySectorConfig config, String dataset) throws Exception {
+    if (!isAvailable() || !supports(fund, config, dataset)) {
       return SectorResponse.fundFailure(SectorOutcome.SKIPPED, "No proven issuer", 0);
     }
     // A failure keeps the match method, so that a fund not found through its product link can be reported.

@@ -13,9 +13,10 @@ public class ValidMultilanguageValidator implements ConstraintValidator<ValidMul
       return true;
     }
     int languageCount = UiLanguages.codes().size();
-    return value.getMap().size() == languageCount
-        && value.getMap().entrySet().stream().filter(x -> (UiLanguages.codes().contains(x.getKey()))
-            && x.getValue() != null && x.getValue().trim().length() > 0).count() == languageCount;
+    return value.getMap().size() == languageCount && value.getMap().entrySet().stream()
+        .filter(
+            x -> (UiLanguages.codes().contains(x.getKey())) && x.getValue() != null && x.getValue().trim().length() > 0)
+        .count() == languageCount;
   }
 
 }

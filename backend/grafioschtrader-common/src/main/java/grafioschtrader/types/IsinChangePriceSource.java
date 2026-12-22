@@ -9,9 +9,9 @@ public enum IsinChangePriceSource {
   /** Closing price of the old security on the action date. */
   CLOSE_ON_ACTION_DATE,
   /**
-   * Exchange value of one old unit derived from the price of the cash settlement of fractions and the conversion
-   * ratio. A fund merger is carried out at exactly this net asset value, while the old fund is often no longer traded
-   * on the action date.
+   * Exchange value of one old unit derived from the price of the cash settlement of fractions and the conversion ratio.
+   * A fund merger is carried out at exactly this net asset value, while the old fund is often no longer traded on the
+   * action date.
    */
   FRACTION_EXCHANGE_VALUE,
   /** Last closing price before the action date of an old security whose price history ends before that date. */

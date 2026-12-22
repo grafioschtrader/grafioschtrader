@@ -31,6 +31,7 @@ import grafioschtrader.repository.SecuritySectorAttemptJpaRepository;
 import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.repository.StockexchangeJpaRepository;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.DecisionOrigin;
 import grafioschtrader.types.Replication;
@@ -151,7 +152,7 @@ public class SectorConfigService {
     Security security = access.lockForWrite(user, id);
     String value = reference == null || reference.isBlank() ? null : reference.strip().toUpperCase(Locale.ROOT);
     if (security.getIdTenantPrivate() != null || security.isStockAndDirectInvestment()
-        || security.isBondDirectInvestment() || !validReference(source, value)) {
+        || security.isBondDirectInvestment() || !validReference(security, source, value)) {
       throw new DataViolationException("issuer.ref", "gt.sector.issuer.invalid", null);
     }
     SecuritySectorConfig config = configure(security, null);
@@ -163,7 +164,7 @@ public class SectorConfigService {
     }
   }
 
-  private static boolean validReference(SectorSource source, String value) {
+  private static boolean validReference(Security security, SectorSource source, String value) {
     if (source == null || value == null) {
       return source == null && value == null;
     }
@@ -171,7 +172,9 @@ public class SectorConfigService {
     case ISHARES -> value.matches("[0-9]{1,80}");
     case XTRACKERS -> EquityIdentifiers.validIsin(value) != null;
     case SPDR -> value.matches("[A-Z][A-Z0-9.-]{0,29}");
-    case INVESCO, AMUNDI, LANDG -> EquityIdentifiers.validIsin(value) != null && !value.startsWith("US");
+    case INVESCO -> EquityIdentifiers.validIsin(value) != null
+        && value.startsWith("US") == (security.getAssetClass().getCategoryType() == AssetclassType.COMMODITIES);
+    case AMUNDI, LANDG -> EquityIdentifiers.validIsin(value) != null && !value.startsWith("US");
     case VANECK -> value.matches("[A-Z][A-Z0-9]{0,29}");
     default -> false;
     };
@@ -225,16 +228,18 @@ public class SectorConfigService {
     config.setReplicationOrigin(DecisionOrigin.ADMIN);
     config.setAggregateSource(aggregateSource);
     requestRefresh(config, user);
-    if (replication != Replication.PHYSICAL) {
-      proxies.invalidate(id);
-    }
-    if (replication == Replication.SYNTHETIC && profile != null && profile.getSource() != SectorSource.PROXY
-        && profile.getSource() != SectorSource.MANUAL
-        && (profile.getSource() != aggregateSource || profile.getCompositionKind() != CompositionKind.AGGREGATED)) {
-      profiles.delete(profile);
-      resolver.deleteUnreferenced();
-    } else if (replication == Replication.PHYSICAL) {
-      proxies.propagate(id);
+    if (security.getAssetClass().getCategoryType() != AssetclassType.COMMODITIES) {
+      if (replication != Replication.PHYSICAL) {
+        proxies.invalidate(id);
+      }
+      if (SectorProxyService.syntheticBlocksOwnComposition(security, config) && profile != null
+          && profile.getSource() != SectorSource.PROXY && profile.getSource() != SectorSource.MANUAL
+          && (profile.getSource() != aggregateSource || profile.getCompositionKind() != CompositionKind.AGGREGATED)) {
+        profiles.delete(profile);
+        resolver.deleteUnreferenced();
+      } else if (replication == Replication.PHYSICAL) {
+        proxies.propagate(id);
+      }
     }
   }
 

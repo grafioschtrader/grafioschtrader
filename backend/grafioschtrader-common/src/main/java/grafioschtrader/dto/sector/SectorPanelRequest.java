@@ -3,6 +3,8 @@ package grafioschtrader.dto.sector;
 import java.util.List;
 import java.util.Map;
 
+import grafioschtrader.types.CommodityGroup;
+import grafioschtrader.types.CommodityType;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorSleeve;
@@ -48,6 +50,18 @@ public final class SectorPanelRequest {
   public record Distribution(
       @Schema(description = "Signed fractions per sector in HELD for unsplit distributions") Map<EconomicSector, Double> weights,
       @Schema(description = "Signed fractions keyed by sleeve and sector; alternative to weights") List<WeightEntry> entries,
+      @Schema(description = "Required reason") String reason) {
+  }
+
+  @Schema(description = "One signed commodity weight within a commodity group")
+  public record CommodityWeightEntry(@Schema(description = "Commodity group") CommodityGroup commodityGroup,
+      @Schema(description = "Commodity type within the group, or OTHER for a group remainder") CommodityType commodityType,
+      @Schema(description = "Signed fraction of the whole instrument") Double weight) {
+  }
+
+  @Schema(description = "Manual commodity distribution")
+  public record CommodityDistribution(
+      @Schema(description = "Signed fractions keyed by commodity group and type") List<CommodityWeightEntry> entries,
       @Schema(description = "Required reason") String reason) {
   }
 

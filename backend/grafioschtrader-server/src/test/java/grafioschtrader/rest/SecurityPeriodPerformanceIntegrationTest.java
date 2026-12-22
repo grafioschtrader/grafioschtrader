@@ -100,8 +100,8 @@ class SecurityPeriodPerformanceIntegrationTest extends BaseIntegrationTest {
     Portfolio foreign = portfolioJpaRepository.findAll().stream()
         .filter(p -> !p.getIdTenant().equals(user.getIdTenant())).findFirst().orElseThrow();
     LocalDate today = LocalDate.now(ZoneId.of("UTC"));
-    assertThrows(SecurityException.class, () -> securityPeriodPerformanceReport.getByPortfolio(user.getIdTenant(),
-        "en", today, foreign.getIdPortfolio(), today.minusYears(1), today));
+    assertThrows(SecurityException.class, () -> securityPeriodPerformanceReport.getByPortfolio(user.getIdTenant(), "en",
+        today, foreign.getIdPortfolio(), today.minusYears(1), today));
   }
 
   private JsonNode get(String uri) throws Exception {

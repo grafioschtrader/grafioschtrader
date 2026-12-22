@@ -51,7 +51,13 @@ public class GNetProtocolLimits {
   private final int tokenOverlapDays;
 
   /**
-   * Binds the five limits. The property names are dotted, so each is bound individually with {@link Value} rather than
+   * Largest answer of a peer this instance reads, and largest answer to a dataset query it sends. The complete message
+   * counts, including the published state of the sender.
+   */
+  private final int maxResponseBytes;
+
+  /**
+   * Binds the limits. The property names are dotted, so each is bound individually with {@link Value} rather than
    * through {@code @ConfigurationProperties}, whose relaxed binding would read {@code g.gnet.max.body.bytes} as a
    * nested object graph. Constructor injection keeps the bean constructible in a plain unit test.
    *
@@ -60,17 +66,20 @@ public class GNetProtocolLimits {
    * @param maxPayloadBytes     maximum serialized payload size
    * @param maxClockSkewMinutes accepted deviation of the envelope timestamp from the local clock
    * @param tokenOverlapDays    how long a replaced inbound token stays acceptable
+   * @param maxResponseBytes    largest complete answer that is read or sent
    */
   public GNetProtocolLimits(@Value("${g.gnet.max.body.bytes:4194304}") int maxBodyBytes,
       @Value("${g.gnet.max.params:32}") int maxParams,
       @Value("${g.gnet.max.payload.bytes:2097152}") int maxPayloadBytes,
       @Value("${g.gnet.max.clock.skew.minutes:5}") int maxClockSkewMinutes,
-      @Value("${g.gnet.token.overlap.days:7}") int tokenOverlapDays) {
+      @Value("${g.gnet.token.overlap.days:7}") int tokenOverlapDays,
+      @Value("${g.gnet.max.response.bytes:4194304}") int maxResponseBytes) {
     this.maxBodyBytes = maxBodyBytes;
     this.maxParams = maxParams;
     this.maxPayloadBytes = maxPayloadBytes;
     this.maxClockSkewMinutes = maxClockSkewMinutes;
     this.tokenOverlapDays = tokenOverlapDays;
+    this.maxResponseBytes = maxResponseBytes;
   }
 
   public int getMaxBodyBytes() {
@@ -91,5 +100,9 @@ public class GNetProtocolLimits {
 
   public int getTokenOverlapDays() {
     return tokenOverlapDays;
+  }
+
+  public int getMaxResponseBytes() {
+    return maxResponseBytes;
   }
 }

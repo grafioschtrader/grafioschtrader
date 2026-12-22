@@ -90,14 +90,17 @@ class AlgoRebalancingServiceTest {
     leaf.setUpperPercentage(8.0);
     when(members.findByIdAlgoSecurityParentAndIdTenant(ID_BUCKET, ID_TENANT)).thenReturn(List.of(leaf));
     snapshot(100_000, 0, List.of());
-    var target = service.exposureTargets(ID_TENANT, algoTop, VALUATION_DATE, closeAt100(), java.util.Set.of(ID_SECURITY))
-        .securities().get(ID_SECURITY);
+    var target = service
+        .exposureTargets(ID_TENANT, algoTop, VALUATION_DATE, closeAt100(), java.util.Set.of(ID_SECURITY)).securities()
+        .get(ID_SECURITY);
     // Class target amount 100,000: the leaf's strategic target is 10,000, its limits 2,000 and 8,000.
     assertThat(target.strategicTarget()).isEqualTo(10_000);
-    assertThat(AlgoExposureSignalService.desired(target, grafioschtrader.algo.strategy.model.exposure.ExposureRegime.INVESTED))
-        .isEqualTo(8_000);
-    assertThat(AlgoExposureSignalService.desired(target, grafioschtrader.algo.strategy.model.exposure.ExposureRegime.REDUCED))
-        .isEqualTo(2_000);
+    assertThat(
+        AlgoExposureSignalService.desired(target, grafioschtrader.algo.strategy.model.exposure.ExposureRegime.INVESTED))
+            .isEqualTo(8_000);
+    assertThat(
+        AlgoExposureSignalService.desired(target, grafioschtrader.algo.strategy.model.exposure.ExposureRegime.REDUCED))
+            .isEqualTo(2_000);
 
     leaf.setLowerPercentage(null);
     leaf.setUpperPercentage(null);
@@ -133,8 +136,7 @@ class AlgoRebalancingServiceTest {
     controlled.setLowerPercentage(10.0);
     AlgoSecurity other = otherMember(50f);
     when(members.findByIdAlgoSecurityParentAndIdTenant(ID_BUCKET, ID_TENANT)).thenReturn(List.of(controlled, other));
-    snapshot(100_000, 100_000,
-        List.of(position(security, 500, 50_000), position(other.getSecurity(), 500, 50_000)));
+    snapshot(100_000, 100_000, List.of(position(security, 500, 50_000), position(other.getSecurity(), 500, 50_000)));
     var regimes = new java.util.HashMap<Integer, grafioschtrader.algo.strategy.model.exposure.ExposureRegime>();
     regimes.put(ID_SECURITY, grafioschtrader.algo.strategy.model.exposure.ExposureRegime.REDUCED);
 
@@ -149,7 +151,8 @@ class AlgoRebalancingServiceTest {
       assertThat(line.targetAmount()).isEqualTo(10_000);
       assertThat(line.rationale()).isEqualTo(AlgoRebalancingService.REASON_EXPOSURE_REDUCED);
     });
-    assertThat(reduced.lines()).filteredOn(line -> Integer.valueOf(ID_SECURITY).equals(line.idSecuritycurrency()) && !line.signal())
+    assertThat(reduced.lines())
+        .filteredOn(line -> Integer.valueOf(ID_SECURITY).equals(line.idSecuritycurrency()) && !line.signal())
         .as("the leaf left its class and has no second line").isEmpty();
     assertThat(reduced.executableLines()).extracting(RebalancingPlan.Line::idSecuritycurrency)
         .containsExactly(ID_SECURITY);
@@ -161,8 +164,8 @@ class AlgoRebalancingServiceTest {
     var unknown = service.plan(ID_TENANT, algoTop, VALUATION_DATE, Locale.ROOT, null, closeAt100(),
         ExposureScales.live(regimes));
     assertThat(unknown.lines()).noneMatch(RebalancingPlan.Line::signal);
-    assertThat(unknown.lines()).filteredOn(line -> "REBALANCE_EXPOSURE_FROZEN".equals(line.rationale()))
-        .singleElement().satisfies(line -> assertThat(line.idSecuritycurrency()).isEqualTo(ID_SECURITY));
+    assertThat(unknown.lines()).filteredOn(line -> "REBALANCE_EXPOSURE_FROZEN".equals(line.rationale())).singleElement()
+        .satisfies(line -> assertThat(line.idSecuritycurrency()).isEqualTo(ID_SECURITY));
 
     regimes.put(ID_SECURITY, grafioschtrader.algo.strategy.model.exposure.ExposureRegime.INVESTED);
     var invested = service.plan(ID_TENANT, algoTop, VALUATION_DATE, Locale.ROOT, null, closeAt100(),

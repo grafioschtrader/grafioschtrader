@@ -6,6 +6,7 @@ import java.net.URI;
 import java.time.temporal.ChronoUnit;
 
 import grafiosch.common.DataHelper;
+import grafiosch.gnet.GNetCoreMessageCode;
 import grafiosch.gnet.GNetTime;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -81,6 +82,20 @@ public final class SyntheticPeer {
     if (payload != null) {
       envelope.set("payload", GNetPeerTestSupport.JSON.valueToTree(payload));
     }
+    return post(envelope, token);
+  }
+
+  /**
+   * Sends a dataset query the way the production client does, without {@code idSourceGtNetMessage}. A query that carries
+   * an id is refused, because its repetition would be answered without being charged.
+   *
+   * @param query the dataset, its version and the question
+   * @return the answering envelope
+   */
+  public JsonNode sendDatasetQuery(Object query) throws Exception {
+    ObjectNode envelope = envelope(GNetCoreMessageCode.GT_NET_DATASET_SEL_C.getValue());
+    envelope.remove("idSourceGtNetMessage");
+    envelope.set("payload", GNetPeerTestSupport.JSON.valueToTree(query));
     return post(envelope, token);
   }
 

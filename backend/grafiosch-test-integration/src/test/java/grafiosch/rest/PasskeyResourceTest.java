@@ -130,8 +130,8 @@ class PasskeyResourceTest extends BaseIntegrationTest {
     String token = signedIn.getResponseHeaders().getFirst("x-auth-token");
     assertThat(((User) jwtTokenHandler.parseUserFromToken(token).orElseThrow()).getIdUser())
         .isEqualTo(user.getIdUser());
-    assertThat(jdbc.queryForObject("SELECT last_used_at IS NOT NULL FROM user_passkey WHERE id_user = ?",
-        Boolean.class, user.getIdUser())).isTrue();
+    assertThat(jdbc.queryForObject("SELECT last_used_at IS NOT NULL FROM user_passkey WHERE id_user = ?", Boolean.class,
+        user.getIdUser())).isTrue();
     own(token).get().uri("/api/user/secondfactor").exchange().expectStatus().isOk().expectBody(String.class)
         .value(body -> assertThat(body).contains("\"passkeyCount\":1"));
   }
@@ -199,8 +199,9 @@ class PasskeyResourceTest extends BaseIntegrationTest {
         Integer.class, user.getIdUser());
     own(current).delete().uri("/api/user/passkey/" + idUserPasskey).exchange().expectStatus().isNoContent();
     signIn(beforeDelete.get("challengeId").stringValue(), pending).expectStatus().isUnauthorized();
-    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_passkey WHERE id_user = ?", Integer.class,
-        user.getIdUser())).isZero();
+    assertThat(
+        jdbc.queryForObject("SELECT COUNT(*) FROM user_passkey WHERE id_user = ?", Integer.class, user.getIdUser()))
+            .isZero();
     // The user handle stays after the last passkey was deleted
     assertThat(users.findPasskeyUserHandle(user.getIdUser())).hasSize(32);
   }
@@ -220,8 +221,9 @@ class PasskeyResourceTest extends BaseIntegrationTest {
     var statuses = parallel(() -> status(register(jwt, a, "Tenth A")),
         () -> status(registerWith(jwt, b, "Tenth B", second)));
     assertThat(statuses).containsExactlyInAnyOrder(200, 400);
-    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_passkey WHERE id_user = ?", Integer.class,
-        user.getIdUser())).isEqualTo(10);
+    assertThat(
+        jdbc.queryForObject("SELECT COUNT(*) FROM user_passkey WHERE id_user = ?", Integer.class, user.getIdUser()))
+            .isEqualTo(10);
   }
 
   @Test
@@ -286,9 +288,8 @@ class PasskeyResourceTest extends BaseIntegrationTest {
     PublicKeyCredential<AuthenticatorAttestationResponse, ?> credential = platform.create(creation);
     String id = B64.encodeToString(credential.getRawId());
     return Map.of("id", id, "rawId", id, "type", "public-key", "clientExtensionResults", Map.of(), "response",
-        Map.of("clientDataJSON", B64.encodeToString(credential.getResponse().getClientDataJSON()),
-            "attestationObject", B64.encodeToString(credential.getResponse().getAttestationObject()), "transports",
-            List.of("internal")));
+        Map.of("clientDataJSON", B64.encodeToString(credential.getResponse().getClientDataJSON()), "attestationObject",
+            B64.encodeToString(credential.getResponse().getAttestationObject()), "transports", List.of("internal")));
   }
 
   private static Map<String, Object> assertion(JsonNode options, ClientPlatform platform) {
@@ -310,8 +311,7 @@ class PasskeyResourceTest extends BaseIntegrationTest {
     String id = B64.encodeToString(credential.getRawId());
     Map<String, Object> responseJson = new HashMap<>(Map.of("clientDataJSON",
         B64.encodeToString(response.getClientDataJSON()), "authenticatorData",
-        B64.encodeToString(response.getAuthenticatorData()), "signature",
-        B64.encodeToString(response.getSignature())));
+        B64.encodeToString(response.getAuthenticatorData()), "signature", B64.encodeToString(response.getSignature())));
     if (response.getUserHandle() != null) {
       responseJson.put("userHandle", B64.encodeToString(response.getUserHandle()));
     }

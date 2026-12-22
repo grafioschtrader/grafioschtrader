@@ -4,7 +4,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,7 +13,6 @@ import org.springframework.stereotype.Component;
 import grafiosch.common.DataHelper;
 import grafiosch.entities.GNet;
 import grafiosch.entities.GNetConfig;
-import grafiosch.entities.GNetEntity;
 import grafiosch.entities.GNetMessage;
 import grafiosch.entities.GNetMessage.GNetMessageParam;
 import grafiosch.entities.GNetMessageAttempt;
@@ -22,6 +20,7 @@ import grafiosch.entities.TaskDataChange;
 import grafiosch.gnet.GNetCoreMessageCode;
 import grafiosch.gnet.GNetDomainService;
 import grafiosch.gnet.GNetMessageCode;
+import grafiosch.gnet.GNetPublishedStateSync;
 import grafiosch.gnet.GNetServerOnlineStatusTypes;
 import grafiosch.gnet.GNetTime;
 import grafiosch.gnet.MessageParamDateParser;
@@ -29,7 +28,6 @@ import grafiosch.gnet.handler.AbstractRequestHandler;
 import grafiosch.gnet.handler.GNetMessageContext;
 import grafiosch.gnet.handler.HandlerResult;
 import grafiosch.gnet.handler.ValidationResult;
-import grafiosch.gnet.m2m.model.GNetEntityPublicDTO;
 import grafiosch.gnet.m2m.model.GNetPublicDTO;
 import grafiosch.gnet.m2m.model.MessageEnvelope;
 import grafiosch.gnet.model.msg.FirstHandshakeMsg;
@@ -326,7 +324,7 @@ public class FirstHandshakeRequestHandler extends AbstractRequestHandler {
     if (!peer.isOutOfService()) {
       peer.setServerOnline(GNetServerOnlineStatusTypes.SOS_ONLINE);
     }
-    applyPublishedEntities(peer, remotePublic);
+    GNetPublishedStateSync.applyEntities(peer, remotePublic.getGnetEntities());
     peer = gnetJpaRepository.save(peer);
 
     GNetConfig gnetConfig = peer.getGnetConfig();
@@ -341,30 +339,6 @@ public class FirstHandshakeRequestHandler extends AbstractRequestHandler {
     gnetConfig = gnetConfigJpaRepositoryFull.save(gnetConfig);
     peer.setGnetConfig(gnetConfig);
     return peer;
-  }
-
-  /**
-   * Copies the exchange entities the peer publishes onto its row, one kind at a time. Duplicated kinds collapse onto
-   * the same local entity, and the local exchange configuration of an entity is never touched, because whether we
-   * exchange with a peer is our decision and not something it announces.
-   *
-   * @param peer         the peer row being written
-   * @param remotePublic what the peer publishes about itself
-   */
-  private void applyPublishedEntities(GNet peer, GNetPublicDTO remotePublic) {
-    if (remotePublic.getGnetEntities() == null) {
-      return;
-    }
-    Set<Byte> seenKinds = new java.util.HashSet<>();
-    for (GNetEntityPublicDTO published : remotePublic.getGnetEntities()) {
-      if (!seenKinds.add(published.getEntityKind())) {
-        continue;
-      }
-      GNetEntity entity = peer.getOrCreateEntityByKind(published.getEntityKind());
-      entity.setAcceptRequest(published.getAcceptRequest());
-      entity.setServerState(published.getServerState());
-      entity.setMaxLimit(published.getMaxLimit());
-    }
   }
 
   /**

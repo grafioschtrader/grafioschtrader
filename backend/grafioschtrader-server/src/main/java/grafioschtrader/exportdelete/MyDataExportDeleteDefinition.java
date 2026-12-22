@@ -53,6 +53,7 @@ import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.entities.SecurityActionApplication;
+import grafioschtrader.entities.SecurityCommodityWeight;
 import grafioschtrader.entities.SecurityDerivedLink;
 import grafioschtrader.entities.SecuritySectorConfig;
 import grafioschtrader.entities.SecuritySectorProfile;
@@ -425,8 +426,8 @@ public class MyDataExportDeleteDefinition {
       SectorSource.MANUAL.getValue(), CompanyKeyOrigin.MANUAL.getValue(), CompanyKeyOrigin.MANUAL_SPLIT.getValue());
 
   private static final String EQUITY_ISSUE_EXPORT = """
-      i.id_equity_issue, i.isin, i.name, i.company_key, i.company_key_origin, i.country_code, i.country_source,
-      i.country_kind,
+      i.id_equity_issue, i.isin, i.name, i.name_source, i.company_key, i.company_key_origin, i.country_code,
+      i.country_source, i.country_kind,
       CASE WHEN i.id_securitycurrency IN (%s) THEN i.id_securitycurrency END AS id_securitycurrency,
       i.sector, i.sector_source, i.sector_check, i.sector_as_of, i.classify_due, i.manual_reason,
       CASE WHEN i.manual_id_user = ? THEN i.manual_id_user END AS manual_id_user, i.merge_blocked, i.updated_time
@@ -474,6 +475,8 @@ public class MyDataExportDeleteDefinition {
       h.* FROM fund_bond_holding h WHERE h.id_securitycurrency IN (%s)""".formatted(SECTOR_PROFILE_IDS);
   private static final String SECTOR_WEIGHT_EXPORT = """
       w.* FROM security_sector_weight w WHERE w.id_securitycurrency IN (%s)""".formatted(SECTOR_PROFILE_IDS);
+  private static final String COMMODITY_WEIGHT_EXPORT = """
+      w.* FROM security_commodity_weight w WHERE w.id_securitycurrency IN (%s)""".formatted(SECTOR_PROFILE_IDS);
 
   // Only the cells of securities the dump carries. A shared field is filled for the securities of every subscriber, and
   // a cell whose security is missing would be a dangling reference in the restored database.
@@ -586,6 +589,8 @@ public class MyDataExportDeleteDefinition {
       new ExportDefinition(FundBondHolding.TABNAME, TENANT_USER.ID_USER, FUND_BOND_HOLDING_EXPORT,
           ExportDefinition.EXPORT_USE),
       new ExportDefinition(SecuritySectorWeight.TABNAME, TENANT_USER.ID_USER, SECTOR_WEIGHT_EXPORT,
+          ExportDefinition.EXPORT_USE),
+      new ExportDefinition(SecurityCommodityWeight.TABNAME, TENANT_USER.ID_USER, COMMODITY_WEIGHT_EXPORT,
           ExportDefinition.EXPORT_USE),
       // Instruments without further price data — shared reference data. Never deleted with an account: the marker is
       // what keeps the history of an instrument complete for everybody else holding it, so only its creator is

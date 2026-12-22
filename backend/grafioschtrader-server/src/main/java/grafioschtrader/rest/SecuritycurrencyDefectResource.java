@@ -1,8 +1,8 @@
 package grafioschtrader.rest;
 
-import java.util.List;
-
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
+
+import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -17,10 +17,10 @@ import org.springframework.web.bind.annotation.RestController;
 import grafiosch.entities.User;
 import grafioschtrader.defect.DefectSuggestion;
 import grafioschtrader.defect.DefectSuggestionService;
-import grafioschtrader.defect.InstrumentDeletionCheck;
-import grafioschtrader.defect.InstrumentDeletionService;
 import grafioschtrader.defect.InstrumentDefectGroup;
 import grafioschtrader.defect.InstrumentDefectList;
+import grafioschtrader.defect.InstrumentDeletionCheck;
+import grafioschtrader.defect.InstrumentDeletionService;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -56,8 +56,7 @@ public class SecuritycurrencyDefectResource {
   @Operation(summary = "All visible defective instruments", description = """
       Returns every defective public instrument and the defective private securities of the caller's tenant, ordered
       by name. Inactive securities and instruments without price data are left out. gtnetSuggestionsAvailable tells
-      whether other GTNet instances can suggest corrections.""", tags = {
-      RequestGTMappings.SECURITYCURRENCYDEFECT })
+      whether other GTNet instances can suggest corrections.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
   @GetMapping(produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<InstrumentDefectList> getAll() {
     return new ResponseEntity<>(defectSuggestionService.getVisibleDefects(getUser()), HttpStatus.OK);

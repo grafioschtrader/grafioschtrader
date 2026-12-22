@@ -198,8 +198,8 @@ public class FeeModelComparisonService {
    * booking order.
    * </p>
    */
-  private TransactionCostEstimateRequest buildRequest(Transaction tx, TradingPlatformPlan plan,
-      FeeTradeCounter counter, TradeTotals totals) {
+  private TransactionCostEstimateRequest buildRequest(Transaction tx, TradingPlatformPlan plan, FeeTradeCounter counter,
+      TradeTotals totals) {
     LocalDate date = tradeDate(tx);
     TransactionCostEstimateRequest request = TransactionCostEvalExEstimator.buildRequest(tx.getSecurity(),
         tx.getUnits() != null ? tx.getUnits() : 0.0, tx.getQuotation() != null ? tx.getQuotation() : 0.0,

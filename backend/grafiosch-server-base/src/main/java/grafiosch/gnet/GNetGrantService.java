@@ -48,7 +48,7 @@ public class GNetGrantService {
    * Whether this peer has an accepted, unrevoked grant for the given kind.
    *
    * @param remoteGNet the peer asking, null when the peer is unknown
-   * @param kind        the exchange kind being asked for
+   * @param kind       the exchange kind being asked for
    * @return true when a grant exists and has not been revoked
    */
   public boolean hasGrant(GNet remoteGNet, IExchangeKindType kind) {
@@ -79,7 +79,7 @@ public class GNetGrantService {
    * The grant row of a peer for one kind, when it exists at all — revoked or not.
    *
    * @param remoteGNet the peer
-   * @param kind        the exchange kind
+   * @param kind       the exchange kind
    * @return the grant row, empty when the peer never had one for that kind
    */
   public Optional<GNetConfigEntity> findGrant(GNet remoteGNet, IExchangeKindType kind) {
@@ -100,7 +100,7 @@ public class GNetGrantService {
    * </p>
    *
    * @param remoteGNet the peer whose grant ends
-   * @param kind        the exchange kind that is no longer granted
+   * @param kind       the exchange kind that is no longer granted
    * @return true when a grant was present and has been cleared
    */
   public boolean clearGrant(GNet remoteGNet, IExchangeKindType kind) {

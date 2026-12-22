@@ -31,6 +31,7 @@ interface PlotState {
   connectGaps: Array<boolean | undefined>;
   xStart: string;
   tickSuffix: string;
+  priceScale: string;
   shapes: Array<Record<string, unknown>>;
   yAxes: Array<string | undefined>;
 }
@@ -159,6 +160,7 @@ async function plotState(page: Page): Promise<PlotState> {
       connectGaps: (element.data ?? []).map((trace: any) => trace.connectgaps),
       xStart: String(element.layout?.xaxis?.range?.[0] ?? ''),
       tickSuffix: String(element.layout?.yaxis?.ticksuffix ?? ''),
+      priceScale: element._fullLayout.yaxis.type,
       shapes: JSON.parse(JSON.stringify(element.layout?.shapes ?? [])),
       yAxes: (element.data ?? []).map((trace: any) => trace.yaxis)
     }));
@@ -393,11 +395,21 @@ test.describe.serial('time-series chart interaction', () => {
       await expect.poll(async () => (await plotState(page)).xStart, { timeout: 15_000 }).not.toBe(previousRange);
     }
 
+    const logarithmic = page.getByRole('checkbox', { name: /^(Logarithmisch|Logarithmic)$/i });
+    await expect(logarithmic).not.toBeChecked();
+    expect((await plotState(page)).priceScale).toBe('linear');
+    await logarithmic.check();
+    await expect.poll(async () => (await plotState(page)).priceScale).toBe('log');
+
     const percentage = chartCheckbox(page, RX.percentage);
     await percentage.setChecked(true);
     await expect.poll(async () => (await plotState(page)).tickSuffix).toBe('%');
+    await expect(logarithmic).toBeDisabled();
+    await expect(logarithmic).not.toBeChecked();
+    expect((await plotState(page)).priceScale).toBe('linear');
     await percentage.setChecked(false);
     await expect.poll(async () => (await plotState(page)).tickSuffix).toBe('');
+    await expect(logarithmic).toBeEnabled();
 
     const gaps = chartCheckbox(page, RX.connectGaps);
     await gaps.setChecked(false);
@@ -417,9 +429,12 @@ test.describe.serial('time-series chart interaction', () => {
     await volume.setChecked(false);
     await expect.poll(async () => (await plotState(page)).types.includes('bar'), { timeout: 15_000 }).toBe(false);
 
-    const chartType = page.locator('.fullChart .input-row').nth(1).locator('p-select').nth(1);
+    const chartType = page.locator('.fullChart .input-row').locator('p-select').nth(1);
+    await logarithmic.check();
     await selectOptimusOption(page, chartType, /^(Kerze|Candlestick)$/i);
     await expect.poll(async () => (await plotState(page)).types[0], { timeout: 15_000 }).toBe('candlestick');
+    await expect(logarithmic).toBeHidden();
+    expect((await plotState(page)).priceScale).toBe('linear');
     await selectOptimusOption(page, chartType, /^OHLC$/i);
     await expect.poll(async () => (await plotState(page)).types[0], { timeout: 15_000 }).toBe('ohlc');
     await selectOptimusOption(page, chartType, /(Tagesendkurse\s+als\s+Linengrafik|EOD\s+as\s+line\s+chart)/i);
@@ -453,13 +468,16 @@ test.describe.serial('time-series chart interaction', () => {
       )
       .toBe(3);
     await expect(chartCheckbox(page, RX.percentage)).toBeChecked();
-    await expect(page.locator('.fullChart .input-row').nth(1).locator('p-select')).toHaveCount(1);
+    await expect(page.locator('.fullChart .input-row').locator('p-select')).toHaveCount(1);
 
     const menu = await openChartContextMenu(page);
     await expect(menu.getByRole('menuitem', { name: RX.sma }).first()).toHaveAttribute('aria-disabled', 'true');
-    await page.keyboard.press('Escape');
+    // Optimus focuses the menu only after its opening animation.
+    await expect(menu.first()).toBeFocused();
+    await menu.first().press('Escape');
+    await expect(menu).toBeHidden();
 
-    const currency = page.locator('.fullChart .input-row').nth(1).locator('p-select').first();
+    const currency = page.locator('.fullChart .input-row').locator('p-select').first();
     for (const code of ['CHF', 'USD']) {
       const before = (await plotState(page)).xStart;
       await selectOptimusOption(page, currency, new RegExp(`^${code}$`));

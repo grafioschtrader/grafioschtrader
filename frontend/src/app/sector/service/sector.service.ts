@@ -1,5 +1,5 @@
 import { Service } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, Subject, tap } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
 import { BaseSettings } from '../../lib/base.settings';
@@ -8,13 +8,20 @@ import { UploadServiceFunction } from '../../lib/generaldialog/model/file.upload
 import { AuthServiceWithLogout } from '../../lib/login/service/base.auth.service.with.logout';
 import { AppSettings } from '../../shared/app.settings';
 import type {
+  MarketClassOverview,
+  MarketClassRow,
   SectorCompanyIssue,
   SectorConflict,
   SectorMapping,
   SectorMappingOverview,
   SectorReplicationCandidate
 } from '../model/sector.admin';
-import type { SectorDistributionEntry, SectorPanel, SectorProxyCandidate } from '../model/sector.panel';
+import type {
+  SectorCommodityDistributionEntry,
+  SectorDistributionEntry,
+  SectorPanel,
+  SectorProxyCandidate
+} from '../model/sector.panel';
 
 /**
  * REST access to the sector panel of a security and to the administration views of the sector classification. Every
@@ -70,6 +77,14 @@ export class SectorService extends AuthServiceWithLogout<SectorPanel> implements
     return this.putPanel(id, 'distribution', { ...distribution, reason });
   }
 
+  saveCommodityDistribution(
+    id: number,
+    entries: SectorCommodityDistributionEntry[],
+    reason: string
+  ): Observable<SectorPanel> {
+    return this.putPanel(id, 'commoditydistribution', { entries, reason });
+  }
+
   saveEquitySector(id: number, sector: string | null, reason: string): Observable<SectorPanel> {
     return this.putPanel(id, 'equitysector', { sector, reason });
   }
@@ -93,6 +108,24 @@ export class SectorService extends AuthServiceWithLogout<SectorPanel> implements
     return this.httpClient
       .post<SectorPanel>(`${this.base}/${idSecuritycurrency}/holdingsfile`, formData, this.getMultipartHeaders())
       .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  private readonly marketClassChanges = new Subject<void>();
+  readonly marketClassChanged$ = this.marketClassChanges.asObservable();
+
+  getMarketClasses(): Observable<MarketClassOverview> {
+    return this.httpClient
+      .get<MarketClassOverview>(this.base + '/admin/marketclass', { headers: this.prepareHeaders() })
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  saveMarketClass(countryCode: string, marketClass: MarketClassRow['marketClass']): Observable<void> {
+    return this.httpClient
+      .put<void>(this.base + '/admin/marketclass/' + countryCode, { marketClass }, { headers: this.prepareHeaders() })
+      .pipe(
+        tap(() => this.marketClassChanges.next()),
+        catchError(this.handleError.bind(this))
+      );
   }
 
   getMappingOverview(): Observable<SectorMappingOverview> {

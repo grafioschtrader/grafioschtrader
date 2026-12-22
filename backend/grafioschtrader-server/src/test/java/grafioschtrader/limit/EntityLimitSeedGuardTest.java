@@ -119,9 +119,9 @@ class EntityLimitSeedGuardTest {
       .compile("SELECT\\s+'(?<entity>[^']+)' AS entity_name.*?(?<ownerScope>\\d+) AS owner_scope,"
           + "\\s*(?<value>\\d+) AS limit_value", Pattern.DOTALL);
 
-  /** One row of the daily block: the limit type and the entity or pseudo entity name it is written for. */
+  /** Daily seeds use either SELECT or a list of VALUES tuples with the limit type and entity name first. */
   private static final Pattern DAILY_SEED = Pattern
-      .compile("SELECT\\s+(?<type>[12])(?: AS limit_type)?,\\s*'(?<entity>[^']+)'");
+      .compile("(?:SELECT\\s+|\\(\\s*)(?<type>[12])(?: AS limit_type)?,\\s*'(?<entity>[^']+)'");
 
   /** One complete role-scoped daily row: limit type, entity name and seeded value. */
   private static final Pattern ROLE_DAILY_SEED = Pattern

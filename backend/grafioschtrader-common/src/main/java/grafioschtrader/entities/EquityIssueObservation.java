@@ -20,8 +20,8 @@ import jakarta.persistence.IdClass;
 import jakarta.persistence.Table;
 
 /**
- * Last classification attempt for an equity issue by source and dataset. Retaining the original sector key allows a
- * mapping correction to take effect without downloading the answer again.
+ * Last answer and last attempt of a source and dataset for an equity issue. Retaining the original sector key allows a
+ * mapping correction to take effect without downloading the answer again. A failed attempt keeps the last answer.
  */
 @Entity
 @Table(name = EquityIssueObservation.TABNAME)
@@ -29,6 +29,7 @@ import jakarta.persistence.Table;
 @Schema(description = "Last classification attempt for an equity issue by source and dataset")
 public class EquityIssueObservation {
   public static final String TABNAME = "equity_issue_observation";
+  public static final int RAW_KEY_LENGTH = 80;
 
   @Id
   @Column(name = "id_equity_issue")
@@ -44,7 +45,7 @@ public class EquityIssueObservation {
   private String dataset;
 
   @Schema(description = "Sector key as supplied by the source, before mapping")
-  @Column(name = "raw_key", length = 80)
+  @Column(name = "raw_key", length = RAW_KEY_LENGTH)
   private String rawKey;
 
   @Schema(description = "Sector mapped when the answer arrived, null for an unmapped key")
@@ -71,11 +72,26 @@ public class EquityIssueObservation {
   @Column(name = "attempt_time", nullable = false)
   private LocalDateTime attemptTime;
 
+  @Schema(description = """
+      Time of the last answer in substance, a classification or the statement that the source does not know the issue.
+      A technical failure changes only the attempt; null while the source has never answered.""")
+  @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME_SECOND)
+  @Column(name = "answer_time")
+  private LocalDateTime answerTime;
+
   @Column(name = "outcome", nullable = false)
   private byte outcome;
 
   @Column(name = "http_status")
   private Short httpStatus;
+
+  @Schema(description = "Source of the sector at the GTNet peer, null for a local source or an origin unknown here")
+  @Column(name = "origin_source")
+  private Byte originSource;
+
+  @Schema(description = "GTNet peer that supplied the content, null for a local source or a deleted peer")
+  @Column(name = "id_g_net")
+  private Integer idGNet;
 
   public Integer getIdEquityIssue() {
     return idEquityIssue;
@@ -157,6 +173,14 @@ public class EquityIssueObservation {
     this.attemptTime = attemptTime;
   }
 
+  public LocalDateTime getAnswerTime() {
+    return answerTime;
+  }
+
+  public void setAnswerTime(LocalDateTime answerTime) {
+    this.answerTime = answerTime;
+  }
+
   public SectorOutcome getOutcome() {
     return SectorOutcome.getByValue(outcome);
   }
@@ -171,6 +195,22 @@ public class EquityIssueObservation {
 
   public void setHttpStatus(Short httpStatus) {
     this.httpStatus = httpStatus;
+  }
+
+  public SectorSource getOriginSource() {
+    return originSource == null ? null : SectorSource.getByValue(originSource);
+  }
+
+  public void setOriginSource(SectorSource originSource) {
+    this.originSource = originSource == null ? null : originSource.getValue();
+  }
+
+  public Integer getIdGNet() {
+    return idGNet;
+  }
+
+  public void setIdGNet(Integer idGNet) {
+    this.idGNet = idGNet;
   }
 
   /** Composite primary key of {@link EquityIssueObservation}. */

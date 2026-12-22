@@ -13,7 +13,7 @@ public interface GNetMessageJpaRepositoryCustom extends BaseRepositoryCustom<GNe
    * Deletes a batch of GTNet messages along with their cascade-deleted responses. Validates that all specified messages
    * are deletable before performing deletion.
    *
-   * @param idGNetMessageList the IDs of the messages to delete
+   * @param idGNetMessageList  the IDs of the messages to delete
    * @param outgoingPendingIds set of outgoing message IDs awaiting responses
    * @param incomingPendingIds set of incoming message IDs awaiting responses
    * @throws grafiosch.exceptions.DataViolationException if any message cannot be deleted

@@ -133,17 +133,17 @@ public class AlgoSecurityJpaRepositoryImpl extends BaseRepositoryImpl<AlgoSecuri
 
   /**
    * The security a standalone alert node is created for. An alert node references a {@link Security}, so a currency
-   * pair cannot carry one: before this check its id produced a node without an instrument, and the insert failed on
-   * the NOT NULL column {@code algo_security.id_securitycurrency}. A private security of another tenant is treated as
-   * a security breach, as everywhere else an instrument id is taken from the client.
+   * pair cannot carry one: before this check its id produced a node without an instrument, and the insert failed on the
+   * NOT NULL column {@code algo_security.id_securitycurrency}. A private security of another tenant is treated as a
+   * security breach, as everywhere else an instrument id is taken from the client.
    *
    * @param idSecuritycurrency the instrument the user asked to add an alert for
    * @param idTenant           the tenant of the user, which may see public securities and its own private ones
    * @return the security visible to the tenant
    */
   private Security alertableSecurity(Integer idSecuritycurrency, Integer idTenant) {
-    Security security = securityJpaRepository.findByIdTenantPrivateIsNullOrIdTenantPrivateAndIdSecuritycurrency(
-        idSecuritycurrency, idTenant);
+    Security security = securityJpaRepository
+        .findByIdTenantPrivateIsNullOrIdTenantPrivateAndIdSecuritycurrency(idSecuritycurrency, idTenant);
     if (security == null) {
       if (currencypairJpaRepository.existsById(idSecuritycurrency)) {
         throw new DataViolationException("id.securitycurrency", "algo.alert.currencypair.not.supported", null);

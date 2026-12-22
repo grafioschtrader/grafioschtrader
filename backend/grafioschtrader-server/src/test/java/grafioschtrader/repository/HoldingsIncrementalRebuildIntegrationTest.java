@@ -37,8 +37,8 @@ import jakarta.persistence.PersistenceContext;
  * and, for a security transaction, the holdings of one security in one account
  * ({@code rebuildHoldingsForSecurityaccountAndSecurity}). Both resolve only the currency pairs and splits that one
  * account or security needs, while the full rebuilds read every pair and split of the tenant. The fixture is built so
- * that both pairs of each row are required: tenant in CHF, portfolio in GBP, a USD cash account and a USD security
- * with a split between the purchase and the sale.
+ * that both pairs of each row are required: tenant in CHF, portfolio in GBP, a USD cash account and a USD security with
+ * a split between the purchase and the sale.
  * </p>
  *
  * <p>
@@ -158,10 +158,10 @@ class HoldingsIncrementalRebuildIntegrationTest {
 
   /** Any ordinary USD security of the test database; a margin instrument would take the margin branch instead. */
   private Security usdSecurity() {
-    return em.createQuery("SELECT s FROM Security s WHERE s.currency = 'USD' ORDER BY s.idSecuritycurrency",
-        Security.class).getResultList().stream()
-        .filter(s -> !s.isMarginInstrument() && s.getIdLinkSecuritycurrency() == null).findFirst()
-        .orElseThrow(() -> new AssertionError("No ordinary USD security in the test database"));
+    return em
+        .createQuery("SELECT s FROM Security s WHERE s.currency = 'USD' ORDER BY s.idSecuritycurrency", Security.class)
+        .getResultList().stream().filter(s -> !s.isMarginInstrument() && s.getIdLinkSecuritycurrency() == null)
+        .findFirst().orElseThrow(() -> new AssertionError("No ordinary USD security in the test database"));
   }
 
   @SuppressWarnings("unchecked")

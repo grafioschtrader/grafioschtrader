@@ -123,8 +123,7 @@ class AdvancedSecuritySearchTest {
     Double[] prices = { 10.0, 20.0, 30.0, null, null, null, null };
     for (int i = 0; i < securities.length; i++) {
       Security security = new Security(PREFIX + " " + (i + 1), "USD", i == 6 ? outOfScope : inScope, exchange,
-          LocalDate.of(2000, 1, 3), LocalDate.of(2099, 12, 31), null, "ADV" + (i + 1),
-          i == 0 ? ISIN_OF_FIRST : null);
+          LocalDate.of(2000, 1, 3), LocalDate.of(2099, 12, 31), null, "ADV" + (i + 1), i == 0 ? ISIN_OF_FIRST : null);
       security.setLeverageFactor(1f);
       security.setSLast(prices[i]);
       em.persist(security);
@@ -132,8 +131,7 @@ class AdvancedSecuritySearchTest {
     }
   }
 
-  private UDFMetadataSecurity field(User owner, String description, UDFDataType type, String fieldSize,
-      byte uiOrder) {
+  private UDFMetadataSecurity field(User owner, String description, UDFDataType type, String fieldSize, byte uiOrder) {
     Assetclass assetclass = securities[0].getAssetClass();
     int idOwner = owner == null ? BaseConstants.UDF_ID_USER : owner.getIdUser();
     UDFMetadataSecurity field = new UDFMetadataSecurity(0, 0, idOwner, null, description, null, type, fieldSize,
@@ -162,8 +160,8 @@ class AdvancedSecuritySearchTest {
     jdbc.update("DELETE FROM watchlist_indicator_column_watchlist WHERE id_watchlist_indicator_column IN "
         + "(SELECT id_watchlist_indicator_column FROM watchlist_indicator_column WHERE id_tenant = ?)", idTenant);
     jdbc.update("DELETE FROM watchlist_indicator_column WHERE id_tenant = ?", idTenant);
-    for (UDFMetadataSecurity field : List.of(numberField, dateField, flagField, textField, linkField,
-        systemField, otherUsersField)) {
+    for (UDFMetadataSecurity field : List.of(numberField, dateField, flagField, textField, linkField, systemField,
+        otherUsersField)) {
       jdbc.update("DELETE FROM udf_metadata WHERE id_udf_metadata = ?", field.getIdUDFMetadata());
     }
     for (Security security : securities) {
@@ -186,9 +184,10 @@ class AdvancedSecuritySearchTest {
   }
 
   private void clearValues() {
-    jdbc.update("DELETE FROM udf_data WHERE id_user IN (?, ?, ?) AND id_entity IN "
-        + "(SELECT id_securitycurrency FROM security WHERE name LIKE ?)", user.getIdUser(), otherUser.getIdUser(),
-        BaseConstants.UDF_ID_USER, PREFIX + "%");
+    jdbc.update(
+        "DELETE FROM udf_data WHERE id_user IN (?, ?, ?) AND id_entity IN "
+            + "(SELECT id_securitycurrency FROM security WHERE name LIKE ?)",
+        user.getIdUser(), otherUser.getIdUser(), BaseConstants.UDF_ID_USER, PREFIX + "%");
   }
 
   /** Stores the raw JSON of one field of one fixture security for the owner of the field. */
@@ -252,8 +251,8 @@ class AdvancedSecuritySearchTest {
   void numberOperators() {
     storeNumbers();
 
-    assertThat(numbersFound(search(number(numberField, AdvancedSearchOperator.LESS_THAN, 20.0, null))))
-        .contains("1").doesNotContain("2", "3", "4", "5", "6");
+    assertThat(numbersFound(search(number(numberField, AdvancedSearchOperator.LESS_THAN, 20.0, null)))).contains("1")
+        .doesNotContain("2", "3", "4", "5", "6");
     assertThat(numbersFound(search(number(numberField, AdvancedSearchOperator.BETWEEN, 10.0, 20.0))))
         .isEqualTo(List.of("1", "2"));
     assertThat(numbersFound(search(number(numberField, AdvancedSearchOperator.EQUAL, 20.0, null))))
@@ -319,8 +318,9 @@ class AdvancedSecuritySearchTest {
     store(otherUsersField, 0, "\"1\"");
 
     assertThatThrownBy(() -> search(number(otherUsersField, AdvancedSearchOperator.LESS_THAN, 100.0, null)))
-        .isInstanceOfSatisfying(DataViolationException.class, e -> assertThat(
-            e.getDataViolation().getFirst().getMessageKey()).isEqualTo("gt.advanced.search.unknown.field"));
+        .isInstanceOfSatisfying(DataViolationException.class,
+            e -> assertThat(e.getDataViolation().getFirst().getMessageKey())
+                .isEqualTo("gt.advanced.search.unknown.field"));
   }
 
   @Test
@@ -366,9 +366,8 @@ class AdvancedSecuritySearchTest {
     assertThat(advancedSearchFieldService.resolve(user))
         .doesNotContainKey(AdvancedSearchField.KEY_PREFIX_UDF + linkField.getIdUDFMetadata())
         .containsKey(AdvancedSearchField.KEY_PREFIX_UDF + textField.getIdUDFMetadata());
-    assertThatThrownBy(() -> search(criterion(linkField)))
-        .isInstanceOfSatisfying(DataViolationException.class, e -> assertThat(
-            e.getDataViolation().getFirst().getMessageKey()).isEqualTo("gt.advanced.search.unknown.field"));
+    assertThatThrownBy(() -> search(criterion(linkField))).isInstanceOfSatisfying(DataViolationException.class,
+        e -> assertThat(e.getDataViolation().getFirst().getMessageKey()).isEqualTo("gt.advanced.search.unknown.field"));
   }
 
   private AdvancedSearchCriterion indicator(WatchlistIndicatorColumn column) {

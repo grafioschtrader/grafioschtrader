@@ -109,7 +109,7 @@ public class AlgoReplayLiquidation {
   static List<Close> positions(List<Transaction> ledger, Security security, LocalDate date,
       List<Securitysplit> splits) {
     if (!security.isMarginInstrument())
-      return AlgoHistoricalReplayService.terminalHoldings(ledger, security, date, splits).stream()
+      return AlgoReplayTerminalEventService.terminalHoldings(ledger, security, date, splits).stream()
           .map(p -> new Close(security, p.idSecurityaccount(), p.cashaccount(), p.units(), null)).toList();
     List<Transaction> trades = ledger.stream().filter(t -> t.getSecurity() != null
         && security.getId().equals(t.getSecurity().getId()) && !t.getTransactionDate().isAfter(date)

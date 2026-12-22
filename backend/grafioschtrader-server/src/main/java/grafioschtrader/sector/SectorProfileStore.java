@@ -18,18 +18,24 @@ import org.springframework.transaction.annotation.Transactional;
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.connector.sector.CompositionAnswer;
 import grafioschtrader.connector.sector.EquityIssueKey.Listing;
+import grafioschtrader.connector.sector.PeerContent;
 import grafioschtrader.entities.EquityIssue;
 import grafioschtrader.entities.FundHolding;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.SecurityCommodityWeight;
 import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.entities.SecuritySectorWeight;
 import grafioschtrader.repository.EquityIssueJpaRepository;
 import grafioschtrader.repository.EquityIssueListingJpaRepository;
 import grafioschtrader.repository.FundHoldingJpaRepository;
+import grafioschtrader.repository.SecurityCommodityWeightJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.repository.SecuritySectorWeightJpaRepository;
 import grafioschtrader.repository.TenantJpaRepository;
+import grafioschtrader.sector.SectorCalculation.CommodityCoverage;
+import grafioschtrader.sector.SectorCalculation.CommodityKey;
+import grafioschtrader.sector.SectorCalculation.CommodityWeight;
 import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.sector.SectorCalculation.Holding;
 import grafioschtrader.sector.SectorCalculation.Weight;
@@ -47,6 +53,7 @@ class SectorProfileStore {
   private final SecurityJpaRepository securities;
   private final SecuritySectorProfileJpaRepository profiles;
   private final SecuritySectorWeightJpaRepository weights;
+  private final SecurityCommodityWeightJpaRepository commodityWeights;
   private final FundHoldingJpaRepository holdings;
   private final BondIssuerService bonds;
   private final EquityIssueJpaRepository issues;
@@ -56,14 +63,16 @@ class SectorProfileStore {
   private final int maxTenantRows;
 
   SectorProfileStore(SecurityJpaRepository securities, SecuritySectorProfileJpaRepository profiles,
-      SecuritySectorWeightJpaRepository weights, FundHoldingJpaRepository holdings, EquityIssueJpaRepository issues,
-      EquityIssueListingJpaRepository listings, EquityIssueService resolver, TenantJpaRepository tenants,
-      BondIssuerService bonds, @Value("${gt.sector.holdings.tenant.max.rows:20000}") int maxTenantRows) {
+      SecuritySectorWeightJpaRepository weights, SecurityCommodityWeightJpaRepository commodityWeights,
+      FundHoldingJpaRepository holdings, EquityIssueJpaRepository issues, EquityIssueListingJpaRepository listings,
+      EquityIssueService resolver, TenantJpaRepository tenants, BondIssuerService bonds,
+      @Value("${gt.sector.holdings.tenant.max.rows:20000}") int maxTenantRows) {
     this.securities = securities;
     this.tenants = tenants;
     this.maxTenantRows = maxTenantRows;
     this.profiles = profiles;
     this.weights = weights;
+    this.commodityWeights = commodityWeights;
     this.holdings = holdings;
     this.bonds = bonds;
     this.issues = issues;
@@ -120,12 +129,15 @@ class SectorProfileStore {
       return false;
     }
     Map<WeightKey, Weight> copiedWeights = loadWeights(id);
+    Map<CommodityKey, CommodityWeight> copiedCommodityWeights = loadCommodityWeights(id);
     var distribution = new Distribution(target.getCompositionKind(), target.getSectorAssignment(), target.getQuality(),
         target.getRawWeightSum(), target.getGrossWeight(), target.getEquityWeight(), target.getNonEquityWeight(),
         target.getUnresolvedGrossWeight(), target.getUnidentifiedGrossWeight(), positions(rows, new HashMap<>()),
-        bondRows, copiedWeights);
+        bondRows, copiedWeights, copiedCommodityWeights);
     profile.setSource(SectorSource.PROXY);
     profile.setIdCompositionSecuritycurrency(id);
+    profile.setOriginSource(null);
+    profile.setIdGNet(null);
     profile.setIdEquityIssue(target.getIdEquityIssue());
     profile.setFetchedTime(target.getFetchedTime());
     profile.setAsOfDate(target.getAsOfDate());
@@ -146,6 +158,10 @@ class SectorProfileStore {
     if (decision == Decision.FETCHED || decision == Decision.METADATA) {
       bonds.publish(profile.getIdSecuritycurrency(), distribution.bondHoldings(), false);
     }
+    // A repeated confirmation names the last peer. Every other source clears the origin.
+    PeerContent peer = source == SectorSource.GTNET && answer.content() instanceof PeerContent content ? content : null;
+    profile.setOriginSource(peer == null ? null : peer.origin());
+    profile.setIdGNet(peer == null ? null : peer.idGNet());
     if (decision == Decision.FETCHED) {
       return;
     }
@@ -185,6 +201,54 @@ class SectorProfileStore {
     profile.setRecomputePending(false);
     profiles.saveAndFlush(profile);
     replaceWeights(profile.getIdSecuritycurrency(), distribution.weights());
+    replaceCommodityWeights(profile.getIdSecuritycurrency(), distribution.commodityWeights());
+  }
+
+  /** Computes the gross economic group and concrete type coverage of a stored commodity profile, or null when empty. */
+  CommodityCoverage commodityCoverage(Integer id) {
+    return CommodityCoverage.of(loadCommodityWeights(id));
+  }
+
+  private void replaceCommodityWeights(Integer id, Map<CommodityKey, CommodityWeight> distribution) {
+    Map<CommodityKey, SecurityCommodityWeight> old = commodityWeights.findByIdSecuritycurrency(id).stream().collect(
+        Collectors.toMap(w -> new CommodityKey(w.getCommodityGroup(), w.getCommodityType()), Function.identity()));
+    if (distribution.isEmpty()) {
+      if (!old.isEmpty()) {
+        commodityWeights.deleteAll(old.values());
+      }
+      return;
+    }
+    double sum = distribution.values().stream().mapToDouble(CommodityWeight::weight).sum();
+    if (!Double.isFinite(sum) || Math.abs(sum - 1.0) > 1e-9) {
+      throw new IllegalArgumentException("Commodity weights must sum to one");
+    }
+    distribution.forEach((key, value) -> {
+      SecurityCommodityWeight row = old.remove(key);
+      boolean insert = row == null;
+      if (insert) {
+        row = new SecurityCommodityWeight();
+        row.setIdSecuritycurrency(id);
+        row.setCommodityGroup(key.group());
+        row.setCommodityType(key.type());
+      }
+      row.setWeight(value.weight());
+      row.setGrossWeight(value.grossWeight());
+      if (insert) {
+        commodityWeights.save(row);
+      }
+    });
+    if (!old.isEmpty()) {
+      commodityWeights.deleteAll(old.values());
+    }
+  }
+
+  private Map<CommodityKey, CommodityWeight> loadCommodityWeights(Integer id) {
+    Map<CommodityKey, CommodityWeight> map = new TreeMap<>();
+    for (SecurityCommodityWeight row : commodityWeights.findByIdSecuritycurrency(id)) {
+      map.put(new CommodityKey(row.getCommodityGroup(), row.getCommodityType()),
+          new CommodityWeight(row.getWeight(), row.getGrossWeight()));
+    }
+    return map;
   }
 
   private void replaceWeights(Integer id, Map<WeightKey, Weight> distribution) {

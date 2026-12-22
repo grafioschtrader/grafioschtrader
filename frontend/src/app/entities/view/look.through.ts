@@ -1,3 +1,5 @@
+import type { CommodityGroupName } from '../../shared/types/commodity.group';
+import type { CommodityTypeName } from '../../shared/types/commodity.type';
 import type { InstrumentLogoRefDto } from '../../shared/securitycurrency/instrument-logo.model';
 import type { Allocation, AllocationRow, ChartSideAmounts, SectorProfile } from './sector.allocation';
 import type { SectorReportInfo } from './sector.report.info';
@@ -40,6 +42,10 @@ export interface LookThroughIssue {
   direct: number;
   throughFunds: number;
   amount: number;
+  /** Non-null on BOND_ISSUER items, null on LISTING items. */
+  localCurrencyAmount: number | null;
+  hardCurrencyAmount: number | null;
+  unknownCurrencyAmount: number | null;
 }
 
 /** A company, single listing or single bond issuer within one reporting asset class. */
@@ -166,7 +172,7 @@ export interface LookThroughConcentration {
   companyCoverage: number | null;
 }
 
-/** Non-sovereign bond issuers without a company key, which stay separate from shares. */
+/** Corporate and unclassified bond issuers without a company key, which stay separate from shares. */
 export interface LookThroughUnreviewedIssuers {
   count: number;
   amount: number;
@@ -242,8 +248,13 @@ export interface LookThroughOverlap {
   productLinks: Record<number, string>;
 }
 
+export type MarketClass = 'DEVELOPED' | 'EMERGING' | 'FRONTIER';
+
+export type BondIssuerType = 'SOVEREIGN' | 'GOVERNMENT_RELATED' | 'CORPORATE' | 'UNKNOWN';
+
 /** Exposure to one country or a closing row of the class. */
 export interface CountryAllocationRow extends AllocationRow {
+  marketClass: MarketClass | null;
   /** ISO 3166 alpha-2 code for a country, null on a closing row. */
   countryCode: string | null;
   /** Part of the amount whose country is only a fund's location of risk, because no source names the issuer's. */
@@ -260,4 +271,59 @@ export interface CountryAllocation extends Allocation<CountryAllocationRow> {
   countryCoverage: number | null;
   /** Percentage of gross exposure with only a location of risk. */
   locationOfRiskPercentage: number | null;
+}
+
+/** Exposure to one bond issuer-type/market-class group or a closing row of a bond class. */
+export interface BondStructureRow extends AllocationRow {
+  issuerType: BondIssuerType | null;
+  marketClass: MarketClass | null;
+  sources: LookThroughSource[];
+  /** Non-null on BOND_GROUP rows (summing to amount), null on all closing rows. */
+  localCurrencyAmount: number | null;
+  hardCurrencyAmount: number | null;
+  unknownCurrencyAmount: number | null;
+}
+
+/** Debt exposures grouped by reporting asset class, bond issuer type and market class of the issuer country. */
+export interface BondStructure extends Allocation<BondStructureRow> {
+  /** Percentage of gross BOND_GROUP exposure with a known issuer type. */
+  issuerTypeCoverage: number | null;
+  /** Percentage of gross BOND_GROUP exposure with a known market class. */
+  marketClassCoverage: number | null;
+}
+
+/** One commodity group row, individual commodity row or closing row of the commodity look-through. */
+export interface CommodityStructureRow {
+  rowId: string;
+  rowType: string;
+  commodityGroup: CommodityGroupName | null;
+  commodityType: CommodityTypeName | null;
+  amount: number;
+  percentage: number | null;
+  percentageOfGroup: number | null;
+  sources: LookThroughSource[];
+}
+
+/** Signed total and chart side sums of one economic commodity group. */
+export interface CommodityGroupTotal {
+  commodityGroup: CommodityGroupName;
+  amount: number;
+  percentage: number | null;
+  positiveAmount: number;
+  negativeAmount: number;
+}
+
+/** Two-level commodity breakdown of open COMMODITIES positions in the reporting currency. */
+export interface CommodityStructure extends SectorReportInfo {
+  currency: string;
+  groupOnly: boolean;
+  rows: CommodityStructureRow[];
+  groupTotals: CommodityGroupTotal[];
+  denominator: number;
+  positiveTotal: number;
+  negativeTotal: number;
+  leverageResidual: number;
+  groupCoverage: number | null;
+  typeCoverage: number | null;
+  nonCommodityShare: number | null;
 }

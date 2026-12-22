@@ -68,8 +68,8 @@ public class SecondFactorService {
   private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
   public SecondFactorService(UserTotpJpaRepository totps, UserRecoveryCodeJpaRepository recoveryCodes,
-      UserPasskeyJpaRepository passkeys, UserJpaRepository users, CredentialChangeService credentials, ProofAttemptService proofs,
-      TotpGenerator generator, @Value("${g.auth.display.name}") String issuer) {
+      UserPasskeyJpaRepository passkeys, UserJpaRepository users, CredentialChangeService credentials,
+      ProofAttemptService proofs, TotpGenerator generator, @Value("${g.auth.display.name}") String issuer) {
     this.totps = totps;
     this.recoveryCodes = recoveryCodes;
     this.passkeys = passkeys;
@@ -124,15 +124,15 @@ public class SecondFactorService {
       return SignInCheck.ABSENT;
     }
     return switch (spend(user, code, true)) {
-      case VALID -> {
-        proofs.succeeded(idUser);
-        yield SignInCheck.PASSED;
-      }
-      case INVALID -> {
-        proofs.failed(idUser);
-        yield SignInCheck.INVALID;
-      }
-      case FAULT -> SignInCheck.INVALID;
+    case VALID -> {
+      proofs.succeeded(idUser);
+      yield SignInCheck.PASSED;
+    }
+    case INVALID -> {
+      proofs.failed(idUser);
+      yield SignInCheck.INVALID;
+    }
+    case FAULT -> SignInCheck.INVALID;
     };
   }
 

@@ -48,15 +48,15 @@ final class XlsxSheetReader {
   }
 
   /**
-   * @param xlsx          the downloaded workbook
-   * @param maxUnzipped   largest number of decompressed bytes over all entries read
-   * @param maxRows       largest number of worksheet rows
+   * @param xlsx        the downloaded workbook
+   * @param maxUnzipped largest number of decompressed bytes over all entries read
+   * @param maxRows     largest number of worksheet rows
    * @return the rows of the first worksheet, each as a list of cell texts indexed by column
    * @throws LimitExceededException when a limit is exceeded
    * @throws IOException            when the file is no readable XLSX
    */
-  static List<List<String>> read(byte[] xlsx, long maxUnzipped, int maxRows) throws LimitExceededException,
-      IOException {
+  static List<List<String>> read(byte[] xlsx, long maxUnzipped, int maxRows)
+      throws LimitExceededException, IOException {
     byte[] sharedStrings = null;
     byte[] sheet = null;
     byte[] otherSheet = null;

@@ -76,12 +76,12 @@ public class HoldingOpenPositionValuation {
   /**
    * One valuation: a position at a date and a price. Equal requests are valued once.
    *
-   * @param group        the position
-   * @param date         the last transaction date included, compared with the business date {@code tt_date}
-   * @param price        the price of the row, on the split basis of the price history
-   * @param rate         the rate from the instrument currency into the tenant currency the row already uses
-   * @param heldUnits    the net units the holding periods report for the position, which the recalculation must meet
-   * @param margin       whether the instrument is a CFD or forex instrument
+   * @param group     the position
+   * @param date      the last transaction date included, compared with the business date {@code tt_date}
+   * @param price     the price of the row, on the split basis of the price history
+   * @param rate      the rate from the instrument currency into the tenant currency the row already uses
+   * @param heldUnits the net units the holding periods report for the position, which the recalculation must meet
+   * @param margin    whether the instrument is a CFD or forex instrument
    */
   public record Request(Group group, LocalDate date, double price, double rate, double heldUnits, boolean margin) {
   }
@@ -175,9 +175,8 @@ public class HoldingOpenPositionValuation {
    */
   private DateTransactionCurrencypairMap currencyMap(Tenant tenant, List<Transaction> transactions) {
     LocalDate today = ClientClock.today();
-    boolean foreign = transactions.stream()
-        .anyMatch(t -> !tenant.getCurrency().equals(t.getSecurity().getCurrency())
-            || t.getCashaccount() != null && !tenant.getCurrency().equals(t.getCashaccount().getCurrency()));
+    boolean foreign = transactions.stream().anyMatch(t -> !tenant.getCurrency().equals(t.getSecurity().getCurrency())
+        || t.getCashaccount() != null && !tenant.getCurrency().equals(t.getCashaccount().getCurrency()));
     return foreign
         ? new DateTransactionCurrencypairMap(tenant.getCurrency(), today,
             historyquoteJpaRepository.getHistoryquotesForAllForeignTransactionsByIdTenant(tenant.getIdTenant()),
@@ -217,8 +216,8 @@ public class HoldingOpenPositionValuation {
             shared.tenant().isExcludeDivTax(), shared.currencyMap(), shared.costBasisMethods(), spinOff, false);
         SecurityPositionSummary summary = summaries.get(transaction.getSecurity());
         if (request.margin()) {
-          marginPositions = SecurityPositionSeries.marginPositions(
-              new ArrayList<>(summary.getTransactionsMarginOpenUnitsMap().values()), openedUnits);
+          marginPositions = SecurityPositionSeries
+              .marginPositions(new ArrayList<>(summary.getTransactionsMarginOpenUnitsMap().values()), openedUnits);
         } else {
           rateMissing |= bookedRateMissing(shared, transaction, summary);
         }
@@ -240,8 +239,8 @@ public class HoldingOpenPositionValuation {
 
   /**
    * A purchase or sale of a foreign security whose flow carries currency exposure but found no rate for its day. The
-   * position calculation then leaves the flow out of the invested capital without failing, so the currency share of
-   * the open result would be wrong.
+   * position calculation then leaves the flow out of the invested capital without failing, so the currency share of the
+   * open result would be wrong.
    */
   private boolean bookedRateMissing(Shared shared, Transaction transaction, SecurityPositionSummary summary) {
     return (transaction.getTransactionType() == TransactionType.ACCUMULATE
@@ -267,8 +266,8 @@ public class HoldingOpenPositionValuation {
   }
 
   private OpenValue valueMargin(Request request, List<MarginPosition> positions) {
-    double units = positions.stream()
-        .mapToDouble(p -> (p.shortPosition() ? -1 : 1) * p.openUnits() * p.valuePerPoint()).sum();
+    double units = positions.stream().mapToDouble(p -> (p.shortPosition() ? -1 : 1) * p.openUnits() * p.valuePerPoint())
+        .sum();
     if (!sameUnits(units, request.heldUnits())) {
       return unmatched(request, units);
     }

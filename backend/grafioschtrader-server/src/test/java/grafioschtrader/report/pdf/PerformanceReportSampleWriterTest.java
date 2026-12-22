@@ -418,7 +418,8 @@ class PerformanceReportSampleWriterTest {
         assertTrue(text.contains(language.equals("de") ? "Benchmark-Vergleich" : "Benchmark comparison"), text);
         assertTrue(text.contains("World Index"), text);
         assertTrue(text.contains(language.equals("de") ? "Diff. (Pp.)" : "Diff. (pp)"), text);
-        assertTrue(text.contains(language.equals("de") ? "Renditebasis der Benchmark" : "Return basis of the benchmark"),
+        assertTrue(
+            text.contains(language.equals("de") ? "Renditebasis der Benchmark" : "Return basis of the benchmark"),
             text);
         // One contents link more than without benchmark: the comparison section is listed on the cover
         assertEquals(7, document.getPage(0).getAnnotations().size());

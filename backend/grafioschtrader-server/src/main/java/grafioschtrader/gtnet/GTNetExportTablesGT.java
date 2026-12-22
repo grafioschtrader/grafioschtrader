@@ -7,8 +7,8 @@ import org.springframework.stereotype.Component;
 
 import grafiosch.entities.GNetExchangeLog;
 import grafiosch.entities.GNetSupplierDetail;
+import grafiosch.gnet.GNetConfigTransferService;
 import grafiosch.gnet.GNetExportTables;
-import grafiosch.repository.GNetJpaRepositoryImpl;
 import grafioschtrader.entities.GTNetHistoryquote;
 import grafioschtrader.entities.GTNetInstrument;
 import grafioschtrader.entities.GTNetInstrumentCurrencypair;
@@ -45,8 +45,9 @@ public class GTNetExportTablesGT implements GNetExportTables {
    * of the base list because here it is a rebuildable parent of the hist/last subclasses and therefore belongs to
    * {@link #DELETE_ONLY_TABLES}.
    */
-  private static final String[] EXPORT_AND_DELETE_TABLES = Stream.concat(Stream.of(GNetExchangeLog.TABNAME), Arrays
-      .stream(GNetJpaRepositoryImpl.GTNET_BASE_TABLES_DELETE_ORDER).filter(t -> !GNetSupplierDetail.TABNAME.equals(t)))
+  private static final String[] EXPORT_AND_DELETE_TABLES = Stream.concat(Stream.of(GNetExchangeLog.TABNAME),
+      Arrays.stream(GNetConfigTransferService.GTNET_BASE_TABLES_DELETE_ORDER)
+          .filter(t -> !GNetSupplierDetail.TABNAME.equals(t)))
       .toArray(String[]::new);
 
   @Override

@@ -203,6 +203,8 @@ test('GTNet fieldsets enforce the FieldConfig minimum, maximum and maximum lengt
   const limit = fieldset.locator('#dailyRequestLimit');
   const save = dialog.getByRole('button', { name: /Save|Speichern/ });
   await limit.fill('-1');
+  await expect(limit).toHaveValue('-1');
+  await expect(domain).toHaveValue('https://example.com');
   await expect(save).toBeDisabled();
   await limit.fill('10000');
   await expect(save).toBeDisabled();

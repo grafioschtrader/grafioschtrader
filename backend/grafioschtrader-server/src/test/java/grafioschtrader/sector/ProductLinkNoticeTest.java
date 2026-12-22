@@ -14,8 +14,8 @@ import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorSource;
 
 /**
- * The decision about a message on a product link the issuer no longer knows, over consecutive attempts of one fund
- * and one dataset, as {@code SectorAttemptService} stores them.
+ * The decision about a message on a product link the issuer no longer knows, over consecutive attempts of one fund and
+ * one dataset, as {@code SectorAttemptService} stores them.
  */
 class ProductLinkNoticeTest {
   private static final String STAMP = "a".repeat(64);
@@ -112,8 +112,9 @@ class ProductLinkNoticeTest {
   void linkConfirmation() {
     assertThat(ProductLinkNotice.linkConfirmed(SectorSource.XTRACKERS, SectorOutcome.PARTIAL, SectorMatchMethod.ISIN))
         .isTrue();
-    assertThat(ProductLinkNotice.linkConfirmed(SectorSource.XTRACKERS, SectorOutcome.VALID,
-        SectorMatchMethod.ISSUER_REF)).isFalse();
+    assertThat(
+        ProductLinkNotice.linkConfirmed(SectorSource.XTRACKERS, SectorOutcome.VALID, SectorMatchMethod.ISSUER_REF))
+            .isFalse();
     assertThat(ProductLinkNotice.linkConfirmed(SectorSource.YAHOO, SectorOutcome.VALID, SectorMatchMethod.SYMBOL))
         .isFalse();
   }

@@ -67,7 +67,6 @@ public class EulerpoolSectorConnector implements IEquitySectorConnector {
     }
     String sector = FundamentalFeedSupport.text(root, "/sector");
     return new ClassificationAnswer(sector == null ? SectorOutcome.NOT_FOUND : SectorOutcome.VALID, DATASET, sector,
-        FundamentalFeedSupport.text(root, "/name"),
-        FundamentalFeedSupport.text(root, "/country"), null, null, 200);
+        FundamentalFeedSupport.text(root, "/name"), FundamentalFeedSupport.text(root, "/country"), null, null, 200);
   }
 }

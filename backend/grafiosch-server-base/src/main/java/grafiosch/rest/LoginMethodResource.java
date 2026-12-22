@@ -23,9 +23,9 @@ public class LoginMethodResource {
   }
 
   @Schema(description = "Sign-in methods besides e-mail and password")
-  public record LoginMethods(@Schema(description = """
-      Page origins on which a passkey works; empty when g.public.base.url is unset or no host name""")
-  List<String> passkeyOrigins) {
+  public record LoginMethods(
+      @Schema(description = """
+          Page origins on which a passkey works; empty when g.public.base.url is unset or no host name""") List<String> passkeyOrigins) {
   }
 
   @Operation(summary = "Sign-in methods", description = "The login page offers a passkey on the origins listed here.")

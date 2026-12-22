@@ -33,7 +33,7 @@ class GTNetExchangeEnvelopeTest {
   private final GNetMessageCodeRegistry registry = fullRegistry();
 
   private final GNetEnvelopeValidator validator = new GNetEnvelopeValidator(
-      new GNetProtocolLimits(4194304, 32, 2097152, 5, 7), registry, new ObjectMapper(),
+      new GNetProtocolLimits(4194304, 32, 2097152, 5, 7, 4194304), registry, new ObjectMapper(),
       mock(GNetMessageJpaRepository.class));
 
   @Test

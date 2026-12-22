@@ -175,7 +175,7 @@ public class CorrelationSetJpaRepositoryImpl extends BaseRepositoryImpl<Correlat
     correlationSetDummy.setSecuritycurrencyList(cs.getSecuritycurrencyList().stream()
         .filter(sc -> ids.contains(sc.getIdSecuritycurrency())).collect(Collectors.toList()));
     var correlationReport = new CorrelationReport(jdbcTemplate, currencypairJpaRepository, historyquoteJpaRepository,
-          dividendJpaRepository);
+        dividendJpaRepository);
     return correlationReport.getRollingCorrelation(correlationSetDummy, securityIdsPairs);
   }
 

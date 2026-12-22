@@ -120,8 +120,8 @@ class EodhdSecuritySearchTest {
         .findIndex(list, SecuritySearchQuery.of("FI0008900212", "EUR", "XHEL", "OMXH25"), mapping).getFirst();
     assertEquals("OMXH25.INDX", omxh25.providerSymbol());
     assertEquals("XHEL", omxh25.mic());
-    assertTrue(EodhdSecuritySearch
-        .findIndex(list, SecuritySearchQuery.of("FI0008900212", "EUR", "XHEL", null), mapping).isEmpty());
+    assertTrue(EodhdSecuritySearch.findIndex(list, SecuritySearchQuery.of("FI0008900212", "EUR", "XHEL", null), mapping)
+        .isEmpty());
     assertEquals(new InstrumentType(null, SpecialInvestmentInstruments.NON_INVESTABLE_INDICES),
         EodhdInstrumentTypeMapper.map(EodhdSecuritySearch.TYPE_INDEX).orElseThrow());
   }

@@ -37,6 +37,12 @@ public class FundBondHolding {
   @Column(name = "gross_weight", nullable = false)
   private double grossWeight;
 
+  @Column(name = "local_weight")
+  private Double localWeight;
+
+  @Column(name = "known_weight")
+  private Double knownWeight;
+
   protected FundBondHolding() {
   }
 
@@ -76,5 +82,21 @@ public class FundBondHolding {
 
   public void setGrossWeight(double grossWeight) {
     this.grossWeight = grossWeight;
+  }
+
+  public Double getLocalWeight() {
+    return localWeight;
+  }
+
+  public void setLocalWeight(Double localWeight) {
+    this.localWeight = localWeight;
+  }
+
+  public Double getKnownWeight() {
+    return knownWeight;
+  }
+
+  public void setKnownWeight(Double knownWeight) {
+    this.knownWeight = knownWeight;
   }
 }

@@ -90,8 +90,8 @@ class NasdaqNordicSecuritySearchTest {
         .parse(FixtureHttpServer.readFixture("nasdaqnordic/search-xact.json"), "SE0001056045", "XSTO").getFirst();
     assertEquals("https://www.nasdaq.com/european-market-activity/etf/xact-sverige?id=TX1678",
         NasdaqNordicSecuritySearch.toBaseData(xact).stockexchangeLink());
-    assertTrue(NasdaqNordicSecuritySearch.parse("{\"data\":null,\"messages\":{\"code\":\"NO_INST_FOUND\"}}", SANDVIK,
-        "XSTO").isEmpty());
+    assertTrue(NasdaqNordicSecuritySearch
+        .parse("{\"data\":null,\"messages\":{\"code\":\"NO_INST_FOUND\"}}", SANDVIK, "XSTO").isEmpty());
     assertFalse(nordic().supports(SecuritySearchQuery.of(SANDVIK, "SEK", "XSWX", null)));
     assertTrue(nordic().supports(SecuritySearchQuery.of(SANDVIK, "SEK", "XSTO", null)));
   }

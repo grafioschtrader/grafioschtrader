@@ -188,8 +188,8 @@ public class AlgoExposureMonitoringService {
   }
 
   /**
-   * Stores the regime of every series that was decided on a new sample, and removes the rows of a signal whose
-   * observed series changed, for instance after another reference instrument was chosen.
+   * Stores the regime of every series that was decided on a new sample, and removes the rows of a signal whose observed
+   * series changed, for instance after another reference instrument was chosen.
    *
    * @param idTenant   the tenant owning the hierarchy
    * @param evaluation the decisions of {@link #evaluate}
@@ -207,8 +207,8 @@ public class AlgoExposureMonitoringService {
         continue;
       AlgoAlertState row = states
           .findByIdTenantAndIdAlgoStrategyAndIdSecuritycurrencyAndBoundKey(idTenant, idStrategy, idObserved, BOUND_KEY)
-          .orElseGet(() -> new AlgoAlertState(idTenant, idStrategy, idObserved, BOUND_KEY, decision.fingerprint(),
-              (byte) 0));
+          .orElseGet(
+              () -> new AlgoAlertState(idTenant, idStrategy, idObserved, BOUND_KEY, decision.fingerprint(), (byte) 0));
       row.setConfigFingerprint(decision.fingerprint());
       row.setLastSide(side(decision.regime()));
       row.setSampleDate(decision.sampleDate());

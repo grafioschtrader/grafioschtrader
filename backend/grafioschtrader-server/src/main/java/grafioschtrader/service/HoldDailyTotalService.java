@@ -45,8 +45,7 @@ import grafioschtrader.types.TenantKindType;
  * zero base row added exactly like the performance report adds it.</li>
  * <li>The new marker is the earliest day of that range within the retry window that got no tenant row, so that a price
  * arriving late is picked up on the next run, or else the day after the range. A holiday of the holdings is never
- * retried. A day outside the window stays a gap until its price arrives, which the
- * scan of step 1 then notices.</li>
+ * retried. A day outside the window stays a gap until its price arrives, which the scan of step 1 then notices.</li>
  * </ol>
  *
  * <p>

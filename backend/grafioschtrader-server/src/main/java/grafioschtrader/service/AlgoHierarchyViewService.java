@@ -116,9 +116,10 @@ public class AlgoHierarchyViewService {
   }
 
   /**
-   * Attaches to every node the allocation range the rebalancing works with, so the tree can show a derived limit next to
-   * an explicit one. The client cannot derive it itself: it needs the class tolerance, the security band, whether an
-   * entry strategy owns the class and whether an exposure signal controls the leaf. Without a readable rebalancing configuration a derived strategic limit stays empty.
+   * Attaches to every node the allocation range the rebalancing works with, so the tree can show a derived limit next
+   * to an explicit one. The client cannot derive it itself: it needs the class tolerance, the security band, whether an
+   * entry strategy owns the class and whether an exposure signal controls the leaf. Without a readable rebalancing
+   * configuration a derived strategic limit stays empty.
    */
   private void resolveRanges(AlgoTop top, List<AlgoAssetclass> children) {
     Set<Integer> nodeIds = new HashSet<>(Set.of(top.getId()));
@@ -139,11 +140,13 @@ public class AlgoHierarchyViewService {
           || members(bucket).stream().anyMatch(member -> isEntry(byNode, member.getId()));
       AlgoAllocationRange.Role role = owned ? AlgoAllocationRange.Role.OWNED : AlgoAllocationRange.Role.STRATEGIC;
       boolean derivable = owned || config != null;
-      double threshold = config == null || config.getThresholdPercentage() == null ? 0 : config.getThresholdPercentage();
+      double threshold = config == null || config.getThresholdPercentage() == null ? 0
+          : config.getThresholdPercentage();
       attach(bucket, derivable ? AlgoAllocationRange.classRange(bucket, percentage(bucket), 1, owned, threshold) : null,
           role);
       double band = bucket.getSecurityDeviationPercentage() != null ? bucket.getSecurityDeviationPercentage()
-          : config == null || config.getSecurityDeviationPercentage() == null ? 0 : config.getSecurityDeviationPercentage();
+          : config == null || config.getSecurityDeviationPercentage() == null ? 0
+              : config.getSecurityDeviationPercentage();
       for (AlgoSecurity member : members(bucket)) {
         if (member.getPercentage() != null && controlled.contains(member.getId())) {
           attach(member, AlgoAllocationRange.signalLeafRange(member), AlgoAllocationRange.Role.SIGNAL);

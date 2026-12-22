@@ -18,9 +18,9 @@ import grafioschtrader.entities.Transaction;
 import grafioschtrader.types.TransactionType;
 
 /**
- * Checks that the cash transfer of a security transfer between cash accounts of two currencies passes the validation
- * of {@link CashAccountTransfer} and leaves both cash accounts unchanged. The transfer formerly deposited the
- * unconverted amount of the withdrawal, which the validation rejected for every rate other than 1.
+ * Checks that the cash transfer of a security transfer between cash accounts of two currencies passes the validation of
+ * {@link CashAccountTransfer} and leaves both cash accounts unchanged. The transfer formerly deposited the unconverted
+ * amount of the withdrawal, which the validation rejected for every rate other than 1.
  */
 class SecurityTransferCashAmountsTest {
 

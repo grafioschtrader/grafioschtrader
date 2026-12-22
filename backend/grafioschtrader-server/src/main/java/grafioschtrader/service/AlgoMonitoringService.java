@@ -91,10 +91,10 @@ public class AlgoMonitoringService {
   }
 
   /**
-   * Whether a recorded notification may still be delivered. Every notification of a permitted strategy may; in
-   * addition the one notification that switched an alert with {@code notifyOnce} off, as long as the alert stays spent
-   * and its scope is still valid. Older pending notifications of such a strategy are not covered and get cancelled like
-   * those of any switched off strategy.
+   * Whether a recorded notification may still be delivered. Every notification of a permitted strategy may; in addition
+   * the one notification that switched an alert with {@code notifyOnce} off, as long as the alert stays spent and its
+   * scope is still valid. Older pending notifications of such a strategy are not covered and get cancelled like those
+   * of any switched off strategy.
    *
    * @param alarm the recorded notification
    * @return true when the delivery may go ahead
@@ -103,12 +103,14 @@ public class AlgoMonitoringService {
   public boolean permitsDelivery(AlgoMessageAlert alarm) {
     if (permitsAlert(alarm.getIdTenant(), alarm.getIdAlgoStrategy()))
       return true;
-    return alarm.isNotifyOnceTrigger() && strategies.findById(alarm.getIdAlgoStrategy())
-        .filter(s -> alarm.getIdTenant().equals(s.getIdTenant())).map(s -> isSpentAndInScope(alarm.getIdTenant(), s))
-        .orElse(false);
+    return alarm.isNotifyOnceTrigger()
+        && strategies.findById(alarm.getIdAlgoStrategy()).filter(s -> alarm.getIdTenant().equals(s.getIdTenant()))
+            .map(s -> isSpentAndInScope(alarm.getIdTenant(), s)).orElse(false);
   }
 
-  /** A strategy that switched itself off with notifyOnce and whose standalone node or assigned hierarchy still holds. */
+  /**
+   * A strategy that switched itself off with notifyOnce and whose standalone node or assigned hierarchy still holds.
+   */
   private boolean isSpentAndInScope(Integer tenant, AlgoStrategy strategy) {
     if (strategy.getNotifiedOnceAt() == null || strategy.isAlertEnabled())
       return false;
@@ -204,8 +206,8 @@ public class AlgoMonitoringService {
 
   /**
    * Changes only whether an alert notifies once. Unlike the generic save of a strategy it keeps the crossing baselines
-   * and the evaluation state, because the condition itself does not change. Allowed for the alert types, as a standalone
-   * alert or in the assigned monitoring hierarchy.
+   * and the evaluation state, because the condition itself does not change. Allowed for the alert types, as a
+   * standalone alert or in the assigned monitoring hierarchy.
    *
    * @param idStrategy the strategy
    * @param notifyOnce the new value

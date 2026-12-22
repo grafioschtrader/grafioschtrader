@@ -35,12 +35,12 @@ class SecurityGeneralUnitsCheckTest {
   @Test
   @DisplayName("Reject a dividend that claims one unit more than the purchases sum to")
   void rejectDividendUnitsAboveTheHeldAmount() {
-    assertThatThrownBy(() -> check(FIRST_PURCHASE + SECOND_PURCHASE + 1))
-        .isInstanceOfSatisfying(DataViolationException.class, error -> assertThat(error.getDataViolation())
-            .singleElement().satisfies(violation -> {
-              assertThat(violation.getField()).isEqualTo("units");
-              assertThat(violation.getMessageKey()).isEqualTo("dividend.units.exceeds");
-            }));
+    assertThatThrownBy(() -> check(FIRST_PURCHASE + SECOND_PURCHASE + 1)).isInstanceOfSatisfying(
+        DataViolationException.class,
+        error -> assertThat(error.getDataViolation()).singleElement().satisfies(violation -> {
+          assertThat(violation.getField()).isEqualTo("units");
+          assertThat(violation.getMessageKey()).isEqualTo("dividend.units.exceeds");
+        }));
   }
 
   private static void check(double dividendUnits) {

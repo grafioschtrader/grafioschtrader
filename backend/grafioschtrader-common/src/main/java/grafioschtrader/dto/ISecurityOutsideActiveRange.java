@@ -25,8 +25,8 @@ public interface ISecurityOutsideActiveRange {
   Integer getCountTenant();
 
   /**
-   * Largest number of days a transaction lies before the first or after the last day of the active range; null when
-   * the security has only open positions after the end.
+   * Largest number of days a transaction lies before the first or after the last day of the active range; null when the
+   * security has only open positions after the end.
    */
   Integer getMaxDaysOutside();
 }

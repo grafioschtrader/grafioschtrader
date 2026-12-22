@@ -142,7 +142,9 @@ export class AppSettings {
   public static readonly SECURITY_PERFORMANCE_KEY = 'securityperformance';
   public static readonly DEPOT_CASH_KEY = 'depotcash';
   public static readonly LOOK_THROUGH_KEY = 'lookthrough';
+  public static readonly LOOK_THROUGH_ADMIN_KEY = BaseSettings.ADMIN_ONLY_KEY + '/' + AppSettings.LOOK_THROUGH_KEY;
   public static readonly SECTOR_KEY = 'sector';
+  public static readonly SECTOR_MARKET_CLASS_KEY = 'sectormarketclass';
   public static readonly SECTOR_MAPPING_KEY = 'sectormapping';
   public static readonly SECTOR_CONFLICT_KEY = 'sectorconflict';
   public static readonly SECTOR_COMPANY_KEY = 'sectorcompany';

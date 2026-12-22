@@ -11,6 +11,8 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import grafioschtrader.reportviews.securityaccount.BondStructureDto;
+import grafioschtrader.reportviews.securityaccount.BondStructureDto.BondStructureRowDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughDto.AssetclassTotalDto;
 import grafioschtrader.reportviews.securityaccount.LookThroughDto.ClassAmountDto;
@@ -29,7 +31,9 @@ import grafioschtrader.sector.LookThroughCalculator.PositionKind;
 import grafioschtrader.sector.SectorCalculation.Weight;
 import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.types.AssetclassType;
+import grafioschtrader.types.BondIssuerType;
 import grafioschtrader.types.EconomicSector;
+import grafioschtrader.types.MarketClass;
 import grafioschtrader.types.OverlapStatus;
 import grafioschtrader.types.ReportRowType;
 import grafioschtrader.types.SectorSleeve;
@@ -293,6 +297,23 @@ class LookThroughCalculatorTest {
     assertEquals(430.0, result.concentration().largestCompany().amount(), EPS);
   }
 
+  @Test
+  @DisplayName("Government-related issuers stay separate without inflating the amount awaiting company assignment")
+  void unreviewedDebt() {
+    var agency = new Issuer(1, "Agency", EconomicSector.GOVERNMENT_RELATED, null, "US", false);
+    var corporate = new Issuer(2, "Company", EconomicSector.CORPORATE_UNSPECIFIED, null, "US", false);
+    var fund = new Position(20, "Debt", 100, 1, PositionKind.FUND, null,
+        new Composition(List.of(),
+            List.of(new BondHolding(agency, SectorSleeve.FIXED_INCOME, 0.7, 0.7),
+                new BondHolding(corporate, SectorSleeve.FIXED_INCOME, 0.3, 0.3)),
+            0, 1),
+        Map.of(agency.sector(), 0.7, corporate.sector(), 0.3), null, null, AssetclassType.FIXED_INCOME, false, null);
+    var result = calculate(List.of(fund), false);
+    assertEquals(2, result.companyTotals().size());
+    assertEquals(1, result.unreviewedIssuers().count());
+    assertEquals(30, result.unreviewedIssuers().amount(), EPS);
+  }
+
   private static LookThroughDto calculate(List<Position> positions, boolean includeCash) {
     return LookThroughCalculator.calculate("CHF", positions, ISSUES, includeCash, _ -> null, null);
   }
@@ -307,8 +328,8 @@ class LookThroughCalculatorTest {
   @Test
   @DisplayName("A short CFD notional of -400 reduces the company and the rows still sum to the account value")
   void shortCfdNotional() {
-    Position share = new Position(10, "Share A", 1000.0, 1.0, PositionKind.DIRECT_EQUITY, SHARE_A.idEquityIssue(),
-        null, Map.of(EconomicSector.TECHNOLOGY, 1.0), null, null, AssetclassType.EQUITIES, false, null);
+    Position share = new Position(10, "Share A", 1000.0, 1.0, PositionKind.DIRECT_EQUITY, SHARE_A.idEquityIssue(), null,
+        Map.of(EconomicSector.TECHNOLOGY, 1.0), null, null, AssetclassType.EQUITIES, false, null);
     Position cfd = new Position(70, "Short CFD", 50.0, 1.0, PositionKind.CFD, null,
         new Composition(List.of(holding(SHARE_A, 1.0)), 0.0), Map.of(), null, null, AssetclassType.EQUITIES, false,
         null, false, null, -400.0);
@@ -379,6 +400,105 @@ class LookThroughCalculatorTest {
         EPS);
     assertEquals(result.denominator(),
         result.companyTotalsPositive() + result.companyTotalsNegative() + result.leverageResidual(), EPS);
+  }
+
+  @Test
+  @DisplayName("Currency split combines fund currency weights, unknown funds and direct bonds while ignoring fund share-class currency")
+  void bondCurrencySplitAndDirectBonds() {
+    Issuer turkeySov = new Issuer(1, "Republic of Turkey", EconomicSector.SOVEREIGN, null, "TR", false);
+    Issuer mexicoCorp = new Issuer(2, "Pemex", EconomicSector.ENERGY, null, "MX", false);
+    Issuer noCountryIssuer = new Issuer(3, "Supranational Bank", EconomicSector.GOVERNMENT_RELATED, null, null, false);
+
+    // Fund 1 (exposure 1000, position currency "USD" must be ignored for funds; holdings carry currency weights):
+    // Turkey: w=0.50, localWeight=0.30, knownWeight=0.45 -> local=300, hard=150, unknown=50
+    // Mexico: w=0.40, localWeight=0.0, knownWeight=0.40 -> local=0, hard=400, unknown=0
+    // Remainder: 0.10 -> 100
+    Position fundWithCurrency = new Position(60, "EM Bond Fund", 1000.0, 1.0, PositionKind.FUND, null,
+        new Composition(List.of(),
+            List.of(new BondHolding(turkeySov, SectorSleeve.FIXED_INCOME, 0.50, 0.50, 0.30, 0.45),
+                new BondHolding(mexicoCorp, SectorSleeve.FIXED_INCOME, 0.40, 0.40, 0.0, 0.40)),
+            0.0, 1.0),
+        Map.of(new WeightKey(SectorSleeve.FIXED_INCOME, EconomicSector.SOVEREIGN), Weight.of(0.50, null),
+            new WeightKey(SectorSleeve.FIXED_INCOME, EconomicSector.ENERGY), Weight.of(0.40, null),
+            new WeightKey(SectorSleeve.FIXED_INCOME, EconomicSector.UNCLASSIFIED), Weight.of(0.10, null)),
+        null, null, AssetclassType.FIXED_INCOME, false, null, false, null, 1000.0, "USD");
+
+    // Fund 2 (exposure 500, without currency weights -> all unknown, even though position currency is "TRY"):
+    Position fundWithoutCurrency = new Position(61, "Other Bond Fund", 500.0, 1.0, PositionKind.FUND, null,
+        new Composition(List.of(), List.of(new BondHolding(turkeySov, SectorSleeve.FIXED_INCOME, 1.0, 1.0)), 0.0, 1.0),
+        Map.of(new WeightKey(SectorSleeve.FIXED_INCOME, EconomicSector.SOVEREIGN), Weight.of(1.0, null)), null, null,
+        AssetclassType.FIXED_INCOME, false, null, false, null, 500.0, "TRY");
+
+    // Direct bond in local currency (TRY for TR): 200 -> local=200, hard=0, unknown=0
+    Position directLocal = new Position(62, "Turkey TRY Bond", 200.0, 1.0, PositionKind.DIRECT_NON_EQUITY, null, null,
+        Map.of(new WeightKey(SectorSleeve.HELD, EconomicSector.SOVEREIGN), Weight.of(1.0, null)), null, "TR",
+        AssetclassType.FIXED_INCOME, false, turkeySov, false, null, 200.0, "TRY");
+
+    // Direct bond in hard currency (USD for MX): 300 -> local=0, hard=300, unknown=0
+    Position directHard = new Position(63, "Pemex USD Bond", 300.0, 1.0, PositionKind.DIRECT_NON_EQUITY, null, null,
+        Map.of(new WeightKey(SectorSleeve.HELD, EconomicSector.ENERGY), Weight.of(1.0, null)), null, "MX",
+        AssetclassType.FIXED_INCOME, false, mexicoCorp, false, null, 300.0, "USD");
+
+    // Direct bond without country (even with USD currency): 100 -> unknown=100
+    Position directNoCountry = new Position(64, "Supra USD Bond", 100.0, 1.0, PositionKind.DIRECT_NON_EQUITY, null,
+        null, Map.of(new WeightKey(SectorSleeve.HELD, EconomicSector.GOVERNMENT_RELATED), Weight.of(1.0, null)), null,
+        null, AssetclassType.FIXED_INCOME, false, noCountryIssuer, false, null, 100.0, "USD");
+
+    LookThroughDto lt = LookThroughCalculator.calculate("CHF",
+        List.of(fundWithCurrency, fundWithoutCurrency, directLocal, directHard, directNoCountry), Map.of(), false,
+        _ -> null, null);
+
+    // Every BOND_ISSUER item satisfies local + hard + unknown == amount.
+    for (CompanyRowDto company : lt.companies()) {
+      for (var item : company.issues()) {
+        if (item.rowType() == ReportRowType.BOND_ISSUER) {
+          assertEquals(item.amount(),
+              item.localCurrencyAmount() + item.hardCurrencyAmount() + item.unknownCurrencyAmount(), EPS);
+        }
+      }
+    }
+
+    // Turkey total: Fund 1 (300 local, 150 hard, 50 unknown) + Fund 2 (500 unknown) + Direct (200 local)
+    var turkeyItem = lt.companies().stream().filter(c -> Integer.valueOf(1).equals(c.idBondIssuer())).findFirst()
+        .orElseThrow().issues().getFirst();
+    assertEquals(1200.0, turkeyItem.amount(), EPS);
+    assertEquals(500.0, turkeyItem.localCurrencyAmount(), EPS);
+    assertEquals(150.0, turkeyItem.hardCurrencyAmount(), EPS);
+    assertEquals(550.0, turkeyItem.unknownCurrencyAmount(), EPS);
+
+    // Verify BondStructureCalculator aggregates currency amounts onto BOND_GROUP rows and leaves closings null.
+    BondStructureDto structure = BondStructureCalculator.calculate(lt,
+        Map.of("TR", MarketClass.EMERGING, "MX", MarketClass.EMERGING));
+    for (BondStructureRowDto row : structure.rows()) {
+      if (row.rowType() == ReportRowType.BOND_GROUP) {
+        assertEquals(row.amount(), row.localCurrencyAmount() + row.hardCurrencyAmount() + row.unknownCurrencyAmount(),
+            EPS);
+      } else {
+        assertNull(row.localCurrencyAmount());
+        assertNull(row.hardCurrencyAmount());
+        assertNull(row.unknownCurrencyAmount());
+      }
+    }
+    BondStructureRowDto emSov = structure.rows().stream()
+        .filter(r -> r.issuerType() == BondIssuerType.SOVEREIGN && r.marketClass() == MarketClass.EMERGING).findFirst()
+        .orElseThrow();
+    assertEquals(500.0, emSov.localCurrencyAmount(), EPS);
+    assertEquals(150.0, emSov.hardCurrencyAmount(), EPS);
+    assertEquals(550.0, emSov.unknownCurrencyAmount(), EPS);
+
+    BondStructureRowDto emCorp = structure.rows().stream()
+        .filter(r -> r.issuerType() == BondIssuerType.CORPORATE && r.marketClass() == MarketClass.EMERGING).findFirst()
+        .orElseThrow();
+    assertEquals(0.0, emCorp.localCurrencyAmount(), EPS);
+    assertEquals(700.0, emCorp.hardCurrencyAmount(), EPS);
+    assertEquals(0.0, emCorp.unknownCurrencyAmount(), EPS);
+
+    BondStructureRowDto supra = structure.rows().stream()
+        .filter(r -> r.issuerType() == BondIssuerType.GOVERNMENT_RELATED && r.marketClass() == null).findFirst()
+        .orElseThrow();
+    assertEquals(0.0, supra.localCurrencyAmount(), EPS);
+    assertEquals(0.0, supra.hardCurrencyAmount(), EPS);
+    assertEquals(100.0, supra.unknownCurrencyAmount(), EPS);
   }
 
   /** 300 and 200 CHF identified, 100 CHF unidentified equities and 400 CHF bonds per 1 000 CHF. */

@@ -13,5 +13,15 @@ public enum ReportRowType {
    * The part of the positions for which no source names a country: a fund without composition, its remainder and other
    * assets, and holdings or direct positions without country data. Never the fund's domicile.
    */
-  UNKNOWN_COUNTRY
+  UNKNOWN_COUNTRY,
+  /** Debt issuers grouped by issuer type and market class in the Bonds tab. */
+  BOND_GROUP,
+  /** Equity holdings inside a bond reporting class, reconciling the Bonds tab with the class total. */
+  NON_BOND,
+  /** Exposure to one economic commodity group in group-only mode of the Commodities tab. */
+  COMMODITY_GROUP,
+  /** Exposure to one individual commodity or group remainder in detail mode of the Commodities tab. */
+  COMMODITY_TYPE,
+  /** Cash collateral or other non-commodity portion within a commodity instrument. */
+  NON_COMMODITY
 }

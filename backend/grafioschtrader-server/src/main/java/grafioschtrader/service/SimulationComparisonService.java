@@ -27,8 +27,8 @@ public class SimulationComparisonService {
   private final TenantJpaRepository tenantJpaRepository;
   private final AlgoTopJpaRepository algoTopJpaRepository;
 
-  public SimulationComparisonService(AlgoHistoricalReplayService replayService,
-      TenantJpaRepository tenantJpaRepository, AlgoTopJpaRepository algoTopJpaRepository) {
+  public SimulationComparisonService(AlgoHistoricalReplayService replayService, TenantJpaRepository tenantJpaRepository,
+      AlgoTopJpaRepository algoTopJpaRepository) {
     this.replayService = replayService;
     this.tenantJpaRepository = tenantJpaRepository;
     this.algoTopJpaRepository = algoTopJpaRepository;
@@ -47,8 +47,8 @@ public class SimulationComparisonService {
     Map<Integer, String> algoTopNames = algoTopNames(simulations);
     List<SimulationComparisonRow> rows = new ArrayList<>();
     for (Tenant simulation : simulations) {
-      replayService.status(simulation.getIdTenant()).ifPresent(run -> rows
-          .add(SimulationComparisonRow.of(simulation, algoTopNames.get(simulation.getIdAlgoTop()), run)));
+      replayService.status(simulation.getIdTenant()).ifPresent(
+          run -> rows.add(SimulationComparisonRow.of(simulation, algoTopNames.get(simulation.getIdAlgoTop()), run)));
     }
     return rows;
   }

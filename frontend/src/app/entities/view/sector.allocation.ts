@@ -83,6 +83,8 @@ export interface SectorCoverage {
   canonical: number | null;
   categoryEstimate: number | null;
   sovereign: number | null;
+  governmentRelated: number | null;
+  corporateUnspecified: number | null;
   nonEquity: number | null;
   unclassified: number | null;
 }

@@ -21,6 +21,7 @@ import { SectorAllocationChartService } from '../service/sector.allocation.chart
 import { SecurityaccountService } from '../service/securityaccount.service';
 import { LookThroughCountryTableComponent } from './look-through-country-table.component';
 import { SectorReportInfoComponent } from './sector-report-info.component';
+import { SectorService } from '../../sector/service/sector.service';
 import { SectorPanelLauncherService } from '../../sector/service/sector.panel.launcher.service';
 
 /** The parameters of the country allocation. */
@@ -115,6 +116,9 @@ export class LookThroughCountriesComponent extends ShowRecordConfigBase implemen
     });
     // A proxy or another decision saved in the sector panel of a listed security changes this view.
     this.sectorPanelLauncher.changed$.pipe(takeUntilDestroyed()).subscribe(() => this.readData());
+    inject(SectorService)
+      .marketClassChanged$.pipe(takeUntilDestroyed())
+      .subscribe(() => this.readData());
     this.onComponentClick(null);
   }
 

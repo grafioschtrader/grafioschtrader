@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 
 import grafiosch.exportdelete.ExportDefinition;
 import grafiosch.exportdelete.ExportDeleteHelper;
@@ -33,6 +34,7 @@ import grafioschtrader.rest.GTIntegrationTestContext;
  * the test database.
  */
 @GTIntegrationTestContext
+@TestPropertySource(properties = { "g.background.worker.enabled=false", "gt.startup.price.update.task=false" })
 class ExportDefinitionCoverageTest {
 
   private static final Map<String, String> OMITTED_PREFIXES = Map.of("hold_",
@@ -67,8 +69,11 @@ class ExportDefinitionCoverageTest {
       entry("mail_entity", "duplicate guard of system messages, refers to no user"),
       entry("mail_send_recv_read_del", "read and hide markers of a user, cascade with the user"),
       entry("security_fundamental", "derived data rebuilt by the weekly fundamental data load"),
+      entry("country_market_class", "administrator classification of countries for the installation"),
       entry("provider_value_map", "administrator mappings of provider keys for the installation"),
       entry("equity_issue_observation", "source observations rebuilt by the sector load"),
+      entry("security_action_hint",
+          "cases of the installation without a user, found again by the loads and the GTNet peers"),
       entry("security_sector_attempt", "last source attempts rebuilt by the sector load"),
       entry("task_daily_claim", "scheduler bookkeeping, rebuilt on demand"),
       entry("tenant_access", "grants to accounts of other users, cascades with user and tenant"),

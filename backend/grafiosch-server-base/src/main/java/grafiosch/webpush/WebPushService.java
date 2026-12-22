@@ -184,8 +184,8 @@ public class WebPushService {
     }
     case TRANSIENT -> {
       subscriptions.recordFailure(id, hash, now, (short) response.status());
-      log.warn("Push to subscription {} ({}) failed transiently, status {}, reason {}", id, platform,
-          response.status(), response.reason());
+      log.warn("Push to subscription {} ({}) failed transiently, status {}, reason {}", id, platform, response.status(),
+          response.reason());
     }
     }
     return outcome;

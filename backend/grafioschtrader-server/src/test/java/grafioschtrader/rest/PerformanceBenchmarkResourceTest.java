@@ -37,12 +37,10 @@ class PerformanceBenchmarkResourceTest extends BaseIntegrationTest {
 
   private static final String SOURCE_PORTFOLIO = "BENCHMARK_SOURCE_PORTFOLIO";
   private static final String SOURCE_TENANT = "BENCHMARK_SOURCE_TENANT";
-  private static final ParameterizedTypeReference<Map<String, Object>> JSON_OBJECT =
-      new ParameterizedTypeReference<>() {
-      };
-  private static final ParameterizedTypeReference<List<Map<String, Object>>> JSON_ARRAY =
-      new ParameterizedTypeReference<>() {
-      };
+  private static final ParameterizedTypeReference<Map<String, Object>> JSON_OBJECT = new ParameterizedTypeReference<>() {
+  };
+  private static final ParameterizedTypeReference<List<Map<String, Object>>> JSON_ARRAY = new ParameterizedTypeReference<>() {
+  };
 
   @Autowired
   private CurrencypairJpaRepository currencypairJpaRepository;
@@ -156,9 +154,8 @@ class PerformanceBenchmarkResourceTest extends BaseIntegrationTest {
         .body(Map.of("idSecuritycurrency", Integer.MAX_VALUE)).exchange().expectStatus().isBadRequest();
     authenticatedClient(RestTestHelper.USER).put().uri(RequestGTMappings.PERFORMANCE_BENCHMARK_MAP)
         .body(Map.of("idSecuritycurrency", -1)).exchange().expectStatus().isBadRequest();
-    portfolioJpaRepository.findAll().stream().filter(p -> !p.getIdTenant().equals(idTenant)).findFirst()
-        .ifPresent(foreign -> authenticatedClient(RestTestHelper.USER).put()
-            .uri(RequestGTMappings.PERFORMANCE_BENCHMARK_MAP)
+    portfolioJpaRepository.findAll().stream().filter(p -> !p.getIdTenant().equals(idTenant)).findFirst().ifPresent(
+        foreign -> authenticatedClient(RestTestHelper.USER).put().uri(RequestGTMappings.PERFORMANCE_BENCHMARK_MAP)
             .body(Map.of("idPortfolio", foreign.getIdPortfolio(), "idSecuritycurrency", idDefault)).exchange()
             .expectStatus().is4xxClientError());
     assertThat(getBody(null).get("idSecuritycurrency")).isEqualTo(idDefault);

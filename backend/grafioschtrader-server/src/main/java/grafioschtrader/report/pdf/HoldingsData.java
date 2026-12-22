@@ -71,8 +71,8 @@ public record HoldingsData(List<SecurityPositionSummary> positions, Map<String, 
 
   /**
    * Largest non-cash positions by value in main currency. A security held in several accounts counts once with its
-   * summed value; a margin position enters with its signed account value, as in the allocation blocks. Ties are
-   * ordered by name, case-insensitively, so the same holdings always give the same table.
+   * summed value; a margin position enters with its signed account value, as in the allocation blocks. Ties are ordered
+   * by name, case-insensitively, so the same holdings always give the same table.
    *
    * @param limit the most positions to return
    * @return the ranked positions and the names of the securities that lack a price
@@ -81,7 +81,8 @@ public record HoldingsData(List<SecurityPositionSummary> positions, Map<String, 
     Map<Integer, RankedPosition> bySecurity = new LinkedHashMap<>();
     for (SecurityPositionSummary p : positions) {
       if (!cash(p)) {
-        bySecurity.merge(p.getSecurity().getIdSecuritycurrency(), new RankedPosition(p.getSecurity().getName(), value(p)),
+        bySecurity.merge(p.getSecurity().getIdSecuritycurrency(),
+            new RankedPosition(p.getSecurity().getName(), value(p)),
             (a, b) -> new RankedPosition(a.name(), a.value() + b.value()));
       }
     }
@@ -94,8 +95,8 @@ public record HoldingsData(List<SecurityPositionSummary> positions, Map<String, 
         unranked.add(candidate.name());
       }
     }
-    priced.sort(Comparator.comparingDouble(RankedPosition::value).reversed()
-        .thenComparing(RankedPosition::name, String.CASE_INSENSITIVE_ORDER));
+    priced.sort(Comparator.comparingDouble(RankedPosition::value).reversed().thenComparing(RankedPosition::name,
+        String.CASE_INSENSITIVE_ORDER));
     unranked.sort(String.CASE_INSENSITIVE_ORDER);
     return new TopPositions(List.copyOf(priced.subList(0, Math.min(limit, priced.size()))), List.copyOf(unranked));
   }

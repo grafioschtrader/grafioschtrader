@@ -257,8 +257,8 @@ public final class SecurityPositionSeries {
    *
    * @param openUnits   the open units of the summary after a transaction, may be empty
    * @param openedUnits units of each margin position at its opening, keyed by the opening transaction. Must be carried
-   *                    from the first call after the opening onwards, because a later call only knows the remainder;
-   *                    an absent entry is filled with the current open units
+   *                    from the first call after the opening onwards, because a later call only knows the remainder; an
+   *                    absent entry is filled with the current open units
    * @return the positions still open, without those closed to below {@link #FLAT_UNITS}
    */
   public static List<MarginPosition> marginPositions(List<TransactionsMarginOpenUnits> openUnits,
@@ -269,9 +269,9 @@ public final class SecurityPositionSeries {
       if (units > FLAT_UNITS) {
         Transaction opening = open.openTransaction;
         double opened = openedUnits.computeIfAbsent(opening.getIdTransaction(), _ -> units);
-        positions.add(new MarginPosition(opening.getIdTransaction(),
-            opening.getTransactionType() != TransactionType.ACCUMULATE, units,
-            Math.abs(opening.getSeucritiesNetPrice()) * units / opened, opening.getValuePerPoint()));
+        positions.add(
+            new MarginPosition(opening.getIdTransaction(), opening.getTransactionType() != TransactionType.ACCUMULATE,
+                units, Math.abs(opening.getSeucritiesNetPrice()) * units / opened, opening.getValuePerPoint()));
       }
     }
     return positions;

@@ -58,8 +58,8 @@ class MergerGtnetDTOTest {
   @DisplayName("The wire copy names both securities by ISIN and currency and keeps the terms")
   void copiesTheTerms() {
     MergerGtnetDTO dto = MergerGtnetDTO.of(merger(security("US79466L3024", "USD", null)));
-    assertThat(dto).isEqualTo(new MergerGtnetDTO(DATE, "US83088V1026", "USD", "US79466L3024", "USD", 1250, 97, 26.79,
-        240.0, null));
+    assertThat(dto).isEqualTo(
+        new MergerGtnetDTO(DATE, "US83088V1026", "USD", "US79466L3024", "USD", 1250, 97, 26.79, 240.0, null));
 
     MergerGtnetDTO cashOnly = MergerGtnetDTO.of(merger(null));
     assertThat(cashOnly.isinNew()).isNull();

@@ -111,6 +111,11 @@ public abstract class CoreProtocolDescriptors {
         GNetProtocolDescriptor.response(GNetCoreMessageCode.GT_NET_DATA_REQUEST_REJECTED_S).userInitiable()
             .inboundDispatch().rejection().build(),
         GNetProtocolDescriptor.announcement(GNetCoreMessageCode.GT_NET_DATA_REVOKE_SEL_C).userInitiable()
-            .formModel(RevokeMsg.class).build());
+            .formModel(RevokeMsg.class).build(),
+
+        // Dataset exchange (55-56). One pair for every dataset; the payload names the question.
+        GNetProtocolDescriptor.request(GNetCoreMessageCode.GT_NET_DATASET_SEL_C).transientSend().build(),
+        GNetProtocolDescriptor.response(GNetCoreMessageCode.GT_NET_DATASET_RESPONSE_S).transientSend()
+            .systemOnlyAnswer().build());
   }
 }

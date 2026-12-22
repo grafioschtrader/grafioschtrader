@@ -45,7 +45,7 @@ public abstract class AbstractDataRevokeHandler extends AbstractAnnouncementHand
    * stopping their side of the exchange, so we lose RECEIVE capability. The entity state is also set to CLOSED.
    *
    * @param remoteGNet the remote GTNet
-   * @param kind        the entity kind to revoke
+   * @param kind       the entity kind to revoke
    */
   protected void updateEntityForRevoke(GNet remoteGNet, IExchangeKindType kind) {
     remoteGNet.getGnetEntities().stream().filter(e -> e.getEntityKindValue() == kind.getValue()).findFirst()

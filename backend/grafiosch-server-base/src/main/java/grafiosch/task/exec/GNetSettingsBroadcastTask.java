@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 import grafiosch.entities.TaskDataChange;
 import grafiosch.exceptions.TaskBackgroundException;
-import grafiosch.repository.GNetJpaRepository;
+import grafiosch.gnet.GNetMessageSubmissionService;
 import grafiosch.repository.GlobalparametersJpaRepository;
 import grafiosch.task.ITask;
 import grafiosch.types.ITaskType;
@@ -30,7 +30,7 @@ public class GNetSettingsBroadcastTask implements ITask {
   private static final Logger log = LoggerFactory.getLogger(GNetSettingsBroadcastTask.class);
 
   @Autowired
-  private GNetJpaRepository gnetJpaRepository;
+  private GNetMessageSubmissionService messageSubmissionService;
 
   @Autowired
   private GlobalparametersJpaRepository globalparametersJpaRepository;
@@ -48,7 +48,7 @@ public class GNetSettingsBroadcastTask implements ITask {
     }
 
     try {
-      gnetJpaRepository.broadcastSettingsUpdate();
+      messageSubmissionService.broadcastSettingsUpdate();
       log.info("Successfully broadcasted settings update to GTNet peers");
     } catch (Exception e) {
       log.error("Failed to broadcast settings update to GTNet peers", e);

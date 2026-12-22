@@ -168,9 +168,9 @@ public class InvestingSplitCalendar implements ISplitCalendarFeedConnector {
     if (m.find()) {
       String[] countrySplitString = cols.get(1).select("span").attr("class").split("\\s+");
       String flag = countrySplitString.length >= 2 ? countrySplitString[1] : null;
-      splitTickerMap.putIfAbsent(m.group(2), new TickerSecuritysplit(m.group(1).trim(),
-          flag == null ? null : countryCodeByFlag.get(flag), null,
-          getSecuritySplit(cols.get(2).text(), forDate, fractionFormat)));
+      splitTickerMap.putIfAbsent(m.group(2),
+          new TickerSecuritysplit(m.group(1).trim(), flag == null ? null : countryCodeByFlag.get(flag), null,
+              getSecuritySplit(cols.get(2).text(), forDate, fractionFormat)));
     }
   }
 

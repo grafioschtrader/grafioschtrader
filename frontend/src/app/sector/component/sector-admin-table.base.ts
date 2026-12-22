@@ -10,6 +10,7 @@ import { TranslateHelper } from '../../lib/helper/translate.helper';
 import type { IGlobalMenuAttach, PanelClickEvent } from '../../lib/mainmenubar/component/iglobal.menu.attach';
 import { ActivePanelService } from '../../lib/mainmenubar/service/active.panel.service';
 import type { SectorConflict } from '../model/sector.admin';
+import { AppHelpIds } from '../../shared/help/help.ids';
 import { SectorService } from '../service/sector.service';
 import type { SectorDecisionData, SectorDecisionModel } from './sector-decision-dialog.component';
 
@@ -140,6 +141,7 @@ export abstract class SectorAdminTableBase<T extends object> extends TableConfig
   private editCompanyKey(row: CompanyKeyTarget, mode: 'companyKey' | 'split'): void {
     const data: SectorDecisionData = {
       mode,
+      helpId: AppHelpIds.HELP_SECTOR_COMPANY,
       values: { companyKey: mode === 'companyKey' ? row.companyKey : null, manualReason: row.manualReason }
     };
     const header = mode === 'companyKey' ? 'SECTOR_SET_COMPANY_KEY' : 'SECTOR_SPLIT_COMPANY';

@@ -64,7 +64,8 @@ public class WebPushResource {
   }
 
   @Schema(description = "Client keys of a push subscription, as PushSubscription.toJSON() returns them")
-  public record SubscriptionKeys(@Schema(description = "Client public key, uncompressed P-256 point as base64url") String p256dh,
+  public record SubscriptionKeys(
+      @Schema(description = "Client public key, uncompressed P-256 point as base64url") String p256dh,
       @Schema(description = "Client auth secret, 16 bytes as base64url") String auth) {
   }
 

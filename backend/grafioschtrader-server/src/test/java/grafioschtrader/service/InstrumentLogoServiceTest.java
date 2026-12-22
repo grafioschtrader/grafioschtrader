@@ -188,8 +188,7 @@ class InstrumentLogoServiceTest {
     CatalogSnapshot catalog = CatalogSnapshot.fromEntries(List.of(
         LogoEntry.of(790, "US7170811035", "PFIZER", LogoScope.COMPANY, "US/US7170811035.svg", SHA, null, null, null),
         LogoEntry.of(791, "US0000000001", "PF", LogoScope.COMPANY, "US/US0000000001.svg", SHA, null, null, null),
-        LogoEntry.of(792, "US0000000002", "PFIZERS", LogoScope.COMPANY, "US/US0000000002.svg", SHA, null, null,
-            null)));
+        LogoEntry.of(792, "US0000000002", "PFIZERS", LogoScope.COMPANY, "US/US0000000002.svg", SHA, null, null, null)));
 
     // The prefilled name of the CFD contains the catalog name as a whole word
     assertThat(InstrumentLogoService.search("Pfizer Inc. CFD", null, null, null, null, null, catalog))

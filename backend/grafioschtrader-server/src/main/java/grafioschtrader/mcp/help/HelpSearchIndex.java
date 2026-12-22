@@ -138,8 +138,8 @@ public final class HelpSearchIndex {
       return;
     }
     double[] frequencies = new double[scores.length];
-    terms.forEach((term, factor) -> postings.get(term)
-        .forEach(p -> frequencies[p.section()] += p.frequency() * factor));
+    terms
+        .forEach((term, factor) -> postings.get(term).forEach(p -> frequencies[p.section()] += p.frequency() * factor));
     int n = postings.containsKey(token) ? postings.get(token).size()
         : terms.keySet().stream().mapToInt(term -> postings.get(term).size()).min().orElseThrow();
     double idf = Math.log(1 + (scores.length - n + 0.5) / (n + 0.5));

@@ -22,8 +22,7 @@ public record SecurityPeriodPerformance(
     @Schema(description = "The benchmark the rows are compared with, with its notices; null without a benchmark") BenchmarkDescriptor benchmark) {
 
   @Schema(description = "Sums of the main currency amounts over the rows that carry them, calculated unrounded")
-  public record Totals(
-      @Schema(description = "Sum of valueStartMC") double valueStartMC,
+  public record Totals(@Schema(description = "Sum of valueStartMC") double valueStartMC,
       @Schema(description = "Sum of valueEndMC") double valueEndMC,
       @Schema(description = "Sum of inflowMC") double inflowMC,
       @Schema(description = "Sum of outflowMC") double outflowMC,

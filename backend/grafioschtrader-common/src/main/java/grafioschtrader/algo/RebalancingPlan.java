@@ -199,14 +199,14 @@ public record RebalancingPlan(Integer idTenant, Integer idAlgoTop, Integer idAlg
   public record Line(String levelType, Integer idNode, Integer idParentNode, Integer idSecuritycurrency, String label,
       boolean tactical, Double targetPercentage, Double actualPercentage, Double deviation, Double targetAmount,
       Double actualAmount, AlgoRecommendationAction action, Double recommendedAmount, Double recommendedUnits,
-      String rationale, Double parentDeviation, Double exposureChange, Double lowerPercentage,
-      Double upperPercentage, byte rangeBreach, boolean signal) {
+      String rationale, Double parentDeviation, Double exposureChange, Double lowerPercentage, Double upperPercentage,
+      byte rangeBreach, boolean signal) {
 
     public Line(String levelType, Integer idNode, Integer idParentNode, Integer idSecuritycurrency, String label,
         boolean tactical, Double targetPercentage, Double actualPercentage, Double deviation, Double targetAmount,
         Double actualAmount, AlgoRecommendationAction action, Double recommendedAmount, Double recommendedUnits,
-        String rationale, Double parentDeviation, Double exposureChange, Double lowerPercentage,
-        Double upperPercentage, byte rangeBreach) {
+        String rationale, Double parentDeviation, Double exposureChange, Double lowerPercentage, Double upperPercentage,
+        byte rangeBreach) {
       this(levelType, idNode, idParentNode, idSecuritycurrency, label, tactical, targetPercentage, actualPercentage,
           deviation, targetAmount, actualAmount, action, recommendedAmount, recommendedUnits, rationale,
           parentDeviation, exposureChange, lowerPercentage, upperPercentage, rangeBreach, false);

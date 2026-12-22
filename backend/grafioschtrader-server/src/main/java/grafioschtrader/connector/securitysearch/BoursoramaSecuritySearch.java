@@ -60,8 +60,8 @@ public class BoursoramaSecuritySearch extends BaseSecuritySearchProvider impleme
   static final String TYPE_BOND = "BND";
 
   private static final String DEFAULT_BASE_URL = "https://www.boursorama.com/";
-  private static final Pattern HIT = Pattern
-      .compile("<a class=\"search__list-link[^\"]*\" href=\"([^\"]*/cours/([^/\"]+)/?)\"[^>]*>(.*?)</a>", Pattern.DOTALL);
+  private static final Pattern HIT = Pattern.compile(
+      "<a class=\"search__list-link[^\"]*\" href=\"([^\"]*/cours/([^/\"]+)/?)\"[^>]*>(.*?)</a>", Pattern.DOTALL);
   private static final Pattern SPAN = Pattern.compile("<span class=\"([^\"]*)\"[^>]*>(.*?)</span>", Pattern.DOTALL);
   private static final Pattern HTML_TAG = Pattern.compile("<[^>]+>");
   private static final Map<String, String> US_MIC_BY_VENUE = Map.of("NASDAQ", "XNAS", "NYSE", "XNYS");
@@ -92,8 +92,7 @@ public class BoursoramaSecuritySearch extends BaseSecuritySearchProvider impleme
    * @param baseUrl                  base URL of Boursorama, ending with a slash; tests point it to a local server
    * @param requestTimeout           timeout of a single request
    */
-  BoursoramaSecuritySearch(MicProviderMapRepository micProviderMapRepository, String baseUrl,
-      Duration requestTimeout) {
+  BoursoramaSecuritySearch(MicProviderMapRepository micProviderMapRepository, String baseUrl, Duration requestTimeout) {
     super(Bandwidth.builder().capacity(4).refillGreedy(4, Duration.ofSeconds(10)).build(), requestTimeout,
         DEFAULT_MAX_TOKEN_WAIT);
     this.micProviderMapRepository = micProviderMapRepository;
@@ -182,8 +181,8 @@ public class BoursoramaSecuritySearch extends BaseSecuritySearchProvider impleme
   @Override
   protected List<SecuritySearchCandidateDto> fetchCandidates(SecuritySearchQuery query) throws Exception {
     String body = sendExpectOk(HttpRequest
-        .newBuilder(URI.create(
-            baseUrl + "recherche/ajax?query=" + URLEncoder.encode(query.isin(), StandardCharsets.UTF_8)))
+        .newBuilder(
+            URI.create(baseUrl + "recherche/ajax?query=" + URLEncoder.encode(query.isin(), StandardCharsets.UTF_8)))
         .header("X-Requested-With", "XMLHttpRequest"));
     return parse(body, getRows());
   }
@@ -229,8 +228,8 @@ public class BoursoramaSecuritySearch extends BaseSecuritySearchProvider impleme
     Matcher span = SPAN.matcher(body);
     while (span.find()) {
       if (!span.group(1).contains("bullet")) {
-        texts.add(HtmlUtils.htmlUnescape(HTML_TAG.matcher(span.group(2)).replaceAll(" ")).replaceAll("\\s+", " ")
-            .strip());
+        texts.add(
+            HtmlUtils.htmlUnescape(HTML_TAG.matcher(span.group(2)).replaceAll(" ")).replaceAll("\\s+", " ").strip());
       }
     }
     return texts;
@@ -243,16 +242,17 @@ public class BoursoramaSecuritySearch extends BaseSecuritySearchProvider impleme
   /**
    * Places a symbol on a GT stock exchange by its market prefix; an unprefixed US symbol by the venue text.
    *
-   * @param symbol          the Boursorama symbol, e.g. {@code 1zSAP} or {@code AAPL}
-   * @param venue           the trading venue of the hit, e.g. {@code XETRA} or {@code NASDAQ}
-   * @param byPrefixLength  the market rows, longest prefix first
+   * @param symbol         the Boursorama symbol, e.g. {@code 1zSAP} or {@code AAPL}
+   * @param venue          the trading venue of the hit, e.g. {@code XETRA} or {@code NASDAQ}
+   * @param byPrefixLength the market rows, longest prefix first
    * @return the MIC, or null when the market has no GT stock exchange
    */
   static String mic(String symbol, String venue, List<MicProviderMap> byPrefixLength) {
     if (!symbol.isEmpty() && Character.isUpperCase(symbol.charAt(0)) && symbol.indexOf('-') < 0) {
       String usMic = US_MIC_BY_VENUE.get(venue);
-      return usMic != null && byPrefixLength.stream().anyMatch(
-          r -> CODE_US.equals(r.getCodeProvider()) && usMic.equals(r.getIdProviderMic().getMic())) ? usMic : null;
+      return usMic != null && byPrefixLength.stream()
+          .anyMatch(r -> CODE_US.equals(r.getCodeProvider()) && usMic.equals(r.getIdProviderMic().getMic())) ? usMic
+              : null;
     }
     return byPrefixLength.stream().filter(r -> !CODE_US.equals(r.getCodeProvider()))
         .filter(r -> symbol.startsWith(r.getCodeProvider())).map(r -> r.getIdProviderMic().getMic()).findFirst()

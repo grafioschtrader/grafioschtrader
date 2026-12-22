@@ -84,7 +84,8 @@ public class UDFMetadataSecurityResource extends UpdateCreateDeleteWithUserIdRes
 
   @Operation(summary = "Return the security UDF metadata other users share and the caller has not adopted", description = """
       The catalogue from which a user adopts a shared field. Fields without owner and fields of the caller are not
-      contained.""", tags = { RequestGTMappings.UDFMETADATASECURITY })
+      contained.""", tags = {
+      RequestGTMappings.UDFMETADATASECURITY })
   @GetMapping(value = "/shared", produces = APPLICATION_JSON_VALUE)
   public List<UDFMetadataSecurity> getShared() {
     final User user = currentUser();
@@ -233,7 +234,8 @@ public class UDFMetadataSecurityResource extends UpdateCreateDeleteWithUserIdRes
 
   @Operation(summary = "Start a value proposal run of the language model for the caller", description = """
       For a field the caller owns or has adopted. Enqueues the paid run over the securities of the caller, at the cost
-      of the caller; it is skipped when one is waiting. Answers 403 when no language model is configured.""", tags = { RequestGTMappings.UDFMETADATASECURITY })
+      of the caller; it is skipped when one is waiting. Answers 403 when no language model is configured.""", tags = {
+      RequestGTMappings.UDFMETADATASECURITY })
   @PostMapping(value = "/{idUDFMetadata}/suggest", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<Void> suggestValues(@PathVariable Integer idUDFMetadata) {
     if (!aiChatModelProvider.isValueSuggestionAvailable(currentUser())) {
@@ -256,8 +258,7 @@ public class UDFMetadataSecurityResource extends UpdateCreateDeleteWithUserIdRes
   @Operation(summary = "Accept value proposals the user saw", description = """
       Per proposal APPLIED, CONFLICT when the cell got a manual value meanwhile, or STALE when the proposal changed.
       Idempotent. Refused when a security is outside the tenant scope of the caller. No language model of the caller
-      is needed.""", tags = {
-      RequestGTMappings.UDFMETADATASECURITY })
+      is needed.""", tags = { RequestGTMappings.UDFMETADATASECURITY })
   @PostMapping(value = "/{idUDFMetadata}/proposals/accept", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<UDFFillProposalDecisionResult>> acceptProposals(@PathVariable Integer idUDFMetadata,
       @RequestBody List<UDFFillProposalDecision> decisions) {
@@ -267,8 +268,7 @@ public class UDFMetadataSecurityResource extends UpdateCreateDeleteWithUserIdRes
 
   @Operation(summary = "Reject value proposals the user saw", description = """
       Per proposal REJECTED or STALE. Idempotent. Refused when a security is outside the tenant scope of the caller.
-      No language model of the caller is needed.""", tags = {
-      RequestGTMappings.UDFMETADATASECURITY })
+      No language model of the caller is needed.""", tags = { RequestGTMappings.UDFMETADATASECURITY })
   @PostMapping(value = "/{idUDFMetadata}/proposals/reject", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<UDFFillProposalDecisionResult>> rejectProposals(@PathVariable Integer idUDFMetadata,
       @RequestBody List<UDFFillProposalDecision> decisions) {

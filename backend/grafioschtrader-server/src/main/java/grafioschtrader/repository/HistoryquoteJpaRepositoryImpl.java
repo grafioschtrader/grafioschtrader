@@ -594,8 +594,9 @@ public class HistoryquoteJpaRepositoryImpl extends BaseRepositoryImpl<Historyquo
         .findDateCloseByIdSecuritycurrencyAndCreateTypeFalseOrderByDateAsc(idSecuritycurrency);
     if (includeDividends && userAccess.security != null && !historyquoteDateClose.isEmpty()) {
       adjustDateClose(historyquoteDateClose,
-          TotalReturnAdjuster.load(dividendJpaRepository, List.of(userAccess.security),
-              historyquoteDateClose.getLast().getDate()).getFactors(idSecuritycurrency));
+          TotalReturnAdjuster
+              .load(dividendJpaRepository, List.of(userAccess.security), historyquoteDateClose.getLast().getDate())
+              .getFactors(idSecuritycurrency));
     }
     return historyquoteDateClose;
   }

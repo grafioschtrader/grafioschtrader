@@ -19,11 +19,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import grafiosch.common.PropertyAlwaysUpdatable;
+import grafiosch.common.PropertyOnlyCreation;
 import grafiosch.entities.User;
 import grafiosch.service.DailyLimitService;
 import grafiosch.types.OperationType;
-import grafiosch.common.PropertyAlwaysUpdatable;
-import grafiosch.common.PropertyOnlyCreation;
 import grafioschtrader.algo.strategy.model.AlgoStrategyImplementationType;
 import grafioschtrader.algo.strategy.model.alerts.AbsoluteValuePriceAlert;
 import grafioschtrader.algo.strategy.model.alerts.AlertConfigAdapter;
@@ -64,9 +64,9 @@ import jakarta.validation.ValidationException;
  * <p>
  * A create tool runs one transaction through fixed steps: alert feature, current write right of the home tenant,
  * parameters, instrument, checks of the type, lock of the tenant row, search for an identical alert, and only then the
- * daily limits and the writes. The writes go through the same repository methods as the user interface, so the
- * lifetime limits, the placement rules and the validation of the configuration apply unchanged. An identical alert is
- * returned instead of a second one; switched off, it is armed again only on request.
+ * daily limits and the writes. The writes go through the same repository methods as the user interface, so the lifetime
+ * limits, the placement rules and the validation of the configuration apply unchanged. An identical alert is returned
+ * instead of a second one; switched off, it is armed again only on request.
  * </p>
  *
  * <p>
@@ -268,17 +268,15 @@ public class McpAlertToolService {
         AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_PERIOD_PRICE_GAIN_LOSE_PERCENT,
         PeriodPriceGainLosePercentAlert.class,
         existing -> Objects.equals(existing.getDaysInPeriod(), period)
-            && Objects.equals(existing.getGainPercentage(), gain)
-            && Objects.equals(existing.getLosePercentage(), lose),
+            && Objects.equals(existing.getGainPercentage(), gain) && Objects.equals(existing.getLosePercentage(), lose),
         params, notifyOnce, reactivate);
     double referenceClose = reference.get().getClose();
     Double price = security.getSLast();
     Double change = price == null ? null : (price - referenceClose) / referenceClose * 100.0;
-    boolean reached = change != null
-        && ((gain != null && change >= gain) || (lose != null && change <= -lose));
+    boolean reached = change != null && ((gain != null && change >= gain) || (lose != null && change <= -lose));
     return new PriceChangeAlert(state(caller, saved.strategy(), security), outcome(caller, saved), period, gain, lose,
-        reference.get().getDate(), referenceClose,
-        change == null ? null : DataBusinessHelper.roundPercentage(change), reached);
+        reference.get().getDate(), referenceClose, change == null ? null : DataBusinessHelper.roundPercentage(change),
+        reached);
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -299,8 +297,8 @@ public class McpAlertToolService {
     McpReadToolService.PageRequest pageRequest = McpReadToolService.pageRequest(limit, offset);
     Map<Integer, Security> nodes = new HashMap<>();
     for (AlgoSecurity node : algoSecurities.findByIdTenantAndIdAlgoSecurityParentIsNull(caller.idTenant())) {
-      if (node.getSecurity() != null && (idSecuritycurrency == null
-          || idSecuritycurrency.equals(node.getSecurity().getIdSecuritycurrency()))) {
+      if (node.getSecurity() != null
+          && (idSecuritycurrency == null || idSecuritycurrency.equals(node.getSecurity().getIdSecuritycurrency()))) {
         nodes.put(node.getIdAlgoAssetclassSecurity(), node.getSecurity());
       }
     }
@@ -339,8 +337,7 @@ public class McpAlertToolService {
       default -> {
         PeriodPriceGainLosePercentAlert c = AlertConfigAdapter.read(strategy, PeriodPriceGainLosePercentAlert.class);
         return c == null ? new AlertItem(state, null, null, null, null, null, null)
-            : new AlertItem(state, null, null, c.getGainPercentage(), c.getLosePercentage(), c.getDaysInPeriod(),
-                null);
+            : new AlertItem(state, null, null, c.getGainPercentage(), c.getLosePercentage(), c.getDaysInPeriod(), null);
       }
       }
     } catch (ValidationException e) {
@@ -363,8 +360,7 @@ public class McpAlertToolService {
     if (idAlgoStrategy == null) {
       throw McpToolException.invalidArgument("idAlgoStrategy", "is required");
     }
-    AlgoStrategy strategy = strategies.findById(idAlgoStrategy)
-        .filter(s -> caller.idTenant().equals(s.getIdTenant()))
+    AlgoStrategy strategy = strategies.findById(idAlgoStrategy).filter(s -> caller.idTenant().equals(s.getIdTenant()))
         .filter(s -> TYPE_NAMES.containsKey(s.getAlgoStrategyImplementations()))
         .filter(s -> algoSecurities.existsByIdAlgoAssetclassSecurityAndIdTenantAndIdAlgoSecurityParentIsNull(
             s.getIdAlgoAssetclassSecurity(), caller.idTenant()))
@@ -416,8 +412,8 @@ public class McpAlertToolService {
 
   /**
    * Steps 6 to 8: lock the tenant, return an identical alert or create a new one. The create tools run with READ
-   * COMMITTED: under REPEATABLE READ the snapshot is taken by the first read, before the lock, and a call that waited for
-   * the lock would not see the alert the other call has just committed.
+   * COMMITTED: under REPEATABLE READ the snapshot is taken by the first read, before the lock, and a call that waited
+   * for the lock would not see the alert the other call has just committed.
    *
    * <p>
    * Identity compares every field of the model as {@link AlertConfigAdapter#read} reads it, so flat parameters and an
@@ -442,8 +438,8 @@ public class McpAlertToolService {
     dailyLimits.check(user, ENTITY_STRATEGY, 1);
     if (node == null) {
       dailyLimits.check(user, ENTITY_SECURITY, 1);
-      node = algoSecurities.getAlgoSecurityStrategyImplTypeByIdSecuritycurrency(security.getIdSecuritycurrency())
-          .algoSecurity;
+      node = algoSecurities
+          .getAlgoSecurityStrategyImplTypeByIdSecuritycurrency(security.getIdSecuritycurrency()).algoSecurity;
       dailyLimits.log(user.getIdUser(), ENTITY_SECURITY, OperationType.ADD, 1);
     }
     AlgoStrategy strategy = new AlgoStrategy();

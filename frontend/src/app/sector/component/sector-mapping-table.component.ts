@@ -177,11 +177,21 @@ export class SectorMappingTableComponent extends SectorAdminTableBase<MappingRow
     }
     const exchange = row.dataset === 'exchange';
     const assetClass = row.dataset === 'assetClass';
+    const commodityGroup = row.dataset === 'commodityGroup';
+    const commodityType = row.dataset === 'commodityType';
     this.openMappingDialog(row, {
       target: row.target,
       taxonomy: row.taxonomy,
-      targets: exchange ? null : assetClass ? overview.assetClassTargets : overview.sectorTargets,
-      taxonomies: exchange || assetClass ? null : overview.taxonomies
+      targets: exchange
+        ? null
+        : assetClass
+          ? overview.assetClassTargets
+          : commodityGroup
+            ? overview.commodityGroups
+            : commodityType
+              ? overview.commodityTypes
+              : overview.sectorTargets,
+      taxonomies: exchange || assetClass || commodityGroup || commodityType ? null : overview.taxonomies
     });
   }
 

@@ -161,8 +161,8 @@ class PeriodPerformanceStoredVsLiveReportTest {
   /** Valuation days of the scope: trading days without holidays and days with missing quotes. */
   private TreeSet<LocalDate> validDays(FirstAndMissingTradingDays days) {
     TreeSet<LocalDate> valid = new TreeSet<>();
-    tradingDaysPlusJpaRepository.findByTradingDateBetweenOrderByTradingDate(days.firstEverTradingDay,
-        days.latestTradingDay).forEach(t -> {
+    tradingDaysPlusJpaRepository
+        .findByTradingDateBetweenOrderByTradingDate(days.firstEverTradingDay, days.latestTradingDay).forEach(t -> {
           LocalDate d = t.getTradingDate();
           if (!days.allHolydays.contains(d) && !days.missingQuoteDays.contains(d)) {
             valid.add(d);

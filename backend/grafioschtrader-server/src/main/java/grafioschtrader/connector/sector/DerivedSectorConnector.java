@@ -55,6 +55,10 @@ public class DerivedSectorConnector implements IFundCompositionConnector {
 
   @Override
   public CompositionAnswer load(Security fund, SecuritySectorConfig config) {
+    if (fund.getAssetClass().getCategoryType() == AssetclassType.COMMODITIES) {
+      return new CompositionAnswer(SectorOutcome.PARTIAL, CommodityContent.single(null), WeightUnit.FRACTION,
+          WeightBasis.WHOLE_FUND, true, null, null, Replication.UNKNOWN, null, null, null, 0);
+    }
     EconomicSector sector = fund.getAssetClass().getCategoryType() == AssetclassType.REAL_ESTATE
         ? EconomicSector.REAL_ESTATE
         : EconomicSector.NON_EQUITY;

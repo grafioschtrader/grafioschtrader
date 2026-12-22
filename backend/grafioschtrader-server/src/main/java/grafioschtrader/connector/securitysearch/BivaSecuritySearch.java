@@ -72,8 +72,8 @@ public class BivaSecuritySearch extends BaseSecuritySearchProvider {
 
   @Override
   protected List<SecuritySearchCandidateDto> fetchCandidates(SecuritySearchQuery query) throws Exception {
-    HttpResponse<String> response = send(HttpRequest.newBuilder(URI.create(
-        baseUrl + "emisoras/empresas/isin/" + URLEncoder.encode(query.isin(), StandardCharsets.UTF_8))));
+    HttpResponse<String> response = send(HttpRequest.newBuilder(
+        URI.create(baseUrl + "emisoras/empresas/isin/" + URLEncoder.encode(query.isin(), StandardCharsets.UTF_8))));
     return response.statusCode() == 200 ? parse(response.body(), query.isin()) : List.of();
   }
 
@@ -93,9 +93,9 @@ public class BivaSecuritySearch extends BaseSecuritySearchProvider {
     if (id == null || clave == null) {
       return List.of();
     }
-    return List.of(new SecuritySearchCandidateDto(PROVIDER_ID, null, id, text(issuer, "bolsa"), isin,
-        IdentityEvidence.FILTERED, null, IdentityEvidence.UNKNOWN, MIC_BIVA, IdentityEvidence.FILTERED,
-        text(issuer, "razonSocial"), null));
+    return List.of(
+        new SecuritySearchCandidateDto(PROVIDER_ID, null, id, text(issuer, "bolsa"), isin, IdentityEvidence.FILTERED,
+            null, IdentityEvidence.UNKNOWN, MIC_BIVA, IdentityEvidence.FILTERED, text(issuer, "razonSocial"), null));
   }
 
   @Override
@@ -106,8 +106,8 @@ public class BivaSecuritySearch extends BaseSecuritySearchProvider {
   /** The master data is the search answer, requested once more so that the listing date and sector are at hand. */
   @Override
   protected SecurityBaseDataDto fetchBaseData(SecuritySearchCandidateDto candidate, Locale locale) throws Exception {
-    return toBaseData(candidate, OBJECT_MAPPER.readTree(sendExpectOk(HttpRequest.newBuilder(URI.create(
-        baseUrl + "emisoras/empresas/isin/" + URLEncoder.encode(candidate.isin(), StandardCharsets.UTF_8))))));
+    return toBaseData(candidate, OBJECT_MAPPER.readTree(sendExpectOk(HttpRequest.newBuilder(URI
+        .create(baseUrl + "emisoras/empresas/isin/" + URLEncoder.encode(candidate.isin(), StandardCharsets.UTF_8))))));
   }
 
   /**
@@ -128,8 +128,7 @@ public class BivaSecuritySearch extends BaseSecuritySearchProvider {
     putIfPresent(attributes, "ramo", text(issuer.path("ramo"), "nombre"));
     putIfPresent(attributes, "estatus", text(issuer, "estatus"));
     JsonNode listed = issuer.path("fechaListado");
-    LocalDate listedSince = listed.isNumber()
-        ? Instant.ofEpochMilli(listed.asLong()).atZone(MEXICO_CITY).toLocalDate()
+    LocalDate listedSince = listed.isNumber() ? Instant.ofEpochMilli(listed.asLong()).atZone(MEXICO_CITY).toLocalDate()
         : null;
     return new SecurityBaseDataDto(PROVIDER_ID, candidate.providerInstrumentId(), candidate.isin(), null, MIC_BIVA,
         candidate.name(), null, null, null, null, null, null, null,

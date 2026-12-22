@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import grafioschtrader.reportviews.securityaccount.LookThroughDto.SourceDto;
 import grafioschtrader.reportviews.securityaccount.SectorAllocationDto.AssetclassTotalDto;
 import grafioschtrader.types.AssetclassType;
+import grafioschtrader.types.MarketClass;
 import grafioschtrader.types.ReportRowType;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -21,13 +22,11 @@ public record CountryAllocationDto(@Schema(description = "Reporting currency of 
     @Schema(description = "Account value of the securities, with the cash accounts when requested") double denominator,
     @Schema(description = """
         Sum of the positive rows without the leverage residual, the area of the positive side of treemap and
-        sunburst""") double positiveTotal,
-    @Schema(description = """
+        sunburst""") double positiveTotal, @Schema(description = """
         Signed sum of the negative rows without the leverage residual, the area of the negative side of treemap and
         sunburst; positiveTotal, negativeTotal and leverageResidual sum to the denominator""") double negativeTotal,
     @Schema(description = """
-        Signed sum of the leverage residual rows, which treemap and sunburst name in a note instead of drawing""")
-    double leverageResidual,
+        Signed sum of the leverage residual rows, which treemap and sunburst name in a note instead of drawing""") double leverageResidual,
     @Schema(description = "Whether cash accounts enter the allocation") boolean includeCash,
     @Schema(description = "Distinct known countries across all classes") long countryCount,
     @Schema(description = "Percentage of gross exposure attributed to a country") Double countryCoverage,
@@ -39,6 +38,7 @@ public record CountryAllocationDto(@Schema(description = "Reporting currency of 
       @Schema(description = "Reporting asset class of this row") AssetclassType assetclassType,
       @Schema(description = "COUNTRY or the kind of closing row") ReportRowType rowType,
       @Schema(description = "ISO 3166 alpha-2 code, null for closing rows") String countryCode,
+      @Schema(description = "Market class, null for closing rows and unclassified countries") MarketClass marketClass,
       @Schema(description = "Signed sum of the contributions") double amount,
       @Schema(description = "Share of the denominator, null when it is not positive") Double percentage,
       @Schema(description = "Share of the class total, null when it is not positive") Double percentageOfAssetclass,

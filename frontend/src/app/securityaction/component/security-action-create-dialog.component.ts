@@ -1,4 +1,4 @@
-import { Component, computed, inject, Injector, input, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, Injector, input, linkedSignal, OnInit, signal } from '@angular/core';
 import { disabled, hidden, max, metadata, min, required } from '@angular/forms/signals';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -19,8 +19,10 @@ import {
   SpinOffAllocationProposal,
   SpinOffHistoryBasisSetting,
   SpinOffPriceStep,
-  SpinOffProviderSplits
+  SpinOffProviderSplits,
+  SuggestionPrefill
 } from '../model/security-action.model';
+import { changedFields, HintPrefill, PROPOSED_FIELDS, SecurityActionDraft } from '../model/security-action-hint';
 import {
   allotmentsOfRows,
   remainingShares,
@@ -50,6 +52,7 @@ import { SecuritycurrencySearchAndSetDialogComponent } from '../../securitycurre
 import { GlobalparameterGTService } from '../../gtservice/globalparameter.gt.service';
 import { noteOfAdoptedSecurityAction } from '../../securitycurrency/model/defect-suggestion.text';
 import { SpinOffAllotmentTableComponent } from './spin-off-allotment-table.component';
+import { SecurityActionHintPanelComponent } from './security-action-hint-panel.component';
 
 interface SecurityActionFormValue {
   actionType: SecurityActionType;
@@ -88,6 +91,14 @@ interface SecurityActionFormValue {
         [rules]="rules"
         [valueLinks]="valueLinks"
         (submitBt)="submit($event)" />
+      @if (hintDetail(); as detail) {
+        <security-action-hint-panel
+          [detail]="detail"
+          [variantCount]="drafts().length"
+          [variant]="variant()"
+          [changed]="changedValues()"
+          (variantChange)="selectVariant($event)" />
+      }
       @if (spinOff()) {
         @if (optionsLoaded()) {
           <spin-off-allotment-table
@@ -167,7 +178,13 @@ interface SecurityActionFormValue {
       }
     </p-dialog>
   `,
-  imports: [DialogModule, SignalDynamicFormComponent, TranslateModule, SpinOffAllotmentTableComponent],
+  imports: [
+    DialogModule,
+    SignalDynamicFormComponent,
+    TranslateModule,
+    SpinOffAllotmentTableComponent,
+    SecurityActionHintPanelComponent
+  ],
   providers: [DialogService]
 })
 export class SecurityActionCreateDialogComponent
@@ -176,8 +193,35 @@ export class SecurityActionCreateDialogComponent
 {
   readonly initialType = input<SecurityActionType>('ISIN_CHANGE');
   readonly actionToEdit = input<SecurityAction | null>(null);
-  /** A security action of another GTNet instance that the dialog opens with; ignored when an action is edited. */
+  /**
+   * A security action of another GTNet instance or a hint to a missing action that the dialog opens with; ignored when
+   * an action is edited.
+   */
   readonly prefill = input<SecurityActionPrefill | null>(null);
+  /** The proposals the dialog was opened with. They stay when the hint is reloaded, like the entries of the user. */
+  readonly drafts = computed(() => this.hintPrefill()?.detail.drafts ?? []);
+  readonly variant = signal(0);
+  /** The hint as last read from the server; its revision goes with the recording. */
+  readonly hintDetail = linkedSignal(() => this.hintPrefill()?.detail ?? null);
+  /** Values that differ from the proposal, as label keys. */
+  readonly changedValues = computed(() => {
+    const draft = this.drafts()[this.variant()];
+    if (!draft || !this.optionsLoaded()) return [];
+    const form = this.form();
+    const entered = Object.fromEntries(Object.keys(PROPOSED_FIELDS).map((field) => [field, form.value(field)]));
+    const changed = changedFields(
+      { ...draft, successorCurrency: this.merger() ? draft.currencyNew : null },
+      {
+        ...entered,
+        actionDate: this.actionDate(),
+        successorCurrency: this.merger() ? entered['successorCurrency'] : null
+      }
+    );
+    const proposedRows = JSON.stringify(allotmentsOfRows(this.rowsOfDraft(draft), []));
+    return this.spinOff() && JSON.stringify(allotmentsOfRows(this.allotmentRows(), [])) !== proposedRows
+      ? [...changed, 'SPIN_OFF_TARGETS']
+      : changed;
+  });
   readonly busy = signal(false);
   readonly allocationProposal = signal<SpinOffAllocationProposal | null>(null);
   readonly providerSplits = signal<SpinOffProviderSplits | null>(null);
@@ -315,7 +359,9 @@ export class SecurityActionCreateDialogComponent
         historyFactor: existing.historyBasisOrigin === 'ADMINISTRATOR' ? existing.historyFactor : null
       };
     }
-    const prefill = this.prefill();
+    const hint = this.hintPrefill();
+    if (hint) return this.valuesOfHint(hint, this.drafts()[this.variant()]);
+    const prefill = this.suggestionPrefill();
     const merger = prefill?.suggestion.merger;
     if (prefill && merger) {
       return {
@@ -344,6 +390,7 @@ export class SecurityActionCreateDialogComponent
       actionDate: action.actionDate,
       fromFactor: action.fromFactor,
       toFactor: action.toFactor,
+      fractionPrice: action.fractionPrice ?? null,
       note: noteOfAdoptedSecurityAction(prefill.suggestion)
     };
   });
@@ -441,7 +488,11 @@ export class SecurityActionCreateDialogComponent
     this.allotmentRows.set(
       existing
         ? (existing.allotments ?? []).map((a, i) => rowOfAllotment(a, i + 1))
-        : (prefill?.suggestion.securityAction?.allotments ?? []).map((a, i) => rowOfGtnetAllotment(a, i + 1))
+        : this.drafts().length > 0
+          ? this.rowsOfDraft(this.drafts()[0])
+          : (this.suggestionPrefill()?.suggestion.securityAction?.allotments ?? []).map((a, i) =>
+              rowOfGtnetAllotment(a, i + 1)
+            )
     );
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 4, this.helpLink.bind(this));
     this.config = [
@@ -540,6 +591,49 @@ export class SecurityActionCreateDialogComponent
         },
         error: () => {}
       });
+  }
+
+  private hintPrefill(): HintPrefill | null {
+    const prefill = this.prefill();
+    return prefill && 'detail' in prefill ? prefill : null;
+  }
+
+  private suggestionPrefill(): SuggestionPrefill | null {
+    const prefill = this.prefill();
+    return prefill && 'suggestion' in prefill ? prefill : null;
+  }
+
+  /** Start values of a hint. Without a draft only the old security is known, and the target is shown, not entered. */
+  private valuesOfHint(hint: HintPrefill, draft: SecurityActionDraft | undefined) {
+    return {
+      actionType: draft?.actionType ?? this.initialType(),
+      isinOld: hint.securityOld.isin,
+      securityOld: this.securityLabel(hint.securityOld),
+      isinNew: draft?.isinNew ?? null,
+      successorCurrency: draft?.currencyNew ?? null,
+      actionDate: draft?.actionDate ?? null,
+      cashAmount: draft?.cashAmount ?? null,
+      decimalRatio: decimalOfRatio(draft?.fromFactor ?? null, draft?.toFactor ?? null),
+      fromFactor: draft?.fromFactor ?? null,
+      toFactor: draft?.toFactor ?? null,
+      fractionPrice: draft?.fractionPrice ?? null,
+      mergerTaxTreatmentDe: draft?.actionType === 'MERGER' && draft.isinNew ? ('UNDETERMINED' as const) : null
+    };
+  }
+
+  private rowsOfDraft(draft: SecurityActionDraft): SpinOffAllotmentRow[] {
+    return draft.allotments.map((allotment, index) =>
+      rowOfGtnetAllotment(
+        { ...allotment, costAllocationSource: null, taxTreatmentDe: 'UNDETERMINED', costAllocationDe: null },
+        index + 1
+      )
+    );
+  }
+
+  /** Fills the form with the terms of another source; this replaces the entries, because the user asked for it. */
+  selectVariant(index: number): void {
+    this.variant.set(index);
+    this.allotmentRows.set(this.rowsOfDraft(this.drafts()[index]));
   }
 
   private translatedOptions(options: ValueKeyHtmlSelectOptions[]): ValueKeyHtmlSelectOptions[] {
@@ -786,8 +880,7 @@ export class SecurityActionCreateDialogComponent
   private save(action: SecurityAction, processed: ProcessedAction): void {
     // Saving targets given by ISIN and currency looks them up at the data providers, which can take several seconds
     this.busy.set(true);
-    this.securityActionService
-      .update(action)
+    this.saveRequest(action)
       .pipe(
         this.untilDialogClosed(),
         finalize(() => this.busy.set(false))
@@ -803,9 +896,41 @@ export class SecurityActionCreateDialogComponent
               saved.actionType === 'MERGER' ? 'MERGER_SUCCESSOR_PRICE_MISSING' : 'ISIN_CHANGE_PAIR_PRICE_MISSING'
             );
           }
-          this.closeDialog.emit(new ProcessedActionData(processed));
+          this.closeDialog.emit(new ProcessedActionData(processed, saved));
         },
-        error: () => this.form().enableSubmit()
+        error: () => {
+          this.form().enableSubmit();
+          this.reloadHint();
+        }
+      });
+  }
+
+  private saveRequest(action: SecurityAction): Observable<SecurityAction> {
+    const detail = this.hintDetail();
+    return detail
+      ? this.securityActionService.recordFromHint(action, {
+          hintId: detail.hint.idSecurityActionHint,
+          hintRevision: detail.hint.revision,
+          hintStep: this.drafts()[this.variant()]?.stepKey ?? null
+        })
+      : this.securityActionService.update(action);
+  }
+
+  /** After a refused recording the hint may be another one. The entries of the user stay. */
+  private reloadHint(): void {
+    const known = this.hintDetail();
+    if (!known) return;
+    this.securityActionService
+      .getHint(known.hint.idSecurityActionHint)
+      .pipe(this.untilDialogClosed())
+      .subscribe({
+        next: (detail) => {
+          if (detail.hint.revision !== known.hint.revision) {
+            this.hintDetail.set(detail);
+            this.showInfo('SECURITY_ACTION_HINT_RELOADED');
+          }
+        },
+        error: () => {}
       });
   }
 }

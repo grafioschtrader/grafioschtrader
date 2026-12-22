@@ -23,8 +23,7 @@ public class PerformanceReportValidation {
   }
 
   public void settings(PerformanceReportSettings settings) {
-    if (settings == null || !validator.validate(settings).isEmpty()
-        || !UiLanguages.codes().contains(settings.language)
+    if (settings == null || !validator.validate(settings).isEmpty() || !UiLanguages.codes().contains(settings.language)
         || !PerformanceReportSettings.NUMBER_FORMATS.contains(settings.numberFormat)) {
       throw invalid("gt.report.settings.invalid");
     }

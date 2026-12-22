@@ -39,8 +39,7 @@ public class GTMcpHelpTools {
       a whole sentence. Pages about installing, updating and operating GT are most complete in English, so search them \
       with language en. Each hit carries the text of a section and its url; when truncated is true or the section is \
       not enough, call read_help. Name the url as the source in the answer. The documentation describes the newest \
-      release; gtVersion is the release this instance runs, so mention it when a described function may be newer.""",
-      annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
+      release; gtVersion is the release this instance runs, so mention it when a described function may be newer.""", annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
   public CallToolResult searchHelp(
       @McpToolParam(description = "Keywords in the search language, 2 to 200 characters") String query,
       @McpToolParam(required = false, description = "de or en; default is the language of the user") String language,
@@ -50,8 +49,7 @@ public class GTMcpHelpTools {
 
   @McpTool(name = "read_help", description = """
       Reads one page of the documentation found by search_help as plain text. Pass the url of a hit. Long pages come \
-      in parts: when nextOffset is not null, call again with it.""", annotations = @McpAnnotations(readOnlyHint = true,
-      destructiveHint = false, openWorldHint = false))
+      in parts: when nextOffset is not null, call again with it.""", annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
   public CallToolResult readHelp(@McpToolParam(description = "The url of a hit of search_help") String url,
       @McpToolParam(required = false, description = "First character, default 0") Integer offset) {
     return executor.execute("read_help", false, _ -> service.read(url, offset));

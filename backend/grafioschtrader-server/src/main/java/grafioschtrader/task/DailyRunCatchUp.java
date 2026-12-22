@@ -19,9 +19,9 @@ import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.types.ProgressStateType;
 
 /**
- * Makes up daily jobs whose scheduled instant passed without being enqueued, because the application did not run or
- * the computer slept at that time. A desktop installation is the typical case, but a server whose backend was down
- * during the morning window benefits in the same way.
+ * Makes up daily jobs whose scheduled instant passed without being enqueued, because the application did not run or the
+ * computer slept at that time. A desktop installation is the typical case, but a server whose backend was down during
+ * the morning window benefits in the same way.
  *
  * <p>
  * Every 15 minutes each {@link DailyScheduledTrigger} is checked: when its latest instant of the last 24 hours lies
@@ -32,8 +32,8 @@ import grafiosch.types.ProgressStateType;
  * <p>
  * The members of the morning chain keep their time offsets to the price update, counted from the earliest start of a
  * price update that is still waiting (for example the one the start-up task scheduled five minutes ahead), or from now.
- * With one worker in the main queue and the high priority of the price update, this gives the same order as the
- * regular schedule. It does not wait for the price update to succeed; neither does the regular schedule.
+ * With one worker in the main queue and the high priority of the price update, this gives the same order as the regular
+ * schedule. It does not wait for the price update to succeed; neither does the regular schedule.
  * </p>
  *
  * <p>
@@ -114,8 +114,8 @@ public class DailyRunCatchUp {
   }
 
   /**
-   * The point from which chain members count their offsets: the latest earliest start of a waiting price update
-   * without entity, when it lies in the future, otherwise now.
+   * The point from which chain members count their offsets: the latest earliest start of a waiting price update without
+   * entity, when it lies in the future, otherwise now.
    */
   private LocalDateTime waitingStartOf(DailyScheduledTrigger anchor, LocalDateTime now) {
     LocalDateTime waitingStart = taskDataChangeJpaRepository.findLatestEarliestStartOfUntargeted(

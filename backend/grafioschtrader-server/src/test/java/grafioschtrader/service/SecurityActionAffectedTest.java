@@ -55,10 +55,11 @@ class SecurityActionAffectedTest {
   void purchaseOnActionDate() {
     List<Transaction> boughtOnActionDate = List.of(tx(TransactionType.ACCUMULATE, 10, "2023-10-23"));
 
-    assertThat(SecurityActionService.affectsTenant(action(SecurityActionType.ISIN_CHANGE), boughtOnActionDate,
-        List.of())).isTrue();
-    assertThat(SecurityActionService.affectsTenant(action(SecurityActionType.SPIN_OFF), boughtOnActionDate,
-        List.of())).isFalse();
+    assertThat(
+        SecurityActionService.affectsTenant(action(SecurityActionType.ISIN_CHANGE), boughtOnActionDate, List.of()))
+            .isTrue();
+    assertThat(SecurityActionService.affectsTenant(action(SecurityActionType.SPIN_OFF), boughtOnActionDate, List.of()))
+        .isFalse();
   }
 
   @Test

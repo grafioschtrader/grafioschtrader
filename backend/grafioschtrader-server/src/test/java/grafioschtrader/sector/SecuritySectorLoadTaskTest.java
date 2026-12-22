@@ -100,7 +100,7 @@ class SecuritySectorLoadTaskTest {
     assertThat(profiles.existsById(id)).isFalse();
     assertThat(configs.existsById(id)).isFalse();
     configuration.configure(security, null).setRefreshRequestedTime(null);
-    var rows = List.of(new RawPosition(null, "XSWX", "TEST.RECOVERY", "Example", null, "EQUITY", null, 100));
+    var rows = List.of(new RawPosition(null, "XSWX", "TEST.RECOVERY", "Example", null, "EQUITY", null, 100, null));
     var answer = new CompositionAnswer(SectorOutcome.VALID, new HoldingsContent(rows), WeightUnit.PERCENT,
         WeightBasis.WHOLE_FUND, true, FETCHED.toLocalDate(), null, Replication.UNKNOWN, null, null, null, 0);
     var mappings = resolver.resolveHoldings(SectorSource.HOLDINGS_FILE, rows, answer.asOfDate(), false);
@@ -110,7 +110,7 @@ class SecuritySectorLoadTaskTest {
   }
 
   private static RawPosition position(String sector) {
-    return new RawPosition(null, "SIX Swiss Exchange", "TEST.RECOVERY", "Example", null, "Equity", sector, 100);
+    return new RawPosition(null, "SIX Swiss Exchange", "TEST.RECOVERY", "Example", null, "Equity", sector, 100, null);
   }
 
   @AfterEach

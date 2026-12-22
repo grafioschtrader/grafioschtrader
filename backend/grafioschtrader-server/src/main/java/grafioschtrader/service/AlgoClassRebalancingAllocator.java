@@ -74,7 +74,8 @@ public final class AlgoClassRebalancingAllocator {
    */
   public static Selection allocateAmount(double target, double requested, int limit, List<Candidate> candidates,
       int idTop, int idClass, LocalDate date) {
-    if (limit < 1 || candidates.stream().anyMatch(c -> !Double.isFinite(c.lowerShare()) || !Double.isFinite(c.upperShare())))
+    if (limit < 1
+        || candidates.stream().anyMatch(c -> !Double.isFinite(c.lowerShare()) || !Double.isFinite(c.upperShare())))
       throw new IllegalArgumentException("Invalid security band or trade limit");
     boolean increasing = requested > 0;
     Comparator<Candidate> order = Comparator.comparingDouble(c -> {

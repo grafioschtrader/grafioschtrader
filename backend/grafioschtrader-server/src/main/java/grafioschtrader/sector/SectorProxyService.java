@@ -21,10 +21,12 @@ import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.sector.SectorAttemptService.Attempt;
 import grafioschtrader.sector.SectorAttemptService.Fetch;
+import grafioschtrader.sector.SectorCalculation.CommodityCoverage;
 import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.sector.SectorCalculation.Weight;
 import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.DecisionOrigin;
 import grafioschtrader.types.EconomicSector;
@@ -79,6 +81,16 @@ class SectorProxyService {
   }
 
   /**
+   * Synthetic replication excludes an instrument's own composition for equities, bonds and mixed funds because their
+   * carrier portfolio differs from the index. Synthetic UCITS commodity funds carry their commodity index breakdown
+   * directly and are therefore not blocked here.
+   */
+  static boolean syntheticBlocksOwnComposition(Security security, SecuritySectorConfig config) {
+    return security.getAssetClass().getCategoryType() != AssetclassType.COMMODITIES
+        && config.getReplication() == Replication.SYNTHETIC;
+  }
+
+  /**
    * A CFD has no ISIN and no composition of its own, so every CFD, including a currency CFD, is resolved through a
    * proxy and never through a connector.
    */
@@ -86,7 +98,7 @@ class SectorProxyService {
     return security.getAssetClass().getSpecialInvestmentInstrument() == SpecialInvestmentInstruments.CFD
         || security.isDerivedInstrument() || security.getLeverageFactor() != 1.0f
         || config.getIdProxySecuritycurrency() != null
-        || config.getReplication() == Replication.SYNTHETIC && config.getAggregateSource() == null;
+        || syntheticBlocksOwnComposition(security, config) && config.getAggregateSource() == null;
   }
 
   void validate(Security owner, Integer target) {
@@ -99,6 +111,9 @@ class SectorProxyService {
 
   /** Validate the audience of each edge, including a public intermediate used by a private fund. */
   private Integer terminal(Security owner, Integer next) {
+    if (owner.getAssetClass().getCategoryType() == AssetclassType.COMMODITIES) {
+      return commodityTerminal(owner, next);
+    }
     Set<Integer> seen = new HashSet<>();
     seen.add(owner.getIdSecuritycurrency());
     while (next != null && seen.add(next)) {
@@ -123,6 +138,41 @@ class SectorProxyService {
     return null;
   }
 
+  /**
+   * Commodity proxies require every link to stay in {@link AssetclassType#COMMODITIES}. Intermediates may be CFDs or
+   * derived instruments without confirmed replication; the terminal must have its own published commodity profile with
+   * at least 50 % economic group coverage regardless of physical or synthetic replication.
+   */
+  private Integer commodityTerminal(Security owner, Integer next) {
+    Set<Integer> seen = new HashSet<>();
+    seen.add(owner.getIdSecuritycurrency());
+    while (next != null && seen.add(next)) {
+      Security target = securities.findByIdForSecurityAction(next).orElse(null);
+      if (target == null || excluded(target) || target.getAssetClass().getCategoryType() != AssetclassType.COMMODITIES
+          || target.getLeverageFactor() != 1.0f || !SectorAccessService.readable(target, owner.getIdTenantPrivate())) {
+        return null;
+      }
+      var config = configs.findForUpdate(next).orElse(null);
+      if (config == null || config.isNeedsConfirmation()) {
+        return null;
+      }
+      if (config.getIdProxySecuritycurrency() == null) {
+        if (target.isDerivedInstrument() || classifiableCfd(target)) {
+          return null;
+        }
+        var profile = profiles.findForUpdate(next).orElse(null);
+        if (profile == null || profile.getSource() == SectorSource.PROXY || profile.isRecomputePending()) {
+          return null;
+        }
+        CommodityCoverage coverage = store.commodityCoverage(next);
+        return coverage != null && coverage.groupCoverage() >= 0.5 ? next : null;
+      }
+      owner = target;
+      next = config.getIdProxySecuritycurrency();
+    }
+    return null;
+  }
+
   void publishDecision(Security security, SecuritySectorConfig config) {
     publish(security, config, store.forUpdate(security.getIdSecuritycurrency()), null);
   }
@@ -139,11 +189,16 @@ class SectorProxyService {
     var answer = new CompositionAnswer(outcome, null, null, null, true, copied ? target.getAsOfDate() : null, null,
         Replication.UNKNOWN, null, null, copied ? null : "gt.sector.proxy.required", 0);
     if (!copied) {
-      Map<WeightKey, Weight> fallback = Map.of(new WeightKey(SectorSleeve.HELD, EconomicSector.UNCLASSIFIED),
-          Weight.of(1.0, SectorAssignment.CATEGORY_ESTIMATE));
-      var totals = SectorCalculator.sleeveTotals(fallback, security.getAssetClass().getCategoryType());
-      var distribution = new Distribution(CompositionKind.CATEGORY, SectorAssignment.CATEGORY_ESTIMATE,
-          SectorQuality.PARTIAL, 1, 1, totals.equityWeight(), totals.nonEquityWeight(), 1, 0, List.of(), fallback);
+      Distribution distribution;
+      if (security.getAssetClass().getCategoryType() == AssetclassType.COMMODITIES) {
+        distribution = CommodityCalculator.proxyFallback();
+      } else {
+        Map<WeightKey, Weight> fallback = Map.of(new WeightKey(SectorSleeve.HELD, EconomicSector.UNCLASSIFIED),
+            Weight.of(1.0, SectorAssignment.CATEGORY_ESTIMATE));
+        var totals = SectorCalculator.sleeveTotals(fallback, security.getAssetClass().getCategoryType());
+        distribution = new Distribution(CompositionKind.CATEGORY, SectorAssignment.CATEGORY_ESTIMATE,
+            SectorQuality.PARTIAL, 1, 1, totals.equityWeight(), totals.nonEquityWeight(), 1, 0, List.of(), fallback);
+      }
       store.publish(profile, Decision.REPLACE, SectorSource.DERIVED, answer, now, distribution, null);
     }
     var attempt = new Attempt(new Fetch(SectorSource.PROXY, "proxy", now, answer),

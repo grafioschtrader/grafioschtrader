@@ -96,8 +96,7 @@ class WebPushResourceTest extends BaseIntegrationTest {
         "SELECT property_string FROM globalparameters WHERE property_name = 'g.public.base.url'", String.class);
     setPublicBaseUrl(PUBLIC_BASE_URL);
     recorder().reset();
-    client = restTestClient.mutate().defaultHeader("X-Forwarded-For", "203.0.113." + (RANDOM.nextInt(250) + 1))
-        .build();
+    client = restTestClient.mutate().defaultHeader("X-Forwarded-For", "203.0.113." + (RANDOM.nextInt(250) + 1)).build();
   }
 
   @AfterEach
@@ -149,9 +148,8 @@ class WebPushResourceTest extends BaseIntegrationTest {
     assertThat(id(activate(second, device.withNewKeys(), "Tablet of B"))).isEqualTo(id);
     assertThat(jdbc.queryForObject("SELECT id_user FROM web_push_subscription WHERE id_web_push_subscription = ?",
         Integer.class, id)).isEqualTo(second.getIdUser());
-    assertThat(jdbc.queryForObject(
-        "SELECT full_content FROM web_push_subscription WHERE id_web_push_subscription = ?", Boolean.class, id))
-        .isFalse();
+    assertThat(jdbc.queryForObject("SELECT full_content FROM web_push_subscription WHERE id_web_push_subscription = ?",
+        Boolean.class, id)).isFalse();
     assertThat(deviceCount(first)).isZero();
   }
 
@@ -168,8 +166,8 @@ class WebPushResourceTest extends BaseIntegrationTest {
     activate(full, shared.withNewKeys(), "Taken").expectStatus().is4xxClientError();
     assertThat(jdbc.queryForMap(
         "SELECT id_user, device_name, p256dh FROM web_push_subscription WHERE id_web_push_subscription = ?", id))
-        .containsEntry("id_user", owner.getIdUser()).containsEntry("device_name", "Owner phone")
-        .containsEntry("p256dh", shared.p256dh());
+            .containsEntry("id_user", owner.getIdUser()).containsEntry("device_name", "Owner phone")
+            .containsEntry("p256dh", shared.p256dh());
     assertThat(deviceCount(full)).isEqualTo(10);
   }
 
@@ -201,9 +199,8 @@ class WebPushResourceTest extends BaseIntegrationTest {
     own(intruder).delete().uri(WEBPUSH + "/subscription/this").header(HASH_HEADER, device.hash()).exchange()
         .expectStatus().isNotFound();
     assertThat(recorder().requests()).isEmpty();
-    assertThat(jdbc.queryForObject(
-        "SELECT device_name FROM web_push_subscription WHERE id_web_push_subscription = ?", String.class, id))
-        .isEqualTo("Mine");
+    assertThat(jdbc.queryForObject("SELECT device_name FROM web_push_subscription WHERE id_web_push_subscription = ?",
+        String.class, id)).isEqualTo("Mine");
 
     own(owner).post().uri(WEBPUSH + "/subscription/" + id + "/test").exchange().expectStatus().isOk()
         .expectBody(String.class).isEqualTo("{\"outcome\":\"ACCEPTED\"}");
@@ -211,8 +208,8 @@ class WebPushResourceTest extends BaseIntegrationTest {
     assertThat(request).hasSize(1);
     assertThat(request.getFirst().header("Authorization")).startsWith("vapid t=");
     assertThat(request.getFirst().header("Content-Encoding")).isEqualTo("aes128gcm");
-    own(owner).delete().uri(WEBPUSH + "/subscription/this").header(HASH_HEADER, device.hash()).exchange()
-        .expectStatus().isNoContent();
+    own(owner).delete().uri(WEBPUSH + "/subscription/this").header(HASH_HEADER, device.hash()).exchange().expectStatus()
+        .isNoContent();
     assertThat(deviceCount(owner)).isZero();
   }
 
@@ -238,8 +235,8 @@ class WebPushResourceTest extends BaseIntegrationTest {
     assertThat(budget(owner)).isEqualTo(budgetBefore);
     assertThat(budget(other)).isZero();
     assertThat(deviceCount(other)).isZero();
-    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM web_push_subscription WHERE endpoint_hash = ?",
-        Integer.class, unknown)).isZero();
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM web_push_subscription WHERE endpoint_hash = ?", Integer.class,
+        unknown)).isZero();
   }
 
   @Test
@@ -254,8 +251,8 @@ class WebPushResourceTest extends BaseIntegrationTest {
     assertThat(deviceCount(user)).isEqualTo(2);
 
     String token = UUID.randomUUID().toString();
-    resets.saveAndFlush(new UserPasswordReset(user.getIdUser(), UserAccessToken.hashToken(token),
-        LocalDateTime.now(ZoneOffset.UTC)));
+    resets.saveAndFlush(
+        new UserPasswordReset(user.getIdUser(), UserAccessToken.hashToken(token), LocalDateTime.now(ZoneOffset.UTC)));
     client.post().uri("/api/user/passwordreset/confirm").body(Map.of("token", token, "passwordNew", "C789ghij"))
         .exchange().expectStatus().isOk();
     assertThat(deviceCount(user)).isZero();
@@ -373,8 +370,8 @@ class WebPushResourceTest extends BaseIntegrationTest {
   }
 
   private String confirm(User user, String hash) {
-    String body = own(user).post().uri(WEBPUSH + "/subscription/confirm").body(Map.of("endpointHash", hash))
-        .exchange().expectStatus().isOk().expectBody(String.class).returnResult().getResponseBody();
+    String body = own(user).post().uri(WEBPUSH + "/subscription/confirm").body(Map.of("endpointHash", hash)).exchange()
+        .expectStatus().isOk().expectBody(String.class).returnResult().getResponseBody();
     return JSON.readTree(body).get("state").stringValue();
   }
 

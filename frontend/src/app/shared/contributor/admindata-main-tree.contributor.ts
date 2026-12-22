@@ -114,10 +114,30 @@ export class AdminDataMainTreeContributor extends MainTreeContributor {
       data: new TypeNodeData(TreeNodeType.NO_MENU, this.addMainRoute(AppSettings.TAX_DATA_KEY), null, null, null)
     });
 
-    // Admin-only nodes defined in lib contributor
     if (AuditHelper.hasAdminRole(this.globalParamService)) {
-      this.rootNode.children.push(LibDataMainTreeContributor.createAdminOnlyNode());
+      this.rootNode.children.push(this.createAdminOnlyNode());
     }
+  }
+
+  /** Keep the general administration tabs on the parent and group the look-through tools below it. */
+  private createAdminOnlyNode(): TreeNode {
+    const admin = LibDataMainTreeContributor.createAdminOnlyNode();
+    if (this.globalParamService.useSector()) {
+      admin.expanded = true;
+      admin.children = [
+        {
+          label: 'LOOK_THROUGH',
+          icon: 'pi pi-eye',
+          data: new TypeNodeData(
+            TreeNodeType.NO_MENU,
+            this.addMainRoute(AppSettings.LOOK_THROUGH_ADMIN_KEY),
+            null,
+            null
+          )
+        }
+      ];
+    }
+    return admin;
   }
 
   private addGTNetToTree(): void {

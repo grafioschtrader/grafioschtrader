@@ -1,0 +1,12 @@
+{
+  "itemList": [
+    {
+      "general": {
+        "isin": "CH0139101593",
+        "assetClass": "Commodities",
+        "replicationMethod": "Physical"
+      },
+      "underlying": "physical gold"
+    }
+  ]
+}

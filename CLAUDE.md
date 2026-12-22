@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Grafioschtrader (GT) is a **multi-tenant portfolio management web application** for tracking investments across multiple portfolios, securities accounts, and cash accounts. It supports multiple currencies, various financial instruments (stocks, bonds, ETFs, CFDs, Forex), and provides asset class evaluations and correlation matrices.
 
 **Tech Stack:**
-- **Backend**: Java 25 + Spring Boot 4.2.0 (multi-module Maven project)
+- **Backend**: Java 25 + Spring Boot 4.2.1 (multi-module Maven project)
 - **Frontend**: Angular 22 + TypeScript 6.0.3 + Optimus UI 2
 - **Database**: MariaDB with Flyway migrations
 - **Security**: JWT authentication, Jasypt property encryption
@@ -514,13 +514,18 @@ ng generate component modules/yourmodule/your-component
 npm run build
 ```
 
-### Creating Database Migration
+### Choosing a Flyway migration
 
-1. Create new file in `backend/grafioschtrader-server/src/main/resources/db/migration/`
-2. Use naming pattern: `VX_Y_Z__description.sql` (e.g., `V0_33_9__add_new_table.sql`)
-3. Write MariaDB-specific SQL
-4. Flyway auto-executes on next application startup
-5. Test with separate test database instance
+**Keep one production migration per release until the GitHub Release is published.** Check the published GitHub
+Releases before planning or implementing a migration. While the current release is unpublished, extend its existing
+script in `backend/grafioschtrader-server/src/main/resources/db/migration/` for every change, including later stages of
+a specification. A version in the POM, a tag, a draft release or a locally applied migration does not establish
+publication. Create a new `VX_Y_Z__description.sql` only for the next release after publication. Leave scripts shipped
+in published releases unchanged.
+
+Keep the SQL idempotent so a developer can manually remove the corresponding Flyway history entry in a development
+database and let Flyway replay the whole script on startup. Mirror the change in the corresponding existing test
+migration and verify it against the separate test database.
 
 ### Idempotent Flyway Migrations
 

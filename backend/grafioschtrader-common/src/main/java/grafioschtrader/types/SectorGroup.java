@@ -7,7 +7,7 @@ public enum SectorGroup {
   ENERGY, MATERIALS, INDUSTRIALS, CONSUMER_CYCLICAL, CONSUMER_DEFENSIVE, HEALTH_CARE, FINANCIALS, TECHNOLOGY,
   COMMUNICATION, UTILITIES, REAL_ESTATE, DIVERSIFIED,
   /** Direct obligations of a state, including those held through a fund. */
-  SOVEREIGN,
+  SOVEREIGN, GOVERNMENT_RELATED, CORPORATE_UNSPECIFIED,
   /** Includes cash held inside a fund and other non-equity constituents. */
   NON_EQUITY,
   /** No sector could be assigned to this part of the position. */

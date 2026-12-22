@@ -450,8 +450,8 @@ public abstract class ReportHelper {
     }
     boolean monthly = samplingPeriodType == SamplingPeriodType.MONTHLY_RETURNS;
     Map<Integer, LocalDate> lastDayOfPeriod = new HashMap<>();
-    dateCloseTree.keySet().forEach(date -> lastDayOfPeriod
-        .put(monthly ? date.getYear() * 12 + date.getMonthValue() : date.getYear(), date));
+    dateCloseTree.keySet().forEach(
+        date -> lastDayOfPeriod.put(monthly ? date.getYear() * 12 + date.getMonthValue() : date.getYear(), date));
     TreeMap<LocalDate, double[]> sampled = new TreeMap<>();
     lastDayOfPeriod.values().forEach(date -> sampled.put(date, dateCloseTree.get(date)));
     return sampled;

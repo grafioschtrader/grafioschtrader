@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.repository.ProviderValueMapJpaRepository;
+import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HoldingType;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorOutcome;
@@ -139,7 +140,7 @@ public class HoldingsFileImport {
       errors.addDataViolation("sector.holdings.file", "gt.sector.file.asset", line);
     } else if (!f[7].isEmpty()) {
       String sector = keys.get(type.sectorDataset() + ":" + f[7]);
-      if (sector == null || type == HoldingType.EQUITY && "SOVEREIGN".equals(sector)) {
+      if (sector == null || type == HoldingType.EQUITY && EconomicSector.valueOf(sector).isDebtOnly()) {
         errors.addDataViolation("sector.holdings.file", "gt.sector.file.sector", line);
       }
     }
@@ -147,7 +148,8 @@ public class HoldingsFileImport {
     if (!Double.isFinite(weight)) {
       errors.addDataViolation("sector.holdings.file", "gt.sector.file.weight", line);
     }
-    return new RawPosition(isin, optional(f[2]), optional(f[3]), optional(f[4]), null, f[6], optional(f[7]), weight);
+    return new RawPosition(isin, optional(f[2]), optional(f[3]), optional(f[4]), null, f[6], optional(f[7]), weight,
+        null);
   }
 
   private static String optional(String value) {

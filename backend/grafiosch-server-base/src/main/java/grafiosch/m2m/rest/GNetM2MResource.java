@@ -12,8 +12,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import grafiosch.gnet.GNetCoreMessageCode;
+import grafiosch.gnet.GNetInboundMessageService;
 import grafiosch.gnet.m2m.model.MessageEnvelope;
-import grafiosch.repository.GNetJpaRepository;
 import grafiosch.rest.RequestMappings;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,10 +26,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
  * handshake messages are exempt from token validation since no token exists yet.
  *
  * <p>
- * It lives in the library because everything it touches does — {@link GNetJpaRepository}, {@link MessageEnvelope} and
- * {@link RequestMappings}. Every consuming application therefore has the endpoint by component scan alone and only has
- * to permit {@code RequestMappings.M2M_API + "**"} in its security configuration, which must happen <em>before</em>
- * {@code SecurityConfig.configureGlobalParameters} registers the broad {@code /api/**} rule.
+ * It lives in the library because everything it touches does — {@link GNetInboundMessageService},
+ * {@link MessageEnvelope} and {@link RequestMappings}. Every consuming application therefore has the endpoint by
+ * component scan alone and only has to permit {@code RequestMappings.M2M_API + "**"} in its security configuration,
+ * which must happen <em>before</em> {@code SecurityConfig.configureGlobalParameters} registers the broad
+ * {@code /api/**} rule.
  * </p>
  */
 @RestController
@@ -40,7 +41,7 @@ public class GNetM2MResource {
   public static final String AUTHORIZATION_HEADER = "Authorization";
 
   @Autowired
-  private GNetJpaRepository gnetJpaRepository;
+  private GNetInboundMessageService inboundMessageService;
 
   /**
    * Receives one envelope from a peer.
@@ -72,9 +73,9 @@ public class GNetM2MResource {
 
     if (!isFirstHandshake) {
       // Validate token for all other message types
-      gnetJpaRepository.validateIncomingToken(messageEnvelope.sourceDomain, authToken);
+      inboundMessageService.validateIncomingToken(messageEnvelope.sourceDomain, authToken);
     }
 
-    return new ResponseEntity<>(gnetJpaRepository.getMsgResponse(messageEnvelope), HttpStatus.OK);
+    return new ResponseEntity<>(inboundMessageService.getMsgResponse(messageEnvelope), HttpStatus.OK);
   }
 }

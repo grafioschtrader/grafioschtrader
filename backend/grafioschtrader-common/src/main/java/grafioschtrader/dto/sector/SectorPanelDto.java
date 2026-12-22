@@ -8,6 +8,8 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 
 import grafiosch.BaseConstants;
 import grafioschtrader.types.AssetclassType;
+import grafioschtrader.types.CommodityGroup;
+import grafioschtrader.types.CommodityType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.DecisionOrigin;
 import grafioschtrader.types.EconomicSector;
@@ -36,6 +38,7 @@ public record SectorPanelDto(@Schema(description = "The security") Integer idSec
     @Schema(description = "Decisions on replication, proxy and issuer; null before the first load") ConfigDto config,
     @Schema(description = "Published profile; null while the security has none") ProfileDto profile,
     @Schema(description = "Published sector distribution, largest weight first") List<WeightDto> weights,
+    @Schema(description = "Published commodity distribution for commodity instruments, empty otherwise") List<CommodityWeightDto> commodityWeights,
     @Schema(description = "Largest constituents of the published holdings by absolute weight") List<ConstituentDto> topConstituents,
     @Schema(description = "Number of all holdings rows of the published composition") int constituentCount,
     @Schema(description = "Last attempt per source and dataset, newest first") List<AttemptDto> attempts,
@@ -82,13 +85,26 @@ public record SectorPanelDto(@Schema(description = "The security") Integer idSec
       @Schema(description = "Gross weight of equity rows without an identified issue") Double unidentifiedGrossWeight,
       @Schema(description = "The distribution is about to be recalculated") boolean recomputePending,
       @Schema(description = "Reason of a manual distribution or imported file") String manualReason,
-      @Schema(description = "Nickname of the user who entered it") String manualUser) {
+      @Schema(description = "Nickname of the user who entered it") String manualUser,
+      @Schema(description = """
+          Source of the composition at the GTNet peer that supplied it; null for a local source and for an origin this
+          version does not know""") SectorSource originSource,
+      @Schema(description = """
+          Domain of the GTNet peer that supplied the composition; null for a local source and after the deletion of the
+          peer""") String peerDomain) {
   }
 
   @Schema(description = "Share of one economic sector within one asset class sleeve")
   public record WeightDto(@Schema(description = "Asset class sleeve") SectorSleeve sleeve,
       @Schema(description = "Economic sector") EconomicSector sector,
       @Schema(description = "Signed fraction of the whole instrument") double weight) {
+  }
+
+  @Schema(description = "Share of one commodity group and concrete type or group remainder")
+  public record CommodityWeightDto(@Schema(description = "Commodity group") CommodityGroup commodityGroup,
+      @Schema(description = "Commodity type within the group, or OTHER for a group remainder") CommodityType commodityType,
+      @Schema(description = "Signed net fraction of the whole instrument") double weight,
+      @Schema(description = "Sum of absolute source weights before netting") double grossWeight) {
   }
 
   @Schema(description = "One constituent of the published holdings")
@@ -120,7 +136,13 @@ public record SectorPanelDto(@Schema(description = "The security") Integer idSec
       @Schema(description = "Source of the canonical sector") SectorSource sectorSource,
       @Schema(description = "Agreement of the sources") SectorCheck sectorCheck,
       @Schema(description = "Date the source states for the sector") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate sectorAsOf,
-      @Schema(description = "Reason of a manual sector") String manualReason) {
+      @Schema(description = "Reason of a manual sector") String manualReason,
+      @Schema(description = """
+          Source of the sector at the GTNet peer that supplied it; null for a sector of a local source and for an
+          origin this version does not know""") SectorSource originSource,
+      @Schema(description = """
+          Domain of the GTNet peer that supplied the sector; null for a sector of a local source and after the
+          deletion of the peer""") String peerDomain) {
   }
 
   @Schema(description = "Issuer of a direct bond. A private name has no shared identifier.")
@@ -139,7 +161,8 @@ public record SectorPanelDto(@Schema(description = "The security") Integer idSec
       @Schema(description = "Remove the manual distribution or imported file") boolean removeManual,
       @Schema(description = "Confirm a manual decision after an identity change") boolean confirm,
       @Schema(description = "Set the canonical sector of the equity issue") boolean issueSector,
-      @Schema(description = "Choose the issuer of a direct bond") boolean bondIssuer) {
+      @Schema(description = "Choose the issuer of a direct bond") boolean bondIssuer,
+      @Schema(description = "Enter a manual commodity distribution") boolean editCommodityDistribution) {
   }
 
   @Schema(description = "Configured limits for the import of a private security")

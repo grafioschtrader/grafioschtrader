@@ -41,7 +41,8 @@ class VapidJwtTest {
   @Test
   @DisplayName("The audience keeps a port other than 443")
   void audienceWithPort() {
-    assertThat(VapidJwt.audience(URI.create("https://push.example.org:8443/x"))).isEqualTo("https://push.example.org:8443");
+    assertThat(VapidJwt.audience(URI.create("https://push.example.org:8443/x")))
+        .isEqualTo("https://push.example.org:8443");
     assertThat(VapidJwt.audience(URI.create("https://fcm.googleapis.com:443/fcm/send/x")))
         .isEqualTo("https://fcm.googleapis.com");
   }
@@ -59,7 +60,6 @@ class VapidJwtTest {
     KeyPair newPair = P256.generate();
     String rotated = vapid.token(ENDPOINT, keys(newPair), SUBJECT, now);
     assertThat(SignedJWT.parse(rotated).verify(new ECDSAVerifier((ECPublicKey) newPair.getPublic()))).isTrue();
-    assertThat(vapid.authorization(ENDPOINT, keys(newPair), SUBJECT, now))
-        .endsWith(", k=" + keys(newPair).publicKey());
+    assertThat(vapid.authorization(ENDPOINT, keys(newPair), SUBJECT, now)).endsWith(", k=" + keys(newPair).publicKey());
   }
 }

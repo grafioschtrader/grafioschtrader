@@ -199,7 +199,8 @@ public class UDFMetadataSecurity extends UDFMetadata {
     return "UDFMetadataSecurity [categoryTypes=" + categoryTypes + ", specialInvestmentInstruments="
         + specialInvestmentInstruments + ", idUser=" + idUser + ", udfSpecialType=" + udfSpecialType + ", description="
         + description + ", descriptionHelp=" + descriptionHelp + ", udfDataType=" + udfDataType + ", fieldSize="
-        + fieldSize + ", uiOrder=" + uiOrder + ", fillSource=" + fillSource + ", fillRuleVersion=" + fillRuleVersion + "]";
+        + fieldSize + ", uiOrder=" + uiOrder + ", fillSource=" + fillSource + ", fillRuleVersion=" + fillRuleVersion
+        + "]";
   }
 
 }

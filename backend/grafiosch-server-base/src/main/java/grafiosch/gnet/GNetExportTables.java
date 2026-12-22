@@ -1,12 +1,10 @@
 package grafiosch.gnet;
 
-import grafiosch.repository.GNetJpaRepositoryImpl;
-
 /**
  * Extension point through which a consuming application widens the GTNet data export beyond the library tables.
  *
  * <p>
- * {@code GNetDataExportResource} exports the tables of {@code GNetJpaRepositoryImpl.GTNET_BASE_TABLES_DELETE_ORDER}
+ * {@code GNetDataExportResource} exports the tables of {@code GNetConfigTransferService.GTNET_BASE_TABLES_DELETE_ORDER}
  * under the marker {@link #BASE_EXPORT_HEADER} when no bean of this type exists. An application that owns further GTNet
  * tables - Grafioschtrader owns the price pool, the supplier detail subclasses and the security-import staging tables -
  * contributes a single bean and thereby replaces marker and table lists wholesale, so the file it produces stays
@@ -45,7 +43,7 @@ public interface GNetExportTables {
    * walks the array backwards for the INSERT statements, so the order is simultaneously the parent-first insert order.
    *
    * @return table names in delete order, never empty
-   * @see GNetJpaRepositoryImpl#GTNET_BASE_TABLES_DELETE_ORDER
+   * @see GNetConfigTransferService#GTNET_BASE_TABLES_DELETE_ORDER
    */
   String[] exportAndDeleteTables();
 }

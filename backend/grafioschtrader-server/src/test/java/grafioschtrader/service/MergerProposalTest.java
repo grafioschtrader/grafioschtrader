@@ -16,8 +16,8 @@ import grafioschtrader.service.MergerApplyService.Trades;
 import grafioschtrader.types.TransactionType;
 
 /**
- * The proposed decision of one securities account of a merger: 100 old units, 97 successor units per 1250 old units,
- * so 7.76 successor units of which a bank delivers 7.
+ * The proposed decision of one securities account of a merger: 100 old units, 97 successor units per 1250 old units, so
+ * 7.76 successor units of which a bank delivers 7.
  */
 class MergerProposalTest {
 

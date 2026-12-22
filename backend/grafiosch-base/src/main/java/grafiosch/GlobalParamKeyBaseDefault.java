@@ -64,8 +64,8 @@ public class GlobalParamKeyBaseDefault {
   public static final int DEFAULT_GTNET_USE = 0;
 
   /**
-   * Switch of the Web Push notifications. 0 stops all sending while the subscriptions of the devices are kept; any other
-   * value, and a missing row, allows sending when the remaining preconditions hold.
+   * Switch of the Web Push notifications. 0 stops all sending while the subscriptions of the devices are kept; any
+   * other value, and a missing row, allows sending when the remaining preconditions hold.
    */
   public static final String GLOB_KEY_WEBPUSH_USE = BaseConstants.G_PREFIX + "webpush.use";
   /** Default of the Web Push switch (enabled). */

@@ -13,8 +13,8 @@ import jakarta.persistence.Table;
 
 /**
  * The Web Push subscription of one browser installation of a user, created by an explicit activation on that device.
- * The endpoint is a capability URL of the browser vendor's push service; together with the client keys
- * {@code p256dh} and {@code auth} it lets the server send encrypted notifications to the device.
+ * The endpoint is a capability URL of the browser vendor's push service; together with the client keys {@code p256dh}
+ * and {@code auth} it lets the server send encrypted notifications to the device.
  *
  * <p>
  * A row disappears only through the user, the deletion of the account, a password reset by mail, a rotation of the

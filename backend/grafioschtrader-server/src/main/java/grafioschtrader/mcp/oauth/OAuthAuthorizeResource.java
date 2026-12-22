@@ -171,9 +171,9 @@ public class OAuthAuthorizeResource {
         && !entityLimitService.fitsWithinLimit(user, LimitKeyBaseConfig.KEY_OAUTH_AUTHORIZATION, null, 1)) {
       throw new DataViolationException("oauth.client", "MAX_OAUTH_AUTHORIZATION", null);
     }
-    String code = requestStore.putCode(new CodeGrant(user.getIdUser(), pending.clientId(), pending.clientName(),
-        pending.redirectUri(), pending.codeChallenge(), grantedScope(pending, consent, user), pending.resource(),
-        System.nanoTime()));
+    String code = requestStore
+        .putCode(new CodeGrant(user.getIdUser(), pending.clientId(), pending.clientName(), pending.redirectUri(),
+            pending.codeChallenge(), grantedScope(pending, consent, user), pending.resource(), System.nanoTime()));
     if (code == null) {
       return ResponseEntity.ok(
           new RedirectResponse(redirectWithError(pending.redirectUri(), "temporarily_unavailable", pending.state())));
@@ -189,9 +189,7 @@ public class OAuthAuthorizeResource {
    */
   static AccessTokenScope grantedScope(PendingRequest pending, ConsentRequest consent, User user) {
     return pending.scope() == AccessTokenScope.WRITE && Boolean.TRUE.equals(consent.allowWrite())
-        && !user.isHomeTenantReadOnly()
-        ? AccessTokenScope.WRITE
-        : AccessTokenScope.READ;
+        && !user.isHomeTenantReadOnly() ? AccessTokenScope.WRITE : AccessTokenScope.READ;
   }
 
   private String redirectWithError(String redirectUri, String error, String state) {

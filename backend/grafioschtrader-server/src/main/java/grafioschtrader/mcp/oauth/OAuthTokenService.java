@@ -99,8 +99,8 @@ public class OAuthTokenService {
     });
     // The home tenant may have become read-only between the consent and the redemption of the code.
     AccessTokenScope scope = user.get().isHomeTenantReadOnly() ? AccessTokenScope.READ : grant.scope();
-    OAuthAuthorization family = oAuthAuthorizationJpaRepository.save(new OAuthAuthorization(grant.idUser(),
-        grant.clientId(), grant.clientName(), scope, grant.resource(), nowUtc));
+    OAuthAuthorization family = oAuthAuthorizationJpaRepository.save(
+        new OAuthAuthorization(grant.idUser(), grant.clientId(), grant.clientName(), scope, grant.resource(), nowUtc));
     return issuePair(family, nowUtc);
   }
 

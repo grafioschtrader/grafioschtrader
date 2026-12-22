@@ -20,8 +20,8 @@ import grafioschtrader.repository.WatchlistJpaRepository;
 
 /**
  * Deletes a defective security from the instrument defects tab: an instrument whose data provider disappeared and that
- * nobody uses any more. Unlike the deletion in a watchlist, watchlists do not keep it; it is removed from the watchlists
- * of every tenant, which the client confirms separately. Any other reference keeps the security, see
+ * nobody uses any more. Unlike the deletion in a watchlist, watchlists do not keep it; it is removed from the
+ * watchlists of every tenant, which the client confirms separately. Any other reference keeps the security, see
  * {@link SecurityJpaRepository#countUsagesOutsideWatchlists}.
  */
 @Service
@@ -67,8 +67,8 @@ public class InstrumentDeletionService {
   }
 
   /**
-   * Removes the security from every watchlist and deletes it with the data it owns: prices, dividends, splits and
-   * price periods. The remaining dependent rows, such as stored defects or sector data, go with it by cascade.
+   * Removes the security from every watchlist and deletes it with the data it owns: prices, dividends, splits and price
+   * periods. The remaining dependent rows, such as stored defects or sector data, go with it by cascade.
    *
    * @param user               the caller, who must be allowed to edit the security
    * @param idSecuritycurrency the security

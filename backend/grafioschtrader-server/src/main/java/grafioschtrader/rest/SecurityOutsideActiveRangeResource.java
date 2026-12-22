@@ -31,10 +31,10 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 /**
- * Administrator view of the securities that main tenants traded outside their active range or still hold after its
- * end. Such a transaction or holding removes days from the period performance report without the calendar of missing
- * prices showing them. The administrator corrects the shared security or asks the affected clients, with a notice of
- * fixed text, to correct a transaction date or book a redemption.
+ * Administrator view of the securities that main tenants traded outside their active range or still hold after its end.
+ * Such a transaction or holding removes days from the period performance report without the calendar of missing prices
+ * showing them. The administrator corrects the shared security or asks the affected clients, with a notice of fixed
+ * text, to correct a transaction date or book a redemption.
  */
 @RestController
 @RequestMapping(RequestGTMappings.SECURITY_OUTSIDE_ACTIVE_RANGE_MAP)
@@ -63,7 +63,8 @@ public class SecurityOutsideActiveRangeResource {
 
   @Operation(summary = "Returns the transactions outside the active range and the open positions after the end of one security", description = """
       One row per transaction and per open position, with client, users with write access, portfolio and securities
-      account. Only for administrators.""", tags = { RequestGTMappings.SECURITY_OUTSIDE_ACTIVE_RANGE })
+      account. Only for administrators.""", tags = {
+      RequestGTMappings.SECURITY_OUTSIDE_ACTIVE_RANGE })
   @GetMapping(value = "/{idSecuritycurrency}", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<OutsideActiveRangeDetail>> getDetails(@PathVariable final Integer idSecuritycurrency) {
     return ResponseEntity.ok(securityOutsideActiveRangeService.getDetails(idSecuritycurrency, ClientClock.today()));
@@ -111,7 +112,6 @@ public class SecurityOutsideActiveRangeResource {
   @PostMapping(value = "/{idSecuritycurrency}/activetoextension", consumes = APPLICATION_JSON_VALUE, produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<ActiveToExtensionResult> extendActiveTo(@PathVariable final Integer idSecuritycurrency,
       @Valid @RequestBody final ActiveToExtensionRequest request) {
-    return ResponseEntity
-        .ok(securityActiveToExtensionService.extend(idSecuritycurrency, request, ClientClock.today()));
+    return ResponseEntity.ok(securityActiveToExtensionService.extend(idSecuritycurrency, request, ClientClock.today()));
   }
 }

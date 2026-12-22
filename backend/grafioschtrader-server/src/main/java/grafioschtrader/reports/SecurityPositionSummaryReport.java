@@ -288,7 +288,8 @@ public abstract class SecurityPositionSummaryReport {
     LocalDate untilDatePlus = dateCurrencyMap.getUntilDate().plusDays(1);
 
     final Map<Security, SecurityPositionSummary> securityPositionSummaryMap = new HashMap<>();
-    final DisposalPositionCollector disposalCollector = disposalCostEstimator.newCollectorIfEnabled(tenant.getIdTenant());
+    final DisposalPositionCollector disposalCollector = disposalCostEstimator
+        .newCollectorIfEnabled(tenant.getIdTenant());
     // Resolved once for the whole report, the loop over the security accounts must not change the methods
     final CostBasisMethods costBasisMethods = costBasisMethodService.forTenant(tenant.getIdTenant());
     securityPositionReplay.replay(securityaccountList, securityPositionSummaryMap, excludeDivTaxcost, dateCurrencyMap,
@@ -327,8 +328,7 @@ public abstract class SecurityPositionSummaryReport {
    */
   private void estimateDisposalCosts(List<SecurityPositionSummary> positions, DisposalPositionCollector collector,
       DateTransactionCurrencypairMap dateCurrencyMap) {
-    DisposalCostEstimator.Session session = disposalCostEstimator.newSession(dateCurrencyMap.getUntilDate(),
-        collector);
+    DisposalCostEstimator.Session session = disposalCostEstimator.newSession(dateCurrencyMap.getUntilDate(), collector);
     if (session != null) {
       session.estimatePositions(positions,
           currency -> ReportHelper.getReportExchangeRate(currency, dateCurrencyMap, tradingDaysPlusJpaRepository));

@@ -54,10 +54,10 @@ class IssuerCompositionParserTest {
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 11, 28));
     assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
         new RawPosition("US0378331005", "NASDAQ", "AAPL", null, "United States", "Equity", "Information Technology",
-            6.5),
+            6.5, null),
         new RawPosition(null, "New York Stock Exchange Inc.", "BRKB", null, "United States", "Equity", "Financials",
-            3.5),
-        new RawPosition(null, null, "USD", null, null, "Cash", "Cash and/or Derivatives", 0.25));
+            3.5, null),
+        new RawPosition(null, null, "USD", null, null, "Cash", "Cash and/or Derivatives", 0.25, null));
   }
 
   @Test
@@ -79,10 +79,10 @@ class IssuerCompositionParserTest {
     assertThat(answer.outcome()).isEqualTo(SectorOutcome.VALID);
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 10));
     assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition("IT0005239360", "Borsa Italiana", "UCG", null, "Italy", "Equity", "Financials", 15.59724),
-        new RawPosition(null, null, "EUR", null, "European Union", "Cash", "Cash and/or Derivatives", 0.19006),
+        new RawPosition("IT0005239360", "Borsa Italiana", "UCG", null, "Italy", "Equity", "Financials", 15.59724, null),
+        new RawPosition(null, null, "EUR", null, "European Union", "Cash", "Cash and/or Derivatives", 0.19006, null),
         new RawPosition("IT0025496206", "Italian Derivatives Market", "STZ6", null, null, "Futures",
-            "Cash and/or Derivatives", 0.0));
+            "Cash and/or Derivatives", 0.0, null));
     String facts = """
         {"productId": 253717, "componentsByNameMap": {"keyFundFacts": {"containersByNameMap": {"default": {
           "dataPointsByNameMap": {"productStructure": {"value": "Physical"}}}}}}}""";
@@ -103,10 +103,110 @@ class IssuerCompositionParserTest {
         .replace("20261128", "20261210");
     var answer = IsharesCompositionConnector.parseHoldings(file, "291773", SectorMatchMethod.ISSUER_REF);
     assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition("CND10008WR28", null, "CGB", null, null, "Fixed Income", "Treasuries", 1.05267),
-        new RawPosition("CA13509PKM46", null, "CANHOU", null, null, "Fixed Income", "Government Guaranteed", 0.02289),
-        new RawPosition("US95000U4M21", null, "WFC", null, null, "Fixed Income", "Banking", 0.01248),
-        new RawPosition("US02079KCS42", null, "GOOGL", null, null, "Fixed Income", "Technology", 0.0063));
+        new RawPosition("CND10008WR28", null, "CGB", null, null, "Fixed Income", "Treasuries", 1.05267, null),
+        new RawPosition("CA13509PKM46", null, "CANHOU", null, null, "Fixed Income", "Government Guaranteed", 0.02289,
+            null),
+        new RawPosition("US95000U4M21", null, "WFC", null, null, "Fixed Income", "Banking", 0.01248, null),
+        new RawPosition("US02079KCS42", null, "GOOGL", null, null, "Fixed Income", "Technology", 0.0063, null));
+  }
+
+  @Test
+  @DisplayName("iShares parses Treasury bond funds when ticker and exchange columns are absent")
+  void isharesDebtWithoutTickerOrExchange() throws Rejection {
+    // Shape of product 239454 (iShares 20+ Year Treasury Bond ETF): ticker is absent and exchange holds nulls.
+    String withoutTicker = ishares("239454", """
+        "holdingPercent": {"value": [50.0, 49.95, 0.05]},
+        "isin": {"value": ["US912810UU06", "US912810UW61", null]},
+        "exchange": {"value": [null, null, null]},
+        "assetClass": {"value": ["Fixed Income", "Fixed Income", "Cash"]},
+        "sectorName": {"value": ["Treasuries", "Treasuries", "Cash and/or Derivatives"]},
+        "countryOfRisk": {"value": ["United States", "United States", "United States"]},
+        "issueName": {"value": ["TREASURY BOND (2OLD)", "TREASURY BOND (OLD)", "USD CASH"]},
+        "marketCurrencyCode": {"value": ["USD", "USD", "USD"]}""");
+    var answer = IsharesCompositionConnector.parseHoldings(withoutTicker, "239454", SectorMatchMethod.PRODUCT_LINK);
+    assertThat(answer.outcome()).isEqualTo(SectorOutcome.VALID);
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
+        new RawPosition("US912810UU06", null, null, "TREASURY BOND (2OLD)", "United States", "Fixed Income",
+            "Treasuries", 50.0, "USD"),
+        new RawPosition("US912810UW61", null, null, "TREASURY BOND (OLD)", "United States", "Fixed Income",
+            "Treasuries", 49.95, "USD"),
+        new RawPosition(null, null, null, "USD CASH", "United States", "Cash", "Cash and/or Derivatives", 0.05, "USD"));
+
+    // Omitting exchange as well is accepted for funds identified by ISIN.
+    String withoutTickerAndExchange = ishares("239456", """
+        "holdingPercent": {"value": [99.93, 0.07]},
+        "isin": {"value": ["US91282CQQ77", null]},
+        "assetClass": {"value": ["Fixed Income", "Money Market"]},
+        "sectorName": {"value": ["Treasuries", "Cash and/or Derivatives"]}""");
+    var noExchange = IsharesCompositionConnector.parseHoldings(withoutTickerAndExchange, "239456",
+        SectorMatchMethod.PRODUCT_LINK);
+    assertThat(((HoldingsContent) noExchange.content()).positions()).containsExactly(
+        new RawPosition("US91282CQQ77", null, null, null, null, "Fixed Income", "Treasuries", 99.93, null),
+        new RawPosition(null, null, null, null, null, "Money Market", "Cash and/or Derivatives", 0.07, null));
+  }
+
+  @Test
+  @DisplayName("iShares parses optional marketCurrencyCode on local-currency and hard-currency bond funds")
+  void isharesMarketCurrencyCode() throws Rejection {
+    // Product 251724 shape (EM Local Govt Bond): varying local denomination currencies.
+    String localFund = ishares("251724",
+        """
+            "holdingPercent": {"value": [40.0, 35.0, 25.0]},
+            "isin": {"value": ["BRSTNCLTN7W3", "MX0MGO0000P2", "IDG000018706"]},
+            "exchange": {"value": [null, null, null]},
+            "ticker": {"value": ["BLTN", "MBONO", "INDOGB"]},
+            "assetClass": {"value": ["Fixed Income", "Fixed Income", "Fixed Income"]},
+            "sectorName": {"value": ["Sovereign", "Sovereign", "Sovereign"]},
+            "countryOfRisk": {"value": ["Brazil", "Mexico", "Indonesia"]},
+            "issueName": {"value": ["BRAZIL FEDERATIVE REPUBLIC OF", "MEXICO (UNITED MEXICAN STATES)", "INDONESIA (REPUBLIC OF)"]},
+            "marketCurrencyCode": {"value": ["brl", "MXN", "IDR"]}""");
+    var localAnswer = IsharesCompositionConnector.parseHoldings(localFund, "251724", SectorMatchMethod.PRODUCT_LINK);
+    assertThat(((HoldingsContent) localAnswer.content()).positions()).containsExactly(
+        new RawPosition("BRSTNCLTN7W3", null, "BLTN", "BRAZIL FEDERATIVE REPUBLIC OF", "Brazil", "Fixed Income",
+            "Sovereign", 40.0, "BRL"),
+        new RawPosition("MX0MGO0000P2", null, "MBONO", "MEXICO (UNITED MEXICAN STATES)", "Mexico", "Fixed Income",
+            "Sovereign", 35.0, "MXN"),
+        new RawPosition("IDG000018706", null, "INDOGB", "INDONESIA (REPUBLIC OF)", "Indonesia", "Fixed Income",
+            "Sovereign", 25.0, "IDR"));
+
+    // Product 251847 shape ($ EM Corp Bond): predominantly USD denomination with placeholder on cash.
+    String hardFund = ishares("251847", """
+        "holdingPercent": {"value": [55.0, 44.0, 1.0]},
+        "isin": {"value": ["US71647NAF69", "US87927VAM00", null]},
+        "exchange": {"value": [null, null, null]},
+        "ticker": {"value": ["PETBRA", "TITIM", "USD"]},
+        "assetClass": {"value": ["Fixed Income", "Fixed Income", "Cash"]},
+        "sectorName": {"value": ["Energy", "Communications", "Cash and/or Derivatives"]},
+        "countryOfRisk": {"value": ["Brazil", "Turkey", "-"]},
+        "issueName": {"value": ["PETROBRAS GLOBAL FINANCE BV", "TURK TELEKOMUNIKASYON AS", "USD CASH"]},
+        "marketCurrencyCode": {"value": ["USD", "USD", "-"]}""");
+    var hardAnswer = IsharesCompositionConnector.parseHoldings(hardFund, "251847", SectorMatchMethod.PRODUCT_LINK);
+    assertThat(((HoldingsContent) hardAnswer.content()).positions()).extracting(RawPosition::currency)
+        .containsExactly("USD", "USD", null);
+
+    // Absent optional marketCurrencyCode column yields null currencies without rejecting the payload.
+    String withoutCurrency = ishares("251847", """
+        "holdingPercent": {"value": [100.0]},
+        "exchange": {"value": [null]},
+        "ticker": {"value": ["PETBRA"]},
+        "assetClass": {"value": ["Fixed Income"]},
+        "sectorName": {"value": ["Energy"]}""");
+    var omitted = IsharesCompositionConnector.parseHoldings(withoutCurrency, "251847", SectorMatchMethod.PRODUCT_LINK);
+    assertThat(((HoldingsContent) omitted.content()).positions()).extracting(RawPosition::currency)
+        .containsExactly((String) null);
+
+    // Present marketCurrencyCode column with unequal length is rejected.
+    String shortCurrency = ishares("251847", """
+        "holdingPercent": {"value": [60.0, 40.0]},
+        "exchange": {"value": [null, null]},
+        "ticker": {"value": ["PETBRA", "TITIM"]},
+        "assetClass": {"value": ["Fixed Income", "Fixed Income"]},
+        "sectorName": {"value": ["Energy", "Communications"]},
+        "marketCurrencyCode": {"value": ["USD"]}""");
+    assertThatThrownBy(
+        () -> IsharesCompositionConnector.parseHoldings(shortCurrency, "251847", SectorMatchMethod.PRODUCT_LINK))
+            .isInstanceOfSatisfying(Rejection.class,
+                e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.STRUCTURE_CHANGED));
   }
 
   @Test
@@ -157,6 +257,26 @@ class IssuerCompositionParserTest {
         () -> IsharesCompositionConnector.parseHoldings(shortCountries, "251882", SectorMatchMethod.ISSUER_REF))
             .isInstanceOfSatisfying(Rejection.class,
                 e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.STRUCTURE_CHANGED));
+    String shortTicker = ishares("251882", """
+        "holdingPercent": {"value": [6.5, 3.5]},
+        "ticker": {"value": ["AAPL"]},
+        "assetClass": {"value": ["Equity", "Equity"]},
+        "sectorName": {"value": ["Information Technology", "Information Technology"]}""");
+    assertThatThrownBy(
+        () -> IsharesCompositionConnector.parseHoldings(shortTicker, "251882", SectorMatchMethod.ISSUER_REF))
+            .isInstanceOfSatisfying(Rejection.class, e -> {
+              assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.STRUCTURE_CHANGED);
+              assertThat(e.getMessage()).isEqualTo("Unequal column ticker");
+            });
+    String missingSector = ishares("251882", """
+        "holdingPercent": {"value": [6.5, 3.5]},
+        "assetClass": {"value": ["Equity", "Equity"]}""");
+    assertThatThrownBy(
+        () -> IsharesCompositionConnector.parseHoldings(missingSector, "251882", SectorMatchMethod.ISSUER_REF))
+            .isInstanceOfSatisfying(Rejection.class, e -> {
+              assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.STRUCTURE_CHANGED);
+              assertThat(e.getMessage()).isEqualTo("Missing column sectorName");
+            });
   }
 
   @Test
@@ -187,8 +307,8 @@ class IssuerCompositionParserTest {
     assertThat(answer.unit()).isEqualTo(WeightUnit.FRACTION);
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 11, 25));
     assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition("DE0007164600", "XETRA", null, "SAP SE", null, "Equities", "Software", 0.6),
-        new RawPosition(null, null, null, null, null, "Cash", null, 0.4));
+        new RawPosition("DE0007164600", "XETRA", null, "SAP SE", null, "Equities", "Software", 0.6, null),
+        new RawPosition(null, null, null, null, null, "Cash", null, 0.4, null));
   }
 
   @Test
@@ -223,9 +343,10 @@ class IssuerCompositionParserTest {
     assertThat(answer.unit()).isEqualTo(WeightUnit.PERCENT);
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 11, 25));
     assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition(null, null, "AAPL", "APPLE INC", null, "Equity", "Information Technology", 60.5),
-        new RawPosition("US8030542042", null, "SAP", "SAP SE ADR", null, "Equity", "Information Technology", 29.5),
-        new RawPosition(null, null, "CASH_USD", "US DOLLAR", null, "Cash", null, 10.0));
+        new RawPosition(null, null, "AAPL", "APPLE INC", null, "Equity", "Information Technology", 60.5, null),
+        new RawPosition("US8030542042", null, "SAP", "SAP SE ADR", null, "Equity", "Information Technology", 29.5,
+            null),
+        new RawPosition(null, null, "CASH_USD", "US DOLLAR", null, "Cash", null, 10.0, null));
   }
 
   @Test
@@ -256,10 +377,12 @@ class IssuerCompositionParserTest {
 
     assertThat(answer.outcome()).isEqualTo(SectorOutcome.VALID);
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 14));
-    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition("US74758T3032", null, null, "Qualys Inc.", null, "Equity", "Technology", 60.0),
-        new RawPosition("US14174T1079", null, null, "CareTrust REIT Inc.", null, "Equity", "Real Estate", 39.999999),
-        new RawPosition(null, null, null, "CONTRA SCPHARMACEUTICA", null, "Equity", null, 0.000001));
+    assertThat(((HoldingsContent) answer.content()).positions())
+        .containsExactly(
+            new RawPosition("US74758T3032", null, null, "Qualys Inc.", null, "Equity", "Technology", 60.0, null),
+            new RawPosition("US14174T1079", null, null, "CareTrust REIT Inc.", null, "Equity", "Real Estate", 39.999999,
+                null),
+            new RawPosition(null, null, null, "CONTRA SCPHARMACEUTICA", null, "Equity", null, 0.000001, null));
 
     // A bond fund has no sector column and names its cash rows Cash_<currency>.
     Sheet bonds = new Sheet();
@@ -270,8 +393,8 @@ class IssuerCompositionParserTest {
     assertThat(((HoldingsContent) SpdrCompositionConnector
         .parseEuropean(bonds.xlsx(), UNZIPPED, ROWS, false, SectorMatchMethod.PRODUCT_LINK).content()).positions())
             .containsExactly(
-                new RawPosition("FR001400H7V7", null, null, "France (Republic Of)", null, "Other", null, 99.9),
-                new RawPosition(null, null, null, "Cash_EUR", null, "Cash", null, 0.1));
+                new RawPosition("FR001400H7V7", null, null, "France (Republic Of)", null, "Other", null, 99.9, null),
+                new RawPosition(null, null, null, "Cash_EUR", null, "Cash", null, 0.1, null));
   }
 
   @Test
@@ -351,9 +474,10 @@ class IssuerCompositionParserTest {
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 10));
     assertThat(answer.replication()).isEqualTo(Replication.PHYSICAL);
     assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition(null, null, null, "Cash and/or Derivatives", null, "Cash", null, 0.14),
-        new RawPosition("US7710491033", null, null, "ROBLOX CORP -CLASS A USD 0.0001", null, "Equity", null, 0.12),
-        new RawPosition(null, null, null, "Unidentified", null, "Other", null, 0.01));
+        new RawPosition(null, null, null, "Cash and/or Derivatives", null, "Cash", null, 0.14, null),
+        new RawPosition("US7710491033", null, null, "ROBLOX CORP -CLASS A USD 0.0001", null, "Equity", null, 0.12,
+            null),
+        new RawPosition(null, null, null, "Unidentified", null, "Other", null, 0.01, null));
   }
 
   @Test
@@ -393,9 +517,9 @@ class IssuerCompositionParserTest {
         SectorMatchMethod.PRODUCT_LINK);
 
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 11));
-    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition("US95040Q1040", null, "WELL", "Welltower Inc", "United States", "Stock", "Real Estate", 13.19),
-        new RawPosition(null, null, null, "Other/Cash", null, "Cash", null, 0.23));
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(new RawPosition("US95040Q1040", null,
+        "WELL", "Welltower Inc", "United States", "Stock", "Real Estate", 13.19, null),
+        new RawPosition(null, null, null, "Other/Cash", null, "Cash", null, 0.23, null));
     assertThatThrownBy(() -> VanEckCompositionConnector.parseHoldings("""
         {"AsOfDate": "2026-12-11T00:00:00", "Holdings": [
           {"Ticker": "SMH", "Weight": "12.35", "AssetClass": "Stock", "ISIN": "US11135F1012"}]}""", "UCTSMH",
@@ -440,8 +564,8 @@ class IssuerCompositionParserTest {
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 9));
     assertThat(answer.replication()).isEqualTo(Replication.PHYSICAL);
     assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(new RawPosition("DE0007236101", null,
-        null, "SIEMENS AG-REG", "Germany", "EQUITY_ORDINARY", "Industrials", 0.11),
-        new RawPosition(null, null, null, "EUR CASH", null, "CASH", null, 0.001));
+        null, "SIEMENS AG-REG", "Germany", "EQUITY_ORDINARY", "Industrials", 0.11, null),
+        new RawPosition(null, null, null, "EUR CASH", null, "CASH", null, 0.001, null));
     assertThatThrownBy(() -> AmundiCompositionConnector.parse("""
         {"products": []}""", "LU0252633754", SectorMatchMethod.ISIN)).isInstanceOfSatisfying(Rejection.class,
         e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.NOT_FOUND));
@@ -499,10 +623,11 @@ class IssuerCompositionParserTest {
     assertThat(answer.asOfDate()).isEqualTo(LocalDate.of(2026, 12, 11));
     assertThat(answer.replication()).isEqualTo(Replication.PHYSICAL);
     assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(
-        new RawPosition("US02361E1082", null, null, "AMERESCO INC USD 0.0001", null, "Equity", null, 0.017086924114),
+        new RawPosition("US02361E1082", null, null, "AMERESCO INC USD 0.0001", null, "Equity", null, 0.017086924114,
+            null),
         new RawPosition("US0301112076", null, null, "AMERICAN SUPERCONDUCTOR CO, USD 0.01", null, "Equity", null,
-            0.015424115562),
-        new RawPosition("GB00BN49H029", null, null, "CADELER PLC USD 1.0", null, "Equity", null, 0.016933699637));
+            0.015424115562, null),
+        new RawPosition("GB00BN49H029", null, null, "CADELER PLC USD 1.0", null, "Equity", null, 0.016933699637, null));
   }
 
   @Test

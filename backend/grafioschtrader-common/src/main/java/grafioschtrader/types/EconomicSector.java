@@ -1,7 +1,7 @@
 package grafioschtrader.types;
 
 /**
- * Economic sector of an equity or corporate bond, sovereign debt, or one of the two residual weights of a portfolio.
+ * Business sector, debt issuer category or residual weight of a portfolio.
  */
 public enum EconomicSector {
   ENERGY((byte) 1),
@@ -29,6 +29,12 @@ public enum EconomicSector {
   /** Direct obligations of a state, including those held through a fund. */
   SOVEREIGN((byte) 80),
 
+  /** Agencies, state-owned or guaranteed issuers, local authorities and supranational institutions. */
+  GOVERNMENT_RELATED((byte) 81),
+
+  /** Corporate debt reported without a specific business sector. */
+  CORPORATE_UNSPECIFIED((byte) 82),
+
   /** Includes cash held inside a fund and other non-equity constituents. */
   NON_EQUITY((byte) 90),
 
@@ -54,13 +60,18 @@ public enum EconomicSector {
     throw new IllegalArgumentException("Unknown EconomicSector value: " + value);
   }
 
-  /** Returns the macro group of a business sector, or null for sovereigns and residual weights. */
+  /** Whether this category describes debt exclusively and is therefore invalid for an equity. */
+  public boolean isDebtOnly() {
+    return this == SOVEREIGN || this == GOVERNMENT_RELATED || this == CORPORATE_UNSPECIFIED;
+  }
+
+  /** Returns the macro group of a business sector, or null for debt categories and residual weights. */
   public SectorMacroGroup macroGroup() {
     return switch (this) {
     case MATERIALS, CONSUMER_CYCLICAL, FINANCIALS, REAL_ESTATE -> SectorMacroGroup.CYCLICAL;
     case CONSUMER_DEFENSIVE, HEALTH_CARE, UTILITIES -> SectorMacroGroup.DEFENSIVE;
     case ENERGY, INDUSTRIALS, TECHNOLOGY, COMMUNICATION -> SectorMacroGroup.SENSITIVE;
-    case SOVEREIGN, NON_EQUITY, UNCLASSIFIED -> null;
+    case SOVEREIGN, GOVERNMENT_RELATED, CORPORATE_UNSPECIFIED, NON_EQUITY, UNCLASSIFIED -> null;
     };
   }
 }

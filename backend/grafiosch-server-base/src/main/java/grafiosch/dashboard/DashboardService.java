@@ -86,8 +86,8 @@ public class DashboardService {
     for (JsonNode w : widgets) {
       String key = w.path("type").asString() + ":" + w.path("config");
       Result r = memo.computeIfAbsent(key, _ -> load(w, user));
-      results.add(new Result(w.path("instanceId").asString(), r.type(), r.status(), r.payload(), r.dataAsOf(),
-          r.errorCode()));
+      results.add(
+          new Result(w.path("instanceId").asString(), r.type(), r.status(), r.payload(), r.dataAsOf(), r.errorCode()));
     }
     return results;
   }

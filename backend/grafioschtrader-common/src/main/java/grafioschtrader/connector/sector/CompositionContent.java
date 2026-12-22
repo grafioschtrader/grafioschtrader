@@ -1,5 +1,6 @@
 package grafioschtrader.connector.sector;
 
-/** A source supplies either individual positions or weights already grouped by sector. */
-public sealed interface CompositionContent permits HoldingsContent, AggregatedContent {
+/** Individual positions, aggregated sector weights, commodity exposure data or the composition of a GTNet peer. */
+public sealed interface CompositionContent
+    permits HoldingsContent, AggregatedContent, CommodityContent, PeerContent {
 }

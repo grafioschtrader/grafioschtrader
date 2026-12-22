@@ -88,8 +88,8 @@ class SecuritySearchProviderFixtureTest {
   @DisplayName("SIX: an empty response is NO_MATCH; another exchange or an invalid ISIN is not asked at all")
   void sixEmptyAndUnsupported() {
     server.fixture(SIX_PATH, "six/empty.json");
-    assertEquals(SecuritySearchStatus.NO_MATCH, six().search(SecuritySearchQuery.of("CH0002075403", null, null, null))
-        .status());
+    assertEquals(SecuritySearchStatus.NO_MATCH,
+        six().search(SecuritySearchQuery.of("CH0002075403", null, null, null)).status());
     assertEquals(SecuritySearchStatus.UNSUPPORTED_QUERY,
         six().search(SecuritySearchQuery.of(APPLE, null, "XNAS", null)).status());
     assertEquals(SecuritySearchStatus.UNSUPPORTED_QUERY,
@@ -127,8 +127,8 @@ class SecuritySearchProviderFixtureTest {
   @DisplayName("Xetra: an empty response is NO_MATCH")
   void xetraEmpty() {
     server.fixture(XETRA_SEARCH_PATH, "xetra/search-empty.json");
-    assertEquals(SecuritySearchStatus.NO_MATCH, xetra().search(SecuritySearchQuery.of(SAP, null, "XETR", null))
-        .status());
+    assertEquals(SecuritySearchStatus.NO_MATCH,
+        xetra().search(SecuritySearchQuery.of(SAP, null, "XETR", null)).status());
   }
 
   @Test
@@ -178,8 +178,8 @@ class SecuritySearchProviderFixtureTest {
     assertTrue(result.candidates().stream().allMatch(c -> c.micEvidence() == IdentityEvidence.UNKNOWN));
 
     server.fixture(OPENFIGI_PATH, "openfigi/invalid-isin.json");
-    assertEquals(SecuritySearchStatus.NO_MATCH, openFigi().search(SecuritySearchQuery.of(APPLE, null, "XSWX", null))
-        .status());
+    assertEquals(SecuritySearchStatus.NO_MATCH,
+        openFigi().search(SecuritySearchQuery.of(APPLE, null, "XSWX", null)).status());
   }
 
   @Test

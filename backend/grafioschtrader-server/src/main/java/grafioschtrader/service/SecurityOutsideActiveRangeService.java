@@ -36,8 +36,8 @@ import grafioschtrader.types.TransactionType;
 
 /**
  * Supports the administrator in resolving securities that main tenants traded outside their active range or still hold
- * after its end. It lists the securities, the transactions and open positions of one security per client, and sends
- * the affected clients a notice with a fixed text in their own language.
+ * after its end. It lists the securities, the transactions and open positions of one security per client, and sends the
+ * affected clients a notice with a fixed text in their own language.
  *
  * <p>
  * A row disappears once the active range of the security covers all its transactions again and no position stays open
@@ -106,8 +106,7 @@ public class SecurityOutsideActiveRangeService {
    * @return subject, text and recipients of the notice
    * @throws DataViolationException when the client has no transaction or open position outside the range
    */
-  public OutsideActiveRangeNotice getNotice(Integer idSecuritycurrency, Integer idTenant, LocalDate today,
-      User admin) {
+  public OutsideActiveRangeNotice getNotice(Integer idSecuritycurrency, Integer idTenant, LocalDate today, User admin) {
     Security security = securityJpaRepository.findById(idSecuritycurrency).orElse(null);
     List<OutsideActiveRangeDetail> rows = security == null ? List.of()
         : getDetails(security, today).stream().filter(row -> row.idTenant.equals(idTenant)).toList();
@@ -115,18 +114,18 @@ public class SecurityOutsideActiveRangeService {
       throw notAffected();
     }
     List<User> recipients = userJpaRepository.findByIdTenantAndHomeTenantReadOnlyFalse(idTenant);
-    Locale locale = Locale.forLanguageTag(recipients.isEmpty() ? admin.getLocaleStr()
-        : recipients.getFirst().getLocaleStr());
-    return new OutsideActiveRangeNotice(composer.subject(security, locale),
-        composer.body(security, rows, locale, null), nicknames(recipients));
+    Locale locale = Locale
+        .forLanguageTag(recipients.isEmpty() ? admin.getLocaleStr() : recipients.getFirst().getLocaleStr());
+    return new OutsideActiveRangeNotice(composer.subject(security, locale), composer.body(security, rows, locale, null),
+        nicknames(recipients));
   }
 
   /**
    * Sends the notice to every user with write access of the requested clients, through the message system with the
    * forwarding settings of each recipient for personal administrator messages. The details are read again first: when
-   * one requested client no longer has a transaction or open position outside the range, the whole request is
-   * rejected before any message goes out, so a client who has meanwhile resolved the problem receives nothing. A
-   * delivery failure for one client is logged and reported, the other clients are still notified.
+   * one requested client no longer has a transaction or open position outside the range, the whole request is rejected
+   * before any message goes out, so a client who has meanwhile resolved the problem receives nothing. A delivery
+   * failure for one client is logged and reported, the other clients are still notified.
    *
    * @param idSecuritycurrency the security
    * @param request            the clients and the optional note
@@ -175,8 +174,10 @@ public class SecurityOutsideActiveRangeService {
   private List<OutsideActiveRangeDetail> getDetails(Security security, LocalDate today) {
     Map<Integer, String> nicknamesByTenant = new HashMap<>();
     return securityJpaRepository.getOutsideActiveRangeDetail(security.getIdSecuritycurrency(), today).stream()
-        .map(row -> toDetail(security, row, nicknamesByTenant.computeIfAbsent(row.getIdTenant(),
-            idTenant -> nicknames(userJpaRepository.findByIdTenantAndHomeTenantReadOnlyFalse(idTenant)))))
+        .map(
+            row -> toDetail(security, row,
+                nicknamesByTenant.computeIfAbsent(row.getIdTenant(),
+                    idTenant -> nicknames(userJpaRepository.findByIdTenantAndHomeTenantReadOnlyFalse(idTenant)))))
         .toList();
   }
 
@@ -189,8 +190,8 @@ public class SecurityOutsideActiveRangeService {
             : ActiveRangeDeviationKind.AFTER_END;
     TransactionType transactionType = row.getTransactionType() == null ? null
         : TransactionType.getTransactionTypeByValue(row.getTransactionType().byteValue());
-    return new OutsideActiveRangeDetail(kind, row.getIdTransaction(), row.getIdTenant(), row.getTenantName(),
-        nicknames, date, transactionType, row.getUnits() == null ? 0.0 : row.getUnits(), row.getQuotation(),
+    return new OutsideActiveRangeDetail(kind, row.getIdTransaction(), row.getIdTenant(), row.getTenantName(), nicknames,
+        date, transactionType, row.getUnits() == null ? 0.0 : row.getUnits(), row.getQuotation(),
         row.getPortfolioName(), row.getSecurityaccountName());
   }
 

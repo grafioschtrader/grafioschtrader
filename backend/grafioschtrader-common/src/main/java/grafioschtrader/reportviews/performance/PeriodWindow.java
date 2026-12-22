@@ -122,9 +122,9 @@ public class PeriodWindow {
    * @param complete               whether the step covers exactly one trading day or one month
    * @return the added step
    */
-  public PeriodStep addPeriodStep(WeekYear weekYear, LocalDate localDate, double externalCashTransferMC,
-      double gainMC, double marginCloseGainMC, double cashBalanceMC, double securitiesMC, double totalBalanceMC,
-      int missingDayCount, LocalDate baseDate, Double twrPercent, boolean complete) {
+  public PeriodStep addPeriodStep(WeekYear weekYear, LocalDate localDate, double externalCashTransferMC, double gainMC,
+      double marginCloseGainMC, double cashBalanceMC, double securitiesMC, double totalBalanceMC, int missingDayCount,
+      LocalDate baseDate, Double twrPercent, boolean complete) {
     int offset = (int) (weekYear == WeekYear.WM_WEEK ? ChronoUnit.DAYS.between(startDate, localDate)
         : ChronoUnit.MONTHS.between(startDate, localDate));
     PeriodStep periodStep = new PeriodStep(localDate, externalCashTransferMC, gainMC, marginCloseGainMC, cashBalanceMC,

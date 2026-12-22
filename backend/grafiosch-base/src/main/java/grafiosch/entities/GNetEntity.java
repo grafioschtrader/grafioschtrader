@@ -30,6 +30,15 @@ public class GNetEntity extends BaseID<Integer> {
 
   public static final String TABNAME = "g_net_entity";
 
+  /** Smallest value of {@link #maxLimit}. */
+  public static final short MIN_LIMIT = 10;
+
+  /** Largest value of {@link #maxLimit}. */
+  public static final short MAX_LIMIT = 999;
+
+  /** The {@link #maxLimit} of an entity for which none was stated. */
+  public static final short DEFAULT_MAX_LIMIT = 300;
+
   /**
    * Registry for resolving enum names to byte values. Applications must register their IExchangeKindType enum values
    * during startup.
@@ -78,9 +87,16 @@ public class GNetEntity extends BaseID<Integer> {
       Maximum number of items that can be transferred in a single request.
       For example, 300 means a maximum of 300 items per request. Valid range: 10-999.""")
   @Column(name = "max_limit")
-  @Min(value = 10)
-  @Max(value = 999)
-  private Short maxLimit = 300;
+  @Min(value = MIN_LIMIT)
+  @Max(value = MAX_LIMIT)
+  private Short maxLimit = DEFAULT_MAX_LIMIT;
+
+  @Schema(description = """
+      Datasets that can be asked for within this kind, as comma-separated entries 'name:version'. For the own entry it is
+      derived from the registered suppliers, for a peer it is what the peer announced. Null when there are none.""")
+  @Column(name = "datasets")
+  @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+  private String datasets;
 
   /**
    * The entity-specific configuration, which shares this row's primary key. {@code mappedBy} is what states that the
@@ -236,6 +252,14 @@ public class GNetEntity extends BaseID<Integer> {
 
   public void setMaxLimit(Short maxLimit) {
     this.maxLimit = maxLimit;
+  }
+
+  public String getDatasets() {
+    return datasets;
+  }
+
+  public void setDatasets(String datasets) {
+    this.datasets = datasets;
   }
 
   @Override

@@ -62,8 +62,7 @@ class OutsideActiveRangeNoticeComposerTest {
         "- 02.03.2016: Kaufen, 450 Stück zu 101,25, Portfolio Bank A, Wertpapierkonto Depot A",
         "Der Administrator prüft, ob die fehlenden Kurse",
         "Ihre Position ist noch offen, obwohl das Wertpapier am 28.10.2026 endete:",
-        "- 450 Stück, Portfolio Bank A, Wertpapierkonto Depot A",
-        "Bitte buchen Sie die Rückzahlung oder den Verkauf.",
+        "- 450 Stück, Portfolio Bank A, Wertpapierkonto Depot A", "Bitte buchen Sie die Rückzahlung oder den Verkauf.",
         "Bemerkung des Administrators:\nBitte bis Ende Monat.");
     assertNoRawKey(subject + body);
   }
@@ -80,8 +79,7 @@ class OutsideActiveRangeNoticeComposerTest {
         "- Mar 2, 2016: Buy, 450 units at 101.25, portfolio Bank A, securities account Depot A",
         "The administrator checks whether the missing prices",
         "Your position is still open although the security ended on Oct 28, 2026:",
-        "Please book the redemption or the sale.",
-        "Note from the administrator:\nPlease act by the end of the month.");
+        "Please book the redemption or the sale.", "Note from the administrator:\nPlease act by the end of the month.");
     assertNoRawKey(body);
   }
 

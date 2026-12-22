@@ -79,7 +79,7 @@ public class GNetEnvelopeValidator {
   /**
    * Checks the envelope against the protocol limits and the correlation rules of its code.
    *
-   * @param me          the received envelope
+   * @param me         the received envelope
    * @param remoteGNet the local entry of the sending peer, null when the peer is not known yet (first handshake)
    * @return the violation as a stable {@code errorMsgCode} and a human-readable reason, empty when the envelope is
    *         acceptable

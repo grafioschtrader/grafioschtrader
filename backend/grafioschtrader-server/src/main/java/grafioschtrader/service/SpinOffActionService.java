@@ -73,11 +73,13 @@ public class SpinOffActionService {
   private final SuccessorSecurityProposer proposer;
   private final SpinOffParentRefreshService parentRefresh;
   private final SecurityActionSupport support;
+  private final SecurityActionHintService hintService;
 
   public SpinOffActionService(SecurityActionJpaRepository actions, SecurityActionApplicationJpaRepository applications,
       SecurityJpaRepository securities, HistoryquoteJpaRepository quotes, SecuritysplitJpaRepository splits,
       CurrencypairJpaRepository currencyPairs, UserJpaRepository users, SendMailInternalExternalService mail,
-      SuccessorSecurityProposer proposer, SpinOffParentRefreshService parentRefresh, SecurityActionSupport support) {
+      SuccessorSecurityProposer proposer, SpinOffParentRefreshService parentRefresh, SecurityActionSupport support,
+      SecurityActionHintService hintService) {
     this.actions = actions;
     this.applications = applications;
     this.securities = securities;
@@ -89,6 +91,7 @@ public class SpinOffActionService {
     this.proposer = proposer;
     this.parentRefresh = parentRefresh;
     this.support = support;
+    this.hintService = hintService;
   }
 
   /**
@@ -183,6 +186,7 @@ public class SpinOffActionService {
     SecurityAction saved = actions.save(stored);
     notifyTenants(saved, admin.getIdUser(), tenants);
     parentRefresh.enqueue(parentId);
+    hintService.refresh(List.of(parentId));
     return saved;
   }
 
@@ -325,6 +329,7 @@ public class SpinOffActionService {
     if (historyChange != null) {
       parentRefresh.enqueue(idOf(stored.getSecurityOld()));
     }
+    hintService.refresh(List.of(idOf(stored.getSecurityOld())));
     return stored;
   }
 

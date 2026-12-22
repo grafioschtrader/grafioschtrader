@@ -53,8 +53,8 @@ class FinanzenCHFeedConnectorTest extends BaseFeedConnectorCheck {
       // Fund page without "pricebox", last price comes from the NAV table. History is answered with HTTP 403, so no
       // row count is known.
       hisoricalDate.add(new SecurityHistoricalDate("Migros Bank (CH) Fonds - 45 V", "CH0023406561",
-          SpecialInvestmentInstruments.MUTUAL_FUND, AssetclassType.MULTI_ASSET, "migros-bank-ch-fonds-45-v-ch0023406561",
-          null, 0, "2017-06-30", "2025-12-01"));
+          SpecialInvestmentInstruments.MUTUAL_FUND, AssetclassType.MULTI_ASSET,
+          "migros-bank-ch-fonds-45-v-ch0023406561", null, 0, "2017-06-30", "2025-12-01"));
       hisoricalDate
           .add(new SecurityHistoricalDate("SLI", "CH0030252883", SpecialInvestmentInstruments.NON_INVESTABLE_INDICES,
               AssetclassType.EQUITIES, "SLI", null, 6023, "2000-01-04", "2023-12-08"));

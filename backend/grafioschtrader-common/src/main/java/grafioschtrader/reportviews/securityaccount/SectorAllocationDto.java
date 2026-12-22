@@ -33,16 +33,13 @@ public record SectorAllocationDto(@Schema(description = "Reporting currency of e
     @Schema(description = "Account value of the securities, with the cash accounts when requested") double denominator,
     @Schema(description = """
         Sum of the positive leaves without the leverage residual, the area of the positive side of treemap and
-        sunburst""") double positiveTotal,
-    @Schema(description = """
+        sunburst""") double positiveTotal, @Schema(description = """
         Signed sum of the negative leaves without the leverage residual, the area of the negative side of treemap and
         sunburst; positiveTotal, negativeTotal and leverageResidual sum to the denominator""") double negativeTotal,
     @Schema(description = """
-        Signed sum of the leverage residual rows, which treemap and sunburst name in a note instead of drawing""")
-    double leverageResidual,
+        Signed sum of the leverage residual rows, which treemap and sunburst name in a note instead of drawing""") double leverageResidual,
     @Schema(description = "Coverage of the gross contributions") CoverageDto coverage,
-    @Schema(description = "Publication dates and warnings, written at the top level")
-    @JsonUnwrapped SectorReportInfoDto sectorInfo) {
+    @Schema(description = "Publication dates and warnings, written at the top level") @JsonUnwrapped SectorReportInfoDto sectorInfo) {
 
   @Schema(description = """
       A sector, macro group or reconciliation row of one asset class. Percentages are in percentage points; the share
@@ -52,15 +49,13 @@ public record SectorAllocationDto(@Schema(description = "Reporting currency of e
       Stable key of the leaf built from enum names, such as EQUITIES/SECTOR/TECHNOLOGY or CURRENCY_CASH/CASH; also
       the node id of the chart""") String rowId,
       @Schema(description = """
-          Reporting asset class: the class of the held instrument, or the known sleeve of a multi-asset fund""")
-      AssetclassType assetclassType,
+          Reporting asset class: the class of the held instrument, or the known sleeve of a multi-asset fund""") AssetclassType assetclassType,
       @Schema(description = "Kind of the row") ReportRowType rowType,
       @Schema(description = "Sector of a SECTOR, NON_EQUITY or UNCLASSIFIED row, otherwise null") EconomicSector sector,
       @Schema(description = "Macro group of a MACRO_GROUP row, otherwise null") SectorMacroGroup macroGroup,
       @Schema(description = "Signed sum of the contributions in the reporting currency") double amount,
       @Schema(description = "Amount in percentage points of the denominator") Double percentage,
-      @Schema(description = "Amount in percentage points of the total of its asset class")
-      Double percentageOfAssetclass,
+      @Schema(description = "Amount in percentage points of the total of its asset class") Double percentageOfAssetclass,
       @Schema(description = "Positions contributing to this row") List<ContributionDto> contributions) {
   }
 
@@ -71,10 +66,8 @@ public record SectorAllocationDto(@Schema(description = "Reporting currency of e
   public record AssetclassTotalDto(@Schema(description = "Reporting asset class") AssetclassType assetclassType,
       @Schema(description = "Signed sum of the leaves of this class in the reporting currency") double amount,
       @Schema(description = "Amount in percentage points of the denominator") Double percentage,
-      @Schema(description = "Sum of the positive leaves of this class without the leverage residual")
-      double positiveAmount,
-      @Schema(description = "Signed sum of the negative leaves of this class without the leverage residual")
-      double negativeAmount,
+      @Schema(description = "Sum of the positive leaves of this class without the leverage residual") double positiveAmount,
+      @Schema(description = "Signed sum of the negative leaves of this class without the leverage residual") double negativeAmount,
       @Schema(description = "Signed sum of the leverage residual rows of this class") double leverageResidual) {
 
     /**
@@ -98,22 +91,17 @@ public record SectorAllocationDto(@Schema(description = "Reporting currency of e
       classification and the computed leverage difference. Exposure is the whole position and is repeated on every
       slice, including the leverage residual.""")
   public record ContributionDto(
-      @Schema(description = "Held security; negative for a cash account")
-      Integer idSecuritycurrency,
+      @Schema(description = "Held security; negative for a cash account") Integer idSecuritycurrency,
       @Schema(description = "Name of the security or cash account") String name,
-      @Schema(description = "Unrounded account value of the whole position in the reporting currency")
-      double accountValueSecurityMC,
-      @Schema(description = "Leverage factor of the instrument; 1 for cash and positions outside the classification")
-      double leverageFactor,
+      @Schema(description = "Unrounded account value of the whole position in the reporting currency") double accountValueSecurityMC,
+      @Schema(description = "Leverage factor of the instrument; 1 for cash and positions outside the classification") double leverageFactor,
       @Schema(description = """
           Signed exposure of the whole position in the reporting currency. For a CFD this is the notional; for every
           other classified position it is the account value times the leverage factor. Cash and positions outside the
-          classification repeat their account value""")
-      double exposure,
+          classification repeat their account value""") double exposure,
       @Schema(description = "Sector of this share of the position, null for a balance row") EconomicSector sector,
       @Schema(description = "Signed fraction of the whole instrument in this asset class and sector") Double weight,
-      @Schema(description = "Attributed amount: exposure times weight") double amount,
-      @Schema(description = """
+      @Schema(description = "Attributed amount: exposure times weight") double amount, @Schema(description = """
           Origin of the distribution with the assignment of the contributing sleeve; null for cash and positions
           outside the classification""") ProfileDto profile) {
   }
@@ -122,26 +110,19 @@ public record SectorAllocationDto(@Schema(description = "Reporting currency of e
       Source and quality of the distribution. For a proxy, the target supplies the composition and taxonomy.
       A position awaiting its first publication can already require confirmation.""")
   public record ProfileDto(
-      @Schema(description = "Kind of the published composition; null without a profile")
-      CompositionKind compositionKind,
+      @Schema(description = "Kind of the published composition; null without a profile") CompositionKind compositionKind,
       @Schema(description = "How the sectors were assigned") SectorAssignment sectorAssignment,
       @Schema(description = "Source of the published profile of the held security") SectorSource source,
       @Schema(description = "Taxonomy family of the provider, only for a PROVIDER assignment") SectorTaxonomy taxonomy,
-      @Schema(description = "Proxy security that supplies the composition, otherwise null")
-      Integer idCompositionSecuritycurrency,
+      @Schema(description = "Proxy security that supplies the composition, otherwise null") Integer idCompositionSecuritycurrency,
       @Schema(description = "Name of the proxy security") String proxyName,
       @Schema(description = "Quality of the published profile") SectorQuality quality,
-      @Schema(description = "Date the source states for the composition")
-      @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate asOfDate,
-      @Schema(description = "Holdings are published while the replication method is not confirmed")
-      boolean replicationUnconfirmed,
-      @Schema(description = "A sector decision waits for the confirmation of an administrator")
-      boolean needsConfirmation,
+      @Schema(description = "Date the source states for the composition") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate asOfDate,
+      @Schema(description = "Holdings are published while the replication method is not confirmed") boolean replicationUnconfirmed,
+      @Schema(description = "A sector decision waits for the confirmation of an administrator") boolean needsConfirmation,
       @Schema(description = "The published distribution is about to be recalculated") boolean recomputePending,
-      @Schema(description = "Gross weight of holdings without an identified equity issue")
-      Double unidentifiedGrossWeight,
-      @Schema(description = "Gross weight of holdings whose provider value is not mapped")
-      Double unresolvedGrossWeight) {
+      @Schema(description = "Gross weight of holdings without an identified equity issue") Double unidentifiedGrossWeight,
+      @Schema(description = "Gross weight of holdings whose provider value is not mapped") Double unresolvedGrossWeight) {
 
     /**
      * Returns this profile with the assignment of one sleeve. A mixed fund can carry canonical equity sectors and
@@ -164,9 +145,10 @@ public record SectorAllocationDto(@Schema(description = "Reporting currency of e
       positions outside the classification and leverage differences do not enter the calculation.""")
   public record CoverageDto(@Schema(description = "Share with a business sector") Double economic,
       @Schema(description = "Within the business sector share, the part assigned canonically") Double canonical,
-      @Schema(description = "Within the business sector share, the part estimated from the asset class")
-      Double categoryEstimate,
+      @Schema(description = "Within the business sector share, the part estimated from the asset class") Double categoryEstimate,
       @Schema(description = "Share of SOVEREIGN") Double sovereign,
+      @Schema(description = "Share of government-related debt") Double governmentRelated,
+      @Schema(description = "Share of corporate debt without a business sector") Double corporateUnspecified,
       @Schema(description = "Share of NON_EQUITY") Double nonEquity,
       @Schema(description = "Share of UNCLASSIFIED") Double unclassified) {
   }

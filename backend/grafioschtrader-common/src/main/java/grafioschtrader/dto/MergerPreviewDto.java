@@ -19,7 +19,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param cashAmount         the cash per old unit, null for a merger in shares only
  * @param fromFactor         old units of the ratio, null for a merger in cash only
  * @param toFactor           successor units of the ratio, null for a merger in cash only
- * @param fractionPrice      the price at which a fraction of the successor is settled, null when fractions are delivered
+ * @param fractionPrice      the price at which a fraction of the successor is settled, null when fractions are
+ *                           delivered
  * @param successorIsin      the ISIN of the successor, null for a merger in cash only
  * @param successorName      the name of the successor
  * @param successorCurrency  the currency of the successor
@@ -49,18 +50,18 @@ public record MergerPreviewDto(@JsonFormat(pattern = BaseConstants.STANDARD_DATE
    * One securities account with the amounts of its bookings and the proposed decision. Amounts are in the currency of
    * the cash account and positive as an inflow.
    *
-   * @param units            n, the entitled old units at the end of the day before the action date
-   * @param successorUnits   the successor units, fraction included
-   * @param fraction         the fraction of the successor sold at the fraction price, 0 when there is none
-   * @param cashPart         C, the cash part
-   * @param saleAmount       S, the sale of the old position
-   * @param purchaseAmount   B, the purchase of the successor, negative
-   * @param fractionAmount   F, the sale of the fraction
-   * @param roundingDiff     the deviation of the sale from the direct conversion, null when there is none
-   * @param linkSale         the own sale of the old position that LINK connects, null when none was recognized
-   * @param linkPurchase     the own purchase of the successor that LINK connects, null when none was recognized
-   * @param candidates       own bookings of the old security and the successor around the action date
-   * @param decision         the proposed decision
+   * @param units          n, the entitled old units at the end of the day before the action date
+   * @param successorUnits the successor units, fraction included
+   * @param fraction       the fraction of the successor sold at the fraction price, 0 when there is none
+   * @param cashPart       C, the cash part
+   * @param saleAmount     S, the sale of the old position
+   * @param purchaseAmount B, the purchase of the successor, negative
+   * @param fractionAmount F, the sale of the fraction
+   * @param roundingDiff   the deviation of the sale from the direct conversion, null when there is none
+   * @param linkSale       the own sale of the old position that LINK connects, null when none was recognized
+   * @param linkPurchase   the own purchase of the successor that LINK connects, null when none was recognized
+   * @param candidates     own bookings of the old security and the successor around the action date
+   * @param decision       the proposed decision
    */
   public record Account(Integer idSecurityaccount, String accountName, String cashCurrency, double units,
       double successorUnits, double fraction, double cashPart, double saleAmount, double purchaseAmount,

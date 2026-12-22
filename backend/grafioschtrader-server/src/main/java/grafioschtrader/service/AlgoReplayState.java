@@ -238,9 +238,9 @@ class AlgoReplayState {
 
   /**
    * The fee model variable portfolioTotal: what the portfolio of the given security account is worth, in the currency
-   * of that portfolio, on the valuation {@link #equityNow()} uses. With a single portfolio that is the whole environment.
-   * With several, the portfolio holds the positions of its security accounts and the balances of its cash accounts;
-   * dividends receivable are kept per currency only and belong to no portfolio, so they are left out.
+   * of that portfolio, on the valuation {@link #equityNow()} uses. With a single portfolio that is the whole
+   * environment. With several, the portfolio holds the positions of its security accounts and the balances of its cash
+   * accounts; dividends receivable are kept per currency only and belong to no portfolio, so they are left out.
    *
    * @param idSecurityaccount the security account the order settles in
    * @return the total, or null when it cannot be valued, so a rule using it is not evaluated with 0

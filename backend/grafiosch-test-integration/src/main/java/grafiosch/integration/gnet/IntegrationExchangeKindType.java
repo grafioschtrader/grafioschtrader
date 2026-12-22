@@ -14,11 +14,12 @@ import grafiosch.gnet.IExchangeKindType;
  * </p>
  *
  * <p>
- * The two constants are deliberately host-owned rather than a copy of the Grafioschtrader kinds, and they cover both
- * sides of every flag so the library behaviour that branches on them is exercised: {@link #INTEGRATION_STREAM} is
- * syncable and push-capable, {@link #INTEGRATION_LOOKUP} is neither. The latter is what makes
+ * The constants are deliberately host-owned rather than a copy of the Grafioschtrader kinds, and they cover both sides
+ * of every flag so the library behaviour that branches on them is exercised: {@link #INTEGRATION_STREAM} is syncable
+ * and push-capable, {@link #INTEGRATION_LOOKUP} is neither. The latter is what makes
  * {@code GNetJpaRepositoryImpl.validateEntityPushSupport} reject {@code AC_PUSH_OPEN} and what keeps a kind out of the
- * syncable column group.
+ * syncable column group. {@link #INTEGRATION_LOOKUP} also needs no agreement for a dataset query, and
+ * {@link #INTEGRATION_MANUAL} is the kind only an administrator opens.
  * </p>
  */
 public enum IntegrationExchangeKindType implements IExchangeKindType {
@@ -36,6 +37,29 @@ public enum IntegrationExchangeKindType implements IExchangeKindType {
     @Override
     public boolean supportsPush() {
       return false;
+    }
+
+    @Override
+    public boolean requiresGrant() {
+      return false;
+    }
+  },
+
+  /** Kind that is shared only after a deliberate decision: closed until an administrator opens it. */
+  INTEGRATION_MANUAL((byte) 2) {
+    @Override
+    public boolean isSyncable() {
+      return false;
+    }
+
+    @Override
+    public boolean supportsPush() {
+      return false;
+    }
+
+    @Override
+    public boolean opensOnlyManually() {
+      return true;
     }
   };
 

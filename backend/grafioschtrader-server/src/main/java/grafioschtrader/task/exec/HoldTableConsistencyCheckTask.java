@@ -23,9 +23,9 @@ import grafioschtrader.dto.HoldConsistencyDefect;
 import grafioschtrader.repository.HoldCashaccountBalanceJpaRepository;
 import grafioschtrader.repository.HoldCashaccountDepositJpaRepository;
 import grafioschtrader.repository.HoldSecurityaccountSecurityJpaRepository;
-import grafioschtrader.types.MessageGTComType;
 import grafioschtrader.task.DailyRunGuard;
 import grafioschtrader.task.DailyScheduledTrigger;
+import grafioschtrader.types.MessageGTComType;
 import grafioschtrader.types.TaskTypeExtended;
 import jakarta.mail.MessagingException;
 

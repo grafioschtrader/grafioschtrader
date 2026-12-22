@@ -60,8 +60,7 @@ final class SimFinProbe implements FundamentalSourceProbe {
     if (symbol == null) {
       return ProbeResult.of(name(), s, "", Status.NO_SYMBOL, 0, "SimFin covers US exchanges and Xetra only");
     }
-    String url = String.format(URL, URLEncoder.encode(symbol, StandardCharsets.UTF_8),
-        LocalDate.now().minusYears(2));
+    String url = String.format(URL, URLEncoder.encode(symbol, StandardCharsets.UTF_8), LocalDate.now().minusYears(2));
     Map<String, String> headers = new HashMap<>();
     headers.put("Authorization", "api-key " + apiKey);
     headers.put("accept", "application/json");
@@ -70,9 +69,9 @@ final class SimFinProbe implements FundamentalSourceProbe {
     JsonNode statement = root == null || !root.isArray() || root.isEmpty() ? null
         : root.get(0).path("statements").path(0);
     if (answer.status() != 200 || statement == null || statement.path("data").isEmpty()) {
-      return ProbeResult.of(name(), s, symbol, answer.status() == 200 ? Status.NOT_FOUND
-          : FundamentalProbeSupport.statusOf(answer.status()), answer.status(),
-          root == null ? "" : root.path("message").asString(""));
+      return ProbeResult.of(name(), s, symbol,
+          answer.status() == 200 ? Status.NOT_FOUND : FundamentalProbeSupport.statusOf(answer.status()),
+          answer.status(), root == null ? "" : root.path("message").asString(""));
     }
     Map<String, JsonNode> newest = newestRow(statement);
     Map<Metric, Boolean> metrics = new EnumMap<>(Metric.class);
@@ -85,8 +84,9 @@ final class SimFinProbe implements FundamentalSourceProbe {
     metrics.put(Metric.MARKET_CAP, false);
     metrics.put(Metric.PE, false);
     String latest = newest.get("Report Date").asString("");
-    return ProbeResult.answered(name(), s, symbol, answer.status(), metrics, statement.path("columns").size(), latest,
-        answer.body().replace(apiKey, "***"))
+    return ProbeResult
+        .answered(name(), s, symbol, answer.status(), metrics, statement.path("columns").size(), latest,
+            answer.body().replace(apiKey, "***"))
         .withValues("eps=" + newest.get("Earnings Per Share, Diluted").asString("") + " "
             + root.get(0).path("currency").asString("") + " ttm=" + newest.get("TTM").asString(""));
   }

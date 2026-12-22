@@ -401,10 +401,8 @@ class UDFFillWriterTest {
   }
 
   private String jsonType(UDFMetadataSecurity f) {
-    return jdbc.queryForObject(
-        "SELECT JSON_TYPE(JSON_EXTRACT(json_values, CONCAT('$.', ?))) FROM udf_data "
-            + "WHERE id_user = ? AND id_entity = ?",
-        String.class, key(f), idUser, idSecurity);
+    return jdbc.queryForObject("SELECT JSON_TYPE(JSON_EXTRACT(json_values, CONCAT('$.', ?))) FROM udf_data "
+        + "WHERE id_user = ? AND id_entity = ?", String.class, key(f), idUser, idSecurity);
   }
 
   private static String key(UDFMetadataSecurity f) {

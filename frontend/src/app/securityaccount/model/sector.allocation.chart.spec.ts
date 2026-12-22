@@ -1,10 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import type { LookThrough, LookThroughCompanyRow, LookThroughCompanyTotal } from '../../entities/view/look.through';
+import {
+  bondStructureRows,
+  commodityStructureRows,
+  compareBondGroups,
+  compareCommodityGroups,
+  compareCountryGroups,
+  countryAllocationRows
+} from './look.through.display';
+import type {
+  BondIssuerType,
+  BondStructureRow,
+  CommodityStructure,
+  CountryAllocationRow,
+  LookThrough,
+  LookThroughCompanyRow,
+  LookThroughCompanyTotal
+} from '../../entities/view/look.through';
 import type { SectorAllocation, SectorAllocationRow } from '../../entities/view/sector.allocation';
 import {
   SectorAllocationView,
   SectorChartFormat,
   SectorChartSide,
+  commodityStructureChartData,
   lookThroughByAssetclassChartData,
   lookThroughByCompanyChartData,
   sectorAllocationChartKind,
@@ -74,7 +91,16 @@ function signedExample(): SectorAllocation {
     positiveTotal: 900,
     negativeTotal: -300,
     leverageResidual: 400,
-    coverage: { economic: 60, canonical: 60, categoryEstimate: 0, sovereign: 0, nonEquity: 0, unclassified: -20 },
+    coverage: {
+      economic: 60,
+      canonical: 60,
+      categoryEstimate: 0,
+      sovereign: 0,
+      governmentRelated: 0,
+      corporateUnspecified: 0,
+      nonEquity: 0,
+      unclassified: -20
+    },
     asOfFrom: null,
     asOfTo: null
   } as unknown as SectorAllocation;
@@ -100,7 +126,16 @@ function example(): SectorAllocation {
     positiveTotal: 1000,
     negativeTotal: 0,
     leverageResidual: 0,
-    coverage: { economic: 60, canonical: 66.67, categoryEstimate: 0, sovereign: 30, nonEquity: 0, unclassified: 10 },
+    coverage: {
+      economic: 60,
+      canonical: 66.67,
+      categoryEstimate: 0,
+      sovereign: 30,
+      governmentRelated: 0,
+      corporateUnspecified: 0,
+      nonEquity: 0,
+      unclassified: 10
+    },
     asOfFrom: null,
     asOfTo: null
   } as unknown as SectorAllocation;
@@ -131,6 +166,249 @@ describe('sectorAllocationHasNegativeSide', () => {
       rows: [...example().rows, row('EQUITIES', 'LEVERAGE_RESIDUAL', null, -50, -5, null)]
     };
     expect(sectorAllocationHasNegativeSide(residualOnly)).toBe(false);
+  });
+});
+
+function country(
+  countryCode: string | null,
+  marketClass: CountryAllocationRow['marketClass'],
+  amount: number,
+  assetclassType = 'EQUITIES'
+): CountryAllocationRow {
+  const rowType = countryCode ? 'COUNTRY' : 'UNKNOWN_COUNTRY';
+  return {
+    assetclassType,
+    rowId: assetclassType + '/' + rowType + (countryCode ? '/' + countryCode : ''),
+    rowType,
+    countryCode,
+    marketClass,
+    amount,
+    percentage: amount / 10,
+    percentageOfAssetclass: amount / 5,
+    locationOfRiskAmount: 0,
+    sources: []
+  };
+}
+
+describe('Country markets', () => {
+  it('keeps signed subtotals with their countries after a column sort, with closing rows outside', () => {
+    const rows = [
+      country('US', 'DEVELOPED', 300),
+      country('CH', 'DEVELOPED', -100),
+      country('BR', 'EMERGING', 50),
+      country('VN', 'FRONTIER', 100),
+      country('KY', null, 30),
+      country(null, null, 120),
+      country('CH', 'DEVELOPED', 500, 'FIXED_INCOME')
+    ];
+    const data = {
+      rows,
+      assetclassTotals: [sides('EQUITIES', 500, 50, 600, -100), sides('FIXED_INCOME', 500, 50, 500, 0)]
+    };
+    const display = countryAllocationRows(
+      data,
+      (code) => code,
+      (key) => key
+    );
+    expect(display[0]).toMatchObject({
+      amount: 200,
+      percentage: 20,
+      percentageOfAssetclass: 40,
+      sources: [],
+      sourceCount: null
+    });
+    expect(display.at(-2)).toMatchObject({ amount: 500, marketClass: 'DEVELOPED' });
+    display.sort((a, b) => a.name.localeCompare(b.name)).sort(compareCountryGroups);
+    expect(display.map((r) => r.name)).toEqual([
+      'DEVELOPED',
+      'CH',
+      'US',
+      'EMERGING',
+      'BR',
+      'FRONTIER',
+      'VN',
+      'MARKET_CLASS_NONE',
+      'KY',
+      'UNKNOWN_COUNTRY',
+      'DEVELOPED',
+      'CH'
+    ]);
+    expect(display.filter((r) => r.rowType !== 'MARKET_CLASS').reduce((sum, row) => sum + row.amount, 0)).toBe(1000);
+    expect(rows[0].amount).toBe(300);
+    const noShares = countryAllocationRows(
+      { ...data, rows: rows.map((r) => ({ ...r, percentage: null, percentageOfAssetclass: null })) },
+      (code) => code,
+      (key) => key
+    );
+    expect(noShares[0]).toMatchObject({ percentage: null, percentageOfAssetclass: null });
+  });
+
+  it.each(['treemap', 'sunburst'] as const)('groups only country leaves on each side of the %s', (kind) => {
+    const data = {
+      ...example(),
+      rows: [
+        country('US', 'DEVELOPED', 500),
+        country('CH', 'DEVELOPED', 200),
+        country('DE', 'DEVELOPED', -100),
+        country('KY', null, 300),
+        country(null, null, 100)
+      ],
+      assetclassTotals: [sides('EQUITIES', 1000, 100, 1100, -100)],
+      positiveTotal: 1100,
+      negativeTotal: -100
+    };
+    const trace = sectorAllocationFigure(data, kind, 'Countries', FORMAT, '#fff').data[0];
+    const market = 'EQUITIES/MARKET_CLASS/DEVELOPED';
+    const none = 'EQUITIES/MARKET_CLASS/MARKET_CLASS_NONE';
+    expect(trace['parents']).toEqual(['', 'REPORT', 'EQUITIES', market, market, 'EQUITIES', none, 'EQUITIES']);
+    expect(trace['values']).toEqual([0, 0, 0, 500, 200, 0, 300, 100]);
+    expect((trace['customdata'] as string[][])[2][1]).toBe('700 CHF');
+    const colors = (trace['marker'] as { colors: string[] }).colors;
+    expect(colors[2]).not.toEqual(colors[5]);
+    const negative = sectorAllocationFigure(data, kind, 'Countries', FORMAT, '#fff', SectorChartSide.NEGATIVE).data[0];
+    expect(negative['ids']).toEqual(['REPORT', 'EQUITIES', market, 'EQUITIES/COUNTRY/DE']);
+    expect((negative['customdata'] as string[][])[2][1]).toBe('-100 CHF');
+  });
+});
+
+function bondGroup(
+  issuerType: BondIssuerType | null,
+  marketClass: BondStructureRow['marketClass'],
+  amount: number,
+  assetclassType = 'FIXED_INCOME',
+  rowType = issuerType ? 'BOND_GROUP' : 'FUND_REMAINDER',
+  local: number | null = issuerType ? amount : null,
+  hard: number | null = issuerType ? 0 : null,
+  unknown: number | null = issuerType ? 0 : null
+): BondStructureRow {
+  const rowId =
+    rowType === 'BOND_GROUP'
+      ? `${assetclassType}/BOND_GROUP/${issuerType}/${marketClass ?? 'MARKET_CLASS_NONE'}`
+      : `${assetclassType}/${rowType}`;
+  return {
+    rowId,
+    assetclassType,
+    rowType,
+    issuerType,
+    marketClass,
+    amount,
+    percentage: amount / 10,
+    percentageOfAssetclass: amount / 5,
+    sources: [],
+    localCurrencyAmount: local,
+    hardCurrencyAmount: hard,
+    unknownCurrencyAmount: unknown
+  };
+}
+
+describe('Bond structure', () => {
+  it('groups by asset class and issuer type with currency subtotals and preserves hierarchy after sorting', () => {
+    const rows = [
+      bondGroup('SOVEREIGN', 'DEVELOPED', 300, 'FIXED_INCOME', 'BOND_GROUP', 300, 0, 0),
+      bondGroup('SOVEREIGN', 'EMERGING', 150, 'FIXED_INCOME', 'BOND_GROUP', 100, 50, 0),
+      bondGroup('GOVERNMENT_RELATED', null, 100, 'FIXED_INCOME', 'BOND_GROUP', 0, 0, 100),
+      bondGroup('CORPORATE', 'EMERGING', -50, 'FIXED_INCOME', 'BOND_GROUP', 0, -50, 0),
+      bondGroup(null, null, 20, 'FIXED_INCOME', 'NON_BOND'),
+      bondGroup(null, null, 30, 'FIXED_INCOME', 'NON_EQUITY'),
+      bondGroup('CORPORATE', 'DEVELOPED', 450, 'CONVERTIBLE_BOND', 'BOND_GROUP', 400, 50, 0)
+    ];
+    const data = {
+      rows,
+      assetclassTotals: [sides('FIXED_INCOME', 550, 55, 600, -50), sides('CONVERTIBLE_BOND', 450, 45, 450, 0)]
+    };
+    const display = bondStructureRows(data, (key) => key);
+
+    // SOVEREIGN header aggregates DEVELOPED (300) + EMERGING (150) including currency splits.
+    expect(display[0]).toMatchObject({
+      rowType: 'BOND_ISSUER_TYPE',
+      name: 'SOVEREIGN',
+      amount: 450,
+      percentage: 45,
+      percentageOfAssetclass: 90,
+      localCurrencyAmount: 400,
+      hardCurrencyAmount: 50,
+      unknownCurrencyAmount: 0,
+      sourceCount: null,
+      sources: []
+    });
+    // Closing rows map NON_EQUITY -> OTHER_ASSETS and keep currency amounts null.
+    const nonEquity = display.find((r) => r.rowType === 'NON_EQUITY');
+    expect(nonEquity).toMatchObject({
+      name: 'OTHER_ASSETS',
+      localCurrencyAmount: null,
+      hardCurrencyAmount: null,
+      unknownCurrencyAmount: null
+    });
+
+    // Sorting by ascending amount keeps headers above children and preserves asset class & issuer type order.
+    display.sort((a, b) => a.amount - b.amount).sort(compareBondGroups);
+    expect(display.map((r) => r.name)).toEqual([
+      'SOVEREIGN',
+      'EMERGING',
+      'DEVELOPED',
+      'GOVERNMENT_RELATED',
+      'MARKET_CLASS_NONE',
+      'CORPORATE',
+      'EMERGING',
+      'NON_BOND',
+      'OTHER_ASSETS',
+      'CORPORATE',
+      'DEVELOPED'
+    ]);
+    // Detail + closing rows sum to total without double-counting issuer-type headers.
+    expect(display.filter((r) => r.rowType !== 'BOND_ISSUER_TYPE').reduce((sum, r) => sum + r.amount, 0)).toBe(1000);
+  });
+
+  it.each(['treemap', 'sunburst'] as const)('builds asset class -> issuer type -> market class %s', (kind) => {
+    const data = {
+      ...example(),
+      rows: [
+        bondGroup('SOVEREIGN', 'DEVELOPED', 500),
+        bondGroup('SOVEREIGN', 'EMERGING', 200),
+        bondGroup('CORPORATE', 'EMERGING', -100),
+        bondGroup(null, null, 50, 'FIXED_INCOME', 'NON_BOND'),
+        bondGroup(null, null, 150, 'FIXED_INCOME', 'LEVERAGE_RESIDUAL')
+      ],
+      assetclassTotals: [sides('FIXED_INCOME', 800, 100, 750, -100, 150)],
+      denominator: 800,
+      positiveTotal: 750,
+      negativeTotal: -100,
+      leverageResidual: 150
+    };
+    const figure = sectorAllocationFigure(data, kind, 'Bonds', FORMAT, '#fff');
+    const trace = figure.data[0];
+    const sov = 'FIXED_INCOME/BOND_ISSUER_TYPE/SOVEREIGN';
+    expect(trace['ids']).toEqual([
+      'REPORT',
+      'FIXED_INCOME',
+      sov,
+      'FIXED_INCOME/BOND_GROUP/SOVEREIGN/DEVELOPED',
+      'FIXED_INCOME/BOND_GROUP/SOVEREIGN/EMERGING',
+      'FIXED_INCOME/NON_BOND'
+    ]);
+    expect(trace['parents']).toEqual(['', 'REPORT', 'FIXED_INCOME', sov, sov, 'FIXED_INCOME']);
+    expect(trace['values']).toEqual([0, 0, 0, 500, 200, 50]);
+    expect((trace['customdata'] as string[][])[2][1]).toBe('700 CHF');
+    expect((figure.layout['annotations'] as { text: string }[])[0].text).toBe(
+      't:TREEMAP_NOT_SHOWN: t:LEVERAGE_RESIDUAL 150 CHF'
+    );
+
+    const negative = sectorAllocationFigure(data, kind, 'Bonds', FORMAT, '#fff', SectorChartSide.NEGATIVE).data[0];
+    expect(negative['ids']).toEqual([
+      'REPORT',
+      'FIXED_INCOME',
+      'FIXED_INCOME/BOND_ISSUER_TYPE/CORPORATE',
+      'FIXED_INCOME/BOND_GROUP/CORPORATE/EMERGING'
+    ]);
+
+    const bar = sectorAllocationFigure(data, 'bar', 'Bonds', FORMAT, '#fff').data[0];
+    expect(bar['y']).toEqual([
+      't:FIXED_INCOME / t:SOVEREIGN / t:DEVELOPED',
+      't:FIXED_INCOME / t:SOVEREIGN / t:EMERGING',
+      't:FIXED_INCOME / t:CORPORATE / t:EMERGING',
+      't:FIXED_INCOME / t:NON_BOND',
+      't:FIXED_INCOME / t:LEVERAGE_RESIDUAL'
+    ]);
   });
 });
 
@@ -506,5 +784,195 @@ describe('lookThrough company charts', () => {
     expect(negative['ids']).toEqual(['REPORT', 'TOTAL/K:C1', 'TOTAL/K:C1/FIXED_INCOME']);
     expect(negative['values']).toEqual([0, 0, 20]);
     expect((negative['customdata'] as string[][])[1][1]).toBe('-20 CHF');
+  });
+
+  it('builds commodity detail and groupOnly tables, two-level treemap/sunburst and descending bars', () => {
+    const detail: CommodityStructure = {
+      currency: 'CHF',
+      groupOnly: false,
+      rows: [
+        {
+          rowId: 'COMMODITIES/COMMODITY_TYPE/PRECIOUS_METALS/GOLD',
+          rowType: 'COMMODITY_TYPE',
+          commodityGroup: 'PRECIOUS_METALS',
+          commodityType: 'GOLD',
+          amount: 700,
+          percentage: 70,
+          percentageOfGroup: 87.5,
+          sources: []
+        },
+        {
+          rowId: 'COMMODITIES/COMMODITY_TYPE/PRECIOUS_METALS/OTHER',
+          rowType: 'COMMODITY_TYPE',
+          commodityGroup: 'PRECIOUS_METALS',
+          commodityType: 'OTHER',
+          amount: 100,
+          percentage: 10,
+          percentageOfGroup: 12.5,
+          sources: []
+        },
+        {
+          rowId: 'COMMODITIES/COMMODITY_TYPE/ENERGY/BRENT_CRUDE',
+          rowType: 'COMMODITY_TYPE',
+          commodityGroup: 'ENERGY',
+          commodityType: 'BRENT_CRUDE',
+          amount: -200,
+          percentage: -20,
+          percentageOfGroup: null,
+          sources: []
+        },
+        {
+          rowId: 'COMMODITIES/NON_COMMODITY',
+          rowType: 'NON_COMMODITY',
+          commodityGroup: null,
+          commodityType: null,
+          amount: 100,
+          percentage: 10,
+          percentageOfGroup: null,
+          sources: []
+        },
+        {
+          rowId: 'COMMODITIES/LEVERAGE_RESIDUAL',
+          rowType: 'LEVERAGE_RESIDUAL',
+          commodityGroup: null,
+          commodityType: null,
+          amount: 300,
+          percentage: 30,
+          percentageOfGroup: null,
+          sources: []
+        }
+      ],
+      groupTotals: [
+        {
+          commodityGroup: 'PRECIOUS_METALS',
+          amount: 800,
+          percentage: 80,
+          positiveAmount: 800,
+          negativeAmount: 0
+        },
+        {
+          commodityGroup: 'ENERGY',
+          amount: -200,
+          percentage: -20,
+          positiveAmount: 0,
+          negativeAmount: -200
+        }
+      ],
+      denominator: 1000,
+      positiveTotal: 900,
+      negativeTotal: -200,
+      leverageResidual: 300,
+      groupCoverage: 90,
+      typeCoverage: 80,
+      nonCommodityShare: 10,
+      asOfFrom: null,
+      asOfTo: null,
+      undatedOrStale: { count: 0, amount: 0 },
+      unconfirmed: { count: 0, amount: 0 },
+      needsConfirmation: { count: 0, amount: 0 },
+      recomputePending: { count: 0, amount: 0 },
+      priceMissing: { count: 0, names: [] },
+      historyNote: null,
+      productLinks: {}
+    };
+
+    const display = commodityStructureRows(detail, (key) => `t:${key}`);
+    expect(display.map((r) => [r.rowId, r.groupLabel, r.name, r.isGroupHeader])).toEqual([
+      ['COMMODITIES/GROUP_HEADER/PRECIOUS_METALS', 't:PRECIOUS_METALS', '', true],
+      ['COMMODITIES/COMMODITY_TYPE/PRECIOUS_METALS/GOLD', '', 't:GOLD', false],
+      ['COMMODITIES/COMMODITY_TYPE/PRECIOUS_METALS/OTHER', '', 't:COMMODITY_OTHER_PRECIOUS_METALS', false],
+      ['COMMODITIES/GROUP_HEADER/ENERGY', 't:ENERGY', '', true],
+      ['COMMODITIES/COMMODITY_TYPE/ENERGY/BRENT_CRUDE', '', 't:BRENT_CRUDE', false],
+      ['COMMODITIES/NON_COMMODITY', 't:NON_COMMODITY', '', false],
+      ['COMMODITIES/LEVERAGE_RESIDUAL', 't:LEVERAGE_RESIDUAL', '', false]
+    ]);
+    const sorted = [...display].reverse().sort(compareCommodityGroups);
+    expect(sorted[0].rowId).toBe('COMMODITIES/GROUP_HEADER/PRECIOUS_METALS');
+    expect(sorted[2].rowId).toBe('COMMODITIES/COMMODITY_TYPE/PRECIOUS_METALS/OTHER');
+
+    const chart = commodityStructureChartData(detail);
+    expect(sectorAllocationHasNegativeSide(chart)).toBe(true);
+    expect(sectorAllocationChartKind(chart, SectorAllocationView.SECTOR_CHART_TREEMAP)).toBe('treemap');
+
+    const positiveFig = sectorAllocationFigure(chart, 'treemap', 't:COMMODITIES', FORMAT, '#ffffff');
+    const positiveTrace = positiveFig.data[0];
+    expect(positiveTrace['ids']).toEqual([
+      'REPORT',
+      'COMMODITY_GROUP/PRECIOUS_METALS',
+      'COMMODITIES/COMMODITY_TYPE/PRECIOUS_METALS/GOLD',
+      'COMMODITIES/COMMODITY_TYPE/PRECIOUS_METALS/OTHER',
+      'COMMODITIES/NON_COMMODITY'
+    ]);
+    expect(positiveTrace['parents']).toEqual([
+      '',
+      'REPORT',
+      'COMMODITY_GROUP/PRECIOUS_METALS',
+      'COMMODITY_GROUP/PRECIOUS_METALS',
+      'REPORT'
+    ]);
+    expect(positiveTrace['values']).toEqual([0, 0, 700, 100, 100]);
+    expect(positiveFig.layout['annotations']).toBeDefined();
+
+    const negativeTrace = sectorAllocationFigure(
+      chart,
+      'sunburst',
+      't:COMMODITIES',
+      FORMAT,
+      '#ffffff',
+      SectorChartSide.NEGATIVE
+    ).data[0];
+    expect(negativeTrace['ids']).toEqual([
+      'REPORT',
+      'COMMODITY_GROUP/ENERGY',
+      'COMMODITIES/COMMODITY_TYPE/ENERGY/BRENT_CRUDE'
+    ]);
+    expect(negativeTrace['values']).toEqual([0, 0, 200]);
+
+    const barTrace = sectorAllocationFigure(chart, 'bar', 't:COMMODITIES', FORMAT, '#ffffff').data[0];
+    expect(barTrace['x']).toEqual([700, 300, 100, 100, -200]);
+
+    // groupOnly mode produces a single level directly under REPORT.
+    const grouped: CommodityStructure = {
+      ...detail,
+      groupOnly: true,
+      rows: [
+        {
+          rowId: 'COMMODITIES/COMMODITY_GROUP/PRECIOUS_METALS',
+          rowType: 'COMMODITY_GROUP',
+          commodityGroup: 'PRECIOUS_METALS',
+          commodityType: null,
+          amount: 800,
+          percentage: 80,
+          percentageOfGroup: null,
+          sources: []
+        },
+        {
+          rowId: 'COMMODITIES/NON_COMMODITY',
+          rowType: 'NON_COMMODITY',
+          commodityGroup: null,
+          commodityType: null,
+          amount: 200,
+          percentage: 20,
+          percentageOfGroup: null,
+          sources: []
+        }
+      ],
+      positiveTotal: 1000,
+      negativeTotal: 0,
+      leverageResidual: 0
+    };
+    const groupedTrace = sectorAllocationFigure(
+      commodityStructureChartData(grouped),
+      'treemap',
+      't:COMMODITIES',
+      FORMAT,
+      '#ffffff'
+    ).data[0];
+    expect(groupedTrace['ids']).toEqual([
+      'REPORT',
+      'COMMODITIES/COMMODITY_GROUP/PRECIOUS_METALS',
+      'COMMODITIES/NON_COMMODITY'
+    ]);
+    expect(groupedTrace['parents']).toEqual(['', 'REPORT', 'REPORT']);
   });
 });

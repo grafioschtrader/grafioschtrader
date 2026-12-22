@@ -9,8 +9,8 @@ import org.springframework.beans.BeanUtils;
 import grafioschtrader.entities.*;
 
 /**
- * Frozen parent-relative simulation weights and allocation ranges. Applying them creates detached views, never edits the
- * shared hierarchy, so a limit changed while a replay runs does not reach it.
+ * Frozen parent-relative simulation weights and allocation ranges. Applying them creates detached views, never edits
+ * the shared hierarchy, so a limit changed while a replay runs does not reach it.
  *
  * <p>
  * The explicit limits are kept in maps by node id; a node without an entry has a derived limit on that side. Results
@@ -87,11 +87,11 @@ public record AlgoReplayAllocation(Integer topId, Float topPercentage, Map<Integ
   private static void putLimits(AlgoTopAssetSecurity node, double factor, Map<Integer, Double> lower,
       Map<Integer, Double> upper) {
     if (node.getLowerPercentage() != null)
-      lower.put(node.getId(), factor == 1 ? node.getLowerPercentage()
-          : AlgoAllocationRange.clamp(node.getLowerPercentage() * factor));
+      lower.put(node.getId(),
+          factor == 1 ? node.getLowerPercentage() : AlgoAllocationRange.clamp(node.getLowerPercentage() * factor));
     if (node.getUpperPercentage() != null)
-      upper.put(node.getId(), factor == 1 ? node.getUpperPercentage()
-          : AlgoAllocationRange.clamp(node.getUpperPercentage() * factor));
+      upper.put(node.getId(),
+          factor == 1 ? node.getUpperPercentage() : AlgoAllocationRange.clamp(node.getUpperPercentage() * factor));
   }
 
   private static float weight(Float weight) {

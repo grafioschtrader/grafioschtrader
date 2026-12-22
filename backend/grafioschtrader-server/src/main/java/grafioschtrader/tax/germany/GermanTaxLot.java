@@ -63,8 +63,7 @@ final class GermanTaxLot {
    * @return the new lot, with its own list of gaps
    */
   GermanTaxLot deriveSpinOff(double childUnits, double childCostEur, double childPreliminary) {
-    final GermanTaxLot child = new GermanTaxLot(idTransaction, acquisitionTime, childUnits,
-        new ArrayList<>(reasons));
+    final GermanTaxLot child = new GermanTaxLot(idTransaction, acquisitionTime, childUnits, new ArrayList<>(reasons));
     child.incomplete = incomplete;
     child.costEur = childCostEur;
     child.preliminaryEur = childPreliminary;

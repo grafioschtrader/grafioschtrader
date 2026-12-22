@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 import grafiosch.entities.GNet;
+import grafiosch.entities.GNetEntity;
 import grafiosch.entities.GNetMessage;
 import grafiosch.entities.GNetMessage.GNetMessageParam;
 import grafiosch.gnet.ExchangeKindTypeRegistry;
@@ -59,6 +60,17 @@ public class DataRequestHandler extends AbstractDataRequestHandler {
     storedRequest.getGnetMessageParamMap().put(ExchangeKindTypeRegistry.ENTITY_KINDS_PARAM,
         new GNetMessageParam(requestedKinds.stream().map(IExchangeKindType::name).collect(Collectors.joining(","))));
     gnetMessageJpaRepository.saveMsg(storedRequest);
+  }
+
+  /**
+   * Accepting a data request opens the own kind. A kind that is opened by hand only therefore keeps the whole request
+   * waiting as long as it is closed here. The payload names the kinds; the parameter map of the message may be empty.
+   */
+  @Override
+  protected boolean mayAnswerAutomatically(GNetMessageContext context) {
+    GNet myGNet = context.getMyGNet();
+    return getRequestedEntityKinds(context).stream().filter(IExchangeKindType::opensOnlyManually).allMatch(
+        kind -> myGNet != null && myGNet.getEntityByKind(kind.getValue()).filter(GNetEntity::isAccepting).isPresent());
   }
 
   @Override

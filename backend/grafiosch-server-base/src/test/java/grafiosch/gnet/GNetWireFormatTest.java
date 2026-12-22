@@ -114,6 +114,7 @@ class GNetWireFormatTest {
     assertThat(firstEntity.getServerState()).isEqualTo(GNetServerStateTypes.SS_OPEN);
     assertThat(firstEntity.getMaxLimit()).isEqualTo((short) 300);
     assertThat(firstEntity.isAccepting()).isTrue();
+    assertThat(firstEntity.getDatasets()).containsExactly("stream-a:1", "stream-a:2");
 
     GNetEntityPublicDTO secondEntity = source.getGnetEntities().get(1);
     assertThat(secondEntity.getEntityKind()).isEqualTo((byte) 1);
@@ -233,6 +234,7 @@ class GNetWireFormatTest {
     e0.setAcceptRequest(AcceptRequestTypes.AC_PUSH_OPEN);
     e0.setServerState(GNetServerStateTypes.SS_OPEN);
     e0.setMaxLimit((short) 300);
+    e0.setDatasets("stream-a:1,stream-a:2");
 
     GNetEntity e1 = new GNetEntity();
     e1.setEntityKindValue((byte) 1);

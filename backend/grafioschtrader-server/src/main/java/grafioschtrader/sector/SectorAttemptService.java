@@ -3,7 +3,10 @@ package grafioschtrader.sector;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -12,6 +15,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.connector.sector.AggregatedContent;
+import grafioschtrader.connector.sector.CommodityContent;
 import grafioschtrader.connector.sector.CompositionAnswer;
 import grafioschtrader.defect.DefectField;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
@@ -74,13 +78,20 @@ class SectorAttemptService {
    */
   void finish(SecuritySectorConfig current, SecuritySectorConfig requested, List<Attempt> results, int interval,
       boolean accepted, Security security, Consumer<ProductLinkNotice> notices) {
-    for (Attempt attempt : results) {
+    for (Attempt attempt : lastOfEachDataset(results)) {
       save(current, attempt, interval, security, notices);
     }
     if (requested != null && (accepted || !results.isEmpty() && results.stream().allMatch(Attempt::finalFailure))
         && Objects.equals(current.getRefreshRequestedTime(), requested.getRefreshRequestedTime())) {
       current.setRefreshRequestedTime(null);
     }
+  }
+
+  /** Several GTNet peers can answer for one dataset. The row keeps the published attempt or else the last failure. */
+  private static Collection<Attempt> lastOfEachDataset(List<Attempt> results) {
+    Map<List<Object>, Attempt> last = new LinkedHashMap<>();
+    results.forEach(result -> last.put(List.of(result.fetch().source(), result.fetch().dataset()), result));
+    return last.values();
   }
 
   private void save(SecuritySectorConfig config, Attempt attempt, int interval, Security security,
@@ -108,17 +119,12 @@ class SectorAttemptService {
     row.setAsOfDate(answer.asOfDate());
     row.setUnmapped(calculation.unmapped().isEmpty() ? null : mapper.writeValueAsString(calculation.unmapped()));
     row.setUnresolved(calculation.unresolved().isEmpty() ? null : mapper.writeValueAsString(calculation.unresolved()));
-    row.setRawWeights(answer.content() instanceof AggregatedContent aggregate && fetch.source() != SectorSource.DERIVED
-        ? mapper.writeValueAsString(aggregate)
-        : null);
+    row.setRawWeights((answer.content() instanceof AggregatedContent || answer.content() instanceof CommodityContent)
+        && fetch.source() != SectorSource.DERIVED ? mapper.writeValueAsString(answer.content()) : null);
     row.setRetryCount(calculation.outcome() == SectorOutcome.TRANSIENT_FAILURE
         ? (byte) Math.min(Byte.MAX_VALUE, row.getRetryCount() + 1)
         : 0);
-    row.setNextDue(switch (calculation.outcome()) {
-    case TRANSIENT_FAILURE -> fetch.time().toLocalDate();
-    case NOT_FOUND, REFUSED, INVALID -> fetch.time().toLocalDate().plusDays(interval);
-    default -> null;
-    });
+    row.setNextDue(nextDue(fetch, calculation.outcome(), interval));
     row.setLinkNoticeStamp(noticeStamp);
     attempts.save(row);
     if (security != null) {
@@ -126,9 +132,21 @@ class SectorAttemptService {
     }
   }
 
+  /** The offers of the GTNet peers are new with every load, and a failure of one peer must not block another one. */
+  private static LocalDate nextDue(Fetch fetch, SectorOutcome outcome, int interval) {
+    if (fetch.source() == SectorSource.GTNET) {
+      return null;
+    }
+    return switch (outcome) {
+    case TRANSIENT_FAILURE -> fetch.time().toLocalDate();
+    case NOT_FOUND, REFUSED, INVALID -> fetch.time().toLocalDate().plusDays(interval);
+    default -> null;
+    };
+  }
+
   /**
-   * A product link the issuer no longer knows is reported to the creator and recorded as an instrument defect. A
-   * usable answer of an issuer through the link clears the defect again, also when the issuer restores its page.
+   * A product link the issuer no longer knows is reported to the creator and recorded as an instrument defect. A usable
+   * answer of an issuer through the link clears the defect again, also when the issuer restores its page.
    */
   private void applyProductLinkDefect(Security security, Fetch fetch, SectorOutcome outcome, boolean noticeDue,
       Consumer<ProductLinkNotice> notices) {

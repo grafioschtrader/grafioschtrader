@@ -28,8 +28,7 @@ public final class DashboardDtos {
   public record Dashboard(boolean persisted, Long revision, int schemaVersion, Integer activeTenantId,
       @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME_SECOND) LocalDateTime generatedAt,
       List<JsonNode> widgets, List<Result> results,
-      @Schema(description = "Load groups still to be fetched, ascending. Empty when results covers every widget.")
-      List<Integer> pendingGroups,
+      @Schema(description = "Load groups still to be fetched, ascending. Empty when results covers every widget.") List<Integer> pendingGroups,
       int remainingCapacity) {
   }
 

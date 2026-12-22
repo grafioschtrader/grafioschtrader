@@ -264,9 +264,9 @@ class SimulationCopyLimitIntegrationTest {
     SimulationTenantCreateDTO dto = request(SimulationInitializationMode.MANUAL_CASH);
     dto.setCashBalances(Map.of());
     Map<String, Long> before = rowCounts();
-    assertThatThrownBy(() -> simulations.createSimulationTenant(dto))
-        .isInstanceOfSatisfying(DataViolationException.class, error -> assertThat(error.getDataViolation())
-            .singleElement().satisfies(v -> assertThat(v.getMessageKey()).isEqualTo("gt.simulation.manual.cash.empty")));
+    assertThatThrownBy(() -> simulations.createSimulationTenant(dto)).isInstanceOfSatisfying(
+        DataViolationException.class, error -> assertThat(error.getDataViolation()).singleElement()
+            .satisfies(v -> assertThat(v.getMessageKey()).isEqualTo("gt.simulation.manual.cash.empty")));
     assertThat(tenants.countByIdParentTenant(tenantId)).isZero();
     assertThat(rowCounts()).containsExactlyInAnyOrderEntriesOf(before);
   }

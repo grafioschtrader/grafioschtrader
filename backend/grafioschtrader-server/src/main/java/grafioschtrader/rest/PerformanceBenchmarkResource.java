@@ -56,8 +56,8 @@ public class PerformanceBenchmarkResource {
   @PutMapping(produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<PerformanceBenchmarkView> assignBenchmark(
       @RequestBody final PerformanceBenchmarkAssignment assignment) {
-    return ResponseEntity.ok(performanceBenchmarkService.assign(user(), assignment.idPortfolio(),
-        assignment.idSecuritycurrency()));
+    return ResponseEntity
+        .ok(performanceBenchmarkService.assign(user(), assignment.idPortfolio(), assignment.idSecuritycurrency()));
   }
 
   @Operation(summary = "Removes the benchmark of exactly one scope", description = """

@@ -74,8 +74,7 @@ public record PerformancePeriodMetrics(
     Optional<PeriodStep> worst = ranked.stream().min(Comparator.comparingDouble(s -> s.twrPercent));
     Double averageCapital = series.averageCapital();
     // A ratio of the known fees only would understate the cost, so an unconvertible fee leaves it undetermined.
-    Double feeRatio = averageCapital == null || averageCapital <= 0 || skippedFees > 0 ? null
-        : feesMC / averageCapital;
+    Double feeRatio = averageCapital == null || averageCapital <= 0 || skippedFees > 0 ? null : feesMC / averageCapital;
     Double feeRatioAnnualized = feeRatio == null || days < ReturnSeries.MIN_ANNUALIZATION_DAYS ? null
         : feeRatio * 365.0 / days;
     return new PerformancePeriodMetrics((int) days, expectedSessions, Math.max(0, series.size() - 1),

@@ -7,6 +7,7 @@ import org.junit.platform.suite.api.Suite;
 @Suite
 @SelectClasses({ GNetPeerProtocolTest.class, GNetPeerAuthenticatedProtocolTest.class, GNetPeerPingMetadataTest.class,
     GNetPeerHandshakeWireTest.class, GNetPeerEnvelopeLimitTest.class, GNetPeerIdempotencyTest.class,
-    GNetPeerResponseRuleTest.class, GNetPeerDailyRequestLimitTest.class, GNetPeerFutureDeliveryTest.class })
+    GNetPeerResponseRuleTest.class, GNetPeerDailyRequestLimitTest.class, GNetPeerFutureDeliveryTest.class,
+    GNetPeerDatasetTest.class })
 public class GNetLibraryPeerTestSuite {
 }

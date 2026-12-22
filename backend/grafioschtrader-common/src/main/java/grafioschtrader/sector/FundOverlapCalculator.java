@@ -16,9 +16,9 @@ import grafioschtrader.sector.LookThroughCalculator.Issue;
 import grafioschtrader.types.OverlapStatus;
 
 /**
- * Compares the published compositions of held funds pairwise. The weights of a fund are first added up per company,
- * so a fund holding one share class and another fund holding a second share class of the same grouped company
- * overlap fully at company level and not at all at issue level. The leverage of the held product plays no part.
+ * Compares the published compositions of held funds pairwise. The weights of a fund are first added up per company, so
+ * a fund holding one share class and another fund holding a second share class of the same grouped company overlap
+ * fully at company level and not at all at issue level. The leverage of the held product plays no part.
  */
 public final class FundOverlapCalculator {
 
@@ -95,17 +95,16 @@ public final class FundOverlapCalculator {
   }
 
   /** The issue with the largest combined weight names the common company. */
-  private static CommonCompanyDto common(Map<Integer, Double> a, Map<Integer, Double> b, double weightA,
-      double weightB, Map<Integer, Issue> issues) {
+  private static CommonCompanyDto common(Map<Integer, Double> a, Map<Integer, Double> b, double weightA, double weightB,
+      Map<Integer, Issue> issues) {
     Map<Integer, Double> combined = new TreeMap<>(a);
     b.forEach((id, weight) -> combined.merge(id, weight, Double::sum));
     int lead = combined.entrySet().stream()
-        .max(Comparator.comparingDouble((Map.Entry<Integer, Double> e) -> e.getValue())
-            .thenComparing(Map.Entry::getKey, Comparator.reverseOrder()))
+        .max(Comparator.comparingDouble((Map.Entry<Integer, Double> e) -> e.getValue()).thenComparing(Map.Entry::getKey,
+            Comparator.reverseOrder()))
         .orElseThrow().getKey();
     Issue issue = issues.get(lead);
-    return new CommonCompanyDto(issue.companyKey(), lead, issue.isin(), issue.name(), weightA * 100.0,
-        weightB * 100.0);
+    return new CommonCompanyDto(issue.companyKey(), lead, issue.isin(), issue.name(), weightA * 100.0, weightB * 100.0);
   }
 
   private static double sum(Map<Integer, Double> weights) {

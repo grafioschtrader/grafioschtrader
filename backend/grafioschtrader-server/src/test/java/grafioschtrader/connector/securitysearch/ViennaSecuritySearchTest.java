@@ -124,8 +124,8 @@ class ViennaSecuritySearchTest {
   @DisplayName("Bond terms: maturity, first listing, denomination and coupon frequency from the master data modules")
   void bondTerms() {
     Map<String, String> terms = new LinkedHashMap<>();
-    terms.putAll(ViennaSecuritySearch.parseModule(FixtureHttpServer.readFixture("vienna/module-bond-general.json"),
-        "c10724"));
+    terms.putAll(
+        ViennaSecuritySearch.parseModule(FixtureHttpServer.readFixture("vienna/module-bond-general.json"), "c10724"));
     terms.putAll(
         ViennaSecuritySearch.parseModule(FixtureHttpServer.readFixture("vienna/module-bond-issue.json"), "c10726"));
     terms.putAll(

@@ -31,8 +31,8 @@ public class AlgoAlertScopeLifecycle {
 
   /**
    * Removes scheduling and crossing state only for pairs whose effective scope changed. Only alert types are reset: the
-   * regime of an exposure signal is no crossing baseline, and muting its notification must not make the next
-   * evaluation a first determination.
+   * regime of an exposure signal is no crossing baseline, and muting its notification must not make the next evaluation
+   * a first determination.
    */
   public void changed(Integer tenant, Map<String, AlgoAlertScope> before) {
     Map<String, AlgoAlertScope> after = snapshot(tenant);

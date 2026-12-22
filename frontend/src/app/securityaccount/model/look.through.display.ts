@@ -1,6 +1,12 @@
 import type {
+  BondIssuerType,
+  BondStructure,
+  BondStructureRow,
+  CommodityStructure,
+  CommodityStructureRow,
   CountryAllocation,
   CountryAllocationRow,
+  MarketClass,
   LookThrough,
   LookThroughClassAmount,
   LookThroughClosingRow,
@@ -10,6 +16,8 @@ import type {
   LookThroughSource
 } from '../../entities/view/look.through';
 import type { InstrumentLogoRefDto } from '../../shared/securitycurrency/instrument-logo.model';
+import { ECONOMIC_COMMODITY_GROUPS } from '../../shared/types/commodity.group';
+import { commodityTypeLabelKey } from '../../shared/types/commodity.type';
 import { assetclassLabelKey } from './sector.allocation.display';
 
 /** Grouping switch of the Companies tab; enum keys are also their translation keys. */
@@ -57,12 +65,38 @@ export interface LookThroughDisplayRow {
   classAmounts: LookThroughClassAmount[];
 }
 
-/** One summed row of the country allocation: a country or a closing row. All rows sum to the denominator. */
+/** Only the detail and closing rows contribute to the denominator. */
 export interface CountryDisplayRow extends CountryAllocationRow {
   assetclassLabel: string;
   /** Localised country or closing row label. */
   name: string;
-  sourceCount: number;
+  sourceCount: number | null;
+  assetclassOrder: number;
+  marketOrder: number;
+}
+
+/** Bond structure display row with issuer-type subtotal headers; only detail and closing rows sum to the denominator. */
+export interface BondStructureDisplayRow extends BondStructureRow {
+  assetclassLabel: string;
+  /** Localised issuer type (header), market class (detail) or closing row label. */
+  name: string;
+  sourceCount: number | null;
+  assetclassOrder: number;
+  issuerOrder: number;
+  marketOrder: number;
+}
+
+/** Commodity structure display row; in detail mode each economic group starts with a subtotal header row. */
+export interface CommodityStructureDisplayRow extends CommodityStructureRow {
+  /** Translated commodity group in the first column; blank on detail child rows and closing rows. */
+  groupLabel: string;
+  /** Translated group header, individual commodity (or group remainder) or closing row label. */
+  name: string;
+  /** True for synthetic group subtotal headers inserted when groupOnly is false. */
+  isGroupHeader: boolean;
+  sourceCount: number | null;
+  groupOrder: number;
+  typeOrder: number;
 }
 
 /** A source of a row flattened for its drill-down table, with its weight in percent. */
@@ -197,25 +231,218 @@ function closingDisplayRow(row: LookThroughClosingRow, assetclassLabel: string |
   };
 }
 
-/**
- * Countries and closing rows in the order of the server, grouped by asset class.
- *
- * @param allocation - Response of the server
- * @param countryName - Name of a country code in the language of the user
- * @param translate - Translates the closing rows
- * @returns One display row per country and closing row
- */
+const MARKET_ORDER: Record<MarketClass, number> = { DEVELOPED: 0, EMERGING: 1, FRONTIER: 2 };
+const ISSUER_ORDER: Record<BondIssuerType, number> = {
+  SOVEREIGN: 0,
+  GOVERNMENT_RELATED: 1,
+  CORPORATE: 2,
+  UNKNOWN: 3
+};
+
+/** Stable sorting preserves the active column order inside each market class. */
+export function compareCountryGroups(a: CountryDisplayRow, b: CountryDisplayRow): number {
+  return (
+    a.assetclassOrder - b.assetclassOrder ||
+    a.marketOrder - b.marketOrder ||
+    Number(b.rowType === 'MARKET_CLASS') - Number(a.rowType === 'MARKET_CLASS')
+  );
+}
+
+/** Stable sorting preserves the active column order inside each issuer type within a bond class. */
+export function compareBondGroups(a: BondStructureDisplayRow, b: BondStructureDisplayRow): number {
+  return (
+    a.assetclassOrder - b.assetclassOrder ||
+    a.issuerOrder - b.issuerOrder ||
+    Number(b.rowType === 'BOND_ISSUER_TYPE') - Number(a.rowType === 'BOND_ISSUER_TYPE')
+  );
+}
+
+/** Stable sorting keeps commodity groups in declaration order, subtotal headers above their children, and closings last. */
+export function compareCommodityGroups(a: CommodityStructureDisplayRow, b: CommodityStructureDisplayRow): number {
+  return (
+    a.groupOrder - b.groupOrder ||
+    Number(b.isGroupHeader) - Number(a.isGroupHeader) ||
+    Number(a.commodityType === 'OTHER') - Number(b.commodityType === 'OTHER')
+  );
+}
+
+/** Builds flat display rows for the Commodities tab, inserting group subtotal headers in detail mode. */
+export function commodityStructureRows(
+  allocation: Pick<CommodityStructure, 'groupOnly' | 'rows' | 'groupTotals'>,
+  translate: (key: string) => string
+): CommodityStructureDisplayRow[] {
+  const rows: CommodityStructureDisplayRow[] = [];
+  const closingBaseOrder = ECONOMIC_COMMODITY_GROUPS.length;
+  if (allocation.groupOnly) {
+    allocation.rows.forEach((row, index) => {
+      const groupIdx = row.commodityGroup != null ? ECONOMIC_COMMODITY_GROUPS.indexOf(row.commodityGroup) : -1;
+      const isEconomic = row.rowType === 'COMMODITY_GROUP' && groupIdx >= 0 && row.commodityGroup != null;
+      const label = isEconomic ? translate(row.commodityGroup!) : translate(row.rowType);
+      rows.push({
+        ...row,
+        groupLabel: label,
+        name: '',
+        isGroupHeader: false,
+        sourceCount: row.sources.length,
+        groupOrder: isEconomic ? groupIdx : closingBaseOrder + index,
+        typeOrder: index
+      });
+    });
+    return rows;
+  }
+
+  const emittedHeaders = new Set<string>();
+  const totalsByGroup = new Map(allocation.groupTotals.map((t) => [t.commodityGroup, t]));
+  allocation.rows.forEach((row, index) => {
+    if (row.rowType === 'COMMODITY_TYPE' && row.commodityGroup != null) {
+      const group = row.commodityGroup;
+      const groupIdx = ECONOMIC_COMMODITY_GROUPS.indexOf(group);
+      const groupOrder = groupIdx >= 0 ? groupIdx : closingBaseOrder;
+      if (!emittedHeaders.has(group)) {
+        emittedHeaders.add(group);
+        const total = totalsByGroup.get(group);
+        const groupName = translate(group);
+        rows.push({
+          rowId: `COMMODITIES/GROUP_HEADER/${group}`,
+          rowType: 'COMMODITY_GROUP',
+          commodityGroup: group,
+          commodityType: null,
+          amount: total?.amount ?? 0,
+          percentage: total?.percentage ?? null,
+          percentageOfGroup: null,
+          sources: [],
+          groupLabel: groupName,
+          name: '',
+          isGroupHeader: true,
+          sourceCount: null,
+          groupOrder,
+          typeOrder: -1
+        });
+      }
+      rows.push({
+        ...row,
+        groupLabel: '',
+        name: translate(commodityTypeLabelKey(group, row.commodityType)),
+        isGroupHeader: false,
+        sourceCount: row.sources.length,
+        groupOrder,
+        typeOrder: index
+      });
+    } else {
+      rows.push({
+        ...row,
+        groupLabel: translate(row.rowType),
+        name: '',
+        isGroupHeader: false,
+        sourceCount: row.sources.length,
+        groupOrder: closingBaseOrder + index,
+        typeOrder: index
+      });
+    }
+  });
+  return rows;
+}
+
+/** Groups bond structure rows as asset class -> issuer type (subtotal header) -> market class, followed by closings. */
+export function bondStructureRows(
+  allocation: Pick<BondStructure, 'rows' | 'assetclassTotals'>,
+  translate: (key: string) => string
+): BondStructureDisplayRow[] {
+  const classOrder = new Map(allocation.assetclassTotals.map((total, index) => [total.assetclassType, index]));
+  const rows: BondStructureDisplayRow[] = [];
+  const headers = new Map<string, BondStructureDisplayRow>();
+  allocation.rows.forEach((row, index) => {
+    const issuerType = row.rowType === 'BOND_GROUP' ? row.issuerType : null;
+    const detail: BondStructureDisplayRow = {
+      ...row,
+      assetclassLabel: assetclassLabelKey(row.assetclassType),
+      assetclassOrder: classOrder.get(row.assetclassType) ?? classOrder.size,
+      issuerOrder: issuerType != null ? ISSUER_ORDER[issuerType] : 4 + index,
+      marketOrder: issuerType != null ? (row.marketClass ? MARKET_ORDER[row.marketClass] : 3) : 0,
+      name:
+        issuerType != null
+          ? translate(row.marketClass ?? 'MARKET_CLASS_NONE')
+          : translate(lookThroughRowTypeLabel(row.rowType)),
+      sourceCount: row.sources.length
+    };
+    if (issuerType != null) {
+      const id = `${row.assetclassType ?? 'NONE'}/BOND_ISSUER_TYPE/${issuerType}`;
+      const header = headers.get(id);
+      if (header) {
+        header.amount += row.amount;
+        header.percentage = addShares(header.percentage, row.percentage);
+        header.percentageOfAssetclass = addShares(header.percentageOfAssetclass, row.percentageOfAssetclass);
+        header.localCurrencyAmount = addShares(header.localCurrencyAmount, row.localCurrencyAmount);
+        header.hardCurrencyAmount = addShares(header.hardCurrencyAmount, row.hardCurrencyAmount);
+        header.unknownCurrencyAmount = addShares(header.unknownCurrencyAmount, row.unknownCurrencyAmount);
+      } else {
+        const subtotal: BondStructureDisplayRow = {
+          ...detail,
+          rowId: id,
+          rowType: 'BOND_ISSUER_TYPE',
+          marketClass: null,
+          marketOrder: -1,
+          name: translate(issuerType),
+          sources: [],
+          sourceCount: null
+        };
+        headers.set(id, subtotal);
+        rows.push(subtotal);
+      }
+    }
+    rows.push(detail);
+  });
+  return rows;
+}
+
+/** Add a signed subtotal before each group. A missing percentage means its denominator is not positive. */
 export function countryAllocationRows(
-  allocation: CountryAllocation,
+  allocation: Pick<CountryAllocation, 'rows' | 'assetclassTotals'>,
   countryName: (code: string) => string,
   translate: (key: string) => string
 ): CountryDisplayRow[] {
-  return allocation.rows.map((row) => ({
-    ...row,
-    assetclassLabel: assetclassLabelKey(row.assetclassType),
-    name: row.countryCode ? countryName(row.countryCode) : translate(row.rowType),
-    sourceCount: row.sources.length
-  }));
+  const classOrder = new Map(allocation.assetclassTotals.map((total, index) => [total.assetclassType, index]));
+  const rows: CountryDisplayRow[] = [];
+  const headers = new Map<string, CountryDisplayRow>();
+  allocation.rows.forEach((row, index) => {
+    const market = row.marketClass ?? 'MARKET_CLASS_NONE';
+    const detail: CountryDisplayRow = {
+      ...row,
+      assetclassLabel: assetclassLabelKey(row.assetclassType),
+      assetclassOrder: classOrder.get(row.assetclassType) ?? classOrder.size,
+      marketOrder: row.rowType === 'COUNTRY' ? (row.marketClass ? MARKET_ORDER[row.marketClass] : 3) : 4 + index,
+      name: row.countryCode ? countryName(row.countryCode) : translate(row.rowType),
+      sourceCount: row.sources.length
+    };
+    if (row.rowType === 'COUNTRY') {
+      const id = (row.assetclassType ?? 'NONE') + '/MARKET_CLASS/' + market;
+      const header = headers.get(id);
+      if (header) {
+        header.amount += row.amount;
+        header.locationOfRiskAmount += row.locationOfRiskAmount;
+        header.percentage = addShares(header.percentage, row.percentage);
+        header.percentageOfAssetclass = addShares(header.percentageOfAssetclass, row.percentageOfAssetclass);
+      } else {
+        const subtotal: CountryDisplayRow = {
+          ...detail,
+          rowId: id,
+          rowType: 'MARKET_CLASS',
+          name: translate(market),
+          countryCode: null,
+          sources: [],
+          sourceCount: null
+        };
+        headers.set(id, subtotal);
+        rows.push(subtotal);
+      }
+    }
+    rows.push(detail);
+  });
+  return rows;
+}
+
+function addShares(total: number | null, share: number | null): number | null {
+  return total == null || share == null ? null : total + share;
 }
 
 /** Resolve ISO country codes consistently in tables and charts, including codes unknown to the browser. */

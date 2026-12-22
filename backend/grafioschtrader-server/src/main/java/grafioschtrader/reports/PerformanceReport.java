@@ -280,9 +280,9 @@ public class PerformanceReport {
    *
    * <p>
    * The days the report cannot value are the gaps of the stored daily totals in {@code hold_daily_total}, which are
-   * copies of the report's own period holdings, see {@link PeriodHoldingsLoader#loadUnvaluedTradingDays}. They need
-   * the holidays, which are therefore awaited first. A scope the task has never computed falls back to the query of
-   * missing quote days.
+   * copies of the report's own period holdings, see {@link PeriodHoldingsLoader#loadUnvaluedTradingDays}. They need the
+   * holidays, which are therefore awaited first. A scope the task has never computed falls back to the query of missing
+   * quote days.
    * </p>
    *
    * @param portfolioOrTenantKey        cache key for portfolio or tenant-level data

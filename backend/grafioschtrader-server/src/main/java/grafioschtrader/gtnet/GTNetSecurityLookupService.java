@@ -251,9 +251,8 @@ public class GTNetSecurityLookupService {
   }
 
   /**
-   * Tells whether {@link #lookupSecurity} can ask anyone: GTNet is operational and at least one other instance
-   * accepts SECURITY_METADATA requests. Unlike {@link #hasAccessibleSecurityMetadataPeers()} the own entry does not
-   * count.
+   * Tells whether {@link #lookupSecurity} can ask anyone: GTNet is operational and at least one other instance accepts
+   * SECURITY_METADATA requests. Unlike {@link #hasAccessibleSecurityMetadataPeers()} the own entry does not count.
    *
    * @return true when a lookup reaches at least one other instance
    */
@@ -264,7 +263,6 @@ public class GTNetSecurityLookupService {
     return myGTNetId != null && gnetJpaRepository.findSecurityMetadataSuppliers().stream()
         .anyMatch(supplier -> !supplier.getIdGNet().equals(myGTNetId));
   }
-
 
   /**
    * Performs batch lookup for multiple securities across all GTNet peers. Sends a single batch request to each peer

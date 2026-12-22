@@ -36,8 +36,8 @@ class FinnhubFundamentalMappingTest {
   @ParameterizedTest
   @CsvSource({ "AAPL, 8.7233, 7.465, 2025-09-27, 7.3599, 31.725", "MRK, 1.2521, 7.2812, 2025-12-31, 16.9863, 26.951" })
   @DisplayName("Apple and Merck: four per-share values in USD, the fiscal year dated by the annual series")
-  void recordedListings(String symbol, double epsTtm, double epsFy, LocalDate fiscalYearEnd, double bvps,
-      double sps) throws IOException {
+  void recordedListings(String symbol, double epsTtm, double epsFy, LocalDate fiscalYearEnd, double bvps, double sps)
+      throws IOException {
     FundamentalAnswer answer = mapped(sample(symbol));
 
     assertRow(answer, FundamentalMetric.EPS_TTM, epsTtm, null);

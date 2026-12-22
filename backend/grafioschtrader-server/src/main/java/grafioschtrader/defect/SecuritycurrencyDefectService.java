@@ -251,9 +251,9 @@ public class SecuritycurrencyDefectService {
 
   private static LocalDate toLocalDate(Object value) {
     return switch (value) {
-      case LocalDate date -> date;
-      case java.sql.Date date -> date.toLocalDate();
-      case null, default -> null;
+    case LocalDate date -> date;
+    case java.sql.Date date -> date.toLocalDate();
+    case null, default -> null;
     };
   }
 

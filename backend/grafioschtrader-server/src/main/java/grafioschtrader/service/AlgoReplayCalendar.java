@@ -190,6 +190,21 @@ public class AlgoReplayCalendar {
   }
 
   /**
+   * Strategy and rebalancing orders are not placed on or after a captured {@code activeToDate}: that morning already
+   * closed or redeemed the name. Before {@code activeFromDate} they wait for a later checkpoint. From the captured
+   * {@code tradingEndDate} of a failed issuer on, no order is placed at all.
+   */
+  boolean isTradableOn(AlgoReplayState state, Security security, LocalDate date) {
+    var instrument = state.inputs.instruments().get(security.getId());
+    if (instrument != null && (instrument.activeToDate() != null && !date.isBefore(instrument.activeToDate())
+        || instrument.tradingStopped(date))) {
+      return false;
+    }
+    return isMarketFillDate(security, date, instrument == null ? null : instrument.activeFromDate(),
+        instrument == null ? null : instrument.activeToDate(), instrument == null ? null : instrument.directBond());
+  }
+
+  /**
    * Whether {@code date} may carry a market fill. A directly held bond is not traded on {@code activeToDate}; that day
    * is the par redemption.
    */

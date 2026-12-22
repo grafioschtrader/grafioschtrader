@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.config.FeatureConfig;
+import grafioschtrader.gtnet.GTNetFundExchangeService;
 import grafioschtrader.repository.BondIssuerJpaRepository;
 import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
 import grafioschtrader.sector.SectorConfigService.Request;
@@ -36,11 +37,13 @@ public class SectorLoadService {
   private final EquityIssueService issues;
   private final BondIssuerJpaRepository bondIssuers;
   private final ProductLinkNoticeSender productLinkNotices;
+  private final GTNetFundExchangeService peerFunds;
 
   public SectorLoadService(FeatureConfig features, GlobalparametersService parameters,
       SecuritySectorConfigJpaRepository configs, SectorConfigService configuration, SectorProfileService profiles,
       EquityClassificationService classification, EquityIssueService issues, BondIssuerJpaRepository bondIssuers,
-      ProductLinkNoticeSender productLinkNotices) {
+      ProductLinkNoticeSender productLinkNotices, GTNetFundExchangeService peerFunds) {
+    this.peerFunds = peerFunds;
     this.productLinkNotices = productLinkNotices;
     this.bondIssuers = bondIssuers;
     this.features = features;
@@ -81,8 +84,12 @@ public class SectorLoadService {
         parameters.getSectorRefreshFundOtherDays(), today, parameters.getSectorLoadDate());
     int equityDays = parameters.getSectorRefreshEquityDays();
     profiles.recomputePending();
+    List<Request> requests = requests(idSecuritycurrency, today);
+    // One message covers all due funds. The compositions follow only where the local sources supply nothing usable.
+    run.setPeerFunds(peerFunds.offers(
+        requests.stream().filter(request -> SectorProfileService.asksPeers(request, run)).map(Request::id).toList()));
     try {
-      for (Request request : requests(idSecuritycurrency, today)) {
+      for (Request request : requests) {
         profiles.refresh(request, run);
       }
     } finally {

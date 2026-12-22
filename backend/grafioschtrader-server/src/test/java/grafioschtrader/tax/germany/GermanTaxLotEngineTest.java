@@ -826,7 +826,8 @@ class GermanTaxLotEngineTest {
         within(EXACT));
   }
 
-  // Old share 10 at 100, ISIN change 1:3.35 into 33.5 units, fraction 0.5 settled in cash at 40, later sale of 33 at 45.
+  // Old share 10 at 100, ISIN change 1:3.35 into 33.5 units, fraction 0.5 settled in cash at 40, later sale of 33 at
+  // 45.
   // Cost 1000 for 33.5 units: the fraction gains 20 - 14.93 = 5.07, the sale 1485 - 985.07 = 499.93.
   @Test
   @DisplayName("The cash settled fraction and a reassigned sale of an ISIN change are no unpaired bookings")
@@ -943,17 +944,16 @@ class GermanTaxLotEngineTest {
     Transaction purchase = buy(DEPOT_A, slack, usd, 100, 30, LocalDateTime.of(2020, 1, 10, 10, 0));
     Transaction[] legs = mergerLegs(slack, salesforce, usd);
 
-    GermanTaxYearReport report = runWithMerger(
-        new GermanTaxMerger(MergerTaxTreatmentDe.TAXABLE_EXCHANGE, 26.79, true), 2021, purchase, legs[0], legs[1],
-        legs[2]);
+    GermanTaxYearReport report = runWithMerger(new GermanTaxMerger(MergerTaxTreatmentDe.TAXABLE_EXCHANGE, 26.79, true),
+        2021, purchase, legs[0], legs[1], legs[2]);
 
     assertThat(sumOrNull(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS)).isNull();
-    GermanTaxDetail exchange = report.details.stream()
-        .filter(d -> legs[0].getIdTransaction().equals(d.idTransaction)).findFirst().orElseThrow();
+    GermanTaxDetail exchange = report.details.stream().filter(d -> legs[0].getIdTransaction().equals(d.idTransaction))
+        .findFirst().orElseThrow();
     // 4541.40 x 0.85 - 2700
     assertThat(exchange.gainEur).isEqualTo(1_160.19, within(0.005));
-    GermanTaxDetail fraction = report.details.stream()
-        .filter(d -> legs[2].getIdTransaction().equals(d.idTransaction)).findFirst().orElseThrow();
+    GermanTaxDetail fraction = report.details.stream().filter(d -> legs[2].getIdTransaction().equals(d.idTransaction))
+        .findFirst().orElseThrow();
     // new lot 1862.40 x 0.85 = 1583.04 for 7.76 units, dated on the merger
     assertThat(fraction.costEur).isEqualTo(155.04, within(0.005));
     assertThat(fraction.gainEur).isEqualTo(0.0, within(0.01));
@@ -970,16 +970,15 @@ class GermanTaxLotEngineTest {
     Transaction purchase = buy(DEPOT_A, slack, usd, 100, 30, LocalDateTime.of(2020, 1, 10, 10, 0));
     Transaction[] legs = mergerLegs(slack, salesforce, usd);
 
-    GermanTaxYearReport report = runWithMerger(
-        new GermanTaxMerger(MergerTaxTreatmentDe.UNDETERMINED, 26.79, true), 2021, purchase, legs[0], legs[1],
-        legs[2]);
+    GermanTaxYearReport report = runWithMerger(new GermanTaxMerger(MergerTaxTreatmentDe.UNDETERMINED, 26.79, true),
+        2021, purchase, legs[0], legs[1], legs[2]);
 
     assertThat(report.warnings).extracting(w -> w.code).containsOnlyOnce(GermanTaxKeys.WARN_MERGER_UNDETERMINED);
     GermanTaxSum dividends = sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS);
     assertThat(dividends.complete).isFalse();
     assertThat(dividends.amountEur).isNull();
-    GermanTaxDetail income = report.details.stream()
-        .filter(d -> legs[0].getIdTransaction().equals(d.idTransaction)).findFirst().orElseThrow();
+    GermanTaxDetail income = report.details.stream().filter(d -> legs[0].getIdTransaction().equals(d.idTransaction))
+        .findFirst().orElseThrow();
     assertThat(income.complete).isFalse();
     assertThat(income.grossEur).isNull();
     assertThat(sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_LOSSES).complete).isFalse();
@@ -998,8 +997,8 @@ class GermanTaxLotEngineTest {
     Transaction buyNew = buy(DEPOT_A, successor, eur, 50, 50, MERGER_TIME);
     connect(sale, buyNew);
 
-    GermanTaxYearReport report = runWithMerger(new GermanTaxMerger(MergerTaxTreatmentDe.SHARE_SWAP, null, true),
-        2021, purchase, sale, buyNew);
+    GermanTaxYearReport report = runWithMerger(new GermanTaxMerger(MergerTaxTreatmentDe.SHARE_SWAP, null, true), 2021,
+        purchase, sale, buyNew);
 
     assertThat(report.sums).isEmpty();
     assertThat(report.details).isEmpty();
@@ -1038,13 +1037,13 @@ class GermanTaxLotEngineTest {
     Transaction laterSale = sell(DEPOT_A, salesforce, usd, 7, 250, LocalDateTime.of(2021, 9, 10, 10, 0));
     market.rate("USD", laterSale.getTransactionDate(), 0.85);
 
-    GermanTaxYearReport report = runWithMerger(new GermanTaxMerger(MergerTaxTreatmentDe.SHARE_SWAP, 26.79, true),
-        2021, purchase, sale, buyNew, laterSale);
+    GermanTaxYearReport report = runWithMerger(new GermanTaxMerger(MergerTaxTreatmentDe.SHARE_SWAP, 26.79, true), 2021,
+        purchase, sale, buyNew, laterSale);
 
     assertThat(sum(report, GermanTaxKeys.BLOCK_SHARES, GermanTaxKeys.LINE_SHARE_DIVIDENDS).amountEur)
         .isEqualTo(2_277.15, within(0.005));
-    GermanTaxDetail later = report.details.stream()
-        .filter(d -> laterSale.getIdTransaction().equals(d.idTransaction)).findFirst().orElseThrow();
+    GermanTaxDetail later = report.details.stream().filter(d -> laterSale.getIdTransaction().equals(d.idTransaction))
+        .findFirst().orElseThrow();
     assertThat(later.costEur).isEqualTo(2_700.0, within(EXACT));
   }
 
@@ -1072,8 +1071,8 @@ class GermanTaxLotEngineTest {
   }
 
   private GermanTaxYearReport runWithMerger(GermanTaxMerger merger, int taxYear, Transaction... transactions) {
-    return new GermanTaxLotEngine(market, portfolios, Map.of(), TODAY, Map.of(), Map.of(1, merger))
-        .calculate(taxYear, List.of(transactions), List.of());
+    return new GermanTaxLotEngine(market, portfolios, Map.of(), TODAY, Map.of(), Map.of(1, merger)).calculate(taxYear,
+        List.of(transactions), List.of());
   }
 
   // ------------------------------------------------------------------------------------------ gaps

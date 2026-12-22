@@ -21,8 +21,7 @@ public record UDFSuggestTestResult(@Schema(description = "The security") Integer
     @Schema(description = "Why the answer was discarded or not found, or why the test failed; English") String note,
     @Schema(description = """
         True when a proposed value equals the existing value of the field, false when it differs, null when there is
-        nothing to compare""") Boolean equalsExisting,
-    @Schema(description = """
+        nothing to compare""") Boolean equalsExisting, @Schema(description = """
         One line per page the model fetched: the URL and its status, its text length or why it could not be read. It
         shows why nothing was found, for example a source that refuses the request""") List<String> fetches) {
 

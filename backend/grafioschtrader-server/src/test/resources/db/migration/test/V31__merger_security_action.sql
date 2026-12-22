@@ -25,3 +25,34 @@ LEFT JOIN transaction c ON c.id_transaction = t.con_id_transaction
 WHERE NOT (t.note <=> 'System-Created') AND t.simulation_opening = 0
   AND t.id_securitycurrency <> sa.id_security_old AND c.id_transaction IS NULL;
 -- SECTION-END security_action_app_move
+
+-- SECTION-BEGIN gtnet_dataset_exchange
+-- Datasets an instance announces per exchange kind, comma-separated entries name:version. For the own entry the
+-- application writes the column at startup, for a peer it holds what the peer published.
+ALTER TABLE g_net_entity ADD COLUMN IF NOT EXISTS datasets VARCHAR(500) NULL AFTER max_limit;
+-- SECTION-END gtnet_dataset_exchange
+
+-- SECTION-BEGIN security_action_hint
+-- Cases of missing security actions, one per instrument. Found by redirected dividend and split loads and by GTNet peers.
+CREATE TABLE IF NOT EXISTS security_action_hint (
+  id_security_action_hint INT NOT NULL AUTO_INCREMENT,
+  id_securitycurrency INT NOT NULL,
+  isin_old CHAR(12) NOT NULL,
+  isin_target CHAR(12) NULL,
+  sources TINYINT NOT NULL,
+  first_seen DATETIME NOT NULL,
+  last_seen DATETIME NOT NULL,
+  request_started_at DATETIME(6) NULL,
+  occurrences INT NOT NULL,
+  state TINYINT NOT NULL,
+  revision INT NOT NULL,
+  result_json MEDIUMTEXT NULL,
+  reason_code TINYINT NULL,
+  decided_at DATETIME NULL,
+  PRIMARY KEY (id_security_action_hint),
+  UNIQUE KEY uk_security_action_hint_security (id_securitycurrency),
+  KEY idx_security_action_hint_state (state, last_seen),
+  CONSTRAINT fk_security_action_hint_security FOREIGN KEY (id_securitycurrency)
+    REFERENCES security (id_securitycurrency) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- SECTION-END security_action_hint

@@ -21,6 +21,9 @@ import grafioschtrader.types.HoldingType;
 public record SectorMappings(Map<String, HoldingType> assetClasses, Map<SectorKey, EconomicSector> sectors,
     Map<RawPosition, Issue> issues, boolean privateFile, Map<String, String> countries, int maxBondIssuers) {
 
+  /** Provider spellings of countries shared by equities and bonds. */
+  public static final String COUNTRY = "country";
+
   public SectorMappings(Map<String, HoldingType> assetClasses, Map<SectorKey, EconomicSector> sectors,
       Map<RawPosition, Issue> issues, boolean privateFile) {
     this(assetClasses, sectors, issues, privateFile, Map.of(), Integer.MAX_VALUE);

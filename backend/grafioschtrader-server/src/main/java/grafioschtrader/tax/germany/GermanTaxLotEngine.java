@@ -435,10 +435,10 @@ public class GermanTaxLotEngine {
     }
 
     /**
-     * The type of a booking that is no leg of a pair. A leg of a transfer or of the pair of an ISIN change that lost its
-     * partner is warned about. The other bookings of an ISIN change carry the application without a partner by design:
-     * those reassigned to the successor and the sale of a fraction settled in cash. They are ordinary purchases and
-     * sales of the successor.
+     * The type of a booking that is no leg of a pair. A leg of a transfer or of the pair of an ISIN change that lost
+     * its partner is warned about. The other bookings of an ISIN change carry the application without a partner by
+     * design: those reassigned to the successor and the sale of a fraction settled in cash. They are ordinary purchases
+     * and sales of the successor.
      */
     private EventType plainType(Transaction t) {
       if (t.getIdSecurityTransfer() != null

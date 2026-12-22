@@ -22,8 +22,8 @@ import grafioschtrader.dto.SecurityBaseDataDto;
  */
 class ForeignProviderUrlExtensionTest {
 
-  private static SecurityBaseDataDto baseData(String providerId, String providerInstrumentId, String mic,
-      String ticker, Map<String, String> attributes) {
+  private static SecurityBaseDataDto baseData(String providerId, String providerInstrumentId, String mic, String ticker,
+      Map<String, String> attributes) {
     return new SecurityBaseDataDto(providerId, providerInstrumentId, "US0378331005", "USD", mic, null, ticker, null,
         null, null, null, null, null, null, null, null, attributes);
   }
@@ -51,23 +51,24 @@ class ForeignProviderUrlExtensionTest {
   @DisplayName("comdirect: notation of a Consorsbank or onvista listing plus the path of the instrument type")
   void comdirect() {
     ComdirectFeedConnector comdirect = new ComdirectFeedConnector();
-    assertEquals(Optional.of("aktien/detail/uebersicht.html?ID_NOTATION=39491761"),
-        comdirect.deriveUrlExtension(baseData("consorsbank", "_39491761,MUN", "XMUN", "ADS", Map.of("type", "STO")),
-            FeedSupport.FS_INTRA));
-    assertEquals(Optional.of("etfs/detail/uebersicht.html?ID_NOTATION=48184822"),
-        comdirect.deriveUrlExtension(baseData("consorsbank", "_48184822,SWX", "XSWX", null, Map.of("type", "ETF")),
-            FeedSupport.FS_INTRA));
+    assertEquals(Optional.of("aktien/detail/uebersicht.html?ID_NOTATION=39491761"), comdirect.deriveUrlExtension(
+        baseData("consorsbank", "_39491761,MUN", "XMUN", "ADS", Map.of("type", "STO")), FeedSupport.FS_INTRA));
+    assertEquals(Optional.of("etfs/detail/uebersicht.html?ID_NOTATION=48184822"), comdirect.deriveUrlExtension(
+        baseData("consorsbank", "_48184822,SWX", "XSWX", null, Map.of("type", "ETF")), FeedSupport.FS_INTRA));
     assertEquals(Optional.of("anleihen/detail/uebersicht.html?ID_NOTATION=449635241"),
         comdirect.deriveUrlExtension(baseData("onvista", "BOND/265058343/eod_history?idNotation=449635241", "XFRA",
             "A3LUB5", Map.of("type", "BOND")), FeedSupport.FS_INTRA));
     assertEquals(Optional.of("fonds/detail/uebersicht.html?ID_NOTATION=3227521"),
-        comdirect.deriveUrlExtension(baseData("onvista", "FUND/1/eod_history?idNotation=3227521", "XFRA", null,
-            Map.of("type", "FUND")), FeedSupport.FS_INTRA));
-    assertTrue(comdirect.deriveUrlExtension(baseData("yahoo", "AAPL", "XNAS", "AAPL", Map.of("type", "EQUITY")),
-        FeedSupport.FS_INTRA).isEmpty(), "Yahoo has no notation");
+        comdirect.deriveUrlExtension(
+            baseData("onvista", "FUND/1/eod_history?idNotation=3227521", "XFRA", null, Map.of("type", "FUND")),
+            FeedSupport.FS_INTRA));
+    assertTrue(comdirect
+        .deriveUrlExtension(baseData("yahoo", "AAPL", "XNAS", "AAPL", Map.of("type", "EQUITY")), FeedSupport.FS_INTRA)
+        .isEmpty(), "Yahoo has no notation");
     assertTrue(comdirect.deriveUrlExtension(baseData("consorsbank", "_1,GER", "XETR", null, Map.of("type", "CER")),
         FeedSupport.FS_INTRA).isEmpty(), "a type without comdirect path");
-    assertTrue(comdirect.deriveUrlExtension(baseData("consorsbank", "_1,GER", "XETR", null, Map.of()),
-        FeedSupport.FS_INTRA).isEmpty(), "master data without type");
+    assertTrue(comdirect
+        .deriveUrlExtension(baseData("consorsbank", "_1,GER", "XETR", null, Map.of()), FeedSupport.FS_INTRA).isEmpty(),
+        "master data without type");
   }
 }

@@ -12,9 +12,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @Schema(description = "Market map of the stocks of a watchlist, as a flat node list")
 public record WatchlistTreemap(
     @Schema(description = "Main currency of the tenant, the currency of every area") String mainCurrency,
-    @Schema(description = "Number of instruments of the watchlist that are no active direct stocks")
-    int notApplicableCount,
-    @Schema(description = "Nodes with the root first; empty when no stock can be drawn")
-    List<WatchlistTreemapNode> nodes,
+    @Schema(description = "Number of instruments of the watchlist that are no active direct stocks") int notApplicableCount,
+    @Schema(description = "Nodes with the root first; empty when no stock can be drawn") List<WatchlistTreemapNode> nodes,
     @Schema(description = "Stocks that cannot be drawn") List<WatchlistTreemapExcluded> excluded) {
 }

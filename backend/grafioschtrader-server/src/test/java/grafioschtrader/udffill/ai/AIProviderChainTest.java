@@ -88,9 +88,9 @@ class AIProviderChainTest {
 
     when(gate.reserve(eq(user), eq(AIRequestPurpose.SUGGEST_VALUE), argThat(c -> c.provider().equals("gemini"))))
         .thenThrow(new AITenantLimitException(10));
-    assertThatThrownBy(() -> models.call(new Prompt("?"), user, AIRequestPurpose.SUGGEST_VALUE))
-        .isInstanceOfSatisfying(DataViolationException.class, e -> assertThat(
-            e.getDataViolation().getFirst().getMessageKey()).isEqualTo("gt.ai.tenant.limit.exhausted"));
+    assertThatThrownBy(() -> models.call(new Prompt("?"), user, AIRequestPurpose.SUGGEST_VALUE)).isInstanceOfSatisfying(
+        DataViolationException.class,
+        e -> assertThat(e.getDataViolation().getFirst().getMessageKey()).isEqualTo("gt.ai.tenant.limit.exhausted"));
   }
 
   @Test
@@ -98,8 +98,8 @@ class AIProviderChainTest {
   void stopReason() {
     assertThat(ValueSuggestService.stopReason(new LimitEntityTransactionException(null)))
         .isEqualTo("gt.ai.run.stopped.user.limit");
-    assertThat(ValueSuggestService
-        .stopReason(new DataViolationException("ai.provider", "gt.ai.tenant.limit.exhausted", null)))
+    assertThat(
+        ValueSuggestService.stopReason(new DataViolationException("ai.provider", "gt.ai.tenant.limit.exhausted", null)))
             .isEqualTo("gt.ai.tenant.limit.exhausted");
     assertThat(ValueSuggestService
         .stopReason(new DataViolationException("ai.provider", "gt.ai.provider.error", new Object[] { "x" })))

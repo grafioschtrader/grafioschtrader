@@ -1,4 +1,4 @@
-import { Component, OnInit, signal, viewChild, input, inject } from '@angular/core';
+import { Component, ElementRef, OnInit, signal, viewChild, input, inject } from '@angular/core';
 import { SimpleEntityEditBase } from '../../edit/simple.entity.edit.base';
 import {
   AcceptRequestTypes,
@@ -55,6 +55,7 @@ interface GNetFormModel {
     <p-dialog
       header="{{ 'GT_NET_NET_AND_MESSAGE' | translate }}"
       [visible]="visibleDialog()"
+      [focusOnShow]="false"
       [style]="{ width: '750px' }"
       (onShow)="onShow($event)"
       (onHide)="onHide($event)"
@@ -102,6 +103,7 @@ export class GNetEditComponent
   implements OnInit
 {
   private gnetService: GNetService = inject(GNetService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly callParam = input.required<GNetCallParam>();
   readonly entityTable = viewChild<EditableTableComponent<GNetEntity>>('entityTable');
@@ -290,6 +292,12 @@ export class GNetEditComponent
   }
 
   protected override initialize(): void {
+    // Focus once after rendering. Optimus' delayed focus can redirect early keystrokes into the URL.
+    if (!this.host.nativeElement.matches(':focus-within')) {
+      const initialField =
+        this.callParam().gnet?.idGNet == null ? this.configObject.domainRemoteName : this.configObject.timeZone;
+      initialField.baseInputComponent?.focus();
+    }
     if (this.callParam().isMyEntry) {
       this.gps
         .getTimezones()
@@ -332,11 +340,13 @@ export class GNetEditComponent
       };
     }
 
-    // Default values for new entity
+    // Default values for new entity. A kind that only an administrator opens has to start closed, otherwise saving the
+    // dialog for another reason would open it.
     return {
       idGNet: this.callParam().gnet?.idGNet,
       entityKind: kind.name,
-      acceptRequest: AcceptRequestTypes[AcceptRequestTypes.AC_OPEN],
+      acceptRequest:
+        AcceptRequestTypes[kind.opensOnlyManually ? AcceptRequestTypes.AC_CLOSED : AcceptRequestTypes.AC_OPEN],
       serverState: GNetServerStateTypes[GNetServerStateTypes.SS_NONE],
       maxLimit: 300
     };

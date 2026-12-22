@@ -41,8 +41,7 @@ public interface HoldDailyTotalStateJpaRepository extends JpaRepository<HoldDail
    */
   @Modifying
   @Query(value = """
-      UPDATE hold_daily_total_state SET recalc_from_date = LEAST(recalc_from_date, ?2) WHERE id_tenant = ?1""",
-      nativeQuery = true)
+      UPDATE hold_daily_total_state SET recalc_from_date = LEAST(recalc_from_date, ?2) WHERE id_tenant = ?1""", nativeQuery = true)
   int lowerRecalcFromDate(Integer idTenant, LocalDate fromDate);
 
   /**

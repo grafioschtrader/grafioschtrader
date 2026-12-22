@@ -69,7 +69,7 @@ public class GNetResponseResolver {
    * Attempts to resolve an automatic response for the given request message code.
    *
    * @param requestCodeValue the incoming message code value
-   * @param remoteGNet      the remote GTNet entity (may be null)
+   * @param remoteGNet       the remote GTNet entity (may be null)
    * @param params           message parameters
    * @return resolved response if a rule matches, empty if manual handling required
    */
@@ -82,7 +82,7 @@ public class GNetResponseResolver {
    * Attempts to resolve an automatic response for the given request message code.
    *
    * @param requestCodeValue the incoming message code value
-   * @param remoteGNet      the remote GTNet entity (may be null)
+   * @param remoteGNet       the remote GTNet entity (may be null)
    * @param params           message parameters
    * @param message          free-text message content from the request (may be null)
    * @return resolved response if a rule matches, empty if manual handling required
@@ -97,9 +97,9 @@ public class GNetResponseResolver {
   /**
    * Resolves auto-response using pre-loaded rules from the context.
    *
-   * @param rules       the list of GNetMessageAnswer rules ordered by priority (may be null or empty)
+   * @param rules      the list of GNetMessageAnswer rules ordered by priority (may be null or empty)
    * @param remoteGNet the remote GTNet entity
-   * @param params      message parameters
+   * @param params     message parameters
    * @return resolved response if a rule matches, empty otherwise
    */
   public Optional<ResolvedResponse> resolveAutoResponse(List<GNetMessageAnswer> rules, GNet remoteGNet,
@@ -110,10 +110,10 @@ public class GNetResponseResolver {
   /**
    * Resolves auto-response using pre-loaded rules from the context.
    *
-   * @param rules       the list of GNetMessageAnswer rules ordered by priority (may be null or empty)
+   * @param rules      the list of GNetMessageAnswer rules ordered by priority (may be null or empty)
    * @param remoteGNet the remote GTNet entity
-   * @param params      message parameters
-   * @param message     free-text message content from the request (may be null)
+   * @param params     message parameters
+   * @param message    free-text message content from the request (may be null)
    * @return resolved response if a rule matches, empty otherwise
    */
   public Optional<ResolvedResponse> resolveAutoResponse(List<GNetMessageAnswer> rules, GNet remoteGNet,

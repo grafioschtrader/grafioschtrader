@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
+  hasNonPositiveClose,
   holdingSteps,
   interpolatedClose,
   positionEventKind,
   positionEventTraces,
   totalReturnFactorAt
 } from './security.chart.series';
+
+describe('hasNonPositiveClose', () => {
+  const x = ['2026-01-05', '2026-01-06', '2026-01-07'];
+  const positive = { x, y: [0.01, null, 1] };
+
+  it('allows gaps and ignores prices beyond the common comparison period', () => {
+    expect(hasNonPositiveClose([positive, { x, y: [2, 1, 0] }], '2026-01-06')).toBe(false);
+  });
+
+  it.each([0, -0.01])('rejects a comparison close of %s on the last common date', (close) => {
+    expect(hasNonPositiveClose([positive, { x, y: [2, close, 1] }], '2026-01-06')).toBe(true);
+  });
+});
 
 const trade = (time: string, type: string, holdings: number) => ({
   transaction: { transactionTime: time, transactionType: type },

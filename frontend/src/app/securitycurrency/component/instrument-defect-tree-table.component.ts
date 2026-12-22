@@ -1,3 +1,5 @@
+import { SecurityActionService } from '../../securityaction/service/security-action.service';
+import { SecurityActionHintRow } from '../../securityaction/model/security-action-hint';
 import { AppHelper } from '../../lib/helper/app.helper';
 import { WatchlistService } from '../../watchlist/service/watchlist.service';
 import { TimeSeriesQuotesService } from '../../historyquote/service/time.series.quotes.service';
@@ -140,6 +142,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   private readonly instrumentDefectService = inject(InstrumentDefectService);
   private readonly securityService = inject(SecurityService);
   private readonly currencypairService = inject(CurrencypairService);
+  private readonly securityActionService = inject(SecurityActionService);
   private readonly activePanelService = inject(ActivePanelService);
   private readonly watchlistService = inject(WatchlistService);
   private readonly timeSeriesQuotesService = inject(TimeSeriesQuotesService);
@@ -153,6 +156,10 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   readonly title = signal('');
   /** Deletion check of the selected security; the delete entry is shown only while it allows the deletion */
   private readonly deletionCheck = signal<{ id: number; check: InstrumentDeletionCheck } | null>(null);
+
+  /** Open hint to a missing security action of the selected security; only an administrator may read it */
+  private readonly hint = signal<SecurityActionHintRow | null>(null);
+  private readonly isAdmin = AuditHelper.hasAdminRole(this.gps);
 
   readonly visibleEditSecurityDialog = signal(false);
   readonly editedSecurity = signal<Security | null>(null);
@@ -252,6 +259,11 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
           id: 'edit',
           command: () => this.openEditDialog()
         },
+        {
+          label: 'SECURITY_ACTION_HINT_SHOW' + BaseSettings.DIALOG_MENU_SUFFIX,
+          id: 'hint',
+          command: () => this.openHint()
+        },
         { label: 'DISMISS_DEFECT', id: 'dismiss', command: () => this.dismissSelectedDefect() },
         {
           label: 'DELETE_RECORD|INSTRUMENT' + BaseSettings.DIALOG_MENU_SUFFIX,
@@ -299,11 +311,43 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     this.selectedNode.set(event.node);
     this.publishMenu();
     this.readDeletionCheck(event.node.data?.group);
+    this.readHint(event.node.data?.group);
   }
 
   onNodeUnselect(): void {
     this.selectedNode.set(null);
     this.publishMenu();
+  }
+
+  /**
+   * Looks for an open hint to a missing security action of the selected security, which often explains its defects.
+   *
+   * @param group - The instrument of the selected row
+   * @private
+   */
+  private readHint(group: InstrumentDefectGroup | undefined): void {
+    if (!this.isAdmin || group?.dtype !== 'S' || group.idTenantPrivate != null) {
+      return;
+    }
+    const id = group.idSecuritycurrency;
+    this.securityActionService
+      .getHints([], id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ hints: [hint] }) => {
+        this.hint.set(hint ?? null);
+        this.publishMenu();
+      });
+  }
+
+  /** Opens the hint of the selected security in the dialog that records the missing action. */
+  private openHint(): void {
+    const hint = this.hint();
+    if (hint) {
+      this.securityActionService
+        .getHintPrefill(hint.idSecurityActionHint)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((prefill) => this.securityActionPrefill.set(prefill));
+    }
   }
 
   /**
@@ -603,6 +647,8 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       switch (item.id) {
         case 'edit':
           return { ...item, disabled: !row };
+        case 'hint':
+          return { ...item, visible: !!row && this.hint()?.idSecuritycurrency === row.group.idSecuritycurrency };
         case 'dismiss':
           return { ...item, visible: !!row?.defect?.dismissible };
         case 'deleteInstrument': {

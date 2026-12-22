@@ -82,8 +82,8 @@ public final class BenchmarkResultFactory {
             aligned.e(), settings.convention(), flows);
         shadow = shadowPortfolio.summary();
         if (shadow != null && shadow.shortfallDate() != null) {
-          notices.add(BenchmarkNotice.of(BenchmarkNoticeCode.BENCHMARK_SHADOW_SHORTFALL, "date",
-              shadow.shortfallDate()));
+          notices
+              .add(BenchmarkNotice.of(BenchmarkNoticeCode.BENCHMARK_SHADOW_SHORTFALL, "date", shadow.shortfallDate()));
         }
         chart = comparison.chart(shadowPortfolio.values());
       }

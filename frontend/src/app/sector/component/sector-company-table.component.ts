@@ -89,7 +89,7 @@ export class SectorCompanyTableComponent extends SectorAdminTableBase<SectorComp
   }
 
   getHelpContextId(): string {
-    return AppHelpIds.HELP_SECTOR_CONFLICT;
+    return AppHelpIds.HELP_SECTOR_COMPANY;
   }
 
   protected keyOf(row: SectorCompanyIssue): string {

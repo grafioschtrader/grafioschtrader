@@ -13,7 +13,8 @@ import java.util.Locale;
  * <p>
  * An endpoint must use {@code https}, carry no user info and have no port or port 443. Its host is lower-cased,
  * converted with {@link IDN#toASCII(String)} and freed of a trailing dot; an IPv4 or IPv6 literal is refused. An entry
- * {@code host} matches that host only, an entry {@code *.domain} every host ending in {@code .domain} on a dot boundary.
+ * {@code host} matches that host only, an entry {@code *.domain} every host ending in {@code .domain} on a dot
+ * boundary.
  * </p>
  */
 public class WebPushEndpointPolicy {

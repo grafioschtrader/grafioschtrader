@@ -135,7 +135,7 @@ public class MessageEnvelope {
    * {@code GNetTime} guarantees here.
    * </p>
    *
-   * @param sourceGNet the local GTNet entry, which supplies the domain and the busy flag
+   * @param sourceGNet  the local GTNet entry, which supplies the domain and the busy flag
    * @param messageCode the wire value of the code being sent, declared {@code transientSend()} in the protocol
    * @param payload     the request payload, already converted to a tree
    * @return the envelope to post to the peer
@@ -160,7 +160,7 @@ public class MessageEnvelope {
    *
    * @param sourceGNet the GTNet entry of the sending server (converted to DTO to exclude tokens)
    * @param gnetMsg    the message to wrap
-   * @param serverBusy  whether the source server is currently busy
+   * @param serverBusy whether the source server is currently busy
    */
   public MessageEnvelope(GNet sourceGNet, GNetMessage gnetMsg, boolean serverBusy) {
     this.sourceDomain = sourceGNet.getDomainRemoteName();

@@ -22,6 +22,11 @@ import type { SectorPanel } from '../model/sector.panel';
 import { fractionToPercent } from '../model/sector.percent';
 import { SectorService } from '../service/sector.service';
 import {
+  SectorCommodityDistributionData,
+  SectorCommodityDistributionDialogComponent,
+  SectorCommodityDistributionResult
+} from './sector-commodity-distribution-dialog.component';
+import {
   SectorDecisionData,
   SectorDecisionDialogComponent,
   SectorDecisionModel
@@ -32,6 +37,7 @@ import {
   SectorDistributionResult
 } from './sector-distribution-dialog.component';
 import { SectorPanelAttemptTableComponent } from './sector-panel-attempt-table.component';
+import { SectorPanelCommodityWeightTableComponent } from './sector-panel-commodity-weight-table.component';
 import { SectorPanelConstituentTableComponent } from './sector-panel-constituent-table.component';
 import { SectorPanelWeightTableComponent } from './sector-panel-weight-table.component';
 
@@ -102,7 +108,12 @@ interface PanelAction {
           }
         </div>
       }
-      @if (p.weights.length > 0) {
+      @if (p.assetclassType === 'COMMODITIES') {
+        @if (p.commodityWeights.length > 0) {
+          <h6 class="mt-3">{{ 'COMMODITY_WEIGHTS' | translate }}</h6>
+          <sector-panel-commodity-weight-table [weights]="p.commodityWeights" />
+        }
+      } @else if (p.weights.length > 0) {
         <h6 class="mt-3">{{ 'SECTOR_WEIGHTS' | translate }}</h6>
         <sector-panel-weight-table [weights]="p.weights" />
       }
@@ -125,6 +136,7 @@ interface PanelAction {
     ButtonModule,
     UploadFileDialogComponent,
     SectorPanelWeightTableComponent,
+    SectorPanelCommodityWeightTableComponent,
     SectorPanelConstituentTableComponent,
     SectorPanelAttemptTableComponent
   ]
@@ -191,6 +203,10 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
         permissions.distribution && !p.directBond,
         { key: 'SECTOR_SET_DISTRIBUTION', run: () => this.editDistribution() }
       ],
+      [
+        permissions.editCommodityDistribution,
+        { key: 'COMMODITY_DISTRIBUTION_EDIT', run: () => this.editCommodityDistribution() }
+      ],
       [permissions.holdingsFile, { key: 'SECTOR_UPLOAD_HOLDINGS', run: () => this.visibleUpload.set(true) }],
       [permissions.confirm, { key: 'SECTOR_CONFIRM_MANUAL', run: () => this.confirmManual() }],
       [permissions.removeManual, { key: 'SECTOR_REMOVE_MANUAL', run: () => this.removeManual() }]
@@ -220,6 +236,8 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
     this.issueFields = [
       this.translated('issue.sector', 'ECONOMIC_SECTOR'),
       this.translated('issue.sectorSource', 'SECTOR_SOURCE'),
+      this.translated('issue.originSource', 'ORIGIN_SOURCE'),
+      this.addColumn(DataType.String, 'issue.peerDomain', 'PEER_DOMAIN', true, false),
       this.translated('issue.sectorCheck', 'SECTOR_CHECK'),
       this.addColumn(DataType.DateString, 'issue.sectorAsOf', 'SECTOR_AS_OF', true, false),
       this.addColumn(DataType.String, 'issue.manualReason', 'MANUAL_REASON', true, false)
@@ -253,6 +271,8 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
   private createProfileFields(): ColumnConfig[] {
     return [
       this.translated('profile.source', 'SOURCE'),
+      this.translated('profile.originSource', 'ORIGIN_SOURCE'),
+      this.addColumn(DataType.String, 'profile.peerDomain', 'PEER_DOMAIN', true, false),
       this.translated('profile.compositionKind', 'COMPOSITION_KIND'),
       this.translated('profile.sectorAssignment', 'SECTOR_ASSIGNMENT'),
       this.translated('profile.quality', 'QUALITY'),
@@ -499,7 +519,7 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
     const data: SectorDistributionData = {
       weights: manual ? p.weights : [],
       reason: manual ? (p.profile?.manualReason ?? null) : null,
-      multiAsset: p.assetclassType === 'MULTI_ASSET'
+      assetclassType: p.assetclassType
     };
     const ref = this.dialogService.open(SectorDistributionDialogComponent, {
       header: this.translateService.instant('SECTOR_SET_DISTRIBUTION'),
@@ -517,6 +537,33 @@ export class SectorPanelDialogComponent extends ShowRecordConfigBase {
             result.entries ? { entries: result.entries } : { weights: result.weights },
             result.reason
           )
+        );
+      }
+    });
+  }
+
+  private editCommodityDistribution(): void {
+    const p = this.panel();
+    if (!p) {
+      return;
+    }
+    const manual = p.profile?.source === 'MANUAL';
+    const data: SectorCommodityDistributionData = {
+      weights: manual ? p.commodityWeights : [],
+      reason: manual ? (p.profile?.manualReason ?? null) : null
+    };
+    const ref = this.dialogService.open(SectorCommodityDistributionDialogComponent, {
+      header: this.translateService.instant('COMMODITY_DISTRIBUTION_EDIT'),
+      data,
+      width: '700px',
+      modal: true,
+      closable: true,
+      closeOnEscape: true
+    });
+    ref?.onClose.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((result?: SectorCommodityDistributionResult) => {
+      if (result) {
+        this.apply(
+          this.sectorService.saveCommodityDistribution(this.data.idSecuritycurrency, result.entries, result.reason)
         );
       }
     });

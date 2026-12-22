@@ -51,7 +51,7 @@ class AlgoExposureMonitoringServiceIntegrationTest {
   @Autowired
   AlgoExposureMonitoringService monitoring;
   @Autowired
-  AlgoRebalancingService rebalancing;
+  AlgoRebalancingMonitoringService rebalancing;
   @Autowired
   AlgoAlertEvaluationCoordinator alertCoordinator;
   @Autowired
@@ -106,9 +106,10 @@ class AlgoExposureMonitoringServiceIntegrationTest {
   @Test
   @Transactional
   void regimeIsStoredOncePerSampleAndConfiguration() {
-    Security observed = em.createQuery("SELECT h.idSecuritycurrency FROM Historyquote h, Security s "
-        + "WHERE s.idSecuritycurrency = h.idSecuritycurrency AND s.currency = 'CHF' AND s.idTenantPrivate IS NULL "
-        + "AND h.createType NOT IN (1, 6) GROUP BY h.idSecuritycurrency ORDER BY COUNT(h) DESC", Integer.class)
+    Security observed = em
+        .createQuery("SELECT h.idSecuritycurrency FROM Historyquote h, Security s "
+            + "WHERE s.idSecuritycurrency = h.idSecuritycurrency AND s.currency = 'CHF' AND s.idTenantPrivate IS NULL "
+            + "AND h.createType NOT IN (1, 6) GROUP BY h.idSecuritycurrency ORDER BY COUNT(h) DESC", Integer.class)
         .setMaxResults(1).getResultList().stream().map(id -> em.find(Security.class, id)).findFirst().orElseThrow();
     LocalDate through = em
         .createQuery("SELECT MAX(h.date) FROM Historyquote h WHERE h.idSecuritycurrency = ?1", LocalDate.class)
@@ -163,21 +164,23 @@ class AlgoExposureMonitoringServiceIntegrationTest {
 
   /** A tradeable CHF instrument with genuine quotes up to the last days, so yesterday has a sample. */
   private Security heldInstrument() {
-    List<Security> candidates = em.createQuery("SELECT s FROM Security s WHERE s.currency = 'CHF'"
-        + " AND s.idLinkSecuritycurrency IS NULL AND s.idTenantPrivate IS NULL AND s.assetClass IS NOT NULL"
-        + " AND s.stockexchange IS NOT NULL AND s.activeToDate >= ?1 AND EXISTS (SELECT h FROM Historyquote h"
-        + " WHERE h.idSecuritycurrency = s.idSecuritycurrency AND h.date >= ?2 AND h.createType NOT IN (1, 6))"
-        + " AND (SELECT COUNT(h) FROM Historyquote h WHERE h.idSecuritycurrency = s.idSecuritycurrency"
-        + " AND h.date BETWEEN ?3 AND ?2) > 20 ORDER BY s.idSecuritycurrency", Security.class)
+    List<Security> candidates = em
+        .createQuery("SELECT s FROM Security s WHERE s.currency = 'CHF'"
+            + " AND s.idLinkSecuritycurrency IS NULL AND s.idTenantPrivate IS NULL AND s.assetClass IS NOT NULL"
+            + " AND s.stockexchange IS NOT NULL AND s.activeToDate >= ?1 AND EXISTS (SELECT h FROM Historyquote h"
+            + " WHERE h.idSecuritycurrency = s.idSecuritycurrency AND h.date >= ?2 AND h.createType NOT IN (1, 6))"
+            + " AND (SELECT COUNT(h) FROM Historyquote h WHERE h.idSecuritycurrency = s.idSecuritycurrency"
+            + " AND h.date BETWEEN ?3 AND ?2) > 20 ORDER BY s.idSecuritycurrency", Security.class)
         .setParameter(1, LocalDate.now()).setParameter(2, LocalDate.now().minusDays(7))
         .setParameter(3, LocalDate.now().minusDays(60)).setMaxResults(50).getResultList();
     return candidates.stream().filter(s -> !s.isMarginInstrument()).findFirst().orElseThrow();
   }
 
   private double closeOnOrBefore(Security security, LocalDate date) {
-    return em.createQuery("SELECT h.close FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date <= ?2"
-        + " ORDER BY h.date DESC", Double.class).setParameter(1, security.getIdSecuritycurrency())
-        .setParameter(2, date).setMaxResults(1).getSingleResult();
+    return em
+        .createQuery("SELECT h.close FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date <= ?2"
+            + " ORDER BY h.date DESC", Double.class)
+        .setParameter(1, security.getIdSecuritycurrency()).setParameter(2, date).setMaxResults(1).getSingleResult();
   }
 
   /**
@@ -220,9 +223,11 @@ class AlgoExposureMonitoringServiceIntegrationTest {
   }
 
   private List<AlgoRecommendation> signalRecommendations(AlgoTop top) {
-    return em.createQuery("SELECT r FROM AlgoRecommendation r WHERE r.idTenant = ?1 AND r.rationale = ?2",
-        AlgoRecommendation.class).setParameter(1, top.getIdTenant())
-        .setParameter(2, AlgoRebalancingService.REASON_EXPOSURE_REDUCED).getResultList();
+    return em
+        .createQuery("SELECT r FROM AlgoRecommendation r WHERE r.idTenant = ?1 AND r.rationale = ?2",
+            AlgoRecommendation.class)
+        .setParameter(1, top.getIdTenant()).setParameter(2, AlgoRebalancingService.REASON_EXPOSURE_REDUCED)
+        .getResultList();
   }
 
   private List<AlgoMessageAlert> exposureAlarms(AlgoTop top) {
@@ -280,8 +285,10 @@ class AlgoExposureMonitoringServiceIntegrationTest {
   }
 
   private List<AlgoAlertState> rows(AlgoStrategy strategy) {
-    return em.createQuery("SELECT s FROM AlgoAlertState s WHERE s.idAlgoStrategy = ?1 AND s.boundKey = ?2",
-        AlgoAlertState.class).setParameter(1, strategy.getIdAlgoRuleStrategy())
-        .setParameter(2, AlgoExposureMonitoringService.BOUND_KEY).getResultList();
+    return em
+        .createQuery("SELECT s FROM AlgoAlertState s WHERE s.idAlgoStrategy = ?1 AND s.boundKey = ?2",
+            AlgoAlertState.class)
+        .setParameter(1, strategy.getIdAlgoRuleStrategy()).setParameter(2, AlgoExposureMonitoringService.BOUND_KEY)
+        .getResultList();
   }
 }

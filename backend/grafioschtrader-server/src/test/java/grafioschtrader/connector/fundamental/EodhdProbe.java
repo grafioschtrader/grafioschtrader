@@ -72,8 +72,7 @@ final class EodhdProbe implements FundamentalSourceProbe {
     HttpAnswer answer = request(symbol);
     JsonNode root = FundamentalProbeSupport.parse(answer.body());
     if (answer.status() != 200 || root == null) {
-      return ProbeResult.of(name(), s, symbol, FundamentalProbeSupport.statusOf(answer.status()), answer.status(),
-          "");
+      return ProbeResult.of(name(), s, symbol, FundamentalProbeSupport.statusOf(answer.status()), answer.status(), "");
     }
     Map<Metric, Boolean> metrics = new EnumMap<>(Metric.class);
     metrics.put(Metric.EPS, FundamentalProbeSupport.hasNumber(root, "/Highlights/EarningsShare"));
@@ -85,8 +84,8 @@ final class EodhdProbe implements FundamentalSourceProbe {
     metrics.put(Metric.MARKET_CAP, FundamentalProbeSupport.hasNumber(root, "/Highlights/MarketCapitalization"));
     metrics.put(Metric.PE, FundamentalProbeSupport.hasNumber(root, "/Highlights/PERatio"));
     String latest = root.at("/Highlights/MostRecentQuarter").asString("");
-    return ProbeResult.answered(name(), s, symbol, answer.status(), metrics,
-        FundamentalProbeSupport.countNumbers(root), latest, answer.body().replace(apiKey, "***"));
+    return ProbeResult.answered(name(), s, symbol, answer.status(), metrics, FundamentalProbeSupport.countNumbers(root),
+        latest, answer.body().replace(apiKey, "***"));
   }
 
   private String symbol(ProbeSecurity s) {
@@ -95,8 +94,7 @@ final class EodhdProbe implements FundamentalSourceProbe {
       return s.urlIntraExtend().trim();
     }
     String exchange = EXCHANGE.get(s.mic());
-    return FundamentalProbeSupport.notBlank(s.ticker()) && exchange != null ? s.ticker().trim() + "." + exchange
-        : null;
+    return FundamentalProbeSupport.notBlank(s.ticker()) && exchange != null ? s.ticker().trim() + "." + exchange : null;
   }
 
   private HttpAnswer request(String symbol) {

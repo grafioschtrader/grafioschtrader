@@ -13,8 +13,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>
  * A title is cut to 120 characters and a body to 300. A cut is made at the last space within the final 40 characters of
  * the limit, otherwise hard, and {@code …} is appended. Cuts work on code points. The serialised JSON is then measured
- * in UTF-8 bytes and the body shortened further until it fits into {@value #MAX_BYTES} bytes, which covers JSON escaping
- * and multi-byte characters.
+ * in UTF-8 bytes and the body shortened further until it fits into {@value #MAX_BYTES} bytes, which covers JSON
+ * escaping and multi-byte characters.
  * </p>
  */
 public final class WebPushPayload {
@@ -46,7 +46,8 @@ public final class WebPushPayload {
     byte[] payload = serialize(cutTitle, cutBody, topic, url);
     while (payload.length > MAX_BYTES && !cutBody.isEmpty()) {
       String shorter = withoutEllipsis(cutBody);
-      int end = shorter.offsetByCodePoints(shorter.length(), -Math.min(10, shorter.codePointCount(0, shorter.length())));
+      int end = shorter.offsetByCodePoints(shorter.length(),
+          -Math.min(10, shorter.codePointCount(0, shorter.length())));
       cutBody = end == 0 ? "" : shorter.substring(0, end) + ELLIPSIS;
       payload = serialize(cutTitle, cutBody, topic, url);
     }
@@ -65,8 +66,8 @@ public final class WebPushPayload {
     if (topic != null) {
       notification.put("tag", topic);
     }
-    notification.put("data", Map.of("onActionClick", Map.of("default",
-        Map.of("operation", "navigateLastFocusedOrOpen", "url", url == null ? DEFAULT_URL : url))));
+    notification.put("data", Map.of("onActionClick",
+        Map.of("default", Map.of("operation", "navigateLastFocusedOrOpen", "url", url == null ? DEFAULT_URL : url))));
     return JSON.writeValueAsString(Map.of("notification", notification)).getBytes(StandardCharsets.UTF_8);
   }
 

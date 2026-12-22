@@ -139,7 +139,7 @@ class DefectSuggestionFilterTest {
   private static final Predicate<SecurityActionGtnetDTO> NOTHING_LOCAL = _ -> false;
 
   private static SecurityActionGtnetDTO isinChange(LocalDate date, String isinNew, String note) {
-    return new SecurityActionGtnetDTO(SecurityActionType.ISIN_CHANGE, date, ISIN, isinNew, "CHF", 1, 1, note,
+    return new SecurityActionGtnetDTO(SecurityActionType.ISIN_CHANGE, date, ISIN, isinNew, "CHF", 1, 1, null, note,
         List.of());
   }
 
@@ -264,8 +264,7 @@ class DefectSuggestionFilterTest {
     peer.setActiveToDate(date);
     List<DefectSuggestion> suggestions = DefectSuggestionFilter.suggestReplacements(
         securityActiveTo(TODAY.plusYears(5)), List.of(peer),
-        action -> action.identifies(SecurityActionType.ISIN_CHANGE, ISIN.toLowerCase(), date), false,
-        TODAY);
+        action -> action.identifies(SecurityActionType.ISIN_CHANGE, ISIN.toLowerCase(), date), false, TODAY);
 
     assertThat(suggestions).extracting(s -> s.kind).containsExactly(DefectSuggestionKind.ACTIVE_TO_DATE);
   }
@@ -305,6 +304,7 @@ class DefectSuggestionFilterTest {
     SecurityGtnetLookupDTO other = hitWithActions("a.example",
         isinChange(LocalDate.of(2020, 3, 2), "CH1111111111", null));
     other.setIsin("US0000000001");
-    assertThat(DefectSuggestionFilter.suggestReplacements(security(), List.of(other), NOTHING_LOCAL, false, TODAY)).isEmpty();
+    assertThat(DefectSuggestionFilter.suggestReplacements(security(), List.of(other), NOTHING_LOCAL, false, TODAY))
+        .isEmpty();
   }
 }

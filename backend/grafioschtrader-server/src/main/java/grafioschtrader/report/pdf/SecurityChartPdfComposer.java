@@ -126,13 +126,11 @@ public class SecurityChartPdfComposer {
   /** The hypothetical sale is set apart by a line above it and bold type, the booked rows are plain. */
   private PdfTable.Row toTableRow(Row row, String securityCurrency, ReportFormatter f) {
     String amount = row.amount() == null ? "–" : f.money(row.amount(), row.currency()) + " " + row.currency();
-    String gain = row.gain() == null ? ""
-        : f.money(row.gain(), securityCurrency) + (row.gainIncomplete() ? " *" : "");
+    String gain = row.gain() == null ? "" : f.money(row.gain(), securityCurrency) + (row.gainIncomplete() ? " *" : "");
     String gainPercentage = row.gainPercentage() == null ? "" : f.number(row.gainPercentage(), 2, 2);
-    return new PdfTable.Row(
-        List.of(row.number() == null ? "" : Integer.toString(row.number()), f.date(row.date()), f.text(row.typeKey()),
-            row.units() == null ? "" : f.units(row.units()), row.price() == null ? "" : f.price(row.price()), amount,
-            gain, gainPercentage),
+    return new PdfTable.Row(List.of(row.number() == null ? "" : Integer.toString(row.number()), f.date(row.date()),
+        f.text(row.typeKey()), row.units() == null ? "" : f.units(row.units()),
+        row.price() == null ? "" : f.price(row.price()), amount, gain, gainPercentage),
         row.hypothetical() ? PdfTable.Kind.SUBTOTAL : PdfTable.Kind.NORMAL);
   }
 

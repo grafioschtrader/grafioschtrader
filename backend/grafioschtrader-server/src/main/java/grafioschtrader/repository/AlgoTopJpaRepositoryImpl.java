@@ -31,8 +31,8 @@ import grafioschtrader.entities.AlgoTopAssetSecurity;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Security;
 import grafioschtrader.service.AlgoAlertScopeLifecycle;
-import grafioschtrader.service.AlgoAllocationWeights;
 import grafioschtrader.service.AlgoAllocationRange;
+import grafioschtrader.service.AlgoAllocationWeights;
 import grafioschtrader.service.AlgoHierarchyWriteGuard;
 import grafioschtrader.service.AlgoHistoricalValuationService;
 
@@ -153,8 +153,8 @@ public class AlgoTopJpaRepositoryImpl extends BaseRepositoryImpl<AlgoTop> implem
    * Creates a complete AlgoTop hierarchy from the instruments of the linked watchlist. A watchlist carries no amounts,
    * so nothing can be read off it the way the portfolio variant reads exposures: both generated levels are weighted
    * equally, the asset classes among themselves and the instruments within their asset class. The AlgoTop gets
-   * {@link AlgoTop#DEFAULT_PERCENTAGE}, which leaves cash for fees, and the reference date stays empty because it is the provenance of derived weights and equal
-   * weights have none.
+   * {@link AlgoTop#DEFAULT_PERCENTAGE}, which leaves cash for fees, and the reference date stays empty because it is
+   * the provenance of derived weights and equal weights have none.
    */
   private AlgoTop createFromWatchlist(AlgoTopCreateFromWatchlist dto) {
     Integer idTenant = dto.getIdTenant();

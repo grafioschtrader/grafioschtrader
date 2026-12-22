@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -26,11 +27,14 @@ import grafiosch.entities.Role;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.config.FeatureConfig;
+import grafioschtrader.connector.sector.CommodityContent;
+import grafioschtrader.connector.sector.CommodityPayloadKind;
 import grafioschtrader.connector.sector.CompositionAnswer;
 import grafioschtrader.connector.sector.DerivedSectorConnector;
 import grafioschtrader.connector.sector.HoldingsContent;
 import grafioschtrader.connector.sector.HoldingsFileImport;
 import grafioschtrader.connector.sector.IFundCompositionConnector;
+import grafioschtrader.connector.sector.RawCommodityWeight;
 import grafioschtrader.connector.sector.RawPosition;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.ProviderValueMap;
@@ -40,6 +44,7 @@ import grafioschtrader.entities.SecuritySectorProfile;
 import grafioschtrader.entities.SecuritySectorWeight;
 import grafioschtrader.repository.EquityIssueJpaRepository;
 import grafioschtrader.repository.FundHoldingJpaRepository;
+import grafioschtrader.repository.SecurityCommodityWeightJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritySectorAttemptJpaRepository;
 import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
@@ -51,6 +56,7 @@ import grafioschtrader.sector.SectorCalculation.Weight;
 import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
 import grafioschtrader.types.AssetclassType;
+import grafioschtrader.types.CommodityType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.Replication;
@@ -78,6 +84,8 @@ class SectorProfileServiceTest {
   @Autowired
   private EquityObservationService observations;
   @Autowired
+  private SectorAdminService admin;
+  @Autowired
   private EquityIssueJpaRepository issues;
   @Autowired
   private SecurityJpaRepository securities;
@@ -89,6 +97,8 @@ class SectorProfileServiceTest {
   private SecuritySectorAttemptJpaRepository attempts;
   @Autowired
   private SecuritySectorWeightJpaRepository weights;
+  @Autowired
+  private SecurityCommodityWeightJpaRepository commodityWeights;
   @Autowired
   private FundHoldingJpaRepository holdings;
   @Autowired
@@ -125,7 +135,9 @@ class SectorProfileServiceTest {
     enabled.setSector(true);
     transaction = new TransactionTemplate(manager);
     service = new SectorProfileService(enabled, configuration, securities, configs, profiles, resolver, store,
-        diagnostics, proxies, List.of(new Issuer(), new DerivedSectorConnector(enabled)), manager, 120);
+        diagnostics, proxies,
+        List.of(new Issuer(SectorSource.ISHARES), new Issuer(SectorSource.LANDG), new DerivedSectorConnector(enabled)),
+        manager, 120);
   }
 
   @AfterEach
@@ -241,6 +253,52 @@ class SectorProfileServiceTest {
   }
 
   @Test
+  @DisplayName("Synthetic commodity baskets refresh their index weights and keep the dated profile on issuer failure")
+  void syntheticCommodity() throws InterruptedException {
+    Security etf = createInstrument(AssetclassType.COMMODITIES, SpecialInvestmentInstruments.ETF);
+    Integer id = etf.getId();
+    response = basket(60);
+    assertThat(service.refresh(etf)).isEqualTo(SectorOutcome.VALID);
+    assertThat(configs.findById(id).orElseThrow().getReplication()).isEqualTo(Replication.SYNTHETIC);
+    assertThat(commodityWeights.findByIdSecuritycurrency(id))
+        .anyMatch(row -> row.getCommodityType() == CommodityType.GOLD && row.getWeight() == 0.6);
+    response = basket(70);
+    assertThat(service.refresh(etf)).isEqualTo(SectorOutcome.VALID);
+    assertThat(commodityWeights.findByIdSecuritycurrency(id))
+        .anyMatch(row -> row.getCommodityType() == CommodityType.GOLD && row.getWeight() == 0.7);
+    assertThat(weights.findByIdSecuritycurrency(id)).singleElement().satisfies(row -> {
+      assertThat(row.getSector()).isEqualTo(EconomicSector.NON_EQUITY);
+      assertThat(row.getWeight()).isEqualTo(1.0);
+    });
+    assertThat(attempts.findByIdSecuritycurrency(id)).singleElement().satisfies(row -> {
+      assertThat(row.getDataset()).isEqualTo("commodity");
+      assertThat(row.getRawWeights()).contains("Gold");
+    });
+
+    LocalDate expired = LocalDate.now().minusDays(121);
+    transaction.executeWithoutResult(_ -> profiles.findForUpdate(id).orElseThrow().setAsOfDate(expired));
+    var before = profiles.findById(id).orElseThrow();
+    response = new CompositionAnswer(SectorOutcome.TRANSIENT_FAILURE, null, null, null, false, null, null,
+        Replication.UNKNOWN, null, null, "Unavailable", 503);
+    service.refresh(etf);
+    var after = profiles.findById(id).orElseThrow();
+    assertThat(after.getSource()).isEqualTo(SectorSource.LANDG);
+    assertThat(after.getContentHash()).isEqualTo(before.getContentHash());
+    assertThat(after.getFetchedTime()).isEqualTo(before.getFetchedTime());
+    assertThat(after.getAsOfDate()).isEqualTo(expired);
+    assertThat(attempts.findByIdSecuritycurrency(id)).extracting(row -> row.getSource())
+        .containsExactlyInAnyOrder(SectorSource.LANDG, SectorSource.DERIVED);
+  }
+
+  private static CompositionAnswer basket(double gold) {
+    var content = new CommodityContent(CommodityPayloadKind.GROUP_AND_TOP_TYPES,
+        List.of(new RawCommodityWeight("Precious Metals", gold), new RawCommodityWeight("Energy", 100 - gold)),
+        List.of(new RawCommodityWeight("Gold", gold)), List.of());
+    return new CompositionAnswer(SectorOutcome.VALID, content, WeightUnit.PERCENT, WeightBasis.WHOLE_FUND, true,
+        LocalDate.now(), null, Replication.SYNTHETIC, null, null, null, 200);
+  }
+
+  @Test
   @DisplayName("A bond ETF publishes issuer sectors without equity identities and keeps them on a failed refresh")
   void bondEtf() throws InterruptedException {
     Security etf = createInstrument(AssetclassType.FIXED_INCOME, SpecialInvestmentInstruments.ETF);
@@ -263,7 +321,12 @@ class SectorProfileServiceTest {
             tuple(EconomicSector.UNCLASSIFIED, 100.0));
     assertThat(100 + amounts.stream().filter(w -> w.getSector() == EconomicSector.TECHNOLOGY)
         .mapToDouble(w -> w.getWeight() * 500).sum()).isEqualTo(200);
-    checkMappingRefresh(id);
+    assertThat(admin.mappingOverview().unmapped())
+        .filteredOn(key -> key.source() == SectorSource.ISHARES && key.dataset().equals("country")
+            && key.providerKey().equals("Narnia"))
+        .singleElement().satisfies(key -> assertThat(key.weight()).isEqualTo(0.2));
+    checkMappingRefresh(id, "country", "Narnia", "TR");
+    checkMappingRefresh(id, "bondSector", "Test debt sector", "ENERGY");
     response = new CompositionAnswer(SectorOutcome.TRANSIENT_FAILURE, null, null, null, false, null, null,
         Replication.UNKNOWN, null, null, null, 503);
     assertThat(service.refresh(etf)).isEqualTo(SectorOutcome.TRANSIENT_FAILURE);
@@ -271,14 +334,14 @@ class SectorProfileServiceTest {
     assertThat(weights.findByIdSecuritycurrency(id)).hasSize(3);
   }
 
-  private void checkMappingRefresh(Integer id) {
+  private void checkMappingRefresh(Integer id, String dataset, String key, String target) {
     assertThat(configs.findById(id).orElseThrow().getRefreshRequestedTime()).isNull();
     transaction.executeWithoutResult(status -> {
       var mapping = new ProviderValueMap();
       mapping.setSource(SectorSource.ISHARES);
-      mapping.setDataset("bondSector");
-      mapping.setProviderKey("Test debt sector");
-      mapping.setTarget("ENERGY");
+      mapping.setDataset(dataset);
+      mapping.setProviderKey(key);
+      mapping.setTarget(target);
       observations.saveMapping(mapping);
       entityManager.flush();
       entityManager.clear();
@@ -299,9 +362,10 @@ class SectorProfileServiceTest {
   }
 
   private static CompositionAnswer debt(Replication replication) {
-    var rows = List.of(new RawPosition("US02079KCS42", "NASDAQ", "GOOGL", null, null, "Fixed Income", "Technology", 20),
-        new RawPosition(null, null, null, null, null, "Fixed Income", "Treasuries", 60),
-        new RawPosition(null, null, null, null, null, "Fixed Income", "Test debt sector", 20));
+    var rows = List.of(
+        new RawPosition("US02079KCS42", "NASDAQ", "GOOGL", null, null, "Fixed Income", "Technology", 20, null),
+        new RawPosition(null, null, null, null, null, "Fixed Income", "Treasuries", 60, null),
+        new RawPosition(null, null, null, null, "Narnia", "Fixed Income", "Test debt sector", 20, null));
     return new CompositionAnswer(SectorOutcome.VALID, new HoldingsContent(rows), WeightUnit.PERCENT,
         WeightBasis.WHOLE_FUND, true, null, null, replication, null, null, null, 200);
   }
@@ -321,7 +385,9 @@ class SectorProfileServiceTest {
         2026-01-01;CH0000000114;;;Alpha;15;EQUITY;TECHNOLOGY
         2026-01-01;CH0000000122;;;Beta;45;EQUITY;INDUSTRIALS
         2026-01-01;;;;Alpha bond;6;BOND;TECHNOLOGY
-        2026-01-01;CND10008WR28;;;;24;BOND;SOVEREIGN
+        2026-01-01;CND10008WR28;;;;12;BOND;SOVEREIGN
+        2026-01-01;;;;Agency;8;BOND;GOVERNMENT_RELATED
+        2026-01-01;;;;Company;4;CONVERTIBLE_BOND;CORPORATE_UNSPECIFIED
         2026-01-01;;;;;10;NON_EQUITY;
         """).getBytes(StandardCharsets.UTF_8), "Mixed statement");
     assertThat(service.refresh(mixed)).isEqualTo(SectorOutcome.SKIPPED);
@@ -334,7 +400,9 @@ class SectorProfileServiceTest {
         .containsExactlyInAnyOrder(tuple(SectorSleeve.EQUITIES, EconomicSector.TECHNOLOGY, 150L),
             tuple(SectorSleeve.EQUITIES, EconomicSector.INDUSTRIALS, 450L),
             tuple(SectorSleeve.FIXED_INCOME, EconomicSector.TECHNOLOGY, 60L),
-            tuple(SectorSleeve.FIXED_INCOME, EconomicSector.SOVEREIGN, 240L),
+            tuple(SectorSleeve.FIXED_INCOME, EconomicSector.SOVEREIGN, 120L),
+            tuple(SectorSleeve.FIXED_INCOME, EconomicSector.GOVERNMENT_RELATED, 80L),
+            tuple(SectorSleeve.CONVERTIBLE_BOND, EconomicSector.CORPORATE_UNSPECIFIED, 40L),
             tuple(SectorSleeve.HELD, EconomicSector.NON_EQUITY, 100L));
   }
 
@@ -345,7 +413,8 @@ class SectorProfileServiceTest {
         .parse((HEADER + "2026-01-01;;;;Convertible;100;CONVERTIBLE_BOND;ENERGY\n").getBytes(StandardCharsets.UTF_8));
     assertThat(((HoldingsContent) file.content()).positions().getFirst().name()).isEqualTo("Convertible");
     for (String fields : List.of(";;;;100;BOND;ENERGY", ";;;Name;100;EQUITY;ENERGY", "invalid;;;Name;100;BOND;ENERGY",
-        "invalid;;;;100;NON_EQUITY;")) {
+        "invalid;;;;100;NON_EQUITY;", "CH0000000114;;;;100;EQUITY;SOVEREIGN",
+        "CH0000000114;;;;100;EQUITY;GOVERNMENT_RELATED", "CH0000000114;;;;100;EQUITY;CORPORATE_UNSPECIFIED")) {
       assertThatThrownBy(() -> files.parse((HEADER + "2026-01-01;" + fields + "\n").getBytes(StandardCharsets.UTF_8)))
           .isInstanceOf(DataViolationException.class);
     }
@@ -353,16 +422,32 @@ class SectorProfileServiceTest {
 
   private static CompositionAnswer answer() {
     var equity = new RawPosition(null, "SIX Swiss Exchange", "TEST.SECTOR", "Example", null, "Equity", "Health Care",
-        75);
-    var cash = new RawPosition(null, null, null, null, null, "Cash", null, 25);
+        75, null);
+    var cash = new RawPosition(null, null, null, null, null, "Cash", null, 25, null);
     return new CompositionAnswer(SectorOutcome.VALID, new HoldingsContent(List.of(equity, cash)), WeightUnit.PERCENT,
         WeightBasis.WHOLE_FUND, true, null, null, Replication.UNKNOWN, null, null, null, 200);
   }
 
   private class Issuer implements IFundCompositionConnector {
+    private final SectorSource source;
+
+    Issuer(SectorSource source) {
+      this.source = source;
+    }
+
     @Override
     public SectorSource getSectorSource() {
-      return SectorSource.ISHARES;
+      return source;
+    }
+
+    @Override
+    public List<String> getDatasets() {
+      return source == SectorSource.LANDG ? List.of("holdings", "commodity") : List.of("holdings");
+    }
+
+    @Override
+    public boolean supports(Security security, SecuritySectorConfig config, String dataset) {
+      return supports(security, config) && (source == SectorSource.ISHARES || "commodity".equals(dataset));
     }
 
     @Override
@@ -372,7 +457,7 @@ class SectorProfileServiceTest {
 
     @Override
     public boolean supports(Security security, SecuritySectorConfig config) {
-      return true;
+      return IFundCompositionConnector.isCommodity(security) == (source == SectorSource.LANDG);
     }
 
     @Override

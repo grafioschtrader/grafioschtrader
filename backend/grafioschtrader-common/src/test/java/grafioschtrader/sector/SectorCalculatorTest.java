@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,8 @@ import grafioschtrader.connector.sector.AssetSplit;
 import grafioschtrader.connector.sector.CompositionAnswer;
 import grafioschtrader.connector.sector.CompositionContent;
 import grafioschtrader.connector.sector.HoldingsContent;
+import grafioschtrader.connector.sector.PeerContent;
+import grafioschtrader.connector.sector.PeerContent.Position;
 import grafioschtrader.connector.sector.RawPosition;
 import grafioschtrader.connector.sector.RawSectorWeight;
 import grafioschtrader.entities.SecuritySectorProfile;
@@ -260,10 +263,10 @@ class SectorCalculatorTest {
   @Test
   @DisplayName("Partial debt holdings retain unmapped and offsetting weights without creating company holdings")
   void partialDebt() {
-    var rows = List.of(new RawPosition(null, null, null, null, null, "debt", "Technology", 20),
-        new RawPosition(null, null, null, null, null, "debt", "Technology", -20),
-        new RawPosition(null, null, null, null, null, "debt", "Corporate", 10),
-        new RawPosition(null, null, null, null, null, "convertible", "Technology", 50), position("other", 10),
+    var rows = List.of(new RawPosition(null, null, null, null, null, "debt", "Technology", 20, null),
+        new RawPosition(null, null, null, null, null, "debt", "Technology", -20, null),
+        new RawPosition(null, null, null, null, null, "debt", "Corporate", 10, null),
+        new RawPosition(null, null, null, null, null, "convertible", "Technology", 50, null), position("other", 10),
         position("stock", 5));
     var mappings = new SectorMappings(
         Map.of("debt", HoldingType.BOND, "convertible", HoldingType.CONVERTIBLE_BOND, "stock", HoldingType.EQUITY),
@@ -286,15 +289,48 @@ class SectorCalculatorTest {
   }
 
   @Test
+  @DisplayName("Report missing bond countries before issuer netting while ignoring non-countries and placeholders")
+  void debtCountries() {
+    var rows = new HoldingsContent(
+        List.of(new RawPosition(null, null, null, "Alpha", " Turkey ", "debt", "Agency", 40, null),
+            new RawPosition(null, null, null, "Alpha", " Narnia ", "debt", "Agency", 10, null),
+            new RawPosition(null, null, null, "Beta", "Russian Federation", "convertible", "Corporates", 20, null),
+            new RawPosition(null, null, null, "Gamma", "Supranational", "debt", "Agency", 10, null),
+            new RawPosition(null, null, null, "Delta", "-", "debt", "Agency", 10, null),
+            new RawPosition(null, null, null, "Epsilon", "European Union", "debt", "Agency", 10, null)));
+    var mappings = new SectorMappings(Map.of("debt", HoldingType.BOND, "convertible", HoldingType.CONVERTIBLE_BOND),
+        Map.of(new SectorKey("bondSector", "Agency"), EconomicSector.GOVERNMENT_RELATED,
+            new SectorKey("bondSector", "Corporates"), EconomicSector.CORPORATE_UNSPECIFIED),
+        Map.of(), false, Map.of("Turkey", "TR", "Russian Federation", "RU"), 2);
+    var result = calculate(rows, WeightUnit.PERCENT, WeightBasis.WHOLE_FUND, true, mappings);
+    assertEquals(List.of(new UnmappedKey("country", "Narnia", 0.1)), result.unmapped());
+    var distribution = published(result, SectorQuality.VALID);
+    assertEquals(List.of("TR", "RU"), distribution.bondHoldings().stream().map(b -> b.countryCode()).toList());
+    assertEquals(0.8, net(distribution, FIXED_INCOME, EconomicSector.GOVERNMENT_RELATED), EPS);
+    assertEquals(0.2, net(distribution, CONVERTIBLE_BOND, EconomicSector.CORPORATE_UNSPECIFIED), EPS);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = { "SOVEREIGN", "GOVERNMENT_RELATED", "CORPORATE_UNSPECIFIED" })
+  @DisplayName("Debt categories stay out of explicit and inherited equity sleeves")
+  void debtOnlySectors(String name) {
+    var sector = EconomicSector.valueOf(name);
+    var held = Map.of(new WeightKey(HELD, sector), 1.0);
+    assertNull(SectorCalculator.manual(held, AssetclassType.EQUITIES));
+    assertNull(SectorCalculator.manual(Map.of(new WeightKey(EQUITIES, sector), 1.0), AssetclassType.MULTI_ASSET));
+    assertEquals(1.0, SectorCalculator.manual(held, AssetclassType.MULTI_ASSET).nonEquityWeight(), EPS);
+  }
+
+  @Test
   @DisplayName("Issuer netting preserves signed sleeves, gross coverage and the sector of each source row")
   void bondIssuers() {
     var rows = new HoldingsContent(
-        List.of(new RawPosition("US037833AK68", null, null, "Apple", "United States", "debt", "Tech", 45),
-            new RawPosition("US037833AL42", null, null, "Apple Inc", "Ireland", "debt", "Energy", -15),
-            new RawPosition("US037833BA77", null, null, null, null, "convertible", "Tech", 10),
-            new RawPosition(null, null, null, "  Swiss  Co 2.5% 2035", "Suisse", "debt", "Energy", 25),
-            new RawPosition(null, null, null, "SWISS CO 2030", null, "debt", "Energy", 15),
-            new RawPosition(null, null, null, null, null, "debt", "Tech", 20)));
+        List.of(new RawPosition("US037833AK68", null, null, "Apple", "United States", "debt", "Tech", 45, null),
+            new RawPosition("US037833AL42", null, null, "Apple Inc", "Ireland", "debt", "Energy", -15, null),
+            new RawPosition("US037833BA77", null, null, null, null, "convertible", "Tech", 10, null),
+            new RawPosition(null, null, null, "  Swiss  Co 2.5% 2035", "Suisse", "debt", "Energy", 25, null),
+            new RawPosition(null, null, null, "SWISS CO 2030", null, "debt", "Energy", 15, null),
+            new RawPosition(null, null, null, null, null, "debt", "Tech", 20, null)));
     var types = Map.of("debt", HoldingType.BOND, "convertible", HoldingType.CONVERTIBLE_BOND);
     var sectors = Map.of(new SectorKey("bondSector", "Tech"), TECHNOLOGY, new SectorKey("bondSector", "Energy"),
         ENERGY);
@@ -408,13 +444,145 @@ class SectorCalculatorTest {
     assertNotEquals(SectorContentHash.calculate(held, published), updated.contentHash());
   }
 
+  @Test
+  @DisplayName("Bond currency classification computes local and known weights per sleeve and handles unknown countries")
+  void bondCurrencyWeights() {
+    var rows = new HoldingsContent(List.of(
+        // Issuer in TR: 30% TRY (local), 20% USD (hard), 10% no currency (unknown) -> local=0.30, known=0.50
+        new RawPosition(null, null, null, "Turkey Gov 2030", "Turkey", "debt", "Sovereign", 30, "TRY"),
+        new RawPosition(null, null, null, "Turkey Gov 2035", "Turkey", "debt", "Sovereign", 20, "USD"),
+        new RawPosition(null, null, null, "Turkey Gov 2040", "Turkey", "debt", "Sovereign", 10, null),
+        // Issuer without any currency -> localWeight = null, knownWeight = null
+        new RawPosition(null, null, null, "Brazil Gov 2030", "Brazil", "debt", "Sovereign", 20, null),
+        // Country without a JDK currency (Antarctica, AQ) -> localWeight = null, knownWeight = null even with USD
+        new RawPosition(null, null, null, "Polar Research", "AQ", "debt", "Sovereign", 20, "USD")));
+    var mappings = new SectorMappings(Map.of("debt", HoldingType.BOND),
+        Map.of(new SectorKey("bondSector", "Sovereign"), EconomicSector.SOVEREIGN), Map.of(), false,
+        Map.of("Turkey", "TR"), 10);
+    Distribution dist = published(calculate(rows, WeightUnit.PERCENT, WeightBasis.WHOLE_FUND, true, mappings),
+        SectorQuality.VALID);
+
+    var turkey = dist.bondHoldings().stream().filter(b -> "TR".equals(b.countryCode())).findFirst().orElseThrow();
+    assertEquals(0.60, turkey.weight(), EPS);
+    assertEquals(0.30, turkey.localWeight(), EPS);
+    assertEquals(0.50, turkey.knownWeight(), EPS);
+
+    var brazil = dist.bondHoldings().stream().filter(b -> "BR".equals(b.countryCode())).findFirst().orElseThrow();
+    assertNull(brazil.localWeight());
+    assertNull(brazil.knownWeight());
+
+    var polar = dist.bondHoldings().stream().filter(b -> "AQ".equals(b.countryCode())).findFirst().orElseThrow();
+    assertNull(polar.localWeight());
+    assertNull(polar.knownWeight());
+
+    // Changing the currency split alters the content hash even when total weights stay identical.
+    var altRows = new HoldingsContent(
+        List.of(new RawPosition(null, null, null, "Turkey Gov 2030", "Turkey", "debt", "Sovereign", 30, "USD"),
+            new RawPosition(null, null, null, "Turkey Gov 2035", "Turkey", "debt", "Sovereign", 20, "USD"),
+            new RawPosition(null, null, null, "Turkey Gov 2040", "Turkey", "debt", "Sovereign", 10, null),
+            new RawPosition(null, null, null, "Brazil Gov 2030", "Brazil", "debt", "Sovereign", 20, null),
+            new RawPosition(null, null, null, "Polar Research", "AQ", "debt", "Sovereign", 20, "USD")));
+    Distribution altDist = published(calculate(altRows, WeightUnit.PERCENT, WeightBasis.WHOLE_FUND, true, mappings),
+        SectorQuality.VALID);
+    assertNotEquals(dist.contentHash(), altDist.contentHash());
+  }
+
+  @Test
+  @DisplayName("The equities of a peer get the local sectors; unresolved ones stay in the unclassified rest")
+  void peerHoldings() {
+    var first = new Position("CH0012005267", null, 0.25, 0.25);
+    var sameIssue = new Position(null, null, 0.10, 0.10);
+    var second = new Position("CH0012032048", null, 0.15, 0.15);
+    var unknown = new Position("US0378331005", null, 0.05, 0.05);
+    var content = new PeerContent(1, null, CompositionKind.HOLDINGS, 1.0, 1.0, 0.05,
+        List.of(new PeerContent.SleeveWeight(FIXED_INCOME, SOVEREIGN, 0.3, 0.3),
+            new PeerContent.SleeveWeight(HELD, NON_EQUITY, 0.1, 0.1)),
+        List.of(first, sameIssue, second, unknown),
+        List.of(new PeerContent.Bond("C:912828", FIXED_INCOME, 0.3, 0.3, null, null)));
+    var issue = new Issue(1, "CH0012005267", null, HEALTH_CARE);
+    SectorCalculation result = SectorCalculator.peer(content,
+        Map.of(first, issue, sameIssue, issue, second, new Issue(2, "CH0012032048", null, ENERGY)),
+        AssetclassType.MULTI_ASSET);
+
+    // The unknown 10 % are within the limit for a complete classification
+    Distribution distribution = published(result, SectorQuality.VALID);
+    assertEquals(0.35, net(distribution, EQUITIES, HEALTH_CARE), EPS);
+    assertEquals(0.15, net(distribution, EQUITIES, ENERGY), EPS);
+    assertEquals(0.10, net(distribution, EQUITIES, UNCLASSIFIED), EPS);
+    assertEquals(0.30, net(distribution, FIXED_INCOME, SOVEREIGN), EPS);
+    assertEquals(0.10, net(distribution, HELD, NON_EQUITY), EPS);
+    assertEquals(0.10, distribution.unidentifiedGrossWeight(), EPS);
+    assertEquals(0.60, distribution.equityWeight(), EPS);
+    assertEquals(2, distribution.holdings().size());
+    assertEquals(1, result.unresolved().size());
+    var bond = distribution.bondHoldings().getFirst();
+    assertEquals("C:912828", bond.issuerKey());
+    assertNull(bond.name());
+  }
+
+  @Test
+  @DisplayName("Aggregated weights of a peer keep their sectors")
+  void peerAggregate() {
+    var content = new PeerContent(1, null, CompositionKind.AGGREGATED, 1.0, 1.0, 0.0,
+        List.of(new PeerContent.SleeveWeight(EQUITIES, TECHNOLOGY, 0.7, 0.7),
+            new PeerContent.SleeveWeight(EQUITIES, ENERGY, 0.3, 0.3)),
+        List.of(), List.of());
+    Distribution distribution = published(SectorCalculator.peer(content, Map.of(), AssetclassType.EQUITIES),
+        SectorQuality.VALID);
+    assertEquals(0.7, net(distribution, EQUITIES, TECHNOLOGY), EPS);
+    assertEquals(0.3, net(distribution, EQUITIES, ENERGY), EPS);
+    assertEquals(SectorAssignment.PROVIDER, distribution.sectorAssignment());
+    assertEquals(List.of(), distribution.holdings());
+  }
+
+  @ParameterizedTest
+  @DisplayName("The rounding of a peer never becomes an unknown position, also after a recalculation")
+  @ValueSource(doubles = { 1.0, 1.0 - 5e-10, 1.0 + 5e-10 })
+  void peerRounding(double weight) {
+    var position = new Position("CH0012005267", null, weight, weight);
+    var content = new PeerContent(1, null, CompositionKind.HOLDINGS, 1.0, 1.0, 0.0, List.of(), List.of(position),
+        List.of());
+    Distribution distribution = published(
+        SectorCalculator.peer(content, Map.of(position, new Issue(1, "CH0012005267", null, HEALTH_CARE)),
+            AssetclassType.EQUITIES),
+        SectorQuality.VALID);
+    assertEquals(Map.of(new WeightKey(EQUITIES, HEALTH_CARE), 1.0), netWeights(distribution));
+
+    var profile = new SecuritySectorProfile();
+    profile.setCompositionKind(distribution.compositionKind());
+    profile.setSectorAssignment(distribution.sectorAssignment());
+    profile.setRawWeightSum(distribution.rawWeightSum());
+    profile.setGrossWeight(distribution.grossWeight());
+    profile.setUnidentifiedGrossWeight(distribution.unidentifiedGrossWeight());
+    Distribution again = SectorCalculator.recalculate(profile, distribution.weights(), distribution.holdings(),
+        List.of(), Map.of(1, ENERGY), AssetclassType.EQUITIES);
+    assertEquals(Map.of(new WeightKey(EQUITIES, ENERGY), 1.0), netWeights(again));
+  }
+
+  private static Map<WeightKey, Double> netWeights(Distribution distribution) {
+    return distribution.weights().entrySet().stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().weight()));
+  }
+
+  @Test
+  @DisplayName("Two equities of one sector that exchange their gross weights are another content")
+  void hashIncludesGrossWeights() {
+    Map<WeightKey, Weight> weights = Map.of(new WeightKey(EQUITIES, ENERGY),
+        new Weight(1.0, 1.4, SectorAssignment.CANONICAL));
+    assertNotEquals(
+        SectorContentHash.calculate(List.of(new Holding(1, "CH0012005267", 0.5, 0.9, null, null),
+            new Holding(2, "CH0012032048", 0.5, 0.5, null, null)), weights),
+        SectorContentHash.calculate(List.of(new Holding(1, "CH0012005267", 0.5, 0.5, null, null),
+            new Holding(2, "CH0012032048", 0.5, 0.9, null, null)), weights));
+  }
+
   private static double net(Distribution distribution, SectorSleeve sleeve, EconomicSector sector) {
     Weight weight = distribution.weights().get(new WeightKey(sleeve, sector));
     return weight == null ? 0.0 : weight.weight();
   }
 
   private static RawPosition position(String type, double weight) {
-    return new RawPosition(null, null, null, null, null, type, null, weight);
+    return new RawPosition(null, null, null, null, null, type, null, weight, null);
   }
 
   private static RawSectorWeight sector(String key, double weight) {

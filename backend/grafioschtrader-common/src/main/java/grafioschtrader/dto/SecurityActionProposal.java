@@ -1,0 +1,117 @@
+package grafioschtrader.dto;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
+import grafioschtrader.types.SecurityActionQuestion;
+
+/**
+ * What the sources of a case propose, as stored in {@code security_action_hint.result_json}.
+ *
+ * @param version       version of this format
+ * @param steps         the steps in the order of their dates; steps with the same key are variants
+ * @param dismissedKeys keys of the steps an administrator has rejected with the case
+ * @param questions     what prevents the next step from being taken over, the result of the latest evaluation
+ * @param incomplete    whether steps were left out because the proposal was too large
+ */
+public record SecurityActionProposal(int version, List<SecurityActionStep> steps, Set<String> dismissedKeys,
+    Set<SecurityActionQuestion> questions, boolean incomplete) {
+
+  public static final int CURRENT_VERSION = 1;
+
+  public static final SecurityActionProposal EMPTY = new SecurityActionProposal(CURRENT_VERSION, List.of(), Set.of(),
+      Set.of(), false);
+
+  public SecurityActionProposal {
+    steps = steps == null ? List.of() : steps.stream().sorted(SecurityActionStep.CHRONOLOGICAL).toList();
+    dismissedKeys = dismissedKeys == null ? Set.of() : dismissedKeys;
+    questions = questions == null ? Set.of() : questions;
+  }
+
+  @JsonIgnore
+  public Set<String> stepKeys() {
+    return steps.stream().map(SecurityActionStep::key).collect(Collectors.toCollection(TreeSet::new));
+  }
+
+  public SecurityActionProposal withSteps(List<SecurityActionStep> newSteps) {
+    return new SecurityActionProposal(CURRENT_VERSION, newSteps, dismissedKeys, questions, false);
+  }
+
+  public SecurityActionProposal withDismissedKeys(Set<String> keys) {
+    return new SecurityActionProposal(CURRENT_VERSION, steps, keys, questions, incomplete);
+  }
+
+  public SecurityActionProposal withQuestions(Set<SecurityActionQuestion> newQuestions) {
+    return new SecurityActionProposal(CURRENT_VERSION, steps, dismissedKeys, newQuestions, incomplete);
+  }
+
+  /** Keeps what the next form needs when the whole proposal does not fit into the column. */
+  public SecurityActionProposal firstStepOnly() {
+    return new SecurityActionProposal(CURRENT_VERSION, steps.isEmpty() ? steps : List.of(steps.getFirst()), Set.of(),
+        questions, true);
+  }
+
+  /**
+   * Adds steps. A step whose terms are already known only adds its origins, other terms become a variant.
+   *
+   * @param known the steps so far
+   * @param added the steps to add
+   * @return the combined steps
+   */
+  public static List<SecurityActionStep> combine(List<SecurityActionStep> known, Collection<SecurityActionStep> added) {
+    List<SecurityActionStep> combined = new ArrayList<>(known);
+    added.stream().sorted(SecurityActionStep.CHRONOLOGICAL).forEach(step -> {
+      for (int i = 0; i < combined.size(); i++) {
+        SecurityActionStep other = combined.get(i);
+        if (other.key().equals(step.key()) && other.sameTerms(step)) {
+          combined.set(i, other.combine(step));
+          return;
+        }
+      }
+      combined.add(step);
+    });
+    return combined;
+  }
+
+  /**
+   * The steps that follow from an instrument: its own, and those of its successors from the day they replace it. What
+   * happened to a successor before is part of its own history and explains nothing here.
+   *
+   * @param steps    all known steps
+   * @param isin     ISIN of the instrument
+   * @param currency its trading currency
+   * @param from     the earliest date to consider, null for no limit
+   * @return the steps that can be reached
+   */
+  public static List<SecurityActionStep> reachableFrom(Collection<SecurityActionStep> steps, String isin,
+      String currency, LocalDate from) {
+    Set<SecurityActionStep> reached = new LinkedHashSet<>();
+    collect(steps, isin, currency, from, reached, new HashSet<>());
+    return new ArrayList<>(reached);
+  }
+
+  private static void collect(Collection<SecurityActionStep> steps, String isin, String currency, LocalDate from,
+      Set<SecurityActionStep> reached, Set<String> visited) {
+    if (!visited.add(isin + "|" + currency)) {
+      return;
+    }
+    for (SecurityActionStep step : steps) {
+      if (step.startsAt(isin, currency)
+          && (from == null || step.actionDate() == null || !step.actionDate().isBefore(from))) {
+        reached.add(step);
+        if (step.leadsToSuccessor()) {
+          collect(steps, step.isinNew(), step.currencyNew(), step.actionDate(), reached, visited);
+        }
+      }
+    }
+  }
+}

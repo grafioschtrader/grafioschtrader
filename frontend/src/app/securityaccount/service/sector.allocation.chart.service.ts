@@ -9,14 +9,14 @@ import type { ChartData } from '../model/sector.allocation.chart';
 /** Data the active allocation tab hands to the chart after every load or grouping switch. */
 export interface SectorAllocationChartInput {
   /** Translation key for the title of the report and the root node. */
-  titleKey: 'SECTOR_ALLOCATION' | 'COUNTRIES' | 'COMPANIES';
+  titleKey: 'SECTOR_ALLOCATION' | 'COUNTRIES' | 'COMPANIES' | 'BONDS' | 'COMMODITIES';
   /** The loaded allocation or company-total data, drawn without another valuation. */
   allocation: ChartData;
 }
 
 /**
- * Connects the sector, company and country tabs to the same chart in the lower display area. The latest value is kept
- * so a chart opened after the load still receives it.
+ * Connects the sector, company, country and bond tabs to the same chart in the lower display area. The latest value is
+ * kept so a chart opened after the load still receives it.
  */
 @Service()
 export class SectorAllocationChartService {

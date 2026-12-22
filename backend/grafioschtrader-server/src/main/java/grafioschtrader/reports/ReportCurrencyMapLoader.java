@@ -59,9 +59,9 @@ public class ReportCurrencyMapLoader {
    */
   public DateTransactionCurrencypairMap loadForCashaccountAndSecurityCurrencies(final Tenant tenant,
       final LocalDate untilDate) {
-    final CompletableFuture<List<Object[]>> transactionRates = CompletableFuture.supplyAsync(
-        () -> historyquoteJpaRepository.getHistoryquoteTransactionCurrenciesByIdTenantAndMainCurrency(
-            tenant.getIdTenant(), tenant.getCurrency()));
+    final CompletableFuture<List<Object[]>> transactionRates = CompletableFuture
+        .supplyAsync(() -> historyquoteJpaRepository
+            .getHistoryquoteTransactionCurrenciesByIdTenantAndMainCurrency(tenant.getIdTenant(), tenant.getCurrency()));
     final CompletableFuture<List<Currencypair>> currencypairs = CompletableFuture.supplyAsync(
         () -> currencypairJpaRepository.getAllCurrencypairsByTenantInPortfolioAndAccounts(tenant.getIdTenant()));
 

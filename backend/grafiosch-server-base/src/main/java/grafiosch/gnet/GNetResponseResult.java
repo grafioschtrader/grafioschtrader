@@ -24,7 +24,7 @@ public sealed interface GNetResponseResult<T> {
   }
 
   /**
-   * The peer understood the request and declined to serve it — a limit, a missing grant, a cooling-off period.
+   * The peer declined to serve the request — a limit, a missing grant, a cooling-off period, an unknown code.
    *
    * @param messageCode  the refusing code
    * @param errorMsgCode the stable reason, null when the refusal code carries the reason on its own
@@ -37,7 +37,7 @@ public sealed interface GNetResponseResult<T> {
   }
 
   /**
-   * Nothing usable came back: no response, an unexpected code, or a payload that could not be read.
+   * Nothing usable came back: no response, or a payload that could not be read.
    *
    * @param reason what went wrong, for the log
    */

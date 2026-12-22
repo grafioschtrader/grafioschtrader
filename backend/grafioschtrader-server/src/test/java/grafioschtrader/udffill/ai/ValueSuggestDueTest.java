@@ -36,8 +36,9 @@ class ValueSuggestDueTest {
     assertThat(due(field, active(), null, null, refreshBefore)).isEqualTo(SuggestDue.EMPTY);
     assertThat(due(field, active(), fill(UDFFillState.NOT_FOUND, null, NOW.minusYears(2), RULE_VERSION - 1), null,
         refreshBefore)).isEqualTo(SuggestDue.EMPTY);
-    assertThat(due(field, active(), fill(UDFFillState.NOT_FOUND, null, NOW.minusYears(2), RULE_VERSION), null,
-        refreshBefore)).isEqualTo(SuggestDue.NONE);
+    assertThat(
+        due(field, active(), fill(UDFFillState.NOT_FOUND, null, NOW.minusYears(2), RULE_VERSION), null, refreshBefore))
+            .isEqualTo(SuggestDue.NONE);
     assertThat(due(field, active(), fill(UDFFillState.APPLIED, "18.4", NOW.minusYears(2), RULE_VERSION), "18.4",
         refreshBefore)).isEqualTo(SuggestDue.NONE);
   }
@@ -52,10 +53,12 @@ class ValueSuggestDueTest {
         refreshBefore)).isEqualTo(SuggestDue.REFRESH);
     assertThat(due(field, active(), fill(UDFFillState.APPLIED, "18.4", NOW.minusMonths(2), RULE_VERSION), "18.4",
         refreshBefore)).isEqualTo(SuggestDue.NONE);
-    assertThat(due(field, active(), fill(UDFFillState.NOT_FOUND, null, NOW.minusMonths(4), RULE_VERSION), null,
-        refreshBefore)).isEqualTo(SuggestDue.EMPTY);
-    assertThat(due(field, active(), fill(UDFFillState.DISCARDED, null, NOW.minusMonths(4), RULE_VERSION), null,
-        refreshBefore)).isEqualTo(SuggestDue.EMPTY);
+    assertThat(
+        due(field, active(), fill(UDFFillState.NOT_FOUND, null, NOW.minusMonths(4), RULE_VERSION), null, refreshBefore))
+            .isEqualTo(SuggestDue.EMPTY);
+    assertThat(
+        due(field, active(), fill(UDFFillState.DISCARDED, null, NOW.minusMonths(4), RULE_VERSION), null, refreshBefore))
+            .isEqualTo(SuggestDue.EMPTY);
   }
 
   @Test

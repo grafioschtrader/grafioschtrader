@@ -16,8 +16,8 @@ import grafioschtrader.types.TaskTypeExtended;
 
 /**
  * The time arithmetic of the catch-up of missed daily jobs: which scheduled instant is due, and when a made-up member
- * of the morning chain may start. The instants are computed against explicit UTC times, so the results must not
- * depend on the default zone of the JVM.
+ * of the morning chain may start. The instants are computed against explicit UTC times, so the results must not depend
+ * on the default zone of the JVM.
  */
 class DailyRunGuardTest {
 

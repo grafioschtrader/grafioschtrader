@@ -728,6 +728,40 @@ frontend turns into a form. Class-level `@DateRange` is included as a cross-fiel
 `Cashaccount` / `Securitycashaccount` (annotated fields) + `CashaccountEditComponent`
 (`getEntityFormDefinition('Cashaccount')` → `createFieldsFromClassDescriptorInputAndShow`).
 
+## GTNet Datasets — Exchanging Further Data with Peers
+
+New data between installations travels as a **dataset**: a named, versioned question with a typed answer over the message
+codes 55 and 56. Do not add a message code, a handler or sending code for it. `security-action` is the reference
+(`SecurityActionDatasetV1`, `SecurityActionDatasetProvider`, `SecurityActionPeerService`), `equity-sector` the one
+with a kind and an agreement of its own (`EquitySectorDatasetV1`, `EquitySectorDatasetProvider`,
+`GTNetSectorExchangeService`), `fund-inventory` with `fund-composition` the one for a large payload: the peers first
+state what they have, and the composition is requested only where no local source supplies usable holdings
+(`GTNetFundExchangeService`, `SharedFundCompositions`). An offer of a peer enters the load as a
+`PeerCompositionConnector`, which is no bean and belongs to one `SectorLoadRun`, so parallel loads never share it. Rank,
+dates and replacement rules stay in `SectorPublicationPolicy`, the checks of a received composition in
+`PeerCompositionValidator`. Its equities carry identifiers and no sector, its bond issuers only their key, so that data
+of a peer never changes an issue or issuer another fund uses. Sector data leaves an installation field by field, each
+only if its own source is in `gt.sector.gtnet.share.sources` (`SectorShareSources`); a new field therefore needs a
+stored source, as `equity_issue.name_source` is for the name.
+
+1. Define the payload records and one `GNetDataset` constant (name, version, exchange kind). Reuse an existing kind unless
+   an administrator should be able to share the data separately; a new kind keeps `requiresGrant() = true`.
+2. Supply it with a bean implementing `IGNetDatasetProvider`. It is registered and announced at startup and sees only the
+   query, never the peer. It bounds its own rows per entry.
+3. Ask with `GNetDatasetClient` and one `GNetDatasetSession` per run. `ask` never throws because of a peer, and a failure
+   never deletes data of an earlier answer.
+
+Rules for every payload:
+
+- **Natural keys only** (ISIN and currency, MIC and symbol, ISO codes). A database id never travels.
+- **Nothing private.** A private entry is neither sent nor asked for, and is answered like an unknown one.
+- **Own data only.** What came from a peer is never passed on.
+- **Enums as `String`** in the payload records. A typed enum makes Jackson reject the whole answer of a newer peer.
+- **No free text of a user**; a note may name persons or peers.
+- **The consumer checks everything**, including the size of lists, and prefers a usable local source.
+- An additional optional property keeps the version. A changed meaning, a removed or a new mandatory property is a new
+  version with its own payload records and a second provider.
+
 ## MCP Server for AI Assistants — Tools, Switches and OAuth
 
 The MCP server (`grafioschtrader.mcp`, GitHub issues #284 and #330) reads, and its only writes are standalone

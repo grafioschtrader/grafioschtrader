@@ -38,7 +38,7 @@ class AlgoReplayTerminalHoldingsTest {
         trade(85268, purchaseCash, TERMINAL.minusYears(14), TransactionType.ACCUMULATE, 500),
         trade(85268, saleCash, TERMINAL.minusYears(12), TransactionType.REDUCE, 500));
 
-    assertThat(AlgoHistoricalReplayService.terminalHoldings(ledger, security, TERMINAL, List.of())).isEmpty();
+    assertThat(AlgoReplayTerminalEventService.terminalHoldings(ledger, security, TERMINAL, List.of())).isEmpty();
   }
 
   @Test
@@ -48,7 +48,7 @@ class AlgoReplayTerminalHoldingsTest {
         trade(85268, purchaseCash, TERMINAL.minusDays(2), TransactionType.ACCUMULATE, 500),
         trade(85268, saleCash, TERMINAL.minusDays(1), TransactionType.REDUCE, 300));
 
-    var held = AlgoHistoricalReplayService.terminalHoldings(ledger, security, TERMINAL, List.of());
+    var held = AlgoReplayTerminalEventService.terminalHoldings(ledger, security, TERMINAL, List.of());
 
     assertThat(held).singleElement().satisfies(position -> {
       assertThat(position.units()).isEqualTo(200);
@@ -65,10 +65,10 @@ class AlgoReplayTerminalHoldingsTest {
         trade(85268, purchaseCash, TERMINAL.minusDays(2), TransactionType.ACCUMULATE, 200),
         trade(85268, saleCash, TERMINAL.minusDays(1), TransactionType.ACCUMULATE, 300));
 
-    var held = AlgoHistoricalReplayService.terminalHoldings(ledger, security, TERMINAL, List.of());
+    var held = AlgoReplayTerminalEventService.terminalHoldings(ledger, security, TERMINAL, List.of());
 
     assertThat(held).singleElement().satisfies(position -> assertThat(position.units()).isEqualTo(500));
-    assertThat(AlgoHistoricalReplayService.terminalHoldings(ledger.reversed(), security, TERMINAL, List.of()))
+    assertThat(AlgoReplayTerminalEventService.terminalHoldings(ledger.reversed(), security, TERMINAL, List.of()))
         .isEqualTo(held);
     assertValidClose(ledger, held.getFirst(), List.of());
   }
@@ -81,7 +81,7 @@ class AlgoReplayTerminalHoldingsTest {
         trade(85271, saleCash, TERMINAL.minusDays(2), TransactionType.ACCUMULATE, 100),
         trade(85268, saleCash, TERMINAL.minusDays(1), TransactionType.REDUCE, 500));
 
-    assertThat(AlgoHistoricalReplayService.terminalHoldings(ledger, security, TERMINAL, List.of())).singleElement()
+    assertThat(AlgoReplayTerminalEventService.terminalHoldings(ledger, security, TERMINAL, List.of())).singleElement()
         .satisfies(position -> {
           assertThat(position.idSecurityaccount()).isEqualTo(85271);
           assertThat(position.units()).isEqualTo(100);
@@ -99,7 +99,7 @@ class AlgoReplayTerminalHoldingsTest {
         trade(85268, purchaseCash, TERMINAL.plusDays(1), TransactionType.ACCUMULATE, 300),
         trade(85268, saleCash, TERMINAL, TransactionType.DIVIDEND, 200), otherSecurity);
 
-    assertThat(AlgoHistoricalReplayService.terminalHoldings(ledger, security, TERMINAL, List.of())).singleElement()
+    assertThat(AlgoReplayTerminalEventService.terminalHoldings(ledger, security, TERMINAL, List.of())).singleElement()
         .satisfies(position -> assertThat(position.units()).isEqualTo(150));
   }
 
@@ -113,13 +113,13 @@ class AlgoReplayTerminalHoldingsTest {
         trade(85268, purchaseCash, TERMINAL.minusDays(2), TransactionType.ACCUMULATE, 500),
         trade(85268, saleCash, TERMINAL, TransactionType.REDUCE, 50));
 
-    var held = AlgoHistoricalReplayService.terminalHoldings(ledger, security, TERMINAL, splits);
+    var held = AlgoReplayTerminalEventService.terminalHoldings(ledger, security, TERMINAL, splits);
 
     assertThat(held).singleElement().satisfies(position -> assertThat(position.units()).isEqualTo(200));
     assertValidClose(ledger, held.getFirst(), splits);
   }
 
-  private void assertValidClose(List<Transaction> ledger, AlgoHistoricalReplayService.PositionHolding position,
+  private void assertValidClose(List<Transaction> ledger, AlgoReplayTerminalEventService.PositionHolding position,
       List<Securitysplit> splits) {
     SecuritysplitJpaRepository repository = mock(SecuritysplitJpaRepository.class);
     when(repository.getSecuritysplitMapByIdSecuritycurrency(security.getId()))

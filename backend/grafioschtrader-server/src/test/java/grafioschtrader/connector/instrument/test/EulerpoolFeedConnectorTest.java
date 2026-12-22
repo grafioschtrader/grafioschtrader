@@ -210,7 +210,8 @@ public class EulerpoolFeedConnectorTest {
         security.getAssetClass().getCategoryType(), SpecialInvestmentInstruments.DIRECT_INVESTMENT)).isFalse();
     for (FeedSupport feedSupport : List.of(FeedSupport.FS_INTRA, FeedSupport.FS_HISTORY, FeedSupport.FS_DIVIDEND)) {
       assertThrows(GeneralNotTranslatedWithArgumentsException.class,
-          () -> eulerpoolFeedConnector.checkAndClearSecuritycurrencyUrlExtend(security, feedSupport), feedSupport.name());
+          () -> eulerpoolFeedConnector.checkAndClearSecuritycurrencyUrlExtend(security, feedSupport),
+          feedSupport.name());
     }
     eulerpoolFeedConnector.checkAndClearSecuritycurrencyUrlExtend(security, FeedSupport.FS_SPLIT);
     assertThrows(IOException.class, () -> eulerpoolFeedConnector.updateSecurityLastPrice(security));

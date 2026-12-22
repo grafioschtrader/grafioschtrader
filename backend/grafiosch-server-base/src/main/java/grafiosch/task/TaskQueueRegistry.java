@@ -19,7 +19,6 @@ public class TaskQueueRegistry {
   private final Map<String, List<Byte>> taskTypesByQueue = new LinkedHashMap<>();
   private final Map<Byte, String> queueByTaskType = new LinkedHashMap<>();
 
-
   public TaskQueueRegistry(@Autowired(required = false) List<ITask> tasks,
       @Autowired(required = false) List<TaskQueueDefinition> declared) {
     queues.add(TaskQueueDefinition.MAIN_QUEUE);

@@ -25,6 +25,7 @@ import grafioschtrader.sector.LookThroughCalculator.Issue;
 import grafioschtrader.sector.LookThroughCalculator.Position;
 import grafioschtrader.sector.LookThroughCalculator.PositionKind;
 import grafioschtrader.types.AssetclassType;
+import grafioschtrader.types.MarketClass;
 import grafioschtrader.types.ReportRowType;
 import grafioschtrader.types.SectorSleeve;
 
@@ -37,27 +38,30 @@ public final class CountryAllocationCalculator {
   private static final List<ReportRowType> ORDER = List.of(COUNTRY, UNKNOWN_COUNTRY, LEVERAGE_RESIDUAL,
       OUTSIDE_CLASSIFICATION, CASH);
   private final Map<Integer, Issue> issues;
+  private final Map<String, MarketClass> marketClasses;
   private final Map<Key, Row> rows = new HashMap<>();
   private double denominator;
   private double gross;
   private double attributedGross;
   private double riskGross;
 
-  private CountryAllocationCalculator(Map<Integer, Issue> issues) {
+  private CountryAllocationCalculator(Map<Integer, Issue> issues, Map<String, MarketClass> marketClasses) {
+    this.marketClasses = marketClasses;
     this.issues = issues;
   }
 
   /**
-   * @param currency    reporting currency
-   * @param positions   positions of the look-through, possibly several per security
-   * @param issues      issues of the holdings and direct equities by id
-   * @param includeCash whether the cash accounts enter the denominator
-   * @param info        publication dates and warnings
+   * @param currency      reporting currency
+   * @param positions     positions of the look-through, possibly several per security
+   * @param issues        issues of the holdings and direct equities by id
+   * @param marketClasses current classifications by issuer country
+   * @param includeCash   whether the cash accounts enter the denominator
+   * @param info          publication dates and warnings
    * @return the countries and closing rows by class, with class totals in the same order
    */
   public static CountryAllocationDto calculate(String currency, List<Position> positions, Map<Integer, Issue> issues,
-      boolean includeCash, SectorReportInfoDto info) {
-    var run = new CountryAllocationCalculator(issues);
+      Map<String, MarketClass> marketClasses, boolean includeCash, SectorReportInfoDto info) {
+    var run = new CountryAllocationCalculator(issues, marketClasses);
     LookThroughCalculator.combine(positions, includeCash).forEach(run::add);
     return run.report(currency, includeCash, info);
   }
@@ -140,13 +144,13 @@ public final class CountryAllocationCalculator {
     if (risk) {
       riskGross += grossAmount;
     }
-    var key = new Key(sleeve.reportingClass(position.assetclassType()), COUNTRY, code);
+    var key = new Key(sleeve.reportingClass(position.assetclassType()), COUNTRY, code, marketClasses.get(code));
     rows.computeIfAbsent(key, Row::new).add(position, weight, amount, risk);
   }
 
   private void close(ReportRowType type, Position position, Double weight, double amount) {
     if (amount != 0) {
-      rows.computeIfAbsent(new Key(position.assetclassType(), type, null), Row::new).add(position, weight, amount,
+      rows.computeIfAbsent(new Key(position.assetclassType(), type, null, null), Row::new).add(position, weight, amount,
           false);
     }
   }
@@ -170,7 +174,7 @@ public final class CountryAllocationCalculator {
         percentage(riskGross, gross), info);
   }
 
-  private record Key(AssetclassType assetclassType, ReportRowType type, String code) {
+  private record Key(AssetclassType assetclassType, ReportRowType type, String code, MarketClass marketClass) {
     String rowId() {
       return (assetclassType == null ? "NONE" : assetclassType.name()) + "/" + type + (code == null ? "" : "/" + code);
     }
@@ -180,7 +184,9 @@ public final class CountryAllocationCalculator {
   private static final class Row {
     private static final Comparator<Row> ORDERING = Comparator
         .comparing((Row row) -> row.key.assetclassType(), Comparator.nullsLast(Comparator.naturalOrder()))
-        .thenComparingInt(row -> ORDER.indexOf(row.key.type())).thenComparingDouble(row -> -row.amount)
+        .thenComparingInt(row -> ORDER.indexOf(row.key.type()))
+        .thenComparingInt(row -> row.key.marketClass() == null ? Integer.MAX_VALUE : row.key.marketClass().getValue())
+        .thenComparingDouble(row -> -row.amount)
         .thenComparing(row -> row.key.code(), Comparator.nullsLast(Comparator.naturalOrder()));
     private final Key key;
     private final Map<Integer, SourceDto> sources = new TreeMap<>();
@@ -206,7 +212,7 @@ public final class CountryAllocationCalculator {
         sorted = sorted.sorted(Comparator.comparingDouble((SourceDto s) -> -Math.abs(s.amount()))
             .thenComparing(SourceDto::idSecuritycurrency));
       }
-      return new CountryRowDto(key.rowId(), key.assetclassType(), key.type(), key.code(), amount,
+      return new CountryRowDto(key.rowId(), key.assetclassType(), key.type(), key.code(), key.marketClass(), amount,
           percentage(amount, denominator), percentage(amount, classTotal), locationOfRisk, sorted.toList());
     }
   }

@@ -18,8 +18,8 @@ import grafioschtrader.types.WeightUnit;
 
 /**
  * Reads the constituents of an Xtrackers fund from the XLSX export of DWS, addressed by the fund ISIN. The weights are
- * fractions. For the swap-based funds the file lists the substitute basket, which the replication rule keeps out of
- * the published composition.
+ * fractions. For the swap-based funds the file lists the substitute basket, which the replication rule keeps out of the
+ * published composition.
  */
 @Component
 public class XtrackersCompositionConnector extends IssuerCompositionConnector {
@@ -93,7 +93,7 @@ public class XtrackersCompositionConnector extends IssuerCompositionConnector {
       positions.add(new RawPosition(EquityIdentifiers.validIsin(IssuerSheet.cell(row, isin)),
           optional(IssuerSheet.cell(row, exchange)), null, optional(IssuerSheet.cell(row, name)), null,
           optional(IssuerSheet.cell(row, type)), optional(IssuerSheet.cell(row, industry)),
-          weight(IssuerSheet.cell(row, weighting))));
+          weight(IssuerSheet.cell(row, weighting)), null));
     }
     LocalDate asOf = sheet.asOfDate();
     return holdings(positions, WeightUnit.FRACTION, asOf, Replication.UNKNOWN, matchMethod);

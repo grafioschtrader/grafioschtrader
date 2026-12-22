@@ -72,6 +72,8 @@ public enum TaskTypeExtended implements ITaskType {
   UDF_USER_SUGGEST_VALUES((byte) 57),
   /** Refreshes sector profiles and classifies direct equities and fund holdings. */
   SECURITY_SECTOR_LOAD((byte) 58),
+  /** Ask the GTNet peers for security actions of the public instruments in use */
+  SECURITY_ACTION_PEER_CHECK((byte) 59),
   /**
    * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.
    * The values 70 to 79 are reserved for unofficial tasks that an administrator creates in the task monitor. Their

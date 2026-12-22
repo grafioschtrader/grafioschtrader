@@ -25,9 +25,9 @@ import grafiosch.types.ITaskType;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.entities.Security;
 import grafioschtrader.repository.DividendJpaRepository;
-import grafioschtrader.types.MessageGTComType;
 import grafioschtrader.task.DailyRunGuard;
 import grafioschtrader.task.DailyScheduledTrigger;
+import grafioschtrader.types.MessageGTComType;
 import grafioschtrader.types.TaskTypeExtended;
 import jakarta.mail.MessagingException;
 

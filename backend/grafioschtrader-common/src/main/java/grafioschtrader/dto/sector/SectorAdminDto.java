@@ -7,16 +7,19 @@ import java.util.List;
 import com.fasterxml.jackson.annotation.JsonFormat;
 
 import grafiosch.BaseConstants;
+import grafioschtrader.types.CommodityGroup;
+import grafioschtrader.types.CommodityType;
 import grafioschtrader.types.CompanyKeyOrigin;
 import grafioschtrader.types.DecisionOrigin;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HoldingType;
+import grafioschtrader.types.MarketClass;
 import grafioschtrader.types.SectorCheck;
 import grafioschtrader.types.SectorSource;
 import grafioschtrader.types.SectorTaxonomy;
 import io.swagger.v3.oas.annotations.media.Schema;
 
-/** Rows of the three administration views of the sector classification. */
+/** Rows of the administration views of the sector classification. */
 public final class SectorAdminDto {
 
   private SectorAdminDto() {
@@ -26,7 +29,7 @@ public final class SectorAdminDto {
       A provider key observed without a mapping, aggregated over the last attempts of public securities and the
       observations of equity issues. Private holdings files never contribute.""")
   public record UnmappedKeyDto(@Schema(description = "Source of the key") SectorSource source,
-      @Schema(description = "Dataset: sector, assetClass, exchange or the dataset of an equity source") String dataset,
+      @Schema(description = "Provider dataset such as sector, bondSector, country, assetClass or exchange") String dataset,
       @Schema(description = "Key exactly as the provider spells it") String providerKey,
       @Schema(description = "Number of funds whose last attempt listed the key") int securityCount,
       @Schema(description = "Number of equity issues whose observation carries the key") int issueCount,
@@ -34,12 +37,27 @@ public final class SectorAdminDto {
       @Schema(description = "Names of up to five affected funds or issues") List<String> examples) {
   }
 
+  @Schema(description = "Configured and observed countries, with unclassified countries first")
+  public record MarketClassOverviewDto(@Schema(description = "Countries and exposure") List<MarketClassRowDto> rows,
+      @Schema(description = "Available classifications in reporting order") List<MarketClass> marketClasses) {
+  }
+
+  @Schema(description = "Market classification and usage of a country across the installation")
+  public record MarketClassRowDto(@Schema(description = "ISO 3166 alpha-2 code") String countryCode,
+      @Schema(description = "Current classification, null if absent") MarketClass marketClass,
+      @Schema(description = "Gross bond weight summed across funds, as a fraction") double bondWeight,
+      @Schema(description = "Distinct bond issuers") int bondIssuerCount,
+      @Schema(description = "Equity issues") int equityIssueCount) {
+  }
+
   @Schema(description = "Mapped and unmapped provider keys")
   public record MappingOverviewDto(@Schema(description = "Existing mappings") List<MappingDto> mappings,
       @Schema(description = "Keys still without a mapping, largest weight first") List<UnmappedKeyDto> unmapped,
       @Schema(description = "Targets of a key of the dataset assetClass") List<HoldingType> assetClassTargets,
       @Schema(description = "Targets of a sector key") List<EconomicSector> sectorTargets,
-      @Schema(description = "Taxonomy families a sector key may belong to") List<SectorTaxonomy> taxonomies) {
+      @Schema(description = "Taxonomy families a sector key may belong to") List<SectorTaxonomy> taxonomies,
+      @Schema(description = "Targets of a key of the dataset commodityGroup") List<CommodityGroup> commodityGroups,
+      @Schema(description = "Concrete targets of a key of the dataset commodityType") List<CommodityType> commodityTypes) {
   }
 
   @Schema(description = "One row of provider_value_map")

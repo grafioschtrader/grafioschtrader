@@ -76,8 +76,8 @@ public final class ShadowPortfolio {
         next = base < 0 ? base : base * ratio;
       }
       if (next < 0) {
-        return new Result(values, new ShadowPortfolioResult(money(values[k]), null, null, null, null, null, null,
-            point.date()));
+        return new Result(values,
+            new ShadowPortfolioResult(money(values[k]), null, null, null, null, null, null, point.date()));
       }
       shadow = next;
       netFlow += point.inflow() - point.outflow();

@@ -147,8 +147,8 @@ public class StatelessLoginFilter extends AbstractAuthenticationProcessingFilter
       } catch (Exception e) {
         log.error("Could not check password against regular expression", e);
       }
-      request.setAttribute(LOGIN_VALUES, new HoldUserValues(passwordRegexOk, user.getTimezoneOffset(), user.getNote(),
-          user.getSecondFactorCode()));
+      request.setAttribute(LOGIN_VALUES,
+          new HoldUserValues(passwordRegexOk, user.getTimezoneOffset(), user.getNote(), user.getSecondFactorCode()));
       final UsernamePasswordAuthenticationToken loginToken = user.toAuthenticationToken();
       return getAuthenticationManager().authenticate(loginToken);
     }
@@ -211,13 +211,12 @@ public class StatelessLoginFilter extends AbstractAuthenticationProcessingFilter
     SecurityContextHolder.clearContext();
     Locale locale = user.createAndGetJavaLocale();
     String messageKey = switch (check) {
-      case LOCKED -> "secondfactor.locked";
-      case INVALID -> "secondfactor.code.invalid";
-      default -> "secondfactor.required";
+    case LOCKED -> "secondfactor.locked";
+    case INVALID -> "secondfactor.code.invalid";
+    default -> "secondfactor.required";
     };
-    RestErrorHandler.createErrorResponseForServlet(response, HttpStatus.UNAUTHORIZED,
-        new SecondFactorRequiredError(messages.getMessage(messageKey, null, locale), check == SignInCheck.INVALID,
-            check == SignInCheck.LOCKED));
+    RestErrorHandler.createErrorResponseForServlet(response, HttpStatus.UNAUTHORIZED, new SecondFactorRequiredError(
+        messages.getMessage(messageKey, null, locale), check == SignInCheck.INVALID, check == SignInCheck.LOCKED));
     return false;
   }
 

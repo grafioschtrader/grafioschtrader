@@ -23,7 +23,8 @@ public final class McpToolScopes {
       Map.entry("list_alerts", AccessTokenScope.READ), Map.entry("search_help", AccessTokenScope.READ),
       Map.entry("read_help", AccessTokenScope.READ), Map.entry("create_price_alert", AccessTokenScope.WRITE),
       Map.entry("create_position_alert", AccessTokenScope.WRITE),
-      Map.entry("create_price_change_alert", AccessTokenScope.WRITE), Map.entry("delete_alert", AccessTokenScope.WRITE));
+      Map.entry("create_price_change_alert", AccessTokenScope.WRITE),
+      Map.entry("delete_alert", AccessTokenScope.WRITE));
 
   private McpToolScopes() {
   }

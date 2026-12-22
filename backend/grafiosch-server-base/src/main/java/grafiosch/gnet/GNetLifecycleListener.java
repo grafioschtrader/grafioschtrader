@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 
 import grafiosch.entities.GNet;
 import grafiosch.entities.TaskDataChange;
+import grafiosch.gnet.dataset.GNetDatasetRegistry;
 import grafiosch.gnet.model.MsgRequest;
 import grafiosch.repository.GNetJpaRepository;
 import grafiosch.repository.GlobalparametersJpaRepository;
@@ -54,10 +55,17 @@ public class GNetLifecycleListener {
 
   @Autowired
   @Lazy
+  private GNetMessageSubmissionService messageSubmissionService;
+
+  @Autowired
+  @Lazy
   private GlobalparametersJpaRepository globalparametersJpaRepository;
 
   @Autowired
   private TaskDataChangeJpaRepository taskDataChangeJpaRepository;
+
+  @Autowired
+  private GNetDatasetRegistry datasetRegistry;
 
   /**
    * Whether the offline announcement is sent on shutdown. Set to false to skip the blocking peer broadcast for a faster
@@ -85,6 +93,7 @@ public class GNetLifecycleListener {
       try {
         // Ensure local server shows as online
         ensureLocalServerOnlineStatus();
+        publishDatasets();
 
         log.info("Scheduling GTNet server status check task to run in {} seconds", STARTUP_DELAY_SECONDS);
         TaskDataChange taskDataChange = new TaskDataChange(TaskTypeBase.GTNET_SERVER_STATUS_CHECK,
@@ -114,6 +123,15 @@ public class GNetLifecycleListener {
   }
 
   /**
+   * Announces the datasets this version of the application can answer. It runs before the status check, whose ping
+   * carries the announcement to every peer, so an update or a changed deployment switch becomes known with the start.
+   */
+  private void publishDatasets() {
+    gnetJpaRepository.findById(globalparametersJpaRepository.getGNetMyEntryID()).filter(datasetRegistry::publish)
+        .ifPresent(gnetJpaRepository::save);
+  }
+
+  /**
    * Publishes GT_NET_OFFLINE_ALL_C when the application is shutting down.
    *
    * Uses ContextClosedEvent to send the offline announcement before Spring context destruction begins. This gives peers
@@ -134,7 +152,7 @@ public class GNetLifecycleListener {
         log.info("Publishing GT_NET_OFFLINE_ALL_C to all peers");
         MsgRequest msgRequest = new MsgRequest();
         msgRequest.messageCode = GNetCoreMessageCode.GT_NET_OFFLINE_ALL_C.name();
-        gnetJpaRepository.submitMsg(msgRequest);
+        messageSubmissionService.submitMsg(msgRequest);
         log.info("Successfully published offline announcement to GTNet peers");
       } catch (Exception e) {
         log.error("Failed to publish offline announcement to GTNet peers", e);

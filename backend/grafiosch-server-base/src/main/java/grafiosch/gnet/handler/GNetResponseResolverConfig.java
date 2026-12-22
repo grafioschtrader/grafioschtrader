@@ -44,7 +44,7 @@ public interface GNetResponseResolverConfig {
   /**
    * Gets the max limit for an entity kind from a GTNet entry.
    *
-   * @param gnet           the GTNet entry
+   * @param gnet            the GTNet entry
    * @param entityKindValue the entity kind byte value
    * @return the max limit, or null if not found
    */

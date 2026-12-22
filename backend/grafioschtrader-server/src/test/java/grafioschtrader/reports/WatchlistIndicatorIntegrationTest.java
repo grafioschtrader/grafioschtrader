@@ -287,8 +287,8 @@ class WatchlistIndicatorIntegrationTest {
         .containsEntry(all.getId(), IndicatorCategory.FUNDAMENTAL).hasSize(2);
 
     watchlists.delEntityWithTenant(b, tenant);
-    var stored = columns.findByIdTenantOrderByUiOrder(tenant).stream().collect(
-        Collectors.toMap(WatchlistIndicatorColumn::getId, WatchlistIndicatorColumn::getIdWatchlists));
+    var stored = columns.findByIdTenantOrderByUiOrder(tenant).stream()
+        .collect(Collectors.toMap(WatchlistIndicatorColumn::getId, WatchlistIndicatorColumn::getIdWatchlists));
     assertThat(stored).doesNotContainKey(onlyB.getId()).containsEntry(ab.getId(), Set.of(watchlist))
         .containsEntry(all.getId(), Set.of()).containsEntry(onlyC.getId(), Set.of(c));
   }

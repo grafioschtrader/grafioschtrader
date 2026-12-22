@@ -69,8 +69,7 @@ public class AlgoExposureScopeResolver {
     }
     return strategies
         .findByIdTenantAndIdAlgoAssetclassSecurityInOrderByIdAlgoRuleStrategy(top.getIdTenant(), byNode.keySet())
-        .stream()
-        .filter(AlgoAllocationRange::isActiveExposureSignal)
+        .stream().filter(AlgoAllocationRange::isActiveExposureSignal)
         .map(s -> new Scope(s, List.copyOf(byNode.get(s.getIdAlgoAssetclassSecurity())))).toList();
   }
 }

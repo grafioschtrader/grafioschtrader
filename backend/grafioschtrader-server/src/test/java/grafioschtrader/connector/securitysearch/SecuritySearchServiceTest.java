@@ -42,9 +42,9 @@ class SecuritySearchServiceTest {
   }
 
   private static SecuritySearchResult ok(String id) {
-    return SearchCandidateMatcher.match(id, QUERY, List.of(new SecuritySearchCandidateDto(id, "NOVN", null, null,
-        null, IdentityEvidence.UNKNOWN, null, IdentityEvidence.UNKNOWN, "XSWX", IdentityEvidence.RETURNED, "Novartis",
-        null)));
+    return SearchCandidateMatcher.match(id, QUERY,
+        List.of(new SecuritySearchCandidateDto(id, "NOVN", null, null, null, IdentityEvidence.UNKNOWN, null,
+            IdentityEvidence.UNKNOWN, "XSWX", IdentityEvidence.RETURNED, "Novartis", null)));
   }
 
   @Test

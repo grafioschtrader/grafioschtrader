@@ -135,8 +135,7 @@ public class SplitCalendarAppender {
               .getCalendarSplitForSingleDay(tradingDaysPlus.getTradingDate(), countryCodes);
           List<Security> securities = securityJpaRepository
               .findByTickerSymbolInOrderByIdSecuritycurrency(splitTickerMap.keySet());
-          matchSecurityNameWithSplitNameOthweiseRemoveIt(splitTickerMap, securities, similarityAlgo,
-              yahooSuffixByMic);
+          matchSecurityNameWithSplitNameOthweiseRemoveIt(splitTickerMap, securities, similarityAlgo, yahooSuffixByMic);
           proposeSecuritsplitOverTaskDataChange(splitTickerMap, securities);
         } catch (Exception ex) {
           log.error(ex.getMessage(), ex);

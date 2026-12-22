@@ -2,6 +2,7 @@ package grafioschtrader.sector;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -23,15 +24,19 @@ import grafioschtrader.dto.sector.SectorAdminDto.ConflictDto;
 import grafioschtrader.dto.sector.SectorAdminDto.ListingDto;
 import grafioschtrader.dto.sector.SectorAdminDto.MappingDto;
 import grafioschtrader.dto.sector.SectorAdminDto.MappingOverviewDto;
+import grafioschtrader.dto.sector.SectorAdminDto.MarketClassOverviewDto;
+import grafioschtrader.dto.sector.SectorAdminDto.MarketClassRowDto;
 import grafioschtrader.dto.sector.SectorAdminDto.ObservationDto;
 import grafioschtrader.dto.sector.SectorAdminDto.ReplicationCandidateDto;
 import grafioschtrader.dto.sector.SectorAdminDto.UnmappedKeyDto;
+import grafioschtrader.entities.CountryMarketClass;
 import grafioschtrader.entities.EquityIssue;
 import grafioschtrader.entities.EquityIssueListing;
 import grafioschtrader.entities.EquityIssueObservation;
 import grafioschtrader.entities.ProviderValueMap;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecuritySectorAttempt;
+import grafioschtrader.repository.CountryMarketClassJpaRepository;
 import grafioschtrader.repository.EquityIssueJpaRepository;
 import grafioschtrader.repository.EquityIssueListingJpaRepository;
 import grafioschtrader.repository.EquityIssueObservationJpaRepository;
@@ -41,21 +46,23 @@ import grafioschtrader.repository.SecuritySectorAttemptJpaRepository;
 import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
 import grafioschtrader.sector.SectorCalculation.UnmappedKey;
 import grafioschtrader.sector.SectorCalculation.UnresolvedPosition;
+import grafioschtrader.types.CommodityGroup;
+import grafioschtrader.types.CommodityType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.DecisionOrigin;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.HoldingType;
+import grafioschtrader.types.MarketClass;
 import grafioschtrader.types.Replication;
 import grafioschtrader.types.SectorCheck;
-import grafioschtrader.types.SectorOutcome;
 import grafioschtrader.types.SectorSource;
 import grafioschtrader.types.SectorTaxonomy;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Reads the three administration views of the sector classification and saves provider mappings. The resource
- * admits administrators only; private holdings files never contribute keys, names or observations.
+ * Reads the sector administration views and saves provider mappings and market classes. The resource admits
+ * administrators only; private holdings files never contribute keys, names or observations.
  */
 @Service
 @Transactional(readOnly = true)
@@ -64,6 +71,7 @@ public class SectorAdminService {
   static final String ASSET_CLASS = "assetClass";
   private static final int EXAMPLES = 5;
 
+  private final CountryMarketClassJpaRepository marketClasses;
   private final ProviderValueMapJpaRepository mappings;
   private final SecuritySectorAttemptJpaRepository attempts;
   private final EquityIssueObservationJpaRepository observations;
@@ -79,7 +87,8 @@ public class SectorAdminService {
       EquityIssueObservationJpaRepository observations, EquityIssueJpaRepository issues,
       EquityIssueListingJpaRepository listings, SecuritySectorConfigJpaRepository configs,
       SecurityJpaRepository securities, EquityObservationService classification, EquityIssueService resolver,
-      ObjectMapper mapper) {
+      ObjectMapper mapper, CountryMarketClassJpaRepository marketClasses) {
+    this.marketClasses = marketClasses;
     this.mappings = mappings;
     this.resolver = resolver;
     this.attempts = attempts;
@@ -90,6 +99,30 @@ public class SectorAdminService {
     this.securities = securities;
     this.classification = classification;
     this.mapper = mapper;
+  }
+
+  /** Lists configured countries alongside countries observed on issuers and issues. */
+  public MarketClassOverviewDto marketClassOverview() {
+    var rows = marketClasses.overview().stream()
+        .map(row -> new MarketClassRowDto((String) row[0],
+            row[1] == null ? null : MarketClass.getByValue(((Number) row[1]).byteValue()),
+            ((Number) row[2]).doubleValue(), ((Number) row[3]).intValue(), ((Number) row[4]).intValue()))
+        .toList();
+    return new MarketClassOverviewDto(rows, List.of(MarketClass.values()));
+  }
+
+  /** A null classification clears the assignment. The next report reads the change directly. */
+  @Transactional
+  public void saveMarketClass(String countryCode, MarketClass marketClass, Integer administrator) {
+    if (countryCode == null || countryCode.length() != 2
+        || !countryCode.equals(EquityIdentifiers.countryCode(countryCode))) {
+      throw new DataViolationException("country.code", "gt.sector.marketclass.code", null);
+    }
+    if (marketClass == null) {
+      marketClasses.deleteById(countryCode);
+    } else {
+      marketClasses.save(new CountryMarketClass(countryCode, marketClass, administrator));
+    }
   }
 
   private record Key(SectorSource source, String dataset, String providerKey) {
@@ -104,8 +137,8 @@ public class SectorAdminService {
   }
 
   /**
-   * Lists all mappings and every key still without one: the unmapped keys and unresolved exchanges of the last
-   * attempts of public funds, and the keys of equity observations whose sector could not be mapped.
+   * Lists all mappings and every key still without one: the unmapped keys and unresolved exchanges of the last attempts
+   * of public funds, and the keys of equity observations whose sector could not be mapped.
    *
    * @return mappings ordered by source, dataset and key; unmapped keys largest weight first
    */
@@ -129,7 +162,8 @@ public class SectorAdminService {
             .thenComparing(UnmappedKeyDto::providerKey))
         .toList();
     return new MappingOverviewDto(rows, open, List.of(HoldingType.values()), List.of(EconomicSector.values()),
-        List.of(SectorTaxonomy.values()));
+        List.of(SectorTaxonomy.values()), List.of(CommodityGroup.values()),
+        Arrays.stream(CommodityType.values()).filter(CommodityType::isConcrete).toList());
   }
 
   private void collectAttempts(Set<Key> known, Map<Key, Usage> unmapped) {
@@ -166,14 +200,14 @@ public class SectorAdminService {
   }
 
   private void collectObservations(Set<Key> known, Map<Key, Usage> unmapped) {
-    List<EquityIssueObservation> sectors = observations.findUnmapped(SectorOutcome.VALID.getValue());
+    List<EquityIssueObservation> sectors = observations.findUnmapped();
     List<EquityIssueObservation> countries = observations.findUnmappedCountries();
     Map<Integer, EquityIssue> byId = issues
-        .findAllById(Stream.concat(sectors.stream(), countries.stream())
-            .map(EquityIssueObservation::getIdEquityIssue).distinct().toList())
+        .findAllById(Stream.concat(sectors.stream(), countries.stream()).map(EquityIssueObservation::getIdEquityIssue)
+            .distinct().toList())
         .stream().collect(Collectors.toMap(EquityIssue::getIdEquityIssue, Function.identity()));
-    sectors.forEach(row -> addIssue(known, unmapped, new Key(row.getSource(), row.getDataset(), row.getRawKey()),
-        row, byId));
+    sectors.forEach(
+        row -> addIssue(known, unmapped, new Key(row.getSource(), row.getDataset(), row.getRawKey()), row, byId));
     countries.forEach(row -> addIssue(known, unmapped,
         new Key(row.getSource(), EquityObservationService.COUNTRY, row.getCountryKey()), row, byId));
   }
@@ -194,8 +228,8 @@ public class SectorAdminService {
   }
 
   /**
-   * Saves a mapping after checking its target against the dataset, then applies it to the observations or queues
-   * the affected funds for a refresh.
+   * Saves a mapping after checking its target against the dataset, then applies it to the observations or queues the
+   * affected funds for a refresh.
    *
    * @param mapping key and target chosen by the administrator
    * @return the saved mapping
@@ -203,18 +237,20 @@ public class SectorAdminService {
   @Transactional
   public MappingDto saveMapping(MappingDto mapping) {
     String dataset = mapping.dataset() == null ? "" : mapping.dataset().strip();
-    String key = mapping.providerKey() == null ? "" : mapping.providerKey().strip();
+    boolean commodity = CommodityMappings.isCommodityDataset(dataset);
+    String key = commodity ? CommodityMappings.normalizeKey(mapping.providerKey())
+        : mapping.providerKey() == null ? "" : mapping.providerKey().strip();
     String target = mapping.target() == null ? "" : mapping.target().strip();
-    if (mapping.source() == null || dataset.isEmpty() || dataset.length() > 30 || key.isEmpty() || key.length() > 80
-        || !validTarget(dataset, target)) {
+    if (mapping.source() == null || dataset.isEmpty() || dataset.length() > 30 || key == null || key.isEmpty()
+        || key.length() > 80 || !validTarget(dataset, target)) {
       throw new DataViolationException("provider.key", "gt.sector.mapping.invalid", null);
     }
     ProviderValueMap row = new ProviderValueMap();
     row.setSource(mapping.source());
     row.setDataset(dataset);
-    row.setProviderKey(mapping.providerKey());
+    row.setProviderKey(commodity ? key : mapping.providerKey());
     row.setTarget(target);
-    row.setTaxonomy(EXCHANGE.equals(dataset) || ASSET_CLASS.equals(dataset)
+    row.setTaxonomy(commodity || EXCHANGE.equals(dataset) || ASSET_CLASS.equals(dataset)
         || EquityObservationService.COUNTRY.equals(dataset) ? null : mapping.taxonomy());
     ProviderValueMap saved = classification.saveMapping(row);
     return new MappingDto(saved.getSource(), saved.getDataset(), saved.getProviderKey(), saved.getTarget(),
@@ -231,6 +267,10 @@ public class SectorAdminService {
     try {
       if (ASSET_CLASS.equals(dataset)) {
         HoldingType.valueOf(target);
+      } else if (CommodityMappings.GROUP_DATASET.equals(dataset)) {
+        CommodityGroup.valueOf(target);
+      } else if (CommodityMappings.TYPE_DATASET.equals(dataset)) {
+        return CommodityType.valueOf(target).isConcrete();
       } else {
         EconomicSector.valueOf(target);
       }
@@ -241,8 +281,8 @@ public class SectorAdminService {
   }
 
   /**
-   * Lists issues whose sources disagree, whose merge is blocked or which have blocked listings, with every
-   * observation and the blocked listings. Private files record no observation and appear nowhere in this list.
+   * Lists issues whose sources disagree, whose merge is blocked or which have blocked listings, with every observation
+   * and the blocked listings. Private files record no observation and appear nowhere in this list.
    *
    * @return the issues ordered by name
    */
@@ -288,21 +328,22 @@ public class SectorAdminService {
   }
 
   /**
-   * Lists public funds with published holdings whose replication is unknown, largest value held over all tenants
-   * first, together with the verdict the name rule would give.
+   * Lists public funds with published holdings whose replication is unknown, largest value held over all tenants first,
+   * together with the verdict the name rule would give.
    *
    * @param currency currency of the administrator's tenant, in which the held value is expressed
    * @return the funds awaiting a replication decision
    */
   public List<ReplicationCandidateDto> replicationCandidates(String currency) {
-    return configs.findReplicationCandidates(currency, Replication.UNKNOWN.getValue(),
-        CompositionKind.HOLDINGS.getValue()).stream().map(r -> {
+    return configs
+        .findReplicationCandidates(currency, Replication.UNKNOWN.getValue(), CompositionKind.HOLDINGS.getValue())
+        .stream().map(r -> {
           String name = (String) r[1];
           String lower = name.toLowerCase(Locale.ROOT);
           return new ReplicationCandidateDto(((Number) r[0]).intValue(), name, (String) r[2], (String) r[3],
               DecisionOrigin.getByValue(((Number) r[4]).byteValue()),
-              lower.contains("swap") || lower.contains("synthetic") ? Replication.SYNTHETIC.name() : null,
-              date(r[5]), r[6] == null ? null : ((Number) r[6]).doubleValue(), currency);
+              lower.contains("swap") || lower.contains("synthetic") ? Replication.SYNTHETIC.name() : null, date(r[5]),
+              r[6] == null ? null : ((Number) r[6]).doubleValue(), currency);
         }).toList();
   }
 

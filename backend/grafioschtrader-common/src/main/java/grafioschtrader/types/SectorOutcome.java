@@ -21,6 +21,14 @@ public enum SectorOutcome {
     return value;
   }
 
+  /**
+   * Whether the source has answered in substance, with a classification or with the statement that it does not know the
+   * issue. Any other outcome says nothing about the data and must not remove what the source supplied before.
+   */
+  public boolean isAnswer() {
+    return this == VALID || this == NOT_FOUND;
+  }
+
   public static SectorOutcome getByValue(byte value) {
     for (var item : values()) {
       if (item.value == value) {

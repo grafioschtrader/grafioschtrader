@@ -7,22 +7,28 @@ import static grafioschtrader.sector.SectorPublicationPolicy.Decision.NEXT;
 import static grafioschtrader.sector.SectorPublicationPolicy.Decision.REPLACE;
 import static grafioschtrader.sector.SectorPublicationPolicy.decide;
 import static grafioschtrader.types.SectorSource.EULERPOOL;
+import static grafioschtrader.types.SectorSource.GTNET;
 import static grafioschtrader.types.SectorSource.ISHARES;
 import static grafioschtrader.types.SectorSource.YAHOO;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import grafioschtrader.dto.sector.SectorPanelRequest.CommodityWeightEntry;
 import grafioschtrader.entities.SecuritySectorProfile;
+import grafioschtrader.sector.SectorCalculation.CommodityCoverage;
 import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.sector.SectorCalculation.Holding;
 import grafioschtrader.sector.SectorCalculation.Weight;
 import grafioschtrader.sector.SectorCalculation.WeightKey;
+import grafioschtrader.types.CommodityGroup;
+import grafioschtrader.types.CommodityType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.EconomicSector;
 import grafioschtrader.types.SectorAssignment;
@@ -110,12 +116,75 @@ class SectorPublicationPolicyTest {
   }
 
   @Test
+  @DisplayName("Equal content: a peer never renews a local composition, a local source takes over from a peer")
+  void equalContentOfAPeer() {
+    for (LocalDate date : Arrays.asList(DATE, null)) {
+      assertEquals(KEEP, decide(profile(ISHARES, date, PARTIAL), true, GTNET, date, PARTIAL, CUTOFF));
+      assertEquals(METADATA, decide(profile(GTNET, date, PARTIAL), true, ISHARES, date, PARTIAL, CUTOFF));
+      assertEquals(METADATA, decide(profile(GTNET, date, VALID), false, YAHOO, date, VALID, CUTOFF));
+      assertEquals(FETCHED, decide(profile(GTNET, date, PARTIAL), true, GTNET, date, PARTIAL, CUTOFF));
+    }
+  }
+
+  @Test
+  @DisplayName("Holdings of a peer replace aggregated weights without a date, its aggregate never replaces holdings")
+  void peerAgainstLocalSources() {
+    assertEquals(REPLACE, decide(profile(YAHOO, null, VALID), false, GTNET, DATE, PARTIAL, CUTOFF));
+    assertEquals(KEEP, decide(profile(ISHARES, DATE.minusDays(9), PARTIAL), true, GTNET, DATE, VALID, CUTOFF));
+    // A local answer of an earlier day does not set the fund back
+    assertEquals(NEXT, decide(profile(GTNET, DATE, PARTIAL), true, ISHARES, DATE.minusDays(9), PARTIAL, CUTOFF));
+    assertEquals(List.of(4, 5, 6, 7, 8, 9),
+        List.of(SectorPublicationPolicy.rank(EULERPOOL, CompositionKind.HOLDINGS),
+            SectorPublicationPolicy.rank(GTNET, CompositionKind.HOLDINGS),
+            SectorPublicationPolicy.rank(EULERPOOL, CompositionKind.AGGREGATED),
+            SectorPublicationPolicy.rank(YAHOO, CompositionKind.AGGREGATED),
+            SectorPublicationPolicy.rank(GTNET, CompositionKind.AGGREGATED),
+            SectorPublicationPolicy.rank(SectorSource.DERIVED, CompositionKind.CATEGORY)));
+  }
+
+  @Test
   @DisplayName("Automatic refresh respects a manual decision and cannot resurrect a withdrawn one")
   void manualDecision() {
     for (SectorSource source : List.of(SectorSource.MANUAL, SectorSource.HOLDINGS_FILE)) {
       assertEquals(KEEP, decide(profile(source, null, VALID), false, ISHARES, DATE, PARTIAL, CUTOFF));
     }
     assertEquals(NEXT, decide(null, false, ISHARES, null, null, CUTOFF));
+  }
+
+  @Test
+  @DisplayName("Undated commodity profiles favour group then type coverage and let a more precise source refresh")
+  void undatedCommodities() {
+    var oil = commodity(CommodityType.CRUDE_OIL);
+    var group = commodity(CommodityType.OTHER);
+    var current = profile(SectorSource.EXTRA_ETF, null, oil);
+    assertEquals(NEXT, decide(current, false, SectorSource.SIX, null, group, CUTOFF, oil.commodityCoverage()));
+    assertEquals(KEEP, decide(current, false, SectorSource.EXTRA_ETF, null, group, CUTOFF, oil.commodityCoverage()));
+    assertEquals(FETCHED, decide(current, false, SectorSource.EXTRA_ETF, null, oil, CUTOFF, oil.commodityCoverage()));
+    assertEquals(METADATA, decide(current, false, SectorSource.SIX, null, oil, CUTOFF, oil.commodityCoverage()));
+    current = profile(SectorSource.SIX, null, group);
+    assertEquals(REPLACE, decide(current, false, SectorSource.EXTRA_ETF, null, oil, CUTOFF, group.commodityCoverage()));
+    var partial = CommodityCalculator
+        .manual(List.of(new CommodityWeightEntry(CommodityGroup.ENERGY, CommodityType.CRUDE_OIL, 0.9),
+            new CommodityWeightEntry(CommodityGroup.UNCLASSIFIED, CommodityType.OTHER, 0.1)));
+    assertEquals(REPLACE, decide(profile(SectorSource.SIX, null, partial), false, SectorSource.EXTRA_ETF, null, group,
+        CUTOFF, partial.commodityCoverage()));
+  }
+
+  @Test
+  @DisplayName("An undated fallback needs positive coverage and must preserve both levels of an expired basket")
+  void staleCommodities() {
+    var current = profile(SectorSource.LANDG, CUTOFF.minusDays(1), VALID);
+    var coverage = new CommodityCoverage(0.9, 0.5);
+    assertEquals(NEXT,
+        decide(current, false, SectorSource.SIX, null, commodity(CommodityType.OTHER), CUTOFF, coverage));
+    assertEquals(NEXT,
+        decide(current, false, SectorSource.DERIVED, null, CommodityCalculator.derived(), CUTOFF, coverage));
+    assertEquals(REPLACE,
+        decide(current, false, SectorSource.SIX, null, commodity(CommodityType.CRUDE_OIL), CUTOFF, coverage));
+  }
+
+  private static Distribution commodity(CommodityType type) {
+    return CommodityCalculator.manual(List.of(new CommodityWeightEntry(CommodityGroup.ENERGY, type, 1.0)));
   }
 
   private SecuritySectorProfile profile(SectorSource source, LocalDate date, Distribution distribution) {

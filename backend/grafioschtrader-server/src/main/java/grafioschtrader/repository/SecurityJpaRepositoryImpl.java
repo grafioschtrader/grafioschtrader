@@ -101,6 +101,7 @@ import grafioschtrader.sector.SectorConfigService;
 import grafioschtrader.service.AdvancedSearchFieldService;
 import grafioschtrader.service.AdvancedSearchFieldService.ResolvedField;
 import grafioschtrader.service.GTNetHistoryquoteService;
+import grafioschtrader.service.SecurityActionHintService;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.HistoryquoteCreateType;
 import grafioschtrader.types.HistoryquotePeriodCreateType;
@@ -198,6 +199,10 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
   @Autowired
   @Lazy
   private SectorConfigService sectorConfigService;
+
+  @Autowired
+  @Lazy
+  private SecurityActionHintService securityActionHintService;
 
   @Autowired
   private InstrumentLogoJpaRepository instrumentLogoJpaRepository;
@@ -1091,6 +1096,10 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
     deleteFundamentalsWhenIdentityChanged(security, securityBefore);
     if (featureConfig.isSector()) {
       sectorConfigService.afterSave(security, securityBefore);
+    }
+    if (securityBefore != null && !(Objects.equals(security.getIsin(), securityBefore.getIsin())
+        && Objects.equals(security.getIdTenantPrivate(), securityBefore.getIdTenantPrivate()))) {
+      securityActionHintService.refresh(List.of(security.getIdSecuritycurrency()));
     }
     if (historyAccessHasChanged) {
       archivePreviousHistoryIfConnectorChanged(security, securityBefore);

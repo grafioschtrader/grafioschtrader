@@ -1,0 +1,14 @@
+{
+  "colNames": [
+    "ISIN",
+    "ValorId",
+    "ProductLine"
+  ],
+  "rowData": [
+    [
+      "CH0139101593",
+      "CH0139101593CHF4",
+      "ET"
+    ]
+  ]
+}

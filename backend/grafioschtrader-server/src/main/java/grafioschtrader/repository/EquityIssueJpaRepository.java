@@ -83,6 +83,22 @@ public interface EquityIssueJpaRepository extends JpaRepository<EquityIssue, Int
   @Query(nativeQuery = true)
   List<Object[]> findDueForClassification(LocalDate today, byte manualSource, LocalDate reloadAfter);
 
+  /**
+   * Named query EquityIssue.findPublicUse. An issue is in public use if a public fund holds it, if it belongs to the
+   * profile of a public security, or if its own security is public and occurs in a watchlist or a transaction. Only
+   * such an issue may be named to a provider or a GTNet peer.
+   *
+   * @param issueIds issues to check, not empty; use {@link #publicUse(Collection)} for a list that may be empty
+   * @return those of the given issues that are in public use now
+   */
+  @Query(nativeQuery = true)
+  Set<Integer> findPublicUse(Collection<Integer> issueIds);
+
+  /** @return those of the given issues that are in public use now, see {@link #findPublicUse(Collection)} */
+  default Set<Integer> publicUse(Collection<Integer> issueIds) {
+    return issueIds.isEmpty() ? Set.of() : findPublicUse(issueIds);
+  }
+
   /** Named query EquityIssue.findPublicMarkets. Includes public fund listings without a GT security. */
   @Query(nativeQuery = true)
   Set<String> findPublicMarkets();

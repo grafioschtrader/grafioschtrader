@@ -109,7 +109,7 @@ public abstract class AbstractGNetMessageHandler implements GNetMessageHandler {
   /**
    * The row an earlier delivery of the same message created, if there is one.
    *
-   * @param idGNet               the peer the message came from, null when the peer is not known yet
+   * @param idGNet              the peer the message came from, null when the peer is not known yet
    * @param idSourceGNetMessage the message id the sender assigned
    * @return the earlier row, empty when this is the first delivery or the identity is incomplete
    */

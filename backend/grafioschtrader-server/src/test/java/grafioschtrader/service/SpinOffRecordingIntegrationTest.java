@@ -146,7 +146,7 @@ class SpinOffRecordingIntegrationTest {
   void recordsExistingChildAndCorrectsOnlyTheAllocationFieldsWhileApplied() throws Exception {
     Security child = equity("Existing spin-off child", "CH998765431");
     em.persist(child);
-    SecurityAction saved = resource.createSecurityAction(request(child)).getBody();
+    SecurityAction saved = resource.createSecurityAction(request(child), null, null, null).getBody();
     assertThat(saved.getAllotments()).singleElement()
         .satisfies(a -> assertThat(a.getSecurityNew().getId()).isEqualTo(child.getId()));
     assertThat(saved.getSecurityNew()).isNull();
@@ -181,7 +181,7 @@ class SpinOffRecordingIntegrationTest {
     Security second = equity("Second target", "CH998765439");
     em.persist(first);
     em.persist(second);
-    SecurityAction saved = resource.createSecurityAction(request(first)).getBody();
+    SecurityAction saved = resource.createSecurityAction(request(first), null, null, null).getBody();
     application(saved, true);
 
     SecurityAction added = mapper.readValue(mapper.writeValueAsString(saved), SecurityAction.class);
@@ -215,9 +215,9 @@ class SpinOffRecordingIntegrationTest {
     em.persist(child);
     SecurityAction twice = request(child);
     twice.getAllotments().add(allotment(child, 1, 1, 0.10, SpinOffTaxTreatmentDe.COST_SPLIT));
-    assertViolation(() -> resource.createSecurityAction(twice), "gt.security.action.spinoff.child.duplicate");
+    assertViolation(() -> resource.createSecurityAction(twice, null, null, null), "gt.security.action.spinoff.child.duplicate");
 
-    SecurityAction saved = resource.createSecurityAction(request(child)).getBody();
+    SecurityAction saved = resource.createSecurityAction(request(child), null, null, null).getBody();
     em.flush();
     SecurityActionAllotment copy = allotment(child, 1, 1, 0.10, SpinOffTaxTreatmentDe.COST_SPLIT);
     copy.setSecurityAction(actions.findById(saved.getId()).orElseThrow());
@@ -232,7 +232,7 @@ class SpinOffRecordingIntegrationTest {
   void deletingTheActionRemovesItsAllotments() throws Exception {
     Security child = equity("Cascaded target", "CH998765441");
     em.persist(child);
-    SecurityAction saved = resource.createSecurityAction(request(child)).getBody();
+    SecurityAction saved = resource.createSecurityAction(request(child), null, null, null).getBody();
     em.flush();
     resource.deleteSecurityAction(saved.getId());
     em.flush();
@@ -246,7 +246,7 @@ class SpinOffRecordingIntegrationTest {
     Security draft = equity("Child from lookup", "CH998765432");
     when(proposer.proposeSpinOffChild(any(), eq(draft.getIsin()), eq("CHF"), eq(EX_DATE), any()))
         .thenReturn(Optional.of(draft));
-    SecurityAction saved = resource.createSecurityAction(request(draft)).getBody();
+    SecurityAction saved = resource.createSecurityAction(request(draft), null, null, null).getBody();
     Security successor = equity("ISIN successor", "CH998765433");
     em.persist(successor);
     SecurityAction isinChange = request(successor);
@@ -273,13 +273,13 @@ class SpinOffRecordingIntegrationTest {
         List.of(childSplit))).containsExactly(childSplit);
     assertThat(ReflectionTestUtils.<List<Securitysplit>>invokeMethod(importer, "removeSplitsOfPredecessor", successor,
         List.of(successorSplit))).isEmpty();
-    assertViolation(() -> resource.createSecurityAction(request(target)), "gt.security.action.spinoff.duplicate");
+    assertViolation(() -> resource.createSecurityAction(request(target), null, null, null), "gt.security.action.spinoff.duplicate");
   }
 
   @Test
   void rejectsAnUnresolvedChild() throws Exception {
     Security unknown = equity("Unknown child", "CH998765434");
-    assertViolation(() -> resource.createSecurityAction(request(unknown)), "gt.security.action.spinoff.child.missing");
+    assertViolation(() -> resource.createSecurityAction(request(unknown), null, null, null), "gt.security.action.spinoff.child.missing");
     assertThat(actions.findAllByOrderByActionDateDesc())
         .noneMatch(a -> a.getSecurityOld().getId().equals(parent.getId()));
   }
@@ -403,7 +403,7 @@ class SpinOffRecordingIntegrationTest {
     em.persist(new Historyquote(b.getId(), HistoryquoteCreateType.CONNECTOR_CREATED, EX_DATE, 10));
     SecurityAction request = request(a);
     request.getAllotments().add(allotment(b, 1, 1, 0.10, SpinOffTaxTreatmentDe.TAXABLE_DISTRIBUTION));
-    SecurityAction action = resource.createSecurityAction(request).getBody();
+    SecurityAction action = resource.createSecurityAction(request, null, null, null).getBody();
     completeParentRefresh();
     Integer id = action.getId();
 
@@ -495,7 +495,7 @@ class SpinOffRecordingIntegrationTest {
     em.persist(child);
     em.persist(new Historyquote(parent.getId(), HistoryquoteCreateType.CONNECTOR_CREATED, EX_DATE, 64));
     em.persist(new Historyquote(child.getId(), HistoryquoteCreateType.CONNECTOR_CREATED, EX_DATE, 48));
-    SecurityAction saved = resource.createSecurityAction(request(child)).getBody();
+    SecurityAction saved = resource.createSecurityAction(request(child), null, null, null).getBody();
     assertViolation(() -> resource.previewSpinOff(saved.getId()), "gt.security.action.spinoff.refresh.pending");
     completeParentRefresh();
     return saved;
@@ -516,7 +516,7 @@ class SpinOffRecordingIntegrationTest {
   void dropsTheProviderSplitOfARecordedSpinOffAndRestoresItAfterTheDeletion() throws Exception {
     Security child = equity("Child of a provider split", "CH998765436");
     em.persist(child);
-    SecurityAction saved = resource.createSecurityAction(request(child)).getBody();
+    SecurityAction saved = resource.createSecurityAction(request(child), null, null, null).getBody();
     assertThat(refreshWaiting()).isTrue();
     assertThat(saved.getHistoryBasis()).isEqualTo(SpinOffHistoryBasis.UNDETERMINED);
     completeParentRefresh();
@@ -554,7 +554,7 @@ class SpinOffRecordingIntegrationTest {
     em.persist(laterChild);
     SecurityAction laterRequest = request(laterChild);
     laterRequest.setActionDate(EX_DATE.plusDays(30));
-    SecurityAction later = resource.createSecurityAction(laterRequest).getBody();
+    SecurityAction later = resource.createSecurityAction(laterRequest, null, null, null).getBody();
     completeParentRefresh();
     assertViolation(() -> resource.previewSpinOff(first.getId()), "gt.security.action.spinoff.history.undetermined");
 

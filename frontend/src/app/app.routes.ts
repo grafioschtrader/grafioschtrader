@@ -9,6 +9,7 @@ import { RegistrationTokenVerifyComponent } from './lib/login/component/registra
 import { LoginComponent } from './lib/login/component/login.component';
 import { adminGuard, authGuard } from './lib/services/guards.definition';
 import { BaseSettings } from './lib/base.settings';
+import { SECTOR_ADMIN_ROUTES } from './sector/sector-admin.routes';
 
 export const APP_ROUTES: Routes = [
   { path: '', redirectTo: '/' + BaseSettings.LOGIN_KEY, pathMatch: 'full' },
@@ -804,6 +805,8 @@ export const APP_ROUTES: Routes = [
           import('./taxdata/component/tax-data-treetable.component').then((m) => m.TaxDataTreetableComponent),
         canActivate: [authGuard]
       },
+      // Match the dedicated look-through menu and its legacy URLs before the general admin route.
+      ...SECTOR_ADMIN_ROUTES,
       {
         path: BaseSettings.ADMIN_ONLY_KEY,
         loadComponent: () =>
@@ -844,32 +847,6 @@ export const APP_ROUTES: Routes = [
             loadComponent: () =>
               import('./securitycurrency/component/security-outside-active-range.component').then(
                 (m) => m.SecurityOutsideActiveRangeComponent
-              ),
-            canActivate: [adminGuard]
-          },
-          {
-            path: AppSettings.SECTOR_MAPPING_KEY,
-            loadComponent: () =>
-              import('./sector/component/sector-mapping-table.component').then((m) => m.SectorMappingTableComponent),
-            canActivate: [adminGuard]
-          },
-          {
-            path: AppSettings.SECTOR_CONFLICT_KEY,
-            loadComponent: () =>
-              import('./sector/component/sector-conflict-table.component').then((m) => m.SectorConflictTableComponent),
-            canActivate: [adminGuard]
-          },
-          {
-            path: AppSettings.SECTOR_COMPANY_KEY,
-            loadComponent: () =>
-              import('./sector/component/sector-company.component').then((m) => m.SectorCompanyComponent),
-            canActivate: [adminGuard]
-          },
-          {
-            path: AppSettings.SECTOR_REPLICATION_KEY,
-            loadComponent: () =>
-              import('./sector/component/sector-replication-table.component').then(
-                (m) => m.SectorReplicationTableComponent
               ),
             canActivate: [adminGuard]
           }

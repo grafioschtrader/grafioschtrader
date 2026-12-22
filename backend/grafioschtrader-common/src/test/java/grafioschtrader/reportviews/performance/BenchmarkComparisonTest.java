@@ -98,8 +98,7 @@ class BenchmarkComparisonTest {
   @Test
   @DisplayName("Portfolio 100 -> 110 against a benchmark 200 -> 220: both +10 %, difference 0 pp")
   void priceLevelsDoNotMatter() {
-    BenchmarkComparison comparison = new BenchmarkComparison(portfolio(100, 110),
-        align(2, quotes(0, 200, 220), null));
+    BenchmarkComparison comparison = new BenchmarkComparison(portfolio(100, 110), align(2, quotes(0, 200, 220), null));
     BenchmarkMetrics metrics = comparison.metrics();
     assertEquals(10.0, metrics.portfolioTwrPercent(), EPS);
     assertEquals(10.0, metrics.benchmarkTwrPercent(), EPS);

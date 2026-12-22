@@ -30,10 +30,10 @@ final class ExposureSignalSampling {
   }
 
   /**
-   * The sample a signal decides on through a given day. For {@code SAMPLE_DAILY} it is the newest session of the observed
-   * instrument with a stored closing quote; for {@code SAMPLE_WEEK_END} / {@code SAMPLE_MONTH_END} the last session of
-   * the newest complete period, whether its quote is stored or not, so the caller can report a missing one. Never after
-   * {@code through}. Shared by the replay and portfolio monitoring, so both decide on the same sample.
+   * The sample a signal decides on through a given day. For {@code SAMPLE_DAILY} it is the newest session of the
+   * observed instrument with a stored closing quote; for {@code SAMPLE_WEEK_END} / {@code SAMPLE_MONTH_END} the last
+   * session of the newest complete period, whether its quote is stored or not, so the caller can report a missing one.
+   * Never after {@code through}. Shared by the replay and portfolio monitoring, so both decide on the same sample.
    *
    * @param observed  the instrument whose series is observed
    * @param history   its genuine daily rows in ascending date order, possibly reaching beyond {@code through}

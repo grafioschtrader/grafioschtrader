@@ -69,9 +69,9 @@ class HelpSectionExtractorTest {
   void markdownSections() {
     HelpIndexPage page = new HelpIndexPage("wiki", "https://example.com/wiki/Page", "Page", List.of("Wiki"), null, null,
         MARKDOWN);
-    assertThat(HelpSectionExtractor.sections(page)).containsExactly(new HelpSection(0, "", null, "Text davor"),
-        new HelpSection(2, "lets-encrypt-certbot-for-nginx", "Let's encrypt: certbot for nginx",
-            "```bash\n## kein Titel\nsudo certbot\n```"),
+    assertThat(HelpSectionExtractor.sections(page)).containsExactly(
+        new HelpSection(0, "", null, "Text davor"), new HelpSection(2, "lets-encrypt-certbot-for-nginx",
+            "Let's encrypt: certbot for nginx", "```bash\n## kein Titel\nsudo certbot\n```"),
         new HelpSection(3, "danach", "Danach", "Ende"));
     assertThat(HelpSectionExtractor.pageText(page)).isEqualTo(MARKDOWN.strip());
   }

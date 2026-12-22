@@ -111,8 +111,7 @@ public class WatchlistJpaRepositoryImpl extends BaseRepositoryImpl<Watchlist> im
       throw new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH);
     }
     return SecuritycurrencyLists.of(
-        securityJpaRepository.searchWithAdvancedCriteria(idWatchlist, null, securitycurrencySearch,
-            user.getIdTenant()),
+        securityJpaRepository.searchWithAdvancedCriteria(idWatchlist, null, securitycurrencySearch, user.getIdTenant()),
         currencypairJpaRepository.searchBuilderWithExclusion(idWatchlist, null, securitycurrencySearch));
   }
 

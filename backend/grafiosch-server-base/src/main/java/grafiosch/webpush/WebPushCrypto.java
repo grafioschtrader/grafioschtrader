@@ -62,8 +62,8 @@ public final class WebPushCrypto {
       byte[] ecdhSecret = agreement.generateSecret();
 
       byte[] prkKey = hmac(authSecret, ecdhSecret);
-      byte[] keyInfo = concat("WebPush: info".getBytes(StandardCharsets.US_ASCII), new byte[] { 0 }, uaPublic,
-          asPublic, new byte[] { 1 });
+      byte[] keyInfo = concat("WebPush: info".getBytes(StandardCharsets.US_ASCII), new byte[] { 0 }, uaPublic, asPublic,
+          new byte[] { 1 });
       byte[] ikm = hmac(prkKey, keyInfo);
       byte[] prk = hmac(salt, ikm);
       byte[] cek = Arrays.copyOf(hmac(prk, info("Content-Encoding: aes128gcm")), 16);

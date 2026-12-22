@@ -14,8 +14,8 @@ import tools.jackson.dataformat.csv.CsvSchema;
 
 /**
  * Offline equity lookup for one repository revision. Multiple rows must agree on the ISIN and the sector. A row marked
- * as delisted only counts when no listed row exists for the same key: the index keeps delisted rows of former
- * companies under a reused symbol or a wrong ISIN, which would otherwise make a well-known equity ambiguous.
+ * as delisted only counts when no listed row exists for the same key: the index keeps delisted rows of former companies
+ * under a reused symbol or a wrong ISIN, which would otherwise make a well-known equity ambiguous.
  */
 final class FinanceDatabaseIndex {
 

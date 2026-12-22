@@ -63,8 +63,8 @@ public class AnnualReturnsRenderer implements SectionRenderer {
     for (int i = 0; i < 12; i++) {
       String month = Month.of(i + 1).getDisplayName(TextStyle.SHORT, f.numberFormat());
       PeriodStep step = last.isPresent() && last.get().periodStepList.get(i) instanceof PeriodStep s ? s : null;
-      months.add(f, month, month, step == null ? null : step.twrPercent,
-          step == null ? null : step.benchmarkTwrPercent, step == null ? null : step.excessTwrPercent, null);
+      months.add(f, month, month, step == null ? null : step.twrPercent, step == null ? null : step.benchmarkTwrPercent,
+          step == null ? null : step.excessTwrPercent, null);
     }
     List<PdfTable.Column> monthColumns = new ArrayList<>(List.of(
         PerformanceSummaryRenderer.left(f.text("gt.report.month"), 1), PerformanceSummaryRenderer.right("TWR %", 1)));

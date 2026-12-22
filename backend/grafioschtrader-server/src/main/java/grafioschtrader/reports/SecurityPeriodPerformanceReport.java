@@ -135,8 +135,8 @@ public class SecurityPeriodPerformanceReport {
    * @return one row per security held or traded in the period
    */
   @Transactional(readOnly = true)
-  public SecurityPeriodPerformance getByTenant(Integer idTenant, String localeStr, LocalDate today,
-      LocalDate dateFrom, LocalDate dateTo) throws Exception {
+  public SecurityPeriodPerformance getByTenant(Integer idTenant, String localeStr, LocalDate today, LocalDate dateFrom,
+      LocalDate dateTo) throws Exception {
     return getByTenant(idTenant, localeStr, today, dateFrom, dateTo, 0);
   }
 
@@ -147,8 +147,8 @@ public class SecurityPeriodPerformanceReport {
    * @param requestedBenchmark null for the stored benchmark of the tenant, 0 for none, otherwise the instrument id
    */
   @Transactional(readOnly = true)
-  public SecurityPeriodPerformance getByTenant(Integer idTenant, String localeStr, LocalDate today,
-      LocalDate dateFrom, LocalDate dateTo, Integer requestedBenchmark) throws Exception {
+  public SecurityPeriodPerformance getByTenant(Integer idTenant, String localeStr, LocalDate today, LocalDate dateFrom,
+      LocalDate dateTo, Integer requestedBenchmark) throws Exception {
     performanceReport.validatePeriod(idTenant, null, localeStr, today, dateFrom, dateTo);
     Tenant tenant = tenantJpaRepository.getReferenceById(idTenant);
     List<Securityaccount> accounts = tenant.getPortfolioList().stream()
@@ -331,9 +331,8 @@ public class SecurityPeriodPerformanceReport {
   private static Map<Integer, List<DailyValue>> dailyValues(List<Object[]> rows) {
     Map<Integer, List<DailyValue>> values = new HashMap<>();
     for (Object[] r : rows) {
-      values.computeIfAbsent(((Number) r[0]).intValue(), _ -> new ArrayList<>())
-          .add(new DailyValue((LocalDate) r[1], number(r[2]), number(r[3]), number(r[4]), flag(r[5]), flag(r[6]),
-              flag(r[7])));
+      values.computeIfAbsent(((Number) r[0]).intValue(), _ -> new ArrayList<>()).add(new DailyValue((LocalDate) r[1],
+          number(r[2]), number(r[3]), number(r[4]), flag(r[5]), flag(r[6]), flag(r[7])));
     }
     return values;
   }

@@ -184,23 +184,35 @@ public interface GNetJpaRepository
   int countBySecurityMetadataAcceptingAndOnline();
 
   /**
-   * Finds domains that accept SECURITY_METADATA requests. Returns domains where:
+   * Finds the peers that can be asked for data of an exchange kind at this moment. Returns domains where:
    * <ul>
-   * <li>SECURITY_METADATA entity has acceptRequest > 0 (AC_OPEN or AC_PUSH_OPEN)</li>
-   * <li>SECURITY_METADATA entity has serverState = 1 (SS_OPEN)</li>
+   * <li>the entity of the kind has acceptRequest > 0 (AC_OPEN or AC_PUSH_OPEN)</li>
+   * <li>the entity of the kind has serverState = 1 (SS_OPEN)</li>
    * <li>Server is online (serverOnline = SOS_ONLINE = 1), which also excludes SOS_OUT_OF_SERVICE</li>
    * <li>Server is not busy</li>
    * <li>Server is not inside one of its announced maintenance windows</li>
    * </ul>
+   * Neither the grant nor the local priority is considered; that is left to the caller.
    *
-   * @return list of domains accepting security metadata requests
+   * @param entityKind the byte value of the exchange kind
+   * @return list of domains accepting requests of this kind
    */
   @Query("SELECT DISTINCT g FROM GNet g JOIN g.gnetEntities e "
-      + "WHERE e.entityKind = 2 AND e.acceptRequest > 0 AND e.serverState = 1 "
+      + "WHERE e.entityKind = :entityKind AND e.acceptRequest > 0 AND e.serverState = 1 "
       + "AND g.serverOnline = 1 AND g.serverBusy = false "
       + "AND NOT EXISTS (SELECT 1 FROM GNetMaintenanceWindow w WHERE w.idGNet = g.idGNet "
       + "AND w.fromDateTime <= CURRENT_TIMESTAMP AND w.toDateTime >= CURRENT_TIMESTAMP)")
-  List<GNet> findSecurityMetadataSuppliers();
+  List<GNet> findSuppliersByEntityKind(@Param("entityKind") byte entityKind);
+
+  /**
+   * Finds domains that accept SECURITY_METADATA requests, under the conditions of
+   * {@link #findSuppliersByEntityKind(byte)}.
+   *
+   * @return list of domains accepting security metadata requests
+   */
+  default List<GNet> findSecurityMetadataSuppliers() {
+    return findSuppliersByEntityKind((byte) 2);
+  }
 
   /**
    * Finds the peers whose announced shutdown date has been reached, so that they can be taken out of service.

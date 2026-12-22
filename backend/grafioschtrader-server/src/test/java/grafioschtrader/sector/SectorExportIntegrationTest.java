@@ -214,10 +214,11 @@ class SectorExportIntegrationTest {
           .containsExactlyInAnyOrder("CH0038863350", "CH0000000114");
       assertThat(restored.queryForObject("SELECT sector FROM equity_issue WHERE isin='CH0038863350'", Byte.class))
           .isEqualTo(EconomicSector.CONSUMER_DEFENSIVE.getValue());
-      assertThat(restored.queryForObject("SELECT country_kind FROM equity_issue WHERE isin='CH0038863350'",
-          Byte.class)).isEqualTo(CountryKind.LOCATION_OF_RISK.getValue());
-      assertThat(restored.queryForObject("SELECT company_key FROM equity_issue WHERE isin='CH0000000114'",
-          String.class)).isEqualTo("GROUP");
+      assertThat(restored.queryForObject("SELECT country_kind FROM equity_issue WHERE isin='CH0038863350'", Byte.class))
+          .isEqualTo(CountryKind.LOCATION_OF_RISK.getValue());
+      assertThat(
+          restored.queryForObject("SELECT company_key FROM equity_issue WHERE isin='CH0000000114'", String.class))
+              .isEqualTo("GROUP");
       assertThat(restored.queryForList("SELECT symbol FROM equity_issue_listing", String.class)).contains("DECIDED");
       assertThat(restored.queryForList("SELECT id_securitycurrency FROM security_sector_profile", Integer.class))
           .containsExactly(imported.getId());
@@ -398,9 +399,10 @@ class SectorExportIntegrationTest {
   }
 
   private static List<String> sectorInserts(String sql) {
-    return Arrays.stream(sql.split(";\n")).filter(line -> line.startsWith("INSERT INTO `security_sector_")
-        || line.startsWith("INSERT INTO `equity_issue") || line.startsWith("INSERT INTO `fund_holding`")
-        || line.startsWith("INSERT INTO `bond_issuer`") || line.startsWith("INSERT INTO `fund_bond_holding`"))
+    return Arrays.stream(sql.split(";\n"))
+        .filter(line -> line.startsWith("INSERT INTO `security_sector_") || line.startsWith("INSERT INTO `equity_issue")
+            || line.startsWith("INSERT INTO `fund_holding`") || line.startsWith("INSERT INTO `bond_issuer`")
+            || line.startsWith("INSERT INTO `fund_bond_holding`"))
         .toList();
   }
 
@@ -426,6 +428,8 @@ class SectorExportIntegrationTest {
 
   private void restore(Map<String, String> archive, User user, ExportScope scope) throws Exception {
     restore(archive, restored -> {
+      assertThat(restored.queryForObject("""
+          SELECT COUNT(*) FROM country_market_class WHERE last_modified_by IS NULL""", Integer.class)).isEqualTo(89);
       assertThat(restored.queryForObject("""
           SELECT COUNT(*) FROM provider_value_map WHERE dataset='exchange' AND provider_key='XSWX' AND source=8""",
           Integer.class)).isOne();
@@ -490,6 +494,16 @@ class SectorExportIntegrationTest {
       assertThat(check.queryForObject("""
           SELECT target FROM provider_value_map WHERE source=8 AND dataset='sector' AND provider_key='SOVEREIGN'""",
           String.class)).isEqualTo("SOVEREIGN");
+      assertThat(check.queryForObject("""
+          SELECT target FROM provider_value_map WHERE source=4 AND dataset='country' AND provider_key='Turkey'""",
+          String.class)).isEqualTo("TR");
+      assertThat(check.queryForObject("""
+          SELECT target FROM provider_value_map WHERE source=4 AND dataset='bondSector' AND provider_key='Agency'""",
+          String.class)).isEqualTo("GOVERNMENT_RELATED");
+      assertThat(check.queryForObject(
+          """
+              SELECT target FROM provider_value_map WHERE source=4 AND dataset='bondSector' AND provider_key='Corporates'""",
+          String.class)).isEqualTo("CORPORATE_UNSPECIFIED");
     }
   }
 

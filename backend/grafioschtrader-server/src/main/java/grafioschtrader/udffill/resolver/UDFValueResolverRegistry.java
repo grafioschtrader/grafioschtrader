@@ -102,9 +102,8 @@ public class UDFValueResolverRegistry {
           new Object[] { rule.argument() == null ? "" : rule.argument() });
     }
     if (!resolver.supportsDataType(udfDataType, argument)) {
-      throw new DataViolationException("fill.source", "gt.udf.fill.source.data.type",
-          new Object[] { UDFFillSource.RESOLVER.name() + " " + resolver.getResolverId() + " " + argument,
-              udfDataType.name() });
+      throw new DataViolationException("fill.source", "gt.udf.fill.source.data.type", new Object[] {
+          UDFFillSource.RESOLVER.name() + " " + resolver.getResolverId() + " " + argument, udfDataType.name() });
     }
     return resolver.getResolverId() + " " + argument;
   }
