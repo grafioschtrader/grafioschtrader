@@ -55,6 +55,7 @@ import grafioschtrader.sector.SectorCalculation.Distribution;
 import grafioschtrader.sector.SectorCalculation.Weight;
 import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
+import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CommodityType;
 import grafioschtrader.types.CompositionKind;
@@ -73,10 +74,12 @@ import jakarta.persistence.PersistenceContext;
 
 /** Real, separate transactions against the test database. A synthetic issuer replaces only the network call. */
 @GTIntegrationTestContext
-@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.sources=", "g.background.worker.enabled=false",
+@TestPropertySource(properties = { "gt.use.sector=true", "g.background.worker.enabled=false",
     "gt.startup.price.update.task=false" })
 class SectorProfileServiceTest {
   private static final String HEADER = "as_of;isin;exchange;ticker;name;weight;asset_class;sector\n";
+  @Autowired
+  private GlobalparametersService parameters;
   @Autowired
   private HoldingsFileImport files;
   @Autowired
@@ -137,7 +140,7 @@ class SectorProfileServiceTest {
     service = new SectorProfileService(enabled, configuration, securities, configs, profiles, resolver, store,
         diagnostics, proxies,
         List.of(new Issuer(SectorSource.ISHARES), new Issuer(SectorSource.LANDG), new DerivedSectorConnector(enabled)),
-        manager, 120);
+        manager, parameters);
   }
 
   @AfterEach

@@ -61,3 +61,16 @@ INSERT IGNORE INTO entity_limit
    created_by, last_modified_by, last_modified_time, version)
 SELECT 1, 'SecurityActionSearch', NULL, NULL, NULL, 60, 0, 0, CURRENT_TIMESTAMP, 0;
 -- SECTION-END security_action_hint
+
+-- SECTION-BEGIN source_parameters
+-- The sources of the sector classification and of the fundamental data move from application.properties to the global
+-- settings. The complete list of sector sources is longer than the 100 characters of the value so far. The sector
+-- sources stay empty here, because saving a test security must never contact a provider.
+ALTER TABLE globalparameters MODIFY COLUMN property_string VARCHAR(255) DEFAULT NULL;
+INSERT IGNORE INTO globalparameters (property_name, property_string, changed_by_system) VALUES
+  ('gt.sector.sources', '', 0),
+  ('gt.sector.gtnet.share.sources', 'ishares,xtrackers,spdr,invesco,vaneck,amundi,landg,findb', 0),
+  ('gt.fundamental.sources', 'sec,yahoo,finnhub,eulerpool', 0);
+INSERT IGNORE INTO globalparameters (property_name, property_int, changed_by_system, input_rule) VALUES
+  ('gt.sector.max.age.days', 120, 0, 'min:1,max:3650');
+-- SECTION-END source_parameters

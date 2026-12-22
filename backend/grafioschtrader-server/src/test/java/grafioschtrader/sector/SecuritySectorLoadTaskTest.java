@@ -37,8 +37,8 @@ import grafioschtrader.types.WeightUnit;
 
 /** Separate commits reproduce a stopped worker between classification and the dependent fund calculation. */
 @GTIntegrationTestContext
-@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.sources=", "gt.sector.load.cron=-",
-    "g.background.worker.enabled=false", "gt.startup.price.update.task=false" })
+@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.load.cron=-", "g.background.worker.enabled=false",
+    "gt.startup.price.update.task=false" })
 class SecuritySectorLoadTaskTest {
   private static final LocalDateTime FETCHED = LocalDateTime.of(2026, 1, 12, 8, 30);
 

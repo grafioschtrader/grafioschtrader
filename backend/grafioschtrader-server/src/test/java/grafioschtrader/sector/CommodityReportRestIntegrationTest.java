@@ -55,8 +55,8 @@ import jakarta.persistence.PersistenceContext;
  * Stage 3 REST integration tests for tenant/portfolio commodity structure, manual commodity distribution and mapping.
  */
 @GTIntegrationTestContext
-@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.sources=", "gt.sector.load.cron=-",
-    "g.background.worker.enabled=false", "gt.startup.price.update.task=false" })
+@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.load.cron=-", "g.background.worker.enabled=false",
+    "gt.startup.price.update.task=false" })
 @Transactional
 class CommodityReportRestIntegrationTest {
 

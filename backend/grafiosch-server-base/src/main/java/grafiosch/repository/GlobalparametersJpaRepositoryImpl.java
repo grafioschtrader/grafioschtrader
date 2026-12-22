@@ -19,6 +19,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import grafiosch.BaseConstants;
 import grafiosch.GlobalParamKeyBaseDefault;
+import grafiosch.common.GlobalparameterListRegistry;
 import grafiosch.common.PropertyStringParser;
 import grafiosch.common.PublicBaseUrl;
 import grafiosch.common.UiLanguages;
@@ -251,6 +252,7 @@ public class GlobalparametersJpaRepositoryImpl implements GlobalparametersJpaRep
       if (existingGpOpt.isPresent()) {
         Globalparameters existingGp = existingGpOpt.get();
         checkBlobPropertyBeforeSave(updGp);
+        validateListOptions(existingGp, updGp, user);
         validateInputRule(existingGp, updGp, user);
         existingGp.replaceExistingPropertyValue(updGp);
         existingGp = globalparametersJpaRepository.save(existingGp);
@@ -286,6 +288,23 @@ public class GlobalparametersJpaRepositoryImpl implements GlobalparametersJpaRep
         final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
         throw new IllegalArgumentException(messages.getMessage(errorMsg, null, user.createAndGetJavaLocale()));
       }
+    }
+  }
+
+  /**
+   * Refuses a name that the parameter does not admit when its value is a comma-separated selection.
+   *
+   * @param existingGp the existing global parameter
+   * @param updGp      the updated global parameter with the new selection
+   * @param user       the current user for locale-specific error messages
+   * @throws IllegalArgumentException if the selection is not valid, with a localized error message
+   */
+  private void validateListOptions(Globalparameters existingGp, Globalparameters updGp, User user) {
+    List<ValueKeyHtmlSelectOptions> options = GlobalparameterListRegistry.getOptions(existingGp.getPropertyName());
+    if (options != null && !GlobalparameterListRegistry.isValid(options, updGp.getPropertyString())) {
+      String names = options.stream().map(option -> option.key).collect(Collectors.joining(", "));
+      throw new IllegalArgumentException(
+          messages.getMessage("g.input.rule.list.violation", new Object[] { names }, user.createAndGetJavaLocale()));
     }
   }
 

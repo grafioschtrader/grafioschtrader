@@ -1190,6 +1190,18 @@ INSERT IGNORE INTO provider_value_map (source, dataset, provider_key, target, ta
   (17, 'sector', 'REAL_ESTATE', 'REAL_ESTATE', NULL);
 -- SECTION-END gtnet_sector_data
 
+-- SECTION-BEGIN source_parameters
+-- The sources of the sector classification and of the fundamental data move from application.properties to the global
+-- settings. The complete list of sector sources is longer than the 100 characters of the value so far.
+ALTER TABLE globalparameters MODIFY COLUMN property_string VARCHAR(255) DEFAULT NULL;
+INSERT IGNORE INTO globalparameters (property_name, property_string, changed_by_system) VALUES
+  ('gt.sector.sources', 'derived,yahoo', 0),
+  ('gt.sector.gtnet.share.sources', 'ishares,xtrackers,spdr,invesco,vaneck,amundi,landg,findb', 0),
+  ('gt.fundamental.sources', 'sec,yahoo,finnhub,eulerpool', 0);
+INSERT IGNORE INTO globalparameters (property_name, property_int, changed_by_system, input_rule) VALUES
+  ('gt.sector.max.age.days', 120, 0, 'min:1,max:3650');
+-- SECTION-END source_parameters
+
 -- SECTION-BEGIN release_note
 -- Release note shown on the login screen: issues #338, #339, #340 and #341 of V0.41.0. The leading DELETE keeps the
 -- insert idempotent against the unique key (version, language).

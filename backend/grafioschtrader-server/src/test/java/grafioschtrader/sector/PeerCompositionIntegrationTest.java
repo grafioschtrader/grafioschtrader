@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -84,6 +85,7 @@ import grafioschtrader.repository.SecuritySectorConfigJpaRepository;
 import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.repository.SecuritySectorWeightJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
+import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CountryKind;
 import grafioschtrader.types.EconomicSector;
@@ -103,7 +105,7 @@ import tools.jackson.databind.ObjectMapper;
  * transport between the instances and the requests to the providers are replaced.
  */
 @GTIntegrationTestContext
-@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.sources=", "g.background.worker.enabled=false",
+@TestPropertySource(properties = { "gt.use.sector=true", "g.background.worker.enabled=false",
     "gt.startup.price.update.task=false" })
 class PeerCompositionIntegrationTest {
 
@@ -120,6 +122,8 @@ class PeerCompositionIntegrationTest {
   private static final String BOND_KEY = "C:99GTP1";
   private static final double EPS = 1e-9;
 
+  @Autowired
+  private GlobalparametersService parameters;
   @Autowired
   private JdbcTemplate jdbc;
   @Autowired
@@ -189,12 +193,12 @@ class PeerCompositionIntegrationTest {
     fund = create(FUND, AssetclassType.MULTI_ASSET, SpecialInvestmentInstruments.ETF);
     peerOne = createPeer("http://sector-one.example");
     peerTwo = createPeer("http://sector-two.example");
-    exchange = new GTNetFundExchangeService(client(), new SectorSources(features, "gtnet"), securities, profiles, 10000,
-        120);
+    exchange = new GTNetFundExchangeService(client(), new SectorSources(features, () -> Set.of("GTNET")), securities,
+        profiles, parameters, 10000);
     service = new SectorProfileService(features, configuration, securities, configs, profiles, resolver, store,
-        diagnostics, proxies, List.of(new Local(SectorSource.ISHARES), new Local(SectorSource.EULERPOOL),
-            new Local(SectorSource.YAHOO)),
-        manager, 120);
+        diagnostics, proxies,
+        List.of(new Local(SectorSource.ISHARES), new Local(SectorSource.EULERPOOL), new Local(SectorSource.YAHOO)),
+        manager, parameters);
   }
 
   @AfterEach
@@ -324,8 +328,8 @@ class PeerCompositionIntegrationTest {
   @Test
   @DisplayName("A new listing without ISIN is kept, an unknown exchange stays unidentified")
   void listings() throws Exception {
-    peers.put(peerOne, Map.of(FUND, with(mixed(LATER), List.of(new Holding(A, null, null, 0.4, 0.4),
-        new Holding(null, "ZZZZ", "GTPEER.X", 0.2, 0.2)))));
+    peers.put(peerOne, Map.of(FUND, with(mixed(LATER),
+        List.of(new Holding(A, null, null, 0.4, 0.4), new Holding(null, "ZZZZ", "GTPEER.X", 0.2, 0.2)))));
     load();
     assertPublished(peerOne, LATER);
     assertThat(holdings.findByIdSecuritycurrency(fund.getId())).hasSize(1);
@@ -480,7 +484,7 @@ class PeerCompositionIntegrationTest {
     assertThat(weight(SectorSleeve.EQUITIES, EconomicSector.HEALTH_CARE)).isCloseTo(0.2, within(EPS));
     assertThat(weights.findByIdSecuritycurrency(fund.getId()).stream()
         .filter(row -> row.getSleeve() == SectorSleeve.FIXED_INCOME).mapToDouble(SecuritySectorWeight::getWeight).sum())
-        .isCloseTo(0.3, within(EPS));
+            .isCloseTo(0.3, within(EPS));
     assertThat(weight(SectorSleeve.HELD, EconomicSector.NON_EQUITY)).isCloseTo(0.1, within(EPS));
     assertLookThrough(share);
 
@@ -498,8 +502,8 @@ class PeerCompositionIntegrationTest {
     load();
     classify(B, SectorSource.FINDB, "sector", "Health Care", "Switzerland");
     Composition message = mapper.readValue(json(composition("ishares")), Composition.class);
-    var equities = new EquitySectorDatasetProvider(features, new SectorShareSources("ishares,findb"), issues, listings,
-        observations);
+    var equities = new EquitySectorDatasetProvider(features, new SectorShareSources(() -> Set.of("ISHARES", "FINDB")),
+        issues, listings, observations);
     equityResults = equities.answer(new EquitySectorDatasetV1.Query(List.of(new Equity(B, null, null)))).body()
         .results();
     assertThat(equityResults).singleElement().satisfies(row -> assertThat(row.country()).isEqualTo("CH"));
@@ -514,8 +518,8 @@ class PeerCompositionIntegrationTest {
     run.setPeerFunds(exchange.offers(List.of(fund.getId())));
     service.refresh(fund, run);
     jdbc.update("UPDATE equity_issue SET classify_due = ? WHERE isin = ?", DUE, B);
-    var peerEquities = new GTNetSectorExchangeService(client(), new SectorSources(features, "gtnet"), issues, listings,
-        classification);
+    var peerEquities = new GTNetSectorExchangeService(client(), new SectorSources(features, () -> Set.of("GTNET")),
+        issues, listings, classification);
     new EquityClassificationService(features, issues, listings, observations, securities, resolver, classification,
         financeDatabase, List.of(), peerEquities, manager, 500).classifyDue(DUE, 90, run, null);
     service.recomputePending();
@@ -535,11 +539,10 @@ class PeerCompositionIntegrationTest {
     assertThat(company(report, A).amount()).isCloseTo(500.0, within(1e-6));
     assertThat(company(report, B).amount()).isCloseTo(200.0, within(1e-6));
     assertThat(company(report, B).countryCode()).isEqualTo("CH");
-    assertThat(report.companyTotals()).filteredOn(row -> row.idBondIssuer() != null).singleElement()
-        .satisfies(row -> {
-          assertThat(row.amount()).isCloseTo(300.0, within(1e-6));
-          assertThat(row.name()).as("the key stands for the missing name").isEqualTo(BOND_KEY);
-        });
+    assertThat(report.companyTotals()).filteredOn(row -> row.idBondIssuer() != null).singleElement().satisfies(row -> {
+      assertThat(row.amount()).isCloseTo(300.0, within(1e-6));
+      assertThat(row.name()).as("the key stands for the missing name").isEqualTo(BOND_KEY);
+    });
     assertThat(report.totalClosingRows()).singleElement().satisfies(row -> {
       assertThat(row.rowType()).isEqualTo(ReportRowType.NON_EQUITY);
       assertThat(row.amount()).isCloseTo(100.0, within(1e-6));
@@ -681,8 +684,7 @@ class PeerCompositionIntegrationTest {
   private static Composition mixed(LocalDate asOf) {
     return new Composition(FUND, "MULTI_ASSET", "HOLDINGS", "ISHARES", asOf, asOf.atStartOfDay(), 3, null, null, 1.0,
         1.0, 0.0,
-        List.of(new SleeveWeight("EQUITIES", null, 0.6, 0.6),
-            new SleeveWeight("FIXED_INCOME", "SOVEREIGN", 0.3, 0.3),
+        List.of(new SleeveWeight("EQUITIES", null, 0.6, 0.6), new SleeveWeight("FIXED_INCOME", "SOVEREIGN", 0.3, 0.3),
             new SleeveWeight("HELD", "NON_EQUITY", 0.1, 0.1)),
         List.of(new Holding(A, null, null, 0.4, 0.4), new Holding(B, null, null, 0.2, 0.2)),
         List.of(new Bond(BOND_KEY, "FIXED_INCOME", 0.3, 0.3, null, null)));
@@ -702,8 +704,8 @@ class PeerCompositionIntegrationTest {
   // ---- the supplier side
 
   private SharedFundCompositions shared(String sources) {
-    return new SharedFundCompositions(new SectorShareSources(sources), securities, configs, profiles, weights, holdings,
-        bondHoldings, issues, listings, issuers, 10000);
+    return new SharedFundCompositions(new SectorShareSources(() -> Set.of(sources.toUpperCase().split(","))),
+        securities, configs, profiles, weights, holdings, bondHoldings, issues, listings, issuers, 10000);
   }
 
   private List<Offer> find(String sources) {
@@ -740,8 +742,10 @@ class PeerCompositionIntegrationTest {
   }
 
   private BondIssuer issuer() {
-    return issuers.findById(jdbc.queryForObject("SELECT id_bond_issuer FROM bond_issuer WHERE issuer_key = ?",
-        Integer.class, BOND_KEY)).orElseThrow();
+    return issuers
+        .findById(
+            jdbc.queryForObject("SELECT id_bond_issuer FROM bond_issuer WHERE issuer_key = ?", Integer.class, BOND_KEY))
+        .orElseThrow();
   }
 
   private void setSource(SectorSource source) {
@@ -765,8 +769,9 @@ class PeerCompositionIntegrationTest {
   }
 
   private Assetclass assetclass(AssetclassType category, SpecialInvestmentInstruments instrument) {
-    return em.createQuery("SELECT a FROM Assetclass a WHERE a.categoryType = :category AND "
-        + "a.specialInvestmentInstrument = :instrument ORDER BY a.idAssetClass", Assetclass.class)
+    return em
+        .createQuery("SELECT a FROM Assetclass a WHERE a.categoryType = :category AND "
+            + "a.specialInvestmentInstrument = :instrument ORDER BY a.idAssetClass", Assetclass.class)
         .setParameter("category", category.getValue()).setParameter("instrument", instrument.getValue())
         .setMaxResults(1).getSingleResult();
   }

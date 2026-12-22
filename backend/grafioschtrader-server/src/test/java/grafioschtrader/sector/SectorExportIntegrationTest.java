@@ -67,8 +67,8 @@ import jakarta.persistence.PersistenceContext;
 
 /** A shared issue, two different private files and a public decision by the user whose account is deleted. */
 @GTIntegrationTestContext
-@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.sources=", "gt.sector.load.cron=-",
-    "g.background.worker.enabled=false", "gt.startup.price.update.task=false" })
+@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.load.cron=-", "g.background.worker.enabled=false",
+    "gt.startup.price.update.task=false" })
 @Transactional
 class SectorExportIntegrationTest {
   private static final String HEADER = "as_of;isin;exchange;ticker;name;weight;asset_class;sector\n";

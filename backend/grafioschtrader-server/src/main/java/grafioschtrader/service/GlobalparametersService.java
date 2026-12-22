@@ -2,11 +2,16 @@ package grafioschtrader.service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.Currency;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -167,6 +172,37 @@ public class GlobalparametersService {
   public boolean isAIInstanceKeysProposeRule() {
     return boundedInt(GlobalParamKeyDefault.GLOB_KEY_AI_INSTANCE_KEYS_PROPOSE_RULE, 0, 1,
         GlobalParamKeyDefault.DEFAULT_AI_INSTANCE_KEYS_PROPOSE_RULE) == 1;
+  }
+
+  /** Names of the sources asked for sectors and fund compositions, in upper case, read for each request. */
+  public Set<String> getSectorSources() {
+    return selectedNames(GlobalParamKeyDefault.GLOB_KEY_SECTOR_SOURCES, GlobalParamKeyDefault.DEFAULT_SECTOR_SOURCES);
+  }
+
+  /** Names of the sources whose sector data may be passed on to GTNet peers, in upper case. */
+  public Set<String> getSectorGTNetShareSources() {
+    return selectedNames(GlobalParamKeyDefault.GLOB_KEY_SECTOR_GTNET_SHARE_SOURCES,
+        GlobalParamKeyDefault.DEFAULT_SECTOR_GTNET_SHARE_SOURCES);
+  }
+
+  /** @return days after which the composition of a fund counts as outdated */
+  public int getSectorMaxAgeDays() {
+    return boundedInt(GlobalParamKeyDefault.GLOB_KEY_SECTOR_MAX_AGE_DAYS, GlobalParamKeyDefault.MIN_SECTOR_MAX_AGE_DAYS,
+        GlobalParamKeyDefault.MAX_SECTOR_MAX_AGE_DAYS, GlobalParamKeyDefault.DEFAULT_SECTOR_MAX_AGE_DAYS);
+  }
+
+  /** Names of the sources of fundamental data, in upper case and in the stored order. */
+  public Set<String> getFundamentalSources() {
+    return selectedNames(GlobalParamKeyDefault.GLOB_KEY_FUNDAMENTAL_SOURCES,
+        GlobalParamKeyDefault.DEFAULT_FUNDAMENTAL_SOURCES);
+  }
+
+  /** Only a missing row falls back to the default: a row without a value is the decision to select nothing. */
+  private Set<String> selectedNames(String propertyName, String defaultValue) {
+    String value = globalparametersJpaRepository.findById(propertyName)
+        .map(gp -> Objects.toString(gp.getPropertyString(), "")).orElse(defaultValue);
+    return Arrays.stream(value.split(",")).map(String::strip).filter(name -> !name.isEmpty())
+        .map(name -> name.toUpperCase(Locale.ROOT)).collect(Collectors.toCollection(LinkedHashSet::new));
   }
 
   private int boundedInt(String propertyName, int min, int max, int defaultValue) {

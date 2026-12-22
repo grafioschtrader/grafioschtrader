@@ -4,11 +4,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -18,7 +16,6 @@ import java.util.concurrent.Future;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -31,6 +28,7 @@ import grafioschtrader.entities.SecurityFundamental;
 import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.SecurityFundamentalJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
+import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.FundamentalSource;
 import grafioschtrader.types.SpecialInvestmentInstruments;
@@ -57,18 +55,18 @@ public class FundamentalDataLoadService {
   private final CurrencypairJpaRepository currencypairJpaRepository;
   private final TransactionTemplate transactionTemplate;
 
-  /** Comma-separated sources that may be asked; empty disables every fundamental request. */
-  @Value("${gt.fundamental.sources:sec,yahoo,finnhub,eulerpool}")
-  private String enabledSources;
+  private final GlobalparametersService globalparametersService;
 
   public FundamentalDataLoadService(List<IFundamentalFeedConnector> connectors,
       SecurityJpaRepository securityJpaRepository, SecurityFundamentalJpaRepository securityFundamentalJpaRepository,
-      CurrencypairJpaRepository currencypairJpaRepository, PlatformTransactionManager transactionManager) {
+      CurrencypairJpaRepository currencypairJpaRepository, PlatformTransactionManager transactionManager,
+      GlobalparametersService globalparametersService) {
     this.connectors = connectors;
     this.securityJpaRepository = securityJpaRepository;
     this.securityFundamentalJpaRepository = securityFundamentalJpaRepository;
     this.currencypairJpaRepository = currencypairJpaRepository;
     this.transactionTemplate = new TransactionTemplate(transactionManager);
+    this.globalparametersService = globalparametersService;
   }
 
   /** Outcome of one source in one run, for the task log. */
@@ -125,12 +123,10 @@ public class FundamentalDataLoadService {
     return summaries;
   }
 
-  /** Connectors that are enabled by {@code gt.fundamental.sources} and available, in the order of that property. */
+  /** Connectors that are enabled by the global parameter {@code gt.fundamental.sources} and available, in its order. */
   private List<IFundamentalFeedConnector> activeConnectors() {
-    List<String> names = Arrays.stream(enabledSources == null ? new String[0] : enabledSources.split(","))
-        .map(s -> s.trim().toUpperCase(Locale.ROOT)).filter(s -> !s.isEmpty()).toList();
     List<IFundamentalFeedConnector> active = new ArrayList<>();
-    for (String name : names) {
+    for (String name : globalparametersService.getFundamentalSources()) {
       connectors.stream().filter(c -> c.getFundamentalSource().name().equals(name)).findFirst()
           .filter(IFundamentalFeedConnector::isFundamentalAvailable).ifPresent(active::add);
     }

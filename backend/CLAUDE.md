@@ -541,6 +541,14 @@ Each globalparameter also needs:
 
 3. **NLS keys** in `grafiosch-base/src/main/resources/i18n/messages.properties` and `messages_de.properties` matching the property name (e.g., `g.gnet.connection.timeout=GTNet connection timeout (seconds)`).
 
+### Selection out of a Fixed Set of Names
+
+A parameter whose value is a comma-separated selection (data sources such as `gt.sector.sources`) gets no pattern:
+`input_rule` holds 100 characters. Register its names in `GlobalparameterListConfig`; the global settings then offer a
+multiple selection and saving refuses other names. Every name needs an NLS key in upper case. An empty value means
+"nothing selected" and must never fall back to the default, only a missing row does
+(`GlobalparametersService.selectedNames`). Read the value on each use, so that a change applies without a restart.
+
 ## Select/Dropdown Options — Backend Is the Authority
 
 **IMPORTANT**: All option lists used in frontend dropdown/select controls **must be defined and served by the backend**. The frontend must **never** hardcode option lists that need validation. This ensures:

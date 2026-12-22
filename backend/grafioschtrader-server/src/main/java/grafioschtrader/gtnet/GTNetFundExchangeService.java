@@ -45,6 +45,7 @@ import grafioschtrader.repository.SecuritySectorProfileJpaRepository;
 import grafioschtrader.sector.PeerCompositionValidator;
 import grafioschtrader.sector.PeerCompositionValidator.Limits;
 import grafioschtrader.sector.SectorPublicationPolicy;
+import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.Replication;
@@ -84,16 +85,22 @@ public class GTNetFundExchangeService {
   private final SectorSources sources;
   private final SecurityJpaRepository securities;
   private final SecuritySectorProfileJpaRepository profiles;
-  private final Limits limits;
+  private final GlobalparametersService parameters;
+  private final int maxRows;
 
   public GTNetFundExchangeService(GNetDatasetClient client, SectorSources sources, SecurityJpaRepository securities,
-      SecuritySectorProfileJpaRepository profiles, @Value("${gt.sector.gtnet.max.rows:10000}") int maxRows,
-      @Value("${gt.sector.max.age.days:120}") int maxAgeDays) {
+      SecuritySectorProfileJpaRepository profiles, GlobalparametersService parameters,
+      @Value("${gt.sector.gtnet.max.rows:10000}") int maxRows) {
     this.client = client;
     this.sources = sources;
     this.securities = securities;
     this.profiles = profiles;
-    this.limits = new Limits(maxRows, maxAgeDays);
+    this.parameters = parameters;
+    this.maxRows = maxRows;
+  }
+
+  private Limits limits() {
+    return new Limits(maxRows, parameters.getSectorMaxAgeDays());
   }
 
   /**
@@ -201,8 +208,8 @@ public class GTNetFundExchangeService {
 
   private boolean isValid(Offer offer, LocalDate today) {
     return offer.kind() != null && KINDS.contains(offer.kind()) && offer.rows() != null && offer.rows() >= 0
-        && offer.rows() <= limits.maxRows() && PeerCompositionValidator.acceptsOrigin(offer.origin())
-        && PeerCompositionValidator.withinDates(offer.asOfDate(), offer.fetchedTime(), today, limits.maxAgeDays());
+        && offer.rows() <= limits().maxRows() && PeerCompositionValidator.acceptsOrigin(offer.origin())
+        && PeerCompositionValidator.withinDates(offer.asOfDate(), offer.fetchedTime(), today, limits().maxAgeDays());
   }
 
   /** Leaves out what the publication would refuse anyway, so that no large answer is requested for nothing. */
@@ -211,7 +218,7 @@ public class GTNetFundExchangeService {
       return true;
     }
     LocalDate previous = published.getAsOfDate();
-    if (previous != null && (offer.asOfDate() == null ? !previous.isBefore(today.minusDays(limits.maxAgeDays()))
+    if (previous != null && (offer.asOfDate() == null ? !previous.isBefore(today.minusDays(limits().maxAgeDays()))
         : offer.asOfDate().isBefore(previous))) {
       return false;
     }
@@ -265,13 +272,13 @@ public class GTNetFundExchangeService {
 
   private CompositionAnswer toAnswer(Composition message, Offer offer, Integer idGNet) {
     LocalDate today = LocalDate.now(ZoneOffset.UTC);
-    var result = PeerCompositionValidator.check(message, offer, idGNet, today, limits);
+    var result = PeerCompositionValidator.check(message, offer, idGNet, today, limits());
     if (result.violation() != null) {
       return failure(SectorOutcome.INVALID, result.violation().name());
     }
     // The date of publication is shown only. One that cannot be right is dropped.
     LocalDate publishedDate = message.publishedDate() != null
-        && PeerCompositionValidator.withinDates(message.publishedDate(), null, today, limits.maxAgeDays())
+        && PeerCompositionValidator.withinDates(message.publishedDate(), null, today, limits().maxAgeDays())
             ? message.publishedDate()
             : null;
     return new CompositionAnswer(SectorOutcome.VALID, result.content(), WeightUnit.FRACTION, WeightBasis.WHOLE_FUND,

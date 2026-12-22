@@ -32,8 +32,9 @@ import grafioschtrader.types.TaskTypeExtended;
  * an administrator can refresh a single security from the task monitor while the schedule is off.
  *
  * <p>
- * The schedule {@code gt.fundamental.load.cron} is disabled with {@code -}; the property {@code gt.fundamental.sources}
- * selects the sources, and when it is empty no fundamental request leaves the instance, not even from a manual task.
+ * The schedule {@code gt.fundamental.load.cron} is disabled with {@code -}; the global parameter
+ * {@code gt.fundamental.sources} selects the sources, and when it is empty no fundamental request leaves the instance,
+ * not even from a manual task.
  * </p>
  *
  * <p>

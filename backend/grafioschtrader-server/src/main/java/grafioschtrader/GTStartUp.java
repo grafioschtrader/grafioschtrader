@@ -14,6 +14,7 @@ import grafiosch.entities.UDFMetadata;
 import grafiosch.exportdelete.ExportDeleteHelper;
 import grafiosch.gnet.ExchangeKindTypeRegistry;
 import grafiosch.gnet.GNetMessageCodeRegistry;
+import grafioschtrader.config.GlobalparameterListConfig;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.exportdelete.MyDataExportDeleteDefinition;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
@@ -102,6 +103,7 @@ public class GTStartUp {
     MailSendForwardDefault.initialize();
     BaseConstants.PREFIXES_PARAM.add(GlobalConstants.GT_PREFIX);
     LimitKeyConfig.initialize();
+    GlobalparameterListConfig.initialize();
     TaskDataChange.TASK_TYPES_REGISTRY.addTypes(TaskTypeExtended.values());
     UDFMetadata.UDF_SPECIAL_TYPE_REGISTRY.addTypes(UDFSpecialGTType.values());
     ConnectorApiKey.SUBSCRIPTION_REGISTRY.addTypes(SubscriptionType.values());

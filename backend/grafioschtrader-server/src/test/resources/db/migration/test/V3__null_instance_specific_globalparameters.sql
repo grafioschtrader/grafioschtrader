@@ -21,3 +21,7 @@ UPDATE globalparameters SET property_int = NULL WHERE property_name = 'g.gnet.my
 -- state for this database: the Grafioschtrader import templates are then simply not offered, instead of
 -- being offered for a platform that is not there.
 UPDATE globalparameters SET property_int = NULL WHERE property_name = 'gt.import.platform.id';
+
+-- The development database asks real providers for sectors. Saving a test security must never contact one, so the
+-- list is emptied. A no-op as long as a later test migration creates the row.
+UPDATE globalparameters SET property_string = '' WHERE property_name = 'gt.sector.sources';

@@ -1,13 +1,14 @@
 package grafioschtrader.connector.sector;
 
-import java.util.Arrays;
-import java.util.Locale;
+import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.SectorSource;
 
 /**
@@ -21,13 +22,20 @@ public class SectorShareSources {
   private static final Set<SectorSource> NEVER_SHARED = Set.of(SectorSource.GTNET, SectorSource.PROXY,
       SectorSource.DERIVED);
 
-  private static final String DEFAULT_SOURCES = "ishares,xtrackers,spdr,invesco,vaneck,amundi,landg,findb";
+  /** What an administrator can release. */
+  public static final List<SectorSource> SELECTABLE = Stream.of(SectorSource.values())
+      .filter(source -> !NEVER_SHARED.contains(source)).toList();
 
-  private final Set<String> shared;
+  private final Supplier<Set<String>> shared;
 
-  public SectorShareSources(@Value("${gt.sector.gtnet.share.sources:" + DEFAULT_SOURCES + "}") String sources) {
-    shared = Arrays.stream(sources.split(",")).map(String::trim).map(name -> name.toUpperCase(Locale.ROOT))
-        .collect(Collectors.toUnmodifiableSet());
+  @Autowired
+  public SectorShareSources(GlobalparametersService parameters) {
+    this(parameters::getSectorGTNetShareSources);
+  }
+
+  /** @param shared supplies the names of the shared sources in upper case, read on each check */
+  public SectorShareSources(Supplier<Set<String>> shared) {
+    this.shared = shared;
   }
 
   /**
@@ -35,7 +43,7 @@ public class SectorShareSources {
    * @return true only for a known source the administrator shares
    */
   public boolean includes(SectorSource source) {
-    return source != null && !NEVER_SHARED.contains(source) && shared.contains(source.name());
+    return source != null && !NEVER_SHARED.contains(source) && shared.get().contains(source.name());
   }
 
   /** A name read from an uploaded file is a text of a user and stays here even if its weights are shared. */

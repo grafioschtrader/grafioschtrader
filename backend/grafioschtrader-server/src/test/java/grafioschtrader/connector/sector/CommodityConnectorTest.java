@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.within;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -157,7 +158,7 @@ class CommodityConnectorTest {
   void eligibility() throws Exception {
     var features = new FeatureConfig();
     features.setSector(true);
-    var sources = new SectorSources(features, "invesco,landg,six,just_etf");
+    var sources = new SectorSources(features, () -> Set.of("INVESCO", "LANDG", "SIX", "JUST_ETF"));
     var fund = new Security();
     fund.setAssetClass(
         new Assetclass(AssetclassType.COMMODITIES, SpecialInvestmentInstruments.ETF, "Rohstoffe", "Commodities"));

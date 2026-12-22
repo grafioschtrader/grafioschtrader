@@ -52,6 +52,32 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
    */
   public static final String GLOB_KEY_SECTOR_LOAD_DATE = GlobalConstants.GT_PREFIX + "sector.load.date";
 
+  /** Sources asked for sectors and fund compositions, comma-separated. Empty disables every provider request. */
+  public static final String GLOB_KEY_SECTOR_SOURCES = GlobalConstants.GT_PREFIX + "sector.sources";
+  public static final String DEFAULT_SECTOR_SOURCES = "derived,yahoo";
+
+  /**
+   * Sources whose sector data this installation passes on to GTNet peers with an agreement for SECTOR_DATA. Yahoo and
+   * Eulerpool are bound to the terms of the provider or a personal key; manual entries and uploaded holdings files are
+   * decisions and files of users. None of them is part of the default.
+   */
+  public static final String GLOB_KEY_SECTOR_GTNET_SHARE_SOURCES = GlobalConstants.GT_PREFIX
+      + "sector.gtnet.share.sources";
+  public static final String DEFAULT_SECTOR_GTNET_SHARE_SOURCES = "ishares,xtrackers,spdr,invesco,vaneck,amundi,landg,findb";
+
+  /** Days after which the composition of a fund counts as outdated. */
+  public static final String GLOB_KEY_SECTOR_MAX_AGE_DAYS = GlobalConstants.GT_PREFIX + "sector.max.age.days";
+  public static final int DEFAULT_SECTOR_MAX_AGE_DAYS = 120;
+  public static final int MIN_SECTOR_MAX_AGE_DAYS = 1;
+  public static final int MAX_SECTOR_MAX_AGE_DAYS = 3650;
+
+  /**
+   * Sources of fundamental data, comma-separated. Finnhub and Eulerpool also need their connector API key. Empty
+   * disables every fundamental request, scheduled or manual.
+   */
+  public static final String GLOB_KEY_FUNDAMENTAL_SOURCES = GlobalConstants.GT_PREFIX + "fundamental.sources";
+  public static final String DEFAULT_FUNDAMENTAL_SOURCES = "sec,yahoo,finnhub,eulerpool";
+
   /**
    * Language models in order of priority, comma-separated, each optionally with a model, for example
    * {@code gemini:gemini-3.8-flash,openai}. The value {@code none} switches every model feature off.

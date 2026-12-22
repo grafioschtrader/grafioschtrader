@@ -132,6 +132,8 @@ LANDG
 SIX
 JUST_ETF
 EXTRA_ETF
+SEC
+FINNHUB
 # Commodity names identical in English and German.
 GOLD
 PALLADIUM

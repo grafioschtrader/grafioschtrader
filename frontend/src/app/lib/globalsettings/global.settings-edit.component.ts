@@ -13,6 +13,7 @@ import { DYNAMIC_FORM_IMPORTS } from '../dynamic-form/dynamic-form.imports';
 import { GlobalparameterService } from '../services/globalparameter.service';
 import { DynamicFieldHelper } from '../helper/dynamic.field.helper';
 import { DataType } from '../dynamic-form/models/data.type';
+import { SelectOptionsHelper } from '../helper/select.options.helper';
 import { TranslateHelper } from '../helper/translate.helper';
 import { AppHelper } from '../helper/app.helper';
 import { HelpIds } from '../help/help.ids';
@@ -67,11 +68,24 @@ export class GlobalSettingsEditComponent extends SimpleEntityEditBase<Globalpara
   }
 
   protected override initialize(): void {
-    this.form().transferBusinessObjectToForm(this.globalparameters());
+    const globalparameters = this.globalparameters();
+    this.form().transferBusinessObjectToForm(
+      globalparameters.listOptions
+        ? {
+            ...globalparameters,
+            propertyString: globalparameters.propertyString ? globalparameters.propertyString.split(',') : []
+          }
+        : globalparameters
+    );
   }
 
   protected override getNewOrExistingInstanceBeforeSave(value: { [name: string]: any }): Globalparameters {
-    return this.copyFormToPrivateBusinessObject(new Globalparameters(), <Globalparameters>this.globalparameters());
+    const globalparameters = this.copyFormToPrivateBusinessObject(new Globalparameters(), this.globalparameters());
+    if (globalparameters.listOptions) {
+      // The multiple selection delivers an array. Nothing selected is stored as an empty value.
+      globalparameters.propertyString = (value['propertyString'] ?? []).join(',');
+    }
+    return globalparameters;
   }
 
   private getPropertyDefinition(globalparameters: Globalparameters): FieldConfig {
@@ -87,6 +101,14 @@ export class GlobalSettingsEditComponent extends SimpleEntityEditBase<Globalpara
         BaseSettings.FID_MAX_LETTERS,
         true,
         { textareaRows: 10 }
+      );
+    } else if (globalparameters.listOptions) {
+      selectedPropertyField = 'propertyString';
+      fieldConfig = DynamicFieldHelper.createFieldMultiSelectString(selectedPropertyField, propertyName, false);
+      fieldConfig.valueKeyHtmlOptions = SelectOptionsHelper.translateExistingValueKeyHtmlSelectOptions(
+        this.translateService,
+        globalparameters.listOptions,
+        false
       );
     } else if (globalparameters.propertyDateTime) {
       selectedPropertyField = 'propertyDateTime';

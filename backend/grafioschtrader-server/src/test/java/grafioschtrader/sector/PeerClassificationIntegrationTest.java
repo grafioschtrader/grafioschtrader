@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 import org.junit.jupiter.api.AfterEach;
@@ -70,7 +71,7 @@ import tools.jackson.databind.ObjectMapper;
  * other issue of the database.
  */
 @GTIntegrationTestContext
-@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.sources=", "g.background.worker.enabled=false",
+@TestPropertySource(properties = { "gt.use.sector=true", "g.background.worker.enabled=false",
     "gt.startup.price.update.task=false" })
 class PeerClassificationIntegrationTest {
 
@@ -333,8 +334,8 @@ class PeerClassificationIntegrationTest {
     hold(publicFund, one);
     peers.put(peerOne, _ -> List.of());
     makeDue();
-    beforeTheMessage = () -> jdbc.update(
-        "DELETE FROM fund_holding WHERE id_securitycurrency = ? AND id_equity_issue = ?", publicFund, one);
+    beforeTheMessage = () -> jdbc
+        .update("DELETE FROM fund_holding WHERE id_securitycurrency = ? AND id_equity_issue = ?", publicFund, one);
     load(500, new SectorLoadRun());
     assertThat(sent.get(peerOne)).containsExactly(ISINS.get(1));
   }
@@ -378,8 +379,8 @@ class PeerClassificationIntegrationTest {
   @Test
   @DisplayName("What came from one peer is not passed on to the next, the local observation below it is")
   void nothingOfAPeerIsPassedOn() throws Exception {
-    peers.put(peerOne, batch -> List
-        .of(new Result(position(batch, ISINS.get(0)), "ENERGY", "ISHARES", AS_OF, "Name from A", "CH")));
+    peers.put(peerOne,
+        batch -> List.of(new Result(position(batch, ISINS.get(0)), "ENERGY", "ISHARES", AS_OF, "Name from A", "CH")));
     load(500, new SectorLoadRun());
     assertThat(issue(one).getName()).isEqualTo("Name from A");
     assertThat(issue(one).getNameSource()).isEqualTo(SectorSource.GTNET);
@@ -452,8 +453,8 @@ class PeerClassificationIntegrationTest {
     inTransaction(() -> {
       listing(listed, "GTPEER.C", false);
       observations.save(peerRow(listed, "ENERGY", EconomicSector.ENERGY, "CH", noon, noon, peerTwo));
-      observations.save(peerRow(one, "UTILITIES", EconomicSector.UTILITIES, "DE", noon.plusDays(5), noon.minusDays(1),
-          peerOne));
+      observations.save(
+          peerRow(one, "UTILITIES", EconomicSector.UTILITIES, "DE", noon.plusDays(5), noon.minusDays(1), peerOne));
     });
     inTransaction(() -> assertThat(
         merger.merge(issues.findForUpdate(listed).orElseThrow(), issues.findForUpdate(one).orElseThrow())).isTrue());
@@ -525,11 +526,12 @@ class PeerClassificationIntegrationTest {
             : new Success<>((M) results);
       }
     };
-    var exchange = new GTNetSectorExchangeService(client, new SectorSources(features, "gtnet"), issues, listings,
-        classification);
+    var exchange = new GTNetSectorExchangeService(client, new SectorSources(features, () -> Set.of("GTNET")), issues,
+        listings, classification);
     return new EquityClassificationService(features, issues, listings, observations, securities, resolver,
-        classification, financeDatabase, List.of(connector(SectorSource.YAHOO, "assetProfile"),
-            connector(SectorSource.FINDB, "sector"), connector(SectorSource.EULERPOOL, "sector")),
+        classification, financeDatabase,
+        List.of(connector(SectorSource.YAHOO, "assetProfile"), connector(SectorSource.FINDB, "sector"),
+            connector(SectorSource.EULERPOOL, "sector")),
         exchange, manager, budget).classifyDue(TODAY, REFRESH_DAYS, run, null);
   }
 
@@ -589,7 +591,8 @@ class PeerClassificationIntegrationTest {
   }
 
   private EquitySectorDatasetProvider provider(String shared) {
-    return new EquitySectorDatasetProvider(features, new SectorShareSources(shared), issues, listings, observations);
+    return new EquitySectorDatasetProvider(features,
+        new SectorShareSources(() -> Set.of(shared.toUpperCase().split(","))), issues, listings, observations);
   }
 
   // ---- data
@@ -597,8 +600,7 @@ class PeerClassificationIntegrationTest {
   private void classify(Integer id, SectorSource source, String key) {
     inTransaction(() -> {
       EquityIssue issue = issues.findForUpdate(id).orElseThrow();
-      EquityIssueObservation row = classification.record(issue, source, valid("sector", key, null),
-          CountryKind.ISSUER);
+      EquityIssueObservation row = classification.record(issue, source, valid("sector", key, null), CountryKind.ISSUER);
       if ("HEALTH_CARE".equals(key)) {
         row.setSector(EconomicSector.HEALTH_CARE);
         observations.flush();

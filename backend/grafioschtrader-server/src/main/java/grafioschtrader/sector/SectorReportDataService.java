@@ -10,7 +10,6 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.MessageSource;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -37,6 +36,7 @@ import grafioschtrader.sector.SectorCalculation.CommodityKey;
 import grafioschtrader.sector.SectorCalculation.CommodityWeight;
 import grafioschtrader.sector.SectorCalculation.Weight;
 import grafioschtrader.sector.SectorCalculation.WeightKey;
+import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.EconomicSector;
@@ -59,13 +59,12 @@ public class SectorReportDataService {
   private final SecuritySectorConfigJpaRepository configs;
   private final ProviderValueMapJpaRepository mappings;
   private final MessageSource messages;
-  private final int maxAgeDays;
+  private final GlobalparametersService parameters;
 
   public SectorReportDataService(SectorAccessService access, SecurityJpaRepository securities,
       SecuritySectorProfileJpaRepository profiles, SecuritySectorWeightJpaRepository weights,
       SecurityCommodityWeightJpaRepository commodityWeights, SecuritySectorConfigJpaRepository configs,
-      ProviderValueMapJpaRepository mappings, MessageSource messages,
-      @Value("${gt.sector.max.age.days:120}") int maxAgeDays) {
+      ProviderValueMapJpaRepository mappings, MessageSource messages, GlobalparametersService parameters) {
     this.access = access;
     this.securities = securities;
     this.profiles = profiles;
@@ -74,7 +73,7 @@ public class SectorReportDataService {
     this.configs = configs;
     this.mappings = mappings;
     this.messages = messages;
-    this.maxAgeDays = maxAgeDays;
+    this.parameters = parameters;
   }
 
   /**
@@ -309,7 +308,7 @@ public class SectorReportDataService {
   public SectorReportInfoDto reportInfo(List<SecurityPositionSummary> positions,
       Map<Integer, Classification> classifications, LocalDate untilDate) {
     LocalDate today = ClientClock.today();
-    LocalDate cutoff = today.minusDays(maxAgeDays);
+    LocalDate cutoff = today.minusDays(parameters.getSectorMaxAgeDays());
     LocalDate from = null;
     LocalDate to = null;
     var stale = new AffectedPositions();

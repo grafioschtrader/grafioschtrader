@@ -93,8 +93,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /** Reconciles the two sector views with the existing holdings report using real transactions and publications. */
 @GTIntegrationTestContext
-@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.sources=", "gt.sector.load.cron=-",
-    "g.background.worker.enabled=false", "gt.startup.price.update.task=false" })
+@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.load.cron=-", "g.background.worker.enabled=false",
+    "gt.startup.price.update.task=false" })
 @Transactional
 class SectorReportIntegrationTest {
   private static final LocalDate SATURDAY = LocalDate.of(2024, 1, 6);

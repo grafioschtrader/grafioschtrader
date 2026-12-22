@@ -53,8 +53,8 @@ import jakarta.persistence.PersistenceContext;
 
 /** Stage 1 integration tests for commodity persistence, mapping separation, proxy rules, manual Pflege and export. */
 @GTIntegrationTestContext
-@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.sources=", "gt.sector.load.cron=-",
-    "g.background.worker.enabled=false", "gt.startup.price.update.task=false" })
+@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.load.cron=-", "g.background.worker.enabled=false",
+    "gt.startup.price.update.task=false" })
 @Transactional
 class CommoditySectorStage1IntegrationTest {
 

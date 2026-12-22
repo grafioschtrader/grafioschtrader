@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
@@ -40,6 +39,7 @@ import grafioschtrader.sector.SectorCalculation.Weight;
 import grafioschtrader.sector.SectorCalculation.WeightKey;
 import grafioschtrader.sector.SectorConfigService.Request;
 import grafioschtrader.sector.SectorPublicationPolicy.Decision;
+import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CompositionKind;
 import grafioschtrader.types.DecisionOrigin;
@@ -69,13 +69,13 @@ public class SectorProfileService {
   private final SectorProxyService proxies;
   private final List<Dataset> datasets;
   private final TransactionTemplate transaction;
-  private final int maxAgeDays;
+  private final GlobalparametersService parameters;
 
   public SectorProfileService(FeatureConfig features, SectorConfigService configuration,
       SecurityJpaRepository securities, SecuritySectorConfigJpaRepository configs,
       SecuritySectorProfileJpaRepository profiles, EquityIssueService resolver, SectorProfileStore store,
       SectorAttemptService attempts, SectorProxyService proxies, List<IFundCompositionConnector> connectors,
-      PlatformTransactionManager manager, @Value("${gt.sector.max.age.days:120}") int maxAgeDays) {
+      PlatformTransactionManager manager, GlobalparametersService parameters) {
     this.features = features;
     this.configuration = configuration;
     this.securities = securities;
@@ -89,7 +89,7 @@ public class SectorProfileService {
         .flatMap(connector -> connector.getDatasets().stream().map(name -> new Dataset(connector, name)))
         .sorted(Comparator.comparingInt(Dataset::rank)).toList();
     this.transaction = new TransactionTemplate(manager);
-    this.maxAgeDays = maxAgeDays;
+    this.parameters = parameters;
   }
 
   private record Dataset(IFundCompositionConnector connector, String name) {
@@ -181,9 +181,8 @@ public class SectorProfileService {
 
   /** The short interval applies, because only the answer tells whether a peer has holdings. */
   static boolean asksPeers(Request request, SectorLoadRun run) {
-    return isExchangeable(request.security(), request.config())
-        && (request.config().getRefreshRequestedTime() != null
-            || !run.isCurrent(request.fetched(), run.interval(true)));
+    return isExchangeable(request.security(), request.config()) && (request.config().getRefreshRequestedTime() != null
+        || !run.isCurrent(request.fetched(), run.interval(true)));
   }
 
   private static LoadPhase phase(Security security, SecuritySectorConfig config) {
@@ -325,7 +324,7 @@ public class SectorProfileService {
       if (locked == null) {
         return null;
       }
-      LocalDate cutoff = fetch.time().toLocalDate().minusDays(maxAgeDays);
+      LocalDate cutoff = fetch.time().toLocalDate().minusDays(parameters.getSectorMaxAgeDays());
       SecuritySectorProfile profile = locked.profile();
       // A previous dataset may have established the replication method despite failing the coverage check.
       results.forEach(result -> applyReplication(locked.config(), result.fetch().answer()));
@@ -348,8 +347,8 @@ public class SectorProfileService {
       var coverage = previous != null && next != null && !next.commodityWeights().isEmpty()
           && fetch.answer().asOfDate() == null ? store.commodityCoverage(request.id()) : null;
       boolean hasHoldings = store.hasHoldings(previous);
-      Decision action = SectorPublicationPolicy.decide(previous, hasHoldings, fetch.source(),
-          fetch.answer().asOfDate(), next, cutoff, coverage);
+      Decision action = SectorPublicationPolicy.decide(previous, hasHoldings, fetch.source(), fetch.answer().asOfDate(),
+          next, cutoff, coverage);
       if (action == Decision.NEXT || action == Decision.KEEP) {
         status.setRollbackOnly();
       } else {
@@ -358,8 +357,8 @@ public class SectorProfileService {
         attempts.finish(locked.config(), request.config(), results, interval, true, request.security(),
             run::addProductLinkNotice);
       }
-      boolean lacksDetail = next != null && (date != null && fetch.answer().asOfDate() == null
-          || hasHoldings && !next.hasHoldings());
+      boolean lacksDetail = next != null
+          && (date != null && fetch.answer().asOfDate() == null || hasHoldings && !next.hasHoldings());
       return new Verdict(action, date, fetch.source() != SectorSource.GTNET && lacksDetail);
     });
   }

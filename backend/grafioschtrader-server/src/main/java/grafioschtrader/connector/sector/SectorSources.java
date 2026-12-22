@@ -1,31 +1,48 @@
 package grafioschtrader.connector.sector;
 
-import java.util.Arrays;
-import java.util.Locale;
+import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import grafioschtrader.config.FeatureConfig;
+import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.SectorSource;
 
-/** Deployment and provider switches shared by equity and composition connectors. */
+/**
+ * Deployment and provider switches shared by equity and composition connectors. The sources are a global parameter that
+ * is read on each check, so a change by the administrator takes effect without a restart.
+ */
 @Component
 public class SectorSources {
 
-  private final FeatureConfig features;
-  private final Set<String> enabled;
+  /** What an administrator can switch on. The others are entries of users or the copy of a reference security. */
+  public static final List<SectorSource> SELECTABLE = Stream.of(SectorSource.values())
+      .filter(source -> !Set.of(SectorSource.MANUAL, SectorSource.HOLDINGS_FILE, SectorSource.PROXY).contains(source))
+      .toList();
 
-  public SectorSources(FeatureConfig features, @Value("${gt.sector.sources:derived,yahoo}") String sources) {
+  private final FeatureConfig features;
+  private final Supplier<Set<String>> enabled;
+
+  @Autowired
+  public SectorSources(FeatureConfig features, GlobalparametersService parameters) {
+    this(features, parameters::getSectorSources);
+  }
+
+  /**
+   * @param features deployment switches
+   * @param enabled  supplies the names of the enabled sources in upper case
+   */
+  public SectorSources(FeatureConfig features, Supplier<Set<String>> enabled) {
     this.features = features;
-    enabled = Arrays.stream(sources.split(",")).map(String::trim).map(name -> name.toUpperCase(Locale.ROOT))
-        .collect(Collectors.toUnmodifiableSet());
+    this.enabled = enabled;
   }
 
   /** True only for a configured source in a deployment with sector classification enabled. */
   public boolean includes(SectorSource source) {
-    return features.isSector() && enabled.contains(source.name());
+    return features.isSector() && enabled.get().contains(source.name());
   }
 }

@@ -28,9 +28,12 @@ import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import grafiosch.BaseConstants;
+import grafiosch.common.GlobalparameterListRegistry;
 import grafiosch.dto.IPropertiesSelfCheck;
+import grafiosch.dto.ValueKeyHtmlSelectOptions;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.Basic;
 import jakarta.persistence.Cacheable;
@@ -55,7 +58,7 @@ import jakarta.validation.constraints.Size;
  * <h3>Supported Data Types:</h3>
  * <ul>
  * <li><strong>Integer:</strong> Numeric configuration values</li>
- * <li><strong>String:</strong> Text-based settings up to 25 characters</li>
+ * <li><strong>String:</strong> Text-based settings up to 255 characters</li>
  * <li><strong>Date:</strong> Date-based configuration parameters</li>
  * <li><strong>Blob:</strong> Complex objects serialized as Properties</li>
  * </ul>
@@ -86,7 +89,7 @@ public class Globalparameters implements Serializable {
   private Integer propertyInt;
 
   @Schema(description = "String value for text-based configuration settings")
-  @Size(max = 100)
+  @Size(max = 255)
   @Column(name = "property_string")
   private String propertyString;
 
@@ -217,6 +220,14 @@ public class Globalparameters implements Serializable {
 
   public void setInputRule(String inputRule) {
     this.inputRule = inputRule;
+  }
+
+  @Schema(description = """
+      Admitted names when the string value is a comma-separated selection, each with its translation key as value.
+      Null for every other parameter.""")
+  @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+  public List<ValueKeyHtmlSelectOptions> getListOptions() {
+    return GlobalparameterListRegistry.getOptions(propertyName);
   }
 
   /**

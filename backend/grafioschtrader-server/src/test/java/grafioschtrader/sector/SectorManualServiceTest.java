@@ -68,7 +68,7 @@ import jakarta.persistence.PersistenceContext;
 
 /** Exercises real imports, direct bonds, sleeves and limits without a network source. */
 @GTIntegrationTestContext
-@TestPropertySource(properties = { "gt.use.sector=true", "gt.sector.sources=", "g.background.worker.enabled=false",
+@TestPropertySource(properties = { "gt.use.sector=true", "g.background.worker.enabled=false",
     "gt.startup.price.update.task=false" })
 @Transactional
 class SectorManualServiceTest {
