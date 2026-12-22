@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
@@ -18,13 +19,16 @@ import grafioschtrader.entities.EquityIssue;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Stockexchange;
 import grafioschtrader.rest.GTIntegrationTestContext;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.SectorCheck;
 import grafioschtrader.types.SectorSource;
+import grafioschtrader.types.SpecialInvestmentInstruments;
 import jakarta.persistence.EntityManager;
 
 /**
  * An instrument marked as no longer receiving price data stays active until its maturity. The queries choosing what the
- * recurring dividend and sector loads ask the providers for must leave it out nevertheless. Everything is rolled back.
+ * recurring dividend, fundamental and sector loads ask the providers for must leave it out nevertheless. Everything is
+ * rolled back.
  */
 @GTIntegrationTestContext
 @Transactional
@@ -33,6 +37,8 @@ class BankruptSecurityQueryScopeTest {
 
   /** Long past, so that no other issue of the database is due. */
   private static final LocalDate DUE = LocalDate.of(2001, 5, 7);
+  private static final byte EQUITIES = AssetclassType.EQUITIES.getValue();
+  private static final byte DIRECT = SpecialInvestmentInstruments.DIRECT_INVESTMENT.getValue();
 
   @Autowired
   private JdbcTemplate jdbc;
@@ -40,6 +46,8 @@ class BankruptSecurityQueryScopeTest {
   private EntityManager em;
   @Autowired
   private DividendJpaRepository dividends;
+  @Autowired
+  private SecurityFundamentalJpaRepository fundamentals;
   @Autowired
   private EquityIssueJpaRepository issues;
   @Autowired
@@ -55,6 +63,26 @@ class BankruptSecurityQueryScopeTest {
 
     assertThat(bankruptSecurities.findMarkedIds()).contains(id);
     assertThat(dividends.getIdSecurityForPeriodicallyUpdate(10, (short) 3)).doesNotContain(id);
+  }
+
+  @Test
+  @DisplayName("The fundamental load leaves out a marked equity but keeps its stored values")
+  void fundamentalLoad() {
+    Integer id = createSecurity("CH9988772008");
+    jdbc.update("UPDATE security SET id_asset_class = (SELECT MIN(id_asset_class) FROM assetclass "
+        + "WHERE category_type = ? AND spec_invest_instrument = ?) WHERE id_securitycurrency = ?", EQUITIES, DIRECT, id);
+    addToWatchlist(id);
+    jdbc.update("INSERT INTO security_fundamental (id_securitycurrency, metric, source, value, currency, fetched_time, "
+        + "source_check, state) VALUES (?, 1, 1, 5, 'CHF', NOW(), 1, 1)", id);
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    assertThat(fundamentals.findScopeIds(EQUITIES, DIRECT, today)).contains(id);
+
+    mark(id);
+
+    assertThat(fundamentals.findScopeIds(EQUITIES, DIRECT, today)).doesNotContain(id);
+    fundamentals.deleteOutOfScope(EQUITIES, DIRECT, today);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM security_fundamental WHERE id_securitycurrency = ?",
+        Integer.class, id)).isEqualTo(1);
   }
 
   @Test
@@ -92,6 +120,14 @@ class BankruptSecurityQueryScopeTest {
   private List<Integer> due(Integer idSelected) {
     return issues.findDueForClassification(DUE, SectorSource.MANUAL.getValue(), null, idSelected).stream()
         .map(row -> ((Number) row[0]).intValue()).toList();
+  }
+
+  private void addToWatchlist(Integer id) {
+    jdbc.update("INSERT INTO tenant (tenant_name, create_id_user, tenant_kind_type, currency) "
+        + "VALUES ('Marked scope', 0, 0, 'CHF')");
+    Integer idTenant = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Integer.class);
+    jdbc.update("INSERT INTO watchlist (id_tenant, name) VALUES (?, 'Marked scope')", idTenant);
+    jdbc.update("INSERT INTO watchlist_sec_cur (id_watchlist, id_securitycurrency) VALUES (LAST_INSERT_ID(), ?)", id);
   }
 
   private void mark(Integer id) {

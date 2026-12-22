@@ -80,7 +80,8 @@ public interface SecurityFundamentalJpaRepository extends JpaRepository<Security
 
   /**
    * Ids of the securities the weekly load covers: active direct equities in a watchlist of any tenant or in a
-   * transaction, the universe of the fundamental source probe.
+   * transaction, the universe of the fundamental source probe. An instrument marked as no longer receiving price data
+   * ({@code bankrupt_security}) is left out.
    *
    * Named query: SecurityFundamental.findScopeIds
    *
@@ -94,7 +95,8 @@ public interface SecurityFundamentalJpaRepository extends JpaRepository<Security
 
   /**
    * Removes the rows of every security that no longer belongs to the load scope of {@link #findScopeIds}, for example
-   * because it became inactive or moved to another asset class.
+   * because it became inactive or moved to another asset class. The rows of a marked instrument stay, although it is no
+   * longer loaded; the readers ignore them once they are too old.
    *
    * Named query: SecurityFundamental.deleteOutOfScope; parameters as {@link #findScopeIds}.
    */
