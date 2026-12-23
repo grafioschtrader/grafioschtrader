@@ -39,6 +39,13 @@ jobs:
           java-version: '25'
           cache: maven
 
+      # grafioschtrader-server resolves its test dependencies while its sources are generated, and
+      # javadoc:aggregate only compiles, so the test-jar of grafiosch-server-base must be installed first.
+      # -DskipTests, not -Dmaven.test.skip=true: the latter builds no test-jar.
+      - name: Install all modules
+        working-directory: backend
+        run: mvn -B install -DskipTests
+
       - name: Generate Javadoc for all modules
         working-directory: backend
         run: |
