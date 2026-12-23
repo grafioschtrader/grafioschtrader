@@ -143,11 +143,15 @@ async function openImportView(page: Page): Promise<Locator> {
  *
  * `prepareEditMenu()` is rebuilt in `resetMenu()`, which only runs from `onComponentClick`, so the container
  * has to be clicked before the menu carries the entries of the current selection.
+ *
+ * A menu used before must have left the page first. While it fades out it still counts as visible, and a right click
+ * at the end of that animation is lost: Optimus removes the menu it has just been asked to show again.
  */
 async function openImportMenu(page: Page, container: Locator): Promise<Locator> {
+  const menu = page.locator('[role="menu"]:visible');
+  await expect(menu).toHaveCount(0);
   await container.click();
   await container.click({ button: 'right' });
-  const menu = page.locator('[role="menu"]:visible');
   await menu.waitFor({ state: 'visible', timeout: 10_000 });
   return menu;
 }

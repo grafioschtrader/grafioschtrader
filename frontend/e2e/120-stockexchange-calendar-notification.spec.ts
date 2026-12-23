@@ -66,9 +66,16 @@ test('expanded exchange calendar publishes delayed data and keeps its own active
   }
 });
 
+/**
+ * The calendar sits inside the scrollable exchange table, and Optimus closes the year list when that table scrolls.
+ * A pointer click on an option may scroll it: Playwright retries with other scroll positions while the list is still
+ * being animated, then waits for an option of the closed list. The option's own handler needs no scrolling.
+ */
 async function selectCalendarYear(page: Page, calendar: Locator, year: number): Promise<void> {
-  await calendar.locator('p-select#idYearSelect').click();
-  await page.getByRole('option', { name: String(year), exact: true }).click();
+  const yearSelect = calendar.locator('p-select#idYearSelect');
+  await yearSelect.click();
+  await page.getByRole('option', { name: String(year), exact: true }).evaluate((option: HTMLElement) => option.click());
+  await expect(yearSelect).toContainText(String(year));
 }
 
 async function dayStyles(calendar: Locator): Promise<string[]> {
