@@ -27,6 +27,7 @@ CHAIN='gt.eod.cron.quotation gt.dividend.update.data gt.standing.order.execution
   gt.hold.consistency.check gt.hold.daily.total.update'
 OFFSETS='0 6 21 36 51 66'
 WEEKLY=gt.fundamental.load.cron
+SECTOR=gt.sector.load.cron
 
 run() {
   local file="$1"
@@ -60,6 +61,7 @@ check_chain() {
   done
   [[ "$(value_of gt.hold.daily.total.update "$file")" == *,22\ * ]] || fail 'lost the evening run at 22'
   [[ "$(value_of "$WEEKLY" "$file")" =~ ^0\ [0-9]{1,2}\ [34]\ \*\ \*\ SAT$ ]] || fail 'weekly load outside 03:00-04:59'
+  [[ "$(value_of "$SECTOR" "$file")" =~ ^0\ [0-9]{1,2}\ [34]\ \*\ \*\ SUN$ ]] || fail 'sector load outside 03:00-04:59'
 }
 
 # Active definitions (one indented), commented templates with # and ! and a missing key. A key
@@ -90,6 +92,8 @@ mixed="$work/mixed.properties"
   printf '%s\n' '# gt.check.inactive.dividend=second template stays'
   printf 'gt.hold.daily.total.update=%s\n' "$(value_of gt.hold.daily.total.update "$mixed")"
   printf 'gt.fundamental.load.cron=%s\n' "$(value_of "$WEEKLY" "$mixed")"
+  printf '\n%s\n' '# Weekly data load, moved to a random minute by gtcronrandom.sh (UTC).'
+  printf 'gt.sector.load.cron=%s\n' "$(value_of "$SECTOR" "$mixed")"
   printf '\n%s\n%s\n' '# Daily data-fetch schedule, spread over a random slot by gtcronrandom.sh.' \
     '# The times are UTC. Change a value here and the script leaves all of them alone.'
   printf 'gt.hold.consistency.check=%s\n' "$(value_of gt.hold.consistency.check "$mixed")"
@@ -102,18 +106,18 @@ run "$mixed"
 cmp -s "$work/after-first" "$mixed" || fail 'second run changed the file'
 grep -q 'was adjusted already' "$work/output" || fail 'missing the customized notice'
 
-# An empty file receives the weekly load and the whole chain, appended.
+# An empty file receives the weekly loads and the whole chain, appended.
 : > "$work/empty.properties"
 run "$work/empty.properties"
 check_chain "$work/empty.properties"
-[ "$(grep -c '=' "$work/empty.properties")" = 7 ] || fail 'empty file did not receive seven keys'
+[ "$(grep -c '=' "$work/empty.properties")" = 8 ] || fail 'empty file did not receive eight keys'
 
 # Commented templates only, written by the installers: each turns into an active line in place.
-for key in $WEEKLY $CHAIN; do printf '# %s=template\n' "$key"; done > "$work/templates.properties"
+for key in $WEEKLY $SECTOR $CHAIN; do printf '# %s=template\n' "$key"; done > "$work/templates.properties"
 run "$work/templates.properties"
 check_chain "$work/templates.properties"
 if grep -q '^#' "$work/templates.properties"; then fail 'a commented template remained'; fi
-[ "$(wc -l < "$work/templates.properties" | tr -d ' ')" = 7 ] || fail 'templates were appended instead of replaced'
+[ "$(wc -l < "$work/templates.properties" | tr -d ' ')" = 8 ] || fail 'templates were appended instead of replaced'
 
 # On macOS date -d sets the kernel's daylight saving value: the Darwin path must not call it.
 : > "$work/darwin.properties"
@@ -132,23 +136,20 @@ fi
 cmp -s "$work/before-invalid" "$work/empty.properties" || fail 'an invalid --window-start changed the file'
 
 # A draw that lands exactly on a shipped default must not be kept: the next run would take the
-# value for an untouched one and draw again. The script draws the weekly minute first
-# (120 slots from 03:00 UTC, default 04:23) and the chain anchor second (114 slots from 05:00
-# local = UTC here, default 05:54). The seeds are searched with this bash, whose generator the
-# script then uses.
+# value for an untouched one and draw again. The script draws the weekly minutes first
+# (120 slots from 03:00 UTC, defaults 04:23 and 04:43) and the chain anchor third (114 slots from
+# 05:00 local = UTC here, default 05:54). The seeds are searched with this bash, whose generator
+# the script then uses.
 find_seed() {
-  local draw="$1" slots="$2" hit="$3" seed=0
-  while (( seed < 50000 )); do
-    if [ "$(bash -c 'RANDOM=$1; a=$RANDOM; b=$RANDOM; if [ "$2" = 1 ]; then echo $((a % $3)); else echo $((b % $3)); fi' \
-      _ "$seed" "$draw" "$slots")" = "$hit" ]; then
-      echo "$seed"
-      return 0
-    fi
-    seed=$(( seed + 1 ))
-  done
-  fail "no seed found for draw $draw"
+  bash -c 'for (( seed = 0; seed < 50000; seed++ )); do
+      RANDOM=$seed
+      for (( i = 0; i < $1; i++ )); do value=$RANDOM; done
+      if (( value % $2 == $3 )); then echo "$seed"; exit 0; fi
+    done
+    exit 1' _ "$@" || fail "no seed found for draw $1"
 }
-for case in "1 120 83 $WEEKLY 0 23 4 * * SAT" "2 114 54 gt.eod.cron.quotation 0 54 05 * * ?"; do
+for case in "1 120 83 $WEEKLY 0 23 4 * * SAT" "2 120 103 $SECTOR 0 43 4 * * SUN" \
+  "3 114 54 gt.eod.cron.quotation 0 54 05 * * ?"; do
   read -r draw slots hit key default <<< "$case"
   seed="$(find_seed "$draw" "$slots" "$hit")"
   : > "$work/seeded.properties"
