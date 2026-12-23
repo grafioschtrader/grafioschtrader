@@ -32,6 +32,11 @@ import grafioschtrader.types.TransactionType;
  * units of the old security are counted in the share basis of the action date, so that a split between them does not
  * matter.
  * </p>
+ *
+ * <p>
+ * The bookings of a security transfer count for the position but are never part of a pair: the units moved to another
+ * securities account and were not exchanged for the new security.
+ * </p>
  */
 public final class IsinChangePairDetector {
 
@@ -101,7 +106,8 @@ public final class IsinChangePairDetector {
         position += SpinOffApplyService.unitsOnDate(transaction, oldSplits, actionDate);
       } else if (transaction.getTransactionType() == TransactionType.REDUCE) {
         position -= SpinOffApplyService.unitsOnDate(transaction, oldSplits, actionDate);
-        if (DataBusinessHelper.round(position) == 0 && withinWindow(transaction.getTransactionDate(), actionDate)) {
+        if (DataBusinessHelper.round(position) == 0 && transaction.getIdSecurityTransfer() == null
+            && withinWindow(transaction.getTransactionDate(), actionDate)) {
           closingSale = transaction;
         }
       }
@@ -115,9 +121,11 @@ public final class IsinChangePairDetector {
    */
   private static Optional<Transaction> findPurchase(Integer idSecurityaccount, Transaction sell, double expectedUnits,
       LocalDate actionDate, List<Transaction> newTransactions, Set<Transaction> usedBuys) {
-    return newTransactions.stream().filter(t -> t.getTransactionType() == TransactionType.ACCUMULATE
-        && Objects.equals(t.getIdSecurityaccount(), idSecurityaccount) && !usedBuys.contains(t)
-        && withinWindow(t.getTransactionDate(), actionDate) && Math.abs(t.getUnits() - expectedUnits) < UNITS_TOLERANCE)
+    return newTransactions.stream()
+        .filter(t -> t.getTransactionType() == TransactionType.ACCUMULATE && t.getIdSecurityTransfer() == null
+            && Objects.equals(t.getIdSecurityaccount(), idSecurityaccount) && !usedBuys.contains(t)
+            && withinWindow(t.getTransactionDate(), actionDate)
+            && Math.abs(t.getUnits() - expectedUnits) < UNITS_TOLERANCE)
         .min(Comparator.comparing((Transaction t) -> !isOrphanedSystemTransaction(t)).thenComparingLong(
             t -> Math.abs(ChronoUnit.DAYS.between(sell.getTransactionDate(), t.getTransactionDate()))));
   }

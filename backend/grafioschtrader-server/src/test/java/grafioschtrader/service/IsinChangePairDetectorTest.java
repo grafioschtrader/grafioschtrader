@@ -70,6 +70,34 @@ class IsinChangePairDetectorTest {
     assertThat(pairs).isEmpty();
   }
 
+  @Test
+  @DisplayName("The sale of a security transfer and an independent purchase of the successor are no pair")
+  void saleOfSecurityTransfer() {
+    Transaction transferOut = trade(TransactionType.REDUCE, 1500, PSQ_DATE, IsinChangePairDetector.SYSTEM_CREATED);
+    transferOut.setIdSecurityTransfer(1);
+
+    List<PerformedPair> pairs = IsinChangePairDetector.detect(action(PSQ_DATE, 5, 1), List.of(),
+        List.of(trade(TransactionType.ACCUMULATE, 1500, LocalDate.of(2023, 11, 7), null), transferOut),
+        List.of(trade(TransactionType.ACCUMULATE, 300, PSQ_DATE.plusDays(2), null)));
+
+    assertThat(pairs).isEmpty();
+  }
+
+  @Test
+  @DisplayName("A purchase the user entered is taken instead of the closer purchase of a security transfer")
+  void purchaseOfSecurityTransfer() {
+    Transaction sell = trade(TransactionType.REDUCE, 1500, PSQ_DATE, null);
+    Transaction transferIn = trade(TransactionType.ACCUMULATE, 300, PSQ_DATE, IsinChangePairDetector.SYSTEM_CREATED);
+    transferIn.setIdSecurityTransfer(1);
+    Transaction buy = trade(TransactionType.ACCUMULATE, 300, PSQ_DATE.plusDays(1), null);
+
+    List<PerformedPair> pairs = IsinChangePairDetector.detect(action(PSQ_DATE, 5, 1), List.of(),
+        List.of(trade(TransactionType.ACCUMULATE, 1500, LocalDate.of(2023, 11, 7), null), sell),
+        List.of(transferIn, buy));
+
+    assertThat(pairs).containsExactly(new PerformedPair(sell, buy, false));
+  }
+
   private static SecurityAction action(LocalDate actionDate, int fromFactor, int toFactor) {
     SecurityAction action = new SecurityAction();
     action.setActionDate(actionDate);
