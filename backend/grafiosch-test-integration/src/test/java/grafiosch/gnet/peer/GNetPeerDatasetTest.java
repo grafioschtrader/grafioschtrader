@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import grafiosch.gnet.GNetCoreMessageCode;
+import grafiosch.integration.gnet.IntegrationExchangeKindType;
 import grafiosch.test.gnet.GNetPeerTestSupport;
 import grafiosch.test.gnet.SyntheticPeer;
 import tools.jackson.databind.JsonNode;
@@ -52,10 +53,11 @@ class GNetPeerDatasetTest {
     var ping = GNetPeerTestSupport.postApi(GNetPeerTestSupport.PEER_A, "/api/gtnet/" + remoteB + "/checkstatus", jwtA,
         "null");
     assertThat(ping.statusCode()).as(ping.body()).isBetween(200, 299);
+    int lookupKind = IntegrationExchangeKindType.INTEGRATION_LOOKUP.getValue();
     String stored = GNetPeerTestSupport.readGNet(GNetPeerTestSupport.PEER_A, jwtA).path("gnetList").valueStream()
         .filter(entry -> entry.path("idGNet").asInt() == remoteB)
         .flatMap(entry -> entry.path("gnetEntities").valueStream())
-        .filter(entity -> "INTEGRATION_LOOKUP".equals(entity.path("entityKind").asString()))
+        .filter(entity -> entity.path("entityKind").asInt(-1) == lookupKind)
         .map(entity -> entity.path("datasets").asString()).findFirst().orElseThrow();
     assertThat(stored).isEqualTo("integration-open-echo:1");
   }
