@@ -4,6 +4,7 @@ grafiosch.gnet.handler
 grafiosch.gnet.model
 grafiosch.gnet.model.msg
 grafiosch.gnet.m2m.model
+grafiosch.gnet.dataset
 grafiosch.types
 grafiosch.exceptions
 grafiosch
@@ -39,6 +40,7 @@ grafiosch.dashboard
 grafiosch.task.exec
 grafiosch.task
 grafioschtrader.dto
+grafioschtrader.dto.sector
 grafioschtrader
 grafioschtrader.types
 grafioschtrader.ta
@@ -68,6 +70,7 @@ grafioschtrader.reportviews.securitydividends
 grafioschtrader.reportviews.dashboard
 grafioschtrader.reportviews.currencypair
 grafioschtrader.validation
+grafioschtrader.connector.sector
 grafioschtrader.common
 grafioschtrader.algo
 grafioschtrader.algo.strategy.model
@@ -81,6 +84,7 @@ grafioschtrader.algo.strategy.model.complex.downside
 grafioschtrader.algo.strategy.model.alerts
 grafioschtrader.calendar.rule
 grafioschtrader.search
+grafioschtrader.sector
 grafioschtrader.instrument
 grafioschtrader.instrument.lookup
 grafioschtrader.tools
@@ -93,6 +97,7 @@ grafioschtrader.repository.helper
 grafioschtrader.exportdelete
 grafioschtrader.rest
 grafioschtrader.receipt
+grafioschtrader.securityaction.research
 grafioschtrader.config
 grafioschtrader.alert
 grafioschtrader.gtnet.handler.impl
@@ -119,7 +124,6 @@ grafioschtrader.connector.instrument.stockdata
 grafioschtrader.connector.instrument.yahoo
 grafioschtrader.connector.instrument.comdirect
 grafioschtrader.connector.instrument.investing
-grafioschtrader.connector.instrument.onvista
 grafioschtrader.connector.instrument.vienna
 grafioschtrader.connector.instrument
 grafioschtrader.connector.instrument.frankfurter
@@ -155,6 +159,8 @@ grafioschtrader.test.start
 grafioschtrader.mcp
 grafioschtrader.mcp.help
 grafioschtrader.mcp.oauth
+grafioschtrader.ppimport
+grafioschtrader.defect
 grafioschtrader.dashboard
 grafioschtrader.task.exec
 grafioschtrader.task.exec.unofficial

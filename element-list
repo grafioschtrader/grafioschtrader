@@ -12,6 +12,7 @@ grafiosch.error
 grafiosch.exceptions
 grafiosch.exportdelete
 grafiosch.gnet
+grafiosch.gnet.dataset
 grafiosch.gnet.handler
 grafiosch.gnet.handler.impl
 grafiosch.gnet.m2m.model
@@ -87,7 +88,6 @@ grafioschtrader.connector.instrument.fred
 grafioschtrader.connector.instrument.fxubc
 grafioschtrader.connector.instrument.generic
 grafioschtrader.connector.instrument.investing
-grafioschtrader.connector.instrument.onvista
 grafioschtrader.connector.instrument.six
 grafioschtrader.connector.instrument.stockanalysis
 grafioschtrader.connector.instrument.stockdata
@@ -97,10 +97,13 @@ grafioschtrader.connector.instrument.vienna
 grafioschtrader.connector.instrument.warsawgpw
 grafioschtrader.connector.instrument.xetra
 grafioschtrader.connector.instrument.yahoo
+grafioschtrader.connector.sector
 grafioschtrader.connector.securitysearch
 grafioschtrader.connector.yahoo
 grafioschtrader.dashboard
+grafioschtrader.defect
 grafioschtrader.dto
+grafioschtrader.dto.sector
 grafioschtrader.entities
 grafioschtrader.entities.projection
 grafioschtrader.evalex
@@ -128,6 +131,7 @@ grafioschtrader.platform.swissquote
 grafioschtrader.platformimport
 grafioschtrader.platformimport.csv
 grafioschtrader.platformimport.pdf
+grafioschtrader.ppimport
 grafioschtrader.priceupdate
 grafioschtrader.priceupdate.historyquote
 grafioschtrader.priceupdate.intraday
@@ -152,8 +156,10 @@ grafioschtrader.repository
 grafioschtrader.repository.helper
 grafioschtrader.rest
 grafioschtrader.search
+grafioschtrader.sector
 grafioschtrader.security
 grafioschtrader.security.filter
+grafioschtrader.securityaction.research
 grafioschtrader.service
 grafioschtrader.ta
 grafioschtrader.ta.indicator.calc
