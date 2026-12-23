@@ -416,17 +416,18 @@
 
 	<build>
 		<plugins>
-			<plugin>
-				<groupId>io.github.ascopes</groupId>
-				<artifactId>protobuf-maven-plugin</artifactId>
-				<configuration combine.self="override">
-					<protocVersion>${protobuf-java.version}</protocVersion>
-				</configuration>
-			</plugin>
 			<!-- Code formatting. Configuration lives in the parent pom; run "mvn spotless:apply". -->
 			<plugin>
 				<groupId>com.diffplug.spotless</groupId>
 				<artifactId>spotless-maven-plugin</artifactId>
+				<configuration>
+					<java>
+						<excludes>
+							<!-- Output of protoc, see src/main/protobuf/pp.proto. -->
+							<exclude>src/main/java/grafioschtrader/ppimport/PpWire.java</exclude>
+						</excludes>
+					</java>
+				</configuration>
 			</plugin>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
@@ -499,6 +500,26 @@
 -->
 		</plugins>
 	</build>
+
+	<profiles>
+		<!-- Regenerates PpWire.java after a change to src/main/protobuf/pp.proto; the command is in that file. The class is
+			checked in and protoc is not part of the normal build, because there is no protoc for 32-bit ARM. -->
+		<profile>
+			<id>protobuf</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>io.github.ascopes</groupId>
+						<artifactId>protobuf-maven-plugin</artifactId>
+						<configuration combine.self="override">
+							<protocVersion>${protobuf-java.version}</protocVersion>
+							<registerAsCompilationRoot>false</registerAsCompilationRoot>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 
 </project>

@@ -20,3 +20,5 @@ docker/**/*.properties text eol=lf
 # E2E orchestrator wrappers: .sh must stay LF (sh/bash), .cmd must stay CRLF (cmd.exe)
 /e2eTest.sh text eol=lf
 /e2eTest.cmd text eol=crlf
+# Checked-in output of protoc
+backend/grafioschtrader-server/src/main/java/grafioschtrader/ppimport/PpWire.java linguist-generated=true

@@ -1,3 +1,9 @@
+// The class PpWire generated from this file is checked in, because there is no protoc for 32-bit ARM and the classic
+// installations build on the host. After a change regenerate it on a 64-bit machine, in the directory backend:
+//   mvn generate-sources -Pprotobuf -pl grafioschtrader-server -am
+//   cp grafioschtrader-server/target/generated-sources/protobuf/grafioschtrader/ppimport/PpWire.java \
+//      grafioschtrader-server/src/main/java/grafioschtrader/ppimport/
+// The runtime protobuf-java must not be older than the protoc version named in the head of PpWire.java.
 syntax = "proto3";
 package grafioschtrader.ppimport;
 option java_outer_classname = "PpWire";
