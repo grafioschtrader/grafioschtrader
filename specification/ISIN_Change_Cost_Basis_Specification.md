@@ -76,9 +76,9 @@ on the cash account, so holdings and cash balances need no rebuild.
 
 ### 3.2 Migration
 
-V0.41.0 is not published, therefore a fence is appended to
-`V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql`, after `security_action_app_move`, and mirrored in
-`V31__merger_security_action.sql`:
+The change ships with V0.41.1. The migration is a new script `V0_41_1__isin_change_exchange_legs.sql`, mirrored in the
+test migration `V32__isin_change_exchange_legs.sql`. It is created once the GitHub Release of V0.41.0 is published; it
+relies on `security_action_app_move` and the merger columns of V0.41.0.
 
 ```sql
 -- SECTION-BEGIN exchange_leg_role
@@ -95,12 +95,12 @@ WHERE s.transaction_type = 5 AND b.transaction_type = 4 AND s.id_securitycurrenc
 ```
 
 The security of the purchase is deliberately not compared: in a chain A → B → C the transfer in of A → B can have been
-moved on to C. The statement is idempotent. The release note of 0.41.0 in the same script mentions the retroactive
-change of the realized gains.
+moved on to C. The statement is idempotent. The script also inserts the release note of 0.41.1 in English and German,
+which mentions the retroactive change of the realized gains.
 
 ### 3.3 Check before the migration
 
-Run read-only against the real database before the fence is applied. It lists every pair with the figures that decide
+Run read-only against the real database before the script is applied. It lists every pair with the figures that decide
 whether §6 covers it:
 
 ```sql
@@ -418,7 +418,7 @@ Application bundle, English and German:
 
 ## 9. Delivery
 
-All stages belong to V0.41.0. The migration ships with stage 1; the figures change with stage 2.
+All stages belong to V0.41.1. The migration ships with stage 1; the figures change with stage 2.
 
 | Stage | Content | Accepted when |
 |---|---|---|
