@@ -237,7 +237,7 @@ CREATE TABLE `g_net_supplier_detail` (
 CREATE TABLE `globalparameters` (
   `property_name` varchar(45) NOT NULL,
   `property_int` int(11) DEFAULT NULL,
-  `property_string` varchar(100) DEFAULT NULL,
+  `property_string` varchar(255) DEFAULT NULL,
   `property_date` date DEFAULT NULL,
   `property_date_time` datetime DEFAULT NULL,
   `property_blob` blob DEFAULT NULL,
