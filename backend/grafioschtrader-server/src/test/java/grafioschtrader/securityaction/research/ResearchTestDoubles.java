@@ -59,7 +59,7 @@ public final class ResearchTestDoubles {
   }
 
   static UDFFillHttp http(Function<URI, Answer> answers) {
-    return new UDFFillHttp(host -> new InetAddress[] { InetAddress.ofLiteral("93.184.216.34") },
+    return new UDFFillHttp(_ -> new InetAddress[] { InetAddress.ofLiteral("93.184.216.34") },
         new FakeHttpTransport(answers), "test");
   }
 
