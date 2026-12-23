@@ -218,11 +218,9 @@ HAVING COUNT(t.id_transaction) <> 4
 ### 4.1 Recognizing pairs the user entered
 
 `IsinChangePairDetector` finds the sale that closes the position in the old security and a matching purchase of the new
-one, both within ten days of the action date. All bookings count for the position, but only a free booking can be part
-of a pair:
+one, both within ten days of the action date. All bookings count for the position. The bookings of a security transfer
+are never part of a pair. Further bookings are excluded as well, so that only a free booking can form one:
 
-- no booking with `idSecurityTransfer`. The outgoing leg of a security transfer closes a position too and carries the
-  note `System-Created`; paired with an unrelated purchase of the successor it would hand over its cost twice;
 - no booking with `simulationOpening`, with a `securityActionRole` or with an application;
 - no booking with a `connectedIdTransaction`, except a system pair without application whose two bookings refer to each
   other. `linkUserPair` then never returns without linking;
@@ -783,8 +781,8 @@ The expected figures are calculated by hand from the examples of this document.
 
 **Recognition of pairs** (`IsinChangePairDetectorTest`)
 
-- A security transfer of A and an unrelated purchase of B within the ten days form no pair, and the four bookings of the
-  transfer survive applying and reversing the ISIN change.
+- The four bookings of a security transfer of A survive applying and reversing the ISIN change, also with an unrelated
+  purchase of B within the ten days.
 - 0.2 expected units do not match a purchase of 1. Two matching purchases on one day are linked without roles.
 - Units bought after the recognized sale and before the end of the action date receive a pair of their own.
 
