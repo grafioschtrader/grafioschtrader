@@ -17,7 +17,6 @@ import grafioschtrader.entities.Security;
 import grafioschtrader.research.ResearchAssignment;
 import grafioschtrader.research.ResearchMaterial;
 import grafioschtrader.research.ResearchRequest;
-import grafioschtrader.research.SecurityIdentifiers;
 import grafioschtrader.research.SourceDocument;
 import grafioschtrader.research.WebResearchRun;
 import grafioschtrader.securityaction.research.ResearchAnswer.Result;
@@ -89,23 +88,7 @@ record SecurityActionAssignment(Case researched, ResearchStepVerifier verifier, 
     Set<String> isins = new LinkedHashSet<>();
     isins.add(security().getIsin());
     isins.add(researched.isinTarget());
-    isins.addAll(recordedTargets(researched.recorded()));
-    isins.remove(null);
-    return isins;
-  }
-
-  /**
-   * The ISINs the recorded actions of an instrument lead to.
-   *
-   * @param recorded the recorded actions
-   * @return the ISINs, without null
-   */
-  static Set<String> recordedTargets(List<SecurityActionStep> recorded) {
-    Set<String> isins = new LinkedHashSet<>();
-    recorded.forEach(step -> {
-      isins.add(step.isinNew());
-      step.allotments().forEach(allotment -> isins.add(allotment.isinNew()));
-    });
+    researched.recorded().forEach(step -> isins.addAll(step.targets()));
     isins.remove(null);
     return isins;
   }
@@ -117,21 +100,10 @@ record SecurityActionAssignment(Case researched, ResearchStepVerifier verifier, 
 
   @Override
   public Set<String> lineTerms() {
-    Set<String> terms = new LinkedHashSet<>();
-    terms.add(security().getTickerSymbol());
-    terms.add(security().getName());
-    addIsinTerms(terms, security().getIsin());
-    addIsinTerms(terms, researched.isinTarget());
-    researched.recorded().forEach(step -> addIsinTerms(terms, step.isinNew()));
-    terms.remove(null);
-    return terms;
-  }
-
-  private static void addIsinTerms(Set<String> terms, String isin) {
-    if (isin != null) {
-      terms.add(isin);
-      terms.add(SecurityIdentifiers.nationalOf(isin));
-    }
+    List<String> isins = new ArrayList<>(List.of(security().getIsin()));
+    isins.add(researched.isinTarget());
+    researched.recorded().forEach(step -> isins.add(step.isinNew()));
+    return WebResearchRun.lineTerms(security(), isins);
   }
 
   @Override

@@ -15,7 +15,10 @@ public enum AIRequestPurpose {
   TEST_KEY((byte) 3),
 
   /** The model proposes the steps of a missing security action from public sources. */
-  RESEARCH_SECURITY_ACTION((byte) 4);
+  RESEARCH_SECURITY_ACTION((byte) 4),
+
+  /** The model looks for the event that explains the defect of an instrument in public sources. */
+  RESEARCH_DEFECT_CAUSE((byte) 5);
 
   private final Byte value;
 

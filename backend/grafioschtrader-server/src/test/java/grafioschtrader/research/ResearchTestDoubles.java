@@ -37,9 +37,18 @@ public final class ResearchTestDoubles {
   public static final String PROSHARES_2026 = "https://www.proshares.com/press-releases/proshares-announces-share-splits";
   public static final String TRIVAGO = "https://tss.gtb.db.com/FileView/Data.aspx?URL=10963_2023Oct31_16211422.pdf";
 
-  private static final Map<String, String> RECORDED = Map.of(PROSHARES_2024, "proshares-2024-10-28.html",
-      PROSHARES_2025, "proshares-2025-11-04.html", PROSHARES_2026, "proshares-2026-11-03.html", TRIVAGO,
-      "trivago-2023-10-31.pdf");
+  public static final String XTRACKERS = "https://etf.dws.com/download/asset/b5cc8fd9-3984-4957-a7a1-f0e4bbe191f7";
+  public static final String ISHARES = "https://www.ishares.com/gls-download/literature/shareholder-letters/ishares-iii-plc-shareholder-letters-en-15-sep-26.pdf";
+  public static final String ASTRA_2023 = "https://nasdaqtrader.com/TraderNews.aspx?id=ECA2023-519";
+  public static final String ASTRA_2024 = "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2024-296";
+  public static final String TOSHIBA = "https://www.global.toshiba/ww/ir/corporate/tender-offer.html";
+
+  private static final Map<String, String> RECORDED = Map.of(PROSHARES_2024, "securityaction/proshares-2024-10-28.html",
+      PROSHARES_2025, "securityaction/proshares-2025-11-04.html", PROSHARES_2026,
+      "securityaction/proshares-2026-11-03.html", TRIVAGO, "securityaction/trivago-2023-10-31.pdf", XTRACKERS,
+      "defectresearch/xtrackers-2026-03-23.pdf", ISHARES, "defectresearch/ishares-2026-09-15.pdf", ASTRA_2023,
+      "defectresearch/astra-2023-09-13.html", ASTRA_2024, "defectresearch/astra-2024-06-21.html", TOSHIBA,
+      "defectresearch/toshiba-tender-offer.html");
 
   private ResearchTestDoubles() {
   }
@@ -64,7 +73,7 @@ public final class ResearchTestDoubles {
   }
 
   private static byte[] resource(String name) {
-    try (InputStream in = ResearchTestDoubles.class.getResourceAsStream("/securityaction/" + name)) {
+    try (InputStream in = ResearchTestDoubles.class.getResourceAsStream("/" + name)) {
       return in.readAllBytes();
     } catch (IOException e) {
       throw new UncheckedIOException(e);

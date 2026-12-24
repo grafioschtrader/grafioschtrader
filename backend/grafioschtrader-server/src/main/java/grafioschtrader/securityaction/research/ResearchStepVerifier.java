@@ -42,7 +42,7 @@ import grafioschtrader.types.SecurityActionStepEvent;
 @Component
 public class ResearchStepVerifier {
 
-  static final int MAX_STEPS = 3;
+  public static final int MAX_STEPS = 3;
 
   /** A ratio with decimals is stored as whole numbers, enlarged by at most this factor. */
   private static final double MAX_RATIO_SCALE = 1e8;
@@ -60,7 +60,7 @@ public class ResearchStepVerifier {
    * @param steps   the proved steps in the order of their dates
    * @param dropped number of claimed steps that no source proves or that do not belong to the case
    */
-  record Verified(List<SecurityActionStep> steps, int dropped) {
+  public record Verified(List<SecurityActionStep> steps, int dropped) {
   }
 
   /** A line that names the share behind a depositary receipt, e.g. {@code ORD ISIN | NL0012088579}. */
@@ -109,7 +109,8 @@ public class ResearchStepVerifier {
    * @param documents the sources that were read, by their id
    * @return the proved steps
    */
-  Verified verify(Security security, String target, List<StepClaim> claims, Map<String, SourceDocument> documents) {
+  public Verified verify(Security security, String target, List<StepClaim> claims,
+      Map<String, SourceDocument> documents) {
     Chain chain = new Chain(security, target);
     List<SecurityActionStep> steps = new ArrayList<>();
     List<StepClaim> ordered = claims.stream().filter(claim -> claim != null)

@@ -32,7 +32,8 @@ interface BankruptFormModel {
  * Marks an instrument as no longer receiving price data, or edits an existing marker.
  *
  * <p>
- * The instrument is chosen through the ordinary search dialog and only when the marker is created. On an edit it is
+ * The instrument is chosen through the ordinary search dialog and only when the marker is created, unless the opener
+ * has chosen it already. On an edit it is
  * shown but not changeable: the instrument is what the row is about, so moving it would silently mark a different one
  * and unmark the instrument the reader was looking at.
  * </p>
@@ -51,7 +52,7 @@ interface BankruptFormModel {
       <signal-dynamic-form
         [config]="config"
         [formConfig]="formConfig"
-        [source]="callParam().bankruptSecurity"
+        [source]="callParam().bankruptSecurity ?? callParam().preset"
         [values]="startValues()"
         [rules]="rules"
         #form="signalDynamicForm"
@@ -71,7 +72,7 @@ export class BankruptSecurityEditComponent
 
   readonly startValues = computed(() => ({ securityName: this.callParam().securityName ?? '' }));
   readonly rules = (p: SchemaPathTree<BankruptFormModel>): void => {
-    disabled(p.securityName, { when: () => !!this.callParam().bankruptSecurity });
+    disabled(p.securityName, { when: () => !!(this.callParam().bankruptSecurity ?? this.callParam().preset) });
   };
 
   private readonly supplementCriteria = new SupplementCriteria(true, true);
@@ -147,9 +148,8 @@ export class BankruptSecurityEditComponent
     const bankruptSecurity = new BankruptSecurity();
     const callParam = this.callParam();
     this.copyFormToPrivateBusinessObject(bankruptSecurity, callParam.bankruptSecurity);
-    bankruptSecurity.idSecuritycurrency = callParam.bankruptSecurity
-      ? callParam.bankruptSecurity.idSecuritycurrency
-      : this.selectedSecurity?.idSecuritycurrency;
+    bankruptSecurity.idSecuritycurrency = (callParam.bankruptSecurity ?? callParam.preset ?? this.selectedSecurity)
+      ?.idSecuritycurrency;
     return bankruptSecurity;
   }
 }

@@ -301,12 +301,13 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
     boolean historyAccessHasChanged = securitycurrency.getIdSecuritycurrency() == null && asyncHistoryquotes;
     checkAndClearSecuritycurrencyConnectors(securitycurrency);
     S cloneSecuritycurrency = beforeSave(securitycurrency, existingEntity, user);
+    List<DefectField> changedConnectors = List.of();
     if (existingEntity != null) {
       if (historyNeedToBeReloaded(securitycurrency, createEditSecuritycurrency)) {
         historyAccessHasChanged = true;
         createEditSecuritycurrency.setFullLoadTimestamp(null);
       }
-      List<DefectField> changedConnectors = changedConnectorFields(securitycurrency, createEditSecuritycurrency);
+      changedConnectors = changedConnectorFields(securitycurrency, createEditSecuritycurrency);
       DataHelper.updateEntityWithUpdatable(securitycurrency, createEditSecuritycurrency, updatePropertyLevelClasses);
       createEditSecuritycurrency.clearUnusedFields();
       // The client sends the retry counters back; a changed connector starts with a full retry budget anyway.
@@ -326,7 +327,7 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
         beforSaveSecuritycurrency);
     afterSave(createEditSecuritycurrency, cloneSecuritycurrency, user, historyAccessHasChanged);
     if (existingEntity != null) {
-      securitycurrencyDefectService.resolveAfterSave(createEditSecuritycurrency);
+      securitycurrencyDefectService.resolveAfterSave(createEditSecuritycurrency, changedConnectors);
     }
     return createEditSecuritycurrency;
   }

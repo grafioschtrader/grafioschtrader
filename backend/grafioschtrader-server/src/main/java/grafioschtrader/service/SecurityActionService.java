@@ -1214,7 +1214,7 @@ public class SecurityActionService {
     if (securityOld.getActiveToDate() == null || securityOld.getActiveToDate().isAfter(end)) {
       securityOld.setActiveToDate(end);
       securityJpaRepository.save(securityOld);
-      securitycurrencyDefectService.resolveAfterSave(securityOld);
+      securitycurrencyDefectService.resolveAfterSave(securityOld, Set.of());
     }
   }
 

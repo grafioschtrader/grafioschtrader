@@ -7,8 +7,7 @@ import { AppSettings } from '../../shared/app.settings';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ConfirmationService, MenuItem, TreeNode } from '@openng/optimus-ui/api';
-import { combineLatest, Observable, Subject, switchMap } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { catchError, combineLatest, EMPTY, forkJoin, map, Observable, Subject, switchMap, timer } from 'rxjs';
 import type { Currencypair } from '../../entities/currencypair';
 import type { Security } from '../../entities/security';
 import { BaseSettings } from '../../lib/base.settings';
@@ -39,7 +38,21 @@ import { SecurityActionSplitDialogComponent } from '../../securityaction/compone
 import { CurrencypairService } from '../service/currencypair.service';
 import { InstrumentDefectService } from '../service/instrument-defect.service';
 import { SecurityService } from '../service/security.service';
+import { BankruptSecurityEditComponent } from '../../bankruptsecurity/component/bankrupt-security-edit.component';
+import { BankruptSecurityCallParam } from '../../bankruptsecurity/component/bankrupt.security.call.param';
+import { describeResearchOffer } from '../../securityaction/model/research-offer.text';
+import {
+  type DefectResearchChoice,
+  DefectResearchTakeOver,
+  isDefectResearchPending,
+  toBankruptPreset,
+  toEndSuggestion
+} from '../model/defect-research';
+import { DefectResearchComponent } from './defect-research.component';
 import { DefectSuggestionTableComponent } from './defect-suggestion-table.component';
+
+/** Interval at which the instruments with a waiting or running research are read again. */
+const RESEARCH_POLL_MS = 5000;
 
 /**
  * One row of the tree: an instrument on the first level, one of its defects on the second. Both levels share the
@@ -56,6 +69,8 @@ interface DefectRow {
   detectedTime: string | null;
   retryCount: number | null;
   privateInstrument: boolean | null;
+  /** State or outcome of the research of the cause, on the instrument level and for an administrator only. */
+  research: string | null;
   /** Set on the instrument level when an edit removed its last defect; the row stays until the next load. */
   resolved: boolean | null;
   group: InstrumentDefectGroup;
@@ -79,6 +94,10 @@ interface DefectRow {
  * row lists the corrections of this installation or of other GTNet instances; taking one over opens the edit dialog with
  * the suggested value. The suggestions are read once per security, for all its defects together.
  *
+ * An administrator can have the cause of the defects researched on the web with a language model. While a research waits
+ * or runs, only its instrument is read again at an interval, so that the selection and the expanded rows stay. The result
+ * stands above the corrections, and an event it proves opens the matching dialog with its values.
+ *
  * The data is read when the tab opens and on refresh only, not on the events of the watchlists.
  */
 @Component({
@@ -100,7 +119,7 @@ interface DefectRow {
         [showContextMenu]="true"
         [contextMenuAppendTo]="'body'"
         [valueGetterFn]="valueGetter"
-        [expandable]="suggestionsAvailable()"
+        [expandable]="expandable()"
         [canExpandFn]="canExpandDefect"
         [expandedRowTemplate]="suggestionTemplate"
         (rowExpand)="onRowExpand($event)">
@@ -108,9 +127,19 @@ interface DefectRow {
       </configurable-tree-table>
     </div>
     <ng-template #suggestionTemplate let-row>
-      <defect-suggestion-table
-        [suggestions]="suggestionsByRowKey()[row.rowKey] ?? null"
-        (takeOver)="takeOverSuggestion(row, $event)" />
+      @if (row.group.research?.outcome) {
+        <defect-research
+          [idSecuritycurrency]="row.group.idSecuritycurrency"
+          [revision]="row.group.research.finishedAt + '|' + researchRevision()"
+          [pending]="isDefectResearchPending(row.group)"
+          (takeOver)="takeOverResearch(row.group, $event)"
+          (discard)="confirmDiscardResearch(row.group)" />
+      }
+      @if (row.group.suggestionsAvailable) {
+        <defect-suggestion-table
+          [suggestions]="suggestionsByRowKey()[row.rowKey] ?? null"
+          (takeOver)="takeOverSuggestion(row.group.idSecuritycurrency, $event)" />
+      }
     </ng-template>
     @if (visibleEditSecurityDialog()) {
       <security-edit
@@ -129,6 +158,12 @@ interface DefectRow {
           (closeDialog)="handleCloseSecurityActionDialog($event)" />
       }
     }
+    @if (bankruptCallParam(); as callParam) {
+      <bankrupt-security-edit
+        [visibleDialog]="true"
+        [callParam]="callParam"
+        (closeDialog)="handleCloseBankruptDialog($event)" />
+    }
     @if (visibleEditCurrencypairDialog()) {
       <currencypair-edit
         (closeDialog)="handleCloseEditDialog($event)"
@@ -141,6 +176,8 @@ interface DefectRow {
     SecurityEditComponent,
     CurrencypairEditComponent,
     DefectSuggestionTableComponent,
+    DefectResearchComponent,
+    BankruptSecurityEditComponent,
     SecurityActionCreateDialogComponent,
     SecurityActionSplitDialogComponent
   ]
@@ -177,10 +214,15 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   /** A security action of another GTNet instance being adopted; the create dialog is shown while it is set. */
   readonly securityActionPrefill = signal<SecurityActionPrefill | null>(null);
   protected readonly splitHintOf = splitHintOf;
+  protected readonly isDefectResearchPending = isDefectResearchPending;
+  /** Dialog for an instrument without price data, filled from a researched event; shown while it is set. */
+  readonly bankruptCallParam = signal<BankruptSecurityCallParam | null>(null);
+  /** Counts the saves after which the results of the researches are read again. */
+  readonly researchRevision = signal(0);
 
-  /** Whether corrections can be requested for at least one of the instruments. */
-  readonly suggestionsAvailable = computed(() =>
-    this.defectNodes().some((node) => node.data?.group.suggestionsAvailable)
+  /** Whether the defects of at least one instrument can be expanded. */
+  readonly expandable = computed(() =>
+    this.defectNodes().some((node) => node.data != null && this.hasDetails(node.data.group))
   );
   /**
    * Suggestions per security: absent while not requested, null while the request runs. One request serves all
@@ -207,13 +249,15 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     return result;
   });
 
-  /** A defect row can be expanded when corrections can be requested for its instrument. */
-  readonly canExpandDefect = (row: DefectRow): boolean => row.defect != null && row.group.suggestionsAvailable;
+  /** A defect row can be expanded when corrections can be requested or a research has a result. */
+  readonly canExpandDefect = (row: DefectRow): boolean => row.defect != null && this.hasDetails(row.group);
 
   /** Translated entries of the context menu, prepared once so that the first right click already shows them. */
   private menuTemplate: MenuItem[] = [];
   /** A newer load supersedes the one still running. */
   private readonly loadRequests = new Subject<void>();
+  /** Asks to read the instruments with a waiting or running research again after the interval. */
+  private readonly pollRequests = new Subject<void>();
 
   constructor() {
     super();
@@ -226,6 +270,9 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     this.addColumnFeqH(DataType.NumericInteger, 'retryCount', true, false, { width: 70 });
     this.addColumnFeqH(DataType.Boolean, 'privateInstrument', true, false, { templateName: 'check', width: 60 });
     this.addColumnFeqH(DataType.Boolean, 'resolved', true, false, { templateName: 'check', width: 60 });
+    if (this.isAdmin) {
+      this.addColumnFeqH(DataType.String, 'research', true, false, { width: 200 });
+    }
     this.prepareTreeTableAndTranslate();
 
     this.loadRequests
@@ -239,6 +286,17 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
         this.suggestionsById.set({});
         this.defectNodes.set(nodes);
         this.publishMenu();
+        this.pollRequests.next();
+      });
+    this.pollRequests
+      .pipe(
+        switchMap(() => (this.pendingIds().length > 0 ? timer(RESEARCH_POLL_MS) : EMPTY)),
+        switchMap(() => this.readPending()),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((nodes) => {
+        nodes.forEach((node) => this.refreshGroupNode(node));
+        this.pollRequests.next();
       });
     this.translateService
       .get('INSTRUMENT_DEFECTS')
@@ -259,6 +317,11 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
           label: 'SECURITY_ACTION_HINT_SHOW' + BaseSettings.DIALOG_MENU_SUFFIX,
           id: 'hint',
           command: () => this.openHint()
+        },
+        {
+          label: 'RESEARCH_DEFECT_CAUSE' + BaseSettings.DIALOG_MENU_SUFFIX,
+          id: 'research',
+          command: () => this.confirmResearch()
         },
         { label: 'DISMISS_DEFECT', id: 'dismiss', command: () => this.dismissSelectedDefect() },
         {
@@ -438,7 +501,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   /** Reads the suggestions of the security on the first expansion of one of its defects. */
   onRowExpand(row: DefectRow): void {
     const id = row.group.idSecuritycurrency;
-    if (!row.defect || id in this.suggestionsById()) {
+    if (!row.defect || !row.group.suggestionsAvailable || id in this.suggestionsById()) {
       return;
     }
     this.suggestionsById.update((byId) => ({ ...byId, [id]: null }));
@@ -454,13 +517,16 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   /**
    * Loads the security afresh and opens the dialog for the suggested correction: the create dialog of security actions
    * for a security action, otherwise the edit dialog of the security with the suggested value.
+   *
+   * @param id - The security
+   * @param suggestion - The correction, null to edit the security without a changed value
    */
-  takeOverSuggestion(row: DefectRow, suggestion: DefectSuggestion): void {
+  takeOverSuggestion(id: number, suggestion: DefectSuggestion | null): void {
     this.securityService
-      .getSecurityByIdSecuritycurrency(row.group.idSecuritycurrency)
+      .getSecurityByIdSecuritycurrency(id)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((security) => {
-        if (suggestion.kind === DefectSuggestionKind.SECURITY_ACTION) {
+        if (suggestion?.kind === DefectSuggestionKind.SECURITY_ACTION) {
           this.securityActionPrefill.set({ securityOld: security, suggestion });
         } else {
           this.suggestionPrefill.set(suggestion);
@@ -482,6 +548,158 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       return;
     }
     this.reloadGroup(id);
+  }
+
+  // ---- research of the cause
+
+  private hasDetails(group: InstrumentDefectGroup): boolean {
+    return group.suggestionsAvailable || group.research?.outcome != null;
+  }
+
+  /** The instruments whose research waits or runs. */
+  private pendingIds(): number[] {
+    return this.defectNodes()
+      .map((node) => node.data?.group)
+      .filter((group) => group != null && isDefectResearchPending(group))
+      .map((group) => group!.idSecuritycurrency);
+  }
+
+  /** Reads these instruments again. After an error the interval ends; the user can refresh the list. */
+  private readPending(): Observable<TreeNode<DefectRow>[]> {
+    const ids = this.pendingIds();
+    return ids.length === 0
+      ? EMPTY
+      : forkJoin(ids.map((id) => this.instrumentDefectService.getDefectGroup(id))).pipe(
+          switchMap((groups) => this.buildNodes(groups)),
+          catchError(() => EMPTY)
+        );
+  }
+
+  /**
+   * Replaces the rows of an instrument that was read again on its own. The selection and the expanded rows stay; a
+   * finished research may have opened a hint to a security action, which is then read for the selected instrument.
+   * Nothing happens while the instrument is unchanged, so that an open menu is not replaced at every interval.
+   *
+   * @param node - The new rows of the instrument
+   * @private
+   */
+  private refreshGroupNode(node: TreeNode<DefectRow>): void {
+    const id = node.data?.group.idSecuritycurrency;
+    const before = this.defectNodes().find((old) => old.data?.group.idSecuritycurrency === id)?.data?.group;
+    if (JSON.stringify(before) === JSON.stringify(node.data?.group)) {
+      return;
+    }
+    this.defectNodes.update((nodes) =>
+      nodes.map((old) => (old.data?.group.idSecuritycurrency === id ? { ...node, expanded: old.expanded } : old))
+    );
+    const selected = this.selectedNode()?.data;
+    if (selected?.group.idSecuritycurrency !== id) {
+      return;
+    }
+    const rows = [node, ...(node.children ?? [])];
+    this.selectedNode.set(rows.find((row) => row.data?.rowKey === selected?.rowKey) ?? null);
+    if (this.isActivated()) {
+      this.publishMenu();
+    } else {
+      this.contextMenuItems.set(this.createMenuItems());
+    }
+    if (!isDefectResearchPending(node.data?.group)) {
+      this.readHint(node.data?.group);
+    }
+  }
+
+  /** Tells what the research costs and passes on, or why none is possible, and starts it on confirmation. */
+  private confirmResearch(): void {
+    const group = this.selectedNode()?.data?.group;
+    if (!group?.researchable || isDefectResearchPending(group)) {
+      return;
+    }
+    this.instrumentDefectService
+      .getResearchOffer()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((offer) => {
+        const header = this.translateService.instant('RESEARCH_DEFECT_CAUSE');
+        this.confirmationService.confirm(
+          offer.possible
+            ? {
+                header,
+                message: describeResearchOffer(
+                  this.translateService,
+                  offer,
+                  group.name,
+                  'DEFECT_RESEARCH_COST',
+                  'DEFECT_RESEARCH_CHECK'
+                ),
+                accept: () => this.startResearch(group.idSecuritycurrency)
+              }
+            : {
+                header,
+                message: this.translateService.instant(offer.reasonKey ?? 'gt.defect.research.refused'),
+                acceptLabel: this.translateService.instant('OK'),
+                rejectVisible: false
+              }
+        );
+      });
+  }
+
+  private startResearch(id: number): void {
+    this.instrumentDefectService
+      .startResearch(id)
+      .pipe(
+        switchMap(() => this.instrumentDefectService.getDefectGroup(id)),
+        switchMap((group) => this.buildNodes([group])),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(([node]) => {
+        this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'DEFECT_RESEARCH_STARTED');
+        this.refreshGroupNode(node);
+        this.pollRequests.next();
+      });
+  }
+
+  /** Opens the dialog in which a researched event is taken over; saving there is up to the user. */
+  takeOverResearch(group: InstrumentDefectGroup, choice: DefectResearchChoice): void {
+    const id = group.idSecuritycurrency;
+    switch (choice.takeOver.kind) {
+      case DefectResearchTakeOver.ACTIVE_TO_DATE:
+        this.takeOverSuggestion(id, toEndSuggestion(choice.takeOver));
+        break;
+      case DefectResearchTakeOver.EDIT:
+        this.takeOverSuggestion(id, null);
+        break;
+      case DefectResearchTakeOver.NO_PRICE_DATA: {
+        const eventText = this.translateService.instant('DEFECT_RESEARCH_EVENT_' + choice.event.event);
+        const preset = toBankruptPreset(id, choice, eventText);
+        this.gps
+          .getEntityFormDefinition(AppSettings.BANKRUPT_SECURITY)
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe((formDefinition) =>
+            this.bankruptCallParam.set(new BankruptSecurityCallParam(formDefinition, null, group.name, preset))
+          );
+      }
+    }
+  }
+
+  /** An instrument that is marked as one without price data has no defects any more. */
+  handleCloseBankruptDialog(processedActionData: ProcessedActionData): void {
+    const id = this.bankruptCallParam()?.preset?.idSecuritycurrency;
+    this.bankruptCallParam.set(null);
+    if (processedActionData.action !== ProcessedAction.NO_CHANGE && id != null) {
+      this.reloadGroup(id);
+    }
+  }
+
+  confirmDiscardResearch(group: InstrumentDefectGroup): void {
+    AppHelper.confirmationDialog(
+      this.translateService,
+      this.confirmationService,
+      'DEFECT_RESEARCH_DISCARD_CONFIRM',
+      () =>
+        this.instrumentDefectService
+          .discardResearch(group.idSecuritycurrency)
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe(() => this.reloadGroup(group.idSecuritycurrency))
+    );
   }
 
   hideContextMenu(): void {}
@@ -524,7 +742,9 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       )
       .subscribe((nodes) => {
         this.forgetSuggestions(id);
+        this.researchRevision.update((revision) => revision + 1);
         this.replaceGroupNode(id, nodes[0]);
+        this.pollRequests.next();
       });
   }
 
@@ -544,14 +764,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       return;
     }
     if (group.dtype === 'S') {
-      this.securityService
-        .getSecurityByIdSecuritycurrency(group.idSecuritycurrency)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe((security) => {
-          this.suggestionPrefill.set(null);
-          this.editedSecurity.set(security);
-          this.visibleEditSecurityDialog.set(true);
-        });
+      this.takeOverSuggestion(group.idSecuritycurrency, null);
     } else {
       this.currencypairService
         .getCurrencypairByIdSecuritycurrency(group.idSecuritycurrency)
@@ -597,7 +810,6 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     this.publishMenu();
   }
 
-  /** Shows the edit entry only with a selected row and the dismiss entry only on a dismissible defect. */
   /**
    * Shows the end-of-day prices of the selected instrument in the lower display area, as the watchlist does.
    *
@@ -638,13 +850,22 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   }
 
   private publishMenu(): void {
+    const menuItems = this.createMenuItems();
+    this.contextMenuItems.set(menuItems);
+    this.activePanelService.activatePanel(this, { showMenu: null, editMenu: menuItems });
+  }
+
+  /** Shows the edit entry only with a selected row and the dismiss entry only on a dismissible defect. */
+  private createMenuItems(): MenuItem[] {
     const row = this.selectedNode()?.data;
-    const menuItems = this.menuTemplate.map((item) => {
+    return this.menuTemplate.map((item) => {
       switch (item.id) {
         case 'edit':
           return { ...item, disabled: !row };
         case 'hint':
           return { ...item, visible: !!row && this.hint()?.idSecuritycurrency === row.group.idSecuritycurrency };
+        case 'research':
+          return { ...item, visible: !!row?.group.researchable, disabled: isDefectResearchPending(row?.group) };
         case 'dismiss':
           return { ...item, visible: !!row?.defect?.dismissible };
         case 'deleteInstrument': {
@@ -666,8 +887,17 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
           return item;
       }
     });
-    this.contextMenuItems.set(menuItems);
-    this.activePanelService.activatePanel(this, { showMenu: null, editMenu: menuItems });
+  }
+
+  /** State of a research that waits, runs or failed, otherwise the outcome of the stored result. */
+  private describeResearch({ research }: InstrumentDefectGroup): string | null {
+    const outcome = research?.outcome && this.translateService.instant('DEFECT_RESEARCH_OUTCOME_' + research.outcome);
+    if (!research?.state) {
+      return outcome ?? null;
+    }
+    const state = this.translateService.instant('SECURITY_ACTION_RESEARCH_' + research.state);
+    const reason = research.messageKey ? ': ' + this.translateService.instant(research.messageKey) : '';
+    return (outcome ? outcome + ', ' : '') + state + reason;
   }
 
   /**
@@ -698,6 +928,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       detectedTime: null,
       retryCount: null,
       privateInstrument: group.idTenantPrivate != null,
+      research: this.describeResearch(group),
       resolved: group.defects.length === 0,
       group,
       defect: null
@@ -713,6 +944,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
         detectedTime: defect.detectedTime,
         retryCount: defect.retryCount,
         privateInstrument: null,
+        research: null,
         resolved: null,
         group,
         defect

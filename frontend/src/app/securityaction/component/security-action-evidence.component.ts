@@ -13,6 +13,8 @@ import {
   SecurityActionStep,
   statedRatios
 } from '../model/security-action-hint';
+import { ResearchPagesComponent } from './research-pages.component';
+import { ResearchSource, ResearchSourceComponent } from './research-source.component';
 
 /** The terms of the step in the form with their sources. */
 export type EvidencedTerms = Pick<
@@ -27,7 +29,7 @@ export type EvidencedTerms = Pick<
  */
 @Component({
   selector: 'security-action-evidence',
-  imports: [TranslatePipe, Button],
+  imports: [TranslatePipe, Button, ResearchSourceComponent, ResearchPagesComponent],
   template: `
     @for (group of groups(); track $index) {
       <h5>{{ 'SECURITY_ACTION_EVIDENCE' | translate }}{{ group.isin ? ': ' + group.isin : '' }}</h5>
@@ -39,20 +41,7 @@ export type EvidencedTerms = Pick<
         </p>
       }
       @for (source of group.sources; track source.url) {
-        <p>
-          <strong>{{ source.host }}</strong>:
-          <a class="text-break" [href]="source.url" target="_blank" rel="noopener noreferrer">{{ source.title }}</a>
-          @if (source.page; as page) {
-            · {{ 'SECURITY_ACTION_EVIDENCE_PAGE' | translate: { page } }}
-          }
-          · {{ 'SECURITY_ACTION_EVIDENCE_READ' | translate: { date: source.date } }}
-        </p>
-        <dl>
-          @for (quotation of source.quotations; track quotation.label) {
-            <dt>{{ quotation.label | translate }}</dt>
-            <dd class="text-break">“{{ quotation.text }}”</dd>
-          }
-        </dl>
+        <research-source [source]="source" />
       }
       @if (group.fractionsInCash) {
         <p class="gt-loss">{{ 'SECURITY_ACTION_EVIDENCE_FRACTIONS' | translate }}</p>
@@ -67,18 +56,7 @@ export type EvidencedTerms = Pick<
       @if (run.openPoints; as text) {
         <p>{{ 'SECURITY_ACTION_RESEARCH_OPEN_POINTS' | translate: { text } }}</p>
       }
-      @if (run.pages.length) {
-        <details>
-          <summary>{{ 'SECURITY_ACTION_RESEARCH_READ' | translate }} ({{ run.pages.length }})</summary>
-          <ul>
-            @for (page of run.pages; track page) {
-              <li>
-                <a class="text-break" [href]="page" target="_blank" rel="noopener noreferrer">{{ page }}</a>
-              </li>
-            }
-          </ul>
-        </details>
-      }
+      <research-pages [pages]="run.pages" />
     }
     @if (research() || groups().length) {
       <p-button
@@ -128,7 +106,7 @@ export class SecurityActionEvidenceComponent {
     return research ? { ...research, date: this.format(research.finishedAt), pages: research.urls } : null;
   });
 
-  private toSource(evidence: SecurityActionEvidence) {
+  private toSource(evidence: SecurityActionEvidence): ResearchSource {
     return {
       url: evidence.url,
       host: hostOf(evidence.url),
@@ -139,7 +117,7 @@ export class SecurityActionEvidenceComponent {
         { label: 'SECURITY_ACTION_EVIDENCE_IDENTIFIERS', text: evidence.identifiers },
         { label: 'SECURITY_ACTION_EVIDENCE_DATE', text: evidence.date },
         { label: 'SECURITY_ACTION_EVIDENCE_TERMS', text: evidence.terms }
-      ].filter((quotation) => quotation.text)
+      ].flatMap(({ label, text }) => (text ? [{ label, text }] : []))
     };
   }
 

@@ -5,16 +5,26 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.MessageSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import grafiosch.entities.User;
+import grafiosch.error.ErrorWrapper;
+import grafiosch.error.SingleNativeMsgError;
+import grafioschtrader.defect.DefectResearchDetail;
+import grafioschtrader.defect.DefectResearchService;
+import grafioschtrader.defect.DefectResearchViewService;
 import grafioschtrader.defect.DefectSuggestion;
 import grafioschtrader.defect.DefectSuggestionService;
 import grafioschtrader.defect.InstrumentDefectGroup;
@@ -22,6 +32,7 @@ import grafioschtrader.defect.InstrumentDefectList;
 import grafioschtrader.defect.InstrumentDeletionCheck;
 import grafioschtrader.defect.InstrumentDeletionService;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
+import grafioschtrader.dto.SecurityActionHintDtos.ResearchOffer;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -33,7 +44,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
  * <p>
  * Every endpoint that names an instrument first checks that the caller may see it: a private security of another tenant
  * is refused even for an administrator. The defects themselves are repaired by saving the instrument; this controller
- * only reads them and dismisses a stored one.
+ * only reads them, dismisses a stored one and has their cause researched for an administrator.
  * </p>
  */
 @RestController
@@ -53,13 +64,31 @@ public class SecuritycurrencyDefectResource {
   @Autowired
   private InstrumentDeletionService instrumentDeletionService;
 
+  @Autowired
+  private DefectResearchService defectResearchService;
+
+  @Autowired
+  private DefectResearchViewService defectResearchViewService;
+
+  @Autowired
+  private MessageSource messageSource;
+
+  /** Answers the conflict with a running research with its own status and a translated message. */
+  @ExceptionHandler(ResponseStatusException.class)
+  public ResponseEntity<ErrorWrapper> conflict(ResponseStatusException ex) {
+    return ResponseEntity.status(ex.getStatusCode()).body(new ErrorWrapper(
+        new SingleNativeMsgError(messageSource.getMessage(ex.getReason(), null, getUser().createAndGetJavaLocale()))));
+  }
+
   @Operation(summary = "All visible defective instruments", description = """
       Returns every defective public instrument and the defective private securities of the caller's tenant, ordered
       by name. Inactive securities and instruments without price data are left out. suggestionsAvailable tells for each
       instrument whether corrections can be requested.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
   @GetMapping(produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<InstrumentDefectList> getAll() {
-    return new ResponseEntity<>(defectSuggestionService.getVisibleDefects(getUser()), HttpStatus.OK);
+    InstrumentDefectList list = defectSuggestionService.getVisibleDefects(getUser());
+    defectResearchService.addResearch(getUser(), list.groups);
+    return new ResponseEntity<>(list, HttpStatus.OK);
   }
 
   @Operation(summary = "Defects of one instrument", description = """
@@ -68,15 +97,17 @@ public class SecuritycurrencyDefectResource {
   @GetMapping(value = "/{idSecuritycurrency}", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<InstrumentDefectGroup> getByIdSecuritycurrency(
       @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
-    return new ResponseEntity<>(defectSuggestionService.getDefectGroup(getUser(), idSecuritycurrency), HttpStatus.OK);
+    InstrumentDefectGroup group = defectSuggestionService.getDefectGroup(getUser(), idSecuritycurrency);
+    defectResearchService.addResearch(getUser(), List.of(group));
+    return new ResponseEntity<>(group, HttpStatus.OK);
   }
 
   @Operation(summary = "Corrections for the defects of a security", description = """
       Suggests to an administrator the end of a security that a recorded security action has replaced and that nobody
-      needs any more; no other instance is asked then. Otherwise asks the other GTNet instances that offer security metadata how they load this public security and returns the
-      corrections this instance could save. Empty for a currency pair, a private security, a security without
-      currency or without both ISIN and ticker, and when no other instance can be asked.""", tags = {
-      RequestGTMappings.SECURITYCURRENCYDEFECT })
+      needs any more; no other instance is asked then. Otherwise asks the other GTNet instances that offer security
+      metadata how they load this public security and returns the corrections this instance could save. Empty for a
+      currency pair, a private security, a security without currency or without both ISIN and ticker, and when no other
+      instance can be asked.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
   @GetMapping(value = "/{idSecuritycurrency}/suggestions", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<DefectSuggestion>> getSuggestions(
       @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
@@ -113,6 +144,48 @@ public class SecuritycurrencyDefectResource {
   public ResponseEntity<Void> deleteInstrument(
       @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
     instrumentDeletionService.delete(getUser(), idSecuritycurrency);
+    return ResponseEntity.noContent().build();
+  }
+
+  @Operation(summary = "Admin reads what a research of a cause with a language model costs and passes on", tags = {
+      RequestGTMappings.SECURITYCURRENCYDEFECT })
+  @PreAuthorize("hasRole('ADMIN')")
+  @GetMapping(value = "/research", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<ResearchOffer> getResearchOffer() {
+    return new ResponseEntity<>(defectResearchService.offer(getUser()), HttpStatus.OK);
+  }
+
+  @Operation(summary = "Admin starts the research of the cause in the background", description = """
+      Answers 202 as well when a research of the security is waiting or running already. Refused for an instrument that
+      is not researchable.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
+  @PreAuthorize("hasRole('ADMIN')")
+  @PostMapping(value = "/{idSecuritycurrency}/research")
+  public ResponseEntity<Void> startResearch(
+      @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
+    defectResearchService.start(idSecuritycurrency, getUser());
+    return ResponseEntity.accepted().build();
+  }
+
+  @Operation(summary = "Admin reads the result of the researches", description = """
+      Returns the latest finding and a later research that settled nothing, with the quotations of the sources and the
+      dialog in which each event can be taken over. Answers 204 without a result.""", tags = {
+      RequestGTMappings.SECURITYCURRENCYDEFECT })
+  @PreAuthorize("hasRole('ADMIN')")
+  @GetMapping(value = "/{idSecuritycurrency}/research", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<DefectResearchDetail> getResearch(
+      @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
+    return defectResearchViewService.detail(idSecuritycurrency, getUser()).map(ResponseEntity::ok)
+        .orElseGet(() -> ResponseEntity.noContent().build());
+  }
+
+  @Operation(summary = "Admin discards the result of the researches", description = """
+      Deletes the result. Steps of security actions that went into a hint stay there, and so does every defect. Answers
+      409 while a research is waiting or running.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
+  @PreAuthorize("hasRole('ADMIN')")
+  @DeleteMapping(value = "/{idSecuritycurrency}/research")
+  public ResponseEntity<Void> discardResearch(
+      @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
+    defectResearchService.discard(idSecuritycurrency, getUser());
     return ResponseEntity.noContent().build();
   }
 

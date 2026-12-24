@@ -30,6 +30,8 @@ public class SecurityActionHint extends BaseID<Integer> {
   public static final byte SOURCE_SPLIT = 2;
   /** Bit of {@link #sources}: a GTNet peer has recorded an action. */
   public static final byte SOURCE_GTNET = 4;
+  /** Bit of {@link #sources}: the research of an instrument defect has found an action. */
+  public static final byte SOURCE_RESEARCH = 8;
 
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)

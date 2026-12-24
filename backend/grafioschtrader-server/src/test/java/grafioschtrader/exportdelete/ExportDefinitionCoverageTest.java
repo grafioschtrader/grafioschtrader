@@ -75,6 +75,8 @@ class ExportDefinitionCoverageTest {
       entry("security_action_hint",
           "cases of the installation without a user, found again by the loads and the GTNet peers"),
       entry("security_sector_attempt", "last source attempts rebuilt by the sector load"),
+      entry("securitycurrency_defect_research",
+          "findings of researches started by an administrator, name no user and can be obtained again"),
       entry("task_daily_claim", "scheduler bookkeeping, rebuilt on demand"),
       entry("tenant_access", "grants to accounts of other users, cascades with user and tenant"),
       entry("verificationtoken", "one-time registration token, cascades with its user"),

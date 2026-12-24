@@ -3,6 +3,7 @@ package grafioschtrader.defect;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
@@ -33,6 +35,7 @@ import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.ConnectorUsage;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.RetryExhaustedRow;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.StalePriceRow;
+import grafioschtrader.repository.SecuritycurrencyDefectResearchJpaRepository;
 import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.DefectCause;
 
@@ -64,6 +67,9 @@ public class SecuritycurrencyDefectService {
 
   @Autowired
   private SecuritycurrencyDefectJpaRepository securitycurrencyDefectJpaRepository;
+
+  @Autowired
+  private SecuritycurrencyDefectResearchJpaRepository securitycurrencyDefectResearchJpaRepository;
 
   @Autowired
   private GlobalparametersService globalparametersService;
@@ -142,23 +148,35 @@ public class SecuritycurrencyDefectService {
   /**
    * Deletes the stored defects that a save of the instrument has repaired: a connector field that is set again, a
    * missing dividend connector of a security that can no longer have one, a product link that differs from the broken
-   * one, and every defect of a security that is no longer active. Called in the transaction of the save.
+   * one, and every defect of a security that is no longer active. Deletes the result of a research as well when it no
+   * longer fits the security. Called in the transaction of the save.
    *
-   * @param saved the instrument as it was saved
+   * @param saved             the instrument as it was saved
+   * @param changedConnectors the connector fields whose connector or URL extension the save has changed
    */
-  public void resolveAfterSave(Securitycurrency<?> saved) {
+  public void resolveAfterSave(Securitycurrency<?> saved, Collection<DefectField> changedConnectors) {
     Integer id = saved.getIdSecuritycurrency();
+    boolean inactive = saved instanceof Security s && s.getActiveToDate() != null
+        && s.getActiveToDate().isBefore(today());
+    if (saved instanceof Security security) {
+      deleteOutdatedResearch(security, inactive || changedConnectors.contains(DefectField.ID_CONNECTOR_HISTORY));
+    }
     List<SecuritycurrencyDefect> stored = securitycurrencyDefectJpaRepository.findByIdSecuritycurrency(id);
     if (stored.isEmpty()) {
       return;
     }
-    boolean inactive = saved instanceof Security s && s.getActiveToDate() != null
-        && s.getActiveToDate().isBefore(today());
     for (SecuritycurrencyDefect defect : stored) {
       if (inactive || DefectField.fromColumn(defect.getField()).map(f -> isResolved(f, defect, saved)).orElse(false)) {
         securitycurrencyDefectJpaRepository.deleteDefect(id, defect.getField());
       }
     }
+  }
+
+  /** A result explains the prices of one connector, ISIN and exchange; with another one it would mislead. */
+  private void deleteOutdatedResearch(Security security, boolean outdated) {
+    securitycurrencyDefectResearchJpaRepository.findByIdSecuritycurrency(security.getIdSecuritycurrency())
+        .filter(row -> outdated || DefectResearchService.isObsolete(row, security))
+        .ifPresent(securitycurrencyDefectResearchJpaRepository::delete);
   }
 
   private boolean isResolved(DefectField field, SecuritycurrencyDefect defect, Securitycurrency<?> saved) {
@@ -195,19 +213,8 @@ public class SecuritycurrencyDefectService {
   }
 
   private List<InstrumentDefectGroup> collectGroups(User user, Integer idSecuritycurrency) {
-    LocalDate today = today();
-    Map<Integer, Map<String, InstrumentDefect>> defects = new LinkedHashMap<>();
     Set<Integer> storedIds = new HashSet<>();
-    for (SecuritycurrencyDefect d : securitycurrencyDefectJpaRepository.findVisibleStoredDefects(today,
-        user.getIdTenant(), idSecuritycurrency)) {
-      storedIds.add(d.getIdSecuritycurrency());
-      defects.computeIfAbsent(d.getIdSecuritycurrency(), _ -> new LinkedHashMap<>()).put(d.getField(),
-          new InstrumentDefect(d.getField(), causeOfStored(d), d.getOldValue(), d.getOldUrlExtend(),
-              d.getDetectedTime(), null, false));
-    }
-    addUnavailableConnectors(defects, today, user.getIdTenant(), idSecuritycurrency);
-    addRetryExhausted(defects, today, user.getIdTenant(), idSecuritycurrency);
-    addStalePrices(defects, today, user.getIdTenant(), idSecuritycurrency);
+    Map<Integer, Map<String, InstrumentDefect>> defects = collectDefects(user, idSecuritycurrency, storedIds);
     if (defects.isEmpty()) {
       return List.of();
     }
@@ -228,6 +235,38 @@ public class SecuritycurrencyDefectService {
     groups.sort(
         Comparator.comparing((InstrumentDefectGroup g) -> g.name, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
     return groups;
+  }
+
+  /**
+   * The defective fields of an instrument without the links of its context menu, which need a logged-in user. A
+   * background task can therefore ask as well.
+   *
+   * @param user               the user whose tenant decides about private securities
+   * @param idSecuritycurrency the instrument
+   * @return the defective fields, empty when the instrument has no defect or is not visible
+   */
+  Set<DefectField> defectFields(User user, Integer idSecuritycurrency) {
+    return collectDefects(user, idSecuritycurrency, new HashSet<>()).values().stream()
+        .flatMap(byField -> byField.keySet().stream()).map(DefectField::fromColumn).flatMap(Optional::stream)
+        .collect(Collectors.toSet());
+  }
+
+  /** Collects the defects by instrument and field; the ids of the instruments with a stored one go to storedIds. */
+  private Map<Integer, Map<String, InstrumentDefect>> collectDefects(User user, Integer idSecuritycurrency,
+      Set<Integer> storedIds) {
+    LocalDate today = today();
+    Map<Integer, Map<String, InstrumentDefect>> defects = new LinkedHashMap<>();
+    for (SecuritycurrencyDefect d : securitycurrencyDefectJpaRepository.findVisibleStoredDefects(today,
+        user.getIdTenant(), idSecuritycurrency)) {
+      storedIds.add(d.getIdSecuritycurrency());
+      defects.computeIfAbsent(d.getIdSecuritycurrency(), _ -> new LinkedHashMap<>()).put(d.getField(),
+          new InstrumentDefect(d.getField(), causeOfStored(d), d.getOldValue(), d.getOldUrlExtend(),
+              d.getDetectedTime(), null, false));
+    }
+    addUnavailableConnectors(defects, today, user.getIdTenant(), idSecuritycurrency);
+    addRetryExhausted(defects, today, user.getIdTenant(), idSecuritycurrency);
+    addStalePrices(defects, today, user.getIdTenant(), idSecuritycurrency);
+    return defects;
   }
 
   /** Newest history quote delivered by the connector of each instrument that has a defect of its history connector. */

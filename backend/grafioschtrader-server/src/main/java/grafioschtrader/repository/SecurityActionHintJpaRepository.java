@@ -35,6 +35,8 @@ public interface SecurityActionHintJpaRepository extends JpaRepository<SecurityA
   @Query("SELECT h.idSecuritycurrency FROM SecurityActionHint h WHERE h.idSecurityActionHint = ?1")
   Optional<Integer> findIdSecuritycurrency(Integer idSecurityActionHint);
 
+  List<SecurityActionHint> findByIdSecuritycurrencyIn(Collection<Integer> idSecuritycurrencies);
+
   Page<SecurityActionHint> findByStateIn(Collection<Byte> states, Pageable pageable);
 
   Page<SecurityActionHint> findByStateInAndIdSecuritycurrency(Collection<Byte> states, Integer idSecuritycurrency,

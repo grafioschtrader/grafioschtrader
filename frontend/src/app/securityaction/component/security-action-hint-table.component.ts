@@ -29,6 +29,7 @@ import {
   SecurityActionResearchOffer,
   splitHintOf
 } from '../model/security-action-hint';
+import { describeResearchOffer } from '../model/research-offer.text';
 import { SecurityActionCreateDialogComponent } from './security-action-create-dialog.component';
 import { SecurityActionSplitDialogComponent } from './security-action-split-dialog.component';
 
@@ -321,29 +322,19 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
           if (offer.possible) {
             this.confirmationService.confirm({
               header: this.translateService.instant('SECURITY_ACTION_RESEARCH_START'),
-              message: this.describeOffer(hint, offer),
+              message: describeResearchOffer(
+                this.translateService,
+                offer,
+                hint.name,
+                'SECURITY_ACTION_RESEARCH_COST',
+                'SECURITY_ACTION_RESEARCH_CHECK'
+              ),
               accept: () => this.startResearch(hint)
             });
           }
         },
         error: () => {}
       });
-  }
-
-  private describeOffer(hint: SecurityActionHintRow, offer: SecurityActionResearchOffer): string {
-    const text = (key: string, values?: object): string => this.translateService.instant(key, values);
-    const list = (keys: string[]): string => keys.map((key) => text(key)).join(', ');
-    return [
-      text('SECURITY_ACTION_RESEARCH_COST', {
-        name: hint.name,
-        calls: offer.maxModelCalls,
-        tenant: offer.payingTenant,
-        searches: offer.maxSearches
-      }),
-      text('SECURITY_ACTION_RESEARCH_PROVIDERS', { providers: offer.providers.join(', ') }),
-      text('SECURITY_ACTION_RESEARCH_DATA', { search: list(offer.searchFields), model: list(offer.modelFields) }),
-      text('SECURITY_ACTION_RESEARCH_CHECK')
-    ].join('<br><br>');
   }
 
   private startResearch(hint: SecurityActionHintRow): void {

@@ -3,11 +3,13 @@ package grafioschtrader.research;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -149,6 +151,25 @@ public final class WebResearchRun<A, F> {
     List<String> terms = new ArrayList<>();
     addText(terms, isin);
     SecurityIdentifiers.cusipOf(isin).ifPresent(terms::add);
+    return terms;
+  }
+
+  /**
+   * What the lines of a long source are selected by.
+   *
+   * @param security the instrument, of which ticker and name count
+   * @param isins    the ISINs of the case, null elements are ignored
+   * @return the terms, without null
+   */
+  public static Set<String> lineTerms(Security security, Collection<String> isins) {
+    Set<String> terms = new LinkedHashSet<>();
+    terms.add(security.getTickerSymbol());
+    terms.add(security.getName());
+    isins.stream().filter(Objects::nonNull).forEach(isin -> {
+      terms.add(isin);
+      terms.add(SecurityIdentifiers.nationalOf(isin));
+    });
+    terms.remove(null);
     return terms;
   }
 

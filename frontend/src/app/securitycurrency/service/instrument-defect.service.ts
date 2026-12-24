@@ -4,6 +4,8 @@ import { catchError } from 'rxjs/operators';
 import { BaseSettings } from '../../lib/base.settings';
 import { AuthServiceWithLogout } from '../../lib/login/service/base.auth.service.with.logout';
 import { AppSettings } from '../../shared/app.settings';
+import type { SecurityActionResearchOffer } from '../../securityaction/model/security-action-hint';
+import type { DefectResearchDetail } from '../model/defect-research';
 import type {
   DefectSuggestion,
   InstrumentDefectGroup,
@@ -61,6 +63,37 @@ export class InstrumentDefectService extends AuthServiceWithLogout<InstrumentDef
   deleteInstrument(idSecuritycurrency: number): Observable<void> {
     return this.httpClient
       .delete<void>(`${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** What a research of a cause with a language model costs and passes on. */
+  getResearchOffer(): Observable<SecurityActionResearchOffer> {
+    return this.httpClient
+      .get<SecurityActionResearchOffer>(`${InstrumentDefectService.BASE_URL}/research`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Starts the research of the cause in the background; one that waits or runs already is no error. */
+  startResearch(idSecuritycurrency: number): Observable<void> {
+    return this.httpClient
+      .post<void>(`${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}/research`, null, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** The result of the researches of a security, null without one. */
+  getResearch(idSecuritycurrency: number): Observable<DefectResearchDetail | null> {
+    return this.httpClient
+      .get<DefectResearchDetail | null>(
+        `${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}/research`,
+        this.getHeaders()
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Removes the result of the researches; the defects stay. */
+  discardResearch(idSecuritycurrency: number): Observable<void> {
+    return this.httpClient
+      .delete<void>(`${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}/research`, this.getHeaders())
       .pipe(catchError(this.handleError.bind(this)));
   }
 

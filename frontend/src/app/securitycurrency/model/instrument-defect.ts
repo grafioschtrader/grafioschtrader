@@ -1,3 +1,4 @@
+import type { DefectResearchState } from './defect-research';
 import type { SecurityActionType, SpinOffTaxTreatmentDe } from '../../securityaction/model/security-action.model';
 /**
  * Defects of instruments as `GET /api/securitycurrencydefect` returns them.
@@ -45,6 +46,10 @@ export interface InstrumentDefectGroup {
   intradayUrl: string | null;
   /** True when corrections can be requested, from this installation or from other GTNet instances. */
   suggestionsAvailable: boolean;
+  /** Whether the cause can be researched with a language model; only an administrator gets it. */
+  researchable?: boolean;
+  /** State of the researches into the cause, missing when there was none; only an administrator gets it. */
+  research?: DefectResearchState;
   defects: InstrumentDefect[];
 }
 
@@ -138,8 +143,9 @@ export interface MergerGtnet {
 
 /**
  * A correction for a defective public security, offered by other GTNet instances that load the same security or, for a
- * security that its recorded successor has replaced, by this installation, as `GET /api/securitycurrencydefect/{id}/suggestions` returns it. It repairs one defective field, or it replaces or
- * ends the security with a security action or an earlier active until date.
+ * security that its recorded successor has replaced, by this installation, as
+ * `GET /api/securitycurrencydefect/{id}/suggestions` returns it. It repairs one defective field, or it replaces or ends
+ * the security with a security action or an earlier active until date.
  */
 export interface DefectSuggestion {
   kind: DefectSuggestionKind;

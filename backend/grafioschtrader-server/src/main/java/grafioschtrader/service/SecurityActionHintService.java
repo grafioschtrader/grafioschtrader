@@ -23,6 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -105,8 +106,12 @@ public class SecurityActionHintService {
 
   /** Whether an instrument may have a case and be named to a peer. */
   public static boolean isEligible(Security security) {
-    return security != null && security.getIdTenantPrivate() == null && security.getIsin() != null
-        && !security.getIsin().isBlank() && new ISINValidator().isValid(security.getIsin(), null);
+    return security != null && isEligible(security.getIsin(), security.getIdTenantPrivate());
+  }
+
+  /** Like {@link #isEligible(Security)} for a security of which only ISIN and private tenant are known. */
+  public static boolean isEligible(String isin, Integer idTenantPrivate) {
+    return idTenantPrivate == null && isin != null && !isin.isBlank() && new ISINValidator().isValid(isin, null);
   }
 
   // ---- redirects
@@ -405,6 +410,37 @@ public class SecurityActionHintService {
       }
     });
     return stored.get();
+  }
+
+  /**
+   * Adds the steps that the research of an instrument defect has proved. Opens a case without a reported ISIN when GT
+   * lacks one of them, and adds them to a case that exists. Runs in the transaction of the caller, who stores the other
+   * findings with it and has locked the instrument.
+   *
+   * @param security the locked instrument
+   * @param steps    the proved steps
+   * @param research the outcome of the research
+   * @return true when the case is open afterwards; false without a missing step and for a case that stays dismissed
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public boolean takeOverDefectResearch(Security security, List<SecurityActionStep> steps,
+      SecurityActionResearch research) {
+    if (steps.isEmpty() || !isEligible(security) || !chain.successorActions(security).isEmpty()) {
+      return false;
+    }
+    boolean exists = hints.findForUpdate(security.getIdSecuritycurrency()).isPresent();
+    SecurityActionHint hint = openCase(security);
+    SecurityActionProposal known = readProposal(hint);
+    SecurityActionProposal combined = known.withSteps(SecurityActionProposal.combine(known.steps(), steps))
+        .withResearch(research);
+    boolean missing = !chain.evaluate(hint, security, combined, LocalDate.now(ZoneOffset.UTC)).next().isEmpty();
+    if (missing) {
+      hint.seen(SecurityActionHint.SOURCE_RESEARCH, now());
+    }
+    if (exists || missing) {
+      evaluate(hint, security, combined, true, 0);
+    }
+    return (exists || missing) && hint.getState().isUnsettled();
   }
 
   /** Whether a case is still the one a research has started for. */

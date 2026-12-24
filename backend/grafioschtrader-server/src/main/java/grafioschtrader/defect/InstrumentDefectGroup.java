@@ -3,6 +3,7 @@ package grafioschtrader.defect;
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import grafioschtrader.reportviews.securitycurrency.ISecurityDataProviderUrls;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -43,6 +44,8 @@ public class InstrumentDefectGroup implements ISecurityDataProviderUrls {
   public final List<InstrumentDefect> defects;
 
   private boolean suggestionsAvailable;
+  private Boolean researchable;
+  private DefectResearchState research;
   private String historicalUrl;
   private String intradayUrl;
 
@@ -70,6 +73,31 @@ public class InstrumentDefectGroup implements ISecurityDataProviderUrls {
 
   public void setSuggestionsAvailable(boolean suggestionsAvailable) {
     this.suggestionsAvailable = suggestionsAvailable;
+  }
+
+  @Schema(description = """
+      True when an administrator can have the cause of the defects researched: a public security with a valid ISIN and a
+      defective connector, without a recorded successor and without an open hint to a security action. Only an
+      administrator gets this field.""")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public Boolean getResearchable() {
+    return researchable;
+  }
+
+  public void setResearchable(Boolean researchable) {
+    this.researchable = researchable;
+  }
+
+  @Schema(description = """
+      State of the researches into the cause of the defects, missing when there was none. Only an administrator gets
+      this field.""")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public DefectResearchState getResearch() {
+    return research;
+  }
+
+  public void setResearch(DefectResearchState research) {
+    this.research = research;
   }
 
   @Override

@@ -15,10 +15,10 @@ import grafioschtrader.research.SourceReference;
  * @param request what the model still needs, null in a result
  * @param result  the result, null in a request
  */
-record ResearchAnswer(ResearchRequest request, Result result) {
+public record ResearchAnswer(ResearchRequest request, Result result) {
 
   /** Event terms a model may choose for a further search. */
-  enum SearchTerm {
+  public enum SearchTerm {
     REVERSE_SPLIT("reverse split old CUSIP new CUSIP"), SPLIT("share split ratio effective date"),
     ISIN_CHANGE("CUSIP ISIN change effective date"), RATIO_CHANGE("depositary receipt ratio change"),
     MERGER("merger exchange ratio cash per share effective date"),
@@ -35,7 +35,7 @@ record ResearchAnswer(ResearchRequest request, Result result) {
     }
 
     /** The words of a term a model has named, empty for an unknown one. */
-    static Optional<String> textOf(String name) {
+    public static Optional<String> textOf(String name) {
       return Arrays.stream(values()).filter(term -> term.name().equals(name)).map(SearchTerm::text).findFirst();
     }
   }
@@ -45,7 +45,7 @@ record ResearchAnswer(ResearchRequest request, Result result) {
    * @param steps      the steps, the earliest first
    * @param openPoints what stays unclear
    */
-  record Result(String outcome, List<StepClaim> steps, String openPoints) {
+  public record Result(String outcome, List<StepClaim> steps, String openPoints) {
   }
 
   /**
@@ -54,17 +54,17 @@ record ResearchAnswer(ResearchRequest request, Result result) {
    * @param cashAmount   cash per old unit of a merger
    * @param cashCurrency its currency
    */
-  record StepClaim(String event, String date, String isinOld, String isinNew, String currencyNew, Double oldUnits,
-      Double newUnits, Double cashAmount, String cashCurrency, List<TargetClaim> targets,
+  public record StepClaim(String event, String date, String isinOld, String isinNew, String currencyNew,
+      Double oldUnits, Double newUnits, Double cashAmount, String cashCurrency, List<TargetClaim> targets,
       List<SourceReference> sources) {
 
-    StepClaim {
+    public StepClaim {
       targets = targets == null ? List.of() : targets;
       sources = sources == null ? List.of() : sources;
     }
   }
 
   /** A target of a spin-off. */
-  record TargetClaim(String isin, String currency, Double oldUnits, Double newUnits) {
+  public record TargetClaim(String isin, String currency, Double oldUnits, Double newUnits) {
   }
 }

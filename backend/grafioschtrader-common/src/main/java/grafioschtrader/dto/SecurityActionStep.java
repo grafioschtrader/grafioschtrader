@@ -2,9 +2,12 @@ package grafioschtrader.dto;
 
 import java.time.LocalDate;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -82,6 +85,13 @@ public record SecurityActionStep(SecurityActionStepEvent event,
   @JsonIgnore
   public boolean leadsToSuccessor() {
     return isinNew != null && (event == SecurityActionStepEvent.ISIN_CHANGE || event == SecurityActionStepEvent.MERGER);
+  }
+
+  /** @return the ISINs the holder receives with this step, of a successor and of the targets of a spin-off */
+  @JsonIgnore
+  public Set<String> targets() {
+    return Stream.concat(Stream.ofNullable(isinNew), allotments.stream().map(Allotment::isinNew))
+        .filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
   }
 
   public boolean startsAt(String isin, String currency) {

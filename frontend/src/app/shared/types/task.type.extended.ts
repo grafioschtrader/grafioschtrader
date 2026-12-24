@@ -106,6 +106,9 @@ export enum TaskTypeExtended {
   /** Researches one case of a missing security action with a language model, started from the list of open hints. */
   SECURITY_ACTION_RESEARCH = 60,
 
+  /** Researches with a language model why a security has no prices any more, started from the instrument defects. */
+  SECURITY_DEFECT_RESEARCH = 61,
+
   /**
    * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.
    * Values 70 to 79 are reserved for unofficial tasks; the backend offers them only when gt.unofficial.tasks.users

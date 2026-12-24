@@ -1,0 +1,143 @@
+package grafioschtrader.defect;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+
+import org.springframework.ai.chat.prompt.Prompt;
+
+import grafioschtrader.defect.DefectEventVerifier.Subject;
+import grafioschtrader.defect.DefectResearchAnswer.DefectSearchTerm;
+import grafioschtrader.defect.DefectResearchAnswer.Result;
+import grafioschtrader.defect.DefectResearchAssignment.Finding;
+import grafioschtrader.dto.DefectResearchResult.Event;
+import grafioschtrader.dto.SecurityActionStep;
+import grafioschtrader.entities.Security;
+import grafioschtrader.research.ResearchAssignment;
+import grafioschtrader.research.ResearchMaterial;
+import grafioschtrader.research.ResearchRequest;
+import grafioschtrader.research.SourceDocument;
+import grafioschtrader.research.WebResearchRun;
+import grafioschtrader.securityaction.research.ResearchAnswer.SearchTerm;
+import grafioschtrader.securityaction.research.ResearchStepVerifier;
+import grafioschtrader.types.AIRequestPurpose;
+
+/**
+ * The research into the cause of a security's defects: it looks for events that ended its prices and for security
+ * actions that replaced it.
+ *
+ * @param researched    the case as it was at the start of the run
+ * @param eventVerifier checks the claimed events
+ * @param stepVerifier  checks the claimed security actions
+ * @param unchanged     tells whether the security is still the one the run has started for
+ */
+record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifier, ResearchStepVerifier stepVerifier,
+    BooleanSupplier unchanged) implements ResearchAssignment<DefectResearchAnswer, Finding> {
+
+  static final String FAILED_CHANGED = "gt.defect.research.changed";
+
+  private static final String FIRST_EVENTS = "delisting OR liquidation OR insolvency OR merger OR redemption OR suspension";
+
+  /**
+   * The case of a security.
+   *
+   * @param lastPrice day of the newest price a connector delivered, null without one
+   * @param today     the current day in UTC
+   * @param recorded  the recorded security actions of the security
+   */
+  record Case(Security security, LocalDate lastPrice, LocalDate today, List<SecurityActionStep> recorded) {
+  }
+
+  /** What a run has found; the outcome follows only when the steps have been taken over. */
+  record Finding(List<Event> events, int droppedEvents, List<SecurityActionStep> steps, int droppedSteps, String model,
+      List<String> urls, String openPoints) {
+  }
+
+  @Override
+  public Security security() {
+    return researched.security();
+  }
+
+  @Override
+  public String label() {
+    return "defective security " + security().getIdSecuritycurrency();
+  }
+
+  @Override
+  public AIRequestPurpose purpose() {
+    return AIRequestPurpose.RESEARCH_DEFECT_CAUSE;
+  }
+
+  @Override
+  public boolean isUnchanged() {
+    return unchanged.getAsBoolean();
+  }
+
+  @Override
+  public String changedKey() {
+    return FAILED_CHANGED;
+  }
+
+  /** The name stands last, because the search cuts off a text that is too long. */
+  @Override
+  public String firstQuery() {
+    List<String> terms = new ArrayList<>(WebResearchRun.isinTerms(security().getIsin()));
+    WebResearchRun.addText(terms, security().getTickerSymbol());
+    terms.add(FIRST_EVENTS);
+    WebResearchRun.addText(terms, security().getName());
+    return String.join(" ", terms);
+  }
+
+  @Override
+  public Collection<String> knownIsins() {
+    Set<String> isins = new LinkedHashSet<>(List.of(security().getIsin()));
+    researched.recorded().forEach(step -> isins.addAll(step.targets()));
+    return isins;
+  }
+
+  @Override
+  public String eventText(String event) {
+    return DefectSearchTerm.textOf(event).or(() -> SearchTerm.textOf(event)).orElse(DefectSearchTerm.DELISTING.text());
+  }
+
+  @Override
+  public Set<String> lineTerms() {
+    return WebResearchRun.lineTerms(security(), knownIsins());
+  }
+
+  @Override
+  public Prompt prompt(ResearchMaterial material, boolean lastRound) {
+    return DefectResearchPrompt.build(researched, material, lastRound);
+  }
+
+  @Override
+  public Class<DefectResearchAnswer> answerType() {
+    return DefectResearchAnswer.class;
+  }
+
+  @Override
+  public ResearchRequest requestOf(DefectResearchAnswer answer) {
+    return answer.request();
+  }
+
+  @Override
+  public Optional<Finding> finding(DefectResearchAnswer answer, Map<String, SourceDocument> documents, String model) {
+    return answer.result() == null ? Optional.empty() : Optional.of(finding(answer.result(), documents, model));
+  }
+
+  private Finding finding(Result result, Map<String, SourceDocument> documents, String model) {
+    var subject = new Subject(security().getIsin(), security().getTickerSymbol(), security().getName(),
+        researched.lastPrice(), researched.today());
+    DefectEventVerifier.Verified events = eventVerifier.verify(subject, result.events(), documents);
+    ResearchStepVerifier.Verified steps = stepVerifier.verify(security(), null, result.steps(), documents);
+    return new Finding(events.events(), events.dropped(), steps.steps(), steps.dropped(), model,
+        documents.values().stream().map(SourceDocument::url).distinct().toList(),
+        WebResearchRun.openPoints(result.openPoints()));
+  }
+}

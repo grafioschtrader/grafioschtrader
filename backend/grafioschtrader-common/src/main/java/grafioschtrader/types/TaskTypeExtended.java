@@ -77,6 +77,11 @@ public enum TaskTypeExtended implements ITaskType {
   /** Researches one case of a missing security action on the web with a language model; started by an administrator */
   SECURITY_ACTION_RESEARCH((byte) 60),
   /**
+   * Researches on the web with a language model why a security has no prices any more; started by an administrator from
+   * the instrument defects
+   */
+  SECURITY_DEFECT_RESEARCH((byte) 61),
+  /**
    * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.
    * The values 70 to 79 are reserved for unofficial tasks that an administrator creates in the task monitor. Their
    * implementations exist only when the property {@code gt.unofficial.tasks.users} names at least one user, and they

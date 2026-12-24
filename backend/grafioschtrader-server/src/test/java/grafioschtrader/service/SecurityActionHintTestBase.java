@@ -170,7 +170,7 @@ abstract class SecurityActionHintTestBase {
         .setMaxResults(1).getSingleResult();
   }
 
-  private static String isin(String base) {
+  static String isin(String base) {
     try {
       return base + new ISINCheckDigit().calculate(base);
     } catch (CheckDigitException e) {

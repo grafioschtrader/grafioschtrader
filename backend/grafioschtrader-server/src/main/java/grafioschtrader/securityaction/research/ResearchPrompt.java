@@ -19,7 +19,44 @@ import grafioschtrader.securityaction.research.SecurityActionAssignment.Case;
  * Builds the messages of a model round. They contain the public description of the instrument, its recorded actions,
  * the search results and the text of the sources, and nothing else of this installation.
  */
-final class ResearchPrompt {
+public final class ResearchPrompt {
+
+  /** Rules for the steps of an answer. */
+  public static final String STEP_RULES = """
+      - Give at most 3 steps, the earliest first, starting with the old ISIN of the case. Two actions on different dates
+        are two steps. Never combine their ratios. When the old identifier of a step is not that of the case, search for
+        the step before it.
+      - event is ISIN_CHANGE, SPLIT, REVERSE_SPLIT, MERGER or SPIN_OFF. A split, reverse split or changed ratio of a
+        depositary receipt that brings a new ISIN or CUSIP is an ISIN_CHANGE.
+      - Leave out changes of the name, special dividends and actions that are recorded already.
+      - date is the day on which the new terms or the new identifier take effect, as YYYY-MM-DD. The dates of the
+        publication, of the record and of the payment are not meant.
+      - isinOld and isinNew are ISINs. When a source names only the CUSIP, give the CUSIP.
+      - For oldUnits old units the holder gets newUnits new ones: a 1-for-5 reverse split has oldUnits 5 and newUnits 1.
+        The traded unit counts: of a depositary receipt the receipts, not the shares behind them. Use 1 and 1 only when
+        a source says that the number of units stays the same.
+      - MERGER: cashAmount is the cash per old unit and cashCurrency its currency code; currencyNew is the trading
+        currency of the successor. For a merger paid in cash only leave out isinNew, oldUnits and newUnits.
+      - SPIN_OFF: "targets":[{"isin":"...","currency":"...","oldUnits":10,"newUnits":1}] in place of isinNew, oldUnits
+        and newUnits.
+      - Leave out every value that no source states. Never guess or calculate one.
+      """;
+
+  /** Rules for the references that prove a step. */
+  public static final String STEP_REFERENCES = """
+      - For each step name up to two sources, and in each the first and last line number for ids, date and terms, at most
+        5 lines each. The three may lie in different places of the same source.
+      - The ids lines of an ISIN_CHANGE have to contain the old and the new identifier of this security and must not
+        contain an identifier of another security. In a table this is a single line. The ids lines of the other events
+        have to name the old security.
+      - Some sources name both identifiers more than 5 lines apart. If such a source names no other security, except for
+        the share behind a depositary receipt, and the new identifier is the reported one, its ids lines may contain
+        only one of the two.
+      - If a source with both identifiers does not state the ratio, leave out its terms and name a second source for the
+        ratio. The ids lines of the second source have to contain the old or the new identifier and no other, its date
+        lines the same date. The number of shares behind a depositary receipt is not the ratio of the step.
+      - The date lines have to contain the date, the terms lines both numbers of the ratio or the cash amount.
+      """;
 
   private static final String SYSTEM = """
       You research security actions that a portfolio application has not recorded yet. A price or dividend service now
@@ -42,37 +79,10 @@ final class ResearchPrompt {
 
       Steps:
       - outcome is ACTIONS, NO_ACTION when the sources explain the case without a security action, or UNCLEAR.
-      - Give at most 3 steps, the earliest first, starting with the old ISIN of the case. Two actions on different dates
-        are two steps. Never combine their ratios. When the old identifier of a step is not that of the case, search for
-        the step before it.
-      - event is ISIN_CHANGE, SPLIT, REVERSE_SPLIT, MERGER or SPIN_OFF. A split, reverse split or changed ratio of a
-        depositary receipt that brings a new ISIN or CUSIP is an ISIN_CHANGE.
-      - Leave out changes of the name, special dividends and actions that are recorded already.
-      - date is the day on which the new terms or the new identifier take effect, as YYYY-MM-DD. The dates of the
-        publication, of the record and of the payment are not meant.
-      - isinOld and isinNew are ISINs. When a source names only the CUSIP, give the CUSIP.
-      - For oldUnits old units the holder gets newUnits new ones: a 1-for-5 reverse split has oldUnits 5 and newUnits 1.
-        The traded unit counts: of a depositary receipt the receipts, not the shares behind them. Use 1 and 1 only when
-        a source says that the number of units stays the same.
-      - MERGER: cashAmount is the cash per old unit and cashCurrency its currency code; currencyNew is the trading
-        currency of the successor. For a merger paid in cash only leave out isinNew, oldUnits and newUnits.
-      - SPIN_OFF: "targets":[{"isin":"...","currency":"...","oldUnits":10,"newUnits":1}] in place of isinNew, oldUnits
-        and newUnits.
-      - Leave out every value that no source states. Never guess or calculate one.
+      """ + STEP_RULES + """
 
       References:
-      - For each step name up to two sources, and in each the first and last line number for ids, date and terms, at most
-        5 lines each. The three may lie in different places of the same source.
-      - The ids lines of an ISIN_CHANGE have to contain the old and the new identifier of this security and must not
-        contain an identifier of another security. In a table this is a single line. The ids lines of the other events
-        have to name the old security.
-      - Some sources name both identifiers more than 5 lines apart. If such a source names no other security, except for
-        the share behind a depositary receipt, and the new identifier is the reported one, its ids lines may contain
-        only one of the two.
-      - If a source with both identifiers does not state the ratio, leave out its terms and name a second source for the
-        ratio. The ids lines of the second source have to contain the old or the new identifier and no other, its date
-        lines the same date. The number of shares behind a depositary receipt is not the ratio of the step.
-      - The date lines have to contain the date, the terms lines both numbers of the ratio or the cash amount.
+      """ + STEP_REFERENCES + """
       - Prefer a notice of the issuer, the depositary, an exchange or a supervisory authority to a site that repeats it.
 
       openPoints says in at most 300 characters what remains unclear, otherwise it is empty.
@@ -114,7 +124,7 @@ final class ResearchPrompt {
   }
 
   /** Appends the recorded actions of the instrument. */
-  static void appendRecorded(StringBuilder text, List<SecurityActionStep> recorded) {
+  public static void appendRecorded(StringBuilder text, List<SecurityActionStep> recorded) {
     text.append("\nRecorded actions:");
     if (recorded.isEmpty()) {
       text.append(" none");

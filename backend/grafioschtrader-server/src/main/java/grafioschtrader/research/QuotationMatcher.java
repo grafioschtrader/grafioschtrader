@@ -1,6 +1,7 @@
 package grafioschtrader.research;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.format.TextStyle;
 import java.util.HashMap;
 import java.util.List;
@@ -82,6 +83,20 @@ public final class QuotationMatcher {
                 day + "(?:st|nd|rd|th|er|\\.)?[- ](?:of |de )?" + name + ",?[- ](?:de )?" + year)
             + ")(?![\\p{L}\\p{N}])");
     return first(pattern.matcher(text));
+  }
+
+  /** Position of a month with its year, with or without a day. */
+  public static OptionalInt month(String text, YearMonth month) {
+    String number = "0?" + month.getMonthValue();
+    String name = "(?:" + monthNames(month.atDay(1)).stream().map(Pattern::quote).collect(Collectors.joining("|"))
+        + ")\\.?";
+    return first(Pattern
+        .compile("(?iu)(?<![\\p{L}\\p{N}])(?:"
+            + String.join("|", name + "[- ](?:[0-3]?\\d(?:st|nd|rd|th)?,?[- ])?" + month.getYear(),
+                month.getYear() + " ?[-./] ?" + number + "(?: ?[-./] ?[0-3]?\\d)?",
+                "(?:[0-3]?\\d ?[-./] ?)?" + number + " ?[-./] ?" + month.getYear())
+            + ")(?![\\p{L}\\p{N}])")
+        .matcher(text));
   }
 
   private static Set<String> monthNames(LocalDate date) {
