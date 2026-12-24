@@ -4,7 +4,7 @@ import { AppHelper } from '../../lib/helper/app.helper';
 import { WatchlistService } from '../../watchlist/service/watchlist.service';
 import { TimeSeriesQuotesService } from '../../historyquote/service/time.series.quotes.service';
 import { AppSettings } from '../../shared/app.settings';
-import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ConfirmationService, MenuItem, TreeNode } from '@openng/optimus-ui/api';
 import { catchError, combineLatest, EMPTY, finalize, forkJoin, map, Observable, Subject, switchMap, timer } from 'rxjs';
@@ -154,16 +154,16 @@ interface DefectRow {
           (takeOver)="takeOverResearch(row.group, $event)"
           (discard)="confirmDiscardResearch(row.group)" />
       }
-      @if (showsVenues(row)) {
+      @if (showsVenues(row) && row.group.idSecuritycurrency in venuesById()) {
         <trading-venue-table
-          [venueList]="venuesById()[row.group.idSecuritycurrency] ?? null"
+          [venueList]="venuesById()[row.group.idSecuritycurrency]"
           [currency]="row.group.currency"
           [busy]="venueTakeOverId() === row.group.idSecuritycurrency"
           (takeOver)="takeOverVenue(row.group.idSecuritycurrency, $event)" />
       }
-      @if (row.group.suggestionsAvailable) {
+      @if (row.group.suggestionsAvailable && row.rowKey in suggestionsByRowKey()) {
         <defect-suggestion-table
-          [suggestions]="suggestionsByRowKey()[row.rowKey] ?? null"
+          [suggestions]="suggestionsByRowKey()[row.rowKey]"
           (takeOver)="takeOverSuggestion(row.group.idSecuritycurrency, $event)" />
       }
     </ng-template>
@@ -250,6 +250,9 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   private readonly confirmationService = inject(ConfirmationService);
   private readonly destroyRef = inject(DestroyRef);
 
+  /** The tree owns the expansion of the detail rows and keeps it when its rows are replaced. */
+  private readonly treeTable = viewChild.required(ConfigurableTreeTableComponent);
+
   readonly defectNodes = signal<TreeNode<DefectRow>[]>([]);
   readonly selectedNode = signal<TreeNode<DefectRow> | null>(null);
   readonly contextMenuItems = signal<MenuItem[]>([]);
@@ -271,7 +274,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   readonly venuePrefill = signal<TradingVenueTakeOver | null>(null);
   /** The security for which the connectors of a venue are being tried. */
   readonly venueTakeOverId = signal<number | null>(null);
-  /** Trading venues per security: absent while not requested, null while the request runs. */
+  /** Trading venues per security: absent while not requested or after an error, null while the request runs. */
   readonly venuesById = signal<Record<number, TradingVenueList | null>>({});
   /** A security action of another GTNet instance being adopted; the create dialog is shown while it is set. */
   readonly securityActionPrefill = signal<SecurityActionPrefill | null>(null);
@@ -289,8 +292,8 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     )
   );
   /**
-   * Suggestions per security: absent while not requested, null while the request runs. One request serves all
-   * defects of the security, so expanding a second defect sends no second one.
+   * Suggestions per security: absent while not requested or after an error, null while the request runs. One request
+   * serves all defects of the security, so expanding a second defect sends no second one.
    */
   private readonly suggestionsById = signal<Record<number, DefectSuggestion[] | null>>({});
   /** Suggestions per defect row, for the expanded detail rows; null while they are loaded. */
@@ -358,6 +361,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
         this.suggestionsById.set({});
         this.venuesById.set({});
         this.defectNodes.set(nodes);
+        this.loadExpandedDetails(nodes);
         this.publishMenu();
         this.pollRequests.next();
       });
@@ -593,6 +597,24 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       .subscribe({
         next: (suggestions) => this.suggestionsById.update((byId) => ({ ...byId, [id]: suggestions })),
         error: () => this.suggestionsById.update((byId) => withoutKey(byId, id))
+      });
+  }
+
+  /**
+   * Reads the details of the rows that are still expanded after their suggestions and trading venues were dropped. The
+   * tree reports only the expansion by the user, so without this an open detail row would stay without its tables.
+   *
+   * @param nodes - The replaced instruments
+   * @private
+   */
+  private loadExpandedDetails(nodes: TreeNode<DefectRow>[]): void {
+    const treeTable = this.treeTable();
+    nodes
+      .flatMap((node) => node.children ?? [])
+      .forEach(({ data }) => {
+        if (data && treeTable.isRowExpanded(data)) {
+          this.onRowExpand(data);
+        }
       });
   }
 
@@ -861,7 +883,10 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     this.reloadGroup(id);
   }
 
-  /** Reads the defects of one instrument again and drops its suggestions, so that the next expansion asks anew. */
+  /**
+   * Reads the defects of one instrument again and drops its suggestions and trading venues. An expanded defect asks for
+   * them at once, a closed one on its next expansion.
+   */
   private reloadGroup(id: number): void {
     this.instrumentDefectService
       .getDefectGroup(id)
@@ -873,11 +898,12 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
         this.forgetSuggestions(id);
         this.researchRevision.update((revision) => revision + 1);
         this.replaceGroupNode(id, nodes[0]);
+        this.loadExpandedDetails(nodes);
         this.pollRequests.next();
       });
   }
 
-  /** Drops suggestions and trading venues of a security, so that the next expansion asks again. */
+  /** Drops suggestions and trading venues of a security, so that they are requested again. */
   private forgetSuggestions(id: number): void {
     this.suggestionsById.update((byId) => withoutKey(byId, id));
     this.venuesById.update((byId) => withoutKey(byId, id));
