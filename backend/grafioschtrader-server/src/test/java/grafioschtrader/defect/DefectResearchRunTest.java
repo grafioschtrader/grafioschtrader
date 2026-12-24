@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import grafiosch.entities.User;
 import grafiosch.exceptions.TaskBackgroundException;
@@ -356,6 +357,104 @@ class DefectResearchRunTest {
     Finding finding = inPage(PARAGON, LocalDate.of(2026, 11, 30),
         prompt -> event(prompt, "SUSPENDED", "2024-12-01", "EFFECTIVE", null, "DE0005558696", "2024", "suspended"),
         "paragon DE0005558696", "Trading in the share was suspended on 1 December 2024.");
+    assertThat(finding.events()).isEmpty();
+  }
+
+  // ---- a merged fund whose notice states no identifier
+
+  private static final String FUND = "Market Access RICI Agriculture Index UCITS ETF";
+  private static final String SUCCESSOR = "Market Access Rogers International Commodity Index UCITS ETF";
+  private static final String PROFILE = "https://example.com/profile";
+
+  private static Security agriculture() {
+    Security security = security("RBS Market Access RICI-Agriculture Index ETF (USD)", "MRAI", "LU0259321452", "USD",
+        "SIX Swiss Exchange", "XSWX");
+    security.setProductLink("http://www.marketaccessetf.com/Products/MAETFsDetail?ISIN=LU0259321452");
+    return security;
+  }
+
+  /** The start page of the issuer, which links to the notices of several funds with blanks in the addresses. */
+  private static Map<String, String> issuer(String profile) {
+    String file = "<a href='https://marketaccessetf.com/Products/DownloadETFs?Filename=Market Access_Notice %s.pdf'>"
+        + "Announcement Notice to the shareholders of Market Access %s</a>";
+    return Map.of("https://www.marketaccessetf.com/",
+        "<nav>" + file.formatted("merging sub-fund_RICI Metals_30Oct2019_EN", "RICI Metals Index UCITS ETF")
+            + file.formatted("merging sub-fund_RICI Agriculture_30Oct2019_EN", "RICI Agriculture Index UCITS ETF")
+            + "<a href='https://other.example/notice-rici-agriculture-market-access'>Notice</a></nav>",
+        PROFILE, profile);
+  }
+
+  private static String merger(String prompt, String values, String secondSource) {
+    int title = line(prompt, "S1", "To the shareholders of the");
+    int date = line(prompt, "S1", "shall become effective on 10 December 2019");
+    return result("", """
+        {"event":"MERGER","date":"2019-12-10",%s,"sources":[{"source":"S1","ids":[%d,%d],"date":[%d,%d],\
+        "terms":[%d,%d]}%s]}""".formatted(values, title, title + 1, date, date, date - 2, date, secondSource));
+  }
+
+  @Test
+  @DisplayName("The notice on the website of the issuer proves the merger, although it states neither ISIN nor ratio")
+  void mergerByName() throws TaskBackgroundException {
+    Outcome outcome = run(agriculture(), LocalDate.of(2019, 11, 29), List.of(), issuer(""),
+        prompt -> merger(prompt, "\"isinNew\":\"LU0249326488\",\"successor\":\"" + SUCCESSOR + "\"", ""));
+
+    assertThat(outcome.finding().steps()).singleElement().satisfies(step -> {
+      assertThat(step.event()).isEqualTo(SecurityActionStepEvent.MERGER);
+      assertThat(step.actionDate()).isEqualTo("2019-12-10");
+      assertThat(step.successorName()).isEqualTo(SUCCESSOR);
+      assertThat(step.isinNew()).as("no source states it").isNull();
+      assertThat(step.fromFactor()).isNull();
+      assertThat(step.evidence().getFirst().identifiers()).contains("Market Access RICI Agriculture");
+    });
+    assertThat(outcome.finding().urls()).containsExactly(ResearchTestDoubles.MARKET_ACCESS);
+    assertThat(outcome.search().queries).singleElement().asString().startsWith("LU0259321452 MRAI delisting OR")
+        .endsWith("2019 RBS Market Access RICI Agriculture Index ETF");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource(delimiter = '|', textBlock = """
+      Market Access Rogers International Commodity UCITS ETF, ISIN LU0249326488               | LU0249326488
+      Market Access Rogers International Commodity UCITS ETF, LU0249326488 and LU0259320728   |
+      Market Access NYSE Arca Gold Bugs Index UCITS ETF, ISIN LU0249326488                    |
+      """)
+  @DisplayName("A second source counts for the ISIN of the successor only if it names this fund and no other")
+  void successorOfSecondSource(String profile, String isinNew) throws TaskBackgroundException {
+    Finding finding = run(agriculture(), LocalDate.of(2019, 11, 29), List.of(PROFILE), issuer("<p>" + profile + "</p>"),
+        prompt -> merger(prompt, "\"isinNew\":\"LU0249326488\",\"successor\":\"" + SUCCESSOR + "\"",
+            ",{\"source\":\"S2\",\"ids\":[1,1]}")).finding();
+    assertThat(finding.steps()).singleElement().satisfies(step -> {
+      assertThat(step.isinNew()).isEqualTo(isinNew);
+      assertThat(step.successorName()).isEqualTo(isinNew == null ? SUCCESSOR : null);
+      assertThat(step.evidence()).hasSize(isinNew == null ? 1 : 2);
+    });
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = { "Market Access NYSE Arca Gold Bugs Index UCITS ETF", FUND })
+  @DisplayName("A successor the notice does not name, or the fund itself, proves no merger")
+  void wrongSuccessor(String successor) throws TaskBackgroundException {
+    Finding finding = run(agriculture(), LocalDate.of(2019, 11, 29), List.of(), issuer(""),
+        prompt -> merger(prompt, "\"isinNew\":\"LU0249326488\",\"successor\":\"" + successor + "\"", "")).finding();
+    assertThat(finding.steps()).isEmpty();
+    assertThat(finding.droppedSteps()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("A result that explains nothing leads to one search by the name without the former issuer")
+  void secondSearch() throws TaskBackgroundException {
+    Security security = agriculture();
+    security.setProductLink(null);
+    FakeSearch search = new FakeSearch(Map.of("LU0259321452", List.of(PROFILE), "merged OR", List.of(NOTICE)));
+    FakeModels models = new FakeModels(List.of(_ -> result("", "")));
+    Finding finding = new WebResearchRun<>(
+        new Services(search, new FreeSearchGate(),
+            ResearchTestDoubles.reader(Map.of(PROFILE, "<p>Chart</p>", NOTICE, "<p>" + FUND + "</p>")), models),
+        new DefectResearchAssignment(new Case(security, LocalDate.of(2019, 11, 29), TODAY, List.of(), List.of()),
+            new DefectEventVerifier(), new ResearchStepVerifier(CHECK), () -> true),
+        new User(1), Duration.ofMinutes(20)).execute();
+    assertThat(search.queries).hasSize(2).last().asString()
+        .startsWith("Market Access RICI Agriculture Index ETF merged OR").endsWith("2019");
+    assertThat(models.prompts).hasSize(2).last().asString().contains("SOURCE S2 " + NOTICE, "explained nothing");
     assertThat(finding.events()).isEmpty();
   }
 

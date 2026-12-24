@@ -21,6 +21,7 @@ import grafioschtrader.dto.SecurityActionStep.Allotment;
 import grafioschtrader.entities.Security;
 import grafioschtrader.research.QuotationMatcher;
 import grafioschtrader.research.SecurityIdentifiers;
+import grafioschtrader.research.SecurityNames;
 import grafioschtrader.research.SourceDocument;
 import grafioschtrader.research.SourceReference;
 import grafioschtrader.securityaction.research.ResearchAnswer.StepClaim;
@@ -36,7 +37,8 @@ import grafioschtrader.types.SecurityActionStepEvent;
  * <p>
  * The old and the new identifier of a changed ISIN have to stand together, because a notice may list many securities.
  * They may stand apart only on a page about this one security, and only when the new identifier is the reported one.
- * The ratio may come from a second source that names the security and the same date.
+ * The ratio may come from a second source that names the security and the same date. A merger counts without the ISIN
+ * of the successor when the source states its name, and a second source may connect this name with an ISIN.
  * </p>
  */
 @Component
@@ -46,6 +48,10 @@ public class ResearchStepVerifier {
 
   /** A ratio with decimals is stored as whole numbers, enlarged by at most this factor. */
   private static final double MAX_RATIO_SCALE = 1e8;
+
+  /** Length of a name that can identify the successor of a merger. */
+  private static final int MIN_NAME = 5;
+  private static final int MAX_NAME = 150;
 
   private static final Pattern FRACTIONS_IN_CASH = Pattern
       .compile("(?i)fraction\\w*\\b[^\\n]{0,300}?\\b(?:cash|sold|proceeds|redeemed)\\b|cash in lieu|Barausgleich");
@@ -73,6 +79,10 @@ public class ResearchStepVerifier {
 
   /** What a source proves: the step with the identifiers as the source states them, and the quotations. */
   private record Proof(SecurityActionStep step, List<SecurityActionEvidence> evidence) {
+  }
+
+  /** The successor of a merger with the quotation that connects its name with its ISIN. */
+  private record Successor(String isin, SecurityActionEvidence evidence) {
   }
 
   /** The units and the cash of a claim after the conversion into the notation of GT. */
@@ -158,7 +168,8 @@ public class ResearchStepVerifier {
     for (SourceReference reference : claim.sources()) {
       SourceDocument document = reference == null ? null : documents.get(reference.source());
       Optional<Proof> proof = document == null ? Optional.empty()
-          : prove(chain, event, claim, document, reference, termsOfOther(event, claim, reference, documents));
+          : prove(chain, event, claim, document, reference, termsOfOther(event, claim, reference, documents),
+              successorOfOther(chain, event, claim, reference, documents));
       if (proof.isPresent() && stepCheck.isPlausible(proof.get().step())) {
         SecurityActionStep step = proof.get().step().withEvidence(proof.get().evidence());
         // A second source counts only if it proves the same
@@ -208,9 +219,13 @@ public class ResearchStepVerifier {
 
   // ---- one source
 
-  /** @param otherTerms quotation of another source that states the ratio, used when this one does not */
+  /**
+   * @param otherTerms     quotation of another source that states the ratio, used when this one does not
+   * @param otherSuccessor the successor as another source identifies it, used when this one states only its name
+   */
   private static Optional<Proof> prove(Chain chain, SecurityActionStepEvent event, StepClaim claim,
-      SourceDocument document, SourceReference reference, Optional<SecurityActionEvidence> otherTerms) {
+      SourceDocument document, SourceReference reference, Optional<SecurityActionEvidence> otherTerms,
+      Optional<Successor> otherSuccessor) {
     String national = claim.isinOld() == null ? SecurityIdentifiers.nationalOf(chain.security().getIsin())
         : SecurityIdentifiers.nationalOfStated(claim.isinOld()).orElse(null);
     Naming naming = national == null ? null : naming(chain, event, claim, document, reference, national).orElse(null);
@@ -236,9 +251,58 @@ public class ResearchStepVerifier {
         termsAt.isEmpty() ? null : QuotationMatcher.cut(termsText.get(), termsAt.getAsInt()),
         FRACTIONS_IN_CASH.matcher(document.fullText()).find());
     String quoted = String.join("\n", ids, dateText.orElse(""), termsText.orElse(""));
-    return step(chain, event, claim, document, isinOld, date,
-        event == SecurityActionStepEvent.ISIN_CHANGE ? ids : document.fullText(), quoted)
-            .map(step -> new Proof(step, needsOtherTerms ? List.of(evidence, otherTerms.get()) : List.of(evidence)));
+    String target = event == SecurityActionStepEvent.ISIN_CHANGE ? ids : document.fullText();
+    String successorName = event == SecurityActionStepEvent.MERGER ? successorName(chain, claim, quoted) : null;
+    boolean identifiedByOther = successorName != null && otherSuccessor.isPresent()
+        && resolveTarget(claim.isinNew(), target, chain).isEmpty();
+    return step(chain, event, claim, isinOld, date,
+        identifiedByOther ? target + "\n" + otherSuccessor.get().isin() : target, quoted, successorName)
+            .map(step -> new Proof(step, needsOtherTerms ? List.of(evidence, otherTerms.get())
+                : identifiedByOther ? List.of(evidence, otherSuccessor.get().evidence()) : List.of(evidence)));
+  }
+
+  /** The name of the successor as long as the quoted lines contain it and it is not the name of the old security. */
+  private static String successorName(Chain chain, StepClaim claim, String quoted) {
+    String name = isBlank(claim.successor()) ? "" : claim.successor().strip();
+    boolean stated = name.length() >= MIN_NAME && name.length() <= MAX_NAME
+        && QuotationMatcher.word(quoted, name).isPresent();
+    return stated && !names(name, chain.security().getName()) && !names(chain.security().getName(), name) ? name : null;
+  }
+
+  private static boolean names(String text, String name) {
+    return !isBlank(text) && !isBlank(name)
+        && (QuotationMatcher.word(text, name).isPresent() || SecurityNames.find(text, name).isPresent());
+  }
+
+  /**
+   * The successor of a merger in another referenced source, whose lines state its name and its ISIN and no other
+   * identifier. The notice of a merger often names both funds without their ISINs.
+   */
+  private static Optional<Successor> successorOfOther(Chain chain, SecurityActionStepEvent event, StepClaim claim,
+      SourceReference reference, Map<String, SourceDocument> documents) {
+    String national = SecurityIdentifiers.nationalOfStated(claim.isinNew()).orElse(null);
+    if (event != SecurityActionStepEvent.MERGER || national == null || isBlank(claim.successor())) {
+      return Optional.empty();
+    }
+    return claim.sources().stream()
+        .filter(other -> other != null && documents.containsKey(other.source())
+            && !other.source().equals(reference.source()))
+        .map(other -> successor(chain, claim, documents.get(other.source()), other, national)).flatMap(Optional::stream)
+        .findFirst();
+  }
+
+  private static Optional<Successor> successor(Chain chain, StepClaim claim, SourceDocument document,
+      SourceReference reference, String national) {
+    String ids = document.text(reference.ids()).orElse("");
+    Optional<String> isin = SecurityIdentifiers.resolve(national, ids, chain.security().getIsin());
+    if (isin.isEmpty() || !namesOnly(ids, Set.of(national)) || !names(ids, claim.successor())) {
+      return Optional.empty();
+    }
+    int position = SecurityIdentifiers.find(ids).getFirst().start();
+    return Optional.of(new Successor(isin.get(),
+        new SecurityActionEvidence(document.url(), document.title(), document.retrievedAt(),
+            document.lines().get(reference.ids().getFirst() - 1).page(), QuotationMatcher.cut(ids, position), null,
+            null, false)));
   }
 
   /** The identifiers in the referenced lines, or those of a changed ISIN that stand apart on a page of their own. */
@@ -358,7 +422,13 @@ public class ResearchStepVerifier {
     }
     OptionalInt ticker = isBlank(security.getTickerSymbol()) ? OptionalInt.empty()
         : QuotationMatcher.word(text, security.getTickerSymbol());
-    return ticker.isPresent() || isBlank(security.getName()) ? ticker : QuotationMatcher.word(text, security.getName());
+    if (ticker.isPresent() || isBlank(security.getName())) {
+      return ticker;
+    }
+    OptionalInt name = QuotationMatcher.word(text, security.getName());
+    // Another spelling counts only where no identifier shows that the lines speak of another security
+    return name.isPresent() || !SecurityIdentifiers.find(text).isEmpty() ? name
+        : SecurityNames.find(text, security.getName());
   }
 
   private static boolean isBlank(String text) {
@@ -429,13 +499,13 @@ public class ResearchStepVerifier {
    * @param quoted the quoted lines, which have to name a currency for it to be taken over
    */
   private static Optional<SecurityActionStep> step(Chain chain, SecurityActionStepEvent event, StepClaim claim,
-      SourceDocument document, String isinOld, LocalDate date, String naming, String quoted) {
+      String isinOld, LocalDate date, String naming, String quoted, String successorName) {
     String currencyOld = chain.currencyOf(isinOld);
     String isinNew = null;
     boolean hasTarget = event == SecurityActionStepEvent.ISIN_CHANGE || event == SecurityActionStepEvent.MERGER;
     if (hasTarget && claim.isinNew() != null) {
       isinNew = resolveTarget(claim.isinNew(), naming, chain).orElse(null);
-      if (isinNew == null || isinNew.equals(isinOld)) {
+      if (isinNew == null && successorName == null || isinOld.equals(isinNew)) {
         return Optional.empty();
       }
     }
@@ -461,7 +531,7 @@ public class ResearchStepVerifier {
     String currencyNew = event == SecurityActionStepEvent.ISIN_CHANGE ? currencyOld
         : isinNew == null ? null : quotedCurrency(claim.currencyNew(), quoted);
     return Optional.of(new SecurityActionStep(event, date, isinOld, currencyOld, isinNew, currencyNew,
-        terms.fromFactor(), terms.toFactor(), null, cash, allotments, List.of()));
+        terms.fromFactor(), terms.toFactor(), null, cash, allotments, List.of()).withSuccessorName(successorName));
   }
 
   private static boolean cashInCurrency(StepClaim claim, String currency) {

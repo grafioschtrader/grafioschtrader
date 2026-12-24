@@ -1,6 +1,7 @@
 package grafioschtrader.research;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -8,6 +9,7 @@ import java.util.Set;
 import org.springframework.ai.chat.prompt.Prompt;
 
 import grafioschtrader.entities.Security;
+import grafioschtrader.research.SecurityActionWebSearch.Hit;
 import grafioschtrader.types.AIRequestPurpose;
 
 /**
@@ -35,6 +37,30 @@ public interface ResearchAssignment<A, F> {
 
   /** @return the first search text */
   String firstQuery();
+
+  /**
+   * Documents that are known without a search. They are read before the first one.
+   *
+   * @param reader reads the pages that may link to them
+   * @return the documents, empty when the case has none
+   */
+  default List<Hit> knownDocuments(SourceReader reader) {
+    return List.of();
+  }
+
+  /**
+   * A further search for a case the model could not explain, made once as long as searches and rounds are left.
+   *
+   * @return the search text, empty when the case has no other one
+   */
+  default Optional<String> secondQuery() {
+    return Optional.empty();
+  }
+
+  /** @return true when the finding explains nothing, so that {@link #secondQuery()} is worth a try */
+  default boolean isUnexplained(F finding) {
+    return false;
+  }
 
   /** @return the ISINs the case names, which the model may search for */
   Collection<String> knownIsins();

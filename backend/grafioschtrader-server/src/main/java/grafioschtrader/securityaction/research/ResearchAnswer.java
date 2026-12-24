@@ -51,12 +51,13 @@ public record ResearchAnswer(ResearchRequest request, Result result) {
   /**
    * A step as the model claims it. For {@code oldUnits} old units the holder gets {@code newUnits} new ones.
    *
+   * @param successor    name of the successor of a merger, for a source that does not state its ISIN
    * @param cashAmount   cash per old unit of a merger
    * @param cashCurrency its currency
    */
-  public record StepClaim(String event, String date, String isinOld, String isinNew, String currencyNew,
-      Double oldUnits, Double newUnits, Double cashAmount, String cashCurrency, List<TargetClaim> targets,
-      List<SourceReference> sources) {
+  public record StepClaim(String event, String date, String isinOld, String isinNew, String successor,
+      String currencyNew, Double oldUnits, Double newUnits, Double cashAmount, String cashCurrency,
+      List<TargetClaim> targets, List<SourceReference> sources) {
 
     public StepClaim {
       targets = targets == null ? List.of() : targets;

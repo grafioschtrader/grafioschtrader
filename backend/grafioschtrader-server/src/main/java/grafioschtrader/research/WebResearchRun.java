@@ -100,15 +100,23 @@ public final class WebResearchRun<A, F> {
    * @throws TaskInterruptException  when the thread is interrupted
    */
   public F execute() throws TaskBackgroundException {
+    requireRunnable();
+    addAndRead(assignment.knownDocuments(services.sourceReader()));
     search(assignment.firstQuery());
     String note = "";
+    boolean searchedAgain = false;
     for (int round = 1; round <= MAX_ROUNDS; round++) {
       boolean lastRound = round == MAX_ROUNDS;
       AIChatResult chat = ask(note, lastRound);
       A answer = parse(chat.response());
       Optional<F> finding = assignment.finding(answer, documents, chat.choice().label());
       if (finding.isPresent()) {
-        return finding.get();
+        if (lastRound || searchedAgain || !assignment.isUnexplained(finding.get()) || !searchAgain()) {
+          return finding.get();
+        }
+        searchedAgain = true;
+        note = "Your result explained nothing, so another search was made by the name of the instrument.";
+        continue;
       }
       ResearchRequest request = assignment.requestOf(answer);
       if (request == null || lastRound) {
@@ -180,6 +188,22 @@ public final class WebResearchRun<A, F> {
     }
   }
 
+  /** Makes the second search of the case. Without new results the finding so far is final, also when it fails. */
+  private boolean searchAgain() {
+    Optional<String> query = searches < MAX_SEARCHES ? assignment.secondQuery() : Optional.empty();
+    if (query.isEmpty()) {
+      return false;
+    }
+    int before = documents.size();
+    try {
+      search(query.get());
+    } catch (TaskBackgroundException e) {
+      log.info("No second search for {}: {}", assignment.label(), e.getMessage());
+      return false;
+    }
+    return documents.size() > before;
+  }
+
   private void search(String query) throws TaskBackgroundException {
     requireRunnable();
     List<Hit> found;
@@ -196,6 +220,10 @@ public final class WebResearchRun<A, F> {
     } catch (InterruptedException e) {
       throw new TaskInterruptException(e);
     }
+    addAndRead(found);
+  }
+
+  private void addAndRead(List<Hit> found) throws TaskBackgroundException {
     List<String> added = new ArrayList<>();
     for (Hit hit : found) {
       if (hits.values().stream().noneMatch(known -> known.url().equals(hit.url()))) {

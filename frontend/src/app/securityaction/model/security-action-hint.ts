@@ -106,6 +106,8 @@ export interface SecurityActionStep {
   allotments: SecurityActionStepAllotment[];
   origins: string[];
   evidence?: SecurityActionEvidence[];
+  /** Name of the successor of a merger as long as its ISIN is unknown. */
+  successorName?: string;
 }
 
 export interface SecurityActionStepView {

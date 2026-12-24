@@ -78,7 +78,8 @@ public record SecurityActionProposal(int version, List<SecurityActionStep> steps
   }
 
   /**
-   * Adds steps. A step whose terms are already known only adds its origins, other terms become a variant.
+   * Adds steps. A step whose terms are already known only adds its origins, other terms become a variant. A merger that
+   * only names its successor is completed by one that states the ISIN.
    *
    * @param known the steps so far
    * @param added the steps to add
@@ -89,8 +90,12 @@ public record SecurityActionProposal(int version, List<SecurityActionStep> steps
     added.stream().sorted(SecurityActionStep.CHRONOLOGICAL).forEach(step -> {
       for (int i = 0; i < combined.size(); i++) {
         SecurityActionStep other = combined.get(i);
-        if (other.key().equals(step.key()) && other.sameTerms(step)) {
+        if (other.key().equals(step.key()) && (other.sameTerms(step) || step.isCompletedBy(other))) {
           combined.set(i, other.combine(step));
+          return;
+        }
+        if (other.key().equals(step.key()) && other.isCompletedBy(step)) {
+          combined.set(i, step.combine(other));
           return;
         }
       }

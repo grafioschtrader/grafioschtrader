@@ -114,6 +114,9 @@ export class SecurityActionHintPanelComponent {
     const ratio = (t: { fromFactor: number | null; toFactor: number | null }): string =>
       t.fromFactor == null || t.toFactor == null ? '' : ` (${t.fromFactor}:${t.toFactor})`;
     const delivered = [step, ...step.allotments].filter((t) => t.isinNew).map((t) => target(t) + ratio(t));
+    if (step.successorName) {
+      delivered.push(step.successorName + ratio(step));
+    }
     if (step.cashAmount != null) {
       delivered.push(this.format(step, 'cash') + ' ' + step.currencyOld);
     }

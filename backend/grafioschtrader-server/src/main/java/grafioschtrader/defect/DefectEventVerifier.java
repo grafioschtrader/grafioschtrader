@@ -22,6 +22,7 @@ import grafioschtrader.dto.DefectResearchResult.Evidence;
 import grafioschtrader.dto.DefectResearchResult.Quotation;
 import grafioschtrader.research.QuotationMatcher;
 import grafioschtrader.research.SecurityIdentifiers;
+import grafioschtrader.research.SecurityNames;
 import grafioschtrader.research.SourceDocument;
 import grafioschtrader.research.SourceDocument.SourceLine;
 import grafioschtrader.research.SourceReference;
@@ -204,7 +205,9 @@ public class DefectEventVerifier {
       return Optional.empty();
     }
     return byWord(document, range, subject.ticker(), DefectResearchIdentification.TICKER)
-        .or(() -> byWord(document, range, subject.name(), DefectResearchIdentification.NAME));
+        .or(() -> byWord(document, range, subject.name(), DefectResearchIdentification.NAME))
+        .or(() -> quotation(document, range, text -> SecurityNames.find(text, subject.name()))
+            .map(quotation -> new Naming(DefectResearchIdentification.NAME, quotation, List.of())));
   }
 
   private static Optional<Naming> byWord(SourceDocument document, List<Integer> range, String word,

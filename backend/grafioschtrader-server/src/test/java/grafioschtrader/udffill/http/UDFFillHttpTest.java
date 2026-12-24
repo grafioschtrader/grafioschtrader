@@ -5,14 +5,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import grafioschtrader.udffill.http.FakeHttpTransport.Answer;
+import grafioschtrader.udffill.http.UDFFillHttp.DocumentResult;
 import grafioschtrader.udffill.http.UDFFillHttp.FetchResult;
 
 /**
@@ -82,6 +85,25 @@ class UDFFillHttpTest {
     assertThat(transport.getRequests()).extracting(FakeHttpTransport.Request::accept).satisfiesExactly(
         document -> assertThat(document).contains("text/html", "application/pdf").doesNotContain("json"),
         text -> assertThat(text).contains("application/json"));
+  }
+
+  @ParameterizedTest(name = "{0}: {1}")
+  @CsvSource({ "application/octet-stream, %PDF-1.7 text, true", "application/octetstream, %PDF-1.7 text, true",
+      "application/octet-stream, PK zip, false", "application/octet-stream, %P, false", "application/json, {}, false" })
+  @DisplayName("A PDF document declared as another type is recognized by its first bytes, but only as a document")
+  void recognizesPdf(String contentType, String body, boolean accepted) throws UDFFillHttpException {
+    UDFFillHttp http = http(
+        new FakeHttpTransport(_ -> new Answer(200, contentType, null, null, body.getBytes(StandardCharsets.UTF_8))));
+
+    if (accepted) {
+      DocumentResult result = http.fetchDocument("https://public.example/notice");
+      assertThat(result.contentType()).isEqualTo("application/pdf");
+      assertThat(new String(result.body(), StandardCharsets.UTF_8)).isEqualTo(body);
+      assertThatThrownBy(() -> http.fetch("https://public.example/notice")).isInstanceOf(UDFFillHttpException.class);
+    } else {
+      assertThatThrownBy(() -> http.fetchDocument("https://public.example/notice"))
+          .isInstanceOfSatisfying(UDFFillHttpException.class, e -> assertThat(e.isRefused()).isTrue());
+    }
   }
 
   @Test

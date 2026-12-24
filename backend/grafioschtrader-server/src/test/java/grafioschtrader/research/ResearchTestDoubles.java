@@ -37,13 +37,16 @@ public final class ResearchTestDoubles {
   public static final String PROSHARES_2026 = "https://www.proshares.com/press-releases/proshares-announces-share-splits";
   public static final String TRIVAGO = "https://tss.gtb.db.com/FileView/Data.aspx?URL=10963_2023Oct31_16211422.pdf";
 
+  /** A notice the server declares as arbitrary data. */
+  public static final String MARKET_ACCESS = "https://marketaccessetf.com/Products/DownloadETFs?Filename=Market%20Access_Notice%20merging%20sub-fund_RICI%20Agriculture_30Oct2019_EN.pdf";
   public static final String XTRACKERS = "https://etf.dws.com/download/asset/b5cc8fd9-3984-4957-a7a1-f0e4bbe191f7";
   public static final String ISHARES = "https://www.ishares.com/gls-download/literature/shareholder-letters/ishares-iii-plc-shareholder-letters-en-15-sep-26.pdf";
   public static final String ASTRA_2023 = "https://nasdaqtrader.com/TraderNews.aspx?id=ECA2023-519";
   public static final String ASTRA_2024 = "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2024-296";
   public static final String TOSHIBA = "https://www.global.toshiba/ww/ir/corporate/tender-offer.html";
 
-  private static final Map<String, String> RECORDED = Map.of(PROSHARES_2024, "securityaction/proshares-2024-10-28.html",
+  private static final Map<String, String> RECORDED = Map.of(MARKET_ACCESS,
+      "defectresearch/market-access-2019-10-30.pdf", PROSHARES_2024, "securityaction/proshares-2024-10-28.html",
       PROSHARES_2025, "securityaction/proshares-2025-11-04.html", PROSHARES_2026,
       "securityaction/proshares-2026-11-03.html", TRIVAGO, "securityaction/trivago-2023-10-31.pdf", XTRACKERS,
       "defectresearch/xtrackers-2026-03-23.pdf", ISHARES, "defectresearch/ishares-2026-09-15.pdf", ASTRA_2023,
@@ -58,8 +61,9 @@ public final class ResearchTestDoubles {
     return new SourceReader(http(uri -> {
       String recorded = RECORDED.get(uri.toString());
       if (recorded != null) {
-        return new Answer(200, recorded.endsWith(".pdf") ? "application/pdf" : "text/html; charset=utf-8", null, null,
-            resource(recorded));
+        String contentType = MARKET_ACCESS.equals(uri.toString()) ? "application/octetstream"
+            : recorded.endsWith(".pdf") ? "application/pdf" : "text/html; charset=utf-8";
+        return new Answer(200, contentType, null, null, resource(recorded));
       }
       String page = pages.get(uri.toString());
       return page == null ? Answer.status(404)

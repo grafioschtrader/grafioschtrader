@@ -36,7 +36,9 @@ public final class ResearchPrompt {
         The traded unit counts: of a depositary receipt the receipts, not the shares behind them. Use 1 and 1 only when
         a source says that the number of units stays the same.
       - MERGER: cashAmount is the cash per old unit and cashCurrency its currency code; currencyNew is the trading
-        currency of the successor. For a merger paid in cash only leave out isinNew, oldUnits and newUnits.
+        currency of the successor. For a merger paid in cash only leave out isinNew, oldUnits and newUnits. successor is
+        the name of the successor, word for word as the ids, date or terms lines state it. Give it when the source of the
+        merger names the successor without its ISIN; the step counts even if neither ISIN nor ratio is known.
       - SPIN_OFF: "targets":[{"isin":"...","currency":"...","oldUnits":10,"newUnits":1}] in place of isinNew, oldUnits
         and newUnits.
       - Leave out every value that no source states. Never guess or calculate one.
@@ -56,6 +58,8 @@ public final class ResearchPrompt {
         ratio. The ids lines of the second source have to contain the old or the new identifier and no other, its date
         lines the same date. The number of shares behind a depositary receipt is not the ratio of the step.
       - The date lines have to contain the date, the terms lines both numbers of the ratio or the cash amount.
+      - If the source of a MERGER states only the name of the successor, name a second source for isinNew. Its ids lines
+        have to contain this name and the ISIN and no other identifier. Leave out isinNew when there is no such source.
       """;
 
   private static final String SYSTEM = """

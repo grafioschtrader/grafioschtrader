@@ -28,7 +28,8 @@ public record SecurityActionStep(SecurityActionStepEvent event,
     @Schema(description = "Cash per old unit in the currency of the old instrument") Double cashAmount,
     @Schema(description = "Targets of a spin-off") List<Allotment> allotments,
     @Schema(description = "GTNet peers that state these terms") List<String> origins,
-    @Schema(description = "Public sources that prove these terms, found by a research") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<SecurityActionEvidence> evidence) {
+    @Schema(description = "Public sources that prove these terms, found by a research") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<SecurityActionEvidence> evidence,
+    @Schema(description = "Name of the successor as a public source states it, given as long as its ISIN is unknown") String successorName) {
 
   /** Largest number of public sources kept per step. */
   public static final int MAX_EVIDENCE = 2;
@@ -61,6 +62,7 @@ public record SecurityActionStep(SecurityActionStepEvent event,
     allotments = allotments == null ? List.of() : allotments.stream().sorted(BY_TARGET).toList();
     origins = origins == null ? List.of() : origins;
     evidence = evidence == null ? List.of() : evidence;
+    successorName = isinNew == null ? successorName : null;
   }
 
   /** A step no public source proves, as a peer or GT itself states it. */
@@ -68,7 +70,7 @@ public record SecurityActionStep(SecurityActionStepEvent event,
       String isinNew, String currencyNew, Integer fromFactor, Integer toFactor, Double fractionPrice, Double cashAmount,
       List<Allotment> allotments, List<String> origins) {
     this(event, actionDate, isinOld, currencyOld, isinNew, currencyNew, fromFactor, toFactor, fractionPrice, cashAmount,
-        allotments, origins, List.of());
+        allotments, origins, List.of(), null);
   }
 
   private static int gcd(int a, int b) {
@@ -112,6 +114,18 @@ public record SecurityActionStep(SecurityActionStepEvent event,
         && compatible(fractionPrice, other.fractionPrice) && sameAllotments(other.allotments);
   }
 
+  /**
+   * Whether another statement of the same merger names the ISIN of the successor of which this one knows only the name.
+   *
+   * @param other a step with the same key
+   * @return true when the other step replaces this one
+   */
+  public boolean isCompletedBy(SecurityActionStep other) {
+    return successorName != null && other.isinNew != null
+        && (fromFactor == null || sameRatio(fromFactor, toFactor, other.fromFactor, other.toFactor))
+        && (cashAmount == null || other.cashAmount != null && compatible(cashAmount, other.cashAmount));
+  }
+
   private boolean sameAllotments(List<Allotment> others) {
     if (allotments.size() != others.size()) {
       return false;
@@ -147,7 +161,7 @@ public record SecurityActionStep(SecurityActionStepEvent event,
         fractionPrice == null ? other.fractionPrice : fractionPrice, cashAmount,
         allotments.stream().allMatch(allotment -> allotment.costAllocation() != null) ? allotments : other.allotments,
         List.copyOf(new TreeSet<>(Stream.concat(origins.stream(), other.origins.stream()).toList())),
-        combineEvidence(other.evidence));
+        combineEvidence(other.evidence), successorName == null ? other.successorName : successorName);
   }
 
   private List<SecurityActionEvidence> combineEvidence(List<SecurityActionEvidence> others) {
@@ -159,12 +173,17 @@ public record SecurityActionStep(SecurityActionStepEvent event,
 
   public SecurityActionStep withOrigins(List<String> newOrigins) {
     return new SecurityActionStep(event, actionDate, isinOld, currencyOld, isinNew, currencyNew, fromFactor, toFactor,
-        fractionPrice, cashAmount, allotments, newOrigins, evidence);
+        fractionPrice, cashAmount, allotments, newOrigins, evidence, successorName);
   }
 
   public SecurityActionStep withEvidence(List<SecurityActionEvidence> newEvidence) {
     return new SecurityActionStep(event, actionDate, isinOld, currencyOld, isinNew, currencyNew, fromFactor, toFactor,
-        fractionPrice, cashAmount, allotments, origins, newEvidence);
+        fractionPrice, cashAmount, allotments, origins, newEvidence, successorName);
+  }
+
+  public SecurityActionStep withSuccessorName(String newSuccessorName) {
+    return new SecurityActionStep(event, actionDate, isinOld, currencyOld, isinNew, currencyNew, fromFactor, toFactor,
+        fractionPrice, cashAmount, allotments, origins, evidence, newSuccessorName);
   }
 
   /** @return true while a peer or a public source states the step; without one it leaves the proposal */

@@ -157,10 +157,13 @@ public final class QuotationMatcher {
     return oneForOne.isPresent() || !UNITS.matcher(text).find() ? oneForOne : first(UNCHANGED.matcher(text));
   }
 
-  /** Position of a text that stands as whole words. */
+  /** Position of a text that stands as whole words; a line of the source may end between two of them. */
   public static OptionalInt word(String text, String word) {
-    return first(
-        Pattern.compile("(?iu)(?<![\\p{L}\\p{N}])" + Pattern.quote(word) + "(?![\\p{L}\\p{N}])").matcher(text));
+    return first(Pattern.compile("(?iu)(?<![\\p{L}\\p{N}])" + anySpace(word) + "(?![\\p{L}\\p{N}])").matcher(text));
+  }
+
+  private static String anySpace(String text) {
+    return Pattern.compile("\\s+").splitAsStream(text).map(Pattern::quote).collect(Collectors.joining("\\s+"));
   }
 
   private static OptionalInt first(Matcher matcher) {

@@ -25,7 +25,7 @@ record DefectResearchAnswer(ResearchRequest request, Result result) {
     REDEMPTION("early redemption bond called vorzeitige Rückzahlung Anleihe"),
     INSOLVENCY("insolvency bankruptcy filing Insolvenzantrag"),
     SUSPENSION("trading suspended suspension Handelsaussetzung"),
-    TRADING_LINE("trading line removed from trading exchange Handelslinie Einstellung Börse");
+    TRADING_LINE("trading line removed from trading exchange Handelslinie Einstellung Börse"), IDENTIFIER("ISIN");
 
     private final String text;
 

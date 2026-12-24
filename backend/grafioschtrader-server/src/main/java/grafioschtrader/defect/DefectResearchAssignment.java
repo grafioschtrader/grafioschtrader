@@ -19,10 +19,14 @@ import grafioschtrader.defect.DefectResearchAssignment.Finding;
 import grafioschtrader.dto.DefectResearchResult.Event;
 import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.entities.Security;
+import grafioschtrader.research.IssuerNotices;
 import grafioschtrader.research.ResearchAssignment;
 import grafioschtrader.research.ResearchMaterial;
 import grafioschtrader.research.ResearchRequest;
+import grafioschtrader.research.SecurityActionWebSearch.Hit;
+import grafioschtrader.research.SecurityNames;
 import grafioschtrader.research.SourceDocument;
+import grafioschtrader.research.SourceReader;
 import grafioschtrader.research.WebResearchRun;
 import grafioschtrader.securityaction.research.ResearchAnswer.SearchTerm;
 import grafioschtrader.securityaction.research.ResearchStepVerifier;
@@ -43,6 +47,7 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
   static final String FAILED_CHANGED = "gt.defect.research.changed";
 
   private static final String FIRST_EVENTS = "delisting OR liquidation OR insolvency OR merger OR redemption OR suspension";
+  private static final String SECOND_EVENTS = "merged OR merger OR acquired OR liquidation OR delisted";
   /** For a security that lost its own exchange only; such notices are published mainly by German exchanges. */
   private static final String FIRST_VENUE_EVENTS = "delisting OR \"end of trading\" OR Handelseinstellung OR \"Widerruf der Zulassung\"";
 
@@ -116,8 +121,36 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
     } else {
       terms.add(FIRST_EVENTS);
     }
-    WebResearchRun.addText(terms, security().getName());
+    addYear(terms);
+    WebResearchRun.addText(terms, SecurityNames.forSearch(security().getName()));
     return String.join(" ", terms);
+  }
+
+  /** The year of the last price leads to the notices of this time instead of to pages of today. */
+  private void addYear(List<String> terms) {
+    if (researched.lastPrice() != null) {
+      terms.add(String.valueOf(researched.lastPrice().getYear()));
+    }
+  }
+
+  /** Without the ISIN, which pages about a former instrument often do not state. */
+  @Override
+  public Optional<String> secondQuery() {
+    List<String> terms = new ArrayList<>();
+    WebResearchRun.addText(terms, SecurityNames.forSearchWithoutIssuer(security().getName()));
+    terms.add(SECOND_EVENTS);
+    addYear(terms);
+    return Optional.of(String.join(" ", terms));
+  }
+
+  @Override
+  public boolean isUnexplained(Finding finding) {
+    return finding.events().isEmpty() && finding.steps().isEmpty();
+  }
+
+  @Override
+  public List<Hit> knownDocuments(SourceReader reader) {
+    return IssuerNotices.find(reader, security().getProductLink(), security().getName(), researched.lastPrice());
   }
 
   @Override
@@ -134,7 +167,9 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
 
   @Override
   public Set<String> lineTerms() {
-    return WebResearchRun.lineTerms(security(), knownIsins());
+    Set<String> terms = WebResearchRun.lineTerms(security(), knownIsins());
+    Optional.ofNullable(SecurityNames.forLines(security().getName())).ifPresent(terms::add);
+    return terms;
   }
 
   @Override

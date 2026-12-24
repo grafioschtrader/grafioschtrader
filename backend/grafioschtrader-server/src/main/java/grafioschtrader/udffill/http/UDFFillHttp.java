@@ -3,6 +3,7 @@ package grafioschtrader.udffill.http;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PushbackInputStream;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
@@ -36,7 +37,8 @@ import org.springframework.stereotype.Component;
  * <li>at most 3 redirects, each target through the same checks; no credentials or cookies;</li>
  * <li>10 s connect and read timeout per request, 20 s per fetch including redirects; the body is capped at 1 MB after
  * decompression unless the caller allows more; accepted content types are text/html, text/plain and application/json,
- * for {@link #fetchDocument} application/pdf up to 10 MB in place of application/json.</li>
+ * for {@link #fetchDocument} application/pdf up to 10 MB in place of application/json; a PDF document declared as
+ * another type is recognized by its first bytes.</li>
  * </ul>
  * The DNS lookup and the transport are injected, so tests run without network.
  */
@@ -49,6 +51,7 @@ public class UDFFillHttp {
   public static final int MAX_BODY_BYTES = 1024 * 1024;
   public static final int MAX_PDF_BYTES = 10 * 1024 * 1024;
   public static final String CONTENT_TYPE_PDF = "application/pdf";
+  private static final byte[] PDF_SIGNATURE = "%PDF-".getBytes(StandardCharsets.US_ASCII);
   private static final Map<String, Integer> TEXT_CAPS = Map.of("text/html", MAX_BODY_BYTES, "text/plain",
       MAX_BODY_BYTES, "application/json", MAX_BODY_BYTES);
   private static final Map<String, Integer> DOCUMENT_CAPS = Map.of("text/html", MAX_BODY_BYTES, "text/plain",
@@ -227,11 +230,23 @@ public class UDFFillHttp {
       return new Hop(status, null, response.location(), response.retryAfter(), null, uri);
     }
     String mediaType = mediaType(response.contentType());
-    if (mediaType == null || !caps.containsKey(mediaType)) {
+    if (mediaType != null && caps.containsKey(mediaType)) {
+      byte[] body = readCapped(response.body(), deadline, caps.get(mediaType));
+      return new Hop(status, response.contentType(), null, response.retryAfter(), body, uri);
+    }
+    PushbackInputStream content = new PushbackInputStream(response.body(), PDF_SIGNATURE.length);
+    if (!caps.containsKey(CONTENT_TYPE_PDF) || !startsLikePdf(content)) {
       throw new RefusedIOException("Content type not accepted: " + response.contentType());
     }
-    byte[] body = readCapped(response.body(), deadline, caps.get(mediaType));
-    return new Hop(status, response.contentType(), null, response.retryAfter(), body, uri);
+    byte[] body = readCapped(content, deadline, caps.get(CONTENT_TYPE_PDF));
+    return new Hop(status, CONTENT_TYPE_PDF, null, response.retryAfter(), body, uri);
+  }
+
+  /** Servers that offer a document as a download often declare it as arbitrary data. */
+  private static boolean startsLikePdf(PushbackInputStream content) throws IOException {
+    byte[] start = content.readNBytes(PDF_SIGNATURE.length);
+    content.unread(start);
+    return Arrays.equals(start, PDF_SIGNATURE);
   }
 
   private static byte[] readCapped(InputStream in, long deadline, int maxBodyBytes) throws IOException {

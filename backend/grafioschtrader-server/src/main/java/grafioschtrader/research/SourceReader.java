@@ -73,6 +73,42 @@ public class SourceReader {
     }
   }
 
+  /**
+   * A link of a page.
+   *
+   * @param url  the address, always with https
+   * @param text the text of the link
+   */
+  record Link(String url, String text) {
+  }
+
+  /**
+   * Reads the links of a web page, those of its menus included.
+   *
+   * @param url address of the page
+   * @return the links to other pages, empty when the page cannot be read or is a document
+   */
+  List<Link> links(String url) {
+    try {
+      DocumentResult result = http.fetchDocument(url);
+      if (!result.isSuccess() || !"text/html".equals(result.contentType())) {
+        return List.of();
+      }
+      return parse(result).select("a[href]").stream().map(SourceReader::link)
+          .filter(link -> link.url().startsWith("https://")).distinct().toList();
+    } catch (UDFFillHttpException | IOException | RuntimeException e) {
+      log.debug("The links of {} cannot be read: {}", url, e.getMessage());
+      return List.of();
+    }
+  }
+
+  private static Link link(Element anchor) {
+    // The addresses of documents often contain blanks, which a browser encodes
+    anchor.attr("href", anchor.attr("href").strip().replace(" ", "%20"));
+    return new Link(anchor.absUrl("href").replaceFirst("#.*$", "").replaceFirst("^http:", "https:"),
+        clean(anchor.text()));
+  }
+
   private static SourceDocument document(String id, DocumentResult result, String title, List<SourceLine> lines) {
     String host = URI.create(result.finalUrl()).getHost();
     return new SourceDocument(id, result.finalUrl(), title == null || title.isBlank() ? host : clean(title), now(),
@@ -86,14 +122,18 @@ public class SourceReader {
   // ---- HTML
 
   private static SourceDocument html(String id, DocumentResult result) throws IOException {
-    // Without a charset in the header Jsoup takes the one the page declares
-    Document page = Jsoup.parse(new ByteArrayInputStream(result.body()), result.declaredCharset(), result.finalUrl());
+    Document page = parse(result);
     String title = page.title();
     page.select(WITHOUT_CONTENT).remove();
     LineCollector collector = new LineCollector();
     collector.visit(page.body());
     collector.endLine();
     return document(id, result, title, collector.lines);
+  }
+
+  /** Without a charset in the header Jsoup takes the one the page declares. */
+  private static Document parse(DocumentResult result) throws IOException {
+    return Jsoup.parse(new ByteArrayInputStream(result.body()), result.declaredCharset(), result.finalUrl());
   }
 
   /** Every row of a table becomes one line, and so does the text of every other block element. */
