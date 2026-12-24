@@ -6,6 +6,7 @@
 package grafioschtrader.ppimport;
 
 @com.google.protobuf.Generated
+@SuppressWarnings("all")
 public final class PpWire extends com.google.protobuf.GeneratedFile {
   private PpWire() {}
   static {
