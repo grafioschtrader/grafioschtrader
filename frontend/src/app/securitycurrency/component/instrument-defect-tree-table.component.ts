@@ -111,6 +111,9 @@ interface DefectRow {
         [fields]="fields"
         [fieldsRevision]="fieldsRevision()"
         dataKey="rowKey"
+        [scrollable]="true"
+        scrollHeight="flex"
+        containerClass="data-container-full"
         [selection]="selectedNode()"
         (selectionChange)="selectedNode.set($event)"
         (nodeSelect)="onNodeSelect($event)"
@@ -171,6 +174,32 @@ interface DefectRow {
         [visibleEditCurrencypairDialog]="visibleEditCurrencypairDialog()" />
     }
   `,
+  // The columns are wider than most windows. The table fills the tab and scrolls inside it, so that the horizontal
+  // scrollbar stays in view however long the list is.
+  styles: [
+    `
+      :host > .data-container-full {
+        display: flex;
+        flex-direction: column;
+        container-type: inline-size;
+      }
+      configurable-tree-table {
+        display: block;
+        flex: 1;
+        min-height: 0;
+      }
+      /* The library gives the scrolling part the full height, without what the caption takes */
+      configurable-tree-table ::ng-deep .p-treetable-scrollable-wrapper {
+        min-height: 0;
+      }
+      /* Cells do not wrap; quotations do, at the width of the tab, so they are read without scrolling sideways */
+      defect-research {
+        display: block;
+        white-space: normal;
+        max-width: calc(100cqw - 2rem);
+      }
+    `
+  ],
   imports: [
     ConfigurableTreeTableComponent,
     SecurityEditComponent,
@@ -265,14 +294,14 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     this.addColumnFeqH(DataType.String, 'identifierCause', true, false, { width: 200 });
     this.addColumnFeqH(DataType.String, 'currencyOldValue', true, false, { width: 180 });
     this.addColumnFeqH(DataType.DateString, 'lastSuccessDate', true, false, { width: 110 });
-    this.addColumnFeqH(DataType.String, 'oldUrlExtend', true, false, { width: 260 });
+    if (this.isAdmin) {
+      this.addColumnFeqH(DataType.String, 'research', true, false, { width: 200 });
+    }
     this.addColumnFeqH(DataType.DateTimeString, 'detectedTime', true, false, { width: 120 });
     this.addColumnFeqH(DataType.NumericInteger, 'retryCount', true, false, { width: 70 });
     this.addColumnFeqH(DataType.Boolean, 'privateInstrument', true, false, { templateName: 'check', width: 60 });
     this.addColumnFeqH(DataType.Boolean, 'resolved', true, false, { templateName: 'check', width: 60 });
-    if (this.isAdmin) {
-      this.addColumnFeqH(DataType.String, 'research', true, false, { width: 200 });
-    }
+    this.addColumnFeqH(DataType.String, 'oldUrlExtend', true, false, { width: 260 });
     this.prepareTreeTableAndTranslate();
 
     this.loadRequests
