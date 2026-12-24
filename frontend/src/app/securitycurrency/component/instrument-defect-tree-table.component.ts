@@ -7,7 +7,7 @@ import { AppSettings } from '../../shared/app.settings';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ConfirmationService, MenuItem, TreeNode } from '@openng/optimus-ui/api';
-import { catchError, combineLatest, EMPTY, forkJoin, map, Observable, Subject, switchMap, timer } from 'rxjs';
+import { catchError, combineLatest, EMPTY, finalize, forkJoin, map, Observable, Subject, switchMap, timer } from 'rxjs';
 import type { Currencypair } from '../../entities/currencypair';
 import type { Security } from '../../entities/security';
 import { BaseSettings } from '../../lib/base.settings';
@@ -26,11 +26,15 @@ import { HelpIds } from '../../lib/help/help.ids';
 import { CurrencypairEditComponent } from '../../shared/securitycurrency/currencypair-edit.component';
 import { SecurityEditComponent } from '../../shared/securitycurrency/security-edit.component';
 import {
+  concernsPrices,
   type DefectSuggestion,
   DefectSuggestionKind,
   type InstrumentDefect,
   type InstrumentDefectGroup,
-  type InstrumentDeletionCheck
+  type InstrumentDeletionCheck,
+  type TradingVenue,
+  type TradingVenueList,
+  type TradingVenueTakeOver
 } from '../model/instrument-defect';
 import type { SecurityActionPrefill } from '../../securityaction/model/security-action.model';
 import { SecurityActionCreateDialogComponent } from '../../securityaction/component/security-action-create-dialog.component';
@@ -50,6 +54,14 @@ import {
 } from '../model/defect-research';
 import { DefectResearchComponent } from './defect-research.component';
 import { DefectSuggestionTableComponent } from './defect-suggestion-table.component';
+import { TradingVenueTableComponent } from './trading-venue-table.component';
+
+/** The entries of a record without the one of a key. */
+function withoutKey<T>(record: Record<number, T>, key: number): Record<number, T> {
+  const rest = { ...record };
+  delete rest[key];
+  return rest;
+}
 
 /** Interval at which the instruments with a waiting or running research are read again. */
 const RESEARCH_POLL_MS = 5000;
@@ -93,6 +105,9 @@ interface DefectRow {
  * When the server reports that corrections can be requested for an instrument, its defects can be expanded. The detail
  * row lists the corrections of this installation or of other GTNet instances; taking one over opens the edit dialog with
  * the suggested value. The suggestions are read once per security, for all its defects together.
+ *
+ * The detail row of a defective price connector also lists the venues at which data providers still quote the security.
+ * Taking one over opens the edit dialog with its stock exchange and a connector that delivers prices there.
  *
  * An administrator can have the cause of the defects researched on the web with a language model. While a research waits
  * or runs, only its instrument is read again at an interval, so that the selection and the expanded rows stay. The result
@@ -139,6 +154,13 @@ interface DefectRow {
           (takeOver)="takeOverResearch(row.group, $event)"
           (discard)="confirmDiscardResearch(row.group)" />
       }
+      @if (showsVenues(row)) {
+        <trading-venue-table
+          [venueList]="venuesById()[row.group.idSecuritycurrency] ?? null"
+          [currency]="row.group.currency"
+          [busy]="venueTakeOverId() === row.group.idSecuritycurrency"
+          (takeOver)="takeOverVenue(row.group.idSecuritycurrency, $event)" />
+      }
       @if (row.group.suggestionsAvailable) {
         <defect-suggestion-table
           [suggestions]="suggestionsByRowKey()[row.rowKey] ?? null"
@@ -150,6 +172,7 @@ interface DefectRow {
         (closeDialog)="handleCloseEditDialog($event)"
         [securityCurrencypairCallParam]="editedSecurity()"
         [defectSuggestionPrefill]="suggestionPrefill()"
+        [tradingVenuePrefill]="venuePrefill()"
         [visibleEditSecurityDialog]="visibleEditSecurityDialog()" />
     }
     @if (securityActionPrefill(); as prefill) {
@@ -193,8 +216,10 @@ interface DefectRow {
       configurable-tree-table ::ng-deep .p-treetable-scrollable-wrapper {
         min-height: 0;
       }
-      /* Cells do not wrap; quotations do, at the width of the tab, so they are read without scrolling sideways */
-      defect-research {
+      /* Cells do not wrap; quotations do, at the width of the tab, so they are read without scrolling sideways. The
+         trading venues keep to that width as well */
+      defect-research,
+      trading-venue-table {
         display: block;
         white-space: normal;
         max-width: calc(100cqw - 2rem);
@@ -207,6 +232,7 @@ interface DefectRow {
     CurrencypairEditComponent,
     DefectSuggestionTableComponent,
     DefectResearchComponent,
+    TradingVenueTableComponent,
     BankruptSecurityEditComponent,
     SecurityActionCreateDialogComponent,
     SecurityActionSplitDialogComponent
@@ -241,6 +267,12 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   readonly editedCurrencypair = signal<Currencypair | null>(null);
   /** Correction written into the security dialog when it was opened by taking a suggestion over. */
   readonly suggestionPrefill = signal<DefectSuggestion | null>(null);
+  /** Trading venue written into the security dialog when it was opened by taking the venue over. */
+  readonly venuePrefill = signal<TradingVenueTakeOver | null>(null);
+  /** The security for which the connectors of a venue are being tried. */
+  readonly venueTakeOverId = signal<number | null>(null);
+  /** Trading venues per security: absent while not requested, null while the request runs. */
+  readonly venuesById = signal<Record<number, TradingVenueList | null>>({});
   /** A security action of another GTNet instance being adopted; the create dialog is shown while it is set. */
   readonly securityActionPrefill = signal<SecurityActionPrefill | null>(null);
   protected readonly splitHintOf = splitHintOf;
@@ -252,7 +284,9 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
 
   /** Whether the defects of at least one instrument can be expanded. */
   readonly expandable = computed(() =>
-    this.defectNodes().some((node) => node.data != null && this.hasDetails(node.data.group))
+    this.defectNodes().some((node) =>
+      node.children?.some((child) => child.data != null && this.canExpandDefect(child.data))
+    )
   );
   /**
    * Suggestions per security: absent while not requested, null while the request runs. One request serves all
@@ -280,7 +314,8 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   });
 
   /** A defect row can be expanded when corrections can be requested or a research has a result. */
-  readonly canExpandDefect = (row: DefectRow): boolean => row.defect != null && this.hasDetails(row.group);
+  readonly canExpandDefect = (row: DefectRow): boolean =>
+    row.defect != null && (this.hasDetails(row.group) || this.showsVenues(row));
 
   /** Translated entries of the context menu, prepared once so that the first right click already shows them. */
   private menuTemplate: MenuItem[] = [];
@@ -321,6 +356,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       .subscribe((nodes) => {
         this.selectedNode.set(null);
         this.suggestionsById.set({});
+        this.venuesById.set({});
         this.defectNodes.set(nodes);
         this.publishMenu();
         this.pollRequests.next();
@@ -544,6 +580,9 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   /** Reads the suggestions of the security on the first expansion of one of its defects. */
   onRowExpand(row: DefectRow): void {
     const id = row.group.idSecuritycurrency;
+    if (this.showsVenues(row) && !(id in this.venuesById())) {
+      this.loadVenues(id);
+    }
     if (!row.defect || !row.group.suggestionsAvailable || id in this.suggestionsById()) {
       return;
     }
@@ -553,7 +592,48 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (suggestions) => this.suggestionsById.update((byId) => ({ ...byId, [id]: suggestions })),
-        error: () => this.forgetSuggestions(id)
+        error: () => this.suggestionsById.update((byId) => withoutKey(byId, id))
+      });
+  }
+
+  /** Asks at which venues the security is still quoted, once for all its defects. */
+  private loadVenues(id: number): void {
+    this.venuesById.update((byId) => ({ ...byId, [id]: null }));
+    this.instrumentDefectService
+      .getTradingVenues(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (venues) => this.venuesById.update((byId) => ({ ...byId, [id]: venues })),
+        error: () => this.venuesById.update((byId) => withoutKey(byId, id))
+      });
+  }
+
+  /**
+   * Tries the connectors for a venue and opens the security with its stock exchange and the connectors that deliver
+   * prices there. Without a history connector the dialog opens as well and a message says so.
+   */
+  takeOverVenue(id: number, venue: TradingVenue): void {
+    if (venue.idStockexchange == null || this.venueTakeOverId() != null) {
+      return;
+    }
+    this.venueTakeOverId.set(id);
+    forkJoin({
+      takeOver: this.instrumentDefectService.getTradingVenueTakeOver(id, venue.idStockexchange),
+      security: this.securityService.getSecurityByIdSecuritycurrency(id)
+    })
+      .pipe(
+        finalize(() => this.venueTakeOverId.set(null)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(({ takeOver, security }) => {
+        if (!takeOver.idConnectorHistory) {
+          this.messageToastService.showMessageI18n(InfoLevelType.WARNING, 'DEFECT_VENUES_NO_CONNECTOR', {
+            venue: venue.tradingVenue
+          });
+        }
+        this.venuePrefill.set(takeOver);
+        this.editedSecurity.set(security);
+        this.visibleEditSecurityDialog.set(true);
       });
   }
 
@@ -594,6 +674,11 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   }
 
   // ---- research of the cause
+
+  /** Whether the detail row of a defect lists the trading venues. */
+  showsVenues(row: DefectRow): boolean {
+    return row.group.venuesAvailable && row.defect != null && concernsPrices(row.defect);
+  }
 
   private hasDetails(group: InstrumentDefectGroup): boolean {
     return group.suggestionsAvailable || group.research?.outcome != null;
@@ -764,6 +849,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     this.editedSecurity.set(null);
     this.editedCurrencypair.set(null);
     this.suggestionPrefill.set(null);
+    this.venuePrefill.set(null);
     const id = entity?.idSecuritycurrency;
     if (processedActionData.action !== ProcessedAction.UPDATED || entity == null || id == null) {
       return;
@@ -791,13 +877,10 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       });
   }
 
-  /** Drops the suggestions of a security, so that the next expansion asks again. */
+  /** Drops suggestions and trading venues of a security, so that the next expansion asks again. */
   private forgetSuggestions(id: number): void {
-    this.suggestionsById.update((byId) => {
-      const rest = { ...byId };
-      delete rest[id];
-      return rest;
-    });
+    this.suggestionsById.update((byId) => withoutKey(byId, id));
+    this.venuesById.update((byId) => withoutKey(byId, id));
   }
 
   /** Loads the instrument afresh, so that the dialog edits its current state, and opens the matching dialog. */

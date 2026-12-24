@@ -46,11 +46,56 @@ export interface InstrumentDefectGroup {
   intradayUrl: string | null;
   /** True when corrections can be requested, from this installation or from other GTNet instances. */
   suggestionsAvailable: boolean;
+  /** True when the trading venues can be requested: a public security with an ISIN and a defective price connector. */
+  venuesAvailable: boolean;
   /** Whether the cause can be researched with a language model; only an administrator gets it. */
   researchable?: boolean;
   /** State of the researches into the cause, missing when there was none; only an administrator gets it. */
   research?: DefectResearchState;
   defects: InstrumentDefect[];
+}
+
+/** Fields of the price connectors, for whose defects the trading venues are shown. */
+const PRICE_CONNECTOR_FIELDS = ['id_connector_history', 'id_connector_intra'];
+
+/** Whether the trading venues can explain or repair a defect: one of a price connector. */
+export function concernsPrices(defect: InstrumentDefect): boolean {
+  return PRICE_CONNECTOR_FIELDS.includes(defect.field);
+}
+
+/** A place at which a security is or was traded in its currency, as a data provider lists it. */
+export interface TradingVenue {
+  venueKey: string;
+  /** Name of the venue as the provider writes it. */
+  tradingVenue: string;
+  /** GT stock exchange of the venue; null when this installation has none, so that the security cannot move there. */
+  idStockexchange: number | null;
+  stockexchangeName: string | null;
+  /** True for the stock exchange the security has now. */
+  currentVenue: boolean;
+  /** True when the last price is recent enough to count the security as traded there. */
+  active: boolean;
+  /** "yyyy-MM-dd" */
+  lastPriceDate: string | null;
+  lastPrice: number | null;
+  volume4Weeks: number | null;
+}
+
+/** The trading venues as `GET /api/securitycurrencydefect/{id}/venues` returns them. */
+export interface TradingVenueList {
+  venues: TradingVenue[];
+  /** Data providers that gave no answer, so that venues may be missing. */
+  failedProviders: string[];
+}
+
+/** Stock exchange and connectors with which the security dialog is filled when a venue is taken over. */
+export interface TradingVenueTakeOver {
+  idStockexchange: number;
+  /** Null when no connector delivers recent prices of the venue; the user then chooses one. */
+  idConnectorHistory: string | null;
+  urlHistoryExtend: string | null;
+  idConnectorIntra: string | null;
+  urlIntraExtend: string | null;
 }
 
 /** One defective field of an instrument. */

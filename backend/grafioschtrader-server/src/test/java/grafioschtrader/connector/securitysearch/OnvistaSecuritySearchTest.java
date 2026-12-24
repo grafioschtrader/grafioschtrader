@@ -116,4 +116,13 @@ class OnvistaSecuritySearchTest {
     assertEquals(new InstrumentType(null, SpecialInvestmentInstruments.MUTUAL_FUND),
         OnvistaInstrumentTypeMapper.map("FUND").orElseThrow());
   }
+
+  @Test
+  @DisplayName("OSRAM of 2026-12-24: only Hamburg and the US OTC market still quote it")
+  void venuesOfOsram() {
+    List<VenueQuote> venues = OnvistaSecuritySearch.parseVenues(
+        FixtureHttpServer.readFixture("onvista/snapshot-osram.json"), "DE000LED4000", Map.of("HAM", "HAMA"));
+    assertEquals(List.of(new VenueQuote("HAM", "Hamburg", "HAMA", "EUR", LocalDate.of(2026, 12, 23), 52.0, 31475.0),
+        new VenueQuote("PNK", "Nasdaq OTC", null, "USD", LocalDate.of(2026, 10, 6), 59.94, null)), venues);
+  }
 }

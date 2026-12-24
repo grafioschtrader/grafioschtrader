@@ -1,5 +1,6 @@
 package grafioschtrader.connector.securitysearch;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpRequest;
@@ -52,7 +53,8 @@ import tools.jackson.databind.JsonNode;
  * </p>
  */
 @Component
-public class OnvistaSecuritySearch extends BaseSecuritySearchProvider implements ICurrencypairSearchProvider {
+public class OnvistaSecuritySearch extends BaseSecuritySearchProvider
+    implements ICurrencypairSearchProvider, IVenueQuoteProvider {
 
   public static final String PROVIDER_ID = "onvista";
 
@@ -171,15 +173,55 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider implements
 
   @Override
   protected List<SecuritySearchCandidateDto> fetchCandidates(SecuritySearchQuery query) throws Exception {
+    String snapshot = requestSnapshot(query.isin());
+    return snapshot == null ? List.of() : parseSnapshot(snapshot, query.isin(), getMicByCode());
+  }
+
+  /** The snapshot of the instrument with all its venues, null when onvista does not know the ISIN. */
+  private String requestSnapshot(String isin) throws IOException, InterruptedException {
     JsonNode instrument = findInstrument(
-        sendExpectOk(HttpRequest.newBuilder(URI.create(
-            baseUrl + "instruments/query?searchValue=" + URLEncoder.encode(query.isin(), StandardCharsets.UTF_8)))),
-        query.isin());
-    if (instrument == null) {
-      return List.of();
+        sendExpectOk(HttpRequest.newBuilder(
+            URI.create(baseUrl + "instruments/query?searchValue=" + URLEncoder.encode(isin, StandardCharsets.UTF_8)))),
+        isin);
+    return instrument == null ? null : sendExpectOk(HttpRequest.newBuilder(URI.create(snapshotUrl(instrument, isin))));
+  }
+
+  /** onvista has a code of its own for every exchange, so the preferred MIC is not needed. */
+  @Override
+  public VenueQuoteResult venueQuotes(String isin, String preferredMic) {
+    return runVenueQuotes(isin, () -> {
+      String snapshot = requestSnapshot(isin);
+      return snapshot == null ? List.of() : parseVenues(snapshot, isin, getMicByCode());
+    });
+  }
+
+  /**
+   * Converts the snapshot into one entry per trading venue, those without a GT stock exchange included.
+   *
+   * @param body      the snapshot
+   * @param isin      the queried ISIN
+   * @param micByCode GT MIC per onvista exchange code
+   * @return the venues, none when the snapshot names another instrument
+   */
+  static List<VenueQuote> parseVenues(String body, String isin, Map<String, String> micByCode) {
+    JsonNode snapshot = OBJECT_MAPPER.readTree(body);
+    List<VenueQuote> venues = new ArrayList<>();
+    if (!isin.equals(text(snapshot.path("instrument"), "isin"))) {
+      return venues;
     }
-    return parseSnapshot(sendExpectOk(HttpRequest.newBuilder(URI.create(snapshotUrl(instrument, query.isin())))),
-        query.isin(), getMicByCode());
+    for (JsonNode quote : snapshot.path("quoteList").path("list")) {
+      String code = text(quote.path("market"), "codeExchange");
+      if (isTradingVenue(code)) {
+        venues.add(
+            new VenueQuote(code, text(quote.path("market"), "name"), micByCode.get(code), text(quote, "isoCurrency"),
+                date(text(quote, "datetimeLast")), number(quote.path("last")), number(quote.path("volume4Weeks"))));
+      }
+    }
+    return venues;
+  }
+
+  private static Double number(JsonNode value) {
+    return value.isNumber() ? value.asDouble() : null;
   }
 
   /**

@@ -10,7 +10,9 @@ import type {
   DefectSuggestion,
   InstrumentDefectGroup,
   InstrumentDefectList,
-  InstrumentDeletionCheck
+  InstrumentDeletionCheck,
+  TradingVenueList,
+  TradingVenueTakeOver
 } from '../model/instrument-defect';
 
 /**
@@ -44,6 +46,23 @@ export class InstrumentDefectService extends AuthServiceWithLogout<InstrumentDef
     return this.httpClient
       .get<DefectSuggestion[]>(
         `${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}/suggestions`,
+        this.getHeaders()
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** The venues at which data providers still quote a public security, with the day of the last price. */
+  getTradingVenues(idSecuritycurrency: number): Observable<TradingVenueList> {
+    return this.httpClient
+      .get<TradingVenueList>(`${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}/venues`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Tries the connectors for the security at one stock exchange, which takes some seconds. Nothing is saved. */
+  getTradingVenueTakeOver(idSecuritycurrency: number, idStockexchange: number): Observable<TradingVenueTakeOver> {
+    return this.httpClient
+      .get<TradingVenueTakeOver>(
+        `${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}/venues/${idStockexchange}`,
         this.getHeaders()
       )
       .pipe(catchError(this.handleError.bind(this)));

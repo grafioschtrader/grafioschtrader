@@ -1,0 +1,85 @@
+[
+ {
+  "BasicV1": {
+   "ID": {
+    "CONSORS_ID": "_84421093",
+    "ID_NOTATION": "84421093",
+    "ID_OSI": "59596010",
+    "ISIN": "DE000LED4000",
+    "SYMBOL": "OSR",
+    "WKN": "LED400"
+   },
+   "ID_CURRENCY_PAR_VALUE": "EUR",
+   "ID_SECURITY_TYPE": "1",
+   "ID_SUB_SECURITY_TYPE": "14",
+   "ISO_COUNTRY": "DE",
+   "IS_SAVINGSPLAN_ALLOWED": false,
+   "NAME_BRANCH": "Diversifizierte Gewerbe",
+   "NAME_CONTINENT": "Europa",
+   "NAME_COUNTRY": "Deutschland",
+   "NAME_SECTOR": "Diverse",
+   "NAME_SECURITY": "OSRAM LICHT AG",
+   "NAME_SECURITY_SHORT": "OSRAM LICHT",
+   "NAME_SECURITY_TYPE": "Aktie",
+   "NAME_SUB_SECURITY_TYPE": "Stammaktie",
+   "REF_INDEX": {
+    "CONSORS_ID": "_20735"
+   },
+   "TOOL_SECURITY_TYPE": "STO"
+  },
+  "ExchangesV2": [
+   {
+    "CONSORS_EXCHANGE_CODE": "_STU",
+    "CONSORS_EXCHANGE_NAME": "Stuttgart",
+    "CONSORS_EXCHANGE_PRIO": 3,
+    "CONSORS_ID": "_84416339",
+    "CONTRIBUTOR_CODE": null,
+    "CONTRIBUTOR_NAME": null,
+    "DATETIME_EXCHANGE_OPEN": "2026-12-28T06:30:00+0000",
+    "DATETIME_PRICE": "2021-06-30T19:55:06+0000",
+    "EXCHANGE_CODE": "STU",
+    "EXCHANGE_NAME": "Stuttgart",
+    "ID_UNIT_PRICE": "pieces",
+    "ISO_CURRENCY": "EUR",
+    "IS_MARKET_OPEN": false,
+    "IS_REALTIME": true,
+    "IS_SUSPENDED": false,
+    "IS_TRADEABLE": false,
+    "PERFORMANCE_PCT": 0.8507,
+    "PRICE": 53.35,
+    "PRICE_ASK": null,
+    "PRICE_BID": null,
+    "PRICE_SPREAD": null,
+    "UNIT_PRICE": "EUR",
+    "VOLUME_ASK": 0.0,
+    "VOLUME_BID": 0.0
+   },
+   {
+    "CONSORS_EXCHANGE_CODE": "_HAM",
+    "CONSORS_EXCHANGE_NAME": "Hamburg",
+    "CONSORS_EXCHANGE_PRIO": 6,
+    "CONSORS_ID": "_84421093",
+    "CONTRIBUTOR_CODE": null,
+    "CONTRIBUTOR_NAME": null,
+    "DATETIME_EXCHANGE_OPEN": "2026-12-28T07:00:00+0000",
+    "DATETIME_PRICE": "2026-12-23T19:29:12+0000",
+    "EXCHANGE_CODE": "HAM",
+    "EXCHANGE_NAME": "Hamburg",
+    "ID_UNIT_PRICE": "pieces",
+    "ISO_CURRENCY": "EUR",
+    "IS_MARKET_OPEN": false,
+    "IS_REALTIME": false,
+    "IS_SUSPENDED": false,
+    "IS_TRADEABLE": false,
+    "PERFORMANCE_PCT": 0.0,
+    "PRICE": 52.0,
+    "PRICE_ASK": null,
+    "PRICE_BID": null,
+    "PRICE_SPREAD": null,
+    "UNIT_PRICE": "EUR",
+    "VOLUME_ASK": null,
+    "VOLUME_BID": null
+   }
+  ]
+ }
+]

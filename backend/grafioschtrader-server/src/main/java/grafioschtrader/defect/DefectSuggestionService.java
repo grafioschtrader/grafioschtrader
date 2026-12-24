@@ -60,7 +60,7 @@ public class DefectSuggestionService {
    * Returns every visible defective instrument and, for each, whether corrections can be requested.
    *
    * @param user the caller
-   * @return the defective instruments with {@code suggestionsAvailable}
+   * @return the defective instruments with {@code venuesAvailable} and {@code suggestionsAvailable}
    */
   public InstrumentDefectList getVisibleDefects(User user) {
     InstrumentDefectList list = securitycurrencyDefectService.getVisibleDefects(user);
@@ -144,8 +144,9 @@ public class DefectSuggestionService {
     return suggestions;
   }
 
-  /** Adds to the instruments what only this service knows: whether corrections can be requested for them. */
+  /** Adds to the instruments whether their trading venues and corrections for them can be requested. */
   private void complete(User user, List<InstrumentDefectGroup> groups) {
+    groups.forEach(group -> group.setVenuesAvailable(TradingVenueService.isAvailable(group)));
     List<InstrumentDefectGroup> publicSecurities = groups.stream()
         .filter(g -> "S".equals(g.dtype) && g.idTenantPrivate == null && !g.defects.isEmpty()).toList();
     if (publicSecurities.isEmpty()) {

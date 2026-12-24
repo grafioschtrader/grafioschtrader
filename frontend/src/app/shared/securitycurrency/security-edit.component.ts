@@ -54,7 +54,11 @@ import { SecurityLookupDialogComponent } from '../../securitylookup/component/se
 import { SecurityLookupSelection } from '../../securitylookup/model/security-lookup';
 import { chooseDistributionFrequency, selectedPriceFields } from '../../securitylookup/model/security-lookup-selection';
 import { SplitEntry, withSplit } from './split-entry';
-import { type DefectSuggestion, DefectSuggestionKind } from '../../securitycurrency/model/instrument-defect';
+import {
+  type DefectSuggestion,
+  DefectSuggestionKind,
+  type TradingVenueTakeOver
+} from '../../securitycurrency/model/instrument-defect';
 
 export function isManualIssuerCountryChange(
   dataLoaded: boolean,
@@ -222,6 +226,11 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
    * user still saves through the normal path with all its checks and rights.
    */
   readonly defectSuggestionPrefill = input<DefectSuggestion | null>(null);
+  /**
+   * Trading venue to which a defective security moves, with the connectors that deliver its prices there. Written into
+   * the form like a correction of GTNet.
+   */
+  readonly tradingVenuePrefill = input<TradingVenueTakeOver | null>(null);
   /** Initial values for a new listing. An existing entity always takes precedence. */
   readonly securityPrefill = input<SecurityPrefill | null>(null);
 
@@ -755,6 +764,44 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
   }
 
   /**
+   * Writes the stock exchange of a trading venue and its connectors into the form. The URL extension of a price
+   * connector belongs to the venue, so a connector for which none was found is removed when the exchange changes.
+   */
+  private applyTradingVenuePrefill(): void {
+    const prefill = this.tradingVenuePrefill();
+    if (!prefill || !this.securityEditSupport.isStockexchangeOffered(this.configObject, prefill.idStockexchange)) {
+      return;
+    }
+    const stockexchange = requireFormControl(this.configObject.stockexchange);
+    const moved = stockexchange.value !== prefill.idStockexchange;
+    if (moved) {
+      stockexchange.setValue(prefill.idStockexchange);
+      if (!prefill.idConnectorHistory) {
+        requireFormControl(this.configObject[this.ID_CONNECTOR_HISTORY]).setValue(null);
+      }
+      if (!prefill.idConnectorIntra) {
+        requireFormControl(this.configObject[this.ID_CONNECTOR_INTRA]).setValue(null);
+      }
+    }
+    this.applyMatchedConnectors({
+      matchedHistoryConnector: prefill.idConnectorHistory ?? undefined,
+      matchedHistoryUrlExtension: prefill.urlHistoryExtend ?? undefined,
+      matchedIntraConnector: prefill.idConnectorIntra ?? undefined,
+      matchedIntraUrlExtension: prefill.urlIntraExtend ?? undefined
+    });
+  }
+
+  /**
+   * A new connector starts without failed attempts, as the server decides on save as well. Without the reset the form
+   * could not be saved, because an exhausted counter is above the highest value its field accepts.
+   */
+  private resetRetryCounter(
+    field: 'retryHistoryLoad' | 'retryIntraLoad' | 'retryDividendLoad' | 'retrySplitLoad'
+  ): void {
+    this.configObject[field]?.formControl?.setValue(0);
+  }
+
+  /**
    * Applies matched connector IDs and URL extensions from GTNet lookup.
    * These fields are populated by the backend after matching against local connectors.
    */
@@ -774,6 +821,7 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
     // History connector
     if (dto.matchedHistoryConnector && this.configObject[this.ID_CONNECTOR_HISTORY]) {
       requireFormControl(this.configObject[this.ID_CONNECTOR_HISTORY]).setValue(dto.matchedHistoryConnector);
+      this.resetRetryCounter('retryHistoryLoad');
       if (dto.matchedHistoryUrlExtension && this.configObject.urlHistoryExtend) {
         requireFormControl(this.configObject.urlHistoryExtend).setValue(dto.matchedHistoryUrlExtension);
       }
@@ -782,6 +830,7 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
     // Intraday connector
     if (dto.matchedIntraConnector && this.configObject[this.ID_CONNECTOR_INTRA]) {
       requireFormControl(this.configObject[this.ID_CONNECTOR_INTRA]).setValue(dto.matchedIntraConnector);
+      this.resetRetryCounter('retryIntraLoad');
       if (dto.matchedIntraUrlExtension && this.configObject.urlIntraExtend) {
         requireFormControl(this.configObject.urlIntraExtend).setValue(dto.matchedIntraUrlExtension);
       }
@@ -792,6 +841,7 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
       requireFormControl(this.configObject[this.securityEditSupport.ID_CONNECTOR_DIVIDEND]).setValue(
         dto.matchedDividendConnector
       );
+      this.resetRetryCounter('retryDividendLoad');
       if (dto.matchedDividendUrlExtension && this.configObject.urlDividendExtend) {
         requireFormControl(this.configObject.urlDividendExtend).setValue(dto.matchedDividendUrlExtension);
       }
@@ -800,6 +850,7 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
     // Split connector
     if (dto.matchedSplitConnector && this.configObject.idConnectorSplit) {
       requireFormControl(this.configObject.idConnectorSplit).setValue(dto.matchedSplitConnector);
+      this.resetRetryCounter('retrySplitLoad');
       if (dto.matchedSplitUrlExtension && this.configObject.urlSplitExtend) {
         requireFormControl(this.configObject.urlSplitExtend).setValue(dto.matchedSplitUrlExtension);
       }
@@ -905,7 +956,7 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
       const existing = <Security>securityCurrencypairCallParam;
       observables.push(
         this.securityService.getFeedConnectors(
-          existing.stockexchange?.idStockexchange,
+          this.tradingVenuePrefill()?.idStockexchange ?? existing.stockexchange?.idStockexchange,
           <string>existing.assetClass?.categoryType,
           <string>existing.assetClass?.specialInvestmentInstrument
         )
@@ -1009,6 +1060,7 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
           this.proposeChangeEntityWithEntity()
         );
         this.applyDefectSuggestionPrefill();
+        this.applyTradingVenuePrefill();
 
         // Check for accessible GTNet peers and show lookup button if available
         this.checkGtnetLookupAvailability();

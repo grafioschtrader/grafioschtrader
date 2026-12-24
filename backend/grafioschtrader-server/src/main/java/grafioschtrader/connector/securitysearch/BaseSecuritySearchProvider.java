@@ -9,6 +9,7 @@ import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Callable;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -128,6 +129,39 @@ public abstract class BaseSecuritySearchProvider implements ISecuritySearchProvi
           e.toString());
       return CurrencypairSearchResult.failure(getProviderId(), SecuritySearchStatus.PROVIDER_ERROR, e.toString());
     }
+  }
+
+  /**
+   * Runs the venue request of an adapter that also implements {@link IVenueQuoteProvider}, within the same request
+   * budget and with the same status mapping as {@link #search}.
+   *
+   * @param isin  the ISIN, for the log
+   * @param fetch the requests and the conversion of the answer into venues
+   * @return the outcome; {@link SecuritySearchStatus#NO_MATCH} when the provider lists no venue
+   */
+  protected final VenueQuoteResult runVenueQuotes(String isin, Callable<List<VenueQuote>> fetch) {
+    SecuritySearchStatus failure;
+    try {
+      List<VenueQuote> quotes = fetch.call();
+      return new VenueQuoteResult(getProviderId(),
+          quotes.isEmpty() ? SecuritySearchStatus.NO_MATCH : SecuritySearchStatus.OK, quotes);
+    } catch (SearchFailureException e) {
+      failure = e.getStatus();
+    } catch (HttpTimeoutException e) {
+      failure = SecuritySearchStatus.TIMEOUT;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      failure = SecuritySearchStatus.PROVIDER_ERROR;
+    } catch (Exception e) {
+      log.warn("Trading venues of provider {} failed for ISIN {}: {}", getProviderId(), isin, e.toString());
+      failure = SecuritySearchStatus.PROVIDER_ERROR;
+    }
+    return new VenueQuoteResult(getProviderId(), failure, List.of());
+  }
+
+  /** Off-exchange quotes and net asset values have a code such as {@code @DE} or {@code @W$}. */
+  protected static boolean isTradingVenue(String exchangeCode) {
+    return exchangeCode != null && !exchangeCode.startsWith("@");
   }
 
   /** The requests of a currency pair search and the conversion of the answer into hits. */

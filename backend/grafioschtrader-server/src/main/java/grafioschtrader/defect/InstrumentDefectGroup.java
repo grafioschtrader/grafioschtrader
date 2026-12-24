@@ -44,6 +44,7 @@ public class InstrumentDefectGroup implements ISecurityDataProviderUrls {
   public final List<InstrumentDefect> defects;
 
   private boolean suggestionsAvailable;
+  private boolean venuesAvailable;
   private Boolean researchable;
   private DefectResearchState research;
   private String historicalUrl;
@@ -73,6 +74,17 @@ public class InstrumentDefectGroup implements ISecurityDataProviderUrls {
 
   public void setSuggestionsAvailable(boolean suggestionsAvailable) {
     this.suggestionsAvailable = suggestionsAvailable;
+  }
+
+  @Schema(description = """
+      True when the trading venues of this instrument can be requested: a public security with a valid ISIN and a
+      defective price connector""")
+  public boolean isVenuesAvailable() {
+    return venuesAvailable;
+  }
+
+  public void setVenuesAvailable(boolean venuesAvailable) {
+    this.venuesAvailable = venuesAvailable;
   }
 
   @Schema(description = """

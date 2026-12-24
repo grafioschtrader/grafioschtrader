@@ -162,4 +162,28 @@ class ConsorsbankSecuritySearchTest {
     assertEquals("funds", ConsorsbankSecuritySearch.masterDataEndpoint("FUN"));
     assertEquals("stocks", ConsorsbankSecuritySearch.masterDataEndpoint(null));
   }
+
+  @Test
+  @DisplayName("OSRAM of 2026-12-24: Stuttgart stopped quoting in 2021, Hamburg goes on")
+  void venuesOfOsram() {
+    server.fixture("/stocks", "consorsbank/search-osram.json");
+    VenueQuoteResult result = consorsbank().venueQuotes("DE000LED4000", "XSTU");
+    assertEquals(SecuritySearchStatus.OK, result.status());
+    assertEquals(
+        List.of(new VenueQuote("STU", "Stuttgart", "XSTU", "EUR", LocalDate.of(2021, 6, 30), 53.35, null),
+            new VenueQuote("HAM", "Hamburg", null, "EUR", LocalDate.of(2026, 12, 23), 52.0, null)),
+        result.quotes(), "a venue without MIC in GT is listed as well");
+  }
+
+  @Test
+  @DisplayName("Venues: off-exchange quotes are left out, Nasdaq Basic belongs to the exchange of the security")
+  void venuesOfApple() {
+    String body = FixtureHttpServer.readFixture("consorsbank/search-apple.json");
+    List<VenueQuote> venues = ConsorsbankSecuritySearch.parseVenues(body, APPLE, "XNAS", MICS_BY_CODE);
+    assertTrue(venues.stream().noneMatch(v -> v.exchangeCode().startsWith("@")));
+    assertEquals("XNAS",
+        venues.stream().filter(v -> "NSB".equals(v.exchangeCode())).map(VenueQuote::mic).findFirst().orElseThrow());
+    assertTrue(ConsorsbankSecuritySearch.parseVenues(body, ADIDAS, "XNAS", MICS_BY_CODE).isEmpty(),
+        "the answer names another ISIN");
+  }
 }

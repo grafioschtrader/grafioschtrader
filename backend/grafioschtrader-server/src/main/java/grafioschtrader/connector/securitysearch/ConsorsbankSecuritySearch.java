@@ -1,5 +1,6 @@
 package grafioschtrader.connector.securitysearch;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpRequest;
@@ -55,7 +56,7 @@ import tools.jackson.databind.JsonNode;
  * </p>
  */
 @Component
-public class ConsorsbankSecuritySearch extends BaseSecuritySearchProvider {
+public class ConsorsbankSecuritySearch extends BaseSecuritySearchProvider implements IVenueQuoteProvider {
 
   public static final String PROVIDER_ID = "consorsbank";
 
@@ -106,10 +107,46 @@ public class ConsorsbankSecuritySearch extends BaseSecuritySearchProvider {
 
   @Override
   protected List<SecuritySearchCandidateDto> fetchCandidates(SecuritySearchQuery query) throws Exception {
-    return parseSearch(
-        sendExpectOk(HttpRequest.newBuilder(
-            URI.create(baseUrl + "stocks?id=" + encode(query.isin()) + "&field=BasicV1&field=ExchangesV2"))),
-        query.isin(), query.mic(), getMicsByCode());
+    return parseSearch(requestNotations(query.isin()), query.isin(), query.mic(), getMicsByCode());
+  }
+
+  private String requestNotations(String isin) throws IOException, InterruptedException {
+    return sendExpectOk(
+        HttpRequest.newBuilder(URI.create(baseUrl + "stocks?id=" + encode(isin) + "&field=BasicV1&field=ExchangesV2")));
+  }
+
+  @Override
+  public VenueQuoteResult venueQuotes(String isin, String preferredMic) {
+    return runVenueQuotes(isin, () -> parseVenues(requestNotations(isin), isin, preferredMic, getMicsByCode()));
+  }
+
+  /**
+   * Converts the search answer into one entry per notation on a trading venue, those without a GT stock exchange
+   * included. Consorsbank names no traded volume here.
+   *
+   * @param body         the answer with {@code BasicV1} and {@code ExchangesV2}
+   * @param isin         the queried ISIN
+   * @param preferredMic MIC that decides a code shared by several exchanges; may be null
+   * @param micsByCode   GT MICs per Consorsbank exchange code
+   * @return the venues, none when the answer names another instrument
+   */
+  static List<VenueQuote> parseVenues(String body, String isin, String preferredMic,
+      Map<String, List<String>> micsByCode) {
+    JsonNode answer = OBJECT_MAPPER.readTree(body).path(0);
+    List<VenueQuote> venues = new ArrayList<>();
+    if (!isin.equals(text(answer.path("BasicV1").path("ID"), "ISIN"))) {
+      return venues;
+    }
+    for (JsonNode notation : answer.path("ExchangesV2")) {
+      String code = text(notation, "EXCHANGE_CODE");
+      if (isTradingVenue(code)) {
+        JsonNode price = notation.path("PRICE");
+        venues.add(new VenueQuote(code, text(notation, "EXCHANGE_NAME"), mic(micsByCode.get(code), preferredMic),
+            text(notation, "ISO_CURRENCY"), date(text(notation, "DATETIME_PRICE")),
+            price.isNumber() ? price.asDouble() : null, null));
+      }
+    }
+    return venues;
   }
 
   /**
