@@ -19,7 +19,10 @@ import grafioschtrader.dto.SecurityActionEvidence;
 import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.dto.SecurityActionStep.Allotment;
 import grafioschtrader.entities.Security;
-import grafioschtrader.securityaction.research.ResearchAnswer.Reference;
+import grafioschtrader.research.QuotationMatcher;
+import grafioschtrader.research.SecurityIdentifiers;
+import grafioschtrader.research.SourceDocument;
+import grafioschtrader.research.SourceReference;
 import grafioschtrader.securityaction.research.ResearchAnswer.StepClaim;
 import grafioschtrader.securityaction.research.ResearchAnswer.TargetClaim;
 import grafioschtrader.service.SecurityActionStepCheck;
@@ -151,7 +154,7 @@ public class ResearchStepVerifier {
       return Optional.empty();
     }
     SecurityActionStep proved = null;
-    for (Reference reference : claim.sources()) {
+    for (SourceReference reference : claim.sources()) {
       SourceDocument document = reference == null ? null : documents.get(reference.source());
       Optional<Proof> proof = document == null ? Optional.empty()
           : prove(chain, event, claim, document, reference, termsOfOther(event, claim, reference, documents));
@@ -206,7 +209,7 @@ public class ResearchStepVerifier {
 
   /** @param otherTerms quotation of another source that states the ratio, used when this one does not */
   private static Optional<Proof> prove(Chain chain, SecurityActionStepEvent event, StepClaim claim,
-      SourceDocument document, Reference reference, Optional<SecurityActionEvidence> otherTerms) {
+      SourceDocument document, SourceReference reference, Optional<SecurityActionEvidence> otherTerms) {
     String national = claim.isinOld() == null ? SecurityIdentifiers.nationalOf(chain.security().getIsin())
         : SecurityIdentifiers.nationalOfStated(claim.isinOld()).orElse(null);
     Naming naming = national == null ? null : naming(chain, event, claim, document, reference, national).orElse(null);
@@ -239,7 +242,7 @@ public class ResearchStepVerifier {
 
   /** The identifiers in the referenced lines, or those of a changed ISIN that stand apart on a page of their own. */
   private static Optional<Naming> naming(Chain chain, SecurityActionStepEvent event, StepClaim claim,
-      SourceDocument document, Reference reference, String national) {
+      SourceDocument document, SourceReference reference, String national) {
     String ids = document.text(reference.ids()).orElse(null);
     if (ids == null) {
       return Optional.empty();
@@ -305,7 +308,7 @@ public class ResearchStepVerifier {
    * new security, no other one, and the date of the step.
    */
   private static Optional<SecurityActionEvidence> termsOfOther(SecurityActionStepEvent event, StepClaim claim,
-      Reference reference, Map<String, SourceDocument> documents) {
+      SourceReference reference, Map<String, SourceDocument> documents) {
     Optional<String> nationalOld = SecurityIdentifiers.nationalOfStated(claim.isinOld());
     Optional<String> nationalNew = SecurityIdentifiers.nationalOfStated(claim.isinNew());
     LocalDate date = dateOf(claim).orElse(null);
@@ -322,7 +325,7 @@ public class ResearchStepVerifier {
   }
 
   private static Optional<SecurityActionEvidence> termsEvidence(StepClaim claim, SourceDocument document,
-      Reference reference, Set<String> nationals, LocalDate date) {
+      SourceReference reference, Set<String> nationals, LocalDate date) {
     String ids = document.text(reference.ids()).orElse("");
     String dateText = document.text(reference.date()).orElse("");
     String termsText = document.text(reference.terms()).orElse("");

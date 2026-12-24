@@ -1,4 +1,4 @@
-package grafioschtrader.securityaction.research;
+package grafioschtrader.research;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;

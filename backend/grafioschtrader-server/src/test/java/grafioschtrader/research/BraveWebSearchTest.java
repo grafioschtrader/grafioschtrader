@@ -1,4 +1,4 @@
-package grafioschtrader.securityaction.research;
+package grafioschtrader.research;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import grafioschtrader.securityaction.research.SecurityActionWebSearch.Hit;
+import grafioschtrader.research.SecurityActionWebSearch.Hit;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Reads an answer in the documented format of the search service. The answer is not a recording of a real request. */

@@ -1,4 +1,4 @@
-package grafioschtrader.securityaction.research;
+package grafioschtrader.research;
 
 import java.time.LocalDate;
 import java.time.format.TextStyle;
@@ -17,10 +17,10 @@ import java.util.stream.Collectors;
  * Finds dates and numbers in the text of a source, in the notations publishers use. Every method returns the position
  * of the value, so that a long quotation can be cut around it.
  */
-final class QuotationMatcher {
+public final class QuotationMatcher {
 
   /** Largest length of a stored quotation. */
-  static final int MAX_QUOTATION = 500;
+  public static final int MAX_QUOTATION = 500;
   /** Characters kept before the value a quotation is cut around. */
   private static final int BEFORE_VALUE = 150;
 
@@ -68,7 +68,7 @@ final class QuotationMatcher {
   }
 
   /** Position of a date in numeric form or with its month written out. */
-  static OptionalInt date(String text, LocalDate date) {
+  public static OptionalInt date(String text, LocalDate date) {
     String day = "0?" + date.getDayOfMonth();
     String month = "0?" + date.getMonthValue();
     String year = String.valueOf(date.getYear());
@@ -96,7 +96,7 @@ final class QuotationMatcher {
   }
 
   /** Position of a number written in digits or as an English word; "each", "every" and "per" stand for one. */
-  static OptionalInt number(String text, double value) {
+  public static OptionalInt number(String text, double value) {
     Matcher digits = NUMBER.matcher(text);
     while (digits.find()) {
       if (isNumber(digits.group(), value)) {
@@ -137,12 +137,13 @@ final class QuotationMatcher {
   }
 
   /** Position of a statement that the number of units stays the same. */
-  static OptionalInt unchangedUnits(String text) {
+  public static OptionalInt unchangedUnits(String text) {
     OptionalInt oneForOne = first(ONE_FOR_ONE.matcher(text));
     return oneForOne.isPresent() || !UNITS.matcher(text).find() ? oneForOne : first(UNCHANGED.matcher(text));
   }
 
-  static OptionalInt word(String text, String word) {
+  /** Position of a text that stands as whole words. */
+  public static OptionalInt word(String text, String word) {
     return first(
         Pattern.compile("(?iu)(?<![\\p{L}\\p{N}])" + Pattern.quote(word) + "(?![\\p{L}\\p{N}])").matcher(text));
   }
@@ -152,12 +153,12 @@ final class QuotationMatcher {
   }
 
   /** Shortens a quotation around the position of the value it proves. */
-  static String cut(String text, int position) {
+  public static String cut(String text, int position) {
     return cut(text, position, MAX_QUOTATION);
   }
 
   /** Shortens a quotation to a given length, at least {@link #BEFORE_VALUE} and the length of the value. */
-  static String cut(String text, int position, int length) {
+  public static String cut(String text, int position, int length) {
     if (text.length() <= length) {
       return text;
     }

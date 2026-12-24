@@ -1,4 +1,4 @@
-package grafioschtrader.securityaction.research;
+package grafioschtrader.research;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -22,7 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import grafioschtrader.securityaction.research.SourceDocument.SourceLine;
+import grafioschtrader.research.SourceDocument.SourceLine;
 import grafioschtrader.service.SecurityActionHintService;
 import grafioschtrader.udffill.http.UDFFillHttp;
 import grafioschtrader.udffill.http.UDFFillHttp.DocumentResult;
@@ -54,7 +54,7 @@ public class SourceReader {
    * @param url its address
    * @return the source, empty when it cannot be read or has no text
    */
-  Optional<SourceDocument> read(String id, String url) {
+  public Optional<SourceDocument> read(String id, String url) {
     try {
       DocumentResult result = http.fetchDocument(url);
       if (!result.isSuccess()) {

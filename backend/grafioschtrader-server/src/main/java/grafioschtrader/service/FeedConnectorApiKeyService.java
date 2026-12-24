@@ -18,7 +18,7 @@ import grafioschtrader.connector.instrument.generic.GenericFeedConnector;
 import grafioschtrader.connector.instrument.generic.GenericFeedConnectorFactory;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.repository.GenericConnectorDefJpaRepository;
-import grafioschtrader.securityaction.research.BraveWebSearch;
+import grafioschtrader.research.BraveWebSearch;
 import grafioschtrader.types.SubscriptionType;
 import grafioschtrader.udffill.ai.AIChatModelProvider;
 

@@ -1,4 +1,4 @@
-package grafioschtrader.securityaction.research;
+package grafioschtrader.research;
 
 import java.io.IOException;
 import java.net.URI;

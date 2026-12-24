@@ -1,4 +1,4 @@
-package grafioschtrader.securityaction.research;
+package grafioschtrader.research;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -21,7 +21,7 @@ import grafioschtrader.udffill.ai.ValueSuggestService;
  * @param retrievedAt when it was read, UTC
  * @param lines       its text, the first line has the number 1
  */
-record SourceDocument(String id, String url, String title, LocalDateTime retrievedAt, List<SourceLine> lines) {
+public record SourceDocument(String id, String url, String title, LocalDateTime retrievedAt, List<SourceLine> lines) {
 
   /** Largest number of consecutive lines a reference may span. */
   static final int MAX_REFERENCED_LINES = 5;
@@ -42,7 +42,7 @@ record SourceDocument(String id, String url, String title, LocalDateTime retriev
    * @param text the text, of a table row its cells separated by a bar
    * @param page page of a PDF document, null for a web page
    */
-  record SourceLine(String text, Integer page) {
+  public record SourceLine(String text, Integer page) {
   }
 
   /**
@@ -51,7 +51,7 @@ record SourceDocument(String id, String url, String title, LocalDateTime retriev
    * @param range first and last line number, one number for a single line
    * @return the lines, empty when the reference is invalid
    */
-  Optional<String> text(List<Integer> range) {
+  public Optional<String> text(List<Integer> range) {
     if (range == null || range.isEmpty() || range.size() > 2 || range.contains(null)) {
       return Optional.empty();
     }
@@ -63,7 +63,8 @@ record SourceDocument(String id, String url, String title, LocalDateTime retriev
     return Optional.of(lines.subList(first - 1, last).stream().map(SourceLine::text).collect(Collectors.joining("\n")));
   }
 
-  String fullText() {
+  /** @return the whole text, one line of the source per line */
+  public String fullText() {
     return lines.stream().map(SourceLine::text).collect(Collectors.joining("\n"));
   }
 

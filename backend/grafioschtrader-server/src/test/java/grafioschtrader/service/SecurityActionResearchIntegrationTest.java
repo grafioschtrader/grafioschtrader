@@ -1,6 +1,6 @@
 package grafioschtrader.service;
 
-import static grafioschtrader.securityaction.research.ResearchTestDoubles.line;
+import static grafioschtrader.research.ResearchTestDoubles.line;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -49,13 +49,14 @@ import grafioschtrader.entities.Tenant;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.TenantAIProviderJpaRepository;
 import grafioschtrader.repository.TenantJpaRepository;
+import grafioschtrader.research.ResearchTestDoubles;
+import grafioschtrader.research.ResearchTestDoubles.FakeModels;
+import grafioschtrader.research.ResearchTestDoubles.FakeSearch;
+import grafioschtrader.research.SecurityActionSearchGate;
+import grafioschtrader.research.WebResearchService;
 import grafioschtrader.rest.GTIntegrationTestContext;
 import grafioschtrader.securityaction.research.ResearchStepVerifier;
-import grafioschtrader.securityaction.research.ResearchTestDoubles;
-import grafioschtrader.securityaction.research.ResearchTestDoubles.FakeModels;
-import grafioschtrader.securityaction.research.ResearchTestDoubles.FakeSearch;
 import grafioschtrader.securityaction.research.SecurityActionResearchService;
-import grafioschtrader.securityaction.research.SecurityActionSearchGate;
 import grafioschtrader.service.SecurityActionHintService.PeerAnswer;
 import grafioschtrader.types.AIKeySource;
 import grafioschtrader.types.AIRequestPurpose;
@@ -154,8 +155,9 @@ class SecurityActionResearchIntegrationTest extends SecurityActionHintTestBase {
   private static final String UNCLEAR = "{\"result\":{\"outcome\":\"UNCLEAR\",\"steps\":[],\"openPoints\":\"No date\"}}";
 
   private SecurityActionResearchService service(AIChatModelProvider models, FakeSearch search, String page) {
-    return new SecurityActionResearchService(hints, securities, hintService, chain, tasks, users, tenants, search,
-        searchGate, ResearchTestDoubles.reader(Map.of(PAGE, page)), models, verifier, transactionManager);
+    return new SecurityActionResearchService(hints, securities, hintService, chain, new WebResearchService(tasks, users,
+        tenants, search, searchGate, ResearchTestDoubles.reader(Map.of(PAGE, page)), models), verifier,
+        transactionManager);
   }
 
   private SecurityActionResearchService service(AIChatModelProvider models, String page) {

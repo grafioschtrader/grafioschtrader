@@ -1,4 +1,4 @@
-package grafioschtrader.securityaction.research;
+package grafioschtrader.research;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -58,7 +58,7 @@ public final class ResearchTestDoubles {
     }));
   }
 
-  static UDFFillHttp http(Function<URI, Answer> answers) {
+  public static UDFFillHttp http(Function<URI, Answer> answers) {
     return new UDFFillHttp(_ -> new InetAddress[] { InetAddress.ofLiteral("93.184.216.34") },
         new FakeHttpTransport(answers), "test");
   }
@@ -119,8 +119,8 @@ public final class ResearchTestDoubles {
   }
 
   /** Counts the searches without a database. */
-  static final class FreeSearchGate extends SecurityActionSearchGate {
-    FreeSearchGate() {
+  public static final class FreeSearchGate extends SecurityActionSearchGate {
+    public FreeSearchGate() {
       super(null, null);
     }
 

@@ -1,10 +1,10 @@
 package grafioschtrader.securityaction.research;
 
-import static grafioschtrader.securityaction.research.ResearchTestDoubles.PROSHARES_2024;
-import static grafioschtrader.securityaction.research.ResearchTestDoubles.PROSHARES_2025;
-import static grafioschtrader.securityaction.research.ResearchTestDoubles.PROSHARES_2026;
-import static grafioschtrader.securityaction.research.ResearchTestDoubles.TRIVAGO;
-import static grafioschtrader.securityaction.research.ResearchTestDoubles.line;
+import static grafioschtrader.research.ResearchTestDoubles.PROSHARES_2024;
+import static grafioschtrader.research.ResearchTestDoubles.PROSHARES_2025;
+import static grafioschtrader.research.ResearchTestDoubles.PROSHARES_2026;
+import static grafioschtrader.research.ResearchTestDoubles.TRIVAGO;
+import static grafioschtrader.research.ResearchTestDoubles.line;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 import org.junit.jupiter.api.DisplayName;
@@ -27,13 +28,15 @@ import grafiosch.exceptions.TaskBackgroundException;
 import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.dto.SecurityActionStep.Allotment;
 import grafioschtrader.entities.Security;
-import grafioschtrader.securityaction.research.ResearchTestDoubles.FakeModels;
-import grafioschtrader.securityaction.research.ResearchTestDoubles.FakeSearch;
-import grafioschtrader.securityaction.research.ResearchTestDoubles.FreeSearchGate;
-import grafioschtrader.securityaction.research.SecurityActionResearchRun.Case;
-import grafioschtrader.securityaction.research.SecurityActionResearchRun.CaseCheck;
-import grafioschtrader.securityaction.research.SecurityActionResearchRun.Finding;
-import grafioschtrader.securityaction.research.SecurityActionResearchRun.Services;
+import grafioschtrader.research.QuotationMatcher;
+import grafioschtrader.research.ResearchTestDoubles;
+import grafioschtrader.research.ResearchTestDoubles.FakeModels;
+import grafioschtrader.research.ResearchTestDoubles.FakeSearch;
+import grafioschtrader.research.ResearchTestDoubles.FreeSearchGate;
+import grafioschtrader.research.WebResearchRun;
+import grafioschtrader.research.WebResearchRun.Services;
+import grafioschtrader.securityaction.research.SecurityActionAssignment.Case;
+import grafioschtrader.securityaction.research.SecurityActionAssignment.Finding;
 import grafioschtrader.service.SecurityActionStepCheck;
 import grafioschtrader.types.SecurityActionResearchOutcome;
 import grafioschtrader.types.SecurityActionStepEvent;
@@ -65,10 +68,10 @@ class SecurityActionResearchRunTest {
   private static final Security BITI = security("ProShares Short Bitcoin ETF", "BITI", "US74347G2912");
 
   private static Finding run(Security security, String target, FakeSearch search, FakeModels models,
-      Map<String, String> pages, CaseCheck check, Duration time) throws TaskBackgroundException {
-    return new SecurityActionResearchRun(new Services(search, new FreeSearchGate(), ResearchTestDoubles.reader(pages),
-        models, new ResearchStepVerifier(CHECK)), new Case(1, security, target, List.of()), new User(1), check, time)
-            .execute();
+      Map<String, String> pages, BooleanSupplier check, Duration time) throws TaskBackgroundException {
+    return new WebResearchRun<>(new Services(search, new FreeSearchGate(), ResearchTestDoubles.reader(pages), models),
+        new SecurityActionAssignment(new Case(1, security, target, List.of()), new ResearchStepVerifier(CHECK), check),
+        new User(1), time).execute();
   }
 
   /** The steps found in a single page for one answer of the model. */
@@ -383,7 +386,7 @@ class SecurityActionResearchRunTest {
     assertThat(models.prompts).isEmpty();
   }
 
-  private static void assertFails(String messageKey, FakeSearch search, FakeModels models, CaseCheck check,
+  private static void assertFails(String messageKey, FakeSearch search, FakeModels models, BooleanSupplier check,
       Duration time) {
     assertThatThrownBy(() -> run(OLD, null, search, models, Map.of(), check, time)).isInstanceOfSatisfying(
         TaskBackgroundException.class, e -> assertThat(e.getErrorMessagesKey()).isEqualTo(messageKey));

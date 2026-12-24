@@ -1,6 +1,11 @@
 package grafioschtrader.securityaction.research;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
+
+import grafioschtrader.research.ResearchRequest;
+import grafioschtrader.research.SourceReference;
 
 /**
  * An answer of the model, which is either a request for further sources or the result. Everything in it is a claim: the
@@ -10,21 +15,7 @@ import java.util.List;
  * @param request what the model still needs, null in a result
  * @param result  the result, null in a request
  */
-record ResearchAnswer(Request request, Result result) {
-
-  /**
-   * @param search a further search, null when sources are requested
-   * @param read   ids of sources of the result lists
-   */
-  record Request(SearchRequest search, List<String> read) {
-  }
-
-  /**
-   * @param identifiers ISIN, CUSIP, ticker or name, each of which occurs in the case or a source already read
-   * @param event       name of a {@link SearchTerm}
-   */
-  record SearchRequest(List<String> identifiers, String event) {
-  }
+record ResearchAnswer(ResearchRequest request, Result result) {
 
   /** Event terms a model may choose for a further search. */
   enum SearchTerm {
@@ -41,6 +32,11 @@ record ResearchAnswer(Request request, Result result) {
 
     String text() {
       return text;
+    }
+
+    /** The words of a term a model has named, empty for an unknown one. */
+    static Optional<String> textOf(String name) {
+      return Arrays.stream(values()).filter(term -> term.name().equals(name)).map(SearchTerm::text).findFirst();
     }
   }
 
@@ -59,7 +55,8 @@ record ResearchAnswer(Request request, Result result) {
    * @param cashCurrency its currency
    */
   record StepClaim(String event, String date, String isinOld, String isinNew, String currencyNew, Double oldUnits,
-      Double newUnits, Double cashAmount, String cashCurrency, List<TargetClaim> targets, List<Reference> sources) {
+      Double newUnits, Double cashAmount, String cashCurrency, List<TargetClaim> targets,
+      List<SourceReference> sources) {
 
     StepClaim {
       targets = targets == null ? List.of() : targets;
@@ -69,13 +66,5 @@ record ResearchAnswer(Request request, Result result) {
 
   /** A target of a spin-off. */
   record TargetClaim(String isin, String currency, Double oldUnits, Double newUnits) {
-  }
-
-  /**
-   * The lines of a source that prove a step, each as the first and last line number.
-   *
-   * @param source id of the source
-   */
-  record Reference(String source, List<Integer> ids, List<Integer> date, List<Integer> terms) {
   }
 }

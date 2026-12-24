@@ -1,9 +1,9 @@
-package grafioschtrader.securityaction.research;
+package grafioschtrader.research;
 
 import java.io.IOException;
 import java.util.List;
 
-/** A web search that finds public sources about a security action. */
+/** A web search that finds public sources about a security. */
 public interface SecurityActionWebSearch {
 
   /**
