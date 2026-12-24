@@ -72,3 +72,26 @@ UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
     '(?<=CPN / )[0-9]{6}', '123456')
   WHERE creation_time < '2021-05-03';
 -- SECTION-END import_template_anonymize
+
+-- SECTION-BEGIN sector_sources_default
+-- The files of the fund issuers and FinanceDatabase belong to the default from now on. Without them a fund only gets
+-- the aggregated sectors of Yahoo. L&G stays out, because its pages are requested with the profile of a financial
+-- adviser, which only the administrator can confirm. A selection that differs from the previous default is kept.
+UPDATE globalparameters SET property_string = 'derived,findb,yahoo,ishares,xtrackers,spdr,invesco,vaneck,amundi'
+  WHERE property_name = 'gt.sector.sources' AND property_string = 'derived,yahoo';
+-- SECTION-END sector_sources_default
+
+-- SECTION-BEGIN sector_first_load
+-- A load covers the securities in a watchlist or a transaction. On a new installation there are none yet when the task
+-- queued by V0_41_0 starts, so the included securities would stay without sectors until the weekly run. They are
+-- requested here instead, which does not depend on how soon the first watchlist is filled. The categories 8, 11 and 12
+-- and the instruments 5 (forex) and 10 (index) have no sectors. The empty identity stamp is replaced on the first load.
+INSERT IGNORE INTO security_sector_config (id_securitycurrency, replication, replication_origin, identity_stamp,
+  needs_confirmation, refresh_requested_time, updated_time)
+SELECT s.id_securitycurrency, 0, 0, '', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()
+FROM security s JOIN assetclass a ON a.id_asset_class = s.id_asset_class
+WHERE s.active_from_date <= CURDATE() AND s.active_to_date >= CURDATE()
+  AND a.category_type NOT IN (8, 11, 12) AND a.spec_invest_instrument NOT IN (5, 10)
+  AND NOT EXISTS (SELECT 1 FROM watchlist_sec_cur)
+  AND NOT EXISTS (SELECT 1 FROM transaction WHERE id_securitycurrency IS NOT NULL);
+-- SECTION-END sector_first_load

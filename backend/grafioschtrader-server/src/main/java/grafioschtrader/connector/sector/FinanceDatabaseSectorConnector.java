@@ -1,6 +1,8 @@
 package grafioschtrader.connector.sector;
 
 import java.io.IOException;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -10,8 +12,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.util.FileSystemUtils;
 
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.connector.fundamental.FundamentalFeedSupport;
@@ -23,11 +28,14 @@ import grafioschtrader.types.SectorSource;
 
 /**
  * Downloads the equity files of the requested markets at one Git commit. A complete new index replaces the previous one
- * atomically. Resolving a listing and classifying an issue only consult the in-memory index.
+ * atomically, and the files of the previous commit are deleted then. Resolving a listing and classifying an issue only
+ * consult the in-memory index.
  */
 @Component
 public class FinanceDatabaseSectorConnector implements IEquitySectorConnector {
 
+  private static final Logger log = LoggerFactory.getLogger(FinanceDatabaseSectorConnector.class);
+  private static final String SHA = "[a-f0-9]{40}";
   private static final String REVISION = "https://api.github.com/repos/JerBouma/FinanceDatabase/commits/main";
   private static final String RAW = "https://raw.githubusercontent.com/JerBouma/FinanceDatabase";
   // Several files can cover the same MIC. All of them must agree before a listing identifies an issue.
@@ -97,7 +105,7 @@ public class FinanceDatabaseSectorConnector implements IEquitySectorConnector {
     }
     var head = FundamentalFeedSupport.parse(download(REVISION));
     String sha = head == null ? null : FundamentalFeedSupport.text(head, "/sha");
-    if (sha == null || !sha.matches("[a-f0-9]{40}")) {
+    if (sha == null || !sha.matches(SHA)) {
       throw new IOException("Missing FinanceDatabase revision");
     }
     if (sha.equals(version) && loaded.containsAll(exchanges)) {
@@ -115,7 +123,23 @@ public class FinanceDatabaseSectorConnector implements IEquitySectorConnector {
     }
     loadIndex(sha, exchanges);
     Files.writeString(directory.resolve("current"), sha);
+    deleteOtherRevisions(sha);
     return sha;
+  }
+
+  /**
+   * One revision takes up to 111 MB and a new one arrives almost every week. Only directories named like a commit are
+   * deleted. A failure leaves the new index in use, and the next refresh tries again.
+   */
+  private void deleteOtherRevisions(String sha) {
+    try (DirectoryStream<Path> revisions = Files.newDirectoryStream(directory,
+        path -> Files.isDirectory(path) && path.getFileName().toString().matches(SHA) && !path.endsWith(sha))) {
+      for (Path revision : revisions) {
+        FileSystemUtils.deleteRecursively(revision);
+      }
+    } catch (IOException | DirectoryIteratorException e) {
+      log.warn("Old FinanceDatabase revisions in {} could not be deleted", directory, e);
+    }
   }
 
   /** Reads the last complete local snapshot after startup, even when only private holdings are due. */
@@ -125,7 +149,7 @@ public class FinanceDatabaseSectorConnector implements IEquitySectorConnector {
       return;
     }
     String sha = Files.readString(current).strip();
-    if (!sha.matches("[a-f0-9]{40}")) {
+    if (!sha.matches(SHA)) {
       throw new IOException("Invalid cached FinanceDatabase revision");
     }
     Set<String> exchanges = new TreeSet<>();
@@ -163,7 +187,8 @@ public class FinanceDatabaseSectorConnector implements IEquitySectorConnector {
     }
   }
 
-  private String download(String url) throws IOException, InterruptedException {
+  /** Replaced by tests, which must not contact GitHub. */
+  String download(String url) throws IOException, InterruptedException {
     HttpAnswer response = FundamentalFeedSupport.get(url, Map.of("User-Agent", GlobalConstants.USER_AGENT_HTTPCLIENT));
     if (response.status() != 200) {
       throw new IOException("FinanceDatabase HTTP " + response.status());

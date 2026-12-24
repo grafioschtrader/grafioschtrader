@@ -89,7 +89,8 @@ class SourceParametersIntegrationTest {
 
     repository.deleteById(SOURCES);
     em.flush();
-    assertThat(parameters.getSectorSources()).containsExactly("DERIVED", "YAHOO");
+    assertThat(parameters.getSectorSources()).as("L&G needs a decision").contains("YAHOO", "ISHARES")
+        .doesNotContain("LANDG");
   }
 
   @Test

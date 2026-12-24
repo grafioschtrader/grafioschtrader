@@ -81,7 +81,8 @@ public interface SecurityFundamentalJpaRepository extends JpaRepository<Security
   /**
    * Ids of the securities the weekly load covers: active direct equities in a watchlist of any tenant or in a
    * transaction, the universe of the fundamental source probe. An instrument marked as no longer receiving price data
-   * ({@code bankrupt_security}) is left out.
+   * ({@code bankrupt_security}) is left out. As long as no security at all is in a watchlist or a transaction, every
+   * active direct equity counts, so that the first load of a new installation covers the included equities.
    *
    * Named query: SecurityFundamental.findScopeIds
    *

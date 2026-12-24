@@ -52,9 +52,14 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
    */
   public static final String GLOB_KEY_SECTOR_LOAD_DATE = GlobalConstants.GT_PREFIX + "sector.load.date";
 
-  /** Sources asked for sectors and fund compositions, comma-separated. Empty disables every provider request. */
+  /**
+   * Sources asked for sectors and fund compositions, comma-separated. Empty disables every provider request. The default
+   * leaves out L&G, whose pages are requested with the profile of a financial adviser in Switzerland, which only the
+   * administrator can confirm.
+   */
   public static final String GLOB_KEY_SECTOR_SOURCES = GlobalConstants.GT_PREFIX + "sector.sources";
-  public static final String DEFAULT_SECTOR_SOURCES = "derived,yahoo";
+  public static final String DEFAULT_SECTOR_SOURCES = "derived,findb,yahoo,ishares,xtrackers,spdr,"
+      + "invesco,vaneck,amundi";
 
   /**
    * Sources whose sector data this installation passes on to GTNet peers with an agreement for SECTOR_DATA. Yahoo and

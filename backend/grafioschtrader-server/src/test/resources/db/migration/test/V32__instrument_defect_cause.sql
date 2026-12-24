@@ -72,3 +72,10 @@ UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
     '(?<=CPN / )[0-9]{6}', '123456')
   WHERE creation_time < '2021-05-03';
 -- SECTION-END import_template_anonymize
+
+-- SECTION-BEGIN sector_sources_default
+-- Without effect here, because the sector sources of the test database are empty: a test must never contact a provider.
+-- For the same reason the first load of the included securities (sector_first_load) is not requested.
+UPDATE globalparameters SET property_string = 'derived,findb,yahoo,ishares,xtrackers,spdr,invesco,vaneck,amundi'
+  WHERE property_name = 'gt.sector.sources' AND property_string = 'derived,yahoo';
+-- SECTION-END sector_sources_default
