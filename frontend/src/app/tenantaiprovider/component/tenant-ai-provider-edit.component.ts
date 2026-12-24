@@ -52,6 +52,11 @@ export class TenantAIProviderEditComponent extends SimpleEntityEditBase<TenantAI
       '',
       true
     ) as FieldConfig[];
+    const maxOutputTokens = this.config.find((field) => field.field === 'maxOutputTokens');
+    if (maxOutputTokens) {
+      maxOutputTokens.labelHelpText = 'MAX_OUTPUT_TOKENS_HELP';
+      maxOutputTokens.placeholder = String(this.options().defaultMaxOutputTokens);
+    }
     this.configObject = TranslateHelper.prepareFieldsAndErrors(this.translateService, this.config);
     this.configObject.apiKey.maxLength = 256;
   }

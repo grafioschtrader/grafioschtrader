@@ -9,6 +9,7 @@ import java.util.Map;
 import org.junit.jupiter.api.*;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -59,6 +60,10 @@ class TenantAIProviderTest {
         }
         if (choice.model().startsWith("fail")) {
           throw new IllegalStateException("401 invalid API key");
+        }
+        if (choice.model().startsWith("cut")) {
+          return new ChatResponse(List.of(new Generation(new AssistantMessage("{\"a"),
+              ChatGenerationMetadata.builder().finishReason("max_tokens").build())));
         }
         return new ChatResponse(List.of(new Generation(new AssistantMessage("OK"))));
       };
@@ -176,6 +181,38 @@ class TenantAIProviderTest {
     assertThat(jdbc.queryForObject(
         "SELECT sum(count_insert + count_update + count_delete) FROM user_entity_change_count WHERE id_user = ? AND entity_name = 'AIRequest'",
         Integer.class, user.getIdUser())).isEqualTo(3);
+  }
+
+  @Test
+  @DisplayName("An answer cut off at the output limit counts as failed and the next key answers")
+  void cutOffAnswerFallsBack() throws Exception {
+    create("anthropic", "cut", 1);
+    create("openai", "ok", 2);
+    var result = models.call(new Prompt("OK"), user, AIRequestPurpose.SUGGEST_VALUE);
+    assertThat(result.choice().provider()).isEqualTo("openai");
+    assertThat(jdbc.queryForList("SELECT status FROM ai_request_log WHERE id_user = ? ORDER BY id_ai_request_log",
+        Integer.class, user.getIdUser())).containsExactly((int) AIRequestStatus.FAILED.getValue(),
+            (int) AIRequestStatus.SUCCEEDED.getValue());
+  }
+
+  @Test
+  @DisplayName("The output limit of a key reaches its model, an empty one means the default, one out of range is refused")
+  void outputLimit() throws Exception {
+    TenantAIProvider row = create("anthropic", "ok", 1);
+    var choice = models.getProviders(user, AIRequestPurpose.SUGGEST_VALUE).getFirst();
+    assertThat(models.cachedClient(choice).getOptions().getMaxTokens())
+        .isEqualTo(AIChatModelProvider.DEFAULT_MAX_OUTPUT_TOKENS);
+    for (int refused : List.of(999, 8001)) {
+      row.setMaxOutputTokens(refused);
+      assertThatThrownBy(() -> resource.update(row)).isInstanceOfSatisfying(DataViolationException.class,
+          e -> assertThat(e.getDataViolation().getFirst().getMessageKey())
+              .isEqualTo("gt.ai.tenant.output.tokens.invalid"));
+    }
+    row.setMaxOutputTokens(6000);
+    resource.update(row);
+    assertThat(resource.getAll().getFirst().getMaxOutputTokens()).isEqualTo(6000);
+    choice = models.getProviders(user, AIRequestPurpose.SUGGEST_VALUE).getFirst();
+    assertThat(models.cachedClient(choice).getOptions().getMaxTokens()).isEqualTo(6000);
   }
 
   @Test

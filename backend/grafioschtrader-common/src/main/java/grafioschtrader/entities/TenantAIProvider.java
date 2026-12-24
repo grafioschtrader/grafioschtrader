@@ -19,6 +19,10 @@ import jakarta.validation.constraints.*;
 @Schema(description = "Language-model provider paid by the user's home tenant. The API key is write-only.")
 public class TenantAIProvider extends TenantBaseID {
   public static final String TABNAME = "tenant_ai_provider";
+  /** Room for the largest answer a caller asks for, without any reasoning. */
+  public static final int MIN_OUTPUT_TOKENS = 1000;
+  /** About as many tokens as a model produces before the request times out. */
+  public static final int MAX_OUTPUT_TOKENS = 8000;
   private static final StringEncryptor ENCRYPTOR = ConnectorApiKey.stringEncryptor();
 
   @Id
@@ -64,9 +68,18 @@ public class TenantAIProvider extends TenantBaseID {
   @Column(name = "daily_request_limit")
   private Integer dailyRequestLimit;
 
+  @Schema(description = """
+      Most output tokens of one answer. The reasoning of a model counts against it, and an answer that reaches it is cut
+      off and therefore useless. Null uses the default of the application.""")
+  @DynamicFormField(uiOrder = "1.6")
+  @Min(MIN_OUTPUT_TOKENS)
+  @Max(MAX_OUTPUT_TOKENS)
+  @Column(name = "max_output_tokens")
+  private Integer maxOutputTokens;
+
   @Transient
   @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
-  @DynamicFormField(uiOrder = "1.6", helps = DynamicFormPropertyHelps.PASSWORD)
+  @DynamicFormField(uiOrder = "1.7", helps = DynamicFormPropertyHelps.PASSWORD)
   @Size(max = 351)
   private String apiKey;
 
@@ -136,6 +149,14 @@ public class TenantAIProvider extends TenantBaseID {
 
   public void setDailyRequestLimit(Integer dailyRequestLimit) {
     this.dailyRequestLimit = dailyRequestLimit;
+  }
+
+  public Integer getMaxOutputTokens() {
+    return maxOutputTokens;
+  }
+
+  public void setMaxOutputTokens(Integer maxOutputTokens) {
+    this.maxOutputTokens = maxOutputTokens;
   }
 
   public Long getRequestsToday() {

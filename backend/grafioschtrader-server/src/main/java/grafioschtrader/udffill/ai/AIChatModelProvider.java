@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -88,30 +89,35 @@ public class AIChatModelProvider {
    */
   public static final String GEMINI_DEFAULT_MODEL = "gemini-flash-latest";
 
-  /** Output tokens of the answer itself. */
+  /** Output tokens the largest answer of a caller needs, without the reasoning of the model. */
   public static final int MAX_OUTPUT_TOKENS = 1000;
   /**
    * Output tokens a reasoning model may spend before it answers. They count against the output limit and are billed as
    * output; with no room for them gpt-5-mini used all 1000 tokens on reasoning and answered nothing.
    */
   public static final int MAX_REASONING_TOKENS = 3000;
-  /** Output limit of a provider whose reasoning counts against it. */
-  public static final int MAX_OUTPUT_WITH_REASONING_TOKENS = MAX_OUTPUT_TOKENS + MAX_REASONING_TOKENS;
+  /** Output limit of a provider without one of its own; reasoning counts against it with every provider. */
+  public static final int DEFAULT_MAX_OUTPUT_TOKENS = MAX_OUTPUT_TOKENS + MAX_REASONING_TOKENS;
   public static final Duration CALL_TIMEOUT = Duration.ofSeconds(60);
+
+  /** How the providers name an answer that reached the output limit. */
+  private static final Set<String> CUT_OFF_REASONS = Set.of("max_tokens", "length");
 
   private static final Logger log = LoggerFactory.getLogger(AIChatModelProvider.class);
 
   /**
    * One entry of {@code gt.ai.providers}.
    *
-   * @param provider the provider
-   * @param model    the model, the default of the provider when the entry names none; empty for Ollama without model
+   * @param provider        the provider
+   * @param model           the model, the default of the provider when the entry names none; empty for Ollama without
+   *                        model
+   * @param maxOutputTokens most output tokens of one answer, reasoning included
    */
   public record AIProviderChoice(String provider, String model, AIKeySource keySource, Integer idTenant,
-      Integer idTenantAIProvider, Integer dailyRequestLimit) {
+      Integer idTenantAIProvider, Integer dailyRequestLimit, int maxOutputTokens) {
 
     public AIProviderChoice(String provider, String model) {
-      this(provider, model, AIKeySource.INSTANCE, 0, null, null);
+      this(provider, model, AIKeySource.INSTANCE, 0, null, null, DEFAULT_MAX_OUTPUT_TOKENS);
     }
 
     /** Provider and model as shown to the user, for example {@code Google Gemini (gemini-flash-latest)}. */
@@ -132,7 +138,7 @@ public class AIChatModelProvider {
   private final TenantAIProviderJpaRepository tenantProviders;
   private final String ollamaBaseUrl;
 
-  private record ClientKey(AIKeySource source, Integer idTenant, String provider, String model) {
+  private record ClientKey(AIKeySource source, Integer idTenant, String provider, String model, int maxOutputTokens) {
   }
 
   private final Map<ClientKey, ChatModel> chatModels = new ConcurrentHashMap<>();
@@ -178,7 +184,8 @@ public class AIChatModelProvider {
   private static AIProviderChoice choice(TenantAIProvider row) {
     return new AIProviderChoice(row.getProvider(),
         row.getModel() == null ? defaultModel(row.getProvider()) : row.getModel(), AIKeySource.TENANT,
-        row.getIdTenant(), row.getId(), row.getDailyRequestLimit());
+        row.getIdTenant(), row.getId(), row.getDailyRequestLimit(),
+        Objects.requireNonNullElse(row.getMaxOutputTokens(), DEFAULT_MAX_OUTPUT_TOKENS));
   }
 
   /**
@@ -261,11 +268,11 @@ public class AIChatModelProvider {
         Usage usage = response.getMetadata() == null ? null : response.getMetadata().getUsage();
         Integer inputTokens = usage == null ? null : usage.getPromptTokens();
         Integer outputTokens = usage == null ? null : usage.getCompletionTokens();
-        String empty = emptyAnswerReason(response, outputTokens);
-        if (empty != null) {
+        String unusable = unusableAnswerReason(response, outputTokens);
+        if (unusable != null) {
           aiRequestGate.complete(reservation, AIRequestStatus.FAILED, inputTokens, outputTokens);
-          log.warn("Language model {} gave no answer, trying the next provider: {}", choice.label(), empty);
-          failures.add(choice.provider() + ": " + empty);
+          log.warn("Language model {} gave no usable answer, trying the next provider: {}", choice.label(), unusable);
+          failures.add(choice.provider() + ": " + unusable);
           continue;
         }
         aiRequestGate.complete(reservation, AIRequestStatus.SUCCEEDED, inputTokens, outputTokens);
@@ -332,7 +339,7 @@ public class AIChatModelProvider {
       Usage usage = response.getMetadata() == null ? null : response.getMetadata().getUsage();
       Integer input = usage == null ? null : usage.getPromptTokens();
       Integer output = usage == null ? null : usage.getCompletionTokens();
-      String reason = emptyAnswerReason(response, output);
+      String reason = unusableAnswerReason(response, output);
       aiRequestGate.complete(reservation, reason == null ? AIRequestStatus.SUCCEEDED : AIRequestStatus.FAILED, input,
           output);
       return new AIKeyTestResult(reason == null, reason);
@@ -356,19 +363,24 @@ public class AIChatModelProvider {
   }
 
   /**
-   * Tells why an answer carries neither text nor a tool call, which is of no use to any caller.
+   * Tells why an answer is of no use to any caller: it carries neither text nor a tool call, or it was cut off at the
+   * output limit. Every caller expects a complete JSON object, so the start of one is worth as little as none.
    *
    * @param response     the answer
    * @param outputTokens the output tokens the provider reported, may be null
    * @return the reason, or null when the answer is usable
    */
-  static String emptyAnswerReason(ChatResponse response, Integer outputTokens) {
+  static String unusableAnswerReason(ChatResponse response, Integer outputTokens) {
     Generation generation = response.getResult();
     AssistantMessage output = generation == null ? null : generation.getOutput();
+    String finishReason = generation == null ? null : generation.getMetadata().getFinishReason();
+    if (finishReason != null && CUT_OFF_REASONS.contains(finishReason.toLowerCase(Locale.ROOT))) {
+      return "answer cut off at the output limit (" + outputTokens
+          + " output tokens); raise the maximum output tokens of this provider";
+    }
     if (output != null && (output.hasToolCalls() || (output.getText() != null && !output.getText().isBlank()))) {
       return null;
     }
-    String finishReason = generation == null ? null : generation.getMetadata().getFinishReason();
     return "empty answer (finish reason " + finishReason + ", " + outputTokens + " output tokens)";
   }
 
@@ -391,10 +403,11 @@ public class AIChatModelProvider {
    * @throws DataViolationException when the key is missing or Ollama has no model name
    */
   protected synchronized ChatModel getChatModel(AIProviderChoice choice) {
-    ClientKey key = new ClientKey(choice.keySource(), choice.idTenant(), choice.provider(), choice.model());
+    ClientKey key = new ClientKey(choice.keySource(), choice.idTenant(), choice.provider(), choice.model(),
+        choice.maxOutputTokens());
     ChatModel chatModel = chatModels.get(key);
     if (chatModel == null) {
-      // One model per tenant/provider, even if an in-flight request still carries a previous model name.
+      // One model per tenant/provider, even if an in-flight request still carries a previous model or limit.
       chatModels.keySet().removeIf(k -> k.source() == key.source() && k.idTenant().equals(key.idTenant())
           && k.provider().equals(key.provider()));
       chatModel = build(choice);
@@ -407,14 +420,14 @@ public class AIChatModelProvider {
     String model = choice.model();
     return switch (choice.provider()) {
     case ANTHROPIC -> AnthropicChatModel.builder().options(AnthropicChatOptions.builder().apiKey(apiKey(choice))
-        .model(model).maxTokens(MAX_OUTPUT_TOKENS).timeout(CALL_TIMEOUT).maxRetries(0).build()).build();
+        .model(model).maxTokens(choice.maxOutputTokens()).timeout(CALL_TIMEOUT).maxRetries(0).build()).build();
     case OPENAI -> OpenAiChatModel.builder()
         .options(OpenAiChatOptions.builder().apiKey(apiKey(choice)).model(model)
-            .maxCompletionTokens(MAX_OUTPUT_WITH_REASONING_TOKENS).reasoningEffort(openAiReasoningEffort(model))
+            .maxCompletionTokens(choice.maxOutputTokens()).reasoningEffort(openAiReasoningEffort(model))
             .timeout(CALL_TIMEOUT).maxRetries(0).build())
         .build();
-    case GEMINI -> buildGemini(model, apiKey(choice));
-    default -> buildOllama(model);
+    case GEMINI -> buildGemini(model, apiKey(choice), choice.maxOutputTokens());
+    default -> buildOllama(model, choice.maxOutputTokens());
     };
   }
 
@@ -431,22 +444,24 @@ public class AIChatModelProvider {
    * is bounded by the call timeout. Gemini 3 thinks at a level, Gemini 2 within a token budget; Spring AI refuses a
    * level for a Gemini 2 model.
    */
-  private ChatModel buildGemini(String model, String key) {
+  private ChatModel buildGemini(String model, String key, int maxOutputTokens) {
     Client client = Client.builder().apiKey(key).vertexAI(false).httpOptions(HttpOptions.builder()
         .timeout((int) CALL_TIMEOUT.toMillis()).retryOptions(HttpRetryOptions.builder().attempts(1)).build()).build();
     return GoogleGenAiChatModel.builder().genAiClient(client)
-        .options(geminiThinking(
-            GoogleGenAiChatOptions.builder().model(model).maxOutputTokens(MAX_OUTPUT_WITH_REASONING_TOKENS), model)
-                .build())
+        .options(geminiThinking(GoogleGenAiChatOptions.builder().model(model).maxOutputTokens(maxOutputTokens), model,
+            maxOutputTokens).build())
         .retryTemplate(new RetryTemplate(RetryPolicy.withMaxRetries(0))).build();
   }
 
-  private static GoogleGenAiChatOptions.Builder geminiThinking(GoogleGenAiChatOptions.Builder builder, String model) {
-    return model.startsWith("gemini-2") ? builder.thinkingBudget(MAX_REASONING_TOKENS)
+  private static GoogleGenAiChatOptions.Builder geminiThinking(GoogleGenAiChatOptions.Builder builder, String model,
+      int maxOutputTokens) {
+    // The default share of reasoning, so that a small limit leaves room for the answer
+    int budget = maxOutputTokens * MAX_REASONING_TOKENS / DEFAULT_MAX_OUTPUT_TOKENS;
+    return model.startsWith("gemini-2") ? builder.thinkingBudget(budget)
         : builder.thinkingLevel(GoogleGenAiThinkingLevel.LOW);
   }
 
-  private ChatModel buildOllama(String model) {
+  private ChatModel buildOllama(String model, int maxOutputTokens) {
     if (model.isEmpty()) {
       throw new DataViolationException("ai.provider", "gt.ai.model.missing", new Object[] { OLLAMA });
     }
@@ -456,7 +471,7 @@ public class AIChatModelProvider {
     OllamaApi ollamaApi = OllamaApi.builder().baseUrl(ollamaBaseUrl)
         .restClientBuilder(RestClient.builder().requestFactory(requestFactory)).build();
     return OllamaChatModel.builder().ollamaApi(ollamaApi)
-        .options(OllamaChatOptions.builder().model(model).numPredict(MAX_OUTPUT_WITH_REASONING_TOKENS).build())
+        .options(OllamaChatOptions.builder().model(model).numPredict(maxOutputTokens).build())
         .retryTemplate(new RetryTemplate(RetryPolicy.withMaxRetries(0))).build();
   }
 

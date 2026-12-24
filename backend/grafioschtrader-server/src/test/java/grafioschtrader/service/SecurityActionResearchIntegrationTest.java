@@ -393,8 +393,8 @@ class SecurityActionResearchIntegrationTest extends SecurityActionHintTestBase {
         "http://localhost:11434") {
       @Override
       public List<AIProviderChoice> getProviders(User user, AIRequestPurpose purpose) {
-        return List.of(new AIProviderChoice("ollama", "first", AIKeySource.TENANT, 0, 987_651, null),
-            new AIProviderChoice("ollama", "second", AIKeySource.TENANT, 0, 987_652, null));
+        return List.of(new AIProviderChoice("ollama", "first", AIKeySource.TENANT, 0, 987_651, null, 4000),
+            new AIProviderChoice("ollama", "second", AIKeySource.TENANT, 0, 987_652, null, 4000));
       }
 
       @Override

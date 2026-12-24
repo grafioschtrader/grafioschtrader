@@ -79,3 +79,9 @@ UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
 UPDATE globalparameters SET property_string = 'derived,findb,yahoo,ishares,xtrackers,spdr,invesco,vaneck,amundi,six'
   WHERE property_name = 'gt.sector.sources' AND property_string = 'derived,yahoo';
 -- SECTION-END sector_sources_default
+
+-- SECTION-BEGIN tenant_ai_output_tokens
+-- Most output tokens of one answer over a language-model key of a tenant. The reasoning of a model counts against it.
+ALTER TABLE tenant_ai_provider ADD COLUMN IF NOT EXISTS max_output_tokens INT NULL
+  COMMENT 'Most output tokens of one answer, reasoning included; null uses the default of the application';
+-- SECTION-END tenant_ai_output_tokens

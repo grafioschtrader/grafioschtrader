@@ -6,8 +6,11 @@ import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -55,15 +58,29 @@ class AIChatModelProviderParseTest {
   @Test
   @DisplayName("Only an answer with text or a tool call is usable")
   void emptyAnswer() {
-    assertThat(AIChatModelProvider.emptyAnswerReason(response(new AssistantMessage("{\"rule\": null}")), 12)).isNull();
+    assertThat(AIChatModelProvider.unusableAnswerReason(response(new AssistantMessage("{\"rule\": null}")), 12))
+        .isNull();
     assertThat(
         AIChatModelProvider
-            .emptyAnswerReason(
+            .unusableAnswerReason(
                 response(AssistantMessage.builder()
                     .toolCalls(List.of(new AssistantMessage.ToolCall("1", "function", "fetch_page", "{}"))).build()),
                 30)).isNull();
-    assertThat(AIChatModelProvider.emptyAnswerReason(response(new AssistantMessage(" ")), 1000))
+    assertThat(AIChatModelProvider.unusableAnswerReason(response(new AssistantMessage(" ")), 1000))
         .startsWith("empty answer").contains("1000 output tokens");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = { "max_tokens", "MAX_TOKENS", "length", "LENGTH" })
+  @DisplayName("An answer cut off at the output limit is unusable, even with text or a tool call")
+  void cutOffAnswer(String finishReason) {
+    var tool = AssistantMessage.builder()
+        .toolCalls(List.of(new AssistantMessage.ToolCall("1", "function", "fetch_page", "{\"url\":"))).build();
+    for (AssistantMessage message : List.of(new AssistantMessage("{\"result\":{\"events\":["), tool)) {
+      ChatResponse response = new ChatResponse(
+          List.of(new Generation(message, ChatGenerationMetadata.builder().finishReason(finishReason).build())));
+      assertThat(AIChatModelProvider.unusableAnswerReason(response, 1000)).contains("cut off", "1000 output tokens");
+    }
   }
 
   @Test

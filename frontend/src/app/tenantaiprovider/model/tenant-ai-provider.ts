@@ -13,6 +13,8 @@ export class TenantAIProvider extends TenantBaseId {
   active = true;
   /** Requests per UTC day the tenant allows over this key; null for no limit of the tenant */
   dailyRequestLimit: number | null = null;
+  /** Most output tokens of one answer, reasoning included; null for the default of the application */
+  maxOutputTokens: number | null = null;
   apiKey?: string | null = null;
   apiKeyHint?: string;
   /** Requests over this key in the current UTC day, set by the server when the keys are listed */
@@ -27,6 +29,7 @@ export interface TenantAIProviderOptions {
   keyProviders: string[];
   defaultModels: Record<string, string>;
   providerNames: Record<string, string>;
+  defaultMaxOutputTokens: number;
 }
 export interface AIKeyTestResult {
   succeeded: boolean;

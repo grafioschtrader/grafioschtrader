@@ -58,7 +58,7 @@ public class TenantAIProviderResource extends UpdateCreateDeleteWithTenantResour
         allowed.stream().map(p -> new ValueKeyHtmlSelectOptions(p, AIChatModelProvider.PROVIDER_NAMES.get(p))).toList(),
         allowed.stream().filter(AIChatModelProvider.KEY_PROVIDERS::contains).collect(Collectors.toSet()),
         allowed.stream().collect(Collectors.toMap(p -> p, AIChatModelProvider::defaultModel)),
-        AIChatModelProvider.PROVIDER_NAMES);
+        AIChatModelProvider.PROVIDER_NAMES, AIChatModelProvider.DEFAULT_MAX_OUTPUT_TOKENS);
   }
 
   @PostMapping("/{id}/test")

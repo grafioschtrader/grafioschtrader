@@ -142,13 +142,13 @@ class AIRequestGateTest {
         INSERT INTO ai_request_log (id_user, request_time, purpose, key_source, provider, id_tenant_ai_provider, model,
         status) VALUES (?, ?, 2, 1, 'gemini', ?, 'm', 1)""", user.getIdUser(), now, idKey + 1);
 
-    AIProviderChoice atLimit = new AIProviderChoice("openai", "m", AIKeySource.TENANT, idTenant, idKey, 2);
+    AIProviderChoice atLimit = new AIProviderChoice("openai", "m", AIKeySource.TENANT, idTenant, idKey, 2, 4000);
     assertThatThrownBy(() -> gate.reserve(user, AIRequestPurpose.SUGGEST_VALUE, atLimit))
         .isInstanceOf(AITenantLimitException.class);
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_entity_change_count WHERE id_user = ?", Integer.class,
         user.getIdUser())).isZero();
 
-    AIProviderChoice belowLimit = new AIProviderChoice("openai", "m", AIKeySource.TENANT, idTenant, idKey, 3);
+    AIProviderChoice belowLimit = new AIProviderChoice("openai", "m", AIKeySource.TENANT, idTenant, idKey, 3, 4000);
     Integer reservation = gate.reserve(user, AIRequestPurpose.SUGGEST_VALUE, belowLimit);
     assertThat(jdbc.queryForObject("SELECT id_tenant_ai_provider FROM ai_request_log WHERE id_ai_request_log = ?",
         Integer.class, reservation)).isEqualTo(idKey);

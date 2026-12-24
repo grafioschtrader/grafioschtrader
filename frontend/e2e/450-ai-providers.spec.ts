@@ -39,6 +39,7 @@ interface ProviderRow {
 
 interface ProviderOptions {
   defaultModels: Record<string, string>;
+  defaultMaxOutputTokens: number;
 }
 
 async function authHeaders(page: Page): Promise<Record<string, string>> {
@@ -60,10 +61,10 @@ async function deleteOwnedRows(page: Page): Promise<void> {
   }
 }
 
-async function readDefaultModels(page: Page): Promise<Record<string, string>> {
+async function readOptions(page: Page): Promise<ProviderOptions> {
   const response = await page.request.get('/api/tenantaiprovider/providers', { headers: await authHeaders(page) });
   expect(response.ok(), `${response.status()} ${await response.text()}`).toBeTruthy();
-  return ((await response.json()) as ProviderOptions).defaultModels;
+  return (await response.json()) as ProviderOptions;
 }
 
 /** Opens Settings → Language-model keys and returns the dialog holding the table. */
@@ -104,7 +105,7 @@ test.describe.serial('language-model keys of a tenant', () => {
   test('creates a provider after a rejected save and offers it no second time', async ({ page }) => {
     await loginAsFixtureUser(page, NICKNAME);
     await deleteOwnedRows(page);
-    const defaultModels = await readDefaultModels(page);
+    const { defaultModels, defaultMaxOutputTokens } = await readOptions(page);
     const tableDialog = await openProviderDialog(page);
 
     let edit = await openEditDialog(page, tableDialog, RX.create);
@@ -117,6 +118,7 @@ test.describe.serial('language-model keys of a tenant', () => {
     await provider.selectOption('openai');
     await expect(edit.locator('#model')).toHaveAttribute('placeholder', defaultModels['openai']);
     await provider.selectOption('anthropic');
+    await expect(edit.locator('#maxOutputTokens')).toHaveAttribute('placeholder', String(defaultMaxOutputTokens));
     const apiKey = edit.locator('#apiKey');
     await expect(apiKey).toBeVisible();
     await expect(apiKey).toHaveClass(/required-input/);
@@ -174,6 +176,11 @@ test.describe.serial('language-model keys of a tenant', () => {
     await expect(submitButton(edit)).toBeEnabled();
 
     await edit.locator('#priority').fill('3');
+    // An output limit below the smallest useful one cannot be saved.
+    await edit.locator('#maxOutputTokens').fill('999');
+    await expect(submitButton(edit)).toBeDisabled();
+    await edit.locator('#maxOutputTokens').fill('6000');
+    await expect(submitButton(edit)).toBeEnabled();
     const saved = page.waitForResponse(
       (response) => response.url().endsWith('/api/tenantaiprovider') && response.request().method() === 'PUT'
     );
@@ -182,6 +189,7 @@ test.describe.serial('language-model keys of a tenant', () => {
     expect(savedResponse.ok(), `${savedResponse.status()} ${await savedResponse.text()}`).toBeTruthy();
     await expect(edit).toBeHidden({ timeout: 10_000 });
     await expect(row).toContainText('3');
+    await expect(row).toContainText(/6\D?000/);
 
     // Reloading after the save keeps the row selected, so its buttons stay without another click.
     await expect(tableDialog.getByRole('button', { name: RX.delete })).toBeVisible();

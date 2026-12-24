@@ -53,6 +53,7 @@ public class TenantAIProviderJpaRepositoryImpl extends BaseRepositoryImpl<Tenant
     stored.setPriority(input.getPriority());
     stored.setActive(input.isActive());
     stored.setDailyRequestLimit(input.getDailyRequestLimit());
+    stored.setMaxOutputTokens(input.getMaxOutputTokens());
     if (!AIChatModelProvider.KEY_PROVIDERS.contains(input.getProvider())) {
       stored.storeApiKey(null);
     } else if (key != null && !key.isBlank()) {
@@ -90,6 +91,11 @@ public class TenantAIProviderJpaRepositoryImpl extends BaseRepositoryImpl<Tenant
     if (input.getDailyRequestLimit() != null
         && (input.getDailyRequestLimit() < 1 || input.getDailyRequestLimit() > 100000)) {
       throw new DataViolationException("DAILY_REQUEST_LIMIT", "gt.ai.tenant.limit.invalid", null);
+    }
+    if (input.getMaxOutputTokens() != null && (input.getMaxOutputTokens() < TenantAIProvider.MIN_OUTPUT_TOKENS
+        || input.getMaxOutputTokens() > TenantAIProvider.MAX_OUTPUT_TOKENS)) {
+      throw new DataViolationException("MAX_OUTPUT_TOKENS", "gt.ai.tenant.output.tokens.invalid",
+          new Object[] { TenantAIProvider.MIN_OUTPUT_TOKENS, TenantAIProvider.MAX_OUTPUT_TOKENS });
     }
   }
 

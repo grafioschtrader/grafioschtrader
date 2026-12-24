@@ -104,6 +104,7 @@ export class TenantAIProviderTableComponent extends TableCrudSupportMenu<TenantA
     this.addColumnFeqH(DataType.Boolean, 'active', true, false, { templateName: 'check' });
     this.addColumnFeqH(DataType.NumericInteger, 'dailyRequestLimit', true, false);
     this.addColumnFeqH(DataType.NumericInteger, 'requestsToday', true, false);
+    this.addColumnFeqH(DataType.NumericInteger, 'maxOutputTokens', true, false);
     this.addColumnFeqH(DataType.String, 'apiKeyHint', true, false);
     this.multiSortMeta.push({ field: 'priority', order: 1 }, { field: 'idTenantAIProvider', order: 1 });
     this.prepareTableAndTranslate();

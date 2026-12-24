@@ -96,3 +96,9 @@ WHERE s.active_from_date <= CURDATE() AND s.active_to_date >= CURDATE()
   AND NOT EXISTS (SELECT 1 FROM watchlist_sec_cur)
   AND NOT EXISTS (SELECT 1 FROM transaction WHERE id_securitycurrency IS NOT NULL);
 -- SECTION-END sector_first_load
+
+-- SECTION-BEGIN tenant_ai_output_tokens
+-- Most output tokens of one answer over a language-model key of a tenant. The reasoning of a model counts against it.
+ALTER TABLE tenant_ai_provider ADD COLUMN IF NOT EXISTS max_output_tokens INT NULL
+  COMMENT 'Most output tokens of one answer, reasoning included; null uses the default of the application';
+-- SECTION-END tenant_ai_output_tokens
