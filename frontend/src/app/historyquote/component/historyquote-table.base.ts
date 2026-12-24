@@ -133,19 +133,23 @@ export abstract class HistoryquoteTableBase<T extends BaseID> extends TableCrudS
   protected addOhlcvColumns(): void {
     this.addColumnFeqH(DataType.Numeric, 'volume', true, false, { export: true });
     this.addColumnFeqH(DataType.Numeric, 'open', true, false, {
+      unitPrice: true,
       minFractionDigits: 5,
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       export: true
     });
     this.addColumnFeqH(DataType.Numeric, 'high', true, false, {
+      unitPrice: true,
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       export: true
     });
     this.addColumnFeqH(DataType.Numeric, 'low', true, false, {
+      unitPrice: true,
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       export: true
     });
     this.addColumnFeqH(DataType.Numeric, 'close', true, false, {
+      unitPrice: true,
       minFractionDigits: 5,
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       filterType: FilterType.likeDataType,

@@ -106,6 +106,25 @@ class WatchlistPriceUpdateServiceIntegrationTest {
   }
 
   @Test
+  @DisplayName("The first instrument of an empty watchlist permits an update at once, a further one does not")
+  void firstInstrumentReleasesTheInterval() {
+    assertThat(service.claimUpdate(idWatchlist, idTenant, now, now.minusMinutes(20)).needsPriceUpdate()).isTrue();
+    watchlists.releasePriceUpdateWhenEmpty(idWatchlist);
+    addAnySecurity();
+    var first = service.claimUpdate(idWatchlist, idTenant, now.plusSeconds(24), now.minusMinutes(19));
+    assertThat(first.needsPriceUpdate()).isTrue();
+    watchlists.releasePriceUpdateWhenEmpty(idWatchlist);
+    assertThat(service.claimUpdate(idWatchlist, idTenant, now.plusSeconds(48), now.minusMinutes(19)).needsPriceUpdate())
+        .isFalse();
+  }
+
+  /** Adds an existing security, which the clean-up only takes out of the watchlist again. */
+  private void addAnySecurity() {
+    transaction.executeWithoutResult(_ -> em.find(Watchlist.class, idWatchlist).getSecuritycurrencyList()
+        .add(em.createQuery("SELECT s FROM Security s", Security.class).setMaxResults(1).getSingleResult()));
+  }
+
+  @Test
   @DisplayName("Two simultaneous callers receive exactly one update reservation")
   void concurrentClaimsHaveOneWinner() throws Exception {
     CountDownLatch start = new CountDownLatch(1);

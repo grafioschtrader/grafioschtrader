@@ -362,6 +362,20 @@ public class YahooFeedConnectorCOM extends BaseFeedConnector {
     }
   }
 
+  /**
+   * Restores the price behind a value of the chart endpoint. Yahoo keeps the historical prices as 32-bit floats and
+   * delivers their exact binary value, so a close of 730.22 arrives as 730.219970703125. The shortest decimal that
+   * denotes the same float is the price that was quoted. A value that is not exactly a 32-bit float carries more
+   * precision than that and is returned unchanged.
+   *
+   * @param value the price as delivered
+   * @return the quoted price
+   */
+  static double fromFloat(final double value) {
+    final float floatValue = (float) value;
+    return floatValue == value ? Double.parseDouble(Float.toString(floatValue)) : value;
+  }
+
   private List<Historyquote> getEodHistory(String symbol, LocalDate startDate, LocalDate endDate,
       final boolean isCurrency, final double divider, final int diffUTCSeconds) throws Exception {
     symbol = URLEncoder.encode(symbol, StandardCharsets.UTF_8);
@@ -401,15 +415,15 @@ public class YahooFeedConnectorCOM extends BaseFeedConnector {
                 Historyquote historyquote = new Historyquote();
                 historyquotes.add(historyquote);
 
-                historyquote.setClose(quotes.close.get(i) / divider);
+                historyquote.setClose(fromFloat(quotes.close.get(i)) / divider);
                 if (quotes.high.get(i) != null) {
-                  historyquote.setHigh(quotes.high.get(i) / divider);
+                  historyquote.setHigh(fromFloat(quotes.high.get(i)) / divider);
                 }
                 if (quotes.low.get(i) != null) {
-                  historyquote.setLow(quotes.low.get(i) / divider);
+                  historyquote.setLow(fromFloat(quotes.low.get(i)) / divider);
                 }
                 if (quotes.open.get(i) != null) {
-                  historyquote.setOpen(quotes.open.get(i) / divider);
+                  historyquote.setOpen(fromFloat(quotes.open.get(i)) / divider);
                 }
                 if (quotes.volume.get(i) != null && quotes.volume.get(i) > 0) {
                   historyquote.setVolume(quotes.volume.get(i));

@@ -151,7 +151,7 @@ export class StandingOrderTransactionTableComponent extends TransactionContextMe
     });
     this.addColumn(DataType.String, 'security.name', AppSettings.SECURITY.toUpperCase(), true, false);
     this.addColumn(DataType.Numeric, 'units', 'QUANTITY', true, false);
-    this.addColumn(DataType.Numeric, 'quotation', 'QUOTATION_DIV', true, false);
+    this.addColumn(DataType.Numeric, 'quotation', 'QUOTATION_DIV', true, false, { unitPrice: true });
     this.addColumnFeqH(DataType.Numeric, 'taxCost', true, false);
     this.addColumnFeqH(DataType.Numeric, 'transactionCost', true, false);
     this.addColumnFeqH(DataType.Numeric, 'cashaccountAmount', true, false, {

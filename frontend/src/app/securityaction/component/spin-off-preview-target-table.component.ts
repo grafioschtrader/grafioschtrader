@@ -38,6 +38,7 @@ export class SpinOffPreviewTargetTableComponent extends TableConfigBase {
     this.addColumnFeqH(DataType.NumericInteger, 'toFactor', true, false);
     this.addColumn(DataType.DateString, 'priceDate', 'SPIN_OFF_CHILD_PRICE_DATE', true, false);
     this.addColumn(DataType.Numeric, 'close', 'SPIN_OFF_CHILD_CLOSE', true, false, {
+      unitPrice: true,
       maxFractionDigits: this.gps.getMaxFractionDigits()
     });
     this.addColumn(DataType.Numeric, 'fxToParent', 'SPIN_OFF_CHILD_TO_PARENT_FX', true, false, {

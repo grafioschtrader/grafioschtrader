@@ -564,6 +564,7 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
 
     this.addColumn(DataType.DateString, 'closeDate', 'TIMEDATE', true, false, { width: 90 });
     this.addColumn(DataType.Numeric, 'closePrice', 'LAST', true, false, {
+      unitPrice: true,
       columnGroupConfigs: [new ColumnGroupConfig(null, 'TOTAL')],
       width: 60
     });

@@ -88,6 +88,7 @@ export class WatchlistIndicatorComponent extends WatchlistTable implements OnIni
       cellTooltipFN: this.priceCellTooltip.bind(this)
     });
     this.addColumn(DataType.Numeric, 'securitycurrency.sLast', 'LAST', true, true, {
+      unitPrice: true,
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       cellTooltipFN: this.priceCellTooltip.bind(this)
     });

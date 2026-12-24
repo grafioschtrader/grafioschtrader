@@ -108,6 +108,19 @@ public interface WatchlistJpaRepository extends JpaRepository<Watchlist, Integer
   int updateLastTimestampIfStale(LocalDateTime now, Integer idWatchlist, LocalDateTime threshold);
 
   /**
+   * Lets the next report load intraday prices although the update interval has not passed, provided the watchlist holds
+   * no instrument yet. Opening an empty watchlist reserves an update as well, because the performance watchlist also
+   * refreshes the currency pairs of the tenant. Without this release, the instruments added right after creating a
+   * watchlist would show their last closing price until the interval is over. Must be called before the first
+   * instrument is added.
+   *
+   * @param idWatchlist the watchlist that is about to receive an instrument
+   */
+  @UpdateQuery(value = "UPDATE watchlist w SET w.last_timestamp = NULL WHERE w.id_watchlist = ?1"
+      + " AND NOT EXISTS (SELECT 1 FROM watchlist_sec_cur wsc WHERE wsc.id_watchlist = w.id_watchlist)", nativeQuery = true)
+  void releasePriceUpdateWhenEmpty(Integer idWatchlist);
+
+  /**
    * Reads the stored timestamp after claiming an update, within the same short READ COMMITTED transaction. Returns the
    * winning caller's value even if another caller won between the ownership check and the conditional update. The row
    * stays locked until the reservation commits; this query must not run in the report's older REPEATABLE READ snapshot.

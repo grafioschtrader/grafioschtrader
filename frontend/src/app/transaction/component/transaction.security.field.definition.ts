@@ -51,6 +51,7 @@ export class TransactionSecurityFieldDefinition {
       tcm.addColumn(DataType.Numeric, 'transaction.assetInvestmentValue2', 'VALUE_PER_POINT', true, true);
     }
     tcm.addColumn(DataType.Numeric, 'transaction.quotation', 'QUOTATION_DIV', true, true, {
+      unitPrice: true,
       maxFractionDigits: gps.getMaxFractionDigits()
     });
     tcm.addColumnFeqH(DataType.Numeric, 'transaction.taxCost', true, true, {

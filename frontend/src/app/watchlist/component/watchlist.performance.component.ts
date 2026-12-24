@@ -164,6 +164,7 @@ export class WatchlistPerformanceComponent extends WatchlistTable implements OnI
       cellTooltipFN: this.priceCellTooltip.bind(this)
     });
     this.addColumn(DataType.Numeric, 'securitycurrency.sLast', 'LAST', true, true, {
+      unitPrice: true,
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       fractionDigitsField: 'securitycurrency.priceFractionDigits',
       cellTooltipFN: this.priceCellTooltip.bind(this)
@@ -232,14 +233,17 @@ export class WatchlistPerformanceComponent extends WatchlistTable implements OnI
       filterType: FilterType.likeDataType
     });
     this.addColumn(DataType.Numeric, 'securitycurrency.sPrevClose', 'DAY_BEFORE_CLOSE', true, true, {
+      unitPrice: true,
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       fractionDigitsField: 'securitycurrency.priceFractionDigits'
     });
     this.addColumn(DataType.Numeric, 'securitycurrency.sHigh', 'HIGH', true, true, {
+      unitPrice: true,
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       fractionDigitsField: 'securitycurrency.priceFractionDigits'
     });
     this.addColumn(DataType.Numeric, 'securitycurrency.sLow', 'LOW', true, true, {
+      unitPrice: true,
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       fractionDigitsField: 'securitycurrency.priceFractionDigits'
     });

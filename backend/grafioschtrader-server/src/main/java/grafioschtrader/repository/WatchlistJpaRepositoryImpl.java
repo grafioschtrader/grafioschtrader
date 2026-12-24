@@ -83,6 +83,10 @@ public class WatchlistJpaRepositoryImpl extends BaseRepositoryImpl<Watchlist> im
           securitycurrencyLists.getLength())
           && entityLimitService.fitsWithinLimit(user, LimitKeyConfig.KEY_SECURITIES_CURRENCIES, null,
               securitycurrencyLists.getLength())) {
+        if (watchlist.getSecuritycurrencyList().isEmpty()) {
+          // Same effect as releasePriceUpdateWhenEmpty, but on the managed entity, which is saved below
+          watchlist.setLastTimestamp(null);
+        }
         securitycurrencyLists.currencypairList
             .forEach(currencypair -> watchlist.getSecuritycurrencyList().add(currencypair));
         securitycurrencyLists.securityList.forEach(security -> watchlist.getSecuritycurrencyList().add(security));
@@ -275,6 +279,7 @@ public class WatchlistJpaRepositoryImpl extends BaseRepositoryImpl<Watchlist> im
     if (rejected != null) {
       return rejected;
     }
+    watchlistJpaRepository.releasePriceUpdateWhenEmpty(idWatchlistTarget);
     watchlistJpaRepository.moveUpdateSecuritycurrency(idWatchlistSource, idWatchlistTarget, idSecuritycurrency);
     return WatchlistMoveStatus.MOVED;
   }
@@ -293,6 +298,7 @@ public class WatchlistJpaRepositoryImpl extends BaseRepositoryImpl<Watchlist> im
         || !entityLimitService.fitsWithinLimit(user, LimitKeyConfig.KEY_SECURITIES_CURRENCIES, null, 1)) {
       throw new SecurityException(BaseConstants.LIMIT_SECURITY_BREACH);
     }
+    watchlistJpaRepository.releasePriceUpdateWhenEmpty(idWatchlistTarget);
     watchlistJpaRepository.copyInsertSecuritycurrency(idWatchlistTarget, idSecuritycurrency);
     return WatchlistMoveStatus.COPIED;
   }
@@ -376,6 +382,7 @@ public class WatchlistJpaRepositoryImpl extends BaseRepositoryImpl<Watchlist> im
     final Watchlist watchlist = watchlistJpaRepository.findByIdWatchlistAndIdTenant(idWatchlist, user.getIdTenant());
     if (watchlist != null && watchlist.getSecuritycurrencyList().isEmpty()
         && UserAccessHelper.hasHigherPrivileges(user)) {
+      watchlistJpaRepository.releasePriceUpdateWhenEmpty(idWatchlist);
       if (ihwp.addHistorical) {
         watchlistJpaRepository.addInstrumentsWithHistoricalPriceDataTrouble(idWatchlist, ihwp.daysSinceLastWork,
             globalparametersService.getMaxHistoryRetry());

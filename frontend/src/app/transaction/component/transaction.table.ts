@@ -70,6 +70,7 @@ export abstract class TransactionTable extends TransactionContextMenu {
     });
     this.addColumn(DataType.Numeric, 'units', 'QUANTITY', true, false, { filterType: FilterType.likeDataType });
     this.addColumn(DataType.Numeric, 'quotation', 'QUOTATION_DIV', true, false, {
+      unitPrice: true,
       filterType: FilterType.likeDataType,
       maxFractionDigits: this.gps.getMaxFractionDigits()
     });

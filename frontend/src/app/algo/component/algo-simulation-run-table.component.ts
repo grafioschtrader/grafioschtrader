@@ -52,6 +52,7 @@ export class AlgoSimulationRunTableComponent extends TableConfigBase {
       maxFractionDigits: this.gps.getMaxFractionDigits()
     });
     this.addColumnFeqH(DataType.Numeric, 'price', true, false, {
+      unitPrice: true,
       maxFractionDigits: this.gps.getMaxFractionDigits()
     });
     this.addColumnFeqH(DataType.Numeric, 'amount', true, false, { currencyPrecisionField: 'currency' });

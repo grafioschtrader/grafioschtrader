@@ -167,6 +167,13 @@ export interface ColumnConfig extends BaseFieldDefinition {
   fixedFractionDigits?: number;
 
   /**
+   * Marks a price per unit. From 10 on such a value is limited to four fraction digits and from 1000 on to two, which
+   * hides the inaccuracy of a data provider. A smaller price keeps the digits of the standard formatting. Never set it
+   * for quantities or exchange rates, whose digits all matter.
+   */
+  unitPrice?: boolean;
+
+  /**
    * Some columns may have a row group, for example the total of values of this cholumn.
    * The format is the same but the field property is different.
    */
@@ -249,6 +256,9 @@ export interface OptionalParams {
 
   /** Exact number of fraction digits applied to all values of this numeric column */
   fixedFractionDigits?: number;
+
+  /** Marks a price per unit, whose fraction digits are limited by its magnitude */
+  unitPrice?: boolean;
 
   /** Group/total row configurations */
   columnGroupConfigs?: ColumnGroupConfig[];

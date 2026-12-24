@@ -260,6 +260,7 @@ export abstract class ShowRecordConfigBase {
       cc.fixedCurrency = optionalParams.fixedCurrency;
       cc.fractionDigitsField = optionalParams.fractionDigitsField;
       cc.fixedFractionDigits = optionalParams.fixedFractionDigits;
+      cc.unitPrice = optionalParams.unitPrice;
       cc.columnGroupConfigs = optionalParams.columnGroupConfigs;
       cc.filterType = optionalParams.filterType;
       cc.filterValues = optionalParams.filterValues;

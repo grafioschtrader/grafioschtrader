@@ -62,7 +62,7 @@ export class SecurityOutsideActiveRangeDetailTableComponent extends TableConfigB
     this.addColumn(DataType.DateString, 'date', 'TRANSACTION_DATE', true, false);
     this.addColumnFeqH(DataType.String, 'transactionType', true, false, { translateValues: TranslateValue.NORMAL });
     this.addColumnFeqH(DataType.Numeric, 'units', true, false);
-    this.addColumn(DataType.Numeric, 'quotation', 'PRICE', true, false);
+    this.addColumn(DataType.Numeric, 'quotation', 'PRICE', true, false, { unitPrice: true });
     this.addColumnFeqH(DataType.String, 'portfolioName', true, false);
     this.addColumnFeqH(DataType.String, 'securityaccountName', true, false);
     this.multiSortMeta.push({ field: 'tenantName', order: 1 }, { field: 'date', order: 1 });

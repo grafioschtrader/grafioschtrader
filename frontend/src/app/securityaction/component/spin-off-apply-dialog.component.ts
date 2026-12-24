@@ -93,6 +93,7 @@ export class SpinOffApplyDialogComponent
   readonly summaryFields: ColumnConfig[] = [
     ShowRecordConfigBase.createColumnConfig(DataType.DateString, 'actionDate', 'ACTION_DATE'),
     ShowRecordConfigBase.createColumnConfig(DataType.Numeric, 'parentClose', 'SPIN_OFF_PARENT_CLOSE', true, false, {
+      unitPrice: true,
       maxFractionDigits: this.gps.getMaxFractionDigits()
     })
   ];

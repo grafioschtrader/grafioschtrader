@@ -111,6 +111,7 @@ export class TransactionReceiptTableComponent extends TableConfigBase {
     this.addColumn(DataType.String, 'cashaccount.name', AppSettings.CASHACCOUNT.toUpperCase(), true, false);
     this.addColumn(DataType.Numeric, 'units', 'QUANTITY', true, false);
     this.addColumn(DataType.Numeric, 'quotation', 'QUOTATION_DIV', true, false, {
+      unitPrice: true,
       maxFractionDigits: this.gps.getMaxFractionDigits()
     });
     this.addColumnFeqH(DataType.Numeric, 'cashaccountAmount', true, false, {

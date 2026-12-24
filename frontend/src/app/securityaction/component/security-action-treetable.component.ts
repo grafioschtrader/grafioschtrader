@@ -201,6 +201,7 @@ export class SecurityActionTreetableComponent
     this.addColumnFeqH(DataType.Numeric, 'units', true, false, { width: 100 });
     // The transfer price; there is no QUOTATION key, PRICE is the label of a price per unit
     this.addColumn(DataType.Numeric, 'quotation', 'PRICE', true, false, {
+      unitPrice: true,
       width: 100
     });
     this.addColumnFeqH(DataType.NumericInteger, 'affectedCount', true, true, {

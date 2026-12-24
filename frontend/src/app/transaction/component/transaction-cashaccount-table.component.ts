@@ -84,7 +84,7 @@ export class TransactionCashaccountTableComponent
       width: 150
     });
     this.addColumn(DataType.Numeric, 'transaction.units', 'QUANTITY', true, false);
-    this.addColumn(DataType.Numeric, 'transaction.quotation', 'QUOTATION_DIV', true, false);
+    this.addColumn(DataType.Numeric, 'transaction.quotation', 'QUOTATION_DIV', true, false, { unitPrice: true });
     this.addColumn(DataType.String, 'transaction.currencypair.fromCurrency', 'CURRENCY', true, false);
     this.addColumn(DataType.String, 'transaction.currencyExRate', 'EXCHANGE_RATE', true, false);
     this.addColumn(DataType.Numeric, 'transaction.taxCost', 'TAX_COST', true, false, {

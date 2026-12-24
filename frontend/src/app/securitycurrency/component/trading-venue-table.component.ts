@@ -74,6 +74,7 @@ export class TradingVenueTableComponent extends TableConfigBase {
     this.addColumn(DataType.Boolean, 'active', 'ACTIVE_VENUE', true, false, { width: 90, templateName: 'check' });
     this.addColumnFeqH(DataType.DateString, 'lastPriceDate', true, false, { width: 100 });
     this.addColumn(DataType.Numeric, 'lastPrice', 'LAST', true, false, {
+      unitPrice: true,
       width: 90,
       maxFractionDigits: this.gps.getMaxFractionDigits()
     });

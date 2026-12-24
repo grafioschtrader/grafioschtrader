@@ -267,7 +267,7 @@ export class TenantDividendsSecurityExtendedComponent extends TenantDividendsExt
     this.addColumn(DataType.String, 'security.currency', 'CURRENCY', true, false);
     this.addColumnFeqH(DataType.String, 'exchangeRateEndOfYear', true, false);
     this.addColumnFeqH(DataType.Numeric, 'unitsAtEndOfYear', true, false);
-    this.addColumnFeqH(DataType.Numeric, 'closeEndOfYear', true, false);
+    this.addColumnFeqH(DataType.Numeric, 'closeEndOfYear', true, false, { unitPrice: true });
     this.addColumnFeqH(DataType.Numeric, 'taxFreeIncome', true, false, {
       currencyPrecisionField: 'security.currency'
     });

@@ -11,6 +11,7 @@ export type ValueFormatField = Pick<
   | 'minFractionDigits'
   | 'fractionDigitsField'
   | 'fixedFractionDigits'
+  | 'unitPrice'
   | 'currencyPrecisionField'
   | 'fixedCurrency'
 >;
@@ -77,6 +78,9 @@ export class ValueFormatHelper {
           if (currency) {
             return settings.getNumberFormatForPrecision(settings.getCurrencyPrecision(currency)).format(dataobject);
           }
+          if (field.unitPrice && Math.abs(dataobject) >= 10) {
+            return ValueFormatHelper.unitPriceFormat(settings, dataobject);
+          }
           return ValueFormatHelper.numberFormat(settings, dataobject, field.maxFractionDigits, field.minFractionDigits);
         }
         case DataType.NumericRaw:
@@ -106,6 +110,19 @@ export class ValueFormatHelper {
    */
   public static getDateByFormat(settings: ValueFormatSettings, dataobject: string | number | Date): string {
     return moment(dataobject).format(settings.getDateFormat());
+  }
+
+  /**
+   * Formats a price per unit from 10 on: two to four fraction digits, from 1000 on exactly two.
+   *
+   * @param settings Locale and formatting settings
+   * @param value Price whose magnitude is at least 10
+   * @returns Formatted price
+   */
+  private static unitPriceFormat(settings: ValueFormatSettings, value: number): string {
+    return Math.abs(value) >= 1000
+      ? settings.getNumberFormatForPrecision(2).format(value)
+      : settings.getNumberFormat().format(Number(value.toFixed(4)));
   }
 
   /**

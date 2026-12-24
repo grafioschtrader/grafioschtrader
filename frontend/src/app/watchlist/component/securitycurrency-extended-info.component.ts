@@ -78,6 +78,7 @@ export class SecuritycurrencyExtendedInfoComponent extends SecuritycurrencyBaseI
       fieldsetName: this.QUOTATION_DATA
     });
     this.addFieldProperty(DataType.Numeric, this.SECURITYCURRENCY + 'sLast', 'LAST', {
+      unitPrice: true,
       fieldsetName: this.QUOTATION_DATA,
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       fractionDigitsField: this.SECURITYCURRENCY + 'priceFractionDigits'
@@ -90,16 +91,19 @@ export class SecuritycurrencyExtendedInfoComponent extends SecuritycurrencyBaseI
       gainLossColor: true
     });
     this.addFieldProperty(DataType.Numeric, this.SECURITYCURRENCY + 'sPrevClose', 'DAY_BEFORE_CLOSE', {
+      unitPrice: true,
       fieldsetName: this.QUOTATION_DATA,
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       fractionDigitsField: this.SECURITYCURRENCY + 'priceFractionDigits'
     });
     this.addFieldProperty(DataType.Numeric, this.SECURITYCURRENCY + 'sHigh', 'HIGH', {
+      unitPrice: true,
       fieldsetName: this.QUOTATION_DATA,
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       fractionDigitsField: this.SECURITYCURRENCY + 'priceFractionDigits'
     });
     this.addFieldProperty(DataType.Numeric, this.SECURITYCURRENCY + 'sLow', 'LOW', {
+      unitPrice: true,
       fieldsetName: this.QUOTATION_DATA,
       maxFractionDigits: this.gps.getMaxFractionDigits(),
       fractionDigitsField: this.SECURITYCURRENCY + 'priceFractionDigits'

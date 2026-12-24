@@ -72,6 +72,7 @@ export class MergerPreviewTableComponent extends TableConfigBase {
   readonly timeField = ShowRecordConfigBase.createColumnConfig(DataType.DateTimeString, 'transactionTime', null);
   readonly unitsField = ShowRecordConfigBase.createColumnConfig(DataType.Numeric, 'units', null);
   readonly priceField = ShowRecordConfigBase.createColumnConfig(DataType.Numeric, 'quotation', null, true, false, {
+    unitPrice: true,
     maxFractionDigits: this.gps.getMaxFractionDigits()
   });
 
