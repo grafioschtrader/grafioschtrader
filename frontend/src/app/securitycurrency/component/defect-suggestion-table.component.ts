@@ -13,7 +13,7 @@ import { TranslateValue } from '../../lib/datashowbase/column.config';
 import { dateOfDefectSuggestion, describeDefectSuggestion } from '../model/defect-suggestion.text';
 import { type DefectSuggestion, DefectSuggestionKind } from '../model/instrument-defect';
 
-/** One suggestion as a table row; the domains are joined into one text. */
+/** One suggestion as a table row; the domains are joined into one text, a local suggestion names this installation. */
 interface SuggestionRow {
   rowKey: string;
   suggestionKind: DefectSuggestionKind;
@@ -27,7 +27,7 @@ interface SuggestionRow {
 }
 
 /**
- * Corrections that other GTNet instances offer for one defect, shown in the expanded row of the defect in the
+ * Corrections that this installation or other GTNet instances offer for one defect, shown in the expanded row of the defect in the
  * instrument defects tab, together with the security actions and earlier ends they recorded for the security as a
  * whole. Its context menu takes a selected suggestion over; the hosting tab opens the edit dialog of the security or,
  * for a security action, the create dialog of security actions. Only an administrator is offered to adopt a security
@@ -84,7 +84,7 @@ export class DefectSuggestionTableComponent extends TableConfigBase {
     (this.suggestions() ?? []).map((s, index) => ({
       rowKey: String(index),
       suggestionKind: s.kind,
-      sourceDomain: s.sourceDomains.join(', '),
+      sourceDomain: s.local ? this.translateService.instant('DEFECT_SOURCE_LOCAL') : s.sourceDomains.join(', '),
       description: describeDefectSuggestion(
         s,
         (key) => this.translateService.instant(key),

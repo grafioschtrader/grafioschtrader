@@ -81,6 +81,26 @@ public interface SecuritycurrencyDefectJpaRepository extends JpaRepository<Secur
       short maxHistory, short maxIntra, short maxDividend, short maxSplit);
 
   /**
+   * Visible instruments whose history connector has delivered prices before but none since the cutoff day. Only a price
+   * the connector delivered counts: the gap filling repeats the last close also after an empty answer. An instrument
+   * without any delivered price is not reported. The correlated scalar subqueries with {@code FORCE INDEX} are
+   * necessary, because MariaDB reads the whole table {@code historyquote} for the equivalent {@code NOT EXISTS}.
+   *
+   * Named query: SecuritycurrencyDefect.findStalePriceDefects
+   *
+   * @param today              today in UTC
+   * @param idTenant           tenant of the caller
+   * @param idSecuritycurrency optional instrument; null for all visible instruments
+   * @param cutoff             a price of this day or later is fresh
+   * @param cutoffIndex        the same for securities of an asset class with the instrument NON_INVESTABLE_INDICES,
+   *                           which includes monthly series
+   * @return one row per instrument with its history connector
+   */
+  @Query(nativeQuery = true)
+  List<StalePriceRow> findStalePriceDefects(LocalDate today, Integer idTenant, Integer idSecuritycurrency,
+      LocalDate cutoff, LocalDate cutoffIndex);
+
+  /**
    * Every distinct combination of instrument kind, connector field and connector id in use, over all instruments. The
    * caller checks each combination against the connectors of the instance and loads instruments only for the
    * combinations that fail.
@@ -119,14 +139,14 @@ public interface SecuritycurrencyDefectJpaRepository extends JpaRepository<Secur
   List<Securitycurrency<?>> findInstruments(List<Integer> ids);
 
   /**
-   * Newest history quote a connector loaded, per instrument: created by the connector or by its gap filling, not
-   * filled, calculated or entered by a user.
+   * Newest history quote a connector delivered, per instrument: not one the gap filling repeated, and none that was
+   * calculated, imported or entered by a user.
    *
    * @param ids the instrument ids
    * @return rows of id_securitycurrency and the newest date
    */
   @Query(nativeQuery = true, value = """
-      SELECT id_securitycurrency, MAX(date) FROM historyquote WHERE id_securitycurrency IN ?1 AND create_type IN (0, 6)
+      SELECT id_securitycurrency, MAX(date) FROM historyquote WHERE id_securitycurrency IN ?1 AND create_type = 0
       GROUP BY id_securitycurrency""")
   List<Object[]> findLastConnectorHistoryDates(List<Integer> ids);
 
@@ -139,6 +159,13 @@ public interface SecuritycurrencyDefectJpaRepository extends JpaRepository<Secur
     String getIdConnector();
 
     Short getRetryCount();
+  }
+
+  /** An instrument whose history connector no longer delivers prices. */
+  interface StalePriceRow {
+    Integer getIdSecuritycurrency();
+
+    String getIdConnector();
   }
 
   /** A combination of instrument kind, connector field and connector id that occurs in the database. */

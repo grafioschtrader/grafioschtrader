@@ -10,11 +10,7 @@ public class InstrumentDefectList {
   @Schema(description = "One entry per defective instrument")
   public final List<InstrumentDefectGroup> groups;
 
-  @Schema(description = "True when other GTNet instances can suggest corrections for the defects of public securities")
-  public final boolean gtnetSuggestionsAvailable;
-
-  public InstrumentDefectList(List<InstrumentDefectGroup> groups, boolean gtnetSuggestionsAvailable) {
+  public InstrumentDefectList(List<InstrumentDefectGroup> groups) {
     this.groups = groups;
-    this.gtnetSuggestionsAvailable = gtnetSuggestionsAvailable;
   }
 }

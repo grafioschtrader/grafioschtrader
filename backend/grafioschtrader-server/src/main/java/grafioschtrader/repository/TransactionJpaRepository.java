@@ -227,6 +227,16 @@ public interface TransactionJpaRepository extends JpaRepository<Transaction, Int
   @Query("SELECT MAX(t.transactionTime) FROM Transaction t WHERE t.idSecurityaccount = ?1")
   Optional<LocalDateTime> findMaxTransactionTimeBySecurityaccount(Integer idSecurityaccount);
 
+  /**
+   * Finds the latest transaction time booked on the given security by any tenant. Used to keep a suggested end of the
+   * security from lying before a booking.
+   *
+   * @param idSecuritycurrency the security
+   * @return the latest transaction time, or empty if nobody has booked on the security
+   */
+  @Query("SELECT MAX(t.transactionTime) FROM Transaction t WHERE t.security.idSecuritycurrency = ?1")
+  Optional<LocalDateTime> findMaxTransactionTimeBySecurity(Integer idSecuritycurrency);
+
   List<Transaction> findByIdSecurityTransfer(Integer idSecurityTransfer);
 
   List<Transaction> findByIdSecurityActionApp(Integer idSecurityActionApp);

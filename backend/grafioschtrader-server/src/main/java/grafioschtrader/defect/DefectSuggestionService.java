@@ -4,10 +4,14 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import grafiosch.common.UserAccessHelper;
 import grafiosch.entities.User;
 import grafioschtrader.connector.ConnectorHelper;
 import grafioschtrader.entities.Security;
@@ -20,46 +24,68 @@ import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.SecurityActionType;
 
 /**
- * Asks other GTNet instances how they load a defective public security and offers what they use as corrections:
+ * Offers corrections for the defects of a public security. For a security that a recorded ISIN change or merger has
+ * replaced and that nobody needs any more, this installation suggests its end to an administrator, and no other
+ * instance is asked. Otherwise it asks the other GTNet instances how they load the security and offers what they use:
  * connectors and product links for defective fields, and the security actions, mergers or the earlier end they recorded
  * for the security as a whole. Kept apart from {@link SecuritycurrencyDefectService}, which the save of an instrument
  * calls, so that the save does not depend on GTNet.
  *
  * <p>
  * ISIN, ticker and currency of a private security never leave this instance: a private security, a currency pair and a
- * security without currency or without both ISIN and ticker get no suggestions, and neither does any security while no
- * other instance offers security metadata.
+ * security without currency or without both ISIN and ticker get no suggestions of other instances, and neither does any
+ * security while no other instance offers security metadata.
  * </p>
  */
 @Service
 public class DefectSuggestionService {
 
-  @Autowired
-  private SecuritycurrencyDefectService securitycurrencyDefectService;
+  private final SecuritycurrencyDefectService securitycurrencyDefectService;
+  private final GTNetSecurityLookupService gtNetSecurityLookupService;
+  private final GlobalparametersService globalparametersService;
+  private final SecurityActionJpaRepository securityActionJpaRepository;
+  private final SecurityEndService securityEndService;
 
-  @Autowired
-  private GTNetSecurityLookupService gtNetSecurityLookupService;
-
-  @Autowired
-  private GlobalparametersService globalparametersService;
-
-  @Autowired
-  private SecurityActionJpaRepository securityActionJpaRepository;
-
-  /**
-   * Returns every visible defective instrument and whether GTNet can suggest corrections.
-   *
-   * @param user the caller
-   * @return the defective instruments with {@code gtnetSuggestionsAvailable}
-   */
-  public InstrumentDefectList getVisibleDefects(User user) {
-    InstrumentDefectList list = securitycurrencyDefectService.getVisibleDefects(user);
-    return new InstrumentDefectList(list.groups, gtNetSecurityLookupService.hasSecurityMetadataSuppliers());
+  public DefectSuggestionService(SecuritycurrencyDefectService securitycurrencyDefectService,
+      GTNetSecurityLookupService gtNetSecurityLookupService, GlobalparametersService globalparametersService,
+      SecurityActionJpaRepository securityActionJpaRepository, SecurityEndService securityEndService) {
+    this.securitycurrencyDefectService = securitycurrencyDefectService;
+    this.gtNetSecurityLookupService = gtNetSecurityLookupService;
+    this.globalparametersService = globalparametersService;
+    this.securityActionJpaRepository = securityActionJpaRepository;
+    this.securityEndService = securityEndService;
   }
 
   /**
-   * Returns the corrections other GTNet instances offer for the defects of one security. The GTNet lookup runs once for
-   * all defects of the security.
+   * Returns every visible defective instrument and, for each, whether corrections can be requested.
+   *
+   * @param user the caller
+   * @return the defective instruments with {@code suggestionsAvailable}
+   */
+  public InstrumentDefectList getVisibleDefects(User user) {
+    InstrumentDefectList list = securitycurrencyDefectService.getVisibleDefects(user);
+    complete(user, list.groups);
+    return list;
+  }
+
+  /**
+   * Returns the defects of one instrument with the same fields as in the list of all defective instruments.
+   *
+   * @param user               the caller
+   * @param idSecuritycurrency the instrument
+   * @return the instrument with its defects; the list of defects is empty when it has none
+   * @throws SecurityException when the instrument does not exist or is a private security of another tenant
+   */
+  public InstrumentDefectGroup getDefectGroup(User user, Integer idSecuritycurrency) {
+    InstrumentDefectGroup group = securitycurrencyDefectService.getDefectGroup(user, idSecuritycurrency);
+    complete(user, List.of(group));
+    return group;
+  }
+
+  /**
+   * Returns the corrections for the defects of one security. The end suggested by this installation is the whole answer
+   * when there is one, because no connector helps a replaced security. Otherwise the GTNet lookup runs once for all
+   * defects of the security.
    *
    * @param user               the caller
    * @param idSecuritycurrency the instrument
@@ -68,17 +94,38 @@ public class DefectSuggestionService {
    */
   public List<DefectSuggestion> getSuggestions(User user, Integer idSecuritycurrency) {
     Securitycurrency<?> instrument = securitycurrencyDefectService.loadVisibleInstrument(user, idSecuritycurrency);
-    if (!(instrument instanceof Security security) || security.getIdTenantPrivate() != null
-        || DefectField.trimToNull(security.getCurrency()) == null
-        || DefectField.trimToNull(security.getIsin()) == null
-            && DefectField.trimToNull(security.getTickerSymbol()) == null
-        || !gtNetSecurityLookupService.hasSecurityMetadataSuppliers()) {
+    if (!(instrument instanceof Security security) || security.getIdTenantPrivate() != null) {
       return List.of();
     }
     List<InstrumentDefect> defects = securitycurrencyDefectService.getDefectGroup(user, idSecuritycurrency).defects;
     if (defects.isEmpty()) {
       return List.of();
     }
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    // By the instrument, because the same ISIN may exist in several currencies
+    List<SecurityAction> localActions = securityActionJpaRepository
+        .findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(List.of(idSecuritycurrency));
+    Optional<SecurityAction> replacement = replacement(localActions, today);
+    boolean needed = replacement.isPresent() && securityEndService.isNeeded(idSecuritycurrency, today);
+    if (replacement.isPresent() && !needed && UserAccessHelper.isAdmin(user)) {
+      Optional<LocalDate> end = securityEndService.endDate(security, replacement.get().getActionDate(), today);
+      if (end.isPresent()) {
+        return List.of(DefectSuggestion.ofLocalEnd(end.get()));
+      }
+    }
+    if (!isSearchable(security.getCurrency(), security.getIsin(), security.getTickerSymbol())
+        || !gtNetSecurityLookupService.hasSecurityMetadataSuppliers()) {
+      return List.of();
+    }
+    List<DefectSuggestion> suggestions = suggestionsOfPeers(security, defects, localActions, today);
+    if (needed) {
+      suggestions.removeIf(suggestion -> suggestion.kind == DefectSuggestionKind.ACTIVE_TO_DATE);
+    }
+    return suggestions;
+  }
+
+  private List<DefectSuggestion> suggestionsOfPeers(Security security, List<InstrumentDefect> defects,
+      List<SecurityAction> localActions, LocalDate today) {
     var hits = gtNetSecurityLookupService
         .lookupSecurity(new SecurityGtnetLookupRequest(DefectField.trimToNull(security.getIsin()),
             security.getCurrency(), DefectField.trimToNull(security.getTickerSymbol())))
@@ -88,16 +135,52 @@ public class DefectSuggestionService {
             new DefectSuggestionFilter.RetryLimits(globalparametersService.getMaxHistoryRetry(),
                 globalparametersService.getMaxIntraRetry(), globalparametersService.getMaxDividendRetry(),
                 globalparametersService.getMaxSplitRetry())));
-    // By the instrument, because the same ISIN may exist in several currencies
-    List<SecurityAction> localActions = securityActionJpaRepository
-        .findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(List.of(security.getIdSecuritycurrency()));
     boolean mergerRecordedLocally = localActions.stream()
         .anyMatch(local -> local.getActionType() == SecurityActionType.MERGER);
     suggestions.addAll(DefectSuggestionFilter.suggestReplacements(security, hits,
         action -> localActions.stream()
             .anyMatch(local -> action.identifies(local.getActionType(), local.getIsinOld(), local.getActionDate())),
-        mergerRecordedLocally, LocalDate.now(ZoneOffset.UTC)));
+        mergerRecordedLocally, today));
     return suggestions;
+  }
+
+  /** Adds to the instruments what only this service knows: whether corrections can be requested for them. */
+  private void complete(User user, List<InstrumentDefectGroup> groups) {
+    List<InstrumentDefectGroup> publicSecurities = groups.stream()
+        .filter(g -> "S".equals(g.dtype) && g.idTenantPrivate == null && !g.defects.isEmpty()).toList();
+    if (publicSecurities.isEmpty()) {
+      return;
+    }
+    boolean suppliers = gtNetSecurityLookupService.hasSecurityMetadataSuppliers();
+    Set<Integer> endable = UserAccessHelper.isAdmin(user) ? endableIds(publicSecurities) : Set.of();
+    publicSecurities.forEach(g -> g.setSuggestionsAvailable(
+        endable.contains(g.idSecuritycurrency) || suppliers && isSearchable(g.currency, g.isin, g.tickerSymbol)));
+  }
+
+  /** The securities among the given ones whose end this installation suggests; one query finds the replaced ones. */
+  private Set<Integer> endableIds(List<InstrumentDefectGroup> groups) {
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    Map<Integer, List<SecurityAction>> actions = securityActionJpaRepository
+        .findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(
+            groups.stream().map(g -> g.idSecuritycurrency).toList())
+        .stream().collect(Collectors.groupingBy(a -> a.getSecurityOld().getIdSecuritycurrency()));
+    return actions.entrySet().stream()
+        .filter(e -> replacement(e.getValue(), today).filter(_ -> !securityEndService.isNeeded(e.getKey(), today))
+            .flatMap(a -> securityEndService.endDate(a.getSecurityOld(), a.getActionDate(), today)).isPresent())
+        .map(Map.Entry::getKey).collect(Collectors.toSet());
+  }
+
+  /** The ISIN change or merger that has replaced the security; a spin-off leaves its parent in place. */
+  private static Optional<SecurityAction> replacement(List<SecurityAction> actionsOfSecurity, LocalDate today) {
+    return actionsOfSecurity.stream()
+        .filter(
+            a -> a.getActionType() == SecurityActionType.ISIN_CHANGE || a.getActionType() == SecurityActionType.MERGER)
+        .filter(a -> a.getActionDate().isBefore(today)).findFirst();
+  }
+
+  private static boolean isSearchable(String currency, String isin, String tickerSymbol) {
+    return DefectField.trimToNull(currency) != null
+        && (DefectField.trimToNull(isin) != null || DefectField.trimToNull(tickerSymbol) != null);
   }
 
   /**

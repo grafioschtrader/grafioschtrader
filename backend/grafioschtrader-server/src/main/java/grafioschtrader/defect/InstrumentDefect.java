@@ -29,7 +29,7 @@ public class InstrumentDefect {
   public final String oldValue;
 
   @Schema(description = """
-      Last day the field still worked: for historical prices the newest quote a connector loaded, for intraday prices
+      Last day the field still worked: for historical prices the newest quote a connector delivered, for intraday prices
       the UTC day of the last intraday update. Null for other fields and when nothing was ever loaded.""")
   @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT)
   public final LocalDate lastSuccessDate;

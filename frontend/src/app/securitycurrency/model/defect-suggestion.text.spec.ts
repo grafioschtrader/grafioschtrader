@@ -18,6 +18,7 @@ const translate = (key: string): string =>
 function suggestion(overrides: Partial<DefectSuggestion>): DefectSuggestion {
   return {
     kind: DefectSuggestionKind.SECURITY_ACTION,
+    local: false,
     field: null,
     sourceDomains: ['a.example', 'b.example'],
     connectorId: null,

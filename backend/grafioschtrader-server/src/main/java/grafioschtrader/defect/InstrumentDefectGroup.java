@@ -42,6 +42,7 @@ public class InstrumentDefectGroup implements ISecurityDataProviderUrls {
   @Schema(description = "The defects of the instrument; empty when it has none")
   public final List<InstrumentDefect> defects;
 
+  private boolean suggestionsAvailable;
   private String historicalUrl;
   private String intradayUrl;
 
@@ -58,6 +59,17 @@ public class InstrumentDefectGroup implements ISecurityDataProviderUrls {
     this.stockexchangeLink = stockexchangeLink;
     this.productLink = productLink;
     this.defects = defects;
+  }
+
+  @Schema(description = """
+      True when corrections can be requested for the defects of this instrument: this installation suggests an end of the
+      security, or other GTNet instances can be asked about it""")
+  public boolean isSuggestionsAvailable() {
+    return suggestionsAvailable;
+  }
+
+  public void setSuggestionsAvailable(boolean suggestionsAvailable) {
+    this.suggestionsAvailable = suggestionsAvailable;
   }
 
   @Override

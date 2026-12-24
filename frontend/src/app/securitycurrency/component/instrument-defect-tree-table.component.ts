@@ -65,7 +65,8 @@ interface DefectRow {
 
 /**
  * Tab of the watchlist root node listing the instruments the user can see whose connector was removed, is no longer
- * available or has exhausted its retries, or whose dividend connector or product link is missing.
+ * available, has exhausted its retries or no longer delivers prices, or whose dividend connector or product link is
+ * missing.
  *
  * The user repairs an instrument in its edit dialog, opened from the context menu. A user without the right to edit
  * the instrument creates a change request for its creator instead. After a direct save the tab reads the defects of
@@ -74,9 +75,9 @@ interface DefectRow {
  * watchlists refers to can be deleted by a user who may edit it; it is then removed from the watchlists of every
  * tenant, which the user confirms separately.
  *
- * When other GTNet instances offer security metadata, a defect of a public security with currency and with ISIN or
- * ticker can be expanded. Its detail row lists the corrections those instances use; taking one over opens the edit
- * dialog with the suggested value. The suggestions are read once per security, for all its defects together.
+ * When the server reports that corrections can be requested for an instrument, its defects can be expanded. The detail
+ * row lists the corrections of this installation or of other GTNet instances; taking one over opens the edit dialog with
+ * the suggested value. The suggestions are read once per security, for all its defects together.
  *
  * The data is read when the tab opens and on refresh only, not on the events of the watchlists.
  */
@@ -171,17 +172,19 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   readonly editedSecurity = signal<Security | null>(null);
   readonly visibleEditCurrencypairDialog = signal(false);
   readonly editedCurrencypair = signal<Currencypair | null>(null);
-  /** GTNet correction written into the security dialog when it was opened by taking a suggestion over. */
+  /** Correction written into the security dialog when it was opened by taking a suggestion over. */
   readonly suggestionPrefill = signal<DefectSuggestion | null>(null);
   /** A security action of another GTNet instance being adopted; the create dialog is shown while it is set. */
   readonly securityActionPrefill = signal<SecurityActionPrefill | null>(null);
   protected readonly splitHintOf = splitHintOf;
 
-  /** Whether other GTNet instances can be asked for corrections, as the last load reported. */
-  readonly suggestionsAvailable = signal(false);
+  /** Whether corrections can be requested for at least one of the instruments. */
+  readonly suggestionsAvailable = computed(() =>
+    this.defectNodes().some((node) => node.data?.group.suggestionsAvailable)
+  );
   /**
-   * GTNet suggestions per security: absent while not requested, null while the request runs. One request serves all
-   * defects of the security, so expanding a second defect asks GTNet no second time.
+   * Suggestions per security: absent while not requested, null while the request runs. One request serves all
+   * defects of the security, so expanding a second defect sends no second one.
    */
   private readonly suggestionsById = signal<Record<number, DefectSuggestion[] | null>>({});
   /** Suggestions per defect row, for the expanded detail rows; null while they are loaded. */
@@ -204,17 +207,8 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     return result;
   });
 
-  /** A defect row can be expanded when GTNet may be asked about its instrument. */
-  readonly canExpandDefect = (row: DefectRow): boolean => {
-    const group = row.group;
-    return (
-      row.defect != null &&
-      group.dtype === 'S' &&
-      group.idTenantPrivate == null &&
-      !!group.currency &&
-      !!(group.isin || group.tickerSymbol)
-    );
-  };
+  /** A defect row can be expanded when corrections can be requested for its instrument. */
+  readonly canExpandDefect = (row: DefectRow): boolean => row.defect != null && row.group.suggestionsAvailable;
 
   /** Translated entries of the context menu, prepared once so that the first right click already shows them. */
   private menuTemplate: MenuItem[] = [];
@@ -237,17 +231,12 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     this.loadRequests
       .pipe(
         switchMap(() => this.instrumentDefectService.getVisibleDefects()),
-        switchMap((list) =>
-          this.buildNodes(list.groups).pipe(
-            map((nodes) => ({ nodes, suggestionsAvailable: list.gtnetSuggestionsAvailable }))
-          )
-        ),
+        switchMap((list) => this.buildNodes(list.groups)),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(({ nodes, suggestionsAvailable }) => {
+      .subscribe((nodes) => {
         this.selectedNode.set(null);
         this.suggestionsById.set({});
-        this.suggestionsAvailable.set(suggestionsAvailable);
         this.defectNodes.set(nodes);
         this.publishMenu();
       });
@@ -446,7 +435,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       });
   }
 
-  /** Reads the GTNet suggestions of the security on the first expansion of one of its defects. */
+  /** Reads the suggestions of the security on the first expansion of one of its defects. */
   onRowExpand(row: DefectRow): void {
     const id = row.group.idSecuritycurrency;
     if (!row.defect || id in this.suggestionsById()) {
@@ -539,7 +528,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       });
   }
 
-  /** Drops the suggestions of a security, so that the next expansion asks GTNet again. */
+  /** Drops the suggestions of a security, so that the next expansion asks again. */
   private forgetSuggestions(id: number): void {
     this.suggestionsById.update((byId) => {
       const rest = { ...byId };

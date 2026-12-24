@@ -653,6 +653,19 @@ public class GlobalparametersService {
   }
 
   /**
+   * Gets the number of calendar days without a price delivered by the history connector after which the prices of an
+   * instrument count as out of date and the instrument is reported as defective.
+   *
+   * @return the number of days; 0 switches this cause of a defect off
+   * @see GlobalParamKeyDefault#GLOB_KEY_DEFECT_STALE_DAYS
+   * @see GlobalParamKeyDefault#DEFAULT_DEFECT_STALE_DAYS
+   */
+  public int getDefectStaleDays() {
+    return globalparametersJpaRepository.findById(GlobalParamKeyDefault.GLOB_KEY_DEFECT_STALE_DAYS)
+        .map(Globalparameters::getPropertyInt).orElse(GlobalParamKeyDefault.DEFAULT_DEFECT_STALE_DAYS);
+  }
+
+  /**
    * Gets the historical price update strategy configuration.
    *
    *

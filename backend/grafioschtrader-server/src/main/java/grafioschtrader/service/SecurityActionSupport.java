@@ -114,6 +114,22 @@ public class SecurityActionSupport {
     return tenants;
   }
 
+  /**
+   * Tells whether any tenant still needs a security: a securities account holds it at the end of the day, or a tenant
+   * will receive it because it has not applied an earlier action of the chain and still holds the predecessor.
+   *
+   * @param idSecuritycurrency the security
+   * @param endOfDay           the day at whose end the positions count
+   * @return true when the security must not be ended
+   */
+  public boolean isNeeded(Integer idSecuritycurrency, LocalDate endOfDay) {
+    return !SecurityActionService
+        .remainingUnitsByAccount(transactions.findBySecurity_idSecuritycurrency(idSecuritycurrency),
+            splits.findByIdSecuritycurrencyOrderBySplitDateAsc(idSecuritycurrency), endOfDay, Set.of())
+        .isEmpty()
+        || predecessorTrades(idSecuritycurrency, endOfDay, endOfDay).stream().anyMatch(PredecessorTrades::isHeld);
+  }
+
   private static Set<Integer> holders(List<Transaction> trades, List<Securitysplit> splits, LocalDate endOfDay) {
     Set<Integer> accounts = SecurityActionService.remainingUnitsByAccount(trades, splits, endOfDay, Set.of()).keySet();
     return trades.stream().filter(t -> accounts.contains(t.getIdSecurityaccount())).map(Transaction::getIdTenant)

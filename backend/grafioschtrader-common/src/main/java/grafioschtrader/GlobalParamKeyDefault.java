@@ -197,6 +197,9 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
   /** Default number of retry attempts for stock split data updates. */
   public static final short DEFAULT_SPLIT_RETRY = 2;
 
+  /** Default number of calendar days without a delivered historical price after which prices count as out of date. */
+  public static final int DEFAULT_DEFECT_STALE_DAYS = 30;
+
   /** Default timeout in seconds for security intraday update operations. */
   public static final int DEFAULT_SC_INTRA_UPDATE_TIMEOUT_SECONDS = 300;
   public static final int DEFAULT_W_INTRA_UPDATE_TIMEOUT_SECONDS = 1200;
@@ -251,6 +254,8 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
   public static final String GLOB_KEY_GTNET_QUOTE_RETRY = GlobalConstants.GT_PREFIX + "gtnet.quote.retry";
   public static final String GLOB_KEY_DIVIDEND_RETRY = GlobalConstants.GT_PREFIX + "dividend.retry";
   public static final String GLOB_KEY_SPLIT_RETRY = GlobalConstants.GT_PREFIX + "split.retry";
+  /** Days without a price delivered by the history connector until an instrument defect is reported; 0 switches off. */
+  public static final String GLOB_KEY_DEFECT_STALE_DAYS = GlobalConstants.GT_PREFIX + "defect.stale.days";
   public static final String GLOB_KEY_START_FEED_DATE = GlobalConstants.GT_PREFIX + "core.data.feed.start.date";
   public static final String GLOB_KEY_SC_INTRA_UPDATE_TIMEOUT_SECONDS = GlobalConstants.GT_PREFIX
       + "sc.intra.update.timeout.seconds";

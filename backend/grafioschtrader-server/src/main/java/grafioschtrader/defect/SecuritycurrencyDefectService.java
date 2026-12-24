@@ -32,6 +32,7 @@ import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.ConnectorUsage;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.RetryExhaustedRow;
+import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.StalePriceRow;
 import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.DefectCause;
 
@@ -41,10 +42,12 @@ import grafioschtrader.types.DefectCause;
  *
  * <p>
  * Stored defects come from {@code securitycurrency_defect}, written by a migration that removed a connector or by a
- * job. Two causes are computed on every call: a connector whose retry counter has reached its limit
- * ({@link DefectCause#RETRY_EXHAUSTED}) and a connector id that is not an activated connector of this instance for the
- * field and the kind of instrument ({@link DefectCause#CONNECTOR_UNAVAILABLE}). Per instrument and field at most one
- * defect is reported: a stored one before {@code CONNECTOR_UNAVAILABLE} before {@code RETRY_EXHAUSTED}.
+ * job. Three causes are computed on every call: a connector whose retry counter has reached its limit
+ * ({@link DefectCause#RETRY_EXHAUSTED}), a connector id that is not an activated connector of this instance for the
+ * field and the kind of instrument ({@link DefectCause#CONNECTOR_UNAVAILABLE}), and a history connector that has
+ * delivered no price for longer than {@code gt.defect.stale.days} ({@link DefectCause#PRICE_STALE}). Per instrument and
+ * field at most one defect is reported: a stored one before {@code CONNECTOR_UNAVAILABLE} before
+ * {@code RETRY_EXHAUSTED} before {@code PRICE_STALE}.
  * </p>
  *
  * <p>
@@ -55,6 +58,9 @@ import grafioschtrader.types.DefectCause;
  */
 @Service
 public class SecuritycurrencyDefectService {
+
+  /** Non-investable indices include monthly series, so their prices are out of date only after this many periods. */
+  private static final int STALE_FACTOR_INDEX = 3;
 
   @Autowired
   private SecuritycurrencyDefectJpaRepository securitycurrencyDefectJpaRepository;
@@ -87,7 +93,7 @@ public class SecuritycurrencyDefectService {
    * @return the defective instruments
    */
   public InstrumentDefectList getVisibleDefects(User user) {
-    return new InstrumentDefectList(collectGroups(user, null), false);
+    return new InstrumentDefectList(collectGroups(user, null));
   }
 
   /**
@@ -201,6 +207,7 @@ public class SecuritycurrencyDefectService {
     }
     addUnavailableConnectors(defects, today, user.getIdTenant(), idSecuritycurrency);
     addRetryExhausted(defects, today, user.getIdTenant(), idSecuritycurrency);
+    addStalePrices(defects, today, user.getIdTenant(), idSecuritycurrency);
     if (defects.isEmpty()) {
       return List.of();
     }
@@ -223,7 +230,7 @@ public class SecuritycurrencyDefectService {
     return groups;
   }
 
-  /** Newest connector-loaded history quote of each instrument that has a defect of its history connector. */
+  /** Newest history quote delivered by the connector of each instrument that has a defect of its history connector. */
   private Map<Integer, LocalDate> lastHistoryDates(Map<Integer, Map<String, InstrumentDefect>> defects) {
     List<Integer> ids = defects.entrySet().stream()
         .filter(e -> e.getValue().containsKey(DefectField.ID_CONNECTOR_HISTORY.getColumn())).map(Map.Entry::getKey)
@@ -249,7 +256,7 @@ public class SecuritycurrencyDefectService {
     return null;
   }
 
-  private static LocalDate toLocalDate(Object value) {
+  static LocalDate toLocalDate(Object value) {
     return switch (value) {
     case LocalDate date -> date;
     case java.sql.Date date -> date.toLocalDate();
@@ -280,6 +287,21 @@ public class SecuritycurrencyDefectService {
       defects.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new LinkedHashMap<>()).putIfAbsent(row.getField(),
           new InstrumentDefect(row.getField(), DefectCause.RETRY_EXHAUSTED, row.getIdConnector(), null, null,
               row.getRetryCount(), false));
+    }
+  }
+
+  /** Called last, because every other cause of the same field explains more than prices that are out of date. */
+  private void addStalePrices(Map<Integer, Map<String, InstrumentDefect>> defects, LocalDate today, Integer idTenant,
+      Integer idSecuritycurrency) {
+    int staleDays = globalparametersService.getDefectStaleDays();
+    if (staleDays <= 0) {
+      return;
+    }
+    String field = DefectField.ID_CONNECTOR_HISTORY.getColumn();
+    for (StalePriceRow row : securitycurrencyDefectJpaRepository.findStalePriceDefects(today, idTenant,
+        idSecuritycurrency, today.minusDays(staleDays), today.minusDays((long) STALE_FACTOR_INDEX * staleDays))) {
+      defects.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new LinkedHashMap<>()).putIfAbsent(field,
+          new InstrumentDefect(field, DefectCause.PRICE_STALE, row.getIdConnector(), null, null, null, false));
     }
   }
 

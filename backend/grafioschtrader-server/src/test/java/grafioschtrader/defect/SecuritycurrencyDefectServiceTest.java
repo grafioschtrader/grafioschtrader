@@ -3,6 +3,8 @@ package grafioschtrader.defect;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -31,6 +33,7 @@ import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
 import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.DefectCause;
+import grafioschtrader.types.HistoryquoteCreateType;
 
 /**
  * Detection, visibility and resolution of instrument defects against {@code grafioschtrader_t}. Every test prepares its
@@ -44,6 +47,9 @@ class SecuritycurrencyDefectServiceTest {
   private static final String INTRA = DefectField.ID_CONNECTOR_INTRA.getColumn();
   private static final String ONVISTA = "gt.datafeed.onvista";
   private static final String YAHOO = "gt.datafeed.yahoo";
+  private static final int CONNECTOR = HistoryquoteCreateType.CONNECTOR_CREATED.getValue();
+  private static final int GAP_FILLED = HistoryquoteCreateType.FILL_GAP_BY_CONNECTOR.getValue();
+  private static final int MANUAL = HistoryquoteCreateType.ADD_MODIFIED_USER.getValue();
 
   @Autowired
   private SecuritycurrencyDefectService defectService;
@@ -161,6 +167,76 @@ class SecuritycurrencyDefectServiceTest {
   }
 
   @Test
+  @DisplayName("Prices are out of date from the 31st day on, for a non-investable index from the 91st day on")
+  void stalePriceBoundary() {
+    int id = activePublicYahooSecurity();
+    setStaleDays(30);
+    User admin = loginAsAdmin(1);
+
+    replaceQuotes(id, Map.of(30, CONNECTOR));
+    assertThat(defectsByField(defectService.getDefectGroup(admin, id))).doesNotContainKey(HISTORY);
+    replaceQuotes(id, Map.of(31, CONNECTOR));
+    InstrumentDefect defect = defectsByField(defectService.getDefectGroup(admin, id)).get(HISTORY);
+    assertThat(defect.cause).isEqualTo(DefectCause.PRICE_STALE);
+    assertThat(defect.oldValue).isEqualTo(YAHOO);
+    assertThat(defect.retryCount).isNull();
+    assertThat(defect.detectedTime).isNull();
+    assertThat(defect.dismissible).isFalse();
+    assertThat(defectService.getVisibleDefects(admin).groups).anyMatch(g -> g.idSecuritycurrency == id);
+
+    jdbc.update("""
+        UPDATE assetclass SET spec_invest_instrument = 10
+        WHERE id_asset_class = (SELECT id_asset_class FROM security WHERE id_securitycurrency = ?)""", id);
+    replaceQuotes(id, Map.of(90, CONNECTOR));
+    assertThat(defectsByField(defectService.getDefectGroup(admin, id))).doesNotContainKey(HISTORY);
+    replaceQuotes(id, Map.of(91, CONNECTOR));
+    assertThat(defectsByField(defectService.getDefectGroup(admin, id)).get(HISTORY).cause)
+        .isEqualTo(DefectCause.PRICE_STALE);
+  }
+
+  @Test
+  @DisplayName("Only a price the connector delivered proves that it works, not the gap filling and not a manual price")
+  void onlyDeliveredPricesCount() {
+    int id = activePublicYahooSecurity();
+    setStaleDays(30);
+    User admin = loginAsAdmin(1);
+    for (int createType : new int[] { GAP_FILLED, MANUAL }) {
+      replaceQuotes(id, Map.of(40, CONNECTOR, 1, createType));
+      InstrumentDefect defect = defectsByField(defectService.getDefectGroup(admin, id)).get(HISTORY);
+      assertThat(defect.cause).isEqualTo(DefectCause.PRICE_STALE);
+      assertThat(defect.lastSuccessDate).isEqualTo(LocalDate.now(ZoneOffset.UTC).minusDays(40));
+    }
+    replaceQuotes(id, Map.of(40, CONNECTOR, 1, CONNECTOR));
+    assertThat(defectsByField(defectService.getDefectGroup(admin, id))).doesNotContainKey(HISTORY);
+    replaceQuotes(id, Map.of(40, GAP_FILLED));
+    assertThat(defectsByField(defectService.getDefectGroup(admin, id))).as("never delivered")
+        .doesNotContainKey(HISTORY);
+  }
+
+  @Test
+  @DisplayName("Out of date prices give way to the retry limit, are hidden without price data and can be switched off")
+  void stalePriceIsTheLastCause() {
+    int id = activePublicYahooSecurity();
+    setStaleDays(30);
+    replaceQuotes(id, Map.of(40, CONNECTOR));
+    User admin = loginAsAdmin(1);
+    jdbc.update("UPDATE securitycurrency SET retry_history_load = ? WHERE id_securitycurrency = ?",
+        globalparametersService.getMaxHistoryRetry(), id);
+    assertThat(defectService.getDefectGroup(admin, id).defects).filteredOn(d -> d.field.equals(HISTORY)).singleElement()
+        .satisfies(d -> assertThat(d.cause).isEqualTo(DefectCause.RETRY_EXHAUSTED));
+    jdbc.update("UPDATE securitycurrency SET retry_history_load = 0 WHERE id_securitycurrency = ?", id);
+
+    setStaleDays(0);
+    assertThat(defectsByField(defectService.getDefectGroup(admin, id))).doesNotContainKey(HISTORY);
+    setStaleDays(30);
+    assertThat(defectsByField(defectService.getDefectGroup(admin, id))).containsKey(HISTORY);
+    jdbc.update("""
+        INSERT INTO bankrupt_security (id_securitycurrency, created_by, last_modified_by, version)
+        VALUES (?, 0, 0, 0)""", id);
+    assertThat(defectService.getDefectGroup(admin, id).defects).isEmpty();
+  }
+
+  @Test
   @DisplayName("Setting a history connector resolves the stored defect and starts with a retry counter of 0")
   void saveResolvesDefectAndResetsRetry() throws Exception {
     int id = jdbc.queryForObject("SELECT id_securitycurrency FROM security WHERE isin = 'US5801351017' LIMIT 1",
@@ -226,6 +302,21 @@ class SecuritycurrencyDefectServiceTest {
         currencypairJpaRepository.getUpdatePropertyLevels(existing));
 
     assertThat(defectRepository.findByIdSecuritycurrency(id)).anyMatch(d -> d.getField().equals(HISTORY));
+  }
+
+  private void setStaleDays(int days) {
+    Globalparameters staleDays = globalparametersJpaRepository
+        .findById(GlobalParamKeyDefault.GLOB_KEY_DEFECT_STALE_DAYS).orElseThrow();
+    staleDays.setPropertyInt(days);
+    globalparametersJpaRepository.saveAndFlush(staleDays);
+  }
+
+  /** Replaces the history quotes of an instrument by one per entry: days before today and its create type. */
+  private void replaceQuotes(int id, Map<Integer, Integer> createTypeByAge) {
+    jdbc.update("DELETE FROM historyquote WHERE id_securitycurrency = ?", id);
+    createTypeByAge.forEach((age, createType) -> jdbc.update("""
+        INSERT INTO historyquote (id_securitycurrency, date, close, create_type) VALUES (?, ?, 10, ?)""", id,
+        LocalDate.now(ZoneOffset.UTC).minusDays(age), createType));
   }
 
   private int eurCadId() {

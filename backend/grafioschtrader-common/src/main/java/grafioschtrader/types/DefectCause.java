@@ -15,5 +15,10 @@ public enum DefectCause {
   /** The retry counter of the connector reached the configured limit, so the connector is no longer requested. */
   RETRY_EXHAUSTED,
   /** The connector id is not an activated connector of this instance for the field and the kind of instrument. */
-  CONNECTOR_UNAVAILABLE
+  CONNECTOR_UNAVAILABLE,
+  /**
+   * The history connector answers without an error but has delivered no price for longer than
+   * {@code gt.defect.stale.days}, for example because the security was delisted.
+   */
+  PRICE_STALE
 }

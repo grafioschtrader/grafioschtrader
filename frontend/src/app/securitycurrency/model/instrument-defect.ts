@@ -19,8 +19,6 @@ export interface InstrumentDeletionCheck {
 export interface InstrumentDefectList {
   /** Instruments with at least one defect, ordered by name. */
   groups: InstrumentDefectGroup[];
-  /** True when other GTNet instances can suggest corrections for the defects of public securities. */
-  gtnetSuggestionsAvailable: boolean;
 }
 
 /** An instrument with its defects. An empty defect list means that the instrument has been repaired. */
@@ -45,6 +43,8 @@ export interface InstrumentDefectGroup {
   historicalUrl: string | null;
   /** Intraday data at the data provider; "lazy" when the backend creates it on request */
   intradayUrl: string | null;
+  /** True when corrections can be requested, from this installation or from other GTNet instances. */
+  suggestionsAvailable: boolean;
   defects: InstrumentDefect[];
 }
 
@@ -72,7 +72,7 @@ export interface InstrumentDefect {
 }
 
 /**
- * What a GTNet suggestion repairs. Corresponds to backend:
+ * What a suggestion repairs. Corresponds to backend:
  * grafioschtrader-server/src/main/java/grafioschtrader/defect/DefectSuggestionKind.java
  */
 export enum DefectSuggestionKind {
@@ -137,12 +137,14 @@ export interface MergerGtnet {
 }
 
 /**
- * A correction for a defective public security, offered by other GTNet instances that load the same security,
- * as `GET /api/securitycurrencydefect/{id}/suggestions` returns it. It repairs one defective field, or it replaces or
+ * A correction for a defective public security, offered by other GTNet instances that load the same security or, for a
+ * security that its recorded successor has replaced, by this installation, as `GET /api/securitycurrencydefect/{id}/suggestions` returns it. It repairs one defective field, or it replaces or
  * ends the security with a security action or an earlier active until date.
  */
 export interface DefectSuggestion {
   kind: DefectSuggestionKind;
+  /** True when this installation makes the suggestion; sourceDomains is then empty. */
+  local: boolean;
   /** Column name of the defective field the suggestion repairs; null for a security action and an active until date. */
   field: string | null;
   /** Domains of the GTNet instances that use this value. */

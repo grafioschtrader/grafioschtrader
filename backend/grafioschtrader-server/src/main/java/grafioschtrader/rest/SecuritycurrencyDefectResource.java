@@ -55,8 +55,8 @@ public class SecuritycurrencyDefectResource {
 
   @Operation(summary = "All visible defective instruments", description = """
       Returns every defective public instrument and the defective private securities of the caller's tenant, ordered
-      by name. Inactive securities and instruments without price data are left out. gtnetSuggestionsAvailable tells
-      whether other GTNet instances can suggest corrections.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
+      by name. Inactive securities and instruments without price data are left out. suggestionsAvailable tells for each
+      instrument whether corrections can be requested.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
   @GetMapping(produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<InstrumentDefectList> getAll() {
     return new ResponseEntity<>(defectSuggestionService.getVisibleDefects(getUser()), HttpStatus.OK);
@@ -68,12 +68,12 @@ public class SecuritycurrencyDefectResource {
   @GetMapping(value = "/{idSecuritycurrency}", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<InstrumentDefectGroup> getByIdSecuritycurrency(
       @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
-    return new ResponseEntity<>(securitycurrencyDefectService.getDefectGroup(getUser(), idSecuritycurrency),
-        HttpStatus.OK);
+    return new ResponseEntity<>(defectSuggestionService.getDefectGroup(getUser(), idSecuritycurrency), HttpStatus.OK);
   }
 
-  @Operation(summary = "GTNet corrections for the defects of a security", description = """
-      Asks the other GTNet instances that offer security metadata how they load this public security and returns the
+  @Operation(summary = "Corrections for the defects of a security", description = """
+      Suggests to an administrator the end of a security that a recorded security action has replaced and that nobody
+      needs any more; no other instance is asked then. Otherwise asks the other GTNet instances that offer security metadata how they load this public security and returns the
       corrections this instance could save. Empty for a currency pair, a private security, a security without
       currency or without both ISIN and ticker, and when no other instance can be asked.""", tags = {
       RequestGTMappings.SECURITYCURRENCYDEFECT })
