@@ -12,6 +12,8 @@ import { ColumnConfig } from './column.config';
  */
 export interface FrozenColumnHolder {
   frozenColumnCount: number;
+  /** Upper bound of the slider for this table */
+  readonly maxFrozenColumnCount: number;
 }
 
 /**
@@ -42,7 +44,7 @@ export interface ColumnVisibilityOwner {
           [(ngModel)]="frozenColumns.frozenColumnCount"
           (ngModelChange)="changed()"
           [min]="0"
-          [max]="maxFrozenColumns"
+          [max]="frozenColumns.maxFrozenColumnCount"
           [step]="1"
           [ariaLabel]="'FROZEN_COLUMN_COUNT' | translate" />
       </div>
@@ -92,10 +94,8 @@ export interface ColumnVisibilityOwner {
 export class ColumnVisibilityDialogComponent {
   private dynamicDialogConfig = inject(DynamicDialogConfig);
 
-  /** Upper bound of the number of columns which can be fixed on the left */
+  /** Upper bound of the number of columns which can be fixed on the left, unless a table sets a lower one */
   static readonly MAX_FROZEN_COLUMNS = 6;
-
-  readonly maxFrozenColumns = ColumnVisibilityDialogComponent.MAX_FROZEN_COLUMNS;
 
   /** Table whose frozen column count the slider changes, null when the table does not offer it */
   frozenColumns: FrozenColumnHolder | null = null;

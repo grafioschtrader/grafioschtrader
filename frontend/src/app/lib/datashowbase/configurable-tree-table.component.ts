@@ -111,12 +111,18 @@ export interface TreeTableCellEditEvent {
   // cell sticks to the left of its scroll container; in scrolling mode the header and the body are separate tables, each
   // in its own container, so both stay aligned. A body cell takes the opaque background of its row and is stacked
   // above the cells scrolling underneath; a selected row may have a translucent background and gets the normal row
-  // colour below it.
+  // colour below it. Collapsed borders belong to the table and do not move with a fixed cell, which would leave a gap
+  // showing the cells underneath, so the borders are separated while columns are fixed.
   styles: [
     `
       .gt-frozen-column {
         position: sticky;
         z-index: 1;
+      }
+      .gt-frozen-table ::ng-deep .p-treetable-scrollable-header-table,
+      .gt-frozen-table ::ng-deep .p-treetable-scrollable-body > table {
+        border-collapse: separate;
+        border-spacing: 0;
       }
       th.gt-frozen-column {
         background: var(--p-treetable-header-cell-background);
@@ -130,8 +136,9 @@ export interface TreeTableCellEditEvent {
           var(--p-treetable-row-background);
         color: var(--p-treetable-row-selected-color);
       }
+      /* The gridlines of the library are more specific */
       .gt-frozen-last {
-        border-inline-end: 2px solid var(--p-treetable-body-cell-border-color);
+        border-inline-end: 2px solid var(--p-treetable-body-cell-border-color) !important;
       }
     `
   ],
@@ -146,7 +153,8 @@ export interface TreeTableCellEditEvent {
       #cmDiv
       (click)="onComponentClick($event)"
       (contextmenu)="onComponentClick($event)"
-      [class]="toClassString(containerClass(), customClass())">
+      [class]="toClassString(containerClass(), customClass())"
+      [class.gt-frozen-table]="frozenColumnCount() > 0">
       <p-treeTable
         [value]="data()"
         [columns]="renderedFields()"

@@ -237,6 +237,7 @@ export class AppSettings {
   public static readonly IMPORT_TRANSACTION_POS_TABLE_SETTINGS_STORE = 'u_importtransactionpos_2';
   public static readonly HISTORYQUOTE_TABLE_SETTINGS_STORE = 'u_historyquote_01';
   public static readonly FEE_MODEL_COMPARISON_TABLE_SETTINGS_STORE = 'u_fee_model_comparison_1';
+  public static readonly INSTRUMENT_DEFECT_TREETABLE_SETTINGS_STORE = 'u_instrument_defect_treetable_1';
   public static readonly SECURITY_ACTION_TREETABLE_SETTINGS_STORE = 'u_security_action_treetable_1';
   public static readonly TRANSACTION_SECURITY_TABLE_SETTINGS_STORE = 'u_transaction_security_1';
   public static readonly TENANT_CASHACCOUNT_SUMMARY_TABLE_SETTINGS_STORE = 'u_tenant_cashaccount_summary_1';

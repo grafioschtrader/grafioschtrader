@@ -64,6 +64,9 @@ export abstract class TableTreetableTotalBase extends ShowRecordConfigBase {
    */
   protected frozenColumnsSelectable = false;
 
+  /** Highest number of columns the slider offers. A table whose leading columns are wide overrides it. */
+  readonly maxFrozenColumnCount: number = ColumnVisibilityDialogComponent.MAX_FROZEN_COLUMNS;
+
   /**
    * Key under which readTableDefinition found the column settings of this table. The column visibility dialog saves
    * them under it as soon as it closes; otherwise a choice made there would only be saved when the component is
@@ -115,8 +118,7 @@ export abstract class TableTreetableTotalBase extends ShowRecordConfigBase {
     this.readExtraTableSettings(key);
     if (this.frozenColumnsSelectable) {
       const storedFrozen = this.usersettingsService.readSingleValue(key + '.frozen');
-      this.frozenColumnCount =
-        storedFrozen > 0 ? Math.min(storedFrozen, ColumnVisibilityDialogComponent.MAX_FROZEN_COLUMNS) : 0;
+      this.frozenColumnCount = storedFrozen > 0 ? Math.min(storedFrozen, this.maxFrozenColumnCount) : 0;
     }
     this.notifyViewChanged();
   }

@@ -113,6 +113,7 @@ interface DefectRow {
         dataKey="rowKey"
         [scrollable]="true"
         scrollHeight="flex"
+        [frozenColumnCount]="frozenColumnCount"
         containerClass="data-container-full"
         [selection]="selectedNode()"
         (selectionChange)="selectedNode.set($event)"
@@ -283,6 +284,11 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
 
   /** Translated entries of the context menu, prepared once so that the first right click already shows them. */
   private menuTemplate: MenuItem[] = [];
+  /** Translated entry of the view menu that opens the dialog for the visible and the fixed columns. */
+  private showMenu: MenuItem[] = [];
+
+  protected override frozenColumnsSelectable = true;
+  override readonly maxFrozenColumnCount = 4;
   /** A newer load supersedes the one still running. */
   private readonly loadRequests = new Subject<void>();
   /** Asks to read the instruments with a waiting or running research again after the interval. */
@@ -290,19 +296,21 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
 
   constructor() {
     super();
+    // The first column carries the toggler of the tree and cannot be hidden
     this.addColumnFeqH(DataType.String, 'instrumentField', true, false, { width: 280 });
-    this.addColumnFeqH(DataType.String, 'identifierCause', true, false, { width: 200 });
-    this.addColumnFeqH(DataType.String, 'currencyOldValue', true, false, { width: 180 });
-    this.addColumnFeqH(DataType.DateString, 'lastSuccessDate', true, false, { width: 110 });
+    this.addColumnFeqH(DataType.String, 'identifierCause', true, true, { width: 150 });
+    this.addColumnFeqH(DataType.String, 'currencyOldValue', true, true, { width: 180 });
+    this.addColumnFeqH(DataType.DateString, 'lastSuccessDate', true, true, { width: 80 });
     if (this.isAdmin) {
-      this.addColumnFeqH(DataType.String, 'research', true, false, { width: 200 });
+      this.addColumnFeqH(DataType.String, 'research', true, true, { width: 200 });
     }
-    this.addColumnFeqH(DataType.DateTimeString, 'detectedTime', true, false, { width: 120 });
-    this.addColumnFeqH(DataType.NumericInteger, 'retryCount', true, false, { width: 70 });
-    this.addColumnFeqH(DataType.Boolean, 'privateInstrument', true, false, { templateName: 'check', width: 60 });
-    this.addColumnFeqH(DataType.Boolean, 'resolved', true, false, { templateName: 'check', width: 60 });
-    this.addColumnFeqH(DataType.String, 'oldUrlExtend', true, false, { width: 260 });
+    this.addColumnFeqH(DataType.DateTimeString, 'detectedTime', true, true, { width: 120 });
+    this.addColumnFeqH(DataType.NumericInteger, 'retryCount', true, true, { width: 70 });
+    this.addColumnFeqH(DataType.Boolean, 'privateInstrument', true, true, { templateName: 'check', width: 60 });
+    this.addColumnFeqH(DataType.Boolean, 'resolved', true, true, { templateName: 'check', width: 60 });
+    this.addColumnFeqH(DataType.String, 'oldUrlExtend', true, true, { width: 260 });
     this.prepareTreeTableAndTranslate();
+    this.readTableDefinition(AppSettings.INSTRUMENT_DEFECT_TREETABLE_SETTINGS_STORE);
 
     this.loadRequests
       .pipe(
@@ -378,6 +386,12 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((menuItems) => {
         this.menuTemplate = menuItems;
+        this.publishMenu();
+      });
+    TranslateHelper.translateMenuItems$(this.getColumnsShow(), this.translateService)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((menuItems) => {
+        this.showMenu = menuItems;
         this.publishMenu();
       });
     this.loadData();
@@ -881,7 +895,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   private publishMenu(): void {
     const menuItems = this.createMenuItems();
     this.contextMenuItems.set(menuItems);
-    this.activePanelService.activatePanel(this, { showMenu: null, editMenu: menuItems });
+    this.activePanelService.activatePanel(this, { showMenu: this.showMenu, editMenu: menuItems });
   }
 
   /** Shows the edit entry only with a selected row and the dismiss entry only on a dismissible defect. */
