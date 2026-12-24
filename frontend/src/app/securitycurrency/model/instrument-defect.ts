@@ -50,6 +50,8 @@ export interface InstrumentDefectGroup {
   venuesAvailable: boolean;
   /** Whether the cause can be researched with a language model; only an administrator gets it. */
   researchable?: boolean;
+  /** Why the cause cannot be researched, missing when it can. Only an administrator gets this field. */
+  researchBlock?: 'NOT_PUBLIC_ISIN' | 'ACTION_RECORDED' | 'OPEN_HINT' | 'NO_CONNECTOR_DEFECT';
   /** State of the researches into the cause, missing when there was none; only an administrator gets it. */
   research?: DefectResearchState;
   defects: InstrumentDefect[];

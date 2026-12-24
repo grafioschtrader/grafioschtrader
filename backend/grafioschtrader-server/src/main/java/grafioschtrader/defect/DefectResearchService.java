@@ -123,14 +123,14 @@ public class DefectResearchService {
     }
     List<Integer> ids = groups.stream().filter(group -> "S".equals(group.dtype) && group.idTenantPrivate == null)
         .map(group -> group.idSecuritycurrency).toList();
-    Set<Integer> settled = ids.isEmpty() ? Set.of() : replacedOrHinted(ids);
+    Set<Integer> replaced = ids.isEmpty() ? Set.of() : replaced(ids);
+    Set<Integer> hinted = ids.isEmpty() ? Set.of() : hinted(ids);
     Map<Integer, ResearchRun> runs = webResearch.unfinishedRuns(TASK_TYPE, ENTITY, ids);
     Map<Integer, OutcomeRow> outcomes = ids.isEmpty() ? Map.of()
         : results.findOutcomes(ids).stream().collect(Collectors.toMap(OutcomeRow::getIdSecuritycurrency, row -> row));
     for (InstrumentDefectGroup group : groups) {
       Integer id = group.idSecuritycurrency;
-      group.setResearchable(ids.contains(id) && !settled.contains(id)
-          && SecurityActionHintService.isEligible(group.isin, group.idTenantPrivate) && hasConnectorDefect(group));
+      group.setResearchBlock(blockOf(group, replaced.contains(id), hinted.contains(id)));
       ResearchRun run = runs.get(id);
       OutcomeRow row = outcomes.get(id);
       if (run != null || row != null) {
@@ -141,12 +141,31 @@ public class DefectResearchService {
     }
   }
 
+  /** The first reason against a research, null when there is none. */
+  private static DefectResearchBlock blockOf(InstrumentDefectGroup group, boolean replaced, boolean hinted) {
+    if (!"S".equals(group.dtype) || !SecurityActionHintService.isEligible(group.isin, group.idTenantPrivate)) {
+      return DefectResearchBlock.NOT_PUBLIC_ISIN;
+    }
+    if (replaced) {
+      return DefectResearchBlock.ACTION_RECORDED;
+    }
+    if (hinted) {
+      return DefectResearchBlock.OPEN_HINT;
+    }
+    return hasConnectorDefect(group) ? null : DefectResearchBlock.NO_CONNECTOR_DEFECT;
+  }
+
   /** The securities whose cause is recorded as a security action or is being settled in an open hint. */
   private Set<Integer> replacedOrHinted(List<Integer> ids) {
     Set<Integer> settled = new HashSet<>(replaced(ids));
-    hints.findByIdSecuritycurrencyIn(ids).stream().filter(hint -> hint.getState().isUnsettled())
-        .map(SecurityActionHint::getIdSecuritycurrency).forEach(settled::add);
+    settled.addAll(hinted(ids));
     return settled;
+  }
+
+  /** The securities with an open hint to a security action. */
+  private Set<Integer> hinted(List<Integer> ids) {
+    return hints.findByIdSecuritycurrencyIn(ids).stream().filter(hint -> hint.getState().isUnsettled())
+        .map(SecurityActionHint::getIdSecuritycurrency).collect(Collectors.toSet());
   }
 
   /** The securities that a recorded ISIN change or merger has ended, a merger paid in cash included. */

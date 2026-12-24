@@ -35,6 +35,7 @@ import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.repository.UserJpaRepository;
 import grafioschtrader.defect.DefectEventVerifier;
 import grafioschtrader.defect.DefectField;
+import grafioschtrader.defect.DefectResearchBlock;
 import grafioschtrader.defect.DefectResearchDetail;
 import grafioschtrader.defect.DefectResearchDetail.TakeOver;
 import grafioschtrader.defect.DefectResearchService;
@@ -233,6 +234,7 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
   void onlyAdministrators() throws TaskBackgroundException {
     run(result(delisted(), ""), delisting());
     assertThat(group(a).getResearchable()).isTrue();
+    assertThat(group(a).getResearchBlock()).isNull();
     assertThat(group(a).getResearch().outcome()).isEqualTo(DefectResearchOutcome.EVENTS);
     assertThat(defects.getAll().getBody().groups).filteredOn(group -> a.getId().equals(group.idSecuritycurrency))
         .singleElement().satisfies(group -> {
@@ -268,17 +270,20 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
         a.getId());
     assertRefused(service, a.getId());
     assertThat(group(a).getResearchable()).isFalse();
+    assertThat(group(a).getResearchBlock()).isEqualTo(DefectResearchBlock.NOT_PUBLIC_ISIN);
     jdbc.update("UPDATE security SET id_tenant_private = NULL WHERE id_securitycurrency = ?", a.getId());
 
     hintService.takeOverPeerSteps(a.getId(), List.of(new SecurityActionHintService.PeerAnswer("one.example",
         Set.of(a.getIsin()), List.of(isinChange(a, b, EVENT, 5, 1)))));
     assertRefused(service, a.getId());
     assertThat(group(a).getResearchable()).isFalse();
+    assertThat(group(a).getResearchBlock()).isEqualTo(DefectResearchBlock.OPEN_HINT);
     hintService.decide(hintOf(a).getId(), hintOf(a).getRevision(), SecurityActionHintReason.WRONG_HINT);
     service.start(a.getId(), admin);
 
     record(a, b, EVENT, 5, 1);
     assertRefused(service, a.getId());
+    assertThat(group(a).getResearchBlock()).isEqualTo(DefectResearchBlock.ACTION_RECORDED);
     assertThatThrownBy(() -> run(service)).isInstanceOf(TaskBackgroundException.class);
     assertThat(search.queries).isEmpty();
     assertThat(models.prompts).isEmpty();
@@ -364,6 +369,7 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
     assertThat(detail().finding().events()).hasSize(1);
     assertThat(detail().takeOvers()).as("the action settles the end").containsExactly(NONE);
     assertThat(group(a).getResearchable()).isFalse();
+    assertThat(group(a).getResearchBlock()).isEqualTo(DefectResearchBlock.OPEN_HINT);
   }
 
   private static final TakeOver NONE = new TakeOver(null, null, false, null, null);

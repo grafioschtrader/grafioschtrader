@@ -508,15 +508,13 @@ export class TranslateHelper {
    * @param label The label string to process
    * @returns The label with dialog suffix removed if it was present
    *
-   * @private Internal utility method
-   *
    * @example
    * ```typescript
    * TranslateHelper.cutOffDialogDots('CREATE_USER...'); // Returns 'CREATE_USER'
    * TranslateHelper.cutOffDialogDots('SIMPLE_LABEL');   // Returns 'SIMPLE_LABEL'
    * ```
    */
-  private static cutOffDialogDots(label: string): string {
+  public static cutOffDialogDots(label: string): string {
     return label.endsWith(BaseSettings.DIALOG_MENU_SUFFIX)
       ? label.slice(0, -BaseSettings.DIALOG_MENU_SUFFIX.length)
       : label;

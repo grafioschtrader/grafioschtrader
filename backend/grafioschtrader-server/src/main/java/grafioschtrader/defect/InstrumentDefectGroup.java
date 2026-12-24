@@ -46,6 +46,7 @@ public class InstrumentDefectGroup implements ISecurityDataProviderUrls {
   private boolean suggestionsAvailable;
   private boolean venuesAvailable;
   private Boolean researchable;
+  private DefectResearchBlock researchBlock;
   private DefectResearchState research;
   private String historicalUrl;
   private String intradayUrl;
@@ -96,8 +97,21 @@ public class InstrumentDefectGroup implements ISecurityDataProviderUrls {
     return researchable;
   }
 
-  public void setResearchable(Boolean researchable) {
-    this.researchable = researchable;
+  @Schema(description = """
+      Why the cause cannot be researched, missing when it can. Only an administrator gets this field.""")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public DefectResearchBlock getResearchBlock() {
+    return researchBlock;
+  }
+
+  /**
+   * Sets whether the cause can be researched.
+   *
+   * @param researchBlock the reason against it, null when it can be researched
+   */
+  public void setResearchBlock(DefectResearchBlock researchBlock) {
+    this.researchBlock = researchBlock;
+    researchable = researchBlock == null;
   }
 
   @Schema(description = """

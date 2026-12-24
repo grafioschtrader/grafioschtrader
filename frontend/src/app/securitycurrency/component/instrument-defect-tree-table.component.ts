@@ -981,6 +981,26 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     this.activePanelService.activatePanel(this, { showMenu: this.showMenu, editMenu: menuItems });
   }
 
+  /**
+   * The entry that starts a research. Only an administrator sees it. When the cause cannot be researched, the disabled
+   * entry names the reason itself, because a disabled entry shows no tooltip.
+   *
+   * @param item - The translated entry
+   * @param group - The selected instrument, undefined without a selection
+   * @private
+   */
+  private createResearchItem(item: MenuItem, group: InstrumentDefectGroup | undefined): MenuItem {
+    const block = group?.researchBlock;
+    return {
+      ...item,
+      visible: this.isAdmin,
+      disabled: !group?.researchable || isDefectResearchPending(group),
+      label: block
+        ? `${TranslateHelper.cutOffDialogDots(item.label!)} (${this.translateService.instant('DEFECT_RESEARCH_BLOCK_' + block)})`
+        : item.label
+    };
+  }
+
   /** Shows the edit entry only with a selected row and the dismiss entry only on a dismissible defect. */
   private createMenuItems(): MenuItem[] {
     const row = this.selectedNode()?.data;
@@ -991,7 +1011,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
         case 'hint':
           return { ...item, visible: !!row && this.hint()?.idSecuritycurrency === row.group.idSecuritycurrency };
         case 'research':
-          return { ...item, visible: !!row?.group.researchable, disabled: isDefectResearchPending(row?.group) };
+          return this.createResearchItem(item, row?.group);
         case 'dismiss':
           return { ...item, visible: !!row?.defect?.dismissible };
         case 'deleteInstrument': {
