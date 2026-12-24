@@ -30,3 +30,45 @@ UPDATE IGNORE imp_trans_template SET template_category = 5
   WHERE template_category = 4 AND template_format_type = 0 AND template_language = 'de'
     AND valid_since = '2000-01-01' AND template_purpose = 'Kassakauf Yellowtrade Anleihe';
 -- SECTION-END import_template_buy_bond
+
+-- SECTION-BEGIN import_template_anonymize
+-- The included templates of the trading platforms were made from real receipts. Replaces the name of the customer and
+-- the account, order and reference numbers by sample values. They are fixed text that no field of a template reads.
+-- The creation time limits this to the included templates, which all date from 2021-05-02 or earlier.
+UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
+    '(?<=[ER] [0-9]{4}[.][0-9]{2}[.][0-9]{2} )[A-Z]+ [A-Z]+', 'MUSTER HANS')
+  WHERE creation_time < '2021-05-03';
+UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
+    '(?<=[ER] )[0-9]{4}[.][0-9]{2}[.][0-9]{2}', '8888.88.88')
+  WHERE creation_time < '2021-05-03';
+UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
+    '(?<=Kontonummer |Account number )[0-9]{8}', '12345678')
+  WHERE creation_time < '2021-05-03';
+UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
+    '(?<=Referenz: |reference: )[0-9]{8,9}', '123456789')
+  WHERE creation_time < '2021-05-03';
+UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
+    '(?<=REF : BO/|REF : CN/)[0-9]{8}', '12345678')
+  WHERE creation_time < '2021-05-03';
+UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
+    '(?<=Konto/Konten:|Konto/Konten: )[0-9]{5}/[0-9]{6}', '88888/123456')
+  WHERE creation_time < '2021-05-03';
+UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
+    '(?<=Kunde:CT)[0-9]{6}', '123456')
+  WHERE creation_time < '2021-05-03';
+UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
+    '(?<=Trade-ID |Order-ID )[0-9]{9,10}', '123456789')
+  WHERE creation_time < '2021-05-03';
+UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
+    '(?<=Commission |Share Amount |Swiss Stamp Duty )[0-9]{10}', '1234567891')
+  WHERE creation_time < '2021-05-03';
+UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
+    '(?<=Auftragsnummer AUF)[0-9]{7}', '8123456')
+  WHERE creation_time < '2021-05-03';
+UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
+    '(?<=Wertschriftenkonto:)[0-9]{2}/[0-9]{6}', '88/123456')
+  WHERE creation_time < '2021-05-03';
+UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
+    '(?<=CPN / )[0-9]{6}', '123456')
+  WHERE creation_time < '2021-05-03';
+-- SECTION-END import_template_anonymize
