@@ -146,6 +146,8 @@ test.describe.serial('language-model keys of a tenant', () => {
     expect(savedResponse.ok(), `${savedResponse.status()} ${await savedResponse.text()}`).toBeTruthy();
     await expect(edit).toBeHidden({ timeout: 10_000 });
     await expect(anthropicRow(tableDialog)).toHaveCount(1, { timeout: 10_000 });
+    // Without an output limit of its own the row shows the default that applies.
+    await expect(anthropicRow(tableDialog)).toContainText(/4\D?000/);
 
     // A provider that already has a row is not offered for a new one.
     edit = await openEditDialog(page, tableDialog, RX.create);
