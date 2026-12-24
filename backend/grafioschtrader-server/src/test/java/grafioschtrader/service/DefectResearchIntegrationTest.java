@@ -41,6 +41,7 @@ import grafioschtrader.defect.DefectResearchService;
 import grafioschtrader.defect.InstrumentDefectGroup;
 import grafioschtrader.defect.SecurityEndService;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
+import grafioschtrader.defect.TradingVenueService;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityActionHint;
 import grafioschtrader.entities.Tenant;
@@ -170,8 +171,9 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
     search = new FakeSearch(Map.of(a.getIsin(), List.of(PAGE)));
     var web = new WebResearchService(tasks, users, tenants, search, searchGate,
         ResearchTestDoubles.reader(Map.of(PAGE, page)), models);
-    return new DefectResearchService(defectService, securityEndService, securities, actions, hints, results,
-        hintService, chain, web, eventVerifier, stepVerifier, mapper, transactionManager);
+    return new DefectResearchService(defectService, securityEndService,
+        new TradingVenueService(defectService, List.of(), null, null), securities, actions, hints, results, hintService,
+        chain, web, eventVerifier, stepVerifier, mapper, transactionManager);
   }
 
   private DefectResearchService service(FakeModels models) {

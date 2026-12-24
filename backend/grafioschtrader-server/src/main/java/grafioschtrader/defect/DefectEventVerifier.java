@@ -58,13 +58,14 @@ public class DefectEventVerifier {
   /**
    * What the check needs to know of the case.
    *
-   * @param isin      ISIN of the security
-   * @param ticker    its ticker symbol, may be null
-   * @param name      its name
-   * @param lastPrice day of the newest price a connector delivered, null without one
-   * @param today     the current day in UTC
+   * @param isin       ISIN of the security
+   * @param ticker     its ticker symbol, may be null
+   * @param name       its name
+   * @param lastPrice  day of the newest price a connector delivered, null without one
+   * @param today      the current day in UTC
+   * @param lastQuoted day of the latest price at a venue that still quotes the security, null without one
    */
-  record Subject(String isin, String ticker, String name, LocalDate lastPrice, LocalDate today) {
+  record Subject(String isin, String ticker, String name, LocalDate lastPrice, LocalDate today, LocalDate lastQuoted) {
   }
 
   /** The proved events and the number of claims that were left out. */
@@ -132,6 +133,10 @@ public class DefectEventVerifier {
     if (event == DefectResearchEvent.STILL_TRADED) {
       return !date.isAfter(subject.today()) && !date.isBefore(subject.today().minusDays(MAX_TRADE_AGE_DAYS))
           && (subject.lastPrice() == null || date.isAfter(subject.lastPrice()));
+    }
+    if (event == DefectResearchEvent.DELISTED && subject.lastQuoted() != null && date.isBefore(subject.lastQuoted())) {
+      // Trading has not ended everywhere, whatever a notice of a single exchange says
+      return false;
     }
     return !date.isAfter(subject.today().plusDays(MAX_DISTANCE_DAYS))
         && (subject.lastPrice() == null || !date.isBefore(subject.lastPrice().minusDays(MAX_DISTANCE_DAYS)));

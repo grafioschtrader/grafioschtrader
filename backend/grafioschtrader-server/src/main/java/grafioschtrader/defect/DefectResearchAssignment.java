@@ -43,6 +43,8 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
   static final String FAILED_CHANGED = "gt.defect.research.changed";
 
   private static final String FIRST_EVENTS = "delisting OR liquidation OR insolvency OR merger OR redemption OR suspension";
+  /** For a security that lost its own exchange only; such notices are published mainly by German exchanges. */
+  private static final String FIRST_VENUE_EVENTS = "delisting OR \"end of trading\" OR Handelseinstellung OR \"Widerruf der Zulassung\"";
 
   /**
    * The case of a security.
@@ -50,8 +52,27 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
    * @param lastPrice day of the newest price a connector delivered, null without one
    * @param today     the current day in UTC
    * @param recorded  the recorded security actions of the security
+   * @param venues    the trading venues data providers list for the security, empty when none is known
    */
-  record Case(Security security, LocalDate lastPrice, LocalDate today, List<SecurityActionStep> recorded) {
+  record Case(Security security, LocalDate lastPrice, LocalDate today, List<SecurityActionStep> recorded,
+      List<TradingVenue> venues) {
+
+    /** Day of the latest price at a venue where the security is still quoted, null when there is none. */
+    LocalDate lastQuoted() {
+      return venues.stream().filter(TradingVenue::active).map(TradingVenue::lastPriceDate).max(LocalDate::compareTo)
+          .orElse(null);
+    }
+
+    /** Whether the security has lost its own exchange while others still quote it. */
+    private boolean lostOwnVenue() {
+      return lastQuoted() != null && venues.stream().noneMatch(venue -> venue.currentVenue() && venue.active());
+    }
+
+    /** The exchange of the security as the data providers name it, otherwise its GT name. */
+    private String ownVenueName() {
+      return venues.stream().filter(TradingVenue::currentVenue).map(TradingVenue::tradingVenue).findFirst()
+          .orElse(security.getStockexchange().getName());
+    }
   }
 
   /** What a run has found; the outcome follows only when the steps have been taken over. */
@@ -89,7 +110,12 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
   public String firstQuery() {
     List<String> terms = new ArrayList<>(WebResearchRun.isinTerms(security().getIsin()));
     WebResearchRun.addText(terms, security().getTickerSymbol());
-    terms.add(FIRST_EVENTS);
+    if (researched.lostOwnVenue()) {
+      terms.add(FIRST_VENUE_EVENTS);
+      WebResearchRun.addText(terms, researched.ownVenueName());
+    } else {
+      terms.add(FIRST_EVENTS);
+    }
     WebResearchRun.addText(terms, security().getName());
     return String.join(" ", terms);
   }
@@ -133,7 +159,7 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
 
   private Finding finding(Result result, Map<String, SourceDocument> documents, String model) {
     var subject = new Subject(security().getIsin(), security().getTickerSymbol(), security().getName(),
-        researched.lastPrice(), researched.today());
+        researched.lastPrice(), researched.today(), researched.lastQuoted());
     DefectEventVerifier.Verified events = eventVerifier.verify(subject, result.events(), documents);
     ResearchStepVerifier.Verified steps = stepVerifier.verify(security(), null, result.steps(), documents);
     return new Finding(events.events(), events.dropped(), steps.steps(), steps.dropped(), model,

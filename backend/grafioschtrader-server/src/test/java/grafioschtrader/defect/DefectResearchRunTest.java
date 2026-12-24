@@ -93,11 +93,16 @@ class DefectResearchRunTest {
 
   private static Outcome run(Security security, LocalDate lastPrice, List<String> urls, Map<String, String> pages,
       Function<String, String> answer) throws TaskBackgroundException {
+    return run(security, lastPrice, List.of(), urls, pages, answer);
+  }
+
+  private static Outcome run(Security security, LocalDate lastPrice, List<TradingVenue> venues, List<String> urls,
+      Map<String, String> pages, Function<String, String> answer) throws TaskBackgroundException {
     FakeSearch search = new FakeSearch(Map.of(security.getIsin(), urls));
     FakeModels models = new FakeModels(List.of(answer));
     Finding finding = new WebResearchRun<>(
         new Services(search, new FreeSearchGate(), ResearchTestDoubles.reader(pages), models),
-        new DefectResearchAssignment(new Case(security, lastPrice, TODAY, List.of()), new DefectEventVerifier(),
+        new DefectResearchAssignment(new Case(security, lastPrice, TODAY, List.of(), venues), new DefectEventVerifier(),
             new ResearchStepVerifier(CHECK), () -> true),
         new User(1), Duration.ofMinutes(20)).execute();
     return new Outcome(finding, search, models);
@@ -352,5 +357,31 @@ class DefectResearchRunTest {
         prompt -> event(prompt, "SUSPENDED", "2024-12-01", "EFFECTIVE", null, "DE0005558696", "2024", "suspended"),
         "paragon DE0005558696", "Trading in the share was suspended on 1 December 2024.");
     assertThat(finding.events()).isEmpty();
+  }
+
+  // ---- trading venues
+
+  @Test
+  @DisplayName("A delisting does not count while another venue still quotes the security; the lost trading line does")
+  void stillQuotedElsewhere() throws TaskBackgroundException {
+    Security osram = security("OSRAM Licht AG", "OSR", "DE000LED4000", "EUR", "Stuttgart Stock Exchange", "XSTU");
+    LocalDate lastPrice = LocalDate.of(2021, 6, 30);
+    List<TradingVenue> venues = List.of(
+        new TradingVenue("HAMA", "Hamburg", 270, "Hamburg", false, true, LocalDate.of(2026, 12, 23), 52.0, 31475.0),
+        new TradingVenue("XSTU", "Stuttgart", 245, "Stuttgart", true, false, lastPrice, 53.35, null));
+    Map<String, String> pages = Map.of(NOTICE, "<p>OSRAM Licht AG, ISIN DE000LED4000: Die Einstellung der Notierung "
+        + "im Freiverkehr der Börse Stuttgart erfolgt zum 30.06.2021.</p>");
+    for (String claimed : List.of("DELISTED", "TRADING_LINE_REMOVED")) {
+      Outcome outcome = run(osram, lastPrice, venues, List.of(NOTICE), pages, prompt -> result(event(prompt, claimed,
+          "2021-06-30", "LAST_TRADING_DAY", "Stuttgart", "DE000LED4000", "30.06.2021", "Einstellung"), ""));
+      assertThat(outcome.finding().events()).hasSize("DELISTED".equals(claimed) ? 0 : 1);
+      assertThat(outcome.search().queries.getFirst()).contains("Handelseinstellung", "Stuttgart")
+          .doesNotContain("liquidation");
+      assertThat(outcome.models().prompts.getFirst()).contains("- Hamburg: 2026-12-23",
+          "- Stuttgart (exchange of the case): 2021-06-30");
+    }
+    assertThat(run(osram, lastPrice, List.of(NOTICE), pages, prompt -> result(
+        event(prompt, "DELISTED", "2021-06-30", "LAST_TRADING_DAY", null, "DE000LED4000", "30.06.2021", "Einstellung"),
+        "")).finding().events()).hasSize(1);
   }
 }

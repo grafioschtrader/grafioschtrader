@@ -68,10 +68,11 @@ public class DefectResearchService {
 
   /** Text keys of the values the model receives besides those of the search. */
   private static final List<String> MODEL_FIELDS = List.of("CURRENCY", "STOCKEXCHANGE", "LAST_SUCCESS_DATE",
-      "SECURITY_ACTION_RESEARCH_RECORDED", "SECURITY_ACTION_RESEARCH_PAGES");
+      "DEFECT_RESEARCH_VENUES", "SECURITY_ACTION_RESEARCH_RECORDED", "SECURITY_ACTION_RESEARCH_PAGES");
 
   private final SecuritycurrencyDefectService defectService;
   private final SecurityEndService securityEndService;
+  private final TradingVenueService tradingVenueService;
   private final SecurityJpaRepository securities;
   private final SecurityActionJpaRepository actions;
   private final SecurityActionHintJpaRepository hints;
@@ -85,12 +86,14 @@ public class DefectResearchService {
   private final TransactionTemplate ownTransaction;
 
   public DefectResearchService(SecuritycurrencyDefectService defectService, SecurityEndService securityEndService,
-      SecurityJpaRepository securities, SecurityActionJpaRepository actions, SecurityActionHintJpaRepository hints,
-      SecuritycurrencyDefectResearchJpaRepository results, SecurityActionHintService hintService,
-      SecurityActionChainService chain, WebResearchService webResearch, DefectEventVerifier eventVerifier,
-      ResearchStepVerifier stepVerifier, ObjectMapper objectMapper, PlatformTransactionManager transactionManager) {
+      TradingVenueService tradingVenueService, SecurityJpaRepository securities, SecurityActionJpaRepository actions,
+      SecurityActionHintJpaRepository hints, SecuritycurrencyDefectResearchJpaRepository results,
+      SecurityActionHintService hintService, SecurityActionChainService chain, WebResearchService webResearch,
+      DefectEventVerifier eventVerifier, ResearchStepVerifier stepVerifier, ObjectMapper objectMapper,
+      PlatformTransactionManager transactionManager) {
     this.defectService = defectService;
     this.securityEndService = securityEndService;
+    this.tradingVenueService = tradingVenueService;
     this.securities = securities;
     this.actions = actions;
     this.hints = hints;
@@ -216,14 +219,20 @@ public class DefectResearchService {
    * @throws TaskBackgroundException with the message key of the cause when the research ends without a result
    */
   public void run(Integer idSecuritycurrency, Integer idUser, Duration available) throws TaskBackgroundException {
+    long startedNanos = System.nanoTime();
     User user = webResearch.requireAdmin(idUser);
-    Case researched = ownTransaction.execute(_ -> readCase(idSecuritycurrency, user));
-    if (researched == null) {
+    Case read = ownTransaction.execute(_ -> readCase(idSecuritycurrency, user));
+    if (read == null) {
       throw new TaskBackgroundException(DefectResearchAssignment.FAILED_CHANGED, false);
     }
+    // Asked outside the transaction, which would otherwise stay open during the requests
+    Case researched = new Case(read.security(), read.lastPrice(), read.today(), read.recorded(),
+        tradingVenueService.venuesOf(read.security(), read.today()).venues());
     Snapshot snapshot = Snapshot.of(researched.security());
-    Finding finding = webResearch.run(new DefectResearchAssignment(researched, eventVerifier, stepVerifier,
-        () -> isUnchanged(user, securities.findById(idSecuritycurrency).orElse(null), snapshot)), user, available);
+    Finding finding = webResearch.run(
+        new DefectResearchAssignment(researched, eventVerifier, stepVerifier,
+            () -> isUnchanged(user, securities.findById(idSecuritycurrency).orElse(null), snapshot)),
+        user, available.minusNanos(System.nanoTime() - startedNanos));
     boolean stored = Boolean.TRUE.equals(ownTransaction.execute(_ -> {
       Security security = securities.findByIdForSecurityAction(idSecuritycurrency).orElse(null);
       boolean unchanged = isUnchanged(user, security, snapshot);
@@ -241,7 +250,7 @@ public class DefectResearchService {
     Security security = securities.findById(idSecuritycurrency).orElse(null);
     return !isDefective(user, security) || !replacedOrHinted(List.of(idSecuritycurrency)).isEmpty() ? null
         : new Case(security, securityEndService.lastDeliveredPrice(idSecuritycurrency).orElse(null),
-            LocalDate.now(ZoneOffset.UTC), chain.recordedSteps(security));
+            LocalDate.now(ZoneOffset.UTC), chain.recordedSteps(security), List.of());
   }
 
   /** A hint that has come up in the meantime is no obstacle, the steps are added to it. */

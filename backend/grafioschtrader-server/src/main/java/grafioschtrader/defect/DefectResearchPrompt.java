@@ -53,6 +53,9 @@ final class DefectResearchPrompt {
       - SUSPENDED: trading is suspended, for example because of sanctions, and the instrument continues to exist. The
         date is the first day without trading.
       - TRADING_LINE_REMOVED: only the trading line at the exchange of the case, or in its currency, ended.
+      - The trading venues of the case come from price providers. A recent price there shows that trading has not ended
+        everywhere, so the event is not DELISTED. When the exchange of the case has none, find out why it ended there.
+        The list is no source: an event still needs one, and place has to stand in a source.
       - STILL_TRADED: the instrument is still traded at the exchange of the case. The date is the latest day for which
         the source states a trade or a price. The date of the page itself is not enough.
       - A takeover, merger or squeeze-out in which the holder receives money or securities is not DELISTED. It is a step
@@ -122,6 +125,16 @@ final class DefectResearchPrompt {
       text.append("\nMaturity: ").append(security.getActiveToDate());
     }
     text.append("\nLast price: ").append(researched.lastPrice() == null ? "unknown" : researched.lastPrice());
+    appendVenues(text, researched.venues());
     ResearchPrompt.appendRecorded(text, researched.recorded());
+  }
+
+  private static void appendVenues(StringBuilder text, List<TradingVenue> venues) {
+    if (!venues.isEmpty()) {
+      text.append("\nTrading venues in this currency with the day of their last price:");
+      venues.forEach(venue -> text.append("\n- ").append(venue.tradingVenue())
+          .append(venue.currentVenue() ? " (exchange of the case): " : ": ")
+          .append(venue.lastPriceDate() == null ? "unknown" : venue.lastPriceDate()));
+    }
   }
 }
