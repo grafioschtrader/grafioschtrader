@@ -59,7 +59,7 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
    */
   public static final String GLOB_KEY_SECTOR_SOURCES = GlobalConstants.GT_PREFIX + "sector.sources";
   public static final String DEFAULT_SECTOR_SOURCES = "derived,findb,yahoo,ishares,xtrackers,spdr,"
-      + "invesco,vaneck,amundi";
+      + "invesco,vaneck,amundi,six";
 
   /**
    * Sources whose sector data this installation passes on to GTNet peers with an agreement for SECTOR_DATA. Yahoo and

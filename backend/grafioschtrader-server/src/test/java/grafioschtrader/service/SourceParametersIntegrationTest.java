@@ -89,7 +89,7 @@ class SourceParametersIntegrationTest {
 
     repository.deleteById(SOURCES);
     em.flush();
-    assertThat(parameters.getSectorSources()).as("L&G needs a decision").contains("YAHOO", "ISHARES")
+    assertThat(parameters.getSectorSources()).as("L&G needs a decision").contains("YAHOO", "ISHARES", "SIX")
         .doesNotContain("LANDG");
   }
 

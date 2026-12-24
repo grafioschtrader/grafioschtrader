@@ -75,9 +75,10 @@ UPDATE imp_trans_template SET template_as_txt = REGEXP_REPLACE(template_as_txt,
 
 -- SECTION-BEGIN sector_sources_default
 -- The files of the fund issuers and FinanceDatabase belong to the default from now on. Without them a fund only gets
--- the aggregated sectors of Yahoo. L&G stays out, because its pages are requested with the profile of a financial
--- adviser, which only the administrator can confirm. A selection that differs from the previous default is kept.
-UPDATE globalparameters SET property_string = 'derived,findb,yahoo,ishares,xtrackers,spdr,invesco,vaneck,amundi'
+-- the aggregated sectors of Yahoo. SIX names the commodity of the ETFs and ETCs listed there. L&G stays out, because
+-- its pages are requested with the profile of a financial adviser, which only the administrator can confirm. A
+-- selection that differs from the previous default is kept.
+UPDATE globalparameters SET property_string = 'derived,findb,yahoo,ishares,xtrackers,spdr,invesco,vaneck,amundi,six'
   WHERE property_name = 'gt.sector.sources' AND property_string = 'derived,yahoo';
 -- SECTION-END sector_sources_default
 
