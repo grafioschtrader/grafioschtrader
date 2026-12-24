@@ -21,7 +21,8 @@ import { InstrumentDefectService } from '../service/instrument-defect.service';
 /**
  * What a research with a language model has found on the cause of an instrument's defects: each proved event with its
  * sources and, where the server allows it, the button that opens the matching dialog. The user compares the quotations,
- * because GT can neither judge the publisher nor recognize a negation. Everything from a source is shown as plain text.
+ * because GT can neither judge the publisher nor recognize a negation. The explanation of the model stands apart from the
+ * proved events and offers nothing to take over. Everything from a source is shown as plain text.
  */
 @Component({
   selector: 'defect-research',
@@ -50,6 +51,9 @@ import { InstrumentDefectService } from '../service/instrument-defect.service';
         @if (item.uncertain) {
           <p class="gt-loss">{{ 'DEFECT_RESEARCH_NOT_BY_ID' | translate }}</p>
         }
+        @if (item.newIsin; as isin) {
+          <p class="gt-loss">{{ 'DEFECT_RESEARCH_NEW_NUMBER' | translate: { isin } }}</p>
+        }
         @for (source of item.sources; track source.url) {
           <research-source [source]="source" />
         }
@@ -65,6 +69,11 @@ import { InstrumentDefectService } from '../service/instrument-defect.service';
           </p>
         }
       }
+      @if (result.run.explanation; as text) {
+        <h6>{{ 'DEFECT_RESEARCH_EXPLANATION' | translate }}</h6>
+        <p>{{ text }}</p>
+        <p class="gt-loss">{{ 'DEFECT_RESEARCH_EXPLANATION_HINT' | translate }}</p>
+      }
       @if (result.run.droppedEvents || result.run.droppedSteps) {
         <p>
           {{
@@ -78,6 +87,11 @@ import { InstrumentDefectService } from '../service/instrument-defect.service';
       <research-pages [pages]="result.run.urls" />
       @if (result.later; as later) {
         <p>{{ 'DEFECT_RESEARCH_LATER_UNCLEAR' | translate: later }}</p>
+        @if (later.explanation; as text) {
+          <h6>{{ 'DEFECT_RESEARCH_EXPLANATION' | translate }}</h6>
+          <p>{{ text }}</p>
+          <p class="gt-loss">{{ 'DEFECT_RESEARCH_EXPLANATION_HINT' | translate }}</p>
+        }
         @if (later.openPoints; as text) {
           <p>{{ 'SECURITY_ACTION_RESEARCH_OPEN_POINTS' | translate: { text } }}</p>
         }
@@ -149,6 +163,7 @@ export class DefectResearchComponent {
       date: this.format(event.date, this.dateField),
       end: takeOver.activeToDate ? this.format(takeOver.activeToDate, this.dateField) : '',
       uncertain: event.evidence.every(({ identifiedBy }) => identifiedBy === 'TICKER' || identifiedBy === 'NAME'),
+      newIsin: event.evidence.find(({ newIsin }) => newIsin)?.newIsin,
       sources: event.evidence.map((evidence) => ({
         url: evidence.url,
         host: hostOf(evidence.url),

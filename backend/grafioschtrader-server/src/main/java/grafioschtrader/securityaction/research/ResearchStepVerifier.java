@@ -20,6 +20,7 @@ import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.dto.SecurityActionStep.Allotment;
 import grafioschtrader.entities.Security;
 import grafioschtrader.research.QuotationMatcher;
+import grafioschtrader.research.RenumberedSecurity;
 import grafioschtrader.research.SecurityIdentifiers;
 import grafioschtrader.research.SecurityNames;
 import grafioschtrader.research.SourceDocument;
@@ -90,12 +91,15 @@ public class ResearchStepVerifier {
     private static final Terms NONE = new Terms(null, null);
   }
 
-  /** The chain so far: the instruments the case and the proved steps name, with their currency. */
-  private record Chain(Security security, String target, Map<String, String> isinByNational,
+  /**
+   * The chain so far: the instruments the case and the proved steps name, with their currency, and whether a source
+   * names other numbers of the issuer only, such as the one after a reverse split.
+   */
+  private record Chain(Security security, String target, boolean renumbered, Map<String, String> isinByNational,
       Map<String, String> currencyByIsin) {
 
-    private Chain(Security security, String target) {
-      this(security, target, new HashMap<>(), new HashMap<>());
+    private Chain(Security security, String target, boolean renumbered) {
+      this(security, target, renumbered, new HashMap<>(), new HashMap<>());
       add(security.getIsin(), security.getCurrency());
     }
 
@@ -121,7 +125,8 @@ public class ResearchStepVerifier {
    */
   public Verified verify(Security security, String target, List<StepClaim> claims,
       Map<String, SourceDocument> documents) {
-    Chain chain = new Chain(security, target);
+    Chain chain = new Chain(security, target, documents.values().stream()
+        .anyMatch(document -> RenumberedSecurity.namesOnlyOthersOfIssuer(document, security.getIsin())));
     List<SecurityActionStep> steps = new ArrayList<>();
     List<StepClaim> ordered = claims.stream().filter(claim -> claim != null)
         .sorted(Comparator.comparing(claim -> dateOf(claim).orElse(LocalDate.MAX))).limit(MAX_STEPS).toList();
@@ -313,7 +318,7 @@ public class ResearchStepVerifier {
       return Optional.empty();
     }
     if (event != SecurityActionStepEvent.ISIN_CHANGE) {
-      return naming(ids, namesOld(chain.security(), ids, national));
+      return naming(ids, namesOld(chain.security(), ids, national, !hasTermsOfNewUnits(chain, event)));
     }
     String nationalNew = SecurityIdentifiers.nationalOfStated(claim.isinNew()).orElse(null);
     if (nationalNew == null || nationalNew.equals(national)) {
@@ -321,6 +326,14 @@ public class ResearchStepVerifier {
     }
     return naming(ids, changedIdentifiers(ids, national, nationalNew))
         .or(() -> separateIdentifiers(chain, document, ids, national, nationalNew));
+  }
+
+  /**
+   * Whether name and ticker leave open which units the terms apply to. After a reverse split the cash per share is that
+   * of the new share, and it would be a multiple of the right amount for the old one.
+   */
+  private static boolean hasTermsOfNewUnits(Chain chain, SecurityActionStepEvent event) {
+    return chain.renumbered() && (event == SecurityActionStepEvent.MERGER || event == SecurityActionStepEvent.SPIN_OFF);
   }
 
   private static Optional<Naming> naming(String ids, OptionalInt position) {
@@ -414,10 +427,10 @@ public class ResearchStepVerifier {
   }
 
   /** The lines name the old security; ticker and name are known of the instrument of the case only. */
-  private static OptionalInt namesOld(Security security, String text, String national) {
+  private static OptionalInt namesOld(Security security, String text, String national, boolean byName) {
     OptionalInt identifier = SecurityIdentifiers.find(text).stream().filter(found -> found.national().equals(national))
         .mapToInt(SecurityIdentifiers.Found::start).min();
-    if (identifier.isPresent() || !SecurityIdentifiers.nationalOf(security.getIsin()).equals(national)) {
+    if (identifier.isPresent() || !byName || !SecurityIdentifiers.nationalOf(security.getIsin()).equals(national)) {
       return identifier;
     }
     OptionalInt ticker = isBlank(security.getTickerSymbol()) ? OptionalInt.empty()

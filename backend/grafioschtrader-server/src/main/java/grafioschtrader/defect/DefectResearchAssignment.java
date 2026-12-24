@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -20,10 +21,12 @@ import grafioschtrader.dto.DefectResearchResult.Event;
 import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.entities.Security;
 import grafioschtrader.research.IssuerNotices;
+import grafioschtrader.research.RenumberedSecurity;
 import grafioschtrader.research.ResearchAssignment;
 import grafioschtrader.research.ResearchMaterial;
 import grafioschtrader.research.ResearchRequest;
 import grafioschtrader.research.SecurityActionWebSearch.Hit;
+import grafioschtrader.research.SecurityIdentifiers;
 import grafioschtrader.research.SecurityNames;
 import grafioschtrader.research.SourceDocument;
 import grafioschtrader.research.SourceReader;
@@ -40,14 +43,16 @@ import grafioschtrader.types.AIRequestPurpose;
  * @param eventVerifier checks the claimed events
  * @param stepVerifier  checks the claimed security actions
  * @param unchanged     tells whether the security is still the one the run has started for
+ * @param language      language in which the model explains the case
  */
 record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifier, ResearchStepVerifier stepVerifier,
-    BooleanSupplier unchanged) implements ResearchAssignment<DefectResearchAnswer, Finding> {
+    BooleanSupplier unchanged, Locale language) implements ResearchAssignment<DefectResearchAnswer, Finding> {
 
   static final String FAILED_CHANGED = "gt.defect.research.changed";
 
   private static final String FIRST_EVENTS = "delisting OR liquidation OR insolvency OR merger OR redemption OR suspension";
   private static final String SECOND_EVENTS = "merged OR merger OR acquired OR liquidation OR delisted";
+  private static final String RENUMBERING = "\"reverse split\" new CUSIP";
   /** For a security that lost its own exchange only; such notices are published mainly by German exchanges. */
   private static final String FIRST_VENUE_EVENTS = "delisting OR \"end of trading\" OR Handelseinstellung OR \"Widerruf der Zulassung\"";
 
@@ -82,7 +87,7 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
 
   /** What a run has found; the outcome follows only when the steps have been taken over. */
   record Finding(List<Event> events, int droppedEvents, List<SecurityActionStep> steps, int droppedSteps, String model,
-      List<String> urls, String openPoints) {
+      List<String> urls, String openPoints, String explanation) {
   }
 
   @Override
@@ -143,6 +148,26 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
     return Optional.of(String.join(" ", terms));
   }
 
+  /** Looks for the change of the number when a source names the security under a newer one. */
+  @Override
+  public Optional<FollowUp> followUp(Collection<SourceDocument> documents) {
+    String isin = security().getIsin();
+    if (researched.recorded().stream().anyMatch(SecurityActionStep::leadsToSuccessor)) {
+      return Optional.empty();
+    }
+    return documents.stream()
+        .map(document -> RenumberedSecurity.find(document, isin, security().getTickerSymbol(), security().getName()))
+        .flatMap(Optional::stream).findFirst()
+        // Nothing is left to look for once a source names both numbers
+        .filter(found -> documents.stream().map(document -> SecurityIdentifiers.nationalNumbers(document.fullText()))
+            .noneMatch(stated -> stated.containsAll(List.of(SecurityIdentifiers.nationalOf(isin), found.national()))))
+        .map(found -> new FollowUp(
+            String.join(" ", SecurityIdentifiers.nationalOf(isin), found.national(), security().getTickerSymbol(),
+                RENUMBERING, SecurityNames.forSearch(security().getName())),
+            "A source names the instrument under the newer CUSIP " + found.national()
+                + ", so a search for the change of the number was made."));
+  }
+
   @Override
   public boolean isUnexplained(Finding finding) {
     return finding.events().isEmpty() && finding.steps().isEmpty();
@@ -174,7 +199,7 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
 
   @Override
   public Prompt prompt(ResearchMaterial material, boolean lastRound) {
-    return DefectResearchPrompt.build(researched, material, lastRound);
+    return DefectResearchPrompt.build(researched, language, material, lastRound);
   }
 
   @Override
@@ -199,6 +224,6 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
     ResearchStepVerifier.Verified steps = stepVerifier.verify(security(), null, result.steps(), documents);
     return new Finding(events.events(), events.dropped(), steps.steps(), steps.dropped(), model,
         documents.values().stream().map(SourceDocument::url).distinct().toList(),
-        WebResearchRun.openPoints(result.openPoints()));
+        WebResearchRun.openPoints(result.openPoints()), WebResearchRun.explanation(result.explanation()));
   }
 }

@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
 
@@ -21,6 +22,7 @@ import grafioschtrader.dto.DefectResearchResult.Event;
 import grafioschtrader.dto.DefectResearchResult.Evidence;
 import grafioschtrader.dto.DefectResearchResult.Quotation;
 import grafioschtrader.research.QuotationMatcher;
+import grafioschtrader.research.RenumberedSecurity;
 import grafioschtrader.research.SecurityIdentifiers;
 import grafioschtrader.research.SecurityNames;
 import grafioschtrader.research.SourceDocument;
@@ -73,8 +75,15 @@ public class DefectEventVerifier {
   record Verified(List<Event> events, int dropped) {
   }
 
-  /** How the lines of a source name the security: by what, where, and the numbers of these lines. */
-  private record Naming(DefectResearchIdentification by, Quotation quotation, List<Integer> lines) {
+  /**
+   * How the lines of a source name the security: by what, where, the numbers of these lines, and the ISIN when the
+   * source uses a newer number.
+   */
+  private record Naming(DefectResearchIdentification by, Quotation quotation, List<Integer> lines, String newIsin) {
+
+    private Naming(DefectResearchIdentification by, Quotation quotation, List<Integer> lines) {
+      this(by, quotation, lines, null);
+    }
   }
 
   /**
@@ -149,7 +158,9 @@ public class DefectEventVerifier {
       SourceDocument document, SourceReference reference) {
     Naming naming = naming(subject, document, reference.ids()).orElse(null);
     Quotation dateText = quotation(document, reference.date(), text -> QuotationMatcher.date(text, date)).orElse(null);
-    Quotation terms = quotation(document, reference.terms(), text -> DefectEventTerms.find(event, text)).orElse(null);
+    Quotation terms = quotation(document, reference.terms(), text -> DefectEventTerms.find(event, text)).or(
+        () -> event == DefectResearchEvent.DELISTED ? endByTakeover(subject, document, reference) : Optional.empty())
+        .orElse(null);
     if (naming == null || dateText == null || terms == null
         || !belongsToSecurity(subject, document, naming, linesWith(document, reference.date(), date))
         || event == DefectResearchEvent.STILL_TRADED && !statesTrade(document, reference.date(), date)
@@ -164,7 +175,33 @@ public class DefectEventVerifier {
     }
     return Optional.of(new Event(event, date, dateKind(claim, document, reference.date(), date), line,
         stated(quoted, claim.place()), List.of(new Evidence(document.url(), document.title(), document.retrievedAt(),
-            naming.by(), naming.quotation(), dateText, terms))));
+            naming.by(), naming.quotation(), dateText, terms, naming.newIsin()))));
+  }
+
+  /**
+   * The words that report a completed takeover, for a source that names the last trading day but no delisting. In a
+   * source without any other security they may stand anywhere.
+   */
+  private static Optional<Quotation> endByTakeover(Subject subject, SourceDocument document,
+      SourceReference reference) {
+    if (document.text(reference.date()).filter(DefectEventTerms::namesLastTradingDay).isEmpty()) {
+      return Optional.empty();
+    }
+    return quotation(document, reference.terms(), DefectEventTerms::findCompletedTakeover)
+        .or(() -> namesFurther(subject, document) ? Optional.empty()
+            : numbers(List.of(1, document.lines().size())).stream()
+                .map(number -> quotation(document, List.of(number), DefectEventTerms::findCompletedTakeover))
+                .flatMap(Optional::stream).findFirst());
+  }
+
+  /** Whether the source names a security that is neither the recorded nor the renumbered one. */
+  private static boolean namesFurther(Subject subject, SourceDocument document) {
+    return renumbered(subject, document).isEmpty()
+        && document.lines().stream().anyMatch(line -> namesOther(subject, line.text()));
+  }
+
+  private static Optional<RenumberedSecurity> renumbered(Subject subject, SourceDocument document) {
+    return RenumberedSecurity.find(document, subject.isin(), subject.ticker(), subject.name());
   }
 
   /** The value as long as the quoted lines contain it word for word, otherwise null. */
@@ -201,13 +238,34 @@ public class DefectEventVerifier {
             .filter(number -> own(subject, line(document, number).text(), by).isPresent()).toList()));
       }
     }
-    if (document.lines().stream().anyMatch(line -> namesOther(subject, line.text()))) {
+    Optional<RenumberedSecurity> renumbered = renumbered(subject, document);
+    if (renumbered.isPresent()) {
+      return newNumber(subject, document, range, renumbered.get());
+    }
+    if (namesFurther(subject, document)) {
       return Optional.empty();
     }
     return byWord(document, range, subject.ticker(), DefectResearchIdentification.TICKER)
         .or(() -> byWord(document, range, subject.name(), DefectResearchIdentification.NAME))
         .or(() -> quotation(document, range, text -> SecurityNames.find(text, subject.name()))
             .map(quotation -> new Naming(DefectResearchIdentification.NAME, quotation, List.of())));
+  }
+
+  /** The entry with the newer number, as long as the referenced lines name the security in any way. */
+  private static Optional<Naming> newNumber(Subject subject, SourceDocument document, List<Integer> range,
+      RenumberedSecurity renumbered) {
+    return document.text(range)
+        .filter(text -> SecurityIdentifiers.nationalNumbers(text).contains(renumbered.national())
+            || QuotationMatcher.word(text, subject.ticker().strip()).isPresent()
+            || SecurityNames.isNamedIn(text, subject.name()))
+        .map(_ -> {
+          String entry = document.lines().subList(renumbered.firstLine() - 1, renumbered.lastLine()).stream()
+              .map(SourceLine::text).collect(Collectors.joining("\n"));
+          int position = SecurityIdentifiers.find(entry).getFirst().start();
+          return new Naming(DefectResearchIdentification.NEW_NUMBER,
+              new Quotation(QuotationMatcher.cut(entry, position), line(document, renumbered.firstLine()).page()),
+              List.of(), renumbered.isin());
+        });
   }
 
   private static Optional<Naming> byWord(SourceDocument document, List<Integer> range, String word,

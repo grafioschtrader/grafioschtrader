@@ -44,11 +44,12 @@ record DefectResearchAnswer(ResearchRequest request, Result result) {
   }
 
   /**
-   * @param events     what happened to the instrument
-   * @param steps      security actions, checked like those of a missing action
-   * @param openPoints what stays unclear
+   * @param events      what happened to the instrument
+   * @param steps       security actions, checked like those of a missing action
+   * @param openPoints  what stays unclear
+   * @param explanation what the model believes has happened, shown as unproved
    */
-  record Result(List<EventClaim> events, List<StepClaim> steps, String openPoints) {
+  record Result(List<EventClaim> events, List<StepClaim> steps, String openPoints, String explanation) {
 
     Result {
       events = events == null ? List.of() : events;

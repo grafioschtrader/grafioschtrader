@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -52,7 +53,7 @@ public record SourceDocument(String id, String url, String title, LocalDateTime 
    * @return the lines, empty when the reference is invalid
    */
   public Optional<String> text(List<Integer> range) {
-    if (range == null || range.isEmpty() || range.size() > 2 || range.contains(null)) {
+    if (range == null || range.isEmpty() || range.size() > 2 || range.stream().anyMatch(Objects::isNull)) {
       return Optional.empty();
     }
     int first = range.getFirst();

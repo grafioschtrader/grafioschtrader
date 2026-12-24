@@ -40,10 +40,12 @@ export interface DefectResearchEvidence {
   title: string;
   retrievedAt: string;
   /** By what the source names the security; ticker and name do not identify it for certain. */
-  identifiedBy: 'ISIN' | 'CUSIP' | 'TICKER' | 'NAME';
+  identifiedBy: 'ISIN' | 'CUSIP' | 'NEW_NUMBER' | 'TICKER' | 'NAME';
   identifiers: DefectResearchQuotation;
   date: DefectResearchQuotation;
   terms: DefectResearchQuotation;
+  /** ISIN of the newer number the source uses, only for NEW_NUMBER. */
+  newIsin?: string;
 }
 
 /** An event of the security that at least one public source proves. */
@@ -70,6 +72,8 @@ export interface DefectResearchRun {
   droppedEvents: number;
   droppedSteps: number;
   openPoints?: string;
+  /** What the model believes has happened. Nothing of it is checked. */
+  explanation?: string;
 }
 
 /** How an event can be taken over as things stand now, with the start values of the dialog. */

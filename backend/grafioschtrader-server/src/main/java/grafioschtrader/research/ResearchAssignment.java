@@ -62,6 +62,25 @@ public interface ResearchAssignment<A, F> {
     return false;
   }
 
+  /**
+   * A search that follows from what the sources say, with a sentence that tells the model why it was made.
+   *
+   * @param query the search text
+   * @param note  the sentence for the model
+   */
+  record FollowUp(String query, String note) {
+  }
+
+  /**
+   * A search the sources read so far suggest. It is made once, without a request of the model.
+   *
+   * @param documents the sources that were read
+   * @return the search, empty as long as nothing suggests one
+   */
+  default Optional<FollowUp> followUp(Collection<SourceDocument> documents) {
+    return Optional.empty();
+  }
+
   /** @return the ISINs the case names, which the model may search for */
   Collection<String> knownIsins();
 

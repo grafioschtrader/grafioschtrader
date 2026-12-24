@@ -37,7 +37,10 @@ public record DefectResearchResult(int version, Run finding, Run unclear) {
       @Schema(description = "Events a source proves") List<Event> events,
       @Schema(description = "Events of the model that no source has proved and that were left out") int droppedEvents,
       @Schema(description = "Steps of security actions that no source has proved and that were left out") int droppedSteps,
-      @Schema(description = "What the model could not clarify, plain text") String openPoints) {
+      @Schema(description = "What the model could not clarify, plain text") String openPoints,
+      @Schema(description = """
+          What the model believes has happened, plain text in the language of the administrator. Nothing of it is
+          checked, therefore nothing can be taken over from it. Null for a research before version 0.41.1.""") String explanation) {
 
     public Run {
       urls = urls == null ? List.of() : urls;
@@ -69,7 +72,9 @@ public record DefectResearchResult(int version, Run finding, Run unclear) {
       @Schema(description = "By what the source names the security") DefectResearchIdentification identifiedBy,
       @Schema(description = "Quotation that names the security") Quotation identifiers,
       @Schema(description = "Quotation that states the date") Quotation date,
-      @Schema(description = "Quotation that states the event") Quotation terms) {
+      @Schema(description = "Quotation that states the event") Quotation terms, @Schema(description = """
+          The ISIN of the newer number under which the source names the security, only for NEW_NUMBER. GT has added
+          country and check digit when the source states a CUSIP.""") String newIsin) {
   }
 
   @Schema(description = "Text of a source; the three quotations of an event may stand on different pages")

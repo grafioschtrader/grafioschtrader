@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -26,6 +27,7 @@ import grafiosch.exceptions.TaskBackgroundException;
 import grafioschtrader.defect.DefectResearchAssignment.Case;
 import grafioschtrader.defect.DefectResearchAssignment.Finding;
 import grafioschtrader.dto.DefectResearchResult.Event;
+import grafioschtrader.dto.DefectResearchResult.Evidence;
 import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Security;
@@ -104,7 +106,7 @@ class DefectResearchRunTest {
     Finding finding = new WebResearchRun<>(
         new Services(search, new FreeSearchGate(), ResearchTestDoubles.reader(pages), models),
         new DefectResearchAssignment(new Case(security, lastPrice, TODAY, List.of(), venues), new DefectEventVerifier(),
-            new ResearchStepVerifier(CHECK), () -> true),
+            new ResearchStepVerifier(CHECK), () -> true, Locale.GERMAN),
         new User(1), Duration.ofMinutes(20)).execute();
     return new Outcome(finding, search, models);
   }
@@ -229,6 +231,75 @@ class DefectResearchRunTest {
         .extracting(SecurityActionStep::event, step -> step.actionDate().toString(), SecurityActionStep::cashAmount)
         .containsExactly(tuple(SecurityActionStepEvent.ISIN_CHANGE, "2023-09-14", null),
             tuple(SecurityActionStepEvent.MERGER, "2024-07-18", 0.5));
+  }
+
+  /** The claims a model makes from the notice of 2024 alone. */
+  private static String astra2024(String prompt, String isinOld, String explanation) {
+    return """
+        {"result":{"events":[%s],"steps":[%s],"openPoints":"","explanation":"%s"}}""".formatted(
+        event(prompt, "DELISTED", "2024-07-17", "LAST_TRADING_DAY", null, "04634X202", "Last Trading Date",
+            "Effective Date for Suspension"),
+        step(
+            "\"event\":\"MERGER\",\"date\":\"2024-07-18\",\"isinOld\":\"" + isinOld
+                + "\",\"cashAmount\":0.5,\"cashCurrency\":\"USD\"",
+            "S1", line(prompt, "S1", "Astra Space, Inc (ASTR) approved"), line(prompt, "S1", "July 18, 2024"),
+            line(prompt, "S1", "$0.50")),
+        explanation);
+  }
+
+  @ParameterizedTest(name = "old identifier {0}")
+  @ValueSource(strings = { "US04634X1037", "04634X202" })
+  @DisplayName("Astra Space: the last trading day counts under the newer CUSIP, its cash never goes to the old share")
+  void astraUnderNewNumber(String isinOld) throws TaskBackgroundException {
+    Outcome outcome = run(ASTRA, LocalDate.of(2024, 8, 16), List.of(ASTRA_2024), Map.of(),
+        prompt -> astra2024(prompt, isinOld, "Astra wurde übernommen,\\n0.50 USD je neue Aktie."));
+
+    assertThat(outcome.finding().events()).singleElement().satisfies(event -> {
+      assertThat(event.event()).isEqualTo(DefectResearchEvent.DELISTED);
+      assertThat(event.date()).isEqualTo("2024-07-17");
+      Evidence evidence = event.evidence().getFirst();
+      assertThat(evidence.identifiedBy()).isEqualTo(DefectResearchIdentification.NEW_NUMBER);
+      assertThat(evidence.newIsin()).isEqualTo("US04634X2027");
+      assertThat(evidence.identifiers().text()).contains("Astra Space", "04634X202", "ASTR");
+      assertThat(evidence.date().text()).contains("July 17, 2024");
+      assertThat(evidence.terms().text()).contains("Merger Closed");
+    });
+    assertThat(outcome.finding().steps()).as("0.50 USD is the price of a share after the split 1 for 15").isEmpty();
+    assertThat(outcome.finding().explanation()).isEqualTo("Astra wurde übernommen, 0.50 USD je neue Aktie.");
+    assertThat(outcome.search().queries).hasSize(2).last().asString().startsWith("04634X103 04634X202 ASTR");
+    assertThat(outcome.models().prompts).singleElement().asString().contains("newer CUSIP 04634X202",
+        "Language of the explanation: German (de)");
+  }
+
+  @Test
+  @DisplayName("The cash of a new share does not go to the old one beside a warrant of the same issuer either")
+  void cashBesideWarrant() throws TaskBackgroundException {
+    Finding finding = run(ASTRA, LocalDate.of(2024, 7, 17), List.of(NOTICE),
+        Map.of(NOTICE, "<p>Astra Space, Inc. (ASTR) CUSIP 04634X202, warrants CUSIP 04634X111</p>"
+            + "<p>The merger closed on July 18, 2024, each share was converted into the right to receive $0.50.</p>"),
+        prompt -> result("",
+            step("\"event\":\"MERGER\",\"date\":\"2024-07-18\",\"isinOld\":\"US04634X1037\",\"cashAmount\":0.5,"
+                + "\"cashCurrency\":\"USD\"", "S1", 1, 2, 2))).finding();
+    assertThat(finding.steps()).isEmpty();
+    assertThat(finding.droppedSteps()).isEqualTo(1);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource(delimiter = '|', textBlock = """
+      other issuer      | 037833100 | ASTR  | Astra Space, Inc. | The merger closed on July 18, 2024.
+      other ticker      | 04634X202 | ASTRW | Astra Space, Inc. | The merger closed on July 18, 2024.
+      other name        | 04634X202 | ASTR  | Apogee Parent Inc | The merger closed on July 18, 2024.
+      not completed yet | 04634X202 | ASTR  | Astra Space, Inc. | The merger is expected to be completed on July 18, 2024.
+      """)
+  @DisplayName("A newer number counts only with issuer, name and ticker, and a takeover only when it is completed")
+  void notTheSameSecurity(String reason, String cusip, String ticker, String name, String takeover)
+      throws TaskBackgroundException {
+    Finding finding = inPage(ASTRA, LocalDate.of(2024, 7, 17),
+        prompt -> event(prompt, "DELISTED", "2024-07-17", "LAST_TRADING_DAY", null, cusip, "Last Trading Date",
+            takeover),
+        "Company: " + name, "CUSIP: " + cusip, "Symbol: " + ticker, "Last Trading Date: July 17, 2024", takeover);
+    assertThat(finding.events()).as(reason).isEmpty();
+    assertThat(finding.droppedEvents()).isEqualTo(1);
   }
 
   @Test
@@ -450,7 +521,7 @@ class DefectResearchRunTest {
         new Services(search, new FreeSearchGate(),
             ResearchTestDoubles.reader(Map.of(PROFILE, "<p>Chart</p>", NOTICE, "<p>" + FUND + "</p>")), models),
         new DefectResearchAssignment(new Case(security, LocalDate.of(2019, 11, 29), TODAY, List.of(), List.of()),
-            new DefectEventVerifier(), new ResearchStepVerifier(CHECK), () -> true),
+            new DefectEventVerifier(), new ResearchStepVerifier(CHECK), () -> true, Locale.GERMAN),
         new User(1), Duration.ofMinutes(20)).execute();
     assertThat(search.queries).hasSize(2).last().asString()
         .startsWith("Market Access RICI Agriculture Index ETF merged OR").endsWith("2019");

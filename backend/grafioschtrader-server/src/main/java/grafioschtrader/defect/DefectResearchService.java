@@ -68,7 +68,7 @@ public class DefectResearchService {
 
   /** Text keys of the values the model receives besides those of the search. */
   private static final List<String> MODEL_FIELDS = List.of("CURRENCY", "STOCKEXCHANGE", "LAST_SUCCESS_DATE",
-      "DEFECT_RESEARCH_VENUES", "SECURITY_ACTION_RESEARCH_RECORDED", "SECURITY_ACTION_RESEARCH_PAGES");
+      "LOCALE_STR", "DEFECT_RESEARCH_VENUES", "SECURITY_ACTION_RESEARCH_RECORDED", "SECURITY_ACTION_RESEARCH_PAGES");
 
   private final SecuritycurrencyDefectService defectService;
   private final SecurityEndService securityEndService;
@@ -229,10 +229,9 @@ public class DefectResearchService {
     Case researched = new Case(read.security(), read.lastPrice(), read.today(), read.recorded(),
         tradingVenueService.venuesOf(read.security(), read.today()).venues());
     Snapshot snapshot = Snapshot.of(researched.security());
-    Finding finding = webResearch.run(
-        new DefectResearchAssignment(researched, eventVerifier, stepVerifier,
-            () -> isUnchanged(user, securities.findById(idSecuritycurrency).orElse(null), snapshot)),
-        user, available.minusNanos(System.nanoTime() - startedNanos));
+    Finding finding = webResearch.run(new DefectResearchAssignment(researched, eventVerifier, stepVerifier,
+        () -> isUnchanged(user, securities.findById(idSecuritycurrency).orElse(null), snapshot),
+        user.createAndGetJavaLocale()), user, available.minusNanos(System.nanoTime() - startedNanos));
     boolean stored = Boolean.TRUE.equals(ownTransaction.execute(_ -> {
       Security security = securities.findByIdForSecurityAction(idSecuritycurrency).orElse(null);
       boolean unchanged = isUnchanged(user, security, snapshot);
@@ -266,7 +265,7 @@ public class DefectResearchService {
         new SecurityActionResearch(SecurityActionResearchOutcome.ACTIONS, finishedAt, finding.model(), finding.urls(),
             finding.droppedSteps(), finding.openPoints()));
     Run run = new Run(finishedAt, outcome(openHint, finding), finding.model(), finding.urls(), finding.events(),
-        finding.droppedEvents(), finding.droppedSteps(), finding.openPoints());
+        finding.droppedEvents(), finding.droppedSteps(), finding.openPoints(), finding.explanation());
     SecuritycurrencyDefectResearch row = results.findByIdSecuritycurrency(security.getIdSecuritycurrency())
         .orElseGet(() -> new SecuritycurrencyDefectResearch(security.getIdSecuritycurrency()));
     DefectResearchResult result = DefectResearchResult.add(readResult(row), run);

@@ -81,7 +81,8 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
   /** A valid ISIN no instrument of the test data has. */
   private static final String FREE_ISIN = isin("CH998765490");
   private static final byte TASK = TaskTypeExtended.SECURITY_DEFECT_RESEARCH.getValue();
-  private static final String UNCLEAR = "{\"result\":{\"events\":[],\"steps\":[],\"openPoints\":\"No date\"}}";
+  private static final String UNCLEAR = "{\"result\":{\"events\":[],\"steps\":[],\"openPoints\":\"No date\","
+      + "\"explanation\":\"Probably delisted\"}}";
 
   @Autowired
   private SecuritycurrencyDefectResource defects;
@@ -386,6 +387,8 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
     run(UNCLEAR, "<p>nothing</p>");
     assertThat(detail().finding()).isEqualTo(first.finding());
     assertThat(detail().unclear().openPoints()).isEqualTo("No date");
+    assertThat(detail().unclear().explanation()).isEqualTo("Probably delisted");
+    assertThat(first.finding().explanation()).isNull();
     assertThatThrownBy(() -> run("no answer", "<p>nothing</p>")).isInstanceOf(TaskBackgroundException.class);
     assertThat(detail().finding()).isEqualTo(first.finding());
     assertThat(group(a).getResearch().outcome()).isEqualTo(DefectResearchOutcome.EVENTS);

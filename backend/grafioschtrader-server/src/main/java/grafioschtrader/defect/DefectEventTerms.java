@@ -41,6 +41,20 @@ final class DefectEventTerms {
           |schlusskurs|letzter kurs|kurs|gehandelt|umsatz|volumen|eröffnung
           |cours|clôture|prezzo|chiusura"""));
 
+  /** The label or the words beside the last day on which the security was traded. */
+  private static final Pattern LAST_TRADING_DAY = pattern("""
+      last (?:trading|trade) da(?:te|y)|last day of trading|letzter handelstag
+      |dernier jour de (?:négociation|cotation|bourse)|ultimo giorno di (?:negoziazione|contrattazione)""");
+
+  /** Words between a takeover and its completion that say it has not happened yet. */
+  private static final String NOT_YET = "(?!(?:expected|anticipated|will|would|may|could|shall|to|if|until|before"
+      + "|once|not|soll|wird|nicht)\\b)";
+
+  private static final Pattern COMPLETED_TAKEOVER = pattern(("""
+      (?:merger|acquisition|takeover|squeeze-?out) (?:NOT_YET[\\w-]+ ){0,4}(?:closed|completed|consummated)
+      |(?:fusion|übernahme|verschmelzung|squeeze-?out) (?:NOT_YET[\\w.-]+ ){0,5}(?:vollzogen|abgeschlossen)""")
+      .replace("NOT_YET", NOT_YET));
+
   /** An exchange, which tells a line on the end of a listing from one with the date of a publication. */
   private static final Pattern EXCHANGE = pattern("""
       \\w*börse\\w*|exchanges?|bourse|borsa|freiverkehr|open market|münchen|munich|stuttgart|frankfurt|hamburg|berlin
@@ -57,6 +71,17 @@ final class DefectEventTerms {
   static OptionalInt find(DefectResearchEvent event, String text) {
     Matcher matcher = TERMS.get(event).matcher(text);
     return matcher.find() ? OptionalInt.of(matcher.start()) : OptionalInt.empty();
+  }
+
+  /** Position of the first words that report a completed takeover, which ends the listing of its target. */
+  static OptionalInt findCompletedTakeover(String text) {
+    Matcher matcher = COMPLETED_TAKEOVER.matcher(text);
+    return matcher.find() ? OptionalInt.of(matcher.start()) : OptionalInt.empty();
+  }
+
+  /** Whether a text names a last trading day. */
+  static boolean namesLastTradingDay(String text) {
+    return LAST_TRADING_DAY.matcher(text).find();
   }
 
   /** Whether a line speaks of the end of a listing at a certain exchange. */

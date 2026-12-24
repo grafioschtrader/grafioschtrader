@@ -153,7 +153,7 @@ public final class SecurityNames {
    * Whether a short text such as a link contains every word that distinguishes a security, in any order. The word of
    * the issuer may be missing as long as enough others remain.
    */
-  static boolean isNamedIn(String text, String name) {
+  public static boolean isNamedIn(String text, String name) {
     List<String> wanted = distinguishing(name);
     Set<String> stated = words(text).stream().map(Word::text).collect(Collectors.toSet());
     return !wanted.isEmpty()

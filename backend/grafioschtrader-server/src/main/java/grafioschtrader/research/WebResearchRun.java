@@ -23,6 +23,7 @@ import grafiosch.exceptions.LimitEntityTransactionException;
 import grafiosch.exceptions.TaskBackgroundException;
 import grafiosch.exceptions.TaskInterruptException;
 import grafioschtrader.entities.Security;
+import grafioschtrader.research.ResearchAssignment.FollowUp;
 import grafioschtrader.research.ResearchRequest.SearchRequest;
 import grafioschtrader.research.SecurityActionWebSearch.Hit;
 import grafioschtrader.udffill.ai.AIChatModelProvider;
@@ -53,6 +54,7 @@ public final class WebResearchRun<A, F> {
   static final String FAILED_TIME = "gt.security.action.research.time";
 
   private static final int MAX_OPEN_POINTS = 300;
+  private static final int MAX_EXPLANATION = 1500;
   private static final int MAX_IDENTIFIERS = 4;
   private static final int MAX_IDENTIFIER_LENGTH = 80;
 
@@ -79,6 +81,7 @@ public final class WebResearchRun<A, F> {
   /** National numbers named by the case and the sources read. */
   private final Set<String> knownNumbers = new LinkedHashSet<>();
   private int searches;
+  private boolean followedUp;
 
   /**
    * @param user      the administrator the searches and model calls are counted for
@@ -103,7 +106,7 @@ public final class WebResearchRun<A, F> {
     requireRunnable();
     addAndRead(assignment.knownDocuments(services.sourceReader()));
     search(assignment.firstQuery());
-    String note = "";
+    String note = followUp("");
     boolean searchedAgain = false;
     for (int round = 1; round <= MAX_ROUNDS; round++) {
       boolean lastRound = round == MAX_ROUNDS;
@@ -115,14 +118,14 @@ public final class WebResearchRun<A, F> {
           return finding.get();
         }
         searchedAgain = true;
-        note = "Your result explained nothing, so another search was made by the name of the instrument.";
+        note = followUp("Your result explained nothing, so another search was made by the name of the instrument.");
         continue;
       }
       ResearchRequest request = assignment.requestOf(answer);
       if (request == null || lastRound) {
         throw failed(FAILED_PROVIDER);
       }
-      note = fulfil(request);
+      note = followUp(fulfil(request));
     }
     throw failed(FAILED_PROVIDER);
   }
@@ -202,6 +205,28 @@ public final class WebResearchRun<A, F> {
       return false;
     }
     return documents.size() > before;
+  }
+
+  /**
+   * Makes the search the sources suggest, once. The research goes on without its results when it fails.
+   *
+   * @param note what the model is told so far
+   * @return the note, with the reason of the search when it was made
+   */
+  private String followUp(String note) {
+    Optional<FollowUp> followUp = followedUp || searches >= MAX_SEARCHES ? Optional.empty()
+        : assignment.followUp(documents.values());
+    if (followUp.isEmpty()) {
+      return note;
+    }
+    followedUp = true;
+    try {
+      search(followUp.get().query());
+      return (note + " " + followUp.get().note()).strip();
+    } catch (TaskBackgroundException e) {
+      log.info("No follow-up search for {}: {}", assignment.label(), e.getMessage());
+      return note;
+    }
   }
 
   private void search(String query) throws TaskBackgroundException {
@@ -346,7 +371,21 @@ public final class WebResearchRun<A, F> {
    * @return the text, null when it is empty
    */
   public static String openPoints(String text) {
+    return shorten(text, MAX_OPEN_POINTS);
+  }
+
+  /**
+   * Shortens the explanation of a model to one paragraph of limited length.
+   *
+   * @param text the text of the model, may be null
+   * @return the text, null when it is empty
+   */
+  public static String explanation(String text) {
+    return shorten(text, MAX_EXPLANATION);
+  }
+
+  private static String shorten(String text, int length) {
     String clean = text == null ? "" : text.replaceAll("\\s+", " ").strip();
-    return clean.isEmpty() ? null : clean.substring(0, Math.min(clean.length(), MAX_OPEN_POINTS));
+    return clean.isEmpty() ? null : clean.substring(0, Math.min(clean.length(), length));
   }
 }
