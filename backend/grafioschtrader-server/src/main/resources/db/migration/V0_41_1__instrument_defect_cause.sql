@@ -22,3 +22,11 @@ CREATE TABLE IF NOT EXISTS securitycurrency_defect_research (
     REFERENCES security (id_securitycurrency) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 -- SECTION-END defect_research
+
+-- SECTION-BEGIN import_template_buy_bond
+-- The category "buy bond" shared the value 4 with "buy equity" and now has the value 5. The template included for the
+-- purchase of a bond moves to it. IGNORE leaves the template alone when the group already has one of that category.
+UPDATE IGNORE imp_trans_template SET template_category = 5
+  WHERE template_category = 4 AND template_format_type = 0 AND template_language = 'de'
+    AND valid_since = '2000-01-01' AND template_purpose = 'Kassakauf Yellowtrade Anleihe';
+-- SECTION-END import_template_buy_bond

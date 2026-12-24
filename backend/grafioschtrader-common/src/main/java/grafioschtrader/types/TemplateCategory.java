@@ -7,7 +7,7 @@ public enum TemplateCategory {
   // Buy equity
   BUY_EQUITY((byte) 4),
   // Buy bond
-  BUY_BOND((byte) 4),
+  BUY_BOND((byte) 5),
 
   // Sell instrument
   SELL_INSTRUMENT((byte) 6),
