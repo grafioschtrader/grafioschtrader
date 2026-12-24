@@ -102,3 +102,15 @@ WHERE s.active_from_date <= CURDATE() AND s.active_to_date >= CURDATE()
 ALTER TABLE tenant_ai_provider ADD COLUMN IF NOT EXISTS max_output_tokens INT NULL
   COMMENT 'Most output tokens of one answer, reasoning included; null uses the default of the application';
 -- SECTION-END tenant_ai_output_tokens
+
+-- SECTION-BEGIN history_retry_pauses
+-- An instrument whose failed loads have reached gt.history.retry is requested again after each of these pauses, in days.
+-- The value an administrator has set is kept when the script runs again.
+INSERT INTO globalparameters (property_name, property_string, changed_by_system, input_rule)
+  VALUES ('gt.history.retry.pauses', '6,12,20', 0, 'pattern:^(0|[1-9][0-9]{0,2}(,[1-9][0-9]{0,2}){0,9})$')
+  ON DUPLICATE KEY UPDATE input_rule = VALUES(input_rule);
+ALTER TABLE securitycurrency ADD COLUMN IF NOT EXISTS history_pause_step SMALLINT NOT NULL DEFAULT 0
+  COMMENT 'Number of pauses of gt.history.retry.pauses already started' AFTER retry_history_load;
+ALTER TABLE securitycurrency ADD COLUMN IF NOT EXISTS history_next_attempt DATE NULL
+  COMMENT 'Day from which the history connector is requested again after a pause' AFTER history_pause_step;
+-- SECTION-END history_retry_pauses

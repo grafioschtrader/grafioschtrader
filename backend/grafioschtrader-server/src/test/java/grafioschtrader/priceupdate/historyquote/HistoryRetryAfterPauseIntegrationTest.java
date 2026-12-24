@@ -1,0 +1,72 @@
+package grafioschtrader.priceupdate.historyquote;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
+
+import grafioschtrader.entities.Security;
+import grafioschtrader.rest.GTIntegrationTestContext;
+import grafioschtrader.service.GlobalparametersService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+
+/** The selection of the instruments whose pause is over runs against the test database and is rolled back. */
+@GTIntegrationTestContext
+@Transactional
+class HistoryRetryAfterPauseIntegrationTest {
+
+  private static final int NUMBER_OF_CASES = 7;
+
+  @Autowired
+  private GlobalparametersService parameters;
+  @Autowired
+  private IHistoryquoteEntityAccess<Security> historyAccess;
+  @PersistenceContext
+  private EntityManager em;
+
+  @Test
+  @DisplayName("Only active instruments at the limit whose pause is over or was never recorded are due")
+  void selectsDueInstruments() {
+    LocalDate today = LocalDate.now();
+    short limit = parameters.getMaxHistoryRetry();
+    short allPauses = (short) parameters.getHistoryRetryPauses().days().size();
+    List<Security> cases = em.createQuery("""
+        SELECT s FROM Security s WHERE s.idConnectorHistory IS NOT NULL AND s.activeToDate >= ?1
+        ORDER BY s.idSecuritycurrency""", Security.class).setParameter(1, today).setMaxResults(NUMBER_OF_CASES)
+        .getResultList();
+    assertEquals(NUMBER_OF_CASES, cases.size());
+
+    Security pauseOver = prepare(cases.get(0), limit, 1, today);
+    Security neverRecorded = prepare(cases.get(1), limit, 0, null);
+    Security countedByGTNet = prepare(cases.get(2), limit + 5, 2, today.minusDays(3));
+    prepare(cases.get(3), limit, 1, today.plusDays(1));
+    prepare(cases.get(4), limit, allPauses, null);
+    prepare(cases.get(5), limit - 1, 1, today.minusDays(1));
+    prepare(cases.get(6), limit, 1, today).setActiveToDate(today.minusDays(1));
+
+    var connectorThru = new HistoryquoteThruConnector<>(em, parameters, List.of(), historyAccess, Security.class, null);
+    List<Security> due = new ArrayList<>(
+        connectorThru.findDueAfterPause(null).stream().map(paused -> paused.securityCurrency()).toList());
+    due.retainAll(cases);
+    assertEquals(List.of(pauseOver, neverRecorded, countedByGTNet),
+        due.stream().sorted((a, b) -> a.getIdSecuritycurrency() - b.getIdSecuritycurrency()).toList());
+
+    int idStockexchange = pauseOver.getStockexchange().getIdStockexchange();
+    assertEquals(
+        due.stream().filter(s -> s.getStockexchange().getIdStockexchange() == idStockexchange).count(), connectorThru
+            .findDueAfterPause(List.of(idStockexchange)).stream().filter(p -> cases.contains(p.securityCurrency())).count());
+  }
+
+  private Security prepare(Security security, int retry, int pauseStep, LocalDate nextAttempt) {
+    security.setRetryHistoryLoad((short) retry);
+    security.setHistoryPause((short) pauseStep, nextAttempt);
+    return security;
+  }
+}

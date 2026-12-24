@@ -32,6 +32,7 @@ import grafioschtrader.GlobalParamKeyDefault;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.dto.AlgoAlertRetention;
 import grafioschtrader.dto.QuoteToleranceRange;
+import grafioschtrader.priceupdate.historyquote.HistoryRetryPauses;
 
 /**
  * Service for managing and retrieving global configuration parameters used throughout the GrafioschTrader application.
@@ -766,6 +767,20 @@ public class GlobalparametersService {
   public short getMaxHistoryRetry() {
     return globalparametersJpaRepository.findById(GlobalParamKeyDefault.GLOB_KEY_HISTORY_RETRY)
         .map(g -> g.getPropertyInt().shortValue()).orElse(GlobalParamKeyDefault.DEFAULT_HISTORY_RETRY);
+  }
+
+  /**
+   * Gets the pauses after which an instrument that has reached {@code gt.history.retry} is requested again.
+   *
+   * @return the pauses in days, without any entry when further attempts are switched off; a malformed value gives the
+   *         default
+   * @see GlobalParamKeyDefault#GLOB_KEY_HISTORY_RETRY_PAUSES
+   * @see GlobalParamKeyDefault#DEFAULT_HISTORY_RETRY_PAUSES
+   */
+  public HistoryRetryPauses getHistoryRetryPauses() {
+    return globalparametersJpaRepository.findById(GlobalParamKeyDefault.GLOB_KEY_HISTORY_RETRY_PAUSES)
+        .map(Globalparameters::getPropertyString).flatMap(HistoryRetryPauses::parse)
+        .orElseGet(() -> HistoryRetryPauses.parse(GlobalParamKeyDefault.DEFAULT_HISTORY_RETRY_PAUSES).orElseThrow());
   }
 
   /**

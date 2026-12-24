@@ -5,6 +5,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -79,7 +80,8 @@ public class HistoryquoteThruConnector<S extends Securitycurrency<S>> extends Ba
   public S createHistoryQuotesAndSave(final ISecuritycurrencyService<S> securitycurrencyService, S securitycurrency,
       final LocalDate fromDate, final LocalDate toDate) {
     final short retryBeforeLoad = securitycurrency.getRetryHistoryLoad();
-    short restryHistoryLoad = retryBeforeLoad;
+    short retryHistoryLoad = retryBeforeLoad;
+    boolean failed = false;
 
     try {
       final IFeedConnector feedConnector = getConnectorHistoricalForSecuritycurrency(securitycurrency);
@@ -97,7 +99,7 @@ public class HistoryquoteThruConnector<S extends Securitycurrency<S>> extends Ba
           securitycurrency = securitycurrencyService.getJpaRepository()
               .findByIdSecuritycurrency(securitycurrency.getIdSecuritycurrency());
         }
-        restryHistoryLoad = 0;
+        retryHistoryLoad = 0;
         markGenericEndpointUsed(feedConnector, securitycurrency);
         addHistoryquotesToSecurity(securitycurrency, hdc.historyquotes, hdc.correctedFromDate, hdc.toDateCalc);
 
@@ -109,12 +111,16 @@ public class HistoryquoteThruConnector<S extends Securitycurrency<S>> extends Ba
       }
     } catch (final ParseException pe) {
       log.error(pe.getMessage() + "Offset: " + pe.getErrorOffset(), pe);
-      restryHistoryLoad++;
+      failed = true;
     } catch (final Exception ex) {
-      restryHistoryLoad++;
+      failed = true;
       log.error(ex.getMessage() + " " + securitycurrency, ex);
     }
-    securitycurrency.setRetryHistoryLoad(restryHistoryLoad);
+    if (failed) {
+      registerFailedLoad(securitycurrency, retryHistoryLoad);
+    } else if (retryHistoryLoad == 0) {
+      HistoryRetryPauses.registerSuccess(securitycurrency);
+    }
     if (fromDate == null && toDate == null) {
       securitycurrency.setFullLoadTimestamp(LocalDateTime.now());
     }
@@ -122,9 +128,13 @@ public class HistoryquoteThruConnector<S extends Securitycurrency<S>> extends Ba
       return securitycurrencyService.getJpaRepository().save(securitycurrency);
     } catch (final RuntimeException ex) {
       log.error("Could not save the history quotes of " + securitycurrency, ex);
-      return saveFailedHistoryLoad(securitycurrencyService, securitycurrency.getIdSecuritycurrency(),
-          (short) (retryBeforeLoad + 1));
+      return saveFailedHistoryLoad(securitycurrencyService, securitycurrency.getIdSecuritycurrency(), retryBeforeLoad);
     }
+  }
+
+  private void registerFailedLoad(S securitycurrency, short retryBeforeLoad) {
+    globalparametersService.getHistoryRetryPauses().registerFailure(securitycurrency, retryBeforeLoad,
+        globalparametersService.getMaxHistoryRetry(), LocalDate.now());
   }
 
   /**
@@ -133,9 +143,9 @@ public class HistoryquoteThruConnector<S extends Securitycurrency<S>> extends Ba
    * and the instrument would stay without quotes while it did not count as failed.
    */
   private S saveFailedHistoryLoad(final ISecuritycurrencyService<S> securitycurrencyService, Integer idSecuritycurrency,
-      short retryHistoryLoad) {
+      short retryBeforeLoad) {
     S securitycurrency = securitycurrencyService.getJpaRepository().findByIdSecuritycurrency(idSecuritycurrency);
-    securitycurrency.setRetryHistoryLoad(retryHistoryLoad);
+    registerFailedLoad(securitycurrency, retryBeforeLoad);
     return securitycurrencyService.getJpaRepository().save(securitycurrency);
   }
 
@@ -248,6 +258,81 @@ public class HistoryquoteThruConnector<S extends Securitycurrency<S>> extends Ba
   private IFeedConnector getConnectorHistoricalForSecuritycurrency(final Securitycurrency<?> securitycurrency) {
     return ConnectorHelper.getConnectorByConnectorId(feedConnectorbeans, securitycurrency.getIdConnectorHistory(),
         IFeedConnector.FeedSupport.FS_HISTORY);
+  }
+
+  @Override
+  public List<S> catchAllUpSecuritycurrencyHistoryquote(List<Integer> idsStockexchange) {
+    final List<S> catchUp = retryAfterPause(idsStockexchange);
+    catchUp.addAll(super.catchAllUpSecuritycurrencyHistoryquote(idsStockexchange));
+    return catchUp;
+  }
+
+  /**
+   * Requests the instruments again whose pause after exhausted retries is over. With GTNet this must run before its
+   * fallback: prices a peer has just delivered would leave nothing to request, and the connector would never be found to
+   * work again.
+   *
+   * @param idsStockexchange list of stock exchange IDs to filter by (null or empty = all instruments)
+   * @return the instruments whose connector answered
+   */
+  List<S> retryAfterPause(List<Integer> idsStockexchange) {
+    final List<PausedInstrument<S>> due = findDueAfterPause(idsStockexchange);
+    if (due.isEmpty()) {
+      return new ArrayList<>();
+    }
+    log.info("{} instruments of {} are due for a further attempt after a pause", due.size(),
+        entityType.getSimpleName());
+    final List<S> catchUp = catchUpEmptyHistoryquote(
+        due.stream().filter(paused -> paused.date() == null).map(PausedInstrument::securityCurrency).toList());
+    catchUp.addAll(fillHistoryquoteForSecuritiesCurrencies(
+        due.stream().filter(paused -> paused.date() != null).collect(Collectors.toList()), LocalDate.now(),
+        idsStockexchange != null && !idsStockexchange.isEmpty()));
+    return catchUp;
+  }
+
+  /**
+   * Finds the instruments that have reached {@code gt.history.retry} and whose pause is over. One that reached the limit
+   * without a pause being recorded, for example before this setting existed, is due at once. Expired securities are left
+   * out.
+   */
+  List<PausedInstrument<S>> findDueAfterPause(List<Integer> idsStockexchange) {
+    final HistoryRetryPauses pauses = globalparametersService.getHistoryRetryPauses();
+    if (pauses.days().isEmpty()) {
+      return List.of();
+    }
+    final LocalDate today = LocalDate.now();
+    return entityManager
+        .createQuery("SELECT s, MAX(h.date) FROM " + entityType.getSimpleName() + " s LEFT JOIN s.historyquoteList h "
+            + "WHERE s.idConnectorHistory IS NOT NULL AND s.retryHistoryLoad >= ?1 AND (s.historyNextAttempt <= ?2 "
+            + "OR (s.historyNextAttempt IS NULL AND s.historyPauseStep < ?3)) GROUP BY s.idSecuritycurrency",
+            Object[].class)
+        .setParameter(1, globalparametersService.getMaxHistoryRetry()).setParameter(2, today)
+        .setParameter(3, (short) pauses.days().size()).getResultStream()
+        .map(row -> new PausedInstrument<>(entityType.cast(row[0]), (LocalDate) row[1]))
+        .filter(paused -> isActiveOnExchange(paused.securityCurrency(), today, idsStockexchange)).toList();
+  }
+
+  /** Currency pairs neither expire nor belong to an exchange and are always accepted. */
+  private boolean isActiveOnExchange(S securitycurrency, LocalDate today, List<Integer> idsStockexchange) {
+    if (securitycurrency instanceof Security security) {
+      return !security.getActiveToDate().isBefore(today) && (idsStockexchange == null || idsStockexchange.isEmpty()
+          || idsStockexchange.contains(security.getStockexchange().getIdStockexchange()));
+    }
+    return true;
+  }
+
+  /** An instrument that is due after a pause, with the date of its last price or null when it has none. */
+  record PausedInstrument<S extends Securitycurrency<S>>(S securityCurrency,
+      LocalDate date) implements SecurityCurrencyMaxHistoryquoteData<S> {
+    @Override
+    public S getSecurityCurrency() {
+      return securityCurrency;
+    }
+
+    @Override
+    public LocalDate getDate() {
+      return date;
+    }
   }
 
   /**

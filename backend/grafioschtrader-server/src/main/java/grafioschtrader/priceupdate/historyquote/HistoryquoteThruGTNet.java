@@ -64,9 +64,11 @@ public class HistoryquoteThruGTNet<S extends Securitycurrency<S>> implements IHi
 
   @Override
   public List<S> catchAllUpSecuritycurrencyHistoryquote(List<Integer> idsStockexchange) {
-    // 1. Connector-first cold start: instruments with no historyquotes that still have retries left.
-    // This ensures the user can verify their connector configuration before GTNet is involved.
-    List<S> catchUp = new ArrayList<>(connectorThru.delegateFillEmptyHistoryquote());
+    // 1. Connector-first: instruments whose pause after exhausted retries is over, then the cold start of instruments
+    // with no historyquotes that still have retries left. The latter ensures the user can verify their connector
+    // configuration before GTNet is involved.
+    List<S> catchUp = new ArrayList<>(connectorThru.retryAfterPause(idsStockexchange));
+    catchUp.addAll(connectorThru.delegateFillEmptyHistoryquote());
 
     // 2. GTNet-only fallback: instruments whose connector retry counter has reached gt.history.retry
     // but is still below gt.history.retry + gt.gtnet.quote.retry, and whose owner has opted in via

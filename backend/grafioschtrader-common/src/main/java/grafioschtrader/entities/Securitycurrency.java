@@ -90,6 +90,19 @@ public abstract class Securitycurrency<S> extends Auditable implements Serializa
   @PropertyAlwaysUpdatable
   protected Short retryHistoryLoad = 0;
 
+  /** Number of pauses of {@code gt.history.retry.pauses} that have been started since the retry limit was reached. */
+  @JsonIgnore
+  @Column(name = "history_pause_step")
+  protected Short historyPauseStep = 0;
+
+  /**
+   * Day from which the history connector is requested again. Null while no pause is running, that is before the retry
+   * limit is reached or after the last pause has been used up. Only meaningful while the retry limit is reached.
+   */
+  @JsonIgnore
+  @Column(name = "history_next_attempt")
+  protected LocalDate historyNextAttempt;
+
   @Schema(description = "Repeat counter of failed attempts to download intraday price data from the data source.")
   @Column(name = "retry_intra_load")
   @PropertyAlwaysUpdatable
@@ -305,6 +318,25 @@ public abstract class Securitycurrency<S> extends Auditable implements Serializa
 
   public void setRetryHistoryLoad(Short retryHistoryLoad) {
     this.retryHistoryLoad = retryHistoryLoad;
+  }
+
+  public Short getHistoryPauseStep() {
+    return historyPauseStep;
+  }
+
+  public LocalDate getHistoryNextAttempt() {
+    return historyNextAttempt;
+  }
+
+  /**
+   * Sets the state of the pauses between further attempts of the history connector.
+   *
+   * @param historyPauseStep   number of pauses already started
+   * @param historyNextAttempt day of the next attempt, or null when none is planned
+   */
+  public void setHistoryPause(Short historyPauseStep, LocalDate historyNextAttempt) {
+    this.historyPauseStep = historyPauseStep;
+    this.historyNextAttempt = historyNextAttempt;
   }
 
   public Short getRetryIntraLoad() {

@@ -182,6 +182,9 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
   /** Default number of retry attempts for historical price updates. */
   public static final short DEFAULT_HISTORY_RETRY = 4;
 
+  /** Default pauses in days before an instrument that has reached gt.history.retry is requested again. */
+  public static final String DEFAULT_HISTORY_RETRY_PAUSES = "6,12,20";
+
   /**
    * Default number of additional GTNet retry attempts allowed once the connector retry counter has reached its cap
    * (gt.history.retry / gt.intra.retry). Acts as the GTNet-only fallback budget; a single value applies to both
@@ -252,6 +255,11 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
   public static final String GLOB_KEY_CURRENCY_INTRA_CONNECTOR = GlobalConstants.GT_PREFIX + "currency.intra.connector";
   public static final String GLOB_KEY_INTRA_RETRY = GlobalConstants.GT_PREFIX + "intra.retry";
   public static final String GLOB_KEY_HISTORY_RETRY = GlobalConstants.GT_PREFIX + "history.retry";
+  /**
+   * Comma-separated pauses in days. An instrument that has reached gt.history.retry is requested once after each pause.
+   * After the last one it is left alone. The value 0 switches these attempts off.
+   */
+  public static final String GLOB_KEY_HISTORY_RETRY_PAUSES = GlobalConstants.GT_PREFIX + "history.retry.pauses";
   /**
    * Number of additional retry attempts allowed via GTNet after the connector retry cap is reached. Counter resumes
    * climbing past gt.history.retry / gt.intra.retry only via GTNet failures.
