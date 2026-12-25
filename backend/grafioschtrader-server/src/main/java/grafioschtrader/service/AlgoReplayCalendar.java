@@ -192,9 +192,13 @@ public class AlgoReplayCalendar {
   /**
    * Strategy and rebalancing orders are not placed on or after a captured {@code activeToDate}: that morning already
    * closed or redeemed the name. Before {@code activeFromDate} they wait for a later checkpoint. From the captured
-   * {@code tradingEndDate} of a failed issuer on, no order is placed at all.
+   * {@code tradingEndDate} of a failed issuer on, no order is placed at all. A security that a spin-off issues cannot
+   * be traded before its first close.
    */
   boolean isTradableOn(AlgoReplayState state, Security security, LocalDate date) {
+    if (state.market.awaitedFirstClose(security.getId(), date) != null) {
+      return false;
+    }
     var instrument = state.inputs.instruments().get(security.getId());
     if (instrument != null && (instrument.activeToDate() != null && !date.isBefore(instrument.activeToDate())
         || instrument.tradingStopped(date))) {

@@ -216,6 +216,8 @@ public class AlgoExposureSignalService {
   private void evaluate(AlgoReplayState state, SeriesState series, LocalDate date) {
     if (series.firstRunDate == null)
       series.firstRunDate = date;
+    if (state.market.conversionPending(series.observed.getId(), date))
+      return;
     var frequency = series.config.getSampleFrequency();
     var history = state.market.signalHistory(series.observed.getId(), date);
     Optional<LocalDate> sample = ExposureSignalSampling.sampleDate(series.observed, history, frequency, date, calendar);

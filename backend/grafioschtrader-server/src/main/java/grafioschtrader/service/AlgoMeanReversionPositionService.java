@@ -120,9 +120,15 @@ public class AlgoMeanReversionPositionService {
     return open.values().stream().allMatch(units -> Math.abs(units) < 1e-8);
   }
 
-  /** Reconciliation replaces stale projections; neither recommendations nor delivery are read. */
+  /**
+   * Reconciliation replaces stale projections; neither recommendations nor delivery are read.
+   *
+   * @param prices the prices the strategy decides on. The price of a fill before a spin-off is converted like its
+   *               quotes, so that a stop or a profit target does not compare prices with and without the delivered
+   *               units.
+   */
   public AlgoMeanReversionDecisionService.Position reconcile(Integer tenant, Integer strategy, Security security,
-      LocalDate date) {
+      LocalDate date, AlgoHistoricalValuationService.ClosingPrices prices) {
     List<Transaction> trades = source.transactions(tenant, date.plusDays(1)).stream()
         .filter(t -> Objects.equals(strategy, t.getIdAlgoStrategy()) && t.getSecurity() != null
             && security.getId().equals(t.getSecurity().getId()) && isTrade(t))
@@ -141,7 +147,8 @@ public class AlgoMeanReversionPositionService {
       double factor = Securitysplit.calcSplitFatorForFromDateAndToDate(security.getId(),
           t.getTransactionDateAsLocalDate(), date.plusDays(1), splitMap).fromToDateFactor;
       double delta = Math.abs(t.getUnits()) * factor * (t.getTransactionType() == TransactionType.ACCUMULATE ? 1 : -1);
-      double price = t.getQuotation() / factor;
+      double price = t.getQuotation() / factor
+          * prices.actionPriceFactor(security.getId(), t.getTransactionDateAsLocalDate(), date);
       if (!Double.isFinite(price) || price <= 0 || !Double.isFinite(delta) || delta == 0)
         throw invalid("Invalid assigned fill");
       if (current == null || Math.abs(current.getSignedUnits()) < 1e-8) {

@@ -23,6 +23,7 @@ class AlgoMeanReversionPositionServiceTest {
       limits, mock(TenantJpaRepository.class), mock(AlgoAlertScopeResolver.class));
   private final LocalDate day = LocalDate.of(2026, 9, 7);
   private final Security security = mock(Security.class);
+  private final AlgoHistoricalValuationService.ClosingPrices prices = (_, _) -> null;
 
   Transaction trade(int id, int strategy, int daysAgo, TransactionType type, double units, double price) {
     Transaction t = mock(Transaction.class);
@@ -55,21 +56,21 @@ class AlgoMeanReversionPositionServiceTest {
     when(add1.getAlgoSignalId()).thenReturn("addition");
     when(add2.getAlgoSignalId()).thenReturn("addition");
     ledger(open1, open2, add1, add2);
-    var p = service.reconcile(1, 2, security, day);
+    var p = service.reconcile(1, 2, security, day, prices);
     assertEquals(10, p.initialUnits());
     assertEquals(1, p.executedAdds());
     assertEquals(1400.0 / 15, p.averagePrice(), 1e-8);
     ledger(open1, open2);
-    assertEquals(0, service.reconcile(1, 2, security, day).executedAdds());
+    assertEquals(0, service.reconcile(1, 2, security, day, prices).executedAdds());
     ledger(open1, open2, add1, add2, trade(14, 2, 1, TransactionType.ACCUMULATE, 1, 75));
-    assertEquals(2, service.reconcile(1, 2, security, day).executedAdds());
+    assertEquals(2, service.reconcile(1, 2, security, day, prices).executedAdds());
   }
 
   @Test
   void partialFillsAverageCostAndReconstruction() {
     ledger(trade(10, 2, 4, TransactionType.ACCUMULATE, 10, 100), trade(11, 2, 3, TransactionType.ACCUMULATE, 10, 80),
         trade(12, 2, 2, TransactionType.REDUCE, 5, 120), trade(13, 99, 1, TransactionType.ACCUMULATE, 200, 50));
-    var first = service.reconcile(1, 2, security, day);
+    var first = service.reconcile(1, 2, security, day, prices);
     assertEquals(15, first.signedUnits());
     assertEquals(90, first.averagePrice());
     assertEquals(100, first.initialPrice());
@@ -77,14 +78,14 @@ class AlgoMeanReversionPositionServiceTest {
     // The opening fill sizes the profit taking plan; the later add does not enlarge it, the exit counts against it.
     assertEquals(10, first.initialUnits());
     assertEquals(5, first.realizedExitUnits());
-    assertEquals(first, service.reconcile(1, 2, security, day));
+    assertEquals(first, service.reconcile(1, 2, security, day, prices));
   }
 
   @Test
   void closeReopenCreatesFreshLifecycleAndKeepsExitCooldown() {
     ledger(trade(10, 2, 4, TransactionType.ACCUMULATE, 10, 100), trade(11, 2, 2, TransactionType.REDUCE, 10, 120),
         trade(12, 2, 1, TransactionType.ACCUMULATE, 5, 80));
-    var p = service.reconcile(1, 2, security, day);
+    var p = service.reconcile(1, 2, security, day, prices);
     assertEquals(12, p.lifecycle());
     assertEquals(5, p.signedUnits());
     assertEquals(80, p.initialPrice());
@@ -100,12 +101,12 @@ class AlgoMeanReversionPositionServiceTest {
     var close = trade(11, 2, 2, TransactionType.ACCUMULATE, 4, 80);
     when(close.getConnectedIdTransaction()).thenReturn(10);
     ledger(trade(10, 2, 4, TransactionType.REDUCE, 10, 100), close);
-    var covered = service.reconcile(1, 2, security, day);
+    var covered = service.reconcile(1, 2, security, day, prices);
     assertEquals(-6, covered.signedUnits());
     assertEquals(10, covered.initialUnits());
     assertEquals(4, covered.realizedExitUnits());
     ledger(trade(10, 2, 4, TransactionType.REDUCE, 10, 100), trade(11, 2, 2, TransactionType.ACCUMULATE, 11, 80));
-    assertThrows(RuntimeException.class, () -> service.reconcile(1, 2, security, day));
+    assertThrows(RuntimeException.class, () -> service.reconcile(1, 2, security, day, prices));
   }
 
   @Test
@@ -120,4 +121,25 @@ class AlgoMeanReversionPositionServiceTest {
     assertThrows(RuntimeException.class, () -> service.validateAssignment(edited));
   }
 
+  @Test
+  void fillBeforeASpinOffKeepsItsUnitsAndComparesWithoutTheDeliveredValue() {
+    ledger(trade(10, 2, 5, TransactionType.ACCUMULATE, 10, 100), trade(11, 2, 1, TransactionType.ACCUMULATE, 10, 65));
+    LocalDate spinOff = day.minusDays(3);
+    var afterSpinOff = new AlgoHistoricalValuationService.ClosingPrices() {
+      @Override
+      public Double close(Integer id, LocalDate asOf) {
+        return null;
+      }
+
+      @Override
+      public double actionPriceFactor(Integer id, LocalDate from, LocalDate asOf) {
+        return from.isBefore(spinOff) && !spinOff.isAfter(asOf) ? 0.75 : 1;
+      }
+    };
+    var position = service.reconcile(1, 2, security, day, afterSpinOff);
+    assertEquals(20, position.signedUnits());
+    assertEquals(75, position.initialPrice(), 1e-9);
+    assertEquals(70, position.averagePrice(), 1e-9);
+    assertEquals(10, position.lifecycle());
+  }
 }

@@ -85,7 +85,7 @@ public class AlgoMeanReversionSimulationAdapter {
     Position current = context.position();
     if (decision.action() == Action.ADD) {
       current = positions.reconcile(context.tenant(), context.strategy(), fill.getSecurity(),
-          fill.getTransactionTime().toLocalDate());
+          fill.getTransactionTime().toLocalDate(), context.market());
       if (current.lifecycle() != context.position().lifecycle()
           || Math.signum(current.signedUnits()) != decision.direction()
           || current.realizedExitUnits() > context.position().realizedExitUnits() + 1e-8)
@@ -102,7 +102,7 @@ public class AlgoMeanReversionSimulationAdapter {
     transactions.throwWhenTransactionLimitReached(context.tenant(), 1);
     Transaction saved = transactions.saveOnlyAttributes(fill, null, Set.of());
     positions.reconcile(context.tenant(), context.strategy(), fill.getSecurity(),
-        fill.getTransactionTime().toLocalDate());
+        fill.getTransactionTime().toLocalDate(), context.market());
     return saved;
   }
 }

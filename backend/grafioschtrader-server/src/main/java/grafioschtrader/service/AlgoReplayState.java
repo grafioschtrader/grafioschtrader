@@ -121,6 +121,15 @@ class AlgoReplayState {
    * event rows, because {@link #write} drops rows once the event limit is reached.
    */
   boolean securityActionsIncomplete;
+  /**
+   * The first day on which every security delivered by a spin-off has a close, null while none was delivered. The
+   * valuation of the days before contains a price nobody knew then, so the strategies decide nothing on them.
+   */
+  private LocalDate decisionsFrom;
+  /** An order of the current checkpoint was refused because of a pending security action. */
+  boolean checkpointPostponed;
+  /** Spin-offs whose undetermined history basis was reported, so that a run states it once per action. */
+  final Set<Integer> reportedHistoryBasis = new HashSet<>();
   /** Whether the fill just booked had to be cut down to what its cash account could pay. */
   boolean lastFillWasReduced;
   /** Funding transfers written so far, capped by {@link AlgoReplayBooking#MAX_FUNDING_TRANSFERS}. */
@@ -387,6 +396,40 @@ class AlgoReplayState {
     inputs.actionsOrEmpty().stream().filter(
         action -> action.date().isAfter(run.getOpeningDate()) && securities.containsKey(action.idOld()))
         .forEach(openActions::add);
+  }
+
+  /**
+   * Whether a security action the run carries out lies between the decision on an order of its old security and the
+   * fill.
+   */
+  boolean actionPending(Integer idSecurity, LocalDate decisionDate, LocalDate fillDate) {
+    return openActions.stream().anyMatch(action -> action.carriedOut() && action.idOld().equals(idSecurity)
+        && action.date().isAfter(decisionDate) && !action.date().isAfter(fillDate));
+  }
+
+  /** Whether the strategies decide nothing on this day, see {@link #decisionsFrom}. */
+  boolean decisionsPaused(LocalDate date) {
+    return decisionsFrom != null && date.isBefore(decisionsFrom);
+  }
+
+  /**
+   * Continues what the run keeps per security after the legs of a spin-off were committed: the accounts and the open
+   * round trips of the parent, and the valuation of the targets until their first close.
+   *
+   * @param action      the spin-off
+   * @param parentUnits the entitled units of all securities accounts
+   */
+  void carryOver(AlgoReplayInputs.ReplayAction action, double parentUnits) {
+    LocalDate date = action.date();
+    roundTrips.spinOff(action.idOld(), action.deliveredValue(securities.get(action.idOld()).getCurrency()), date);
+    for (AlgoReplayInputs.ReplayAllotment target : action.allotments()) {
+      roundTrips.open(null, target.idSecurity(), parentUnits * target.ratio(), target.price(), date);
+      accounts.inherit(action.idOld(), target.idSecurity());
+      market.deliver(target.idSecurity(), date, target.priceDate(), target.price());
+    }
+    if (decisionsFrom == null || decisionsFrom.isBefore(action.lastPriceDate())) {
+      decisionsFrom = action.lastPriceDate();
+    }
   }
 
   /** The captured splits of an instrument as entities, empty for one the run did not capture. */

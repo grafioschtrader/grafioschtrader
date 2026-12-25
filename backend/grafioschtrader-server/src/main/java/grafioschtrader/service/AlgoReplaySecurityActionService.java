@@ -1,5 +1,7 @@
 package grafioschtrader.service;
 
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -16,12 +18,13 @@ import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
 import grafioschtrader.repository.SimulationSourceRepository;
 import grafioschtrader.service.AlgoReplayInputs.ReplayAction;
 import grafioschtrader.service.AlgoReplayInputs.ReplayAllotment;
+import grafioschtrader.service.AlgoReplaySecurityActionBooking.Booked;
 import grafioschtrader.types.AlgoEventType;
 import grafioschtrader.types.SecurityActionType;
 
 /**
- * The security action step of a replay day. It carries out no action: it reports each one that concerns a held
- * position, so that a result which ignores an ISIN change, a spin-off or a merger says so.
+ * The security action step of a replay day. It books the spin-offs of held positions. Every other action that concerns
+ * a held position is reported, so that a result which ignores an ISIN change or a merger says so.
  */
 @Service
 public class AlgoReplaySecurityActionService {
@@ -29,6 +32,8 @@ public class AlgoReplaySecurityActionService {
   /** Convention of a run that left out a security action or whose opening ledger seems to lack one. */
   static final String INCOMPLETE = "REPLAY_SECURITY_ACTIONS_INCOMPLETE";
 
+  private static final String RATIONALE_SPIN_OFF = "REPLAY_ACTION_SPIN_OFF";
+  private static final String RATIONALE_HISTORY_BASIS = "REPLAY_ACTION_HISTORY_BASIS";
   private static final String RATIONALE_NOT_BOOKED = "REPLAY_ACTION_NOT_BOOKED";
   private static final String RATIONALE_DEFERRED = "REPLAY_ACTION_DEFERRED";
   private static final String RATIONALE_BEFORE_OPENING = "REPLAY_ACTION_BEFORE_OPENING";
@@ -36,20 +41,26 @@ public class AlgoReplaySecurityActionService {
   /** Days around the ex-date in which a purchase of the target counts as the recorded spin-off. */
   private static final int RECORDED_WINDOW_DAYS = 10;
 
+  /** Names the day the strategies decide again after a spin-off. */
+  private static final String DECISIONS_CONTINUE = "gt.simulation.action.decisions.continue";
+
+  private final AlgoReplaySecurityActionBooking booking;
   private final SimulationSourceRepository source;
   private final SecurityActionApplicationJpaRepository applications;
   private final MessageSource messageSource;
 
-  public AlgoReplaySecurityActionService(SimulationSourceRepository source,
+  public AlgoReplaySecurityActionService(AlgoReplaySecurityActionBooking booking, SimulationSourceRepository source,
       SecurityActionApplicationJpaRepository applications, MessageSource messageSource) {
+    this.booking = booking;
     this.source = source;
     this.applications = applications;
     this.messageSource = messageSource;
   }
 
   /**
-   * Examines the actions whose day has come, before anything of that day is booked. An old security that ends before
-   * its action is sold at its last close on that end, so its position is examined on the earlier of the two days.
+   * Carries out or reports the actions whose day has come, before anything else of that day is booked. An old security
+   * that ends before an action the run leaves out is sold at its last close on that end, so its position is examined on
+   * the earlier of the two days.
    *
    * @param state the run
    * @param date  the day the replay is about to process
@@ -60,11 +71,62 @@ public class AlgoReplaySecurityActionService {
       return;
     }
     state.openActions.removeAll(due);
-    List<Transaction> ledger = source.transactions(state.idTenant(), date.plusDays(1));
     for (ReplayAction action : due) {
+      if (action.carriedOut()) {
+        spinOff(state, action);
+        continue;
+      }
+      List<Transaction> ledger = source.transactions(state.idTenant(), date.plusDays(1));
       double held = heldUnits(state, action, entitledThrough(state, action), ledger);
       if (held > 0) {
         report(state, action, date, held, action.unavailable() == null ? RATIONALE_DEFERRED : RATIONALE_NOT_BOOKED);
+      }
+    }
+  }
+
+  /** Books a spin-off after the income of the days before it, then continues the state of the run and reports it. */
+  private void spinOff(AlgoReplayState state, ReplayAction action) {
+    state.dividends.processThrough(action.date().minusDays(1));
+    List<Booked> booked = booking.bookSpinOff(state, action);
+    if (booked.isEmpty()) {
+      return;
+    }
+    state.carryOver(action, booked.stream().mapToDouble(Booked::parentUnits).sum());
+    for (Booked account : booked) {
+      state.write(AlgoEventType.SECURITY_ACTION, action.date(), null, action.idOld(), account.parentUnits(),
+          action.oldPrice(), account.cashChange(), account.currency(), RATIONALE_SPIN_OFF,
+          received(state, action, account.parentUnits()));
+    }
+  }
+
+  /** What one securities account received, such as {@code 25 GE Vernova (4:1)}, and when the strategies continue. */
+  private String received(AlgoReplayState state, ReplayAction action, double parentUnits) {
+    var format = new DecimalFormat("0.####", DecimalFormatSymbols.getInstance(state.locale));
+    String details = action.allotments().stream()
+        .map(target -> format.format(parentUnits * target.ratio()) + " "
+            + state.securities.get(target.idSecurity()).getName() + " (" + target.fromFactor() + ":"
+            + target.toFactor() + ")")
+        .collect(Collectors.joining(", "));
+    LocalDate resumed = action.lastPriceDate();
+    return resumed.isAfter(action.date())
+        ? details + "; " + messageSource.getMessage(DECISIONS_CONTINUE, new Object[] { resumed.toString() },
+            DECISIONS_CONTINUE, state.locale)
+        : details;
+  }
+
+  /**
+   * Reports the spin-offs whose history basis is undetermined and whose earlier quotes a signal of the day has read.
+   * Those quotes cannot be converted, so the signal may have taken the spin-off for a fall in price.
+   *
+   * @param state the run
+   * @param date  the day whose signals were evaluated
+   */
+  void reportUnconvertedReads(AlgoReplayState state, LocalDate date) {
+    for (ReplayAction action : state.market.takeUnconvertedReads()) {
+      if (state.reportedHistoryBasis.add(action.id())) {
+        state.securityActionsIncomplete = true;
+        state.write(AlgoEventType.UNAVAILABLE, date, null, action.idOld(), null, null, null, null,
+            RATIONALE_HISTORY_BASIS, describe(state, action));
       }
     }
   }
@@ -99,6 +161,9 @@ public class AlgoReplaySecurityActionService {
   }
 
   private static LocalDate dueOn(AlgoReplayState state, ReplayAction action) {
+    if (action.carriedOut()) {
+      return action.date();
+    }
     var instrument = state.inputs.instruments().get(action.idOld());
     LocalDate end = instrument == null ? null : instrument.activeToDate();
     return end != null && end.isBefore(action.date()) ? end : action.date();
@@ -154,12 +219,16 @@ public class AlgoReplaySecurityActionService {
 
   private void report(AlgoReplayState state, ReplayAction action, LocalDate date, double units, String rationale) {
     state.securityActionsIncomplete = true;
-    String type = action.type().name();
-    String details = messageSource.getMessage(type, null, type, state.locale) + " " + action.date();
+    String details = describe(state, action);
     if (action.unavailable() != null && RATIONALE_NOT_BOOKED.equals(rationale)) {
       String key = action.unavailable().key();
       details += ": " + messageSource.getMessage(key, action.unavailable().arguments().toArray(), key, state.locale);
     }
     state.write(AlgoEventType.UNAVAILABLE, date, null, action.idOld(), units, null, null, null, rationale, details);
+  }
+
+  private String describe(AlgoReplayState state, ReplayAction action) {
+    String type = action.type().name();
+    return messageSource.getMessage(type, null, type, state.locale) + " " + action.date();
   }
 }

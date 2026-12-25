@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -66,10 +67,16 @@ public class AlgoReplayBooking {
    */
   private static final String RATIONALE_FILL_REJECTED = "REPLAY_FILL_REJECTED";
 
+  /**
+   * Refusal of an order that a security action of its instrument would overtake: decided at a price before the action
+   * and filled after it. The decision is taken again after the action.
+   */
+  static final String ACTION_PENDING = "REPLAY_ACTION_PENDING";
+
   /** The refusals the replay raises itself, each of them an NLS key the trail renders as a rationale. */
   private static final Set<String> REPLAY_REFUSALS = Set.of("REPLAY_MARGIN_UNSUPPORTED", "REPLAY_NO_FILL_DATE",
       "REPLAY_NO_FILL_PRICE", "REPLAY_FX_UNAVAILABLE", "REPLAY_NO_ACCOUNT", "REPLAY_NOT_FUNDED",
-      "REPLAY_NO_TRADABLE_UNITS", "REPLAY_INSTRUMENT_EXCLUDED");
+      "REPLAY_NO_TRADABLE_UNITS", "REPLAY_INSTRUMENT_EXCLUDED", ACTION_PENDING);
 
   /** Rationale of the row that records money moved inside the environment so that an order could be paid for. */
   private static final String RATIONALE_FUNDING_TRANSFER = "REPLAY_FUNDING_TRANSFER";
@@ -124,12 +131,10 @@ public class AlgoReplayBooking {
       throw new IllegalArgumentException("REPLAY_MARGIN_UNSUPPORTED");
     }
     var instrument = state.inputs.instruments().get(security.getId());
-    LocalDate fillDate = calendar
-        .nextEligibleClose(security, decisionDate, state.run.getEndDate(),
-            instrument == null ? null : instrument.activeFromDate(),
-            instrument == null ? null : instrument.activeToDate(), instrument == null ? null : instrument.directBond())
-        .filter(date -> instrument == null || !instrument.tradingStopped(date))
-        .orElseThrow(() -> new IllegalArgumentException("REPLAY_NO_FILL_DATE"));
+    LocalDate fillDate = fillDate(state, security, instrument, decisionDate);
+    if (state.actionPending(security.getId(), decisionDate, fillDate)) {
+      throw new IllegalArgumentException(ACTION_PENDING);
+    }
     Double price = state.market.tradedClose(security.getId(), fillDate);
     if (price == null || !Double.isFinite(price) || price <= 0) {
       throw new IllegalArgumentException("REPLAY_NO_FILL_PRICE");
@@ -214,6 +219,21 @@ public class AlgoReplayBooking {
       return saved;
     }
     return fill;
+  }
+
+  /** The next session of the instrument in the run, for a security issued by a spin-off not before its first close. */
+  private LocalDate fillDate(AlgoReplayState state, Security security, AlgoReplayInputs.Instrument instrument,
+      LocalDate decisionDate) {
+    LocalDate from = instrument == null ? null : instrument.activeFromDate();
+    LocalDate to = instrument == null ? null : instrument.activeToDate();
+    Boolean directBond = instrument == null ? null : instrument.directBond();
+    LocalDate end = state.run.getEndDate();
+    return calendar.nextEligibleClose(security, decisionDate, end, from, to, directBond).flatMap(date -> {
+      LocalDate firstClose = state.market.awaitedFirstClose(security.getId(), date);
+      return firstClose == null ? Optional.of(date)
+          : calendar.nextEligibleClose(security, firstClose.minusDays(1), end, from, to, directBond);
+    }).filter(date -> instrument == null || !instrument.tradingStopped(date))
+        .orElseThrow(() -> new IllegalArgumentException("REPLAY_NO_FILL_DATE"));
   }
 
   /**

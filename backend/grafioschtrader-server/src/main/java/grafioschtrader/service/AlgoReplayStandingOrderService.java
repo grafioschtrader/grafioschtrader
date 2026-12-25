@@ -24,7 +24,6 @@ import grafiosch.common.DataHelper;
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.entities.Cashaccount;
-import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Transaction;
 import grafioschtrader.exceptions.TransactionLimitExceededException;
@@ -342,7 +341,7 @@ public class AlgoReplayStandingOrderService {
    * data of a replay cannot return one.
    *
    * <p>
-   * The price is expressed in the share basis of {@code date}, which is what {@link AlgoReplayMarketData#history}
+   * The price is expressed in the share basis of {@code date}, which is what {@link AlgoReplayMarketData#tradedClose}
    * returns: the units are booked on that day, also when a split lies between it and the quote. An exchange rate has no
    * splits and stays as it is stored.
    * </p>
@@ -351,12 +350,8 @@ public class AlgoReplayStandingOrderService {
    */
   static Double closeWithinPastTolerance(AlgoReplayMarketData market, Integer id, LocalDate date, byte tolerance) {
     LocalDate oldest = date.minusDays(Math.abs(tolerance));
-    List<Historyquote> history = market.history(id, date);
-    if (history.isEmpty()) {
-      return null;
-    }
-    Historyquote quote = history.getLast();
-    return quote.getDate().isBefore(oldest) ? null : quote.getClose();
+    LocalDate quoted = market.lastQuoteDate(id, date);
+    return quoted == null || quoted.isBefore(oldest) ? null : market.tradedClose(id, date);
   }
 
   private static LocalDate adjustForWeekend(LocalDate date, WeekendAdjustType adjustment) {

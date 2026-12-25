@@ -63,6 +63,28 @@ class AlgoReplayRoundTripsTest {
   }
 
   @Test
+  @DisplayName("A spin-off splits the result between parent and child and leaves every trade with its strategy")
+  void spinOffSplitsTheResult() {
+    Integer child = 43;
+    AlgoReplayRoundTrips trips = new AlgoReplayRoundTrips();
+    // The stored units of the last day are twice those of the action date, because the parent is split 1:2 later
+    trips.useUnitBasis((security, date) -> SECURITY.equals(security) && date.isBefore(OPENING.plusDays(20)) ? 2 : 1);
+    trips.open(null, SECURITY, 60, 90, OPENING);
+    trips.open(7, SECURITY, 40, 90, OPENING);
+
+    trips.spinOff(SECURITY, 25, OPENING.plusDays(5));
+    trips.open(null, child, 100.0 / 3, 75, OPENING.plusDays(5));
+    LocalDate afterSplit = OPENING.plusDays(30);
+    trips.add(null, SECURITY, TransactionType.REDUCE, 120, 37.5, null, null, null, afterSplit);
+    trips.add(7, SECURITY, TransactionType.REDUCE, 80, 37.5, null, null, null, afterSplit);
+    trips.add(null, child, TransactionType.REDUCE, 100.0 / 3, 75, null, null, null, afterSplit);
+
+    // Bought for 9000, parent sold for 7500 and child for 2500: 60 and 40 percent of the 1000 on the parent
+    assertThat(trips.closedTrades()).extracting(trade -> Math.round(trade.realizedGain() * 1e6) / 1e6)
+        .containsExactly(600.0, 400.0, 0.0);
+  }
+
+  @Test
   @DisplayName("A position still open on the end date contributes no round trip at all")
   void openPositionIsNoTrip() {
     AlgoReplayRoundTrips trips = new AlgoReplayRoundTrips();

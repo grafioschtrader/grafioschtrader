@@ -133,6 +133,23 @@ public class AlgoReplayRoundTrips {
   }
 
   /**
+   * Credits the open lifecycles of a parent with what a spin-off took out of its price. The technical sale and
+   * repurchase of the parent are no trades, so the lifecycles stay open, whichever strategy they belong to.
+   *
+   * @param idParent       the parent
+   * @param deliveredValue value of the delivered units per parent unit, in the currency of the parent
+   * @param date           the action date
+   */
+  public void spinOff(Integer idParent, double deliveredValue, LocalDate date) {
+    double basisFactor = unitBasis.factor(idParent, date);
+    openUnits.forEach((key, units) -> {
+      if (key.idSecuritycurrency().equals(idParent)) {
+        proceeds.merge(key, units / basisFactor * deliveredValue, Double::sum);
+      }
+    });
+  }
+
+  /**
    * @return the round trips that closed, in the order they closed; a position still open on the end date contributes
    *         none, because what it is worth belongs to the terminal equity rather than to a realized result
    */

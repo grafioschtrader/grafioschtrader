@@ -1321,6 +1321,8 @@ class AlgoHistoricalReplayIntegrationTest {
   @Autowired
   private HoldCashaccountBalanceJpaRepository balances;
   @Autowired
+  private grafioschtrader.repository.HoldSecurityaccountSecurityJpaRepository securityHoldings;
+  @Autowired
   private EntityLimitJpaRepository entityLimits;
   @Autowired
   private EntityLimitService limitService;
@@ -1534,22 +1536,22 @@ class AlgoHistoricalReplayIntegrationTest {
     assertThat(securityActions.applySecurityAction(action.getId()).getId()).isNotEqualTo(application.getId());
   }
 
-  @org.junit.jupiter.params.ParameterizedTest
-  @org.junit.jupiter.params.provider.EnumSource(value = SecurityActionType.class, names = { "ISIN_CHANGE", "SPIN_OFF" })
-  @DisplayName("A recorded action of a held instrument is reported and changes no figure of the run")
-  void securityActionOfThePeriodIsReportedWithoutChangingTheRun(SecurityActionType type) throws Exception {
+  @Test
+  @DisplayName("A recorded ISIN change of a held instrument is reported and changes no figure of the run")
+  void isinChangeOfThePeriodIsReportedWithoutChangingTheRun() throws Exception {
     Security security = allocation();
     Security delivered = deliveredSecurity(security, 200);
     split(security, opening.plusDays(9), 1, 4);
     Tenant environment = environment();
     var before = completed(run(environment));
-    assertThat(before.getConventions()).doesNotContain("REPLAY_SECURITY_ACTIONS");
+    assertThat(before.getConventions()).contains("REPLAY_SECURITY_ACTIONS_BOOKED")
+        .doesNotContain("REPLAY_SECURITY_ACTIONS_INCOMPLETE");
     var trades = tradeFigures(before);
     var equity = replay.equitySeries(environment.getId());
     LocalDate actionDate = opening.plusDays(3);
     em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date = ?2")
         .setParameter(1, delivered.getId()).setParameter(2, actionDate).executeUpdate();
-    SecurityAction action = action(type, security, delivered, actionDate);
+    SecurityAction action = action(SecurityActionType.ISIN_CHANGE, security, delivered, actionDate);
 
     var result = completed(run(environment));
 
@@ -1570,16 +1572,240 @@ class AlgoHistoricalReplayIntegrationTest {
       assertThat(frozen.id()).isEqualTo(action.getId());
       assertThat(frozen.unavailable()).isNull();
       assertThat(frozen.oldPrice()).isEqualTo(4 * PRICE);
-      LocalDate firstClose = actionDate.plusDays(1);
-      if (type == SecurityActionType.ISIN_CHANGE) {
-        assertThat(frozen.newPrice()).isEqualTo(4 * PRICE);
-        assertThat(frozen.newPriceDate()).isEqualTo(firstClose);
-      } else {
-        assertThat(frozen.historyConvertible()).isFalse();
-        assertThat(frozen.allotments()).containsExactly(
-            new AlgoReplayInputs.ReplayAllotment(delivered.getId(), 3, 1, 200.0, firstClose));
-      }
+      assertThat(frozen.newPrice()).isEqualTo(4 * PRICE);
+      assertThat(frozen.newPriceDate()).isEqualTo(actionDate.plusDays(1));
     });
+  }
+
+  /**
+   * A parent at 100 that costs 75 from the ex-date on, and a child for every third unit whose first close of 75 comes
+   * {@code daysToFirstClose} later: with the child, one unit is worth 100 throughout.
+   */
+  private Security spinOffOf(Security parent, LocalDate exDate, int daysToFirstClose) {
+    Security child = deliveredSecurity(parent, 75);
+    em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date < ?2")
+        .setParameter(1, child.getId()).setParameter(2, exDate.plusDays(daysToFirstClose)).executeUpdate();
+    em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date < ?2")
+        .setParameter(1, parent.getId()).setParameter(2, opening).executeUpdate();
+    em.createQuery("UPDATE Historyquote h SET h.close = 75 WHERE h.idSecuritycurrency = ?1 AND h.date >= ?2")
+        .setParameter(1, parent.getId()).setParameter(2, exDate).executeUpdate();
+    action(SecurityActionType.SPIN_OFF, parent, child, exDate)
+        .setHistoryBasis(grafioschtrader.types.SpinOffHistoryBasis.UNADJUSTED);
+    em.flush();
+    em.clear();
+    return em.find(Security.class, child.getId());
+  }
+
+  private List<Transaction> actionLegs(AlgoSimulationResult result) {
+    return generatedTrades(result).stream().filter(t -> t.getSecurityActionRole() != null).toList();
+  }
+
+  @Test
+  @DisplayName("A spin-off is booked for every securities account, keeps the equity and can be repeated")
+  void spinOffIsBookedForEverySecuritiesAccount() throws Exception {
+    Security security = allocation();
+    LocalDate exDate = opening.plusDays(3);
+    Security child = spinOffOf(security, exDate, 1);
+    holdInMainTenant(security, 700);
+    secondCustodyHolds(security, 300);
+    var clientLedger = ledgerSnapshot(tenantId);
+    Tenant environment = copiedEnvironment();
+
+    var first = completed(run(environment));
+
+    assertConstantEquity(environment);
+    assertThat(actionLegs(first)).hasSize(6).allSatisfy(leg -> {
+      assertThat(leg.getTransactionDate()).isEqualTo(exDate);
+      assertThat(leg.isSimulationOpening()).isFalse();
+      assertThat(leg.getIdAlgoStrategy()).isNull();
+      assertThat(leg.getAlgoFillId()).startsWith(first.getIdSimulationResult() + ":A:");
+    });
+    var ledger = source.transactions(environment.getId(), end.plusDays(1));
+    assertThat(netUnits(ledger, security)).isEqualTo(1000);
+    assertThat(netUnits(ledger, child)).isCloseTo(1000.0 / 3, within(1e-6));
+    assertThat(actionLegs(first).stream().mapToDouble(Transaction::getCashaccountAmount).sum())
+        .isCloseTo(0, within(1e-6));
+    var rows = eventsOf(first).stream().filter(e -> e.getEventType() == AlgoEventType.SECURITY_ACTION).toList();
+    assertThat(rows).hasSize(2).allSatisfy(row -> {
+      assertThat(row.getRationale()).isEqualTo("REPLAY_ACTION_SPIN_OFF");
+      assertThat(row.getPrice()).isEqualTo(75);
+      assertThat(row.getAmount()).isZero();
+      assertThat(row.getDetails()).contains(child.getName(), "(3:1)", exDate.plusDays(1).toString());
+    });
+    assertThat(rows).extracting(AlgoEventLog::getUnits).containsExactlyInAnyOrder(700.0, 300.0);
+    assertThat(first.getConventions()).contains("REPLAY_SECURITY_ACTIONS_BOOKED")
+        .doesNotContain("REPLAY_SECURITY_ACTIONS_INCOMPLETE");
+    assertThat(first.getConventions().length()).isLessThan(1000);
+    assertHoldingsMatchTheLedger(environment);
+
+    var figures = tradeFigures(first);
+    var equity = replay.equitySeries(environment.getId());
+    var second = completed(run(environment));
+    assertThat(tradeFigures(second)).isEqualTo(figures);
+    assertThat(replay.equitySeries(environment.getId())).isEqualTo(equity);
+    assertThat(ledgerSnapshot(tenantId)).as("the client is untouched").isEqualTo(clientLedger);
+    assertThat(em.createQuery("SELECT a.appliedCount FROM SecurityAction a WHERE a.securityOld.idSecuritycurrency = ?1")
+        .setParameter(1, security.getId()).getSingleResult()).isEqualTo(0);
+  }
+
+  private void secondCustodyHolds(Security security, double units) {
+    Securityaccount account = securityaccount();
+    Securityaccount other = new Securityaccount("Replay second custody", account.getPortfolio());
+    other.setIdTenant(tenantId);
+    other.setTradingPlatformPlan(account.getTradingPlatformPlan());
+    em.persist(other);
+    Transaction trade = new Transaction(other.getId(), em.find(Cashaccount.class, cashId),
+        em.find(Security.class, security.getId()), -units * PRICE, units, PRICE, TransactionType.ACCUMULATE, 0d, 0d,
+        null, opening.atTime(16, 0), null, null, null, false);
+    trade.setIdTenant(tenantId);
+    em.persist(trade);
+    em.flush();
+    em.clear();
+    balances.createCashaccountBalanceEntireByTenant(tenantId);
+  }
+
+  private void assertHoldingsMatchTheLedger(Tenant environment) {
+    em.flush();
+    assertThat(securityHoldings.countConsistencyDefects(1e-6))
+        .filteredOn(d -> environment.getId().equals(d.getIdTenant())).isEmpty();
+    assertThat(balances.countConsistencyDefects(1e-6)).filteredOn(d -> environment.getId().equals(d.getIdTenant()))
+        .isEmpty();
+  }
+
+  @Test
+  @DisplayName("A signal keeps its regime over a spin-off, and the delivered shares receive their dividend")
+  void spinOffChangesNoSignalAndItsSharesReceiveDividends() throws Exception {
+    Security security = allocation();
+    exposurePrices(security, PRICE);
+    LocalDate exDate = opening.plusDays(4);
+    Security child = spinOffOf(security, exDate, 0);
+    var dividend = new grafioschtrader.entities.Dividend(child.getId(), exDate.plusDays(3), exDate.plusDays(4), 3.0,
+        3.0, "CHF", grafioschtrader.types.CreateType.ADD_MODIFIED_USER);
+    dividend.setCreateModifyTime(opening.atStartOfDay());
+    em.persist(dividend);
+    exposureStrategy(topId, null, "SAMPLE_DAILY", "PRICE > SMA(2) * 0.95", "PRICE < SMA(2) * 0.95");
+    Tenant environment = environment();
+
+    var result = completed(run(environment));
+
+    double units = netUnits(source.transactions(environment.getId(), end.plusDays(1)), child);
+    assertThat(units).isCloseTo(1000.0 / 3, within(1e-6));
+    assertThat(eventsOf(result)).filteredOn(e -> e.getEventType() == AlgoEventType.DECISION)
+        .as("invested once and never reduced").hasSize(1);
+    assertThat(result.getPaidDividends()).isCloseTo(3 * units, within(0.01));
+    assertThat(generatedTrades(result)).filteredOn(t -> t.getSecurity().getId().equals(child.getId())
+        && t.getTransactionType() == TransactionType.REDUCE).isEmpty();
+  }
+
+  @Test
+  @DisplayName("A spin-off with an undetermined history basis is booked, and a signal across it marks the result")
+  void undeterminedHistoryBasisMarksTheResult() throws Exception {
+    Security security = allocation();
+    exposurePrices(security, PRICE);
+    spinOffOf(security, opening.plusDays(4), 0);
+    em.createQuery("UPDATE SecurityAction a SET a.historyBasis = ?2 WHERE a.securityOld.idSecuritycurrency = ?1")
+        .setParameter(1, security.getId())
+        .setParameter(2, grafioschtrader.types.SpinOffHistoryBasis.UNDETERMINED.getValue()).executeUpdate();
+    exposureStrategy(topId, null, "SAMPLE_DAILY", "PRICE > SMA(2) * 0.5", "PRICE < SMA(2) * 0.5");
+
+    var result = completed(run(environment()));
+
+    assertThat(actionLegs(result)).hasSize(3);
+    assertThat(eventsOf(result)).filteredOn(e -> "REPLAY_ACTION_HISTORY_BASIS".equals(e.getRationale())).singleElement()
+        .satisfies(e -> assertThat(e.getEventDate()).isEqualTo(opening.plusDays(4)));
+    assertThat(result.getConventions()).contains("REPLAY_SECURITY_ACTIONS_INCOMPLETE");
+  }
+
+  @Test
+  @DisplayName("No order before the first close of the new share depends on that close")
+  void ordersBeforeTheFirstCloseDoNotDependOnIt() throws Exception {
+    Security security = allocation();
+    LocalDate exDate = opening.plusDays(7);
+    LocalDate firstClose = exDate.plusDays(3);
+    Security child = spinOffOf(security, exDate, 3);
+    setRebalancingFrequency(53);
+    holdInMainTenant(security, 500);
+    Tenant environment = copiedEnvironment();
+    List<List<List<Object>>> orders = new ArrayList<>();
+    for (double price : new double[] { 75, 600 }) {
+      em.createQuery("UPDATE Historyquote h SET h.close = ?2 WHERE h.idSecuritycurrency = ?1 AND h.date >= ?3")
+          .setParameter(1, child.getId()).setParameter(2, price).setParameter(3, firstClose).executeUpdate();
+      em.flush();
+      em.clear();
+      var result = completed(run(environment));
+      assertThat(actionLegs(result)).hasSize(3);
+      assertThat(replay.equitySeries(environment.getId())).extracting(point -> point.date())
+          .contains(exDate, exDate.plusDays(1), exDate.plusDays(2));
+      assertThat(eventsOf(result)).filteredOn(e -> e.getEventType() == AlgoEventType.REBALANCE_PLAN)
+          .as("the checkpoint of the second week waits for the first close").extracting(AlgoEventLog::getEventDate)
+          .contains(firstClose).noneMatch(date -> !date.isBefore(exDate) && date.isBefore(firstClose));
+      orders.add(eventsOf(result).stream()
+          .filter(e -> e.getEventDate().isBefore(firstClose) && e.getEventType() != AlgoEventType.SECURITY_ACTION)
+          .map(e -> java.util.Arrays.<Object>asList(e.getEventDate(), e.getEventType(), e.getUnits(), e.getPrice(),
+              e.getAmount(), e.getRationale()))
+          .toList());
+    }
+    assertThat(orders.get(0)).isNotEmpty().isEqualTo(orders.get(1));
+
+    var shorter = replay.prepare(environment.getId(), firstClose.minusDays(1), user);
+    replay.execute(environment.getId(), shorter.getId(), user);
+    login();
+    assertThat(actionLegs(shorter)).isEmpty();
+    assertThat(eventsOf(shorter)).anySatisfy(e -> {
+      assertThat(e.getRationale()).isEqualTo("REPLAY_ACTION_NOT_BOOKED");
+      assertThat(e.getDetails()).contains(child.getName(), firstClose.toString());
+    });
+  }
+
+  @Test
+  @DisplayName("A sale decided before a spin-off and filled after it is refused and decided again the next day")
+  void orderAcrossASpinOffIsDecidedAgain() throws Exception {
+    Security security = allocation();
+    spinOffOf(security, opening.plusDays(2), 0);
+    em.find(AlgoTop.class, topId).setPercentage(50f);
+    em.flush();
+    holdInMainTenant(security, 1000);
+
+    var result = completed(run(copiedEnvironment()));
+
+    assertThat(eventsOf(result)).filteredOn(e -> "REPLAY_ACTION_PENDING".equals(e.getRationale())).singleElement()
+        .satisfies(e -> assertThat(e.getEventDate()).isEqualTo(opening.plusDays(1)));
+    assertThat(actionLegs(result)).extracting(Transaction::getUnits).first().isEqualTo(1000.0);
+    assertThat(generatedTrades(result)).filteredOn(t -> t.getSecurityActionRole() == null).first().satisfies(sale -> {
+      assertThat(sale.getTransactionType()).isEqualTo(TransactionType.REDUCE);
+      assertThat(sale.getTransactionDate()).isEqualTo(opening.plusDays(3));
+      assertThat(sale.getQuotation()).isEqualTo(75);
+    });
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = { false, true })
+  @DisplayName("A spin-off changed or deleted after the start of a run ends the run before it is booked")
+  void changedSpinOffEndsTheRun(boolean deleted) throws Exception {
+    Security security = allocation();
+    LocalDate exDate = opening.plusDays(3);
+    spinOffOf(security, exDate, 0);
+    Tenant environment = environment();
+    var prepared = replay.prepare(environment.getId(), end, user);
+    em.flush();
+    SecurityAction action = em.createQuery("SELECT a FROM SecurityAction a WHERE a.securityOld.idSecuritycurrency = ?1",
+        SecurityAction.class).setParameter(1, security.getId()).getSingleResult();
+    if (deleted) {
+      em.remove(action);
+    } else {
+      action.getAllotments().getFirst().setFromFactor(4);
+    }
+    em.flush();
+    em.clear();
+
+    replay.execute(environment.getId(), prepared.getId(), user);
+    login();
+
+    var result = results.findById(prepared.getId()).orElseThrow();
+    assertThat(result.getStatus()).isEqualTo(AlgoSimulationRunStatus.RUN_FAILED);
+    assertThat(result.getFailureMessage()).startsWith("gt.simulation.run.action.changed: " + exDate)
+        .contains(security.getName());
+    assertThat(actionLegs(result)).isEmpty();
   }
 
   @org.junit.jupiter.params.ParameterizedTest

@@ -54,7 +54,7 @@ class AlgoReplayActionInputsTest {
         new ReplayAction(1, SecurityActionType.ISIN_CHANGE, LATER, 1, 2, 10, 1, true, 41.0, null, 40.5, 40.5,
             LATER.plusDays(2), List.of(), List.of(new ReplayRate("USD", "CHF", LATER, 9, 0.9)), true, null),
         new ReplayAction(2, SecurityActionType.SPIN_OFF, LATER, 2, null, null, null, false, null, null, 136.47, null,
-            null, List.of(new ReplayAllotment(3, 4, 1, 137.71, LATER.plusDays(1))),
+            null, List.of(new ReplayAllotment(3, "USD", 4, 1, 137.71, LATER.plusDays(1))),
             List.of(new ReplayRate("USD", "USD", LATER, null, 1.0)), false, null),
         new ReplayAction(3, SecurityActionType.MERGER, LATER, 3, null, null, null, false, null, 26.79, null, null, null,
             List.of(), List.of(), true, new ReplayReason("gt.simulation.action.chain", List.of("Old"))));

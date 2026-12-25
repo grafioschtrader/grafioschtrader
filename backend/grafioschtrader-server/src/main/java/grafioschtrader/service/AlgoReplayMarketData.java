@@ -5,8 +5,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.data.domain.Limit;
 
@@ -15,6 +17,8 @@ import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.repository.AlgoTradingRepository;
 import grafioschtrader.service.AlgoHistoricalValuationService.ClosingPrices;
 import grafioschtrader.service.AlgoMeanReversionDecisionService.MarketData;
+import grafioschtrader.service.AlgoReplayInputs.ReplayAction;
+import grafioschtrader.service.AlgoReplayInputs.ReplayAllotment;
 import grafioschtrader.types.CreateType;
 
 /**
@@ -40,6 +44,12 @@ import grafioschtrader.types.CreateType;
  * stored value, which the valuation multiplies with the price factor of the holding. {@link #tradedClose},
  * {@link #history} and {@link #signalHistory} answer in the share basis of the requested day, so that a decision and a
  * booking see the price as it was traded on that day.
+ * </p>
+ *
+ * <p>
+ * A spin-off lowers the price of the parent without a loss for the holder. {@link #history} and {@link #signalHistory}
+ * therefore multiply the parent quotes before a spin-off with {@link #actionPriceFactor}, but only for a requested day
+ * from the action date on: before it a decision sees the prices as they were.
  * </p>
  */
 public class AlgoReplayMarketData implements MarketData, ClosingPrices {
@@ -71,7 +81,21 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
   /** Splits of instruments the captured inputs do not know, for example the reference of an exposure signal. */
   private final Map<Integer, List<Securitysplit>> uncapturedSplits = new HashMap<>();
 
-  private record ShareBasis(Integer idSecuritycurrency, boolean signal, double factor) {
+  /** Prices of securities a booked spin-off delivered, for the valuation until they have a close of their own. */
+  private final Map<Integer, List<Delivery>> deliveries = new HashMap<>();
+  private final Map<Integer, List<SpinOffStep>> spinOffs = new HashMap<>();
+  /** Spin-offs with an undetermined history basis whose earlier parent quotes a signal has read unconverted. */
+  private final Set<ReplayAction> unconvertedReads = new LinkedHashSet<>();
+
+  private record ShareBasis(Integer idSecuritycurrency, boolean signal, double factor, int passedSpinOffs) {
+  }
+
+  /** The frozen price of a delivered security from the action date until the day before its first close. */
+  private record Delivery(LocalDate from, LocalDate firstClose, double storedPrice) {
+  }
+
+  /** A spin-off of a parent with the factor its earlier quotes are converted with, 1 when they cannot be converted. */
+  private record SpinOffStep(ReplayAction action, double factor) {
   }
 
   /** Installs the immutable allocation and exclusion policy captured before this worker started. */
@@ -107,6 +131,87 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
     List<Securitysplit> splits = captured != null ? captured.get(idSecuritycurrency)
         : uncapturedSplits.computeIfAbsent(idSecuritycurrency, data::splits);
     return Securitysplit.calcSplitFatorForFromDate(splits, asOf);
+  }
+
+  /** The captured spin-offs of a parent in the order of their dates, also those before the opening of the run. */
+  private List<SpinOffStep> spinOffsOf(Integer idSecuritycurrency) {
+    return inputs == null ? List.of()
+        : spinOffs.computeIfAbsent(idSecuritycurrency, id -> inputs.actionsOrEmpty().stream()
+            .filter(action -> action.carriedOut() && action.idOld().equals(id))
+            .map(action -> new SpinOffStep(action, historyFactor(action))).toList());
+  }
+
+  /** The parent close on the ex-date divided by what one unit was worth including the delivered units. */
+  private double historyFactor(ReplayAction action) {
+    if (!action.historyConvertible()) {
+      return 1;
+    }
+    double close = action.oldPrice();
+    return close / (close + action.deliveredValue(inputs.instruments().get(action.idOld()).currency()));
+  }
+
+  @Override
+  public double actionPriceFactor(Integer idSecuritycurrency, LocalDate day, LocalDate asOf) {
+    double factor = 1;
+    for (SpinOffStep step : spinOffsOf(idSecuritycurrency)) {
+      if (day.isBefore(step.action().date()) && !step.action().date().isAfter(asOf)) {
+        factor *= step.factor();
+      }
+    }
+    return factor;
+  }
+
+  /**
+   * Whether converted quotes of a parent would contain the price of a later day, because a target of its spin-off has
+   * no close yet. A signal on the parent waits until then, also in a run that does not hold it.
+   */
+  boolean conversionPending(Integer idSecuritycurrency, LocalDate date) {
+    return spinOffsOf(idSecuritycurrency).stream()
+        .anyMatch(step -> step.action().historyConvertible() && !date.isBefore(step.action().date())
+            && date.isBefore(step.action().lastPriceDate()));
+  }
+
+  /** Returns the spin-offs whose earlier quotes a signal read unconverted since the last call. */
+  List<ReplayAction> takeUnconvertedReads() {
+    List<ReplayAction> taken = List.copyOf(unconvertedReads);
+    unconvertedReads.clear();
+    return taken;
+  }
+
+  /**
+   * Values a security from the day a booked action delivers it until its first close. Quotes from before that day do
+   * not count, they can stem from trading before the issue.
+   *
+   * @param idSecuritycurrency the delivered security
+   * @param from               the action date
+   * @param firstClose         the day of its first close
+   * @param tradedPrice        the price of the booking, in the share basis of the action date
+   */
+  void deliver(Integer idSecuritycurrency, LocalDate from, LocalDate firstClose, double tradedPrice) {
+    if (from.isBefore(firstClose)) {
+      deliveries.computeIfAbsent(idSecuritycurrency, _ -> new ArrayList<>())
+          .add(new Delivery(from, firstClose, tradedPrice / splitFactorAfter(idSecuritycurrency, from)));
+    }
+  }
+
+  private Delivery awaitedDelivery(Integer idSecuritycurrency, LocalDate asOf) {
+    return deliveries.getOrDefault(idSecuritycurrency, List.of()).stream()
+        .filter(delivery -> !asOf.isBefore(delivery.from()) && asOf.isBefore(delivery.firstClose())).findFirst()
+        .orElse(null);
+  }
+
+  /**
+   * The day an instrument can be traded again when a captured spin-off issues it but it has no close yet.
+   *
+   * @return the day of the first close, null when the instrument is not waiting for it on this day
+   */
+  LocalDate awaitedFirstClose(Integer idSecuritycurrency, LocalDate date) {
+    return inputs == null ? null
+        : inputs.actionsOrEmpty().stream()
+            .filter(action -> action.carriedOut() && !date.isBefore(action.date()))
+            .flatMap(action -> action.allotments().stream())
+            .filter(target -> target.idSecurity().equals(idSecuritycurrency) && date.isBefore(target.priceDate()))
+            .map(ReplayAllotment::priceDate).findFirst().orElse(null);
   }
 
   @Override
@@ -179,11 +284,31 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
     return window(security, false, cache.computeIfAbsent(security, this::load), through, OBSERVATION_WINDOW);
   }
 
-  /** The stored close, adjusted for all later splits; {@link #tradedClose} is the price of the day. */
+  /**
+   * The stored close, adjusted for all later splits; {@link #tradedClose} is the price of the day. A security that a
+   * booked spin-off delivered has the price of its booking until its first close. That price serves the valuation only.
+   */
   @Override
   public Double close(Integer idSecuritycurrency, LocalDate asOf) {
+    Delivery awaited = awaitedDelivery(idSecuritycurrency, asOf);
+    if (awaited != null) {
+      return awaited.storedPrice();
+    }
     Historyquote last = lastObservation(idSecuritycurrency, asOf);
     return last == null ? null : last.getClose();
+  }
+
+  /** No price for a delivered security before its first close: nobody could trade at the price of its booking. */
+  @Override
+  public Double tradedClose(Integer idSecuritycurrency, LocalDate asOf) {
+    return awaitedDelivery(idSecuritycurrency, asOf) != null ? null
+        : MarketData.super.tradedClose(idSecuritycurrency, asOf);
+  }
+
+  /** The day of the latest observation up to a day, null when there is none. */
+  LocalDate lastQuoteDate(Integer idSecuritycurrency, LocalDate through) {
+    Historyquote last = lastObservation(idSecuritycurrency, through);
+    return last == null ? null : last.getDate();
   }
 
   /**
@@ -225,28 +350,38 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
   }
 
   /**
-   * Cuts the visible part out of a series. The stored series serves as long as no split follows the requested day;
-   * otherwise the whole series is converted once per share basis, so a day between two splits costs one map access.
+   * Cuts the visible part out of a series. The stored series serves as long as no split follows the requested day and
+   * no spin-off precedes it; otherwise the whole series is converted once per share basis and number of passed
+   * spin-offs, so a day between two events costs one map access.
    */
   private List<Historyquote> window(Integer security, boolean signal, List<Historyquote> stored, LocalDate through,
       int size) {
     double factor = splitFactorAfter(security, through);
-    List<Historyquote> series = factor == 1.0 ? stored
-        : convertedCache.computeIfAbsent(new ShareBasis(security, signal, factor),
-            _ -> stored.stream().map(quote -> inShareBasis(quote, factor)).toList());
+    List<SpinOffStep> passed = spinOffsOf(security).stream().filter(step -> !step.action().date().isAfter(through))
+        .toList();
+    List<Historyquote> series = factor == 1.0 && passed.isEmpty() ? stored
+        : convertedCache.computeIfAbsent(new ShareBasis(security, signal, factor, passed.size()),
+            _ -> stored.stream()
+                .map(quote -> converted(quote, factor * actionPriceFactor(security, quote.getDate(), through), factor))
+                .toList());
     int end = upperBound(series, through);
-    return series.subList(Math.max(0, end - size), end);
+    List<Historyquote> visible = series.subList(Math.max(0, end - size), end);
+    passed.stream().map(SpinOffStep::action)
+        .filter(action -> !action.historyConvertible() && !visible.isEmpty()
+            && visible.getFirst().getDate().isBefore(action.date()))
+        .forEach(unconvertedReads::add);
+    return visible;
   }
 
   /** A new instance, because the stored quote stays in use for the valuation and for other days. */
-  private static Historyquote inShareBasis(Historyquote stored, double factor) {
+  private static Historyquote converted(Historyquote stored, double priceFactor, double splitFactor) {
     Historyquote quote = new Historyquote(stored.getIdSecuritycurrency(), stored.getCreateType(), stored.getDate(),
-        stored.getClose() * factor);
+        stored.getClose() * priceFactor);
     quote.setIdHistoryQuote(stored.getIdHistoryQuote());
-    quote.setOpen(times(stored.getOpen(), factor));
-    quote.setHigh(times(stored.getHigh(), factor));
-    quote.setLow(times(stored.getLow(), factor));
-    quote.setVolume(stored.getVolume() == null ? null : Math.round(stored.getVolume() / factor));
+    quote.setOpen(times(stored.getOpen(), priceFactor));
+    quote.setHigh(times(stored.getHigh(), priceFactor));
+    quote.setLow(times(stored.getLow(), priceFactor));
+    quote.setVolume(stored.getVolume() == null ? null : Math.round(stored.getVolume() / splitFactor));
     return quote;
   }
 

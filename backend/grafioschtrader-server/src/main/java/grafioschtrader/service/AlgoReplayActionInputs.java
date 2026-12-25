@@ -251,8 +251,9 @@ public class AlgoReplayActionInputs {
       Integer childId = child.getIdSecuritycurrency();
       SpinOffApplyService.DatedClose[] close = new SpinOffApplyService.DatedClose[1];
       draft.attempt(() -> close[0] = SpinOffApplyService.childClose(quotes, child, splitsOf(child), date));
-      draft.allotments.add(new ReplayAllotment(childId, allotment.getFromFactor(), allotment.getToFactor(),
-          close[0] == null ? null : close[0].close(), close[0] == null ? null : close[0].date()));
+      draft.allotments.add(new ReplayAllotment(childId, child.getCurrency(), allotment.getFromFactor(),
+          allotment.getToFactor(), close[0] == null ? null : close[0].close(),
+          close[0] == null ? null : close[0].date()));
       if (close[0] != null) {
         draft.requirePriced(child, close[0].date(), end);
         draft.attempt(() -> rate(draft, child.getCurrency(), parent.getCurrency(), close[0].date()));

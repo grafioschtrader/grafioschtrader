@@ -202,7 +202,7 @@ public class AlgoMeanReversionScopeEvaluator {
           }
           var snapshot = valuation.value(idTenant, date, market, Set.of(scope.security().getCurrency()));
           snapshot.requireAvailable();
-          var p = positions.reconcile(idTenant, scope.strategy().getId(), scope.security(), date);
+          var p = positions.reconcile(idTenant, scope.strategy().getId(), scope.security(), date, market);
           Set<Integer> bucketIds = new HashSet<>();
           bucketMembers.forEach(m -> {
             if (m.getSecurity() != null) {

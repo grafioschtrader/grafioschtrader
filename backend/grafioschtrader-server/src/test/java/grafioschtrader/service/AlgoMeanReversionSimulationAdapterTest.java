@@ -100,11 +100,11 @@ class AlgoMeanReversionSimulationAdapterTest {
       var p = new Position(10, direction * 10, 10, 0, 100, 100, day.minusDays(3), null, 1);
       var c = new Context(2, 3, 4, day, context.market(), p, 10000, 5000, 5000, 5000, 1000, 100, true);
       var add = new Decision(Action.ADD, direction, 5, 100, "AVERAGE_DOWN_ADD", "addition:" + direction, "");
-      when(positions.reconcile(eq(2), eq(3), any(), any())).thenReturn(p);
+      when(positions.reconcile(eq(2), eq(3), any(), any(), any())).thenReturn(p);
       var fill = fill(2);
       fill.setTransactionType(direction > 0 ? TransactionType.ACCUMULATE : TransactionType.REDUCE);
       assertDoesNotThrow(() -> adapter.fill(c, add, "partial:" + direction, fill));
-      when(positions.reconcile(eq(2), eq(3), any(), any())).thenReturn(Position.empty());
+      when(positions.reconcile(eq(2), eq(3), any(), any(), any())).thenReturn(Position.empty());
       var stale = fill(1);
       stale.setTransactionType(fill.getTransactionType());
       assertThrows(IllegalArgumentException.class, () -> adapter.fill(c, add, "stale:" + direction, stale));

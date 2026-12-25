@@ -189,4 +189,97 @@ class AlgoReplayMarketDataTest {
     assertThrows(IllegalArgumentException.class, () -> market.history(7, START.plusDays(5)));
   }
 
+  /** GE Aerospace: 84.98 before the first spin-off, 175.36 before the second one. */
+  private AlgoReplayMarketData parentOfTwoSpinOffs(boolean firstConvertible) {
+    LocalDate first = LocalDate.of(2023, 1, 4);
+    LocalDate second = LocalDate.of(2024, 4, 2);
+    Historyquote early = new Historyquote(1, first.minusDays(1), 84.98);
+    early.setVolume(500L);
+    var descending = List.of(new Historyquote(4, second.plusDays(1), 140), new Historyquote(3, second, 136.47),
+        new Historyquote(2, second.minusDays(1), 175.36), early);
+    when(repository.history(eq(7), any(LocalDate.class), any(Limit.class))).thenReturn(descending);
+    when(repository.signalHistory(eq(7), any(LocalDate.class), any(Limit.class))).thenReturn(descending);
+    // Quotes of the child from trading before the issue, then its first close as an issued share
+    when(repository.history(eq(9), any(LocalDate.class), any(Limit.class))).thenReturn(
+        List.of(new Historyquote(6, second.plusDays(1), 137.71), new Historyquote(5, second.minusDays(3), 110)));
+    var instrument = new AlgoReplayInputs.Instrument("USD", null, null, null, null, null, false, null, null, null, null,
+        List.of(), List.of(), null, null);
+    var childSplit = new AlgoReplayInputs.Instrument("USD", null, null, null, null, null, false, null, null, null, null,
+        List.of(), List.of(new AlgoReplayInputs.Split(second.plusDays(9), 1, 2)), null, null);
+    var market = new AlgoReplayMarketData(repository, first, second.plusDays(20));
+    market.setInputs(new AlgoReplayInputs.Snapshot(AlgoReplayInputs.SNAPSHOT_VERSION, false, false, 0,
+        java.util.Map.of(), java.util.Map.of(), java.util.Map.of(7, instrument, 9, childSplit), List.of())
+            .withActions(List.of(spinOff(1, first, 70.20, firstConvertible, 8, 3, 60.098, first),
+                spinOff(2, second, 136.47, true, 9, 4, 137.71, second.plusDays(1)))));
+    return market;
+  }
+
+  private static AlgoReplayInputs.ReplayAction spinOff(int id, LocalDate date, double parentClose, boolean convertible,
+      int idChild, int parentUnits, double childClose, LocalDate childCloseDate) {
+    return new AlgoReplayInputs.ReplayAction(id, grafioschtrader.types.SecurityActionType.SPIN_OFF, date, 7, null, null,
+        null, false, null, null, parentClose, null, null,
+        List.of(new AlgoReplayInputs.ReplayAllotment(idChild, "USD", parentUnits, 1, childClose, childCloseDate)),
+        List.of(), convertible, null);
+  }
+
+  @Test
+  @DisplayName("A decision after a spin-off sees earlier parent quotes without the delivered value, one before it not")
+  void spinOffConvertsEarlierQuotesOnlyFromTheActionDateOn() {
+    var market = parentOfTwoSpinOffs(true);
+    LocalDate second = LocalDate.of(2024, 4, 2);
+    double firstFactor = 70.20 / (70.20 + 60.098 / 3);
+    double secondFactor = 136.47 / (136.47 + 137.71 / 4);
+    assertEquals(0.778, firstFactor, 5e-4);
+    assertEquals(0.799, secondFactor, 5e-4);
+
+    for (var after : List.of(market.history(7, second), market.signalHistory(7, second))) {
+      assertEquals(84.98 * 0.621, after.getFirst().getClose(), 0.05);
+      assertEquals(84.98 * firstFactor * secondFactor, after.getFirst().getClose(), 1e-9);
+      assertEquals(500L, after.getFirst().getVolume(), "a spin-off changes no number of shares");
+      assertEquals(175.36 * secondFactor, after.get(1).getClose(), 1e-9);
+      assertEquals(136.47, after.getLast().getClose(), 1e-9);
+    }
+    var before = market.history(7, second.minusDays(1));
+    assertEquals(84.98 * firstFactor, before.getFirst().getClose(), 1e-9);
+    assertEquals(175.36, before.getLast().getClose(), 1e-9);
+    assertEquals(84.98, market.history(7, LocalDate.of(2023, 1, 3)).getLast().getClose());
+    assertEquals(secondFactor, market.actionPriceFactor(7, second.minusDays(1), second), 1e-12);
+    assertEquals(1, market.actionPriceFactor(7, second, second.plusDays(1)));
+    assertEquals(175.36, market.close(7, second.minusDays(1)), "the valuation keeps the stored close");
+    assertTrue(market.takeUnconvertedReads().isEmpty());
+    // The factor of the second one contains a child price of the next day
+    assertTrue(market.conversionPending(7, second));
+    assertTrue(!market.conversionPending(7, second.plusDays(1)) && !market.conversionPending(7, second.minusDays(1)));
+  }
+
+  @Test
+  @DisplayName("Quotes with an undetermined history basis stay unconverted and are named once a signal reads them")
+  void undeterminedHistoryBasisIsNotConverted() {
+    var market = parentOfTwoSpinOffs(false);
+    assertEquals(84.98, market.history(7, LocalDate.of(2023, 6, 1)).getFirst().getClose());
+    assertEquals(List.of(1), market.takeUnconvertedReads().stream().map(AlgoReplayInputs.ReplayAction::id).toList());
+    assertTrue(market.takeUnconvertedReads().isEmpty());
+    assertEquals(84.98 * 136.47 / (136.47 + 137.71 / 4),
+        market.history(7, LocalDate.of(2024, 4, 3)).getFirst().getClose(), 1e-9);
+  }
+
+  @Test
+  @DisplayName("A delivered share is valued at the price of its booking until its first close, but cannot be traded")
+  void deliveredShareHasAPriceUntilItsFirstClose() {
+    var market = parentOfTwoSpinOffs(true);
+    LocalDate second = LocalDate.of(2024, 4, 2);
+    assertEquals(110.0, market.close(9, second), "a run that did not receive the share learns nothing of its price");
+    assertEquals(second.plusDays(1), market.awaitedFirstClose(9, second));
+
+    market.deliver(9, second, second.plusDays(1), 137.71);
+
+    assertEquals(110.0, market.close(9, second.minusDays(1)));
+    assertEquals(137.71 / 2, market.close(9, second), 1e-9, "in the stored basis, before the later split 1:2");
+    assertNull(market.tradedClose(9, second));
+    assertNull(market.exactClose(9, second));
+    assertEquals(137.71, market.close(9, second.plusDays(1)));
+    assertEquals(2 * 137.71, market.tradedClose(9, second.plusDays(1)), 1e-9);
+    assertNull(market.awaitedFirstClose(9, second.plusDays(1)));
+    assertNull(market.awaitedFirstClose(9, second.minusDays(1)));
+  }
 }

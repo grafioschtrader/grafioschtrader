@@ -175,6 +175,8 @@ public class AlgoReplayRebalancingExecutor {
     }
     // The checkpoint was evaluated, so the next one is one interval away whether or not anything was traded.
     // Advancing only on a traded day would ask a checkpoint that found nothing again on the following day.
+    LocalDate previousCheckpoint = state.lastRebalancedOn;
+    state.checkpointPostponed = false;
     state.lastRebalancedOn = date;
     state.rebalanceFollowUpClasses.clear();
     state.rebalanceFollowUpAttempts = 0;
@@ -189,6 +191,10 @@ public class AlgoReplayRebalancingExecutor {
       executed.merge(line.idParentNode(), bookLine(state, date, line, AlgoEventType.REBALANCE_FILL), Double::sum);
     }
     state.rebalanceFollowUpClasses.addAll(recordClassResiduals(state, date, plan, executed, null));
+    if (state.checkpointPostponed) {
+      // The follow-up completes purchases only, a sale refused for a pending security action would wait an interval.
+      state.lastRebalancedOn = previousCheckpoint;
+    }
   }
 
   /**
@@ -313,6 +319,7 @@ public class AlgoReplayRebalancingExecutor {
       if (e.getMessage() != null && e.getMessage().contains("REPLAY_CUSTODY_FAILED")) {
         throw new IllegalArgumentException(e.getMessage(), e);
       }
+      state.checkpointPostponed |= AlgoReplayBooking.ACTION_PENDING.equals(e.getMessage());
       state.write(AlgoEventType.UNAVAILABLE, date, null, security.getId(), null, null, null, null,
           AlgoReplayBooking.rationaleOf(e), booking.detailsOf(e, state.locale));
     }

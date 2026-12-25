@@ -5,15 +5,14 @@ test migration `V32__instrument_defect_cause.sql`.
 
 ## 1. Goal
 
-The historical replay of a simulation environment (`AlgoHistoricalReplayService`) carries out the recorded security
-actions — ISIN change, spin-off and merger — on their action date, for every position the environment holds at that
-time. The user applies nothing by hand, and a repeated run gives the same result.
+The historical replay of a simulation environment (`AlgoHistoricalReplayService`) carries out recorded ISIN changes and
+mergers on their action date, for every position the environment holds at that time, as it does with spin-offs. The user
+applies nothing by hand, and a repeated run gives the same result.
 
-Today a replay knows splits, dividends and the end of an instrument, but no security action:
+A replay knows splits, dividends, spin-offs and the end of an instrument, but books no ISIN change and no merger:
 
 | Action | Present result of a run that holds the security |
 |---|---|
-| Spin-off | The price of the parent drops, the shares of the child are missing. The drop counts as a loss and can trigger a signal. |
 | ISIN change, old security ends | The position is sold at the last close (`TERMINAL_CLOSE`). The successor is bought only if the strategy names it and a checkpoint asks for it. |
 | ISIN change, old security keeps its quotes | The run continues with the old security. The ratio of the change is ignored. |
 | Merger | As an instrument that ends: sale at the last close, no cash part, no shares of the successor. Without any close the position stays open. |
@@ -21,15 +20,6 @@ Today a replay knows splits, dividends and the end of an instrument, but no secu
 The run reports each of these cases in its event log (§10.1) and marks its result as incomplete (§10.2), but changes no
 booking. Actions dated on or before the opening date are different: they are part of the opening ledger, which
 `SimulationTenantService.copyTransactionsUpToDate` copies from the main client.
-
-The size of the error, with the closes stored for GE Aerospace:
-
-| Ex-date | Close before | Close on the ex-date | Child, ratio, first close | Theoretical close | Change of the price | Change including the child |
-|---|---|---|---|---|---|---|
-| 2023-01-04 | 84.98 | 70.20 | GE HealthCare, 3 : 1, 60.098 | 90.23 | −17.4 % | +6.2 % |
-| 2024-04-02 | 175.36 | 136.47 | GE Vernova, 4 : 1, 137.71 (on 2024-04-03) | 170.90 | −22.2 % | −2.5 % |
-
-The bookings of an action carry prices as they were traded on the action date, like the orders of a replay (§3).
 
 ## 2. Decisions
 
@@ -52,7 +42,9 @@ The bookings of an action carry prices as they were traded on the action date, l
 | 15 | Applied count | `applied_count` counts main clients only; a run does not change it (§9). |
 | 16 | Database | No new table or column. `algo_event_log.event_type` and `algo_simulation_result.conventions` hold the new keys. |
 
-## 3. Price basis of the replay
+## 3. What the replay provides
+
+### 3.1 Price basis
 
 $S_X(d)$ is the product of the splits of security $X$ dated after day $d$ (`Securitysplit.calcSplitFatorForFromDate`),
 in the code `ClosingPrices.splitFactorAfter`. A stored close times $S_X(d)$ is the price traded on day $d$. The
@@ -68,6 +60,23 @@ following sections build on these rules of the replay:
 - In the holdings a split sorts before a trade with the same time, so units booked on the split date are not split
   again.
 
+### 3.2 Security actions
+
+`ReplayAction.carriedOut()` names the types a run books; it is true for a bookable spin-off. The following parts work
+for every type it names, unless the table says otherwise:
+
+| Part | Behaviour |
+|---|---|
+| `AlgoReplaySecurityActionBooking` | One database transaction locks the environment and then the action, compares the action with the snapshot, writes the application and the legs and rebuilds the holdings. `bookSpinOff` builds the legs of a spin-off. |
+| `AlgoReplaySecurityActionService.process` | Runs at the start of `processTimelineDate`: distributions up to the day before, booking, `AlgoReplayState.carryOver`, one event row per securities account. |
+| `buildSchedules` | Puts the dates of the actions on the timeline, also those that are no trading days. |
+| `AlgoReplayState.actionPending` | `AlgoReplayBooking.book` refuses an order of the old security with `REPLAY_ACTION_PENDING` when decision date < action date ≤ fill date. A checkpoint with such a refusal is due again on the next day. |
+| `AlgoReplayState.decisionsPaused` | From the action date until the day before the last price date of the delivered securities `replayDay` calls neither exposure signals nor rebalancing nor mean reversion. |
+| `AlgoReplayMarketData.deliver` | Values a delivered security at the price of its booking until its first close. `tradedClose` and `exactClose` return null for these days. |
+| `AlgoReplayMarketData.awaitedFirstClose` | Keeps a target in `allotments` untradable before its first close, in `isTradableOn` and in the search for a fill date. |
+| `ClosingPrices.actionPriceFactor` | The factor $g$ of the spin-offs between two days, applied by `history`, `signalHistory` and `AlgoMeanReversionPositionService.reconcile`. An undetermined history basis is not converted; the first signal that reads such prices writes `REPLAY_ACTION_HISTORY_BASIS`. |
+| `AlgoReplayMarketData.conversionPending` | Skips the signals of a parent while $g$ contains a price of a later day, also when the run does not hold it. |
+
 ## 4. Frozen inputs
 
 ### 4.1 Snapshot
@@ -79,9 +88,9 @@ returns them as `AlgoReplayInputs.ReplayAction`, ordered by date and on one date
 |---|---|
 | `fromFactor`, `toFactor`, `containedInUnits` | for an ISIN change the values of `SecurityActionTerms.of`, 1 : 1 without a ratio; for a merger the recorded ratio, null for a merger in cash only; for a spin-off null, the ratios are in `allotments` |
 | `oldPrice`, `newPrice`, `newPriceDate` | the prices of §4.3 as traded on the action date |
-| `allotments` | per child its ratio, price and price date |
+| `allotments` | per child its currency, ratio, price and price date |
 | `rates` | the exchange rates of §4.3, each with its currencies, its day and the currency pair |
-| `historyConvertible` | false for a spin-off with an undetermined history basis (§7.2) |
+| `historyConvertible` | false for a spin-off with an undetermined history basis |
 | `unavailable` | null, or message key and arguments of the reason why the action cannot be booked (§4.4) |
 
 ### 4.2 Scope
@@ -164,8 +173,8 @@ the units held in its own old security.
 
 Preparation and worker run in separate transactions. Before booking, the worker reads the action with
 `SecurityActionJpaRepository.findByIdForUpdate` and compares date, type, old security, successor, factors, cash amount,
-fraction price and allotments with the snapshot. The lock order is environment first, action second, as in the apply
-services.
+fraction price and allotments with the snapshot (`AlgoReplaySecurityActionBooking.lockUnchanged`). The lock order is
+environment first, action second, as in the apply services.
 
 If the action is missing or differs, the run ends with the status of a failed run and the message
 `gt.simulation.run.action.changed` with date and name of the old security. The user starts it again. The legs are built
@@ -175,57 +184,26 @@ from the locked entity, the amounts from the snapshot.
 
 ### 5.1 Action step
 
-`buildSchedules` adds the dates of bookable actions to the timeline, also those that are no trading days. The legs are
-saved with `saveAll` and do not pass the check `transaction.time.notrading`; they keep the action date.
-
-`AlgoReplaySecurityActionService.process` is called at the start of `processTimelineDate`, before the standing orders,
-and once more for the end date. It reports the actions of held positions (§10.1). For a bookable action it is extended:
-
-1. `state.dividends.processThrough(date.minusDays(1))`. Entitlements before the action belong to the old security.
-2. Book each action of the date (§6).
-3. After the commit, carry the state of the run over (§8) and write the event rows.
-
-The remaining steps of the day are unchanged. The step is measured as `Step.INCOME`.
+ISIN changes and mergers join the step of §3.2. Its order stays: distributions of the days before belong to the old
+security, then every action of the date is booked (§6), then the state of the run is carried over (§8) and the event
+rows are written. The legs are saved with `saveAll` and do not pass the check `transaction.time.notrading`; they keep
+the action date.
 
 ### 5.2 Orders across the action date
 
-`AlgoReplayBooking.book` saves a fill on the decision day and dates it on the next session of the instrument, which can
-lie several days later. A fill of the old or parent security could thereby stand in the ledger before the action is
-booked.
-
-`book` computes the fill date and refuses the order with the new reason `REPLAY_ACTION_PENDING`, added to
-`REPLAY_REFUSALS`, when a bookable action of this old or parent security has decision date < action date ≤ fill date.
-Example: decision on Friday, action on Sunday, fill on Tuesday. The order is not moved to the successor.
-
-| Origin of the order | After the refusal |
-|---|---|
-| Initial purchase | plans again on the next day, within `MAX_INITIAL_PURCHASE_DAYS` |
-| Checkpoint | `state.lastRebalancedOn` keeps its previous value when at least one line was refused with this reason, so the checkpoint is due again on the next day. Without this rule a refused sale would wait a whole interval, because `completeCheckpoint` repeats purchases only. |
-| Exposure signal | `pending` stays and is completed on a following day |
-| Mean reversion | evaluates again on the next day |
+The refusal with `REPLAY_ACTION_PENDING` applies to the old security of an ISIN change or merger as well. The order is
+not moved to the successor. A pending exposure target stays and is completed on a following day (§8).
 
 From the action date on, `AlgoReplayCalendar.isTradableOn` and the search for a fill date treat the old security of a
-booked ISIN change or merger as ended, also when its `activeToDate` lies later. The parent of a spin-off stays
-tradable.
+booked ISIN change or merger as ended, also when its `activeToDate` lies later.
 
 Standing orders are not booked through `book` and run after the action step. A standing order dated on the action date
 of an ISIN change is booked at 12:00, like the pair (§6.2), so that its units are found.
 
 ### 5.3 Days without decisions
 
-The first close of a child or successor can lie up to ten days after the action date. Its price is needed for the legs,
-but on the action date nobody knows it. A decision taken in between would size its orders and convert its signals with a
-price of a later day.
-
-From the action date until the day before the last price date of the action, `replayDay` therefore calls neither
-exposure signals nor rebalancing nor mean reversion, if the environment holds a security delivered by the action.
-`observeEquity` still records the day. When all price dates equal the action date, which is the usual case, nothing
-pauses.
-
-- A checkpoint that falls due in this time is evaluated on the first day after it.
-- `AlgoReplayCustodyService.coverShortfall` leaves out positions without a close up to the day. A custody fee charged in
-  this time is calculated on the frozen price; it is the only amount that depends on it.
-- The event row of the action names the day the decisions continue.
+The first close of a merger successor can lie several days after the action date. The pause of §3.2 then applies until
+the day before `newPriceDate`, and the event row names the day the decisions continue.
 
 An ISIN change never pauses the run, because `newPrice` follows from the old price.
 
@@ -233,7 +211,8 @@ An ISIN change never pauses the run, because `newPrice` follows from the old pri
 
 An ISIN change or merger usually sets `activeToDate` of the old security to the action date, a fund merger sometimes to
 an earlier day. `AlgoReplayState.registerExpiry` does not register the end of a security that has a bookable ISIN change
-or merger in the period; the action ends the position. Between an earlier end and the action date the position is valued
+or merger in the period; the action ends the position. Its action step then runs on the action date, not on the earlier
+end. Between an earlier end and the action date the position is valued
 at its last close.
 
 If the action is not bookable, the end is registered with the `activeToDate` of the security, as today. A security
@@ -265,20 +244,17 @@ Children and merger successors get no such entitlement. Their shares did not exi
   and the old security still ends.
 - `transactions.throwWhenTransactionLimitReached` is asked for all legs before the first is written. Reaching the limit
   ends the run, as for every other booking.
-- One database transaction covers the lock of §4.5, the application, all legs and the rebuild of the holdings. Any
-  error rolls it back and ends the run.
+- The booking uses the database transaction of §3.2. Any error rolls it back and ends the run.
 - A `SecurityActionApplication` of the environment is saved, the legs refer to it. The first pair is entered as
   `idTransactionSell` and `idTransactionBuy`.
 - `simulationOpening` is false, `idAlgoStrategy` is null except for the fraction of §6.2, and `algoFillId` is
   `<run>:A:<action>:<securities account>:<leg number>`.
 - The legs are saved with `TransactionJpaRepository.saveAll`. For ISIN changes and mergers with a successor, sale and
   purchase are then connected by `connectedIdTransaction` and saved again.
-- After a flush, `createSecurityHoldingsEntireByTenant` and `createCashaccountBalanceEntireByTenant` rebuild the
-  holdings in the same transaction, as `restoreOpeningState` does. The next step of the same day reads them, so the
-  scheduled task `REBUILD_HOLDINGS_ALL_OR_SINGLE_TENANT` would come too late. The table of sanctioned bypasses in
-  `backend/CLAUDE.md` gets a row for it.
+- The row of `AlgoReplaySecurityActionBooking` in the table of sanctioned bypasses in `backend/CLAUDE.md` names every
+  type it books.
 
-The run does not call `applySecurityAction`, `SpinOffApplyService.apply` or `MergerApplyService.apply`. They depend on
+The run does not call `applySecurityAction` or `MergerApplyService.apply`. They depend on
 the signed-in user, raise `applied_count` and schedule tasks.
 
 ### 6.2 ISIN change
@@ -314,33 +290,20 @@ Example: two strategies with 4 units each, 10 : 1. The fraction of 0.8 is sold i
 down to whole lots. For a security delivered by an action, a sale that would leave less than one lot sells the complete
 position.
 
-### 6.3 Spin-off and merger
-
-`SpinOffLegs.amounts` and `book` with the decision to book every account and without withheld tax; the legs carry their
-roles, so the reports split the cost with the allotments of the action. Fractions of a child stay in the position, as in
-the real application.
+### 6.3 Merger
 
 `MergerLegs.amounts` and `book` with the cash part, the successor and the fraction. The bookings carry no role. A merger
 in cash only has one leg.
-
-Example of a spin-off: 100 parent units, close 75.00, ratio 3 : 1, child close 75.00. Theoretical close 100.00. Sale
-100 × 100.00 = 10,000.00, repurchase 7,500.00, child 33.3333 units for 2,500.00. The cash account does not change.
 
 Example of a merger: 100 old units, 10.00 cash per unit, ratio 2 : 1, successor close 80.00. Cash part 1,000.00,
 purchase 50 × 80.00 = 4,000.00, sale 5,000.00 at 50.00 per unit. The cash account gains 1,000.00.
 
 ### 6.4 Valuation until the first close
 
-`AlgoReplayMarketData.close` returns null for a security without a close up to the requested day, and a day with such a
-position counts as not priced. For a security delivered by a booked action it returns the frozen price $p$ from the
-action date until the first close, in the stored basis: $p / S(A)$ with the action date $A$. A quote of the successor
-from before the action date does not count as its close.
-
-This price serves the valuation only. `AlgoReplayCalendar.isTradableOn` and the search for a fill date treat the
-security as not tradable before `newPriceDate` or `priceDate`, and `exactClose` and `tradedClose` return null for these
-days.
-
-The equity recorded on these days contains the price of a later day. No order is derived from it (§5.3).
+The successor of an ISIN change is delivered at `newPrice` and that of a merger at its captured price
+(`AlgoReplayMarketData.deliver`). `awaitedFirstClose` also reads `newPriceDate`, so that the successor cannot be traded
+before that day. Without a `newPriceDate` the successor of an ISIN change keeps `newPrice` to the end of the run and is
+never tradable. A quote of the successor from before the action date does not count as its close.
 
 ## 7. Strategies
 
@@ -398,25 +361,13 @@ one quote per day:
   decision sees the prices as they were.
 - **Window.** The series is cut to `OBSERVATION_WINDOW` or `SIGNAL_WINDOW` after it is put together.
 
-| Action | Series before $A$ | Factor on open, high, low, close in the stored basis |
-|---|---|---|
-| ISIN change A → B | quotes of A | $S_A(A) \cdot u / S_B(A)$ with $u$ = `convertPrice(1)` |
-| Spin-off | quotes of the parent | $g = P / (P + \sum_k r_k Z_k f_k)$ |
-
-$P$ is the parent close on the ex-date, $r_k$ the units of child $k$ per parent unit, $Z_k$ its price and $f_k$ its rate
-to the parent currency; the denominator is `SpinOffLegs.theoreticalParentClose`. The factors of several actions are
-multiplied. The result is brought to the share basis of $T$ with $S_B(T)$ of the current security (§3). Volumes are
-divided by the factors of ISIN changes and splits and unchanged for a spin-off.
-
-For GE Aerospace $g$ is 70.20 / 90.23 = 0.778 in 2023 and 136.47 / 170.90 = 0.799 in 2024. The closes of 2022 are
-multiplied by 0.778 × 0.799 = 0.621 when a signal looks back from May 2024.
+For an ISIN change A → B the series before the action date $A$ consists of the quotes of A. Open, high, low and close
+are multiplied by $S_A(A) \cdot u / S_B(A)$ in the stored basis, with $u$ = `convertPrice(1)`. The factors of several
+actions are multiplied, those of spin-offs included. The result is brought to the share basis of $T$ with $S_B(T)$ of
+the current security (§3.1). Volumes are divided by the factors of ISIN changes and splits.
 
 - Actions before the opening date are converted as well, because an indicator looks back beyond the opening.
 - A reference security that is never held is converted and switched in the same way.
-- **History basis.** GT stores the quotes of a parent unadjusted when the `history_basis` of the spin-off is `ADJUSTED`
-  or `UNADJUSTED` (`SpinOffProviderAdjustment`). With `UNDETERMINED` the stored quotes may already be adjusted;
-  `historyConvertible` is then false, $g$ is not applied, and the run is marked incomplete (§10.2). The booking does not
-  depend on it.
 - An action that cannot be booked for lack of a price is not converted either.
 - A missing quote on the action date stays missing. The last converted quote does not count as a close of that day.
 - A merger converts nothing; the old series ends.
@@ -427,23 +378,23 @@ costs one map access.
 ### 7.3 Positions of a mean reversion strategy
 
 `AlgoMeanReversionPositionService.reconcile` derives a position from the fills of one strategy and one security. It
-receives the line and the captured actions and reads the fills of all securities of the line:
+receives the line in addition to the prices and reads the fills of all securities of the line:
 
 - a fill on an earlier member is brought to the split basis of its own security on the action date, then converted with
   `convertUnits` and `convertPrice`, then with the splits of the successor;
-- a fill before a spin-off keeps its units, its price is multiplied by $g$;
+- a fill before a spin-off of any member of the line keeps its units, its price is multiplied by $g$;
 - the sale of a fraction (§6.2) reduces the position and the initial units. It is no exit, counts neither as a trade nor
   for a cooldown and completes no tranche.
 
 The lifecycle thereby continues with its first fill, average price, tranches and cooldowns.
 
 `assignmentResolved` counts the unassigned units over the whole line, converted, and leaves out the pair of the ISIN
-change. The legs of a spin-off on the parent cancel out by themselves.
+change.
 
 The scope of the old security of a merger is not evaluated from the action date on.
 
-The shares of a child are unassigned units. A mean reversion strategy on the child itself is blocked while they are
-held, with the reason it has today for unassigned units.
+The shares of a merger successor are unassigned units. A mean reversion strategy on the successor itself is blocked
+while they are held, with the reason it has today for unassigned units.
 
 ### 7.4 Standing orders
 
@@ -452,25 +403,24 @@ held, with the reason it has today for unassigned units.
 | Old security of an ISIN change | From the action date on it buys or sells the successor. A fixed number of units is converted with the terms, an amount stays. |
 | Successor of an ISIN change | Before the action date it trades the old security, with converted units. |
 | Old security of a merger | Ends with the action date. Later dates write the failure row of today. |
-| Parent of a spin-off | Unchanged. |
 
 `scheduleSecurities` asks the line for the security of each date, so the exchange calendar of the right security
-decides. `ScheduledSecurityOrder` carries the current security and the converted units; `executeSecurities` uses them for
-price, booking and event row. Units converted into a fraction are rounded down unless the order allows fractional units.
-Old security and successor have the same currency, so the currency pair of the order stays valid.
+decides. `ScheduledSecurityOrder` carries the current security and the converted units; `executeSecurities` uses them
+for price, booking and event row. Units converted into a fraction are rounded down unless the order allows fractional
+units. Old security and successor have the same currency, so the currency pair of the order stays valid.
 
 `exposureSignals.requireNoStandingOrders` compares lines instead of single securities.
 
 ## 8. State of the run
 
-After the commit of the legs, `AlgoReplayState.carryOver(action)` updates what is keyed by security:
+After the commit of the legs, `AlgoReplayState.carryOver` updates what is keyed by security:
 
-| State | ISIN change | Spin-off | Merger |
-|---|---|---|---|
-| `accounts.established` | successor gets the account of the old security | child gets the account of the parent, if it has none | successor as child |
-| `exposure` | each `SeriesState` that names the old security is replaced by a copy with the successor as `observed`, in `leaves`, `limits` and `pending`; regime, last sample, attempts and flags are kept | – | pending targets of the old security are dropped |
-| `exposureFills` | re-keyed | – | entry removed |
-| `roundTrips` | see below | see below | see below |
+| State | ISIN change | Merger |
+|---|---|---|
+| `accounts` | successor gets the account of the old security (`inherit`) | successor gets it, if it has none |
+| `exposure` | each `SeriesState` that names the old security is replaced by a copy with the successor as `observed`, in `leaves`, `limits` and `pending`; regime, last sample, attempts and flags are kept | pending targets of the old security are dropped |
+| `exposureFills` | re-keyed | entry removed |
+| `roundTrips` | see below | see below |
 
 `SeriesState.leaves` and `limits` are immutable copies, therefore the series is replaced.
 
@@ -480,9 +430,6 @@ kept in the split basis of the last day (`useUnitBasis`). The legs of an action 
 - **ISIN change:** the proceeds move to the successor and are added to those it already has. The units are converted:
   $U_B \mathrel{+}= U_A / S_A(A) \cdot$ `convertUnits(1)` $\cdot\, S_B(A)$. Nothing closes. The fraction is an ordinary
   sale of the successor by its owner.
-- **Spin-off:** the value of the child shares in the parent currency, $n \cdot r_k Z_k f_k$, is added to the proceeds of
-  the parent, and a trade of the child opens at $n \cdot r_k Z_k$ in its own currency. Several strategies on the parent
-  share the value by units. The trade of the child belongs to no strategy.
 - **Merger:** the trade of the old security closes at the price `Amounts.saleQuote`. A trade of the successor opens at
   its price without a strategy; the sale of the fraction reduces it.
 
@@ -515,18 +462,16 @@ Applying or reversing an action by hand inside an environment stays possible and
 
 ### 10.1 Event log
 
-A booked action writes one row per securities account of the type `AlgoEventType.SECURITY_ACTION`, which no run uses
-yet, on the old or parent security: units, price of the old unit (`oldPrice`, for a merger `Amounts.saleQuote`), change
+A booked action writes one row per securities account of the type `AlgoEventType.SECURITY_ACTION` on the old security:
+units, price of the old unit (`oldPrice`, for a merger `Amounts.saleQuote`), change
 of the cash account as amount. `details` lists what was received, for example
 `10.5 GE AEROSPACE (10:1), fraction 0.5 at 41.00`, and the day the decisions continue (§5.3).
 
-These rationales are added:
+These rationales are added; a spin-off writes the same row with `REPLAY_ACTION_SPIN_OFF`:
 
 | Rationale | Event type | When |
 |---|---|---|
-| `REPLAY_ACTION_ISIN_CHANGE`, `REPLAY_ACTION_SPIN_OFF`, `REPLAY_ACTION_MERGER` | `SECURITY_ACTION` | booked |
-| `REPLAY_ACTION_HISTORY_BASIS` | `UNAVAILABLE` | a signal uses prices before a spin-off with an undetermined history basis (§7.2) |
-| `REPLAY_ACTION_PENDING` | `UNAVAILABLE` | order refused by §5.2 |
+| `REPLAY_ACTION_ISIN_CHANGE`, `REPLAY_ACTION_MERGER` | `SECURITY_ACTION` | booked |
 
 `AlgoReplaySecurityActionService` writes these rows of the type `UNAVAILABLE`, each on the old security with the units
 held:
@@ -544,11 +489,11 @@ days of the ex-date that matches the ratio within one unit; one recorded in anot
 
 | Key in `conventions` | When |
 |---|---|
-| `REPLAY_SECURITY_ACTIONS_BOOKED` | every run, also one without an action in its period; appended by `initializeRun` |
+| `REPLAY_SECURITY_ACTIONS_BOOKED` | every run, also one without an action in its period; its text names spin-offs only and has to name the types that are booked |
 | `REPLAY_SECURITY_ACTIONS_INCOMPLETE` | additionally, when `AlgoReplayState.securityActionsIncomplete` is set; appended by `AlgoReplayResultService.finish` |
 
-The rows about unavailable, deferred and missing actions set the flag; `REPLAY_ACTION_HISTORY_BASIS` has to set it too.
-The rows of the event log are no source for it, because `write` leaves rows out when the event limit is reached.
+The rows about unavailable, deferred and missing actions and `REPLAY_ACTION_HISTORY_BASIS` set the flag. The rows of the
+event log are no source for it, because `write` leaves rows out when the event limit is reached.
 
 A stored result without `REPLAY_SECURITY_ACTIONS_BOOKED` was calculated before this feature. The comparison of
 environments shows the keys without a change.
@@ -576,15 +521,13 @@ All keys are application keys, in `message/messages.properties` and `messages_de
 
 **Calculation, without database**
 
-- `AlgoReplayMarketDataTest`, actions: the factor of an ISIN change 10 : 1 with a later split of the successor, and with
-  the event split already contained in the closes of the old security; overlapping quotes of both securities; the two
-  spin-offs of §1 with 0.778, 0.799 and 0.621; raw prices for a requested day before the action date; an undetermined
-  history basis; the frozen price until the first close.
+- `AlgoReplayMarketDataTest`: the factor of an ISIN change 10 : 1 with a later split of the successor, and with the
+  event split already contained in the closes of the old security; overlapping quotes of both securities; an ISIN change
+  followed by a spin-off of the successor.
 - `AlgoReplayInstrumentLineTest`: line of three securities, day before, on and after each action; an unbookable action
   does not switch; a security outside every line returns itself.
-- `AlgoReplayRoundTripsTest`: purchase 1,000, ISIN change, sale 1,200 is one trade with 200; the units of §8. The
-  spin-off of §6.3 with a parent bought for 9,000: parent sold for 7,500 and child for 2,500 give two trades with the
-  sum 1,000. The merger of §6.3 with a fraction.
+- `AlgoReplayRoundTripsTest`: purchase 1,000, ISIN change, sale 1,200 is one trade with 200; the units of §8. The merger
+  of §6.3 with a fraction.
 - `IsinChangeLegsTest`: both cases of §6.2, the CHF account with 18.45, and the fraction of two strategies.
 - `AlgoReplayDividendServiceTest`: both cases of §5.5 with 140.00, and a purchase on the ex-date without entitlement.
 
@@ -595,11 +538,8 @@ All keys are application keys, in `message/messages.properties` and `messages_de
   and with a successor that never gets a close.
 - ISIN change with a strategy that names only the successor, starting in cash: the initial purchase buys the old
   security, the checkpoint after the change trades the successor. The same change without a holding.
-- Spin-off with the first close of the child one day later: every day is priced, and the equity curve has no drop beyond
-  the price movement. An exposure signal on a moving average does not change its regime through the action. A dividend of
-  the child 30 days later is paid. The child is never sold, although its value lowers the share of the classes.
-- **No look-ahead:** two runs whose child prices differ only from the first close on have the same orders and signals up
-  to the day before. A run that ends before the first close does not book the action.
+- **No look-ahead:** two runs whose prices of the merger successor differ only from the first close on have the same
+  orders and signals up to the day before. A run that ends before the first close does not book the merger.
 - Merger with cash and shares, merger in cash only, merger of an old security that keeps quotes, and a merger without a
   price of the successor: the last one writes `REPLAY_ACTION_NOT_BOOKED` and the terminal close.
 - ISIN change followed by a spin-off of the successor on a later day. Both on the same day write
@@ -607,8 +547,8 @@ All keys are application keys, in `message/messages.properties` and `messages_de
 - Mean reversion: a position opened before an ISIN change is increased afterwards, keeps lifecycle and average price in
   the new basis and is closed completely.
 - A pending exposure target is carried over an ISIN change and executed exactly once.
-- An order decided before the action writes `REPLAY_ACTION_PENDING` and changes no units, also across a weekend; a
-  refused sale of a checkpoint is repeated on the next day.
+- An order on the old security decided before the action writes `REPLAY_ACTION_PENDING` and changes no units, also
+  across a weekend.
 - Isolation: with a second client that holds the same successor, splits, tasks and holdings of that client are the same
   before and after preparation, cancellation and repetition of a run.
 - An action changed or deleted between preparation and booking ends the run with `gt.simulation.run.action.changed`.
@@ -621,11 +561,8 @@ All keys are application keys, in `message/messages.properties` and `messages_de
 
 **Report on real data.** `AlgoReplayActionInputsReportTest` lists every recorded action of a real database as a run
 freezes it, with the value of one old unit before and after the action and the difference in percent. It asserts nothing
-and is started only on request. Its output is read before any type of action is booked: a large difference points to a
-wrong ratio or price, which is corrected in the recorded action first.
-
-**Playwright.** `430-historical-replay.spec.ts` checks that the result lists the assumption
-`REPLAY_SECURITY_ACTIONS_BOOKED`.
+and is started only on request. Its output is read before a further type of action is booked: a large difference points
+to a wrong ratio or price, which is corrected in the recorded action first.
 
 ## 13. Stages
 
@@ -633,13 +570,19 @@ Each stage can ship on its own.
 
 | Stage | Content | Accepted when |
 |---|---|---|
-| 1 Spin-off | §4.5, §5.1 to §5.3, §6.1, §6.3, §6.4, the booked rows of §10, the spin-off parts of §7.2, §7.3 and §8 | The report on real data has no unexplained difference. The equity curve of the spin-off test has no artificial drop, and the test without look-ahead passes. |
-| 2 ISIN change | §5.4, §5.5, §6.2, §7.1, §7.4 and the remaining parts of §7 and §8 | The tests with ended and continuing old security agree in equity. |
-| 3 Merger | The merger parts of §5.4, §6.3, §7.4 and §8 | Every `REPLAY_ACTION_NOT_BOOKED` has a reason of §4.4. |
+| 1 ISIN change | §5.5, §6.2, §7.1, the ISIN change parts of §5.4, §6.4, §7.2 to §7.4 and §8 | The report on real data has no unexplained difference. The tests with ended and continuing old security agree in equity. |
+| 2 Merger | §6.3 and the merger parts of §5.3, §5.4, §6.4, §7.3, §7.4 and §8 | Every `REPLAY_ACTION_NOT_BOOKED` has a reason of §4.4. |
 
 As long as a type is not carried out, it refuses no order, suppresses no expiry, switches no line and converts no price.
-A held position writes `REPLAY_ACTION_DEFERRED`, and the run carries `REPLAY_SECURITY_ACTIONS_INCOMPLETE`.
-`REPLAY_SECURITY_ACTIONS_BOOKED` is appended from stage 1 on. Stage 3 removes `REPLAY_ACTION_DEFERRED`.
+A held position writes `REPLAY_ACTION_DEFERRED`, and the run carries `REPLAY_SECURITY_ACTIONS_INCOMPLETE`. Stage 2
+removes `REPLAY_ACTION_DEFERRED`.
 
-The spin-off comes first, because it produces a wrong loss. An ended security is sold at its last close today, which
-keeps the equity correct on the day and only changes what is held afterwards.
+**Prerequisite of stage 1: complete splits in a chain of ISIN changes.** For about half of the ISIN changes recorded in
+a real database `newPrice` differs from the first close of the successor by the ratio of a split. Two causes lie outside
+the replay and affect the application in a real client in the same way:
+
+- `SecuritysplitJpaRepositoryImpl.keepEventSplits` leaves out a split of the connector that belongs to a recorded ISIN
+  change and is not stored, also when no active application contains the conversion. The quotes loaded for the same
+  security are adjusted for that split. The split may be left out only while an active application exists.
+- The comparison of a stored split with the ratio of the action is exact. A split stored as 500 : 133 is not recognised
+  as 15 : 4. The comparison needs a tolerance.

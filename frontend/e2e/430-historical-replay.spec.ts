@@ -292,6 +292,7 @@ test.describe('historical replay', () => {
     // NO_TRANSACTION_COST.
     expect(run.conventions).toContain('NEXT_CLOSE_FILL');
     expect(run.conventions).toContain('NO_TRANSACTION_COST');
+    expect(run.conventions).toContain('REPLAY_SECURITY_ACTIONS_BOOKED');
 
     const trail = await getJson<{ content: ApiEvent[] }>(
       page,

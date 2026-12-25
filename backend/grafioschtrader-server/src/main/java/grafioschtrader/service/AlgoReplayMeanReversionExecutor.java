@@ -57,6 +57,9 @@ public class AlgoReplayMeanReversionExecutor {
       Decision decision = proposal.decision();
       Security security = proposal.scope().security();
       state.includeSecurity(security);
+      if (state.market.conversionPending(security.getId(), date)) {
+        continue;
+      }
       AlgoEventType type = decision.actionable() ? AlgoEventType.DECISION
           : decision.action() == AlgoMeanReversionDecisionService.Action.UNAVAILABLE ? AlgoEventType.UNAVAILABLE
               : AlgoEventType.BLOCKED;

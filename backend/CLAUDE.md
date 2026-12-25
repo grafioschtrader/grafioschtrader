@@ -667,6 +667,7 @@ Sanctioned bypasses and why they are safe:
 | `SecurityActionService.applySecurityAction` / `reverseSecurityAction` | bulk reassign + system SELL/BUY pair, must ignore closedUntil | schedules the rebuild |
 | `SpinOffApplyService.apply` / `reverse` | validates the entitlement and books or removes the three cash-neutral legs as one system action, independent of closedUntil | queues a tenant rebuild in the booking transaction |
 | `MergerApplyService.apply` / `reverse` | books sale, purchase and fraction of a merger dated on the action day, or links the user's own pair, independent of closedUntil | queues a tenant rebuild in the booking transaction |
+| `AlgoReplaySecurityActionBooking.bookSpinOff` | books the legs of a spin-off into a simulation environment during a replay, on the action date even when it is no trading day | rebuilds the security and cash holdings of the environment in the booking transaction, because the next step of the replay day reads them |
 | `SecurityActionService.reverseTransfer` | must break the `connected_id_transaction` cycle before deleting | schedules the rebuild |
 | `TransferDividendToTransactionTest` (unofficial task) | bulk generation from the dividend table | schedules the rebuild |
 | `TransactionJpaRepositoryImpl.updateTaxableInterest` / `applyExDatesFromTaxData` | only `taxable_interest` / `ex_date` change | none needed — neither column feeds a hold table |

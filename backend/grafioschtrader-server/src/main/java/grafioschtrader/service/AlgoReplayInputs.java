@@ -143,10 +143,49 @@ public class AlgoReplayInputs {
       Integer fromFactor, Integer toFactor, boolean containedInUnits, Double fractionPrice, Double cashAmount,
       Double oldPrice, Double newPrice, LocalDate newPriceDate, List<ReplayAllotment> allotments,
       List<ReplayRate> rates, boolean historyConvertible, ReplayReason unavailable) {
+
+    /** Whether a run books this action and converts older prices for it; the other types are only reported. */
+    boolean carriedOut() {
+      return type == SecurityActionType.SPIN_OFF && unavailable == null;
+    }
+
+    /** The day from which every target of a spin-off has a close of its own. */
+    LocalDate lastPriceDate() {
+      return allotments.stream().map(ReplayAllotment::priceDate).max(Comparator.naturalOrder()).orElse(date);
+    }
+
+    /**
+     * The captured conversion of a day.
+     *
+     * @throws IllegalStateException when the capture did not need this conversion, for example because the settlement
+     *                               accounts of the environment changed since then
+     */
+    SpinOffLegs.Rate rate(String from, String to, LocalDate day) {
+      return from.equals(to) ? new SpinOffLegs.Rate(null, 1)
+          : rates.stream().filter(r -> r.from().equals(from) && r.to().equals(to) && r.date().equals(day)).findFirst()
+              .map(r -> new SpinOffLegs.Rate(r.idCurrencypair(), r.multiplier())).orElseThrow(
+                  () -> new IllegalStateException("No captured rate " + from + "/" + to + " of " + day));
+    }
+
+    /**
+     * What the targets of a spin-off are worth per parent unit, at their first closes and in the parent currency.
+     *
+     * @param parentCurrency the currency of the parent
+     */
+    double deliveredValue(String parentCurrency) {
+      return allotments.stream().mapToDouble(target -> target.ratio() * target.price()
+          * rate(target.currency(), parentCurrency, target.priceDate()).multiplier()).sum();
+    }
   }
 
   /** One target of a spin-off with its first valid close, both null when there is none in the search window. */
-  public record ReplayAllotment(Integer idSecurity, int fromFactor, int toFactor, Double price, LocalDate priceDate) {
+  public record ReplayAllotment(Integer idSecurity, String currency, int fromFactor, int toFactor, Double price,
+      LocalDate priceDate) {
+
+    /** Units of the target per parent unit. */
+    double ratio() {
+      return (double) toFactor / fromFactor;
+    }
   }
 
   /** A conversion the legs need, with the day of its rate; no pair and multiplier 1 within one currency. */

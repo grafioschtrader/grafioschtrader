@@ -218,6 +218,19 @@ public class AlgoReplayAccounts {
   }
 
   /**
+   * Gives a security that an action delivered the accounts of the security it came from, unless it has its own.
+   *
+   * @param from the instrument whose position delivered the other one
+   * @param to   the delivered instrument
+   */
+  void inherit(Integer from, Integer to) {
+    Booking booking = established.get(from);
+    if (booking != null) {
+      established.putIfAbsent(to, booking);
+    }
+  }
+
+  /**
    * Whether the instrument already has a home. An established booking is not reconsidered, so a shortfall of it has to
    * be brought to the account of its first accepted fill rather than to the one the topology would prefer.
    *

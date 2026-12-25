@@ -80,7 +80,7 @@ public class AlgoHistoricalReplayService {
       + " INITIAL_PURCHASE_THEN_CHECKPOINT_REBALANCE FUND_BY_INTERNAL_TRANSFER"
       + " REPLAY_GROSS_DIVIDENDS REPLAY_DIVIDENDS_AFTER_OPENING REPLAY_TRADE_PL_EXCLUDES_DIVIDENDS"
       + " REPLAY_DIVIDEND_DATA_COVERAGE REPLAY_BOND_REDEEM_AT_PAR REPLAY_EXTERNAL_CASH_FLOWS"
-      + " REPLAY_TRADED_PRICES";
+      + " REPLAY_TRADED_PRICES REPLAY_SECURITY_ACTIONS_BOOKED";
 
   /** Stated by a run no security account of which resolves a fee model; that run trades for nothing. */
   public static final String NO_TRANSACTION_COST = "NO_TRANSACTION_COST";
@@ -441,6 +441,8 @@ public class AlgoHistoricalReplayService {
     timeline.addAll(securityOrderSchedule.keySet());
     timeline.addAll(state.custody.dates());
     timeline.addAll(state.overdraftInterest.dates());
+    state.openActions.stream().filter(AlgoReplayInputs.ReplayAction::carriedOut)
+        .forEach(action -> timeline.add(action.date()));
     return new TimelineSchedules(timeline, cashOrderSchedule, securityOrderSchedule, Map.of(), null, evaluationDates);
   }
 
@@ -569,6 +571,10 @@ public class AlgoHistoricalReplayService {
    * ordinary refused orders into {@code UnexpectedRollbackException} and cause lock-wait timeouts against the strategy
    * fill adapter.
    * </p>
+   *
+   * <p>
+   * The strategies pause while a security delivered by a spin-off has no close yet. The day is valued all the same.
+   * </p>
    */
   private void replayDay(AlgoReplayState state, LocalDate date) {
     AlgoReplayTiming timing = state.measurement.timing;
@@ -578,9 +584,13 @@ public class AlgoHistoricalReplayService {
     });
     state.observeEquity(date,
         () -> timing.measure(Step.VALUATION, () -> valuation.value(state.idTenant(), date, state.market)));
+    if (state.decisionsPaused(date)) {
+      return;
+    }
     timing.measure(Step.EXPOSURE, () -> exposureSignals.applyExposureSignals(state, date));
     timing.measure(Step.REBALANCING, () -> rebalancingExecutor.executeDay(state, date));
     timing.measure(Step.MEAN_REVERSION, () -> meanReversionExecutor.applyProposals(state, date));
+    securityActions.reportUnconvertedReads(state, date);
   }
 
   /**

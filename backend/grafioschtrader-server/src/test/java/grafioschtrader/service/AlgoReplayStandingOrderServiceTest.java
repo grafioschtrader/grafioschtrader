@@ -13,7 +13,6 @@ import java.util.function.BiPredicate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import grafioschtrader.entities.Historyquote;
 import grafioschtrader.service.AlgoReplayInputs.CashStandingOrder;
 import grafioschtrader.service.AlgoReplayInputs.SecurityStandingOrder;
 import grafioschtrader.service.AlgoReplayInputs.Snapshot;
@@ -127,7 +126,8 @@ class AlgoReplayStandingOrderServiceTest {
   void priceOnlyFromThePast() {
     LocalDate date = LocalDate.of(2026, 1, 9);
     AlgoReplayMarketData market = mock(AlgoReplayMarketData.class);
-    when(market.history(7, date)).thenReturn(List.of(new Historyquote(1, date.minusDays(3), 50)));
+    when(market.lastQuoteDate(7, date)).thenReturn(date.minusDays(3));
+    when(market.tradedClose(7, date)).thenReturn(50.0);
 
     assertThat(AlgoReplayStandingOrderService.closeWithinPastTolerance(market, 7, date, (byte) -2)).isNull();
     assertThat(AlgoReplayStandingOrderService.closeWithinPastTolerance(market, 7, date, (byte) -3)).isEqualTo(50);

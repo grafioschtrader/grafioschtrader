@@ -78,7 +78,7 @@ class AlgoMeanReversionEvaluationServiceTest {
         new Historyquote(3, day.minusDays(1), 100), new Historyquote(3, day.minusDays(2), 100)));
     when(valuation.value(eq(1), eq(day), any(), any())).thenReturn(new AlgoHistoricalValuationService.Snapshot("CHF",
         List.of(), Map.of(), Map.of("CHF", 1.0), 1000, 0, List.of()));
-    when(positions.reconcile(eq(1), anyInt(), eq(security), eq(day))).thenReturn(Position.empty());
+    when(positions.reconcile(eq(1), anyInt(), eq(security), eq(day), any())).thenReturn(Position.empty());
     when(positions.assignmentResolved(1, security, day)).thenReturn(true);
     when(recommendations.save(any())).thenAnswer(call -> {
       AlgoRecommendation r = call.getArgument(0);
@@ -110,7 +110,7 @@ class AlgoMeanReversionEvaluationServiceTest {
     var second = scope(6);
     second.strategy().setStrategyConfig(first.strategy().getStrategyConfig());
     when(scopes.resolveForAlgoTop(top)).thenReturn(List.of(first, second));
-    when(positions.reconcile(eq(1), anyInt(), eq(security), eq(day)))
+    when(positions.reconcile(eq(1), anyInt(), eq(security), eq(day), any()))
         .thenReturn(new Position(42, 1, 1, 0, 100, 100, day.minusDays(3), null, 1));
     service.evaluate(1, true);
     assertEquals(List.of("AVERAGE_DOWN_ADD", "MEAN_REVERSION_BUDGET_EXHAUSTED"),
@@ -165,7 +165,7 @@ class AlgoMeanReversionEvaluationServiceTest {
   void exitsSuppressConflictingEntriesWithoutInventingFreedBudget() throws Exception {
     setup();
     when(scopes.resolveForAlgoTop(top)).thenReturn(List.of(scope(5), scope(6)));
-    when(positions.reconcile(1, 6, security, day))
+    when(positions.reconcile(eq(1), eq(6), eq(security), eq(day), any()))
         .thenReturn(new Position(42, 2, 2, 0, 100, 100, day.minusDays(3), null, 1));
     service.evaluate(1, true);
     assertEquals(List.of("MEAN_REVERSION_STOP_EXIT", "MEAN_REVERSION_PENDING_EXIT"),

@@ -131,6 +131,19 @@ public class AlgoHistoricalValuationService {
       return close == null ? null : close * splitFactorAfter(idSecuritycurrency, asOf);
     }
 
+    /**
+     * What a price of an earlier day is multiplied with to compare it with one of a later day, because a spin-off in
+     * between lowered the price of the parent. Splits are not part of it. Live monitoring reads quotes as stored.
+     *
+     * @param idSecuritycurrency the instrument
+     * @param day                the day of the price
+     * @param asOf               the day it is compared with
+     * @return the factor, 1 without a spin-off after {@code day} up to {@code asOf}
+     */
+    default double actionPriceFactor(Integer idSecuritycurrency, LocalDate day, LocalDate asOf) {
+      return 1.0;
+    }
+
     /** Live callers retain their configured hierarchy; replay supplies frozen effective weights. */
     default AlgoReplayAllocation allocation() {
       return null;
