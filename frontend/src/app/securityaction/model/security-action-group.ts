@@ -1,3 +1,4 @@
+import { Security } from '../../entities/security';
 import { SecurityAction } from './security-action.model';
 
 /** The actions of one original security, that is the security before its first recorded ISIN change. */
@@ -25,6 +26,19 @@ function successorKey(action: SecurityAction): string | null {
   return successor != null && 'idSecuritycurrency' in successor && successor.idSecuritycurrency != null
     ? String(successor.idSecuritycurrency)
     : null;
+}
+
+/**
+ * The security a further action would start from: the stored successor of an ISIN change or merger, otherwise the
+ * security the action itself started from.
+ *
+ * @param action - The recorded action
+ * @returns The security, null when the action names no stored instrument
+ */
+export function securityAfter(action: SecurityAction): Security | null {
+  return action.actionType !== 'SPIN_OFF' && successorKey(action) != null
+    ? (action.securityNew as Security)
+    : action.securityOld;
 }
 
 /**

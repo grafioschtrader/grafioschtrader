@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupByOriginalSecurity, statusOfGroup } from './security-action-group';
+import { groupByOriginalSecurity, securityAfter, statusOfGroup } from './security-action-group';
 import { SecurityAction, SecurityActionType } from './security-action.model';
 
 function action(type: SecurityActionType, from: number, to: number | null, actionDate: string): SecurityAction {
@@ -12,6 +12,15 @@ function action(type: SecurityActionType, from: number, to: number | null, actio
     actionDate
   } as SecurityAction;
 }
+
+describe('Security a further action starts from', () => {
+  it('is the successor of an ISIN change or merger, and the parent of a spin-off', () => {
+    expect(securityAfter(action('ISIN_CHANGE', 1, 2, '2021-08-02'))).toEqual({ idSecuritycurrency: 2 });
+    expect(securityAfter(action('MERGER', 1, 2, '2021-08-02'))).toEqual({ idSecuritycurrency: 2 });
+    expect(securityAfter(action('MERGER', 1, null, '2021-08-02'))).toEqual({ idSecuritycurrency: 1 });
+    expect(securityAfter(action('SPIN_OFF', 1, null, '2021-08-02'))).toEqual({ idSecuritycurrency: 1 });
+  });
+});
 
 describe('Actions by original security', () => {
   it('follows a chain of ISIN changes whatever the order of the actions', () => {

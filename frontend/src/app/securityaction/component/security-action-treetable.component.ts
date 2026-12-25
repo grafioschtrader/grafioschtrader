@@ -25,9 +25,11 @@ import {
   groupByOriginalSecurity,
   SecurityActionGroup,
   SecurityActionStatus,
+  securityAfter,
   statusOfGroup
 } from '../model/security-action-group';
 
+import { Security } from '../../entities/security';
 import { Button } from '@openng/optimus-ui/button';
 import { SecurityActionHintTableComponent } from './security-action-hint-table.component';
 import { SecurityTransferTableComponent } from './security-transfer-table.component';
@@ -103,6 +105,7 @@ enum NodeLevel {
             [visibleDialog]="visibleCreateDialog()"
             [initialType]="createType()"
             [actionToEdit]="actionToEdit()"
+            [initialSecurity]="initialSecurity()"
             (closeDialog)="handleCloseCreateDialog($event)" />
         }
         @if (spinOffToApply(); as actionId) {
@@ -159,6 +162,8 @@ export class SecurityActionTreetableComponent
   readonly visibleCreateDialog = signal(false);
   readonly createType = signal<SecurityActionType>('ISIN_CHANGE');
   readonly actionToEdit = signal<SecurityAction | null>(null);
+  /** Security of the selected row, with which the dialog for a new action opens */
+  readonly initialSecurity = signal<Security | null>(null);
   /**
    * An administrator sees every system action; this switch narrows them to those that concern the own tenant. It is
    * saved with the other settings of the table.
@@ -321,6 +326,7 @@ export class SecurityActionTreetableComponent
         actionDate: newest.actionDate,
         status: statusOfGroup(children.map((child) => child.data.status)),
         nodeLevel: NodeLevel.ACTION_GROUP,
+        security: securityAfter(group.latestIsinChange ?? newest),
         nodeKey
       },
       children,
@@ -360,6 +366,7 @@ export class SecurityActionTreetableComponent
         status: this.statusOf(application, affected),
         nodeLevel: NodeLevel.SYSTEM_ACTION,
         entity: action,
+        security: securityAfter(action),
         application,
         affected,
         nodeKey
@@ -376,6 +383,7 @@ export class SecurityActionTreetableComponent
               toFactor: a.toFactor,
               nodeLevel: NodeLevel.SYSTEM_ACTION,
               entity: action,
+              security: securityAfter(action),
               application,
               affected,
               nodeKey: 'sal_' + a.idSecurityActionAllotment
@@ -533,6 +541,7 @@ export class SecurityActionTreetableComponent
   private openActionDialog(type: SecurityActionType, action: SecurityAction | null = null): void {
     this.createType.set(type);
     this.actionToEdit.set(action);
+    this.initialSecurity.set(this.selectedNode?.data.security ?? null);
     this.visibleCreateDialog.set(true);
   }
 

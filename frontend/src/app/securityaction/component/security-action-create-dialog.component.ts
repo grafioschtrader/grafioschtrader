@@ -205,6 +205,8 @@ export class SecurityActionCreateDialogComponent
 {
   readonly initialType = input<SecurityActionType>('ISIN_CHANGE');
   readonly actionToEdit = input<SecurityAction | null>(null);
+  /** Old or parent security a new action opens with; the user can choose another one. */
+  readonly initialSecurity = input<Security | null>(null);
   /**
    * A security action of another GTNet instance or a hint to a missing action that the dialog opens with; ignored when
    * an action is edited.
@@ -393,7 +395,12 @@ export class SecurityActionCreateDialogComponent
       };
     }
     const action = prefill?.suggestion.securityAction;
-    if (!prefill || !action) return { actionType: this.initialType() };
+    if (!prefill || !action) {
+      const security = this.initialSecurity();
+      return security
+        ? { actionType: this.initialType(), isinOld: security.isin, securityOld: this.securityLabel(security) }
+        : { actionType: this.initialType() };
+    }
     return {
       actionType: action.actionType,
       isinOld: prefill.securityOld.isin,
@@ -496,7 +503,7 @@ export class SecurityActionCreateDialogComponent
     const editing = existing !== null;
     this.actionType.set(this.source().actionType);
     const prefill = this.prefill();
-    this.selectedParent.set(existing?.securityOld ?? prefill?.securityOld ?? null);
+    this.selectedParent.set(existing?.securityOld ?? prefill?.securityOld ?? this.initialSecurity());
     this.allotmentRows.set(
       existing
         ? (existing.allotments ?? []).map((a, i) => rowOfAllotment(a, i + 1))
