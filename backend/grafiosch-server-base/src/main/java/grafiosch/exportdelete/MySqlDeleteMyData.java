@@ -153,7 +153,7 @@ public class MySqlDeleteMyData {
       String query = "DELETE FROM " + key[0] + " WHERE " + key[1] + " = ?";
       int count = jdbcTemplate.update(query, id);
       if (count > 0) {
-        log.info("Execute: query={}, param={}, rows={}", query, id, count);
+        log.debug("Execute: query={}, param={}, rows={}", query, id, count);
       }
     }
   }
@@ -166,7 +166,7 @@ public class MySqlDeleteMyData {
   private void prepareAndExecuteUpdateQuery(ExportDefinition exportDefinition) {
     String query = ExportDeleteHelper.getQuery(exportDefinition, ExportDefinition.DELETE_USE, user);
     Object[] idArray = ExportDeleteHelper.getParamArrayOfStatementForIdTenantOrIdUser(exportDefinition, query, user);
-    log.info("Execute: query={}, param={}", query, idArray);
+    log.debug("Execute: query={}, param={}", query, idArray);
     jdbcTemplate.update(query, idArray);
   }
 
