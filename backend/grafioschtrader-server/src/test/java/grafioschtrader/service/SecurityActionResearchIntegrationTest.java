@@ -93,6 +93,8 @@ class SecurityActionResearchIntegrationTest extends SecurityActionHintTestBase {
   @Autowired
   private ResearchStepVerifier verifier;
   @Autowired
+  private SecurityActionStepCheck stepCheck;
+  @Autowired
   private ConnectorApiKeyJpaRepository keys;
   @Autowired
   private TenantAIProviderJpaRepository tenantProviders;
@@ -156,7 +158,7 @@ class SecurityActionResearchIntegrationTest extends SecurityActionHintTestBase {
 
   private SecurityActionResearchService service(AIChatModelProvider models, FakeSearch search, String page) {
     return new SecurityActionResearchService(hints, securities, hintService, chain, new WebResearchService(tasks, users,
-        tenants, search, searchGate, ResearchTestDoubles.reader(Map.of(PAGE, page)), models), verifier,
+        tenants, search, searchGate, ResearchTestDoubles.reader(Map.of(PAGE, page)), models), verifier, stepCheck,
         transactionManager);
   }
 

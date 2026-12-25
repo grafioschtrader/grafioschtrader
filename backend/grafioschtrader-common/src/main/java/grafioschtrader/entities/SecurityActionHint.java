@@ -34,6 +34,8 @@ public class SecurityActionHint extends BaseID<Integer> {
   public static final byte SOURCE_RESEARCH = 8;
   /** Bit of {@link #sources}: a reverse split is recorded that has probably replaced the ISIN. */
   public static final byte SOURCE_REVERSE_SPLIT = 16;
+  /** Bit of {@link #sources}: Nasdaq has announced a reverse split with a new CUSIP. */
+  public static final byte SOURCE_NASDAQ = 32;
 
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)

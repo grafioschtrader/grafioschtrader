@@ -14,7 +14,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SecurityActionResearch(SecurityActionResearchOutcome outcome,
     @Schema(description = "When the research ended, UTC") @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME_SECOND) LocalDateTime finishedAt,
-    @Schema(description = "Provider and model that gave the result") String model,
+    @Schema(description = "Provider and model that gave the result, absent when the notices of Nasdaq sufficed") String model,
     @Schema(description = "Addresses of the pages GT has read") List<String> urls,
     @Schema(description = "Steps of the model that no source has proved and that were left out") int droppedSteps,
     @Schema(description = "What the model could not clarify, plain text") String openPoints) {

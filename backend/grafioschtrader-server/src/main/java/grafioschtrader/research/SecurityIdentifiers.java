@@ -114,7 +114,24 @@ public final class SecurityIdentifiers {
     }
   }
 
-  private static boolean isCusip(String text) {
+  /**
+   * The ISIN of a CUSIP whose country is known from another security of the same issuer.
+   *
+   * @param cusip the CUSIP
+   * @param isin  ISIN of the other security
+   * @return the ISIN with its check digit
+   */
+  public static String isinOfSameCountry(String cusip, String isin) {
+    String base = isin.substring(0, 2) + cusip;
+    try {
+      return base + new ISINCheckDigit().calculate(base);
+    } catch (CheckDigitException e) {
+      throw new IllegalArgumentException("No ISIN can be made of " + base, e);
+    }
+  }
+
+  /** @return true for nine characters with the check digit of a CUSIP */
+  public static boolean isCusip(String text) {
     return text.length() == 9 && new CUSIPCheckDigit().isValid(text);
   }
 }

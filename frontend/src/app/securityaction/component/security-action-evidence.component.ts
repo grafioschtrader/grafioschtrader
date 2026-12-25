@@ -48,7 +48,7 @@ export type EvidencedTerms = Pick<
       }
     }
     @if (research(); as run) {
-      <h5>{{ 'SECURITY_ACTION_RESEARCH_RESULT' | translate: run }}</h5>
+      <h5>{{ 'SECURITY_ACTION_RESEARCH_RESULT' + (run.model ? '' : '_NASDAQ') | translate: run }}</h5>
       <p>{{ 'SECURITY_ACTION_RESEARCH_' + run.outcome | translate }}</p>
       @if (run.droppedSteps) {
         <p>{{ 'SECURITY_ACTION_RESEARCH_DROPPED' | translate: { count: run.droppedSteps } }}</p>

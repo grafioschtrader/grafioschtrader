@@ -372,9 +372,14 @@ public class SecurityActionChainService {
    * @return the split, empty when none is stored
    */
   public Optional<RecordedSplit> latestReverseSplit(Security security, LocalDate until) {
-    return splitsOf(security).reversed().stream().filter(split -> !split.getSplitDate().isAfter(until))
+    return reverseSplits(security).reversed().stream().filter(split -> !split.date().isAfter(until)).findFirst();
+  }
+
+  /** The recorded reverse splits of an instrument, oldest first. */
+  public List<RecordedSplit> reverseSplits(Security security) {
+    return splitsOf(security).stream()
         .map(split -> new RecordedSplit(split.getSplitDate(), split.getFromFactor(), split.getToFactor()))
-        .filter(RecordedSplit::isReverse).findFirst();
+        .filter(RecordedSplit::isReverse).toList();
   }
 
   private List<Securitysplit> splitsOf(Security security) {

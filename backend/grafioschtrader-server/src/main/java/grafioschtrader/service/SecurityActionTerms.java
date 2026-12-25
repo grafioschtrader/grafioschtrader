@@ -28,7 +28,7 @@ import grafioschtrader.entities.Securitysplit;
 public record SecurityActionTerms(int fromFactor, int toFactor, LocalDate eventSplitDate, boolean containedInUnits) {
 
   /** Calendar days before and after the action date in which a split counts as the event of the ISIN change. */
-  static final int EVENT_SPLIT_DAYS = 5;
+  public static final int EVENT_SPLIT_DAYS = 5;
 
   /**
    * Determines the conversion of an ISIN change.

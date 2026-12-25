@@ -667,6 +667,17 @@ public class GlobalparametersService {
   }
 
   /**
+   * Whether the current notices of Nasdaq about reverse splits are read every day.
+   *
+   * @return true when the operator has switched it on
+   * @see GlobalParamKeyDefault#GLOB_KEY_NASDAQ_NOTICES
+   */
+  public boolean isNasdaqNoticesUsed() {
+    return globalparametersJpaRepository.findById(GlobalParamKeyDefault.GLOB_KEY_NASDAQ_NOTICES)
+        .map(Globalparameters::getPropertyInt).orElse(GlobalParamKeyDefault.DEFAULT_NASDAQ_NOTICES) != 0;
+  }
+
+  /**
    * Gets the historical price update strategy configuration.
    *
    *

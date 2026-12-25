@@ -60,7 +60,8 @@ export interface SecurityActionResearchOffer {
 export interface SecurityActionResearch {
   outcome: 'ACTIONS' | 'NO_ACTION' | 'UNCLEAR';
   finishedAt: string;
-  model: string;
+  /** Missing when the notices of Nasdaq sufficed and no language model was asked. */
+  model?: string;
   urls: string[];
   /** Steps of the language model that no source has proved. */
   droppedSteps: number;

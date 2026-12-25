@@ -1,19 +1,27 @@
 package grafioschtrader.research;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import grafiosch.common.UserAccessHelper;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
+import grafiosch.exceptions.LimitEntityTransactionException;
 import grafiosch.exceptions.TaskBackgroundException;
+import grafiosch.exceptions.TaskInterruptException;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.repository.UserJpaRepository;
 import grafiosch.types.ProgressStateType;
@@ -23,6 +31,7 @@ import grafioschtrader.dto.SecurityActionHintDtos.ResearchRun;
 import grafioschtrader.dto.SecurityActionHintDtos.ResearchRunState;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.repository.TenantJpaRepository;
+import grafioschtrader.research.SecurityActionWebSearch.Hit;
 import grafioschtrader.research.WebResearchRun.Services;
 import grafioschtrader.types.AIRequestPurpose;
 import grafioschtrader.types.TaskTypeExtended;
@@ -38,6 +47,8 @@ public class WebResearchService {
 
   /** Reason of a failure that has no more precise one, such as a restart of the server. */
   public static final String FAILED_ABORTED = "gt.security.action.research.aborted";
+  private static final Logger log = LoggerFactory.getLogger(WebResearchService.class);
+
   static final String REASON_NO_PROVIDER = "gt.security.action.research.no.provider";
   static final String REASON_NO_SEARCH_KEY = "gt.security.action.research.no.search.key";
 
@@ -64,16 +75,17 @@ public class WebResearchService {
    * @param user        the administrator, whose home tenant pays the model calls
    * @param purpose     purpose of the model calls
    * @param modelFields text keys of the values the model receives besides those of the search
+   * @param maxSearches largest number of web searches
    * @return the offer, with the reason when no research is possible
    */
-  public ResearchOffer offer(User user, AIRequestPurpose purpose, List<String> modelFields) {
+  public ResearchOffer offer(User user, AIRequestPurpose purpose, List<String> modelFields, int maxSearches) {
     List<AIProviderChoice> providers = services.models().getProviders(user, purpose);
     String reason = providers.isEmpty() ? REASON_NO_PROVIDER
         : services.webSearch().isConfigured() ? null : REASON_NO_SEARCH_KEY;
     String tenant = user.getIdTenant() == null ? null
         : tenants.findById(user.getIdTenant()).map(Tenant::getTenantName).orElse(null);
     return new ResearchOffer(reason == null, reason, providers.stream().map(AIProviderChoice::label).toList(), tenant,
-        WebResearchRun.MAX_ROUNDS * providers.size(), WebResearchRun.MAX_SEARCHES, SEARCH_FIELDS, modelFields);
+        WebResearchRun.MAX_ROUNDS * providers.size(), maxSearches, SEARCH_FIELDS, modelFields);
   }
 
   /**
@@ -154,6 +166,36 @@ public class WebResearchService {
       throw new TaskBackgroundException(FAILED_ABORTED, false);
     }
     return user;
+  }
+
+  /**
+   * Makes one web search and reads the pages it finds, without a language model. A search that fails or exceeds the
+   * daily budget finds nothing.
+   *
+   * @param user    the administrator the search is counted for
+   * @param query   the search text
+   * @param address the address to read for a result, empty for one that is not wanted; it identifies the page
+   * @return the pages by their address
+   */
+  public Map<String, SourceDocument> searchAndRead(User user, String query, Function<Hit, Optional<String>> address) {
+    List<Hit> hits;
+    try {
+      services.searchGate().reserve(user);
+      hits = services.webSearch().search(query);
+    } catch (LimitEntityTransactionException | IOException e) {
+      log.info("The search \"{}\" failed: {}", query, e.getMessage());
+      return Map.of();
+    } catch (InterruptedException e) {
+      throw new TaskInterruptException(e);
+    }
+    Map<String, SourceDocument> documents = new LinkedHashMap<>();
+    hits.stream().map(address).flatMap(Optional::stream).distinct().forEach(url -> {
+      if (Thread.currentThread().isInterrupted()) {
+        throw new TaskInterruptException(new InterruptedException());
+      }
+      services.sourceReader().read(url, url).ifPresent(document -> documents.put(url, document));
+    });
+    return documents;
   }
 
   /**

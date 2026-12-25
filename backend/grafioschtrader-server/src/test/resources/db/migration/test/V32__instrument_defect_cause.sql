@@ -97,3 +97,10 @@ ALTER TABLE securitycurrency ADD COLUMN IF NOT EXISTS history_pause_step SMALLIN
 ALTER TABLE securitycurrency ADD COLUMN IF NOT EXISTS history_next_attempt DATE NULL
   COMMENT 'Day from which the history connector is requested again after a pause' AFTER history_pause_step;
 -- SECTION-END history_retry_pauses
+
+-- SECTION-BEGIN nasdaq_notices
+-- 1 reads the current notices of Nasdaq about reverse splits every day and opens a hint for a security concerned. Off
+-- until the operator has judged the terms of use of the website, which allow a non-commercial use only.
+INSERT IGNORE INTO globalparameters (property_name, property_int, changed_by_system, input_rule)
+  VALUES ('gt.security.action.nasdaq.notices', 0, 0, 'enum:0,1');
+-- SECTION-END nasdaq_notices

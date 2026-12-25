@@ -56,6 +56,9 @@ public class UDFFillHttp {
       MAX_BODY_BYTES, "application/json", MAX_BODY_BYTES);
   private static final Map<String, Integer> DOCUMENT_CAPS = Map.of("text/html", MAX_BODY_BYTES, "text/plain",
       MAX_BODY_BYTES, CONTENT_TYPE_PDF, MAX_PDF_BYTES);
+  private static final Map<String, Integer> XML_CAPS = Map.of("application/rss+xml", MAX_BODY_BYTES, "application/xml",
+      MAX_BODY_BYTES, "text/xml", MAX_BODY_BYTES);
+  private static final String ACCEPT_XML = "application/rss+xml, application/xml, text/xml";
   private static final String ACCEPT_TEXT = "text/html, text/plain, application/json";
   /**
    * Names only what a document may be. A site that can answer with JSON as well would otherwise choose it, and the
@@ -161,7 +164,22 @@ public class UDFFillHttp {
   public FetchResult fetch(String url, int maxBodyBytes) throws UDFFillHttpException {
     Map<String, Integer> caps = new HashMap<>(TEXT_CAPS);
     caps.replaceAll((_, _) -> maxBodyBytes);
-    Hop hop = follow(url, ACCEPT_TEXT, caps);
+    return toText(follow(url, ACCEPT_TEXT, caps));
+  }
+
+  /**
+   * Fetches an XML document such as an RSS feed with the same checks as {@link #fetch(String)}.
+   *
+   * @param url the URL
+   * @return the last response; the body is set for a 2xx response only
+   * @throws UDFFillHttpException when a check refuses the URL, a redirect target or the response, or on a transport
+   *                              failure
+   */
+  public FetchResult fetchXml(String url) throws UDFFillHttpException {
+    return toText(follow(url, ACCEPT_XML, XML_CAPS));
+  }
+
+  private static FetchResult toText(Hop hop) {
     return new FetchResult(hop.status(), hop.uri().toString(), mediaType(hop.contentType()), hop.retryAfter(),
         hop.body() == null ? null
             : new String(hop.body(), charsetOf(hop.contentType()).orElse(StandardCharsets.UTF_8)));

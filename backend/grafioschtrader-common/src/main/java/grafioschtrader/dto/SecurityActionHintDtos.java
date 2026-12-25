@@ -65,7 +65,7 @@ public final class SecurityActionHintDtos {
 
   /** Sources of a case, in the order of the bits of {@code security_action_hint.sources}. */
   public enum HintSource {
-    HINT_DIVIDEND, HINT_SPLIT, HINT_GTNET, HINT_DEFECT_RESEARCH, HINT_REVERSE_SPLIT
+    HINT_DIVIDEND, HINT_SPLIT, HINT_GTNET, HINT_DEFECT_RESEARCH, HINT_REVERSE_SPLIT, HINT_NASDAQ
   }
 
   @Schema(description = "A page of the work list")

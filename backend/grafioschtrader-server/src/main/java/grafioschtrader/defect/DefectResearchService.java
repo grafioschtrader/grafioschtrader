@@ -41,6 +41,7 @@ import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectResearchJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectResearchJpaRepository.OutcomeRow;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
+import grafioschtrader.research.WebResearchRun;
 import grafioschtrader.research.WebResearchService;
 import grafioschtrader.securityaction.research.ResearchStepVerifier;
 import grafioschtrader.service.SecurityActionChainService;
@@ -198,7 +199,7 @@ public class DefectResearchService {
    * @return the offer, with the reason when no research is possible
    */
   public ResearchOffer offer(User user) {
-    return webResearch.offer(user, AIRequestPurpose.RESEARCH_DEFECT_CAUSE, MODEL_FIELDS);
+    return webResearch.offer(user, AIRequestPurpose.RESEARCH_DEFECT_CAUSE, MODEL_FIELDS, WebResearchRun.MAX_SEARCHES);
   }
 
   /**

@@ -9,8 +9,8 @@ import grafiosch.BaseConstants;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = """
-    A public source that states a step. The three quotations were copied by GT from the text of the source, a language
-    model has only named the lines. Whether the publisher can be trusted is for the administrator to decide.""")
+    A public source that states a step. The three quotations were copied by GT from the text of the source; at
+    most the lines were named by a language model. Whether the publisher can be trusted is for the administrator to decide.""")
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SecurityActionEvidence(@Schema(description = "Address of the source after redirects") String url,
     String title,

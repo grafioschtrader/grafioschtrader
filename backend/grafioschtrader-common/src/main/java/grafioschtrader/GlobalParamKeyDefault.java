@@ -53,9 +53,9 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
   public static final String GLOB_KEY_SECTOR_LOAD_DATE = GlobalConstants.GT_PREFIX + "sector.load.date";
 
   /**
-   * Sources asked for sectors and fund compositions, comma-separated. Empty disables every provider request. The default
-   * leaves out L&G, whose pages are requested with the profile of a financial adviser in Switzerland, which only the
-   * administrator can confirm.
+   * Sources asked for sectors and fund compositions, comma-separated. Empty disables every provider request. The
+   * default leaves out L&G, whose pages are requested with the profile of a financial adviser in Switzerland, which
+   * only the administrator can confirm.
    */
   public static final String GLOB_KEY_SECTOR_SOURCES = GlobalConstants.GT_PREFIX + "sector.sources";
   public static final String DEFAULT_SECTOR_SOURCES = "derived,findb,yahoo,ishares,xtrackers,spdr,"
@@ -208,6 +208,9 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
   /** Default number of calendar days without a delivered historical price after which prices count as out of date. */
   public static final int DEFAULT_DEFECT_STALE_DAYS = 30;
 
+  /** The notices of Nasdaq are not read by default, because its terms allow a non-commercial use only. */
+  public static final int DEFAULT_NASDAQ_NOTICES = 0;
+
   /** Default timeout in seconds for security intraday update operations. */
   public static final int DEFAULT_SC_INTRA_UPDATE_TIMEOUT_SECONDS = 300;
   public static final int DEFAULT_W_INTRA_UPDATE_TIMEOUT_SECONDS = 1200;
@@ -269,6 +272,8 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
   public static final String GLOB_KEY_SPLIT_RETRY = GlobalConstants.GT_PREFIX + "split.retry";
   /** Days without a price delivered by the history connector until an instrument defect is reported; 0 switches off. */
   public static final String GLOB_KEY_DEFECT_STALE_DAYS = GlobalConstants.GT_PREFIX + "defect.stale.days";
+  /** Whether the notices of Nasdaq about reverse splits are read every day: 1 yes, 0 no. */
+  public static final String GLOB_KEY_NASDAQ_NOTICES = GlobalConstants.GT_PREFIX + "security.action.nasdaq.notices";
   public static final String GLOB_KEY_START_FEED_DATE = GlobalConstants.GT_PREFIX + "core.data.feed.start.date";
   public static final String GLOB_KEY_SC_INTRA_UPDATE_TIMEOUT_SECONDS = GlobalConstants.GT_PREFIX
       + "sc.intra.update.timeout.seconds";

@@ -257,6 +257,37 @@ public class SecurityActionHintService {
     });
   }
 
+  /**
+   * Records what Nasdaq has announced about an instrument. The same notices are read on several days, so nothing
+   * changes when the case knows them already.
+   *
+   * @param idSecuritycurrency the instrument
+   * @param isin               its ISIN when the notices were read
+   * @param presentIsin        the ISIN after the latest notice; another target that was reported stays, unless one of
+   *                           the steps replaces it
+   * @param steps              the proved steps, empty when a step before the first notice is missing
+   */
+  public void reportNotice(Integer idSecuritycurrency, String isin, String presentIsin,
+      List<SecurityActionStep> steps) {
+    inOwnTransaction(() -> {
+      Security security = securities.findByIdForSecurityAction(idSecuritycurrency).orElse(null);
+      if (!isEligible(security) || !security.getIsin().equals(isin) || !chain.successorActions(security).isEmpty()) {
+        return;
+      }
+      SecurityActionHint hint = openCase(security);
+      SecurityActionProposal known = readProposal(hint);
+      SecurityActionProposal combined = known.withSteps(SecurityActionProposal.combine(known.steps(), steps));
+      String target = hint.getIsinTarget();
+      boolean replaced = target == null || steps.stream().anyMatch(step -> target.equals(step.isinOld()));
+      boolean changed = replaced && setTarget(hint, presentIsin);
+      changed |= !combined.steps().equals(known.steps());
+      if (changed) {
+        hint.seen(SecurityActionHint.SOURCE_NASDAQ, now());
+        evaluate(hint, security, combined, true, 0);
+      }
+    });
+  }
+
   // ---- evaluation
 
   /**
@@ -414,15 +445,17 @@ public class SecurityActionHintService {
   /**
    * Stores what a research has found. It replaces the public sources of an earlier one, unless it has settled nothing.
    *
-   * @param idHint     the case
-   * @param isinOld    ISIN of the instrument when the research started
-   * @param isinTarget reported ISIN when the research started, null without one
-   * @param steps      the proved steps
-   * @param research   the outcome
+   * @param idHint      the case
+   * @param isinOld     ISIN of the instrument when the research started
+   * @param isinTarget  reported ISIN when the research started, null without one
+   * @param steps       the proved steps
+   * @param presentIsin present ISIN according to the research, which becomes the target of a case without one; may be
+   *                    null
+   * @param research    the outcome
    * @return false when the case is settled or its target has changed; nothing is stored then
    */
   public boolean takeOverResearch(Integer idHint, String isinOld, String isinTarget, List<SecurityActionStep> steps,
-      SecurityActionResearch research) {
+      String presentIsin, SecurityActionResearch research) {
     Integer idSecuritycurrency = hints.findIdSecuritycurrency(idHint).orElse(null);
     if (idSecuritycurrency == null) {
       return false;
@@ -436,6 +469,9 @@ public class SecurityActionHintService {
         SecurityActionProposal known = readProposal(hint);
         List<SecurityActionStep> kept = research.outcome() == SecurityActionResearchOutcome.UNCLEAR ? known.steps()
             : known.stepsWithoutEvidence();
+        if (isinTarget == null && presentIsin != null) {
+          setTarget(hint, presentIsin);
+        }
         evaluate(hint, security, known.withSteps(SecurityActionProposal.combine(kept, steps)).withResearch(research),
             true, 0);
       }
