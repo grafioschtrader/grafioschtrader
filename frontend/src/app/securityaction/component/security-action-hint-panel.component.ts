@@ -19,6 +19,9 @@ import { eventKey, SecurityActionHintDetail, SecurityActionStep } from '../model
       @if (detail().hint.isinTarget; as isin) {
         <p>{{ 'SECURITY_ACTION_HINT_TARGET' | translate: { isin } }}</p>
       }
+      @if (reverseSplit(); as split) {
+        <p>{{ 'SECURITY_ACTION_HINT_REVERSE_SPLIT' | translate: split }}</p>
+      }
       <strong>{{ 'SECURITY_ACTION_HINT_STEPS' | translate }}</strong>
       <ul>
         @for (view of steps(); track $index) {
@@ -91,6 +94,13 @@ export class SecurityActionHintPanelComponent {
       next: view.next
     }))
   );
+
+  readonly reverseSplit = computed(() => {
+    const split = this.detail().reverseSplit;
+    return split
+      ? { date: this.format({ actionDate: split.date }, 'date'), ratio: split.oldUnits + ':' + split.newUnits }
+      : null;
+  });
 
   readonly eventSplit = computed(() => {
     const draft = this.detail().drafts[this.variant()];

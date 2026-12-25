@@ -1,5 +1,7 @@
 package grafioschtrader.service;
 
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import grafioschtrader.dto.RecordedSplit;
 import grafioschtrader.dto.SecurityActionHintDtos.Draft;
 import grafioschtrader.dto.SecurityActionHintDtos.HintDetail;
 import grafioschtrader.dto.SecurityActionHintDtos.HintList;
@@ -112,7 +115,14 @@ public class SecurityActionHintViewService {
     List<Draft> drafts = evaluation.next().stream().filter(step -> !step.event().isSplit())
         .map(step -> toDraft(security, step)).toList();
     return new HintDetail(toRow(hint, security, runs), steps, evaluation.questions(), chain.recordedSteps(security),
-        drafts, toSplitDrafts(security, evaluation.next()), proposal.research());
+        drafts, toSplitDrafts(security, evaluation.next()), proposal.research(),
+        reverseSplitOf(hint, security, proposal));
+  }
+
+  /** The split behind a case that knows nothing else, so that the administrator sees its reason. */
+  private RecordedSplit reverseSplitOf(SecurityActionHint hint, Security security, SecurityActionProposal proposal) {
+    return (hint.getSources() & SecurityActionHint.SOURCE_REVERSE_SPLIT) == 0 || !proposal.steps().isEmpty() ? null
+        : chain.latestReverseSplit(security, LocalDate.now(ZoneOffset.UTC)).orElse(null);
   }
 
   private static List<SplitDraft> toSplitDrafts(Security security, List<SecurityActionStep> next) {

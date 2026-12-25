@@ -63,7 +63,7 @@ public final class SecurityActionHintDtos {
 
   /** Sources of a case, in the order of the bits of {@code security_action_hint.sources}. */
   public enum HintSource {
-    HINT_DIVIDEND, HINT_SPLIT, HINT_GTNET, HINT_DEFECT_RESEARCH
+    HINT_DIVIDEND, HINT_SPLIT, HINT_GTNET, HINT_DEFECT_RESEARCH, HINT_REVERSE_SPLIT
   }
 
   @Schema(description = "A page of the work list")
@@ -103,7 +103,10 @@ public final class SecurityActionHintDtos {
       @Schema(description = """
           Splits to enter, one per variant, when the next step is a split with date and ratio and the instrument can
           have splits; empty otherwise""") List<SplitDraft> splitDrafts,
-      @Schema(description = "Outcome of the latest finished research, null without one") SecurityActionResearch research) {
+      @Schema(description = "Outcome of the latest finished research, null without one") SecurityActionResearch research,
+      @Schema(description = """
+          The recorded reverse split that has probably replaced the ISIN; null for a case that has another reason or
+          knows a step""") RecordedSplit reverseSplit) {
   }
 
   @Schema(description = "Decision of an administrator on a case")

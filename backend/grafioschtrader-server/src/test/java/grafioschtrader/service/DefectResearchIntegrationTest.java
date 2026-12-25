@@ -286,6 +286,8 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
     assertThat(group(a).getResearchBlock()).isEqualTo(DefectResearchBlock.NOT_PUBLIC_ISIN);
     jdbc.update("UPDATE security SET id_tenant_private = NULL WHERE id_securitycurrency = ?", a.getId());
 
+    hintService.reportReverseSplit(a.getId(), a.getIsin(), null, SecurityActionHintService.now());
+    assertThat(group(a).getResearchBlock()).as("a reverse split does not explain missing prices").isNull();
     hintService.takeOverPeerSteps(a.getId(), List.of(new SecurityActionHintService.PeerAnswer("one.example",
         Set.of(a.getIsin()), List.of(isinChange(a, b, EVENT, 5, 1)))));
     assertRefused(service, a.getId());

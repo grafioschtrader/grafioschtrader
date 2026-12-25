@@ -104,8 +104,9 @@ public class TradingVenueService {
    *
    * @param venues       the venues under its ISIN
    * @param otherListing the security under another ISIN, null when no provider names one
+   * @param lastPrice    day of the latest price under its ISIN at any venue and in any currency, null without one
    */
-  record Lookup(TradingVenueList venues, OtherListing otherListing) {
+  public record Lookup(TradingVenueList venues, OtherListing otherListing, LocalDate lastPrice) {
   }
 
   /**
@@ -115,7 +116,7 @@ public class TradingVenueService {
    * @param today    the current day in UTC
    * @return the answer
    */
-  Lookup lookUp(Security security, LocalDate today) {
+  public Lookup lookUp(Security security, LocalDate today) {
     String mic = security.getStockexchange().getMic();
     List<VenueQuoteResult> results = ask(security.getIsin(), mic);
     List<TradingVenue> venues = merge(results, security.getCurrency()).entrySet().stream()
@@ -127,7 +128,9 @@ public class TradingVenueService {
             result -> result.status() != SecuritySearchStatus.OK && result.status() != SecuritySearchStatus.NO_MATCH)
         .map(VenueQuoteResult::providerId).toList();
     return new Lookup(new TradingVenueList(venues, failed),
-        results.stream().map(VenueQuoteResult::otherListing).filter(Objects::nonNull).findFirst().orElse(null));
+        results.stream().map(VenueQuoteResult::otherListing).filter(Objects::nonNull).findFirst().orElse(null),
+        results.stream().flatMap(result -> result.quotes().stream()).map(VenueQuote::lastPriceDate)
+            .filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null));
   }
 
   /** Asks all providers at the same time. */

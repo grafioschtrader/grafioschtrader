@@ -109,6 +109,9 @@ export enum TaskTypeExtended {
   /** Researches with a language model why a security has no prices any more, started from the instrument defects. */
   SECURITY_DEFECT_RESEARCH = 61,
 
+  /** Opens a hint for every security whose recorded reverse split has probably replaced its ISIN */
+  SECURITY_ACTION_REVERSE_SPLIT_CHECK = 62,
+
   /**
    * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.
    * Values 70 to 79 are reserved for unofficial tasks; the backend offers them only when gt.unofficial.tasks.users

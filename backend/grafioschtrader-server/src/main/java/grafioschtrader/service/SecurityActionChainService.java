@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 
+import grafioschtrader.dto.RecordedSplit;
 import grafioschtrader.dto.SecurityActionProposal;
 import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.entities.Security;
@@ -361,6 +362,19 @@ public class SecurityActionChainService {
   private List<SecurityAction> actionsOf(Security security) {
     return actions
         .findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(List.of(security.getIdSecuritycurrency()));
+  }
+
+  /**
+   * The latest recorded reverse split of an instrument.
+   *
+   * @param security the instrument
+   * @param until    latest date of the split
+   * @return the split, empty when none is stored
+   */
+  public Optional<RecordedSplit> latestReverseSplit(Security security, LocalDate until) {
+    return splitsOf(security).reversed().stream().filter(split -> !split.getSplitDate().isAfter(until))
+        .map(split -> new RecordedSplit(split.getSplitDate(), split.getFromFactor(), split.getToFactor()))
+        .filter(RecordedSplit::isReverse).findFirst();
   }
 
   private List<Securitysplit> splitsOf(Security security) {

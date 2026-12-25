@@ -32,6 +32,8 @@ public class SecurityActionHint extends BaseID<Integer> {
   public static final byte SOURCE_GTNET = 4;
   /** Bit of {@link #sources}: the research of an instrument defect has found an action. */
   public static final byte SOURCE_RESEARCH = 8;
+  /** Bit of {@link #sources}: a reverse split is recorded that has probably replaced the ISIN. */
+  public static final byte SOURCE_REVERSE_SPLIT = 16;
 
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -140,6 +142,11 @@ public class SecurityActionHint extends BaseID<Integer> {
 
   public byte getSources() {
     return sources;
+  }
+
+  /** Whether nothing but a recorded reverse split speaks for this case. */
+  public boolean isOnlyReverseSplit() {
+    return sources == SOURCE_REVERSE_SPLIT;
   }
 
   public LocalDateTime getFirstSeen() {

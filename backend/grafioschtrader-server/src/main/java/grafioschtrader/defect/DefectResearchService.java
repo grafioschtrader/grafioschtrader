@@ -167,9 +167,13 @@ public class DefectResearchService {
     return settled;
   }
 
-  /** The securities with an open hint to a security action. */
+  /**
+   * The securities with an open hint to a security action. One that rests on a reverse split only does not count: the
+   * split does not explain why the prices have ended.
+   */
   private Set<Integer> hinted(List<Integer> ids) {
-    return hints.findByIdSecuritycurrencyIn(ids).stream().filter(hint -> hint.getState().isUnsettled())
+    return hints.findByIdSecuritycurrencyIn(ids).stream()
+        .filter(hint -> hint.getState().isUnsettled() && !hint.isOnlyReverseSplit())
         .map(SecurityActionHint::getIdSecuritycurrency).collect(Collectors.toSet());
   }
 

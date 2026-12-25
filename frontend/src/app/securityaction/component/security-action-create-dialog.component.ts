@@ -615,19 +615,25 @@ export class SecurityActionCreateDialogComponent
     return prefill && 'suggestion' in prefill ? prefill : null;
   }
 
-  /** Start values of a hint. Without a draft only the old security is known, and the target is shown, not entered. */
+  /**
+   * Start values of a hint. Without a draft only the old security is known and perhaps the reverse split that has
+   * probably replaced its ISIN; the target is shown, not entered.
+   */
   private valuesOfHint(hint: HintPrefill, draft: SecurityActionDraft | undefined) {
+    const split = draft ? null : hint.detail.reverseSplit;
+    const fromFactor = draft?.fromFactor ?? split?.oldUnits ?? null;
+    const toFactor = draft?.toFactor ?? split?.newUnits ?? null;
     return {
       actionType: draft?.actionType ?? this.initialType(),
       isinOld: hint.securityOld.isin,
       securityOld: this.securityLabel(hint.securityOld),
       isinNew: draft?.isinNew ?? null,
       successorCurrency: draft?.currencyNew ?? null,
-      actionDate: draft?.actionDate ?? null,
+      actionDate: draft?.actionDate ?? split?.date ?? null,
       cashAmount: draft?.cashAmount ?? null,
-      decimalRatio: decimalOfRatio(draft?.fromFactor ?? null, draft?.toFactor ?? null),
-      fromFactor: draft?.fromFactor ?? null,
-      toFactor: draft?.toFactor ?? null,
+      decimalRatio: decimalOfRatio(fromFactor, toFactor),
+      fromFactor,
+      toFactor,
       fractionPrice: draft?.fractionPrice ?? null,
       mergerTaxTreatmentDe: draft?.actionType === 'MERGER' && draft.isinNew ? ('UNDETERMINED' as const) : null
     };

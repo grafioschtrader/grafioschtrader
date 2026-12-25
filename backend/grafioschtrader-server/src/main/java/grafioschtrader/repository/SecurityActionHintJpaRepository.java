@@ -53,4 +53,22 @@ public interface SecurityActionHintJpaRepository extends JpaRepository<SecurityA
    */
   @Query(nativeQuery = true)
   List<Integer> findPeerCheckIds(LocalDate today);
+
+  /**
+   * Named query SecurityActionHint.findReverseSplitIds. The public securities whose latest reverse split has probably
+   * replaced the ISIN they still have:
+   * <ul>
+   * <li>GT had the security before the split. One that was added later already has its present ISIN.</li>
+   * <li>No ISIN change or merger is recorded for it, and it is not itself the successor in one of these days.</li>
+   * <li>It is active or has transactions.</li>
+   * <li>It has no case, or only a settled one that is older than the split.</li>
+   * </ul>
+   * Japan is left out, because a Japanese security keeps its ISIN in a share consolidation.
+   *
+   * @param today      a security that ended before it needs a transaction
+   * @param splitUntil latest date of the split
+   * @return the ids of the securities, ascending
+   */
+  @Query(nativeQuery = true)
+  List<Integer> findReverseSplitIds(LocalDate today, LocalDate splitUntil);
 }

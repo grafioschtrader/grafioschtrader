@@ -81,6 +81,8 @@ public enum TaskTypeExtended implements ITaskType {
    * the instrument defects
    */
   SECURITY_DEFECT_RESEARCH((byte) 61),
+  /** Opens a case for every security whose recorded reverse split has probably replaced its ISIN */
+  SECURITY_ACTION_REVERSE_SPLIT_CHECK((byte) 62),
   /**
    * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.
    * The values 70 to 79 are reserved for unofficial tasks that an administrator creates in the task monitor. Their

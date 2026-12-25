@@ -1,4 +1,5 @@
 import { Security } from '../../entities/security';
+import type { RecordedSplit } from '../../securitycurrency/model/defect-research';
 import { SecurityActionPrefill, SecurityActionType } from './security-action.model';
 
 export type SecurityActionHintState = 'OPEN' | 'READY' | 'NEEDS_INPUT' | 'RECORDED' | 'DISMISSED' | 'OBSOLETE';
@@ -155,6 +156,8 @@ export interface SecurityActionHintDetail {
   /** One entry per variant when the next step is a split with date and ratio that the security can have. */
   splitDrafts: SecurityActionSplitDraft[];
   research: SecurityActionResearch | null;
+  /** The recorded split that has probably replaced the ISIN; null when the hint has another reason or knows a step. */
+  reverseSplit: RecordedSplit | null;
 }
 
 /** Opens the create dialog for a hint: with the draft of the next step, or without one to complete it by hand. */

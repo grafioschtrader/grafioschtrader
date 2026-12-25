@@ -226,6 +226,37 @@ public class SecurityActionHintService {
     }
   }
 
+  /**
+   * Records that a reverse split has probably replaced the ISIN of an instrument. This is a suspicion only, so the case
+   * stays open until a source or an administrator names the step. A new split reopens a dismissed case.
+   *
+   * @param idSecuritycurrency the instrument
+   * @param isin               its ISIN when it was checked
+   * @param isinTarget         ISIN under which a data provider lists it, null when none names one
+   * @param startedAt          when the data provider was asked, see {@link #now()}
+   */
+  public void reportReverseSplit(Integer idSecuritycurrency, String isin, String isinTarget, LocalDateTime startedAt) {
+    inOwnTransaction(() -> {
+      Security security = securities.findByIdForSecurityAction(idSecuritycurrency).orElse(null);
+      if (!isEligible(security) || !security.getIsin().equals(isin) || !chain.successorActions(security).isEmpty()) {
+        return;
+      }
+      SecurityActionHint hint = openCase(security);
+      SecurityActionProposal proposal = readProposal(hint);
+      boolean changed = hint.getState() == SecurityActionHintState.DISMISSED;
+      if (changed) {
+        withdrawDecision(hint);
+        proposal = proposal.withDismissedKeys(Set.of());
+      }
+      hint.seen(SecurityActionHint.SOURCE_REVERSE_SPLIT, now());
+      if (isinTarget != null) {
+        hint.setRequestStartedAt(startedAt);
+        changed |= setTarget(hint, isinTarget);
+      }
+      evaluate(hint, security, proposal, changed, 0);
+    });
+  }
+
   // ---- evaluation
 
   /**
