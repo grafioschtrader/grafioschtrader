@@ -41,6 +41,7 @@ import grafiosch.repository.ProposeChangeFieldJpaRepository;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.service.DailyLimitService;
 import grafiosch.types.OperationType;
+import grafiosch.types.ProgressStateType;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.GlobalParamKeyDefault;
@@ -527,12 +528,12 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
             security.getFullLoadTimestamp());
       }
       securityJpaRepository.reloadAsyncFullHistoryquote(security);
-      if (requireHoldingBuild) {
-        taskDataChangeJpaRepository
-            .save(new TaskDataChange(TaskTypeExtended.HOLDINGS_SECURITY_REBUILD, TaskDataExecPriority.PRIO_NORMAL,
-                LocalDateTime.now(), security.getIdSecuritycurrency(), Security.class.getSimpleName()));
-      }
-    } else if (security.getFullLoadTimestamp() != null && sahr.addDaysForNextAttempt != null) {
+      rebuildHoldingsAfterSplit(security, requireHoldingBuild);
+    } else if (sahr.sah == SplitAdjustedHistoryquotes.ADJUSTED_WITH_CONNECTOR) {
+      // Nothing to load and nothing to wait for, but the holdings still have to follow the split
+      rebuildHoldingsAfterSplit(security, requireHoldingBuild);
+    } else if (security.getFullLoadTimestamp() != null && sahr.addDaysForNextAttempt != null
+        && !isAdjustmentCheckWaiting(security)) {
       // The historical price data does not yet reflect the split, so repeat the
       // process in the future.
       taskDataChangeJpaRepository
@@ -540,6 +541,21 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
               TaskDataExecPriority.PRIO_LOW, LocalDateTime.now().plusDays(sahr.addDaysForNextAttempt),
               security.getIdSecuritycurrency(), Security.class.getSimpleName()));
     }
+  }
+
+  private void rebuildHoldingsAfterSplit(Security security, boolean requireHoldingBuild) {
+    if (requireHoldingBuild) {
+      taskDataChangeJpaRepository
+          .save(new TaskDataChange(TaskTypeExtended.HOLDINGS_SECURITY_REBUILD, TaskDataExecPriority.PRIO_NORMAL,
+              LocalDateTime.now(), security.getIdSecuritycurrency(), Security.class.getSimpleName()));
+    }
+  }
+
+  /** Each check plans its own successor, so a second one for the same security would run beside it for weeks. */
+  private boolean isAdjustmentCheckWaiting(Security security) {
+    return taskDataChangeJpaRepository.existsByIdTaskAndIdEntityAndProgressStateType(
+        TaskTypeExtended.CHECK_RELOAD_SECURITY_ADJUSTED_HISTORICAL_PRICES.getValue(), security.getIdSecuritycurrency(),
+        ProgressStateType.PROG_WAITING.getValue());
   }
 
 }

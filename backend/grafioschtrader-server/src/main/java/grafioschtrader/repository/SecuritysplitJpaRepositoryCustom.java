@@ -42,7 +42,8 @@ public interface SecuritysplitJpaRepositoryCustom {
 
   /**
    * Loads the historical price data of a security if it reflects the split, otherwise another task is created for the
-   * future which repeats this process.
+   * future which repeats this process. No such task is created when the stored history already reflects the split or
+   * when one is already waiting for the security.
    */
   public void historicalDataUpdateWhenAdjusted(Security security, List<Securitysplit> securitysplits,
       Optional<LocalDate> youngestSplitDate, boolean requireHoldingBuild, boolean originSplitCalendar) throws Exception;

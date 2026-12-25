@@ -964,11 +964,29 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
       }
       sahr.sah = (differentCloseCount > 0 && theSameCloseCount == 0) ? SplitAdjustedHistoryquotes.ADJUSTED_NOT_LOADED
           : SplitAdjustedHistoryquotes.NOT_DETCTABLE;
-      if (sahr.sah == SplitAdjustedHistoryquotes.NOT_DETCTABLE) {
+      if (sahr.sah == SplitAdjustedHistoryquotes.NOT_DETCTABLE
+          && isStoredHistoryAdjusted(security, youngestSplit, fromDate)) {
+        sahr.sah = SplitAdjustedHistoryquotes.ADJUSTED_WITH_CONNECTOR;
+      } else if (sahr.sah == SplitAdjustedHistoryquotes.NOT_DETCTABLE) {
         sahr.addDaysForNextAttempt = getNextAttemptInDaysForSplitHistorical(security, youngestSplit.getSplitDate());
       }
     }
     return sahr;
+  }
+
+  /**
+   * Whether the stored history already reflects the split. Equal closes of provider and database alone do not tell it:
+   * they are equal both when the provider has not adjusted yet and when the adjusted history was loaded before.
+   *
+   * @param security the security the quotes belong to
+   * @param split    the youngest split
+   * @param fromDate the first day compared with the provider
+   * @return true when the stored closes show no jump of the split
+   */
+  private boolean isStoredHistoryAdjusted(Security security, Securitysplit split, LocalDate fromDate) {
+    return split.isReflectedBy(historyquoteJpaRepository.findByIdSecuritycurrencyAndDateBetweenOrderByDate(
+        security.getIdSecuritycurrency(), fromDate,
+        split.getSplitDate().plusDays(GlobalConstants.SPLIT_DAYS_LOOK_AHEAD_FOR_JUMP)));
   }
 
   private Integer getNextAttemptInDaysForSplitHistorical(Security security, LocalDate splitDate) throws Exception {

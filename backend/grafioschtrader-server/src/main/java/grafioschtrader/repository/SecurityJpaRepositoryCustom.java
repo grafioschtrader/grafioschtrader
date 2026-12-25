@@ -334,7 +334,9 @@ public interface SecurityJpaRepositoryCustom extends ISecuritycurrencyService<Se
   Security rebuildSecurityCurrencypairHisotry(Security security);
 
   /**
-   * Tries to determine if the supplier's historical price data already reflects the split.
+   * Tries to determine if the supplier's historical price data already reflects the youngest split. The days until the
+   * next attempt are only set while this is open: not when the history must be reloaded, and not when the stored
+   * history is adjusted already.
    */
   SplitAdjustedHistoryquotesResult isLatestSplitHistoryquotePossibleAdjusted(Security security,
       List<Securitysplit> securitysplits) throws Exception;

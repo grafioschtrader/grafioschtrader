@@ -183,6 +183,9 @@ public class GlobalConstants extends BaseConstants {
   /** Days before split date to start the historical quote comparison period. */
   public static final int SPLIT_DAYS_LOCK_BACK_START_DATE = SPLIT_DAYS_LOOK_BACK_END_DATE_BEFORE_SPLIT + 7;
 
+  /** Days after the split date up to which the stored quotes are searched for the jump of an unadjusted split. */
+  public static final int SPLIT_DAYS_LOOK_AHEAD_FOR_JUMP = 7;
+
   /** Maximum days for using latest exchange rate price. */
   public static final int EX_CHANGE_RATE_DAYS_LIMIT_LATEST_PRICE = 4;
 

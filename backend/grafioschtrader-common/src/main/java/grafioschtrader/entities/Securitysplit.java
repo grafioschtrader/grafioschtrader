@@ -2,8 +2,10 @@ package grafioschtrader.entities;
 
 import java.io.Serializable;
 import java.time.LocalDate;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -12,6 +14,7 @@ import grafiosch.BaseConstants;
 import grafiosch.validation.AfterEqual;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.types.CreateType;
+import grafioschtrader.types.HistoryquoteCreateType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.Basic;
 import jakarta.persistence.Column;
@@ -32,6 +35,19 @@ public class Securitysplit extends DividendSplit implements Serializable {
   public static final String TABNAME = "securitysplit";
 
   private static final long serialVersionUID = 1L;
+
+  /** A smaller split moves the price no more than a strong trading day does, so its jump cannot be told apart. */
+  private static final double MIN_RATIO_FOR_JUMP = 2;
+
+  /** The share of the split's logarithmic price step a daily move may reach without being taken for that step. */
+  private static final double MAX_SHARE_OF_JUMP = 1.0 / 3;
+
+  /** Closes needed from the split date on, because a provider may date the step one trading day later. */
+  private static final int MIN_CLOSES_AFTER_SPLIT = 2;
+
+  /** Quotes that repeat or interpolate a price say nothing about how the market took the split. */
+  private static final Set<HistoryquoteCreateType> NOT_TRADED = EnumSet.of(HistoryquoteCreateType.FILLED_NON_TRADE_DAY,
+      HistoryquoteCreateType.FILLED_CLOSED_LINEAR_TRADING_DAY, HistoryquoteCreateType.FILL_GAP_BY_CONNECTOR);
 
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -116,6 +132,35 @@ public class Securitysplit extends DividendSplit implements Serializable {
   @JsonIgnore
   public double getFactor() {
     return (double) toFactor / fromFactor;
+  }
+
+  /**
+   * Tells whether quotes are certainly adjusted for this split. Unadjusted ones jump by the ratio of the split on one
+   * day, adjusted ones move only with the market. False means "not certain", never "not adjusted": for a ratio below 2,
+   * for a price that moved strongly anyway, and as long as quotes on either side of the split date are missing.
+   *
+   * @param quotes the quotes of this security around the split date in ascending order of date; those before it should
+   *               reach back as far as a partial reload may have replaced them
+   * @return true when no daily move comes near the price step of the split
+   */
+  public boolean isReflectedBy(List<Historyquote> quotes) {
+    double step = Math.abs(Math.log(getFactor()));
+    if (Math.max(fromFactor, toFactor) < MIN_RATIO_FOR_JUMP * Math.min(fromFactor, toFactor)) {
+      return false;
+    }
+    List<Historyquote> traded = quotes.stream()
+        .filter(quote -> quote.getClose() > 0 && !NOT_TRADED.contains(quote.getCreateType())).toList();
+    long before = traded.stream().filter(quote -> quote.getDate().isBefore(splitDate)).count();
+    if (before == 0 || traded.size() - before < MIN_CLOSES_AFTER_SPLIT) {
+      return false;
+    }
+    for (int i = 1; i < traded.size(); i++) {
+      double move = Math.abs(Math.log(traded.get(i).getClose() / traded.get(i - 1).getClose()));
+      if (move > step * MAX_SHARE_OF_JUMP) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
