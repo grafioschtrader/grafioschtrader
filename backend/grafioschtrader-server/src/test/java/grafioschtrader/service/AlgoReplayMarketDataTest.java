@@ -91,6 +91,62 @@ class AlgoReplayMarketDataTest {
     assertTrue(market.splitMap(7) == market.splitMap(7), "built once per run");
   }
 
+  @Test
+  @DisplayName("Prices are quoted in the share basis of the requested day, and the stored quotes stay as they are")
+  void historyIsInTheShareBasisOfTheRequestedDay() {
+    // A consolidation from 5 to 1 on the fourth day: 22.78 were paid before it, the stored close is adjusted to 113.90.
+    LocalDate splitDate = START.plusDays(3);
+    Historyquote before = new Historyquote(1, START.plusDays(2), 113.90);
+    before.setOpen(110.0);
+    before.setHigh(115.0);
+    before.setVolume(200L);
+    Historyquote after = new Historyquote(2, splitDate, 120.0);
+    after.setVolume(300L);
+    var descending = List.of(after, before);
+    when(repository.history(eq(7), any(LocalDate.class), any(Limit.class))).thenReturn(descending);
+    when(repository.signalHistory(eq(7), any(LocalDate.class), any(Limit.class))).thenReturn(descending);
+    var instrument = new AlgoReplayInputs.Instrument("CHF", null, null, null, null, null, false, null, null, null, null,
+        List.of(), List.of(new AlgoReplayInputs.Split(splitDate, 5, 1)), null, null);
+    var market = new AlgoReplayMarketData(repository, START, END);
+    market.setInputs(new AlgoReplayInputs.Snapshot(3, false, false, 0, java.util.Map.of(), java.util.Map.of(),
+        java.util.Map.of(7, instrument), List.of()));
+
+    for (int day : new int[] { 3, 2, 5, 2, 3 }) {
+      LocalDate asOf = START.plusDays(day);
+      double factor = day < 3 ? 0.2 : 1.0;
+      for (var series : List.of(market.history(7, asOf), market.signalHistory(7, asOf))) {
+        Historyquote first = series.getFirst();
+        assertEquals(113.90 * factor, first.getClose(), 1e-9);
+        assertEquals(110.0 * factor, first.getOpen(), 1e-9);
+        assertEquals(115.0 * factor, first.getHigh(), 1e-9);
+        assertNull(first.getLow());
+        assertEquals(day < 3 ? 1000L : 200L, first.getVolume());
+        assertEquals(START.plusDays(2), first.getDate());
+      }
+      assertEquals(day < 3 ? 1 : 2, market.history(7, asOf).size());
+    }
+    assertEquals(22.78, market.tradedClose(7, START.plusDays(2)), 1e-9);
+    assertEquals(120.0, market.tradedClose(7, splitDate));
+    assertEquals(113.90, market.close(7, START.plusDays(2)), "the stored close is what the valuation expects");
+    assertEquals(113.90, market.exactClose(7, START.plusDays(2)));
+    assertEquals(200L, market.volume(7, START.plusDays(2)));
+    assertNull(market.tradedClose(7, START), "no observation, no price");
+    assertEquals(113.90, before.getClose());
+    assertEquals(110.0, before.getOpen());
+    assertEquals(200L, before.getVolume());
+  }
+
+  @Test
+  @DisplayName("An instrument the captured inputs do not know takes its splits from the database")
+  void uncapturedInstrumentUsesStoredSplits() {
+    quotes();
+    when(repository.splits(7)).thenReturn(List.of(new grafioschtrader.entities.Securitysplit(7, START.plusDays(3), 1, 2,
+        grafioschtrader.types.CreateType.ADD_MODIFIED_USER)));
+    var market = new AlgoReplayMarketData(repository, START, END);
+    assertEquals(204.0, market.tradedClose(7, START.plusDays(2)));
+    assertEquals(103.0, market.tradedClose(7, START.plusDays(3)));
+  }
+
   /** Ten consecutive days at 100, 101, ... as the repository delivers them: newest first. */
   private void quotes() {
     List<Historyquote> descending = new ArrayList<>();

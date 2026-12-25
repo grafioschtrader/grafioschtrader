@@ -28,9 +28,7 @@ The size of the error, with the closes stored for GE Aerospace:
 | 2023-01-04 | 84.98 | 70.20 | GE HealthCare, 3 : 1, 60.098 | 90.23 | −17.4 % | +6.2 % |
 | 2024-04-02 | 175.36 | 136.47 | GE Vernova, 4 : 1, 137.71 (on 2024-04-03) | 170.90 | −22.2 % | −2.5 % |
 
-The bookings of an action carry prices as they were traded on the action date. The orders of a replay carry the stored
-closes, which are adjusted for all later splits. Both kinds of booking stand in one ledger, so the price basis of the
-replay (§3) is part of this specification and its first stage.
+The bookings of an action carry prices as they were traded on the action date, like the orders of a replay (§3).
 
 ## 2. Decisions
 
@@ -55,48 +53,19 @@ replay (§3) is part of this specification and its first stage.
 
 ## 3. Price basis of the replay
 
-$S_X(d)$ is the product of the splits of security $X$ dated after day $d$ (`Securitysplit.calcSplitFatorForFromDate`).
-A stored close times $S_X(d)$ is the price traded on day $d$.
+$S_X(d)$ is the product of the splits of security $X$ dated after day $d$ (`Securitysplit.calcSplitFatorForFromDate`),
+in the code `ClosingPrices.splitFactorAfter`. A stored close times $S_X(d)$ is the price traded on day $d$. The
+following sections build on these rules of the replay:
 
-`AlgoHistoricalValuationService` values a position with units × stored close × `split_price_factor`, that is with the
-traded price. The orders of a replay are booked with the stored close and the units of the fill date. Both agree only
-when no split follows. Example: 600 units of an inverse Nasdaq ETF sold on 2020-02-07, reverse split 5 : 1 on
-2024-04-10. The stored close is 113.90, the traded price was 22.78. The sale brings 68,340 instead of 13,668.
-
-`ClosingPrices` gets the traded price:
-
-```java
-/** The close as traded on the given day. Without later splits, as in live monitoring, it equals the stored close. */
-default Double tradedClose(Integer idSecuritycurrency, LocalDate asOf) { return close(idSecuritycurrency, asOf); }
-```
-
-`AlgoReplayMarketData` overrides it with `close` × $S_X$(`asOf`), using the splits of the snapshot. `close` and
-`exactClose` stay the stored close.
-
-| Place | Price |
-|---|---|
-| `AlgoReplayBooking.book`, `sellAtLastClose` | traded close of the fill or price date; `sellAtLastClose` converts it from the price date to the split basis of the event date |
-| `AlgoReplayBooking.closeExcluded` | `exactClose` × $S_X$ of the day |
-| `AlgoReplayStandingOrderService.securityTransaction` | close within the tolerance × $S_X$ of the execution date |
-| `AlgoReplayCustodyService.coverUnits` | traded close |
-| `AlgoRebalancingPlanBuilder.UnitValues.of`, instrument without a position | traded close |
-| `AlgoReplayState.seedRoundTrips` | traded close of the opening date, because the units are those of the opening date |
-| `AlgoMeanReversionFillBudgetService.validate`, prices passed to the valuation | stored basis: fill price ÷ $S_X$ of the fill date, and `close` for all other securities |
-| Exchange rates | unchanged; a currency pair has no splits |
-
-`history` and `signalHistory` return the prices in the share basis of the requested day $T$: each stored value ×
-$S_X(T)$, volumes ÷ $S_X(T)$. The last close then is the traded price of the decision day, and
-`AlgoMeanReversionPositionService.reconcile`, which expresses fill prices in the split basis of the same day, compares
-like with like. `volume` keeps reading the stored value.
-
-The returned quotes are new `Historyquote` instances. No setter is called on an object of `cache` or `signalCache`.
-`close`, `exactClose` and `volume` read the cached list directly and do not go through `history`.
-
-In `HoldSecurityaccountSecurity.getBuySellTransWithSecuritySplitByIdSecurityaccount` and its variants for one security
-a split must sort before a trade with the same time. Replay fills and the legs of a spin-off or merger are booked at
-midnight, the time of every split, and the queries order by time only today.
-
-A run without a split between a fill and today gives the same figures as before.
+- `close`, `exactClose` and `volume` of `AlgoReplayMarketData` return the stored value.
+  `AlgoHistoricalValuationService` values a position with units × `close` × `split_price_factor`.
+- `tradedClose` is `close` × $S_X$ of the day. Every order is booked with it, because its units are those of the fill
+  date.
+- `history` and `signalHistory` return new quotes in the share basis of the requested day $T$: each stored price ×
+  $S_X(T)$, volumes ÷ $S_X(T)$. The converted series is kept per security and factor.
+- The splits come from the snapshot. Only a security that the snapshot does not contain takes them from the database.
+- In the holdings a split sorts before a trade with the same time, so units booked on the split date are not split
+  again.
 
 ## 4. Frozen inputs
 
@@ -601,7 +570,6 @@ The row is a hint: a spin-off that the user recorded in another way is reported 
 |---|---|
 | `REPLAY_SECURITY_ACTIONS_BOOKED` | every run, also one without an action in its period; appended by `initializeRun` |
 | `REPLAY_SECURITY_ACTIONS_INCOMPLETE` | additionally, when a case of `REPLAY_ACTION_NOT_BOOKED`, `REPLAY_ACTION_HISTORY_BASIS` or `REPLAY_ACTION_BEFORE_OPENING` occurred; appended by `AlgoReplayResultService.finish` |
-| `REPLAY_TRADED_PRICES` | every run from stage 1 on (§3) |
 
 Completeness is a flag of `AlgoReplayState`, set where the case occurs. The rows of the event log are no source for it,
 because `write` leaves rows out when the event limit is reached.
@@ -632,8 +600,6 @@ All keys are application keys, in `message/messages.properties` and `messages_de
 
 **Calculation, without database**
 
-- `AlgoReplayMarketDataTest`, price basis: stored close 113.90 with a later split 5 : 1 gives the traded price 22.78;
-  `history` for a day before and after the split; the cached quotes are unchanged after queries in any order of days.
 - `AlgoReplayMarketDataTest`, actions: the factor of an ISIN change 10 : 1 with a later split of the successor, and with
   the event split already contained in the closes of the old security; overlapping quotes of both securities; the two
   spin-offs of §1 with 0.778, 0.799 and 0.621; raw prices for a requested day before the action date; an undetermined
@@ -650,8 +616,6 @@ All keys are application keys, in `message/messages.properties` and `messages_de
 
 **Against the test database** (extends `AlgoHistoricalReplayIntegrationTest`)
 
-- Price basis: a purchase before a split in the run is booked at the traded price, and the equity of the fill day and of
-  the split day shows no jump. The same for an opening position, a standing order and a terminal close.
 - ISIN change with ended old security: no `TERMINAL_CLOSE`, units and cash as in §6.2, equity of the action date equals
   the converted position. The same with an end date five days before the action, with an event split on the action date,
   and with a successor that never gets a close.
@@ -699,16 +663,15 @@ Each stage can ship on its own.
 
 | Stage | Content | Accepted when |
 |---|---|---|
-| 1 Price basis | §3 | Runs without a split after a fill have the same figures as before. The split tests show no jump. |
-| 2 Capture and notice | §4, the applied count and protection of §9, §10, the report on real data | The figures of a run are identical to stage 1, also with an additional reference security. The report has no unexplained difference. |
-| 3 Spin-off | §5.1 to §5.3, §6.1, §6.3, §6.4, the spin-off parts of §7.2, §7.3 and §8 | The equity curve of the spin-off test has no artificial drop, and the test without look-ahead passes. |
-| 4 ISIN change | §5.4, §5.5, §6.2, §7.1, §7.4 and the remaining parts of §7 and §8 | The tests with ended and continuing old security agree in equity. |
-| 5 Merger | The merger parts of §5.4, §6.3, §7.4 and §8 | Every `REPLAY_ACTION_NOT_BOOKED` has a reason of §4.4. |
+| 1 Capture and notice | §4, the applied count and protection of §9, §10, the report on real data | The figures of a run are the same as without the stage, also with an additional reference security. The report has no unexplained difference. |
+| 2 Spin-off | §5.1 to §5.3, §6.1, §6.3, §6.4, the spin-off parts of §7.2, §7.3 and §8 | The equity curve of the spin-off test has no artificial drop, and the test without look-ahead passes. |
+| 3 ISIN change | §5.4, §5.5, §6.2, §7.1, §7.4 and the remaining parts of §7 and §8 | The tests with ended and continuing old security agree in equity. |
+| 4 Merger | The merger parts of §5.4, §6.3, §7.4 and §8 | Every `REPLAY_ACTION_NOT_BOOKED` has a reason of §4.4. |
 
 An action type whose stage is not delivered refuses no order, suppresses no expiry, switches no line and converts no
 price. A held position writes `REPLAY_ACTION_DEFERRED`, and the run carries `REPLAY_SECURITY_ACTIONS_INCOMPLETE`.
-`REPLAY_SECURITY_ACTIONS_BOOKED` is appended from stage 3 on. Stage 5 removes `REPLAY_ACTION_DEFERRED`.
+`REPLAY_SECURITY_ACTIONS_BOOKED` is appended from stage 2 on. Stage 4 removes `REPLAY_ACTION_DEFERRED`.
 
-The price basis comes first, because it changes the figures of existing environments with a later split and every other
-stage builds on it. The spin-off follows, because it produces a wrong loss. An ended security is sold at its last close
-today, which keeps the equity correct on the day and only changes what is held afterwards.
+The capture comes first, because every other stage builds on it. The spin-off follows, because it produces a wrong
+loss. An ended security is sold at its last close today, which keeps the equity correct on the day and only changes what
+is held afterwards.

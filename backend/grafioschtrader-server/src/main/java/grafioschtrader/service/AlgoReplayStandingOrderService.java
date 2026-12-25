@@ -341,6 +341,12 @@ public class AlgoReplayStandingOrderService {
    * execution the replay never looks ahead: a simulation standing order cannot prefer a future quote, and the market
    * data of a replay cannot return one.
    *
+   * <p>
+   * The price is expressed in the share basis of {@code date}, which is what {@link AlgoReplayMarketData#history}
+   * returns: the units are booked on that day, also when a split lies between it and the quote. An exchange rate has no
+   * splits and stays as it is stored.
+   * </p>
+   *
    * @return the latest close within the window, or null when the window holds none
    */
   static Double closeWithinPastTolerance(AlgoReplayMarketData market, Integer id, LocalDate date, byte tolerance) {

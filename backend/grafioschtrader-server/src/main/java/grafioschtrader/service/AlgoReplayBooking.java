@@ -130,7 +130,7 @@ public class AlgoReplayBooking {
             instrument == null ? null : instrument.activeToDate(), instrument == null ? null : instrument.directBond())
         .filter(date -> instrument == null || !instrument.tradingStopped(date))
         .orElseThrow(() -> new IllegalArgumentException("REPLAY_NO_FILL_DATE"));
-    Double price = state.market.close(security.getId(), fillDate);
+    Double price = state.market.tradedClose(security.getId(), fillDate);
     if (price == null || !Double.isFinite(price) || price <= 0) {
       throw new IllegalArgumentException("REPLAY_NO_FILL_PRICE");
     }
@@ -248,9 +248,10 @@ public class AlgoReplayBooking {
     Security security = close.security();
     if (!state.market.tradingExcluded(security))
       throw new IllegalArgumentException("Opening liquidation requires an excluded instrument");
-    Double price = state.market.exactClose(security.getId(), date);
-    if (price == null || !Double.isFinite(price) || price <= 0)
+    Double storedPrice = state.market.exactClose(security.getId(), date);
+    if (storedPrice == null || !Double.isFinite(storedPrice) || storedPrice <= 0)
       throw new IllegalArgumentException("REPLAY_NO_FILL_PRICE");
+    double price = storedPrice * state.market.splitFactorAfter(security.getId(), date);
     TransactionType type = close.opening() != null && close.opening().getTransactionType() == TransactionType.REDUCE
         ? TransactionType.ACCUMULATE
         : TransactionType.REDUCE;
@@ -303,8 +304,8 @@ public class AlgoReplayBooking {
   }
 
   /**
-   * Closes a leftover non-bond position at the last close on or before {@code min(eventDate, to)}, with ordinary fees
-   * and taxes.
+   * Closes a leftover non-bond position at the last close on or before {@code min(eventDate, to)}, expressed in the
+   * share basis of the event date, with ordinary fees and taxes.
    */
   Transaction terminalClose(AlgoReplayState state, Security security, Integer idSecurityaccount,
       Cashaccount cashaccount, double units, LocalDate eventDate, LocalDate to) throws Exception {
@@ -334,10 +335,13 @@ public class AlgoReplayBooking {
   private Transaction sellAtLastClose(AlgoReplayState state, Security security, Integer idSecurityaccount,
       Cashaccount cashaccount, double units, LocalDate eventDate, LocalDate priceDate, String algoFillId)
       throws Exception {
-    Double price = state.market.close(security.getId(), priceDate);
-    if (price == null || !Double.isFinite(price) || price <= 0) {
+    Double closeOfPriceDate = state.market.tradedClose(security.getId(), priceDate);
+    if (closeOfPriceDate == null || !Double.isFinite(closeOfPriceDate) || closeOfPriceDate <= 0) {
       throw new IllegalArgumentException("REPLAY_NO_FILL_PRICE");
     }
+    // The units are those of the event date, so a split since the price date has to be applied to the price as well.
+    double price = closeOfPriceDate * (state.market.splitFactorAfter(security.getId(), eventDate)
+        / state.market.splitFactorAfter(security.getId(), priceDate));
     var cost = state.costs.estimate(idSecurityaccount, security, units, price, TransactionType.REDUCE, eventDate,
         state.equityNow(), currency(cashaccount), false);
     Transaction saved = persistTerminal(state, security, idSecurityaccount, cashaccount, units, price, cost.fee(),

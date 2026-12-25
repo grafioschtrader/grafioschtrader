@@ -59,7 +59,8 @@ class AlgoReplayFxSettlementTest {
     when(balances.getBalanceBeforeDate(any(), any())).thenAnswer(a -> cash.getOrDefault(a.getArgument(0), 0.0));
     when(balances.getMinBalanceFromDate(any(), any())).thenAnswer(a -> cash.getOrDefault(a.getArgument(0), 0.0));
     when(calendar.nextEligibleClose(any(), any(), any(), any(), any(), any())).thenReturn(Optional.of(DAY.plusDays(1)));
-    when(market.close(eq(10), any())).thenReturn(100.0);
+    when(market.tradedClose(eq(10), any())).thenReturn(100.0);
+    when(market.splitFactorAfter(any(), any())).thenReturn(1.0);
     when(market.exactClose(eq(10), any())).thenReturn(100.0);
     pair("USD", "CHF", 20, .8);
     pair("EUR", "USD", 21, 1.2);

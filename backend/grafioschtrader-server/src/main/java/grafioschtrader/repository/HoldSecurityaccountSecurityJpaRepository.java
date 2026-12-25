@@ -295,7 +295,8 @@ public interface HoldSecurityaccountSecurityJpaRepository
    *       computes factorUnits as ±(units * assetInvestmentValue2) and retains idTransactionMargin for margin tracking.</li>
    *   <li>Includes security split events for any traded security, computing split ratio (to_factor/from_factor).</li>
    * </ul>
-   * Results are combined via UNION and ordered by security ID and event date.
+   * Results are combined via UNION and ordered by security ID and event date. A split has no currency and therefore
+   * sorts before a trade of the same time, because units traded on the split date already are in the new share basis.
    *
    * @param idSecurityaccount the ID of the security custody account (Securityaccount)
    * @return a list of ITransactionSecuritySplit projections with one entry per security and date
@@ -313,7 +314,7 @@ public interface HoldSecurityaccountSecurityJpaRepository
    *       positive for buys and negative for sells.</li>
    *   <li>For security split events: computes split ratio (to_factor / from_factor).</li>
    * </ul>
-   * The results are combined via UNION and ordered by the event date.
+   * The results are combined via UNION and ordered by the event date, a split before a trade of the same time.
    *
    * @param idSecurityaccount   the ID of the security cash account
    * @param idSecuritycurrency  the ID of the security
@@ -329,7 +330,7 @@ public interface HoldSecurityaccountSecurityJpaRepository
    * Retrieves a combined list of buy/sell transactions and security splits for the given security account and security.
    * - Selects transactions of type ACCUMULATE (4) and REDUCE (5), calculating factorUnits as ±(units * assetInvestmentValue2).
    * - Unions with security splits, computing factorUnits as split ratio (to_factor/from_factor).
-   * - Orders all entries by timestamp (transaction_time or split_date).
+   * - Orders all entries by timestamp (transaction_time or split_date), a split before a trade of the same time.
    *
    * @param idSecurityaccount    the ID of the security cash account
    * @param idSecuritycurrency  the ID of the security

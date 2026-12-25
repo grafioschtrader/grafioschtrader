@@ -34,6 +34,10 @@ public interface AlgoTradingRepository extends Repository<Tenant, Integer> {
   @Query("SELECT h FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date <= ?2 AND h.createType NOT IN (1, 6) ORDER BY h.date DESC")
   List<Historyquote> signalHistory(Integer security, LocalDate through, Limit limit);
 
+  /** All splits of an instrument, oldest first; empty for a currency pair. */
+  @Query("SELECT s FROM Securitysplit s WHERE s.idSecuritycurrency = ?1 ORDER BY s.splitDate")
+  List<Securitysplit> splits(Integer security);
+
   @Query("SELECT t FROM Transaction t WHERE t.idTenant = ?1 AND t.algoFillId = ?2")
   java.util.Optional<Transaction> fill(Integer tenant, String fillId);
 

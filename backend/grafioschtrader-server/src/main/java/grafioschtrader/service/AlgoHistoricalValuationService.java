@@ -105,6 +105,32 @@ public class AlgoHistoricalValuationService {
   public interface ClosingPrices {
     Double close(Integer idSecuritycurrency, LocalDate asOf);
 
+    /**
+     * The product of the splits of an instrument dated after a day. A stored close is adjusted for all later splits, so
+     * a stored price times this factor is the price in the share basis of that day. Live monitoring looks at the
+     * present day, after which there is no split.
+     *
+     * @param idSecuritycurrency the instrument; a currency pair has no splits
+     * @param asOf               the day whose share basis is wanted
+     * @return the factor, 1 without a later split
+     */
+    default double splitFactorAfter(Integer idSecuritycurrency, LocalDate asOf) {
+      return 1.0;
+    }
+
+    /**
+     * The close as traded on the given day, which is the price a booking of that day carries. Without later splits, as
+     * in live monitoring, it equals the stored close.
+     *
+     * @param idSecuritycurrency the instrument
+     * @param asOf               the day
+     * @return the traded close of the latest observation in the share basis of {@code asOf}, or null without one
+     */
+    default Double tradedClose(Integer idSecuritycurrency, LocalDate asOf) {
+      Double close = close(idSecuritycurrency, asOf);
+      return close == null ? null : close * splitFactorAfter(idSecuritycurrency, asOf);
+    }
+
     /** Live callers retain their configured hierarchy; replay supplies frozen effective weights. */
     default AlgoReplayAllocation allocation() {
       return null;

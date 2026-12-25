@@ -1,5 +1,6 @@
 package grafioschtrader.service;
 
+import java.time.LocalDate;
 import java.util.*;
 
 import org.springframework.stereotype.Service;
@@ -101,13 +102,12 @@ public class AlgoMeanReversionFillBudgetService {
       throw new IllegalArgumentException("An active allocation is required");
     AlgoExposureBudget.requireWeights(allocation.stream().map(AlgoSecurity::getPercentage).toList());
     // Include preceding fills in the ledger; only the proposed fill price and observations known at signal time are
-    // used.
-    var snapshot = valuation.value(context.tenant(), fill.getTransactionTime().toLocalDate(), (id, _) -> {
-      if (id.equals(context.security()))
-        return fill.getQuotation();
-      var history = context.market().history(id, context.date());
-      return history.isEmpty() ? null : history.getLast().getClose();
-    }, Set.of(fill.getSecurity().getCurrency()));
+    // used. The valuation expects stored closes and applies the later splits itself, so the fill price loses them here.
+    LocalDate fillDate = fill.getTransactionTime().toLocalDate();
+    double storedFillPrice = fill.getQuotation() / context.market().splitFactorAfter(context.security(), fillDate);
+    var snapshot = valuation.value(context.tenant(), fillDate,
+        (id, _) -> id.equals(context.security()) ? storedFillPrice : context.market().close(id, context.date()),
+        Set.of(fill.getSecurity().getCurrency()));
     snapshot.requireAvailable();
     Set<Integer> bucketIds = new HashSet<>();
     allocation.forEach(m -> {

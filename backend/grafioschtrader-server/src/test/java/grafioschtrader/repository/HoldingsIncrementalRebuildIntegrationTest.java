@@ -128,6 +128,66 @@ class HoldingsIncrementalRebuildIntegrationTest {
         .isEqualTo(securityIncremental);
   }
 
+  @Test
+  @DisplayName("A purchase at midnight of the split date is not split again, whichever way the rows are rebuilt")
+  void splitSortsBeforeATradeOfTheSameTime() {
+    Security security = usdSecurity();
+    em.createQuery("DELETE FROM Securitysplit s WHERE s.idSecuritycurrency = ?1").setParameter(1, security.getId())
+        .executeUpdate();
+    Tenant tenant = new Tenant("Hold split order", "USD", 0, TenantKindType.MAIN, false);
+    em.persist(tenant);
+    Integer idTenant = tenant.getId();
+    Portfolio portfolio = new Portfolio(idTenant, "Hold split order", "USD");
+    em.persist(portfolio);
+    Cashaccount cash = new Cashaccount("Hold split order USD", 0.0, "USD", portfolio);
+    cash.setIdTenant(idTenant);
+    em.persist(cash);
+    Securityaccount early = custody("Early", portfolio);
+    Securityaccount onSplitDate = custody("On split date", portfolio);
+    bookCash(new Transaction(cash, 10000.0, TransactionType.DEPOSIT, DEPOSIT_DATE.atTime(12, 0)), idTenant);
+    Securitysplit split = new Securitysplit(security.getIdSecuritycurrency(), SPLIT_DATE, 1, 2,
+        CreateType.ADD_MODIFIED_USER);
+    split.setCreateModifyTime(LocalDateTime.now());
+    em.persist(split);
+    bookSecurity(purchase(early, cash, security, 10, BUY_DATE), idTenant, early, security);
+    for (Securityaccount account : List.of(early, onSplitDate)) {
+      bookSecurity(purchase(account, cash, security, 5, SPLIT_DATE), idTenant, account, security);
+    }
+
+    assertOpenHoldings(idTenant, early, 25, onSplitDate, 5);
+    securityHoldings.createSecurityHoldingsEntireByTenant(idTenant);
+    assertOpenHoldings(idTenant, early, 25, onSplitDate, 5);
+    securityHoldings.rebuildHoldingsForSecurity(security.getIdSecuritycurrency());
+    assertOpenHoldings(idTenant, early, 25, onSplitDate, 5);
+  }
+
+  private Securityaccount custody(String name, Portfolio portfolio) {
+    Securityaccount account = new Securityaccount(name, portfolio);
+    account.setIdTenant(portfolio.getIdTenant());
+    account.setTradingPlatformPlan(em.createQuery("SELECT p FROM TradingPlatformPlan p", TradingPlatformPlan.class)
+        .setMaxResults(1).getSingleResult());
+    em.persist(account);
+    return account;
+  }
+
+  private static Transaction purchase(Securityaccount account, Cashaccount cash, Security security, double units,
+      LocalDate date) {
+    return new Transaction(account.getId(), cash, security, -units * 100, units, 100.0, TransactionType.ACCUMULATE, 0.0,
+        0.0, null, date.atStartOfDay(), null, null, null, false);
+  }
+
+  private void assertOpenHoldings(Integer idTenant, Securityaccount first, double firstUnits, Securityaccount second,
+      double secondUnits) {
+    List<List<Object>> open = readRows(SECURITY_SQL, idTenant).stream().filter(row -> row.get(3) == null).toList();
+    assertThat(open).hasSize(2).allSatisfy(row -> {
+      double units = ((Number) row.get(4)).doubleValue();
+      assertThat(units).isEqualTo(((Number) row.get(0)).intValue() == first.getId() ? firstUnits : secondUnits);
+      assertThat(((Number) row.get(5)).doubleValue()).as("price factor after the split").isEqualTo(1.0);
+    });
+    assertThat(open).extracting(row -> ((Number) row.get(0)).intValue()).containsExactlyInAnyOrder(first.getId(),
+        second.getId());
+  }
+
   private void bookCash(Transaction transaction, Integer idTenant) {
     transaction.setIdTenant(idTenant);
     em.persist(transaction);

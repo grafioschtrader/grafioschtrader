@@ -34,6 +34,13 @@ import grafioschtrader.types.CreateType;
  * length: an indicator may read the observations before the opening date, while the valuation only ever looks at the
  * last one.
  * </p>
+ *
+ * <p>
+ * A stored quote is adjusted for every later split. {@link #close}, {@link #exactClose} and {@link #volume} return the
+ * stored value, which the valuation multiplies with the price factor of the holding. {@link #tradedClose},
+ * {@link #history} and {@link #signalHistory} answer in the share basis of the requested day, so that a decision and a
+ * booking see the price as it was traded on that day.
+ * </p>
  */
 public class AlgoReplayMarketData implements MarketData, ClosingPrices {
 
@@ -50,6 +57,8 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
   private final int loadLimit;
   private final Map<Integer, List<Historyquote>> cache = new HashMap<>();
   private final Map<Integer, List<Historyquote>> signalCache = new HashMap<>();
+  /** Series in a share basis other than the stored one, built once per instrument and basis. */
+  private final Map<ShareBasis, List<Historyquote>> convertedCache = new HashMap<>();
   private java.util.function.Function<LocalDate, Map<String, Double>> receivables = _ -> Map.of();
   private java.util.function.Function<LocalDate, Map<String, Double>> custodyLiabilities = _ -> Map.of();
 
@@ -59,6 +68,11 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
 
   private AlgoReplayInputs.Snapshot inputs;
   private final Map<Integer, Map<Integer, List<Securitysplit>>> splitMaps = new HashMap<>();
+  /** Splits of instruments the captured inputs do not know, for example the reference of an exposure signal. */
+  private final Map<Integer, List<Securitysplit>> uncapturedSplits = new HashMap<>();
+
+  private record ShareBasis(Integer idSecuritycurrency, boolean signal, double factor) {
+  }
 
   /** Installs the immutable allocation and exclusion policy captured before this worker started. */
   public void setInputs(AlgoReplayInputs.Snapshot inputs) {
@@ -88,16 +102,26 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
   }
 
   @Override
+  public double splitFactorAfter(Integer idSecuritycurrency, LocalDate asOf) {
+    Map<Integer, List<Securitysplit>> captured = splitMap(idSecuritycurrency);
+    List<Securitysplit> splits = captured != null ? captured.get(idSecuritycurrency)
+        : uncapturedSplits.computeIfAbsent(idSecuritycurrency, data::splits);
+    return Securitysplit.calcSplitFatorForFromDate(splits, asOf);
+  }
+
+  @Override
   public boolean tradingExcluded(grafioschtrader.entities.Security security) {
     return inputs != null && inputs.instruments().containsKey(security.getId()) ? inputs.excluded(security.getId())
         : security.isSimulationTradingExcluded();
   }
 
-  /** A forced liquidation must have an observation on its execution date, not a carried earlier close. */
+  /**
+   * The stored close of the day itself. A forced liquidation must have an observation on its execution date, not a
+   * carried earlier close.
+   */
   public Double exactClose(Integer security, LocalDate date) {
-    var observations = history(security, date);
-    return observations.isEmpty() || !observations.getLast().getDate().equals(date) ? null
-        : observations.getLast().getClose();
+    Historyquote last = lastObservation(security, date);
+    return last == null || !last.getDate().equals(date) ? null : last.getClose();
   }
 
   /** Attaches this run's income ledger, without exposing unpaid income as available cash. */
@@ -145,24 +169,27 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
     return (int) Math.max(0, ChronoUnit.DAYS.between(openingDate, horizonEnd)) + 1;
   }
 
+  /**
+   * The observations through a day in the share basis of that day: prices times the splits after it, volumes divided by
+   * them. The last close is therefore the price traded on the decision day.
+   */
   @Override
   public List<Historyquote> history(Integer security, LocalDate through) {
-    if (through == null || through.isAfter(horizonEnd)) {
-      // Not a data problem but a programming error: something asked the replay for a day outside its own horizon.
-      throw new IllegalArgumentException("A replay cannot observe " + through + " beyond its horizon " + horizonEnd);
-    }
-    List<Historyquote> all = cache.computeIfAbsent(security, this::load);
-    int end = upperBound(all, through);
-    return all.subList(Math.max(0, end - OBSERVATION_WINDOW), end);
+    requireWithinHorizon(through);
+    return window(security, false, cache.computeIfAbsent(security, this::load), through, OBSERVATION_WINDOW);
   }
 
+  /** The stored close, adjusted for all later splits; {@link #tradedClose} is the price of the day. */
   @Override
   public Double close(Integer idSecuritycurrency, LocalDate asOf) {
-    List<Historyquote> observations = history(idSecuritycurrency, asOf);
-    return observations.isEmpty() ? null : observations.getLast().getClose();
+    Historyquote last = lastObservation(idSecuritycurrency, asOf);
+    return last == null ? null : last.getClose();
   }
 
-  /** Bounded, unfilled observations visible through this decision day, independently of the alert window. */
+  /**
+   * Bounded, unfilled observations visible through this decision day, independently of the alert window and like
+   * {@link #history} in the share basis of that day.
+   */
   public List<Historyquote> signalHistory(Integer security, LocalDate through) {
     if (through == null || through.isAfter(horizonEnd))
       throw new IllegalArgumentException("Signal observation beyond replay horizon: " + through);
@@ -172,14 +199,59 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
       Collections.reverse(rows);
       return rows;
     });
-    int end = upperBound(all, through);
-    return all.subList(Math.max(0, end - SIGNAL_WINDOW), end);
+    return window(security, true, all, through, SIGNAL_WINDOW);
   }
 
+  /** The stored volume of the latest observation. */
   @Override
   public Long volume(Integer idSecuritycurrency, LocalDate asOf) {
-    List<Historyquote> observations = history(idSecuritycurrency, asOf);
-    return observations.isEmpty() ? null : observations.getLast().getVolume();
+    Historyquote last = lastObservation(idSecuritycurrency, asOf);
+    return last == null ? null : last.getVolume();
+  }
+
+  private void requireWithinHorizon(LocalDate through) {
+    if (through == null || through.isAfter(horizonEnd)) {
+      // Not a data problem but a programming error: something asked the replay for a day outside its own horizon.
+      throw new IllegalArgumentException("A replay cannot observe " + through + " beyond its horizon " + horizonEnd);
+    }
+  }
+
+  /** The stored observation on or before a day, null when there is none. */
+  private Historyquote lastObservation(Integer security, LocalDate through) {
+    requireWithinHorizon(through);
+    List<Historyquote> all = cache.computeIfAbsent(security, this::load);
+    int end = upperBound(all, through);
+    return end == 0 ? null : all.get(end - 1);
+  }
+
+  /**
+   * Cuts the visible part out of a series. The stored series serves as long as no split follows the requested day;
+   * otherwise the whole series is converted once per share basis, so a day between two splits costs one map access.
+   */
+  private List<Historyquote> window(Integer security, boolean signal, List<Historyquote> stored, LocalDate through,
+      int size) {
+    double factor = splitFactorAfter(security, through);
+    List<Historyquote> series = factor == 1.0 ? stored
+        : convertedCache.computeIfAbsent(new ShareBasis(security, signal, factor),
+            _ -> stored.stream().map(quote -> inShareBasis(quote, factor)).toList());
+    int end = upperBound(series, through);
+    return series.subList(Math.max(0, end - size), end);
+  }
+
+  /** A new instance, because the stored quote stays in use for the valuation and for other days. */
+  private static Historyquote inShareBasis(Historyquote stored, double factor) {
+    Historyquote quote = new Historyquote(stored.getIdSecuritycurrency(), stored.getCreateType(), stored.getDate(),
+        stored.getClose() * factor);
+    quote.setIdHistoryQuote(stored.getIdHistoryQuote());
+    quote.setOpen(times(stored.getOpen(), factor));
+    quote.setHigh(times(stored.getHigh(), factor));
+    quote.setLow(times(stored.getLow(), factor));
+    quote.setVolume(stored.getVolume() == null ? null : Math.round(stored.getVolume() / factor));
+    return quote;
+  }
+
+  private static Double times(Double price, double factor) {
+    return price == null ? null : price * factor;
   }
 
   private List<Historyquote> load(Integer idSecuritycurrency) {

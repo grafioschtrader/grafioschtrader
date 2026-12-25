@@ -3,6 +3,7 @@ package grafioschtrader.repository;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -168,14 +169,43 @@ public class HoldSecurityaccountSecurityJpaRepositoryImpl implements HoldSecurit
             .collect(Collectors.toMap(Transaction::getIdTransaction, Function.identity()));
         List<IHoldSecuritySplitTransactionBySecurity> hstbsList = holdSecurityaccountSecurityRepository
             .getHoldSecuritySplitMarginTransactionBySecurity(security.getIdSecuritycurrency());
-        rebuildHoldingsForSecurity(security, hstbsList, marginTransactionMap);
+        rebuildHoldingsForSecurity(security, splitsBeforeTradesOfSameTime(hstbsList), marginTransactionMap);
 
       } else {
         List<IHoldSecuritySplitTransactionBySecurity> hstbsList = holdSecurityaccountSecurityRepository
             .getHoldSecuritySplitTransactionBySecurity(security.getIdSecuritycurrency());
-        rebuildHoldingsForSecurity(security, hstbsList, null);
+        rebuildHoldingsForSecurity(security, splitsBeforeTradesOfSameTime(hstbsList), null);
       }
     }
+  }
+
+  /**
+   * Orders the events of the stored procedures so that a split comes before a trade of the same time, as in the queries
+   * per security account. The procedures order by time only, while units traded on the split date are already in the
+   * new share basis. A split before the first trade of an account changes nothing and is left out: it carries neither
+   * portfolio nor currencies, which the rebuild takes from the first event of an account.
+   *
+   * @param events the trades and splits of one security, ordered by tenant, security account and time
+   * @return the ordered events, each account beginning with a trade
+   */
+  private static List<IHoldSecuritySplitTransactionBySecurity> splitsBeforeTradesOfSameTime(
+      List<IHoldSecuritySplitTransactionBySecurity> events) {
+    List<IHoldSecuritySplitTransactionBySecurity> sorted = new ArrayList<>(events);
+    sorted.sort(Comparator.comparing(IHoldSecuritySplitTransactionBySecurity::getIdTenant)
+        .thenComparing(IHoldSecuritySplitTransactionBySecurity::getIdSecurityaccount)
+        .thenComparing(IHoldSecuritySplitTransactionBySecurity::getTsDate)
+        .thenComparing(event -> event.getIdPortfolio() != null));
+    List<IHoldSecuritySplitTransactionBySecurity> result = new ArrayList<>();
+    Integer tradedAccount = null;
+    for (IHoldSecuritySplitTransactionBySecurity event : sorted) {
+      if (event.getIdPortfolio() != null) {
+        tradedAccount = event.getIdSecurityaccount();
+      }
+      if (event.getIdSecurityaccount().equals(tradedAccount)) {
+        result.add(event);
+      }
+    }
+    return result;
   }
 
   /**

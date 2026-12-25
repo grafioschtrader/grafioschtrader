@@ -328,10 +328,11 @@ class AlgoReplayState {
   }
 
   /**
-   * Lets the round trips of the run continue the positions held on the opening day, each entered at its closing price
-   * of that day, and compares every lifecycle in the split basis of the captured splits. Margin lots are left out: they
-   * are individually connected positions rather than a net holding of an instrument, and the round trips never see
-   * their fills either. A position without an opening price is not entered and cannot close a round trip, as before.
+   * Lets the round trips of the run continue the positions held on the opening day, each entered at its traded close
+   * of that day, because its units are those of that day, and compares every lifecycle in the split basis of the
+   * captured splits. Margin lots are left out: they are individually connected positions rather than a net holding of
+   * an instrument, and the round trips never see their fills either. A position without an opening price is not entered
+   * and cannot close a round trip, as before.
    */
   private void seedRoundTrips(List<Transaction> openingLedger, AlgoReplayMarketData market, LocalDate openingDate) {
     Map<Integer, List<Securitysplit>> splitMap = new HashMap<>();
@@ -356,7 +357,7 @@ class AlgoReplayState {
           t.getUnits() * toOpeningBasis * (t.getTransactionType() == TransactionType.ACCUMULATE ? 1 : -1), Double::sum);
     }
     held.forEach((lifecycle, units) -> {
-      Double price = market.close(lifecycle.idSecuritycurrency(), openingDate);
+      Double price = market.tradedClose(lifecycle.idSecuritycurrency(), openingDate);
       if (price != null && Double.isFinite(price) && price > 0) {
         roundTrips.open(lifecycle.idAlgoStrategy(), lifecycle.idSecuritycurrency(), units, price, openingDate);
       }

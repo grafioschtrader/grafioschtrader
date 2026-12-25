@@ -463,7 +463,7 @@ public class AlgoReplayCustodyService {
      */
     private double coverUnits(Integer id, Security security, double held, LocalDate date, double missing,
         Cashaccount target) {
-      Double price = state.market.close(security.getId(), date);
+      Double price = state.market.tradedClose(security.getId(), date);
       if (price == null || !Double.isFinite(price) || price <= 0)
         return 0;
       double needed = missing * 1.01;

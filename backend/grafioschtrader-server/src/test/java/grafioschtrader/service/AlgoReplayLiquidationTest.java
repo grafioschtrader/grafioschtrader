@@ -64,6 +64,7 @@ class AlgoReplayLiquidationTest {
     when(state.idTenant()).thenReturn(66);
     when(market.tradingExcluded(security)).thenReturn(true);
     when(market.exactClose(10, MONDAY)).thenReturn(110d);
+    when(market.splitFactorAfter(any(), any())).thenReturn(1.0);
     when(costs.estimate(anyInt(), any(), anyDouble(), anyDouble(), any(), any(), anyDouble(), any()))
         .thenReturn(new AlgoReplayCosts.Estimate(2, 1, 0, null));
     when(transactions.saveOnlyAttributes(any(), isNull(), anySet())).thenAnswer(call -> call.getArgument(0));
@@ -95,6 +96,15 @@ class AlgoReplayLiquidationTest {
     assertThat(fill.getConnectedIdTransaction()).isNull();
     assertThat(fill.getCashaccountAmount()).isEqualTo(299.5);
     verify(transactions).saveOnlyAttributes(same(fill), isNull(), anySet());
+  }
+
+  @Test
+  void excludedPositionIsSoldAtTheTradedPriceBeforeALaterSplit() throws Exception {
+    security.getAssetClass().setSpecialInvestmentInstrument(SpecialInvestmentInstruments.ETF);
+    when(market.splitFactorAfter(10, MONDAY)).thenReturn(4.0);
+    var fill = booking.closeExcluded(state, new AlgoReplayLiquidation.Close(security, 20, cash, 5, null), MONDAY);
+    assertThat(fill.getQuotation()).isEqualTo(440d);
+    assertThat(fill.getCashaccountAmount()).isEqualTo(5 * 440d - 3);
   }
 
   @Test

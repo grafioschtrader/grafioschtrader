@@ -773,8 +773,8 @@ public final class AlgoRebalancingPlanBuilder {
    * <p>
    * A held instrument answers from its own position, because only the position knows the contract size of a margin
    * product; the closing price of a future says nothing about what one contract is worth. An instrument that is not
-   * held yet - the ordinary case of a target that has to be bought for the first time - is priced with its closing
-   * quote, which is the correct per-unit cost of acquiring it. Anything else, including an instrument whose currency
+   * held yet - the ordinary case of a target that has to be bought for the first time - is priced with its traded
+   * close, which is the correct per-unit cost of acquiring it. Anything else, including an instrument whose currency
    * the tenant does not hold and therefore has no rate for, yields no units rather than an invented quantity.
    * </p>
    */
@@ -798,7 +798,7 @@ public final class AlgoRebalancingPlanBuilder {
         return null;
       }
       Double rate = snapshot.fx().get(security.getCurrency());
-      Double close = rate == null ? null : market.close(security.getIdSecuritycurrency(), valuationDate);
+      Double close = rate == null ? null : market.tradedClose(security.getIdSecuritycurrency(), valuationDate);
       return close == null || close <= 0 ? null : close * rate;
     }
   }

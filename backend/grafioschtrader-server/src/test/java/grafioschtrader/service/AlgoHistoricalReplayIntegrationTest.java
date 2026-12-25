@@ -816,6 +816,146 @@ class AlgoHistoricalReplayIntegrationTest {
     assertThat(trailOf(result)).contains(AlgoEventType.TERMINAL_CLOSE);
   }
 
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({ "1,4", "5,1" })
+  @DisplayName("A purchase before a split is booked at the price of its day and neither day shows a jump")
+  void purchaseBeforeASplitIsBookedAtTheTradedPrice(int from, int to) throws Exception {
+    Security security = allocation();
+    LocalDate splitDate = opening.plusDays(9);
+    split(security, splitDate, from, to);
+    double factor = (double) to / from;
+    Tenant environment = environment();
+
+    var result = completed(run(environment));
+
+    var buy = generatedTrades(result).stream().filter(t -> t.getTransactionType() == TransactionType.ACCUMULATE)
+        .findFirst().orElseThrow();
+    assertThat(buy.getTransactionDate()).isBefore(splitDate);
+    assertThat(buy.getQuotation()).isCloseTo(PRICE * factor, within(1e-9));
+    assertThat(-buy.getCashaccountAmount()).isCloseTo(buy.getUnits() * PRICE * factor, within(0.01));
+    assertThat(buy.getUnits() * buy.getQuotation()).as("the amount is fully invested").isGreaterThan(99_000);
+    assertConstantEquity(environment);
+    assertHoldingRows(environment, security, splitDate, factor);
+  }
+
+  @Test
+  @DisplayName("A purchase on the split date already counts in the new units")
+  void purchaseOnTheSplitDateIsNotSplitAgain() throws Exception {
+    Security security = allocation();
+    LocalDate fillDate = generatedTrades(completed(run(environment()))).getFirst().getTransactionDate();
+    split(security, fillDate, 1, 4);
+    Tenant environment = environment();
+
+    var result = completed(run(environment));
+
+    assertThat(generatedTrades(result).getFirst()).satisfies(t -> {
+      assertThat(t.getTransactionDate()).isEqualTo(fillDate);
+      assertThat(t.getQuotation()).isEqualTo(PRICE);
+    });
+    assertConstantEquity(environment);
+  }
+
+  @Test
+  @DisplayName("An opening position is valued and enlarged in the units of its day when a split follows")
+  void openingPositionBeforeASplitKeepsItsValue() throws Exception {
+    Security security = allocation();
+    LocalDate splitDate = opening.plusDays(9);
+    split(security, splitDate, 1, 4);
+    holdInMainTenant(security, 100, 4 * PRICE);
+    Tenant environment = copiedEnvironment();
+
+    var result = completed(run(environment));
+
+    assertThat(generatedTrades(result)).isNotEmpty().filteredOn(t -> t.getTransactionDate().isBefore(splitDate))
+        .isNotEmpty().allSatisfy(t -> assertThat(t.getQuotation()).isEqualTo(4 * PRICE));
+    assertConstantEquity(environment);
+    assertHoldingRows(environment, security, splitDate, 4);
+  }
+
+  @Test
+  @DisplayName("A terminal close after a split converts the last price to the units of the closing day")
+  void terminalCloseAfterASplitUsesTheUnitsOfTheClosingDay() throws Exception {
+    Security security = allocation();
+    LocalDate saturday = opening.plusDays(5);
+    LocalDate monday = opening.plusDays(7);
+    security.setActiveToDate(saturday);
+    split(security, monday, 1, 4);
+    holdInMainTenant(security, 100, 4 * PRICE);
+    Tenant environment = copiedEnvironment();
+
+    var result = completed(run(environment));
+
+    var trades = source.transactions(environment.getId(), end.plusDays(1)).stream()
+        .filter(t -> t.getSecurity() != null && t.getSecurity().getId().equals(security.getId())).toList();
+    double heldAfterSplit = 4 * trades.stream().filter(t -> t.getTransactionType() == TransactionType.ACCUMULATE)
+        .mapToDouble(Transaction::getUnits).sum();
+    assertThat(generatedTrades(result)).filteredOn(t -> t.getTransactionType() == TransactionType.REDUCE)
+        .singleElement().satisfies(t -> {
+          assertThat(t.getTransactionDate()).isEqualTo(monday);
+          assertThat(t.getUnits()).isCloseTo(heldAfterSplit, within(1e-6));
+          assertThat(t.getQuotation()).isEqualTo(PRICE);
+        });
+    assertConstantEquity(environment);
+  }
+
+  @Test
+  @DisplayName("A terminal close before a later split is booked at the price of its day")
+  void terminalCloseBeforeASplitIsBookedAtTheTradedPrice() throws Exception {
+    Security security = allocation();
+    LocalDate last = opening.plusDays(2);
+    security.setActiveToDate(last);
+    split(security, opening.plusDays(9), 1, 4);
+    Tenant environment = environment();
+
+    var result = completed(run(environment));
+
+    assertThat(generatedTrades(result)).filteredOn(t -> t.getTransactionType() == TransactionType.REDUCE)
+        .singleElement().satisfies(t -> {
+          assertThat(t.getTransactionDate()).isEqualTo(last);
+          assertThat(t.getQuotation()).isEqualTo(4 * PRICE);
+        });
+    assertConstantEquity(environment);
+  }
+
+  /** Replaces the splits of an instrument, whose stored closes of the window are adjusted for it already. */
+  private void split(Security security, LocalDate date, int from, int to) {
+    em.createQuery("DELETE FROM Securitysplit s WHERE s.idSecuritycurrency = ?1").setParameter(1, security.getId())
+        .executeUpdate();
+    var split = new grafioschtrader.entities.Securitysplit(security.getId(), date, from, to,
+        grafioschtrader.types.CreateType.ADD_MODIFIED_USER);
+    split.setCreateModifyTime(opening.atStartOfDay());
+    em.persist(split);
+    em.flush();
+  }
+
+  private AlgoSimulationResult completed(AlgoSimulationResult result) {
+    assertThat(result.getStatus()).as("failure: %s", result.getFailureMessage())
+        .isEqualTo(AlgoSimulationRunStatus.COMPLETED);
+    return result;
+  }
+
+  /** The adjusted price never moves in these runs, so any equity but the opening one is an error of the basis. */
+  private void assertConstantEquity(Tenant environment) {
+    assertThat(replay.equitySeries(environment.getId())).hasSizeGreaterThan(5)
+        .allSatisfy(point -> assertThat(point.equity()).as("%s", point.date()).isCloseTo(100_000, within(0.05)));
+  }
+
+  /** Units and price factor change on the split date in opposite directions, so that the market value stays. */
+  private void assertHoldingRows(Tenant environment, Security security, LocalDate splitDate, double factor) {
+    em.flush();
+    em.clear();
+    var rows = em.createQuery("SELECT h FROM HoldSecurityaccountSecurity h WHERE h.idTenant = ?1"
+        + " AND h.hssk.idSecuritycurrency = ?2 ORDER BY h.hssk.fromHoldDate",
+        grafioschtrader.entities.HoldSecurityaccountSecurity.class).setParameter(1, environment.getId())
+        .setParameter(2, security.getId()).getResultList();
+    var before = rows.stream().filter(r -> r.getHssk().getFromHoldDate().isBefore(splitDate)).toList().getLast();
+    var after = rows.stream().filter(r -> !r.getHssk().getFromHoldDate().isBefore(splitDate)).findFirst().orElseThrow();
+    assertThat(after.getHssk().getFromHoldDate()).isEqualTo(splitDate);
+    assertThat(before.getSplitPriceFactor()).isCloseTo(factor, within(1e-9));
+    assertThat(after.getSplitPriceFactor()).isCloseTo(1, within(1e-9));
+    assertThat(after.getHodlings()).isCloseTo(before.getHodlings() * factor, within(1e-6));
+  }
+
   @Test
   void enabledTaxesUseCapturedModelsAndStoredIncomeWhileQueued() throws Exception {
     Security security = allocation();
@@ -1685,6 +1825,47 @@ class AlgoHistoricalReplayIntegrationTest {
   }
 
   @Test
+  @DisplayName("A security savings plan divides its amount by the price of the day, before and after a split")
+  void securityStandingOrderAcrossASplit() throws Exception {
+    securityaccount();
+    Security security = tradeableChfInstrument();
+    clearDividendHistory(security);
+    priceEveryDay(security);
+    split(security, opening.plusDays(4), 1, 4);
+    Tenant environment = environment(Map.of(cashId, 100_000.0));
+    StandingOrderSecurity order = new StandingOrderSecurity();
+    order.setIdTenant(environment.getId());
+    order.setCashaccount(source.cashaccounts(environment.getId()).stream()
+        .filter(account -> "CHF".equals(account.getCurrency())).findFirst().orElseThrow());
+    order.setIdSecurityaccount(source.securityaccounts(environment.getId()).getFirst().getId());
+    order.setSecurity(em.find(Security.class, security.getId()));
+    order.setTransactionType(TransactionType.ACCUMULATE);
+    order.setInvestAmount(1_200.0);
+    order.setAmountIncludesCosts(true);
+    order.setFractionalUnits(false);
+    order.setRepeatUnit(RepeatUnit.DAYS);
+    order.setRepeatInterval((short) 7);
+    order.setPeriodDayPosition(PeriodDayPosition.SPECIFIC_DAY);
+    order.setWeekendAdjust(WeekendAdjustType.AFTER);
+    order.setQuoteToleranceDays((byte) 0);
+    order.setValidFrom(opening.plusDays(1));
+    order.setValidTo(end);
+    order.setNextExecutionDate(order.getValidFrom());
+    order.setNote("Replay security savings plan");
+    em.persist(order);
+    em.flush();
+
+    var purchases = generatedTrades(completed(run(environment)));
+
+    assertThat(purchases).extracting(Transaction::getTransactionDate).containsExactly(opening.plusDays(1),
+        opening.plusDays(8), opening.plusDays(15));
+    assertThat(purchases).extracting(Transaction::getQuotation).containsExactly(4 * PRICE, PRICE, PRICE);
+    assertThat(purchases).extracting(Transaction::getUnits).containsExactly(3.0, 12.0, 12.0);
+    assertThat(purchases).extracting(Transaction::getCashaccountAmount).containsOnly(-1_200.0);
+    assertConstantEquity(environment);
+  }
+
+  @Test
   @DisplayName("A cash-only environment buys its instruments once and does not rebalance inside the interval")
   void cashOnlyEnvironmentPurchasesBeforeItRebalances() throws Exception {
     Security security = allocation();
@@ -2038,9 +2219,13 @@ class AlgoHistoricalReplayIntegrationTest {
    * @param units    how many are held
    */
   private void holdInMainTenant(Security security, double units) {
+    holdInMainTenant(security, units, PRICE);
+  }
+
+  private void holdInMainTenant(Security security, double units, double price) {
     Securityaccount account = securityaccount();
     Transaction trade = new Transaction(account.getId(), em.find(Cashaccount.class, cashId),
-        em.find(Security.class, security.getId()), -units * PRICE, units, PRICE, TransactionType.ACCUMULATE, 0.0, 0.0,
+        em.find(Security.class, security.getId()), -units * price, units, price, TransactionType.ACCUMULATE, 0.0, 0.0,
         null, opening.atTime(16, 0), null, null, null, false);
     trade.setIdTenant(tenantId);
     em.persist(trade);
