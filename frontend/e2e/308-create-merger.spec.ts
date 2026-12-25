@@ -8,8 +8,8 @@ import {
   getSecurityActionTree,
   openContextMenu,
   openSecurityActions,
-  securityActionRow,
-  systemActionsRow,
+  showSecurityActionRow,
+  systemActionsHeading,
   typeDate,
   typeNumber
 } from './security-action.helpers';
@@ -25,7 +25,10 @@ for (const fixture of mergers) {
     // Reversed applications retain a foreign key. Restore the terms in the editor on repeat runs.
     const prior = findMerger(await getSecurityActionTree(page), fixture);
     if (!prior || prior.appliedCount === 0) {
-      const menu = await openContextMenu(page, prior ? securityActionRow(page, prior) : systemActionsRow(page));
+      const menu = await openContextMenu(
+        page,
+        prior ? await showSecurityActionRow(page, prior) : systemActionsHeading(page)
+      );
       await menu
         .getByRole('menuitem', {
           name: prior ? /^(Edit merger|Fusion bearbeiten)/ : /^(Create merger|Fusion erfassen)/
@@ -71,7 +74,7 @@ for (const fixture of mergers) {
       fractionPrice: fixture.fractionPrice,
       mergerTaxTreatmentDe: fixture.mergerTaxTreatmentDe
     });
-    const row = securityActionRow(page, action);
+    const row = await showSecurityActionRow(page, action);
     await expect(row).toContainText(/26[.,]79/);
     await expect(row).toContainText(/Anteilstausch mit Barertrag|Share swap with cash income/);
     if (action.appliedCount === 0) {
@@ -82,7 +85,7 @@ for (const fixture of mergers) {
 
 /** Removing the successor must discard all share terms, including values retained by disabled controls. */
 async function checkCashOnlyCorrection(page: Page, action: ApiSecurityAction): Promise<void> {
-  const menu = await openContextMenu(page, securityActionRow(page, action));
+  const menu = await openContextMenu(page, await showSecurityActionRow(page, action));
   await menu.getByRole('menuitem', { name: /^(Edit merger|Fusion bearbeiten)/ }).click();
   const dialog = page.locator('security-action-create .p-dialog');
   await expect(dialog.locator('select#actionType')).toHaveValue('MERGER');

@@ -9,7 +9,7 @@ import {
   getSecurityActionTree,
   loadE2ESpinOffs,
   openSecurityActions,
-  securityActionRow
+  showSecurityActionRow
 } from './security-action.helpers';
 
 /**
@@ -44,7 +44,7 @@ for (const fixture of SPIN_OFFS) {
       }
 
       expectSpinOff(action, fixture);
-      await expect(securityActionRow(page, action!)).toBeVisible({ timeout: 15_000 });
+      await expect(await showSecurityActionRow(page, action!)).toBeVisible({ timeout: 15_000 });
     });
   });
 }

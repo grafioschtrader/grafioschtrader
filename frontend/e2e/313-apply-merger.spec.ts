@@ -7,7 +7,7 @@ import {
   openContextMenu,
   openSecurityActions,
   reverseActiveApplication,
-  securityActionRow
+  showSecurityActionRow
 } from './security-action.helpers';
 
 interface Account {
@@ -82,7 +82,7 @@ for (const fixture of mergers) {
       })
       .toBe(200);
     await openSecurityActions(page);
-    const row = securityActionRow(page, action);
+    const row = await showSecurityActionRow(page, action);
     const menu = await openContextMenu(page, row);
     await menu.getByRole('menuitem', { name: /^(Apply merger|Fusion anwenden)/ }).click();
     const dialog = page.locator('merger-apply-dialog .p-dialog');

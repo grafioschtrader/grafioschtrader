@@ -9,7 +9,7 @@ import {
   getSecurityActionTree,
   loadE2EIsinChanges,
   openSecurityActions,
-  securityActionRow
+  showSecurityActionRow
 } from './security-action.helpers';
 
 const ISIN_CHANGES = loadE2EIsinChanges();
@@ -32,7 +32,7 @@ for (const fixture of ISIN_CHANGES) {
       }
 
       expectSecurityAction(action, fixture, created ? 0 : action!.appliedCount);
-      await expect(securityActionRow(page, action!)).toBeVisible({ timeout: 15_000 });
+      await expect(await showSecurityActionRow(page, action!)).toBeVisible({ timeout: 15_000 });
       await expectIsinChangeMail(page, fixture, 'S');
     });
   });

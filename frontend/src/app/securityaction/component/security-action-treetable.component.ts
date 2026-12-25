@@ -1,7 +1,7 @@
 import type { PanelClickEvent } from '../../lib/mainmenubar/component/iglobal.menu.attach';
 import { Component, DestroyRef, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { forkJoin, Subscription, switchMap, map } from 'rxjs';
+import { forkJoin, Subscription } from 'rxjs';
 import { TranslatePipe } from '@ngx-translate/core';
 import { MenuItem, TreeNode } from '@openng/optimus-ui/api';
 import { TreeTableConfigBase } from '../../lib/datashowbase/tree.table.config.base';
@@ -21,11 +21,16 @@ import {
   SecurityActionType,
   SecurityTransfer
 } from '../model/security-action.model';
+import {
+  groupByOriginalSecurity,
+  SecurityActionGroup,
+  SecurityActionStatus,
+  statusOfGroup
+} from '../model/security-action-group';
 
-import { Panel } from '@openng/optimus-ui/panel';
 import { Button } from '@openng/optimus-ui/button';
 import { SecurityActionHintTableComponent } from './security-action-hint-table.component';
-import { SharedModule } from '@openng/optimus-ui/api';
+import { SecurityTransferTableComponent } from './security-transfer-table.component';
 import { ConfigurableTreeTableComponent } from '../../lib/datashowbase/configurable-tree-table.component';
 import { BaseSettings } from '../../lib/base.settings';
 import { Helper } from '../../lib/helper/helper';
@@ -42,13 +47,16 @@ import { AppHelper } from '../../lib/helper/app.helper';
 import { AppSettings } from '../../shared/app.settings';
 
 enum NodeLevel {
-  SYSTEM_ROOT,
-  SYSTEM_ACTION,
-  CLIENT_ROOT,
-  CLIENT_TRANSFER,
-  CLIENT_ISIN_CHANGE
+  /** Several actions of one original security */
+  ACTION_GROUP,
+  SYSTEM_ACTION
 }
 
+/**
+ * The system actions by original security, newest first, and below them the transfers of the own tenant. A security with
+ * a single action is one row; several actions form a group, which the pages never divide because the tree table pages
+ * its top level.
+ */
 @Component({
   template: `
     @if (isAdmin) {
@@ -68,17 +76,14 @@ enum NodeLevel {
           'active-border': isActivated(),
           'passiv-border': !isActivated()
         }">
-        <p-panel>
-          <p-header>
-            <h4>{{ 'SECURITY_ACTION' | translate }}</h4>
-          </p-header>
-        </p-panel>
         <configurable-tree-table
           [data]="treeNodes()"
           [fields]="fields"
           [fieldsRevision]="fieldsRevision()"
           dataKey="nodeKey"
-          sortField="name"
+          sortField="actionDate"
+          [sortOrder]="-1"
+          [paginator]="true"
           [scrollable]="true"
           [frozenColumnCount]="frozenColumnCount"
           [(selection)]="tableSelection"
@@ -87,7 +92,9 @@ enum NodeLevel {
           [contextMenuItems]="contextMenuItems()"
           [showContextMenu]="!!contextMenuItems()"
           [contextMenuAppendTo]="'body'"
-          [valueGetterFn]="valueGetter" />
+          [valueGetterFn]="valueGetter">
+          <h4 caption>{{ 'SYSTEM_ACTIONS' | translate }}</h4>
+        </configurable-tree-table>
         @if (visibleCreateDialog()) {
           <security-action-create
             [visibleDialog]="visibleCreateDialog()"
@@ -108,18 +115,18 @@ enum NodeLevel {
             (closeDialog)="spinOffWithholding.set(null)" />
         }
       </div>
+      <security-transfer-table [transfers]="transfers()" (transferReversed)="readData()" />
     }
   `,
   imports: [
     TranslatePipe,
-    Panel,
-    SharedModule,
     ConfigurableTreeTableComponent,
     SecurityActionCreateDialogComponent,
     MergerApplyDialogComponent,
     SpinOffApplyDialogComponent,
     SpinOffWithholdingDialogComponent,
     SecurityActionHintTableComponent,
+    SecurityTransferTableComponent,
     Button
   ]
 })
@@ -137,6 +144,7 @@ export class SecurityActionTreetableComponent
   readonly spinOffWithholding = signal<number | null>(null);
 
   readonly treeNodes = signal<TreeNode[]>([]);
+  readonly transfers = signal<SecurityTransfer[]>([]);
   /** Row highlighted by the single-selection tree table. */
   tableSelection: TreeNode | null = null;
   /** Translated menu of the selected node, shown as context menu and in the menu bar */
@@ -198,12 +206,6 @@ export class SecurityActionTreetableComponent
     });
     this.addColumnFeqH(DataType.Numeric, 'cashAmount', true, true, { width: 110, maxFractionDigits: 6 });
     this.addColumnFeqH(DataType.Numeric, 'fractionPrice', false, true, { width: 80 });
-    this.addColumnFeqH(DataType.Numeric, 'units', true, false, { width: 100 });
-    // The transfer price; there is no QUOTATION key, PRICE is the label of a price per unit
-    this.addColumn(DataType.Numeric, 'quotation', 'PRICE', true, false, {
-      unitPrice: true,
-      width: 100
-    });
     this.addColumnFeqH(DataType.NumericInteger, 'affectedCount', true, true, {
       width: 80
     });
@@ -216,6 +218,7 @@ export class SecurityActionTreetableComponent
   ngOnInit(): void {
     this.readTableDefinition(AppSettings.SECURITY_ACTION_TREETABLE_SETTINGS_STORE);
     this.readData();
+    this.resetMenu();
     if (this.isAdmin) {
       this.securityActionService
         .getHints()
@@ -260,139 +263,120 @@ export class SecurityActionTreetableComponent
     this.loadSubscription?.unsubscribe();
     this.loadSubscription = this.securityActionService
       .getTree()
-      .pipe(
-        switchMap((data: SecurityActionTreeData) =>
-          this.translateService
-            .get(['SYSTEM_ACTIONS', 'CLIENT_TRANSFERS'])
-            .pipe(map((translations) => ({ data, translations })))
-        ),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe(({ data, translations }) => {
-        const treeNodes = this.buildTree(data, translations);
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((data) => {
+        const treeNodes = this.buildTree(data);
         this.createTranslateValuesStoreForTranslation(treeNodes);
         this.treeNodes.set(treeNodes);
+        this.transfers.set(data.clientTransfers ?? []);
       });
   }
 
-  private buildTree(data: SecurityActionTreeData, translations: any): TreeNode[] {
+  /** One node per original security; what the user has expanded stays expanded over a reload. */
+  private buildTree(data: SecurityActionTreeData): TreeNode[] {
     const affectedIds = new Set<number>(data.affectedByCurrentTenant ?? []);
-    const systemRoot: TreeNode = {
+    const expandedKeys = this.expandedKeys(this.treeNodes());
+    return groupByOriginalSecurity(this.visibleSystemActions(data, affectedIds)).map((group) => {
+      const nodes = group.actions.map((action) => this.actionNode(action, data, affectedIds, expandedKeys));
+      return nodes.length === 1 ? nodes[0] : this.groupNode(group, nodes, expandedKeys);
+    });
+  }
+
+  private expandedKeys(nodes: TreeNode[]): Set<string> {
+    return new Set(
+      nodes
+        .flatMap((node) => [node, ...(node.children ?? [])])
+        .filter((node) => node.expanded)
+        .map((node) => node.data.nodeKey)
+    );
+  }
+
+  /** The head row of several actions: the present name, the first and the present ISIN and the newest date. */
+  private groupNode(group: SecurityActionGroup, children: TreeNode[], expandedKeys: Set<string>): TreeNode {
+    const newest = group.actions[group.actions.length - 1];
+    const present = group.latestIsinChange?.securityNew;
+    const name = (present && 'name' in present && present.name) || newest.securityOld?.name || group.isinOriginal;
+    const nodeKey = 'sg_' + group.key;
+    return {
       data: {
-        name: translations['SYSTEM_ACTIONS'],
-        nodeLevel: NodeLevel.SYSTEM_ROOT,
-        nodeKey: 'sys_root'
+        name: `${name} (${children.length})`,
+        isinOld: group.isinOriginal,
+        isinNew: group.latestIsinChange?.isinNew ?? null,
+        actionDate: newest.actionDate,
+        status: statusOfGroup(children.map((child) => child.data.status)),
+        nodeLevel: NodeLevel.ACTION_GROUP,
+        nodeKey
       },
-      children: this.visibleSystemActions(data, affectedIds).map((action) => {
-        const app = action.idSecurityAction == null ? undefined : data.appliedByCurrentTenant[action.idSecurityAction];
-        const affected = action.idSecurityAction != null && affectedIds.has(action.idSecurityAction);
-        let status = '';
-        if (app && !app.reversed) {
-          status = 'APPLIED';
-        } else if (app && app.reversed) {
-          status = 'REVERSED';
-        } else {
-          status = affected ? 'APPLICATION_OPEN' : 'NOT_AFFECTED';
-        }
-        const allotments = action.allotments ?? [];
-        const spinOff = action.actionType === 'SPIN_OFF';
-        return {
-          data: {
-            name: action.securityOld?.name || action.isinOld,
-            actionType: action.actionType,
-            costAllocation: spinOff ? allotments.reduce((sum, a) => sum + (a.costAllocation ?? 0), 0) * 100 : null,
-            cashAmount: action.cashAmount ?? null,
-            taxTreatmentDe: action.actionType === 'MERGER' ? (action.mergerTaxTreatmentDe ?? null) : null,
-            historyBasis: action.historyBasis ?? null,
-            isinOld: action.isinOld,
-            isinNew: spinOff ? this.shortIsins(allotments.map((a) => a.isinNew ?? '')) : action.isinNew,
-            actionDate: action.actionDate,
-            fromFactor: action.fromFactor,
-            toFactor: action.toFactor,
-            fractionPrice: action.fractionPrice ?? null,
-            affectedCount: action.affectedCount,
-            appliedCount: action.appliedCount,
-            status: status,
-            nodeLevel: NodeLevel.SYSTEM_ACTION,
-            entity: action,
-            application: app,
-            affected,
-            nodeKey: 'sa_' + action.idSecurityAction
-          },
-          // One child row per target; it opens the same menu as the spin-off it belongs to
-          children: spinOff
-            ? allotments.map((a) => ({
-                data: {
-                  name: savedTarget(a)?.name ?? a.isinNew,
-                  costAllocation: a.costAllocation == null ? null : a.costAllocation * 100,
-                  taxTreatmentDe: a.taxTreatmentDe,
-                  isinNew: a.isinNew,
-                  fromFactor: a.fromFactor,
-                  toFactor: a.toFactor,
-                  nodeLevel: NodeLevel.SYSTEM_ACTION,
-                  entity: action,
-                  application: app,
-                  affected,
-                  nodeKey: 'sal_' + a.idSecurityActionAllotment
-                },
-                leaf: true
-              }))
-            : undefined,
-          leaf: !spinOff
-        };
-      }),
-      expanded: true
+      children,
+      expanded: expandedKeys.has(nodeKey),
+      leaf: false
     };
+  }
 
-    const transferNodes = (data.clientTransfers || []).map((transfer) => ({
+  private actionNode(
+    action: SecurityAction,
+    data: SecurityActionTreeData,
+    affectedIds: Set<number>,
+    expandedKeys: Set<string>
+  ): TreeNode {
+    const application =
+      action.idSecurityAction == null ? undefined : data.appliedByCurrentTenant[action.idSecurityAction];
+    const affected = action.idSecurityAction != null && affectedIds.has(action.idSecurityAction);
+    const allotments = action.allotments ?? [];
+    const spinOff = action.actionType === 'SPIN_OFF';
+    const nodeKey = 'sa_' + action.idSecurityAction;
+    return {
       data: {
-        name: transfer.security?.name || '',
-        actionDate: transfer.transferDate,
-        units: transfer.units,
-        quotation: transfer.quotation,
-        status: '',
-        nodeLevel: NodeLevel.CLIENT_TRANSFER,
-        entity: transfer,
-        nodeKey: 'st_' + transfer.idSecurityTransfer
+        name: action.securityOld?.name || action.isinOld,
+        actionType: action.actionType,
+        costAllocation: spinOff ? allotments.reduce((sum, a) => sum + (a.costAllocation ?? 0), 0) * 100 : null,
+        cashAmount: action.cashAmount ?? null,
+        taxTreatmentDe: action.actionType === 'MERGER' ? (action.mergerTaxTreatmentDe ?? null) : null,
+        historyBasis: action.historyBasis ?? null,
+        isinOld: action.isinOld,
+        isinNew: spinOff ? this.shortIsins(allotments.map((a) => a.isinNew ?? '')) : action.isinNew,
+        actionDate: action.actionDate,
+        fromFactor: action.fromFactor,
+        toFactor: action.toFactor,
+        fractionPrice: action.fractionPrice ?? null,
+        affectedCount: action.affectedCount,
+        appliedCount: action.appliedCount,
+        status: this.statusOf(application, affected),
+        nodeLevel: NodeLevel.SYSTEM_ACTION,
+        entity: action,
+        application,
+        affected,
+        nodeKey
       },
-      leaf: true
-    }));
-
-    const appliedIsinChanges = Object.values(data.appliedByCurrentTenant || {})
-      .filter((app) => !app.reversed && app.securityAction.actionType === 'ISIN_CHANGE')
-      .map((app) => {
-        const action = app.securityAction;
-        return {
-          data: {
-            name: action.securityOld?.name || action.isinOld,
-            actionType: action.actionType,
-            isinOld: action.isinOld,
-            isinNew: action.isinNew,
-            actionDate: action.actionDate,
-            fromFactor: action.fromFactor,
-            toFactor: action.toFactor,
-            fractionPrice: action.fractionPrice ?? null,
-            status: 'APPLIED',
-            nodeLevel: NodeLevel.CLIENT_ISIN_CHANGE,
-            entity: action,
-            application: app,
-            nodeKey: 'ci_' + action.idSecurityAction
-          },
-          leaf: true
-        };
-      });
-
-    const clientRoot: TreeNode = {
-      data: {
-        name: translations['CLIENT_TRANSFERS'],
-        nodeLevel: NodeLevel.CLIENT_ROOT,
-        nodeKey: 'cli_root'
-      },
-      children: [...transferNodes, ...appliedIsinChanges],
-      expanded: true
+      // One child row per target; it opens the same menu as the spin-off it belongs to
+      children: spinOff
+        ? allotments.map((a) => ({
+            data: {
+              name: savedTarget(a)?.name ?? a.isinNew,
+              costAllocation: a.costAllocation == null ? null : a.costAllocation * 100,
+              taxTreatmentDe: a.taxTreatmentDe,
+              isinNew: a.isinNew,
+              fromFactor: a.fromFactor,
+              toFactor: a.toFactor,
+              nodeLevel: NodeLevel.SYSTEM_ACTION,
+              entity: action,
+              application,
+              affected,
+              nodeKey: 'sal_' + a.idSecurityActionAllotment
+            },
+            leaf: true
+          }))
+        : undefined,
+      expanded: expandedKeys.has(nodeKey),
+      leaf: !spinOff
     };
+  }
 
-    return [systemRoot, clientRoot];
+  private statusOf(application: SecurityActionApplication | undefined, affected: boolean): SecurityActionStatus {
+    if (application) {
+      return application.reversed ? 'REVERSED' : 'APPLIED';
+    }
+    return affected ? 'APPLICATION_OPEN' : 'NOT_AFFECTED';
   }
 
   /**
@@ -457,84 +441,74 @@ export class SecurityActionTreetableComponent
     ];
   }
 
+  /** An administrator can always record an action; the other entries depend on the selected action. */
   private prepareEditMenu(): MenuItem[] {
-    const menuItems: MenuItem[] = [];
-    if (!this.selectedNode) {
+    const menuItems =
+      this.selectedNode?.data.nodeLevel === NodeLevel.SYSTEM_ACTION ? this.actionMenu(this.selectedNode) : [];
+    if (!this.isAdmin) {
       return menuItems;
     }
-    const level: NodeLevel = this.selectedNode.data.nodeLevel;
+    return [
+      {
+        label: 'CREATE_ISIN_CHANGE' + BaseSettings.DIALOG_MENU_SUFFIX,
+        command: () => this.openActionDialog('ISIN_CHANGE')
+      },
+      { label: 'CREATE_MERGER' + BaseSettings.DIALOG_MENU_SUFFIX, command: () => this.openActionDialog('MERGER') },
+      { label: 'CREATE_SPIN_OFF' + BaseSettings.DIALOG_MENU_SUFFIX, command: () => this.openActionDialog('SPIN_OFF') },
+      ...(menuItems.length > 0 ? [{ separator: true }, ...menuItems] : [])
+    ];
+  }
 
-    if (level === NodeLevel.SYSTEM_ROOT && this.isAdmin) {
-      menuItems.push(
-        {
-          label: 'CREATE_ISIN_CHANGE' + BaseSettings.DIALOG_MENU_SUFFIX,
-          command: () => this.openActionDialog('ISIN_CHANGE')
-        },
-        { label: 'CREATE_MERGER' + BaseSettings.DIALOG_MENU_SUFFIX, command: () => this.openActionDialog('MERGER') },
-        { label: 'CREATE_SPIN_OFF' + BaseSettings.DIALOG_MENU_SUFFIX, command: () => this.openActionDialog('SPIN_OFF') }
-      );
-    } else if (level === NodeLevel.SYSTEM_ACTION) {
-      const action: SecurityAction = this.selectedNode.data.entity;
-      const app: SecurityActionApplication = this.selectedNode.data.application;
-      const affected: boolean = this.selectedNode.data.affected;
-      const merger = action.actionType === 'MERGER';
-      if (action.actionType === 'SPIN_OFF' || merger) {
-        if (app && !app.reversed) {
-          menuItems.push({
-            label: merger ? 'REVERSE_MERGER' : 'REVERSE_SPIN_OFF',
-            command: () => this.confirmReversal(action)
-          });
-        } else if (affected) {
-          menuItems.push({
-            label: (merger ? 'APPLY_MERGER' : 'APPLY_SPIN_OFF') + BaseSettings.DIALOG_MENU_SUFFIX,
-            command: () => (merger ? this.mergerToApply : this.spinOffToApply).set(action.idSecurityAction)
-          });
-        }
-        if (!merger && app && !app.reversed) {
-          menuItems.push({
-            label: 'SPIN_OFF_WITHHOLDING' + BaseSettings.DIALOG_MENU_SUFFIX,
-            command: () => this.spinOffWithholding.set(action.idSecurityAction)
-          });
-        }
-      }
-      if (action.actionType === 'ISIN_CHANGE' && affected && (!app || app.reversed)) {
+  private actionMenu(node: TreeNode): MenuItem[] {
+    const menuItems: MenuItem[] = [];
+    const action: SecurityAction = node.data.entity;
+    const app: SecurityActionApplication = node.data.application;
+    const affected: boolean = node.data.affected;
+    const merger = action.actionType === 'MERGER';
+    if (action.actionType === 'SPIN_OFF' || merger) {
+      if (app && !app.reversed) {
         menuItems.push({
-          label: 'APPLY_ISIN_CHANGE',
-          command: () => this.applyIsinChange()
+          label: merger ? 'REVERSE_MERGER' : 'REVERSE_SPIN_OFF',
+          command: () => this.confirmReversal(action)
+        });
+      } else if (affected) {
+        menuItems.push({
+          label: (merger ? 'APPLY_MERGER' : 'APPLY_SPIN_OFF') + BaseSettings.DIALOG_MENU_SUFFIX,
+          command: () => (merger ? this.mergerToApply : this.spinOffToApply).set(action.idSecurityAction)
         });
       }
-      if (action.actionType === 'ISIN_CHANGE' && app && !app.reversed) {
+      if (!merger && app && !app.reversed) {
         menuItems.push({
-          label: 'REVERSE_ISIN_CHANGE',
-          command: () => this.reverseIsinChange()
+          label: 'SPIN_OFF_WITHHOLDING' + BaseSettings.DIALOG_MENU_SUFFIX,
+          command: () => this.spinOffWithholding.set(action.idSecurityAction)
         });
       }
-      if (this.isAdmin) {
-        if (action.actionType === 'SPIN_OFF' || merger) {
-          menuItems.push({
-            label: (merger ? 'EDIT_MERGER' : 'EDIT_SPIN_OFF') + BaseSettings.DIALOG_MENU_SUFFIX,
-            command: () => this.openActionDialog(action.actionType, action)
-          });
-        }
-        if (action.appliedCount === 0) {
-          menuItems.push({
-            label: 'DELETE' + BaseSettings.DIALOG_MENU_SUFFIX,
-            command: () => this.deleteAction()
-          });
-        }
-      }
-    } else if (level === NodeLevel.CLIENT_TRANSFER) {
-      const transfer: SecurityTransfer = this.selectedNode.data.entity;
+    }
+    if (action.actionType === 'ISIN_CHANGE' && affected && (!app || app.reversed)) {
       menuItems.push({
-        label: 'REVERSE_TRANSFER',
-        command: () => this.reverseTransfer(),
-        disabled: !transfer.reversible
+        label: 'APPLY_ISIN_CHANGE',
+        command: () => this.applyIsinChange()
       });
-    } else if (level === NodeLevel.CLIENT_ISIN_CHANGE) {
+    }
+    if (action.actionType === 'ISIN_CHANGE' && app && !app.reversed) {
       menuItems.push({
         label: 'REVERSE_ISIN_CHANGE',
         command: () => this.reverseIsinChange()
       });
+    }
+    if (this.isAdmin) {
+      if (action.actionType === 'SPIN_OFF' || merger) {
+        menuItems.push({
+          label: (merger ? 'EDIT_MERGER' : 'EDIT_SPIN_OFF') + BaseSettings.DIALOG_MENU_SUFFIX,
+          command: () => this.openActionDialog(action.actionType, action)
+        });
+      }
+      if (action.appliedCount === 0) {
+        menuItems.push({
+          label: 'DELETE' + BaseSettings.DIALOG_MENU_SUFFIX,
+          command: () => this.deleteAction()
+        });
+      }
     }
 
     return menuItems;
@@ -657,19 +631,6 @@ export class SecurityActionTreetableComponent
     const action: SecurityAction | undefined = this.selectedNode?.data.entity;
     const actionId = action?.idSecurityAction;
     if (actionId == null) return;
-    this.securityActionService.deleteSecurityAction(actionId).subscribe(() => {
-      this.selectedNode = null;
-      this.readData();
-    });
-  }
-
-  private reverseTransfer(): void {
-    const transfer: SecurityTransfer | undefined = this.selectedNode?.data.entity;
-    if (!transfer) return;
-    this.securityActionService.reverseTransfer(transfer.idSecurityTransfer).subscribe(() => {
-      this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'REVERSE_TRANSFER_SUCCESS');
-      this.selectedNode = null;
-      this.readData();
-    });
+    this.securityActionService.deleteSecurityAction(actionId).subscribe(() => this.clearSelectionAndReload());
   }
 }

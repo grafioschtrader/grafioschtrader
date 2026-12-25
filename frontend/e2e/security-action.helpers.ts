@@ -21,6 +21,7 @@ const SPIN_OFF_APPLY_FIXTURE_PATH = path.resolve(
 );
 
 const RX = {
+  groupName: /\(\d+\)\s*$/,
   apply: /^(Apply ISIN change|ISIN-Änderung anwenden)$/,
   // The menu entry opens a dialog and therefore carries the dialog suffix
   applySpinOff: /^(Apply spin-off|Abspaltung anwenden)(\.\.\.|…)?$/,
@@ -30,7 +31,7 @@ const RX = {
   create: /^(Create ISIN change|ISIN-Änderung erstellen)/,
   createSpinOff: /^(Record spin-off|Abspaltung erfassen)/,
   securityAction: /^(Security Action|Wertpapieraktion)$/,
-  systemActions: /\b(System actions|Systemaktionen)\b/
+  systemActions: /^(System actions|Systemaktionen)$/
 };
 
 export interface IsinChangeFixture {
@@ -243,7 +244,7 @@ export async function applySpinOff(
   expected: SpinOffApplyExpectation
 ): Promise<ApiSecurityActionApplication> {
   return test.step(`apply spin-off ${action.isinOld} on ${action.actionDate}`, async () => {
-    const menu = await openContextMenu(page, securityActionRow(page, action));
+    const menu = await openContextMenu(page, await showSecurityActionRow(page, action));
     const applyItem = menu.getByRole('menuitem', { name: RX.applySpinOff });
     await expect(applyItem, 'spin-off context menu command').toBeEnabled();
     const [previewResponse] = await Promise.all([
@@ -356,7 +357,7 @@ export async function deleteSecurityAction(page: Page, action: ApiSecurityAction
  */
 export async function createSpinOff(page: Page, fixture: SpinOffFixture, locale: string): Promise<void> {
   await test.step(`record spin-off ${fixture.parentIsin} on ${fixture.actionDate}`, async () => {
-    const menu = await openContextMenu(page, systemActionsRow(page));
+    const menu = await openContextMenu(page, systemActionsHeading(page));
     const createItem = menu.getByText(RX.createSpinOff).first();
     await expect(createItem, 'admin spin-off command').toBeVisible();
     await createItem.click();
@@ -416,13 +417,12 @@ function headIsins(action: ApiSecurityAction): string {
   return isins.length <= 2 ? isins.join(', ') : isins.slice(0, 2).join(', ') + ' +' + (isins.length - 2);
 }
 
-/** Opens the Security Action TreeTable from the main navigation tree. */
+/** Opens the view of the security actions from the main navigation tree. */
 export async function openSecurityActions(page: Page): Promise<void> {
   const node = page.getByRole('treeitem', { name: RX.securityAction }).first();
   await node.waitFor({ state: 'visible', timeout: 15_000 });
   await node.click();
   await securityActionContainer(page).waitFor({ state: 'visible', timeout: 15_000 });
-  await systemActionsRow(page).waitFor({ state: 'visible', timeout: 15_000 });
 }
 
 /** Returns the current user's REST representation of the Security Action tree. */
@@ -448,8 +448,7 @@ export function findSecurityAction(
 /** Creates an ISIN change through SecurityActionCreateDialogComponent. */
 export async function createIsinChange(page: Page, fixture: IsinChangeFixture, locale: string): Promise<void> {
   await test.step(`create ${fixture.isinOld} -> ${fixture.isinNew}`, async () => {
-    const rootRow = systemActionsRow(page);
-    const menu = await openContextMenu(page, rootRow);
+    const menu = await openContextMenu(page, systemActionsHeading(page));
     const createItem = menu.getByText(RX.create).first();
     await expect(createItem, 'admin create command').toBeVisible();
     await createItem.click();
@@ -499,7 +498,7 @@ export async function createIsinChange(page: Page, fixture: IsinChangeFixture, l
 /** Applies an action through the system-action row's context menu. */
 export async function applyIsinChange(page: Page, action: ApiSecurityAction): Promise<void> {
   await test.step(`apply ${action.isinOld} -> ${action.isinNew}`, async () => {
-    const menu = await openContextMenu(page, securityActionRow(page, action));
+    const menu = await openContextMenu(page, await showSecurityActionRow(page, action));
     await expect(menu.getByText(RX.create), 'non-admin create command').toHaveCount(0);
     const responsePromise = page.waitForResponse(
       (response) =>
@@ -569,12 +568,28 @@ export function expectSecurityAction(
   });
 }
 
-export function securityActionRow(page: Page, action: ApiSecurityAction): Locator {
-  return securityActionContainer(page)
-    .locator('configurable-tree-table tbody tr')
+/**
+ * The row of an action. Several actions of one original security stand in a group, which starts collapsed; every group is
+ * expanded until the row appears. The group row itself ends with the number of its actions.
+ */
+export async function showSecurityActionRow(page: Page, action: ApiSecurityAction): Promise<Locator> {
+  const rows = securityActionContainer(page).locator('configurable-tree-table tbody tr');
+  const firstCell = page.locator('td').first();
+  const row = rows
     .filter({ has: page.locator('td', { hasText: exactText(action.isinOld) }) })
     .filter({ has: page.locator('td', { hasText: exactText(headIsins(action)) }) })
+    .filter({ hasNot: firstCell.filter({ hasText: RX.groupName }) })
     .first();
+  const collapsed = rows
+    .filter({ has: firstCell.filter({ hasText: RX.groupName }) })
+    .filter({ has: page.locator('[data-p-icon="chevron-right"]') });
+  await expect(async () => {
+    if (!(await row.isVisible())) {
+      await collapsed.first().locator('button').first().click({ timeout: 1_000 });
+    }
+    await expect(row).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+  return row;
 }
 
 /** Fills ratio, allocation, source and German treatment of one row of the allotment table; a new row also its ISIN. */
@@ -667,17 +682,15 @@ function parseFixtureRow(line: string, lineNumber: number): IsinChangeFixture {
   };
 }
 
-export function systemActionsRow(page: Page): Locator {
-  return securityActionContainer(page)
-    .locator('configurable-tree-table tbody tr')
-    .filter({ has: page.locator('td').first().filter({ hasText: RX.systemActions }) })
-    .first();
+/** Outside the rows the context menu offers an administrator the recording of a new action. */
+export function systemActionsHeading(page: Page): Locator {
+  return page.getByRole('heading', { name: RX.systemActions });
 }
 
 function securityActionContainer(page: Page): Locator {
   return page
     .locator('.data-container')
-    .filter({ has: page.getByRole('heading', { name: RX.securityAction }) })
+    .filter({ has: systemActionsHeading(page) })
     .first();
 }
 
