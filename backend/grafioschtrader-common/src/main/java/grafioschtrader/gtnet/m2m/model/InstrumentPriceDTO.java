@@ -9,6 +9,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import grafiosch.BaseConstants;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.Securitycurrency;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
@@ -89,6 +90,63 @@ public class InstrumentPriceDTO implements Serializable {
     dto.last = currencypair.getSLast();
     dto.volume = null; // Currencypair doesn't track volume
     return dto;
+  }
+
+  /**
+   * Creates a DTO that only names an instrument. A request uses it when the local price must not leave this instance:
+   * the timestamp stays empty as well, because a peer would otherwise take its own older price for a current one.
+   *
+   * @param isin       the ISIN of a security, null for a currency pair
+   * @param currency   the currency of the security or the from currency of the pair
+   * @param toCurrency the to currency of the pair, null for a security
+   * @return a DTO without price and timestamp
+   */
+  public static InstrumentPriceDTO forKey(String isin, String currency, String toCurrency) {
+    InstrumentPriceDTO dto = new InstrumentPriceDTO();
+    dto.isin = isin;
+    dto.currency = currency;
+    dto.toCurrency = toCurrency;
+    return dto;
+  }
+
+  /**
+   * Checks if this DTO carries a price with the time it belongs to. A timestamp alone must never be taken over, it
+   * would make the stored price look current.
+   */
+  @JsonIgnore
+  public boolean isPriced() {
+    return last != null && timestamp != null;
+  }
+
+  /**
+   * Takes this price over as the complete intraday state of a security. Fields a peer does not supply become empty, so
+   * that the day high of an earlier session never stands beside the new price.
+   *
+   * @param security the security to update
+   */
+  public void applyTo(Security security) {
+    applyPrices(security);
+    security.setSVolume(volume);
+  }
+
+  /**
+   * Takes this price over as the complete intraday state of a currency pair, which has no volume.
+   *
+   * @param currencypair the currency pair to update
+   */
+  public void applyTo(Currencypair currencypair) {
+    applyPrices(currencypair);
+  }
+
+  private void applyPrices(Securitycurrency<?> securitycurrency) {
+    securitycurrency.setSTimestamp(timestamp);
+    securitycurrency.setSLast(last);
+    securitycurrency.setSOpen(open);
+    securitycurrency.setSHigh(high);
+    securitycurrency.setSLow(low);
+    // The protocol carries neither of them. They belonged to the replaced price.
+    securitycurrency.setSPrevClose(null);
+    securitycurrency.setSChangePercentage(null);
   }
 
   /**

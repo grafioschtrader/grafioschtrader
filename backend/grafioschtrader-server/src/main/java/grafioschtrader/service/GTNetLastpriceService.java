@@ -522,7 +522,7 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
       }
 
       // Process response - update instruments and mark as filled
-      int updatedCount = instruments.processResponse(responsePayload.securities, responsePayload.currencypairs);
+      int updatedCount = instruments.processResponse(requestPayload, responsePayload);
 
       // Log exchange statistics as consumer
       int entitiesSent = securityDTOs.size() + currencypairDTOs.size();
@@ -573,7 +573,8 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
       List<InstrumentPriceDTO> securityPrices = pushOpenLastpriceQueryStrategy.querySecurities(securityDTOs,
           Collections.emptySet(), null);
       if (!securityPrices.isEmpty()) {
-        instruments.processResponse(securityPrices, null);
+        instruments.processResponse(LastpriceExchangeMsg.forRequest(securityDTOs, null),
+            LastpriceExchangeMsg.forRequest(securityPrices, null));
         log.debug("Local push pool: found {} security prices", securityPrices.size());
       }
     }
@@ -584,7 +585,8 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
       List<InstrumentPriceDTO> currencypairPrices = pushOpenLastpriceQueryStrategy.queryCurrencypairs(currencypairDTOs,
           Collections.emptySet(), null);
       if (!currencypairPrices.isEmpty()) {
-        instruments.processResponse(null, currencypairPrices);
+        instruments.processResponse(LastpriceExchangeMsg.forRequest(null, currencypairDTOs),
+            LastpriceExchangeMsg.forRequest(null, currencypairPrices));
         log.debug("Local push pool: found {} currencypair prices", currencypairPrices.size());
       }
     }
@@ -592,7 +594,8 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
 
   /**
    * Updates the GTNetLastprice* push pool tables with connector-fetched prices if this server is AC_PUSH_OPEN. This
-   * ensures that prices obtained from connectors are available for remote clients requesting data.
+   * ensures that prices obtained from connectors are available for remote clients requesting data. The pool answers
+   * every peer, so only instruments with the send flag enter it.
    *
    * For each instrument: - If no entry exists in the push pool, creates a new one - If an entry exists but the
    * connector price is newer, updates it - If an entry exists with a newer or equal timestamp, skips it
@@ -628,16 +631,20 @@ public class GTNetLastpriceService extends BaseGTNetExchangeService {
     log.debug("Updating push pool with connector-fetched prices (AC_PUSH_OPEN mode)");
 
     // Update securities in push pool
-    if (securities != null && !securities.isEmpty()) {
-      int securityCount = gtNetInstrumentSecurityJpaRepository.updateFromConnectorFetch(securities);
+    List<Security> sendableSecurities = securities == null ? List.of()
+        : securities.stream().filter(PushOpenServerContext::isLastpriceSendable).toList();
+    if (!sendableSecurities.isEmpty()) {
+      int securityCount = gtNetInstrumentSecurityJpaRepository.updateFromConnectorFetch(sendableSecurities);
       if (securityCount > 0) {
         log.debug("Updated {} securities in push pool", securityCount);
       }
     }
 
     // Update currency pairs in push pool
-    if (currencypairs != null && !currencypairs.isEmpty()) {
-      int currencypairCount = gtNetInstrumentCurrencypairJpaRepository.updateFromConnectorFetch(currencypairs);
+    List<Currencypair> sendablePairs = currencypairs == null ? List.of()
+        : currencypairs.stream().filter(Currencypair::isGtNetLastpriceSend).toList();
+    if (!sendablePairs.isEmpty()) {
+      int currencypairCount = gtNetInstrumentCurrencypairJpaRepository.updateFromConnectorFetch(sendablePairs);
       if (currencypairCount > 0) {
         log.debug("Updated {} currency pairs in push pool", currencypairCount);
       }

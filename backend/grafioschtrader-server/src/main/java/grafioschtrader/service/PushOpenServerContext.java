@@ -74,7 +74,7 @@ public class PushOpenServerContext {
 
   /**
    * Builds a LastpriceExchangeMsg containing only prices that are newer than what the specified server originally sent.
-   * This ensures we only push updated prices.
+   * This ensures we only push updated prices. Instruments without the send flag stay out.
    *
    * @param server           the target PUSH_OPEN server
    * @param allSecurities    all securities with final prices after the exchange
@@ -92,7 +92,7 @@ public class PushOpenServerContext {
     // Filter securities - push if newer than baseline or baseline is null
     if (allSecurities != null) {
       for (Security security : allSecurities) {
-        if (security.getSTimestamp() == null || security.getSLast() == null) {
+        if (!isLastpriceSendable(security) || security.getSTimestamp() == null || security.getSLast() == null) {
           continue;
         }
 
@@ -109,7 +109,8 @@ public class PushOpenServerContext {
     // Filter currency pairs - push if newer than baseline or baseline is null
     if (allCurrencypairs != null) {
       for (Currencypair currencypair : allCurrencypairs) {
-        if (currencypair.getSTimestamp() == null || currencypair.getSLast() == null) {
+        if (!currencypair.isGtNetLastpriceSend() || currencypair.getSTimestamp() == null
+            || currencypair.getSLast() == null) {
           continue;
         }
 
@@ -124,6 +125,17 @@ public class PushOpenServerContext {
     }
 
     return LastpriceExchangeMsg.forRequest(securitiesToPush, currencypairsToPush);
+  }
+
+  /**
+   * Checks if the intraday price of a security may leave this instance. It needs the send flag and an ISIN as its key
+   * in the exchange, and a private security belongs to a single tenant and is never exchanged.
+   *
+   * @param security the security to check
+   * @return true if the price may be sent to a peer or offered in the own pool
+   */
+  public static boolean isLastpriceSendable(Security security) {
+    return security.isGtNetLastpriceSend() && security.getIdTenantPrivate() == null && security.getIsin() != null;
   }
 
   /**

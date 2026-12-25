@@ -24,8 +24,8 @@ import grafioschtrader.repository.SecurityJpaRepository;
  * Behavior:
  * <ul>
  * <li>Queries local Security and Currencypair entities</li>
- * <li>If incoming request prices are newer than local, updates local entities</li>
- * <li>Returns local prices that are newer than what was requested</li>
+ * <li>If incoming request prices are newer than local, updates the local entities that receive prices via GTNet</li>
+ * <li>Returns local prices that are newer than what was requested, only of instruments in sendableIds</li>
  * <li>Does NOT interact with GTNetLastprice* tables</li>
  * </ul>
  *
@@ -66,6 +66,8 @@ public class OpenLastpriceQueryStrategy implements LastpriceQueryStrategy {
     // Single batch query for all securities
     List<Security> securities = securityJpaRepository.findByIsinCurrencyTuples(tuples);
 
+    Set<Integer> receivableIds = securityJpaRepository.findIdsWithGtNetLastpriceRecv();
+
     for (Security security : securities) {
       String key = security.getIsin() + ":" + security.getCurrency();
       InstrumentPriceDTO req = requestMap.get(key);
@@ -73,14 +75,16 @@ public class OpenLastpriceQueryStrategy implements LastpriceQueryStrategy {
         continue;
       }
 
-      // Update local instrument if incoming price is newer
       if (isNewer(req.getTimestamp(), security.getSTimestamp())) {
-        updateSecurityFromDTO(security, req);
-        // After update, local is now same as request, so nothing newer to return for this one
+        // The requester has the newer price. It is taken over only for an instrument that receives prices.
+        if (req.isPriced() && receivableIds.contains(security.getIdSecuritycurrency())) {
+          req.applyTo(security);
+        }
+        // There is nothing newer to return for this one
       } else if (isNewer(security.getSTimestamp(), req.getTimestamp())
           && isFreshEnough(security.getSTimestamp(), minAcceptableTimestamp)) {
         // Local is newer than request and meets freshness threshold - check if we're allowed to send
-        if (sendableIds.isEmpty() || sendableIds.contains(security.getIdSecuritycurrency())) {
+        if (sendableIds.contains(security.getIdSecuritycurrency())) {
           result.add(InstrumentPriceDTO.fromSecurity(security));
         }
       }
@@ -115,6 +119,8 @@ public class OpenLastpriceQueryStrategy implements LastpriceQueryStrategy {
     // Single batch query for all currency pairs
     List<Currencypair> currencypairs = currencypairJpaRepository.findByCurrencyTuples(tuples);
 
+    Set<Integer> receivableIds = currencypairJpaRepository.findIdsWithGtNetLastpriceRecv();
+
     for (Currencypair currencypair : currencypairs) {
       String key = currencypair.getFromCurrency() + ":" + currencypair.getToCurrency();
       InstrumentPriceDTO req = requestMap.get(key);
@@ -122,14 +128,16 @@ public class OpenLastpriceQueryStrategy implements LastpriceQueryStrategy {
         continue;
       }
 
-      // Update local instrument if incoming price is newer
       if (isNewer(req.getTimestamp(), currencypair.getSTimestamp())) {
-        updateCurrencypairFromDTO(currencypair, req);
-        // After update, local is now same as request, so nothing newer to return for this one
+        // The requester has the newer price. It is taken over only for an instrument that receives prices.
+        if (req.isPriced() && receivableIds.contains(currencypair.getIdSecuritycurrency())) {
+          req.applyTo(currencypair);
+        }
+        // There is nothing newer to return for this one
       } else if (isNewer(currencypair.getSTimestamp(), req.getTimestamp())
           && isFreshEnough(currencypair.getSTimestamp(), minAcceptableTimestamp)) {
         // Local is newer than request and meets freshness threshold - check if we're allowed to send
-        if (sendableIds.isEmpty() || sendableIds.contains(currencypair.getIdSecuritycurrency())) {
+        if (sendableIds.contains(currencypair.getIdSecuritycurrency())) {
           result.add(InstrumentPriceDTO.fromCurrencypair(currencypair));
         }
       }
@@ -160,41 +168,5 @@ public class OpenLastpriceQueryStrategy implements LastpriceQueryStrategy {
       return true;
     }
     return !localTimestamp.isBefore(minAcceptableTimestamp);
-  }
-
-  private void updateSecurityFromDTO(Security security, InstrumentPriceDTO dto) {
-    security.setSTimestamp(dto.getTimestamp());
-    if (dto.getOpen() != null) {
-      security.setSOpen(dto.getOpen());
-    }
-    if (dto.getHigh() != null) {
-      security.setSHigh(dto.getHigh());
-    }
-    if (dto.getLow() != null) {
-      security.setSLow(dto.getLow());
-    }
-    if (dto.getLast() != null) {
-      security.setSLast(dto.getLast());
-    }
-    if (dto.getVolume() != null) {
-      security.setSVolume(dto.getVolume());
-    }
-  }
-
-  private void updateCurrencypairFromDTO(Currencypair currencypair, InstrumentPriceDTO dto) {
-    currencypair.setSTimestamp(dto.getTimestamp());
-    if (dto.getOpen() != null) {
-      currencypair.setSOpen(dto.getOpen());
-    }
-    if (dto.getHigh() != null) {
-      currencypair.setSHigh(dto.getHigh());
-    }
-    if (dto.getLow() != null) {
-      currencypair.setSLow(dto.getLow());
-    }
-    if (dto.getLast() != null) {
-      currencypair.setSLast(dto.getLast());
-    }
-    // Note: Currencypair entities don't have volume field
   }
 }

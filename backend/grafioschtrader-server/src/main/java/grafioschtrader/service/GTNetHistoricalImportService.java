@@ -30,7 +30,6 @@ import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
-import grafioschtrader.gtnet.m2m.model.HistoryquoteRecordDTO;
 import grafioschtrader.gtnet.m2m.model.InstrumentHistoryquoteDTO;
 import grafioschtrader.gtnet.model.msg.HistoryquoteCoverageQueryMsg;
 import grafioschtrader.gtnet.model.msg.HistoryquoteCoverageQueryMsg.InstrumentIdentifier;
@@ -47,7 +46,7 @@ import tools.jackson.databind.ObjectMapper;
  * This service orchestrates the historical data import workflow:
  * <ol>
  * <li>Query coverage metadata from all eligible GTNet peers (message code 85)</li>
- * <li>Select the best peer based on coverage length and success rate</li>
+ * <li>Select the peer with the most historical prices</li>
  * <li>Fetch historical data from the selected peer (message code 80)</li>
  * <li>Fall back to connector if GTNet peers don't have data</li>
  * </ol>
@@ -137,14 +136,8 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
   }
 
   /**
-   * Selects the best peer for fetching historical data based on coverage and success rate.
-   *
-   * Selection criteria:
-   * <ol>
-   * <li>Coverage length: Days from minDate to maxDate (longer = better)</li>
-   * <li>Success rate: Based on past exchange logs (currently not weighted)</li>
-   * <li>Priority: Based on consumerUsage configuration (lower = better)</li>
-   * </ol>
+   * Selects the peer with the most historical prices of a security. Peers with the same number of prices are ranked by
+   * the days between their first and last price.
    *
    * @param coverageByPeer map of peer to coverage response
    * @param isin           the ISIN to look up
@@ -159,7 +152,7 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
 
     String key = isin + ":" + currency;
     PeerSelection best = null;
-    long bestCoverageDays = 0;
+    int bestRecordCount = 0;
 
     for (Map.Entry<GNet, HistoryquoteCoverageResponseMsg> entry : coverageByPeer.entrySet()) {
       GNet peer = entry.getKey();
@@ -168,8 +161,10 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
 
       if (coverage != null && coverage.isAvailable()) {
         long coverageDays = coverage.getCoverageDays();
-        if (coverageDays > bestCoverageDays) {
-          bestCoverageDays = coverageDays;
+        int recordCount = coverage.getRecordCount();
+        if (best == null || recordCount > bestRecordCount
+            || recordCount == bestRecordCount && coverageDays > best.coverageDays) {
+          bestRecordCount = recordCount;
           best = new PeerSelection(peer, coverage.getMinDate(), coverage.getMaxDate(), coverageDays);
         }
       }
@@ -246,26 +241,7 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
         return Collections.emptyList();
       }
 
-      // Convert to Historyquote entities
-      List<Historyquote> historyquotes = new ArrayList<>();
-      for (InstrumentHistoryquoteDTO dto : responsePayload.getSecuritiesWithData()) {
-        if (dto.getRecords() != null) {
-          for (HistoryquoteRecordDTO record : dto.getRecords()) {
-            if (record.getDate() != null && record.getClose() != null) {
-              Historyquote hq = new Historyquote();
-              hq.setIdSecuritycurrency(security.getIdSecuritycurrency());
-              hq.setDate(record.getDate());
-              hq.setOpen(record.getOpen());
-              hq.setHigh(record.getHigh());
-              hq.setLow(record.getLow());
-              hq.setClose(record.getClose());
-              hq.setVolume(record.getVolume());
-              historyquotes.add(hq);
-            }
-          }
-        }
-      }
-
+      List<Historyquote> historyquotes = toHistoryquotes(security, requestDto, responsePayload);
       log.info("Received {} historyquotes from {} for {}", historyquotes.size(), peer.getDomainRemoteName(),
           security.getIsin());
       return historyquotes;
@@ -274,6 +250,33 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
       log.error("Failed to parse historyquote response from {}: {}", peer.getDomainRemoteName(), e.getMessage());
       return Collections.emptyList();
     }
+  }
+
+  /**
+   * Takes the requested prices of the requested security out of an answer. Prices of another instrument and dates
+   * outside the requested period are not used, whatever else the peer sends.
+   *
+   * @param security the security the prices are for
+   * @param request  the request with ISIN, currency and period
+   * @param response the answer of the peer
+   * @return the prices to store, each date once
+   */
+  static List<Historyquote> toHistoryquotes(Security security, InstrumentHistoryquoteDTO request,
+      HistoryquoteExchangeMsg response) {
+    return response.getSecuritiesWithData().stream().filter(dto -> dto.getKey().equals(request.getKey())).findFirst()
+        .map(dto -> dto.recordsWithin(request.getFromDate(), request.getToDate())).orElse(List.of()).stream()
+        .map(record -> {
+          Historyquote hq = new Historyquote();
+          hq.setIdSecuritycurrency(security.getIdSecuritycurrency());
+          hq.setDate(record.getDate());
+          hq.setOpen(record.getOpen());
+          hq.setHigh(record.getHigh());
+          hq.setLow(record.getLow());
+          hq.setClose(record.getClose());
+          hq.setVolume(record.getVolume());
+          hq.resetNonPositiveOhlcvToNull();
+          return hq;
+        }).toList();
   }
 
   /**

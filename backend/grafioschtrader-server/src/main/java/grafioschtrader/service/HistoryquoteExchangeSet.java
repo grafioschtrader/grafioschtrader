@@ -8,10 +8,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import grafiosch.entities.GNet;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitycurrency;
+import grafioschtrader.gtnet.m2m.model.HistoryquoteRecordDTO;
 import grafioschtrader.gtnet.m2m.model.InstrumentHistoryquoteDTO;
 import grafioschtrader.gtnet.model.msg.HistoryquoteExchangeMsg;
 import grafioschtrader.priceupdate.historyquote.SecurityCurrencyMaxHistoryquoteData;
@@ -32,6 +36,8 @@ import grafioschtrader.priceupdate.historyquote.SecurityCurrencyMaxHistoryquoteD
  * @param <S> Security or Currencypair
  */
 public class HistoryquoteExchangeSet<S extends Securitycurrency<S>> {
+
+  private static final Logger log = LoggerFactory.getLogger(HistoryquoteExchangeSet.class);
 
   private final Map<String, SecurityCurrencyMaxHistoryquoteData<S>> instruments = new HashMap<>();
   private final Map<String, LocalDate> fromDates = new HashMap<>();
@@ -83,55 +89,72 @@ public class HistoryquoteExchangeSet<S extends Securitycurrency<S>> {
   }
 
   /**
-   * Processes a response from a remote server and tracks "want to receive" markers.
+   * Processes a response from a remote server and tracks "want to receive" markers. Only what this supplier was asked
+   * for counts: any other instrument, and any date outside the requested period, is dropped.
    *
+   * @param request  the request this supplier answered
    * @param response the response containing historical quotes and/or want-to-receive markers
    * @param supplier the GTNet supplier that sent this response
    * @return the number of instruments that were marked as filled
    */
-  public int processResponse(HistoryquoteExchangeMsg response, GNet supplier) {
-    int filledCount = 0;
-
+  public int processResponse(HistoryquoteExchangeMsg request, HistoryquoteExchangeMsg response, GNet supplier) {
     if (response == null) {
       return 0;
     }
+    Map<String, InstrumentHistoryquoteDTO> requestedSecurities = byKey(request.securities);
+    Map<String, InstrumentHistoryquoteDTO> requestedPairs = byKey(request.currencypairs);
 
-    // Process securities with data
-    if (response.securities != null) {
-      for (InstrumentHistoryquoteDTO dto : response.securities) {
-        if (dto.getRecords() != null && !dto.getRecords().isEmpty()) {
-          String key = dto.getIsin() + ":" + dto.getCurrency();
-          if (instruments.containsKey(key) && !filledKeys.contains(key)) {
-            markAsFilled(key);
-            receivedData.put(key, dto);
-            filledCount++;
-          }
-        }
-      }
-    }
+    int filledCount = fillFrom(response.getSecuritiesWithData(), requestedSecurities, supplier)
+        + fillFrom(response.getCurrencypairsWithData(), requestedPairs, supplier);
 
-    // Process currency pairs with data
-    if (response.currencypairs != null) {
-      for (InstrumentHistoryquoteDTO dto : response.currencypairs) {
-        if (dto.getRecords() != null && !dto.getRecords().isEmpty()) {
-          String key = dto.getCurrency() + ":" + dto.getToCurrency();
-          if (instruments.containsKey(key) && !filledKeys.contains(key)) {
-            markAsFilled(key);
-            receivedData.put(key, dto);
-            filledCount++;
-          }
-        }
-      }
-    }
-
-    // Track "want to receive" markers
     List<InstrumentHistoryquoteDTO> wantToReceive = new ArrayList<>();
-    wantToReceive.addAll(response.getSecuritiesWantingData());
-    wantToReceive.addAll(response.getCurrencypairsWantingData());
+    response.getSecuritiesWantingData().stream().filter(dto -> requestedSecurities.containsKey(dto.getKey()))
+        .forEach(wantToReceive::add);
+    response.getCurrencypairsWantingData().stream().filter(dto -> requestedPairs.containsKey(dto.getKey()))
+        .forEach(wantToReceive::add);
     if (!wantToReceive.isEmpty()) {
       wantToReceiveBySupplier.put(supplier, wantToReceive);
     }
 
+    return filledCount;
+  }
+
+  private Map<String, InstrumentHistoryquoteDTO> byKey(List<InstrumentHistoryquoteDTO> dtos) {
+    Map<String, InstrumentHistoryquoteDTO> result = new HashMap<>();
+    if (dtos != null) {
+      dtos.forEach(dto -> result.put(dto.getKey(), dto));
+    }
+    return result;
+  }
+
+  /**
+   * Fills the requested instruments from the answered ones.
+   *
+   * @return the number of instruments that received at least one requested date
+   */
+  private int fillFrom(List<InstrumentHistoryquoteDTO> answered, Map<String, InstrumentHistoryquoteDTO> requested,
+      GNet supplier) {
+    int filledCount = 0;
+    for (InstrumentHistoryquoteDTO dto : answered) {
+      String key = dto.getKey();
+      InstrumentHistoryquoteDTO asked = requested.get(key);
+      if (asked == null) {
+        log.warn("Ignoring historyquotes of {} from {}, it was not requested", key, supplier.getDomainRemoteName());
+        continue;
+      }
+      List<HistoryquoteRecordDTO> usable = dto.recordsWithin(asked.getFromDate(), asked.getToDate());
+      if (usable.size() < dto.getRecordCount()) {
+        log.warn("Ignoring {} of {} historyquotes of {} from {}, they are incomplete, repeated or outside {} to {}",
+            dto.getRecordCount() - usable.size(), dto.getRecordCount(), key, supplier.getDomainRemoteName(),
+            asked.getFromDate(), asked.getToDate());
+      }
+      if (!usable.isEmpty() && !filledKeys.contains(key)) {
+        dto.setRecords(usable);
+        markAsFilled(key);
+        receivedData.put(key, dto);
+        filledCount++;
+      }
+    }
     return filledCount;
   }
 

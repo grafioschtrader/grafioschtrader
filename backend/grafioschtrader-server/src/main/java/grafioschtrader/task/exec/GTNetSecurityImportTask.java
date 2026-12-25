@@ -701,7 +701,7 @@ public class GTNetSecurityImportTask implements ITask {
    * For each position with a newly created security:
    * <ol>
    * <li>Queries all eligible GTNet peers for coverage metadata (message code 85)</li>
-   * <li>Selects the peer with the longest historical coverage</li>
+   * <li>Selects the peer with the most historical prices</li>
    * <li>Fetches historical data from the selected peer (message code 80)</li>
    * <li>Falls back to connector if no GTNet peer has data</li>
    * </ol>

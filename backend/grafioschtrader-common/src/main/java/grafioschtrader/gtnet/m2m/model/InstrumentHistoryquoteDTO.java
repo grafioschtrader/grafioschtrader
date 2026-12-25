@@ -3,7 +3,9 @@ package grafioschtrader.gtnet.m2m.model;
 import java.io.Serializable;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -150,6 +152,30 @@ public class InstrumentHistoryquoteDTO implements Serializable {
     } else {
       return currency + ":" + toCurrency;
     }
+  }
+
+  /**
+   * Returns the records of an answer that belong to the requested period. Records without date or close and dates that
+   * were not asked for are left out, and each date is contained once, because a repeated date would violate the unique
+   * key of the price history and discard the whole delivery.
+   *
+   * @param requestedFrom the first requested date (inclusive)
+   * @param requestedTo   the last requested date (inclusive)
+   * @return the usable records in the order of the answer, never null
+   */
+  public List<HistoryquoteRecordDTO> recordsWithin(LocalDate requestedFrom, LocalDate requestedTo) {
+    List<HistoryquoteRecordDTO> usable = new ArrayList<>();
+    Set<LocalDate> dates = new HashSet<>();
+    if (records != null) {
+      for (HistoryquoteRecordDTO record : records) {
+        LocalDate date = record.getDate();
+        if (date != null && record.getClose() != null && !date.isBefore(requestedFrom) && !date.isAfter(requestedTo)
+            && dates.add(date)) {
+          usable.add(record);
+        }
+      }
+    }
+    return usable;
   }
 
   /**

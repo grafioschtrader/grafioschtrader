@@ -23,7 +23,7 @@ public interface LastpriceQueryStrategy {
    * Queries securities and returns prices that are newer than requested and meet freshness threshold.
    *
    * @param requested              list of requested securities with their current timestamps
-   * @param sendableIds            set of instrument IDs allowed to be sent (empty means all allowed)
+   * @param sendableIds            set of instrument IDs allowed to be sent (empty releases none)
    * @param minAcceptableTimestamp minimum timestamp for price freshness (null means no threshold)
    * @return list of prices to return to the requester
    */
@@ -34,7 +34,7 @@ public interface LastpriceQueryStrategy {
    * Queries currency pairs and returns prices that are newer than requested and meet freshness threshold.
    *
    * @param requested              list of requested currency pairs with their current timestamps
-   * @param sendableIds            set of instrument IDs allowed to be sent (empty means all allowed)
+   * @param sendableIds            set of instrument IDs allowed to be sent (empty releases none)
    * @param minAcceptableTimestamp minimum timestamp for price freshness (null means no threshold)
    * @return list of prices to return to the requester
    */

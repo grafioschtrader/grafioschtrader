@@ -1,16 +1,19 @@
 package grafioschtrader.service;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Security;
 import grafioschtrader.gtnet.m2m.model.InstrumentPriceDTO;
+import grafioschtrader.gtnet.model.msg.LastpriceExchangeMsg;
 
 /**
  * Tracks instruments during GTNet price exchange, maintaining state of which have been filled with prices.
@@ -65,38 +68,48 @@ public class InstrumentExchangeSet {
   }
 
   /**
-   * Processes a response from a remote server, updating local entities and marking as filled.
+   * Processes a response from a remote server, updating local entities and marking as filled. Only what this server was
+   * asked for counts: a price of any other instrument, a price without time and a price older than the requested
+   * minimum leave the instrument open for the next supplier or the connector.
    *
-   * @param responseSecurities    list of security price DTOs from the response
-   * @param responseCurrencypairs list of currency pair price DTOs from the response
+   * @param request  the request the server answered, with the oldest acceptable price time, which may be null
+   * @param response the received prices
    * @return the number of entities that were successfully updated with newer data
    */
-  public int processResponse(List<InstrumentPriceDTO> responseSecurities,
-      List<InstrumentPriceDTO> responseCurrencypairs) {
+  public int processResponse(LastpriceExchangeMsg request, LastpriceExchangeMsg response) {
     int updatedCount = 0;
-    if (responseSecurities != null) {
-      for (InstrumentPriceDTO dto : responseSecurities) {
-        String key = dto.getKey();
-        Security security = securities.get(key);
-        if (security != null && isNewer(dto.getTimestamp(), security.getSTimestamp())) {
-          updateSecurityFromDTO(security, dto);
-          markAsFilled(key);
-          updatedCount++;
-        }
+    for (InstrumentPriceDTO dto : usablePrices(request.securities, response.securities,
+        request.minAcceptableTimestamp)) {
+      Security security = securities.get(dto.getKey());
+      if (security != null && isNewer(dto.getTimestamp(), security.getSTimestamp())) {
+        dto.applyTo(security);
+        markAsFilled(dto.getKey());
+        updatedCount++;
       }
     }
-    if (responseCurrencypairs != null) {
-      for (InstrumentPriceDTO dto : responseCurrencypairs) {
-        String key = dto.getKey();
-        Currencypair currencypair = currencypairs.get(key);
-        if (currencypair != null && isNewer(dto.getTimestamp(), currencypair.getSTimestamp())) {
-          updateCurrencypairFromDTO(currencypair, dto);
-          markAsFilled(key);
-          updatedCount++;
-        }
+    for (InstrumentPriceDTO dto : usablePrices(request.currencypairs, response.currencypairs,
+        request.minAcceptableTimestamp)) {
+      Currencypair currencypair = currencypairs.get(dto.getKey());
+      if (currencypair != null && isNewer(dto.getTimestamp(), currencypair.getSTimestamp())) {
+        dto.applyTo(currencypair);
+        markAsFilled(dto.getKey());
+        updatedCount++;
       }
     }
     return updatedCount;
+  }
+
+  private static List<InstrumentPriceDTO> usablePrices(List<InstrumentPriceDTO> requested,
+      List<InstrumentPriceDTO> answered, LocalDateTime minAcceptableTimestamp) {
+    if (requested == null || answered == null) {
+      return List.of();
+    }
+    // Times travel with a precision of seconds
+    LocalDateTime oldest = minAcceptableTimestamp == null ? null
+        : minAcceptableTimestamp.truncatedTo(ChronoUnit.SECONDS);
+    Set<String> requestedKeys = requested.stream().map(InstrumentPriceDTO::getKey).collect(Collectors.toSet());
+    return answered.stream().filter(dto -> dto.isPriced() && requestedKeys.contains(dto.getKey())
+        && (oldest == null || !dto.getTimestamp().isBefore(oldest))).toList();
   }
 
   /**
@@ -108,7 +121,7 @@ public class InstrumentExchangeSet {
     List<InstrumentPriceDTO> result = new ArrayList<>();
     for (Map.Entry<String, Security> entry : securities.entrySet()) {
       if (!filledKeys.contains(entry.getKey())) {
-        result.add(InstrumentPriceDTO.fromSecurity(entry.getValue()));
+        result.add(requestFor(entry.getValue()));
       }
     }
     return result;
@@ -123,7 +136,7 @@ public class InstrumentExchangeSet {
     List<InstrumentPriceDTO> result = new ArrayList<>();
     for (Map.Entry<String, Currencypair> entry : currencypairs.entrySet()) {
       if (!filledKeys.contains(entry.getKey())) {
-        result.add(InstrumentPriceDTO.fromCurrencypair(entry.getValue()));
+        result.add(requestFor(entry.getValue()));
       }
     }
     return result;
@@ -270,7 +283,7 @@ public class InstrumentExchangeSet {
     List<InstrumentPriceDTO> result = new ArrayList<>();
     for (Map.Entry<String, Security> entry : securities.entrySet()) {
       if (!filledKeys.contains(entry.getKey()) && allowedIds.contains(entry.getValue().getIdSecuritycurrency())) {
-        result.add(InstrumentPriceDTO.fromSecurity(entry.getValue()));
+        result.add(requestFor(entry.getValue()));
       }
     }
     return result;
@@ -287,7 +300,7 @@ public class InstrumentExchangeSet {
     List<InstrumentPriceDTO> result = new ArrayList<>();
     for (Map.Entry<String, Currencypair> entry : currencypairs.entrySet()) {
       if (!filledKeys.contains(entry.getKey()) && allowedIds.contains(entry.getValue().getIdSecuritycurrency())) {
-        result.add(InstrumentPriceDTO.fromCurrencypair(entry.getValue()));
+        result.add(requestFor(entry.getValue()));
       }
     }
     return result;
@@ -313,39 +326,18 @@ public class InstrumentExchangeSet {
     return incoming.isAfter(existing);
   }
 
-  private void updateSecurityFromDTO(Security security, InstrumentPriceDTO dto) {
-    security.setSTimestamp(dto.getTimestamp());
-    if (dto.getOpen() != null) {
-      security.setSOpen(dto.getOpen());
-    }
-    if (dto.getHigh() != null) {
-      security.setSHigh(dto.getHigh());
-    }
-    if (dto.getLow() != null) {
-      security.setSLow(dto.getLow());
-    }
-    if (dto.getLast() != null) {
-      security.setSLast(dto.getLast());
-    }
-    if (dto.getVolume() != null) {
-      security.setSVolume(dto.getVolume());
-    }
+  /**
+   * Names a security in a request. The local price travels along only if it may leave this instance, because the peer
+   * stores it.
+   */
+  private static InstrumentPriceDTO requestFor(Security security) {
+    return PushOpenServerContext.isLastpriceSendable(security) ? InstrumentPriceDTO.fromSecurity(security)
+        : InstrumentPriceDTO.forKey(security.getIsin(), security.getCurrency(), null);
   }
 
-  private void updateCurrencypairFromDTO(Currencypair currencypair, InstrumentPriceDTO dto) {
-    currencypair.setSTimestamp(dto.getTimestamp());
-    if (dto.getOpen() != null) {
-      currencypair.setSOpen(dto.getOpen());
-    }
-    if (dto.getHigh() != null) {
-      currencypair.setSHigh(dto.getHigh());
-    }
-    if (dto.getLow() != null) {
-      currencypair.setSLow(dto.getLow());
-    }
-    if (dto.getLast() != null) {
-      currencypair.setSLast(dto.getLast());
-    }
-    // Note: Currencypair entities don't have volume field
+  /** Names a currency pair in a request, see {@link #requestFor(Security)}. */
+  private static InstrumentPriceDTO requestFor(Currencypair currencypair) {
+    return currencypair.isGtNetLastpriceSend() ? InstrumentPriceDTO.fromCurrencypair(currencypair)
+        : InstrumentPriceDTO.forKey(null, currencypair.getFromCurrency(), currencypair.getToCurrency());
   }
 }
