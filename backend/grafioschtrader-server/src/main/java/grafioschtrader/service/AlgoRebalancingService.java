@@ -257,7 +257,7 @@ public class AlgoRebalancingService {
     }
     AlgoStrategy strategy = requireRebalancingStrategy(algoTop);
     RebalancingTop config = requireConfig(strategy, algoTop);
-    List<LoadedBucket> buckets = loadBuckets(algoTop, locale, market);
+    List<LoadedBucket> buckets = loadBuckets(algoTop, locale, market, valuationDate);
     Snapshot snapshot = valuation.value(idTenant, valuationDate, market, targetCurrencies(buckets));
     snapshot.requireAvailable();
     LocalDate lastCheckpoint = lastCheckpoint(idTenant, algoTop, lastRebalancedOn);
@@ -267,10 +267,11 @@ public class AlgoRebalancingService {
 
   /**
    * Loads the hierarchy buckets and their members once, applying any replay allocation override and stripping explicit
-   * limits from leaves controlled by exposure signals so the plan builder stays free of repository access.
+   * limits from leaves controlled by exposure signals so the plan builder stays free of repository access. The members
+   * carry the securities valid on the valuation date.
    */
   private List<LoadedBucket> loadBuckets(AlgoTop algoTop, Locale locale,
-      AlgoHistoricalValuationService.ClosingPrices market) {
+      AlgoHistoricalValuationService.ClosingPrices market, LocalDate valuationDate) {
     List<AlgoAssetclass> buckets = sortedBuckets(algoTop, locale);
     if (market.allocation() != null) {
       buckets = market.allocation().buckets(buckets);
@@ -278,11 +279,9 @@ public class AlgoRebalancingService {
     boolean topSignal = carriesExposureSignal(algoTop.getIdAlgoAssetclassSecurity(), algoTop.getIdTenant());
     List<LoadedBucket> loaded = new ArrayList<>(buckets.size());
     for (AlgoAssetclass bucket : buckets) {
-      List<AlgoSecurity> raw = algoSecurityJpaRepository
-          .findByIdAlgoSecurityParentAndIdTenant(bucket.getIdAlgoAssetclassSecurity(), algoTop.getIdTenant());
-      if (market.allocation() != null) {
-        raw = market.allocation().securities(raw);
-      }
+      List<AlgoSecurity> raw = market.effectiveMembers(algoSecurityJpaRepository
+          .findByIdAlgoSecurityParentAndIdTenant(bucket.getIdAlgoAssetclassSecurity(), algoTop.getIdTenant()),
+          valuationDate);
       List<AlgoSecurity> rebalancingMembers = withoutSignalLimits(raw,
           topSignal || carriesExposureSignal(bucket.getIdAlgoAssetclassSecurity(), algoTop.getIdTenant()),
           algoTop.getIdTenant());
@@ -507,11 +506,8 @@ public class AlgoRebalancingService {
     Map<AlgoAssetclass, List<AlgoSecurity>> membersByBucket = new LinkedHashMap<>();
     Set<String> currencies = new TreeSet<>();
     for (var bucket : buckets) {
-      var members = algoSecurityJpaRepository.findByIdAlgoSecurityParentAndIdTenant(bucket.getId(),
-          algoTop.getIdTenant());
-      if (market.allocation() != null) {
-        members = market.allocation().securities(members);
-      }
+      var members = market.effectiveMembers(
+          algoSecurityJpaRepository.findByIdAlgoSecurityParentAndIdTenant(bucket.getId(), algoTop.getIdTenant()), date);
       membersByBucket.put(bucket, members);
       members.stream().map(AlgoSecurity::getSecurity).filter(Objects::nonNull)
           .forEach(security -> currencies.add(security.getCurrency()));

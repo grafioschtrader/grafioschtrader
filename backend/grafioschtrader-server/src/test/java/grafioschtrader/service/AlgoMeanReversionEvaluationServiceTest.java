@@ -79,7 +79,7 @@ class AlgoMeanReversionEvaluationServiceTest {
     when(valuation.value(eq(1), eq(day), any(), any())).thenReturn(new AlgoHistoricalValuationService.Snapshot("CHF",
         List.of(), Map.of(), Map.of("CHF", 1.0), 1000, 0, List.of()));
     when(positions.reconcile(eq(1), anyInt(), eq(security), eq(day), any())).thenReturn(Position.empty());
-    when(positions.assignmentResolved(1, security, day)).thenReturn(true);
+    when(positions.assignmentResolved(eq(1), eq(security), eq(day), any())).thenReturn(true);
     when(recommendations.save(any())).thenAnswer(call -> {
       AlgoRecommendation r = call.getArgument(0);
       saved.add(r);

@@ -2,6 +2,7 @@ package grafioschtrader.service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import grafiosch.common.DataHelper;
+import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
@@ -28,8 +30,10 @@ import grafioschtrader.repository.SimulationSourceRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
 import grafioschtrader.service.AlgoReplayInputs.ReplayAction;
 import grafioschtrader.service.AlgoReplayInputs.ReplayAllotment;
+import grafioschtrader.service.IsinChangeLegs.OwnerUnits;
 import grafioschtrader.service.SpinOffLegs.ChildLeg;
 import grafioschtrader.service.SpinOffLegs.TargetInput;
+import grafioschtrader.types.SecurityActionType;
 import jakarta.persistence.EntityManager;
 
 /**
@@ -93,6 +97,26 @@ public class AlgoReplaySecurityActionBooking {
   }
 
   /**
+   * What an ISIN change booked in one securities account.
+   *
+   * @param account        the booked account
+   * @param successorUnits the converted units, the sold fraction included
+   * @param cashaccount    the settlement account
+   * @param fractions      the sold fraction by owner, empty when none was sold
+   */
+  record Converted(Booked account, double successorUnits, Cashaccount cashaccount, List<OwnerUnits> fractions) {
+
+    /** The units of the successor the account holds afterwards. */
+    double remainingUnits() {
+      return successorUnits - soldFraction();
+    }
+
+    double soldFraction() {
+      return fractions.stream().mapToDouble(OwnerUnits::units).sum();
+    }
+  }
+
+  /**
    * Books a spin-off for every securities account that held the parent before the ex-date. Everything is written in one
    * database transaction, so an error leaves nothing behind.
    *
@@ -105,10 +129,7 @@ public class AlgoReplaySecurityActionBooking {
     return transactionTemplate.execute(_ -> {
       environments.lockTenant(state.idTenant());
       SecurityAction recorded = lockUnchanged(state, action);
-      Map<Integer, Double> entitled = SpinOffApplyService.entitlement(
-          source.transactions(state.idTenant(), action.date()).stream()
-              .filter(t -> t.getSecurity() != null && action.idOld().equals(t.getSecurity().getId())).toList(),
-          state.splitsOf(action.idOld()), action.date());
+      Map<Integer, Double> entitled = entitled(state, action, tradesBefore(state, action));
       if (entitled.isEmpty()) {
         return List.of();
       }
@@ -125,11 +146,99 @@ public class AlgoReplaySecurityActionBooking {
     });
   }
 
+  /**
+   * Books an ISIN change for every securities account that held the old security before the action date, in one
+   * database transaction like {@link #bookSpinOff}. A fraction settled in cash is determined per securities account and
+   * sold by the owners of its units.
+   *
+   * @param state  the run
+   * @param action the captured ISIN change
+   * @return the booked accounts, empty when the environment did not hold the old security
+   * @throws IllegalArgumentException when the recorded action no longer equals the captured one
+   */
+  List<Converted> bookIsinChange(AlgoReplayState state, ReplayAction action) {
+    return transactionTemplate.execute(_ -> {
+      environments.lockTenant(state.idTenant());
+      SecurityAction recorded = lockUnchanged(state, action);
+      Map<Integer, Double> entitled = entitled(state, action, tradesBefore(state, action));
+      if (entitled.isEmpty()) {
+        return List.of();
+      }
+      Map<Integer, List<OwnerUnits>> owners = ownersOf(state, action, entitled);
+      int fractions = action.fractionPrice() == null ? 0 : owners.values().stream().mapToInt(List::size).sum();
+      transactions.throwWhenTransactionLimitReached(state.idTenant(), 2 * entitled.size() + fractions);
+      SecurityActionApplication application = saveApplication(state, recorded);
+      List<Converted> converted = new ArrayList<>();
+      entitled.forEach((idSecurityaccount, units) -> converted.add(convert(state, action, recorded, application,
+          idSecurityaccount, units, owners.get(idSecurityaccount))));
+      rebuildHoldings(state.idTenant());
+      return converted;
+    });
+  }
+
+  /** Books sale, purchase and fraction of one securities account and connects the pair. */
+  private Converted convert(AlgoReplayState state, ReplayAction action, SecurityAction recorded,
+      SecurityActionApplication application, Integer idSecurityaccount, double units, List<OwnerUnits> owners) {
+    String currency = recorded.getSecurityOld().getCurrency();
+    Cashaccount cash = settlementAccount(state, idSecurityaccount, currency);
+    SpinOffLegs.Rate rate = action.rate(currency, cash.getCurrency(), action.date());
+    int precision = parameters.getPrecisionForCurrency(cash.getCurrency());
+    IsinChangeLegs.Amounts amounts = IsinChangeLegs.amounts(units, action.oldPrice(),
+        AlgoReplayInstrumentLine.terms(action), action.fractionPrice(), rate.multiplier(), precision);
+    List<OwnerUnits> fractions = IsinChangeLegs.fractionParts(amounts.fraction(), owners);
+    List<Transaction> legs = IsinChangeLegs.book(recorded, state.idTenant(), application.getId(), cash,
+        idSecurityaccount, units, action.oldPrice(), action.newPrice(), amounts, rate, fractions, precision);
+    Booked booked = save(state, action, application, idSecurityaccount, units, legs);
+    IsinChangeLegs.connectPair(legs);
+    transactions.saveAll(legs.subList(0, 2));
+    return new Converted(booked, amounts.successorUnits(), cash, fractions);
+  }
+
+  /** The strategies that own units of the old security by securities account, units without a strategy last. */
+  private Map<Integer, List<OwnerUnits>> ownersOf(AlgoReplayState state, ReplayAction action,
+      Map<Integer, Double> entitled) {
+    List<Transaction> ledger = source.transactions(state.idTenant(), action.date());
+    Map<Integer, List<OwnerUnits>> owners = new HashMap<>();
+    Map<Integer, Double> unassigned = new HashMap<>(entitled);
+    ledger.stream().map(Transaction::getIdAlgoStrategy).filter(Objects::nonNull).distinct().sorted()
+        .forEach(idAlgoStrategy -> state.strategyUnits(ledger, action.idOld(), idAlgoStrategy, action.date())
+            .forEach((idSecurityaccount, units) -> {
+              owners.computeIfAbsent(idSecurityaccount, _ -> new ArrayList<>())
+                  .add(new OwnerUnits(idAlgoStrategy, units));
+              unassigned.merge(idSecurityaccount, -units, Double::sum);
+            }));
+    unassigned.forEach((idSecurityaccount, units) -> {
+      List<OwnerUnits> parts = owners.computeIfAbsent(idSecurityaccount, _ -> new ArrayList<>());
+      if (DataBusinessHelper.round(units) > 0) {
+        parts.add(new OwnerUnits(null, units));
+      }
+    });
+    return owners;
+  }
+
+  /** The bookings of the old security dated before the action. */
+  private List<Transaction> tradesBefore(AlgoReplayState state, ReplayAction action) {
+    return source.transactions(state.idTenant(), action.date()).stream()
+        .filter(t -> t.getSecurity() != null && action.idOld().equals(t.getSecurity().getId())).toList();
+  }
+
+  /** The units per securities account at the end of the day before the action, in the share basis of its date. */
+  private static Map<Integer, Double> entitled(AlgoReplayState state, ReplayAction action, List<Transaction> trades) {
+    return SpinOffApplyService.entitlement(trades, state.splitsOf(action.idOld()), action.date());
+  }
+
+  private Cashaccount settlementAccount(AlgoReplayState state, Integer idSecurityaccount, String currency) {
+    Securityaccount account = securityaccounts.findByIdSecuritycashAccountAndIdTenant(idSecurityaccount,
+        state.idTenant());
+    return support.preferredCashaccount(account.getPortfolio().getId(), currency);
+  }
+
   /** Locks the recorded action, after the environment as in the apply services, and compares it with the capture. */
   private SecurityAction lockUnchanged(AlgoReplayState state, ReplayAction action) {
     return actions.findByIdForUpdate(action.id()).filter(recorded -> {
       entityManager.refresh(recorded);
-      return isUnchanged(recorded, action);
+      return isUnchanged(recorded, action)
+          && (action.type() != SecurityActionType.ISIN_CHANGE || hasCapturedRatio(state, recorded, action));
     }).orElseThrow(() -> new IllegalArgumentException(
         ACTION_CHANGED + ": " + action.date() + " " + state.securities.get(action.idOld()).getName()));
   }
@@ -151,6 +260,13 @@ public class AlgoReplaySecurityActionBooking {
         && recordedTargets.equals(capturedTargets);
   }
 
+  /** An ISIN change was captured with its effective ratio, which a split of the same event can supply. */
+  private static boolean hasCapturedRatio(AlgoReplayState state, SecurityAction recorded, ReplayAction action) {
+    SecurityActionTerms terms = SecurityActionTerms.of(recorded, state.splitsOf(action.idOld()));
+    return terms.fromFactor() == action.fromFactor() && terms.toFactor() == action.toFactor()
+        && terms.containedInUnits() == action.containedInUnits();
+  }
+
   private SecurityActionApplication saveApplication(AlgoReplayState state, SecurityAction recorded) {
     SecurityActionApplication application = new SecurityActionApplication();
     application.setSecurityAction(recorded);
@@ -163,10 +279,8 @@ public class AlgoReplaySecurityActionBooking {
   /** The legs of one securities account, with the amounts the apply service would book and no withheld tax. */
   private List<Transaction> spinOffLegs(AlgoReplayState state, ReplayAction action, SecurityAction recorded,
       Integer idApplication, Integer idSecurityaccount, double units) {
-    Securityaccount account = securityaccounts.findByIdSecuritycashAccountAndIdTenant(idSecurityaccount,
-        state.idTenant());
     String parentCurrency = recorded.getSecurityOld().getCurrency();
-    Cashaccount cash = support.preferredCashaccount(account.getPortfolio().getId(), parentCurrency);
+    Cashaccount cash = settlementAccount(state, idSecurityaccount, parentCurrency);
     SpinOffLegs.Rate parentRate = action.rate(parentCurrency, cash.getCurrency(), action.date());
     List<TargetInput> targets = action.allotments().stream()
         .map(t -> new TargetInput(t.idSecurity(), t.ratio(), t.price(),

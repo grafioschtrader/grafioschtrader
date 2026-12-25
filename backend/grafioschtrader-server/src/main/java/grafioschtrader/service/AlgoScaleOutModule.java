@@ -137,7 +137,7 @@ public class AlgoScaleOutModule {
     int first = 0;
     for (var fill : position.fills()) {
       double delta = fill.delta() * direction;
-      if (delta > 0) {
+      if (delta > 0 || fill.settledFraction()) {
         holding += delta;
         continue;
       }

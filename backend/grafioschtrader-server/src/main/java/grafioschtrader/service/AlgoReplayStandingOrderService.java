@@ -3,6 +3,7 @@ package grafioschtrader.service;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -202,7 +203,8 @@ public class AlgoReplayStandingOrderService {
    * Executes the security standing orders whose effective date is the supplied timeline date. A failure is written to
    * the trail and the run continues; only the transaction limit ends it, as for cash standing orders. The fills are not
    * external flows - cash is exchanged for the instrument - and they carry no strategy, so a strategy managing the same
-   * instrument sees their units as unassigned.
+   * instrument sees their units as unassigned. After an ISIN change an order trades the security valid on the date,
+   * whichever of the two it names.
    *
    * @param state  the running replay
    * @param date   the timeline date
@@ -211,7 +213,8 @@ public class AlgoReplayStandingOrderService {
   void executeSecurities(AlgoReplayState state, LocalDate date, List<ScheduledSecurityOrder> orders) {
     for (ScheduledSecurityOrder scheduled : orders) {
       SecurityStandingOrder order = scheduled.order();
-      Security security = state.securities.get(order.idSecurity());
+      Security named = state.securities.get(order.idSecurity());
+      Security security = named == null ? null : state.market.current(named, date);
       if (scheduled.unavailable() != null) {
         writeSecurityFailure(state, date, order, security, scheduled.unavailable());
         continue;
@@ -242,7 +245,7 @@ public class AlgoReplayStandingOrderService {
 
   private Transaction securityTransaction(AlgoReplayState state, SecurityStandingOrder order, Security security,
       Cashaccount account, LocalDate date) {
-    Double quotation = closeWithinPastTolerance(state.market, order.idSecurity(), date, order.quoteToleranceDays());
+    Double quotation = closeWithinPastTolerance(state.market, security.getId(), date, order.quoteToleranceDays());
     if (quotation == null) {
       throw new IllegalArgumentException("No price is available on or before " + date);
     }
@@ -253,14 +256,15 @@ public class AlgoReplayStandingOrderService {
         throw new IllegalArgumentException("No exchange rate is available on or before " + date);
       }
     }
-    SecurityOrderAmounts amounts = StandingOrderExecutionService.securityOrderAmounts(order.units(),
+    SecurityOrderAmounts amounts = StandingOrderExecutionService.securityOrderAmounts(
+        orderedUnits(state, order, security),
         order.investAmount(), order.amountIncludesCosts(), order.fractionalUnits(), order.taxCost(),
         order.taxCostFormula(), order.transactionCost(), order.transactionCostFormula(), order.transactionType(),
         quotation, rate, order.securityCurrency(), account.getCurrency());
     Transaction transaction = new Transaction(order.idSecurityaccount(), account, security, amounts.cashaccountAmount(),
         amounts.units(), quotation, order.transactionType(), amounts.taxCost() > 0 ? amounts.taxCost() : null,
-        amounts.transactionCost() > 0 ? amounts.transactionCost() : null, null, date.atStartOfDay(), rate,
-        order.idCurrencypair(), null, null);
+        amounts.transactionCost() > 0 ? amounts.transactionCost() : null, null, bookingTime(state, security, date),
+        rate, order.idCurrencypair(), null, null);
     transaction.setIdTenant(state.idTenant());
     transaction.setIdStandingOrder(order.id());
     transaction.setSimulationOpening(false);
@@ -268,9 +272,30 @@ public class AlgoReplayStandingOrderService {
     return transaction;
   }
 
+  /** The fixed units of an order in units of the security it trades, whole ones unless it allows fractions. */
+  private static Double orderedUnits(AlgoReplayState state, SecurityStandingOrder order, Security security) {
+    if (order.units() == null || security.getId().equals(order.idSecurity())) {
+      return order.units();
+    }
+    double converted = order.units() * state.market.line().orderRatio(order.idSecurity(), security.getId());
+    double units = order.fractionalUnits() ? converted : Math.floor(converted + 1e-9);
+    if (!(units > 0)) {
+      throw new IllegalArgumentException(StandingOrderExecutionService.ZERO_UNITS_KEY);
+    }
+    return units;
+  }
+
+  /** The start of the day, on the date of an ISIN change the time its pair is booked at, so that the units are held. */
+  private static LocalDateTime bookingTime(AlgoReplayState state, Security security, LocalDate date) {
+    AlgoReplayInputs.ReplayAction delivery = state.market.line().deliveredBy(security.getId());
+    return delivery != null && delivery.date().equals(date) ? date.atTime(IsinChangeLegs.BOOKING_HOUR, 0)
+        : date.atStartOfDay();
+  }
+
   private static void writeSecurityFailure(AlgoReplayState state, LocalDate date, SecurityStandingOrder order,
       Security security, String reason) {
-    state.write(AlgoEventType.UNAVAILABLE, date, null, order.idSecurity(), null, null, null,
+    state.write(AlgoEventType.UNAVAILABLE, date, null, security == null ? order.idSecurity() : security.getId(), null,
+        null, null,
         order.cashaccountCurrency(), RATIONALE_SECURITY_FAILED, securityDetails(order, security) + ": " + reason);
   }
 

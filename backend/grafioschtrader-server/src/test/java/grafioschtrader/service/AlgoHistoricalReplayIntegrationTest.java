@@ -1537,11 +1537,12 @@ class AlgoHistoricalReplayIntegrationTest {
   }
 
   @Test
-  @DisplayName("A recorded ISIN change of a held instrument is reported and changes no figure of the run")
-  void isinChangeOfThePeriodIsReportedWithoutChangingTheRun() throws Exception {
+  @DisplayName("A recorded merger of a held instrument is reported and changes no figure of the run")
+  void mergerOfThePeriodIsReportedWithoutChangingTheRun() throws Exception {
     Security security = allocation();
     Security delivered = deliveredSecurity(security, 200);
     split(security, opening.plusDays(9), 1, 4);
+    split(delivered, opening.plusDays(9), 1, 4);
     Tenant environment = environment();
     var before = completed(run(environment));
     assertThat(before.getConventions()).contains("REPLAY_SECURITY_ACTIONS_BOOKED")
@@ -1551,7 +1552,7 @@ class AlgoHistoricalReplayIntegrationTest {
     LocalDate actionDate = opening.plusDays(3);
     em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date = ?2")
         .setParameter(1, delivered.getId()).setParameter(2, actionDate).executeUpdate();
-    SecurityAction action = action(SecurityActionType.ISIN_CHANGE, security, delivered, actionDate);
+    SecurityAction action = action(SecurityActionType.MERGER, security, delivered, actionDate);
 
     var result = completed(run(environment));
 
@@ -1565,16 +1566,454 @@ class AlgoHistoricalReplayIntegrationTest {
         });
     assertThat(result.getConventions()).contains("REPLAY_SECURITY_ACTIONS_INCOMPLETE");
     assertThat(result.getConventions().length()).isLessThan(1000);
-    // Frozen as traded: the stored closes of 100 are adjusted for the later split 1:4 of the old security
+    // Frozen as traded: the stored closes of 200 are adjusted for the later split 1:4 of the delivered one
     var inputs = AlgoReplayInputs.read(result.getInputAssumptionsJson());
     assertThat(inputs.instruments()).containsKey(delivered.getId());
     assertThat(inputs.actionsOrEmpty()).singleElement().satisfies(frozen -> {
       assertThat(frozen.id()).isEqualTo(action.getId());
       assertThat(frozen.unavailable()).isNull();
-      assertThat(frozen.oldPrice()).isEqualTo(4 * PRICE);
-      assertThat(frozen.newPrice()).isEqualTo(4 * PRICE);
+      assertThat(frozen.newPrice()).isEqualTo(800);
       assertThat(frozen.newPriceDate()).isEqualTo(actionDate.plusDays(1));
     });
+  }
+
+  /**
+   * An ISIN change 10 : 1 whose successor costs ten times as much and has quotes from the action date on. With both,
+   * one old unit is worth 100 throughout.
+   */
+  private Security isinChangeOf(Security old, LocalDate date, Double fractionPrice) {
+    Security successor = deliveredSecurity(old, 10 * PRICE);
+    em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date < ?2")
+        .setParameter(1, successor.getId()).setParameter(2, date).executeUpdate();
+    em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date < ?2")
+        .setParameter(1, old.getId()).setParameter(2, opening).executeUpdate();
+    SecurityAction action = action(SecurityActionType.ISIN_CHANGE, old, successor, date);
+    action.setFromFactor(10);
+    action.setToFactor(1);
+    action.setFractionPrice(fractionPrice);
+    em.flush();
+    em.clear();
+    return em.find(Security.class, successor.getId());
+  }
+
+  private void closesFrom(Security security, LocalDate date, double price) {
+    em.createQuery("UPDATE Historyquote h SET h.close = ?3 WHERE h.idSecuritycurrency = ?1 AND h.date >= ?2")
+        .setParameter(1, security.getId()).setParameter(2, date).setParameter(3, price).executeUpdate();
+    em.flush();
+    em.clear();
+  }
+
+  /** The number of rows a run could change outside its environment. */
+  private List<Long> sharedRows(Tenant environment) {
+    em.flush();
+    List<Long> counts = new ArrayList<>();
+    for (String entity : List.of("Securitysplit", "TaskDataChange", "Historyquote", "SecurityAction")) {
+      counts.add(em.createQuery("SELECT COUNT(e) FROM " + entity + " e", Long.class).getSingleResult());
+    }
+    for (String entity : List.of("Transaction", "HoldSecurityaccountSecurity", "HoldCashaccountBalance",
+        "SecurityActionApplication")) {
+      counts.add(em.createQuery("SELECT COUNT(e) FROM " + entity + " e WHERE e.idTenant <> ?1", Long.class)
+          .setParameter(1, environment.getId()).getSingleResult());
+    }
+    return counts;
+  }
+
+  private List<Transaction> applicationLegs(AlgoSimulationResult result) {
+    return generatedTrades(result).stream().filter(t -> t.getIdSecurityActionApp() != null).toList();
+  }
+
+  private enum OldSecurity {
+    CONTINUES, ENDS_ON_THE_DATE, ENDS_EARLIER, SPLIT_ON_THE_DATE, SUCCESSOR_WITHOUT_CLOSE
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.EnumSource(OldSecurity.class)
+  @DisplayName("An ISIN change converts the position and keeps the equity, however the old security ends")
+  void isinChangeConvertsThePosition(OldSecurity form) throws Exception {
+    Security security = allocation();
+    LocalDate date = opening.plusDays(9);
+    Security successor = isinChangeOf(security, date, null);
+    if (form == OldSecurity.ENDS_ON_THE_DATE || form == OldSecurity.ENDS_EARLIER) {
+      em.find(Security.class, security.getId())
+          .setActiveToDate(form == OldSecurity.ENDS_EARLIER ? date.minusDays(5) : date);
+    } else if (form == OldSecurity.SPLIT_ON_THE_DATE) {
+      split(security, date, 10, 1);
+      closesFrom(security, opening, 10 * PRICE);
+    } else if (form == OldSecurity.SUCCESSOR_WITHOUT_CLOSE) {
+      em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1").setParameter(1, successor.getId())
+          .executeUpdate();
+    }
+    em.flush();
+    em.clear();
+    Tenant environment = environment();
+
+    var result = completed(run(environment));
+
+    assertConstantEquity(environment);
+    var legs = applicationLegs(result);
+    double soldUnits = form == OldSecurity.SPLIT_ON_THE_DATE ? 100 : 1000;
+    assertThat(legs).extracting(Transaction::getTransactionType, Transaction::getUnits, Transaction::getQuotation,
+        Transaction::getCashaccountAmount, Transaction::getTransactionTime)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(TransactionType.REDUCE, soldUnits, 100_000 / soldUnits, 100_000.0,
+                date.atTime(12, 0)),
+            org.assertj.core.groups.Tuple.tuple(TransactionType.ACCUMULATE, 100.0, 1000.0, -100_000.0,
+                date.atTime(12, 0)));
+    assertThat(legs.getFirst().getConnectedIdTransaction()).isEqualTo(legs.getLast().getId());
+    assertThat(legs.getLast().getConnectedIdTransaction()).isEqualTo(legs.getFirst().getId());
+    assertThat(netUnits(source.transactions(environment.getId(), end.plusDays(1)), successor)).isEqualTo(100);
+    assertThat(trailOf(result)).doesNotContain(AlgoEventType.TERMINAL_CLOSE);
+    assertThat(eventsOf(result)).filteredOn(e -> e.getEventType() == AlgoEventType.SECURITY_ACTION).singleElement()
+        .satisfies(row -> {
+          assertThat(row.getRationale()).isEqualTo("REPLAY_ACTION_ISIN_CHANGE");
+          assertThat(row.getIdSecuritycurrency()).isEqualTo(security.getId());
+          assertThat(row.getUnits()).isEqualTo(soldUnits);
+          assertThat(row.getAmount()).isZero();
+          assertThat(row.getDetails()).isEqualTo("100 " + successor.getName() + " (10:1)");
+        });
+    assertThat(result.getConventions()).doesNotContain("REPLAY_SECURITY_ACTIONS_INCOMPLETE");
+    assertHoldingsMatchTheLedger(environment);
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(strings = { "DELETED", "RATIO", "SUCCESSOR" })
+  @DisplayName("An ISIN change deleted or converted differently after the start of a run ends it before the booking")
+  void changedIsinChangeEndsTheRun(String change) throws Exception {
+    Security security = allocation();
+    LocalDate date = opening.plusDays(3);
+    isinChangeOf(security, date, null);
+    Tenant environment = environment();
+    var prepared = replay.prepare(environment.getId(), end, user);
+    em.flush();
+    SecurityAction action = em.createQuery("SELECT a FROM SecurityAction a WHERE a.securityOld.idSecuritycurrency = ?1",
+        SecurityAction.class).setParameter(1, security.getId()).getSingleResult();
+    if ("DELETED".equals(change)) {
+      em.remove(action);
+    } else if ("RATIO".equals(change)) {
+      action.setFromFactor(20);
+    } else {
+      action.setSecurityNew(em.find(Security.class, exposureOtherSecurity(security.getId(),
+          action.getSecurityNew().getId()).getId()));
+    }
+    em.flush();
+    em.clear();
+
+    replay.execute(environment.getId(), prepared.getId(), user);
+    login();
+
+    var result = results.findById(prepared.getId()).orElseThrow();
+    assertThat(result.getStatus()).isEqualTo(AlgoSimulationRunStatus.RUN_FAILED);
+    assertThat(result.getFailureMessage()).startsWith("gt.simulation.run.action.changed: " + date)
+        .contains(security.getName());
+    assertThat(applicationLegs(result)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Every securities account settles its own fraction, and a second run gives the same result")
+  void isinChangeSettlesFractionsPerAccount() throws Exception {
+    Security security = allocation();
+    LocalDate date = opening.plusDays(3);
+    Security successor = isinChangeOf(security, date, 1100.0);
+    holdInMainTenant(security, 695);
+    secondCustodyHolds(security, 305);
+    var clientLedger = ledgerSnapshot(tenantId);
+    Tenant environment = copiedEnvironment();
+    var shared = sharedRows(environment);
+
+    var first = completed(run(environment));
+
+    assertThat(sharedRows(environment)).as("splits, tasks, quotes and the data of other clients").isEqualTo(shared);
+    assertThat(applicationLegs(first)).hasSize(6);
+    assertThat(applicationLegs(first).stream().filter(t -> t.getQuotation() == 1100)).hasSize(2).allSatisfy(t -> {
+      assertThat(t.getUnits()).isEqualTo(0.5);
+      assertThat(t.getCashaccountAmount()).isEqualTo(550);
+      assertThat(t.getSecurity().getId()).isEqualTo(successor.getId());
+    });
+    assertThat(netUnits(source.transactions(environment.getId(), end.plusDays(1)), successor)).isEqualTo(99);
+    var rows = eventsOf(first).stream().filter(e -> e.getEventType() == AlgoEventType.SECURITY_ACTION).toList();
+    assertThat(rows).extracting(AlgoEventLog::getUnits, AlgoEventLog::getAmount).containsExactlyInAnyOrder(
+        org.assertj.core.groups.Tuple.tuple(695.0, 550.0), org.assertj.core.groups.Tuple.tuple(305.0, 550.0));
+    assertThat(rows).anySatisfy(row -> assertThat(row.getDetails()).startsWith("69.5 " + successor.getName())
+        .contains("(10:1)", "0.5", "1100.00"));
+    assertHoldingsMatchTheLedger(environment);
+
+    var figures = tradeFigures(first);
+    var equity = replay.equitySeries(environment.getId());
+    var second = completed(run(environment));
+    assertThat(tradeFigures(second)).isEqualTo(figures);
+    assertThat(replay.equitySeries(environment.getId())).isEqualTo(equity);
+    assertThat(applicationLegs(second)).filteredOn(t -> t.getConnectedIdTransaction() != null).hasSize(4);
+    assertThat(ledgerSnapshot(tenantId)).as("the client is untouched").isEqualTo(clientLedger);
+    assertAppliedCount(em.createQuery(
+        "SELECT a.idSecurityAction FROM SecurityAction a WHERE a.securityOld.idSecuritycurrency = ?1", Integer.class)
+        .setParameter(1, security.getId()).getSingleResult(), 0);
+  }
+
+  @Test
+  @DisplayName("A strategy that names only the successor buys the old security and trades the successor afterwards")
+  void strategyNamingTheSuccessorTradesTheLine() throws Exception {
+    Security security = allocation();
+    LocalDate date = opening.plusDays(3);
+    Security successor = isinChangeOf(security, date, null);
+    em.createQuery("SELECT m FROM AlgoSecurity m WHERE m.idTenant = ?1", AlgoSecurity.class).setParameter(1, tenantId)
+        .getSingleResult().setSecurity(successor);
+    em.find(AlgoTop.class, topId).setPercentage(50f);
+    setRebalancingFrequency(53);
+    closesFrom(successor, opening.plusDays(5), 20 * PRICE);
+
+    var result = completed(run(environment()));
+
+    var orders = generatedTrades(result).stream().filter(t -> t.getIdSecurityActionApp() == null).toList();
+    assertThat(orders.getFirst()).satisfies(purchase -> {
+      assertThat(purchase.getSecurity().getId()).isEqualTo(security.getId());
+      assertThat(purchase.getTransactionType()).isEqualTo(TransactionType.ACCUMULATE);
+      assertThat(purchase.getUnits()).isEqualTo(500);
+      assertThat(purchase.getTransactionDate()).isBefore(date);
+    });
+    assertThat(orders.stream().skip(1)).isNotEmpty().allSatisfy(sale -> {
+      assertThat(sale.getSecurity().getId()).isEqualTo(successor.getId());
+      assertThat(sale.getTransactionType()).isEqualTo(TransactionType.REDUCE);
+      assertThat(sale.getQuotation()).isEqualTo(20 * PRICE);
+    });
+  }
+
+  @Test
+  @DisplayName("Without a holding an ISIN change books nothing, and the signal buys the successor afterwards")
+  void isinChangeWithoutAHoldingSwitchesTheStrategy() throws Exception {
+    Security security = allocation();
+    exposurePrices(security, PRICE);
+    LocalDate date = opening.plusDays(3);
+    Security successor = isinChangeOf(security, date, null);
+    closesFrom(successor, date.plusDays(4), 11 * PRICE);
+    exposureStrategy(topId, null, "SAMPLE_DAILY", "PRICE > 1.05 * SMA(3)", "PRICE < 0.5 * SMA(3)");
+
+    var result = completed(run(environment()));
+
+    assertThat(applicationLegs(result)).isEmpty();
+    assertThat(trailOf(result)).doesNotContain(AlgoEventType.SECURITY_ACTION);
+    assertThat(generatedTrades(result)).singleElement().satisfies(purchase -> {
+      assertThat(purchase.getSecurity().getId()).isEqualTo(successor.getId());
+      assertThat(purchase.getTransactionDate()).as("decided on the first close of 1100, a Monday")
+          .isEqualTo(date.plusDays(5));
+    });
+  }
+
+  @Test
+  @DisplayName("A signal target refused before an ISIN change on a weekend is carried out once on the successor")
+  void pendingTargetIsCarriedOverAnIsinChange() throws Exception {
+    Security security = allocation();
+    exposurePrices(security, PRICE);
+    LocalDate saturday = opening.plusDays(5);
+    Security successor = isinChangeOf(security, saturday, null);
+    exposureQuote(security, saturday.minusDays(1), 110);
+    var signal = exposureStrategy(topId, null, "SAMPLE_DAILY", "PRICE > 105", "PRICE < 50");
+
+    var result = completed(run(environment()));
+
+    assertThat(eventsOf(result)).filteredOn(e -> "REPLAY_ACTION_PENDING".equals(e.getRationale())).singleElement()
+        .satisfies(e -> assertThat(e.getEventDate()).isEqualTo(saturday.minusDays(1)));
+    assertThat(eventsOf(result)).filteredOn(e -> e.getEventType() == AlgoEventType.DECISION).hasSize(1);
+    assertThat(generatedTrades(result)).singleElement().satisfies(purchase -> {
+      assertThat(purchase.getSecurity().getId()).isEqualTo(successor.getId());
+      assertThat(purchase.getIdAlgoStrategy()).isEqualTo(signal.getId());
+      assertThat(purchase.getTransactionDate()).isEqualTo(saturday.plusDays(3));
+    });
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = { false, true })
+  @DisplayName("A spin-off of the successor is booked on a later day, but not on the day of the ISIN change")
+  void spinOffOfTheSuccessor(boolean sameDay) throws Exception {
+    Security security = allocation();
+    LocalDate date = opening.plusDays(3);
+    LocalDate exDate = sameDay ? date : opening.plusDays(7);
+    Security successor = isinChangeOf(security, date, null);
+    Security child = exposureOtherSecurity(security.getId(), successor.getId());
+    exposurePrices(child, 750);
+    em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date < ?2")
+        .setParameter(1, child.getId()).setParameter(2, exDate).executeUpdate();
+    closesFrom(successor, exDate, 750);
+    action(SecurityActionType.SPIN_OFF, successor, child, exDate)
+        .setHistoryBasis(grafioschtrader.types.SpinOffHistoryBasis.UNADJUSTED);
+    em.flush();
+    em.clear();
+    Tenant environment = environment();
+
+    var result = completed(run(environment));
+
+    assertThat(applicationLegs(result)).hasSize(sameDay ? 2 : 5);
+    assertThat(eventsOf(result).stream().filter(e -> "REPLAY_ACTION_NOT_BOOKED".equals(e.getRationale())))
+        .hasSize(sameDay ? 1 : 0);
+    if (!sameDay) {
+      assertConstantEquity(environment);
+      assertThat(netUnits(source.transactions(environment.getId(), end.plusDays(1)), child))
+          .isCloseTo(100.0 / 3, within(1e-6));
+    }
+    assertHoldingsMatchTheLedger(environment);
+  }
+
+  @Test
+  @DisplayName("After a second ISIN change the fraction is still sold for the strategy that bought the first security")
+  void fractionOfAChainBelongsToTheStrategy() throws Exception {
+    Security first = allocation();
+    exposurePrices(first, PRICE);
+    AlgoStrategy strategy = em.createQuery("SELECT s FROM AlgoStrategy s WHERE s.idTenant = ?1", AlgoStrategy.class)
+        .setParameter(1, tenantId).getSingleResult();
+    strategy.setAlgoStrategyImplementations(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_MEAN_REVERSION_DIP);
+    strategy.setStrategyConfig(tools.jackson.databind.json.JsonMapper.builder().build()
+        .writeValueAsString(AlgoMeanReversionDecisionServiceTest.config()));
+    Integer idStrategy = strategy.getId();
+    Security second = isinChangeOf(first, opening.plusDays(7), null);
+    Security third = exposureOtherSecurity(first.getId(), second.getId());
+    exposurePrices(third, 1780);
+    LocalDate date = opening.plusDays(9);
+    em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date < ?2")
+        .setParameter(1, third.getId()).setParameter(2, date).executeUpdate();
+    SecurityAction action = action(SecurityActionType.ISIN_CHANGE, second, third, date);
+    action.setFromFactor(2);
+    action.setToFactor(1);
+    action.setFractionPrice(1780.0);
+    closesFrom(first, opening.plusDays(2), 89);
+    closesFrom(second, opening.plusDays(7), 890);
+    Tenant environment = environment();
+
+    var result = completed(run(environment));
+
+    // 33 units became 3.3 of the second and 1.65 of the third security
+    assertThat(applicationLegs(result)).hasSize(5).last().satisfies(fraction -> {
+      assertThat(fraction.getSecurity().getId()).isEqualTo(third.getId());
+      assertThat(fraction.getTransactionType()).isEqualTo(TransactionType.REDUCE);
+      assertThat(fraction.getUnits()).isCloseTo(0.65, within(1e-9));
+      assertThat(fraction.getIdAlgoStrategy()).isEqualTo(idStrategy);
+    });
+    assertHoldingsMatchTheLedger(environment);
+  }
+
+  @Test
+  @DisplayName("A mean reversion position is increased and closed on the successor within one lifecycle")
+  void meanReversionLifecycleContinuesOnTheSuccessor() throws Exception {
+    Security security = allocation();
+    exposurePrices(security, PRICE);
+    AlgoStrategy strategy = em.createQuery("SELECT s FROM AlgoStrategy s WHERE s.idTenant = ?1", AlgoStrategy.class)
+        .setParameter(1, tenantId).getSingleResult();
+    strategy.setAlgoStrategyImplementations(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_MEAN_REVERSION_DIP);
+    strategy.setStrategyConfig(tools.jackson.databind.json.JsonMapper.builder().build()
+        .writeValueAsString(AlgoMeanReversionDecisionServiceTest.config("/testdata/average-down-strategy.json")));
+    Integer idStrategy = strategy.getId();
+    LocalDate date = opening.plusDays(7);
+    Security successor = isinChangeOf(security, date, null);
+    closesFrom(security, opening.plusDays(2), 89);
+    closesFrom(successor, date, 890);
+    closesFrom(successor, opening.plusDays(8), 790);
+    closesFrom(successor, opening.plusDays(10), 1000);
+    Tenant environment = environment();
+
+    var result = completed(run(environment));
+
+    var orders = generatedTrades(result).stream().filter(t -> t.getIdSecurityActionApp() == null).toList();
+    assertThat(orders).allSatisfy(t -> assertThat(t.getIdAlgoStrategy()).isEqualTo(idStrategy));
+    assertThat(orders)
+        .extracting(t -> t.getSecurity().getId(), Transaction::getTransactionType, Transaction::getUnits,
+            Transaction::getQuotation)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(security.getId(), TransactionType.ACCUMULATE, 33.0, 89.0),
+            org.assertj.core.groups.Tuple.tuple(successor.getId(), TransactionType.ACCUMULATE, 1.0, 790.0),
+            org.assertj.core.groups.Tuple.tuple(successor.getId(), TransactionType.REDUCE, 4.3, 1000.0));
+    assertThat(result.getTotalTrades()).isEqualTo(1);
+    assertThat(result.getWinningTrades()).isEqualTo(1);
+    var states = em.createQuery("SELECT s FROM AlgoExecutionState s WHERE s.idTenant = ?1",
+        grafioschtrader.entities.AlgoExecutionState.class).setParameter(1, environment.getId()).getResultList();
+    assertThat(states).singleElement().satisfies(state -> {
+      assertThat(state.getIdSecuritycurrency()).isEqualTo(successor.getId());
+      assertThat(state.getLifecycle()).isEqualTo(orders.getFirst().getId().longValue());
+      assertThat(state.getSignedUnits()).isZero();
+      assertThat(state.getInitialPrice()).isCloseTo(890, within(1e-6));
+      assertThat(state.getAveragePrice()).isCloseTo((3.3 * 890 + 790) / 4.3, within(1e-6));
+    });
+  }
+
+  @Test
+  @DisplayName("A savings plan on the old security continues on the successor with converted units")
+  void securityStandingOrderFollowsAnIsinChange() throws Exception {
+    securityaccount();
+    Security security = tradeableChfInstrument();
+    clearDividendHistory(security);
+    priceEveryDay(security);
+    LocalDate date = opening.plusDays(8);
+    Security successor = isinChangeOf(security, date, null);
+    Tenant environment = environment();
+    weeklyPurchase(environment, security, 25.0);
+
+    var result = completed(run(environment));
+
+    var purchases = generatedTrades(result).stream().filter(t -> t.getIdSecurityActionApp() == null).toList();
+    assertThat(purchases)
+        .extracting(t -> t.getSecurity().getId(), Transaction::getTransactionTime, Transaction::getUnits,
+            Transaction::getQuotation)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(security.getId(), opening.plusDays(1).atStartOfDay(), 25.0, 100.0),
+            org.assertj.core.groups.Tuple.tuple(successor.getId(), date.atTime(12, 0), 2.0, 1000.0),
+            org.assertj.core.groups.Tuple.tuple(successor.getId(), opening.plusDays(15).atStartOfDay(), 2.0, 1000.0));
+    assertThat(netUnits(source.transactions(environment.getId(), end.plusDays(1)), successor)).isEqualTo(6.5);
+    assertConstantEquity(environment);
+    assertHoldingsMatchTheLedger(environment);
+  }
+
+  /** A standing order that buys whole units on opening + 1, + 8 and + 15. */
+  private void weeklyPurchase(Tenant environment, Security security, double units) {
+    StandingOrderSecurity order = new StandingOrderSecurity();
+    order.setIdTenant(environment.getId());
+    order.setCashaccount(source.cashaccounts(environment.getId()).stream()
+        .filter(account -> "CHF".equals(account.getCurrency())).findFirst().orElseThrow());
+    order.setIdSecurityaccount(source.securityaccounts(environment.getId()).getFirst().getId());
+    order.setSecurity(em.find(Security.class, security.getId()));
+    order.setTransactionType(TransactionType.ACCUMULATE);
+    order.setUnits(units);
+    order.setFractionalUnits(false);
+    order.setRepeatUnit(RepeatUnit.DAYS);
+    order.setRepeatInterval((short) 7);
+    order.setPeriodDayPosition(PeriodDayPosition.SPECIFIC_DAY);
+    order.setWeekendAdjust(WeekendAdjustType.AFTER);
+    order.setQuoteToleranceDays((byte) 0);
+    order.setValidFrom(opening.plusDays(1));
+    order.setValidTo(end);
+    order.setNextExecutionDate(order.getValidFrom());
+    order.setNote("Replay weekly purchase");
+    em.persist(order);
+    em.flush();
+  }
+
+  @Test
+  @DisplayName("Two members that an ISIN change connects count as one instrument for a mean reversion strategy")
+  void oneInstrumentInTwoMembersIsRefused() throws Exception {
+    Security security = allocation();
+    exposurePrices(security, PRICE);
+    Security successor = isinChangeOf(security, opening.plusDays(3), null);
+    AlgoSecurity first = em.createQuery("SELECT m FROM AlgoSecurity m WHERE m.idTenant = ?1", AlgoSecurity.class)
+        .setParameter(1, tenantId).getSingleResult();
+    first.setPercentage(50f);
+    AlgoSecurity second = new AlgoSecurity();
+    second.setIdTenant(tenantId);
+    second.setIdAlgoSecurityParent(first.getIdAlgoSecurityParent());
+    second.setPercentage(50f);
+    second.setSecurity(successor);
+    em.persist(second);
+    Watchlist watchlist = em.find(Watchlist.class, em.find(AlgoTop.class, topId).getIdWatchlist());
+    watchlist.getSecuritycurrencyList().add(successor);
+    AlgoStrategy strategy = new AlgoStrategy();
+    strategy.setIdTenant(tenantId);
+    strategy.setIdAlgoAssetclassSecurity(first.getId());
+    strategy.setAlgoStrategyImplementations(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_MEAN_REVERSION_DIP);
+    strategy.setStrategyConfig(tools.jackson.databind.json.JsonMapper.builder().build()
+        .writeValueAsString(AlgoMeanReversionDecisionServiceTest.config()));
+    strategy.setActivatable(true);
+    em.persist(strategy);
+    em.flush();
+    em.clear();
+    Tenant environment = environment();
+
+    assertViolation(() -> replay.prepare(environment.getId(), end, user), "id.algo.top",
+        "algo.readiness.security.ambiguous");
   }
 
   /**

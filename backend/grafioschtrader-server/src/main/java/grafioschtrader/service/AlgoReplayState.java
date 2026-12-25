@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -126,6 +127,8 @@ class AlgoReplayState {
    * valuation of the days before contains a price nobody knew then, so the strategies decide nothing on them.
    */
   private LocalDate decisionsFrom;
+  /** Securities a booked action delivered; their units may be fractions of a lot. */
+  private final Set<Integer> delivered = new HashSet<>();
   /** An order of the current checkpoint was refused because of a pending security action. */
   boolean checkpointPostponed;
   /** Spin-offs whose undetermined history basis was reported, so that a run states it once per action. */
@@ -143,6 +146,7 @@ class AlgoReplayState {
   /** {@link System#nanoTime()} of the last progress write, 0 before the first one. */
   long progressWrittenAt;
 
+  private final SimulationSourceRepository source;
   private final AlgoEventLogJpaRepository events;
   private final TransactionTemplate transactionTemplate;
   private final Map<String, Integer> currencyPrecision;
@@ -162,6 +166,7 @@ class AlgoReplayState {
     this.locale = locale;
     this.rebalancingConfigured = rebalancingConfigured;
     this.eventLimit = eventLimit;
+    this.source = source;
     this.events = events;
     this.transactionTemplate = transactionTemplate;
     this.currencyPrecision = currencyPrecision;
@@ -190,6 +195,11 @@ class AlgoReplayState {
         }
       }
     });
+    // The successor of a reference security that only a signal observes is no instrument of the run.
+    Map<Integer, Security> observedOnly = new HashMap<>();
+    market.setInstrumentLine(AlgoReplayInstrumentLine.of(inputs, openingLedger, run.getOpeningDate()),
+        id -> securities.containsKey(id) ? securities.get(id)
+            : observedOnly.computeIfAbsent(id, key -> securityLoader.apply(List.of(key)).getFirst()));
     seedRoundTrips(openingLedger, market, run.getOpeningDate());
     // A strategic bucket may name an instrument the environment does not hold yet, so the hierarchy is the
     // authoritative source of what a rebalancing line can refer to. It also names where each instrument is to be
@@ -217,6 +227,7 @@ class AlgoReplayState {
       securityLoader.apply(standingOrderSecurities).forEach(security -> securities.put(security.getId(), security));
     }
     includeActionSecurities(securityLoader);
+    extendPriorities(priorities);
     List<Cashaccount> cashaccounts = source.cashaccounts(run.getIdTenant());
     securityaccounts.forEach(this::registerPortfolio);
     cashaccounts.forEach(account -> {
@@ -398,6 +409,18 @@ class AlgoReplayState {
         .forEach(openActions::add);
   }
 
+  /** The hierarchy names one security of an instrument; its accounts hold for those of the whole line. */
+  private void extendPriorities(Map<Integer, List<Integer>> priorities) {
+    Map<Integer, List<Integer>> byLine = new HashMap<>();
+    priorities.forEach((id, order) -> byLine.putIfAbsent(market.line().key(id), order));
+    for (Integer id : securities.keySet()) {
+      List<Integer> order = byLine.get(market.line().key(id));
+      if (order != null) {
+        priorities.putIfAbsent(id, order);
+      }
+    }
+  }
+
   /**
    * Whether a security action the run carries out lies between the decision on an order of its old security and the
    * fill.
@@ -425,6 +448,7 @@ class AlgoReplayState {
     for (AlgoReplayInputs.ReplayAllotment target : action.allotments()) {
       roundTrips.open(null, target.idSecurity(), parentUnits * target.ratio(), target.price(), date);
       accounts.inherit(action.idOld(), target.idSecurity());
+      delivered.add(target.idSecurity());
       market.deliver(target.idSecurity(), date, target.priceDate(), target.price());
     }
     if (decisionsFrom == null || decisionsFrom.isBefore(action.lastPriceDate())) {
@@ -432,12 +456,81 @@ class AlgoReplayState {
     }
   }
 
+  /**
+   * Continues what the run keeps per security on the successor of an ISIN change: the accounts and the open round
+   * trips. The strategies need no pause, because the price of the successor follows from the old one.
+   *
+   * @param action    the ISIN change
+   * @param fractions the sold fractions of all securities accounts by owner
+   */
+  void carryOver(AlgoReplayInputs.ReplayAction action, List<IsinChangeLegs.OwnerUnits> fractions) {
+    LocalDate date = action.date();
+    roundTrips.isinChange(action.idOld(), action.idNew(), AlgoReplayInstrumentLine.terms(action).convertUnits(1), date);
+    fractions.forEach(fraction -> roundTrips.add(fraction.idAlgoStrategy(), action.idNew(), TransactionType.REDUCE,
+        fraction.units(), action.fractionPrice(), null, null, null, date));
+    accounts.inherit(action.idOld(), action.idNew());
+    delivered.add(action.idNew());
+  }
+
+  /** Whether a booked action delivered the security, so that a position can hold a fraction of a lot. */
+  boolean isDelivered(Integer idSecurity) {
+    return delivered.contains(idSecurity);
+  }
+
+  /**
+   * The units of a security one securities account holds before a day, in the share basis of that day.
+   *
+   * @param idAlgoStrategy counts only the units of this strategy, null counts all
+   */
+  double heldUnits(Integer idSecurity, Integer idAlgoStrategy, Integer idSecurityaccount, LocalDate date) {
+    List<Transaction> ledger = source.transactions(idTenant(), date);
+    Map<Integer, Double> units = idAlgoStrategy == null
+        ? SpinOffApplyService.entitlement(tradesOf(ledger, idSecurity, null), splitsOf(idSecurity), date)
+        : strategyUnits(ledger, idSecurity, idAlgoStrategy, date);
+    return units.getOrDefault(idSecurityaccount, 0.0);
+  }
+
+  /**
+   * The units of a security one strategy holds before a day, per securities account and in the share basis of that day.
+   * The pair of an ISIN change names no strategy, so units bought before it are followed from the replaced security.
+   *
+   * @param ledger         the bookings of the environment, later ones are ignored
+   * @param idSecurity     the security held on that day
+   * @param idAlgoStrategy the strategy
+   * @param date           the day
+   */
+  Map<Integer, Double> strategyUnits(List<Transaction> ledger, Integer idSecurity, Integer idAlgoStrategy,
+      LocalDate date) {
+    List<Transaction> trades = tradesOf(ledger, idSecurity, idAlgoStrategy);
+    AlgoReplayInputs.ReplayAction change = market.line().deliveredBy(idSecurity);
+    if (change != null && change.date().isBefore(date)) {
+      double ratio = AlgoReplayInstrumentLine.terms(change).convertUnits(1);
+      strategyUnits(ledger, change.idOld(), idAlgoStrategy, change.date())
+          .forEach((idSecurityaccount, units) -> trades.add(carried(idSecurityaccount, units * ratio, change.date())));
+    }
+    return SpinOffApplyService.entitlement(trades, splitsOf(idSecurity), date);
+  }
+
+  private static List<Transaction> tradesOf(List<Transaction> ledger, Integer idSecurity, Integer idAlgoStrategy) {
+    return ledger.stream()
+        .filter(t -> t.getSecurity() != null && idSecurity.equals(t.getSecurity().getId())
+            && (idAlgoStrategy == null || idAlgoStrategy.equals(t.getIdAlgoStrategy())))
+        .collect(Collectors.toCollection(ArrayList::new));
+  }
+
+  /** The converted units of an ISIN change as a purchase that is only counted and never stored. */
+  private static Transaction carried(Integer idSecurityaccount, double units, LocalDate date) {
+    Transaction carried = new Transaction();
+    carried.setIdSecurityaccount(idSecurityaccount);
+    carried.setTransactionType(TransactionType.ACCUMULATE);
+    carried.setUnits(units);
+    carried.setTransactionTime(date.atStartOfDay());
+    return carried;
+  }
+
   /** The captured splits of an instrument as entities, empty for one the run did not capture. */
   List<Securitysplit> splitsOf(Integer idSecurity) {
-    var instrument = inputs.instruments().get(idSecurity);
-    return instrument == null ? List.of()
-        : instrument.splits().stream().map(split -> new Securitysplit(idSecurity, split.date(), split.from(),
-            split.to(), CreateType.ADD_MODIFIED_USER)).toList();
+    return inputs.splitsOf(idSecurity);
   }
 
   /** A newly encountered strategy instrument also receives its captured expiry event. */
@@ -448,6 +541,10 @@ class AlgoReplayState {
   }
 
   private void registerExpiry(Integer security) {
+    if (market.line().replacedOn(security) != null) {
+      // The ISIN change ends the position, also when the old security stops trading some days before it.
+      return;
+    }
     var instrument = inputs.instruments().get(security);
     // An issuer that failed before the end of the instrument's life neither repays it at maturity nor lets it be
     // closed on the market, so the position stays held and valued at its last price.

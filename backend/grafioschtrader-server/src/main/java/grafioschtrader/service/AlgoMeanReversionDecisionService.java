@@ -59,15 +59,36 @@ public class AlgoMeanReversionDecisionService {
     }
   }
 
-  /** Split-adjusted executed change, with optional frozen tranche quantities from its signal. */
-  public record PositionFill(double delta, Map<String, Double> trancheTargets) {
+  /**
+   * Split-adjusted executed change, with optional frozen tranche quantities from its signal.
+   *
+   * @param settledFraction the change only paid out a fraction of a unit after an ISIN change; no strategy decided it,
+   *                        so it counts for no tranche
+   */
+  public record PositionFill(double delta, Map<String, Double> trancheTargets, boolean settledFraction) {
+    public PositionFill(double delta, Map<String, Double> trancheTargets) {
+      this(delta, trancheTargets, false);
+    }
   }
 
-  /** Amounts and unit exposure are in tenant currency; price references are in instrument quotation units. */
+  /**
+   * Amounts and unit exposure are in tenant currency; price references are in instrument quotation units.
+   *
+   * @param security      the security that is held and traded on the day
+   * @param scopeSecurity the security of the same instrument the strategy names, another one after an ISIN change
+   */
   public record Context(Integer tenant, Integer strategy, Integer security, LocalDate date, MarketData market,
       Position position, double equity, double topCapacity, double bucketCapacity, double securityCapacity,
       double securityExposure, double unitExposure, boolean assignmentResolved, double reservedTop,
-      double reservedBucket, double reservedSecurity) {
+      double reservedBucket, double reservedSecurity, Integer scopeSecurity) {
+    public Context(Integer tenant, Integer strategy, Integer security, LocalDate date, MarketData market,
+        Position position, double equity, double topCapacity, double bucketCapacity, double securityCapacity,
+        double securityExposure, double unitExposure, boolean assignmentResolved, double reservedTop,
+        double reservedBucket, double reservedSecurity) {
+      this(tenant, strategy, security, date, market, position, equity, topCapacity, bucketCapacity, securityCapacity,
+          securityExposure, unitExposure, assignmentResolved, reservedTop, reservedBucket, reservedSecurity, security);
+    }
+
     public Context(Integer tenant, Integer strategy, Integer security, LocalDate date, MarketData market,
         Position position, double equity, double topCapacity, double bucketCapacity, double securityCapacity,
         double securityExposure, double unitExposure, boolean assignmentResolved) {

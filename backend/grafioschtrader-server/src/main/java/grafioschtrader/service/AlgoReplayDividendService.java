@@ -137,6 +137,11 @@ public class AlgoReplayDividendService {
     return payDate == null ? exDate.plusDays(delay) : payDate;
   }
 
+  /** Units of one account that an ISIN change on the ex-date delivered. */
+  private record ContinuedHolding(Integer idSecuritycurrency, LocalDate exDate, Integer idSecurityaccount,
+      Integer idCashaccount, double units) {
+  }
+
   /** Mutable state belongs to one worker, not to the singleton service. Successful payments alone retire claims. */
   public final class Session {
     private final Integer tenant;
@@ -148,6 +153,8 @@ public class AlgoReplayDividendService {
     private final List<Cashaccount> accounts;
     private final List<Claim> claims = new ArrayList<>();
     private final Map<String, LocalDate> payments = new LinkedHashMap<>();
+    /** Units entitled although their purchase is booked on the ex-date. */
+    private final List<ContinuedHolding> continuedHoldings = new ArrayList<>();
     private double paidTotal;
     private LocalDate processed;
 
@@ -165,6 +172,28 @@ public class AlgoReplayDividendService {
         if (!distribution.payDate().isBefore(distribution.exDate()) && !distribution.payDate().isAfter(end))
           dates.add(distribution.payDate());
       }
+    }
+
+    /** Whether a security has a distribution with this ex-date. */
+    boolean hasDistribution(Integer idSecuritycurrency, LocalDate exDate) {
+      return observations.getOrDefault(exDate, List.of()).stream()
+          .anyMatch(distribution -> distribution.security().getId().equals(idSecuritycurrency));
+    }
+
+    /**
+     * Entitles units that an ISIN change delivers on the ex-date itself: their owner held the replaced security before
+     * it. They add to the units held before the ex-date.
+     *
+     * @param security          the successor
+     * @param exDate            the date of the ISIN change
+     * @param idSecurityaccount the account that holds the units
+     * @param cashaccount       the settlement account of the units
+     * @param units             the units after the sale of a fraction, in the share basis of the ex-date
+     */
+    void addEntitlement(Security security, LocalDate exDate, Integer idSecurityaccount, Cashaccount cashaccount,
+        double units) {
+      continuedHoldings
+          .add(new ContinuedHolding(security.getId(), exDate, idSecurityaccount, cashaccount.getId(), units));
     }
 
     /** Processes every due calendar event, even if no strategy evaluates on its date. */
@@ -237,6 +266,11 @@ public class AlgoReplayDividendService {
             transaction.getCashaccount().getId(),
             transaction.getUnits() * factor * (type == TransactionType.ACCUMULATE ? 1 : -1), Double::sum);
       }
+      continuedHoldings.stream()
+          .filter(held -> held.idSecuritycurrency().equals(distribution.security().getId())
+              && held.exDate().equals(distribution.exDate()))
+          .forEach(held -> units.computeIfAbsent(held.idSecurityaccount(), _ -> new TreeMap<>())
+              .merge(held.idCashaccount(), held.units(), Double::sum));
       List<Claim> result = new ArrayList<>();
       for (var account : units.entrySet()) {
         double total = account.getValue().values().stream().mapToDouble(Double::doubleValue).sum();

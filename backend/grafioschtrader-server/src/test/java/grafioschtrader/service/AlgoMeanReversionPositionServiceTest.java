@@ -25,11 +25,12 @@ class AlgoMeanReversionPositionServiceTest {
   private final Security security = mock(Security.class);
   private final AlgoHistoricalValuationService.ClosingPrices prices = (_, _) -> null;
 
-  Transaction trade(int id, int strategy, int daysAgo, TransactionType type, double units, double price) {
+  Transaction trade(int id, Integer strategy, int daysAgo, TransactionType type, double units, double price) {
     Transaction t = mock(Transaction.class);
     when(t.getId()).thenReturn(id);
     when(t.getIdAlgoStrategy()).thenReturn(strategy);
     when(t.getConnectedIdTransaction()).thenReturn(null);
+    when(t.getIdSecurityActionApp()).thenReturn(null);
     when(t.getSecurity()).thenReturn(security);
     when(t.getUnits()).thenReturn(units);
     when(t.getQuotation()).thenReturn(price);
@@ -119,6 +120,43 @@ class AlgoMeanReversionPositionServiceTest {
     when(edited.getIdAlgoStrategy()).thenReturn(null);
     when(edited.getIdTenant()).thenReturn(1);
     assertThrows(RuntimeException.class, () -> service.validateAssignment(edited));
+  }
+
+  @Test
+  void lifecycleContinuesOnTheSuccessorOfAnIsinChange() {
+    LocalDate change = day.minusDays(2);
+    Security old = mock(Security.class);
+    when(old.getId()).thenReturn(4);
+    var opening = trade(10, 2, 5, TransactionType.ACCUMULATE, 84, 10);
+    when(opening.getSecurity()).thenReturn(old);
+    var pairSale = trade(11, null, 2, TransactionType.REDUCE, 84, 12);
+    when(pairSale.getSecurity()).thenReturn(old);
+    var pairPurchase = trade(12, null, 2, TransactionType.ACCUMULATE, 8.4, 120);
+    var fraction = trade(13, 2, 2, TransactionType.REDUCE, 0.4, 118);
+    when(fraction.getIdSecurityActionApp()).thenReturn(99);
+    ledger(opening, pairSale, pairPurchase, fraction, trade(14, 2, 1, TransactionType.ACCUMULATE, 8, 80));
+    when(splits.getSecuritysplitMapByIdSecuritycurrency(4)).thenReturn(Map.of());
+    var line = new AlgoHistoricalValuationService.ClosingPrices() {
+      @Override
+      public Double close(Integer id, LocalDate asOf) {
+        return null;
+      }
+
+      @Override
+      public List<AlgoHistoricalValuationService.Predecessor> predecessors(Integer id, LocalDate asOf) {
+        return List.of(new AlgoHistoricalValuationService.Predecessor(4, change, 0.1));
+      }
+    };
+    var position = service.reconcile(1, 2, security, day, line);
+    assertEquals(10, position.lifecycle());
+    assertEquals(16, position.signedUnits(), 1e-9);
+    assertEquals(8, position.initialUnits(), 1e-9);
+    assertEquals(100, position.initialPrice(), 1e-9);
+    assertEquals(90, position.averagePrice(), 1e-9);
+    assertEquals(0, position.realizedExitUnits());
+    assertEquals(2, position.tradesIn30Days(), "the fraction is no trade");
+    assertNull(position.lastExit());
+    assertTrue(service.assignmentResolved(1, security, day, line), "the pair cancels itself out");
   }
 
   @Test

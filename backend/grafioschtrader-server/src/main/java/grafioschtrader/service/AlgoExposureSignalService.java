@@ -54,11 +54,12 @@ public class AlgoExposureSignalService {
 
   static final class SeriesState {
     final Integer strategy;
-    final Security observed;
-    final Set<Integer> leaves;
+    /** The observed and the controlled securities as they are valid on the day, see {@link #follow}. */
+    Security observed;
+    Set<Integer> leaves;
     final ExposureSignalConfig config;
     /** Signal range per instrument, captured once while the hierarchy is locked. */
-    final Map<Integer, LeafLimits> limits;
+    Map<Integer, LeafLimits> limits;
     final Map<Integer, Pending> pending = new LinkedHashMap<>();
     ExposureRegime regime = ExposureRegime.UNKNOWN;
     LocalDate lastSample;
@@ -80,10 +81,25 @@ public class AlgoExposureSignalService {
     LeafLimits limits(int security) {
       return limits.getOrDefault(security, LeafLimits.DERIVED);
     }
+
+    /** Continues the series on the securities valid on a day; regime, last sample and open targets stay. */
+    void follow(AlgoReplayMarketData market, LocalDate date) {
+      observed = market.current(observed, date);
+      leaves = leaves.stream().map(id -> market.line().current(id, date)).collect(Collectors.toUnmodifiableSet());
+      Map<Integer, LeafLimits> followed = new HashMap<>();
+      limits.forEach((id, range) -> followed.put(market.line().current(id, date), range));
+      limits = Map.copyOf(followed);
+      List<Pending> targets = List.copyOf(pending.values());
+      pending.clear();
+      for (Pending target : targets) {
+        target.security = market.line().current(target.security, date);
+        pending.put(target.security, target);
+      }
+    }
   }
 
   static final class Pending {
-    final int security;
+    int security;
     final double target;
     final String signalId;
     final LocalDate decisionDate;
@@ -106,6 +122,10 @@ public class AlgoExposureSignalService {
       for (var scope : scopes.resolve(state.algoTop, state.market.allocation())) {
         var config = AlertConfigAdapter.read(scope.strategy(), ExposureSignalConfig.class);
         ExposureSignalConfigValidator.executable(config);
+        if (state.market.allocation() != null)
+          // The leaves are copies of the allocation; two of one instrument combine their weights and limits.
+          scope.leaves().forEach(
+              leaf -> leaf.setSecurity(state.market.current(leaf.getSecurity(), state.run.getOpeningDate())));
         Map<Integer, Security> leaves = new TreeMap<>();
         scope.leaves().forEach(leaf -> leaves.put(leaf.getSecurity().getId(), leaf.getSecurity()));
         Map<Integer, LeafLimits> limits = leafLimits(scope.leaves());
@@ -121,9 +141,26 @@ public class AlgoExposureSignalService {
               .add(new SeriesState(scope.strategy().getId(), security, Set.of(id), config, limits)));
       }
     });
+    followInstrumentLine(state, state.run.getOpeningDate());
     state.exposureConfigured = !state.exposure.isEmpty();
     if (state.exposureConfigured)
       state.run.setConventions(state.run.getConventions() + " REPLAY_EXPOSURE_SIGNAL");
+  }
+
+  /**
+   * Switches the series, their open targets and their dated fills to the securities valid on a day. Without an ISIN
+   * change since the last call nothing changes.
+   *
+   * @param state the run
+   * @param date  the day about to be processed
+   */
+  static void followInstrumentLine(AlgoReplayState state, LocalDate date) {
+    state.exposure.forEach(series -> series.follow(state.market, date));
+    Map<Integer, LocalDate> fills = new HashMap<>();
+    state.exposureFills.forEach((id, filled) -> fills.merge(state.market.line().current(id, date), filled,
+        (a, b) -> a.isAfter(b) ? a : b));
+    state.exposureFills.clear();
+    state.exposureFills.putAll(fills);
   }
 
   /**
@@ -188,13 +225,16 @@ public class AlgoExposureSignalService {
     measurement.exposureSeriesMonthly = monthly;
   }
 
-  /** A security standing order would compete for the same target, independently of strategy identity. */
+  /**
+   * A security standing order would compete for the same target, independently of strategy identity and of which
+   * security of an instrument with an ISIN change either of them names.
+   */
   void requireNoStandingOrders(AlgoTop top, AlgoReplayAllocation allocation, LocalDate opening,
-      List<StandingOrderSecurity> orders) {
+      List<StandingOrderSecurity> orders, AlgoReplayInstrumentLine line) {
     Set<Integer> controlled = scopes.resolve(top, allocation).stream().flatMap(scope -> scope.leaves().stream())
-        .map(leaf -> leaf.getSecurity().getId()).collect(Collectors.toSet());
+        .map(leaf -> line.key(leaf.getSecurity().getId())).collect(Collectors.toSet());
     for (var order : orders) {
-      if (controlled.contains(order.getSecurity().getId())
+      if (controlled.contains(line.key(order.getSecurity().getId()))
           && (order.getValidTo() == null || order.getValidTo().isAfter(opening)))
         throw new DataViolationException("id.algo.top", "gt.simulation.exposure.standing.order",
             new Object[] { order.getSecurity().getName() });

@@ -12,6 +12,7 @@ import grafiosch.common.DataHelper;
 import grafioschtrader.dto.TaxEstimateRequest.EventKind;
 import grafioschtrader.dto.TaxEstimateResult;
 import grafioschtrader.dto.TaxIncomeSummaryDto.IncomeTotals;
+import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securityaccount;
 import grafioschtrader.repository.SimulationSourceRepository;
@@ -93,6 +94,19 @@ public class AlgoReplayIncomeService {
             taxes.record(new TaxEstimateResult.Warning(instrument.sourceWarning(), null, "incomeWithholding", null), id,
                 null, opening, "SOURCE");
         });
+      }
+    }
+
+    /**
+     * Entitles the units of an ISIN change to a distribution of the successor on the same day, unless the replaced
+     * security has one with that ex-date: its units, sold on the day itself, are entitled to that one already.
+     *
+     * @see AlgoReplayDividendService.Session#addEntitlement
+     */
+    void addEntitlement(Integer idReplaced, Security successor, LocalDate exDate, Integer idSecurityaccount,
+        Cashaccount cashaccount, double units) {
+      if (!claims.hasDistribution(idReplaced, exDate)) {
+        claims.addEntitlement(successor, exDate, idSecurityaccount, cashaccount, units);
       }
     }
 

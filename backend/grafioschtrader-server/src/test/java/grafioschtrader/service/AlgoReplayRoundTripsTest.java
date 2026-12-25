@@ -85,6 +85,22 @@ class AlgoReplayRoundTripsTest {
   }
 
   @Test
+  @DisplayName("An ISIN change continues a round trip on the successor, a later split of it included")
+  void isinChangeContinuesTheTrade() {
+    LocalDate change = OPENING.plusDays(10);
+    LocalDate split = OPENING.plusDays(20);
+    int successor = SECURITY + 1;
+    AlgoReplayRoundTrips trips = new AlgoReplayRoundTrips();
+    trips.useUnitBasis((id, date) -> id == successor && date.isBefore(split) ? 2 : 1);
+    trips.open(7, SECURITY, 100, 10, OPENING);
+    trips.isinChange(SECURITY, successor, 0.1, change);
+    assertThat(trips.closedTrades()).as("the pair of the change is no trade").isEmpty();
+    trips.add(7, successor, TransactionType.REDUCE, 20, 60, null, null, null, split.plusDays(1));
+    assertThat(trips.closedTrades()).as("bought for 1000, 10 units became 20, sold for 1200").singleElement()
+        .extracting(AlgoReplayMetrics.Trade::realizedGain).isEqualTo(200.0);
+  }
+
+  @Test
   @DisplayName("A position still open on the end date contributes no round trip at all")
   void openPositionIsNoTrip() {
     AlgoReplayRoundTrips trips = new AlgoReplayRoundTrips();

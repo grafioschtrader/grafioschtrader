@@ -42,8 +42,9 @@ public class AlgoMeanReversionFillBudgetService {
     AlgoAlertScope scope = null;
     for (var candidate : tops.findByIdTenantOrderByName(owner)) {
       var found = scopes
-          .resolveForAlgoTop(candidate).stream().filter(s -> s.active()
-              && s.strategy().getId().equals(context.strategy()) && s.security().getId().equals(context.security()))
+          .resolveForAlgoTop(candidate).stream()
+          .filter(s -> s.active() && s.strategy().getId().equals(context.strategy())
+              && s.security().getId().equals(context.scopeSecurity()))
           .findFirst();
       if (found.isPresent()) {
         top = candidate;
@@ -86,9 +87,8 @@ public class AlgoMeanReversionFillBudgetService {
       topBuckets = effective.buckets(topBuckets);
     AlgoExposureBudget.requireWeights(topBuckets.stream().map(AlgoAssetclass::getPercentage).toList());
     for (var candidate : topBuckets) {
-      var children = members.findByIdAlgoSecurityParentAndIdTenant(candidate.getId(), owner);
-      if (effective != null)
-        children = effective.securities(children);
+      var children = context.market()
+          .effectiveMembers(members.findByIdAlgoSecurityParentAndIdTenant(candidate.getId(), owner), context.date());
       for (var child : children)
         if (child.getSecurity() != null && child.getSecurity().getId().equals(context.security())) {
           if (member != null)

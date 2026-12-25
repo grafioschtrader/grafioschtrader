@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
@@ -17,6 +18,7 @@ import grafioschtrader.entities.AlgoMessageAlert;
 import grafioschtrader.entities.AlgoSecurity;
 import grafioschtrader.entities.AlgoTop;
 import grafioschtrader.entities.Historyquote;
+import grafioschtrader.entities.Security;
 import grafioschtrader.repository.AlgoAssetclassJpaRepository;
 import grafioschtrader.repository.AlgoSecurityJpaRepository;
 import grafioschtrader.repository.AlgoTopJpaRepository;
@@ -156,7 +158,8 @@ public class AlgoMeanReversionScopeEvaluator {
           .sorted(
               Comparator.comparing((AlgoAlertScope s) -> s.strategy().getId()).thenComparing(s -> s.security().getId()))
           .toList();
-      for (AlgoAlertScope scope : resolved) {
+      for (AlgoAlertScope configured : resolved) {
+        AlgoAlertScope scope = onCurrentSecurity(configured, through, market);
         if (market.tradingExcluded(scope.security()))
           continue;
         List<Historyquote> history = histories.computeIfAbsent(scope.security().getId(),
@@ -172,16 +175,22 @@ public class AlgoMeanReversionScopeEvaluator {
           if (history.isEmpty() || !history.getLast().getDate().equals(date)) {
             throw new IllegalArgumentException("MEAN_REVERSION_NO_CLOSE");
           }
-          if (!watchlist.contains(scope.security().getId())) {
+          // Without a session since an ISIN change the last close is one of the replaced security, already decided on
+          if (!market.current(configured.security(), date).getId().equals(scope.security().getId())) {
+            throw new IllegalArgumentException("MEAN_REVERSION_NO_CLOSE");
+          }
+          if (!watchlist.contains(configured.security().getId())) {
             throw new IllegalArgumentException("MEAN_REVERSION_OUTSIDE_WATCHLIST");
           }
           AlgoExposureBudget.requireWeights(topBuckets.stream().map(AlgoAssetclass::getPercentage).toList());
           AlgoAssetclass bucket = null;
+          boolean namedByMember = false;
           List<AlgoSecurity> bucketMembers = List.of();
           for (var b : topBuckets) {
-            var ms = members.findByIdAlgoSecurityParentAndIdTenant(b.getId(), idOwnerTenant);
-            if (market.allocation() != null)
-              ms = market.allocation().securities(ms);
+            var stored = members.findByIdAlgoSecurityParentAndIdTenant(b.getId(), idOwnerTenant);
+            var ms = market.effectiveMembers(stored, through);
+            namedByMember |= stored.stream().map(AlgoSecurity::getSecurity).filter(Objects::nonNull)
+                .anyMatch(s -> s.getId().equals(configured.security().getId()));
             for (var m : ms) {
               if (m.getSecurity() != null && m.getSecurity().getId().equals(scope.security().getId())) {
                 if (member != null) {
@@ -193,7 +202,8 @@ public class AlgoMeanReversionScopeEvaluator {
               }
             }
           }
-          if (member == null) {
+          // A watchlist can name both securities of an ISIN change; only the one of the allocation is evaluated
+          if (member == null || !namedByMember) {
             throw new IllegalArgumentException("MEAN_REVERSION_ALLOCATION_REQUIRED");
           }
           AlgoExposureBudget.requireWeights(bucketMembers.stream().map(AlgoSecurity::getPercentage).toList());
@@ -225,13 +235,13 @@ public class AlgoMeanReversionScopeEvaluator {
           if (scope.security().isMarginInstrument()) {
             unit *= marginValuePerPoint(idTenant, scope, date);
           }
-          boolean assigned = positions.assignmentResolved(idTenant, scope.security(), date);
+          boolean assigned = positions.assignmentResolved(idTenant, scope.security(), date, market);
           var caps = AlgoAllocationRange.meanReversionCaps(snapshot.equity(), top, bucket, member);
           double reservedBucket = bucketIds.stream().mapToDouble(id -> reservedSecurity.getOrDefault(id, 0.0)).sum();
           context = new Context(idTenant, scope.strategy().getId(), scope.security().getId(), date, market, p,
               snapshot.equity(), caps.top() - snapshot.grossExposure(), caps.bucket() - bucketExposure,
               caps.member() - exposure, exposure, unit, assigned, reservedTotal, reservedBucket,
-              reservedSecurity.getOrDefault(scope.security().getId(), 0.0));
+              reservedSecurity.getOrDefault(scope.security().getId(), 0.0), configured.security().getId());
           decision = decisions.evaluate(config, context);
           if (decision.increasesExposure() && decision.direction() < 0 && !scope.security().isMarginInstrument()) {
             decision = new Decision(Action.UNAVAILABLE, -1, 0, price, "MEAN_REVERSION_SHORT_MARGIN_REQUIRED",
@@ -254,6 +264,14 @@ public class AlgoMeanReversionScopeEvaluator {
       }
     }
     return orderExitsBeforeEntries(pending);
+  }
+
+  /** The scope on the security that is held and traded on the day, which an ISIN change can have replaced. */
+  private static AlgoAlertScope onCurrentSecurity(AlgoAlertScope configured, LocalDate date, MarketData market) {
+    Security current = market.current(configured.security(), date);
+    return current == configured.security() ? configured
+        : new AlgoAlertScope(configured.idTenant(), configured.strategy(), current, configured.contextName(),
+            configured.active());
   }
 
   /**

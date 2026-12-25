@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 import org.springframework.context.MessageSource;
@@ -130,6 +131,24 @@ public class AlgoTopReadinessService {
   }
 
   /**
+   * Refuses a strategy that names one instrument twice for a position strategy when two securities count as one
+   * instrument, because an ISIN change of the replayed period connects them.
+   *
+   * @param top        the strategy, already found ready with its securities taken one by one
+   * @param instrument supplies the same value for all securities of one instrument
+   * @param locale     language of the messages
+   * @throws DataViolationException naming the first blocking finding
+   */
+  @Transactional(readOnly = true)
+  public void requireInstrumentsDistinct(AlgoTop top, UnaryOperator<Integer> instrument, Locale locale) {
+    AlgoTopReadiness readiness = check(top,
+        assetclasses.findByIdTenantAndIdAlgoAssetclassParent(top.getIdTenant(), top.getId()), instrument, locale);
+    if (!readiness.readyForReplay()) {
+      throw refusal(readiness);
+    }
+  }
+
+  /**
    * Refuses a strategy whose rebalancing comparison cannot be computed.
    *
    * @throws DataViolationException naming the first blocking finding, or the missing portfolio rebalance
@@ -151,6 +170,11 @@ public class AlgoTopReadinessService {
    * @return findings, blocking ones first
    */
   public AlgoTopReadiness check(AlgoTop top, List<AlgoAssetclass> buckets, Locale locale) {
+    return check(top, buckets, UnaryOperator.identity(), locale);
+  }
+
+  private AlgoTopReadiness check(AlgoTop top, List<AlgoAssetclass> buckets, UnaryOperator<Integer> instrument,
+      Locale locale) {
     List<Issue> issues = new ArrayList<>();
     Integer idTop = top.getIdAlgoAssetclassSecurity();
     if (!validWeight(top.getPercentage())) {
@@ -172,11 +196,11 @@ public class AlgoTopReadinessService {
         .findByIdTenantAndIdAlgoAssetclassSecurityInOrderByIdAlgoRuleStrategy(top.getIdTenant(), nodeIds).stream()
         .collect(Collectors.groupingBy(AlgoStrategy::getIdAlgoAssetclassSecurity));
     boolean rebalancing = checkRebalancing(issues, top, strategiesByNode.getOrDefault(idTop, List.of()), locale);
-    checkMeanReversion(issues, top, buckets, membersByBucket, strategiesByNode, locale);
+    checkMeanReversion(issues, top, buckets, membersByBucket, strategiesByNode, instrument, locale);
     checkRanges(issues, top, buckets, membersByBucket, strategiesByNode, locale);
     checkTopCashReserve(issues, top, locale);
     // Portfolio monitoring trades the exposure signals, so an invalid or overlapping one keeps it from monitoring.
-    checkExposureSignal(issues, top, buckets, membersByBucket, strategiesByNode, locale);
+    checkExposureSignal(issues, top, buckets, membersByBucket, strategiesByNode, instrument, locale);
     boolean readyForRebalancing = rebalancing && issues.stream().noneMatch(Issue::blocking);
 
     issues.sort(Comparator.comparing(Issue::blocking).reversed());
@@ -261,7 +285,7 @@ public class AlgoTopReadinessService {
    */
   private void checkMeanReversion(List<Issue> issues, AlgoTop top, List<AlgoAssetclass> buckets,
       Map<Integer, List<AlgoSecurity>> membersByBucket, Map<Integer, List<AlgoStrategy>> strategiesByNode,
-      Locale locale) {
+      UnaryOperator<Integer> instrument, Locale locale) {
     Map<Integer, List<AlgoSecurity>> bySecurity = new HashMap<>();
     Set<Integer> meanReversionSecurities = new HashSet<>();
     Set<Integer> watchlist = null;
@@ -271,7 +295,7 @@ public class AlgoTopReadinessService {
           continue;
         }
         Integer idSecurity = member.getSecurity().getIdSecuritycurrency();
-        bySecurity.computeIfAbsent(idSecurity, _ -> new ArrayList<>()).add(member);
+        bySecurity.computeIfAbsent(instrument.apply(idSecurity), _ -> new ArrayList<>()).add(member);
         List<AlgoStrategy> active = strategiesByNode.getOrDefault(member.getIdAlgoAssetclassSecurity(), List.of())
             .stream()
             .filter(s -> s.isActivatable() && s
@@ -280,7 +304,7 @@ public class AlgoTopReadinessService {
         if (active.isEmpty()) {
           continue;
         }
-        meanReversionSecurities.add(idSecurity);
+        meanReversionSecurities.add(instrument.apply(idSecurity));
         String label = member.getSecurity().getName();
         for (AlgoStrategy strategy : active) {
           try {
@@ -322,7 +346,7 @@ public class AlgoTopReadinessService {
 
   private void checkExposureSignal(List<Issue> issues, AlgoTop top, List<AlgoAssetclass> buckets,
       Map<Integer, List<AlgoSecurity>> membersByBucket, Map<Integer, List<AlgoStrategy>> strategiesByNode,
-      Locale locale) {
+      UnaryOperator<Integer> instrument, Locale locale) {
     Map<Integer, List<AlgoSecurity>> controlled = new HashMap<>();
     Map<Integer, Set<Integer>> owners = new HashMap<>();
     Map<Integer, Set<Integer>> classes = new HashMap<>();
@@ -330,7 +354,7 @@ public class AlgoTopReadinessService {
       for (var leaf : membersByBucket.get(bucket.getId())) {
         if (leaf.getSecurity() == null)
           continue;
-        int id = leaf.getSecurity().getId();
+        int id = instrument.apply(leaf.getSecurity().getId());
         classes.computeIfAbsent(id, _ -> new HashSet<>()).add(bucket.getId());
         for (Integer node : List.of(top.getId(), bucket.getId(), leaf.getId())) {
           for (var strategy : strategiesByNode.getOrDefault(node, List.of())) {
@@ -371,11 +395,11 @@ public class AlgoTopReadinessService {
     Set<Integer> seen = new HashSet<>();
     for (var leaves : controlled.values())
       for (var leaf : leaves) {
-        int id = leaf.getSecurity().getId();
+        int id = instrument.apply(leaf.getSecurity().getId());
         if (!seen.add(id))
           continue;
         boolean meanReversion = membersByBucket.values().stream().flatMap(List::stream)
-            .filter(m -> m.getSecurity() != null && m.getSecurity().getId().equals(id))
+            .filter(m -> m.getSecurity() != null && instrument.apply(m.getSecurity().getId()).equals(id))
             .flatMap(m -> strategiesByNode.getOrDefault(m.getId(), List.of()).stream())
             .anyMatch(s -> s.isActivatable() && s
                 .getAlgoStrategyImplementations() == AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_MEAN_REVERSION_DIP);

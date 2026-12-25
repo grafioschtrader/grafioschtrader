@@ -3,6 +3,7 @@ package grafioschtrader.service;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -19,12 +20,13 @@ import grafioschtrader.repository.SimulationSourceRepository;
 import grafioschtrader.service.AlgoReplayInputs.ReplayAction;
 import grafioschtrader.service.AlgoReplayInputs.ReplayAllotment;
 import grafioschtrader.service.AlgoReplaySecurityActionBooking.Booked;
+import grafioschtrader.service.AlgoReplaySecurityActionBooking.Converted;
 import grafioschtrader.types.AlgoEventType;
 import grafioschtrader.types.SecurityActionType;
 
 /**
- * The security action step of a replay day. It books the spin-offs of held positions. Every other action that concerns
- * a held position is reported, so that a result which ignores an ISIN change or a merger says so.
+ * The security action step of a replay day. It books the ISIN changes and spin-offs of held positions. Every other
+ * action that concerns a held position is reported, so that a result which ignores a merger says so.
  */
 @Service
 public class AlgoReplaySecurityActionService {
@@ -33,6 +35,7 @@ public class AlgoReplaySecurityActionService {
   static final String INCOMPLETE = "REPLAY_SECURITY_ACTIONS_INCOMPLETE";
 
   private static final String RATIONALE_SPIN_OFF = "REPLAY_ACTION_SPIN_OFF";
+  private static final String RATIONALE_ISIN_CHANGE = "REPLAY_ACTION_ISIN_CHANGE";
   private static final String RATIONALE_HISTORY_BASIS = "REPLAY_ACTION_HISTORY_BASIS";
   private static final String RATIONALE_NOT_BOOKED = "REPLAY_ACTION_NOT_BOOKED";
   private static final String RATIONALE_DEFERRED = "REPLAY_ACTION_DEFERRED";
@@ -43,6 +46,9 @@ public class AlgoReplaySecurityActionService {
 
   /** Names the day the strategies decide again after a spin-off. */
   private static final String DECISIONS_CONTINUE = "gt.simulation.action.decisions.continue";
+
+  /** States the fraction of a unit that an ISIN change settled in cash. */
+  private static final String FRACTION_SOLD = "gt.simulation.action.fraction";
 
   private final AlgoReplaySecurityActionBooking booking;
   private final SimulationSourceRepository source;
@@ -60,20 +66,28 @@ public class AlgoReplaySecurityActionService {
   /**
    * Carries out or reports the actions whose day has come, before anything else of that day is booked. An old security
    * that ends before an action the run leaves out is sold at its last close on that end, so its position is examined on
-   * the earlier of the two days.
+   * the earlier of the two days. The exposure signals switch to the security of the day, whether or not it is held.
    *
    * @param state the run
    * @param date  the day the replay is about to process
    */
   void process(AlgoReplayState state, LocalDate date) {
-    List<ReplayAction> due = state.openActions.stream().filter(action -> !dueOn(state, action).isAfter(date)).toList();
+    AlgoExposureSignalService.followInstrumentLine(state, date);
+    // The report of an action on a security that an ISIN change delivers the same day needs the converted units
+    List<ReplayAction> due = state.openActions.stream().filter(action -> !dueOn(state, action).isAfter(date))
+        .sorted(Comparator.comparing(ReplayAction::date).thenComparing(action -> deliveredThatDay(state, action)))
+        .toList();
     if (due.isEmpty()) {
       return;
     }
     state.openActions.removeAll(due);
     for (ReplayAction action : due) {
       if (action.carriedOut()) {
-        spinOff(state, action);
+        if (action.type() == SecurityActionType.ISIN_CHANGE) {
+          isinChange(state, action);
+        } else {
+          spinOff(state, action);
+        }
         continue;
       }
       List<Transaction> ledger = source.transactions(state.idTenant(), date.plusDays(1));
@@ -97,6 +111,39 @@ public class AlgoReplaySecurityActionService {
           action.oldPrice(), account.cashChange(), account.currency(), RATIONALE_SPIN_OFF,
           received(state, action, account.parentUnits()));
     }
+  }
+
+  /** Books an ISIN change like {@link #spinOff}. Its units are entitled to a distribution of the successor that day. */
+  private void isinChange(AlgoReplayState state, ReplayAction action) {
+    state.dividends.processThrough(action.date().minusDays(1));
+    List<Converted> converted = booking.bookIsinChange(state, action);
+    if (converted.isEmpty()) {
+      return;
+    }
+    state.carryOver(action, converted.stream().flatMap(account -> account.fractions().stream()).toList());
+    Security successor = state.securities.get(action.idNew());
+    for (Converted account : converted) {
+      Booked booked = account.account();
+      state.dividends.addEntitlement(action.idOld(), successor, action.date(), booked.idSecurityaccount(),
+          account.cashaccount(), account.remainingUnits());
+      state.write(AlgoEventType.SECURITY_ACTION, action.date(), null, action.idOld(), booked.parentUnits(),
+          action.oldPrice(), booked.cashChange(), booked.currency(), RATIONALE_ISIN_CHANGE,
+          replacedBy(state, action, successor, account));
+    }
+  }
+
+  /** What one securities account got for its units, such as {@code 10.5 GE Aerospace (10:1), fraction 0.5 at 41.00}. */
+  private String replacedBy(AlgoReplayState state, ReplayAction action, Security successor, Converted account) {
+    var symbols = DecimalFormatSymbols.getInstance(state.locale);
+    var units = new DecimalFormat("0.####", symbols);
+    String details = units.format(account.successorUnits()) + " " + successor.getName() + " (" + action.fromFactor()
+        + ":" + action.toFactor() + ")";
+    if (account.fractions().isEmpty()) {
+      return details;
+    }
+    Object[] fraction = { units.format(account.soldFraction()),
+        new DecimalFormat("0.00####", symbols).format(action.fractionPrice()) };
+    return details + ", " + messageSource.getMessage(FRACTION_SOLD, fraction, FRACTION_SOLD, state.locale);
   }
 
   /** What one securities account received, such as {@code 25 GE Vernova (4:1)}, and when the strategies continue. */
@@ -171,14 +218,21 @@ public class AlgoReplaySecurityActionService {
 
   /**
    * The day whose closing position the action concerns: the action date for an ISIN change, the day before for a
-   * spin-off and a merger, the end of the old security when it ends earlier, and never a day before the opening.
+   * spin-off and a merger unless an ISIN change delivers their old security on the action date itself, the end of the
+   * old security when it ends earlier, and never a day before the opening.
    */
   private static LocalDate entitledThrough(AlgoReplayState state, ReplayAction action) {
     LocalDate day = dueOn(state, action);
-    if (day.equals(action.date()) && action.type() != SecurityActionType.ISIN_CHANGE) {
+    if (day.equals(action.date()) && action.type() != SecurityActionType.ISIN_CHANGE
+        && !deliveredThatDay(state, action)) {
       day = day.minusDays(1);
     }
     return day.isBefore(state.run.getOpeningDate()) ? state.run.getOpeningDate() : day;
+  }
+
+  private static boolean deliveredThatDay(AlgoReplayState state, ReplayAction action) {
+    ReplayAction delivery = state.market.line().deliveredBy(action.idOld());
+    return delivery != null && delivery.date().equals(action.date());
   }
 
   private static double heldUnits(AlgoReplayState state, ReplayAction action, LocalDate through,

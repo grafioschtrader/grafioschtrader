@@ -150,6 +150,27 @@ public class AlgoReplayRoundTrips {
   }
 
   /**
+   * Continues the open lifecycles of a security an ISIN change replaced on its successor. The technical sale and
+   * purchase of the pair are no trades, so nothing closes: what was paid moves to the successor and adds to a
+   * lifecycle the same strategy already has there.
+   *
+   * @param idOld        the replaced security
+   * @param idNew        its successor
+   * @param unitsPerUnit units of the successor per old unit, both in the share basis of the action date
+   * @param date         the action date
+   */
+  public void isinChange(Integer idOld, Integer idNew, double unitsPerUnit, LocalDate date) {
+    double conversion = unitsPerUnit * unitBasis.factor(idNew, date) / unitBasis.factor(idOld, date);
+    for (Key key : List.copyOf(openUnits.keySet())) {
+      if (key.idSecuritycurrency().equals(idOld)) {
+        Key successor = new Key(key.idAlgoStrategy(), idNew);
+        openUnits.merge(successor, openUnits.remove(key) * conversion, Double::sum);
+        proceeds.merge(successor, proceeds.remove(key), Double::sum);
+      }
+    }
+  }
+
+  /**
    * @return the round trips that closed, in the order they closed; a position still open on the end date contributes
    *         none, because what it is worth belongs to the terminal equity rather than to a realized result
    */

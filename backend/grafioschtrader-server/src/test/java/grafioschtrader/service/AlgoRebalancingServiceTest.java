@@ -271,6 +271,8 @@ class AlgoRebalancingServiceTest {
     var market = mock(AlgoHistoricalValuationService.ClosingPrices.class);
     when(market.allocation()).thenReturn(effective);
     when(market.close(any(), any())).thenReturn(100d);
+    when(market.effectiveMembers(any(), any())).thenCallRealMethod();
+    when(market.current(any(), any())).thenCallRealMethod();
     snapshot(100_000, 0, List.of());
     var replay = service.initialPlan(ID_TENANT, algoTop, VALUATION_DATE, Locale.ROOT, market, false);
     assertThat(replay.investmentBudget()).isEqualTo(80_000d);

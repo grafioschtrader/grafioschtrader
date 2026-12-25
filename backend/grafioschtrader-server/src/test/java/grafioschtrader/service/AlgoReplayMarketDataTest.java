@@ -252,6 +252,104 @@ class AlgoReplayMarketDataTest {
     assertTrue(!market.conversionPending(7, second.plusDays(1)) && !market.conversionPending(7, second.minusDays(1)));
   }
 
+  private static final int OLD = 7;
+  private static final int SUCCESSOR = 8;
+  private static final LocalDate CHANGE = LocalDate.of(2024, 3, 1);
+
+  /**
+   * An ISIN change 10 : 1 at a price of 5 per old unit, with quotes of the successor from before the change.
+   *
+   * @param oldFactor  what the stored closes of the old security are multiplied with
+   * @param contained  whether a split of the old security contains the conversion
+   * @param oldSplits  splits of the old security
+   * @param newSplits  splits of the successor
+   * @param laterSteps further actions
+   */
+  private AlgoReplayMarketData isinChange(double oldFactor, boolean contained, List<AlgoReplayInputs.Split> oldSplits,
+      List<AlgoReplayInputs.Split> newSplits, AlgoReplayInputs.ReplayAction... laterSteps) {
+    Historyquote before = new Historyquote(2, CHANGE.minusDays(1), 4 * oldFactor);
+    before.setVolume(Math.round(1000 / oldFactor));
+    quotes(OLD, new Historyquote(3, CHANGE.plusDays(1), 99), before);
+    quotes(SUCCESSOR, new Historyquote(6, CHANGE.plusDays(1), 55), new Historyquote(5, CHANGE.minusDays(1), 77),
+        new Historyquote(4, CHANGE.minusDays(5), 33));
+    var actions = new ArrayList<AlgoReplayInputs.ReplayAction>();
+    actions.add(new AlgoReplayInputs.ReplayAction(1, grafioschtrader.types.SecurityActionType.ISIN_CHANGE, CHANGE, OLD,
+        SUCCESSOR, 10, 1, contained, null, null, contained ? 50.0 : 5.0, 50.0, CHANGE.plusDays(1), List.of(), List.of(),
+        true, null));
+    actions.addAll(List.of(laterSteps));
+    var market = new AlgoReplayMarketData(repository, CHANGE.minusDays(20), CHANGE.plusDays(40));
+    market.setInputs(new AlgoReplayInputs.Snapshot(AlgoReplayInputs.SNAPSHOT_VERSION, false, false, 0,
+        java.util.Map.of(), java.util.Map.of(),
+        java.util.Map.of(OLD, instrument(oldSplits), SUCCESSOR, instrument(newSplits)), List.of())
+            .withActions(actions));
+    market.setInstrumentLine(new AlgoReplayInstrumentLine(actions, CHANGE.minusDays(20), List.of()), _ -> null);
+    return market;
+  }
+
+  private void quotes(int id, Historyquote... descending) {
+    when(repository.history(eq(id), any(LocalDate.class), any(Limit.class))).thenReturn(List.of(descending));
+    when(repository.signalHistory(eq(id), any(LocalDate.class), any(Limit.class))).thenReturn(List.of(descending));
+  }
+
+  private static AlgoReplayInputs.Instrument instrument(List<AlgoReplayInputs.Split> splits) {
+    return new AlgoReplayInputs.Instrument("USD", null, null, null, null, null, false, null, null, null, null,
+        List.of(), splits, null, null);
+  }
+
+  @Test
+  @DisplayName("After an ISIN change both securities answer with one series in units of the successor")
+  void isinChangeJoinsTheSeries() {
+    // The later split 1:2 of the successor is contained in its stored closes, so 55 were traded as 110.
+    var split = new AlgoReplayInputs.Split(CHANGE.plusDays(10), 1, 2);
+    var market = isinChange(1, false, List.of(), List.of(split));
+    for (int id : new int[] { OLD, SUCCESSOR }) {
+      var before = market.history(id, CHANGE.minusDays(1));
+      assertEquals(4.0, before.getLast().getClose(), "nobody knew the change before its date");
+      var after = market.signalHistory(id, CHANGE.plusDays(1));
+      assertEquals(List.of(CHANGE.minusDays(5), CHANGE.minusDays(1), CHANGE.plusDays(1)),
+          after.stream().map(Historyquote::getDate).toList(), "one quote per day");
+      assertEquals(66.0, after.getFirst().getClose(), 1e-9, "own quotes of the successor before the old ones begin");
+      assertEquals(40.0, after.get(1).getClose(), 1e-9);
+      assertEquals(100L, after.get(1).getVolume());
+      assertEquals(110.0, after.getLast().getClose(), 1e-9);
+      var split2 = market.history(id, split.date());
+      assertEquals(20.0, split2.get(1).getClose(), 1e-9);
+      assertEquals(200L, split2.get(1).getVolume());
+      assertEquals(2, market.history(id, CHANGE).size(), "the day of the change has no quote");
+    }
+    assertTrue(!market.isReplaced(OLD, CHANGE.minusDays(1)) && market.isReplaced(OLD, CHANGE));
+    assertEquals(25.0, market.close(SUCCESSOR, CHANGE), "the price of the booking in the stored basis");
+    assertNull(market.tradedClose(SUCCESSOR, CHANGE), "nobody can trade at it");
+    assertEquals(CHANGE.plusDays(1), market.awaitedFirstClose(SUCCESSOR, CHANGE));
+  }
+
+  @Test
+  @DisplayName("A split that contains the ISIN change converts the closes once")
+  void isinChangeContainedInASplit() {
+    // The stored closes of the old security are adjusted for the consolidation 10:1 on the action date.
+    var market = isinChange(10, true, List.of(new AlgoReplayInputs.Split(CHANGE, 10, 1)), List.of());
+    assertEquals(4.0, market.history(OLD, CHANGE.minusDays(1)).getLast().getClose(), 1e-9);
+    var after = market.history(OLD, CHANGE.plusDays(1));
+    assertEquals(40.0, after.get(1).getClose(), 1e-9);
+    assertEquals(100L, after.get(1).getVolume());
+    assertEquals(55.0, after.getLast().getClose(), 1e-9);
+  }
+
+  @Test
+  @DisplayName("A spin-off of the successor also converts the quotes from before the ISIN change")
+  void isinChangeFollowedByASpinOff() {
+    LocalDate exDate = CHANGE.plusDays(5);
+    var market = isinChange(1, false, List.of(), List.of(),
+        new AlgoReplayInputs.ReplayAction(2, grafioschtrader.types.SecurityActionType.SPIN_OFF, exDate, SUCCESSOR, null,
+            null, null, false, null, null, 45.0, null, null,
+            List.of(new AlgoReplayInputs.ReplayAllotment(9, "USD", 3, 1, 15.0, exDate)), List.of(), true, null));
+    var after = market.history(SUCCESSOR, exDate);
+    assertEquals(40.0 * 45 / 50, after.get(1).getClose(), 1e-9);
+    assertEquals(100L, after.get(1).getVolume());
+    assertEquals(55.0 * 45 / 50, after.getLast().getClose(), 1e-9);
+    assertEquals(40.0, market.history(SUCCESSOR, exDate.minusDays(1)).get(1).getClose(), 1e-9);
+  }
+
   @Test
   @DisplayName("Quotes with an undetermined history basis stay unconverted and are named once a signal reads them")
   void undeterminedHistoryBasisIsNotConverted() {

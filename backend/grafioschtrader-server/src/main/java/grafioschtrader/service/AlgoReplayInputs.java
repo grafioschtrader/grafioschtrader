@@ -12,6 +12,7 @@ import grafioschtrader.entities.*;
 import grafioschtrader.repository.*;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CouponDayCount;
+import grafioschtrader.types.CreateType;
 import grafioschtrader.types.PeriodDayPosition;
 import grafioschtrader.types.RepeatUnit;
 import grafioschtrader.types.SecurityActionType;
@@ -144,9 +145,9 @@ public class AlgoReplayInputs {
       Double oldPrice, Double newPrice, LocalDate newPriceDate, List<ReplayAllotment> allotments,
       List<ReplayRate> rates, boolean historyConvertible, ReplayReason unavailable) {
 
-    /** Whether a run books this action and converts older prices for it; the other types are only reported. */
+    /** Whether a run books this action and converts older prices for it; a merger is only reported. */
     boolean carriedOut() {
-      return type == SecurityActionType.SPIN_OFF && unavailable == null;
+      return type != SecurityActionType.MERGER && unavailable == null;
     }
 
     /** The day from which every target of a spin-off has a close of its own. */
@@ -281,6 +282,14 @@ public class AlgoReplayInputs {
       return new Snapshot(version, applyTaxModels, generateBondCoupons, dividendDelay, countryModels, accounts,
           instruments, cashStandingOrders, leverageFactors, allocation, feeModels, custodyOpening, fxModels,
           securityStandingOrders, borrowingRates, captured);
+    }
+
+    /** @return the frozen splits of an instrument as entities, empty for one the run did not capture */
+    List<Securitysplit> splitsOf(Integer idSecurity) {
+      Instrument instrument = instruments.get(idSecurity);
+      return instrument == null ? List.of()
+          : instrument.splits().stream().map(split -> new Securitysplit(idSecurity, split.date(), split.from(),
+              split.to(), CreateType.ADD_MODIFIED_USER)).toList();
     }
 
     /** @return the frozen security actions ordered by date, empty for a snapshot captured before they existed */

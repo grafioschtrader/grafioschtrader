@@ -184,4 +184,25 @@ class AlgoReplayDividendServiceTest {
     assertThat(session.paidTotal()).isEqualTo(600);
   }
 
+  @Test
+  @DisplayName("Units an ISIN change delivers on the ex-date are entitled together with those held before it")
+  void unitsOfAnIsinChangeOnTheExDate() throws Exception {
+    trade(OPENING, 20, TransactionType.ACCUMULATE);
+    trade(EX, 50, TransactionType.ACCUMULATE);
+    trade(EX, 30, TransactionType.ACCUMULATE);
+    var session = open(dividend(EX, EX, 2.0), 0);
+    session.addEntitlement(security, EX, 2, cash, 50);
+    List<Claim> payments = new ArrayList<>();
+    session.processThrough(END, claim -> {
+      payments.add(claim);
+      return claim.amount();
+    }, (_, _) -> {
+    });
+    assertThat(payments).as("one claim per account, without the ordinary purchase of 30").singleElement()
+        .satisfies(claim -> assertThat(claim.units()).isEqualTo(70));
+    assertThat(session.paidTotal()).isEqualTo(140);
+    assertThat(session.hasDistribution(1, EX)).as("a replaced security with an own one keeps its entitlement").isTrue();
+    assertThat(session.hasDistribution(1, EX.plusDays(1))).isFalse();
+  }
+
 }

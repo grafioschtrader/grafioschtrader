@@ -428,13 +428,15 @@ public class AlgoHistoricalReplayService {
   }
 
   private TimelineSchedules buildSchedules(AlgoReplayState state, AlgoSimulationResult run, List<LocalDate> runDates) {
+    AlgoReplayMarketData market = state.market;
     Map<LocalDate, List<AlgoReplayInputs.CashStandingOrder>> cashOrderSchedule = replayStandingOrders
         .schedule(state.inputs, run.getOpeningDate(), run.getEndDate());
     Map<LocalDate, List<AlgoReplayStandingOrderService.ScheduledSecurityOrder>> securityOrderSchedule = replayStandingOrders
         .scheduleSecurities(state.inputs, run.getOpeningDate(), run.getEndDate(),
             (order, date) -> state.securities.containsKey(order.idSecurity())
-                && calendar.isSessionDate(state.securities.get(order.idSecurity()), date),
-            (order, date) -> calendar.isTradableOn(state, state.securities.get(order.idSecurity()), date));
+                && calendar.isSessionDate(market.current(state.securities.get(order.idSecurity()), date), date),
+            (order, date) -> calendar.isTradableOn(state,
+                market.current(state.securities.get(order.idSecurity()), date), date));
     Set<LocalDate> evaluationDates = Set.copyOf(runDates);
     TreeSet<LocalDate> timeline = new TreeSet<>(runDates);
     timeline.addAll(cashOrderSchedule.keySet());

@@ -226,7 +226,10 @@ public class AlgoReplayPreparationService {
         algoBuckets.findByIdTenantAndIdAlgoAssetclassParent(algoTop.getIdTenant(), algoTop.getId()),
         bucket -> algoMembers.findByIdAlgoSecurityParentAndIdTenant(bucket.getId(), algoTop.getIdTenant()),
         security -> capturedInputs.excluded(security.getId()));
-    exposureSignals.requireNoStandingOrders(algoTop, effectiveAllocation, openingDate, securityOrders);
+    var line = AlgoReplayInstrumentLine.of(capturedInputs,
+        source.transactions(idSimTenant, openingDate.plusDays(1)), openingDate);
+    readinessService.requireInstrumentsDistinct(algoTop, line::key, AlgoTopReadinessService.currentLocale());
+    exposureSignals.requireNoStandingOrders(algoTop, effectiveAllocation, openingDate, securityOrders, line);
     AlgoReplayInputs.Snapshot withFees;
     try {
       withFees = AlgoReplayCustodyService.capture(capturedInputs.withAllocation(effectiveAllocation),

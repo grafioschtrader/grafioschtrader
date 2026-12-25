@@ -100,6 +100,17 @@ public class AlgoHistoricalValuationService {
     return new DataViolationException(field, key, new Object[] { detail });
   }
 
+  /**
+   * A security an ISIN change replaced by another one of the same instrument.
+   *
+   * @param idSecuritycurrency the replaced security
+   * @param until              the action date, the first day on which its successor is valid
+   * @param unitsPerUnit       units of the successor per unit of the replaced security, both in the share basis of the
+   *                           action date
+   */
+  public record Predecessor(Integer idSecuritycurrency, LocalDate until, double unitsPerUnit) {
+  }
+
   /** Supplied observations must belong to the requested closing date or an earlier observation. */
   @FunctionalInterface
   public interface ClosingPrices {
@@ -144,9 +155,51 @@ public class AlgoHistoricalValuationService {
       return 1.0;
     }
 
+    /**
+     * The security of the same instrument that is held and traded on the given day. The hierarchy may name another
+     * security of the instrument when an ISIN change lies in between; live monitoring trades what the hierarchy names.
+     *
+     * @param security the configured security
+     * @param date     the day
+     * @return the valid security, the argument itself by default
+     */
+    default Security current(Security security, LocalDate date) {
+      return security;
+    }
+
+    /**
+     * The securities of the same instrument that a security replaced by ISIN changes up to a day.
+     *
+     * @param idSecuritycurrency the security valid on the day
+     * @param date               the day
+     * @return the replaced securities, the latest first; empty by default
+     */
+    default List<Predecessor> predecessors(Integer idSecuritycurrency, LocalDate date) {
+      return List.of();
+    }
+
     /** Live callers retain their configured hierarchy; replay supplies frozen effective weights. */
     default AlgoReplayAllocation allocation() {
       return null;
+    }
+
+    /**
+     * The members of an asset class as a decision of a day uses them: with the frozen weights and limits of a replay
+     * and the security that is valid on that day. The stored members are never changed, live callers get them as they
+     * are.
+     *
+     * @param members the members as stored
+     * @param date    the day of the decision
+     * @return the effective members
+     */
+    default List<AlgoSecurity> effectiveMembers(List<AlgoSecurity> members, LocalDate date) {
+      if (allocation() == null) {
+        return members;
+      }
+      List<AlgoSecurity> copies = allocation().securities(members);
+      copies.stream().filter(copy -> copy.getSecurity() != null)
+          .forEach(copy -> copy.setSecurity(current(copy.getSecurity(), date)));
+      return copies;
     }
 
     /** Only simulation observations exclude instruments from trading. */

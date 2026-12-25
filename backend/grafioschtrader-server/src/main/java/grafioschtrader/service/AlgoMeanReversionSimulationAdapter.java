@@ -76,8 +76,8 @@ public class AlgoMeanReversionSimulationAdapter {
         throw new IllegalArgumentException("Fill identity reused");
       return existing.get();
     }
-    if (data.filledUnits(context.tenant(), decision.identity()) + Math.abs(fill.getUnits()) > decision.quantity()
-        + 1e-8)
+    if (data.filledUnits(context.tenant(), decision.identity()) + Math.abs(fill.getUnits()) > fillableUnits(context,
+        decision, fill) + 1e-8)
       throw new IllegalArgumentException("Fill exceeds the outstanding signal quantity");
     boolean buy = decision.increasesExposure() ? decision.direction() > 0 : decision.direction() < 0;
     if (fill.getTransactionType() != (buy ? TransactionType.ACCUMULATE : TransactionType.REDUCE))
@@ -104,5 +104,15 @@ public class AlgoMeanReversionSimulationAdapter {
     positions.reconcile(context.tenant(), context.strategy(), fill.getSecurity(),
         fill.getTransactionTime().toLocalDate(), context.market());
     return saved;
+  }
+
+  /**
+   * The units a signal may fill. A reduction may close the complete position when it would otherwise leave a fraction
+   * of a lot that a security action delivered and no later order could sell.
+   */
+  private static double fillableUnits(Context context, Decision decision, Transaction fill) {
+    double held = Math.abs(context.position().signedUnits());
+    boolean closes = !decision.increasesExposure() && Math.abs(Math.abs(fill.getUnits()) - held) < 1e-8;
+    return closes ? Math.max(held, decision.quantity()) : decision.quantity();
   }
 }

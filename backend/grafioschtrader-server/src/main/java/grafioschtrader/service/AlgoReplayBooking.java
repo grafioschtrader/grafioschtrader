@@ -132,17 +132,14 @@ public class AlgoReplayBooking {
     }
     var instrument = state.inputs.instruments().get(security.getId());
     LocalDate fillDate = fillDate(state, security, instrument, decisionDate);
-    if (state.actionPending(security.getId(), decisionDate, fillDate)) {
-      throw new IllegalArgumentException(ACTION_PENDING);
-    }
     Double price = state.market.tradedClose(security.getId(), fillDate);
     if (price == null || !Double.isFinite(price) || price <= 0) {
       throw new IllegalArgumentException("REPLAY_NO_FILL_PRICE");
     }
     // Only a purchase has to be paid for; a sale releases money and may settle anywhere the rules allow.
     double lot = tradableLot(instrument);
-    double requestedUnits = holding != null && type == TransactionType.REDUCE && units >= holding.units() - 1e-8
-        ? holding.units()
+    double requestedUnits = type == TransactionType.REDUCE
+        ? soldUnits(state, security, idAlgoStrategy, holding, units, lot, fillDate)
         : tradableUnits(units, lot);
     if (!(requestedUnits > 0)) {
       throw new IllegalArgumentException("REPLAY_NO_TRADABLE_UNITS");
@@ -221,9 +218,45 @@ public class AlgoReplayBooking {
     return fill;
   }
 
-  /** The next session of the instrument in the run, for a security issued by a spin-off not before its first close. */
+  /**
+   * The units of a sale. An order that closes a known position sells it completely. A security that a security action
+   * delivered can leave a fraction of a lot, which no later order could sell; a sale that would leave less than one lot
+   * therefore sells the complete position.
+   */
+  private double soldUnits(AlgoReplayState state, Security security, Integer idAlgoStrategy,
+      AlgoReplayTerminalEventService.PositionHolding holding, double units, double lot, LocalDate fillDate) {
+    if (holding != null && units >= holding.units() - 1e-8) {
+      return holding.units();
+    }
+    double sold = tradableUnits(units, lot);
+    if (!state.isDelivered(security.getId())) {
+      return sold;
+    }
+    double held = holding != null ? holding.units()
+        : state.heldUnits(security.getId(), idAlgoStrategy,
+            state.accounts.resolve(security, fillDate, 0, funds(state, security)).idSecurityaccount(), fillDate);
+    return held > sold && held - sold < lot - 1e-8 ? round(held) : sold;
+  }
+
+  /**
+   * The next session of the instrument in the run. A security that an action delivers waits for its first close.
+   *
+   * @throws IllegalArgumentException {@link #ACTION_PENDING} when an action of the instrument lies between the decision
+   *                                  and that session, or before the end of the run when there is no such session;
+   *                                  {@code REPLAY_NO_FILL_DATE} when the instrument cannot be traded any more
+   */
   private LocalDate fillDate(AlgoReplayState state, Security security, AlgoReplayInputs.Instrument instrument,
       LocalDate decisionDate) {
+    Optional<LocalDate> session = nextSession(state, security, instrument, decisionDate);
+    if (state.actionPending(security.getId(), decisionDate, session.orElse(state.run.getEndDate()))) {
+      throw new IllegalArgumentException(ACTION_PENDING);
+    }
+    return session.filter(date -> !state.market.isReplaced(security.getId(), date))
+        .orElseThrow(() -> new IllegalArgumentException("REPLAY_NO_FILL_DATE"));
+  }
+
+  private Optional<LocalDate> nextSession(AlgoReplayState state, Security security,
+      AlgoReplayInputs.Instrument instrument, LocalDate decisionDate) {
     LocalDate from = instrument == null ? null : instrument.activeFromDate();
     LocalDate to = instrument == null ? null : instrument.activeToDate();
     Boolean directBond = instrument == null ? null : instrument.directBond();
@@ -232,8 +265,7 @@ public class AlgoReplayBooking {
       LocalDate firstClose = state.market.awaitedFirstClose(security.getId(), date);
       return firstClose == null ? Optional.of(date)
           : calendar.nextEligibleClose(security, firstClose.minusDays(1), end, from, to, directBond);
-    }).filter(date -> instrument == null || !instrument.tradingStopped(date))
-        .orElseThrow(() -> new IllegalArgumentException("REPLAY_NO_FILL_DATE"));
+    }).filter(date -> instrument == null || !instrument.tradingStopped(date));
   }
 
   /**

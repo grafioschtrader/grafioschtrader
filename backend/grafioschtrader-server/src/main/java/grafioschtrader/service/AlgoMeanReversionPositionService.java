@@ -96,13 +96,88 @@ public class AlgoMeanReversionPositionService {
     }
   }
 
-  /** Only unassigned open quantities block evaluation; closed legacy trades do not claim a position. */
-  public boolean assignmentResolved(Integer tenant, Security security, LocalDate date) {
-    var trades = source.transactions(tenant, date.plusDays(1)).stream()
-        .filter(t -> t.getSecurity() != null && security.getId().equals(t.getSecurity().getId()) && isTrade(t))
-        .toList();
+  /**
+   * Converts fills into units and prices of the security that is valid on the evaluated day. A fill on a security an
+   * ISIN change replaced is first brought to the share basis of the change, then converted with its terms, then with
+   * the splits of the successor. Its price also loses what the spin-offs since the fill took out of it.
+   */
+  private final class FillBasis {
+    private final AlgoHistoricalValuationService.ClosingPrices prices;
+    /** The securities of the instrument with the day their share basis ends, the current one first. */
+    private final List<AlgoHistoricalValuationService.Predecessor> members = new ArrayList<>();
+    private final Map<Integer, Map<Integer, List<Securitysplit>>> splitMaps = new HashMap<>();
+
+    FillBasis(Security current, LocalDate date, AlgoHistoricalValuationService.ClosingPrices prices) {
+      this.prices = prices;
+      members.add(new AlgoHistoricalValuationService.Predecessor(current.getId(), date, 1));
+      members.addAll(prices.predecessors(current.getId(), date));
+      members.forEach(member -> splitMaps.put(member.idSecuritycurrency(),
+          splits.getSecuritysplitMapByIdSecuritycurrency(member.idSecuritycurrency())));
+    }
+
+    /** The bookings of the current security and of those it replaced, in the order they were made. */
+    List<Transaction> trades(List<Transaction> ledger) {
+      return ledger.stream()
+          .filter(t -> t.getSecurity() != null && indexOf(t.getSecurity().getId()) >= 0 && isTrade(t))
+          .sorted(Comparator.comparing(Transaction::getTransactionTime)
+              .thenComparing(t -> t.getId() == null ? Integer.MAX_VALUE : t.getId()))
+          .toList();
+    }
+
+    /** Units of the current security per booked unit. */
+    double units(Transaction t) {
+      double factor = 1;
+      LocalDate from = t.getTransactionTime().toLocalDate();
+      for (int i = indexOf(t.getSecurity().getId()); i >= 0; i--) {
+        var member = members.get(i);
+        factor *= member.unitsPerUnit()
+            * Securitysplit.calcSplitFatorForFromDateAndToDate(member.idSecuritycurrency(), from,
+                member.until().plusDays(1), splitMaps.get(member.idSecuritycurrency())).fromToDateFactor;
+        from = member.until();
+      }
+      return factor;
+    }
+
+    /** What the spin-offs since a fill leave of its price. */
+    double spinOffFactor(Transaction t) {
+      double factor = 1;
+      LocalDate from = t.getTransactionTime().toLocalDate();
+      for (int i = indexOf(t.getSecurity().getId()); i >= 0; i--) {
+        var member = members.get(i);
+        factor *= prices.actionPriceFactor(member.idSecuritycurrency(), from, member.until());
+        from = member.until();
+      }
+      return factor;
+    }
+
+    private int indexOf(Integer idSecurity) {
+      for (int i = 0; i < members.size(); i++) {
+        if (members.get(i).idSecuritycurrency().equals(idSecurity)) {
+          return i;
+        }
+      }
+      return -1;
+    }
+
+    /** The stored lifecycles of the strategy on any security of the instrument. */
+    List<AlgoExecutionState> storedStates(Integer tenant, Integer strategy) {
+      return members.stream()
+          .flatMap(member -> states.findByIdTenantAndIdAlgoStrategyAndIdSecuritycurrencyOrderByLifecycle(tenant,
+              strategy, member.idSecuritycurrency()).stream())
+          .toList();
+    }
+  }
+
+  /**
+   * Only unassigned open quantities block evaluation; closed legacy trades do not claim a position. After an ISIN
+   * change they are counted over all securities of the instrument. The pair of the change belongs to no strategy, and
+   * its sale and purchase cancel each other out.
+   */
+  public boolean assignmentResolved(Integer tenant, Security security, LocalDate date,
+      AlgoHistoricalValuationService.ClosingPrices prices) {
+    var basis = new FillBasis(security, date, prices);
+    var trades = basis.trades(source.transactions(tenant, date.plusDays(1)));
     Map<String, Double> open = new HashMap<>();
-    var splitMap = splits.getSecuritysplitMapByIdSecuritycurrency(security.getId());
     Set<Integer> unassignedOpenings = new HashSet<>();
     if (security.isMarginInstrument())
       trades.stream().filter(t -> t.getIdAlgoStrategy() == null && t.getConnectedIdTransaction() == null)
@@ -111,8 +186,7 @@ public class AlgoMeanReversionPositionService {
       Integer opening = t.getConnectedIdTransaction() == null ? t.getId() : t.getConnectedIdTransaction();
       if (security.isMarginInstrument() ? !unassignedOpenings.contains(opening) : t.getIdAlgoStrategy() != null)
         continue;
-      double factor = Securitysplit.calcSplitFatorForFromDateAndToDate(security.getId(),
-          t.getTransactionTime().toLocalDate(), date.plusDays(1), splitMap).fromToDateFactor;
+      double factor = basis.units(t);
       String key = security.isMarginInstrument() ? opening.toString() : String.valueOf(t.getIdSecurityaccount());
       open.merge(key, Math.abs(t.getUnits()) * factor * (t.getTransactionType() == TransactionType.ACCUMULATE ? 1 : -1),
           Double::sum);
@@ -121,7 +195,8 @@ public class AlgoMeanReversionPositionService {
   }
 
   /**
-   * Reconciliation replaces stale projections; neither recommendations nor delivery are read.
+   * Reconciliation replaces stale projections; neither recommendations nor delivery are read. A lifecycle opened on a
+   * security that an ISIN change replaced continues on its successor.
    *
    * @param prices the prices the strategy decides on. The price of a fill before a spin-off is converted like its
    *               quotes, so that a stop or a profit target does not compare prices with and without the delivered
@@ -129,13 +204,9 @@ public class AlgoMeanReversionPositionService {
    */
   public AlgoMeanReversionDecisionService.Position reconcile(Integer tenant, Integer strategy, Security security,
       LocalDate date, AlgoHistoricalValuationService.ClosingPrices prices) {
-    List<Transaction> trades = source.transactions(tenant, date.plusDays(1)).stream()
-        .filter(t -> Objects.equals(strategy, t.getIdAlgoStrategy()) && t.getSecurity() != null
-            && security.getId().equals(t.getSecurity().getId()) && isTrade(t))
-        .sorted(Comparator.comparing(Transaction::getTransactionTime)
-            .thenComparing(t -> t.getId() == null ? Integer.MAX_VALUE : t.getId()))
-        .toList();
-    var splitMap = splits.getSecuritysplitMapByIdSecuritycurrency(security.getId());
+    var basis = new FillBasis(security, date, prices);
+    List<Transaction> trades = basis.trades(source.transactions(tenant, date.plusDays(1)).stream()
+        .filter(t -> Objects.equals(strategy, t.getIdAlgoStrategy())).toList());
     List<AlgoExecutionState> calculated = new ArrayList<>();
     AlgoExecutionState current = null;
     LocalDate lastEntry = null, lastExit = null;
@@ -144,11 +215,9 @@ public class AlgoMeanReversionPositionService {
     String openingSignal = null;
     List<AlgoMeanReversionDecisionService.PositionFill> lifecycleFills = new ArrayList<>();
     for (Transaction t : trades) {
-      double factor = Securitysplit.calcSplitFatorForFromDateAndToDate(security.getId(),
-          t.getTransactionDateAsLocalDate(), date.plusDays(1), splitMap).fromToDateFactor;
+      double factor = basis.units(t);
       double delta = Math.abs(t.getUnits()) * factor * (t.getTransactionType() == TransactionType.ACCUMULATE ? 1 : -1);
-      double price = t.getQuotation() / factor
-          * prices.actionPriceFactor(security.getId(), t.getTransactionDateAsLocalDate(), date);
+      double price = t.getQuotation() / factor * basis.spinOffFactor(t);
       if (!Double.isFinite(price) || price <= 0 || !Double.isFinite(delta) || delta == 0)
         throw invalid("Invalid assigned fill");
       if (current == null || Math.abs(current.getSignedUnits()) < 1e-8) {
@@ -169,6 +238,12 @@ public class AlgoMeanReversionPositionService {
         openingSignal = t.getAlgoSignalId();
       }
       double old = current.getSignedUnits();
+      if (isSettledFraction(t)) {
+        current.setInitialUnits(Math.max(0, current.getInitialUnits() + delta));
+        current.setSignedUnits(Math.abs(old + delta) < 1e-8 ? 0 : old + delta);
+        lifecycleFills.add(new AlgoMeanReversionDecisionService.PositionFill(delta, Map.of(), true));
+        continue;
+      }
       if (security.isMarginInstrument() && old != 0
           && (t.getConnectedIdTransaction() == null) != (Math.signum(old) == Math.signum(delta)))
         throw invalid("A strategy cannot hold opposing margin positions simultaneously");
@@ -198,8 +273,7 @@ public class AlgoMeanReversionPositionService {
       if (t.getTransactionDateAsLocalDate().isAfter(date.minusDays(30)))
         tradeCount++;
     }
-    var stored = states.findByIdTenantAndIdAlgoStrategyAndIdSecuritycurrencyOrderByLifecycle(tenant, strategy,
-        security.getId());
+    var stored = basis.storedStates(tenant, strategy);
     int extra = calculated.size() - stored.size();
     var limit = limits.resolveForCurrentUser(LimitKeyConfig.KEY_ALGO_EXECUTION_STATE);
     if (limit.isPresent() && states.countByIdTenant(tenant) + extra > limit.get())
@@ -224,6 +298,11 @@ public class AlgoMeanReversionPositionService {
   @Transactional
   public void invalidate(Integer tenant) {
     states.deleteByIdTenant(tenant);
+  }
+
+  /** The sale of a fraction of a unit after an ISIN change: a leg of the action, not a decision of the strategy. */
+  private static boolean isSettledFraction(Transaction t) {
+    return t.getIdSecurityActionApp() != null && t.getTransactionType() == TransactionType.REDUCE;
   }
 
   public static boolean isTrade(Transaction t) {
