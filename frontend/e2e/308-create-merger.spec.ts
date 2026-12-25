@@ -9,7 +9,7 @@ import {
   openContextMenu,
   openSecurityActions,
   showSecurityActionRow,
-  systemActionsHeading,
+  securityActionHeading,
   typeDate,
   typeNumber
 } from './security-action.helpers';
@@ -27,7 +27,7 @@ for (const fixture of mergers) {
     if (!prior || prior.appliedCount === 0) {
       const menu = await openContextMenu(
         page,
-        prior ? await showSecurityActionRow(page, prior) : systemActionsHeading(page)
+        prior ? await showSecurityActionRow(page, prior) : securityActionHeading(page)
       );
       await menu
         .getByRole('menuitem', {

@@ -84,6 +84,9 @@ enum NodeLevel {
           sortField="actionDate"
           [sortOrder]="-1"
           [paginator]="true"
+          [rows]="rowsPerPage ?? 20"
+          [rowsPerPageOptions]="[20, 30, 50, 100]"
+          (pageChange)="onPage($event)"
           [scrollable]="true"
           [frozenColumnCount]="frozenColumnCount"
           [(selection)]="tableSelection"
@@ -93,7 +96,7 @@ enum NodeLevel {
           [showContextMenu]="!!contextMenuItems()"
           [contextMenuAppendTo]="'body'"
           [valueGetterFn]="valueGetter">
-          <h4 caption>{{ 'SYSTEM_ACTIONS' | translate }}</h4>
+          <h4 caption>{{ 'SECURITY_ACTION' | translate }}</h4>
         </configurable-tree-table>
         @if (visibleCreateDialog()) {
           <security-action-create

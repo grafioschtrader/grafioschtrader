@@ -18,6 +18,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { toClassString } from '../helper/css-class.helper';
 import { FormsModule } from '@angular/forms';
 import { TreeTableModule } from '@openng/optimus-ui/treetable';
+import { TreeTablePaginatorState } from '@openng/optimus-ui/types/treetable';
 import { ContextMenuModule } from '@openng/optimus-ui/contextmenu';
 import { CheckboxModule } from '@openng/optimus-ui/checkbox';
 import { TooltipModule } from '@openng/optimus-ui/tooltip';
@@ -178,8 +179,10 @@ export interface TreeTableCellEditEvent {
         (onNodeCollapse)="nodeCollapse.emit($event)"
         [sortField]="sortField()"
         [sortOrder]="sortOrder()"
-        [paginator]="paginator()"
+        [paginator]="effectivePaginator()"
         [rows]="rows()"
+        [rowsPerPageOptions]="rowsPerPageOptions()"
+        (onPage)="pageChange.emit($event)"
         [scrollable]="scrollable()"
         [scrollHeight]="scrollHeight()"
         [class.p-treetable-striped]="stripedRows()"
@@ -521,6 +524,18 @@ export class ConfigurableTreeTableComponent implements AfterViewChecked, OnDestr
 
   /** Number of rows to display per page when pagination is enabled. */
   readonly rows = input(20);
+
+  /** Page sizes the user can choose from. Without them the page size is fixed. */
+  readonly rowsPerPageOptions = input<number[]>();
+
+  /** The user turned the page or chose another page size. */
+  readonly pageChange = output<TreeTablePaginatorState>();
+
+  /** With selectable page sizes the paginator disappears while all top-level rows fit on the smallest page. */
+  protected readonly effectivePaginator = computed(() => {
+    const options = this.rowsPerPageOptions();
+    return this.paginator() && (!options?.length || this.data().length > Math.min(...options));
+  });
 
   // ============================================================================
   // Scrolling Configuration

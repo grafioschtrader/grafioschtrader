@@ -1,4 +1,5 @@
 import { TreeNode } from '@openng/optimus-ui/api';
+import { TreeTablePaginatorState } from '@openng/optimus-ui/types/treetable';
 import { TableTreetableTotalBase } from './table.treetable.total.base';
 import { TranslateHelper } from '../helper/translate.helper';
 import { BaseSettings } from '../base.settings';
@@ -21,6 +22,11 @@ export abstract class TreeTableConfigBase extends TableTreetableTotalBase {
   prepareTreeTableAndTranslate(): void {
     this.initializeFilters();
     this.translateHeadersAndColumns();
+  }
+
+  /** Keeps the page size the user chose, so that it is saved with the other settings of the table. */
+  onPage(event: TreeTablePaginatorState): void {
+    this.rowsPerPage = event.rows;
   }
 
   /**

@@ -30,8 +30,7 @@ const RX = {
   assignSelected: /^(Assign selected|Selektierte zuweisen)$/,
   create: /^(Create ISIN change|ISIN-Änderung erstellen)/,
   createSpinOff: /^(Record spin-off|Abspaltung erfassen)/,
-  securityAction: /^(Security Action|Wertpapieraktion)$/,
-  systemActions: /^(System actions|Systemaktionen)$/
+  securityAction: /^(Security Action|Wertpapieraktion)$/
 };
 
 export interface IsinChangeFixture {
@@ -357,7 +356,7 @@ export async function deleteSecurityAction(page: Page, action: ApiSecurityAction
  */
 export async function createSpinOff(page: Page, fixture: SpinOffFixture, locale: string): Promise<void> {
   await test.step(`record spin-off ${fixture.parentIsin} on ${fixture.actionDate}`, async () => {
-    const menu = await openContextMenu(page, systemActionsHeading(page));
+    const menu = await openContextMenu(page, securityActionHeading(page));
     const createItem = menu.getByText(RX.createSpinOff).first();
     await expect(createItem, 'admin spin-off command').toBeVisible();
     await createItem.click();
@@ -448,7 +447,7 @@ export function findSecurityAction(
 /** Creates an ISIN change through SecurityActionCreateDialogComponent. */
 export async function createIsinChange(page: Page, fixture: IsinChangeFixture, locale: string): Promise<void> {
   await test.step(`create ${fixture.isinOld} -> ${fixture.isinNew}`, async () => {
-    const menu = await openContextMenu(page, systemActionsHeading(page));
+    const menu = await openContextMenu(page, securityActionHeading(page));
     const createItem = menu.getByText(RX.create).first();
     await expect(createItem, 'admin create command').toBeVisible();
     await createItem.click();
@@ -683,14 +682,14 @@ function parseFixtureRow(line: string, lineNumber: number): IsinChangeFixture {
 }
 
 /** Outside the rows the context menu offers an administrator the recording of a new action. */
-export function systemActionsHeading(page: Page): Locator {
-  return page.getByRole('heading', { name: RX.systemActions });
+export function securityActionHeading(page: Page): Locator {
+  return page.getByRole('heading', { name: RX.securityAction });
 }
 
 function securityActionContainer(page: Page): Locator {
   return page
     .locator('.data-container')
-    .filter({ has: systemActionsHeading(page) })
+    .filter({ has: securityActionHeading(page) })
     .first();
 }
 

@@ -27,9 +27,6 @@ export abstract class TableConfigBase extends TableTreetableTotalBase {
   /** Locale string for form and date formatting */
   formLocale: string;
 
-  /** Number of rows displayed per page */
-  rowsPerPage?: number;
-
   /** Index of the first row on the current page */
   firstRowIndexOnPage = 0;
 
@@ -124,30 +121,23 @@ export abstract class TableConfigBase extends TableTreetableTotalBase {
   }
 
   /**
-   * Saves the settings only a flat table has, the rows per page and the state of the filter row, together with the
-   * column visibility and frozen columns that {@link writeTableDefinition} of the base saves.
+   * Saves the setting only a flat table has, the state of the filter row, together with the column visibility, frozen
+   * columns and rows per page that {@link writeTableDefinition} of the base saves.
    *
    * @param key - Unique identifier for this table configuration
    */
   protected override writeExtraTableSettings(key: string): void {
-    if (this.rowsPerPage) {
-      this.usersettingsService.saveSingleValue(key + '.rows', this.rowsPerPage);
-    }
     if (this.filterRowToggleable) {
       this.usersettingsService.saveSingleValue(key + '.filterrow', this.showFilterRow);
     }
   }
 
   /**
-   * Restores the rows per page and the state of the filter row saved by {@link writeExtraTableSettings}.
+   * Restores the state of the filter row saved by {@link writeExtraTableSettings}.
    *
    * @param key - Unique identifier for this table configuration
    */
   protected override readExtraTableSettings(key: string): void {
-    const storedRows = this.usersettingsService.readSingleValue(key + '.rows');
-    if (storedRows != null && storedRows > 0) {
-      this.rowsPerPage = storedRows;
-    }
     if (this.filterRowToggleable) {
       this.showFilterRow = this.usersettingsService.readSingleValue(key + '.filterrow') === true;
     }

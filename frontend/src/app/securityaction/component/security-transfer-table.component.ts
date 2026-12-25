@@ -36,7 +36,8 @@ import { SecurityActionService } from '../service/security-action.service';
         [baseLocale]="baseLocale"
         [customSortFn]="customSorter"
         [multiSortMeta]="multiSortMeta"
-        [paginator]="rows().length > 20"
+        [paginator]="true"
+        [rowsPerPageOptions]="[20, 30, 50, 100]"
         [showContextMenu]="contextMenuItems().length > 0"
         [contextMenuItems]="contextMenuItems()"
         [contextMenuAppendTo]="'body'">

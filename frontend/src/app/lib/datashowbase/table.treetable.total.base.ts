@@ -58,6 +58,9 @@ export abstract class TableTreetableTotalBase extends ShowRecordConfigBase {
    */
   frozenColumnCount = 0;
 
+  /** Number of rows per page; in a tree table only the top level counts. Undefined until a table or the user sets it. */
+  rowsPerPage?: number;
+
   /**
    * Opt-in for the slider of the column visibility dialog that sets {@link frozenColumnCount}. Only a table bound to
    * a scrollable ConfigurableTableComponent or ConfigurableTreeTableComponent can make use of it.
@@ -91,6 +94,9 @@ export abstract class TableTreetableTotalBase extends ShowRecordConfigBase {
     if (this.frozenColumnsSelectable) {
       this.usersettingsService.saveSingleValue(key + '.frozen', this.frozenColumnCount);
     }
+    if (this.rowsPerPage) {
+      this.usersettingsService.saveSingleValue(key + '.rows', this.rowsPerPage);
+    }
     this.writeExtraTableSettings(key);
   }
 
@@ -114,6 +120,10 @@ export abstract class TableTreetableTotalBase extends ShowRecordConfigBase {
             field.visible = fieldObject[visibilityKey];
         });
       }
+    }
+    const storedRows = this.usersettingsService.readSingleValue(key + '.rows');
+    if (storedRows != null && storedRows > 0) {
+      this.rowsPerPage = storedRows;
     }
     this.readExtraTableSettings(key);
     if (this.frozenColumnsSelectable) {
@@ -147,8 +157,8 @@ export abstract class TableTreetableTotalBase extends ShowRecordConfigBase {
   }
 
   /**
-   * Hook for settings that only a kind of table saves together with its columns, such as the rows per page of a flat
-   * table. Does nothing by default.
+   * Hook for settings that only a kind of table saves together with its columns, such as the state of the filter
+   * row of a flat table. Does nothing by default.
    *
    * @param _key - Unique identifier for this table configuration
    */
