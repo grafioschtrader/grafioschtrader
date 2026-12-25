@@ -136,15 +136,13 @@ public abstract class BaseSecuritySearchProvider implements ISecuritySearchProvi
    * budget and with the same status mapping as {@link #search}.
    *
    * @param isin  the ISIN, for the log
-   * @param fetch the requests and the conversion of the answer into venues
-   * @return the outcome; {@link SecuritySearchStatus#NO_MATCH} when the provider lists no venue
+   * @param fetch the requests and the conversion of the answer
+   * @return the outcome
    */
-  protected final VenueQuoteResult runVenueQuotes(String isin, Callable<List<VenueQuote>> fetch) {
+  protected final VenueQuoteResult runVenueQuotes(String isin, Callable<VenueQuoteResult> fetch) {
     SecuritySearchStatus failure;
     try {
-      List<VenueQuote> quotes = fetch.call();
-      return new VenueQuoteResult(getProviderId(),
-          quotes.isEmpty() ? SecuritySearchStatus.NO_MATCH : SecuritySearchStatus.OK, quotes);
+      return fetch.call();
     } catch (SearchFailureException e) {
       failure = e.getStatus();
     } catch (HttpTimeoutException e) {

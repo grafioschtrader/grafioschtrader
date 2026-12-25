@@ -28,6 +28,8 @@ import grafioschtrader.defect.DefectResearchAssignment.Case;
 import grafioschtrader.defect.DefectResearchAssignment.Finding;
 import grafioschtrader.dto.DefectResearchResult.Event;
 import grafioschtrader.dto.DefectResearchResult.Evidence;
+import grafioschtrader.dto.OtherListing;
+import grafioschtrader.dto.RecordedSplit;
 import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Security;
@@ -101,12 +103,18 @@ class DefectResearchRunTest {
 
   private static Outcome run(Security security, LocalDate lastPrice, List<TradingVenue> venues, List<String> urls,
       Map<String, String> pages, Function<String, String> answer) throws TaskBackgroundException {
-    FakeSearch search = new FakeSearch(Map.of(security.getIsin(), urls));
+    return run(new Case(security, lastPrice, TODAY, List.of(), List.of(), venues, null),
+        Map.of(security.getIsin(), urls), pages, answer);
+  }
+
+  private static Outcome run(Case researched, Map<String, List<String>> urlsByTerm, Map<String, String> pages,
+      Function<String, String> answer) throws TaskBackgroundException {
+    FakeSearch search = new FakeSearch(urlsByTerm);
     FakeModels models = new FakeModels(List.of(answer));
     Finding finding = new WebResearchRun<>(
         new Services(search, new FreeSearchGate(), ResearchTestDoubles.reader(pages), models),
-        new DefectResearchAssignment(new Case(security, lastPrice, TODAY, List.of(), venues), new DefectEventVerifier(),
-            new ResearchStepVerifier(CHECK), () -> true, Locale.GERMAN),
+        new DefectResearchAssignment(researched, new DefectEventVerifier(), new ResearchStepVerifier(CHECK), () -> true,
+            Locale.GERMAN),
         new User(1), Duration.ofMinutes(20)).execute();
     return new Outcome(finding, search, models);
   }
@@ -300,6 +308,100 @@ class DefectResearchRunTest {
         "Company: " + name, "CUSIP: " + cusip, "Symbol: " + ticker, "Last Trading Date: July 17, 2024", takeover);
     assertThat(finding.events()).as(reason).isEmpty();
     assertThat(finding.droppedEvents()).isEqualTo(1);
+  }
+
+  // ---- the number was replaced
+
+  private static final RecordedSplit REVERSE = new RecordedSplit(LocalDate.of(2024, 10, 28), 10, 1);
+  private static final OtherListing ONVISTA = new OtherListing("onvista", "US0441037944", "AHTR",
+      "Ashford Hospitality Trust", "https://www.onvista.de/aktien/Ashford-Hospitality-Trust-Aktie-US0441037944");
+  private static final String FILING = "https://example.com/filing";
+  /** The two pages of the real case: one on the delisting without any number, one on the split. */
+  private static final Map<String, String> ASHFORD_PAGES = Map.of(NOTICE,
+      "<p>Ashford Hospitality Trust (AHT): On December 4, 2026 the NYSE suspended trading and began to delist the "
+          + "common stock.</p>",
+      FILING, "<p>Ashford Hospitality Trust, Inc. completes its reverse stock split 1-for-10 on October 28, 2024.</p>"
+          + "<p>Old CUSIP 044103869, new CUSIP 044103794, ticker AHT</p>");
+
+  private static Security ashford() {
+    return security("Ashford Hospitality Trust", "AHT", "US0441038694", "USD", "NYSE", "XNYS");
+  }
+
+  private static Case ashford(OtherListing listing, List<TradingVenue> venues, RecordedSplit... splits) {
+    return new Case(ashford(), LocalDate.of(2026, 12, 18), TODAY, List.of(), List.of(splits), venues, listing);
+  }
+
+  /** The answer of a model that reports the change of the number from the second source. */
+  private static String ashfordChange(String prompt) {
+    return result("",
+        step(
+            "\"event\":\"ISIN_CHANGE\",\"date\":\"2024-10-28\",\"isinOld\":\"US0441038694\","
+                + "\"isinNew\":\"US0441037944\",\"oldUnits\":10,\"newUnits\":1",
+            "S2", line(prompt, "S2", "044103869"), line(prompt, "S2", "October 28"), line(prompt, "S2", "1-for-10")));
+  }
+
+  @Test
+  @DisplayName("Ashford: the ISIN at the data provider leads to the filing that proves the reverse split")
+  void otherListing() throws TaskBackgroundException {
+    Outcome outcome = run(ashford(ONVISTA, List.of(), REVERSE),
+        Map.of("US0441038694", List.of(NOTICE), "044103794", List.of(FILING)), ASHFORD_PAGES,
+        DefectResearchRunTest::ashfordChange);
+
+    assertThat(outcome.search().queries).hasSize(2).last()
+        .isEqualTo("044103869 044103794 AHT \"reverse split\" new CUSIP 2024 Ashford Hospitality Trust");
+    assertThat(outcome.models().prompts).singleElement().asString().contains("2024-10-28: 10 old units to 1 new",
+        "ISIN US0441037944 (CUSIP 044103794), ticker AHTR", "onvista lists the instrument under the ISIN US0441037944");
+    assertThat(outcome.finding().steps()).singleElement().satisfies(step -> {
+      assertThat(step.isinNew()).isEqualTo("US0441037944");
+      assertThat(step.fromFactor()).isEqualTo(10);
+      assertThat(step.toFactor()).isEqualTo(1);
+    });
+  }
+
+  @Test
+  @DisplayName("Ashford: the ISIN at the data provider and the recorded split alone prove no change of the ISIN")
+  void listingIsNoProof() throws TaskBackgroundException {
+    Finding finding = run(ashford(ONVISTA, List.of(), REVERSE), Map.of("US0441038694", List.of(NOTICE)), ASHFORD_PAGES,
+        _ -> result("", step("\"event\":\"ISIN_CHANGE\",\"date\":\"2024-10-28\",\"isinOld\":\"US0441038694\","
+            + "\"isinNew\":\"US0441037944\",\"oldUnits\":10,\"newUnits\":1", "S1", 1, 1, 1))).finding();
+    assertThat(finding.steps()).isEmpty();
+    assertThat(finding.droppedSteps()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Ashford: the recorded reverse split alone leads to the filing as well")
+  void searchBySplit() throws TaskBackgroundException {
+    Outcome outcome = run(ashford(null, List.of(), REVERSE),
+        Map.of("US0441038694", List.of(NOTICE), "\"reverse split\"", List.of(FILING)), ASHFORD_PAGES,
+        DefectResearchRunTest::ashfordChange);
+    assertThat(outcome.search().queries).hasSize(2).last()
+        .isEqualTo("044103869 AHT \"reverse split\" new CUSIP 2024 Ashford Hospitality Trust");
+    assertThat(outcome.finding().steps()).hasSize(1);
+  }
+
+  @ParameterizedTest(name = "split {0}, {1}:{2}, last venue price {3}")
+  @CsvSource({ "2024-10-28, 1, 10,", "2021-07-19, 10, 1,", "2024-10-28, 10, 1, 2026-12-18", "2027-01-04, 10, 1," })
+  @DisplayName("No search for a new number after a split into more units, an old or a coming one, or a later price")
+  void noSearchBySplit(LocalDate date, int oldUnits, int newUnits, LocalDate quoted) throws TaskBackgroundException {
+    List<TradingVenue> venues = quoted == null ? List.of()
+        : List.of(new TradingVenue("XNYS", "New York", 218, "NYSE", true, true, quoted, 0.5, null));
+    Outcome outcome = run(ashford(null, venues, new RecordedSplit(date, oldUnits, newUnits)),
+        Map.of("US0441038694", List.of(NOTICE)), ASHFORD_PAGES, prompt -> result(event(prompt, "TRADING_LINE_REMOVED",
+            "2026-12-04", "EFFECTIVE", "NYSE", "AHT", "December 4, 2026", "delist"), ""));
+    assertThat(outcome.search().queries).hasSize(1);
+    assertThat(outcome.finding().events()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName("Outside the United States and Canada the search for the new number names the ISINs")
+  void otherCountry() throws TaskBackgroundException {
+    Security havas = security("Havas", "HAVAS", "NL0015002AH0", "EUR", "Euronext Amsterdam", "XAMS");
+    OtherListing listing = new OtherListing("onvista", "NL0015002K83", "HAVAS", "Havas", null);
+    Outcome outcome = run(
+        new Case(havas, LocalDate.of(2026, 12, 1), TODAY, List.of(),
+            List.of(new RecordedSplit(LocalDate.of(2025, 11, 18), 10, 1)), List.of(), listing),
+        Map.of(), Map.of(), _ -> result("", ""));
+    assertThat(outcome.search().queries.get(1)).startsWith("NL0015002AH0 NL0015002K83 HAVAS").endsWith("2025 Havas");
   }
 
   @Test
@@ -520,7 +622,8 @@ class DefectResearchRunTest {
     Finding finding = new WebResearchRun<>(
         new Services(search, new FreeSearchGate(),
             ResearchTestDoubles.reader(Map.of(PROFILE, "<p>Chart</p>", NOTICE, "<p>" + FUND + "</p>")), models),
-        new DefectResearchAssignment(new Case(security, LocalDate.of(2019, 11, 29), TODAY, List.of(), List.of()),
+        new DefectResearchAssignment(
+            new Case(security, LocalDate.of(2019, 11, 29), TODAY, List.of(), List.of(), List.of(), null),
             new DefectEventVerifier(), new ResearchStepVerifier(CHECK), () -> true, Locale.GERMAN),
         new User(1), Duration.ofMinutes(20)).execute();
     assertThat(search.queries).hasSize(2).last().asString()

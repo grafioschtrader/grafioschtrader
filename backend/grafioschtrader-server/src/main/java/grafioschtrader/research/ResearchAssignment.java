@@ -84,6 +84,11 @@ public interface ResearchAssignment<A, F> {
   /** @return the ISINs the case names, which the model may search for */
   Collection<String> knownIsins();
 
+  /** @return ticker symbols besides the one of the instrument that the case names and the model may search for */
+  default Collection<String> knownSymbols() {
+    return List.of();
+  }
+
   /**
    * The words of a further search that describe what happened.
    *

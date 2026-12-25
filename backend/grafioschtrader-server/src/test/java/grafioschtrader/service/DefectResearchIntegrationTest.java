@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,8 @@ import grafiosch.exceptions.DataViolationException;
 import grafiosch.exceptions.TaskBackgroundException;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.repository.UserJpaRepository;
+import grafioschtrader.connector.securitysearch.IVenueQuoteProvider;
+import grafioschtrader.connector.securitysearch.VenueQuoteResult;
 import grafioschtrader.defect.DefectEventVerifier;
 import grafioschtrader.defect.DefectField;
 import grafioschtrader.defect.DefectResearchBlock;
@@ -43,12 +46,16 @@ import grafioschtrader.defect.InstrumentDefectGroup;
 import grafioschtrader.defect.SecurityEndService;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
 import grafioschtrader.defect.TradingVenueService;
+import grafioschtrader.dto.OtherListing;
+import grafioschtrader.dto.RecordedSplit;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityActionHint;
+import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectResearchJpaRepository;
+import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.research.ResearchTestDoubles;
 import grafioschtrader.research.ResearchTestDoubles.FakeModels;
@@ -58,11 +65,13 @@ import grafioschtrader.research.WebResearchService;
 import grafioschtrader.rest.GTIntegrationTestContext;
 import grafioschtrader.rest.SecuritycurrencyDefectResource;
 import grafioschtrader.securityaction.research.ResearchStepVerifier;
+import grafioschtrader.types.CreateType;
 import grafioschtrader.types.DefectResearchOutcome;
 import grafioschtrader.types.DefectResearchTakeOver;
 import grafioschtrader.types.HistoryquoteCreateType;
 import grafioschtrader.types.SecurityActionHintReason;
 import grafioschtrader.types.SecurityActionHintState;
+import grafioschtrader.types.SecuritySearchStatus;
 import grafioschtrader.types.TaskTypeExtended;
 import grafioschtrader.types.TenantKindType;
 import grafioschtrader.types.TransactionType;
@@ -94,6 +103,8 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
   @Autowired
   private SecurityJpaRepository securities;
   @Autowired
+  private SecuritysplitJpaRepository splits;
+  @Autowired
   private SecurityActionJpaRepository actions;
   @Autowired
   private SecuritycurrencyDefectResearchJpaRepository results;
@@ -116,6 +127,7 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
 
   private User admin;
   private FakeSearch search;
+  private List<IVenueQuoteProvider> providers = List.of();
 
   @BeforeEach
   void createCase() {
@@ -151,6 +163,7 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
     jdbc.update("UPDATE security SET isin = ? WHERE id_securitycurrency = ?", a.getIsin(), a.getId());
     jdbc.update("DELETE FROM transaction WHERE id_securitycurrency = ?", a.getId());
     jdbc.update("DELETE FROM historyquote WHERE id_securitycurrency = ?", a.getId());
+    jdbc.update("DELETE FROM securitysplit WHERE id_securitycurrency = ?", a.getId());
     // Security actions refer to the administrator who recorded them
     deleteTestData();
     jdbc.update("DELETE FROM task_data_change WHERE id_task = ? AND old_value_number = ?", TASK, admin.getIdUser());
@@ -174,8 +187,8 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
     var web = new WebResearchService(tasks, users, tenants, search, searchGate,
         ResearchTestDoubles.reader(Map.of(PAGE, page)), models);
     return new DefectResearchService(defectService, securityEndService,
-        new TradingVenueService(defectService, List.of(), null, null), securities, actions, hints, results, hintService,
-        chain, web, eventVerifier, stepVerifier, mapper, transactionManager);
+        new TradingVenueService(defectService, providers, null, null), securities, splits, actions, hints, results,
+        hintService, chain, web, eventVerifier, stepVerifier, mapper, transactionManager);
   }
 
   private DefectResearchService service(FakeModels models) {
@@ -406,6 +419,40 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
     assertThat(defects.getResearch(a.getId()).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM securitycurrency_defect WHERE id_securitycurrency = ?",
         Integer.class, a.getId())).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Another ISIN at a data provider is stored with the recorded reverse split, also without any finding")
+  void otherListing() throws TaskBackgroundException {
+    OtherListing listing = new OtherListing("onvista", b.getIsin(), "NEW", "New name", "https://www.onvista.de/x");
+    providers = List.of(new IVenueQuoteProvider() {
+      @Override
+      public String getProviderId() {
+        return listing.provider();
+      }
+
+      @Override
+      public VenueQuoteResult venueQuotes(String isin, String preferredMic) {
+        return new VenueQuoteResult(getProviderId(), SecuritySearchStatus.NO_MATCH, List.of(), listing);
+      }
+    });
+    LocalDate date = TODAY.minusDays(200);
+    saveSplit(date.minusYears(1), 1, 4);
+    saveSplit(date, 10, 1);
+
+    FakeModels models = new FakeModels(List.of(_ -> UNCLEAR));
+    run(service(models, "<p>nothing</p>", objectMapper));
+    assertThat(models.prompts.getFirst()).contains(date + ": 10 old units to 1 new", "ISIN " + b.getIsin());
+    assertThat(detail().unclear().outcome()).isEqualTo(DefectResearchOutcome.UNCLEAR);
+    assertThat(detail().unclear().otherListing()).isEqualTo(listing);
+    assertThat(detail().unclear().reverseSplit()).isEqualTo(new RecordedSplit(date, 10, 1));
+    assertThat(group(a).getResearchable()).as("the statement of a provider opens no hint").isTrue();
+  }
+
+  private void saveSplit(LocalDate date, int oldUnits, int newUnits) {
+    Securitysplit split = new Securitysplit(a.getId(), date, oldUnits, newUnits, CreateType.CONNECTOR_CREATED);
+    split.setCreateModifyTime(LocalDateTime.now());
+    splits.save(split);
   }
 
   // ---- take-over and save

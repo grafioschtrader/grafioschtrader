@@ -14,6 +14,7 @@ import {
   DefectResearchChoice,
   DefectResearchDetail,
   DefectResearchEvent,
+  DefectResearchRun,
   DefectResearchTakeOverValues
 } from '../model/defect-research';
 import { InstrumentDefectService } from '../service/instrument-defect.service';
@@ -31,6 +32,18 @@ import { InstrumentDefectService } from '../service/instrument-defect.service';
     @if (view(); as result) {
       <h5>{{ 'DEFECT_RESEARCH_RESULT' | translate: result.run }}</h5>
       <p>{{ 'DEFECT_RESEARCH_TEXT_' + result.run.outcome | translate }}</p>
+      @if (result.listing; as listing) {
+        <h6>{{ 'DEFECT_RESEARCH_OTHER_LISTING_TEXT' | translate: listing }}</h6>
+        @if (listing.split; as split) {
+          <p>{{ 'DEFECT_RESEARCH_OTHER_LISTING_SPLIT' | translate: split }}</p>
+        }
+        @if (listing.url; as url) {
+          <p>
+            <a class="text-break" [href]="url" target="_blank" rel="noopener noreferrer">{{ url }}</a>
+          </p>
+        }
+        <p class="gt-loss">{{ 'DEFECT_RESEARCH_OTHER_LISTING_HINT' | translate }}</p>
+      }
       @for (item of result.events; track $index) {
         <h6>
           {{ 'DEFECT_RESEARCH_EVENT_' + item.event.event | translate }}: {{ item.date }} ({{
@@ -139,6 +152,8 @@ export class DefectResearchComponent {
       stockexchange: detail.stockexchange,
       currency: detail.currency,
       run: { ...run, date: this.format(run.finishedAt, this.timeField) },
+      // What the data provider said last
+      listing: this.toListing(detail.unclear ?? run),
       events: run.events.map((event, i) => this.toItem(event, detail.takeOvers[i] ?? { afterEvent: false })),
       later:
         detail.finding && detail.unclear
@@ -154,6 +169,17 @@ export class DefectResearchComponent {
         takeUntilDestroyed()
       )
       .subscribe((detail) => this.detail.set(detail));
+  }
+
+  private toListing({ otherListing, reverseSplit }: DefectResearchRun) {
+    return otherListing
+      ? {
+          provider: otherListing.provider,
+          url: otherListing.url,
+          listing: [otherListing.isin, otherListing.symbol, otherListing.name].filter(Boolean).join(', '),
+          split: reverseSplit ? { ...reverseSplit, date: this.format(reverseSplit.date, this.dateField) } : null
+        }
+      : null;
   }
 
   private toItem(event: DefectResearchEvent, takeOver: DefectResearchTakeOverValues) {

@@ -40,7 +40,9 @@ public record DefectResearchResult(int version, Run finding, Run unclear) {
       @Schema(description = "What the model could not clarify, plain text") String openPoints,
       @Schema(description = """
           What the model believes has happened, plain text in the language of the administrator. Nothing of it is
-          checked, therefore nothing can be taken over from it. Null for a research before version 0.41.1.""") String explanation) {
+          checked, therefore nothing can be taken over from it. Null for a research before version 0.41.1.""") String explanation,
+      @Schema(description = "Another ISIN under which a data provider lists the security, null without one") OtherListing otherListing,
+      @Schema(description = "The recorded reverse split that may have replaced the ISIN, only beside otherListing") RecordedSplit reverseSplit) {
 
     public Run {
       urls = urls == null ? List.of() : urls;

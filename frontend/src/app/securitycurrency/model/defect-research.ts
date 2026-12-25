@@ -62,6 +62,25 @@ export interface DefectResearchEvent {
   evidence: DefectResearchEvidence[];
 }
 
+/** The security as a data provider lists it when it answers the ISIN with another one. No proof of anything. */
+export interface OtherListing {
+  /** Id of the data provider. */
+  provider: string;
+  isin: string;
+  symbol?: string;
+  name?: string;
+  /** Page of the provider on the security. */
+  url?: string;
+}
+
+/** A split that is recorded for the security. */
+export interface RecordedSplit {
+  /** "yyyy-MM-dd" */
+  date: string;
+  oldUnits: number;
+  newUnits: number;
+}
+
 /** One finished research. */
 export interface DefectResearchRun {
   finishedAt: string;
@@ -74,6 +93,9 @@ export interface DefectResearchRun {
   openPoints?: string;
   /** What the model believes has happened. Nothing of it is checked. */
   explanation?: string;
+  otherListing?: OtherListing;
+  /** The recorded reverse split that may have replaced the ISIN, only beside otherListing. */
+  reverseSplit?: RecordedSplit;
 }
 
 /** How an event can be taken over as things stand now, with the start values of the dialog. */

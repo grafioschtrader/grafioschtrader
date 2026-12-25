@@ -18,6 +18,8 @@ import grafioschtrader.defect.DefectResearchAnswer.DefectSearchTerm;
 import grafioschtrader.defect.DefectResearchAnswer.Result;
 import grafioschtrader.defect.DefectResearchAssignment.Finding;
 import grafioschtrader.dto.DefectResearchResult.Event;
+import grafioschtrader.dto.OtherListing;
+import grafioschtrader.dto.RecordedSplit;
 import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.entities.Security;
 import grafioschtrader.research.IssuerNotices;
@@ -52,20 +54,43 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
 
   private static final String FIRST_EVENTS = "delisting OR liquidation OR insolvency OR merger OR redemption OR suspension";
   private static final String SECOND_EVENTS = "merged OR merger OR acquired OR liquidation OR delisted";
-  private static final String RENUMBERING = "\"reverse split\" new CUSIP";
+  private static final String NEW_CUSIP = "\"reverse split\" new CUSIP";
+  private static final String NEW_ISIN = "\"reverse split\" OR \"new ISIN\" OR \"ISIN change\"";
+  /** Years before the last price within which a reverse split may explain that its price source has ended. */
+  private static final int REPLACING_SPLIT_YEARS = 3;
   /** For a security that lost its own exchange only; such notices are published mainly by German exchanges. */
   private static final String FIRST_VENUE_EVENTS = "delisting OR \"end of trading\" OR Handelseinstellung OR \"Widerruf der Zulassung\"";
 
   /**
    * The case of a security.
    *
-   * @param lastPrice day of the newest price a connector delivered, null without one
-   * @param today     the current day in UTC
-   * @param recorded  the recorded security actions of the security
-   * @param venues    the trading venues data providers list for the security, empty when none is known
+   * @param lastPrice    day of the newest price a connector delivered, null without one
+   * @param today        the current day in UTC
+   * @param recorded     the recorded security actions of the security
+   * @param splits       its recorded splits, ascending by date
+   * @param venues       the trading venues data providers list for the security, empty when none is known
+   * @param otherListing the security under another ISIN at a data provider, null when none names one
    */
   record Case(Security security, LocalDate lastPrice, LocalDate today, List<SecurityActionStep> recorded,
-      List<TradingVenue> venues) {
+      List<RecordedSplit> splits, List<TradingVenue> venues, OtherListing otherListing) {
+
+    /** The case with the answers of the data providers. */
+    Case with(TradingVenueService.Lookup lookup) {
+      return new Case(security, lastPrice, today, recorded, splits, lookup.venues().venues(), lookup.otherListing());
+    }
+
+    /**
+     * The latest reverse split that may have replaced the ISIN. A venue with a later price under the ISIN shows that it
+     * is still in use.
+     */
+    Optional<RecordedSplit> replacingSplit() {
+      LocalDate from = (lastPrice == null ? today : lastPrice).minusYears(REPLACING_SPLIT_YEARS);
+      return splits.reversed().stream()
+          .filter(split -> split.isReverse() && !split.date().isBefore(from) && !split.date().isAfter(today)
+              && venues.stream().map(TradingVenue::lastPriceDate)
+                  .noneMatch(quoted -> quoted != null && quoted.isAfter(split.date())))
+          .findFirst();
+    }
 
     /** Day of the latest price at a venue where the security is still quoted, null when there is none. */
     LocalDate lastQuoted() {
@@ -148,24 +173,49 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
     return Optional.of(String.join(" ", terms));
   }
 
-  /** Looks for the change of the number when a source names the security under a newer one. */
+  /**
+   * Looks for the change of the number when a data provider or a source names the security under another one, or when a
+   * recorded reverse split has probably replaced it.
+   */
   @Override
   public Optional<FollowUp> followUp(Collection<SourceDocument> documents) {
-    String isin = security().getIsin();
     if (researched.recorded().stream().anyMatch(SecurityActionStep::leadsToSuccessor)) {
       return Optional.empty();
     }
-    return documents.stream()
-        .map(document -> RenumberedSecurity.find(document, isin, security().getTickerSymbol(), security().getName()))
-        .flatMap(Optional::stream).findFirst()
-        // Nothing is left to look for once a source names both numbers
-        .filter(found -> documents.stream().map(document -> SecurityIdentifiers.nationalNumbers(document.fullText()))
-            .noneMatch(stated -> stated.containsAll(List.of(SecurityIdentifiers.nationalOf(isin), found.national()))))
-        .map(found -> new FollowUp(
-            String.join(" ", SecurityIdentifiers.nationalOf(isin), found.national(), security().getTickerSymbol(),
-                RENUMBERING, SecurityNames.forSearch(security().getName())),
-            "A source names the instrument under the newer CUSIP " + found.national()
-                + ", so a search for the change of the number was made."));
+    OtherListing listing = researched.otherListing();
+    if (listing != null) {
+      return changeOfNumber(listing.isin(), documents,
+          "The data provider " + listing.provider() + " lists the instrument under the ISIN " + listing.isin());
+    }
+    Optional<RenumberedSecurity> renumbered = documents.stream().map(document -> RenumberedSecurity.find(document,
+        security().getIsin(), security().getTickerSymbol(), security().getName())).flatMap(Optional::stream)
+        .findFirst();
+    if (renumbered.isPresent()) {
+      return changeOfNumber(renumbered.get().isin(), documents,
+          "A source names the instrument under the newer CUSIP " + renumbered.get().national());
+    }
+    return researched.replacingSplit().map(split -> changeOfNumber(null,
+        "The recorded reverse split of " + split.date() + " has probably replaced the number of the instrument"));
+  }
+
+  /** The search for a known new number, which is needless once a source names both. */
+  private Optional<FollowUp> changeOfNumber(String isinNew, Collection<SourceDocument> documents, String reason) {
+    List<String> both = List.of(SecurityIdentifiers.nationalOf(security().getIsin()),
+        SecurityIdentifiers.nationalOf(isinNew));
+    return documents.stream().map(document -> SecurityIdentifiers.nationalNumbers(document.fullText()))
+        .anyMatch(stated -> stated.containsAll(both)) ? Optional.empty() : Optional.of(changeOfNumber(isinNew, reason));
+  }
+
+  private FollowUp changeOfNumber(String isinNew, String reason) {
+    List<String> isins = isinNew == null ? List.of(security().getIsin()) : List.of(security().getIsin(), isinNew);
+    List<String> cusips = isins.stream().map(SecurityIdentifiers::cusipOf).flatMap(Optional::stream).toList();
+    boolean named = cusips.size() == isins.size();
+    List<String> terms = new ArrayList<>(named ? cusips : isins);
+    WebResearchRun.addText(terms, security().getTickerSymbol());
+    terms.add(named ? NEW_CUSIP : NEW_ISIN);
+    researched.replacingSplit().ifPresent(split -> terms.add(String.valueOf(split.date().getYear())));
+    WebResearchRun.addText(terms, SecurityNames.forSearch(security().getName()));
+    return new FollowUp(String.join(" ", terms), reason + ", so a search for the change of the number was made.");
   }
 
   @Override
@@ -182,7 +232,13 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
   public Collection<String> knownIsins() {
     Set<String> isins = new LinkedHashSet<>(List.of(security().getIsin()));
     researched.recorded().forEach(step -> isins.addAll(step.targets()));
+    Optional.ofNullable(researched.otherListing()).map(OtherListing::isin).ifPresent(isins::add);
     return isins;
+  }
+
+  @Override
+  public Collection<String> knownSymbols() {
+    return Optional.ofNullable(researched.otherListing()).map(OtherListing::symbol).stream().toList();
   }
 
   @Override
@@ -194,6 +250,7 @@ record DefectResearchAssignment(Case researched, DefectEventVerifier eventVerifi
   public Set<String> lineTerms() {
     Set<String> terms = WebResearchRun.lineTerms(security(), knownIsins());
     Optional.ofNullable(SecurityNames.forLines(security().getName())).ifPresent(terms::add);
+    terms.addAll(knownSymbols());
     return terms;
   }
 

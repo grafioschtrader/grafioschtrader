@@ -11,7 +11,8 @@ public interface IVenueQuoteProvider {
 
   /**
    * Lists the trading venues of an instrument in every currency. Off-exchange quotes and net asset values are left out.
-   * Like a search this never throws; a failure becomes the status of the result.
+   * Like a search this never throws; a failure becomes the status of the result. A provider that answers with another
+   * ISIN lists no venue, but the result names this listing.
    *
    * @param isin         a valid ISIN
    * @param preferredMic MIC that decides a code standing for several exchanges, e.g. Nasdaq Basic; may be null

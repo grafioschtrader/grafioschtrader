@@ -16,13 +16,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.connector.instrument.IFeedConnector.AssetclassCategory;
 import grafioschtrader.dto.CurrencypairSearchHit;
+import grafioschtrader.dto.OtherListing;
 import grafioschtrader.dto.SecurityBaseDataDto;
 import grafioschtrader.dto.SecuritySearchCandidateDto;
 import grafioschtrader.entities.MicProviderMap;
@@ -30,7 +33,9 @@ import grafioschtrader.repository.MicProviderMapRepository;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.DistributionFrequency;
 import grafioschtrader.types.IdentityEvidence;
+import grafioschtrader.types.SecuritySearchStatus;
 import grafioschtrader.types.SpecialInvestmentInstruments;
+import grafioschtrader.validation.ISINValidator;
 import io.github.bucket4j.Bandwidth;
 import tools.jackson.databind.JsonNode;
 
@@ -66,6 +71,10 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider
       AssetclassCategory.ETF, AssetclassCategory.ISSUER_RISK_PRODUCT);
 
   private static final String DEFAULT_BASE_URL = "https://api.onvista.de/api/v1/";
+  private static final String WEBSITE = "https://www.onvista.de/";
+  /** Symbol and name of another listing go to the search service and to a language model. */
+  private static final Pattern SYMBOL = Pattern.compile("[A-Z0-9.\\-]{1,12}");
+  private static final int MAX_NAME_LENGTH = 100;
 
   private final MicProviderMapRepository micProviderMapRepository;
   private final String baseUrl;
@@ -179,20 +188,52 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider
 
   /** The snapshot of the instrument with all its venues, null when onvista does not know the ISIN. */
   private String requestSnapshot(String isin) throws IOException, InterruptedException {
-    JsonNode instrument = findInstrument(
-        sendExpectOk(HttpRequest.newBuilder(
-            URI.create(baseUrl + "instruments/query?searchValue=" + URLEncoder.encode(isin, StandardCharsets.UTF_8)))),
-        isin);
-    return instrument == null ? null : sendExpectOk(HttpRequest.newBuilder(URI.create(snapshotUrl(instrument, isin))));
+    JsonNode instrument = findInstrument(requestQuery(isin), isin);
+    return instrument == null ? null : requestSnapshot(instrument, isin);
+  }
+
+  private String requestSnapshot(JsonNode instrument, String isin) throws IOException, InterruptedException {
+    return sendExpectOk(HttpRequest.newBuilder(URI.create(snapshotUrl(instrument, isin))));
+  }
+
+  private String requestQuery(String isin) throws IOException, InterruptedException {
+    return sendExpectOk(HttpRequest.newBuilder(
+        URI.create(baseUrl + "instruments/query?searchValue=" + URLEncoder.encode(isin, StandardCharsets.UTF_8))));
   }
 
   /** onvista has a code of its own for every exchange, so the preferred MIC is not needed. */
   @Override
   public VenueQuoteResult venueQuotes(String isin, String preferredMic) {
     return runVenueQuotes(isin, () -> {
-      String snapshot = requestSnapshot(isin);
-      return snapshot == null ? List.of() : parseVenues(snapshot, isin, getMicByCode());
+      String query = requestQuery(isin);
+      JsonNode instrument = findInstrument(query, isin);
+      return instrument == null
+          ? new VenueQuoteResult(PROVIDER_ID, SecuritySearchStatus.NO_MATCH, List.of(), findOtherListing(query))
+          : VenueQuoteResult.of(PROVIDER_ID, parseVenues(requestSnapshot(instrument, isin), isin, getMicByCode()));
     });
+  }
+
+  /**
+   * The security onvista names for a replaced ISIN. onvista answers the former ISIN of a share with its present one,
+   * while it knows nothing of an ISIN that was never its own.
+   *
+   * @param body the answer of {@code instruments/query} for an ISIN it does not contain
+   * @return the listing, null unless the answer is a single security with a valid ISIN
+   */
+  static OtherListing findOtherListing(String body) {
+    JsonNode list = OBJECT_MAPPER.readTree(body).path("list");
+    JsonNode entry = list.path(0);
+    String isin = text(entry, "isin");
+    if (list.size() != 1 || isin == null || !new ISINValidator().isValid(isin, null)
+        || OnvistaInstrumentTypeMapper.map(text(entry, "entityType")).isEmpty()) {
+      return null;
+    }
+    String symbol = text(entry, "homeSymbol");
+    String name = text(entry, "name");
+    String url = text(entry.path("urls"), "WEBSITE");
+    return new OtherListing(PROVIDER_ID, isin, symbol != null && SYMBOL.matcher(symbol).matches() ? symbol : null,
+        name == null ? null : StringUtils.abbreviate(StringUtils.normalizeSpace(name), MAX_NAME_LENGTH),
+        url != null && url.startsWith(WEBSITE) ? url : null);
   }
 
   /**

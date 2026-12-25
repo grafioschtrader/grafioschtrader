@@ -1,0 +1,29 @@
+{
+ "expires": 1798187570037,
+ "searchValue": "US0441038694",
+ "list": [
+  {
+   "type": "Instrument",
+   "entityType": "STOCK",
+   "entityAttributes": [
+    "INSTRUMENT",
+    "HAS_SAVINGS_PLAN",
+    "BROKER_LIST",
+    "ANALYSE_TAB_AVAILABLE"
+   ],
+   "entityValue": "9036658",
+   "name": "Ashford Hospitality Trust",
+   "urls": {
+    "WEBSITE": "https://www.onvista.de/aktien/Ashford-Hospitality-Trust-Aktie-US0441037944"
+   },
+   "instrumentType": "Instrument",
+   "isin": "US0441037944",
+   "wkn": "A40S05",
+   "symbol": "AHD0",
+   "homeSymbol": "AHTR",
+   "displayType": "Aktie",
+   "urlName": "Ashford-Hospitality-Trust",
+   "tinyName": "Ashford Hospitality Trust"
+  }
+ ]
+}

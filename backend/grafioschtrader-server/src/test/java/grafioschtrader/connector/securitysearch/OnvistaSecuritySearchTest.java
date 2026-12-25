@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
 import grafioschtrader.connector.instrument.comdirect.ComdirectFeedConnector;
+import grafioschtrader.dto.OtherListing;
 import grafioschtrader.dto.SecurityBaseDataDto;
 import grafioschtrader.dto.SecuritySearchCandidateDto;
 import grafioschtrader.entities.MicProviderMap;
@@ -115,6 +116,30 @@ class OnvistaSecuritySearchTest {
     assertNull(OnvistaSecuritySearch.couponFrequency("unbekannt"));
     assertEquals(new InstrumentType(null, SpecialInvestmentInstruments.MUTUAL_FUND),
         OnvistaInstrumentTypeMapper.map("FUND").orElseThrow());
+  }
+
+  @Test
+  @DisplayName("Ashford of 2026-12-25: the former ISIN lists no venue, but leads to the present one")
+  void formerIsin() {
+    server.fixture("/instruments/query", "onvista/query-ashford-former-isin.json");
+    VenueQuoteResult result = onvista().venueQuotes("US0441038694", "XNYS");
+    assertEquals(SecuritySearchStatus.NO_MATCH, result.status());
+    assertTrue(result.quotes().isEmpty());
+    assertEquals(new OtherListing(OnvistaSecuritySearch.PROVIDER_ID, "US0441037944", "AHTR",
+        "Ashford Hospitality Trust", "https://www.onvista.de/aktien/Ashford-Hospitality-Trust-Aktie-US0441037944"),
+        result.otherListing());
+  }
+
+  @Test
+  @DisplayName("No other listing without a hit, with several, for a derivative and for an invalid ISIN")
+  void noOtherListing() {
+    String share = "{\"entityType\":\"STOCK\",\"isin\":\"" + SAP + "\",\"homeSymbol\":\"no symbol\"}";
+    assertEquals(new OtherListing(OnvistaSecuritySearch.PROVIDER_ID, SAP, null, null, null),
+        OnvistaSecuritySearch.findOtherListing("{\"list\":[" + share + "]}"));
+    for (String list : List.of("", share + "," + share, share.replace("STOCK", "DERIVATIVE"),
+        share.replace(SAP, "DE0007164601"))) {
+      assertNull(OnvistaSecuritySearch.findOtherListing("{\"list\":[" + list + "]}"), list);
+    }
   }
 
   @Test

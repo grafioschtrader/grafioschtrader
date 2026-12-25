@@ -28,6 +28,7 @@ import grafioschtrader.defect.DefectResearchAssignment.Case;
 import grafioschtrader.defect.DefectResearchAssignment.Finding;
 import grafioschtrader.dto.DefectResearchResult;
 import grafioschtrader.dto.DefectResearchResult.Run;
+import grafioschtrader.dto.RecordedSplit;
 import grafioschtrader.dto.SecurityActionHintDtos.ResearchOffer;
 import grafioschtrader.dto.SecurityActionHintDtos.ResearchRun;
 import grafioschtrader.dto.SecurityActionResearch;
@@ -39,6 +40,7 @@ import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectResearchJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectResearchJpaRepository.OutcomeRow;
+import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.research.WebResearchService;
 import grafioschtrader.securityaction.research.ResearchStepVerifier;
 import grafioschtrader.service.SecurityActionChainService;
@@ -68,12 +70,14 @@ public class DefectResearchService {
 
   /** Text keys of the values the model receives besides those of the search. */
   private static final List<String> MODEL_FIELDS = List.of("CURRENCY", "STOCKEXCHANGE", "LAST_SUCCESS_DATE",
-      "LOCALE_STR", "DEFECT_RESEARCH_VENUES", "SECURITY_ACTION_RESEARCH_RECORDED", "SECURITY_ACTION_RESEARCH_PAGES");
+      "LOCALE_STR", "DEFECT_RESEARCH_VENUES", "DEFECT_RESEARCH_SPLITS", "DEFECT_RESEARCH_OTHER_LISTING",
+      "SECURITY_ACTION_RESEARCH_RECORDED", "SECURITY_ACTION_RESEARCH_PAGES");
 
   private final SecuritycurrencyDefectService defectService;
   private final SecurityEndService securityEndService;
   private final TradingVenueService tradingVenueService;
   private final SecurityJpaRepository securities;
+  private final SecuritysplitJpaRepository splits;
   private final SecurityActionJpaRepository actions;
   private final SecurityActionHintJpaRepository hints;
   private final SecuritycurrencyDefectResearchJpaRepository results;
@@ -86,15 +90,16 @@ public class DefectResearchService {
   private final TransactionTemplate ownTransaction;
 
   public DefectResearchService(SecuritycurrencyDefectService defectService, SecurityEndService securityEndService,
-      TradingVenueService tradingVenueService, SecurityJpaRepository securities, SecurityActionJpaRepository actions,
-      SecurityActionHintJpaRepository hints, SecuritycurrencyDefectResearchJpaRepository results,
-      SecurityActionHintService hintService, SecurityActionChainService chain, WebResearchService webResearch,
-      DefectEventVerifier eventVerifier, ResearchStepVerifier stepVerifier, ObjectMapper objectMapper,
-      PlatformTransactionManager transactionManager) {
+      TradingVenueService tradingVenueService, SecurityJpaRepository securities, SecuritysplitJpaRepository splits,
+      SecurityActionJpaRepository actions, SecurityActionHintJpaRepository hints,
+      SecuritycurrencyDefectResearchJpaRepository results, SecurityActionHintService hintService,
+      SecurityActionChainService chain, WebResearchService webResearch, DefectEventVerifier eventVerifier,
+      ResearchStepVerifier stepVerifier, ObjectMapper objectMapper, PlatformTransactionManager transactionManager) {
     this.defectService = defectService;
     this.securityEndService = securityEndService;
     this.tradingVenueService = tradingVenueService;
     this.securities = securities;
+    this.splits = splits;
     this.actions = actions;
     this.hints = hints;
     this.results = results;
@@ -245,8 +250,7 @@ public class DefectResearchService {
       throw new TaskBackgroundException(DefectResearchAssignment.FAILED_CHANGED, false);
     }
     // Asked outside the transaction, which would otherwise stay open during the requests
-    Case researched = new Case(read.security(), read.lastPrice(), read.today(), read.recorded(),
-        tradingVenueService.venuesOf(read.security(), read.today()).venues());
+    Case researched = read.with(tradingVenueService.lookUp(read.security(), read.today()));
     Snapshot snapshot = Snapshot.of(researched.security());
     Finding finding = webResearch.run(new DefectResearchAssignment(researched, eventVerifier, stepVerifier,
         () -> isUnchanged(user, securities.findById(idSecuritycurrency).orElse(null), snapshot),
@@ -255,7 +259,7 @@ public class DefectResearchService {
       Security security = securities.findByIdForSecurityAction(idSecuritycurrency).orElse(null);
       boolean unchanged = isUnchanged(user, security, snapshot);
       if (unchanged) {
-        store(security, finding);
+        store(security, finding, researched);
       }
       return unchanged;
     }));
@@ -268,7 +272,13 @@ public class DefectResearchService {
     Security security = securities.findById(idSecuritycurrency).orElse(null);
     return !isDefective(user, security) || !replacedOrHinted(List.of(idSecuritycurrency)).isEmpty() ? null
         : new Case(security, securityEndService.lastDeliveredPrice(idSecuritycurrency).orElse(null),
-            LocalDate.now(ZoneOffset.UTC), chain.recordedSteps(security), List.of());
+            LocalDate.now(ZoneOffset.UTC), chain.recordedSteps(security), recordedSplits(idSecuritycurrency), List.of(),
+            null);
+  }
+
+  private List<RecordedSplit> recordedSplits(Integer idSecuritycurrency) {
+    return splits.findByIdSecuritycurrencyOrderBySplitDateAsc(idSecuritycurrency).stream()
+        .map(split -> new RecordedSplit(split.getSplitDate(), split.getFromFactor(), split.getToFactor())).toList();
   }
 
   /** A hint that has come up in the meantime is no obstacle, the steps are added to it. */
@@ -278,13 +288,14 @@ public class DefectResearchService {
   }
 
   /** Writes hint and result in the transaction of the caller, so that both or neither are stored. */
-  private void store(Security security, Finding finding) {
+  private void store(Security security, Finding finding, Case researched) {
     LocalDateTime finishedAt = SecurityActionHintService.now().withNano(0);
     boolean openHint = !finding.steps().isEmpty() && hintService.takeOverDefectResearch(security, finding.steps(),
         new SecurityActionResearch(SecurityActionResearchOutcome.ACTIONS, finishedAt, finding.model(), finding.urls(),
             finding.droppedSteps(), finding.openPoints()));
     Run run = new Run(finishedAt, outcome(openHint, finding), finding.model(), finding.urls(), finding.events(),
-        finding.droppedEvents(), finding.droppedSteps(), finding.openPoints(), finding.explanation());
+        finding.droppedEvents(), finding.droppedSteps(), finding.openPoints(), finding.explanation(),
+        researched.otherListing(), researched.otherListing() == null ? null : researched.replacingSplit().orElse(null));
     SecuritycurrencyDefectResearch row = results.findByIdSecuritycurrency(security.getIdSecuritycurrency())
         .orElseGet(() -> new SecuritycurrencyDefectResearch(security.getIdSecuritycurrency()));
     DefectResearchResult result = DefectResearchResult.add(readResult(row), run);

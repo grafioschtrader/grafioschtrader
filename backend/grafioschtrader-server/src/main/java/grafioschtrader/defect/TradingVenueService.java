@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -26,6 +27,7 @@ import grafioschtrader.connector.securitysearch.SearchCandidateMatcher;
 import grafioschtrader.connector.securitysearch.VenueQuote;
 import grafioschtrader.connector.securitysearch.VenueQuoteResult;
 import grafioschtrader.dto.ConnectorAlternativeDto;
+import grafioschtrader.dto.OtherListing;
 import grafioschtrader.dto.SecurityLookupCandidateDto;
 import grafioschtrader.dto.SecurityLookupResponse;
 import grafioschtrader.entities.Security;
@@ -94,27 +96,38 @@ public class TradingVenueService {
    * @throws DataViolationException when it is not a public security with a valid ISIN
    */
   public TradingVenueList getVenues(User user, Integer idSecuritycurrency) {
-    return venuesOf(requireSecurity(user, idSecuritycurrency), LocalDate.now(ZoneOffset.UTC));
+    return lookUp(requireSecurity(user, idSecuritycurrency), LocalDate.now(ZoneOffset.UTC)).venues();
   }
 
   /**
-   * The venues of a security that was checked before.
+   * What the data providers answer for a security.
+   *
+   * @param venues       the venues under its ISIN
+   * @param otherListing the security under another ISIN, null when no provider names one
+   */
+  record Lookup(TradingVenueList venues, OtherListing otherListing) {
+  }
+
+  /**
+   * Asks the data providers for a security that was checked before.
    *
    * @param security a public security with a valid ISIN
    * @param today    the current day in UTC
-   * @return the venues
+   * @return the answer
    */
-  TradingVenueList venuesOf(Security security, LocalDate today) {
+  Lookup lookUp(Security security, LocalDate today) {
     String mic = security.getStockexchange().getMic();
     List<VenueQuoteResult> results = ask(security.getIsin(), mic);
     List<TradingVenue> venues = merge(results, security.getCurrency()).entrySet().stream()
         .map(entry -> toVenue(entry.getKey(), entry.getValue(), mic, today)).sorted(Comparator
             .comparing(TradingVenue::lastPriceDate, Comparator.nullsLast(Comparator.<LocalDate>reverseOrder())))
         .toList();
-    return new TradingVenueList(venues,
-        results.stream().filter(
+    List<String> failed = results.stream()
+        .filter(
             result -> result.status() != SecuritySearchStatus.OK && result.status() != SecuritySearchStatus.NO_MATCH)
-            .map(VenueQuoteResult::providerId).toList());
+        .map(VenueQuoteResult::providerId).toList();
+    return new Lookup(new TradingVenueList(venues, failed),
+        results.stream().map(VenueQuoteResult::otherListing).filter(Objects::nonNull).findFirst().orElse(null));
   }
 
   /** Asks all providers at the same time. */

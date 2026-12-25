@@ -117,7 +117,8 @@ public class ConsorsbankSecuritySearch extends BaseSecuritySearchProvider implem
 
   @Override
   public VenueQuoteResult venueQuotes(String isin, String preferredMic) {
-    return runVenueQuotes(isin, () -> parseVenues(requestNotations(isin), isin, preferredMic, getMicsByCode()));
+    return runVenueQuotes(isin, () -> VenueQuoteResult.of(getProviderId(),
+        parseVenues(requestNotations(isin), isin, preferredMic, getMicsByCode())));
   }
 
   /**

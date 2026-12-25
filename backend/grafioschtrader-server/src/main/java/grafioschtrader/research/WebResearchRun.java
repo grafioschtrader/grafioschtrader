@@ -322,7 +322,7 @@ public final class WebResearchRun<A, F> {
     }
     Security security = assignment.security();
     return identifier.equalsIgnoreCase(security.getTickerSymbol()) || identifier.equalsIgnoreCase(security.getName())
-        || documents.values().stream()
+        || assignment.knownSymbols().stream().anyMatch(identifier::equalsIgnoreCase) || documents.values().stream()
             .anyMatch(document -> QuotationMatcher.word(document.fullText(), identifier).isPresent());
   }
 
