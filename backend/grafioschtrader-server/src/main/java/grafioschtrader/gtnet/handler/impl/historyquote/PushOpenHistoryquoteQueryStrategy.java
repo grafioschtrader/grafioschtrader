@@ -16,7 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 import grafioschtrader.entities.GTNetHistoryquote;
 import grafioschtrader.entities.GTNetInstrumentCurrencypair;
 import grafioschtrader.entities.GTNetInstrumentSecurity;
-import grafioschtrader.entities.Historyquote;
 import grafioschtrader.gtnet.m2m.model.HistoryquoteRecordDTO;
 import grafioschtrader.gtnet.m2m.model.InstrumentHistoryquoteDTO;
 import grafioschtrader.repository.GTNetHistoryquoteJpaRepository;
@@ -25,26 +24,18 @@ import grafioschtrader.repository.GTNetInstrumentSecurityJpaRepository;
 
 /**
  * Strategy for AC_PUSH_OPEN mode: queries GTNetHistoryquote (for foreign instruments) or local historyquote table (for
- * local instruments) using optimized batch queries.
+ * local instruments).
  *
  * Behavior:
  * <ul>
  * <li>Queries GTNetInstrumentSecurity/GTNetInstrumentCurrencypair to find instruments in the pool</li>
  * <li>Uses JOIN-based locality lookup to determine which instruments exist locally</li>
- * <li>For local instruments: batch queries local historyquote table FIRST</li>
- * <li>For foreign instruments: batch queries gt_net_historyquote table</li>
- * <li>Applies 10-day threshold optimization to minimize query scope</li>
+ * <li>For local instruments with the send flag: reads the local historyquote table</li>
+ * <li>For all others, a private security included: reads the gt_net_historyquote table</li>
+ * <li>Reads recent periods in one query and older periods per instrument, see {@link #loadRecords}</li>
  * <li>For instruments NOT found in the pool with historical data to share: creates new entries</li>
  * <li>Returns historical data for all matching instruments within the requested date range</li>
  * </ul>
- *
- * <h3>10-Day Threshold Optimization</h3>
- * <p>
- * To minimize the amount of data queried, the strategy uses a 10-day threshold. If all requested fromDates are within
- * the last 10 days, a single batch query is executed with the oldest fromDate. For instruments requesting data older
- * than 10 days, those are handled with individual queries to avoid fetching excessive historical data for the entire
- * batch.
- * </p>
  */
 @Component
 public class PushOpenHistoryquoteQueryStrategy extends BaseHistoryquoteQueryStrategy {
@@ -81,35 +72,27 @@ public class PushOpenHistoryquoteQueryStrategy extends BaseHistoryquoteQueryStra
     Set<String> foundKeys = new HashSet<>();
 
     if (!instruments.isEmpty()) {
-      // Get instrument IDs for locality lookup
-      List<Integer> instrumentIds = instruments.stream().map(GTNetInstrumentSecurity::getIdGtNetInstrument)
-          .collect(Collectors.toList());
-
-      // Determine locality via JOIN - returns mapping of gtNetInstrumentId -> localSecuritycurrencyId
-      Map<Integer, Integer> localityMap = buildLocalityMapFromSecurityMappings(
-          gtNetInstrumentSecurityJpaRepository.findLocalSecurityMappings(instrumentIds));
-
-      // Separate local and foreign instruments
-      List<GTNetInstrumentSecurity> localInstruments = new ArrayList<>();
-      List<GTNetInstrumentSecurity> foreignInstruments = new ArrayList<>();
-
+      Map<Integer, Integer> localIdByInstrument = findSendableLocalIds(gtNetInstrumentSecurityJpaRepository
+          .findLocalSecurityMappings(
+              instruments.stream().map(GTNetInstrumentSecurity::getIdGtNetInstrument).toList()),
+          sendableIds);
+      Map<Integer, InstrumentHistoryquoteDTO> localRequests = new HashMap<>();
+      Map<Integer, InstrumentHistoryquoteDTO> poolRequests = new HashMap<>();
       for (GTNetInstrumentSecurity instrument : instruments) {
-        if (localityMap.containsKey(instrument.getIdGtNetInstrument())) {
-          localInstruments.add(instrument);
-        } else {
-          foreignInstruments.add(instrument);
+        String key = instrument.getIsin() + ":" + instrument.getCurrency();
+        foundKeys.add(key);
+        InstrumentHistoryquoteDTO req = tuplesAndMap.requestMap().get(key);
+        if (hasPeriod(req)) {
+          Integer localId = localIdByInstrument.get(instrument.getIdGtNetInstrument());
+          if (localId != null) {
+            localRequests.put(localId, req);
+          } else {
+            poolRequests.put(instrument.getIdGtNetInstrument(), req);
+          }
         }
       }
-
-      // Calculate threshold date (10 days ago)
-      LocalDate thresholdDate = addDays(LocalDate.now(), -THRESHOLD_DAYS);
-
-      // Process local instruments with batch query
-      processLocalSecurities(localInstruments, localityMap, tuplesAndMap.requestMap(), thresholdDate, foundKeys,
-          result);
-
-      // Process foreign instruments with batch query
-      processForeignSecurities(foreignInstruments, tuplesAndMap.requestMap(), thresholdDate, foundKeys, result);
+      addResponses(localRequests, localQuotes(), result);
+      addResponses(poolRequests, poolQuotes(), result);
     }
 
     // For instruments not found in pool, create entries if request has records to store
@@ -141,35 +124,27 @@ public class PushOpenHistoryquoteQueryStrategy extends BaseHistoryquoteQueryStra
     Set<String> foundKeys = new HashSet<>();
 
     if (!instruments.isEmpty()) {
-      // Get instrument IDs for locality lookup
-      List<Integer> instrumentIds = instruments.stream().map(GTNetInstrumentCurrencypair::getIdGtNetInstrument)
-          .collect(Collectors.toList());
-
-      // Determine locality via JOIN
-      Map<Integer, Integer> localityMap = buildLocalityMapFromCurrencypairMappings(
-          gtNetInstrumentCurrencypairJpaRepository.findLocalCurrencypairMappings(instrumentIds));
-
-      // Separate local and foreign instruments
-      List<GTNetInstrumentCurrencypair> localInstruments = new ArrayList<>();
-      List<GTNetInstrumentCurrencypair> foreignInstruments = new ArrayList<>();
-
+      Map<Integer, Integer> localIdByInstrument = findSendableLocalIds(gtNetInstrumentCurrencypairJpaRepository
+          .findLocalCurrencypairMappings(
+              instruments.stream().map(GTNetInstrumentCurrencypair::getIdGtNetInstrument).toList()),
+          sendableIds);
+      Map<Integer, InstrumentHistoryquoteDTO> localRequests = new HashMap<>();
+      Map<Integer, InstrumentHistoryquoteDTO> poolRequests = new HashMap<>();
       for (GTNetInstrumentCurrencypair instrument : instruments) {
-        if (localityMap.containsKey(instrument.getIdGtNetInstrument())) {
-          localInstruments.add(instrument);
-        } else {
-          foreignInstruments.add(instrument);
+        String key = instrument.getFromCurrency() + ":" + instrument.getToCurrency();
+        foundKeys.add(key);
+        InstrumentHistoryquoteDTO req = tuplesAndMap.requestMap().get(key);
+        if (hasPeriod(req)) {
+          Integer localId = localIdByInstrument.get(instrument.getIdGtNetInstrument());
+          if (localId != null) {
+            localRequests.put(localId, req);
+          } else {
+            poolRequests.put(instrument.getIdGtNetInstrument(), req);
+          }
         }
       }
-
-      // Calculate threshold date (10 days ago)
-      LocalDate thresholdDate = addDays(LocalDate.now(), -THRESHOLD_DAYS);
-
-      // Process local instruments with batch query
-      processLocalCurrencypairs(localInstruments, localityMap, tuplesAndMap.requestMap(), thresholdDate, foundKeys,
-          result);
-
-      // Process foreign instruments with batch query
-      processForeignCurrencypairs(foreignInstruments, tuplesAndMap.requestMap(), thresholdDate, foundKeys, result);
+      addResponses(localRequests, localQuotes(), result);
+      addResponses(poolRequests, poolQuotes(), result);
     }
 
     // For instruments not found in pool, create entries if request has records to store
@@ -179,237 +154,59 @@ public class PushOpenHistoryquoteQueryStrategy extends BaseHistoryquoteQueryStra
   }
 
   /**
-   * Processes local securities using batch query with 10-day optimization.
+   * Adds an answer for every instrument that has prices in its requested period.
    */
-  private void processLocalSecurities(List<GTNetInstrumentSecurity> instruments, Map<Integer, Integer> localityMap,
-      Map<String, InstrumentHistoryquoteDTO> requestMap, LocalDate thresholdDate, Set<String> foundKeys,
+  private void addResponses(Map<Integer, InstrumentHistoryquoteDTO> requestById, QuoteSource source,
       List<InstrumentHistoryquoteDTO> result) {
-
-    if (instruments.isEmpty()) {
-      return;
-    }
-
-    // Determine batch fromDate based on requests
-    LocalDate batchFromDate = determineBatchFromDate(instruments, requestMap, thresholdDate,
-        i -> i.getIsin() + ":" + i.getCurrency());
-
-    // Collect local security IDs for batch query
-    List<Integer> localIds = instruments.stream().map(i -> localityMap.get(i.getIdGtNetInstrument()))
-        .collect(Collectors.toList());
-
-    // Batch query local historyquotes
-    List<Historyquote> allQuotes = historyquoteJpaRepository.findByIdSecuritycurrencyInAndDateGreaterThanEqual(localIds,
-        batchFromDate);
-
-    // Group quotes by idSecuritycurrency for efficient lookup
-    Map<Integer, List<Historyquote>> quotesBySecurityId = allQuotes.stream()
-        .collect(Collectors.groupingBy(Historyquote::getIdSecuritycurrency));
-
-    // Build results for each instrument
-    for (GTNetInstrumentSecurity instrument : instruments) {
-      String key = instrument.getIsin() + ":" + instrument.getCurrency();
-      foundKeys.add(key);
-      InstrumentHistoryquoteDTO req = requestMap.get(key);
-
-      if (req != null && req.getFromDate() != null && req.getToDate() != null) {
-        Integer localId = localityMap.get(instrument.getIdGtNetInstrument());
-        List<Historyquote> quotes = quotesBySecurityId.getOrDefault(localId, List.of());
-
-        // Filter to requested date range and convert
-        List<HistoryquoteRecordDTO> records = convertHistoryquotes(quotes);
-        records = filterRecordsByDateRange(records, req.getFromDate(), req.getToDate());
-
-        if (!records.isEmpty()) {
-          InstrumentHistoryquoteDTO response = buildSecurityResponse(instrument.getIsin(), instrument.getCurrency(),
-              req.getFromDate(), req.getToDate(), records);
-          if (response != null) {
-            result.add(response);
-          }
-        }
+    loadRecords(requestById, source).forEach((id, records) -> {
+      if (!records.isEmpty()) {
+        result.add(buildResponse(requestById.get(id), records));
       }
-    }
+    });
   }
 
   /**
-   * Processes foreign securities using batch query with 10-day optimization.
+   * Maps pool instruments to the local instruments whose own price history may be sent. A local instrument without the
+   * send flag, which every private security lacks, is missing here and answered from the pool like a foreign one.
+   *
+   * @param mappings    rows of pool instrument id and local instrument id
+   * @param sendableIds the local instruments whose history may leave this instance
+   * @return local id per pool instrument id
    */
-  private void processForeignSecurities(List<GTNetInstrumentSecurity> instruments,
-      Map<String, InstrumentHistoryquoteDTO> requestMap, LocalDate thresholdDate, Set<String> foundKeys,
-      List<InstrumentHistoryquoteDTO> result) {
-
-    if (instruments.isEmpty()) {
-      return;
-    }
-
-    // Determine batch fromDate based on requests
-    LocalDate batchFromDate = determineBatchFromDate(instruments, requestMap, thresholdDate,
-        i -> i.getIsin() + ":" + i.getCurrency());
-
-    // Collect GTNet instrument IDs for batch query
-    List<Integer> instrumentIds = instruments.stream().map(GTNetInstrumentSecurity::getIdGtNetInstrument)
-        .collect(Collectors.toList());
-
-    // Batch query GTNetHistoryquotes
-    List<GTNetHistoryquote> allQuotes = gtNetHistoryquoteJpaRepository
-        .findByInstrumentIdsAndDateGreaterThanEqual(instrumentIds, batchFromDate);
-
-    // Group quotes by instrument ID for efficient lookup
-    Map<Integer, List<GTNetHistoryquote>> quotesByInstrumentId = allQuotes.stream()
-        .collect(Collectors.groupingBy(hq -> hq.getGtNetInstrument().getIdGtNetInstrument()));
-
-    // Build results for each instrument
-    for (GTNetInstrumentSecurity instrument : instruments) {
-      String key = instrument.getIsin() + ":" + instrument.getCurrency();
-      foundKeys.add(key);
-      InstrumentHistoryquoteDTO req = requestMap.get(key);
-
-      if (req != null && req.getFromDate() != null && req.getToDate() != null) {
-        List<GTNetHistoryquote> quotes = quotesByInstrumentId.getOrDefault(instrument.getIdGtNetInstrument(),
-            List.of());
-
-        // Filter to requested date range and convert
-        List<HistoryquoteRecordDTO> records = convertGtNetHistoryquotes(quotes);
-        records = filterRecordsByDateRange(records, req.getFromDate(), req.getToDate());
-
-        if (!records.isEmpty()) {
-          InstrumentHistoryquoteDTO response = buildSecurityResponse(instrument.getIsin(), instrument.getCurrency(),
-              req.getFromDate(), req.getToDate(), records);
-          if (response != null) {
-            result.add(response);
-          }
-        }
-      }
-    }
-  }
-
-  /**
-   * Processes local currency pairs using batch query with 10-day optimization.
-   */
-  private void processLocalCurrencypairs(List<GTNetInstrumentCurrencypair> instruments,
-      Map<Integer, Integer> localityMap, Map<String, InstrumentHistoryquoteDTO> requestMap, LocalDate thresholdDate,
-      Set<String> foundKeys, List<InstrumentHistoryquoteDTO> result) {
-
-    if (instruments.isEmpty()) {
-      return;
-    }
-
-    // Determine batch fromDate based on requests
-    LocalDate batchFromDate = determineBatchFromDate(instruments, requestMap, thresholdDate,
-        i -> i.getFromCurrency() + ":" + i.getToCurrency());
-
-    // Collect local currency pair IDs for batch query
-    List<Integer> localIds = instruments.stream().map(i -> localityMap.get(i.getIdGtNetInstrument()))
-        .collect(Collectors.toList());
-
-    // Batch query local historyquotes
-    List<Historyquote> allQuotes = historyquoteJpaRepository.findByIdSecuritycurrencyInAndDateGreaterThanEqual(localIds,
-        batchFromDate);
-
-    // Group quotes by idSecuritycurrency for efficient lookup
-    Map<Integer, List<Historyquote>> quotesBySecurityId = allQuotes.stream()
-        .collect(Collectors.groupingBy(Historyquote::getIdSecuritycurrency));
-
-    // Build results for each instrument
-    for (GTNetInstrumentCurrencypair instrument : instruments) {
-      String key = instrument.getFromCurrency() + ":" + instrument.getToCurrency();
-      foundKeys.add(key);
-      InstrumentHistoryquoteDTO req = requestMap.get(key);
-
-      if (req != null && req.getFromDate() != null && req.getToDate() != null) {
-        Integer localId = localityMap.get(instrument.getIdGtNetInstrument());
-        List<Historyquote> quotes = quotesBySecurityId.getOrDefault(localId, List.of());
-
-        // Filter to requested date range and convert
-        List<HistoryquoteRecordDTO> records = convertHistoryquotes(quotes);
-        records = filterRecordsByDateRange(records, req.getFromDate(), req.getToDate());
-
-        if (!records.isEmpty()) {
-          InstrumentHistoryquoteDTO response = buildCurrencypairResponse(instrument.getFromCurrency(),
-              instrument.getToCurrency(), req.getFromDate(), req.getToDate(), records);
-          if (response != null) {
-            result.add(response);
-          }
-        }
-      }
-    }
-  }
-
-  /**
-   * Processes foreign currency pairs using batch query with 10-day optimization.
-   */
-  private void processForeignCurrencypairs(List<GTNetInstrumentCurrencypair> instruments,
-      Map<String, InstrumentHistoryquoteDTO> requestMap, LocalDate thresholdDate, Set<String> foundKeys,
-      List<InstrumentHistoryquoteDTO> result) {
-
-    if (instruments.isEmpty()) {
-      return;
-    }
-
-    // Determine batch fromDate based on requests
-    LocalDate batchFromDate = determineBatchFromDate(instruments, requestMap, thresholdDate,
-        i -> i.getFromCurrency() + ":" + i.getToCurrency());
-
-    // Collect GTNet instrument IDs for batch query
-    List<Integer> instrumentIds = instruments.stream().map(GTNetInstrumentCurrencypair::getIdGtNetInstrument)
-        .collect(Collectors.toList());
-
-    // Batch query GTNetHistoryquotes
-    List<GTNetHistoryquote> allQuotes = gtNetHistoryquoteJpaRepository
-        .findByInstrumentIdsAndDateGreaterThanEqual(instrumentIds, batchFromDate);
-
-    // Group quotes by instrument ID for efficient lookup
-    Map<Integer, List<GTNetHistoryquote>> quotesByInstrumentId = allQuotes.stream()
-        .collect(Collectors.groupingBy(hq -> hq.getGtNetInstrument().getIdGtNetInstrument()));
-
-    // Build results for each instrument
-    for (GTNetInstrumentCurrencypair instrument : instruments) {
-      String key = instrument.getFromCurrency() + ":" + instrument.getToCurrency();
-      foundKeys.add(key);
-      InstrumentHistoryquoteDTO req = requestMap.get(key);
-
-      if (req != null && req.getFromDate() != null && req.getToDate() != null) {
-        List<GTNetHistoryquote> quotes = quotesByInstrumentId.getOrDefault(instrument.getIdGtNetInstrument(),
-            List.of());
-
-        // Filter to requested date range and convert
-        List<HistoryquoteRecordDTO> records = convertGtNetHistoryquotes(quotes);
-        records = filterRecordsByDateRange(records, req.getFromDate(), req.getToDate());
-
-        if (!records.isEmpty()) {
-          InstrumentHistoryquoteDTO response = buildCurrencypairResponse(instrument.getFromCurrency(),
-              instrument.getToCurrency(), req.getFromDate(), req.getToDate(), records);
-          if (response != null) {
-            result.add(response);
-          }
-        }
-      }
-    }
-  }
-
-  /**
-   * Builds a locality map from the JOIN query results for securities.
-   */
-  private Map<Integer, Integer> buildLocalityMapFromSecurityMappings(List<Object[]> mappings) {
-    Map<Integer, Integer> localityMap = new HashMap<>();
+  private Map<Integer, Integer> findSendableLocalIds(List<Object[]> mappings, Set<Integer> sendableIds) {
+    Map<Integer, Integer> localIdByInstrument = new HashMap<>();
     for (Object[] mapping : mappings) {
-      Integer gtNetInstrumentId = ((Number) mapping[0]).intValue();
-      Integer localSecurityId = ((Number) mapping[1]).intValue();
-      localityMap.put(gtNetInstrumentId, localSecurityId);
+      Integer localId = ((Number) mapping[1]).intValue();
+      if (sendableIds.contains(localId)) {
+        localIdByInstrument.put(((Number) mapping[0]).intValue(), localId);
+      }
     }
-    return localityMap;
+    return localIdByInstrument;
   }
 
   /**
-   * Builds a locality map from the JOIN query results for currency pairs.
+   * The prices other instances delivered into the pool, addressed by the id of the pool instrument.
    */
-  private Map<Integer, Integer> buildLocalityMapFromCurrencypairMappings(List<Object[]> mappings) {
-    Map<Integer, Integer> localityMap = new HashMap<>();
-    for (Object[] mapping : mappings) {
-      Integer gtNetInstrumentId = ((Number) mapping[0]).intValue();
-      Integer localCurrencypairId = ((Number) mapping[1]).intValue();
-      localityMap.put(gtNetInstrumentId, localCurrencypairId);
-    }
-    return localityMap;
+  private QuoteSource poolQuotes() {
+    return new QuoteSource() {
+      @Override
+      public Map<Integer, List<HistoryquoteRecordDTO>> since(List<Integer> ids, LocalDate fromDate) {
+        return gtNetHistoryquoteJpaRepository.findByInstrumentIdsAndDateGreaterThanEqual(ids, fromDate).stream()
+            .collect(Collectors.groupingBy(hq -> hq.getGtNetInstrument().getIdGtNetInstrument(),
+                Collectors.mapping(PushOpenHistoryquoteQueryStrategy.this::toRecord, Collectors.toList())));
+      }
+
+      @Override
+      public List<HistoryquoteRecordDTO> between(Integer id, LocalDate fromDate, LocalDate toDate) {
+        return gtNetHistoryquoteJpaRepository.findByInstrumentIdAndDateRange(id, fromDate, toDate).stream()
+            .map(PushOpenHistoryquoteQueryStrategy.this::toRecord).toList();
+      }
+    };
+  }
+
+  private HistoryquoteRecordDTO toRecord(GTNetHistoryquote hq) {
+    return new HistoryquoteRecordDTO(hq.getDate(), hq.getOpen(), hq.getHigh(), hq.getLow(), hq.getClose(),
+        hq.getVolume());
   }
 
   /**

@@ -1,9 +1,11 @@
 package grafioschtrader.gtnet.handler.impl;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,25 +14,28 @@ import org.springframework.stereotype.Component;
 
 import grafiosch.entities.GNetEntity;
 import grafiosch.entities.GNetMessage;
+import grafiosch.gnet.AcceptRequestTypes;
 import grafiosch.gnet.MessageCategory;
 import grafiosch.gnet.handler.AbstractGNetMessageHandler;
 import grafiosch.gnet.handler.GNetMessageContext;
 import grafiosch.gnet.handler.HandlerResult;
 import grafiosch.gnet.m2m.model.MessageEnvelope;
+import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.GTNetHistoryquote;
 import grafioschtrader.entities.GTNetInstrument;
-import grafioschtrader.entities.GTNetInstrumentCurrencypair;
-import grafioschtrader.entities.GTNetInstrumentSecurity;
 import grafioschtrader.entities.Historyquote;
+import grafioschtrader.entities.Security;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.m2m.model.HistoryquoteRecordDTO;
 import grafioschtrader.gtnet.m2m.model.InstrumentHistoryquoteDTO;
 import grafioschtrader.gtnet.model.msg.HistoryquoteExchangeMsg;
+import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.GTNetHistoryquoteJpaRepository;
 import grafioschtrader.repository.GTNetInstrumentCurrencypairJpaRepository;
 import grafioschtrader.repository.GTNetInstrumentSecurityJpaRepository;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
+import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.service.GTNetExchangeLogService;
 
 /**
@@ -46,10 +51,10 @@ import grafioschtrader.service.GTNetExchangeLogService;
  * <li>This handler stores the data and responds with ACK</li>
  * </ol>
  *
- * Storage routing uses JOIN-based locality lookup:
+ * Storage routing:
  * <ul>
- * <li>Local instruments (matching ISIN+currency exists in local security table): stored in historyquote table</li>
- * <li>Foreign instruments (no local match): stored in gt_net_historyquote table</li>
+ * <li>Local instruments that receive historical prices via GTNet: stored in historyquote table</li>
+ * <li>All others: stored in gt_net_historyquote table of an AC_PUSH_OPEN server, dropped by an AC_OPEN server</li>
  * </ul>
  *
  * @see GTNetMessageCodeType#GT_NET_HISTORYQUOTE_PUSH_SEL_C
@@ -59,6 +64,12 @@ import grafioschtrader.service.GTNetExchangeLogService;
 public class HistoryquotePushHandler extends AbstractGNetMessageHandler {
 
   private static final Logger log = LoggerFactory.getLogger(HistoryquotePushHandler.class);
+
+  @Autowired
+  private SecurityJpaRepository securityJpaRepository;
+
+  @Autowired
+  private CurrencypairJpaRepository currencypairJpaRepository;
 
   @Autowired
   private GTNetInstrumentSecurityJpaRepository gtNetInstrumentSecurityJpaRepository;
@@ -130,13 +141,14 @@ public class HistoryquotePushHandler extends AbstractGNetMessageHandler {
     int acceptedCount = 0;
 
     // Store securities
+    boolean hasPool = historyEntity.get().getAcceptRequest() == AcceptRequestTypes.AC_PUSH_OPEN;
     if (pushPayload.securities != null) {
-      acceptedCount += storeSecurityHistoryquotes(pushPayload.securities);
+      acceptedCount += storeSecurityHistoryquotes(pushPayload.securities, hasPool);
     }
 
     // Store currency pairs
     if (pushPayload.currencypairs != null) {
-      acceptedCount += storeCurrencypairHistoryquotes(pushPayload.currencypairs);
+      acceptedCount += storeCurrencypairHistoryquotes(pushPayload.currencypairs, hasPool);
     }
 
     log.info("Accepted {} of {} pushed historyquote records from {}", acceptedCount, totalRecordCount,
@@ -152,189 +164,119 @@ public class HistoryquotePushHandler extends AbstractGNetMessageHandler {
   }
 
   /**
-   * Stores security historyquotes from the push payload using batch locality lookup.
+   * Stores the pushed prices of securities, see {@link #storeRecords}.
    *
-   * @param dtos the list of instrument historyquote DTOs
+   * @param dtos    the pushed securities with their records
+   * @param hasPool whether this instance keeps a pool for other instances (AC_PUSH_OPEN)
    * @return number of records stored
    */
-  private int storeSecurityHistoryquotes(List<InstrumentHistoryquoteDTO> dtos) {
-    if (dtos == null || dtos.isEmpty()) {
-      return 0;
-    }
+  private int storeSecurityHistoryquotes(List<InstrumentHistoryquoteDTO> dtos, boolean hasPool) {
+    List<InstrumentHistoryquoteDTO> usable = dtos.stream()
+        .filter(dto -> dto.getIsin() != null && dto.getCurrency() != null && dto.getRecordCount() > 0).toList();
+    Set<Integer> receivableIds = securityJpaRepository.findIdsWithGtNetHistoricalRecv();
+    Map<String, Integer> localIds = securityJpaRepository
+        .findByIsinCurrencyTuples(
+            usable.stream().map(dto -> new String[] { dto.getIsin(), dto.getCurrency() }).toList())
+        .stream().filter(security -> receivableIds.contains(security.getIdSecuritycurrency())).collect(Collectors
+            .toMap(security -> security.getIsin() + ":" + security.getCurrency(), Security::getIdSecuritycurrency));
+    return storeRecords(usable, localIds, hasPool,
+        dto -> gtNetInstrumentSecurityJpaRepository.findOrCreateInstrument(dto.getIsin(), dto.getCurrency()));
+  }
 
-    // Find or create instruments for all securities
-    Map<String, GTNetInstrumentSecurity> instrumentMap = new HashMap<>();
-    for (InstrumentHistoryquoteDTO dto : dtos) {
-      if (dto.getIsin() != null && dto.getCurrency() != null) {
-        String key = dto.getIsin() + ":" + dto.getCurrency();
-        if (!instrumentMap.containsKey(key)) {
-          GTNetInstrumentSecurity instrument = gtNetInstrumentSecurityJpaRepository
-              .findByIsinAndCurrency(dto.getIsin(), dto.getCurrency()).orElseGet(
-                  () -> gtNetInstrumentSecurityJpaRepository.findOrCreateInstrument(dto.getIsin(), dto.getCurrency()));
-          instrumentMap.put(key, instrument);
-        }
-      }
-    }
+  /**
+   * Stores the pushed prices of currency pairs, see {@link #storeRecords}.
+   *
+   * @param dtos    the pushed currency pairs with their records
+   * @param hasPool whether this instance keeps a pool for other instances (AC_PUSH_OPEN)
+   * @return number of records stored
+   */
+  private int storeCurrencypairHistoryquotes(List<InstrumentHistoryquoteDTO> dtos, boolean hasPool) {
+    List<InstrumentHistoryquoteDTO> usable = dtos.stream()
+        .filter(dto -> dto.getCurrency() != null && dto.getToCurrency() != null && dto.getRecordCount() > 0).toList();
+    Set<Integer> receivableIds = currencypairJpaRepository.findIdsWithGtNetHistoricalRecv();
+    Map<String, Integer> localIds = currencypairJpaRepository
+        .findByCurrencyTuples(
+            usable.stream().map(dto -> new String[] { dto.getCurrency(), dto.getToCurrency() }).toList())
+        .stream().filter(pair -> receivableIds.contains(pair.getIdSecuritycurrency())).collect(Collectors
+            .toMap(pair -> pair.getFromCurrency() + ":" + pair.getToCurrency(), Currencypair::getIdSecuritycurrency));
+    return storeRecords(usable, localIds, hasPool,
+        dto -> gtNetInstrumentCurrencypairJpaRepository.findOrCreateInstrument(dto.getCurrency(), dto.getToCurrency()));
+  }
 
-    if (instrumentMap.isEmpty()) {
-      return 0;
-    }
-
-    // Determine locality via JOIN - which instruments have local securities
-    List<Integer> instrumentIds = instrumentMap.values().stream().map(GTNetInstrumentSecurity::getIdGtNetInstrument)
-        .toList();
-    Map<Integer, Integer> localityMap = buildLocalityMap(
-        gtNetInstrumentSecurityJpaRepository.findLocalSecurityMappings(instrumentIds));
-
-    // Store records for each DTO
+  /**
+   * Routes the records of each instrument to its table. A local instrument that receives historical prices via GTNet
+   * gets them into its own history. Everything else, a private security or an instrument without the receive flag
+   * included, enters the pool of an AC_PUSH_OPEN server and is dropped by an AC_OPEN server, which never serves a pool.
+   *
+   * @param dtos         the pushed instruments, each with its key and records
+   * @param localIds     ids of the receiving local instruments by instrument key
+   * @param hasPool      whether this instance keeps a pool
+   * @param poolProvider finds or creates the pool instrument
+   * @return number of records stored
+   */
+  private int storeRecords(List<InstrumentHistoryquoteDTO> dtos, Map<String, Integer> localIds, boolean hasPool,
+      Function<InstrumentHistoryquoteDTO, GTNetInstrument> poolProvider) {
     int storedCount = 0;
     for (InstrumentHistoryquoteDTO dto : dtos) {
-      if (dto.getRecords() == null || dto.getRecords().isEmpty()) {
-        continue;
+      Integer localId = localIds.get(dto.getKey());
+      if (localId != null) {
+        storedCount += storeInLocalHistory(localId, dto.getRecords());
+      } else if (hasPool) {
+        storedCount += storeInPool(poolProvider.apply(dto), dto.getRecords());
       }
-
-      String key = dto.getIsin() + ":" + dto.getCurrency();
-      GTNetInstrumentSecurity instrument = instrumentMap.get(key);
-      if (instrument == null) {
-        continue;
-      }
-
-      Integer localSecurityId = localityMap.get(instrument.getIdGtNetInstrument());
-      storedCount += storeHistoryquotesForInstrument(instrument, localSecurityId, dto.getRecords());
     }
-
     return storedCount;
   }
 
   /**
-   * Stores currency pair historyquotes from the push payload using batch locality lookup.
+   * Adds the missing dates to the history of a local instrument.
    *
-   * @param dtos the list of instrument historyquote DTOs
-   * @return number of records stored
+   * @return number of records stored, existing dates are kept
    */
-  private int storeCurrencypairHistoryquotes(List<InstrumentHistoryquoteDTO> dtos) {
-    if (dtos == null || dtos.isEmpty()) {
-      return 0;
-    }
-
-    // Find or create instruments for all currency pairs
-    Map<String, GTNetInstrumentCurrencypair> instrumentMap = new HashMap<>();
-    for (InstrumentHistoryquoteDTO dto : dtos) {
-      if (dto.getCurrency() != null && dto.getToCurrency() != null) {
-        String key = dto.getCurrency() + ":" + dto.getToCurrency();
-        if (!instrumentMap.containsKey(key)) {
-          GTNetInstrumentCurrencypair instrument = gtNetInstrumentCurrencypairJpaRepository
-              .findByFromCurrencyAndToCurrency(dto.getCurrency(), dto.getToCurrency())
-              .orElseGet(() -> gtNetInstrumentCurrencypairJpaRepository.findOrCreateInstrument(dto.getCurrency(),
-                  dto.getToCurrency()));
-          instrumentMap.put(key, instrument);
-        }
-      }
-    }
-
-    if (instrumentMap.isEmpty()) {
-      return 0;
-    }
-
-    // Determine locality via JOIN - which instruments have local currency pairs
-    List<Integer> instrumentIds = instrumentMap.values().stream().map(GTNetInstrumentCurrencypair::getIdGtNetInstrument)
-        .toList();
-    Map<Integer, Integer> localityMap = buildLocalityMap(
-        gtNetInstrumentCurrencypairJpaRepository.findLocalCurrencypairMappings(instrumentIds));
-
-    // Store records for each DTO
+  private int storeInLocalHistory(Integer idSecuritycurrency, List<HistoryquoteRecordDTO> records) {
     int storedCount = 0;
-    for (InstrumentHistoryquoteDTO dto : dtos) {
-      if (dto.getRecords() == null || dto.getRecords().isEmpty()) {
-        continue;
+    for (HistoryquoteRecordDTO record : records) {
+      if (record.getDate() != null && record.getClose() != null && historyquoteJpaRepository
+          .findByIdSecuritycurrencyAndDate(idSecuritycurrency, record.getDate()).isEmpty()) {
+        Historyquote hq = new Historyquote();
+        hq.setIdSecuritycurrency(idSecuritycurrency);
+        hq.setDate(record.getDate());
+        hq.setOpen(record.getOpen());
+        hq.setHigh(record.getHigh());
+        hq.setLow(record.getLow());
+        hq.setClose(record.getClose());
+        hq.setVolume(record.getVolume());
+        hq.resetNonPositiveOhlcvToNull();
+        historyquoteJpaRepository.save(hq);
+        storedCount++;
       }
-
-      String key = dto.getCurrency() + ":" + dto.getToCurrency();
-      GTNetInstrumentCurrencypair instrument = instrumentMap.get(key);
-      if (instrument == null) {
-        continue;
-      }
-
-      Integer localCurrencypairId = localityMap.get(instrument.getIdGtNetInstrument());
-      storedCount += storeHistoryquotesForInstrument(instrument, localCurrencypairId, dto.getRecords());
     }
-
     return storedCount;
   }
 
   /**
-   * Builds a locality map from the JOIN query results.
-   */
-  private Map<Integer, Integer> buildLocalityMap(List<Object[]> mappings) {
-    Map<Integer, Integer> localityMap = new HashMap<>();
-    for (Object[] mapping : mappings) {
-      Integer gtNetInstrumentId = ((Number) mapping[0]).intValue();
-      Integer localId = ((Number) mapping[1]).intValue();
-      localityMap.put(gtNetInstrumentId, localId);
-    }
-    return localityMap;
-  }
-
-  /**
-   * Stores historyquotes for an instrument based on whether it's local or foreign.
+   * Adds the missing dates to the pool that this instance offers to other instances.
    *
-   * Storage routing: - Local instruments (localSecuritycurrencyId != null): stored in historyquote table - Foreign
-   * instruments (localSecuritycurrencyId == null): stored in gt_net_historyquote table
-   *
-   * @param instrument              the GTNet instrument (security or currency pair)
-   * @param localSecuritycurrencyId the local security/currencypair ID (null if foreign)
-   * @param records                 the historyquote records to store
-   * @return number of records stored (skips duplicates)
+   * @return number of records stored, existing dates are kept
    */
-  private int storeHistoryquotesForInstrument(GTNetInstrument instrument, Integer localSecuritycurrencyId,
-      java.util.List<HistoryquoteRecordDTO> records) {
+  private int storeInPool(GTNetInstrument instrument, List<HistoryquoteRecordDTO> records) {
     int storedCount = 0;
-
-    if (localSecuritycurrencyId != null) {
-      // Store in local historyquote table
-      for (HistoryquoteRecordDTO record : records) {
-        if (record.getDate() != null && record.getClose() != null) {
-          Optional<Historyquote> existing = historyquoteJpaRepository
-              .findByIdSecuritycurrencyAndDate(localSecuritycurrencyId, record.getDate());
-
-          if (existing.isEmpty()) {
-            Historyquote hq = new Historyquote();
-            hq.setIdSecuritycurrency(localSecuritycurrencyId);
-            hq.setDate(record.getDate());
-            hq.setOpen(record.getOpen());
-            hq.setHigh(record.getHigh());
-            hq.setLow(record.getLow());
-            hq.setClose(record.getClose());
-            hq.setVolume(record.getVolume());
-            hq.resetNonPositiveOhlcvToNull();
-            historyquoteJpaRepository.save(hq);
-            storedCount++;
-          }
-        }
-      }
-    } else {
-      // Store in gt_net_historyquote table
-      for (HistoryquoteRecordDTO record : records) {
-        if (record.getDate() != null && record.getClose() != null) {
-          Optional<GTNetHistoryquote> existing = gtNetHistoryquoteJpaRepository
-              .findByGtNetInstrumentIdGtNetInstrumentAndDate(instrument.getIdGtNetInstrument(), record.getDate());
-
-          if (existing.isEmpty()) {
-            GTNetHistoryquote hq = new GTNetHistoryquote();
-            hq.setGtNetInstrument(instrument);
-            hq.setDate(record.getDate());
-            hq.setOpen(record.getOpen());
-            hq.setHigh(record.getHigh());
-            hq.setLow(record.getLow());
-            hq.setClose(record.getClose());
-            hq.setVolume(record.getVolume());
-            gtNetHistoryquoteJpaRepository.save(hq);
-            storedCount++;
-          }
-        }
+    for (HistoryquoteRecordDTO record : records) {
+      if (record.getDate() != null && record.getClose() != null && gtNetHistoryquoteJpaRepository
+          .findByGtNetInstrumentIdGtNetInstrumentAndDate(instrument.getIdGtNetInstrument(), record.getDate())
+          .isEmpty()) {
+        GTNetHistoryquote hq = new GTNetHistoryquote();
+        hq.setGtNetInstrument(instrument);
+        hq.setDate(record.getDate());
+        hq.setOpen(record.getOpen());
+        hq.setHigh(record.getHigh());
+        hq.setLow(record.getLow());
+        hq.setClose(record.getClose());
+        hq.setVolume(record.getVolume());
+        gtNetHistoryquoteJpaRepository.save(hq);
+        storedCount++;
       }
     }
-
     return storedCount;
   }
 

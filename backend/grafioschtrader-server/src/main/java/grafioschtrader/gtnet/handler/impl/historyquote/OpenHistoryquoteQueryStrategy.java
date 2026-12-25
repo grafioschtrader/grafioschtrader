@@ -6,16 +6,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.entities.Currencypair;
-import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
-import grafioschtrader.gtnet.m2m.model.HistoryquoteRecordDTO;
 import grafioschtrader.gtnet.m2m.model.InstrumentHistoryquoteDTO;
 import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
@@ -26,8 +23,8 @@ import grafioschtrader.repository.SecurityJpaRepository;
  * Behavior:
  * <ul>
  * <li>Queries local Security and Currencypair entities to find matching instruments</li>
- * <li>Uses batch queries with 10-day threshold optimization for efficient data retrieval</li>
- * <li>Filters results by sendableIds - only sends data for allowed instruments</li>
+ * <li>Reads recent periods in one query and older periods per instrument, see {@link #loadRecords}</li>
+ * <li>Only sends data of the instruments in sendableIds; an empty set releases nothing</li>
  * <li>Returns local historical data that matches the request</li>
  * <li>For instruments where no data is available AND the server WANTS to receive data, returns a "want to receive"
  * marker with the date from which data is desired</li>
@@ -71,71 +68,31 @@ public class OpenHistoryquoteQueryStrategy extends BaseHistoryquoteQueryStrategy
       return result;
     }
 
-    // Separate sendable securities from receive-only
-    List<Security> sendableSecurities = new ArrayList<>();
+    Map<Integer, InstrumentHistoryquoteDTO> requestById = new HashMap<>();
     Map<Integer, Security> securityById = new HashMap<>();
-
     for (Security security : securities) {
-      Integer securityId = security.getIdSecuritycurrency();
-      securityById.put(securityId, security);
-
-      boolean canSend = sendableIds.isEmpty() || sendableIds.contains(securityId);
-      if (canSend) {
-        sendableSecurities.add(security);
-      } else if (receivableIds.contains(securityId)) {
-        // Cannot send, but want to receive - add marker
-        addWantToReceiveMarkerForSecurity(result, security);
-      }
-    }
-
-    if (sendableSecurities.isEmpty()) {
-      return result;
-    }
-
-    // Calculate threshold date (10 days ago)
-    LocalDate thresholdDate = addDays(LocalDate.now(), -THRESHOLD_DAYS);
-
-    // Determine batch fromDate based on requests
-    LocalDate batchFromDate = determineBatchFromDate(sendableSecurities, tuplesAndMap.requestMap(), thresholdDate,
-        s -> s.getIsin() + ":" + s.getCurrency());
-
-    // Collect security IDs for batch query
-    List<Integer> securityIds = sendableSecurities.stream().map(Security::getIdSecuritycurrency)
-        .collect(Collectors.toList());
-
-    // Batch query historyquotes
-    List<Historyquote> allQuotes = historyquoteJpaRepository
-        .findByIdSecuritycurrencyInAndDateGreaterThanEqual(securityIds, batchFromDate);
-
-    // Group quotes by idSecuritycurrency for efficient lookup
-    Map<Integer, List<Historyquote>> quotesBySecurityId = allQuotes.stream()
-        .collect(Collectors.groupingBy(Historyquote::getIdSecuritycurrency));
-
-    // Build results for each sendable security
-    for (Security security : sendableSecurities) {
-      String key = security.getIsin() + ":" + security.getCurrency();
-      InstrumentHistoryquoteDTO req = tuplesAndMap.requestMap().get(key);
-
-      if (req != null && req.getFromDate() != null && req.getToDate() != null) {
-        Integer securityId = security.getIdSecuritycurrency();
-        List<Historyquote> quotes = quotesBySecurityId.getOrDefault(securityId, List.of());
-
-        // Filter to requested date range and convert
-        List<HistoryquoteRecordDTO> records = convertHistoryquotes(quotes);
-        records = filterRecordsByDateRange(records, req.getFromDate(), req.getToDate());
-
-        if (!records.isEmpty()) {
-          InstrumentHistoryquoteDTO response = buildSecurityResponse(security.getIsin(), security.getCurrency(),
-              req.getFromDate(), req.getToDate(), records);
-          if (response != null) {
-            result.add(response);
-          }
-        } else if (receivableIds.contains(securityId)) {
-          // No quotes available in requested range but we want to receive data
+      Integer id = security.getIdSecuritycurrency();
+      InstrumentHistoryquoteDTO req = tuplesAndMap.requestMap()
+          .get(security.getIsin() + ":" + security.getCurrency());
+      if (!sendableIds.contains(id)) {
+        if (receivableIds.contains(id)) {
+          // Cannot send, but want to receive - add marker
           addWantToReceiveMarkerForSecurity(result, security);
         }
+      } else if (hasPeriod(req)) {
+        requestById.put(id, req);
+        securityById.put(id, security);
       }
     }
+
+    loadRecords(requestById, localQuotes()).forEach((id, records) -> {
+      if (!records.isEmpty()) {
+        result.add(buildResponse(requestById.get(id), records));
+      } else if (receivableIds.contains(id)) {
+        // No quotes available in requested range but we want to receive data
+        addWantToReceiveMarkerForSecurity(result, securityById.get(id));
+      }
+    });
 
     return result;
   }
@@ -146,7 +103,7 @@ public class OpenHistoryquoteQueryStrategy extends BaseHistoryquoteQueryStrategy
   private void addWantToReceiveMarkerForSecurity(List<InstrumentHistoryquoteDTO> result, Security security) {
     LocalDate latestDate = historyquoteJpaRepository.getMaxDateByIdSecurity(security.getIdSecuritycurrency());
     if (latestDate != null) {
-      LocalDate wantsFromDate = addDays(latestDate, 1);
+      LocalDate wantsFromDate = latestDate.plusDays(1);
       result.add(InstrumentHistoryquoteDTO.forSecurityWantToReceive(security.getIsin(), security.getCurrency(),
           wantsFromDate));
     } else {
@@ -184,71 +141,31 @@ public class OpenHistoryquoteQueryStrategy extends BaseHistoryquoteQueryStrategy
       return result;
     }
 
-    // Separate sendable currency pairs from receive-only
-    List<Currencypair> sendablePairs = new ArrayList<>();
+    Map<Integer, InstrumentHistoryquoteDTO> requestById = new HashMap<>();
     Map<Integer, Currencypair> pairById = new HashMap<>();
-
     for (Currencypair pair : currencypairs) {
-      Integer pairId = pair.getIdSecuritycurrency();
-      pairById.put(pairId, pair);
-
-      boolean canSend = sendableIds.isEmpty() || sendableIds.contains(pairId);
-      if (canSend) {
-        sendablePairs.add(pair);
-      } else if (receivableIds.contains(pairId)) {
-        // Cannot send, but want to receive - add marker
-        addWantToReceiveMarkerForCurrencypair(result, pair);
-      }
-    }
-
-    if (sendablePairs.isEmpty()) {
-      return result;
-    }
-
-    // Calculate threshold date (10 days ago)
-    LocalDate thresholdDate = addDays(LocalDate.now(), -THRESHOLD_DAYS);
-
-    // Determine batch fromDate based on requests
-    LocalDate batchFromDate = determineBatchFromDate(sendablePairs, tuplesAndMap.requestMap(), thresholdDate,
-        p -> p.getFromCurrency() + ":" + p.getToCurrency());
-
-    // Collect currency pair IDs for batch query
-    List<Integer> pairIds = sendablePairs.stream().map(Currencypair::getIdSecuritycurrency)
-        .collect(Collectors.toList());
-
-    // Batch query historyquotes
-    List<Historyquote> allQuotes = historyquoteJpaRepository.findByIdSecuritycurrencyInAndDateGreaterThanEqual(pairIds,
-        batchFromDate);
-
-    // Group quotes by idSecuritycurrency for efficient lookup
-    Map<Integer, List<Historyquote>> quotesByPairId = allQuotes.stream()
-        .collect(Collectors.groupingBy(Historyquote::getIdSecuritycurrency));
-
-    // Build results for each sendable currency pair
-    for (Currencypair pair : sendablePairs) {
-      String key = pair.getFromCurrency() + ":" + pair.getToCurrency();
-      InstrumentHistoryquoteDTO req = tuplesAndMap.requestMap().get(key);
-
-      if (req != null && req.getFromDate() != null && req.getToDate() != null) {
-        Integer pairId = pair.getIdSecuritycurrency();
-        List<Historyquote> quotes = quotesByPairId.getOrDefault(pairId, List.of());
-
-        // Filter to requested date range and convert
-        List<HistoryquoteRecordDTO> records = convertHistoryquotes(quotes);
-        records = filterRecordsByDateRange(records, req.getFromDate(), req.getToDate());
-
-        if (!records.isEmpty()) {
-          InstrumentHistoryquoteDTO response = buildCurrencypairResponse(pair.getFromCurrency(), pair.getToCurrency(),
-              req.getFromDate(), req.getToDate(), records);
-          if (response != null) {
-            result.add(response);
-          }
-        } else if (receivableIds.contains(pairId)) {
-          // No quotes available in requested range but we want to receive data
+      Integer id = pair.getIdSecuritycurrency();
+      InstrumentHistoryquoteDTO req = tuplesAndMap.requestMap()
+          .get(pair.getFromCurrency() + ":" + pair.getToCurrency());
+      if (!sendableIds.contains(id)) {
+        if (receivableIds.contains(id)) {
+          // Cannot send, but want to receive - add marker
           addWantToReceiveMarkerForCurrencypair(result, pair);
         }
+      } else if (hasPeriod(req)) {
+        requestById.put(id, req);
+        pairById.put(id, pair);
       }
     }
+
+    loadRecords(requestById, localQuotes()).forEach((id, records) -> {
+      if (!records.isEmpty()) {
+        result.add(buildResponse(requestById.get(id), records));
+      } else if (receivableIds.contains(id)) {
+        // No quotes available in requested range but we want to receive data
+        addWantToReceiveMarkerForCurrencypair(result, pairById.get(id));
+      }
+    });
 
     return result;
   }
@@ -261,7 +178,7 @@ public class OpenHistoryquoteQueryStrategy extends BaseHistoryquoteQueryStrategy
       Currencypair currencypair) {
     LocalDate latestDate = historyquoteJpaRepository.getMaxDateByIdSecurity(currencypair.getIdSecuritycurrency());
     if (latestDate != null) {
-      LocalDate wantsFromDate = addDays(latestDate, 1);
+      LocalDate wantsFromDate = latestDate.plusDays(1);
       result.add(InstrumentHistoryquoteDTO.forCurrencypairWantToReceive(currencypair.getFromCurrency(),
           currencypair.getToCurrency(), wantsFromDate));
     }

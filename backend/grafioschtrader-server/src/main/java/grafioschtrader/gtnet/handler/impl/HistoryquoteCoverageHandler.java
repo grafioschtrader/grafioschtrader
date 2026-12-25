@@ -136,15 +136,14 @@ public class HistoryquoteCoverageHandler extends AbstractGNetMessageHandler {
 
   private HistoryquoteCoverageResponseMsg queryOpenCoverage(HistoryquoteCoverageQueryMsg request) {
     HistoryquoteCoverageResponseMsg response = new HistoryquoteCoverageResponseMsg();
-    Set<Integer> sendableIds = new HashSet<>(securityJpaRepository.findIdsWithGtNetHistoricalSend());
-    sendableIds.addAll(currencypairJpaRepository.findIdsWithGtNetHistoricalSend());
+    Set<Integer> sendableIds = findSendableIds();
 
     List<Security> securities = securityJpaRepository.findByIsinCurrencyTuples(securityTuples(request.securities));
     Map<String, Security> securitiesByKey = securities.stream()
-        .filter(s -> canSend(sendableIds, s.getIdSecuritycurrency()))
+        .filter(s -> sendableIds.contains(s.getIdSecuritycurrency()))
         .collect(Collectors.toMap(s -> s.getIsin() + ":" + s.getCurrency(), Function.identity(), (first, _) -> first));
     List<Currencypair> pairs = currencypairJpaRepository.findByCurrencyTuples(currencyTuples(request.currencypairs));
-    Map<String, Currencypair> pairsByKey = pairs.stream().filter(p -> canSend(sendableIds, p.getIdSecuritycurrency()))
+    Map<String, Currencypair> pairsByKey = pairs.stream().filter(p -> sendableIds.contains(p.getIdSecuritycurrency()))
         .collect(Collectors.toMap(p -> p.getFromCurrency() + ":" + p.getToCurrency(), Function.identity(),
             (first, _) -> first));
 
@@ -178,6 +177,8 @@ public class HistoryquoteCoverageHandler extends AbstractGNetMessageHandler {
       addMappings(localIdsByInstrument, gtNetInstrumentSecurityJpaRepository.findLocalSecurityMappings(instrumentIds));
       addMappings(localIdsByInstrument,
           gtNetInstrumentCurrencypairJpaRepository.findLocalCurrencypairMappings(instrumentIds));
+      // The exchange answers a local instrument without the send flag from the pool, so its coverage comes from there
+      localIdsByInstrument.values().retainAll(findSendableIds());
     }
 
     Map<Integer, Coverage> localCoverage = localCoverage(new ArrayList<>(localIdsByInstrument.values()));
@@ -206,8 +207,13 @@ public class HistoryquoteCoverageHandler extends AbstractGNetMessageHandler {
     return response;
   }
 
-  private boolean canSend(Set<Integer> sendableIds, Integer id) {
-    return sendableIds.isEmpty() || sendableIds.contains(id);
+  /**
+   * Returns the local instruments whose history may leave this instance. An empty set releases nothing.
+   */
+  private Set<Integer> findSendableIds() {
+    Set<Integer> sendableIds = new HashSet<>(securityJpaRepository.findIdsWithGtNetHistoricalSend());
+    sendableIds.addAll(currencypairJpaRepository.findIdsWithGtNetHistoricalSend());
+    return sendableIds;
   }
 
   private List<String[]> securityTuples(List<InstrumentIdentifier> identifiers) {

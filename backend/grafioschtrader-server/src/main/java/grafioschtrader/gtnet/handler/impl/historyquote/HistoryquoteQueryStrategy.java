@@ -21,7 +21,7 @@ public interface HistoryquoteQueryStrategy {
    * Queries securities and returns historical price records within requested date ranges.
    *
    * @param requested   list of requested securities with their date ranges
-   * @param sendableIds set of instrument IDs allowed to be sent (empty means all allowed)
+   * @param sendableIds set of instrument IDs allowed to be sent (empty releases none)
    * @return list of instruments with their historical price records
    */
   List<InstrumentHistoryquoteDTO> querySecurities(List<InstrumentHistoryquoteDTO> requested, Set<Integer> sendableIds);
@@ -30,7 +30,7 @@ public interface HistoryquoteQueryStrategy {
    * Queries currency pairs and returns historical price records within requested date ranges.
    *
    * @param requested   list of requested currency pairs with their date ranges
-   * @param sendableIds set of instrument IDs allowed to be sent (empty means all allowed)
+   * @param sendableIds set of instrument IDs allowed to be sent (empty releases none)
    * @return list of instruments with their historical price records
    */
   List<InstrumentHistoryquoteDTO> queryCurrencypairs(List<InstrumentHistoryquoteDTO> requested,
