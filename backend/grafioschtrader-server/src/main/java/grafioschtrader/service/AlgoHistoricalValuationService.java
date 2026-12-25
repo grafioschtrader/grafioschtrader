@@ -82,6 +82,12 @@ public class AlgoHistoricalValuationService {
       throw invalid(field, "algo.completed.date.required", "");
   }
 
+  /** The rule of {@link #validateDate(LocalDate)} with the days the supplied observations regard as completed. */
+  private static void requireCompleted(LocalDate date, ClosingPrices market) {
+    if (date == null || !market.completed(date))
+      throw invalid("algo.completed.date.required", "");
+  }
+
   /** Reports against the reference date, which is the field of every allocation error. */
   public static DataViolationException invalid(String key, Object detail) {
     return invalid(FIELD_REFERENCE_DATE, key, detail);
@@ -115,6 +121,17 @@ public class AlgoHistoricalValuationService {
   @FunctionalInterface
   public interface ClosingPrices {
     Double close(Integer idSecuritycurrency, LocalDate asOf);
+
+    /**
+     * Whether the day is over, so that its closing state can be valued. By default this is a day before today in the
+     * time zone of the requesting browser, which only the thread of the request knows.
+     *
+     * @param date the day to value
+     * @return true when the day is completed
+     */
+    default boolean completed(LocalDate date) {
+      return date.isBefore(ClientClock.today());
+    }
 
     /**
      * The product of the splits of an instrument dated after a day. A stored close is adjusted for all later splits, so
@@ -256,7 +273,7 @@ public class AlgoHistoricalValuationService {
 
   /** Includes conversion rates needed for proposed entries in currencies with no existing holdings or cash. */
   public Snapshot value(Integer idTenant, LocalDate date, ClosingPrices market, Set<String> additionalCurrencies) {
-    validateDate(date);
+    requireCompleted(date, market);
     var references = new References(idTenant, Map.of());
     return value(date, market, additionalCurrencies, references, source.transactions(idTenant, date.plusDays(1)),
         holdings.findOpenPositionsAtDate(idTenant, date), balances.findCashBalancesAtDate(idTenant, date), false);
@@ -272,7 +289,7 @@ public class AlgoHistoricalValuationService {
     TreeSet<LocalDate> ordered = new TreeSet<>(dates);
     if (ordered.isEmpty())
       return Map.of();
-    ordered.forEach(AlgoHistoricalValuationService::validateDate);
+    ordered.forEach(date -> requireCompleted(date, market));
     var references = new References(idTenant, securities);
     var positionPeriods = new Periods<>(holdings.findPositionsInPeriod(idTenant, ordered.first(), ordered.last()),
         h -> h.getHssk().getFromHoldDate());

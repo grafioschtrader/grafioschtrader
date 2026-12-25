@@ -105,9 +105,18 @@ public class AlgoMeanReversionFillBudgetService {
     // used. The valuation expects stored closes and applies the later splits itself, so the fill price loses them here.
     LocalDate fillDate = fill.getTransactionTime().toLocalDate();
     double storedFillPrice = fill.getQuotation() / context.market().splitFactorAfter(context.security(), fillDate);
-    var snapshot = valuation.value(context.tenant(), fillDate,
-        (id, _) -> id.equals(context.security()) ? storedFillPrice : context.market().close(id, context.date()),
-        Set.of(fill.getSecurity().getCurrency()));
+    var fillPrices = new AlgoHistoricalValuationService.ClosingPrices() {
+      @Override
+      public Double close(Integer id, LocalDate asOf) {
+        return id.equals(context.security()) ? storedFillPrice : context.market().close(id, context.date());
+      }
+
+      @Override
+      public boolean completed(LocalDate day) {
+        return context.market().completed(day);
+      }
+    };
+    var snapshot = valuation.value(context.tenant(), fillDate, fillPrices, Set.of(fill.getSecurity().getCurrency()));
     snapshot.requireAvailable();
     Set<Integer> bucketIds = new HashSet<>();
     allocation.forEach(m -> {

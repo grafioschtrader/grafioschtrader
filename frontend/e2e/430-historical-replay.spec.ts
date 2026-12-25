@@ -93,9 +93,14 @@ interface ApiEvent {
 test.use({ viewport: { width: 1600, height: 1200 }, actionTimeout: 15000 });
 
 async function authHeaders(page: Page): Promise<Record<string, string>> {
-  const token = await page.evaluate(() => sessionStorage.getItem('jwt'));
+  const { token, timeZone } = await page.evaluate(() => ({
+    token: sessionStorage.getItem('jwt'),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+  }));
   expect(token, 'JWT in sessionStorage after login').toBeTruthy();
-  return { 'x-auth-token': token! };
+  // The application sends its zone with every request. Without it the backend takes the UTC day as today and refuses
+  // yesterday as the end date shortly after midnight.
+  return { 'x-auth-token': token!, 'x-time-zone': timeZone };
 }
 
 async function getJson<T>(page: Page, url: string): Promise<T> {

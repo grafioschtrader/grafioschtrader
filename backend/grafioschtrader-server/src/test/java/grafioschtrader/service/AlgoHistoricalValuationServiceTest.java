@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.*;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -134,6 +135,23 @@ class AlgoHistoricalValuationServiceTest {
     assertThatThrownBy(() -> AlgoAllocationWeights.topPercentage(100, 101)).isInstanceOf(RuntimeException.class);
     assertThatThrownBy(() -> AlgoHistoricalValuationService.validateDate(LocalDate.now()))
         .isInstanceOf(RuntimeException.class);
+  }
+
+  /**
+   * Shortly after midnight in Zurich the client's yesterday is still today in UTC. The replay worker has no request and
+   * therefore only UTC, but the end date of its run was accepted with the client's calendar.
+   */
+  @Test
+  void replayValuesItsEndDateWhileThatDayIsNotOverInUtc() {
+    LocalDate end = LocalDate.now(ZoneOffset.UTC);
+    when(source.cashaccounts(1)).thenReturn(List.of(cash));
+    var market = new AlgoReplayMarketData(mock(AlgoTradingRepository.class), end.minusDays(5), end);
+    assertThat(service.value(1, end, market).errors()).isEmpty();
+    assertThat(service.valueSeries(1, List.of(end), market, Map.of())).containsOnlyKeys(end);
+    assertThatThrownBy(() -> service.value(1, end.plusDays(1), market))
+        .isInstanceOf(grafiosch.exceptions.DataViolationException.class);
+    assertThatThrownBy(() -> service.value(1, end.plusDays(1), (_, _) -> null))
+        .isInstanceOf(grafiosch.exceptions.DataViolationException.class);
   }
 
   @Test

@@ -354,6 +354,16 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
   }
 
   /**
+   * Every day of the run is completed. The end date was checked against the client's calendar when the run was
+   * submitted. The worker has no request and would compare with the UTC day, which can still be the end date itself for
+   * a user east of Greenwich.
+   */
+  @Override
+  public boolean completed(LocalDate date) {
+    return !date.isAfter(horizonEnd);
+  }
+
+  /**
    * How many observations the run itself can consume, counted in calendar days rather than in trading days.
    *
    * <p>
