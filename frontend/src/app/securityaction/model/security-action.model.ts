@@ -325,6 +325,11 @@ export interface SecurityActionTreeData {
    * actions in systemActions.
    */
   affectedByCurrentTenant: number[];
+  /**
+   * Actions the current tenant cannot apply yet, by the ID of the action: the date of the earlier action that has to be
+   * applied first.
+   */
+  earlierActionDates: { [key: number]: string };
 }
 
 /**

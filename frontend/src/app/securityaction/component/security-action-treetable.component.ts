@@ -344,6 +344,8 @@ export class SecurityActionTreetableComponent
     const application =
       action.idSecurityAction == null ? undefined : data.appliedByCurrentTenant[action.idSecurityAction];
     const affected = action.idSecurityAction != null && affectedIds.has(action.idSecurityAction);
+    const earlierActionDate =
+      action.idSecurityAction == null ? undefined : data.earlierActionDates?.[action.idSecurityAction];
     const allotments = action.allotments ?? [];
     const spinOff = action.actionType === 'SPIN_OFF';
     const nodeKey = 'sa_' + action.idSecurityAction;
@@ -369,6 +371,7 @@ export class SecurityActionTreetableComponent
         security: securityAfter(action),
         application,
         affected,
+        earlierActionDate,
         nodeKey
       },
       // One child row per target; it opens the same menu as the spin-off it belongs to
@@ -386,6 +389,7 @@ export class SecurityActionTreetableComponent
               security: securityAfter(action),
               application,
               affected,
+              earlierActionDate,
               nodeKey: 'sal_' + a.idSecurityActionAllotment
             },
             leaf: true
@@ -497,7 +501,7 @@ export class SecurityActionTreetableComponent
         });
       } else if (affected) {
         menuItems.push({
-          label: (merger ? 'APPLY_MERGER' : 'APPLY_SPIN_OFF') + BaseSettings.DIALOG_MENU_SUFFIX,
+          ...this.applyItem(node, merger ? 'APPLY_MERGER' : 'APPLY_SPIN_OFF', BaseSettings.DIALOG_MENU_SUFFIX),
           command: () => (merger ? this.mergerToApply : this.spinOffToApply).set(action.idSecurityAction)
         });
       }
@@ -510,7 +514,7 @@ export class SecurityActionTreetableComponent
     }
     if (action.actionType === 'ISIN_CHANGE' && affected && (!app || app.reversed)) {
       menuItems.push({
-        label: 'APPLY_ISIN_CHANGE',
+        ...this.applyItem(node, 'APPLY_ISIN_CHANGE'),
         command: () => this.applyIsinChange()
       });
     }
@@ -536,6 +540,24 @@ export class SecurityActionTreetableComponent
     }
 
     return menuItems;
+  }
+
+  /**
+   * Label and state of the entry that applies an action. While an earlier action has to be applied first, the entry is
+   * disabled and names the date of that action.
+   */
+  private applyItem(node: TreeNode, labelKey: string, suffix = ''): Pick<MenuItem, 'label' | 'disabled'> {
+    const earlierActionDate: string | undefined = node.data.earlierActionDate;
+    if (!earlierActionDate) {
+      return { label: labelKey + suffix };
+    }
+    return {
+      label: this.translateService.instant('APPLY_AFTER_EARLIER_ACTION', {
+        action: this.translateService.instant(labelKey),
+        date: Helper.formatDateValueAsString(earlierActionDate, this.gps.getDateFormat())
+      }),
+      disabled: true
+    };
   }
 
   private openActionDialog(type: SecurityActionType, action: SecurityAction | null = null): void {

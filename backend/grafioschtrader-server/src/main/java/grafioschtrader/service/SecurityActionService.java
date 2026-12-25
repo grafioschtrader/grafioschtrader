@@ -199,7 +199,9 @@ public class SecurityActionService {
     List<SecurityActionApplication> applications = securityActionApplicationJpaRepository.findByIdTenant(idTenant);
     Map<Integer, SecurityActionApplication> appliedMap = applications.stream()
         .collect(Collectors.toMap(a -> a.getSecurityAction().getIdSecurityAction(), a -> a));
-    Set<Integer> affected = affectedActionIds(idTenant, systemActions, appliedMap);
+    BiPredicate<SecurityAction, Integer> affects = affectsByTrades(idTenant, systemActions);
+    Set<Integer> affected = affectedActionIds(systemActions, appliedMap, affects);
+    Map<Integer, LocalDate> earlierActionDates = earlierActionDates(systemActions, appliedMap, affects);
     if (!UserAccessHelper.isAdmin(user)) {
       systemActions = systemActions.stream().filter(a -> affected.contains(a.getIdSecurityAction())).toList();
     }
@@ -213,30 +215,41 @@ public class SecurityActionService {
       transfer.setReversible(count == 0);
     }
 
-    return new SecurityActionTreeData(systemActions, appliedMap, clientTransfers, affected);
+    return new SecurityActionTreeData(systemActions, appliedMap, clientTransfers, affected, earlierActionDates);
   }
 
   /**
-   * IDs of the system actions that concern a tenant. The transactions of the tenant on all old securities are read in
-   * one query; an action the tenant has applied always concerns it. A later step of a chain also concerns a tenant that
-   * still holds only a predecessor of its old security, because it has not applied the earlier step.
+   * Tells whether an action concerns a tenant by its transactions on the old security. The transactions on all old
+   * securities are read in one query.
    *
    * @param idTenant      the tenant
    * @param systemActions all system actions
-   * @param applications  the applications of the tenant by action, including reversed ones
-   * @return the IDs of the actions that concern the tenant
+   * @return the test for one of these actions
    */
-  private Set<Integer> affectedActionIds(Integer idTenant, List<SecurityAction> systemActions,
-      Map<Integer, SecurityActionApplication> applications) {
+  private BiPredicate<SecurityAction, Integer> affectsByTrades(Integer idTenant, List<SecurityAction> systemActions) {
     Set<Integer> oldSecurityIds = systemActions.stream().map(a -> a.getSecurityOld().getIdSecuritycurrency())
         .collect(Collectors.toSet());
     Map<Integer, List<Transaction>> tradesBySecurity = oldSecurityIds.isEmpty() ? Map.of()
         : transactionJpaRepository.findByIdTenantAndSecurity_idSecuritycurrencyIn(idTenant, oldSecurityIds).stream()
             .collect(Collectors.groupingBy(t -> t.getSecurity().getIdSecuritycurrency()));
     Map<Integer, List<Securitysplit>> splitsBySecurity = new HashMap<>();
-    BiPredicate<SecurityAction, Integer> affects = (action, idSecurity) -> tradesBySecurity.containsKey(idSecurity)
+    return (action, idSecurity) -> tradesBySecurity.containsKey(idSecurity)
         && affectsTenant(action, tradesBySecurity.get(idSecurity), splitsBySecurity.computeIfAbsent(idSecurity,
             securitysplitJpaRepository::findByIdSecuritycurrencyOrderBySplitDateAsc));
+  }
+
+  /**
+   * IDs of the system actions that concern a tenant. An action the tenant has applied always concerns it. A later step
+   * of a chain also concerns a tenant that still holds only a predecessor of its old security, because it has not
+   * applied the earlier step.
+   *
+   * @param systemActions all system actions
+   * @param applications  the applications of the tenant by action, including reversed ones
+   * @param affects       whether an action concerns the tenant by its transactions on a security
+   * @return the IDs of the actions that concern the tenant
+   */
+  private static Set<Integer> affectedActionIds(List<SecurityAction> systemActions,
+      Map<Integer, SecurityActionApplication> applications, BiPredicate<SecurityAction, Integer> affects) {
     Set<Integer> affected = new HashSet<>();
     for (SecurityAction action : systemActions) {
       Integer idSecurityOld = action.getSecurityOld().getIdSecuritycurrency();
@@ -251,6 +264,27 @@ public class SecurityActionService {
       }
     }
     return affected;
+  }
+
+  /**
+   * Dates of the actions a tenant has to apply first, by the action that waits for them. Applying a waiting action is
+   * refused with the same rule, see {@link SecurityActionSupport#requireEarlierActionsApplied}.
+   */
+  private static Map<Integer, LocalDate> earlierActionDates(List<SecurityAction> systemActions,
+      Map<Integer, SecurityActionApplication> applications, BiPredicate<SecurityAction, Integer> affects) {
+    Map<Integer, LocalDate> dates = new HashMap<>();
+    for (SecurityAction action : systemActions) {
+      if (!isApplied(applications.get(action.getIdSecurityAction()))) {
+        SecurityActionChain
+            .firstToApply(
+                SecurityActionChain.earlierActions(systemActions, action.getSecurityOld().getIdSecuritycurrency(),
+                    action.getActionDate()),
+                earlier -> isApplied(applications.get(earlier.getIdSecurityAction())),
+                earlier -> affects.test(earlier, earlier.getSecurityOld().getIdSecuritycurrency()))
+            .ifPresent(first -> dates.put(action.getIdSecurityAction(), first.getActionDate()));
+      }
+    }
+    return dates;
   }
 
   private static boolean isApplied(SecurityActionApplication application) {

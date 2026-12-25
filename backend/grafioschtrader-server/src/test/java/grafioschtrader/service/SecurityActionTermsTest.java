@@ -112,6 +112,19 @@ class SecurityActionTermsTest {
             .containsExactly(second, first, back);
   }
 
+  @Test
+  @DisplayName("Chain: the oldest open step that concerns the tenant has to be applied first")
+  void firstStepToApply() {
+    SecurityAction isinChange = step(1, 1, 2, ACTION_DATE);
+    SecurityAction merger = step(2, 2, 3, ACTION_DATE.plusYears(2));
+    List<SecurityAction> earlier = List.of(merger, isinChange);
+
+    assertThat(SecurityActionChain.firstToApply(earlier, _ -> false, _ -> true)).contains(isinChange);
+    assertThat(SecurityActionChain.firstToApply(earlier, isinChange::equals, _ -> true)).contains(merger);
+    assertThat(SecurityActionChain.firstToApply(earlier, _ -> false, merger::equals)).contains(merger);
+    assertThat(SecurityActionChain.firstToApply(earlier, _ -> true, _ -> true)).isEmpty();
+  }
+
   private static SecurityAction step(int id, int idOld, int idNew, LocalDate date) {
     SecurityAction action = new SecurityAction();
     action.setIdSecurityAction(id);

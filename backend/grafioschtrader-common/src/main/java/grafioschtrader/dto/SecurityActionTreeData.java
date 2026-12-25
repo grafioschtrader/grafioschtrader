@@ -1,5 +1,6 @@
 package grafioschtrader.dto;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -32,15 +33,21 @@ public class SecurityActionTreeData {
       administrator receives only these actions in systemActions.""")
   public Set<Integer> affectedByCurrentTenant;
 
+  @Schema(description = """
+      Actions the current tenant cannot apply yet, by the ID of the action: the date of the earlier action that delivers
+      its old security and has to be applied first.""")
+  public Map<Integer, LocalDate> earlierActionDates;
+
   public SecurityActionTreeData() {
   }
 
   public SecurityActionTreeData(List<SecurityAction> systemActions,
       Map<Integer, SecurityActionApplication> appliedByCurrentTenant, List<SecurityTransfer> clientTransfers,
-      Set<Integer> affectedByCurrentTenant) {
+      Set<Integer> affectedByCurrentTenant, Map<Integer, LocalDate> earlierActionDates) {
     this.systemActions = systemActions;
     this.appliedByCurrentTenant = appliedByCurrentTenant;
     this.clientTransfers = clientTransfers;
     this.affectedByCurrentTenant = affectedByCurrentTenant;
+    this.earlierActionDates = earlierActionDates;
   }
 }

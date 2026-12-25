@@ -180,8 +180,7 @@ public class SecurityActionSupport {
 
   /**
    * Refuses to apply an action while an earlier action whose successor is its old security concerns the tenant and is
-   * not applied. The units of the earlier step would otherwise reach the old security only after this action has
-   * converted its position.
+   * not applied, see {@link SecurityActionChain#firstToApply}.
    *
    * @param action the action to apply
    * @param tenant the tenant
@@ -194,11 +193,11 @@ public class SecurityActionSupport {
     }
     Set<Integer> applied = applications.findByIdTenant(tenant).stream().filter(a -> !a.isReversed())
         .map(a -> a.getSecurityAction().getIdSecurityAction()).collect(Collectors.toSet());
-    earlier.stream().filter(e -> !applied.contains(e.getIdSecurityAction())).filter(e -> {
+    SecurityActionChain.firstToApply(earlier, e -> applied.contains(e.getIdSecurityAction()), e -> {
       Integer idPredecessor = e.getSecurityOld().getIdSecuritycurrency();
       return SecurityActionService.affectsTenant(e, transactions.findByIdTenantAndIdSecurity(tenant, idPredecessor),
           splits.findByIdSecuritycurrencyOrderBySplitDateAsc(idPredecessor));
-    }).min(Comparator.comparing(SecurityAction::getActionDate)).ifPresent(e -> {
+    }).ifPresent(e -> {
       throw new DataViolationException("action.date", "gt.security.action.earlier.not.applied",
           new Object[] { e.getActionDate(), e.getSecurityOld().getName() });
     });

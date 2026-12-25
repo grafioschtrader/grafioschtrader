@@ -3,7 +3,10 @@ package grafioschtrader.service;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import grafioschtrader.entities.Security;
@@ -51,6 +54,22 @@ final class SecurityActionChain {
       nodes = next;
     }
     return earlier;
+  }
+
+  /**
+   * The action a tenant has to apply before a later step of the chain: the oldest earlier action that concerns the
+   * tenant and is not applied. The units of that step would otherwise reach the old security of the later action only
+   * after this one has converted its position.
+   *
+   * @param earlier the actions leading to the later step, see {@link #earlierActions}
+   * @param applied whether the tenant has applied an action
+   * @param affects whether an action concerns the tenant by its bookings on the old security
+   * @return the action to apply first, empty when nothing stands in the way
+   */
+  static Optional<SecurityAction> firstToApply(List<SecurityAction> earlier, Predicate<SecurityAction> applied,
+      Predicate<SecurityAction> affects) {
+    return earlier.stream().filter(applied.negate()).filter(affects)
+        .min(Comparator.comparing(SecurityAction::getActionDate));
   }
 
   /** Whether the security is the successor of an action or one of its targets. */
