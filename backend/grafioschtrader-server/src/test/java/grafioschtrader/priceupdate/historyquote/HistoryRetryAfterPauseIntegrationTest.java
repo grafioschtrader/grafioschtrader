@@ -1,6 +1,7 @@
 package grafioschtrader.priceupdate.historyquote;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -9,7 +10,10 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import grafioschtrader.entities.Security;
 import grafioschtrader.rest.GTIntegrationTestContext;
@@ -17,7 +21,10 @@ import grafioschtrader.service.GlobalparametersService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
-/** The selection of the instruments whose pause is over runs against the test database and is rolled back. */
+/**
+ * The selection of the instruments whose pause is over runs against the test database. Changes are rolled back, or
+ * restored where the test needs committed data.
+ */
 @GTIntegrationTestContext
 @Transactional
 class HistoryRetryAfterPauseIntegrationTest {
@@ -28,6 +35,8 @@ class HistoryRetryAfterPauseIntegrationTest {
   private GlobalparametersService parameters;
   @Autowired
   private IHistoryquoteEntityAccess<Security> historyAccess;
+  @Autowired
+  private PlatformTransactionManager transactionManager;
   @PersistenceContext
   private EntityManager em;
 
@@ -62,6 +71,30 @@ class HistoryRetryAfterPauseIntegrationTest {
     assertEquals(
         due.stream().filter(s -> s.getStockexchange().getIdStockexchange() == idStockexchange).count(), connectorThru
             .findDueAfterPause(List.of(idStockexchange)).stream().filter(p -> cases.contains(p.securityCurrency())).count());
+  }
+
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  @DisplayName("The daily job finds due instruments without a surrounding transaction")
+  void selectsDueInstrumentsWithoutTransaction() {
+    LocalDate today = LocalDate.now();
+    var transaction = new TransactionTemplate(transactionManager);
+    Security before = em.createQuery("""
+        SELECT s FROM Security s WHERE s.idConnectorHistory IS NOT NULL AND s.activeToDate >= ?1
+        ORDER BY s.idSecuritycurrency""", Security.class).setParameter(1, today).setMaxResults(1).getResultList()
+        .getFirst();
+    Integer id = before.getIdSecuritycurrency();
+    transaction.executeWithoutResult(
+        _ -> prepare(em.find(Security.class, id), parameters.getMaxHistoryRetry(), 1, today));
+    try {
+      var connectorThru = new HistoryquoteThruConnector<>(em, parameters, List.of(), historyAccess, Security.class,
+          null);
+      assertTrue(connectorThru.findDueAfterPause(null).stream()
+          .anyMatch(paused -> paused.securityCurrency().getIdSecuritycurrency().equals(id)));
+    } finally {
+      transaction.executeWithoutResult(_ -> prepare(em.find(Security.class, id), before.getRetryHistoryLoad(),
+          before.getHistoryPauseStep(), before.getHistoryNextAttempt()));
+    }
   }
 
   private Security prepare(Security security, int retry, int pauseStep, LocalDate nextAttempt) {

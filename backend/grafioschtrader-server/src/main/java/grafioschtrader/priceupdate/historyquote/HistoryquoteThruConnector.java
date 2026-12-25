@@ -294,6 +294,11 @@ public class HistoryquoteThruConnector<S extends Securitycurrency<S>> extends Ba
    * Finds the instruments that have reached {@code gt.history.retry} and whose pause is over. One that reached the limit
    * without a pause being recorded, for example before this setting existed, is due at once. Expired securities are left
    * out.
+   *
+   * <p>
+   * The rows are read with {@code getResultList()} and not as a stream: the daily job calls this without a transaction,
+   * and the shared entity manager is then closed before a result stream is consumed.
+   * </p>
    */
   List<PausedInstrument<S>> findDueAfterPause(List<Integer> idsStockexchange) {
     final HistoryRetryPauses pauses = globalparametersService.getHistoryRetryPauses();
@@ -307,7 +312,7 @@ public class HistoryquoteThruConnector<S extends Securitycurrency<S>> extends Ba
             + "OR (s.historyNextAttempt IS NULL AND s.historyPauseStep < ?3)) GROUP BY s.idSecuritycurrency",
             Object[].class)
         .setParameter(1, globalparametersService.getMaxHistoryRetry()).setParameter(2, today)
-        .setParameter(3, (short) pauses.days().size()).getResultStream()
+        .setParameter(3, (short) pauses.days().size()).getResultList().stream()
         .map(row -> new PausedInstrument<>(entityType.cast(row[0]), (LocalDate) row[1]))
         .filter(paused -> isActiveOnExchange(paused.securityCurrency(), today, idsStockexchange)).toList();
   }
