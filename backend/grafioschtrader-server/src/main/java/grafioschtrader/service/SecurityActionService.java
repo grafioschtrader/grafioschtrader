@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import grafiosch.BaseConstants;
+import grafiosch.common.DataHelper;
 import grafiosch.common.UserAccessHelper;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.entities.User;
@@ -65,8 +66,10 @@ import grafioschtrader.repository.SecurityaccountJpaRepository;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
+import grafioschtrader.service.IsinChangeLegs.OwnerUnits;
 import grafioschtrader.service.IsinChangePairDetector.PerformedPair;
 import grafioschtrader.service.SecurityActionSupport.PredecessorTrades;
+import grafioschtrader.service.SpinOffLegs.Rate;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.TaskTypeExtended;
 import grafioschtrader.types.TransactionType;
@@ -518,7 +521,7 @@ public class SecurityActionService {
    * </p>
    * <p>
    * An ISIN change with a fraction price, typically the merger of two funds, books a third transaction per securities
-   * account: the sale of the fractional part of the converted units at that price, see {@link #sellFraction}.
+   * account: the sale of the fractional part of the converted units at that price, see {@link #createPair}.
    * </p>
    * <p>
    * A securities account in which the tenant has already carried out the ISIN change receives no second pair; see
@@ -709,8 +712,11 @@ public class SecurityActionService {
   }
 
   /**
-   * Creates the SELL/BUY pair of one securities account. It uses direct save(), see the Javadoc of
-   * {@link #applySecurityAction} for the rationale.
+   * Creates the SELL/BUY pair of one securities account and, when the ISIN change carries a fraction price, the sale
+   * of the fractional part of the converted units, see {@link IsinChangeLegs}. The purchase takes over all converted
+   * units at the value of the old position, so the sale of the fraction realizes its gain or loss and credits the cash
+   * settlement, as the bank's statement shows it. All rows are tagged with the application, so that reversing the ISIN
+   * change deletes them. It uses direct save(), see the Javadoc of {@link #applySecurityAction} for the rationale.
    *
    * @return sale and purchase, or null when the securities account does not belong to the tenant
    */
@@ -721,38 +727,19 @@ public class SecurityActionService {
     if (securityaccount == null) {
       return null;
     }
-    double buyUnits = terms.convertUnits(units);
-    double buyPrice = terms.convertPrice(closePrice);
-    Transaction sellTx = transactionJpaRepository
-        .save(createSecurityTransaction(idTenant, idSecurityaccount, securityaccount, action.getSecurityOld(), units,
-            closePrice, TransactionType.REDUCE, action.getActionDate(), appId));
-    Transaction buyTx = createSecurityTransaction(idTenant, idSecurityaccount, securityaccount, action.getSecurityNew(),
-        buyUnits, buyPrice, TransactionType.ACCUMULATE, action.getActionDate(), appId);
-    buyTx.setConnectedIdTransaction(sellTx.getIdTransaction());
-    buyTx = transactionJpaRepository.save(buyTx);
-    sellTx.setConnectedIdTransaction(buyTx.getIdTransaction());
-    transactionJpaRepository.save(sellTx);
-    sellFraction(action, idTenant, idSecurityaccount, securityaccount, buyUnits, appId);
-    return new Transaction[] { sellTx, buyTx };
-  }
-
-  /**
-   * Settles the fractional part of the converted units in cash when the ISIN change carries a fraction price: a sale of
-   * that part of the successor at the fraction price on the action date. The purchase of the pair still takes over all
-   * converted units at the value of the old position, so the sale realizes the gain or loss of the fraction and credits
-   * the cash settlement to the cash account, as the bank's statement shows it. It is tagged with the application, so
-   * that reversing the ISIN change deletes it with the pair.
-   *
-   * @param buyUnits the converted units of the successor, fraction included
-   */
-  private void sellFraction(SecurityAction action, Integer idTenant, Integer idSecurityaccount,
-      Securityaccount securityaccount, double buyUnits, Integer appId) {
-    double fraction = fractionToSettle(buyUnits, action.getFractionPrice());
-    if (fraction > 0) {
-      transactionJpaRepository
-          .save(createSecurityTransaction(idTenant, idSecurityaccount, securityaccount, action.getSecurityNew(),
-              fraction, action.getFractionPrice(), TransactionType.REDUCE, action.getActionDate(), appId));
-    }
+    String currency = action.getSecurityOld().getCurrency();
+    Cashaccount cash = findPreferredCashaccount(securityaccount, currency);
+    Rate rate = securityActionSupport.exchangeRate(currency, cash.getCurrency(), action.getActionDate());
+    int precision = globalparametersService.getPrecisionForCurrency(cash.getCurrency());
+    var amounts = IsinChangeLegs.amounts(units, closePrice, terms, action.getFractionPrice(), rate.multiplier(),
+        precision);
+    List<Transaction> legs = transactionJpaRepository.saveAll(IsinChangeLegs.book(action, idTenant, appId, cash,
+        idSecurityaccount, units, closePrice, terms.convertPrice(closePrice), amounts, rate,
+        IsinChangeLegs.fractionParts(amounts.fraction(), List.of(new OwnerUnits(null, amounts.successorUnits()))),
+        precision));
+    IsinChangeLegs.connectPair(legs);
+    transactionJpaRepository.saveAll(legs.subList(0, 2));
+    return new Transaction[] { legs.get(0), legs.get(1) };
   }
 
   /**
@@ -789,13 +776,21 @@ public class SecurityActionService {
         .orElseThrow(() -> new DataViolationException("action.date", "gt.security.action.no.pair.price", null)).price()
         : getAsTradedClose(action.getSecurityOld().getIdSecuritycurrency(), sellTx.getTransactionDate(), "action.date",
             "gt.security.action.no.price.on.date");
-    double amount = sellTx.getUnits() * sellPrice;
+    String cashCurrency = sellTx.getCashaccount().getCurrency();
+    Rate rate = securityActionSupport.exchangeRate(action.getSecurityOld().getCurrency(), cashCurrency,
+        sellTx.getTransactionDate());
+    double value = sellTx.getUnits() * sellPrice;
+    double amount = DataHelper.round(value * rate.multiplier(),
+        globalparametersService.getPrecisionForCurrency(cashCurrency));
     sellTx.setQuotation(sellPrice);
     sellTx.setCashaccountAmount(amount);
-    sellTx.setIdSecurityActionApp(appId);
-    buyTx.setQuotation(amount / buyTx.getUnits());
+    buyTx.setQuotation(value / buyTx.getUnits());
     buyTx.setCashaccountAmount(-amount);
-    buyTx.setIdSecurityActionApp(appId);
+    for (Transaction leg : List.of(sellTx, buyTx)) {
+      leg.setIdCurrencypair(rate.pairId());
+      leg.setCurrencyExRate(rate.pairId() == null ? null : rate.multiplier());
+      leg.setIdSecurityActionApp(appId);
+    }
     return new Transaction[] { transactionJpaRepository.save(sellTx), transactionJpaRepository.save(buyTx) };
   }
 
@@ -1308,29 +1303,6 @@ public class SecurityActionService {
     copy.setStockexchangeLink(source.getStockexchangeLink());
     copy.setProductLink(source.getProductLink());
     return copy;
-  }
-
-  private Transaction createSecurityTransaction(Integer idTenant, Integer idSecurityaccount,
-      Securityaccount securityaccount, Security security, double units, double quotation,
-      TransactionType transactionType, LocalDate transactionDate, Integer idSecurityActionApp) {
-
-    double cashAmount;
-    if (transactionType == TransactionType.ACCUMULATE) {
-      cashAmount = -(units * quotation);
-    } else {
-      cashAmount = units * quotation;
-    }
-
-    Cashaccount cashaccount = findPreferredCashaccount(securityaccount, security.getCurrency());
-
-    Transaction tx = new Transaction(idSecurityaccount, cashaccount, security, cashAmount, units, quotation,
-        transactionType, null, null, null, transactionDate.atTime(12, 0), null, null, null, null);
-    tx.setIdTenant(idTenant);
-    tx.setNote("System-Created");
-    if (idSecurityActionApp != null) {
-      tx.setIdSecurityActionApp(idSecurityActionApp);
-    }
-    return tx;
   }
 
   /**
