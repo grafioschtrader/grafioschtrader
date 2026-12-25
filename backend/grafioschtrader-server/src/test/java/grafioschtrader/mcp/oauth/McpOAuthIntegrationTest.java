@@ -50,8 +50,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>
  * The class opens the server through the global parameters for its run, with a public base URL that carries the prefix
  * {@code /gt}, so the well-known locations differ from a plain concatenation. The client's metadata document comes from
- * a mock, because the real fetch accepts public HTTPS addresses only. The class removes the families it creates and
- * runs after {@code McpServerIntegrationTest}.
+ * a mock, because the real fetch accepts public HTTPS addresses only. The class removes the families it creates,
+ * restores the previous parameters and runs after {@code McpServerIntegrationTest}.
  * </p>
  */
 @TestMethodOrder(OrderAnnotation.class)
@@ -75,18 +75,20 @@ public class McpOAuthIntegrationTest extends BaseIntegrationTest {
 
   private Integer idUser;
   private JsonNode tokens;
+  private McpTestSwitch.State previousState;
 
   @BeforeAll
   void setUp() throws Exception {
     RestTestHelper.inizializeUserTokens(restTestClient, jwtTokenHandler);
     idUser = RestTestHelper.getUserByNickname(RestTestHelper.ALLEDIT).idUser;
     jdbcTemplate.update("DELETE FROM oauth_authorization WHERE id_user = ?", idUser);
+    previousState = McpTestSwitch.current(jdbcTemplate);
     McpTestSwitch.open(jdbcTemplate, entityManagerFactory, ISSUER);
   }
 
   @AfterAll
   void tearDown() {
-    McpTestSwitch.close(jdbcTemplate, entityManagerFactory);
+    McpTestSwitch.restore(jdbcTemplate, entityManagerFactory, previousState);
     jdbcTemplate.update("DELETE FROM oauth_authorization WHERE id_user = ?", idUser);
   }
 

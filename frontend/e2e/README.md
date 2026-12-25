@@ -159,7 +159,8 @@ are disabled for this file, and assertions avoid printing generated credentials.
 
 The spec skips only when the login's `useFeatures` lacks `MCP`, matching the settings menu's feature gate. For a full
 run the test instance must have MCP deployed and the administrator must have opened it with `gt.mcp.use=1`; the spec
-does not change that setting. It needs only the registered fixture user and home tenant, and no earlier form spec.
+does not change that setting. The roundtrip runner opens it before the 100-888 phase, and the MCP classes of
+`ResourceTestSuite_50` restore the value they found. It needs only the registered fixture user and home tenant, and no earlier form spec.
 The number 480 places it after the existing settings-dialog tests. This spec changes only personal tokens; the four
 token/OAuth dialog components use Angular's `OnPush` default.
 

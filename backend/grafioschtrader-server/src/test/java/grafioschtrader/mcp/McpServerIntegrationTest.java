@@ -59,7 +59,7 @@ import tools.jackson.databind.json.JsonMapper;
  * It reads the portfolios that Playwright spec 055 created for alledit in {@code grafioschtrader_t}, so it runs inside
  * {@code ResourceTestSuite_50} and fails standalone. alledit has no transactions yet at that point, so the running sum
  * is checked on a series the test books itself. It opens the server through the global parameter {@code gt.mcp.use} for
- * its run and closes it again, and it cleans up the tokens, the bookings and the budget row it writes.
+ * its run and restores the previous state, and it cleans up the tokens, the bookings and the budget row it writes.
  * </p>
  */
 @TestMethodOrder(OrderAnnotation.class)
@@ -90,6 +90,7 @@ public class McpServerIntegrationTest extends BaseIntegrationTest {
   private Integer idUserAlledit;
   private int requestId;
   private boolean budgetRowInserted;
+  private McpTestSwitch.State previousState;
   private final List<Integer> createdTransactionIds = new ArrayList<>();
 
   @BeforeAll
@@ -98,13 +99,14 @@ public class McpServerIntegrationTest extends BaseIntegrationTest {
     idUserAlledit = RestTestHelper.getUserByNickname(RestTestHelper.ALLEDIT).idUser;
     deleteTestTokens();
     insertDefaultBudgetRow();
+    previousState = McpTestSwitch.current(jdbcTemplate);
     McpTestSwitch.open(jdbcTemplate, entityManagerFactory, null);
   }
 
   @AfterAll
   void tearDown() {
     deleteBookedTransactions();
-    McpTestSwitch.close(jdbcTemplate, entityManagerFactory);
+    McpTestSwitch.restore(jdbcTemplate, entityManagerFactory, previousState);
     deleteTestTokens();
     jdbcTemplate.update("DELETE FROM user_entity_change_count WHERE id_user = ? AND entity_name = 'McpToolCall'",
         idUserAlledit);

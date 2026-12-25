@@ -43,7 +43,7 @@
  * Playwright runs in the future, simply add more entries — they execute sequentially against the
  * same running backend and database. A phase with `clearOutputDir` gets that directory emptied
  * before it starts (see clearPlaywrightOutputDir); one with `timingJson` contributes a
- * startup-versus-tests breakdown to the final summary.
+ * startup-versus-tests breakdown to the final summary. `prepare` runs right before the phase.
  *
  * Prerequisites
  *   - MariaDB on localhost:3306. The suite's own DB user must be allowed to drop/recreate its
@@ -184,6 +184,8 @@ const SUITES = {
         cmd: 'mvn', args: ['test', '-pl', 'grafioschtrader-server', '-Dtest=ResourceTestSuite_50',
           `-DargLine="${E2E_JVM_ARGS}"`] },
       { name: 'frontend-playwright-100-888', cwd: FRONTEND_DIR,
+        // Specs 480 and 485 skip themselves while the MCP server is closed, whatever the generated test data holds.
+        prepare: openMcpServer,
         cmd: 'npx', args: ['playwright', 'test', '--project=grafioschtrader-e2e', '--no-deps',
           ...numberedMainSpecs(100, 888)],
         clearOutputDir: PLAYWRIGHT_OUTPUT_DIR,
@@ -327,6 +329,33 @@ async function httpJson(url, timeoutMs = 5000) {
     // non-JSON body is fine for pure reachability checks
   }
   return { ok: response.ok, status: response.status, json };
+}
+
+/**
+ * Opens the MCP server of the main suite as its administrator, through the running backend. Writing the row with SQL
+ * would leave the old value in the entity cache of that backend.
+ */
+async function openMcpServer() {
+  const base = process.env.E2E_BACKEND_URL ?? 'http://localhost:8080';
+  const users = JSON.parse(readFileSync(
+    path.join(BACKEND_DIR, 'grafioschtrader-server/src/test/resources/testdata/users.json'), 'utf8'));
+  const { email, password } = users.find(user => user.nickname === 'admin');
+  const send = async (method, url, body, headers = {}) => {
+    const response = await fetch(`${base}${url}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) {
+      throw new Error(`Opening the MCP server: ${method} ${url} answered HTTP ${response.status}`);
+    }
+    return response;
+  };
+  const login = await send('POST', '/api/login', { email, password, timezoneOffset: 0 });
+  const saved = await (await send('PUT', '/api/globalparameters', { propertyName: 'gt.mcp.use', propertyInt: 1 },
+    { 'x-auth-token': login.headers.get('x-auth-token') })).json();
+  console.log(`MCP server opened: ${saved.propertyName}=${saved.propertyInt}`);
 }
 
 /**
@@ -687,6 +716,9 @@ async function runSuite(suiteKey) {
         continue;
       }
       banner(`[${suiteKey}] ${phase.name}`);
+      if (phase.prepare) {
+        await step(suiteKey, `prepare-${phase.name}`, phase.prepare);
+      }
       const extraArgs = phase.clearOutputDir ? await clearPlaywrightOutputDir(phase.clearOutputDir) : [];
       const start = Date.now();
       const code = await runForeground(phase.cmd, [...phase.args, ...extraArgs], phase.cwd);

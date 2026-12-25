@@ -14,7 +14,30 @@ import jakarta.persistence.EntityManagerFactory;
  */
 public final class McpTestSwitch {
 
+  /**
+   * The two parameters as a test class found them.
+   *
+   * @param use           the value of {@code gt.mcp.use}
+   * @param publicBaseUrl the value of {@code g.public.base.url}
+   */
+  public record State(int use, String publicBaseUrl) {
+  }
+
   private McpTestSwitch() {
+  }
+
+  /** Reads the present state, which a test class that runs before the browser tests hands back when it ends. */
+  public static State current(JdbcTemplate jdbcTemplate) {
+    return new State(
+        jdbcTemplate.queryForObject("SELECT property_int FROM globalparameters WHERE property_name = ?", Integer.class,
+            GlobalParamKeyDefault.GLOB_KEY_MCP_USE),
+        jdbcTemplate.queryForObject("SELECT property_string FROM globalparameters WHERE property_name = ?",
+            String.class, GlobalParamKeyBaseDefault.GLOB_KEY_PUBLIC_BASE_URL));
+  }
+
+  /** Puts back what {@link #current(JdbcTemplate)} has read. */
+  public static void restore(JdbcTemplate jdbcTemplate, EntityManagerFactory emf, State state) {
+    set(jdbcTemplate, emf, state.use(), state.publicBaseUrl());
   }
 
   /**
@@ -24,7 +47,7 @@ public final class McpTestSwitch {
     set(jdbcTemplate, emf, 1, publicBaseUrl);
   }
 
-  /** Restores the state of a fresh installation: closed and without a public base URL. */
+  /** Sets the state of a fresh installation: closed and without a public base URL. */
   public static void close(JdbcTemplate jdbcTemplate, EntityManagerFactory emf) {
     set(jdbcTemplate, emf, 0, null);
   }
