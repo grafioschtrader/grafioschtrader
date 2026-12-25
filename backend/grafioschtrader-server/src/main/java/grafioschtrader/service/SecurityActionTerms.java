@@ -14,7 +14,8 @@ import grafioschtrader.entities.Securitysplit;
  * as split of the old security, which providers often publish for the same event.
  * <p>
  * The event split is a split of the old security within {@value #EVENT_SPLIT_DAYS} calendar days of the action date
- * with the ratio of the action; an action without a ratio takes any split in this window. The effective ratio is that
+ * with the ratio of the action, up to the rounding of a provider; an action without a ratio takes any split in this
+ * window. The effective ratio is that
  * of the action, otherwise that of the event split, otherwise 1 : 1. Units of the old security are always counted in
  * the share basis of the action date, so an event split dated on or before it has converted them already and the
  * successor is bought 1 : 1. In every other case the effective ratio converts.
@@ -29,6 +30,12 @@ public record SecurityActionTerms(int fromFactor, int toFactor, LocalDate eventS
 
   /** Calendar days before and after the action date in which a split counts as the event of the ISIN change. */
   public static final int EVENT_SPLIT_DAYS = 5;
+
+  /**
+   * Relative difference up to which two ratios count as the same. Providers derive a ratio from rounded prices or
+   * units, so 15 : 4 is also published as 500 : 133, which is 0.25 % more.
+   */
+  private static final double RATIO_TOLERANCE = 0.005;
 
   /**
    * Determines the conversion of an ISIN change.
@@ -98,9 +105,11 @@ public record SecurityActionTerms(int fromFactor, int toFactor, LocalDate eventS
     return action.getFromFactor() != null && action.getToFactor() != null;
   }
 
-  /** Compares two ratios without reducing them: a / b equals c / d when a * d equals b * c. */
+  /** Compares two ratios without reducing them: a / b equals c / d when a * d equals b * c, up to the tolerance. */
   private static boolean sameRatio(int from, int to, Securitysplit split) {
-    return (long) from * split.getToFactor() == (long) to * split.getFromFactor();
+    double left = (double) from * split.getToFactor();
+    double right = (double) to * split.getFromFactor();
+    return Math.abs(left - right) <= RATIO_TOLERANCE * Math.max(left, right);
   }
 
   private static boolean withinWindow(SecurityAction action, Securitysplit split) {

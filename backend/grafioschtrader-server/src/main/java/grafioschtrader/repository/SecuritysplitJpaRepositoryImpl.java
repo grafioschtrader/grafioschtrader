@@ -171,13 +171,17 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
   private void requireUnchangedEventSplit(Integer idSecuritycurrency, List<Securitysplit> wanted,
       List<Securitysplit> existing) {
     for (SecurityAction isinChange : securityActionJpaRepository.findIsinChangesOf(idSecuritycurrency)) {
-      if (!sameSplits(eventSplits(isinChange, wanted), eventSplits(isinChange, existing))
-          && !securityActionApplicationJpaRepository
-              .findBySecurityAction_IdSecurityActionAndReversedFalse(isinChange.getIdSecurityAction()).isEmpty()) {
+      if (!sameSplits(eventSplits(isinChange, wanted), eventSplits(isinChange, existing)) && isApplied(isinChange)) {
         throw new DataViolationException("split.date", "gt.security.action.event.split.applied",
             new Object[] { isinChange.getActionDate() });
       }
     }
+  }
+
+  /** Whether any tenant, a simulation environment included, has booked the pair of this ISIN change. */
+  private boolean isApplied(SecurityAction isinChange) {
+    return !securityActionApplicationJpaRepository
+        .findBySecurityAction_IdSecurityActionAndReversedFalse(isinChange.getIdSecurityAction()).isEmpty();
   }
 
   private static List<Securitysplit> eventSplits(SecurityAction isinChange, List<Securitysplit> splits) {
@@ -368,9 +372,13 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
 
   /**
    * Keeps the split that expresses a recorded ISIN change of this security in the state it is stored in: a stored one
-   * stays even if the connector no longer delivers it, one that is not stored is not added. The pair of the ISIN change
-   * is booked with the units of the old security on the action date, so a split that appears or disappears afterwards
-   * would leave a remainder.
+   * stays even if the connector no longer delivers it, one that is not stored is not added while a tenant has applied
+   * the ISIN change. The pair of the ISIN change is booked with the units of the old security on the action date, so a
+   * split that appears or disappears afterwards would leave a remainder.
+   * <p>
+   * Without an application the split is stored like any other. The provider adjusts the quotes of the old security for
+   * it, so without the split the ISIN change would convert a price that is already converted.
+   * </p>
    *
    * @param security the security the splits were read for
    * @param stored   its stored splits
@@ -380,9 +388,16 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
   List<Securitysplit> keepEventSplits(Security security, List<Securitysplit> stored, List<Securitysplit> read) {
     List<Securitysplit> result = read;
     for (SecurityAction isinChange : securityActionJpaRepository.findIsinChangesOf(security.getIdSecuritycurrency())) {
+      List<Securitysplit> storedEvent = eventSplits(isinChange, stored);
+      if (storedEvent.isEmpty() && !isApplied(isinChange)) {
+        if (!eventSplits(isinChange, result).isEmpty()) {
+          scheduleHoldingsRebuild(security);
+        }
+        continue;
+      }
       Stream<Securitysplit> others = result.stream()
           .filter(split -> !SecurityActionTerms.isEventSplit(isinChange, split));
-      Stream<Securitysplit> event = eventSplits(isinChange, stored).stream()
+      Stream<Securitysplit> event = storedEvent.stream()
           .filter(split -> split.getCreateType() == CreateType.CONNECTOR_CREATED)
           .map(split -> new Securitysplit(split.getIdSecuritycurrency(), split.getSplitDate(), split.getFromFactor(),
               split.getToFactor(), CreateType.CONNECTOR_CREATED));
@@ -412,12 +427,17 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
       result = result.stream().filter(split -> !terms.isRepeatedBySuccessorSplit(isinChange, split)).toList();
       if (stored.stream().anyMatch(split -> split.getCreateType() == CreateType.CONNECTOR_CREATED
           && terms.isRepeatedBySuccessorSplit(isinChange, split))) {
-        taskDataChangeJpaRepository
-            .save(new TaskDataChange(TaskTypeExtended.HOLDINGS_SECURITY_REBUILD, TaskDataExecPriority.PRIO_NORMAL,
-                LocalDateTime.now().plusMinutes(1), security.getIdSecuritycurrency(), Security.class.getSimpleName()));
+        scheduleHoldingsRebuild(security);
       }
     }
     return result;
+  }
+
+  /** Rebuilds the holdings after the commit, because a split that appears or disappears converts older units anew. */
+  private void scheduleHoldingsRebuild(Security security) {
+    taskDataChangeJpaRepository
+        .save(new TaskDataChange(TaskTypeExtended.HOLDINGS_SECURITY_REBUILD, TaskDataExecPriority.PRIO_NORMAL,
+            LocalDateTime.now().plusMinutes(1), security.getIdSecuritycurrency(), Security.class.getSimpleName()));
   }
 
   /**

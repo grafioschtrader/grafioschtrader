@@ -577,12 +577,8 @@ As long as a type is not carried out, it refuses no order, suppresses no expiry,
 A held position writes `REPLAY_ACTION_DEFERRED`, and the run carries `REPLAY_SECURITY_ACTIONS_INCOMPLETE`. Stage 2
 removes `REPLAY_ACTION_DEFERRED`.
 
-**Prerequisite of stage 1: complete splits in a chain of ISIN changes.** For about half of the ISIN changes recorded in
-a real database `newPrice` differs from the first close of the successor by the ratio of a split. Two causes lie outside
-the replay and affect the application in a real client in the same way:
-
-- `SecuritysplitJpaRepositoryImpl.keepEventSplits` leaves out a split of the connector that belongs to a recorded ISIN
-  change and is not stored, also when no active application contains the conversion. The quotes loaded for the same
-  security are adjusted for that split. The split may be left out only while an active application exists.
-- The comparison of a stored split with the ratio of the action is exact. A split stored as 500 : 133 is not recognised
-  as 15 : 4. The comparison needs a tolerance.
+**Splits in a chain of ISIN changes.** The split import (`SecuritysplitJpaRepositoryImpl.keepEventSplits`) stores the
+split that expresses an ISIN change as long as no tenant has applied the change. An old security whose splits were read
+before that rule can lack it, although its quotes are adjusted for it; `newPrice` then differs from the first close of
+the successor by the ratio of the split. Before stage 1 is accepted, the splits of these securities are read again
+(`SECURITY_SPLIT_UPDATE_FOR_SECURITY`) and the report on real data is repeated.

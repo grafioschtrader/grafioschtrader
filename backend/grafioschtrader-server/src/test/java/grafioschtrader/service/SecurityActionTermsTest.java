@@ -61,6 +61,13 @@ class SecurityActionTermsTest {
     assertThat(SecurityActionTerms.of(action(5, 1), List.of(split(0, 10, 2))).containedInUnits()).isTrue();
   }
 
+  @ParameterizedTest(name = "split {2} : {3} for a ratio of {0} : {1}: {4}")
+  @CsvSource({ "15, 4, 500, 133, true", "15, 4, 4, 1, false", "1, 1, 100, 101, false", "3, 1, 1, 3, false" })
+  void toleratesTheRoundingOfAProvider(int from, int to, int splitFrom, int splitTo, boolean event) {
+    assertThat(SecurityActionTerms.of(action(from, to), List.of(split(0, splitFrom, splitTo))).containedInUnits())
+        .isEqualTo(event);
+  }
+
   @Test
   @DisplayName("A purchase on the action date is in the new basis when the event split is stored for that date")
   void purchaseOnTheActionDate() {

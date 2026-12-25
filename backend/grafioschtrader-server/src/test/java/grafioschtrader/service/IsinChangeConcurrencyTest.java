@@ -104,7 +104,7 @@ class IsinChangeConcurrencyTest {
   }
 
   @Test
-  @DisplayName("The import replaces the splits in its own transaction and leaves the event split out")
+  @DisplayName("The import replaces the splits in its own transaction, the event split of an unapplied change included")
   void importsSplitsInItsOwnTransaction() throws Exception {
     CountDownLatch start = new CountDownLatch(0);
     assertThat(record(start)).isEqualTo("recorded");
@@ -117,7 +117,7 @@ class IsinChangeConcurrencyTest {
         null, false);
 
     assertThat(jdbc.queryForList("SELECT split_date FROM securitysplit WHERE id_securitycurrency = ?", LocalDate.class,
-        old.getId())).containsExactly(ACTION_DATE.minusYears(2));
+        old.getId())).containsExactlyInAnyOrder(ACTION_DATE, ACTION_DATE.minusYears(2));
   }
 
   private String record(CountDownLatch start) throws Exception {

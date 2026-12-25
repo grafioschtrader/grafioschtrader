@@ -54,6 +54,7 @@ import grafioschtrader.entities.TradingPlatformPlan;
 import grafioschtrader.entities.Transaction;
 import grafioschtrader.repository.CopyTenantService;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
+import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
 import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
@@ -94,6 +95,8 @@ class IsinChangeIntegrationTest {
   private SecuritysplitJpaRepository splits;
   @Autowired
   private SecurityActionJpaRepository actions;
+  @Autowired
+  private SecurityActionApplicationJpaRepository applications;
   @Autowired
   private SecurityJpaRepository securities;
   @Autowired
@@ -256,7 +259,7 @@ class IsinChangeIntegrationTest {
   }
 
   @Test
-  @DisplayName("The event split stays as it is after recording, whatever the connector delivers")
+  @DisplayName("A stored event split stays, one delivered later is added, the successor is not converted by it again")
   void importKeepsTheEventSplit() throws Exception {
     split(a, STEP_1, 5, 1);
     split(b, STEP_2, 2, 1);
@@ -270,12 +273,37 @@ class IsinChangeIntegrationTest {
         "2024-11-07 5:1");
     replaceConnectorSplits(c,
         List.of(new Securitysplit(c.getId(), STEP_2.plusDays(1), 3, 1, CreateType.CONNECTOR_CREATED)));
-    assertThat(storedSplits(c)).as("event split delivered only after recording").isEmpty();
+    assertThat(storedSplits(c)).as("event split delivered only after recording").containsExactly("2026-11-20 3:1");
+    assertThat(tasks.findAll()).as("older units of its holders are converted")
+        .anyMatch(task -> c.getId().equals(task.getIdEntity())
+            && task.getIdTask() == TaskTypeExtended.HOLDINGS_SECURITY_REBUILD);
     replaceConnectorSplits(b,
         List.of(new Securitysplit(b.getId(), STEP_1.plusDays(1), 5, 1, CreateType.CONNECTOR_CREATED),
             new Securitysplit(b.getId(), STEP_2, 2, 1, CreateType.CONNECTOR_CREATED)));
     assertThat(storedSplits(b)).as("the event of its own ISIN change does not convert the successor again")
         .containsExactly("2026-11-19 2:1");
+  }
+
+  @Test
+  @DisplayName("An event split delivered late is left out while the ISIN change is applied and added after its reversal")
+  void importAddsNoEventSplitToAnAppliedChange() throws Exception {
+    Tenant tenant = testTenant();
+    booking(account(tenant, "Late split"), a, TransactionType.ACCUMULATE, 100, 8, STEP_1.minusYears(1));
+    SecurityAction action = record(a, b, STEP_1, 5, 1);
+    var delivered = List.of(new Securitysplit(a.getId(), STEP_1, 5, 1, CreateType.CONNECTOR_CREATED));
+    resource.applySecurityAction(action.getId(), null);
+
+    replaceConnectorSplits(a, delivered);
+    assertThat(storedSplits(a)).isEmpty();
+    rebuildHoldings(tenant);
+    assertThat(openHoldings(tenant)).isEqualTo(Map.of("Chain B", 20.0));
+
+    resource.reverseSecurityAction(action.getId());
+    replaceConnectorSplits(a, delivered);
+    assertThat(storedSplits(a)).containsExactly("2024-11-07 5:1");
+    resource.applySecurityAction(action.getId(), null);
+    rebuildHoldings(tenant);
+    assertThat(openHoldings(tenant)).as("converted once").isEqualTo(Map.of("Chain B", 20.0));
   }
 
   @Test
@@ -359,6 +387,7 @@ class IsinChangeIntegrationTest {
     ReflectionTestUtils.setField(importer, "securityJpaRepository", securities);
     ReflectionTestUtils.setField(importer, "securitysplitJpaRepository", splits);
     ReflectionTestUtils.setField(importer, "securityActionJpaRepository", actions);
+    ReflectionTestUtils.setField(importer, "securityActionApplicationJpaRepository", applications);
     ReflectionTestUtils.setField(importer, "historyquoteJpaRepository", quotes);
     ReflectionTestUtils.setField(importer, "taskDataChangeJpaRepository", tasks);
     ReflectionTestUtils.setField(importer, "securityActionHintService", hintService);
