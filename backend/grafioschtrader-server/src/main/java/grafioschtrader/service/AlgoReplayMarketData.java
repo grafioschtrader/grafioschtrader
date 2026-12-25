@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.springframework.data.domain.Limit;
 
@@ -60,6 +61,11 @@ import grafioschtrader.types.SecurityActionType;
  * An ISIN change replaces the security of an instrument. {@link #history} and {@link #signalHistory} answer with one
  * series per instrument, whichever of its securities is asked for, and {@link #current} names the one valid on a day.
  * </p>
+ *
+ * <p>
+ * A merger converts nothing, because its successor is another company. The series of the old security ends the day
+ * before, also when quotes of later days are stored.
+ * </p>
  */
 public class AlgoReplayMarketData implements MarketData, ClosingPrices {
 
@@ -72,6 +78,7 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
   public static final int SIGNAL_WINDOW = 2600;
 
   private final AlgoTradingRepository data;
+  private final LocalDate openingDate;
   private final LocalDate horizonEnd;
   private final int loadLimit;
   private final Map<Integer, List<Historyquote>> cache = new HashMap<>();
@@ -96,6 +103,8 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
   /** Prices of securities a booked action delivered, for the valuation until they have a close of their own. */
   private final Map<Integer, List<Delivery>> deliveries = new HashMap<>();
   private final Map<Integer, List<SpinOffStep>> spinOffs = new HashMap<>();
+  /** The days on which the booked mergers of the run end their old securities. */
+  private final Map<Integer, LocalDate> mergedOn = new HashMap<>();
   /** Spin-offs with an undetermined history basis whose earlier parent quotes a signal has read unconverted. */
   private final Set<ReplayAction> unconvertedReads = new LinkedHashSet<>();
 
@@ -116,6 +125,11 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
   /** Installs the immutable allocation and exclusion policy captured before this worker started. */
   public void setInputs(AlgoReplayInputs.Snapshot inputs) {
     this.inputs = inputs;
+    mergedOn.clear();
+    inputs.actionsOrEmpty().stream()
+        .filter(action -> action.type() == SecurityActionType.MERGER && action.carriedOut()
+            && action.date().isAfter(openingDate))
+        .forEach(action -> mergedOn.merge(action.idOld(), action.date(), (a, b) -> a.isBefore(b) ? a : b));
   }
 
   /**
@@ -150,10 +164,17 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
     return line.predecessors(idSecuritycurrency, date);
   }
 
-  /** Whether a successor has replaced the security by this day, so that nobody trades it any more. */
-  boolean isReplaced(Integer idSecuritycurrency, LocalDate date) {
+  /** The day a security ends by a booked action, an ISIN change or a merger; null when there is none. */
+  LocalDate endedOn(Integer idSecuritycurrency) {
     LocalDate replaced = line.replacedOn(idSecuritycurrency);
-    return replaced != null && !date.isBefore(replaced);
+    LocalDate merged = mergedOn.get(idSecuritycurrency);
+    return replaced == null || merged != null && merged.isBefore(replaced) ? merged : replaced;
+  }
+
+  @Override
+  public boolean hasEnded(Integer idSecuritycurrency, LocalDate date) {
+    LocalDate ended = endedOn(idSecuritycurrency);
+    return ended != null && !date.isBefore(ended);
   }
 
   @Override
@@ -279,11 +300,17 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
       return isinChange.newPriceDate() == null ? LocalDate.MAX : isinChange.newPriceDate();
     }
     return inputs == null ? null
-        : inputs.actionsOrEmpty().stream()
-            .filter(action -> action.carriedOut() && !date.isBefore(action.date()))
-            .flatMap(action -> action.allotments().stream())
-            .filter(target -> target.idSecurity().equals(idSecuritycurrency) && date.isBefore(target.priceDate()))
-            .map(ReplayAllotment::priceDate).findFirst().orElse(null);
+        : inputs.actionsOrEmpty().stream().filter(action -> action.carriedOut() && !date.isBefore(action.date()))
+            .flatMap(action -> firstCloses(action, idSecuritycurrency)).filter(date::isBefore).findFirst().orElse(null);
+  }
+
+  /** The day a spin-off or merger waits for when it delivers the security, empty when it does not. */
+  private static Stream<LocalDate> firstCloses(ReplayAction action, Integer idSecuritycurrency) {
+    if (action.type() == SecurityActionType.MERGER) {
+      return idSecuritycurrency.equals(action.idNew()) ? Stream.of(action.newPriceDate()) : Stream.empty();
+    }
+    return action.allotments().stream().filter(target -> target.idSecurity().equals(idSecuritycurrency))
+        .map(ReplayAllotment::priceDate);
   }
 
   @Override
@@ -321,6 +348,7 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
    */
   public AlgoReplayMarketData(AlgoTradingRepository data, LocalDate openingDate, LocalDate horizonEnd) {
     this.data = data;
+    this.openingDate = openingDate;
     this.horizonEnd = horizonEnd;
     this.loadLimit = OBSERVATION_WINDOW + spanOf(openingDate, horizonEnd);
   }
@@ -359,7 +387,8 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
 
   /**
    * The stored close, adjusted for all later splits; {@link #tradedClose} is the price of the day. A security that a
-   * booked spin-off delivered has the price of its booking until its first close. That price serves the valuation only.
+   * booked spin-off or merger delivered has the price of its booking until its first close. That price serves the
+   * valuation only.
    */
   @Override
   public Double close(Integer idSecuritycurrency, LocalDate asOf) {
@@ -428,7 +457,8 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
   /**
    * Cuts the visible part out of the series of the security valid on the requested day. The stored series serves as
    * long as no split follows that day and no action precedes it; otherwise the whole series is converted once per share
-   * basis and number of passed actions, so a day between two events costs one map access.
+   * basis and number of passed actions, so a day between two events costs one map access. Quotes from the date of a
+   * merger on are left out.
    */
   private List<Historyquote> window(Integer security, boolean signal, LocalDate through, int size) {
     Integer current = line.current(security, through);
@@ -442,7 +472,8 @@ public class AlgoReplayMarketData implements MarketData, ClosingPrices {
       series = assembled(current, through, replaced, factor, factor, signal);
       convertedCache.put(basis, series);
     }
-    int end = upperBound(series, through);
+    LocalDate merged = mergedOn.get(current);
+    int end = upperBound(series, merged == null || through.isBefore(merged) ? through : merged.minusDays(1));
     List<Historyquote> visible = series.subList(Math.max(0, end - size), end);
     LocalDate first = visible.isEmpty() ? null : visible.getFirst().getDate();
     passed.stream().map(SpinOffStep::action)

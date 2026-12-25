@@ -123,8 +123,9 @@ class AlgoReplayState {
    */
   boolean securityActionsIncomplete;
   /**
-   * The first day on which every security delivered by a spin-off has a close, null while none was delivered. The
-   * valuation of the days before contains a price nobody knew then, so the strategies decide nothing on them.
+   * The first day on which every security delivered by a spin-off or merger has a close, null while none was
+   * delivered. The valuation of the days before contains a price nobody knew then, so the strategies decide nothing on
+   * them.
    */
   private LocalDate decisionsFrom;
   /** Securities a booked action delivered; their units may be fractions of a lot. */
@@ -451,9 +452,7 @@ class AlgoReplayState {
       delivered.add(target.idSecurity());
       market.deliver(target.idSecurity(), date, target.priceDate(), target.price());
     }
-    if (decisionsFrom == null || decisionsFrom.isBefore(action.lastPriceDate())) {
-      decisionsFrom = action.lastPriceDate();
-    }
+    pauseDecisionsUntil(action.lastPriceDate());
   }
 
   /**
@@ -470,6 +469,39 @@ class AlgoReplayState {
         fraction.units(), action.fractionPrice(), null, null, null, date));
     accounts.inherit(action.idOld(), action.idNew());
     delivered.add(action.idNew());
+  }
+
+  /**
+   * Continues what the run keeps per security after the legs of a merger were committed. The trades of the old security
+   * close; the successor is a new position outside the strategies, valued at its captured price until its first close.
+   *
+   * @param action         the merger
+   * @param saleQuote      the price per old unit of the sale
+   * @param successorUnits the delivered units of all securities accounts, sold fractions included
+   * @param soldFraction   the fractions settled in cash
+   */
+  void carryOverMerger(AlgoReplayInputs.ReplayAction action, double saleQuote, double successorUnits,
+      double soldFraction) {
+    LocalDate date = action.date();
+    roundTrips.merger(action.idOld(), saleQuote, date);
+    if (action.idNew() == null) {
+      return;
+    }
+    roundTrips.open(null, action.idNew(), successorUnits, action.newPrice(), date);
+    if (soldFraction > 0) {
+      roundTrips.add(null, action.idNew(), TransactionType.REDUCE, soldFraction, action.fractionPrice(), null, null,
+          null, date);
+    }
+    accounts.inherit(action.idOld(), action.idNew());
+    delivered.add(action.idNew());
+    market.deliver(action.idNew(), date, action.newPriceDate(), action.newPrice());
+    pauseDecisionsUntil(action.lastPriceDate());
+  }
+
+  private void pauseDecisionsUntil(LocalDate firstClose) {
+    if (decisionsFrom == null || decisionsFrom.isBefore(firstClose)) {
+      decisionsFrom = firstClose;
+    }
   }
 
   /** Whether a booked action delivered the security, so that a position can hold a fraction of a lot. */
@@ -541,8 +573,8 @@ class AlgoReplayState {
   }
 
   private void registerExpiry(Integer security) {
-    if (market.line().replacedOn(security) != null) {
-      // The ISIN change ends the position, also when the old security stops trading some days before it.
+    if (market.endedOn(security) != null) {
+      // The ISIN change or merger ends the position, also when the old security stops trading some days before it.
       return;
     }
     var instrument = inputs.instruments().get(security);

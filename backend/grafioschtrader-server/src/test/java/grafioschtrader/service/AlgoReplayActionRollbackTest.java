@@ -12,7 +12,8 @@ import org.apache.commons.validator.routines.checkdigit.ISINCheckDigit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -85,8 +86,11 @@ class AlgoReplayActionRollbackTest {
   private Integer idEnvironment;
 
   @BeforeEach
-  void fixture() {
+  void removeLeftovers() {
     sweep();
+  }
+
+  private void fixture(SecurityActionType type) {
     tx.executeWithoutResult(_ -> {
       Tenant home = new Tenant(PREFIX + " home", "CHF", 0, TenantKindType.MAIN, false);
       em.persist(home);
@@ -94,7 +98,7 @@ class AlgoReplayActionRollbackTest {
       user.setIdUser(0);
       login();
       Security old = security("old", "CH998765480", 100);
-      isinChange(old, security("new", "CH998765481", 1000));
+      action(type, old, security("new", "CH998765481", 1000));
       account(home, "first", old);
       account(home, "second", old);
       for (LocalDate date = OPENING; !date.isAfter(END); date = date.plusDays(1)) {
@@ -117,9 +121,11 @@ class AlgoReplayActionRollbackTest {
     });
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(value = SecurityActionType.class, names = { "ISIN_CHANGE", "MERGER" })
   @DisplayName("An error at the second of two securities accounts leaves nothing of the first one")
-  void errorAtTheSecondAccountRollsTheFirstBack() {
+  void errorAtTheSecondAccountRollsTheFirstBack(SecurityActionType type) {
+    fixture(type);
     var complete = run(false);
     assertThat(complete.getStatus()).as(complete.getFailureMessage()).isEqualTo(AlgoSimulationRunStatus.COMPLETED);
     assertThat(actionLegs()).as("sale and purchase per account").isEqualTo(4);
@@ -231,9 +237,9 @@ class AlgoReplayActionRollbackTest {
     return security;
   }
 
-  private void isinChange(Security old, Security successor) {
+  private void action(SecurityActionType type, Security old, Security successor) {
     SecurityAction action = new SecurityAction();
-    action.setActionType(SecurityActionType.ISIN_CHANGE);
+    action.setActionType(type);
     action.setSecurityOld(old);
     action.setIsinOld(old.getIsin());
     action.setSecurityNew(successor);

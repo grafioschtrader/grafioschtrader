@@ -202,6 +202,17 @@ public class AlgoHistoricalValuationService {
       return copies;
     }
 
+    /**
+     * Whether a security action ended the security by this day, so that nobody trades it any more. It can still have
+     * quotes. Live monitoring relies on the end date of the security alone.
+     *
+     * @param idSecuritycurrency the security
+     * @param date               the day
+     */
+    default boolean hasEnded(Integer idSecuritycurrency, LocalDate date) {
+      return false;
+    }
+
     /** Only simulation observations exclude instruments from trading. */
     default boolean tradingExcluded(Security security) {
       return false;

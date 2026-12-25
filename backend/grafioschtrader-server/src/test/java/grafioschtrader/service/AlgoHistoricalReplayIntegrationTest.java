@@ -1537,18 +1537,13 @@ class AlgoHistoricalReplayIntegrationTest {
   }
 
   @Test
-  @DisplayName("A recorded merger of a held instrument is reported and changes no figure of the run")
-  void mergerOfThePeriodIsReportedWithoutChangingTheRun() throws Exception {
+  @DisplayName("A merger is booked at the prices traded on its date, also when both securities are split later")
+  void mergerUsesThePricesTradedOnItsDate() throws Exception {
     Security security = allocation();
     Security delivered = deliveredSecurity(security, 200);
     split(security, opening.plusDays(9), 1, 4);
     split(delivered, opening.plusDays(9), 1, 4);
     Tenant environment = environment();
-    var before = completed(run(environment));
-    assertThat(before.getConventions()).contains("REPLAY_SECURITY_ACTIONS_BOOKED")
-        .doesNotContain("REPLAY_SECURITY_ACTIONS_INCOMPLETE");
-    var trades = tradeFigures(before);
-    var equity = replay.equitySeries(environment.getId());
     LocalDate actionDate = opening.plusDays(3);
     em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date = ?2")
         .setParameter(1, delivered.getId()).setParameter(2, actionDate).executeUpdate();
@@ -1556,15 +1551,8 @@ class AlgoHistoricalReplayIntegrationTest {
 
     var result = completed(run(environment));
 
-    assertThat(tradeFigures(result)).isNotEmpty().isEqualTo(trades);
-    assertThat(replay.equitySeries(environment.getId())).isEqualTo(equity);
-    assertThat(eventsOf(result)).filteredOn(e -> "REPLAY_ACTION_DEFERRED".equals(e.getRationale())).singleElement()
-        .satisfies(e -> {
-          assertThat(e.getEventDate()).isEqualTo(actionDate);
-          assertThat(e.getIdSecuritycurrency()).isEqualTo(security.getId());
-          assertThat(e.getUnits()).isPositive();
-        });
-    assertThat(result.getConventions()).contains("REPLAY_SECURITY_ACTIONS_INCOMPLETE");
+    assertThat(result.getConventions()).contains("REPLAY_SECURITY_ACTIONS_BOOKED")
+        .doesNotContain("REPLAY_SECURITY_ACTIONS_INCOMPLETE");
     assertThat(result.getConventions().length()).isLessThan(1000);
     // Frozen as traded: the stored closes of 200 are adjusted for the later split 1:4 of the delivered one
     var inputs = AlgoReplayInputs.read(result.getInputAssumptionsJson());
@@ -1575,6 +1563,349 @@ class AlgoHistoricalReplayIntegrationTest {
       assertThat(frozen.newPrice()).isEqualTo(800);
       assertThat(frozen.newPriceDate()).isEqualTo(actionDate.plusDays(1));
     });
+    var legs = applicationLegs(result);
+    assertThat(legs).hasSize(2);
+    double units = legs.getFirst().getUnits();
+    assertThat(units).as("bought at 400").isEqualTo(250);
+    assertThat(legs.getLast().getQuotation()).isEqualTo(800);
+    assertThat(legs.getLast().getUnits()).isCloseTo(units / 3, within(1e-9));
+    assertThat(replay.equitySeries(environment.getId())).filteredOn(point -> !point.date().isBefore(actionDate))
+        .as("the split changes no value").hasSizeGreaterThan(5)
+        .allSatisfy(point -> assertThat(point.equity()).isCloseTo(units / 3 * 800, within(0.01)));
+    assertHoldingsMatchTheLedger(environment);
+  }
+
+  /**
+   * A merger that pays 10.00 in cash and one successor share at 180.00 for two old units, so that one old unit at 100
+   * keeps its value. The successor was already traded at 500 and has its next close {@code daysToFirstClose} later.
+   */
+  private Security mergerOf(Security old, LocalDate date, int daysToFirstClose, Double fractionPrice) {
+    Security successor = deliveredSecurity(old, 180);
+    em.createQuery("UPDATE Historyquote h SET h.close = 500 WHERE h.idSecuritycurrency = ?1 AND h.date < ?2")
+        .setParameter(1, successor.getId()).setParameter(2, date).executeUpdate();
+    em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date >= ?2 AND h.date < ?3")
+        .setParameter(1, successor.getId()).setParameter(2, date).setParameter(3, date.plusDays(daysToFirstClose))
+        .executeUpdate();
+    em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date < ?2")
+        .setParameter(1, old.getId()).setParameter(2, opening).executeUpdate();
+    SecurityAction action = action(SecurityActionType.MERGER, old, successor, date);
+    action.setFromFactor(2);
+    action.setToFactor(1);
+    action.setCashAmount(10.0);
+    action.setFractionPrice(fractionPrice);
+    em.flush();
+    em.clear();
+    return em.find(Security.class, successor.getId());
+  }
+
+  private SecurityAction actionOn(Security old) {
+    return em.createQuery("SELECT a FROM SecurityAction a WHERE a.securityOld.idSecuritycurrency = ?1",
+        SecurityAction.class).setParameter(1, old.getId()).getSingleResult();
+  }
+
+  private enum MergerForm {
+    CONTINUES, ENDS_ON_THE_DATE, ENDS_EARLIER, CASH_ONLY
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.EnumSource(MergerForm.class)
+  @DisplayName("A merger settles the position at the value received, and nothing trades the old security afterwards")
+  void mergerSettlesThePosition(MergerForm form) throws Exception {
+    Security security = allocation();
+    setRebalancingFrequency(53);
+    LocalDate date = opening.plusDays(8);
+    Security successor = mergerOf(security, date, 2, null);
+    boolean cashOnly = form == MergerForm.CASH_ONLY;
+    if (form == MergerForm.ENDS_ON_THE_DATE || form == MergerForm.ENDS_EARLIER) {
+      em.find(Security.class, security.getId())
+          .setActiveToDate(form == MergerForm.ENDS_EARLIER ? date.minusDays(4) : date);
+    } else if (cashOnly) {
+      SecurityAction action = actionOn(security);
+      action.setSecurityNew(null);
+      action.setIsinNew(null);
+      action.setFromFactor(null);
+      action.setToFactor(null);
+      action.setCashAmount(100.0);
+    }
+    em.flush();
+    em.clear();
+    Tenant environment = environment();
+
+    var result = completed(run(environment));
+
+    assertConstantEquity(environment);
+    var sale = org.assertj.core.groups.Tuple.tuple(security.getId(), TransactionType.REDUCE, 1000.0, 100.0, 100_000.0);
+    var purchase = org.assertj.core.groups.Tuple.tuple(successor.getId(), TransactionType.ACCUMULATE, 500.0, 180.0,
+        -90_000.0);
+    var legs = applicationLegs(result);
+    assertThat(legs)
+        .extracting(t -> t.getSecurity().getId(), Transaction::getTransactionType, Transaction::getUnits,
+            Transaction::getQuotation, Transaction::getCashaccountAmount)
+        .containsExactlyElementsOf(cashOnly ? List.of(sale) : List.of(sale, purchase));
+    assertThat(legs).allSatisfy(leg -> {
+      assertThat(leg.getTransactionTime()).isEqualTo(date.atStartOfDay());
+      assertThat(leg.getSecurityActionRole()).isNull();
+      assertThat(leg.getIdAlgoStrategy()).isNull();
+      assertThat(leg.isSimulationOpening()).isFalse();
+    });
+    assertThat(legs.getFirst().getConnectedIdTransaction()).isEqualTo(cashOnly ? null : legs.getLast().getId());
+    assertThat(generatedTrades(result)).filteredOn(t -> t.getIdSecurityActionApp() == null)
+        .as("only the purchase at the beginning").singleElement()
+        .satisfies(t -> assertThat(t.getTransactionDate()).isBefore(date));
+    assertThat(trailOf(result)).doesNotContain(AlgoEventType.TERMINAL_CLOSE);
+    assertThat(eventsOf(result)).filteredOn(e -> e.getEventType() == AlgoEventType.SECURITY_ACTION).singleElement()
+        .satisfies(row -> {
+          assertThat(row.getRationale()).isEqualTo("REPLAY_ACTION_MERGER");
+          assertThat(row.getIdSecuritycurrency()).isEqualTo(security.getId());
+          assertThat(row.getUnits()).isEqualTo(1000);
+          assertThat(row.getPrice()).isEqualTo(100);
+          assertThat(row.getAmount()).isEqualTo(cashOnly ? 100_000 : 10_000);
+          if (cashOnly) {
+            assertThat(row.getDetails()).contains("100.00 CHF").doesNotContain(successor.getName());
+          } else {
+            assertThat(row.getDetails()).startsWith("500 " + successor.getName() + " (2:1)").contains("10.00 CHF",
+                date.plusDays(2).toString());
+          }
+        });
+    assertThat(result.getTotalTrades()).as("the merger closes the trade").isEqualTo(1);
+    assertThat(result.getConventions()).doesNotContain("REPLAY_SECURITY_ACTIONS_INCOMPLETE");
+    assertHoldingsMatchTheLedger(environment);
+  }
+
+  @Test
+  @DisplayName("Every securities account settles its own part of a merger, and a second run gives the same result")
+  void mergerSettlesFractionsPerAccount() throws Exception {
+    Security security = allocation();
+    LocalDate date = opening.plusDays(3);
+    Security successor = mergerOf(security, date, 0, 200.0);
+    holdInMainTenant(security, 695);
+    secondCustodyHolds(security, 305);
+    var clientLedger = ledgerSnapshot(tenantId);
+    Tenant environment = copiedEnvironment();
+    var shared = sharedRows(environment);
+
+    var first = completed(run(environment));
+
+    assertThat(sharedRows(environment)).as("splits, tasks, quotes and the data of other clients").isEqualTo(shared);
+    assertThat(applicationLegs(first)).hasSize(6);
+    assertThat(applicationLegs(first).stream().filter(t -> t.getQuotation() == 200)).hasSize(2).allSatisfy(t -> {
+      assertThat(t.getUnits()).isEqualTo(0.5);
+      assertThat(t.getCashaccountAmount()).isEqualTo(100);
+      assertThat(t.getSecurity().getId()).isEqualTo(successor.getId());
+      assertThat(t.getTransactionType()).isEqualTo(TransactionType.REDUCE);
+    });
+    assertThat(netUnits(source.transactions(environment.getId(), end.plusDays(1)), successor)).isEqualTo(499);
+    assertThat(netUnits(source.transactions(environment.getId(), end.plusDays(1)), security)).isZero();
+    var rows = eventsOf(first).stream().filter(e -> e.getEventType() == AlgoEventType.SECURITY_ACTION).toList();
+    assertThat(rows).extracting(AlgoEventLog::getUnits, AlgoEventLog::getAmount).containsExactlyInAnyOrder(
+        org.assertj.core.groups.Tuple.tuple(695.0, 7050.0), org.assertj.core.groups.Tuple.tuple(305.0, 3150.0));
+    assertThat(rows).anySatisfy(row -> assertThat(row.getDetails())
+        .startsWith("347.5 " + successor.getName() + " (2:1)").contains("0.5", "200.00", "10.00 CHF"));
+    assertHoldingsMatchTheLedger(environment);
+
+    var figures = tradeFigures(first);
+    var equity = replay.equitySeries(environment.getId());
+    assertThat(first.getTotalTrades()).as("one position over both accounts").isEqualTo(1);
+    var second = completed(run(environment));
+    assertThat(tradeFigures(second)).isEqualTo(figures);
+    assertThat(replay.equitySeries(environment.getId())).isEqualTo(equity);
+    assertThat(second.getTotalTrades()).isEqualTo(1);
+    assertThat(applicationLegs(second)).filteredOn(t -> t.getConnectedIdTransaction() != null).hasSize(4);
+    assertThat(ledgerSnapshot(tenantId)).as("the client is untouched").isEqualTo(clientLedger);
+  }
+
+  @Test
+  @DisplayName("Runs of two environments do not count as applied, only the client that applies the action does")
+  void runsDoNotChangeTheAppliedCount() throws Exception {
+    Security security = allocation();
+    isinChangeOf(security, opening.plusDays(3), null);
+    Integer idAction = actionOn(security).getId();
+    for (Tenant environment : List.of(environment(), environment())) {
+      assertThat(applicationLegs(completed(run(environment)))).hasSize(2);
+    }
+    assertAppliedCount(idAction, 0);
+    assertViolation(() -> securityActions.deleteSecurityAction(idAction), "id.security.action",
+        "gt.security.action.has.simulations");
+    securityaccount();
+    userPurchase(tenantId, security);
+    securityActions.applySecurityAction(idAction);
+    assertAppliedCount(idAction, 1);
+    login();
+    assertThat(applicationLegs(completed(run(environment())))).hasSize(2);
+    assertAppliedCount(idAction, 1);
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(strings = { "DELETED", "RATIO", "CASH" })
+  @DisplayName("A merger deleted or changed after the start of a run ends it before the booking")
+  void changedMergerEndsTheRun(String change) throws Exception {
+    Security security = allocation();
+    LocalDate date = opening.plusDays(3);
+    mergerOf(security, date, 0, null);
+    Tenant environment = environment();
+    var prepared = replay.prepare(environment.getId(), end, user);
+    em.flush();
+    SecurityAction action = actionOn(security);
+    if ("DELETED".equals(change)) {
+      em.remove(action);
+    } else if ("RATIO".equals(change)) {
+      action.setFromFactor(3);
+    } else {
+      action.setCashAmount(11.0);
+    }
+    em.flush();
+    em.clear();
+
+    replay.execute(environment.getId(), prepared.getId(), user);
+    login();
+
+    var result = results.findById(prepared.getId()).orElseThrow();
+    assertThat(result.getStatus()).isEqualTo(AlgoSimulationRunStatus.RUN_FAILED);
+    assertThat(result.getFailureMessage()).startsWith("gt.simulation.run.action.changed: " + date)
+        .contains(security.getName());
+    assertThat(applicationLegs(result)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("No order before the first close of a merger successor depends on that close")
+  void ordersBeforeTheFirstCloseOfTheSuccessorDoNotDependOnIt() throws Exception {
+    Security security = allocation();
+    LocalDate date = opening.plusDays(7);
+    LocalDate firstClose = date.plusDays(3);
+    Security successor = mergerOf(security, date, 3, null);
+    // The strategy names the successor as well, so it trades it before the merger and after its first close
+    AlgoSecurity first = em.createQuery("SELECT m FROM AlgoSecurity m WHERE m.idTenant = ?1", AlgoSecurity.class)
+        .setParameter(1, tenantId).getSingleResult();
+    first.setPercentage(50f);
+    AlgoSecurity second = new AlgoSecurity();
+    second.setIdTenant(tenantId);
+    second.setIdAlgoSecurityParent(first.getIdAlgoSecurityParent());
+    second.setPercentage(50f);
+    second.setSecurity(successor);
+    em.persist(second);
+    em.find(AlgoTop.class, topId).setPercentage(60f);
+    setRebalancingFrequency(53);
+    Tenant environment = environment();
+    List<List<List<Object>>> orders = new ArrayList<>();
+    for (double price : new double[] { 180, 900 }) {
+      closesFrom(successor, firstClose, price);
+      var result = completed(run(environment));
+      assertThat(applicationLegs(result)).hasSize(2);
+      assertThat(eventsOf(result))
+          .filteredOn(e -> !e.getEventDate().isBefore(date) && e.getEventType() != AlgoEventType.SECURITY_ACTION)
+          .as("the checkpoint of the second week waits for the first close").extracting(AlgoEventLog::getEventDate)
+          .contains(firstClose).noneMatch(day -> day.isBefore(firstClose));
+      assertThat(generatedTrades(result)).filteredOn(t -> t.getTransactionDate().isAfter(date))
+          .as("only the higher price asks for a sale").hasSize(price == 900 ? 1 : 0)
+          .allSatisfy(t -> assertThat(t.getSecurity().getId()).isEqualTo(successor.getId()));
+      orders.add(eventsOf(result).stream()
+          .filter(e -> e.getEventDate().isBefore(firstClose) && e.getEventType() != AlgoEventType.SECURITY_ACTION)
+          .map(e -> java.util.Arrays.<Object>asList(e.getEventDate(), e.getEventType(), e.getUnits(), e.getPrice(),
+              e.getAmount(), e.getRationale()))
+          .toList());
+    }
+    assertThat(orders.get(0)).isNotEmpty().isEqualTo(orders.get(1));
+
+    var shorter = replay.prepare(environment.getId(), firstClose.minusDays(1), user);
+    replay.execute(environment.getId(), shorter.getId(), user);
+    login();
+    assertThat(applicationLegs(shorter)).isEmpty();
+    assertThat(eventsOf(shorter)).anySatisfy(e -> {
+      assertThat(e.getRationale()).isEqualTo("REPLAY_ACTION_NOT_BOOKED");
+      assertThat(e.getDetails()).contains(successor.getName(), firstClose.toString());
+    });
+  }
+
+  @Test
+  @DisplayName("A sale decided before a merger and filled after it is refused, the complete position is settled")
+  void orderAcrossAMergerIsRefused() throws Exception {
+    Security security = allocation();
+    mergerOf(security, opening.plusDays(2), 0, null);
+    em.find(AlgoTop.class, topId).setPercentage(50f);
+    em.flush();
+    holdInMainTenant(security, 1000);
+
+    var result = completed(run(copiedEnvironment()));
+
+    assertThat(eventsOf(result)).filteredOn(e -> "REPLAY_ACTION_PENDING".equals(e.getRationale())).singleElement()
+        .satisfies(e -> assertThat(e.getEventDate()).isEqualTo(opening.plusDays(1)));
+    assertThat(generatedTrades(result)).as("the successor is no part of the strategy").hasSize(2)
+        .isEqualTo(applicationLegs(result)).first().satisfies(sale -> assertThat(sale.getUnits()).isEqualTo(1000));
+  }
+
+  @Test
+  @DisplayName("A signal target refused before a merger on a weekend ends with the old security")
+  void pendingTargetEndsWithAMerger() throws Exception {
+    Security security = allocation();
+    exposurePrices(security, PRICE);
+    LocalDate saturday = opening.plusDays(5);
+    mergerOf(security, saturday, 2, null);
+    exposureQuote(security, saturday.minusDays(1), 110);
+    exposureStrategy(topId, null, "SAMPLE_DAILY", "PRICE > 105", "PRICE < 50");
+
+    var result = completed(run(environment()));
+
+    assertThat(eventsOf(result)).filteredOn(e -> "REPLAY_ACTION_PENDING".equals(e.getRationale())).singleElement()
+        .satisfies(e -> assertThat(e.getEventDate()).isEqualTo(saturday.minusDays(1)));
+    assertThat(eventsOf(result)).filteredOn(e -> e.getEventType() == AlgoEventType.UNAVAILABLE)
+        .as("nothing is tried again on the ended security").hasSize(1);
+    assertThat(generatedTrades(result)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("A merger closes a mean reversion position, and the strategy does not follow the quotes that go on")
+  void mergerEndsAMeanReversionPosition() throws Exception {
+    Security security = allocation();
+    exposurePrices(security, PRICE);
+    AlgoStrategy strategy = em.createQuery("SELECT s FROM AlgoStrategy s WHERE s.idTenant = ?1", AlgoStrategy.class)
+        .setParameter(1, tenantId).getSingleResult();
+    strategy.setAlgoStrategyImplementations(AlgoStrategyImplementationType.AS_OBSERVED_SECURITY_MEAN_REVERSION_DIP);
+    strategy.setStrategyConfig(tools.jackson.databind.json.JsonMapper.builder().build()
+        .writeValueAsString(AlgoMeanReversionDecisionServiceTest.config("/testdata/average-down-strategy.json")));
+    LocalDate date = opening.plusDays(7);
+    Security successor = mergerOf(security, date, 0, null);
+    closesFrom(security, opening.plusDays(2), 89);
+    closesFrom(security, opening.plusDays(8), 79);
+    closesFrom(security, opening.plusDays(10), 120);
+    Tenant environment = environment();
+
+    var result = completed(run(environment));
+
+    assertThat(generatedTrades(result))
+        .extracting(t -> t.getSecurity().getId(), Transaction::getTransactionType, Transaction::getUnits,
+            Transaction::getQuotation)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(security.getId(), TransactionType.ACCUMULATE, 33.0, 89.0),
+            org.assertj.core.groups.Tuple.tuple(security.getId(), TransactionType.REDUCE, 33.0, 100.0),
+            org.assertj.core.groups.Tuple.tuple(successor.getId(), TransactionType.ACCUMULATE, 16.5, 180.0));
+    assertThat(result.getTotalTrades()).isEqualTo(1);
+    assertThat(result.getWinningTrades()).isEqualTo(1);
+    assertThat(eventsOf(result)).filteredOn(e -> e.getIdAlgoStrategy() != null)
+        .allSatisfy(e -> assertThat(e.getEventDate()).isBefore(date));
+    assertHoldingsMatchTheLedger(environment);
+  }
+
+  @Test
+  @DisplayName("A savings plan on the old security of a merger ends with the action date")
+  void securityStandingOrderEndsWithAMerger() throws Exception {
+    securityaccount();
+    Security security = tradeableChfInstrument();
+    clearDividendHistory(security);
+    priceEveryDay(security);
+    LocalDate date = opening.plusDays(8);
+    Security successor = mergerOf(security, date, 0, null);
+    Tenant environment = environment();
+    weeklyPurchase(environment, security, 25.0);
+
+    var result = completed(run(environment));
+
+    assertThat(generatedTrades(result)).filteredOn(t -> t.getIdSecurityActionApp() == null).singleElement()
+        .satisfies(purchase -> assertThat(purchase.getTransactionDate()).isEqualTo(opening.plusDays(1)));
+    assertThat(eventsOf(result)).filteredOn(e -> e.getEventType() == AlgoEventType.UNAVAILABLE)
+        .extracting(AlgoEventLog::getEventDate).containsExactlyInAnyOrder(date, opening.plusDays(15));
+    assertThat(netUnits(source.transactions(environment.getId(), end.plusDays(1)), successor)).isEqualTo(12.5);
+    assertConstantEquity(environment);
+    assertHoldingsMatchTheLedger(environment);
   }
 
   /**
@@ -2256,6 +2587,9 @@ class AlgoHistoricalReplayIntegrationTest {
     em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1").setParameter(1, successor.getId())
         .executeUpdate();
     action(SecurityActionType.MERGER, security, successor, opening.plusDays(7));
+    em.find(Security.class, security.getId()).setActiveToDate(opening.plusDays(7));
+    em.flush();
+    em.clear();
     Tenant environment = environment();
     if (eventLimitReached) {
       limit(LimitKeyConfig.KEY_ALGO_EVENT_LOG, 1);
@@ -2264,12 +2598,15 @@ class AlgoHistoricalReplayIntegrationTest {
     var result = completed(run(environment));
 
     assertThat(result.getConventions()).contains("REPLAY_SECURITY_ACTIONS_INCOMPLETE");
+    assertThat(netUnits(source.transactions(environment.getId(), end.plusDays(1)), security)).isZero();
     var reported = eventsOf(result).stream().filter(e -> "REPLAY_ACTION_NOT_BOOKED".equals(e.getRationale())).toList();
     if (eventLimitReached) {
       assertThat(reported).isEmpty();
     } else {
       assertThat(reported).singleElement()
           .satisfies(e -> assertThat(e.getDetails()).contains(successor.getName(), opening.plusDays(7).toString()));
+      assertThat(trailOf(result)).as("sold at the last close as without the action")
+          .contains(AlgoEventType.TERMINAL_CLOSE);
     }
   }
 

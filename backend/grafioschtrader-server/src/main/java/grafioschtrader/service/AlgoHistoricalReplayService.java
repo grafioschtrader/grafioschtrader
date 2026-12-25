@@ -575,7 +575,8 @@ public class AlgoHistoricalReplayService {
    * </p>
    *
    * <p>
-   * The strategies pause while a security delivered by a spin-off has no close yet. The day is valued all the same.
+   * The strategies pause while a security delivered by a spin-off or merger has no close yet. The day is valued all
+   * the same.
    * </p>
    */
   private void replayDay(AlgoReplayState state, LocalDate date) {

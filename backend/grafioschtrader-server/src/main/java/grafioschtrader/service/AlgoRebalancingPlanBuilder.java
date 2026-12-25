@@ -502,7 +502,8 @@ public final class AlgoRebalancingPlanBuilder {
       Double unit = unitValues.of(security, date);
       boolean eligible = unit != null && Double.isFinite(unit) && unit > 0
           && (security.getActiveFromDate() == null || !date.isBefore(security.getActiveFromDate()))
-          && (security.getActiveToDate() == null || !date.isAfter(security.getActiveToDate()));
+          && (security.getActiveToDate() == null || !date.isAfter(security.getActiveToDate()))
+          && !market.hasEnded(id, date);
       candidates.add(new AlgoClassRebalancingAllocator.Candidate(id, range.target(), exposure.getOrDefault(id, 0.0),
           needVolume && eligible ? market.volume(id, date) : null, eligible, range.lower(), range.upper()));
     });

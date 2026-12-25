@@ -3,6 +3,7 @@ package grafioschtrader.service;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -21,12 +22,13 @@ import grafioschtrader.service.AlgoReplayInputs.ReplayAction;
 import grafioschtrader.service.AlgoReplayInputs.ReplayAllotment;
 import grafioschtrader.service.AlgoReplaySecurityActionBooking.Booked;
 import grafioschtrader.service.AlgoReplaySecurityActionBooking.Converted;
+import grafioschtrader.service.AlgoReplaySecurityActionBooking.Merged;
 import grafioschtrader.types.AlgoEventType;
 import grafioschtrader.types.SecurityActionType;
 
 /**
- * The security action step of a replay day. It books the ISIN changes and spin-offs of held positions. Every other
- * action that concerns a held position is reported, so that a result which ignores a merger says so.
+ * The security action step of a replay day. It books the ISIN changes, spin-offs and mergers of held positions. An
+ * action that cannot be booked is reported when it concerns a held position, so that a result which ignores it says so.
  */
 @Service
 public class AlgoReplaySecurityActionService {
@@ -36,19 +38,22 @@ public class AlgoReplaySecurityActionService {
 
   private static final String RATIONALE_SPIN_OFF = "REPLAY_ACTION_SPIN_OFF";
   private static final String RATIONALE_ISIN_CHANGE = "REPLAY_ACTION_ISIN_CHANGE";
+  private static final String RATIONALE_MERGER = "REPLAY_ACTION_MERGER";
   private static final String RATIONALE_HISTORY_BASIS = "REPLAY_ACTION_HISTORY_BASIS";
   private static final String RATIONALE_NOT_BOOKED = "REPLAY_ACTION_NOT_BOOKED";
-  private static final String RATIONALE_DEFERRED = "REPLAY_ACTION_DEFERRED";
   private static final String RATIONALE_BEFORE_OPENING = "REPLAY_ACTION_BEFORE_OPENING";
 
   /** Days around the ex-date in which a purchase of the target counts as the recorded spin-off. */
   private static final int RECORDED_WINDOW_DAYS = 10;
 
-  /** Names the day the strategies decide again after a spin-off. */
+  /** Names the day the strategies decide again after a spin-off or merger. */
   private static final String DECISIONS_CONTINUE = "gt.simulation.action.decisions.continue";
 
-  /** States the fraction of a unit that an ISIN change settled in cash. */
+  /** States the fraction of a unit that an ISIN change or merger settled in cash. */
   private static final String FRACTION_SOLD = "gt.simulation.action.fraction";
+
+  /** States the cash part of a merger per old unit. */
+  private static final String CASH_PER_UNIT = "gt.simulation.action.cash";
 
   private final AlgoReplaySecurityActionBooking booking;
   private final SimulationSourceRepository source;
@@ -83,18 +88,22 @@ public class AlgoReplaySecurityActionService {
     state.openActions.removeAll(due);
     for (ReplayAction action : due) {
       if (action.carriedOut()) {
-        if (action.type() == SecurityActionType.ISIN_CHANGE) {
-          isinChange(state, action);
-        } else {
-          spinOff(state, action);
-        }
+        carryOut(state, action);
         continue;
       }
       List<Transaction> ledger = source.transactions(state.idTenant(), date.plusDays(1));
       double held = heldUnits(state, action, entitledThrough(state, action), ledger);
       if (held > 0) {
-        report(state, action, date, held, action.unavailable() == null ? RATIONALE_DEFERRED : RATIONALE_NOT_BOOKED);
+        report(state, action, date, held, RATIONALE_NOT_BOOKED);
       }
+    }
+  }
+
+  private void carryOut(AlgoReplayState state, ReplayAction action) {
+    switch (action.type()) {
+    case ISIN_CHANGE -> isinChange(state, action);
+    case SPIN_OFF -> spinOff(state, action);
+    case MERGER -> merger(state, action);
     }
   }
 
@@ -128,22 +137,60 @@ public class AlgoReplaySecurityActionService {
           account.cashaccount(), account.remainingUnits());
       state.write(AlgoEventType.SECURITY_ACTION, action.date(), null, action.idOld(), booked.parentUnits(),
           action.oldPrice(), booked.cashChange(), booked.currency(), RATIONALE_ISIN_CHANGE,
-          replacedBy(state, action, successor, account));
+          replacedBy(state, action, successor, account.successorUnits(), account.soldFraction()));
     }
   }
 
+  /**
+   * Books a merger like {@link #spinOff}. The delivered units get no distribution of that day, because they did not
+   * exist before. A signal target on the old security ends also when the run holds none of it.
+   */
+  private void merger(AlgoReplayState state, ReplayAction action) {
+    state.dividends.processThrough(action.date().minusDays(1));
+    List<Merged> merged = booking.bookMerger(state, action);
+    AlgoExposureSignalService.drop(state, action.idOld());
+    if (merged.isEmpty()) {
+      return;
+    }
+    double saleQuote = merged.getFirst().amounts().saleQuote();
+    state.carryOverMerger(action, saleQuote, merged.stream().mapToDouble(m -> m.amounts().successorUnits()).sum(),
+        merged.stream().mapToDouble(m -> m.amounts().fraction()).sum());
+    for (Merged account : merged) {
+      Booked booked = account.account();
+      state.write(AlgoEventType.SECURITY_ACTION, action.date(), null, action.idOld(), booked.parentUnits(), saleQuote,
+          booked.cashChange(), booked.currency(), RATIONALE_MERGER, consideration(state, action, account.amounts()));
+    }
+  }
+
+  /** What one securities account received in a merger, and when the strategies continue. */
+  private String consideration(AlgoReplayState state, ReplayAction action, MergerLegs.Amounts amounts) {
+    List<String> parts = new ArrayList<>();
+    if (action.idNew() != null) {
+      parts.add(replacedBy(state, action, state.securities.get(action.idNew()), amounts.successorUnits(),
+          amounts.fraction()));
+    }
+    if (action.cashAmount() != null) {
+      Object[] cash = { price(state, action.cashAmount()), state.securities.get(action.idOld()).getCurrency() };
+      parts.add(messageSource.getMessage(CASH_PER_UNIT, cash, CASH_PER_UNIT, state.locale));
+    }
+    return withResumption(state, action, String.join(", ", parts));
+  }
+
   /** What one securities account got for its units, such as {@code 10.5 GE Aerospace (10:1), fraction 0.5 at 41.00}. */
-  private String replacedBy(AlgoReplayState state, ReplayAction action, Security successor, Converted account) {
-    var symbols = DecimalFormatSymbols.getInstance(state.locale);
-    var units = new DecimalFormat("0.####", symbols);
-    String details = units.format(account.successorUnits()) + " " + successor.getName() + " (" + action.fromFactor()
-        + ":" + action.toFactor() + ")";
-    if (account.fractions().isEmpty()) {
+  private String replacedBy(AlgoReplayState state, ReplayAction action, Security successor, double successorUnits,
+      double soldFraction) {
+    var units = new DecimalFormat("0.####", DecimalFormatSymbols.getInstance(state.locale));
+    String details = units.format(successorUnits) + " " + successor.getName() + " (" + action.fromFactor() + ":"
+        + action.toFactor() + ")";
+    if (soldFraction == 0) {
       return details;
     }
-    Object[] fraction = { units.format(account.soldFraction()),
-        new DecimalFormat("0.00####", symbols).format(action.fractionPrice()) };
+    Object[] fraction = { units.format(soldFraction), price(state, action.fractionPrice()) };
     return details + ", " + messageSource.getMessage(FRACTION_SOLD, fraction, FRACTION_SOLD, state.locale);
+  }
+
+  private static String price(AlgoReplayState state, double price) {
+    return new DecimalFormat("0.00####", DecimalFormatSymbols.getInstance(state.locale)).format(price);
   }
 
   /** What one securities account received, such as {@code 25 GE Vernova (4:1)}, and when the strategies continue. */
@@ -154,6 +201,11 @@ public class AlgoReplaySecurityActionService {
             + state.securities.get(target.idSecurity()).getName() + " (" + target.fromFactor() + ":"
             + target.toFactor() + ")")
         .collect(Collectors.joining(", "));
+    return withResumption(state, action, details);
+  }
+
+  /** Adds the day the strategies decide again when the delivered securities have no close on the action date. */
+  private String withResumption(AlgoReplayState state, ReplayAction action, String details) {
     LocalDate resumed = action.lastPriceDate();
     return resumed.isAfter(action.date())
         ? details + "; " + messageSource.getMessage(DECISIONS_CONTINUE, new Object[] { resumed.toString() },

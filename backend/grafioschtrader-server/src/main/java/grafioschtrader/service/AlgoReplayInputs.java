@@ -145,14 +145,22 @@ public class AlgoReplayInputs {
       Double oldPrice, Double newPrice, LocalDate newPriceDate, List<ReplayAllotment> allotments,
       List<ReplayRate> rates, boolean historyConvertible, ReplayReason unavailable) {
 
-    /** Whether a run books this action and converts older prices for it; a merger is only reported. */
+    /** Whether a run books this action and converts older prices for it. */
     boolean carriedOut() {
-      return type != SecurityActionType.MERGER && unavailable == null;
+      return unavailable == null;
     }
 
-    /** The day from which every target of a spin-off has a close of its own. */
+    /** The day from which every target of a spin-off or the successor of a merger has a close of its own. */
     LocalDate lastPriceDate() {
+      if (type == SecurityActionType.MERGER) {
+        return newPriceDate == null ? date : newPriceDate;
+      }
       return allotments.stream().map(ReplayAllotment::priceDate).max(Comparator.naturalOrder()).orElse(date);
+    }
+
+    /** Units of the successor of a merger per old unit, 0 for a merger in cash only. */
+    double mergerRatio() {
+      return idNew == null ? 0 : (double) toFactor / fromFactor;
     }
 
     /**

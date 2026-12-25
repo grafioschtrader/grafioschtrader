@@ -193,12 +193,12 @@ public class AlgoReplayCalendar {
    * Strategy and rebalancing orders are not placed on or after a captured {@code activeToDate}: that morning already
    * closed or redeemed the name. Before {@code activeFromDate} they wait for a later checkpoint. From the captured
    * {@code tradingEndDate} of a failed issuer on, no order is placed at all. A security that a security action delivers
-   * cannot be traded before its first close, and one that an ISIN change replaced ends on the action date, also when it
-   * keeps its quotes.
+   * cannot be traded before its first close, and one that an ISIN change replaced or a merger took over ends on the
+   * action date, also when it keeps its quotes.
    */
   boolean isTradableOn(AlgoReplayState state, Security security, LocalDate date) {
     if (state.market.awaitedFirstClose(security.getId(), date) != null
-        || state.market.isReplaced(security.getId(), date)) {
+        || state.market.hasEnded(security.getId(), date)) {
       return false;
     }
     var instrument = state.inputs.instruments().get(security.getId());

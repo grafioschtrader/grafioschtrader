@@ -251,7 +251,7 @@ public class AlgoReplayBooking {
     if (state.actionPending(security.getId(), decisionDate, session.orElse(state.run.getEndDate()))) {
       throw new IllegalArgumentException(ACTION_PENDING);
     }
-    return session.filter(date -> !state.market.isReplaced(security.getId(), date))
+    return session.filter(date -> !state.market.hasEnded(security.getId(), date))
         .orElseThrow(() -> new IllegalArgumentException("REPLAY_NO_FILL_DATE"));
   }
 

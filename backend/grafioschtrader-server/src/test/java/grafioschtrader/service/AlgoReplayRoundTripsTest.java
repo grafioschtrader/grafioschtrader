@@ -101,6 +101,32 @@ class AlgoReplayRoundTripsTest {
   }
 
   @Test
+  @DisplayName("A merger closes every trade at the value received and opens the successor without a strategy")
+  void mergerClosesTheTrades() {
+    LocalDate date = OPENING.plusDays(10);
+    int successor = SECURITY + 1;
+    // 10.00 in cash and one successor share at 80.00 for two old units, a fraction is settled at 82.00
+    var amounts = MergerLegs.amounts(101, 10, 0.5, 80, 82.0, 1, 1, 1, 2);
+    assertThat(amounts.saleQuote()).isEqualTo(50);
+    assertThat(amounts.sale()).isEqualTo(5050);
+    AlgoReplayRoundTrips trips = new AlgoReplayRoundTrips();
+    // The old security is split 1:2 after the merger, which changes nothing any more
+    trips.useUnitBasis((id, day) -> SECURITY.equals(id) && day.isBefore(OPENING.plusDays(20)) ? 2 : 1);
+    trips.open(null, SECURITY, 61, 40, OPENING);
+    trips.open(7, SECURITY, 40, 45, OPENING);
+
+    trips.merger(SECURITY, amounts.saleQuote(), date);
+    trips.open(null, successor, amounts.successorUnits(), 80, date);
+    trips.add(null, successor, TransactionType.REDUCE, amounts.fraction(), 82, null, null, null, date);
+    assertThat(trips.closedTrades()).extracting(AlgoReplayMetrics.Trade::realizedGain)
+        .containsExactlyInAnyOrder(610.0, 200.0);
+
+    trips.add(null, successor, TransactionType.REDUCE, 50, 90, null, null, null, date.plusDays(1));
+    assertThat(trips.closedTrades()).as("50 units with a gain of 10 and half a unit with a gain of 2").hasSize(3).last()
+        .extracting(AlgoReplayMetrics.Trade::realizedGain).isEqualTo(501.0);
+  }
+
+  @Test
   @DisplayName("A position still open on the end date contributes no round trip at all")
   void openPositionIsNoTrip() {
     AlgoReplayRoundTrips trips = new AlgoReplayRoundTrips();

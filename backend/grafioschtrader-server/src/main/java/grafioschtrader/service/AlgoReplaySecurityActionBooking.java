@@ -117,6 +117,15 @@ public class AlgoReplaySecurityActionBooking {
   }
 
   /**
+   * What a merger booked in one securities account.
+   *
+   * @param account the booked account
+   * @param amounts the amounts and units of its legs
+   */
+  record Merged(Booked account, MergerLegs.Amounts amounts) {
+  }
+
+  /**
    * Books a spin-off for every securities account that held the parent before the ex-date. Everything is written in one
    * database transaction, so an error leaves nothing behind.
    *
@@ -194,6 +203,69 @@ public class AlgoReplaySecurityActionBooking {
     return new Converted(booked, amounts.successorUnits(), cash, fractions);
   }
 
+  /**
+   * Books a merger for every securities account that held the old security before the action date, in one database
+   * transaction like {@link #bookSpinOff}.
+   *
+   * @param state  the run
+   * @param action the captured merger
+   * @return the booked accounts, empty when the environment did not hold the old security
+   * @throws IllegalArgumentException when the recorded action no longer equals the captured one
+   */
+  List<Merged> bookMerger(AlgoReplayState state, ReplayAction action) {
+    return transactionTemplate.execute(_ -> {
+      environments.lockTenant(state.idTenant());
+      SecurityAction recorded = lockUnchanged(state, action);
+      Map<Integer, Double> entitled = entitled(state, action, tradesBefore(state, action));
+      if (entitled.isEmpty()) {
+        return List.of();
+      }
+      transactions.throwWhenTransactionLimitReached(state.idTenant(), entitled.values().stream()
+          .mapToInt(units -> mergerLegCount(action, units)).sum());
+      SecurityActionApplication application = saveApplication(state, recorded);
+      List<Merged> merged = new ArrayList<>();
+      entitled.forEach((idSecurityaccount, units) -> merged
+          .add(merge(state, action, recorded, application, idSecurityaccount, units)));
+      rebuildHoldings(state.idTenant());
+      return merged;
+    });
+  }
+
+  private static int mergerLegCount(ReplayAction action, double units) {
+    if (action.idNew() == null) {
+      return 1;
+    }
+    return SecurityActionService.fractionToSettle(units * action.mergerRatio(), action.fractionPrice()) > 0 ? 3 : 2;
+  }
+
+  /** Books the legs of one securities account and connects sale and purchase when the merger has a successor. */
+  private Merged merge(AlgoReplayState state, ReplayAction action, SecurityAction recorded,
+      SecurityActionApplication application, Integer idSecurityaccount, double units) {
+    String oldCurrency = recorded.getSecurityOld().getCurrency();
+    Cashaccount cash = settlementAccount(state, idSecurityaccount, oldCurrency);
+    SpinOffLegs.Rate oldRate = action.rate(oldCurrency, cash.getCurrency(), action.date());
+    SpinOffLegs.Rate newRate = new SpinOffLegs.Rate(null, 1);
+    double newToOld = 1;
+    double close = 0;
+    if (recorded.getSecurityNew() != null) {
+      String newCurrency = recorded.getSecurityNew().getCurrency();
+      newRate = action.rate(newCurrency, cash.getCurrency(), action.date());
+      newToOld = action.rate(newCurrency, oldCurrency, action.date()).multiplier();
+      close = action.newPrice();
+    }
+    MergerLegs.Amounts amounts = MergerLegs.amounts(units, action.cashAmount() == null ? 0 : action.cashAmount(),
+        action.mergerRatio(), close, action.fractionPrice(), oldRate.multiplier(), newRate.multiplier(), newToOld,
+        parameters.getPrecisionForCurrency(cash.getCurrency()));
+    List<Transaction> legs = MergerLegs.book(recorded, state.idTenant(), application.getId(), cash, idSecurityaccount,
+        units, close, amounts, oldRate, newRate);
+    Booked booked = save(state, action, application, idSecurityaccount, units, legs);
+    if (legs.size() > 1) {
+      IsinChangeLegs.connectPair(legs);
+      transactions.saveAll(legs.subList(0, 2));
+    }
+    return new Merged(booked, amounts);
+  }
+
   /** The strategies that own units of the old security by securities account, units without a strategy last. */
   private Map<Integer, List<OwnerUnits>> ownersOf(AlgoReplayState state, ReplayAction action,
       Map<Integer, Double> entitled) {
@@ -257,6 +329,8 @@ public class AlgoReplaySecurityActionBooking {
         && Objects.equals(successor == null ? null : successor.getId(), action.idNew())
         && Objects.equals(recorded.getCashAmount(), action.cashAmount())
         && Objects.equals(recorded.getFractionPrice(), action.fractionPrice())
+        && (action.type() != SecurityActionType.MERGER || Objects.equals(recorded.getFromFactor(), action.fromFactor())
+            && Objects.equals(recorded.getToFactor(), action.toFactor()))
         && recordedTargets.equals(capturedTargets);
   }
 
@@ -301,7 +375,10 @@ public class AlgoReplaySecurityActionBooking {
         amounts.repurchase(), parentRate, children);
   }
 
-  /** Saves the legs of one securities account; the first pair is entered in the application. */
+  /**
+   * Saves the legs of one securities account. The first pair is entered in the application, for a merger in cash only
+   * the first sale.
+   */
   private Booked save(AlgoReplayState state, ReplayAction action, SecurityActionApplication application,
       Integer idSecurityaccount, double units, List<Transaction> legs) {
     for (int i = 0; i < legs.size(); i++) {
@@ -312,7 +389,7 @@ public class AlgoReplaySecurityActionBooking {
     List<Transaction> saved = transactions.saveAll(legs);
     if (application.getIdTransactionSell() == null) {
       application.setIdTransactionSell(saved.get(0).getId());
-      application.setIdTransactionBuy(saved.get(1).getId());
+      application.setIdTransactionBuy(saved.size() > 1 ? saved.get(1).getId() : null);
     }
     String currency = saved.getFirst().getCashaccount().getCurrency();
     double cashChange = DataHelper.round(saved.stream().mapToDouble(Transaction::getCashaccountAmount).sum(),

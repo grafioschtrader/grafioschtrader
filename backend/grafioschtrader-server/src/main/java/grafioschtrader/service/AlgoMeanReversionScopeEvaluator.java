@@ -160,7 +160,7 @@ public class AlgoMeanReversionScopeEvaluator {
           .toList();
       for (AlgoAlertScope configured : resolved) {
         AlgoAlertScope scope = onCurrentSecurity(configured, through, market);
-        if (market.tradingExcluded(scope.security()))
+        if (market.tradingExcluded(scope.security()) || market.hasEnded(scope.security().getId(), through))
           continue;
         List<Historyquote> history = histories.computeIfAbsent(scope.security().getId(),
             id -> market.history(id, through));

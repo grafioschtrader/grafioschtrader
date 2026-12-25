@@ -171,6 +171,23 @@ public class AlgoReplayRoundTrips {
   }
 
   /**
+   * Closes the open lifecycles of a security that a merger took over at the value of what its holders received.
+   *
+   * @param idOld     the old security
+   * @param saleQuote cash and shares of the successor per old unit, in the currency of the old security
+   * @param date      the action date
+   */
+  public void merger(Integer idOld, double saleQuote, LocalDate date) {
+    double basisFactor = unitBasis.factor(idOld, date);
+    for (Key key : List.copyOf(openUnits.keySet())) {
+      if (key.idSecuritycurrency().equals(idOld)) {
+        add(key.idAlgoStrategy(), idOld, TransactionType.REDUCE, openUnits.get(key) / basisFactor, saleQuote, null,
+            null, null, date);
+      }
+    }
+  }
+
+  /**
    * @return the round trips that closed, in the order they closed; a position still open on the end date contributes
    *         none, because what it is worth belongs to the terminal equity rather than to a realized result
    */

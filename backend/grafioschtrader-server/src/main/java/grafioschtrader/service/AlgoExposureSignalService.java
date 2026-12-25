@@ -164,6 +164,18 @@ public class AlgoExposureSignalService {
   }
 
   /**
+   * Drops the open targets and the dated fills of a security a merger ended. Its shares of the successor are another
+   * company, so no target continues on them.
+   *
+   * @param state the run
+   * @param idOld the old security
+   */
+  static void drop(AlgoReplayState state, Integer idOld) {
+    state.exposure.forEach(series -> series.pending.remove(idOld));
+    state.exposureFills.remove(idOld);
+  }
+
+  /**
    * The reference securities the exposure signals of a hierarchy observe. They are frozen with a run like its own
    * instruments, although the run may never trade them.
    *

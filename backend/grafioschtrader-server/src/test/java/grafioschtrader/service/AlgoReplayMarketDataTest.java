@@ -317,10 +317,34 @@ class AlgoReplayMarketDataTest {
       assertEquals(200L, split2.get(1).getVolume());
       assertEquals(2, market.history(id, CHANGE).size(), "the day of the change has no quote");
     }
-    assertTrue(!market.isReplaced(OLD, CHANGE.minusDays(1)) && market.isReplaced(OLD, CHANGE));
+    assertTrue(!market.hasEnded(OLD, CHANGE.minusDays(1)) && market.hasEnded(OLD, CHANGE));
     assertEquals(25.0, market.close(SUCCESSOR, CHANGE), "the price of the booking in the stored basis");
     assertNull(market.tradedClose(SUCCESSOR, CHANGE), "nobody can trade at it");
     assertEquals(CHANGE.plusDays(1), market.awaitedFirstClose(SUCCESSOR, CHANGE));
+  }
+
+  @Test
+  @DisplayName("A merger ends the series of the old security, and the successor waits for its first close")
+  void mergerEndsTheSeries() {
+    quotes(OLD, new Historyquote(3, CHANGE.plusDays(1), 99), new Historyquote(2, CHANGE.minusDays(1), 4));
+    quotes(SUCCESSOR, new Historyquote(5, CHANGE.plusDays(2), 80), new Historyquote(4, CHANGE.minusDays(1), 70));
+    var merger = new AlgoReplayInputs.ReplayAction(1, grafioschtrader.types.SecurityActionType.MERGER, CHANGE, OLD,
+        SUCCESSOR, 2, 1, false, null, 10.0, null, 80.0, CHANGE.plusDays(2), List.of(), List.of(), true, null);
+    for (LocalDate opening : List.of(CHANGE.minusDays(20), CHANGE)) {
+      var market = new AlgoReplayMarketData(repository, opening, CHANGE.plusDays(40));
+      market.setInputs(new AlgoReplayInputs.Snapshot(AlgoReplayInputs.SNAPSHOT_VERSION, false, false, 0,
+          java.util.Map.of(), java.util.Map.of(),
+          java.util.Map.of(OLD, instrument(List.of()), SUCCESSOR, instrument(List.of())), List.of())
+              .withActions(List.of(merger)));
+      boolean booked = opening.isBefore(CHANGE);
+      assertEquals(booked, market.hasEnded(OLD, CHANGE));
+      assertTrue(!market.hasEnded(OLD, CHANGE.minusDays(1)));
+      assertEquals(booked ? 4.0 : 99.0, market.history(OLD, CHANGE.plusDays(3)).getLast().getClose());
+      assertEquals(booked ? 4.0 : 99.0, market.signalHistory(OLD, CHANGE.plusDays(3)).getLast().getClose());
+      assertEquals(70.0, market.history(SUCCESSOR, CHANGE).getLast().getClose(), "nothing is converted");
+      assertEquals(CHANGE.plusDays(2), market.awaitedFirstClose(SUCCESSOR, CHANGE));
+      assertNull(market.awaitedFirstClose(SUCCESSOR, CHANGE.plusDays(2)));
+    }
   }
 
   @Test
