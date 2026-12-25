@@ -75,5 +75,11 @@ export enum GlobalGTSessionNames {
   GT_NET_HAS_HISTORICAL_PEER = 'gtNetHasHistoricalExchangePeer',
 
   /** Whether at least one GTNet peer is configured to exchange intraday (last price) data. */
-  GT_NET_HAS_LASTPRICE_PEER = 'gtNetHasLastpriceExchangePeer'
+  GT_NET_HAS_LASTPRICE_PEER = 'gtNetHasLastpriceExchangePeer',
+
+  /**
+   * Whether the research into the cause of an instrument defect starts without a confirmation in this browser; kept in
+   * the local storage.
+   */
+  DEFECT_RESEARCH_NO_CONFIRM = 'defectResearchNoConfirm'
 }

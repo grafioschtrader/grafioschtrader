@@ -4,6 +4,7 @@ import { AppHelper } from '../../lib/helper/app.helper';
 import { WatchlistService } from '../../watchlist/service/watchlist.service';
 import { TimeSeriesQuotesService } from '../../historyquote/service/time.series.quotes.service';
 import { AppSettings } from '../../shared/app.settings';
+import { GlobalGTSessionNames } from '../../shared/global.gt.session.names';
 import { Component, computed, DestroyRef, inject, OnInit, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ConfirmationService, MenuItem, TreeNode } from '@openng/optimus-ui/api';
@@ -53,6 +54,7 @@ import {
   toEndSuggestion
 } from '../model/defect-research';
 import { DefectResearchComponent } from './defect-research.component';
+import { DefectResearchStartDialogComponent } from './defect-research-start-dialog.component';
 import { DefectSuggestionTableComponent } from './defect-suggestion-table.component';
 import { TradingVenueTableComponent } from './trading-venue-table.component';
 
@@ -191,6 +193,12 @@ interface DefectRow {
         [callParam]="callParam"
         (closeDialog)="handleCloseBankruptDialog($event)" />
     }
+    @if (researchStart(); as research) {
+      <defect-research-start-dialog
+        [message]="research.message"
+        (start)="acceptResearch(research.id, $event)"
+        (closeDialog)="researchStart.set(null)" />
+    }
     @if (visibleEditCurrencypairDialog()) {
       <currencypair-edit
         (closeDialog)="handleCloseEditDialog($event)"
@@ -232,6 +240,7 @@ interface DefectRow {
     CurrencypairEditComponent,
     DefectSuggestionTableComponent,
     DefectResearchComponent,
+    DefectResearchStartDialogComponent,
     TradingVenueTableComponent,
     BankruptSecurityEditComponent,
     SecurityActionCreateDialogComponent,
@@ -282,6 +291,8 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   protected readonly isDefectResearchPending = isDefectResearchPending;
   /** Dialog for an instrument without price data, filled from a researched event; shown while it is set. */
   readonly bankruptCallParam = signal<BankruptSecurityCallParam | null>(null);
+  /** A research whose start the administrator is asked to confirm; the dialog is shown while it is set. */
+  readonly researchStart = signal<{ id: number; message: string } | null>(null);
   /** Counts the saves after which the results of the researches are read again. */
   readonly researchRevision = signal(0);
 
@@ -758,7 +769,10 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     }
   }
 
-  /** Tells what the research costs and passes on, or why none is possible, and starts it on confirmation. */
+  /**
+   * Tells what the research costs and passes on and starts it on confirmation, or without asking once the administrator
+   * has chosen so in this browser. Why none is possible is always told.
+   */
   private confirmResearch(): void {
     const group = this.selectedNode()?.data?.group;
     if (!group?.researchable || isDefectResearchPending(group)) {
@@ -768,28 +782,41 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       .getResearchOffer()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((offer) => {
-        const header = this.translateService.instant('RESEARCH_DEFECT_CAUSE');
-        this.confirmationService.confirm(
-          offer.possible
-            ? {
-                header,
-                message: describeResearchOffer(
-                  this.translateService,
-                  offer,
-                  group.name,
-                  'DEFECT_RESEARCH_COST',
-                  'DEFECT_RESEARCH_CHECK'
-                ),
-                accept: () => this.startResearch(group.idSecuritycurrency)
-              }
-            : {
-                header,
-                message: this.translateService.instant(offer.reasonKey ?? 'gt.defect.research.refused'),
-                acceptLabel: this.translateService.instant('OK'),
-                rejectVisible: false
-              }
-        );
+        const id = group.idSecuritycurrency;
+        if (!offer.possible) {
+          this.confirmationService.confirm({
+            header: this.translateService.instant('RESEARCH_DEFECT_CAUSE'),
+            message: this.translateService.instant(offer.reasonKey ?? 'gt.defect.research.refused'),
+            acceptLabel: this.translateService.instant('OK'),
+            rejectVisible: false
+          });
+        } else if (this.usersettingsService.readSingleValue(GlobalGTSessionNames.DEFECT_RESEARCH_NO_CONFIRM) === true) {
+          this.startResearch(id);
+        } else {
+          const message = describeResearchOffer(
+            this.translateService,
+            offer,
+            group.name,
+            'DEFECT_RESEARCH_COST',
+            'DEFECT_RESEARCH_CHECK'
+          );
+          this.researchStart.set({ id, message });
+        }
       });
+  }
+
+  /**
+   * Starts the confirmed research.
+   *
+   * @param id - The security
+   * @param doNotShowAgain - Whether further researches start without asking in this browser
+   */
+  acceptResearch(id: number, doNotShowAgain: boolean): void {
+    this.researchStart.set(null);
+    if (doNotShowAgain) {
+      this.usersettingsService.saveSingleValue(GlobalGTSessionNames.DEFECT_RESEARCH_NO_CONFIRM, true);
+    }
+    this.startResearch(id);
   }
 
   private startResearch(id: number): void {
