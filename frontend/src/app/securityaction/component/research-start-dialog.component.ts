@@ -4,15 +4,15 @@ import { ButtonModule } from '@openng/optimus-ui/button';
 import { DialogModule } from '@openng/optimus-ui/dialog';
 
 /**
- * Confirms the start of the research into the cause of an instrument's defects. Unlike the shared confirmation dialog
- * it offers to start further researches without this question. The caller stores that choice, which is only passed on
- * when the research is started.
+ * Confirms the start of a research with a language model, of a hint to a security action as well as of the cause of an
+ * instrument's defects. Unlike the shared confirmation dialog it offers to start further researches without this
+ * question. The caller stores that choice, which is only passed on when the research is started.
  */
 @Component({
-  selector: 'defect-research-start-dialog',
+  selector: 'research-start-dialog',
   template: `
     <p-dialog
-      [header]="'RESEARCH_DEFECT_CAUSE' | translate"
+      [header]="headerKey() | translate"
       [visible]="true"
       [style]="{ width: '600px', maxWidth: '96vw' }"
       [modal]="true"
@@ -43,7 +43,9 @@ import { DialogModule } from '@openng/optimus-ui/dialog';
   `,
   imports: [ButtonModule, DialogModule, TranslateModule]
 })
-export class DefectResearchStartDialogComponent {
+export class ResearchStartDialogComponent {
+  /** Text key of the title. */
+  readonly headerKey = input.required<string>();
   /** What the research costs and passes on, with line breaks as HTML. */
   readonly message = input.required<string>();
 

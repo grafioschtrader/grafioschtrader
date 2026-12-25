@@ -16,6 +16,7 @@ import { InfoLevelType } from '../../lib/message/info.leve.type';
 import { MessageToastService } from '../../lib/message/message.toast.service';
 import { ProcessedAction } from '../../lib/types/processed.action';
 import { ProcessedActionData } from '../../lib/types/processed.action.data';
+import { GlobalGTSessionNames } from '../../shared/global.gt.session.names';
 import { SecurityActionService } from '../service/security-action.service';
 import { SecurityAction } from '../model/security-action.model';
 import {
@@ -30,6 +31,7 @@ import {
   splitHintOf
 } from '../model/security-action-hint';
 import { describeResearchOffer } from '../model/research-offer.text';
+import { ResearchStartDialogComponent } from './research-start-dialog.component';
 import { SecurityActionCreateDialogComponent } from './security-action-create-dialog.component';
 import { SecurityActionSplitDialogComponent } from './security-action-split-dialog.component';
 
@@ -48,6 +50,7 @@ const RESEARCH_POLL_MS = 5000;
   selector: 'security-action-hint-table',
   imports: [
     ConfigurableTableComponent,
+    ResearchStartDialogComponent,
     SecurityActionCreateDialogComponent,
     SecurityActionSplitDialogComponent,
     TranslatePipe
@@ -88,6 +91,13 @@ const RESEARCH_POLL_MS = 5000;
         <security-action-create [visibleDialog]="true" [prefill]="opened" (closeDialog)="closeDialog($event)" />
       }
     }
+    @if (researchStart(); as research) {
+      <research-start-dialog
+        headerKey="SECURITY_ACTION_RESEARCH_START"
+        [message]="research.message"
+        (start)="acceptResearch(research.hint, $event)"
+        (closeDialog)="researchStart.set(null)" />
+    }
   `
 })
 export class SecurityActionHintTableComponent extends TableConfigBase implements OnInit, IGlobalMenuAttach {
@@ -107,6 +117,8 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
   readonly selected = signal<HintTableRow | null>(null);
   readonly contextMenuItems = signal<MenuItem[]>([]);
   readonly prefill = signal<HintPrefill | null>(null);
+  /** A research whose start the administrator is asked to confirm; the dialog is shown while it is set. */
+  readonly researchStart = signal<{ hint: SecurityActionHintRow; message: string } | null>(null);
   protected readonly splitHintOf = splitHintOf;
   private readonly showClosed = signal(false);
   /** True while the peers are asked, so that the same question is not sent twice. */
@@ -311,7 +323,10 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
       });
   }
 
-  /** Tells what the research costs and passes on, as it is at this moment, and starts it on confirmation. */
+  /**
+   * Tells what the research costs and passes on, as it is at this moment, and starts it on confirmation, or without
+   * asking once the administrator has chosen so in this browser.
+   */
   private confirmResearch(hint: SecurityActionHintRow): void {
     this.securityActionService
       .getResearchOffer()
@@ -319,22 +334,40 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
       .subscribe({
         next: (offer) => {
           this.offer.set(offer);
-          if (offer.possible) {
-            this.confirmationService.confirm({
-              header: this.translateService.instant('SECURITY_ACTION_RESEARCH_START'),
-              message: describeResearchOffer(
-                this.translateService,
-                offer,
-                hint.name,
-                'SECURITY_ACTION_RESEARCH_COST',
-                'SECURITY_ACTION_RESEARCH_CHECK'
-              ),
-              accept: () => this.startResearch(hint)
-            });
+          if (!offer.possible) {
+            return;
+          }
+          if (
+            this.usersettingsService.readSingleValue(GlobalGTSessionNames.SECURITY_ACTION_RESEARCH_NO_CONFIRM) === true
+          ) {
+            this.startResearch(hint);
+          } else {
+            const message = describeResearchOffer(
+              this.translateService,
+              offer,
+              hint.name,
+              'SECURITY_ACTION_RESEARCH_COST',
+              'SECURITY_ACTION_RESEARCH_CHECK'
+            );
+            this.researchStart.set({ hint, message });
           }
         },
         error: () => {}
       });
+  }
+
+  /**
+   * Starts the confirmed research.
+   *
+   * @param hint - The hint
+   * @param doNotShowAgain - Whether further researches of hints start without asking in this browser
+   */
+  acceptResearch(hint: SecurityActionHintRow, doNotShowAgain: boolean): void {
+    this.researchStart.set(null);
+    if (doNotShowAgain) {
+      this.usersettingsService.saveSingleValue(GlobalGTSessionNames.SECURITY_ACTION_RESEARCH_NO_CONFIRM, true);
+    }
+    this.startResearch(hint);
   }
 
   private startResearch(hint: SecurityActionHintRow): void {

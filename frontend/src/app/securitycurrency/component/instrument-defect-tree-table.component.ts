@@ -54,7 +54,7 @@ import {
   toEndSuggestion
 } from '../model/defect-research';
 import { DefectResearchComponent } from './defect-research.component';
-import { DefectResearchStartDialogComponent } from './defect-research-start-dialog.component';
+import { ResearchStartDialogComponent } from '../../securityaction/component/research-start-dialog.component';
 import { DefectSuggestionTableComponent } from './defect-suggestion-table.component';
 import { TradingVenueTableComponent } from './trading-venue-table.component';
 
@@ -194,7 +194,8 @@ interface DefectRow {
         (closeDialog)="handleCloseBankruptDialog($event)" />
     }
     @if (researchStart(); as research) {
-      <defect-research-start-dialog
+      <research-start-dialog
+        headerKey="RESEARCH_DEFECT_CAUSE"
         [message]="research.message"
         (start)="acceptResearch(research.id, $event)"
         (closeDialog)="researchStart.set(null)" />
@@ -240,7 +241,7 @@ interface DefectRow {
     CurrencypairEditComponent,
     DefectSuggestionTableComponent,
     DefectResearchComponent,
-    DefectResearchStartDialogComponent,
+    ResearchStartDialogComponent,
     TradingVenueTableComponent,
     BankruptSecurityEditComponent,
     SecurityActionCreateDialogComponent,

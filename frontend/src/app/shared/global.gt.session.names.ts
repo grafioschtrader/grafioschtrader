@@ -81,5 +81,11 @@ export enum GlobalGTSessionNames {
    * Whether the research into the cause of an instrument defect starts without a confirmation in this browser; kept in
    * the local storage.
    */
-  DEFECT_RESEARCH_NO_CONFIRM = 'defectResearchNoConfirm'
+  DEFECT_RESEARCH_NO_CONFIRM = 'defectResearchNoConfirm',
+
+  /**
+   * Whether the research of a hint to a missing security action starts without a confirmation in this browser; kept in
+   * the local storage.
+   */
+  SECURITY_ACTION_RESEARCH_NO_CONFIRM = 'securityActionResearchNoConfirm'
 }
