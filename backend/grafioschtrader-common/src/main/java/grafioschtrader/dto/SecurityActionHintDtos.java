@@ -11,6 +11,7 @@ import grafiosch.BaseConstants;
 import grafioschtrader.types.SecurityActionHintReason;
 import grafioschtrader.types.SecurityActionHintState;
 import grafioschtrader.types.SecurityActionQuestion;
+import grafioschtrader.types.SecurityActionResearchOutcome;
 import grafioschtrader.types.SecurityActionStepEvent;
 import grafioschtrader.types.SecurityActionType;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -33,7 +34,8 @@ public final class SecurityActionHintDtos {
       @Schema(description = "Has to be sent back with every request that changes the case") int revision,
       SecurityActionHintReason reason,
       @Schema(description = "True when a source still reports a dismissed case") boolean stillReported,
-      @Schema(description = "Latest research while it runs or after it failed, null otherwise") ResearchRun research) {
+      @Schema(description = "Latest research while it runs or after it failed, null otherwise") ResearchRun research,
+      @Schema(description = "Outcome of the latest finished research, null without one") SecurityActionResearchOutcome researchOutcome) {
   }
 
   /** State of the latest research of a case; the outcome of a finished one is part of the proposal. */

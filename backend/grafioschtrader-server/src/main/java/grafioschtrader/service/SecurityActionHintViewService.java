@@ -30,6 +30,7 @@ import grafioschtrader.dto.SecurityActionHintDtos.ResearchRun;
 import grafioschtrader.dto.SecurityActionHintDtos.SplitDraft;
 import grafioschtrader.dto.SecurityActionHintDtos.StepView;
 import grafioschtrader.dto.SecurityActionProposal;
+import grafioschtrader.dto.SecurityActionResearch;
 import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityActionHint;
@@ -89,8 +90,9 @@ public class SecurityActionHintViewService {
         .collect(Collectors.toMap(Security::getIdSecuritycurrency, Function.identity()));
     Map<Integer, ResearchRun> runs = researchService.unfinishedRuns(found.getContent().stream()
         .filter(hint -> hint.getState().isUnsettled()).map(SecurityActionHint::getIdSecurityActionHint).toList());
-    return new HintList(found.map(hint -> toRow(hint, byId.get(hint.getIdSecuritycurrency()), runs)).getContent(),
-        found.getTotalElements(), hints.countByStateIn(UNSETTLED));
+    return new HintList(found.map(
+        hint -> toRow(hint, byId.get(hint.getIdSecuritycurrency()), hintService.readProposal(hint).research(), runs))
+        .getContent(), found.getTotalElements(), hints.countByStateIn(UNSETTLED));
   }
 
   /**
@@ -114,8 +116,8 @@ public class SecurityActionHintViewService {
         .toList();
     List<Draft> drafts = evaluation.next().stream().filter(step -> !step.event().isSplit())
         .map(step -> toDraft(security, step)).toList();
-    return new HintDetail(toRow(hint, security, runs), steps, evaluation.questions(), chain.recordedSteps(security),
-        drafts, toSplitDrafts(security, evaluation.next()), proposal.research(),
+    return new HintDetail(toRow(hint, security, proposal.research(), runs), steps, evaluation.questions(),
+        chain.recordedSteps(security), drafts, toSplitDrafts(security, evaluation.next()), proposal.research(),
         reverseSplitOf(hint, security, proposal));
   }
 
@@ -135,7 +137,8 @@ public class SecurityActionHintViewService {
             .toList();
   }
 
-  private static HintRow toRow(SecurityActionHint hint, Security security, Map<Integer, ResearchRun> runs) {
+  private static HintRow toRow(SecurityActionHint hint, Security security, SecurityActionResearch research,
+      Map<Integer, ResearchRun> runs) {
     List<HintSource> sources = IntStream.range(0, HintSource.values().length)
         .filter(bit -> (hint.getSources() & 1 << bit) != 0).mapToObj(bit -> HintSource.values()[bit]).toList();
     boolean stillReported = hint.getState() == SecurityActionHintState.DISMISSED && hint.getDecidedAt() != null
@@ -143,7 +146,8 @@ public class SecurityActionHintViewService {
     return new HintRow(hint.getIdSecurityActionHint(), hint.getIdSecuritycurrency(), security.getName(),
         security.getTickerSymbol(), security.getCurrency(), hint.getIsinOld(), hint.getIsinTarget(), sources,
         hint.getFirstSeen(), hint.getLastSeen(), hint.getOccurrences(), hint.getState(), hint.getRevision(),
-        hint.getReason(), stillReported, runs.get(hint.getIdSecurityActionHint()));
+        hint.getReason(), stillReported, runs.get(hint.getIdSecurityActionHint()),
+        research == null ? null : research.outcome());
   }
 
   private Draft toDraft(Security security, SecurityActionStep step) {

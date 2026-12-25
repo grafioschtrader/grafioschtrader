@@ -30,7 +30,7 @@ import {
   SecurityActionResearchOffer,
   splitHintOf
 } from '../model/security-action-hint';
-import { describeResearchOffer } from '../model/research-offer.text';
+import { describeResearchOffer, describeResearchProgress } from '../model/research-offer.text';
 import { ResearchStartDialogComponent } from './research-start-dialog.component';
 import { SecurityActionCreateDialogComponent } from './security-action-create-dialog.component';
 import { SecurityActionSplitDialogComponent } from './security-action-split-dialog.component';
@@ -211,12 +211,13 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
       });
   }
 
+  /** Outcome of the latest finished research and the state of one that waits, runs or failed. */
   private describeResearch(hint: SecurityActionHintRow): string {
-    const run = hint.research;
-    return run
-      ? this.translateService.instant('SECURITY_ACTION_RESEARCH_' + run.state) +
-          (run.messageKey ? ': ' + this.translateService.instant(run.messageKey) : '')
-      : '';
+    return describeResearchProgress(
+      this.translateService,
+      hint.researchOutcome && 'SECURITY_ACTION_RESEARCH_OUTCOME_' + hint.researchOutcome,
+      hint.research
+    );
   }
 
   select(row: HintTableRow | HintTableRow[] | null): void {

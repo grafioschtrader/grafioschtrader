@@ -31,6 +31,8 @@ export interface SecurityActionHintRow {
   stillReported: boolean;
   /** The latest research while it runs or after it failed. */
   research: SecurityActionResearchRun | null;
+  /** Outcome of the latest finished research; it stays when a later one fails. */
+  researchOutcome: SecurityActionResearch['outcome'] | null;
 }
 
 /** A research that is not finished; a finished one has left its outcome in the hint. */

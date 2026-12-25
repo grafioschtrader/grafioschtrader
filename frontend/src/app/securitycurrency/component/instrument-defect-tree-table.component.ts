@@ -45,7 +45,7 @@ import { InstrumentDefectService } from '../service/instrument-defect.service';
 import { SecurityService } from '../service/security.service';
 import { BankruptSecurityEditComponent } from '../../bankruptsecurity/component/bankrupt-security-edit.component';
 import { BankruptSecurityCallParam } from '../../bankruptsecurity/component/bankrupt.security.call.param';
-import { describeResearchOffer } from '../../securityaction/model/research-offer.text';
+import { describeResearchOffer, describeResearchProgress } from '../../securityaction/model/research-offer.text';
 import {
   type DefectResearchChoice,
   DefectResearchTakeOver,
@@ -1089,15 +1089,10 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     });
   }
 
-  /** State of a research that waits, runs or failed, otherwise the outcome of the stored result. */
+  /** Outcome of the stored result and the state of a research that waits, runs or failed. */
   private describeResearch({ research }: InstrumentDefectGroup): string | null {
-    const outcome = research?.outcome && this.translateService.instant('DEFECT_RESEARCH_OUTCOME_' + research.outcome);
-    if (!research?.state) {
-      return outcome ?? null;
-    }
-    const state = this.translateService.instant('SECURITY_ACTION_RESEARCH_' + research.state);
-    const reason = research.messageKey ? ': ' + this.translateService.instant(research.messageKey) : '';
-    return (outcome ? outcome + ', ' : '') + state + reason;
+    const outcomeKey = research?.outcome && 'DEFECT_RESEARCH_OUTCOME_' + research.outcome;
+    return describeResearchProgress(this.translateService, outcomeKey, research) || null;
   }
 
   /**

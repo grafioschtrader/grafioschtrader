@@ -191,6 +191,8 @@ class SecurityActionResearchIntegrationTest extends SecurityActionHintTestBase {
     assertThat(targets()).containsExactly(d.getIsin(), c.getIsin());
     assertThat(detail().hint().revision()).isGreaterThan(revision);
     assertThat(detail().research().outcome()).isEqualTo(SecurityActionResearchOutcome.ACTIONS);
+    assertThat(resource.getHints(null, a.getId(), 0, 10).hints().getFirst().researchOutcome())
+        .isEqualTo(SecurityActionResearchOutcome.ACTIONS);
 
     run("<p>nothing</p>", UNCLEAR);
     assertThat(targets()).as("an unclear research keeps the earlier sources").containsExactly(d.getIsin(), c.getIsin());
