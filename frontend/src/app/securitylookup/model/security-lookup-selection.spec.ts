@@ -21,8 +21,8 @@ describe('security lookup connector selection', () => {
     expect(preselectAlternative('history', null)).toBeNull();
     expect(preselectAlternative('dividend', undefined)).toBeNull();
     expect(chooseDistributionFrequency(null, null)).toBeUndefined();
-    expect(preselectNameCandidate(null)).toBeNull();
-    expect(preselectNameCandidate(undefined)).toBeNull();
+    expect(preselectNameCandidate(null, null)).toBeNull();
+    expect(preselectNameCandidate(undefined, undefined)).toBeNull();
   });
 
   it('keeps the form ticker and unselected feeds when applying a Swiss fund listing', () => {
@@ -97,12 +97,18 @@ describe('security lookup name selection', () => {
 
   it('prefers the first name that is not written entirely in capitals', () => {
     const fiverr = listing('Fiverr International');
-    expect(preselectNameCandidate([listing('FIVERR INTL'), fiverr])).toBe(fiverr);
+    expect(preselectNameCandidate([listing('FIVERR INTL'), fiverr], '')).toBe(fiverr);
   });
 
   it('falls back to the first listing when every name is in capitals', () => {
     const first = listing('FIVERR INTL');
-    expect(preselectNameCandidate([first, listing('FIVERR')])).toBe(first);
-    expect(preselectNameCandidate([])).toBeNull();
+    expect(preselectNameCandidate([first, listing('FIVERR')], null)).toBe(first);
+    expect(preselectNameCandidate([], null)).toBeNull();
+  });
+
+  it('proposes no name when the form already holds one', () => {
+    const fiverr = listing('Fiverr International');
+    expect(preselectNameCandidate([fiverr], 'My Fiverr')).toBeNull();
+    expect(preselectNameCandidate([fiverr], '  ')).toBe(fiverr);
   });
 });

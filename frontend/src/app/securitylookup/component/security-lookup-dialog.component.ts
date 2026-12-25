@@ -108,6 +108,8 @@ export class SecurityLookupDialogComponent {
   readonly idAssetClass = input<number>();
   /** Ticker entered in the form; helps providers that know the ISIN only for another listing */
   readonly tickerSymbol = input<string>();
+  /** Name entered in the form; when there is one, no name of a provider is preselected */
+  readonly currentName = input<string | null>();
 
   readonly closeDialog = output<ProcessedActionData>();
 
@@ -122,7 +124,7 @@ export class SecurityLookupDialogComponent {
   readonly response = signal<SecurityLookupResponse | null>(null);
   readonly errorMessage = signal<string | null>(null);
   readonly selectedCandidate = signal<SecurityLookupCandidate | null>(null);
-  /** The listing whose name is taken over; by default the first one not written entirely in capitals */
+  /** The listing whose name is taken over, or null to keep the name of the security form */
   readonly nameCandidate = signal<SecurityLookupCandidate | null>(null);
   /** Chosen connector alternative per feed; every change publishes a new record */
   readonly selection = signal<Record<LookupFeed, ConnectorAlternative | null>>(this.emptySelection());
@@ -220,10 +222,9 @@ export class SecurityLookupDialogComponent {
   apply(): void {
     const candidate = this.selectedCandidate();
     if (!candidate) return;
-    const nameCandidate = this.nameCandidate() ?? candidate;
     const result: SecurityLookupSelection = {
       candidate,
-      nameCandidate,
+      nameCandidate: this.nameCandidate(),
       ...this.selection()
     };
     this.selectionHandled = true;
@@ -243,7 +244,7 @@ export class SecurityLookupDialogComponent {
       .lookup(isin, currency, this.mic(), assetClassId, this.tickerSymbol(), this.idStockexchange())
       .subscribe({
         next: (response) => {
-          this.nameCandidate.set(preselectNameCandidate(response.candidates));
+          this.nameCandidate.set(preselectNameCandidate(response.candidates, this.currentName()));
           this.onCandidateSelected(response.candidates.length === 1 ? response.candidates[0] : null);
           this.response.set(response);
           this.loading.set(false);

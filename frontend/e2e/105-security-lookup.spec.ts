@@ -140,6 +140,13 @@ test('lookup child tables refresh hints, selection and connectors when the listi
       lookup.locator('security-lookup-connector-table').nth(2).locator('.lookup-table-disabled')
     ).toBeVisible();
 
+    // The form already holds a name, so none is proposed; a checked name can be removed again.
+    const checkedNames = listings.locator('p-checkbox input:checked');
+    await expect(checkedNames).toHaveCount(0);
+    await alpha.locator('p-checkbox').click();
+    await expect(checkedNames).toHaveCount(1);
+    await alpha.locator('p-checkbox').click();
+    await expect(checkedNames).toHaveCount(0);
     // The name source is independent of the selected listing and must also refresh under OnPush.
     await beta.locator('p-checkbox').click();
     await lookup.getByRole('button', { name: /(Apply|Übernehmen)$/ }).click();

@@ -126,8 +126,11 @@ export interface CurrencypairLookupSelection {
 /** The candidate and the connectors the user chose in the lookup dialog; a missing connector leaves the form as is. */
 export interface SecurityLookupSelection {
   candidate: SecurityLookupCandidate;
-  /** The listing whose name is taken over; another listing than the chosen one may spell the name better */
-  nameCandidate: SecurityLookupCandidate;
+  /**
+   * The listing whose name is taken over; another listing than the chosen one may spell the name better. Null keeps the
+   * name of the security form.
+   */
+  nameCandidate: SecurityLookupCandidate | null;
   history: ConnectorAlternative | null;
   intra: ConnectorAlternative | null;
   dividend: ConnectorAlternative | null;

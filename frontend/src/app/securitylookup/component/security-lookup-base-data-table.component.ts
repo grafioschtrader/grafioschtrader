@@ -39,11 +39,7 @@ import { Helper } from '../../lib/helper/helper';
       <ng-template #customCell let-row let-field="field">
         @if (field.field === takeOverNameField) {
           <span (click)="$event.stopPropagation()">
-            <p-checkbox
-              [ngModel]="row === nameCandidate()"
-              [binary]="true"
-              [readonly]="row === nameCandidate()"
-              (onChange)="onNameCandidateChange(row)" />
+            <p-checkbox [ngModel]="row === nameCandidate()" [binary]="true" (onChange)="onNameCandidateChange(row)" />
           </span>
         } @else if (field.templateName === 'check') {
           <span
@@ -127,11 +123,10 @@ export class SecurityLookupBaseDataTableComponent extends TableConfigBase {
 
   /**
    * The listing whose name is taken over. It may differ from the chosen listing, because the providers spell the name
-   * of the same instrument differently and the listing with the better spelling may lack the wanted connectors.
+   * of the same instrument differently and the listing with the better spelling may lack the wanted connectors. Null
+   * keeps the name of the security form.
    */
   readonly nameCandidate = model<SecurityLookupCandidate | null>(null);
-
-  /** Emits the listing whose name is taken over */
 
   /** Column with the checkbox choosing the name taken over; the candidate has no such property */
   readonly takeOverNameField = 'takeOverName';
@@ -202,13 +197,13 @@ export class SecurityLookupBaseDataTableComponent extends TableConfigBase {
   }
 
   /**
-   * Makes the listing the source of the name. The checkbox works like a radio button: exactly one listing supplies the
-   * name, so the checked box is read-only.
+   * Makes the listing the source of the name, or removes it when its box was already checked. At most one listing
+   * supplies the name; without one the security form keeps its name.
    *
    * @param candidate - The listing whose checkbox was clicked
    */
   onNameCandidateChange(candidate: SecurityLookupCandidate): void {
-    this.nameCandidate.set(candidate);
+    this.nameCandidate.update((current) => (current === candidate ? null : candidate));
   }
 
   hasAttributes(candidate: SecurityLookupCandidate): boolean {

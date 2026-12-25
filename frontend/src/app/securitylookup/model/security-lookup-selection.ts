@@ -86,15 +86,19 @@ export function isAllUpperCase(name: string | null | undefined): boolean {
 /**
  * Chooses the listing whose name is taken over by default. Every listing names the same instrument, but the providers
  * write it differently; a name that is not written entirely in capitals ("Fiverr International") reads better than
- * the exchange spelling ("FIVERR INTL").
+ * the exchange spelling ("FIVERR INTL"). A name the security form already holds is kept unless the user checks another
+ * one, so that a lookup for new connectors does not overwrite it.
  *
  * @param candidates - The listings found by the lookup
+ * @param currentName - The name in the security form
  * @returns The first listing whose name is not written entirely in capitals, otherwise the first listing; null when
- *   there is none
+ *   there is none or the form already holds a name
  */
 export function preselectNameCandidate(
-  candidates: SecurityLookupCandidate[] | null | undefined
+  candidates: SecurityLookupCandidate[] | null | undefined,
+  currentName: string | null | undefined
 ): SecurityLookupCandidate | null {
+  if (currentName?.trim()) return null;
   const list = candidates ?? [];
   return list.find((c) => c.name && !isAllUpperCase(c.name)) ?? list[0] ?? null;
 }

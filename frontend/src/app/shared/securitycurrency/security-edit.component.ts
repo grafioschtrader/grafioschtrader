@@ -178,6 +178,7 @@ export interface SecurityPrefill {
         [idStockexchange]="requireFormControl(configObject.stockexchange).value"
         [idAssetClass]="requireFormControl(configObject.assetClass).value"
         [tickerSymbol]="requireFormControl(configObject.tickerSymbol).value"
+        [currentName]="requireFormControl(configObject.name).value"
         (closeDialog)="handleCloseSecurityLookupDialog($event)" />
     }`,
   imports: [
@@ -629,8 +630,9 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
     return {
       isin: c.isin,
       currency: c.currency,
-      // The name may come from another listing of the same instrument whose providers spell it better
-      name: (selection.nameCandidate ?? c).name,
+      // The name may come from another listing of the same instrument whose providers spell it better; an empty name
+      // leaves the one in the form
+      name: selection.nameCandidate?.name ?? '',
       ...selectedPriceFields(selection),
       categoryType: c.categoryType,
       specialInvestmentInstrument: c.specialInvestmentInstrument,
@@ -658,7 +660,7 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
    * Applies matched connector configurations and URL extensions when provided by backend.
    */
   private applyGtnetLookupData(dto: SecurityGtnetLookupDTO): void {
-    // Set direct field values; a candidate built from the query alone has no name, so a name typed before stays
+    // Set direct field values; without a name chosen in the lookup, the one in the form stays
     if (dto.name) {
       requireFormControl(this.configObject.name).setValue(dto.name);
     }
