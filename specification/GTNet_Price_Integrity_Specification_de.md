@@ -25,7 +25,7 @@ Die Arbeit wird in drei Stufen ausgeliefert. Jede Stufe ist für sich nützlich:
 
 | Stufe | Inhalt | Protokolländerung |
 |---|---|---|
-| 1 | Herkunft gespeicherter GTNet-Kurse, Plausibilitätsprüfung auf jedem Schreibpfad, Empfangs-Flags durchgesetzt, nur eigene Daten verlassen eine AC_OPEN-Instanz | keine |
+| 1 | Herkunft gespeicherter GTNet-Kurse, Plausibilitätsprüfung auf jedem Schreibpfad, nur eigene Daten verlassen eine AC_OPEN-Instanz | keine |
 | 2 | Stichproben-Verifikation, Reparatur, Fehlerzählung, Sperre eines Peers, Bereinigung und Nachladen, Admin-Ansicht | keine |
 | 3 | Sichtbare Weiterleitung bei Pool-Hubs (Flag `relayed`) und Fehlermeldung an den Lieferanten | ein DTO-Feld, ein Message-Code |
 
@@ -34,13 +34,13 @@ Die Arbeit wird in drei Stufen ausgeliefert. Jede Stufe ist für sich nützlich:
 | # | Frage | Entscheidung |
 |---|---|---|
 | D1 | Was wird geschützt — Akteure oder Daten? | **Daten.** Falsche Werte werden abgewiesen, repariert und bereinigt. Konsequenz für einen Peer ist eine lokale, aufhebbare Sperre der Datenannahme von diesem Peer. |
-| D2 | Welcher Quelle wird bei der Verifikation vertraut? | Dem **eigenen Historien-Konnektor** des Instruments. Die Übereinstimmung zweier anderer Peers ist der Ersatz für Instrumente ohne brauchbaren Konnektor. Bestätigen zwei andere Peers den gelieferten Wert gegen den Konnektor, ist eher die lokale `urlHistoryExtend` falsch: Dann ändert GT nichts, zählt keinen Fehler und legt den Fall dem Administrator vor (`REFERENCE_DISPUTED`, §2.3). |
+| D2 | Welcher Quelle wird bei der Verifikation vertraut? | *Offen, Annahme:* Dem **eigenen Historien-Konnektor** des Instruments. Die Übereinstimmung zweier anderer Peers ist der Ersatz für Instrumente ohne brauchbaren Konnektor. Bestätigen zwei andere Peers den gelieferten Wert gegen den Konnektor, ist eher die lokale `urlHistoryExtend` falsch: Dann ändert GT nichts, zählt keinen Fehler und legt den Fall dem Administrator vor (`REFERENCE_DISPUTED`, §2.3). |
 | D3 | Wie viele Konnektoren braucht eine Verifikation? | **Einen** — den am Instrument konfigurierten (`Securitycurrency.idConnectorHistory`). GT speichert pro Instrument genau einen Historien- und einen Intraday-Konnektor. |
 | D4 | Ist eine Abweichung vom selben Anbieter ein Fehler? | **Ja.** Der Konnektor-Vergleich läuft unabhängig davon, welchen Anbieter der Peer benutzt hat. |
 | D5 | Was geschieht mit Daten, die vor ihrer Entdeckung als falsch angenommen wurden? | Zeilen tragen ihren Lieferanten (`id_g_net_source`) und den Erstellungstyp `GTNET_RECEIVED`, sodass sie **repariert, bereinigt und nachgeladen** werden können. |
 | D6 | Werden verdächtige Werte zurückgehalten? | **Keine Zwischenablage.** Ein SUSPECT-Wert wird gespeichert und anschliessend immer verifiziert; ein REJECT-Wert wird nicht gespeichert. Echte grosse Kursbewegungen erreichen Bezüger ohne eigenen Konnektor daher am selben Tag. |
 | D7 | Wann zählt eine Ablehnung bei der Eingangsprüfung gegen den Lieferanten? | **Nur wenn der Wert ohne jede Referenz falsch ist**: `OHLC_INVALID`, `TIME_INVALID` sowie `NON_POSITIVE` ausserhalb zinsartiger Klassen. Eine lokale Einschränkung wie `activeFromDate` belegt keinen Fehler. Eine Ablehnung, die gegen eine Referenz beurteilt wurde (`UNIT_FACTOR`, `JUMP`, `FX_REFERENCE`), zählt erst, wenn eine vertrauenswürdige Quelle widerspricht, denn die Referenz selbst kann der falsche Wert sein. |
-| D8 | Welche Daten dürfen eine Instanz verlassen? | Eine **AC_OPEN**-Instanz liefert und pusht **nur Kurse, die ihr eigener Konnektor geliefert hat** (`create_type = 0`, intraday `s_id_g_net_source IS NULL`). Aufgefüllte, berechnete, importierte und von Benutzern erfasste Kurse bleiben lokal, weil ein Auffüller den Schlusskurs eines Peers unter anderem Typ weiterträgt. Das Weiterleiten empfangener Kurse ist die Rolle eines **AC_PUSH_OPEN**-Pool-Hubs. |
+| D8 | Welche Daten dürfen eine Instanz verlassen? | *Teilweise offen, Annahme:* Eine **AC_OPEN**-Instanz liefert und pusht **nur Kurse, die ihr eigener Konnektor geliefert hat** (`create_type = 0`, intraday `s_id_g_net_source IS NULL`). Aufgefüllte, berechnete, importierte und von Benutzern erfasste Kurse bleiben lokal, weil ein Auffüller den Schlusskurs eines Peers unter anderem Typ weiterträgt. Das Weiterleiten empfangener Kurse ist die Rolle eines **AC_PUSH_OPEN**-Pool-Hubs. |
 | D9 | Werden Intraday-Kurse stichprobenartig geprüft? | **Nein.** Sie werden beim Eingang geprüft und vom nächsten Update überschrieben; verifiziert werden nur historische Schlusskurse. |
 | D10 | Läuft eine Sperre ab? | **Nein.** Sie endet, wenn der Administrator sie aufhebt. Eine Aufhebung stellt bereinigte Daten nie wieder her, und nur nach der Aufhebung empfangene Lieferungen können zu einer neuen Sperre führen. |
 | D11 | Sind die Schwellenwerte einstellbar? | Die Schwellen der Eingangsprüfung sind Code-Konstanten pro Preisklasse (§1.2). Nur die Stichprobenrate und die Sperrschwelle sind globale Parameter. Die Sperrschwelle 0 schaltet die automatische Sperre aus; Fehler werden dann nur festgehalten und repariert. |
@@ -48,7 +48,43 @@ Die Arbeit wird in drei Stufen ausgeliefert. Jede Stufe ist für sich nützlich:
 | D13 | Reist die Fehlermeldung (§3.3) als GTNet-Datensatz über die Codes 55 und 56? | **Nein, sie erhält einen eigenen Message-Code.** Ein `IGNetDatasetProvider` sieht nur die Frage und nie den Peer. Die Meldung muss ihrem Melder zugeordnet werden, sonst sind weder das Tageslimit pro Melder noch die Zwei-Melder-Regel (§3.4) möglich. |
 | D14 | Ersetzt ein normales Konnektor-Laden vorhandene GTNet-Zeilen? | **Nein.** Es lädt wie heute nur ab der jüngsten Zeile. Falsche Zeilen findet die Verifikation; ein vollständiges Neuladen ersetzt jeden Tag, den der Konnektor liefert. |
 | D15 | Bereinigt das Löschen eines Peers seine Kurse? | **Nein.** Löschen ist kein Urteil über die Daten. Die Zeilen behalten die verwaiste Id und bleiben damit nach D8 gesperrt für die Weitergabe. Wer sie entfernen will, startet die Bereinigung (§2.6) vor dem Löschen. |
-| D16 | Werden GTNet-Zeilen bei einem Neuladen archiviert? | **Ja, mit Erstellungstyp und Lieferant.** Ein Neuladen löscht zuerst alle Live-Zeilen. Ohne Archiv gingen bei einem gescheiterten Abruf und bei Tagen, die der Konnektor nicht führt, die GTNet-Kurse ersatzlos verloren. |
+| D16 | Werden GTNet-Zeilen bei einem Neuladen archiviert? | *Offen, Annahme:* **Ja, mit Erstellungstyp und Lieferant.** Ein Neuladen löscht zuerst alle Live-Zeilen. Ohne Archiv gingen bei einem gescheiterten Abruf und bei Tagen, die der Konnektor nicht führt, die GTNet-Kurse ersatzlos verloren. |
+
+## Offene Fragen
+
+Drei Entscheidungen stehen noch aus. Der Text dieser Spezifikation folgt überall der jeweils genannten Annahme. D8 und
+D16 müssen vor Stufe 1 entschieden sein, D2 vor Stufe 2.
+
+**D2 — Was geschieht, wenn zwei andere Peers dem eigenen Konnektor widersprechen?**
+
+- *Annahme:* GT ändert nichts, zählt keinen Fehler und informiert den Administrator. Ein lokal falsch zugeordneter
+  Konnektor überschreibt so keine richtigen Kurse und sperrt keinen ehrlichen Peer. Beziehen aber beide Peers ihre
+  Kurse vom selben falschen Anbieter, verhindern sie eine berechtigte Korrektur, bis der Administrator eingreift.
+- *Alternative:* Der eigene Konnektor hat immer recht. GT ersetzt den Kurs und zählt den Fehler. Das kommt ohne
+  Administrator und ohne die Gegenfrage an die Peers aus, macht aber eine falsche lokale Zuordnung zur Ursache falscher
+  Reparaturen und Sperren.
+- Betroffen: §2.3 (`REFERENCE_DISPUTED`), §2.4, die Mail `gt.gtnet.price.disputed` in §2.7 und die Tests in §2.11.
+
+**D8 — Bleiben importierte und vom Benutzer erfasste Kurse lokal?**
+
+- *Annahme:* Ja. Eine AC_OPEN-Instanz gibt nur Kurse ihres eigenen Konnektors weiter. Fehlt ein Tag beim Konnektor und
+  hat ihn der Benutzer des Lieferanten ergänzt, sieht der Bezüger an diesem Tag eine Lücke. Er fragt den Tag nicht
+  erneut an, wenn er spätere Tage schon hat.
+- *Alternative:* Zeilen vom Typ `MANUAL_IMPORTED` und `ADD_MODIFIED_USER` werden ebenfalls geliefert. Der Bezüger hat
+  weniger Lücken, übernimmt aber auch Tippfehler und falsche Importdateien, und er erkennt nicht, dass der Kurs von
+  Hand stammt.
+- Nicht offen ist, dass empfangene, aufgefüllte und berechnete Kurse eine AC_OPEN-Instanz nicht verlassen.
+- Betroffen: S3, S4 und S5 in §1.4 sowie die Einschränkung zu fehlenden Tagen.
+
+**D16 — Werden GTNet-Kurse vor einem Neuladen archiviert?**
+
+- *Annahme:* Ja, mit Erstellungstyp und Lieferant. Scheitert der Abruf beim Konnektor oder kennt er einen Tag nicht,
+  bleiben die GTNet-Kurse erhalten. Ein falscher Kurs eines Peers übersteht das Neuladen dann aber an jedem Tag, den
+  der Konnektor nicht liefert.
+- *Alternative:* Ein Neuladen verwirft GTNet-Zeilen. Es räumt damit auch falsche Kurse von Peers weg und braucht keine
+  Lieferanten-Spalte in `historyquote_legacy`. Scheitert der Abruf, fehlen die Tage, bis ein Konnektor oder ein Peer
+  sie wieder liefert.
+- Betroffen: „Zusammenspiel mit dem Archiv“ in §1.1, die Migration in §1.5 und Schritt 2 der Bereinigung in §2.6.
 
 ---
 
@@ -61,28 +97,27 @@ Stufe 1 ändert jeden von ihnen; die Tabelle ist die vollständige Liste, die di
 
 | # | Pfad | Code | Schreibt |
 |---|---|---|---|
-| P1 | Bezüger, Intraday-Antwort | `InstrumentExchangeSet.processResponse` → `updateSecurityFromDTO` / `updateCurrencypairFromDTO` | die `s_*`-Felder der geladenen Instanz; in die Datenbank gelangen sie nur, wenn dieselbe Instanz danach gespeichert wird (`capRetryDown`) |
-| P2 | AC_OPEN-Server, in einer Intraday-**Anfrage** mitgeschickte Kurse | `OpenLastpriceQueryStrategy.querySecurities` / `queryCurrencypairs` → `updateSecurityFromDTO` | `securitycurrency.s_*` lokaler Instrumente, **ohne `gtNetLastpriceRecv` zu prüfen** |
+| P1 | Bezüger, Intraday-Antwort | `InstrumentExchangeSet.processResponse` → `InstrumentPriceDTO.applyTo` | die `s_*`-Felder der geladenen Instanz; in die Datenbank gelangen sie nur, wenn dieselbe Instanz danach gespeichert wird (`capRetryDown`) |
+| P2 | AC_OPEN-Server, in einer Intraday-**Anfrage** mitgeschickte Kurse | `OpenLastpriceQueryStrategy.querySecurities` / `queryCurrencypairs` → `InstrumentPriceDTO.applyTo` | `securitycurrency.s_*` lokaler Instrumente mit `gtNetLastpriceRecv` |
 | P3 | AC_PUSH_OPEN-Server, Anfrage für ein noch nicht im Pool vorhandenes Instrument | `PushOpenLastpriceQueryStrategy.querySecurities` / `queryCurrencypairs` (Block „create new entries if last is not null“) | `gt_net_lastprice` |
 | P4 | AC_PUSH_OPEN-Server, Intraday-Push | `LastpricePushHandler.handle` → `GTNetLastpricePoolService.updateSecurityLastpricesFromDTO` / `updateCurrencypairLastpricesFromDTO` | `gt_net_lastprice` |
 | P5 | AC_PUSH_OPEN-Server, Kurse des eigenen Konnektors | `GTNetLastpriceService.updatePushPoolIfPushOpen` → `GTNetInstrumentSecurityJpaRepository.updateFromConnectorFetch`, `GTNetLastpricePoolService.updateSecurityLastprices` | `gt_net_lastprice` (vertrauenswürdig, eigene Daten) |
 | P6 | Bezüger, historische Antwort | `HistoryquoteThruGTNet.saveGTNetFilledData` → `acceptPeerHistoryquotes` → `HistoryquoteThruConnector.savePrefetchedHistoryQuotesAsFallback` | `historyquote` |
-| P7 | Server, historischer Push | `HistoryquotePushHandler.storeHistoryquotesForInstrument` | `historyquote` lokaler Instrumente **ohne `gtNetHistoricalRecv` zu prüfen**, `gt_net_historyquote` für fremde — auch auf einem AC_OPEN-Server, der diese Tabelle nie ausliefert |
+| P7 | Server, historischer Push | `HistoryquotePushHandler.storeRecords` → `storeInLocalHistory` / `storeInPool` | `historyquote` lokaler Instrumente mit `gtNetHistoricalRecv`; alles andere auf einem AC_PUSH_OPEN-Server in `gt_net_historyquote`, auf einem AC_OPEN-Server nirgends |
 | P8 | AC_PUSH_OPEN-Server, historische Anfrage für ein noch nicht im Pool vorhandenes Instrument | `PushOpenHistoryquoteQueryStrategy.createNewSecurityInstruments` / `createNewCurrencypairInstruments` → `storeGtNetHistoryquotes` | `gt_net_historyquote` |
-| P9 | Historien-Import nach dem Anlegen eines Wertpapiers | `GTNetSecurityImportTask` (`historyquoteJpaRepository.saveAll(quotes)` nach `GTNetHistoricalImportService.fetchFromPeer`) | `historyquote` |
-| P10 | Manuelle historische Anfrage | `GTNetHistoryquoteService.requestHistoryquotesForSecurity` / `requestHistoryquotesForCurrencypair` / `requestHistoryquotes` → `executeHistoryquoteExchange` → `storeReceivedHistoryquotes` | `historyquote`, `gt_net_historyquote` — **es gibt keinen Aufrufer** |
-| P11 | AC_PUSH_OPEN-Server fragt vor den Peers den eigenen Pool | `GTNetLastpriceService.queryLocalPushPoolIfPushOpen` → `PushOpenLastpriceQueryStrategy` → `InstrumentExchangeSet.processResponse` | wie P1; über den Block von P3 legt der Aufruf ausserdem Pool-Zeilen aus der eigenen Anfrage an |
+| P9 | Historien-Import nach dem Anlegen eines Wertpapiers | `GTNetSecurityImportTask` (`historyquoteJpaRepository.saveAll(quotes)` nach `GTNetHistoricalImportService.fetchFromPeer` → `toHistoryquotes`) | `historyquote` |
+| P10 | AC_PUSH_OPEN-Server fragt vor den Peers den eigenen Pool | `GTNetLastpriceService.queryLocalPushPoolIfPushOpen` → `PushOpenLastpriceQueryStrategy` → `InstrumentExchangeSet.processResponse` | wie P1; über den Block von P3 legt der Aufruf ausserdem Pool-Zeilen aus der eigenen Anfrage an |
 
 ### Lesepfade, die empfangene Daten weitergeben
 
 | # | Pfad | Code | Liefert |
 |---|---|---|---|
-| S1 | AC_OPEN-Intraday-Antwort | `OpenLastpriceQueryStrategy` → `InstrumentPriceDTO.fromSecurity` | lokale `s_*`, gleich welcher Herkunft |
-| S2 | AC_OPEN-Intraday-Rückpush an kontaktierte Pool-Hubs | `GTNetLastpriceService.triggerAsyncPushIfOpenMode` → `PushOpenServerContext.getPricesToPushForServer` | jedes Wertpapier des Laufs, auch soeben von einem anderen Hub empfangene Kurse |
-| S3 | AC_OPEN-historische Antwort | `OpenHistoryquoteQueryStrategy` (`findByIdSecuritycurrencyInAndDateGreaterThanEqual`) | alle lokalen `historyquote`-Zeilen des Bereichs |
-| S4 | Historischer Push an Lieferanten, die Daten wünschen | `GTNetHistoryquoteService.pushConnectorDataToGTNet` → `buildPushPayloadFromConnectorData` → `queryLocalSecurityHistoryquote` / `queryLocalCurrencypairHistoryquote` | alle lokalen Zeilen ab dem gewünschten Datum, nicht nur die des Konnektors |
-| S5 | AC_OPEN-Abdeckungsantwort, nach der P9 den Peer mit der längsten Historie wählt | `HistoryquoteCoverageHandler.queryOpenCoverage` → `HistoryquoteJpaRepository.findCoverageBySecuritycurrencyIds` | erstes und letztes Datum sowie Anzahl aller lokalen Zeilen |
-| S6 | Jede ausgehende Intraday-**Anfrage** | `InstrumentExchangeSet.getUnfilled*DTOs*` → `InstrumentPriceDTO.fromSecurity` / `fromCurrencypair` | der vorhandene lokale Kurs samt OHLCV, gleich welcher Herkunft; der angefragte Peer speichert ihn über P2 oder P3 |
+| S1 | AC_OPEN-Intraday-Antwort | `OpenLastpriceQueryStrategy` → `InstrumentPriceDTO.fromSecurity` | lokale `s_*` der Instrumente mit Sende-Flag, gleich welcher Herkunft |
+| S2 | AC_OPEN-Intraday-Rückpush an kontaktierte Pool-Hubs | `GTNetLastpriceService.triggerAsyncPushIfOpenMode` → `PushOpenServerContext.getPricesToPushForServer` | jedes Instrument des Laufs mit Sende-Flag, auch soeben von einem anderen Hub empfangene Kurse |
+| S3 | AC_OPEN-historische Antwort | `OpenHistoryquoteQueryStrategy` → `BaseHistoryquoteQueryStrategy.localQuotes` | alle lokalen `historyquote`-Zeilen des Bereichs der Instrumente mit Sende-Flag |
+| S4 | Historischer Push an Lieferanten, die Daten wünschen | `GTNetHistoryquoteService.pushConnectorDataToGTNet` → `buildPushPayloadFromConnectorData` → `queryLocalSecurityHistoryquote` / `queryLocalCurrencypairHistoryquote` | alle lokalen Zeilen ab dem gewünschten Datum der Instrumente mit Sende-Flag, nicht nur die des Konnektors |
+| S5 | AC_OPEN-Abdeckungsantwort, nach der P9 den Peer mit den meisten Kursen wählt | `HistoryquoteCoverageHandler.queryOpenCoverage` → `HistoryquoteJpaRepository.findCoverageBySecuritycurrencyIds` | erstes und letztes Datum sowie Anzahl aller lokalen Zeilen |
+| S6 | Jede ausgehende Intraday-**Anfrage** | `InstrumentExchangeSet.getUnfilled*DTOs*` → `InstrumentPriceDTO.fromSecurity` / `fromCurrencypair` | bei Instrumenten mit Sende-Flag der vorhandene lokale Kurs samt OHLCV, gleich welcher Herkunft, sonst nur der Schlüssel (`InstrumentPriceDTO.forKey`); der angefragte Peer speichert ihn über P2 oder P3 |
 
 Die GTNet-Datensätze (`security-action`, `equity-sector`, `fund-inventory`, `fund-composition`) enthalten keine Kurse.
 Eine Wertpapieraktion eines Peers wird nur als Vorschlag gezeigt und nie selbsttätig erfasst; sie kann die Regeln
@@ -90,26 +125,24 @@ dieser Spezifikation daher nicht aussetzen.
 
 ### Eigenschaften des heutigen Codes, die die Regeln prägen
 
-- **Der erste Schreibvorgang gewinnt.** P7, P8 und P10 speichern eine historische Zeile nur `if (existing.isEmpty())`.
-  Eine falsche Zeile blockiert jede spätere korrekte Lieferung für dieses Datum. Das inkrementelle Laden fordert nur
-  Daten nach der jüngsten gespeicherten Zeile an und besucht sie daher auch nie wieder.
+- **Der erste Schreibvorgang gewinnt.** P7 und P8 speichern eine historische Zeile nur, wenn das Datum noch fehlt. Eine
+  falsche Zeile blockiert jede spätere korrekte Lieferung für dieses Datum. Das inkrementelle Laden fordert nur Daten
+  nach der jüngsten gespeicherten Zeile an und besucht sie daher auch nie wieder.
 - **Der neueste Zeitstempel gewinnt.** P1–P4 übernehmen einen Intraday-Kurs, wenn sein Zeitstempel neuer ist als der
   gespeicherte. Ein Zeitstempel in der Zukunft sperrt daher eine Pool-Zeile oder ein Instrument gegen jedes spätere
   ehrliche Update. Bei einem lokalen Instrument vergleichen P1 und P2 mit `Securitycurrency.getSTimestamp()`, also mit
   der Bewertungszeit `s_quote_time`, wenn der Konnektor eine geliefert hat, sonst mit `s_timestamp`. `setSTimestamp`
   löscht die Bewertungszeit.
-- **Fehlende Tagesfelder bleiben stehen.** `updateSecurityFromDTO` überschreibt Open, High, Low und Volumen nur, wenn
-  das DTO sie enthält. Ein neuer Kurs 120 steht dann neben dem Tageshoch 105 des Vortags.
-- **Eine Antwort wird nicht mit der Anfrage verglichen.** `GTNetHistoricalImportService.fetchFromPeer` fragt genau ein
-  Wertpapier an und weist jeden Datensatz der Antwort diesem Wertpapier zu, auch wenn die Antwort eine andere ISIN
-  trägt. `InstrumentExchangeSet` und `HistoryquoteExchangeSet` suchen in allen Instrumenten des Laufs statt in denen,
-  die dieser Peer gefragt wurde.
-- **Ältere Zeiträume werden gekürzt.** `BaseHistoryquoteQueryStrategy.determineBatchFromDate` setzt den Beginn der
-  ganzen Sammelabfrage auf heute minus 10 Tage, sobald ein einziger gewünschter Beginn weiter zurückliegt. Ein Import
-  über zehn Jahre erhält so nur die letzten zehn Tage, ein einzelner alter Tag eine leere Antwort.
-- **Eine leere Sendeliste gibt alles frei.** `OpenLastpriceQueryStrategy`, `OpenHistoryquoteQueryStrategy` und
-  `HistoryquoteCoverageHandler.canSend` deuten eine leere Menge `sendableIds` als „alle erlaubt“. Hat kein Instrument
-  ein Sende-Flag, sind auch private Wertpapiere abrufbar, denn nur die Ermittlung der Ids schliesst sie aus.
+- **Eine Antwort gilt nur für ihre Anfrage.** `InstrumentExchangeSet.processResponse` und
+  `HistoryquoteExchangeSet.processResponse` erhalten die Anfrage dieses Peers und verwerfen andere Instrumente, Daten
+  ausserhalb des Bereichs und zu alte Intraday-Kurse; `GTNetHistoricalImportService.toHistoryquotes` tut dasselbe für
+  den Import. Datensätze ohne Schlusskurs und wiederholte Daten entfernt `InstrumentHistoryquoteDTO.recordsWithin`.
+- **Ältere Zeiträume sind vollständig, wenn der Lieferant neu genug ist.** `BaseHistoryquoteQueryStrategy.loadRecords`
+  liest Zeiträume, die mehr als `THRESHOLD_DAYS` (10) zurückliegen, je Instrument und lässt ab
+  `MAX_RECORDS_PER_ANSWER` (10 000) ganze Instrumente weg. Ein Peer mit Version 0.41.0 oder älter liefert von einem
+  solchen Zeitraum nur die letzten zehn Tage.
+- **Ohne Sende-Flag verlässt kein lokaler Kurs die Instanz.** Das gilt für S1 bis S6 und P5. Private Wertpapiere sind
+  damit ausgeschlossen, weil `findIdsWithGtNet*Send` sie nicht enthält. Woher der Kurs stammt, prüft kein Pfad.
 - **Ohne konfigurierten Historien-Konnektor fragt GT nie nach.** Das tägliche Laden und das GTNet-Fallback-Band wählen
   nur Instrumente mit `idConnectorHistory`. „Ohne brauchbaren Konnektor“ meint in dieser Spezifikation deshalb einen
   Konnektor mit erschöpften Versuchen; ein Instrument ganz ohne Konnektor erhält Kurse nur über P7 und P9.
@@ -198,7 +231,7 @@ Entity-Felder: `Historyquote.idGNetSource`, `HistoryquoteLegacy.idGNetSource`, `
 
 - Eine Zeile des eigenen Konnektors (P5, jedes Konnektor-Laden) schreibt `NULL`, auch wenn sie eine von einem Peer
   gelieferte Pool-Zeile überschreibt.
-- `s_id_g_net_source` wird von P1, P2 und P11 gesetzt und in `IntradayThruConnector.finish` nur im Zweig `updated` auf
+- `s_id_g_net_source` wird von P1, P2 und P10 gesetzt und in `IntradayThruConnector.finish` nur im Zweig `updated` auf
   `NULL` gesetzt. `finish` wird für einzelne und für gebündelte Abrufe durchlaufen; bei einem Misserfolg bleibt die
   Spalte unverändert, weil auch der vorherige Kurs wiederhergestellt wird. Ein berechneter Kurs eines abgeleiteten
   Instruments (`IntradayThruCalculation`) schreibt `NULL`; §1.4 schliesst abgeleitete Instrumente von der Weitergabe
@@ -253,21 +286,19 @@ verwenden die rohen `double`-Werte; vor einer Division wird nichts gerundet.
 
 #### Antwort an die Anfrage binden
 
-Vor der Prüfung bleibt von einer Antwort nur, was dieser Peer in dieser Anfrage gefragt wurde. Der Absender hält dazu
-je Anfrage die gesendeten Schlüssel (Instrumentart, ISIN und Währung bzw. Währungspaar) mit ihrem Bereich fest. Das
-gilt für P1, P6, P9, die Peer-Referenz (§2.3) und das Nachladen (§2.6):
+Die Prüfung setzt auf der vorhandenen Bindung auf: Was ein Peer nicht gefragt wurde, erreicht sie nicht. Dieselbe
+Bindung gilt für die Peer-Referenz (§2.3) und das Nachladen (§2.6). Drei Regeln kommen hinzu:
 
-- Ein Instrument, das nicht angefragt war, wird verworfen. Es ändert weder einen Kurs noch den Füllstatus.
-- Ein historisches Datum ausserhalb von [fromDate, toDate] wird verworfen.
-- Ein Intraday-Kurs, der älter ist als das mitgesendete `minAcceptableTimestamp`, wird verworfen.
-- Ein „want to receive“-Eintrag gilt nur für ein angefragtes Instrument.
-- Lag der angefragte Beginn mehr als 10 Tage zurück und beginnt die Lieferung erst innerhalb der letzten 10 Tage,
-  stammt sie von einem Peer mit der alten Kürzung. Das Instrument bleibt offen für den nächsten Lieferanten und den
-  Konnektor. Kann keiner davon liefern, wird die gekürzte Lieferung verwendet.
+- **Unvollständige Datensätze bleiben sichtbar.** `InstrumentHistoryquoteDTO.recordsWithin` begrenzt nur noch den
+  Zeitraum. Datensätze ohne Schlusskurs und wiederholte Daten beurteilt die Batch-Regel, denn ein still entfernter Tag
+  hinterliesse eine Lücke vor den späteren Tagen. Dasselbe gilt für `HistoryquotePushHandler`.
+- **Gekürzte Lieferungen.** Lag der angefragte Beginn mehr als 10 Tage zurück und beginnt die Lieferung erst innerhalb
+  der letzten 10 Tage, stammt sie vermutlich von einem Peer mit Version 0.41.0 oder älter. Das Instrument bleibt offen
+  für den nächsten Lieferanten und den Konnektor. Kann keiner davon liefern, wird die gekürzte Lieferung verwendet.
+- **Obere Grenze eines Pushs.** Ein Push (P4, P7) hat keine Anfrage. Für ihn gilt als oberste Grenze das aktuelle Datum
+  in der Zeitzone der Börse, bei Währungspaaren und reinen Pool-Instrumenten das UTC-Datum.
 
-Verworfenes wird mit WARN und der Peer-Domain protokolliert und zählt nicht als Fehler. Ein Push (P4, P7) hat keine
-Anfrage; für ihn gelten die Freigabe des Austauschs, das Empfangs-Flag des Instruments und als oberste Grenze das
-aktuelle Datum in der Zeitzone der Börse, bei Währungspaaren und reinen Pool-Instrumenten das UTC-Datum.
+Verworfenes wird mit WARN und der Peer-Domain protokolliert und zählt nicht als Fehler.
 
 #### Regeln
 
@@ -367,41 +398,33 @@ Datensatz gegen den vorherigen beurteilt.
 
 | Pfad | Änderung |
 |---|---|
-| P1 | `InstrumentExchangeSet.processResponse` erhält den Lieferanten (`GNet`) und die Schlüssel der Anfrage und leitet jedes DTO durch `GTNetPriceGateService`, bevor `updateSecurityFromDTO` / `updateCurrencypairFromDTO` laufen, die auch `sIdGNetSource` setzen. Ein abgelehntes DTO wird weder übernommen noch als gefüllt markiert. |
-| P2 | `LastpriceQueryStrategy.querySecurities` / `queryCurrencypairs` erhalten den anfragenden Peer als zusätzlichen Parameter (`GNet requester`, von `LastpriceExchangeHandler` aus `context.getRemoteGNet()` übergeben). `OpenLastpriceQueryStrategy` aktualisiert ein lokales Instrument aus der Anfrage nur, wenn `isGtNetLastpriceRecv()` true ist und die Prüfung nicht ablehnt, und setzt `sIdGNetSource`. Private Wertpapiere (`idTenantPrivate`) sind ausgeschlossen. |
+| P1 | `InstrumentExchangeSet.processResponse` erhält zusätzlich den Lieferanten (`GNet`) und leitet jedes DTO durch `GTNetPriceGateService`, bevor `InstrumentPriceDTO.applyTo` läuft; danach setzt es `sIdGNetSource`. Ein abgelehntes DTO wird weder übernommen noch als gefüllt markiert. |
+| P2 | `LastpriceQueryStrategy.querySecurities` / `queryCurrencypairs` erhalten den anfragenden Peer als zusätzlichen Parameter (`GNet requester`, von `LastpriceExchangeHandler` aus `context.getRemoteGNet()` übergeben). `OpenLastpriceQueryStrategy` aktualisiert ein lokales Instrument aus der Anfrage nur, wenn auch die Prüfung nicht ablehnt, und setzt `sIdGNetSource`. |
 | P3 | `PushOpenLastpriceQueryStrategy` legt einen Pool-Eintrag aus einer Anfrage erst nach der Prüfung an (R1–R3, R6 — es gibt noch keine Referenz) und schreibt `idGNetSource = requester`. |
 | P4 | `GTNetLastpricePoolService.updateSecurityLastpricesFromDTO` / `updateCurrencypairLastpricesFromDTO` erhalten den pushenden Peer, prüfen jedes DTO gegen die bestehende Pool-Zeile und schreiben `idGNetSource`. |
 | P5 | Überspringt Instrumente, deren `sIdGNetSource` nicht `NULL` ist, und schreibt sonst `idGNetSource = NULL`. `updateLastPriceByList` gibt auch Instrumente zurück, deren Abruf übersprungen wurde oder scheiterte und die noch den Kurs eines Peers tragen; er darf nicht als eigener Kurs in den Pool gelangen. Keine Prüfung — das ist der eigene Konnektor der Instanz. |
 | P6 | `ISecuritycurrencyService.acceptPeerHistoryquotes(S, List<Historyquote>)` wird zu `acceptPeerHistoryquotes(S, List<HistoryquoteRecordDTO>, GNet)` und liefert ein `AcceptedBatch`: den angenommenen Anfang als `Historyquote`-Zeilen mit `createType = GTNET_RECEIVED` und `idGNetSource`, das erste nicht übernommene Datum und (Stufe 2) die Entwürfe der Prüfzeilen. `SecuritycurrencyService` implementiert die Prüfung für Wertpapiere und Währungspaare; die Überschreibung in `SecurityJpaRepositoryImpl` behält ihren Spin-off-Filter und ruft danach die Basisimplementierung auf. `GTNetHistoryquoteService.requestHistoryquotesFromBaseThru` ruft die Methode nach jeder Antwort auf, bevor `HistoryquoteExchangeSet` ein Instrument als gefüllt markiert: Bei leerem Anfang bleibt es offen, und der nächste Lieferant wird gefragt. `HistoryquoteExchangeResult` trägt die `AcceptedBatch`-Objekte statt der rohen DTOs. Ist der Anfang kürzer als die Lieferung, speichert `HistoryquoteThruGTNet.saveGTNetFilledData` ihn und fügt das Instrument dem Konnektor-Fallback desselben Laufs hinzu, mit einer `SecurityCurrencyMaxHistoryquoteData`-Implementierung (ein kleiner Record), die das letzte gespeicherte Datum trägt. Der Konnektor macht damit direkt nach dem Anfang weiter; die übliche Mindestdifferenz in `BaseHistoryquoteThru.catchUpHistoryquote` gilt auch hier. In `gtNetFallbackForExhaustedConnectors` wartet das Instrument auf den nächsten Lauf. |
-| P7 | `HistoryquotePushHandler.storeHistoryquotesForInstrument` speichert in `historyquote` nur für lokale Instrumente mit `isGtNetHistoricalRecv()` ohne `idTenantPrivate`, über `acceptPeerHistoryquotes` und damit auch mit dem Spin-off-Filter — dasselbe Flag, mit dem `OpenHistoryquoteQueryStrategy` seine „want to receive“-Markierung ausgibt. In `gt_net_historyquote` speichert er nur, wenn die eigene HISTORICAL_PRICES-Entität `AC_PUSH_OPEN` ist. Beides über Prüfung und Batch-Regel, mit Erstellungstyp und `idGNetSource` des pushenden Peers. |
+| P7 | `HistoryquotePushHandler.storeInLocalHistory` speichert über `acceptPeerHistoryquotes` und damit auch mit dem Spin-off-Filter. `storeInPool` wendet Prüfung und Batch-Regel an. Beide schreiben `idGNetSource` des pushenden Peers, die lokale Historie auch den Erstellungstyp. |
 | P8 | `PushOpenHistoryquoteQueryStrategy.storeGtNetHistoryquotes` wendet Prüfung und Batch-Regel an und schreibt `idGNetSource = requester` (das Strategie-Interface erhält den Anfragenden wie bei P2). |
-| P9 | `GTNetHistoricalImportService.fetchFromPeer` gibt die `HistoryquoteRecordDTO` des angefragten Wertpapiers zurück statt fertiger `Historyquote`-Zeilen. `GTNetSecurityImportTask` leitet sie durch `acceptPeerHistoryquotes(security, records, bestPeer.peer)` und speichert den Anfang. Ist er leer, folgt der Peer mit der nächstbesten Abdeckung, danach `fallbackToConnector`. Ein teilweiser Anfang wird vom regulären täglichen Laden fortgesetzt, wenn das Wertpapier einen Konnektor hat. `selectBestPeer` vergleicht zuerst `recordCount`, dann die Spanne der Tage; heute gewinnt ein Peer mit genau einer Zeile nie, weil seine Spanne 0 ist. |
-| P10 | Gelöscht: die drei öffentlichen Anfragemethoden, `executeHistoryquoteExchange`, `pushHistoricalDataToInterestedSuppliers`, `pushHistoricalDataToSupplier`, `storeReceivedHistoryquotes` mit seinen Batch-Helfern und seinem `storeHistoryquotesForInstrument`, sowie jeder danach unreferenzierte private Helfer. `queryLocalSecurityHistoryquote`, `queryLocalCurrencypairHistoryquote` und `sendPushToSupplier` bleiben — S4 benutzt sie. Bei der Umsetzung bestätigen, dass kein Aufrufer hinzugekommen ist. |
-| P11 | `queryLocalPushPoolIfPushOpen` ruft statt der Strategie eine neue, nur lesende Methode von `GTNetLastpricePoolService` auf, die zu den angefragten Schlüsseln die Pool-Zeilen samt `idGNetSource` liefert. Sie legt nichts an. Der Lieferant der Pool-Zeile wird zu `sIdGNetSource`; er verlässt die Instanz nicht. Geprüft wurde der Kurs beim Eingang in den Pool. |
+| P9 | `GTNetHistoricalImportService.fetchFromPeer` gibt die `HistoryquoteRecordDTO` des angefragten Wertpapiers zurück statt fertiger `Historyquote`-Zeilen (`toHistoryquotes`). `GTNetSecurityImportTask` leitet sie durch `acceptPeerHistoryquotes(security, records, bestPeer.peer)` und speichert den Anfang. Ist er leer, folgt der Peer mit der nächstbesten Abdeckung, danach `fallbackToConnector`. Ein teilweiser Anfang wird vom regulären täglichen Laden fortgesetzt, wenn das Wertpapier einen Konnektor hat. |
+| P10 | `queryLocalPushPoolIfPushOpen` ruft statt der Strategie eine neue, nur lesende Methode von `GTNetLastpricePoolService` auf, die zu den angefragten Schlüsseln die Pool-Zeilen samt `idGNetSource` liefert. Sie legt nichts an. Der Lieferant der Pool-Zeile wird zu `sIdGNetSource`; er verlässt die Instanz nicht. Geprüft wurde der Kurs beim Eingang in den Pool. |
 
-P1, P2 und P11 übernehmen einen **vollständigen Innertagesstand**: Vor dem Setzen werden Open, High, Low, Volumen,
-Vortagesschluss und Veränderung geleert, wie `IntradayThruConnector.clearDerivedIntradayFields` es vor einem
-Konnektor-Abruf tut. Ein Feld, das das DTO nicht enthält, bleibt leer.
-
-`GTNetHistoryquoteService` meldet `GTNetExchangeLogService.logAsConsumer` heute die Zahl der empfangenen Kurszeilen als
-aktualisierte Einheiten, während `GNetExchangeLog.getSupplierSuccessRates` durch die Zahl der angefragten Instrumente
-teilt. Neu zählt je angefragtem Instrument höchstens ein Erfolg, und zwar nach der Prüfung, wenn mindestens ein Tag
+`GTNetHistoryquoteService` meldet `GTNetExchangeLogService.logAsConsumer` je Lieferant, wie viele der angefragten
+Instrumente er gefüllt hat. Gezählt wird neu nach der Prüfung: Ein Instrument ist ein Erfolg, wenn mindestens ein Tag
 angenommen wurde. Ein Lieferant, dessen Kurse abgelehnt werden, verliert damit an Rang.
 
 ### 1.4 Nur eigene Daten von einer AC_OPEN-Instanz
 
-D8 wird auf den Lesepfaden durchgesetzt. Überall gilt zusätzlich: Eine leere Menge `sendableIds` gibt nichts frei. Die
-Bedingung `sendableIds.isEmpty() ||` entfällt in S1, S3 und S5, und S2, S4 und S6 verlangen dasselbe Sende-Flag.
-Private Wertpapiere sind damit überall ausgeschlossen, weil `findIdsWithGtNet*Send` sie nicht enthält.
+D8 wird auf den Lesepfaden durchgesetzt. Die Herkunft kommt als Bedingung zum Sende-Flag hinzu.
 
 | Pfad | Änderung |
 |---|---|
 | S1 | `OpenLastpriceQueryStrategy` liefert einen lokalen Kurs nur, wenn `sIdGNetSource` `NULL` ist und das Instrument nicht abgeleitet ist (`Security.isDerivedInstrument`). |
 | S2 | `PushOpenServerContext.getPricesToPushForServer` überspringt Instrumente nach derselben Bedingung. |
-| S3 | `OpenHistoryquoteQueryStrategy` liefert nur Zeilen mit `create_type = 0` und **endet vor der ersten `GTNET_RECEIVED`-Zeile** des angefragten Bereichs. Liesse sie den Tag nur aus, speicherte der Bezüger die Tage danach und fragte den fehlenden nie wieder an. Die „want to receive“-Logik bleibt unverändert. |
+| S3 | `OpenHistoryquoteQueryStrategy` liefert nur Zeilen mit `create_type = 0` und **endet vor der ersten `GTNET_RECEIVED`-Zeile** des angefragten Bereichs. Liesse sie den Tag nur aus, speicherte der Bezüger die Tage danach und fragte den fehlenden nie wieder an. Die Regel gehört in die `QuoteSource` aus `BaseHistoryquoteQueryStrategy.localQuotes`, die beide Strategien benutzen; der Hub erhält eine eigene Variante (siehe unten). Die „want to receive“-Logik bleibt unverändert. |
 | S4 | `queryLocalSecurityHistoryquote` / `queryLocalCurrencypairHistoryquote` wenden dieselbe Regel an. |
 | S5 | `HistoryquoteCoverageHandler.queryOpenCoverage` meldet den längsten Abschnitt ohne `GTNET_RECEIVED`-Zeile: erstes und letztes Datum sowie Anzahl der Zeilen vom Typ 0 darin. Eine eigene native Named Query bildet die Abschnitte mit `SUM(create_type = 7) OVER (PARTITION BY id_securitycurrency ORDER BY date)`. P9 fragt genau diesen Bereich an und erhält ihn vollständig. |
-| S6 | Eine Anfrage enthält den lokalen Kurs nur unter der Bedingung von S1. Sonst besteht sie nur aus dem Schlüssel, und auch `timestamp` bleibt leer: Der Peer liefert dann seinen Kurs, und `isNewer` verwirft ihn beim Bezüger, wenn er nicht neuer ist. Ein Zeitstempel ohne Kurs würde bei älteren Peers über P2 den gespeicherten Kurs fälschlich als frisch markieren. |
+| S6 | `InstrumentExchangeSet.requestFor` schickt den lokalen Kurs nur unter der Bedingung von S1 mit. Sonst besteht der Eintrag nur aus dem Schlüssel (`InstrumentPriceDTO.forKey`), und auch `timestamp` bleibt leer: Der Peer liefert dann seinen Kurs, und `isNewer` verwirft ihn beim Bezüger, wenn er nicht neuer ist. Ein Zeitstempel ohne Kurs würde bei älteren Peers über P2 den gespeicherten Kurs fälschlich als frisch markieren. |
 
 Ein AC_PUSH_OPEN-Hub liefert seinen Pool und seine lokalen Zeilen vom Typ 0 und 7 aus, nicht aber Auffüller und Zeilen
 von Benutzern; `queryPushOpenCoverage` zählt dieselben Typen. Weiterleiten ist sein Zweck; Stufe 3 macht es sichtbar.
@@ -411,23 +434,14 @@ hat.
 Die Wochenend- und Feiertagskopien (Typ 1) eines Währungspaars muss der Lieferant nicht mitschicken: Der Bezüger füllt
 sie täglich selbst auf (`PriceDividendSplitCalendarUpdateTask` → `allCurrenciesFillEmptyDaysInHistoryquote`).
 
-**Ältere Zeiträume.** Die Sammelabfrage mit gemeinsamem Beginn bedient nur noch Instrumente, deren gewünschter Beginn
-höchstens `THRESHOLD_DAYS` zurückliegt. Jedes andere Instrument wird einzeln mit beiden Datumsgrenzen gelesen, über
-`findByIdSecuritycurrencyAndDateBetweenOrderByDate` bzw.
-`GTNetHistoryquoteJpaRepository.findByInstrumentIdAndDateRange`. Das gilt für beide Strategien. Eine Antwort enthält
-höchstens 10 000 Datensätze, damit sie unter `g.gnet.max.payload.bytes` bleibt: Weitere Instrumente entfallen und
-bleiben beim Bezüger offen; ein einzelnes Instrument wird nie gekürzt. Für einen Push (S4) gilt dieselbe Grenze.
-
 Die Angaben zur Historie im Konfigurationsabgleich (`GTNetExchangeSyncService.populateSettingsFromSecuritycurrency`)
 und in der Wertpapiersuche (`SecurityLookupHandler`) bleiben unverändert. Sie sind Anzeige und Gewichtung; ein
 Lieferant, der wenig liefert, fällt über seine Erfolgsquote zurück.
 
 ### 1.5 Migration (Stufe 1)
 
-Die Anweisungen werden an das Skript des unveröffentlichten Releases angehängt, heute
-`V0_41_1__instrument_defect_cause.sql` und als Testkopie `V32__instrument_defect_cause.sql`, in einem eigenen Block
-`-- SECTION-BEGIN` / `-- SECTION-END` wie die vorhandenen. Ist es beim Umsetzen veröffentlicht, beginnen sie das Skript
-des nächsten Releases:
+Die Anweisungen gehören in das Flyway-Skript des Releases, mit dem die Stufe ausgeliefert wird, und in dessen
+Testkopie, jeweils in einem eigenen Block `-- SECTION-BEGIN` / `-- SECTION-END`:
 
 ```sql
 ALTER TABLE historyquote ADD COLUMN IF NOT EXISTS id_g_net_source INT NULL;
@@ -458,19 +472,18 @@ neu erzeugt.
   - ein Batch Montag–Mittwoch mit abgelehntem Dienstag → nur Montag gespeichert.
 - Weitere Unit-Tests mit echten Zahlen: Montag ist lokal mit 100 belegt, der Push enthält Montag 10 und Dienstag 10 →
   Dienstag wird gegen 100 geprüft und abgelehnt; Dienstag ohne Schlusskurs → nur Montag gespeichert, keine Prüfzeile;
-  Peer 2 wurde nur nach B gefragt und liefert A und B → nur B ändert sich.
+  eine Lieferung der letzten zehn Tage auf eine Anfrage über ein Jahr → das Instrument bleibt für den nächsten
+  Lieferanten offen und behält die Lieferung, wenn keiner folgt.
 - Integrationstest gegen die Testdatenbank über die echten Einstiegspunkte (Push-Handler, Exchange-Handler,
-  Import-Task), jeweils mit einer gültigen und einer unvollständigen Lieferung: Ein Push für ein lokales Wertpapier
-  ohne `gtNetHistoricalRecv` speichert nichts; mit dem Flag tragen die gespeicherten Zeilen `create_type = 7` und die
-  Id des Pushenden; ein Neuladen mit scheiterndem Konnektor stellt sie mit Typ und Lieferant wieder her; eine
-  AC_OPEN-Antwort enthält sie nicht, und die Abdeckungsantwort zählt sie nicht.
+  Import-Task), jeweils mit einer gültigen und einer unvollständigen Lieferung: Die gespeicherten Zeilen eines Pushs
+  tragen `create_type = 7` und die Id des Pushenden; ein Neuladen mit scheiterndem Konnektor stellt sie mit Typ und
+  Lieferant wieder her; eine AC_OPEN-Antwort enthält sie nicht, und die Abdeckungsantwort zählt sie nicht.
 - Integrationstest des Konfigurationsimports: Eine Datei, in der zwei Peers ihre Ids getauscht haben und ein dritter
   fehlt, lässt die Kurse der beiden bei der richtigen Domain und setzt die Quelle des dritten auf 0;
   `create_modify_time` und `s_timestamp` bleiben unverändert.
-- Integrationstest der Auslieferung für beide Strategien: derselbe Einzeltag vor sechs Monaten, allein und zusammen mit
-  einer Anfrage über die letzten drei Tage, kommt mit Datum und Wert an; ein Bereich über zwei Jahre kommt mit erstem
-  Tag, letztem Tag und Anzahl vollständig an; ein GTNet-Freitag und sein vom Wochenend-Auffüller kopierter Samstag
-  fehlen in der AC_OPEN-Antwort, und die Tage danach ebenso; ohne ein einziges Sende-Flag ist die Antwort leer.
+- Integrationstest der Auslieferung, als Erweiterung von `GTNetPriceReleaseIntegrationTest`: Ein GTNet-Freitag und sein
+  vom Wochenend-Auffüller kopierter Samstag fehlen in der AC_OPEN-Antwort, und die Tage danach ebenso; der Hub liefert
+  den Freitag und lässt den Samstag weg.
 - Integrationstest der Intraday-Anfrage: Ein von einem Peer bezogener Kurs verlässt die Instanz in der nächsten Anfrage
   nicht.
 
@@ -583,9 +596,9 @@ Cron-Eigenschaft hinzu, sodass die von `gtcronrandom.sh` geschützte EOD-Kette u
 
 ### 2.3 Verifikations-Task
 
-`TaskTypeExtended.GTNET_PRICE_VERIFICATION((byte) 62)` mit seinem Frontend-Spiegel in
+`TaskTypeExtended.GTNET_PRICE_VERIFICATION((byte) 63)` mit seinem Frontend-Spiegel in
 `frontend/src/app/shared/types/task.type.extended.ts` und dem NLS-Schlüssel in beiden Applikations-Bundles; Ausführer
-`grafioschtrader.task.exec.GTNetPriceVerificationTask`. Die Werte bis 61 sind belegt; ab 70 beginnt der Bereich der
+`grafioschtrader.task.exec.GTNetPriceVerificationTask`. Die Werte bis 62 sind belegt; ab 70 beginnt der Bereich der
 inoffiziellen Tasks. Beim Umsetzen gelten die nächsten freien Werte unter 70.
 
 Pro Lauf:
@@ -746,7 +759,7 @@ Lieferanten-Abfragen bleiben unverändert):
 
 ### 2.6 Bereinigung und Nachladen
 
-`TaskTypeExtended.GTNET_PEER_DATA_PURGE((byte) 63)`, Entity-Id = `id_g_net`, Ausführer
+`TaskTypeExtended.GTNET_PEER_DATA_PURGE((byte) 64)`, Entity-Id = `id_g_net`, Ausführer
 `grafioschtrader.task.exec.GTNetPeerDataPurgeTask`. Wird von einer Sperre eingeplant; ein Administrator kann ihn auch
 im bestehenden Task-Formular anlegen (die Entity-Id-Optionen listen die GTNet-Peers auf, task-bezogen wie die übrigen
 Anbieter).
