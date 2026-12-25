@@ -861,10 +861,11 @@ When you need a native `<button>` element (e.g., for form submission), project t
 <!-- Text only -->
 <button pButton type="button" (click)="save()">{{ 'SAVE' | translate }}</button>
 
-<!-- With icon - use a pButtonIcon child element -->
+<!-- With icon - use a pButtonIcon child element and wrap the text in pButtonLabel. Without pButtonLabel the button counts
+     as icon-only and gets a fixed width that cuts the text off. -->
 <button pButton type="submit">
   <i class="pi pi-check" pButtonIcon></i>
-  {{ 'SAVE' | translate }}
+  <span pButtonLabel>{{ 'SAVE' | translate }}</span>
 </button>
 ```
 

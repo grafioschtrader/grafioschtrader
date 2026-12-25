@@ -32,11 +32,11 @@ import { DialogModule } from '@openng/optimus-ui/dialog';
       <ng-template #footer>
         <button pButton type="button" severity="secondary" (click)="closeDialog.emit()">
           <i class="pi pi-times" pButtonIcon></i>
-          {{ 'NO' | translate }}
+          <span pButtonLabel>{{ 'NO' | translate }}</span>
         </button>
         <button pButton type="button" #acceptButton (click)="start.emit(doNotShowAgain())">
           <i class="pi pi-check" pButtonIcon></i>
-          {{ 'YES' | translate }}
+          <span pButtonLabel>{{ 'YES' | translate }}</span>
         </button>
       </ng-template>
     </p-dialog>
