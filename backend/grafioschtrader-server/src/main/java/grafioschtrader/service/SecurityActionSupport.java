@@ -263,4 +263,22 @@ public class SecurityActionSupport {
       }
     }
   }
+
+  /**
+   * Refuses an ISIN change dated before a recorded spin-off of the old security. The spin-off belongs to the successor
+   * then: a tenant that applied the ISIN change holds nothing of the old security on the ex-date and would never
+   * receive the target, and a tenant that applied the spin-off could not apply the ISIN change. A spin-off on the date
+   * of the ISIN change is entitled by the position of the day before and stays with the old security.
+   *
+   * @param old        the security that is replaced
+   * @param actionDate date of the ISIN change
+   */
+  void requireNoLaterSpinOff(Security old, LocalDate actionDate) {
+    actions.findSpinOffsOfParent(old.getIdSecuritycurrency()).stream()
+        .filter(spinOff -> actionDate != null && spinOff.getActionDate().isAfter(actionDate)).findFirst()
+        .ifPresent(spinOff -> {
+          throw new DataViolationException("action.date", "gt.security.action.isin.change.later.spinoff",
+              new Object[] { spinOff.getActionDate(), old.getName() });
+        });
+  }
 }

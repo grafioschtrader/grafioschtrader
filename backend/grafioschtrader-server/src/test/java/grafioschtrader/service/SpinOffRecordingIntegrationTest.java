@@ -215,7 +215,8 @@ class SpinOffRecordingIntegrationTest {
     em.persist(child);
     SecurityAction twice = request(child);
     twice.getAllotments().add(allotment(child, 1, 1, 0.10, SpinOffTaxTreatmentDe.COST_SPLIT));
-    assertViolation(() -> resource.createSecurityAction(twice, null, null, null), "gt.security.action.spinoff.child.duplicate");
+    assertViolation(() -> resource.createSecurityAction(twice, null, null, null),
+        "gt.security.action.spinoff.child.duplicate");
 
     SecurityAction saved = resource.createSecurityAction(request(child), null, null, null).getBody();
     em.flush();
@@ -239,6 +240,45 @@ class SpinOffRecordingIntegrationTest {
     assertThat(em.createQuery(
         "SELECT COUNT(a) FROM SecurityActionAllotment a WHERE a.securityAction.idSecurityAction" + " = :id", Long.class)
         .setParameter("id", saved.getId()).getSingleResult()).isZero();
+  }
+
+  @Test
+  void onlyAnActiveApplicationKeepsTheActionFromBeingDeleted() throws Exception {
+    Security child = equity("Reversed target", "CH998765442");
+    em.persist(child);
+    SecurityAction saved = resource.createSecurityAction(request(child), null, null, null).getBody();
+    application(saved, true);
+    Integer active = application(saved, false);
+    em.flush();
+    assertViolation(() -> resource.deleteSecurityAction(saved.getId()), "gt.security.action.has.applications");
+
+    em.find(SecurityActionApplication.class, active).setReversed(true);
+    em.flush();
+    resource.deleteSecurityAction(saved.getId());
+    em.flush();
+    em.clear();
+    assertThat(actions.findById(saved.getId())).isEmpty();
+    assertThat(em.find(SecurityActionApplication.class, active)).isNull();
+  }
+
+  @Test
+  void refusesAnIsinChangeBeforeASpinOffOfTheOldSecurity() throws Exception {
+    Security child = equity("Target of the later spin-off", "CH998765443");
+    em.persist(child);
+    resource.createSecurityAction(request(child), null, null, null);
+    Security successor = equity("Successor before the spin-off", "CH998765444");
+    em.persist(successor);
+    SecurityAction isinChange = new SecurityAction();
+    isinChange.setActionType(SecurityActionType.ISIN_CHANGE);
+    isinChange.setSecurityOld(parent);
+    isinChange.setIsinOld(parent.getIsin());
+    isinChange.setIsinNew(successor.getIsin());
+    isinChange.setActionDate(EX_DATE.minusDays(1));
+    assertViolation(() -> resource.createSecurityAction(isinChange, null, null, null),
+        "gt.security.action.isin.change.later.spinoff");
+    // On the ex-date the position of the day before is entitled, so both stay with the old security
+    isinChange.setActionDate(EX_DATE);
+    assertThat(resource.createSecurityAction(isinChange, null, null, null).getBody().getId()).isNotNull();
   }
 
   @Test
@@ -273,13 +313,15 @@ class SpinOffRecordingIntegrationTest {
         List.of(childSplit))).containsExactly(childSplit);
     assertThat(ReflectionTestUtils.<List<Securitysplit>>invokeMethod(importer, "removeSplitsOfPredecessor", successor,
         List.of(successorSplit))).isEmpty();
-    assertViolation(() -> resource.createSecurityAction(request(target), null, null, null), "gt.security.action.spinoff.duplicate");
+    assertViolation(() -> resource.createSecurityAction(request(target), null, null, null),
+        "gt.security.action.spinoff.duplicate");
   }
 
   @Test
   void rejectsAnUnresolvedChild() throws Exception {
     Security unknown = equity("Unknown child", "CH998765434");
-    assertViolation(() -> resource.createSecurityAction(request(unknown), null, null, null), "gt.security.action.spinoff.child.missing");
+    assertViolation(() -> resource.createSecurityAction(request(unknown), null, null, null),
+        "gt.security.action.spinoff.child.missing");
     assertThat(actions.findAllByOrderByActionDateDesc())
         .noneMatch(a -> a.getSecurityOld().getId().equals(parent.getId()));
   }

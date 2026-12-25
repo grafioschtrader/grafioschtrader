@@ -286,9 +286,17 @@ public class SecurityActionService {
    * @param action the ISIN change as the administrator entered it
    * @return the old security
    * @throws DataViolationException when the named instrument is private or has another ISIN, when no public instrument
-   *                                has the old ISIN, or when several have it and none was chosen
+   *                                has the old ISIN, when several have it and none was chosen, or when a spin-off of it
+   *                                is recorded after the ISIN change
    */
   public Security resolveOldSecurity(SecurityAction action) {
+    Security old = findOldSecurity(action);
+    // Refused here already, because the lookup of the successor may take tens of seconds
+    securityActionSupport.requireNoLaterSpinOff(old, action.getActionDate());
+    return old;
+  }
+
+  private Security findOldSecurity(SecurityAction action) {
     Integer idSecurityOld = action.getSecurityOld() == null ? null : action.getSecurityOld().getIdSecuritycurrency();
     if (idSecurityOld != null) {
       Security old = securityJpaRepository.findById(idSecurityOld)
@@ -342,6 +350,7 @@ public class SecurityActionService {
     action.setIsinOld(securityOld.getIsin());
     validateIsinChange(action, securityOld);
     securityActionSupport.requireNoSuccessor(securityOld);
+    securityActionSupport.requireNoLaterSpinOff(securityOld, action.getActionDate());
 
     action.setSecurityNew(findOrCreateSuccessor(action, securityOld, proposal));
     action.setSecurityOld(securityOld);
@@ -433,19 +442,31 @@ public class SecurityActionService {
   }
 
   /**
-   * Deletes an ISIN change or spin-off if no tenant has applied it. Deleting a spin-off enqueues the parent refresh,
-   * which restores the provider split of its action date together with the provider's series.
+   * Deletes a security action that is applied at no tenant. The records of applications that were reversed go with it;
+   * they carry no bookings anymore. The action is locked first, so that no tenant applies it meanwhile. Deleting a
+   * spin-off enqueues the parent refresh, which restores the provider split of its action date together with the
+   * provider's series.
+   *
+   * @param idSecurityAction the action to delete
+   * @throws DataViolationException when the action does not exist or a tenant has it applied
    */
   @Transactional
   public void deleteSecurityAction(Integer idSecurityAction) {
-    if (securityActionApplicationJpaRepository.existsBySecurityAction_IdSecurityAction(idSecurityAction)) {
+    SecurityAction action = securityActionJpaRepository.findByIdForUpdate(idSecurityAction)
+        .orElseThrow(() -> new DataViolationException("id.security.action", "gt.security.action.not.found", null));
+    List<SecurityActionApplication> applications = securityActionApplicationJpaRepository
+        .findBySecurityAction_IdSecurityAction(idSecurityAction);
+    if (applications.stream().anyMatch(SecurityActionService::isApplied)) {
       throw new DataViolationException("id.security.action", "gt.security.action.has.applications", null);
     }
-    Optional<SecurityAction> action = securityActionJpaRepository.findById(idSecurityAction);
-    securityActionJpaRepository.deleteById(idSecurityAction);
-    action.filter(a -> a.getActionType() == SecurityActionType.SPIN_OFF)
-        .ifPresent(a -> spinOffParentRefreshService.enqueue(a.getSecurityOld().getIdSecuritycurrency()));
-    action.ifPresent(a -> securityActionHintService.refresh(List.of(a.getSecurityOld().getIdSecuritycurrency())));
+    securityActionApplicationJpaRepository.deleteAll(applications);
+    securityActionApplicationJpaRepository.flush();
+    securityActionJpaRepository.delete(action);
+    Integer idSecurityOld = action.getSecurityOld().getIdSecuritycurrency();
+    if (action.getActionType() == SecurityActionType.SPIN_OFF) {
+      spinOffParentRefreshService.enqueue(idSecurityOld);
+    }
+    securityActionHintService.refresh(List.of(idSecurityOld));
   }
 
   /**

@@ -14,7 +14,7 @@ public interface SecurityActionApplicationJpaRepository extends JpaRepository<Se
   Optional<SecurityActionApplication> findBySecurityAction_IdSecurityActionAndIdTenant(Integer idSecurityAction,
       Integer idTenant);
 
-  boolean existsBySecurityAction_IdSecurityAction(Integer idSecurityAction);
+  List<SecurityActionApplication> findBySecurityAction_IdSecurityAction(Integer idSecurityAction);
 
   List<SecurityActionApplication> findBySecurityAction_IdSecurityActionAndReversedFalse(Integer idSecurityAction);
 }
