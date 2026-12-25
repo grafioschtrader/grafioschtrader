@@ -159,7 +159,10 @@ export class SecurityActionTreetableComponent
   readonly visibleCreateDialog = signal(false);
   readonly createType = signal<SecurityActionType>('ISIN_CHANGE');
   readonly actionToEdit = signal<SecurityAction | null>(null);
-  /** An administrator sees every system action; this switch narrows them to those that concern the own tenant */
+  /**
+   * An administrator sees every system action; this switch narrows them to those that concern the own tenant. It is
+   * saved with the other settings of the table.
+   */
   readonly showOnlyAffected = signal(false);
 
   private selectedNode: TreeNode | null = null;
@@ -234,6 +237,16 @@ export class SecurityActionTreetableComponent
     this.writeTableDefinition(AppSettings.SECURITY_ACTION_TREETABLE_SETTINGS_STORE);
     this.menuSubscription?.unsubscribe();
     this.activePanelService.destroyPanel(this);
+  }
+
+  protected override writeExtraTableSettings(key: string): void {
+    if (this.isAdmin) {
+      this.usersettingsService.saveSingleValue(key + '.onlyaffected', this.showOnlyAffected());
+    }
+  }
+
+  protected override readExtraTableSettings(key: string): void {
+    this.showOnlyAffected.set(this.isAdmin && this.usersettingsService.readSingleValue(key + '.onlyaffected') === true);
   }
 
   isActivated(): boolean {
