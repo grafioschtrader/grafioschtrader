@@ -1220,7 +1220,7 @@ public class SecurityActionService {
 
   /**
    * Copies the old security as successor when the security lookup proposed none. Connectors and URL extensions are
-   * those of the old security.
+   * those of the old security, its end only while it can apply to the successor.
    */
   private Security copySecurityWithNewIsin(Security source, String newIsin, LocalDate actionDate) {
     Security copy = new Security();
@@ -1233,7 +1233,7 @@ public class SecurityActionService {
     copy.setTickerSymbol(source.getTickerSymbol());
     copy.setDenomination(source.getDenomination());
     copy.setActiveFromDate(actionDate);
-    copy.setActiveToDate(source.getActiveToDate());
+    copy.setActiveToDate(SuccessorSecurityProposer.successorEnd(source, actionDate, LocalDate.now()));
     copy.setDistributionFrequency(source.getDistributionFrequency());
     copy.setLeverageFactor(source.getLeverageFactor());
     copy.setIdConnectorHistory(source.getIdConnectorHistory());

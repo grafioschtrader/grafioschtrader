@@ -172,7 +172,7 @@ public class SuccessorSecurityProposer {
     Function<SecurityLookupCandidateDto, Predicate<ConnectorAlternativeDto>> fromActionDate = c -> coverage
         .computeIfAbsent(c, _ -> memoize(a -> deliversHistoryFrom(connectors, old, c, isinNew, a, actionDate, today)));
     SecurityLookupCandidateDto candidate = chooseCandidate(candidates, old, fromActionDate);
-    Security successor = buildSuccessor(old, isinNew, actionDate, candidate, candidates, spinOff);
+    Security successor = buildSuccessor(old, isinNew, actionDate, candidate, candidates, spinOff, today);
     applyConnectors(successor, old, candidate, response, fromActionDate.apply(candidate));
     log.info("Successor {} of {} proposed from the {} listing: history {}, intraday {}, dividend {}, split {}", isinNew,
         old.getIsin(), candidate.providerId(), successor.getIdConnectorHistory(), successor.getIdConnectorIntra(),
@@ -204,11 +204,28 @@ public class SuccessorSecurityProposer {
   }
 
   /**
+   * Last trading day of a successor whose listing names none. An end of the predecessor that has passed usually says
+   * only that the old ISIN stopped trading; taken over, the successor would count as ended and get no prices. The
+   * maturity of a bond holds for its successor too, unless it lies before the action.
+   *
+   * @param old        the predecessor
+   * @param actionDate first trading day of the successor
+   * @param today      the present day
+   * @return the end of the predecessor while it can apply to the successor, otherwise an open end
+   */
+  public static LocalDate successorEnd(Security old, LocalDate actionDate, LocalDate today) {
+    LocalDate end = old.getActiveToDate();
+    boolean applies = end != null && (!end.isBefore(today) || old.isBondDirectInvestment() && end.isAfter(actionDate));
+    return applies ? end : ConnectorProbe.OPEN_END;
+  }
+
+  /**
    * Builds the successor with exchange, currency and asset class of the predecessor and the master data of the listing.
    * A value the listing lacks is taken from the predecessor.
    */
   private Security buildSuccessor(Security old, String isinNew, LocalDate actionDate,
-      SecurityLookupCandidateDto candidate, List<SecurityLookupCandidateDto> candidates, boolean spinOff) {
+      SecurityLookupCandidateDto candidate, List<SecurityLookupCandidateDto> candidates, boolean spinOff,
+      LocalDate today) {
     Security successor = new Security();
     successor.setIsin(isinNew);
     successor.setName(chooseName(old, candidate, candidates, isinNew));
@@ -217,7 +234,8 @@ public class SuccessorSecurityProposer {
     successor.setStockexchange(old.getStockexchange());
     successor.setLeverageFactor(old.getLeverageFactor());
     successor.setActiveFromDate(spinOff ? firstNonNull(candidate.activeFromDate(), actionDate) : actionDate);
-    successor.setActiveToDate(candidate.activeToDate() != null ? candidate.activeToDate() : old.getActiveToDate());
+    successor.setActiveToDate(
+        candidate.activeToDate() != null ? candidate.activeToDate() : successorEnd(old, actionDate, today));
     successor.setTickerSymbol(firstNonNull(candidate.tickerSymbol(), old.getTickerSymbol()));
     successor.setDenomination(firstNonNull(candidate.denomination(), old.getDenomination()));
     successor.setProductLink(firstNonNull(candidate.productLink(), old.getProductLink()));

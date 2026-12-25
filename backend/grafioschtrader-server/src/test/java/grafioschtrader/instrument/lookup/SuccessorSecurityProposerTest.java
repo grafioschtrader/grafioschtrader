@@ -145,6 +145,21 @@ class SuccessorSecurityProposerTest {
   }
 
   @Test
+  @DisplayName("The past end of the old ISIN does not end the successor, a maturity does")
+  void pastEndOfPredecessorIsNotTakenOver() {
+    lookupAnswers(true, candidate("Novartis AG", false, List.of(), List.of()));
+
+    old.setActiveToDate(ACTION_DATE.plusDays(27));
+    assertEquals(LocalDate.of(2099, 12, 31), propose().getActiveToDate());
+    old.setActiveToDate(LocalDate.of(2036, 1, 1));
+    assertEquals(LocalDate.of(2036, 1, 1), propose().getActiveToDate());
+
+    old.getAssetClass().setCategoryType(AssetclassType.FIXED_INCOME);
+    old.setActiveToDate(ACTION_DATE.plusDays(27));
+    assertEquals(ACTION_DATE.plusDays(27), propose().getActiveToDate());
+  }
+
+  @Test
   @DisplayName("The name of the predecessor marked as successor never exceeds the length of a security name")
   void successorNameFitsColumn() {
     String name = SuccessorSecurityProposer.successorName("x".repeat(80));
