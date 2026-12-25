@@ -160,7 +160,7 @@ public class MergerApplyService {
       }
     }
     applications.save(application);
-    actions.incrementAppliedCount(id, 1);
+    support.countApplication(id, tenant, 1);
     entityManager.refresh(action);
     scheduleRebuild(tenant);
     return result(application, action, booked, decisions.size() - booked);
@@ -199,7 +199,7 @@ public class MergerApplyService {
     transactions.saveAll(tagged);
     transactions.flush();
     transactions.deleteAll(system);
-    actions.incrementAppliedCount(id, -1);
+    support.countApplication(id, tenant, -1);
     scheduleRebuild(tenant);
   }
 
@@ -279,9 +279,10 @@ public class MergerApplyService {
       throw new DataViolationException("action.date", "gt.security.action.merger.trade.after",
           new Object[] { old.getName(), date });
     }
-    SuccessorPrice price = successor == null ? null : successorPrice(successor, date);
-    Trades trades = new Trades(oldTrades, oldSplits, newTrades,
-        successor == null ? List.of() : splits.findByIdSecuritycurrencyOrderBySplitDateAsc(successor.getId()));
+    List<Securitysplit> successorSplits = successor == null ? List.of()
+        : splits.findByIdSecuritycurrencyOrderBySplitDateAsc(successor.getIdSecuritycurrency());
+    SuccessorPrice price = successor == null ? null : successorPrice(quotes, successor, successorSplits, date);
+    Trades trades = new Trades(oldTrades, oldSplits, newTrades, successorSplits);
     List<AccountPlan> plans = new ArrayList<>();
     for (var entry : entitlements.entrySet()) {
       plans.add(accountPlan(action, entry.getKey(), entry.getValue(), tenant, price, trades));
@@ -297,9 +298,9 @@ public class MergerApplyService {
   }
 
   /** The first valid close of the successor in the ten days from the action date, in the share basis of that day. */
-  private SuccessorPrice successorPrice(Security successor, LocalDate date) {
+  static SuccessorPrice successorPrice(HistoryquoteJpaRepository quotes, Security successor,
+      List<Securitysplit> successorSplits, LocalDate date) {
     Integer id = successor.getIdSecuritycurrency();
-    List<Securitysplit> successorSplits = splits.findByIdSecuritycurrencyOrderBySplitDateAsc(id);
     Historyquote quote = firstValidClose(quotes, id, date)
         .orElseThrow(() -> new DataViolationException("action.date", "gt.security.action.merger.no.successor.price",
             new Object[] { successor.getIsin() + " " + successor.getName(), date }));

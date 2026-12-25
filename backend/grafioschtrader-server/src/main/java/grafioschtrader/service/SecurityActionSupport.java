@@ -26,6 +26,7 @@ import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
 import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
+import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
 import grafioschtrader.service.SpinOffLegs.Rate;
 import grafioschtrader.types.SecurityActionType;
@@ -43,16 +44,57 @@ public class SecurityActionSupport {
   private final SecuritysplitJpaRepository splits;
   private final SecurityActionJpaRepository actions;
   private final SecurityActionApplicationJpaRepository applications;
+  private final TenantJpaRepository tenants;
 
   public SecurityActionSupport(CashaccountJpaRepository cashAccounts, CurrencypairJpaRepository pairs,
       TransactionJpaRepository transactions, SecuritysplitJpaRepository splits, SecurityActionJpaRepository actions,
-      SecurityActionApplicationJpaRepository applications) {
+      SecurityActionApplicationJpaRepository applications, TenantJpaRepository tenants) {
     this.cashAccounts = cashAccounts;
     this.pairs = pairs;
     this.transactions = transactions;
     this.splits = splits;
     this.actions = actions;
     this.applications = applications;
+    this.tenants = tenants;
+  }
+
+  /**
+   * Whether a tenant is a main client. The applied count of an action counts only main clients: the application of a
+   * simulation environment is removed by its next run and says nothing about the clients that still have to apply it.
+   *
+   * @param tenant the tenant
+   * @return false for a simulation environment
+   */
+  boolean isMainClient(Integer tenant) {
+    return tenants.findById(tenant).map(t -> t.getIdParentTenant() == null).orElse(true);
+  }
+
+  /**
+   * Changes the applied count of an action after a tenant applied or reversed it, see {@link #isMainClient}.
+   *
+   * @param idSecurityAction the action
+   * @param tenant           the tenant that applied or reversed it
+   * @param delta            1 after applying, -1 after reversing
+   */
+  void countApplication(Integer idSecurityAction, Integer tenant, int delta) {
+    if (isMainClient(tenant)) {
+      actions.incrementAppliedCount(idSecurityAction, delta);
+    }
+  }
+
+  /**
+   * The refusal to change or delete an action with active applications. Simulation environments do not appear in the
+   * applied count, so when only they hold an application, the refusal names them.
+   *
+   * @param active  the active applications of the action, at least one
+   * @param refusal the refusal when a main client is among them
+   * @return the exception to throw
+   */
+  DataViolationException protectedByApplications(List<SecurityActionApplication> active,
+      DataViolationException refusal) {
+    return active.stream().anyMatch(a -> isMainClient(a.getIdTenant())) ? refusal
+        : new DataViolationException("id.security.action", "gt.security.action.has.simulations",
+            new Object[] { active.size() });
   }
 
   /**

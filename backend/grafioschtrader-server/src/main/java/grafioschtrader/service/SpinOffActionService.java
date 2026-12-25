@@ -34,6 +34,7 @@ import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.SecurityActionAllotment;
+import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.instrument.lookup.SuccessorSecurityProposer;
 import grafioschtrader.repository.CurrencypairJpaRepository;
@@ -313,11 +314,12 @@ public class SpinOffActionService {
     List<SecurityActionAllotment> requested = request.getAllotments();
     requireAllotmentCount(requested);
     List<AllotmentState> before = stored.getAllotments().stream().map(AllotmentState::of).toList();
-    if (applications.findBySecurityAction_IdSecurityActionAndReversedFalse(id).isEmpty()) {
+    List<SecurityActionApplication> active = applications.findBySecurityAction_IdSecurityActionAndReversedFalse(id);
+    if (active.isEmpty()) {
       stored.setAllotments(
           resolveAllotments(stored.getSecurityOld(), requested, proposalsByIndex, stored.getAllotments()));
     } else {
-      correctAllocationsOnly(stored, requested);
+      correctAllocationsOnly(stored, requested, support.protectedByApplications(active, immutable()));
     }
     validateDistribution(stored.getAllotments());
     String note = appendLines(request.getNote(),
@@ -335,11 +337,13 @@ public class SpinOffActionService {
 
   /**
    * Takes over the allocation fields of the requested allotments while an application is active. Count, ids, targets
-   * and ratios must equal the stored allotments, because the booked legs depend on them.
+   * and ratios must equal the stored allotments, because the booked legs depend on them; otherwise the refusal is
+   * thrown.
    */
-  private static void correctAllocationsOnly(SecurityAction stored, List<SecurityActionAllotment> requested) {
+  private static void correctAllocationsOnly(SecurityAction stored, List<SecurityActionAllotment> requested,
+      DataViolationException refusal) {
     if (requested.size() != stored.getAllotments().size()) {
-      throw immutable();
+      throw refusal;
     }
     Map<Integer, SecurityActionAllotment> storedById = stored.getAllotments().stream()
         .collect(Collectors.toMap(SecurityActionAllotment::getIdSecurityActionAllotment, a -> a));
@@ -351,7 +355,7 @@ public class SpinOffActionService {
           || !Objects.equals(target.getIdSecurityNew(), request.getIdSecurityNew())
           || !Objects.equals(target.getFromFactor(), request.getFromFactor())
           || !Objects.equals(target.getToFactor(), request.getToFactor())) {
-        throw immutable();
+        throw refusal;
       }
       copyAllocation(request, target);
     }

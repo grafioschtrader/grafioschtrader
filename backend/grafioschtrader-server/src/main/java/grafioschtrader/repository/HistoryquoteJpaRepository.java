@@ -57,6 +57,19 @@ public interface HistoryquoteJpaRepository extends JpaRepository<Historyquote, I
       LocalDate date);
 
   /**
+   * The oldest quote of an instrument in a period with a close above the given value. The capture of a replay reads the
+   * first valid close of a successor with it, for which the close is compared with 0.
+   *
+   * @param idSecuritycurrency the security or currency pair
+   * @param fromDate           first day of the period, inclusive
+   * @param toDate             last day of the period, inclusive
+   * @param close              the close must be above this value
+   * @return the quote, empty when the period has none
+   */
+  Optional<Historyquote> findFirstByIdSecuritycurrencyAndDateBetweenAndCloseGreaterThanOrderByDateAsc(
+      Integer idSecuritycurrency, LocalDate fromDate, LocalDate toDate, double close);
+
+  /**
    * Whether an instrument has a quote after a date. An ISIN change uses it to tell a price history that ended before
    * the action date from one with a gap on that day.
    *

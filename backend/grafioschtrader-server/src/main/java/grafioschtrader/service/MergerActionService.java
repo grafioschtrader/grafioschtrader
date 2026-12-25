@@ -19,8 +19,10 @@ import grafiosch.repository.UserJpaRepository;
 import grafiosch.service.SendMailInternalExternalService;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
+import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.instrument.lookup.SuccessorSecurityProposer;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
+import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
 import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.types.MergerTaxTreatmentDe;
@@ -39,6 +41,7 @@ public class MergerActionService {
   private static final int MAX_NOTE_LENGTH = 4000;
 
   private final SecurityActionJpaRepository actions;
+  private final SecurityActionApplicationJpaRepository applications;
   private final SecurityJpaRepository securities;
   private final HistoryquoteJpaRepository quotes;
   private final UserJpaRepository users;
@@ -48,11 +51,12 @@ public class MergerActionService {
   private final SecurityActionService securityActionService;
   private final SecurityActionHintService hintService;
 
-  public MergerActionService(SecurityActionJpaRepository actions, SecurityJpaRepository securities,
-      HistoryquoteJpaRepository quotes, UserJpaRepository users, SendMailInternalExternalService mail,
-      SuccessorSecurityProposer proposer, SecurityActionSupport support, SecurityActionService securityActionService,
-      SecurityActionHintService hintService) {
+  public MergerActionService(SecurityActionJpaRepository actions, SecurityActionApplicationJpaRepository applications,
+      SecurityJpaRepository securities, HistoryquoteJpaRepository quotes, UserJpaRepository users,
+      SendMailInternalExternalService mail, SuccessorSecurityProposer proposer, SecurityActionSupport support,
+      SecurityActionService securityActionService, SecurityActionHintService hintService) {
     this.actions = actions;
+    this.applications = applications;
     this.securities = securities;
     this.quotes = quotes;
     this.users = users;
@@ -143,7 +147,7 @@ public class MergerActionService {
   }
 
   /**
-   * Corrects a merger. The type and the old security never change. Before any tenant applied it every term may change
+   * Corrects a merger. The type and the old security never change. Without an active application every term may change
    * under the rules of recording; afterwards only the German tax treatment and the note may, because the tax help reads
    * the treatment on every calculation and no booking depends on it.
    *
@@ -162,9 +166,10 @@ public class MergerActionService {
       throw immutable();
     }
     requireActionDate(request.getActionDate());
-    if (stored.getAppliedCount() > 0) {
+    List<SecurityActionApplication> active = applications.findBySecurityAction_IdSecurityActionAndReversedFalse(id);
+    if (!active.isEmpty()) {
       if (proposal != null || !sameTerms(stored, request)) {
-        throw immutable();
+        throw support.protectedByApplications(active, immutable());
       }
       validateNote(request.getNote());
       stored.setNote(request.getNote());

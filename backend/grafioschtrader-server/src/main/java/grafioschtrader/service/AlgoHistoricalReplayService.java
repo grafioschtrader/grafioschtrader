@@ -121,6 +121,7 @@ public class AlgoHistoricalReplayService {
   private final AlgoReplayRebalancingExecutor rebalancingExecutor;
   private final AlgoReplayMeanReversionExecutor meanReversionExecutor;
   private final AlgoReplayTerminalEventService terminalEvents;
+  private final AlgoReplaySecurityActionService securityActions;
   private final AlgoExposureSignalService exposureSignals;
   private final AlgoReplayLiquidation liquidation;
   private final AlgoReplayCustodyService custodyService;
@@ -135,7 +136,8 @@ public class AlgoHistoricalReplayService {
       AlgoHistoricalValuationService valuation, AlgoReplayCalendar calendar, AlgoReplayRunRegistry registry,
       AlgoReplayPreparationService preparation, AlgoReplayResultService resultService,
       AlgoReplayRebalancingExecutor rebalancingExecutor, AlgoReplayMeanReversionExecutor meanReversionExecutor,
-      AlgoReplayTerminalEventService terminalEvents, AlgoExposureSignalService exposureSignals,
+      AlgoReplayTerminalEventService terminalEvents, AlgoReplaySecurityActionService securityActions,
+      AlgoExposureSignalService exposureSignals,
       AlgoReplayLiquidation liquidation, AlgoReplayCustodyService custodyService,
       AlgoReplayStandingOrderService replayStandingOrders, AlgoReplayOverdraftInterest overdraftInterest,
       AlgoSimulationRunLogService runLog, TransactionTemplate transactionTemplate,
@@ -153,6 +155,7 @@ public class AlgoHistoricalReplayService {
     this.rebalancingExecutor = rebalancingExecutor;
     this.meanReversionExecutor = meanReversionExecutor;
     this.terminalEvents = terminalEvents;
+    this.securityActions = securityActions;
     this.exposureSignals = exposureSignals;
     this.liquidation = liquidation;
     this.custodyService = custodyService;
@@ -446,6 +449,7 @@ public class AlgoHistoricalReplayService {
       AlgoReplayRunMeasurement measurement) {
     AlgoHistoricalValuationService.Snapshot opening = valuation.value(run.getIdTenant(), run.getOpeningDate(), market);
     state.writeMarker(AlgoEventType.RUN_START, run.getOpeningDate(), run.getOpeningDate() + " .. " + run.getEndDate());
+    securityActions.checkOpening(state);
     var liquidations = liquidation.schedule(state);
     TreeSet<LocalDate> timeline = new TreeSet<>(baseSchedules.timeline());
     timeline.addAll(liquidations.keySet());
@@ -478,6 +482,7 @@ public class AlgoHistoricalReplayService {
       }
     }
     timing.measure(Step.INCOME, () -> {
+      securityActions.process(state, run.getEndDate());
       state.dividends.processThrough(run.getEndDate());
       LocalDate lastRunDate = runDates.isEmpty() ? null : runDates.getLast();
       if (lastRunDate == null || run.getEndDate().isAfter(lastRunDate)) {
@@ -498,13 +503,14 @@ public class AlgoHistoricalReplayService {
   }
 
   /**
-   * Everything one day of the timeline books, in order: standing orders, custody fees due before the orders, the
-   * liquidation phase or the ordinary replay of a trading day, and the custody fees due after it. A day that is no
-   * trading day only processes income and custody.
+   * Everything one day of the timeline books, in order: security actions, standing orders, custody fees due before the
+   * orders, the liquidation phase or the ordinary replay of a trading day, and the custody fees due after it. A day
+   * that is no trading day only processes income and custody.
    */
   private void processTimelineDate(AlgoReplayState state, LocalDate date, TimelineSchedules schedules) {
     AlgoReplayTiming timing = state.measurement.timing;
     timing.measure(Step.INCOME, () -> {
+      securityActions.process(state, date);
       replayStandingOrders.execute(state, date, schedules.cashOrders().getOrDefault(date, List.of()));
       replayStandingOrders.executeSecurities(state, date, schedules.securityOrders().getOrDefault(date, List.of()));
       state.custody.process(date, true);

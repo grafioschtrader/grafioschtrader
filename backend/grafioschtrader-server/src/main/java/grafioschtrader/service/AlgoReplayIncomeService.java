@@ -3,6 +3,7 @@ package grafioschtrader.service;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
@@ -41,7 +42,7 @@ public class AlgoReplayIncomeService {
   public Session open(AlgoReplayIncomeBookingService.Context context, Collection<Security> securities,
       LocalDate opening, LocalDate end, int delay, int reportingPrecision, Locale locale, Consumer<Audit> audit) {
     return new Session(context, dividends.open(context.idTenant(), securities, context.currency(), opening, end, delay),
-        audit, null, null, opening, reportingPrecision, locale);
+        audit, null, null, opening, reportingPrecision, locale, Set.of());
   }
 
   public Session open(AlgoReplayIncomeBookingService.Context context, Collection<Security> securities,
@@ -49,7 +50,7 @@ public class AlgoReplayIncomeService {
       Locale locale, Consumer<Audit> audit) {
     return new Session(context,
         dividends.open(context.idTenant(), securities, context.currency(), opening, end, inputs), audit, inputs, taxes,
-        opening, reportingPrecision, locale);
+        opening, reportingPrecision, locale, securities.stream().map(Security::getId).collect(Collectors.toSet()));
   }
 
   private record Estimate(double grossInstrument, TaxEstimateResult tax) {
@@ -73,7 +74,7 @@ public class AlgoReplayIncomeService {
 
     private Session(AlgoReplayIncomeBookingService.Context context, AlgoReplayDividendService.Session claims,
         Consumer<Audit> audit, AlgoReplayInputs.Snapshot inputs, AlgoReplayTaxes taxes, LocalDate opening,
-        int reportingPrecision, Locale locale) {
+        int reportingPrecision, Locale locale, Set<Integer> tradable) {
       this.locale = locale;
       this.context = context;
       this.claims = claims;
@@ -83,11 +84,12 @@ public class AlgoReplayIncomeService {
       this.generatedCouponSecurities = inputs == null ? Set.of()
           : inputs.instruments().entrySet().stream()
               .filter(entry -> "GENERATED".equals(entry.getValue().incomeSource())).map(Map.Entry::getKey)
-              .collect(java.util.stream.Collectors.toUnmodifiableSet());
+              .collect(Collectors.toUnmodifiableSet());
       this.reportingPrecision = reportingPrecision;
       if (inputs != null) {
         inputs.instruments().forEach((id, instrument) -> {
-          if ((inputs.applyTaxModels() || inputs.generateBondCoupons()) && instrument.sourceWarning() != null)
+          if ((inputs.applyTaxModels() || inputs.generateBondCoupons()) && instrument.sourceWarning() != null
+              && tradable.contains(id))
             taxes.record(new TaxEstimateResult.Warning(instrument.sourceWarning(), null, "incomeWithholding", null), id,
                 null, opening, "SOURCE");
         });

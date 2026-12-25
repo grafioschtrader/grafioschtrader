@@ -482,7 +482,7 @@ public class SecurityActionService {
    * provider's series.
    *
    * @param idSecurityAction the action to delete
-   * @throws DataViolationException when the action does not exist or a tenant has it applied
+   * @throws DataViolationException when the action does not exist or a client or simulation environment has it applied
    */
   @Transactional
   public void deleteSecurityAction(Integer idSecurityAction) {
@@ -490,8 +490,10 @@ public class SecurityActionService {
         .orElseThrow(() -> new DataViolationException("id.security.action", "gt.security.action.not.found", null));
     List<SecurityActionApplication> applications = securityActionApplicationJpaRepository
         .findBySecurityAction_IdSecurityAction(idSecurityAction);
-    if (applications.stream().anyMatch(SecurityActionService::isApplied)) {
-      throw new DataViolationException("id.security.action", "gt.security.action.has.applications", null);
+    List<SecurityActionApplication> active = applications.stream().filter(SecurityActionService::isApplied).toList();
+    if (!active.isEmpty()) {
+      throw securityActionSupport.protectedByApplications(active,
+          new DataViolationException("id.security.action", "gt.security.action.has.applications", null));
     }
     securityActionApplicationJpaRepository.deleteAll(applications);
     securityActionApplicationJpaRepository.flush();
@@ -633,8 +635,10 @@ public class SecurityActionService {
       application.setPairPrice(price.price(), price.source(), price.quoteDate());
     }
 
-    action.setAppliedCount(action.getAppliedCount() + 1);
-    securityActionJpaRepository.save(action);
+    if (securityActionSupport.isMainClient(idTenant)) {
+      action.setAppliedCount(action.getAppliedCount() + 1);
+      securityActionJpaRepository.save(action);
+    }
 
     // Step 6: Schedule holdings rebuild for this tenant
     taskDataChangeJpaRepository.save(new TaskDataChange(TaskTypeExtended.REBUILD_HOLDINGS_ALL_OR_SINGLE_TENANT,
@@ -904,8 +908,10 @@ public class SecurityActionService {
     application.setIdTransactionBuy(null);
     securityActionApplicationJpaRepository.save(application);
 
-    action.setAppliedCount(Math.max(0, action.getAppliedCount() - 1));
-    securityActionJpaRepository.save(action);
+    if (securityActionSupport.isMainClient(idTenant)) {
+      action.setAppliedCount(Math.max(0, action.getAppliedCount() - 1));
+      securityActionJpaRepository.save(action);
+    }
 
     // Schedule holdings rebuild for this tenant
     taskDataChangeJpaRepository.save(new TaskDataChange(TaskTypeExtended.REBUILD_HOLDINGS_ALL_OR_SINGLE_TENANT,

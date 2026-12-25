@@ -1,0 +1,165 @@
+package grafioschtrader.service;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.springframework.context.MessageSource;
+import org.springframework.stereotype.Service;
+
+import grafioschtrader.entities.Security;
+import grafioschtrader.entities.Transaction;
+import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
+import grafioschtrader.repository.SimulationSourceRepository;
+import grafioschtrader.service.AlgoReplayInputs.ReplayAction;
+import grafioschtrader.service.AlgoReplayInputs.ReplayAllotment;
+import grafioschtrader.types.AlgoEventType;
+import grafioschtrader.types.SecurityActionType;
+
+/**
+ * The security action step of a replay day. It carries out no action: it reports each one that concerns a held
+ * position, so that a result which ignores an ISIN change, a spin-off or a merger says so.
+ */
+@Service
+public class AlgoReplaySecurityActionService {
+
+  /** Convention of a run that left out a security action or whose opening ledger seems to lack one. */
+  static final String INCOMPLETE = "REPLAY_SECURITY_ACTIONS_INCOMPLETE";
+
+  private static final String RATIONALE_NOT_BOOKED = "REPLAY_ACTION_NOT_BOOKED";
+  private static final String RATIONALE_DEFERRED = "REPLAY_ACTION_DEFERRED";
+  private static final String RATIONALE_BEFORE_OPENING = "REPLAY_ACTION_BEFORE_OPENING";
+
+  /** Days around the ex-date in which a purchase of the target counts as the recorded spin-off. */
+  private static final int RECORDED_WINDOW_DAYS = 10;
+
+  private final SimulationSourceRepository source;
+  private final SecurityActionApplicationJpaRepository applications;
+  private final MessageSource messageSource;
+
+  public AlgoReplaySecurityActionService(SimulationSourceRepository source,
+      SecurityActionApplicationJpaRepository applications, MessageSource messageSource) {
+    this.source = source;
+    this.applications = applications;
+    this.messageSource = messageSource;
+  }
+
+  /**
+   * Examines the actions whose day has come, before anything of that day is booked. An old security that ends before
+   * its action is sold at its last close on that end, so its position is examined on the earlier of the two days.
+   *
+   * @param state the run
+   * @param date  the day the replay is about to process
+   */
+  void process(AlgoReplayState state, LocalDate date) {
+    List<ReplayAction> due = state.openActions.stream().filter(action -> !dueOn(state, action).isAfter(date)).toList();
+    if (due.isEmpty()) {
+      return;
+    }
+    state.openActions.removeAll(due);
+    List<Transaction> ledger = source.transactions(state.idTenant(), date.plusDays(1));
+    for (ReplayAction action : due) {
+      double held = heldUnits(state, action, entitledThrough(state, action), ledger);
+      if (held > 0) {
+        report(state, action, date, held, action.unavailable() == null ? RATIONALE_DEFERRED : RATIONALE_NOT_BOOKED);
+      }
+    }
+  }
+
+  /**
+   * Reports the actions up to the opening date that the opening ledger seems to lack. The environment copies the ledger
+   * of the main client, so an action the client never applied is missing in it. An ISIN change or merger is missing
+   * when units of the old security are still held; a spin-off when a securities account held the parent before the
+   * ex-date and has no matching purchase of every target.
+   *
+   * @param state the run
+   */
+  void checkOpening(AlgoReplayState state) {
+    LocalDate opening = state.run.getOpeningDate();
+    List<ReplayAction> earlier = state.inputs.actionsOrEmpty().stream()
+        .filter(action -> !action.date().isAfter(opening) && state.securities.containsKey(action.idOld())).toList();
+    if (earlier.isEmpty()) {
+      return;
+    }
+    Set<Integer> applied = applications.findByIdTenant(state.idTenant()).stream().filter(a -> !a.isReversed())
+        .map(a -> a.getSecurityAction().getIdSecurityAction()).collect(Collectors.toSet());
+    List<Transaction> ledger = source.transactions(state.idTenant(), opening.plusDays(1));
+    for (ReplayAction action : earlier) {
+      if (!applied.contains(action.id())) {
+        double lacking = action.type() == SecurityActionType.SPIN_OFF ? unrecordedUnits(state, action, ledger)
+            : heldUnits(state, action, opening, ledger);
+        if (lacking > 0) {
+          report(state, action, opening, lacking, RATIONALE_BEFORE_OPENING);
+        }
+      }
+    }
+  }
+
+  private static LocalDate dueOn(AlgoReplayState state, ReplayAction action) {
+    var instrument = state.inputs.instruments().get(action.idOld());
+    LocalDate end = instrument == null ? null : instrument.activeToDate();
+    return end != null && end.isBefore(action.date()) ? end : action.date();
+  }
+
+  /**
+   * The day whose closing position the action concerns: the action date for an ISIN change, the day before for a
+   * spin-off and a merger, the end of the old security when it ends earlier, and never a day before the opening.
+   */
+  private static LocalDate entitledThrough(AlgoReplayState state, ReplayAction action) {
+    LocalDate day = dueOn(state, action);
+    if (day.equals(action.date()) && action.type() != SecurityActionType.ISIN_CHANGE) {
+      day = day.minusDays(1);
+    }
+    return day.isBefore(state.run.getOpeningDate()) ? state.run.getOpeningDate() : day;
+  }
+
+  private static double heldUnits(AlgoReplayState state, ReplayAction action, LocalDate through,
+      List<Transaction> ledger) {
+    Security old = state.securities.get(action.idOld());
+    return AlgoReplayTerminalEventService.terminalHoldings(ledger, old, through, state.splitsOf(action.idOld()))
+        .stream().mapToDouble(AlgoReplayTerminalEventService.PositionHolding::units).sum();
+  }
+
+  /** Entitled parent units of the securities accounts in which a target of the spin-off was not recorded. */
+  private static double unrecordedUnits(AlgoReplayState state, ReplayAction action, List<Transaction> ledger) {
+    Map<Integer, Double> entitled = SpinOffApplyService.entitlement(tradesOf(ledger, action.idOld()),
+        state.splitsOf(action.idOld()), action.date());
+    return entitled.entrySet().stream()
+        .filter(entry -> !action.allotments().stream()
+            .allMatch(target -> isRecorded(state, action, target, entry.getKey(), entry.getValue(), ledger)))
+        .mapToDouble(Map.Entry::getValue).sum();
+  }
+
+  /**
+   * Whether an own booking of the user delivered a target. Unlike {@link SpinOffApplyService#candidates} this reads
+   * opening bookings, because the whole ledger of an environment before its opening consists of them.
+   */
+  private static boolean isRecorded(AlgoReplayState state, ReplayAction action, ReplayAllotment target,
+      Integer idSecurityaccount, double parentUnits, List<Transaction> ledger) {
+    List<Transaction> window = tradesOf(ledger, target.idSecurity()).stream()
+        .filter(t -> Objects.equals(idSecurityaccount, t.getIdSecurityaccount())
+            && !t.getTransactionDate().isBefore(action.date().minusDays(RECORDED_WINDOW_DAYS))
+            && !t.getTransactionDate().isAfter(action.date().plusDays(RECORDED_WINDOW_DAYS)))
+        .toList();
+    return SpinOffApplyService.manuallyRecordedTarget(window, parentUnits * target.toFactor() / target.fromFactor(),
+        state.splitsOf(target.idSecurity()), action.date());
+  }
+
+  private static List<Transaction> tradesOf(List<Transaction> ledger, Integer idSecurity) {
+    return ledger.stream().filter(t -> t.getSecurity() != null && idSecurity.equals(t.getSecurity().getId())).toList();
+  }
+
+  private void report(AlgoReplayState state, ReplayAction action, LocalDate date, double units, String rationale) {
+    state.securityActionsIncomplete = true;
+    String type = action.type().name();
+    String details = messageSource.getMessage(type, null, type, state.locale) + " " + action.date();
+    if (action.unavailable() != null && RATIONALE_NOT_BOOKED.equals(rationale)) {
+      String key = action.unavailable().key();
+      details += ": " + messageSource.getMessage(key, action.unavailable().arguments().toArray(), key, state.locale);
+    }
+    state.write(AlgoEventType.UNAVAILABLE, date, null, action.idOld(), units, null, null, null, rationale, details);
+  }
+}

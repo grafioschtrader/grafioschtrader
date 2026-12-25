@@ -26,6 +26,7 @@ import grafioschtrader.dto.AlgoHierarchyDto;
 import grafioschtrader.entities.AlgoSimulationResult;
 import grafioschtrader.entities.AlgoTop;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.Securityaccount;
 import grafioschtrader.entities.StandingOrderSecurity;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.entities.Transaction;
@@ -76,6 +77,7 @@ public class AlgoReplayPreparationService {
   private final AlgoReplayBooking booking;
   private final AlgoReplayIncomeService incomeService;
   private final AlgoReplayInputs replayInputs;
+  private final AlgoReplayActionInputs actionInputs;
   private final AlgoReplayResultService resultService;
   private final SimulationSourceRepository source;
   private final SecuritysplitJpaRepository securitySplits;
@@ -101,7 +103,7 @@ public class AlgoReplayPreparationService {
       AlgoSecurityJpaRepository algoMembers, AlgoStrategyJpaRepository algoStrategies, AlgoTradingRepository data,
       AlgoRebalancingService rebalancing, AlgoExposureSignalService exposureSignals, AlgoReplayCalendar calendar,
       AlgoReplayBooking booking, AlgoReplayIncomeService incomeService, AlgoReplayInputs replayInputs,
-      AlgoReplayResultService resultService, SimulationSourceRepository source,
+      AlgoReplayActionInputs actionInputs, AlgoReplayResultService resultService, SimulationSourceRepository source,
       SecuritysplitJpaRepository securitySplits, SecurityJpaRepository securityJpaRepository,
       StandingOrderJpaRepository standingOrders, HoldSecurityaccountSecurityJpaRepository securityHoldings,
       HoldCashaccountBalanceJpaRepository cashHoldings, HoldCashaccountDepositJpaRepository deposits,
@@ -124,6 +126,7 @@ public class AlgoReplayPreparationService {
     this.booking = booking;
     this.incomeService = incomeService;
     this.replayInputs = replayInputs;
+    this.actionInputs = actionInputs;
     this.resultService = resultService;
     this.source = source;
     this.securitySplits = securitySplits;
@@ -218,9 +221,7 @@ public class AlgoReplayPreparationService {
     if (request.isGenerateBondCoupons()) {
       run.setConventions(run.getConventions() + " REPLAY_GENERATED_COUPONS");
     }
-    var capturedInputs = replayInputs.capture(request.isApplyTaxModels(), request.isGenerateBondCoupons(),
-        run.getDividendPaymentDelayDays(), idSimTenant, securities, source.securityaccounts(idSimTenant),
-        source.cashaccounts(idSimTenant), openingDate, endDate);
+    var capturedInputs = captureInputs(run, algoTop, securities);
     var effectiveAllocation = AlgoReplayAllocation.capture(algoTop,
         algoBuckets.findByIdTenantAndIdAlgoAssetclassParent(algoTop.getIdTenant(), algoTop.getId()),
         bucket -> algoMembers.findByIdAlgoSecurityParentAndIdTenant(bucket.getId(), algoTop.getIdTenant()),
@@ -244,6 +245,22 @@ public class AlgoReplayPreparationService {
     }
     captureProfile(measurement, run, tenant, algoTop, securities, withFees);
     clearPreviousOutcome(run);
+  }
+
+  /**
+   * Freezes the instruments of the run together with those its recorded security actions and its signal references lead
+   * to, and the actions themselves with their prices and exchange rates.
+   */
+  private AlgoReplayInputs.Snapshot captureInputs(AlgoSimulationResult run, AlgoTop algoTop,
+      Collection<Security> securities) {
+    Integer idSimTenant = run.getIdTenant();
+    List<Securityaccount> accounts = source.securityaccounts(idSimTenant);
+    var scope = actionInputs.scope(securities, exposureSignals.referenceSecurities(algoTop), run.getOpeningDate(),
+        run.getEndDate());
+    var inputs = replayInputs.capture(run.isApplyTaxModels(), run.isGenerateBondCoupons(),
+        run.getDividendPaymentDelayDays(), idSimTenant, scope.securities().values(), accounts,
+        source.cashaccounts(idSimTenant), run.getOpeningDate(), run.getEndDate());
+    return inputs.withActions(actionInputs.capture(inputs, scope, accounts, run.getOpeningDate(), run.getEndDate()));
   }
 
   private static void clearPreviousOutcome(AlgoSimulationResult run) {

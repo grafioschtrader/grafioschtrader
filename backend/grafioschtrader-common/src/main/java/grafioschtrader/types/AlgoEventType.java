@@ -66,6 +66,8 @@ public enum AlgoEventType {
    * instrument is no longer tradable.
    */
   TERMINAL_CLOSE,
+  /** A recorded ISIN change, spin-off or merger was carried out for the position of one securities account. */
+  SECURITY_ACTION,
   /** Closes the trail, including for a cancelled or failed run. */
   RUN_END,
   /** An imported CFD, Forex or leveraged position was liquidated before ordinary simulation trading. */

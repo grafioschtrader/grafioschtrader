@@ -156,6 +156,9 @@ public class AlgoReplayResultService {
     if (status == AlgoSimulationRunStatus.COMPLETED) {
       exposureSignals.finish(state);
     }
+    if (state.securityActionsIncomplete) {
+      state.run.setConventions(state.run.getConventions() + " " + AlgoReplaySecurityActionService.INCOMPLETE);
+    }
     var terminal = status == AlgoSimulationRunStatus.COMPLETED ? finishValuations(state) : null;
     boolean terminalPriced = terminal != null && terminal.errors().isEmpty();
     double terminalExternalFlow = terminalPriced ? state.consumeExternalCashFlow(state.run.getEndDate(), terminal.fx())

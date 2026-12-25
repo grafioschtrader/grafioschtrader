@@ -156,7 +156,7 @@ public class SpinOffApplyService {
         transactions.saveAll(legs(action, tenant, application.getId(), plan, row, withheld(decision)));
       }
     }
-    actions.incrementAppliedCount(id, 1);
+    support.countApplication(id, tenant, 1);
     entityManager.refresh(action);
     scheduleRebuild(tenant);
     return result(application, action, booked, decisions.size() - booked);
@@ -212,7 +212,7 @@ public class SpinOffApplyService {
     application.setReversed(true);
     applications.flush();
     transactions.deleteAll(legs);
-    actions.incrementAppliedCount(id, -1);
+    support.countApplication(id, tenant, -1);
     scheduleRebuild(tenant);
   }
 
@@ -413,9 +413,7 @@ public class SpinOffApplyService {
     if (entitlements.isEmpty()) {
       throw applyingPreview ? stale() : invalid("gt.security.action.no.holdings");
     }
-    double parentClose = quotes.findByIdSecuritycurrencyAndDate(parentId, date).filter(SpinOffApplyService::validClose)
-        .map(q -> q.getClose() * Securitysplit.calcSplitFatorForFromDate(parentSplits, date))
-        .orElseThrow(() -> invalid("gt.security.action.no.price.on.date"));
+    double parentClose = parentClose(quotes, parentId, parentSplits, date);
     List<TargetInput> inputs = targets.stream().map(t -> new TargetInput(t.security().getIdSecuritycurrency(),
         t.allotment().getRatio(), t.close(), t.fxToParent(), 0)).toList();
     double salePrice = SpinOffLegs.theoreticalParentClose(parentClose, inputs);
@@ -436,19 +434,39 @@ public class SpinOffApplyService {
         targets, salePrice, plans);
   }
 
-  /** Prices one target: its first valid close within ten days from the ex-date and the rate to the parent that day. */
+  /** A close in the share basis of the action date and the day it was quoted. */
+  record DatedClose(LocalDate date, double close) {
+  }
+
+  /** The close of the parent on the ex-date, in the share basis of that day. */
+  static double parentClose(HistoryquoteJpaRepository quotes, Integer parentId, List<Securitysplit> parentSplits,
+      LocalDate date) {
+    return quotes.findByIdSecuritycurrencyAndDate(parentId, date).filter(SpinOffApplyService::validClose)
+        .map(q -> q.getClose() * Securitysplit.calcSplitFatorForFromDate(parentSplits, date))
+        .orElseThrow(() -> invalid("gt.security.action.no.price.on.date"));
+  }
+
+  /** The first valid close of a target within ten days from the ex-date, in the share basis of the ex-date. */
+  static DatedClose childClose(HistoryquoteJpaRepository quotes, Security child, List<Securitysplit> childSplits,
+      LocalDate date) {
+    return quotes
+        .findByIdSecuritycurrencyAndDateBetweenOrderByDate(child.getIdSecuritycurrency(), date, date.plusDays(10))
+        .stream().filter(SpinOffApplyService::validClose).findFirst()
+        .map(q -> new DatedClose(q.getDate(),
+            q.getClose() * Securitysplit.calcSplitFatorForFromDate(childSplits, date)))
+        .orElseThrow(() -> new DataViolationException("action.date", "gt.security.action.spinoff.no.child.price",
+            new Object[] { child.getIsin() + " " + child.getName() }));
+  }
+
+  /** Prices one target with {@link #childClose} and the rate to the parent on the day of that close. */
   private TargetPlan targetPlan(SecurityActionAllotment allotment, Security parent, Integer tenant, LocalDate date) {
     Security child = allotment.getSecurityNew();
     Integer childId = child.getIdSecuritycurrency();
     List<Securitysplit> childSplits = splits.findByIdSecuritycurrencyOrderBySplitDateAsc(childId);
-    Historyquote childPrice = quotes.findByIdSecuritycurrencyAndDateBetweenOrderByDate(childId, date, date.plusDays(10))
-        .stream().filter(SpinOffApplyService::validClose).findFirst()
-        .orElseThrow(() -> new DataViolationException("action.date", "gt.security.action.spinoff.no.child.price",
-            new Object[] { child.getIsin() + " " + child.getName() }));
-    double close = childPrice.getClose() * Securitysplit.calcSplitFatorForFromDate(childSplits, date);
-    double fxToParent = support.exchangeRate(child.getCurrency(), parent.getCurrency(), childPrice.getDate())
+    DatedClose childPrice = childClose(quotes, child, childSplits, date);
+    double fxToParent = support.exchangeRate(child.getCurrency(), parent.getCurrency(), childPrice.date())
         .multiplier();
-    return new TargetPlan(allotment, child, childPrice.getDate(), close, fxToParent, childSplits,
+    return new TargetPlan(allotment, child, childPrice.date(), childPrice.close(), fxToParent, childSplits,
         transactions.findByIdTenantAndIdSecurity(tenant, childId));
   }
 

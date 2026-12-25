@@ -14,6 +14,7 @@ import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CouponDayCount;
 import grafioschtrader.types.PeriodDayPosition;
 import grafioschtrader.types.RepeatUnit;
+import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 import grafioschtrader.types.TransactionType;
 import grafioschtrader.types.WeekendAdjustType;
@@ -22,12 +23,12 @@ import grafioschtrader.types.WeekendAdjustType;
 @Service
 public class AlgoReplayInputs {
   /**
-   * Version a newly captured snapshot is written with. Version 6 adds the security standing orders and the borrowing
-   * rates of the cash accounts; a snapshot of an earlier version has neither, which its readers treat as empty. A new
+   * Version a newly captured snapshot is written with. Version 7 adds the recorded security actions; a snapshot of an
+   * earlier version has none, which its readers treat as empty. A new
    * component goes at the end of the canonical constructor, the previous canonical constructor stays as a compatibility
    * constructor, and the version is raised once a release has written snapshots of the current one.
    */
-  public static final int SNAPSHOT_VERSION = 6;
+  public static final int SNAPSHOT_VERSION = 7;
 
   private final TaxCountryJpaRepository countries;
   private final DividendJpaRepository dividends;
@@ -122,12 +123,55 @@ public class AlgoReplayInputs {
       LocalDate validFrom, LocalDate validTo, String note) {
   }
 
+  /**
+   * One recorded security action as a run books it. Prices are as traded on the action date, null where the capture
+   * found none.
+   *
+   * @param idNew              successor of an ISIN change or merger, null for a spin-off and a merger in cash only
+   * @param fromFactor         old units of the effective ratio, see {@link SecurityActionTerms} for an ISIN change
+   * @param toFactor           new units of the effective ratio
+   * @param containedInUnits   whether the units on the action date already contain the conversion of an ISIN change
+   * @param oldPrice           price of one old unit, or of one parent unit after the spin-off
+   * @param newPrice           price of one unit of the successor
+   * @param newPriceDate       day of the first close of the successor, null when there is none up to the end date
+   * @param rates              the conversions the bookings need
+   * @param historyConvertible whether quotes before the action can be converted; false for a spin-off with an
+   *                           undetermined history basis
+   * @param unavailable        why the action cannot be booked, null when it can
+   */
+  public record ReplayAction(Integer id, SecurityActionType type, LocalDate date, Integer idOld, Integer idNew,
+      Integer fromFactor, Integer toFactor, boolean containedInUnits, Double fractionPrice, Double cashAmount,
+      Double oldPrice, Double newPrice, LocalDate newPriceDate, List<ReplayAllotment> allotments,
+      List<ReplayRate> rates, boolean historyConvertible, ReplayReason unavailable) {
+  }
+
+  /** One target of a spin-off with its first valid close, both null when there is none in the search window. */
+  public record ReplayAllotment(Integer idSecurity, int fromFactor, int toFactor, Double price, LocalDate priceDate) {
+  }
+
+  /** A conversion the legs need, with the day of its rate; no pair and multiplier 1 within one currency. */
+  public record ReplayRate(String from, String to, LocalDate date, Integer idCurrencypair, Double multiplier) {
+  }
+
+  /** Why an action cannot be booked: message key and its arguments. */
+  public record ReplayReason(String key, List<String> arguments) {
+  }
+
   public record Snapshot(int version, boolean applyTaxModels, boolean generateBondCoupons, int dividendDelay,
       Map<String, String> countryModels, Map<Integer, Account> accounts, Map<Integer, Instrument> instruments,
       List<CashStandingOrder> cashStandingOrders, Map<Integer, Float> leverageFactors, AlgoReplayAllocation allocation,
       Map<Integer, String> feeModels, Map<Integer, grafioschtrader.dto.CustodyOpeningState> custodyOpening,
       Map<Integer, grafioschtrader.dto.FxFeeConfig> fxModels, List<SecurityStandingOrder> securityStandingOrders,
-      Map<Integer, Double> borrowingRates) {
+      Map<Integer, Double> borrowingRates, List<ReplayAction> actions) {
+    public Snapshot(int version, boolean taxes, boolean coupons, int delay, Map<String, String> models,
+        Map<Integer, Account> accounts, Map<Integer, Instrument> instruments, List<CashStandingOrder> orders,
+        Map<Integer, Float> leverage, AlgoReplayAllocation allocation, Map<Integer, String> fees,
+        Map<Integer, grafioschtrader.dto.CustodyOpeningState> opening, Map<Integer, grafioschtrader.dto.FxFeeConfig> fx,
+        List<SecurityStandingOrder> securityOrders, Map<Integer, Double> borrowing) {
+      this(version, taxes, coupons, delay, models, accounts, instruments, orders, leverage, allocation, fees, opening,
+          fx, securityOrders, borrowing, List.of());
+    }
+
     public Snapshot(int version, boolean taxes, boolean coupons, int delay, Map<String, String> models,
         Map<Integer, Account> accounts, Map<Integer, Instrument> instruments, List<CashStandingOrder> orders,
         Map<Integer, Float> leverage, AlgoReplayAllocation allocation, Map<Integer, String> fees,
@@ -170,7 +214,7 @@ public class AlgoReplayInputs {
         Map<Integer, grafioschtrader.dto.FxFeeConfig> fx) {
       return new Snapshot(SNAPSHOT_VERSION, applyTaxModels, generateBondCoupons, dividendDelay, countryModels, accounts,
           instruments, cashStandingOrders, leverageFactors, allocation, models, opening, fx, securityStandingOrders,
-          borrowingRates);
+          borrowingRates, actions);
     }
 
     /** Compatibility constructor for historical fixtures and snapshots without an exclusion policy. */
@@ -191,7 +235,18 @@ public class AlgoReplayInputs {
     public Snapshot withAllocation(AlgoReplayAllocation effective) {
       return new Snapshot(version, applyTaxModels, generateBondCoupons, dividendDelay, countryModels, accounts,
           instruments, cashStandingOrders, leverageFactors, effective, feeModels, custodyOpening, fxModels,
-          securityStandingOrders, borrowingRates);
+          securityStandingOrders, borrowingRates, actions);
+    }
+
+    public Snapshot withActions(List<ReplayAction> captured) {
+      return new Snapshot(version, applyTaxModels, generateBondCoupons, dividendDelay, countryModels, accounts,
+          instruments, cashStandingOrders, leverageFactors, allocation, feeModels, custodyOpening, fxModels,
+          securityStandingOrders, borrowingRates, captured);
+    }
+
+    /** @return the frozen security actions ordered by date, empty for a snapshot captured before they existed */
+    public List<ReplayAction> actionsOrEmpty() {
+      return actions == null ? List.of() : actions;
     }
 
     /**

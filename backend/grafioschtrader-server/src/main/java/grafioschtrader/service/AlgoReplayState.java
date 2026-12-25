@@ -114,6 +114,13 @@ class AlgoReplayState {
   /** Trading days spent so far on completing the last checkpoint. */
   int rebalanceFollowUpAttempts;
   boolean eventBudgetExhausted;
+  /** Security actions of the period that were not examined yet, ordered by date. */
+  final List<AlgoReplayInputs.ReplayAction> openActions = new ArrayList<>();
+  /**
+   * The run left out a security action or found one missing in its opening ledger. Kept here and not derived from the
+   * event rows, because {@link #write} drops rows once the event limit is reached.
+   */
+  boolean securityActionsIncomplete;
   /** Whether the fill just booked had to be cut down to what its cash account could pay. */
   boolean lastFillWasReduced;
   /** Funding transfers written so far, capped by {@link AlgoReplayBooking#MAX_FUNDING_TRANSFERS}. */
@@ -200,6 +207,7 @@ class AlgoReplayState {
     if (!standingOrderSecurities.isEmpty()) {
       securityLoader.apply(standingOrderSecurities).forEach(security -> securities.put(security.getId(), security));
     }
+    includeActionSecurities(securityLoader);
     List<Cashaccount> cashaccounts = source.cashaccounts(run.getIdTenant());
     securityaccounts.forEach(this::registerPortfolio);
     cashaccounts.forEach(account -> {
@@ -362,6 +370,31 @@ class AlgoReplayState {
         roundTrips.open(lifecycle.idAlgoStrategy(), lifecycle.idSecuritycurrency(), units, price, openingDate);
       }
     });
+  }
+
+  /**
+   * Adds the instruments the recorded security actions connect with those of the run: predecessors by ISIN change,
+   * successors and spin-off targets. They must be known before the income session opens, which reads its distributions
+   * once. A reference security that only a signal observes stays outside.
+   */
+  private void includeActionSecurities(Function<Collection<Integer>, List<Security>> securityLoader) {
+    Set<Integer> connected = AlgoReplayActionInputs.connected(securities.keySet(),
+        inputs.actionsOrEmpty().stream().map(AlgoReplayActionInputs.Link::of).toList(), run.getOpeningDate());
+    connected.removeAll(securities.keySet());
+    if (!connected.isEmpty()) {
+      securityLoader.apply(connected).forEach(security -> securities.put(security.getId(), security));
+    }
+    inputs.actionsOrEmpty().stream().filter(
+        action -> action.date().isAfter(run.getOpeningDate()) && securities.containsKey(action.idOld()))
+        .forEach(openActions::add);
+  }
+
+  /** The captured splits of an instrument as entities, empty for one the run did not capture. */
+  List<Securitysplit> splitsOf(Integer idSecurity) {
+    var instrument = inputs.instruments().get(idSecurity);
+    return instrument == null ? List.of()
+        : instrument.splits().stream().map(split -> new Securitysplit(idSecurity, split.date(), split.from(),
+            split.to(), CreateType.ADD_MODIFIED_USER)).toList();
   }
 
   /** A newly encountered strategy instrument also receives its captured expiry event. */

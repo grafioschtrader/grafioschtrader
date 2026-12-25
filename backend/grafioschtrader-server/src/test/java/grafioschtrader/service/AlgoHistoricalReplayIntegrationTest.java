@@ -77,6 +77,7 @@ import grafioschtrader.types.AlgoSimulationRunStatus;
 import grafioschtrader.types.HistoryquoteCreateType;
 import grafioschtrader.types.PeriodDayPosition;
 import grafioschtrader.types.RepeatUnit;
+import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.SimulationInitializationMode;
 import grafioschtrader.types.TenantKindType;
 import grafioschtrader.types.TransactionType;
@@ -164,6 +165,7 @@ class AlgoHistoricalReplayIntegrationTest {
     assertThat(generatedTrades(result).stream().map(Transaction::getAlgoSignalId).distinct()).hasSize(1);
     assertThat(eventsOf(result).stream().filter(e -> e.getEventType() == AlgoEventType.DECISION)).singleElement()
         .satisfies(e -> assertThat(e.getIdSecuritycurrency()).isEqualTo(reference.getId()));
+    assertThat(AlgoReplayInputs.read(result.getInputAssumptionsJson()).instruments()).containsKey(reference.getId());
   }
 
   @Test
@@ -738,10 +740,12 @@ class AlgoHistoricalReplayIntegrationTest {
   }
 
   private void transactionLimit(int maximum) {
-    EntityLimit limit = entityLimits
-        .findByLimitTypeAndEntityName(LimitKeyConfig.KEY_TRANSACTION.limitType().getValue(),
-            LimitKeyConfig.KEY_TRANSACTION.entityName())
-        .stream().filter(candidate -> LimitKeyConfig.KEY_TRANSACTION.equals(candidate.getLimitKey()))
+    limit(LimitKeyConfig.KEY_TRANSACTION, maximum);
+  }
+
+  private void limit(grafiosch.dto.LimitKey key, int maximum) {
+    EntityLimit limit = entityLimits.findByLimitTypeAndEntityName(key.limitType().getValue(), key.entityName())
+        .stream().filter(candidate -> key.equals(candidate.getLimitKey()))
         .filter(candidate -> candidate.getIdRole() == null && candidate.getIdUser() == null).findFirst().orElseThrow();
     limit.setLimitValue(maximum);
     em.flush();
@@ -1325,6 +1329,8 @@ class AlgoHistoricalReplayIntegrationTest {
   @Autowired
   private SecurityActionService securityActions;
   @Autowired
+  private MergerActionService mergerActions;
+  @Autowired
   private TransactionJpaRepository transactions;
   @Autowired
   private grafioschtrader.rest.TransactionResource transactionResource;
@@ -1528,13 +1534,226 @@ class AlgoHistoricalReplayIntegrationTest {
     assertThat(securityActions.applySecurityAction(action.getId()).getId()).isNotEqualTo(application.getId());
   }
 
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.EnumSource(value = SecurityActionType.class, names = { "ISIN_CHANGE", "SPIN_OFF" })
+  @DisplayName("A recorded action of a held instrument is reported and changes no figure of the run")
+  void securityActionOfThePeriodIsReportedWithoutChangingTheRun(SecurityActionType type) throws Exception {
+    Security security = allocation();
+    Security delivered = deliveredSecurity(security, 200);
+    split(security, opening.plusDays(9), 1, 4);
+    Tenant environment = environment();
+    var before = completed(run(environment));
+    assertThat(before.getConventions()).doesNotContain("REPLAY_SECURITY_ACTIONS");
+    var trades = tradeFigures(before);
+    var equity = replay.equitySeries(environment.getId());
+    LocalDate actionDate = opening.plusDays(3);
+    em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1 AND h.date = ?2")
+        .setParameter(1, delivered.getId()).setParameter(2, actionDate).executeUpdate();
+    SecurityAction action = action(type, security, delivered, actionDate);
+
+    var result = completed(run(environment));
+
+    assertThat(tradeFigures(result)).isNotEmpty().isEqualTo(trades);
+    assertThat(replay.equitySeries(environment.getId())).isEqualTo(equity);
+    assertThat(eventsOf(result)).filteredOn(e -> "REPLAY_ACTION_DEFERRED".equals(e.getRationale())).singleElement()
+        .satisfies(e -> {
+          assertThat(e.getEventDate()).isEqualTo(actionDate);
+          assertThat(e.getIdSecuritycurrency()).isEqualTo(security.getId());
+          assertThat(e.getUnits()).isPositive();
+        });
+    assertThat(result.getConventions()).contains("REPLAY_SECURITY_ACTIONS_INCOMPLETE");
+    assertThat(result.getConventions().length()).isLessThan(1000);
+    // Frozen as traded: the stored closes of 100 are adjusted for the later split 1:4 of the old security
+    var inputs = AlgoReplayInputs.read(result.getInputAssumptionsJson());
+    assertThat(inputs.instruments()).containsKey(delivered.getId());
+    assertThat(inputs.actionsOrEmpty()).singleElement().satisfies(frozen -> {
+      assertThat(frozen.id()).isEqualTo(action.getId());
+      assertThat(frozen.unavailable()).isNull();
+      assertThat(frozen.oldPrice()).isEqualTo(4 * PRICE);
+      LocalDate firstClose = actionDate.plusDays(1);
+      if (type == SecurityActionType.ISIN_CHANGE) {
+        assertThat(frozen.newPrice()).isEqualTo(4 * PRICE);
+        assertThat(frozen.newPriceDate()).isEqualTo(firstClose);
+      } else {
+        assertThat(frozen.historyConvertible()).isFalse();
+        assertThat(frozen.allotments()).containsExactly(
+            new AlgoReplayInputs.ReplayAllotment(delivered.getId(), 3, 1, 200.0, firstClose));
+      }
+    });
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = { false, true })
+  @DisplayName("A merger without a price of the successor names its reason, and an exhausted event log hides no gap")
+  void mergerWithoutPriceIsNotBooked(boolean eventLimitReached) throws Exception {
+    Security security = allocation();
+    Security successor = deliveredSecurity(security, 200);
+    em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1").setParameter(1, successor.getId())
+        .executeUpdate();
+    action(SecurityActionType.MERGER, security, successor, opening.plusDays(7));
+    Tenant environment = environment();
+    if (eventLimitReached) {
+      limit(LimitKeyConfig.KEY_ALGO_EVENT_LOG, 1);
+    }
+
+    var result = completed(run(environment));
+
+    assertThat(result.getConventions()).contains("REPLAY_SECURITY_ACTIONS_INCOMPLETE");
+    var reported = eventsOf(result).stream().filter(e -> "REPLAY_ACTION_NOT_BOOKED".equals(e.getRationale())).toList();
+    if (eventLimitReached) {
+      assertThat(reported).isEmpty();
+    } else {
+      assertThat(reported).singleElement()
+          .satisfies(e -> assertThat(e.getDetails()).contains(successor.getName(), opening.plusDays(7).toString()));
+    }
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({ "ISIN_CHANGE,false,true", "SPIN_OFF,false,true",
+      "SPIN_OFF,true,false" })
+  @DisplayName("An action the opening ledger lacks is reported, a spin-off recorded by hand is not")
+  void actionMissingInTheOpeningLedgerIsReported(SecurityActionType type, boolean recorded, boolean reported)
+      throws Exception {
+    Security security = allocation();
+    Security delivered = deliveredSecurity(security, 200);
+    LocalDate actionDate = opening.minusDays(3);
+    holdInMainTenant(security, 100, PRICE, actionDate.minusDays(3));
+    if (recorded) {
+      holdInMainTenant(delivered, 33, 0.01, actionDate.plusDays(1));
+    }
+    action(type, security, delivered, actionDate);
+
+    var result = completed(run(copiedEnvironment()));
+
+    assertThat(eventsOf(result)).filteredOn(e -> "REPLAY_ACTION_BEFORE_OPENING".equals(e.getRationale()))
+        .hasSize(reported ? 1 : 0).allSatisfy(e -> {
+          assertThat(e.getEventDate()).isEqualTo(opening);
+          assertThat(e.getUnits()).isEqualTo(100);
+        });
+    assertThat(result.getConventions().contains("REPLAY_SECURITY_ACTIONS_INCOMPLETE")).isEqualTo(reported);
+  }
+
+  @Test
+  @DisplayName("Only main clients count as applied, but an application of an environment protects the action as well")
+  void appliedCountIgnoresEnvironmentsAndTheirApplicationsProtectTheAction() throws Exception {
+    Security security = tradeableChfInstrument();
+    priceEveryDay(security);
+    Security successor = deliveredSecurity(security, PRICE);
+    SecurityAction action = action(SecurityActionType.ISIN_CHANGE, security, successor, opening.plusDays(3));
+    Integer idAction = action.getId();
+    securityaccount();
+    Tenant first = environment();
+    Tenant second = environment();
+    for (Integer idTenant : List.of(tenantId, first.getId(), second.getId())) {
+      userPurchase(idTenant, security);
+      securityActions.applySecurityAction(idAction);
+      assertAppliedCount(idAction, 1);
+    }
+    assertViolation(() -> securityActions.deleteSecurityAction(idAction), "id.security.action",
+        "gt.security.action.has.applications");
+
+    selectTenant(tenantId);
+    securityActions.reverseSecurityAction(idAction);
+    assertAppliedCount(idAction, 0);
+    selectTenant(first.getId());
+    securityActions.reverseSecurityAction(idAction);
+    assertAppliedCount(idAction, 0);
+    assertViolation(() -> securityActions.deleteSecurityAction(idAction), "id.security.action",
+        "gt.security.action.has.simulations");
+
+    login();
+    completed(run(second));
+    securityActions.deleteSecurityAction(idAction);
+    em.flush();
+    em.clear();
+    assertThat(em.find(SecurityAction.class, idAction)).isNull();
+  }
+
+  @Test
+  @DisplayName("The terms of a merger applied only in an environment cannot be corrected, its note can")
+  void mergerAppliedInAnEnvironmentKeepsItsTerms() throws Exception {
+    Security security = tradeableChfInstrument();
+    Security successor = deliveredSecurity(security, 200);
+    SecurityAction stored = action(SecurityActionType.MERGER, security, successor, opening.plusDays(3));
+    SecurityActionApplication application = new SecurityActionApplication();
+    application.setSecurityAction(stored);
+    application.setIdTenant(environment().getId());
+    application.setAppliedTime(LocalDateTime.now());
+    em.persist(application);
+    em.flush();
+    SecurityAction request = mergerRequest(stored, 5);
+
+    assertViolation(() -> mergerActions.correct(stored.getId(), request, null), "id.security.action",
+        "gt.security.action.has.simulations");
+    SecurityAction noted = mergerRequest(stored, stored.getToFactor());
+    noted.setNote("Corrected");
+    assertThat(mergerActions.correct(stored.getId(), noted, null).getNote()).isEqualTo("Corrected");
+  }
+
+  private static SecurityAction mergerRequest(SecurityAction stored, int toFactor) {
+    SecurityAction request = new SecurityAction();
+    request.setActionType(SecurityActionType.MERGER);
+    request.setSecurityOld(stored.getSecurityOld());
+    request.setSecurityNew(stored.getSecurityNew());
+    request.setActionDate(stored.getActionDate());
+    request.setFromFactor(stored.getFromFactor());
+    request.setToFactor(toFactor);
+    return request;
+  }
+
+  private void assertAppliedCount(Integer idAction, int expected) {
+    em.flush();
+    em.clear();
+    assertThat(em.find(SecurityAction.class, idAction).getAppliedCount()).isEqualTo(expected);
+  }
+
+  /** Another CHF instrument without income and splits that has one closing price on every day of the window. */
+  private Security deliveredSecurity(Security old, double price) {
+    Security delivered = exposureOtherSecurity(old.getId());
+    exposurePrices(delivered, price);
+    return em.find(Security.class, delivered.getId());
+  }
+
+  /** Records an action directly: a pure ISIN change, a spin-off of one target for 3 units or a merger 3 : 1. */
+  private SecurityAction action(SecurityActionType type, Security old, Security delivered, LocalDate date) {
+    SecurityAction action = new SecurityAction();
+    action.setActionType(type);
+    action.setSecurityOld(em.find(Security.class, old.getId()));
+    action.setIsinOld(old.getIsin());
+    action.setActionDate(date);
+    action.setCreatedBy(0);
+    action.setCreationTime(LocalDateTime.now());
+    if (type == SecurityActionType.SPIN_OFF) {
+      var allotment = new grafioschtrader.entities.SecurityActionAllotment();
+      allotment.setSecurityNew(em.find(Security.class, delivered.getId()));
+      allotment.setIsinNew(delivered.getIsin());
+      allotment.setFromFactor(3);
+      allotment.setToFactor(1);
+      allotment.setCostAllocation(0.2);
+      allotment.setTaxTreatmentDe(grafioschtrader.types.SpinOffTaxTreatmentDe.UNDETERMINED);
+      action.addAllotment(allotment);
+    } else {
+      action.setSecurityNew(em.find(Security.class, delivered.getId()));
+      action.setIsinNew(delivered.getIsin());
+    }
+    if (type == SecurityActionType.MERGER) {
+      action.setFromFactor(3);
+      action.setToFactor(1);
+    }
+    em.persist(action);
+    em.flush();
+    return action;
+  }
+
+  /** What the trades of a run come to, without the ids that every run assigns anew. */
+  private List<List<Object>> tradeFigures(AlgoSimulationResult result) {
+    return generatedTrades(result).stream().map(t -> List.<Object>of(t.getTransactionTime(), t.getSecurity().getId(),
+        t.getTransactionType(), t.getUnits(), t.getQuotation(), t.getCashaccountAmount())).toList();
+  }
+
   /** Books through the ordinary write path under the selected tenant, just as an idle environment request does. */
   private Transaction userPurchase(Integer idTenant, Security security) throws Exception {
-    User selected = new User(idTenant);
-    selected.setIdUser(0);
-    var authentication = new UsernamePasswordAuthenticationToken("replay", "", List.of());
-    authentication.setDetails(selected);
-    SecurityContextHolder.getContext().setAuthentication(authentication);
+    selectTenant(idTenant);
     Securityaccount account = em
         .createQuery("SELECT a FROM Securityaccount a WHERE a.idTenant = ?1" + " ORDER BY a.idSecuritycashAccount",
             Securityaccount.class)
@@ -1547,6 +1766,14 @@ class AlgoHistoricalReplayIntegrationTest {
         PRICE, TransactionType.ACCUMULATE, 0d, 0d, null, opening.plusDays(2).atTime(12, 0), null, null, null, false);
     buy.setIdTenant(idTenant);
     return transactions.saveOnlyAttributes(buy, null, null);
+  }
+
+  private void selectTenant(Integer idTenant) {
+    User selected = new User(idTenant);
+    selected.setIdUser(0);
+    var authentication = new UsernamePasswordAuthenticationToken("replay", "", List.of());
+    authentication.setDetails(selected);
+    SecurityContextHolder.getContext().setAuthentication(authentication);
   }
 
   private SecurityTransfer userTransfer(Integer idTenant, Security security) throws Exception {
@@ -2223,10 +2450,14 @@ class AlgoHistoricalReplayIntegrationTest {
   }
 
   private void holdInMainTenant(Security security, double units, double price) {
+    holdInMainTenant(security, units, price, opening);
+  }
+
+  private void holdInMainTenant(Security security, double units, double price, LocalDate date) {
     Securityaccount account = securityaccount();
     Transaction trade = new Transaction(account.getId(), em.find(Cashaccount.class, cashId),
         em.find(Security.class, security.getId()), -units * price, units, price, TransactionType.ACCUMULATE, 0.0, 0.0,
-        null, opening.atTime(16, 0), null, null, null, false);
+        null, date.atTime(16, 0), null, null, null, false);
     trade.setIdTenant(tenantId);
     em.persist(trade);
     em.flush();

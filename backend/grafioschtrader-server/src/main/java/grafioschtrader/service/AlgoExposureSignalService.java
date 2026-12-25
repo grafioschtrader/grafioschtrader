@@ -127,6 +127,27 @@ public class AlgoExposureSignalService {
   }
 
   /**
+   * The reference securities the exposure signals of a hierarchy observe. They are frozen with a run like its own
+   * instruments, although the run may never trade them.
+   *
+   * @param top the strategy hierarchy
+   * @return the references of all signals bound to one, each once
+   */
+  Collection<Security> referenceSecurities(AlgoTop top) {
+    Map<Integer, Security> references = new TreeMap<>();
+    for (var scope : scopes.resolve(top, null)) {
+      var config = AlertConfigAdapter.read(scope.strategy(), ExposureSignalConfig.class);
+      if (config.getSignalBinding() == ExposureSignalBinding.SIGNAL_REFERENCE) {
+        Security reference = securities.findByIdTenantPrivateIsNullOrIdTenantPrivateAndIdSecuritycurrency(
+            config.getIdReferenceSecurity(), top.getIdTenant());
+        if (reference != null)
+          references.put(reference.getId(), reference);
+      }
+    }
+    return references.values();
+  }
+
+  /**
    * Signal range of every controlled instrument as fractions of its weight. The leaves come from the replay allocation,
    * so weights and limits are the ones the run uses. An instrument listed twice combines its rows, as the strategic
    * target does; one weighted 0 holds nothing in either regime.
