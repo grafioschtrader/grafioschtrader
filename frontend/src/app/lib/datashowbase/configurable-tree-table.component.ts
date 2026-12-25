@@ -111,8 +111,10 @@ export interface TreeTableCellEditEvent {
   // cell sticks to the left of its scroll container; in scrolling mode the header and the body are separate tables, each
   // in its own container, so both stay aligned. A body cell takes the opaque background of its row and is stacked
   // above the cells scrolling underneath; a selected row may have a translucent background and gets the normal row
-  // colour below it. Collapsed borders belong to the table and do not move with a fixed cell, which would leave a gap
-  // showing the cells underneath, so the borders are separated while columns are fixed.
+  // colour below it. The same holds for a sorted header cell, whose highlight is translucent in the dark scheme;
+  // otherwise the headers scrolling underneath would show through. Collapsed borders belong to the table and do not move
+  // with a fixed cell, which would leave a gap showing the cells underneath, so the borders are separated while columns
+  // are fixed.
   styles: [
     `
       .gt-frozen-column {
@@ -127,6 +129,14 @@ export interface TreeTableCellEditEvent {
       th.gt-frozen-column {
         background: var(--p-treetable-header-cell-background);
       }
+      th.gt-frozen-column.p-treetable-column-sorted {
+        background:
+          linear-gradient(
+            var(--p-treetable-header-cell-selected-background),
+            var(--p-treetable-header-cell-selected-background)
+          ),
+          var(--p-treetable-header-cell-background);
+      }
       td.gt-frozen-column {
         background: inherit;
       }
@@ -136,8 +146,8 @@ export interface TreeTableCellEditEvent {
           var(--p-treetable-row-background);
         color: var(--p-treetable-row-selected-color);
       }
-      /* The gridlines of the library are more specific */
-      .gt-frozen-last {
+      /* The gridlines of the library are more specific. Without a fixed column every cell carries gt-frozen-last. */
+      .gt-frozen-column.gt-frozen-last {
         border-inline-end: 2px solid var(--p-treetable-body-cell-border-color) !important;
       }
     `
