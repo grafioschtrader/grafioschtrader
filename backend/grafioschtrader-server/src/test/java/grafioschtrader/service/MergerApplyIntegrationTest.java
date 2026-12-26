@@ -165,6 +165,46 @@ class MergerApplyIntegrationTest {
   }
 
   @Test
+  @DisplayName("A changed trading currency of the same ISIN moves the units at equal value and leaves the cash untouched")
+  void changesTheTradingCurrencyOfTheSameIsin() throws Exception {
+    Tenant tenant = testTenant();
+    Account account = account(tenant, "Merger currency");
+    Security eurLine = equity("Currency change", "CH998765462");
+    eurLine.setCurrency("EUR");
+    Security chfLine = equity("Currency change", "CH998765462");
+    em.persist(eurLine);
+    em.persist(chfLine);
+    em.persist(new Historyquote(chfLine.getId(), HistoryquoteCreateType.CONNECTOR_CREATED, MERGER_DATE, 76.04));
+    booking(account, eurLine, TransactionType.ACCUMULATE, 100, 70, MERGER_DATE.minusMonths(6));
+    Security requested = new Security();
+    requested.setCurrency("CHF");
+    SecurityAction request = new SecurityAction();
+    request.setActionType(SecurityActionType.MERGER);
+    request.setSecurityOld(eurLine);
+    request.setSecurityNew(requested);
+    request.setIsinNew(eurLine.getIsin());
+    request.setActionDate(MERGER_DATE);
+    request.setFromFactor(1);
+    request.setToFactor(1);
+    SecurityAction action = resource.createSecurityAction(request, null, null, null).getBody();
+    assertThat(action.getSecurityNew().getId()).isEqualTo(chfLine.getId());
+
+    var applied = resource.applyMerger(action.getId(), decide(resource.previewMerger(action.getId()), Decision.BOOK))
+        .getBody();
+    List<Transaction> legs = transactions.findByIdSecurityActionApp(applied.getId());
+    assertThat(legs).hasSize(2);
+    Transaction sale = legs.stream().filter(t -> t.getSecurity().getId().equals(eurLine.getId())).findFirst()
+        .orElseThrow();
+    Transaction purchase = legs.stream().filter(t -> t.getSecurity().getId().equals(chfLine.getId())).findFirst()
+        .orElseThrow();
+    assertThat(sale.getCashaccountAmount()).isEqualTo(7604.0);
+    assertThat(purchase.getCashaccountAmount()).isEqualTo(-7604.0);
+    assertThat(purchase.getUnits()).isEqualTo(100);
+    assertThat(purchase.getQuotation()).isEqualTo(76.04);
+    assertThat(sale.getQuotation() * sale.getCurrencyExRate()).isCloseTo(76.04, within(1e-6));
+  }
+
+  @Test
   @DisplayName("Own sale and purchase are linked and keep amount, price and note after the reversal")
   void linksTheUserPairAndReleasesItOnReversal() throws Exception {
     Tenant tenant = testTenant();
