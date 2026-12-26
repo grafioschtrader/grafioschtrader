@@ -124,6 +124,9 @@ export enum TaskTypeExtended {
   /** Reads splits, decides the history basis of the spin-offs and reloads the history of a spin-off parent */
   SPIN_OFF_PARENT_REFRESH = 81,
 
+  /** Records the ISIN change of one hint an administrator has ticked in the list of open hints */
+  SECURITY_ACTION_RECORD_ISIN_CHANGE = 82,
+
   /** Update task migrated from V_0 */
   UPD_V_0_11_0 = 90,
 

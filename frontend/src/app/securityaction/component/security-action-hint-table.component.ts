@@ -22,6 +22,7 @@ import { SecurityAction } from '../model/security-action.model';
 import {
   HINT_REASONS,
   HintPrefill,
+  isRecording,
   isResearching,
   isUnsettled,
   nextStepKey,
@@ -33,17 +34,23 @@ import {
 import { describeResearchOffer, describeResearchProgress } from '../model/research-offer.text';
 import { ResearchStartDialogComponent } from './research-start-dialog.component';
 import { SecurityActionCreateDialogComponent } from './security-action-create-dialog.component';
+import { SecurityActionHintRecordDialogComponent } from './security-action-hint-record-dialog.component';
 import { SecurityActionSplitDialogComponent } from './security-action-split-dialog.component';
 
 /** A row with the values that are shown translated. */
-type HintTableRow = SecurityActionHintRow & { hintSources: string; hintState: string; hintResearch: string };
+type HintTableRow = SecurityActionHintRow & {
+  hintSources: string;
+  hintState: string;
+  hintResearch: string;
+  hintRecording: string;
+};
 
-/** Interval at which the list is read again while a research waits or runs. */
-const RESEARCH_POLL_MS = 5000;
+/** Interval at which the list is read again while a research or a recording waits or runs. */
+const POLL_MS = 5000;
 
 /**
  * Work list of the administrator with the hints to missing security actions. From here the next step of a hint is
- * recorded, the GTNet peers are asked, a research with a language model is started, and a hint is dismissed or
+ * recorded, several ISIN changes are recorded at once, the GTNet peers are asked, a research with a language model is started, and a hint is dismissed or
  * reopened.
  */
 @Component({
@@ -52,6 +59,7 @@ const RESEARCH_POLL_MS = 5000;
     ConfigurableTableComponent,
     ResearchStartDialogComponent,
     SecurityActionCreateDialogComponent,
+    SecurityActionHintRecordDialogComponent,
     SecurityActionSplitDialogComponent,
     TranslatePipe
   ],
@@ -91,6 +99,9 @@ const RESEARCH_POLL_MS = 5000;
         <security-action-create [visibleDialog]="true" [prefill]="opened" (closeDialog)="closeDialog($event)" />
       }
     }
+    @if (recordingSeveral()) {
+      <security-action-hint-record (closeDialog)="closeRecordDialog($event)" />
+    }
     @if (researchStart(); as research) {
       <research-start-dialog
         headerKey="SECURITY_ACTION_RESEARCH_START"
@@ -117,6 +128,8 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
   readonly selected = signal<HintTableRow | null>(null);
   readonly contextMenuItems = signal<MenuItem[]>([]);
   readonly prefill = signal<HintPrefill | null>(null);
+  /** True while the dialog to record several ISIN changes is shown. */
+  readonly recordingSeveral = signal(false);
   /** A research whose start the administrator is asked to confirm; the dialog is shown while it is set. */
   readonly researchStart = signal<{ hint: SecurityActionHintRow; message: string } | null>(null);
   protected readonly splitHintOf = splitHintOf;
@@ -130,7 +143,7 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
     const hint = this.selected();
     return hint && isUnsettled(hint) ? (this.offer()?.reasonKey ?? null) : null;
   });
-  /** Requests to load the list; true for one that follows from a running research and not from the user. */
+  /** Requests to load the list; true for one that follows from a running task and not from the user. */
   private readonly loadRequests = new Subject<boolean>();
 
   constructor() {
@@ -148,13 +161,14 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
       width: 160,
       translateValues: TranslateValue.NORMAL
     });
+    this.addColumnFeqH(DataType.String, 'hintRecording', true, true, { width: 140 });
     this.addColumnFeqH(DataType.String, 'hintResearch', true, true, { width: 180 });
     this.multiSortMeta.push({ field: 'lastSeen', order: -1 });
     this.prepareTableAndTranslate();
     this.loadRequests
       .pipe(
         switchMap((polled) =>
-          timer(polled ? RESEARCH_POLL_MS : 0).pipe(
+          timer(polled ? POLL_MS : 0).pipe(
             switchMap(() =>
               this.securityActionService.getHints(
                 this.showClosed() ? ['OPEN', 'READY', 'NEEDS_INPUT', 'RECORDED', 'DISMISSED', 'OBSOLETE'] : []
@@ -171,10 +185,16 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
           ...hint,
           hintSources: hint.sources.map((source) => this.translateService.instant(source)).join(', '),
           hintState: 'HINT_STATE_' + hint.state,
-          hintResearch: this.describeResearch(hint)
+          hintResearch: this.describeResearch(hint),
+          hintRecording: this.describeRecording(hint)
         }));
         this.createTranslatedValueStore(rows);
+        const recordingBefore = this.rows().filter(isRecording).length;
         this.rows.set(rows);
+        // A recording that has ended may have added an action to the tree
+        if (polled && rows.filter(isRecording).length < recordingBefore) {
+          this.actionRecorded.emit();
+        }
         this.total.set(list.total);
         this.unsettledChange.emit(list.unsettled);
         const before = this.selected();
@@ -190,7 +210,7 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
             this.contextMenuItems.set(this.translatedEditMenu());
           }
         }
-        if (rows.some(isResearching)) {
+        if (rows.some((row) => isResearching(row) || isRecording(row))) {
           this.loadRequests.next(true);
         }
       });
@@ -218,6 +238,15 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
       hint.researchOutcome && 'SECURITY_ACTION_RESEARCH_OUTCOME_' + hint.researchOutcome,
       hint.research
     );
+  }
+
+  /** State of a recording in the background that waits, runs or failed. */
+  private describeRecording({ recording }: SecurityActionHintRow): string {
+    if (!recording) {
+      return '';
+    }
+    const state = this.translateService.instant('SECURITY_ACTION_HINT_RECORDING_' + recording.state);
+    return recording.messageKey ? state + ': ' + this.translateService.instant(recording.messageKey) : state;
   }
 
   select(row: HintTableRow | HintTableRow[] | null): void {
@@ -266,6 +295,17 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
   }
 
   private editMenu(): MenuItem[] {
+    return [
+      ...this.hintMenu(),
+      {
+        label: 'SECURITY_ACTION_HINTS_RECORD' + BaseSettings.DIALOG_MENU_SUFFIX,
+        disabled: !this.rows().some((row) => row.state === 'READY'),
+        command: () => this.recordingSeveral.set(true)
+      }
+    ];
+  }
+
+  private hintMenu(): MenuItem[] {
     const hint = this.selected();
     if (!hint) {
       return [];
@@ -281,6 +321,7 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
         label:
           (hint.state === 'READY' ? 'SECURITY_ACTION_HINT_RECORD' : 'SECURITY_ACTION_HINT_BY_HAND') +
           BaseSettings.DIALOG_MENU_SUFFIX,
+        disabled: isRecording(hint),
         command: () => this.open(hint.idSecurityActionHint)
       },
       { label: 'SECURITY_ACTION_HINT_ASK_PEERS', disabled: this.asking(), command: () => this.askPeers(hint) },
@@ -393,6 +434,13 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({ error: () => {} });
+  }
+
+  closeRecordDialog(started: boolean): void {
+    this.recordingSeveral.set(false);
+    if (started) {
+      this.loadRequests.next(false);
+    }
   }
 
   closeDialog(processed: ProcessedActionData): void {

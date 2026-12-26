@@ -33,6 +33,34 @@ export interface SecurityActionHintRow {
   research: SecurityActionResearchRun | null;
   /** Outcome of the latest finished research; it stays when a later one fails. */
   researchOutcome: SecurityActionResearch['outcome'] | null;
+  /** The latest recording in the background while it runs or after it failed. */
+  recording: SecurityActionHintRecording | null;
+}
+
+/** A recording in the background that has not succeeded; a successful one has settled the hint. */
+export interface SecurityActionHintRecording {
+  state: 'WAITING' | 'RUNNING' | 'FAILED';
+  /** Message key of the reason of a failure. */
+  messageKey: string | null;
+}
+
+/** A hint whose next step is an ISIN change that can be recorded without a form. */
+export interface RecordableHint {
+  hint: SecurityActionHintRow;
+  draft: SecurityActionDraft;
+}
+
+/** A hint chosen for recording, as the administrator has seen it. */
+export interface HintRecordRequest {
+  idHint: number;
+  revision: number;
+  stepKey: string;
+}
+
+export interface HintRecordStart {
+  started: number;
+  /** Hints that have changed in the meantime and were left out. */
+  changed: number;
 }
 
 /** A research that is not finished; a finished one has left its outcome in the hint. */
@@ -184,6 +212,16 @@ export function isUnsettled(hint: SecurityActionHintRow): boolean {
 /** True while a research of the hint waits for its turn or runs. */
 export function isResearching(hint: SecurityActionHintRow): boolean {
   return hint.research != null && hint.research.state !== 'FAILED';
+}
+
+/** True while a recording of the hint waits for its turn or runs. */
+export function isRecording(hint: SecurityActionHintRow): boolean {
+  return hint.recording != null && hint.recording.state !== 'FAILED';
+}
+
+/** Who states the values of a draft: the GTNet peers and the publishers of the public sources. */
+export function statedBy(draft: Pick<SecurityActionDraft, 'origins' | 'evidence'>): string {
+  return [...new Set([...draft.origins, ...(draft.evidence ?? []).map((source) => hostOf(source.url))])].join(', ');
 }
 
 /** The host of an address, by which a user recognizes the publisher. */

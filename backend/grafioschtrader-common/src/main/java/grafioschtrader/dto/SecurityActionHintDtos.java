@@ -35,7 +35,33 @@ public final class SecurityActionHintDtos {
       SecurityActionHintReason reason,
       @Schema(description = "True when a source still reports a dismissed case") boolean stillReported,
       @Schema(description = "Latest research while it runs or after it failed, null otherwise") ResearchRun research,
-      @Schema(description = "Outcome of the latest finished research, null without one") SecurityActionResearchOutcome researchOutcome) {
+      @Schema(description = "Outcome of the latest finished research, null without one") SecurityActionResearchOutcome researchOutcome,
+      @Schema(description = "Latest recording in the background while it runs or after it failed, null otherwise") RecordingRun recording) {
+  }
+
+  /** State of the latest recording of a case in the background. */
+  public enum RecordingRunState {
+    WAITING, RUNNING, FAILED
+  }
+
+  @Schema(description = "A recording in the background that has not succeeded")
+  public record RecordingRun(RecordingRunState state,
+      @Schema(description = "Message key of the reason of a failure") String messageKey) {
+  }
+
+  @Schema(description = "A case whose next step is an ISIN change that can be recorded without a form")
+  public record RecordableHint(HintRow hint, @Schema(description = "The values that are recorded") Draft draft) {
+  }
+
+  @Schema(description = "A case the administrator has chosen for recording")
+  public record RecordRequest(@NotNull Integer idHint,
+      @NotNull @Schema(description = "Revision the choice is based on") Integer revision,
+      @NotNull @Schema(description = "Key of the step the administrator has seen") String stepKey) {
+  }
+
+  @Schema(description = "Answer to a request to record several cases in the background")
+  public record RecordStart(@Schema(description = "Number of cases that are being recorded") int started,
+      @Schema(description = "Number of cases that have changed in the meantime and were left out") int changed) {
   }
 
   /** State of the latest research of a case; the outcome of a finished one is part of the proposal. */

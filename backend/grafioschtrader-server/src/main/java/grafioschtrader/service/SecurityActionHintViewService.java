@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -26,6 +27,9 @@ import grafioschtrader.dto.SecurityActionHintDtos.HintDetail;
 import grafioschtrader.dto.SecurityActionHintDtos.HintList;
 import grafioschtrader.dto.SecurityActionHintDtos.HintRow;
 import grafioschtrader.dto.SecurityActionHintDtos.HintSource;
+import grafioschtrader.dto.SecurityActionHintDtos.RecordableHint;
+import grafioschtrader.dto.SecurityActionHintDtos.RecordingRun;
+import grafioschtrader.dto.SecurityActionHintDtos.RecordingRunState;
 import grafioschtrader.dto.SecurityActionHintDtos.ResearchRun;
 import grafioschtrader.dto.SecurityActionHintDtos.SplitDraft;
 import grafioschtrader.dto.SecurityActionHintDtos.StepView;
@@ -40,7 +44,6 @@ import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.securityaction.research.SecurityActionResearchService;
 import grafioschtrader.service.SecurityActionChainService.Evaluation;
 import grafioschtrader.types.SecurityActionHintState;
-import grafioschtrader.types.SecurityActionStepEvent;
 import grafioschtrader.types.SecurityActionType;
 
 /** Describes the cases of missing security actions for the work list of the administrator. */
@@ -58,15 +61,17 @@ public class SecurityActionHintViewService {
   private final SecurityActionHintService hintService;
   private final SecurityActionChainService chain;
   private final SecurityActionResearchService researchService;
+  private final SecurityActionHintRecordingService recordingService;
 
   public SecurityActionHintViewService(SecurityActionHintJpaRepository hints, SecurityJpaRepository securities,
       SecurityActionHintService hintService, SecurityActionChainService chain,
-      SecurityActionResearchService researchService) {
+      SecurityActionResearchService researchService, SecurityActionHintRecordingService recordingService) {
     this.hints = hints;
     this.securities = securities;
     this.hintService = hintService;
     this.chain = chain;
     this.researchService = researchService;
+    this.recordingService = recordingService;
   }
 
   /**
@@ -88,11 +93,38 @@ public class SecurityActionHintViewService {
     Map<Integer, Security> byId = securities
         .findAllById(found.map(SecurityActionHint::getIdSecuritycurrency).getContent()).stream()
         .collect(Collectors.toMap(Security::getIdSecuritycurrency, Function.identity()));
-    Map<Integer, ResearchRun> runs = researchService.unfinishedRuns(found.getContent().stream()
-        .filter(hint -> hint.getState().isUnsettled()).map(SecurityActionHint::getIdSecurityActionHint).toList());
+    Runs runs = runsOf(found.getContent());
     return new HintList(found.map(
         hint -> toRow(hint, byId.get(hint.getIdSecuritycurrency()), hintService.readProposal(hint).research(), runs))
         .getContent(), found.getTotalElements(), hints.countByStateIn(UNSETTLED));
+  }
+
+  /** The researches and recordings of cases that wait, run or have failed. */
+  private record Runs(Map<Integer, ResearchRun> researches, Map<Integer, RecordingRun> recordings) {
+  }
+
+  private Runs runsOf(Collection<SecurityActionHint> cases) {
+    List<Integer> unsettled = cases.stream().filter(hint -> hint.getState().isUnsettled())
+        .map(SecurityActionHint::getIdSecurityActionHint).toList();
+    return new Runs(researchService.unfinishedRuns(unsettled), recordingService.unfinishedRuns(unsettled));
+  }
+
+  /**
+   * Reads the cases whose next step can be recorded without a form, the latest reported first.
+   *
+   * @return the ISIN changes that are ready and not being recorded already, with the values that would be recorded
+   */
+  public List<RecordableHint> recordable() {
+    return list(List.of(SecurityActionHintState.READY), null, 0, MAX_PAGE_SIZE).hints().stream()
+        .filter(row -> row.recording() == null || row.recording().state() == RecordingRunState.FAILED)
+        .flatMap(row -> toRecordable(row).stream()).toList();
+  }
+
+  private Optional<RecordableHint> toRecordable(HintRow row) {
+    SecurityActionHint hint = hints.findById(row.idSecurityActionHint()).orElseThrow();
+    Security security = securities.findById(row.idSecuritycurrency()).orElseThrow();
+    return SecurityActionHintRecordingService.recordableStep(hintService.evaluate(hint, security))
+        .map(step -> new RecordableHint(row, toDraft(security, step)));
   }
 
   /**
@@ -109,8 +141,7 @@ public class SecurityActionHintViewService {
     Evaluation evaluation = hintService.evaluate(hint, security);
     Set<String> nextKeys = evaluation.next().stream().map(SecurityActionStep::key).collect(Collectors.toSet());
     SecurityActionProposal proposal = hintService.readProposal(hint);
-    Map<Integer, ResearchRun> runs = researchService
-        .unfinishedRuns(hint.getState().isUnsettled() ? List.of(idHint) : List.of());
+    Runs runs = runsOf(List.of(hint));
     List<StepView> steps = proposal.steps().stream()
         .map(step -> new StepView(step.key(), step, chain.isRecorded(security, step), nextKeys.contains(step.key())))
         .toList();
@@ -137,8 +168,7 @@ public class SecurityActionHintViewService {
             .toList();
   }
 
-  private static HintRow toRow(SecurityActionHint hint, Security security, SecurityActionResearch research,
-      Map<Integer, ResearchRun> runs) {
+  private static HintRow toRow(SecurityActionHint hint, Security security, SecurityActionResearch research, Runs runs) {
     List<HintSource> sources = IntStream.range(0, HintSource.values().length)
         .filter(bit -> (hint.getSources() & 1 << bit) != 0).mapToObj(bit -> HintSource.values()[bit]).toList();
     boolean stillReported = hint.getState() == SecurityActionHintState.DISMISSED && hint.getDecidedAt() != null
@@ -146,13 +176,12 @@ public class SecurityActionHintViewService {
     return new HintRow(hint.getIdSecurityActionHint(), hint.getIdSecuritycurrency(), security.getName(),
         security.getTickerSymbol(), security.getCurrency(), hint.getIsinOld(), hint.getIsinTarget(), sources,
         hint.getFirstSeen(), hint.getLastSeen(), hint.getOccurrences(), hint.getState(), hint.getRevision(),
-        hint.getReason(), stillReported, runs.get(hint.getIdSecurityActionHint()),
-        research == null ? null : research.outcome());
+        hint.getReason(), stillReported, runs.researches().get(hint.getIdSecurityActionHint()),
+        research == null ? null : research.outcome(), runs.recordings().get(hint.getIdSecurityActionHint()));
   }
 
   private Draft toDraft(Security security, SecurityActionStep step) {
-    boolean onlyIdentifier = step.event() == SecurityActionStepEvent.ISIN_CHANGE && step.fromFactor() != null
-        && step.fromFactor().equals(step.toFactor());
+    boolean onlyIdentifier = step.changesOnlyIdentifier();
     Securitysplit split = chain.eventSplit(security, step).orElse(null);
     return new Draft(step.key(), SecurityActionType.valueOf(step.event().name()), step.actionDate(), step.isinNew(),
         step.currencyNew(), onlyIdentifier ? null : step.fromFactor(), onlyIdentifier ? null : step.toFactor(),

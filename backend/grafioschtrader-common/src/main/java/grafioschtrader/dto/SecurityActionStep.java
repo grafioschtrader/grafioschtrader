@@ -83,6 +83,11 @@ public record SecurityActionStep(SecurityActionStepEvent event,
     return event + "|" + isinOld + "|" + currencyOld + "|" + actionDate;
   }
 
+  /** @return true for an ISIN change that keeps the number of units, which is recorded without a ratio */
+  public boolean changesOnlyIdentifier() {
+    return event == SecurityActionStepEvent.ISIN_CHANGE && fromFactor != null && fromFactor.equals(toFactor);
+  }
+
   /** @return true when the instrument ends with this step and another one continues it */
   @JsonIgnore
   public boolean leadsToSuccessor() {

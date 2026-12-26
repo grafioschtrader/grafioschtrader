@@ -6,7 +6,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.Callable;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +36,9 @@ import grafioschtrader.dto.MergerPreviewDto;
 import grafioschtrader.dto.SecurityActionHintDtos.HintDecision;
 import grafioschtrader.dto.SecurityActionHintDtos.HintDetail;
 import grafioschtrader.dto.SecurityActionHintDtos.HintList;
+import grafioschtrader.dto.SecurityActionHintDtos.RecordRequest;
+import grafioschtrader.dto.SecurityActionHintDtos.RecordStart;
+import grafioschtrader.dto.SecurityActionHintDtos.RecordableHint;
 import grafioschtrader.dto.SecurityActionHintDtos.ResearchOffer;
 import grafioschtrader.dto.SecurityActionHintDtos.ResearchRequest;
 import grafioschtrader.dto.SecurityActionTreeData;
@@ -54,9 +56,9 @@ import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.SecurityTransfer;
 import grafioschtrader.gtnet.SecurityActionPeerService;
 import grafioschtrader.instrument.SpinOffHistoryBasisService;
-import grafioschtrader.instrument.lookup.SuccessorSecurityProposer;
 import grafioschtrader.securityaction.research.SecurityActionResearchService;
 import grafioschtrader.service.MergerActionService;
+import grafioschtrader.service.SecurityActionHintRecordingService;
 import grafioschtrader.service.SecurityActionHintService;
 import grafioschtrader.service.SecurityActionHintService.CaseReference;
 import grafioschtrader.service.SecurityActionHintViewService;
@@ -71,6 +73,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
 
 /**
  * REST controller for system security actions and user account transfers.
@@ -87,9 +91,6 @@ public class SecurityActionResource {
   private SecurityActionService securityActionService;
 
   @Autowired
-  private SuccessorSecurityProposer successorSecurityProposer;
-
-  @Autowired
   private SpinOffActionService spinOffActionService;
 
   @Autowired
@@ -103,6 +104,9 @@ public class SecurityActionResource {
 
   @Autowired
   private SecurityActionHintViewService securityActionHintViewService;
+
+  @Autowired
+  private SecurityActionHintRecordingService securityActionHintRecordingService;
 
   @Autowired
   private SecurityActionPeerService securityActionPeerService;
@@ -155,11 +159,7 @@ public class SecurityActionResource {
       return ResponseEntity.ok(record(reference, idOfOldSecurity(securityAction),
           () -> mergerActionService.record(securityAction, successor, user)));
     }
-    Security securityOld = securityActionService.resolveOldSecurity(securityAction);
-    Optional<Security> proposal = successorSecurityProposer.propose(securityOld, securityAction,
-        user.createAndGetJavaLocale());
-    return ResponseEntity.ok(record(reference, securityOld.getIdSecuritycurrency(), () -> securityActionService
-        .createSecurityAction(securityAction, securityOld.getIdSecuritycurrency(), proposal)));
+    return ResponseEntity.ok(securityActionHintRecordingService.recordIsinChange(securityAction, reference, user));
   }
 
   private SecurityAction record(CaseReference reference, Integer idSecurityOld, Callable<SecurityAction> recording)
@@ -187,6 +187,22 @@ public class SecurityActionResource {
   @GetMapping("/hints/{id}")
   public HintDetail getHint(@PathVariable Integer id) {
     return securityActionHintViewService.detail(id);
+  }
+
+  @Operation(summary = "Admin reads the ISIN changes that can be recorded without a form")
+  @PreAuthorize("hasRole('ADMIN')")
+  @GetMapping("/hints/recordable")
+  public List<RecordableHint> getRecordableHints() {
+    return securityActionHintViewService.recordable();
+  }
+
+  /** Answers 202: every case is recorded by a background task of its own, whose state the list of the cases tells. */
+  @Operation(summary = "Admin records the ISIN changes of several cases in the background")
+  @PreAuthorize("hasRole('ADMIN')")
+  @PostMapping("/hints/record")
+  public ResponseEntity<RecordStart> recordHints(
+      @RequestBody @NotEmpty @Size(max = 500) List<@Valid RecordRequest> requests) {
+    return ResponseEntity.accepted().body(securityActionHintRecordingService.start(requests, currentUser()));
   }
 
   /** Runs without a transaction of its own, because the answers of the peers can take a minute. */
