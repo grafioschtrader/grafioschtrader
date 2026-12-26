@@ -162,7 +162,7 @@ class ReverseSplitHintIntegrationTest extends SecurityActionHintTestBase {
       }
     };
     new ReverseSplitHintService(hints, securities, chain, hintService,
-        new TradingVenueService(null, List.of(provider), null, stockexchanges)).check(security.getId(), TODAY);
+        new TradingVenueService(null, List.of(provider), stockexchanges)).check(security.getId(), TODAY);
   }
 
   private static VenueQuoteResult answer(SecuritySearchStatus status, String otherIsin, LocalDate lastPrice) {

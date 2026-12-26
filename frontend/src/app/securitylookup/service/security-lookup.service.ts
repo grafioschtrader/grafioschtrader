@@ -25,6 +25,8 @@ export class SecurityLookupService extends AuthServiceWithLogout<any> {
    * @param idAssetClass - Asset class chosen in the form; selects the providers and connectors
    * @param idStockexchange - Identifies a selected exchange without a MIC
    * @param ticker - Ticker entered in the form, a fallback search term; may be empty
+   * @param tickerConfirmed - False when the ticker may belong to another exchange, so that no URL extension is built
+   *   from it alone
    * @returns The candidates and the status of every provider that was asked
    */
   lookup(
@@ -33,7 +35,8 @@ export class SecurityLookupService extends AuthServiceWithLogout<any> {
     mic: string | null | undefined,
     idAssetClass: number,
     ticker?: string,
-    idStockexchange?: number | null
+    idStockexchange?: number | null,
+    tickerConfirmed = true
   ): Observable<SecurityLookupResponse> {
     let params = new HttpParams().set('isin', isin).set('currency', currency).set('idAssetClass', idAssetClass);
     if (idStockexchange != null) {
@@ -43,7 +46,7 @@ export class SecurityLookupService extends AuthServiceWithLogout<any> {
       params = params.set('mic', mic);
     }
     if (ticker?.trim()) {
-      params = params.set('ticker', ticker.trim());
+      params = params.set('ticker', ticker.trim()).set('tickerConfirmed', tickerConfirmed);
     }
     return this.httpClient
       .get<SecurityLookupResponse>(`${BaseSettings.API_ENDPOINT}${AppSettings.SECURITY_LOOKUP_KEY}/lookup`, {

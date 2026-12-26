@@ -14,7 +14,7 @@ import type { TradingVenue, TradingVenueList } from '../model/instrument-defect'
  * Venues at which data providers quote a defective security in its currency, shown in the expanded row of a defective
  * price connector. An exchange often stops quoting a security without a notice while others go on; the day of the last
  * price shows which ones. Its context menu takes over a venue that still has prices and exists as stock exchange in
- * GT; the hosting tab then opens the security with that exchange and a connector for it.
+ * GT; the hosting tab then opens the security with that exchange and the lookup of its connectors.
  */
 @Component({
   selector: 'trading-venue-table',
@@ -39,7 +39,7 @@ import type { TradingVenue, TradingVenueList } from '../model/instrument-defect'
         [multiSortMeta]="multiSortMeta"
         [valueGetterFn]="valueGetter"
         [baseLocale]="baseLocale"
-        [loading]="!list || busy()"
+        [loading]="!list"
         [scrollable]="false"
         [contextMenuEnabled]="true"
         [contextMenuItems]="contextMenuItems()"
@@ -54,8 +54,6 @@ export class TradingVenueTableComponent extends TableConfigBase {
   readonly venueList = input<TradingVenueList | null>(null);
   /** Currency of the security, the only one the list contains. */
   readonly currency = input.required<string>();
-  /** True while the connectors are tried for a venue the user takes over. */
-  readonly busy = input(false);
   /** Emits the venue the user takes over. */
   readonly takeOver = output<TradingVenue>();
 
@@ -93,7 +91,6 @@ export class TradingVenueTableComponent extends TableConfigBase {
 
     effect(() => {
       const venues = this.venues();
-      this.busy();
       untracked(() => {
         const key = this.selectedVenue()?.venueKey;
         this.selectedVenue.set(venues.find((venue) => venue.venueKey === key) ?? null);
@@ -116,7 +113,7 @@ export class TradingVenueTableComponent extends TableConfigBase {
 
   private publishMenu(): void {
     const venue = this.selectedVenue();
-    const possible = venue != null && venue.active && venue.idStockexchange != null && !this.busy();
+    const possible = venue != null && venue.active && venue.idStockexchange != null;
     this.contextMenuItems.set(this.menuTemplate.map((item) => ({ ...item, disabled: !possible })));
   }
 }

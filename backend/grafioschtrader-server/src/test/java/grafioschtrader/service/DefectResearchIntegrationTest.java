@@ -187,7 +187,7 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
     var web = new WebResearchService(tasks, users, tenants, search, searchGate,
         ResearchTestDoubles.reader(Map.of(PAGE, page)), models);
     return new DefectResearchService(defectService, securityEndService,
-        new TradingVenueService(defectService, providers, null, null), securities, splits, actions, hints, results,
+        new TradingVenueService(defectService, providers, null), securities, splits, actions, hints, results,
         hintService, chain, web, eventVerifier, stepVerifier, mapper, transactionManager);
   }
 

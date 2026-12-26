@@ -8,7 +8,7 @@ import { GlobalGTSessionNames } from '../../shared/global.gt.session.names';
 import { Component, computed, DestroyRef, inject, OnInit, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ConfirmationService, MenuItem, TreeNode } from '@openng/optimus-ui/api';
-import { catchError, combineLatest, EMPTY, finalize, forkJoin, map, Observable, Subject, switchMap, timer } from 'rxjs';
+import { catchError, combineLatest, EMPTY, forkJoin, map, Observable, Subject, switchMap, timer } from 'rxjs';
 import type { Currencypair } from '../../entities/currencypair';
 import type { Security } from '../../entities/security';
 import { BaseSettings } from '../../lib/base.settings';
@@ -34,8 +34,7 @@ import {
   type InstrumentDefectGroup,
   type InstrumentDeletionCheck,
   type TradingVenue,
-  type TradingVenueList,
-  type TradingVenueTakeOver
+  type TradingVenueList
 } from '../model/instrument-defect';
 import type { SecurityActionPrefill } from '../../securityaction/model/security-action.model';
 import { SecurityActionCreateDialogComponent } from '../../securityaction/component/security-action-create-dialog.component';
@@ -109,7 +108,8 @@ interface DefectRow {
  * the suggested value. The suggestions are read once per security, for all its defects together.
  *
  * The detail row of a defective price connector also lists the venues at which data providers still quote the security.
- * Taking one over opens the edit dialog with its stock exchange and a connector that delivers prices there.
+ * Taking one over opens the edit dialog with its stock exchange and the lookup at the data providers, where the user
+ * chooses the connectors as for a new security.
  *
  * An administrator can have the cause of the defects researched on the web with a language model. While a research waits
  * or runs, only its instrument is read again at an interval, so that the selection and the expanded rows stay. The result
@@ -160,7 +160,6 @@ interface DefectRow {
         <trading-venue-table
           [venueList]="venuesById()[row.group.idSecuritycurrency]"
           [currency]="row.group.currency"
-          [busy]="venueTakeOverId() === row.group.idSecuritycurrency"
           (takeOver)="takeOverVenue(row.group.idSecuritycurrency, $event)" />
       }
       @if (row.group.suggestionsAvailable && row.rowKey in suggestionsByRowKey()) {
@@ -280,10 +279,8 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   readonly editedCurrencypair = signal<Currencypair | null>(null);
   /** Correction written into the security dialog when it was opened by taking a suggestion over. */
   readonly suggestionPrefill = signal<DefectSuggestion | null>(null);
-  /** Trading venue written into the security dialog when it was opened by taking the venue over. */
-  readonly venuePrefill = signal<TradingVenueTakeOver | null>(null);
-  /** The security for which the connectors of a venue are being tried. */
-  readonly venueTakeOverId = signal<number | null>(null);
+  /** Stock exchange of the trading venue with which the security dialog was opened by taking the venue over. */
+  readonly venuePrefill = signal<number | null>(null);
   /** Trading venues per security: absent while not requested or after an error, null while the request runs. */
   readonly venuesById = signal<Record<number, TradingVenueList | null>>({});
   /** A security action of another GTNet instance being adopted; the create dialog is shown while it is set. */
@@ -643,29 +640,15 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   }
 
   /**
-   * Tries the connectors for a venue and opens the security with its stock exchange and the connectors that deliver
-   * prices there. Without a history connector the dialog opens as well and a message says so.
+   * Opens the security with the stock exchange of a venue; the dialog starts the lookup at the data providers there, in
+   * which the user chooses the connectors.
    */
   takeOverVenue(id: number, venue: TradingVenue): void {
-    if (venue.idStockexchange == null || this.venueTakeOverId() != null) {
-      return;
-    }
-    this.venueTakeOverId.set(id);
-    forkJoin({
-      takeOver: this.instrumentDefectService.getTradingVenueTakeOver(id, venue.idStockexchange),
-      security: this.securityService.getSecurityByIdSecuritycurrency(id)
-    })
-      .pipe(
-        finalize(() => this.venueTakeOverId.set(null)),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe(({ takeOver, security }) => {
-        if (!takeOver.idConnectorHistory) {
-          this.messageToastService.showMessageI18n(InfoLevelType.WARNING, 'DEFECT_VENUES_NO_CONNECTOR', {
-            venue: venue.tradingVenue
-          });
-        }
-        this.venuePrefill.set(takeOver);
+    this.securityService
+      .getSecurityByIdSecuritycurrency(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((security) => {
+        this.venuePrefill.set(venue.idStockexchange);
         this.editedSecurity.set(security);
         this.visibleEditSecurityDialog.set(true);
       });

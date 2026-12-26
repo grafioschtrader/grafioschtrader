@@ -43,9 +43,12 @@ public class SecurityLookupResource {
           restricted to one exchange.""") @RequestParam(required = false) String mic,
       @Parameter(description = "Selected exchange, including markets without a MIC") @RequestParam(required = false) Integer idStockexchange,
       @Parameter(description = "Asset class chosen in the form", required = true) @RequestParam Integer idAssetClass,
-      @Parameter(description = "Ticker entered in the form, a fallback search term") @RequestParam(required = false) String ticker) {
+      @Parameter(description = "Ticker entered in the form, a fallback search term") @RequestParam(required = false) String ticker,
+      @Parameter(description = """
+          False when the ticker may belong to another exchange, because the security moves to the queried one; no URL
+          extension is then built from it alone.""") @RequestParam(defaultValue = "true") boolean tickerConfirmed) {
     final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     return ResponseEntity.ok(securityLookupService.lookup(isin, currency, mic, ticker, idAssetClass,
-        user.createAndGetJavaLocale(), true, idStockexchange));
+        user.createAndGetJavaLocale(), tickerConfirmed, idStockexchange));
   }
 }

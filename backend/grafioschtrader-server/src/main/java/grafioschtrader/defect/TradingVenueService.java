@@ -16,7 +16,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Function;
 
 import org.springframework.stereotype.Service;
 
@@ -26,17 +25,12 @@ import grafioschtrader.connector.securitysearch.IVenueQuoteProvider;
 import grafioschtrader.connector.securitysearch.SearchCandidateMatcher;
 import grafioschtrader.connector.securitysearch.VenueQuote;
 import grafioschtrader.connector.securitysearch.VenueQuoteResult;
-import grafioschtrader.dto.ConnectorAlternativeDto;
 import grafioschtrader.dto.OtherListing;
-import grafioschtrader.dto.SecurityLookupCandidateDto;
-import grafioschtrader.dto.SecurityLookupResponse;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.entities.Stockexchange;
-import grafioschtrader.instrument.lookup.SecurityLookupService;
 import grafioschtrader.repository.StockexchangeJpaRepository;
 import grafioschtrader.service.SecurityActionHintService;
-import grafioschtrader.types.ConnectorProbeStatus;
 import grafioschtrader.types.SecuritySearchStatus;
 
 /**
@@ -45,8 +39,9 @@ import grafioschtrader.types.SecuritySearchStatus;
  * language model takes part.
  *
  * <p>
- * The list costs few requests and names no connector. Only when the user takes a venue over, the security lookup tries
- * the connectors for this one venue. Nothing is written: the user saves the dialog with all its checks and rights.
+ * The list costs few requests and names no connector. When the user takes a venue over, the security dialog opens with
+ * its stock exchange and starts the same lookup at the data providers as for a new security, in which the user chooses
+ * the connectors.
  * </p>
  *
  * <p>
@@ -64,14 +59,12 @@ public class TradingVenueService {
 
   private final SecuritycurrencyDefectService defectService;
   private final List<IVenueQuoteProvider> providers;
-  private final SecurityLookupService securityLookupService;
   private final StockexchangeJpaRepository stockexchangeJpaRepository;
 
   public TradingVenueService(SecuritycurrencyDefectService defectService, List<IVenueQuoteProvider> providers,
-      SecurityLookupService securityLookupService, StockexchangeJpaRepository stockexchangeJpaRepository) {
+      StockexchangeJpaRepository stockexchangeJpaRepository) {
     this.defectService = defectService;
     this.providers = List.copyOf(providers);
-    this.securityLookupService = securityLookupService;
     this.stockexchangeJpaRepository = stockexchangeJpaRepository;
   }
 
@@ -204,58 +197,6 @@ public class TradingVenueService {
     return date != null && !date.isBefore(today.minusDays(ACTIVE_DAYS));
   }
 
-  // ---- take over
-
-  /**
-   * Tries the connectors for a security at one venue and returns those the dialog is filled with.
-   *
-   * @param user               the caller
-   * @param idSecuritycurrency the security
-   * @param idStockexchange    GT stock exchange of the venue
-   * @return the stock exchange with the connectors that deliver recent prices there
-   * @throws SecurityException      when the instrument does not exist or is a private security of another tenant
-   * @throws DataViolationException when it is not a public security with a valid ISIN or the exchange has no MIC
-   */
-  public TradingVenueTakeOver takeOver(User user, Integer idSecuritycurrency, Integer idStockexchange) {
-    Security security = requireSecurity(user, idSecuritycurrency);
-    Stockexchange stockexchange = stockexchangeJpaRepository.findById(idStockexchange)
-        .filter(exchange -> exchange.getMic() != null && !exchange.isNoMarketValue())
-        .orElseThrow(TradingVenueService::refused);
-    // The ticker may be that of the present exchange, so no connector may build its symbol from it alone
-    SecurityLookupResponse lookup = securityLookupService.lookup(security.getIsin(), security.getCurrency(),
-        stockexchange.getMic(), security.getTickerSymbol(), security.getAssetClass().getIdAssetClass(),
-        user.createAndGetJavaLocale(), false);
-    return choose(lookup, security, idStockexchange, LocalDate.now(ZoneOffset.UTC));
-  }
-
-  static TradingVenueTakeOver choose(SecurityLookupResponse lookup, Security security, Integer idStockexchange,
-      LocalDate today) {
-    Optional<ConnectorAlternativeDto> history = best(lookup, SecurityLookupCandidateDto::historyConnectors,
-        security.getIdConnectorHistory(), null, today);
-    Optional<ConnectorAlternativeDto> intra = best(lookup, SecurityLookupCandidateDto::intraConnectors,
-        security.getIdConnectorIntra(), history.map(ConnectorAlternativeDto::idConnector).orElse(null), today);
-    return new TradingVenueTakeOver(idStockexchange, history.map(ConnectorAlternativeDto::idConnector).orElse(null),
-        history.map(ConnectorAlternativeDto::urlExtension).orElse(null),
-        intra.map(ConnectorAlternativeDto::idConnector).orElse(null),
-        intra.map(ConnectorAlternativeDto::urlExtension).orElse(null));
-  }
-
-  /**
-   * The connector the security has now when it delivers recent prices at the venue, then a preferred one, otherwise the
-   * one that reaches back furthest, because a new history connector loads all prices again.
-   */
-  private static Optional<ConnectorAlternativeDto> best(SecurityLookupResponse lookup,
-      Function<SecurityLookupCandidateDto, List<ConnectorAlternativeDto>> feed, String current, String preferred,
-      LocalDate today) {
-    return lookup.candidates().stream().filter(candidate -> !candidate.instrumentTypeMismatch())
-        .flatMap(candidate -> feed.apply(candidate).stream())
-        .filter(
-            connector -> connector.probeStatus() == ConnectorProbeStatus.OK && isRecent(connector.sampleDate(), today))
-        .min(Comparator.comparing((ConnectorAlternativeDto connector) -> !connector.idConnector().equals(current))
-            .thenComparing(connector -> !connector.idConnector().equals(preferred))
-            .thenComparing(ConnectorAlternativeDto::oldestDate, Comparator.nullsLast(Comparator.naturalOrder())));
-  }
-
   private Security requireSecurity(User user, Integer idSecuritycurrency) {
     Securitycurrency<?> instrument = defectService.loadVisibleInstrument(user, idSecuritycurrency);
     if (instrument instanceof Security security && SecurityActionHintService.isEligible(security)
@@ -266,6 +207,6 @@ public class TradingVenueService {
   }
 
   private static DataViolationException refused() {
-    return new DataViolationException("stockexchange", REFUSED_KEY, null);
+    return new DataViolationException("isin", REFUSED_KEY, null);
   }
 }

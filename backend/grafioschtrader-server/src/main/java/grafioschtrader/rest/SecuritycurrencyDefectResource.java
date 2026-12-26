@@ -34,7 +34,6 @@ import grafioschtrader.defect.InstrumentDeletionService;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
 import grafioschtrader.defect.TradingVenueList;
 import grafioschtrader.defect.TradingVenueService;
-import grafioschtrader.defect.TradingVenueTakeOver;
 import grafioschtrader.dto.SecurityActionHintDtos.ResearchOffer;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -128,17 +127,6 @@ public class SecuritycurrencyDefectResource {
   public ResponseEntity<TradingVenueList> getTradingVenues(
       @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
     return new ResponseEntity<>(tradingVenueService.getVenues(getUser(), idSecuritycurrency), HttpStatus.OK);
-  }
-
-  @Operation(summary = "Connectors for a defective security at one venue", description = """
-      Tries the connectors for the security at a stock exchange and returns those that deliver recent prices, with which
-      the security dialog is filled. Nothing is saved.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
-  @GetMapping(value = "/{idSecuritycurrency}/venues/{idStockexchange}", produces = APPLICATION_JSON_VALUE)
-  public ResponseEntity<TradingVenueTakeOver> getTradingVenueTakeOver(
-      @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency,
-      @Parameter(description = "Identifier of the stock exchange", required = true) @PathVariable final Integer idStockexchange) {
-    return new ResponseEntity<>(tradingVenueService.takeOver(getUser(), idSecuritycurrency, idStockexchange),
-        HttpStatus.OK);
   }
 
   @Operation(summary = "Dismiss a stored defect", description = """

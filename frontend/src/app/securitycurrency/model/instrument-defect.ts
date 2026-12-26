@@ -90,16 +90,6 @@ export interface TradingVenueList {
   failedProviders: string[];
 }
 
-/** Stock exchange and connectors with which the security dialog is filled when a venue is taken over. */
-export interface TradingVenueTakeOver {
-  idStockexchange: number;
-  /** Null when no connector delivers recent prices of the venue; the user then chooses one. */
-  idConnectorHistory: string | null;
-  urlHistoryExtend: string | null;
-  idConnectorIntra: string | null;
-  urlIntraExtend: string | null;
-}
-
 /** One defective field of an instrument. */
 export interface InstrumentDefect {
   /** Column name of the field, for example id_connector_history or product_link. */

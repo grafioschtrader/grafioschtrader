@@ -54,11 +54,7 @@ import { SecurityLookupDialogComponent } from '../../securitylookup/component/se
 import { SecurityLookupSelection } from '../../securitylookup/model/security-lookup';
 import { chooseDistributionFrequency, selectedPriceFields } from '../../securitylookup/model/security-lookup-selection';
 import { SplitEntry, withSplit } from './split-entry';
-import {
-  type DefectSuggestion,
-  DefectSuggestionKind,
-  type TradingVenueTakeOver
-} from '../../securitycurrency/model/instrument-defect';
+import { type DefectSuggestion, DefectSuggestionKind } from '../../securitycurrency/model/instrument-defect';
 
 export function isManualIssuerCountryChange(
   dataLoaded: boolean,
@@ -178,6 +174,7 @@ export interface SecurityPrefill {
         [idStockexchange]="requireFormControl(configObject.stockexchange).value"
         [idAssetClass]="requireFormControl(configObject.assetClass).value"
         [tickerSymbol]="requireFormControl(configObject.tickerSymbol).value"
+        [tickerConfirmed]="tradingVenuePrefill() == null"
         [currentName]="requireFormControl(configObject.name).value"
         (closeDialog)="handleCloseSecurityLookupDialog($event)" />
     }`,
@@ -228,10 +225,10 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
    */
   readonly defectSuggestionPrefill = input<DefectSuggestion | null>(null);
   /**
-   * Trading venue to which a defective security moves, with the connectors that deliver its prices there. Written into
-   * the form like a correction of GTNet.
+   * Stock exchange of the trading venue to which a defective security moves. Once the security is loaded, it is written
+   * into the form and the lookup at the data providers starts for it.
    */
-  readonly tradingVenuePrefill = input<TradingVenueTakeOver | null>(null);
+  readonly tradingVenuePrefill = input<number | null>(null);
   /** Initial values for a new listing. An existing entity always takes precedence. */
   readonly securityPrefill = input<SecurityPrefill | null>(null);
 
@@ -766,31 +763,21 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
   }
 
   /**
-   * Writes the stock exchange of a trading venue and its connectors into the form. The URL extension of a price
-   * connector belongs to the venue, so a connector for which none was found is removed when the exchange changes.
+   * Writes the stock exchange of a trading venue into the form and starts the lookup at the data providers there. The
+   * connectors stay as they are until the user takes others over: they need not belong to the same venue.
    */
   private applyTradingVenuePrefill(): void {
-    const prefill = this.tradingVenuePrefill();
-    if (!prefill || !this.securityEditSupport.isStockexchangeOffered(this.configObject, prefill.idStockexchange)) {
+    const idStockexchange = this.tradingVenuePrefill();
+    if (
+      idStockexchange == null ||
+      !this.securityEditSupport.isStockexchangeOffered(this.configObject, idStockexchange)
+    ) {
       return;
     }
-    const stockexchange = requireFormControl(this.configObject.stockexchange);
-    const moved = stockexchange.value !== prefill.idStockexchange;
-    if (moved) {
-      stockexchange.setValue(prefill.idStockexchange);
-      if (!prefill.idConnectorHistory) {
-        requireFormControl(this.configObject[this.ID_CONNECTOR_HISTORY]).setValue(null);
-      }
-      if (!prefill.idConnectorIntra) {
-        requireFormControl(this.configObject[this.ID_CONNECTOR_INTRA]).setValue(null);
-      }
+    requireFormControl(this.configObject.stockexchange).setValue(idStockexchange);
+    if (!this.configObject.securityLookup.disabled) {
+      this.openSecurityLookup();
     }
-    this.applyMatchedConnectors({
-      matchedHistoryConnector: prefill.idConnectorHistory ?? undefined,
-      matchedHistoryUrlExtension: prefill.urlHistoryExtend ?? undefined,
-      matchedIntraConnector: prefill.idConnectorIntra ?? undefined,
-      matchedIntraUrlExtension: prefill.urlIntraExtend ?? undefined
-    });
   }
 
   /**
@@ -958,7 +945,7 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
       const existing = <Security>securityCurrencypairCallParam;
       observables.push(
         this.securityService.getFeedConnectors(
-          this.tradingVenuePrefill()?.idStockexchange ?? existing.stockexchange?.idStockexchange,
+          this.tradingVenuePrefill() ?? existing.stockexchange?.idStockexchange,
           <string>existing.assetClass?.categoryType,
           <string>existing.assetClass?.specialInvestmentInstrument
         )

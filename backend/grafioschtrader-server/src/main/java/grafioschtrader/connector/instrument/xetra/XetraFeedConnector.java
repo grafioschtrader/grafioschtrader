@@ -35,8 +35,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * No regex check of the URL extension is performed. This is usually the ISIN, but a URL such as "ARIVA:US631101102" is
- * also possible. The connector has not yet been checked for functioning URL extensions. The check of the connector with
- * the URL extension provides the expected response and is therefore used.
+ * also possible, and "XETR:DE0006969603" names the venue for a security of another stock exchange. The connector has
+ * not yet been checked for functioning URL extensions. The check of the connector with the URL extension provides the
+ * expected response and is therefore used.
  *
  * Daily prices of instruments listed on Xetra or Frankfurt come from the date based price history endpoint, which
  * reports how many rows belong to the period. The TradingView endpoint remains for series of other suppliers such as
@@ -131,14 +132,18 @@ public class XetraFeedConnector extends BaseFeedConnector {
   }
 
   /**
-   * Builds the intraday API URL for the Deutsche Boerse live price endpoint.
+   * Builds the intraday API URL for the Deutsche Boerse live price endpoint. The sources XETR and XFRA of the URL
+   * extension name the venue, as for the history, so that a security of another stock exchange can use the prices of
+   * Xetra. Any other source, such as ARIVA, has no intraday prices here and leaves the venue to the stock exchange.
    *
    * @param security the security to get intraday prices for
    * @return the fully constructed URL with ISIN and MIC parameters
    */
   private String buildIntradayApiUrl(final Security security) {
-    String isin = extractIsin(security.getUrlIntraExtend());
-    String mic = security.getStockexchange().getMic();
+    String urlExtend = security.getUrlIntraExtend();
+    String isin = extractIsin(urlExtend);
+    String source = getUrlExtendSource(urlExtend);
+    String mic = source != null && hasPriceHistory(urlExtend) ? source : security.getStockexchange().getMic();
     return DOMAIN_INTRADAY + "?isin=" + URLEncoder.encode(isin, StandardCharsets.UTF_8) + "&mic="
         + URLEncoder.encode(mic, StandardCharsets.UTF_8);
   }

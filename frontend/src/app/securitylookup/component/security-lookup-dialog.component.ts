@@ -108,6 +108,8 @@ export class SecurityLookupDialogComponent {
   readonly idAssetClass = input<number>();
   /** Ticker entered in the form; helps providers that know the ISIN only for another listing */
   readonly tickerSymbol = input<string>();
+  /** False when the ticker may belong to another exchange than the queried one */
+  readonly tickerConfirmed = input(true);
   /** Name entered in the form; when there is one, no name of a provider is preselected */
   readonly currentName = input<string | null>();
 
@@ -241,7 +243,15 @@ export class SecurityLookupDialogComponent {
     this.cancelPendingRequest();
     this.loading.set(true);
     this.lookupSubscription = this.securityLookupService
-      .lookup(isin, currency, this.mic(), assetClassId, this.tickerSymbol(), this.idStockexchange())
+      .lookup(
+        isin,
+        currency,
+        this.mic(),
+        assetClassId,
+        this.tickerSymbol(),
+        this.idStockexchange(),
+        this.tickerConfirmed()
+      )
       .subscribe({
         next: (response) => {
           this.nameCandidate.set(preselectNameCandidate(response.candidates, this.currentName()));
