@@ -12,7 +12,7 @@ import { TranslateModule } from '@ngx-translate/core';
 import { ProcessedAction } from '../../lib/types/processed.action';
 import { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
 import { combineLatest, Observable, Subscription } from 'rxjs';
-import { startWith, switchMap } from 'rxjs/operators';
+import { switchMap } from 'rxjs/operators';
 import { Stockexchange } from '../../entities/stockexchange';
 import { StockexchangeService } from '../../stockexchange/service/stockexchange.service';
 import { AssetclassService } from '../../assetclass/service/assetclass.service';
@@ -286,8 +286,7 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
 
     this.config = SecurityEditSupport.getSecurityBaseFieldDefinition(SecurityDerived.Security, this.gps);
 
-    // The lookup at the data providers follows the currency field; it is enabled once ISIN, currency and stock
-    // exchange are set.
+    // The lookup at the data providers follows the currency field
     const currencyFieldIndex = this.config.findIndex((fc) => fc.field === 'currency');
     if (currencyFieldIndex >= 0) {
       this.config.splice(
@@ -297,7 +296,11 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
           'securityLookup',
           'SECURITY_LOOKUP',
           () => this.openSecurityLookup(),
-          { fieldsetName: 'BASE_DATA', disabled: true }
+          {
+            fieldsetName: 'BASE_DATA',
+            // The asset class is needed because its type decides which data providers and connectors the lookup asks
+            needs: { marker: 1, fields: ['isin', 'currency', AppSettings.STOCKEXCHANGE.toLowerCase(), 'assetClass'] }
+          }
         )
       );
     }
@@ -310,7 +313,7 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
           'gtnetLookup',
           'GTNET_SECURITY_LOOKUP',
           () => this.openGtnetLookup(),
-          { fieldsetName: 'BASE_DATA', disabled: true }
+          { fieldsetName: 'BASE_DATA', needs: { marker: 2, fields: [['isin', 'tickerSymbol'], 'currency'] } }
         );
         gtnetButton.invisible = true; // Initially invisible, will be shown if accessible peers exist
         this.config.splice(currencyIndex + 1, 0, gtnetButton);
@@ -846,62 +849,6 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
     }
   }
 
-  /**
-   * Subscribes to form value changes to enable/disable the GTNet lookup button.
-   * Button is enabled when (ISIN or ticker) AND currency are filled.
-   */
-  /**
-   * Enables the security lookup button once ISIN, currency, stock exchange and asset class are set. The asset class
-   * comes first because its type decides which data providers and connectors the lookup asks.
-   */
-  private valueChangedOnSecurityLookupFields(): void {
-    combineLatest([
-      requireFormControl(this.configObject.isin).valueChanges.pipe(
-        startWith(requireFormControl(this.configObject.isin).value)
-      ),
-      requireFormControl(this.configObject.currency).valueChanges.pipe(
-        startWith(requireFormControl(this.configObject.currency).value)
-      ),
-      requireFormControl(this.configObject.stockexchange).valueChanges.pipe(
-        startWith(requireFormControl(this.configObject.stockexchange).value)
-      ),
-      requireFormControl(this.configObject.assetClass).valueChanges.pipe(
-        startWith(requireFormControl(this.configObject.assetClass).value)
-      )
-    ])
-      .pipe(this.untilDialogClosed())
-      .subscribe(([isin, currency, idStockexchange, idAssetClass]) => {
-        this.configObject.securityLookup.disabled = !(
-          isin?.trim().length > 0 &&
-          currency?.trim().length > 0 &&
-          idStockexchange &&
-          idAssetClass
-        );
-      });
-  }
-
-  private valueChangedOnGtnetLookupFields(): void {
-    if (this.configObject.gtnetLookup) {
-      combineLatest([
-        requireFormControl(this.configObject.isin).valueChanges.pipe(
-          startWith(requireFormControl(this.configObject.isin).value)
-        ),
-        requireFormControl(this.configObject.tickerSymbol).valueChanges.pipe(
-          startWith(requireFormControl(this.configObject.tickerSymbol).value)
-        ),
-        requireFormControl(this.configObject.currency).valueChanges.pipe(
-          startWith(requireFormControl(this.configObject.currency).value)
-        )
-      ])
-        .pipe(this.untilDialogClosed())
-        .subscribe(([isin, ticker, currency]) => {
-          const hasIdentifier = (isin && isin.trim().length > 0) || (ticker && ticker.trim().length > 0);
-          const hasCurrency = currency && currency.trim().length > 0;
-          this.configObject.gtnetLookup.disabled = !(hasIdentifier && hasCurrency);
-        });
-    }
-  }
-
   protected override loadHelperData(): void {
     this.securityEditSupport.destroy();
     this.onDialogClosed(() => this.securityEditSupport.destroy());
@@ -915,8 +862,6 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
     this.securityEditSupport.registerValueOnChanged(SecurityDerived.Security, this.configObject);
     this.valueChangedOnStockexchange();
     this.valueChangedOnDistributionFrequency();
-    this.valueChangedOnGtnetLookupFields();
-    this.valueChangedOnSecurityLookupFields();
     this.valueChangedOnIssuerAndNameFields();
     this.hideVisibleFeedConnectorsFields(this.config, false, FeedIdentifier.SECURITY);
 

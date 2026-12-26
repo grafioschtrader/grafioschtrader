@@ -28,6 +28,8 @@
   --gt-jumbotron-bg: #eeeeee;
   --gt-active-border-color: #0d6efd;
   --gt-required-marker-color: #42a948;
+  --gt-need-1: #0891b2;
+  --gt-need-2: #c026d3;
   --gt-tristate-true-bg: #d4edda;
   --gt-tristate-indet-bg: #f8d7da;
   --gt-tint-yellow-bg: hsl(54, 100%, 78%);
@@ -88,6 +90,8 @@
   --gt-jumbotron-bg: var(--p-content-hover-background);
   --gt-active-border-color: #60a5fa;
   --gt-required-marker-color: #5bb974;
+  --gt-need-1: #22d3ee;
+  --gt-need-2: #e879f9;
   --gt-tristate-true-bg: #1b4332;
   --gt-tristate-indet-bg: #4c1d24;
   --gt-tint-yellow-bg: #4a3b12;
@@ -483,6 +487,26 @@ legend {
 
 .required-input:disabled {
   border-left: inherit;
+}
+
+/* Bars at the right end of an input, one for each button that needs it (FieldConfig.needs). They are drawn as a shadow,
+   so they follow the width of every input and do not move anything. */
+.gt-need-bars {
+  --gt-need-1-pale: color-mix(in srgb, var(--gt-need-1) 25%, var(--p-content-background));
+  --gt-need-2-pale: color-mix(in srgb, var(--gt-need-2) 25%, var(--p-content-background));
+}
+
+.gt-need-bars > * > :is(input, select, p-select) {
+  box-shadow: var(--gt-need-bars) !important;
+}
+
+.gt-need-bars > * > :is(input, select):focus {
+  box-shadow: var(--gt-need-bars), var(--gt-focus-ring) !important;
+}
+
+.gt-need-button {
+  border-left: 5px solid var(--gt-need-button) !important;
+  box-shadow: inset 2px 0 0 0 var(--p-content-background) !important;
 }
 
 .et-required-marker {

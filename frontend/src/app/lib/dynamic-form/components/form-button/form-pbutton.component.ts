@@ -1,9 +1,11 @@
-import { Component, input } from '@angular/core';
+import { Component, inject, input } from '@angular/core';
 import { ReactiveFormsModule, UntypedFormGroup } from '@angular/forms';
 
 import { FieldFormFormGroupConfig } from '../../models/field.form.form.group.config';
 import { FieldConfig } from '../../models/field.config';
 import { FormConfig } from '../../models/form.config';
+import { missingInputs } from '../../models/button-needs';
+import { DYNAMIC_FORM } from '../../models/dynamic-form-api';
 import { FormNotifier } from '../../models/form.notifier';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { TooltipModule } from '@openng/optimus-ui/tooltip';
@@ -42,7 +44,9 @@ import { AngularSvgIconModule } from 'angular-svg-icon';
         pButton
         class="ms-1"
         [attr.id]="config.field"
-        [disabled]="config.disabled"
+        [style.--gt-need-button]="config.needs ? 'var(--gt-need-' + config.needs.marker + ')' : null"
+        [class.gt-need-button]="config.needs"
+        [disabled]="config.disabled || inputsMissing()"
         pTooltip="{{ config.labelKey + '_TOOLTIP' | translate | filterOut: config.labelKey + '_TOOLTIP' }}"
         type="button"
         [label]="config.labelKey | translate"
@@ -72,6 +76,13 @@ export class FormPButtonComponent implements FieldFormFormGroupConfig {
   readonly config = input.required<FieldConfig>();
   readonly formConfig = input.required<FormConfig>();
   readonly group = input.required<UntypedFormGroup>();
+
+  private readonly form = inject(DYNAMIC_FORM);
+
+  /** Whether an input the button needs has no value yet. */
+  protected inputsMissing(): boolean {
+    return missingInputs(this.config().needs, this.form).length > 0;
+  }
 
   /** Change notification of the form this field belongs to; the template reads its revision. */
   get notifier(): FormNotifier | undefined {

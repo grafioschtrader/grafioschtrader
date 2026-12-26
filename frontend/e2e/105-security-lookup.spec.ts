@@ -110,7 +110,7 @@ test('lookup child tables refresh hints, selection and connectors when the listi
     await selectDynamicFormOptionByText(page, form, 'stockexchange', /Madrid/);
     await form.locator('#isin').fill('ES0173516115');
     await form.locator('select#currency').selectOption('EUR');
-    await form.getByRole('button', { name: /^(Search|Suchen)$/ }).click();
+    await form.getByRole('button', { name: /^(Provider Lookup|Anbieter-Suche)$/ }).click();
     const lookup = page.locator('security-lookup-dialog');
     await expect(lookup).toContainText('Lookup query hint');
     const listings = lookup.locator('security-lookup-base-data-table');

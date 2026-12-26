@@ -91,7 +91,10 @@ export interface FieldTemplateContext {
           <div class="dynamic-form-label"></div>
         }
 
-        <div class="small-padding dynamic-form-control">
+        <div
+          class="small-padding dynamic-form-control"
+          [class.gt-need-bars]="needBars()"
+          [style.--gt-need-bars]="needBars()">
           @if (fieldTemplate(); as fieldTemplate) {
             <ng-container [ngTemplateOutlet]="fieldTemplate" [ngTemplateOutletContext]="{ $implicit: config() }" />
           } @else {
@@ -129,6 +132,9 @@ export class DynamicFormLayoutComponent {
   readonly fieldHidden = input(false);
   /** Display properties a rule of the signal form lays over the FieldConfig, for example a changed label. */
   readonly display = input<SignalFieldDisplay>();
+
+  /** Color bars at the right end of the input for the buttons that need it, see `needBars` in button-needs.ts. */
+  readonly needBars = input<string | null>(null);
 
   /** Raised by the help toggle, so the label help text re-renders without a FormNotifier. */
   protected readonly helpRevision = signal(0);

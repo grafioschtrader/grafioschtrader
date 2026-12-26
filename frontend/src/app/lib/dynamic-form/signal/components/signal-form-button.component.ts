@@ -4,6 +4,8 @@ import { ButtonModule } from '@openng/optimus-ui/button';
 import { TooltipModule } from '@openng/optimus-ui/tooltip';
 import { AngularSvgIconModule } from 'angular-svg-icon';
 import { FieldConfig } from '../../models/field.config';
+import { missingInputs } from '../../models/button-needs';
+import { DYNAMIC_FORM } from '../../models/dynamic-form-api';
 import { FormConfig } from '../../models/form.config';
 import { FilterOutPipe } from '../../pipe/FilterOutPipe';
 import { SignalFormContext } from '../signal-form.model';
@@ -17,6 +19,7 @@ import { SignalFormContext } from '../signal-form.model';
 @Directive()
 abstract class SignalButtonBase {
   protected readonly context = inject(SignalFormContext);
+  private readonly form = inject(DYNAMIC_FORM);
 
   readonly config = input.required<FieldConfig>();
   readonly formConfig = input.required<FormConfig>();
@@ -27,7 +30,10 @@ abstract class SignalButtonBase {
     () => !this.context.valid() || this.context.submitting() || !!this.state().disabled
   );
 
-  protected readonly disabled = computed(() => this.state().disabled ?? !!this.config().disabled);
+  protected readonly disabled = computed(
+    () =>
+      (this.state().disabled ?? !!this.config().disabled) || missingInputs(this.config().needs, this.form).length > 0
+  );
 
   protected readonly loading = computed(() => this.state().loading ?? !!this.config().groupItemUseOrLoading);
 
@@ -58,6 +64,8 @@ abstract class SignalButtonBase {
         pButton
         class="ms-1"
         [class.button-no-label]="labelKey()?.endsWith('_')"
+        [style.--gt-need-button]="config.needs ? 'var(--gt-need-' + config.needs.marker + ')' : null"
+        [class.gt-need-button]="config.needs"
         [disabled]="disabled()"
         pTooltip="{{ labelKey() + '_TOOLTIP' | translate | filterOut: labelKey() + '_TOOLTIP' }}"
         type="button"

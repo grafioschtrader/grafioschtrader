@@ -1,6 +1,7 @@
 import { GroupItem } from './value.key.html.select.options';
 import { InputType } from './input.type';
 import type { FocusableInput } from './focusable-input';
+import type { ButtonNeeds } from './button-needs';
 import { BaseFieldFieldgroupConfig } from './base.field.fieldgroup.config';
 import { BaseFieldDefinition, PropertyEditShare } from './base.field.definition';
 import { MenuItem, TreeNode } from '@openng/optimus-ui/api';
@@ -109,6 +110,9 @@ export interface FieldConfig extends BaseFieldFieldgroupConfig, BaseFieldDefinit
 
   /** Function which is called when this function is defined */
   buttonFN?: (event?: any) => void;
+
+  /** Only for a function button: inputs it needs. It stays disabled until all of them have a value. */
+  needs?: ButtonNeeds;
 
   /**
    * Name of the fieldset, it is also used as translation key. In the view

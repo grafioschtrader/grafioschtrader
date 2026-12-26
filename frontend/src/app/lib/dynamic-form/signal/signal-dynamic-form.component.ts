@@ -33,6 +33,8 @@ import {
   SignalFormRules,
   SignalValueLink
 } from './signal-form.model';
+import { ButtonNeedsComponent } from '../components/form-button/button-needs.component';
+import { buttonNeedStates, needBars } from '../models/button-needs';
 import {
   applyFieldConfigRules,
   applyGroupRules,
@@ -117,6 +119,7 @@ const SERVER_ERROR = 'server';
                       [fieldTemplate]="fieldTemplate"
                       [errorTemplate]="errorTemplate"
                       [fieldHidden]="isHidden(field)"
+                      [needBars]="needBars(field)"
                       [display]="displayOf(field)" />
                   }
                 </div>
@@ -132,6 +135,7 @@ const SERVER_ERROR = 'server';
                     [fieldTemplate]="fieldTemplate"
                     [errorTemplate]="errorTemplate"
                     [fieldHidden]="isHidden(field)"
+                    [needBars]="needBars(field)"
                     [display]="displayOf(field)" />
                 } @else {
                   @for (childField of field.fieldConfig; track childField) {
@@ -141,6 +145,7 @@ const SERVER_ERROR = 'server';
                       [fieldTemplate]="fieldTemplate"
                       [errorTemplate]="errorTemplate"
                       [fieldHidden]="isHidden(childField)"
+                      [needBars]="needBars(childField)"
                       [display]="displayOf(childField)" />
                   }
                   <div class="col-12">
@@ -151,6 +156,8 @@ const SERVER_ERROR = 'server';
             </div>
           }
 
+          <button-needs [states]="buttonNeeds()" [fields]="dataFields()" />
+
           <!-- Buttons -->
           <div class="d-flex align-items-center" [class.ui-widget-content]="!formConfig().nonModal">
             @if (formConfig().helpLinkFN) {
@@ -160,10 +167,8 @@ const SERVER_ERROR = 'server';
             }
             <!-- Wraps long labels onto further lines with a vertical gap instead of letting them collide. -->
             <div class="ms-auto d-flex flex-wrap justify-content-end row-gap-2">
-              @for (field of built.buttons; track field) {
-                @if (!(buttonState(field).invisible ?? field.invisible)) {
-                  <signalDynamicField [config]="field" [formConfig]="formConfig()" />
-                }
+              @for (field of visibleButtons(); track field) {
+                <signalDynamicField [config]="field" [formConfig]="formConfig()" />
               }
             </div>
           </div>
@@ -176,7 +181,8 @@ const SERVER_ERROR = 'server';
     ButtonModule,
     DynamicFormLayoutComponent,
     SignalDynamicFieldDirective,
-    SignalErrorMessageComponent
+    SignalErrorMessageComponent,
+    ButtonNeedsComponent
   ]
 })
 export class SignalDynamicFormComponent<TModel extends object = SignalFormModel>
@@ -211,6 +217,14 @@ export class SignalDynamicFormComponent<TModel extends object = SignalFormModel>
   private readonly buttonStates = signal<Record<string, FormButtonState>>({});
   private linkEffects: EffectRef[] = [];
 
+  /** Buttons shown at the moment. */
+  protected readonly visibleButtons = computed(
+    () => this.built()?.buttons.filter((button) => !(this.buttonState(button).invisible ?? button.invisible)) ?? []
+  );
+  /** What the visible buttons still need. */
+  protected readonly buttonNeeds = computed(() => buttonNeedStates(this.visibleButtons(), this));
+  protected readonly dataFields = computed(() => this.built()?.entries.map((entry) => entry.config) ?? []);
+
   readonly submitting = this.submittingState.asReadonly();
   readonly valid = computed(() => this.built()?.tree().valid() ?? false);
 
@@ -237,6 +251,11 @@ export class SignalDynamicFormComponent<TModel extends object = SignalFormModel>
   /** Display properties of FIELD_DISPLAY rules for a field, which the layout lays over its labels. */
   displayOf(config: FieldConfig): SignalFieldDisplay | undefined {
     return this.fieldOf(config)?.().metadata(FIELD_DISPLAY)?.();
+  }
+
+  /** Color bars of an input for the buttons that need it. */
+  protected needBars(config: FieldConfig): string | null {
+    return needBars(config.field, this.visibleButtons(), this);
   }
 
   buttonState(config: FieldConfig): FormButtonState {

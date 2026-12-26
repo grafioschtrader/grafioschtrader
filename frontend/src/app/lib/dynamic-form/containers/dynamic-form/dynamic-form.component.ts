@@ -16,6 +16,8 @@ import { DYNAMIC_FORM, DynamicFormApi, FormButtonState } from '../../models/dyna
 import { DynamicFormLayoutComponent } from './dynamic-form-layout.component';
 import { ErrorMessageComponent } from './error-message.compoent';
 import { ButtonModule } from '@openng/optimus-ui/button';
+import { ButtonNeedsComponent } from '../../components/form-button/button-needs.component';
+import { ButtonNeedState, buttonNeedStates, needBars } from '../../models/button-needs';
 import { DynamicFieldDirective } from '../../components/dynamic-field/dynamic-field.directive';
 
 /**
@@ -37,7 +39,11 @@ import { DynamicFieldDirective } from '../../components/dynamic-field/dynamic-fi
               </legend>
               <div class="row">
                 @for (field of fieldsetConfig.fieldConfig; track field) {
-                  <dynamic-form-layout [config]="field" [formConfig]="formConfig()" [group]="form" />
+                  <dynamic-form-layout
+                    [config]="field"
+                    [formConfig]="formConfig()"
+                    [group]="form"
+                    [needBars]="needBars(field)" />
                 }
               </div>
             </fieldset>
@@ -46,14 +52,19 @@ import { DynamicFieldDirective } from '../../components/dynamic-field/dynamic-fi
           <div class="row">
             @for (field of controlsWithGroups; track field) {
               @if ('inputType' in field) {
-                <dynamic-form-layout [config]="field" [formConfig]="formConfig()" [group]="form" />
+                <dynamic-form-layout
+                  [config]="field"
+                  [formConfig]="formConfig()"
+                  [group]="form"
+                  [needBars]="needBars(field)" />
               } @else {
                 <ng-container [formGroupName]="field.formGroupName">
                   @for (childField of field.fieldConfig; track childField) {
                     <dynamic-form-layout
                       [config]="childField"
                       [formConfig]="formConfig()"
-                      [group]="requireFormControl(field)" />
+                      [group]="requireFormControl(field)"
+                      [needBars]="needBars(childField)" />
                   }
                 </ng-container>
                 <div class="col-12">
@@ -64,6 +75,8 @@ import { DynamicFieldDirective } from '../../components/dynamic-field/dynamic-fi
           </div>
         }
 
+        <button-needs [states]="buttonNeedStates()" [fields]="controlsFlatten" />
+
         <!-- Buttons -->
         <div class="d-flex align-items-center" [class.ui-widget-content]="!formConfig().nonModal">
           @if (formConfig().helpLinkFN) {
@@ -73,10 +86,8 @@ import { DynamicFieldDirective } from '../../components/dynamic-field/dynamic-fi
           }
           <!-- Wraps long labels onto further lines with a vertical gap instead of letting them collide. -->
           <div class="ms-auto d-flex flex-wrap justify-content-end row-gap-2">
-            @for (field of buttons; track field) {
-              @if (!field.invisible) {
-                <dynamicField [config]="field" [formConfig]="formConfig()" [group]="form" />
-              }
+            @for (field of visibleButtons; track field) {
+              <dynamicField [config]="field" [formConfig]="formConfig()" [group]="form" />
             }
           </div>
         </div>
@@ -89,7 +100,8 @@ import { DynamicFieldDirective } from '../../components/dynamic-field/dynamic-fi
     DynamicFormLayoutComponent,
     ErrorMessageComponent,
     ButtonModule,
-    DynamicFieldDirective
+    DynamicFieldDirective,
+    ButtonNeedsComponent
   ]
 })
 export class DynamicFormComponent implements OnDestroy, DynamicFormApi {
@@ -171,6 +183,10 @@ export class DynamicFormComponent implements OnDestroy, DynamicFormApi {
     return FormHelper.getFieldConfigs(this.config()).filter(
       (config) => !config.buttonInForm && config.inputType === InputType.Pbutton
     );
+  }
+
+  get visibleButtons(): FieldConfig[] {
+    return this.buttons.filter((button) => !button.invisible);
   }
 
   get submitButton(): FieldConfig | undefined {
@@ -336,6 +352,16 @@ export class DynamicFormComponent implements OnDestroy, DynamicFormApi {
     const fieldConfig = this.dataFieldConfig(name);
     if (!fieldConfig) throw new Error(`Dynamic form has no field "${name}".`);
     requireFormControl(fieldConfig).setValue(value, { emitEvent: true });
+  }
+
+  /** Color bars of an input for the buttons that need it. */
+  protected needBars(fieldConfig: FieldConfig): string | null {
+    return needBars(fieldConfig.field, this.visibleButtons, this);
+  }
+
+  /** What the visible buttons still need. */
+  protected buttonNeedStates(): ButtonNeedState[] {
+    return buttonNeedStates(this.visibleButtons, this);
   }
 
   isFieldActive(name: string): boolean {

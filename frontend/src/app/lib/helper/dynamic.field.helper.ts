@@ -1,5 +1,6 @@
 import { requireFormControl } from '../dynamic-form/models/form-control-access';
 import { DataType } from '../dynamic-form/models/data.type';
+import type { ButtonNeeds } from '../dynamic-form/models/button-needs';
 import { CalendarConfig, FieldConfig } from '../dynamic-form/models/field.config';
 import { InputType } from '../dynamic-form/models/input.type';
 import { AppHelper } from './app.helper';
@@ -1660,6 +1661,8 @@ export interface FieldOptions {
   dataproperty?: string;
   /** Whether the field should be disabled */
   disabled?: boolean;
+  /** Inputs a function button needs before it is enabled */
+  needs?: ButtonNeeds;
   /** Whether the field should be read-only */
   readonly?: boolean;
   /** Whether to show loading state or use group items */
