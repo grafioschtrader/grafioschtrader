@@ -34,7 +34,6 @@ import grafioschtrader.dto.SecurityKeyISINCurrency;
 import grafioschtrader.entities.Dividend;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityActionHint;
-import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.entities.TradingDaysPlus;
 import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.service.SecurityActionHintService;
@@ -214,6 +213,8 @@ public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
       List<Dividend> dividendsConnectorRead = connector.getDividendHistory(security,
           LocalDate.parse(GlobalConstants.OLDEST_TRADING_DAY));
       retryDividendLoad = 0;
+      LocalDate lastDelivered = dividendsConnectorRead.stream().map(Dividend::getExDate).max(Comparator.naturalOrder())
+          .orElse(null);
       combineConnectorReadsWithCalendar(dividendsConnectorRead, youngestCalendarDividends);
       security.setDividendEarliestNextCheck(
           LocalDate.now().plusDays(GlobalConstants.DIVIDEND_FROM_NOW_FOR_NEXT_CHECK_IN_DAYS).atStartOfDay());
@@ -223,8 +224,9 @@ public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
         securityJpaRepository.save(security);
         return errorMessages;
       }
-      splitAdjustDividends(security.getIdSecuritycurrency(), dividendsConnectorRead,
-          connector.isDividendSplitAdjusted());
+      DividendSplitsHelper.splitAdjustDividends(
+          securitysplitJpaRepository.findByIdSecuritycurrencyOrderBySplitDateAsc(security.getIdSecuritycurrency()),
+          dividendsConnectorRead, connector, lastDelivered);
       updateDividendData(security, dividendsConnectorRead, userCreatedDividends);
     } catch (ParseException pe) {
       log.error(pe.getMessage() + "Offset: " + pe.getErrorOffset(), pe);
@@ -274,27 +276,5 @@ public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
 
     DividendSplitsHelper.updateDividendSplitData(security, dividendsRead, userCreatedDividends,
         this.dividendJpaRepository);
-  }
-
-  /**
-   * Securities can have a split. This must be reflected accordingly in the dividends. Otherwise the dividend yield per
-   * share would no longer be correct.
-   *
-   * @param idSecurity
-   * @param dividendsRead
-   * @param isSplitAdjusted
-   */
-  private void splitAdjustDividends(Integer idSecurity, List<Dividend> dividendsRead, boolean isSplitAdjusted) {
-    List<Securitysplit> securitysplitList = securitysplitJpaRepository
-        .findByIdSecuritycurrencyOrderBySplitDateAsc(idSecurity);
-
-    for (Dividend dividend : dividendsRead) {
-      double factor = Securitysplit.calcSplitFatorForFromDate(securitysplitList, dividend.getExDate());
-      if (isSplitAdjusted) {
-        dividend.setAmount(dividend.getAmountAdjusted() * factor);
-      } else {
-        dividend.setAmountAdjusted(dividend.getAmount() / factor);
-      }
-    }
   }
 }

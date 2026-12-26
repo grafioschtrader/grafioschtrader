@@ -274,14 +274,31 @@ class IsinChangeIntegrationTest {
     replaceConnectorSplits(c,
         List.of(new Securitysplit(c.getId(), STEP_2.plusDays(1), 3, 1, CreateType.CONNECTOR_CREATED)));
     assertThat(storedSplits(c)).as("event split delivered only after recording").containsExactly("2026-11-20 3:1");
-    assertThat(tasks.findAll()).as("older units of its holders are converted")
-        .anyMatch(task -> c.getId().equals(task.getIdEntity())
-            && task.getIdTask() == TaskTypeExtended.HOLDINGS_SECURITY_REBUILD);
+    assertThat(tasks.findAll()).as("older units of its holders are converted").anyMatch(
+        task -> c.getId().equals(task.getIdEntity()) && task.getIdTask() == TaskTypeExtended.HOLDINGS_SECURITY_REBUILD);
     replaceConnectorSplits(b,
         List.of(new Securitysplit(b.getId(), STEP_1.plusDays(1), 5, 1, CreateType.CONNECTOR_CREATED),
             new Securitysplit(b.getId(), STEP_2, 2, 1, CreateType.CONNECTOR_CREATED)));
     assertThat(storedSplits(b)).as("the event of its own ISIN change does not convert the successor again")
         .containsExactly("2026-11-19 2:1");
+  }
+
+  @Test
+  @DisplayName("Changed splits load the dividends anew, again after a recent split, and unchanged ones do not")
+  void changedSplitsReloadTheDividends() throws Exception {
+    a.setIdConnectorDividend("gt.datafeed.divvydiary");
+    replaceConnectorSplits(a, List.of(new Securitysplit(a.getId(), STEP_1, 5, 1, CreateType.CONNECTOR_CREATED)));
+    assertThat(dividendReloads(a)).as("an old split").isEqualTo(1);
+    replaceConnectorSplits(a, List.of(new Securitysplit(a.getId(), STEP_1, 5, 1, CreateType.CONNECTOR_CREATED)));
+    assertThat(dividendReloads(a)).as("the same split").isEqualTo(1);
+    replaceConnectorSplits(a,
+        List.of(new Securitysplit(a.getId(), LocalDate.now().minusDays(1), 2, 1, CreateType.CONNECTOR_CREATED)));
+    assertThat(dividendReloads(a)).as("a split of yesterday").isEqualTo(3);
+  }
+
+  private long dividendReloads(Security security) {
+    return tasks.findAll().stream().filter(task -> security.getId().equals(task.getIdEntity())
+        && task.getIdTask() == TaskTypeExtended.SECURITY_DIVIDEND_UPDATE_FOR_SECURITY).count();
   }
 
   @Test

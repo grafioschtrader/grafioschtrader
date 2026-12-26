@@ -219,6 +219,7 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
         securitysplitsExisting = new ArrayList<>();
       }
       securityActionHintService.refresh(List.of(sdacm.idSecuritycurrency));
+      DividendSplitsHelper.queueDividendReload(security, securitysplitsExisting, taskDataChangeJpaRepository);
       // Adjust holdings
       taskDataChangeJpaRepository
           .save(new TaskDataChange(TaskTypeExtended.HOLDINGS_SECURITY_REBUILD, TaskDataExecPriority.PRIO_NORMAL,
@@ -367,6 +368,10 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
         .findByIdSecuritycurrencyOrderBySplitDateAsc(idSecuritycurrency);
     List<Securitysplit> created = DividendSplitsHelper.updateDividendSplitData(security, kept, existingSplits,
         this.securitysplitJpaRepository);
+    List<Securitysplit> current = Stream.concat(existingSplits.stream(), created.stream()).toList();
+    if (!sameSplits(stored, current)) {
+      DividendSplitsHelper.queueDividendReload(security, current, taskDataChangeJpaRepository);
+    }
     securityActionHintService.refresh(List.of(idSecuritycurrency));
     return new ReplacedSplits(kept, created, omitted);
   }

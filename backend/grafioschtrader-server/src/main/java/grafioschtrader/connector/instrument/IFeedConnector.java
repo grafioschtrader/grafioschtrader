@@ -394,6 +394,17 @@ public interface IFeedConnector {
   boolean isDividendSplitAdjusted();
 
   /**
+   * Tells whether the split-adjusted dividends of this connector also reflect a split that is more recent than the last
+   * dividend it delivers. Only meaningful when {@link #isDividendSplitAdjusted()} returns true.
+   *
+   * @return false if such a split is not contained in the delivered amounts, so that GT has to apply it
+   */
+  @JsonIgnore
+  default boolean isSplitAfterLastDividendReflected() {
+    return true;
+  }
+
+  /**
    * Tells whether this connector stores open, high and low of its history as traded while the close is the provider's
    * adjusted close. GT multiplies the delivered prices of a spin-off parent back to the unadjusted basis; such
    * as-traded fields carry no adjustment and must stay as delivered.

@@ -141,7 +141,7 @@ class DivvyDiaryConnectorHttpTest {
     var dividends = connector.getDividendHistory(security(), LocalDate.parse("2024-11-08"));
     var result = connector.getDividendHistoryWithFrequency(security(), LocalDate.parse("2024-11-08"));
     assertThat(dividends).hasSize(1);
-    assertThat(dividends.getFirst().getAmount()).isEqualTo(0.25);
+    assertThat(dividends.getFirst().getAmountAdjusted()).isEqualTo(0.25);
     assertThat(dividends.getFirst().getPayDate()).isEqualTo(LocalDate.parse("2024-11-14"));
     assertThat(result.dividends()).hasSize(1);
     assertThat(result.providerFrequency()).isEqualTo(DistributionFrequency.DF_QUARTERLY);

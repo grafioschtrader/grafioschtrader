@@ -99,6 +99,25 @@ public class DivvyDiaryConnector extends BaseFeedApiKeyConnector {
     }
   }
 
+  /**
+   * The amounts are adjusted for splits although DivvyDiary does not say so. Compared with Yahoo for 24 instruments
+   * with a split, the only exceptions are a series that was adjusted from 2022 on only (Canadian Natural Resources) and
+   * small factors by which a provider expresses a spin-off (IBM, Marriott).
+   */
+  @Override
+  public boolean isDividendSplitAdjusted() {
+    return true;
+  }
+
+  /**
+   * An instrument that paid no dividend since its split keeps the amounts as paid, seen with AMC, Concord Medical and
+   * Trivago.
+   */
+  @Override
+  public boolean isSplitAfterLastDividendReflected() {
+    return false;
+  }
+
   @Override
   public String getDividendHistoricalDownloadLink(Security security) {
     return DOMAIN_NAME + "symbols/" + security.getIsin();
@@ -238,7 +257,7 @@ public class DivvyDiaryConnector extends BaseFeedApiKeyConnector {
     List<Dividend> dividends = new ArrayList<>();
     for (DividendDetail dd : dividendHead.dividends == null ? List.<DividendDetail>of() : dividendHead.dividends) {
       if (dd.exDate != null && !dd.exDate.isBefore(fromDate)) {
-        dividends.add(0, new Dividend(security.getIdSecuritycurrency(), dd.exDate, dd.payDate, dd.amount, null,
+        dividends.add(0, new Dividend(security.getIdSecuritycurrency(), dd.exDate, dd.payDate, null, dd.amount,
             dd.currency, CreateType.CONNECTOR_CREATED));
       }
     }

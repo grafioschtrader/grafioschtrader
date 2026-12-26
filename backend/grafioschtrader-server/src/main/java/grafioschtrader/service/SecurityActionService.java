@@ -57,6 +57,7 @@ import grafioschtrader.entities.Transaction;
 import grafioschtrader.instrument.lookup.SuccessorSecurityProposer;
 import grafioschtrader.repository.CashaccountJpaRepository;
 import grafioschtrader.repository.CurrencypairJpaRepository;
+import grafioschtrader.repository.DividendSplitsHelper;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
 import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
 import grafioschtrader.repository.SecurityActionJpaRepository;
@@ -712,9 +713,9 @@ public class SecurityActionService {
   }
 
   /**
-   * Creates the SELL/BUY pair of one securities account and, when the ISIN change carries a fraction price, the sale
-   * of the fractional part of the converted units, see {@link IsinChangeLegs}. The purchase takes over all converted
-   * units at the value of the old position, so the sale of the fraction realizes its gain or loss and credits the cash
+   * Creates the SELL/BUY pair of one securities account and, when the ISIN change carries a fraction price, the sale of
+   * the fractional part of the converted units, see {@link IsinChangeLegs}. The purchase takes over all converted units
+   * at the value of the old position, so the sale of the fraction realizes its gain or loss and credits the cash
    * settlement, as the bank's statement shows it. All rows are tagged with the application, so that reversing the ISIN
    * change deletes them. It uses direct save(), see the Javadoc of {@link #applySecurityAction} for the rationale.
    *
@@ -1246,6 +1247,7 @@ public class SecurityActionService {
         .toList();
     if (!redundant.isEmpty()) {
       securitysplitJpaRepository.deleteAll(redundant);
+      DividendSplitsHelper.queueDividendReload(action.getSecurityNew(), List.of(), taskDataChangeJpaRepository);
       securityActionHintService.refresh(List.of(idSecuritycurrency));
       // The split affected every tenant holding the successor, not only the one applying the ISIN change.
       taskDataChangeJpaRepository
