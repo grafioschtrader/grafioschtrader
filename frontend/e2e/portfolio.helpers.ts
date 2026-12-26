@@ -379,3 +379,25 @@ export async function addTradingPeriod(dialog: Locator, tp: TradingPeriodData, l
 
   await row.locator('button:has(i.pi-check)').click();
 }
+
+/**
+ * Opens the year view of a visible date picker panel and picks the year, paging by decades until it is shown.
+ * After every step it waits for the new decade: reading the view before it is repainted pages too far, and the year
+ * can disappear again between finding and clicking it.
+ */
+export async function selectDatepickerYear(panel: Locator, year: number): Promise<void> {
+  await panel.locator('.p-datepicker-select-year').click();
+  const options = panel.locator('.p-datepicker-year-view > span');
+  await expect(options.first()).toBeVisible();
+  for (let step = 0; step < 20; step++) {
+    // A selected year repeats its text in an accessibility span, so only the first four characters count.
+    const first = Number((await options.first().innerText()).trim().slice(0, 4));
+    if (year >= first && year < first + 10) {
+      await options.nth(year - first).click();
+      return;
+    }
+    await panel.locator(year < first ? '.p-datepicker-prev-button' : '.p-datepicker-next-button').click();
+    await expect(options.first()).toHaveText(new RegExp(`^\\s*${year < first ? first - 10 : first + 10}`));
+  }
+  throw new Error(`Datepicker did not expose year ${year}`);
+}

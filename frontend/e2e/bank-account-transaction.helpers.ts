@@ -6,6 +6,7 @@ import {
   loadPortfolios,
   PortfolioFixture,
   portfolioNode,
+  selectDatepickerYear,
   SingleCashTransactionData,
   toShortDate
 } from './portfolio.helpers';
@@ -274,22 +275,7 @@ async function setTransactionDate(dialog: Locator, isoDate: string, loginNicknam
   await datePicker.locator('button').click();
   const panel = dialog.page().locator('.p-datepicker-panel:visible').last();
   await panel.waitFor({ state: 'visible', timeout: 10_000 });
-  await panel.locator('.p-datepicker-select-year').click();
-
-  const yearView = panel.locator('.p-datepicker-year-view');
-  await yearView.waitFor({ state: 'visible' });
-  for (let attempt = 1; attempt <= 20; attempt++) {
-    const yearOption = yearView.locator(':scope > span').filter({ hasText: new RegExp(`^\\s*${year}\\s*$`) });
-    if ((await yearOption.count()) > 0) {
-      await yearOption.click();
-      break;
-    }
-    const firstYear = Number(await yearView.locator(':scope > span').first().innerText());
-    await panel.locator(year < firstYear ? '.p-datepicker-prev-button' : '.p-datepicker-next-button').click();
-    if (attempt === 20) {
-      throw new Error(`Datepicker did not expose year ${year}`);
-    }
-  }
+  await selectDatepickerYear(panel, year);
 
   const monthView = panel.locator('.p-datepicker-month-view');
   await monthView.waitFor({ state: 'visible' });

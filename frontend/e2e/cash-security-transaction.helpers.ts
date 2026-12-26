@@ -2,7 +2,7 @@ import { expect, Locator, Page, test } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { getUser, loginAsFixtureUser } from './helpers';
-import { toShortDate } from './portfolio.helpers';
+import { selectDatepickerYear, toShortDate } from './portfolio.helpers';
 import { watchlistTable } from './watchlist.helpers';
 
 interface CashSecurityTransaction {
@@ -264,22 +264,7 @@ async function setDate(dialog: Locator, field: string, date: string): Promise<vo
   const [year, month, day] = date.split('-').map(Number);
   await dialog.locator(`#${field} button`).click();
   const panel = dialog.page().locator('.p-datepicker-panel:visible').last();
-  await panel.locator('.p-datepicker-select-year').click();
-  const years = panel.locator('.p-datepicker-year-view');
-  await expect(years).toBeVisible();
-  for (let attempt = 0; attempt < 20; attempt++) {
-    // A selected year repeats its text in an accessibility span, so exact text matching misses it.
-    const first = Number((await years.locator(':scope > span').first().innerText()).trim().slice(0, 4));
-    if (year >= first && year < first + 10) {
-      await years
-        .locator(':scope > span')
-        .nth(year - first)
-        .click();
-      break;
-    }
-    await panel.locator(year < first ? '.p-datepicker-prev-button' : '.p-datepicker-next-button').click();
-    if (attempt === 19) throw new Error(`Datepicker did not expose year ${year}`);
-  }
+  await selectDatepickerYear(panel, year);
   await panel
     .locator('.p-datepicker-month-view > span')
     .nth(month - 1)
