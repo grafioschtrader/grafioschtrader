@@ -15,8 +15,9 @@ public enum DefectCause {
   /** The retry counter of the connector reached the configured limit, so the connector is no longer requested. */
   RETRY_EXHAUSTED,
   /**
-   * An instrument that is quoted on the market has no connector for its historical or its intraday prices. It gets no
-   * such prices, and no other check notices it, because all of them start from a connector.
+   * An instrument that is quoted on the market has no connector for its historical or its intraday prices, or it has a
+   * distribution frequency but no connector for its dividends. It gets no such data, and no other check notices it,
+   * because all of them start from a connector.
    */
   CONNECTOR_MISSING,
   /** The connector id is not an activated connector of this instance for the field and the kind of instrument. */

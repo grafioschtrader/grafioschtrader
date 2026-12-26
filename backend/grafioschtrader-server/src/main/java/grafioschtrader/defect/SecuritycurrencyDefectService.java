@@ -47,7 +47,8 @@ import grafioschtrader.types.DefectCause;
  * <p>
  * Stored defects come from {@code securitycurrency_defect}, written by a migration that removed a connector or by a
  * job. Four causes are computed on every call: a price connector that is not set although the instrument is quoted on
- * the market ({@link DefectCause#CONNECTOR_MISSING}), a connector whose retry counter has reached its limit
+ * the market, or a dividend connector that is not set although the security has a distribution frequency
+ * ({@link DefectCause#CONNECTOR_MISSING}), a connector whose retry counter has reached its limit
  * ({@link DefectCause#RETRY_EXHAUSTED}), a connector id that is not an activated connector of this instance for the
  * field and the kind of instrument ({@link DefectCause#CONNECTOR_UNAVAILABLE}), and a history connector that has
  * delivered no price for longer than {@code gt.defect.stale.days} ({@link DefectCause#PRICE_STALE}). Per instrument and
@@ -314,6 +315,14 @@ public class SecuritycurrencyDefectService {
       defects.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new LinkedHashMap<>()).putIfAbsent(row.getField(),
           new InstrumentDefect(row.getField(), DefectCause.CONNECTOR_MISSING, null, null, null, null, false));
     }
+    String field = DefectField.ID_CONNECTOR_DIVIDEND.getColumn();
+    securitycurrencyDefectJpaRepository
+        .findDistributingWithoutDividendConnector(today, idTenant, idSecuritycurrency).stream()
+        // A bond or a CFD has a distribution frequency too, but its form offers no dividend connector
+        .filter(Security::canHaveDividendConnector)
+        .forEach(security -> defects.computeIfAbsent(security.getIdSecuritycurrency(), _ -> new LinkedHashMap<>())
+            .putIfAbsent(field,
+                new InstrumentDefect(field, DefectCause.CONNECTOR_MISSING, null, null, null, null, false)));
   }
 
   private void addUnavailableConnectors(Map<Integer, Map<String, InstrumentDefect>> defects, LocalDate today,

@@ -32,8 +32,12 @@ import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
 import grafioschtrader.service.GlobalparametersService;
+import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.DefectCause;
+import grafioschtrader.types.DistributionFrequency;
 import grafioschtrader.types.HistoryquoteCreateType;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 
 /**
  * Detection, visibility and resolution of instrument defects against {@code grafioschtrader_t}. Every test prepares its
@@ -45,6 +49,7 @@ class SecuritycurrencyDefectServiceTest {
 
   private static final String HISTORY = DefectField.ID_CONNECTOR_HISTORY.getColumn();
   private static final String INTRA = DefectField.ID_CONNECTOR_INTRA.getColumn();
+  private static final String DIVIDEND = DefectField.ID_CONNECTOR_DIVIDEND.getColumn();
   private static final String ONVISTA = "gt.datafeed.onvista";
   private static final String YAHOO = "gt.datafeed.yahoo";
   private static final int CONNECTOR = HistoryquoteCreateType.CONNECTOR_CREATED.getValue();
@@ -71,6 +76,9 @@ class SecuritycurrencyDefectServiceTest {
 
   @Autowired
   private JdbcTemplate jdbc;
+
+  @PersistenceContext
+  private EntityManager entityManager;
 
   @AfterEach
   void clearAuthentication() {
@@ -174,6 +182,38 @@ class SecuritycurrencyDefectServiceTest {
         WHERE id_stockexchange = (SELECT id_stockexchange FROM security WHERE id_securitycurrency = ?)""", id);
     assertThat(defectService.getDefectGroup(admin, id).defects)
         .noneMatch(d -> d.cause == DefectCause.CONNECTOR_MISSING);
+  }
+
+  @Test
+  @DisplayName("A distributing security without a dividend connector is defective, a bond or a non-distributing one not")
+  void missingDividendConnector() {
+    int id = activePublicYahooSecurity();
+    User admin = loginAsAdmin(1);
+    distribution(id, DistributionFrequency.DF_YEAR, null, AssetclassType.EQUITIES);
+    InstrumentDefect defect = defectsByField(defectService.getDefectGroup(admin, id)).get(DIVIDEND);
+    assertThat(defect.cause).isEqualTo(DefectCause.CONNECTOR_MISSING);
+    assertThat(defect.dismissible).isFalse();
+    assertThat(defectService.getVisibleDefects(admin).groups).anyMatch(g -> g.idSecuritycurrency == id);
+
+    distribution(id, DistributionFrequency.DF_YEAR, YAHOO, AssetclassType.EQUITIES);
+    assertThat(defectsByField(defectService.getDefectGroup(admin, id))).doesNotContainKey(DIVIDEND);
+    distribution(id, DistributionFrequency.DF_NONE, null, AssetclassType.EQUITIES);
+    assertThat(defectsByField(defectService.getDefectGroup(admin, id))).doesNotContainKey(DIVIDEND);
+    distribution(id, DistributionFrequency.DF_YEAR, null, AssetclassType.FIXED_INCOME);
+    assertThat(defectsByField(defectService.getDefectGroup(admin, id))).doesNotContainKey(DIVIDEND);
+
+    distribution(id, DistributionFrequency.DF_YEAR, null, AssetclassType.EQUITIES);
+    jdbc.update("UPDATE security SET active_to_date = UTC_DATE() - INTERVAL 1 DAY WHERE id_securitycurrency = ?", id);
+    assertThat(defectService.getDefectGroup(admin, id).defects).isEmpty();
+  }
+
+  /** Turns the security into a direct investment of the category with this distribution frequency and connector. */
+  private void distribution(int id, DistributionFrequency frequency, String connector, AssetclassType category) {
+    assertThat(jdbc.update("""
+        UPDATE security SET dist_frequency = ?, id_connector_dividend = ?, retry_dividend_load = 0, id_asset_class =
+          (SELECT MIN(id_asset_class) FROM assetclass WHERE category_type = ? AND spec_invest_instrument = 0)
+        WHERE id_securitycurrency = ?""", frequency.getValue(), connector, category.getValue(), id)).isEqualTo(1);
+    entityManager.clear();
   }
 
   @Test

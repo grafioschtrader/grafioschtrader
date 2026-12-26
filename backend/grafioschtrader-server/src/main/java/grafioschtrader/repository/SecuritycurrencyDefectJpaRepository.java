@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.transaction.annotation.Transactional;
 
+import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.entities.SecuritycurrencyDefect;
 
@@ -115,6 +116,22 @@ public interface SecuritycurrencyDefectJpaRepository extends JpaRepository<Secur
    */
   @Query(nativeQuery = true)
   List<MissingConnectorRow> findMissingConnectorDefects(LocalDate today, Integer idTenant, Integer idSecuritycurrency);
+
+  /**
+   * Visible securities with a distribution frequency that have no dividend connector. A security of an exchange without
+   * market value is left out, because no provider knows it. Whether the kind of instrument can have a dividend connector
+   * at all is left to {@link Security#canHaveDividendConnector()}.
+   *
+   * Named query: SecuritycurrencyDefect.findDistributingWithoutDividendConnector
+   *
+   * @param today              today in UTC; a security whose active_to_date lies before it is left out
+   * @param idTenant           tenant of the caller, whose private securities are visible
+   * @param idSecuritycurrency optional instrument; null for all visible instruments
+   * @return the securities with their asset class
+   */
+  @Query
+  List<Security> findDistributingWithoutDividendConnector(LocalDate today, Integer idTenant,
+      Integer idSecuritycurrency);
 
   /**
    * Every distinct combination of instrument kind, connector field and connector id in use, over all instruments. The
