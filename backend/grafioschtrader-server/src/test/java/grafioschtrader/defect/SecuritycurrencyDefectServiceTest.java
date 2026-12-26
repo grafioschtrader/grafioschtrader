@@ -135,6 +135,58 @@ class SecuritycurrencyDefectServiceTest {
   }
 
   @Test
+  @DisplayName("An active security without price connectors is defective, unless its prices need no connector")
+  void missingPriceConnectors() {
+    int id = activePublicYahooSecurity();
+    User admin = loginAsAdmin(1);
+    replaceQuotes(id, Map.of(3, CONNECTOR));
+    assertThat(defectsByField(defectService.getDefectGroup(admin, id))).doesNotContainKeys(HISTORY, INTRA);
+
+    jdbc.update("UPDATE securitycurrency SET id_connector_history = NULL WHERE id_securitycurrency = ?", id);
+    Map<String, InstrumentDefect> defects = defectsByField(defectService.getDefectGroup(admin, id));
+    assertThat(defects).containsKey(HISTORY).doesNotContainKey(INTRA);
+    assertThat(defects.get(HISTORY).cause).isEqualTo(DefectCause.CONNECTOR_MISSING);
+    assertThat(defects.get(HISTORY).lastSuccessDate).isEqualTo(LocalDate.now(ZoneOffset.UTC).minusDays(3));
+    assertThat(defects.get(HISTORY).dismissible).isFalse();
+
+    jdbc.update("UPDATE securitycurrency SET id_connector_intra = NULL WHERE id_securitycurrency = ?", id);
+    assertThat(defectsByField(defectService.getDefectGroup(admin, id)).get(INTRA).cause)
+        .isEqualTo(DefectCause.CONNECTOR_MISSING);
+    assertThat(defectService.getVisibleDefects(admin).groups).anyMatch(g -> g.idSecuritycurrency == id);
+
+    // A risk-free rate has historical values only
+    jdbc.update("DELETE FROM risk_free_rate_mapping WHERE currency = 'CHF'");
+    jdbc.update("""
+        INSERT INTO risk_free_rate_mapping (currency, id_securitycurrency, created_by, last_modified_by, version)
+        VALUES ('CHF', ?, 0, 0, 0)""", id);
+    assertThat(defectsByField(defectService.getDefectGroup(admin, id))).containsKey(HISTORY).doesNotContainKey(INTRA);
+    jdbc.update("DELETE FROM risk_free_rate_mapping WHERE id_securitycurrency = ?", id);
+
+    // The prices of a derived security are calculated
+    jdbc.update("UPDATE security SET id_link_securitycurrency = ? WHERE id_securitycurrency = ?", eurCadId(), id);
+    assertThat(defectService.getDefectGroup(admin, id).defects)
+        .noneMatch(d -> d.cause == DefectCause.CONNECTOR_MISSING);
+    jdbc.update("UPDATE security SET id_link_securitycurrency = NULL WHERE id_securitycurrency = ?", id);
+
+    // The prices of a security that is not quoted on the market are entered by a user
+    jdbc.update("""
+        UPDATE stockexchange SET no_market_value = 1
+        WHERE id_stockexchange = (SELECT id_stockexchange FROM security WHERE id_securitycurrency = ?)""", id);
+    assertThat(defectService.getDefectGroup(admin, id).defects)
+        .noneMatch(d -> d.cause == DefectCause.CONNECTOR_MISSING);
+  }
+
+  @Test
+  @DisplayName("A currency pair without an intraday connector is defective")
+  void missingConnectorOfCurrencyPair() {
+    int id = eurCadId();
+    jdbc.update("UPDATE securitycurrency SET id_connector_intra = NULL WHERE id_securitycurrency = ?", id);
+
+    assertThat(defectsByField(defectService.getDefectGroup(loginAsAdmin(1), id)).get(INTRA).cause)
+        .isEqualTo(DefectCause.CONNECTOR_MISSING);
+  }
+
+  @Test
   @DisplayName("The private security of another tenant is invisible and refused, also for an administrator")
   void privateSecurityOfOtherTenant() {
     // The test data has no private security, so a public one becomes private inside the rolled back transaction.

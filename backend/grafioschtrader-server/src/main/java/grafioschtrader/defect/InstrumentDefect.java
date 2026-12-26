@@ -25,7 +25,7 @@ public class InstrumentDefect {
 
   @Schema(description = """
       Value of the field before the defect: the removed connector id or the broken product link. For a computed cause
-      it is the current connector id. Null for a dividend connector that was never set.""")
+      it is the current connector id. Null for a connector that is not set.""")
   public final String oldValue;
 
   @Schema(description = """

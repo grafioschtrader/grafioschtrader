@@ -33,6 +33,7 @@ import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.ConnectorUsage;
+import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.MissingConnectorRow;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.RetryExhaustedRow;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.StalePriceRow;
 import grafioschtrader.repository.SecuritycurrencyDefectResearchJpaRepository;
@@ -45,12 +46,13 @@ import grafioschtrader.types.DefectCause;
  *
  * <p>
  * Stored defects come from {@code securitycurrency_defect}, written by a migration that removed a connector or by a
- * job. Three causes are computed on every call: a connector whose retry counter has reached its limit
+ * job. Four causes are computed on every call: a price connector that is not set although the instrument is quoted on
+ * the market ({@link DefectCause#CONNECTOR_MISSING}), a connector whose retry counter has reached its limit
  * ({@link DefectCause#RETRY_EXHAUSTED}), a connector id that is not an activated connector of this instance for the
  * field and the kind of instrument ({@link DefectCause#CONNECTOR_UNAVAILABLE}), and a history connector that has
  * delivered no price for longer than {@code gt.defect.stale.days} ({@link DefectCause#PRICE_STALE}). Per instrument and
  * field at most one defect is reported: a stored one before {@code CONNECTOR_UNAVAILABLE} before
- * {@code RETRY_EXHAUSTED} before {@code PRICE_STALE}.
+ * {@code RETRY_EXHAUSTED} before {@code PRICE_STALE}; {@code CONNECTOR_MISSING} excludes the other computed ones.
  * </p>
  *
  * <p>
@@ -263,6 +265,7 @@ public class SecuritycurrencyDefectService {
           new InstrumentDefect(d.getField(), causeOfStored(d), d.getOldValue(), d.getOldUrlExtend(),
               d.getDetectedTime(), null, false));
     }
+    addMissingConnectors(defects, today, user.getIdTenant(), idSecuritycurrency);
     addUnavailableConnectors(defects, today, user.getIdTenant(), idSecuritycurrency);
     addRetryExhausted(defects, today, user.getIdTenant(), idSecuritycurrency);
     addStalePrices(defects, today, user.getIdTenant(), idSecuritycurrency);
@@ -301,6 +304,16 @@ public class SecuritycurrencyDefectService {
     case java.sql.Date date -> date.toLocalDate();
     case null, default -> null;
     };
+  }
+
+  /** A stored defect of the same field stays, because it still knows the connector that was removed. */
+  private void addMissingConnectors(Map<Integer, Map<String, InstrumentDefect>> defects, LocalDate today,
+      Integer idTenant, Integer idSecuritycurrency) {
+    for (MissingConnectorRow row : securitycurrencyDefectJpaRepository.findMissingConnectorDefects(today, idTenant,
+        idSecuritycurrency)) {
+      defects.computeIfAbsent(row.getIdSecuritycurrency(), _ -> new LinkedHashMap<>()).putIfAbsent(row.getField(),
+          new InstrumentDefect(row.getField(), DefectCause.CONNECTOR_MISSING, null, null, null, null, false));
+    }
   }
 
   private void addUnavailableConnectors(Map<Integer, Map<String, InstrumentDefect>> defects, LocalDate today,

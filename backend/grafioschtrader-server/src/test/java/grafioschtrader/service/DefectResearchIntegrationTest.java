@@ -274,6 +274,11 @@ class DefectResearchIntegrationTest extends SecurityActionHintTestBase {
   void refused() {
     FakeModels models = new FakeModels(List.of(_ -> UNCLEAR));
     DefectResearchService service = service(models);
+    // Without both price connectors the security would be defective
+    jdbc.update("""
+        UPDATE securitycurrency SET id_connector_history = 'gt.datafeed.yahoo', url_history_extend = 'TEST.SW',
+        id_connector_intra = 'gt.datafeed.yahoo', url_intra_extend = 'TEST.SW' WHERE id_securitycurrency = ?""",
+        b.getId());
     assertRefused(service, b.getId());
 
     Integer pair = jdbc.queryForObject("SELECT MIN(id_securitycurrency) FROM currencypair", Integer.class);

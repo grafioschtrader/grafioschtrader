@@ -101,6 +101,22 @@ public interface SecuritycurrencyDefectJpaRepository extends JpaRepository<Secur
       LocalDate cutoff, LocalDate cutoffIndex);
 
   /**
+   * Price connector fields without a connector, of visible instruments that are quoted on the market. A derived
+   * security is left out, because its prices are calculated from another instrument, and so is a security of an
+   * exchange without market value, whose prices a user enters by period. The intraday field of a risk-free rate is left
+   * out as well: such a rate is published once a day or month, so no connector could deliver it.
+   *
+   * Named query: SecuritycurrencyDefect.findMissingConnectorDefects
+   *
+   * @param today              today in UTC
+   * @param idTenant           tenant of the caller
+   * @param idSecuritycurrency optional instrument; null for all visible instruments
+   * @return one row per instrument and empty field, id_connector_history or id_connector_intra
+   */
+  @Query(nativeQuery = true)
+  List<MissingConnectorRow> findMissingConnectorDefects(LocalDate today, Integer idTenant, Integer idSecuritycurrency);
+
+  /**
    * Every distinct combination of instrument kind, connector field and connector id in use, over all instruments. The
    * caller checks each combination against the connectors of the instance and loads instruments only for the
    * combinations that fail.
@@ -159,6 +175,13 @@ public interface SecuritycurrencyDefectJpaRepository extends JpaRepository<Secur
     String getIdConnector();
 
     Short getRetryCount();
+  }
+
+  /** A price connector field that is empty. */
+  interface MissingConnectorRow {
+    Integer getIdSecuritycurrency();
+
+    String getField();
   }
 
   /** An instrument whose history connector no longer delivers prices. */
