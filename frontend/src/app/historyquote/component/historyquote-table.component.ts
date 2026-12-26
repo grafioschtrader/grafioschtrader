@@ -5,9 +5,11 @@ import { reportResourceErrors } from '../../lib/login/service/resource.error.rep
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslateModule } from '@ngx-translate/core';
 import { MenuItem } from '@openng/optimus-ui/api';
+import { ButtonModule } from '@openng/optimus-ui/button';
 import { DialogService } from '@openng/optimus-ui/dynamicdialog';
 import { AngularSvgIconModule, SvgIconRegistryService } from 'angular-svg-icon';
 import { plainToClass } from 'class-transformer';
+import { toClipboard } from 'copee';
 import { combineLatest, map } from 'rxjs';
 import { Historyquote } from '../../entities/historyquote';
 import { Security } from '../../entities/security';
@@ -27,6 +29,7 @@ import { GlobalSessionNames } from '../../lib/global.session.names';
 import { HelpIds } from '../../lib/help/help.ids';
 import { AppHelper } from '../../lib/helper/app.helper';
 import { AuditHelper } from '../../lib/helper/audit.helper';
+import { InfoLevelType } from '../../lib/message/info.leve.type';
 import { DataChangedService } from '../../lib/maintree/service/data.changed.service';
 import { ProcessedAction } from '../../lib/types/processed.action';
 import { ProcessedActionData } from '../../lib/types/processed.action.data';
@@ -100,6 +103,20 @@ import { historyquoteExportFileName } from '../model/historyquote.export.filenam
               {{ nameSecuritycurrency()?.getName() }}
             </h4>
             @if (security(); as security) {
+              @if (security.isin; as isin) {
+                <span class="me-3"
+                  >{{ 'ISIN' | translate }}: {{ isin }}
+                  <p-button
+                    size="small"
+                    [rounded]="true"
+                    [text]="true"
+                    [title]="'COPY_ISIN' | translate"
+                    [ariaLabel]="'COPY_ISIN' | translate"
+                    (onClick)="copyIsin(isin)">
+                    <i class="pi pi-copy" pButtonIcon></i>
+                  </p-button>
+                </span>
+              }
               <span
                 >{{ 'TRADING_FROM_TO' | translate }}: {{ getDateByFormat(security.activeFromDate) }} -
                 {{ getDateByFormat(security.activeToDate) }}</span
@@ -154,6 +171,7 @@ import { historyquoteExportFileName } from '../model/historyquote.export.filenam
   providers: [DialogService],
   imports: [
     TranslateModule,
+    ButtonModule,
     ConfigurableTableComponent,
     AngularSvgIconModule,
     HistoryquoteQualityComponent,
@@ -294,6 +312,13 @@ export class HistoryquoteTableComponent extends HistoryquoteTableBase<Historyquo
     this.quotesResource.reload();
     // Changing history quotes an affect some others viewed parts
     this.dataChangedService.dataHasChanged(new ProcessedActionData(ProcessedAction.UPDATED, new Historyquote()));
+  }
+
+  /** Copies with `copee`, because `navigator.clipboard` does not exist on an installation reached over plain HTTP. */
+  copyIsin(isin: string): void {
+    if (toClipboard(isin)) {
+      this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'ISIN_COPIED');
+    }
   }
 
   public override getHelpContextId(): string {

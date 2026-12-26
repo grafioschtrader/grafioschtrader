@@ -75,6 +75,7 @@ const RX = {
   confirmYes: /^(yes|ja)$/i,
   deletedToast: /(History quote was deleted|Historischer Kurs wurde gel)/i,
   savedToast: /(History quotes was saved|Historische Kurse wurde gespeichert)/i,
+  copyIsin: /(Copy ISIN|ISIN in die Zwischenablage)/i,
   entityCaption: /(History quote|Historischer Kurs)/i
 };
 
@@ -338,6 +339,13 @@ test.describe.serial('historical prices of Nestlé — show, delete, recreate', 
 
     const caption = page.locator('historyquote-table h4');
     await expect(caption).toContainText(RX.entityCaption);
+
+    // The ISIN stands above the table and its button copies it.
+    const table = page.locator('historyquote-table');
+    await expect(table).toContainText(`ISIN: ${SECURITY_ISIN}`);
+    await page.context().grantPermissions(['clipboard-read']);
+    await table.getByRole('button', { name: RX.copyIsin }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(SECURITY_ISIN);
     await expect(caption).toContainText(SECURITY_RX);
     await expect(page.locator('historyquote-quality')).toBeVisible();
 
