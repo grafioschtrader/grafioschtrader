@@ -267,6 +267,11 @@ test('the instrument button opens its search and a calendar parse error disappea
   const search = page.locator('.p-dialog').filter({ has: page.locator('securitycurrency-search-and-set') });
   await expect(search).toBeVisible();
   await close(search);
+  // Opening the search is no attempt to leave the empty instrument; leaving the field is.
+  await expect(dialog.locator('signal-error-message .alert-danger')).toHaveCount(0);
+  await dialog.locator('#securityName').focus();
+  await dialog.locator('#note').click();
+  await expect(dialog.locator('signal-error-message .alert-danger')).toHaveCount(1);
   await close(dialog);
 });
 

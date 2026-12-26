@@ -6,6 +6,7 @@ import { TranslateModule } from '@ngx-translate/core';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { InputGroup } from '@openng/optimus-ui/inputgroup';
 import { InputGroupAddon } from '@openng/optimus-ui/inputgroupaddon';
+import { InputButtonFocusDirective } from './input-button-focus.directive';
 import { UpperCaseDirective } from './upper-case.directive';
 
 /**
@@ -21,7 +22,7 @@ import { UpperCaseDirective } from './upper-case.directive';
     @let group = this.group();
     @let rev = notifier?.revision();
     <ng-container [formGroup]="group">
-      <p-inputgroup>
+      <p-inputgroup inputButtonFocus>
         <input
           #input
           [class.required-input]="isRequired"
@@ -53,6 +54,14 @@ import { UpperCaseDirective } from './upper-case.directive';
       </p-inputgroup>
     </ng-container>
   `,
-  imports: [ReactiveFormsModule, TranslateModule, ButtonModule, InputGroup, InputGroupAddon, UpperCaseDirective]
+  imports: [
+    ReactiveFormsModule,
+    TranslateModule,
+    ButtonModule,
+    InputGroup,
+    InputGroupAddon,
+    InputButtonFocusDirective,
+    UpperCaseDirective
+  ]
 })
 export class FormInputButtonComponent extends BaseInputComponent {}

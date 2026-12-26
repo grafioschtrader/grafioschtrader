@@ -3,6 +3,7 @@ import { TranslateModule } from '@ngx-translate/core';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { InputGroup } from '@openng/optimus-ui/inputgroup';
 import { InputGroupAddon } from '@openng/optimus-ui/inputgroupaddon';
+import { InputButtonFocusDirective } from '../../components/form-input/input-button-focus.directive';
 import { SignalBaseInputComponent } from './signal-base-input.component';
 
 /**
@@ -14,7 +15,7 @@ import { SignalBaseInputComponent } from './signal-base-input.component';
   selector: 'signal-form-input-button',
   template: `
     @let config = this.view();
-    <p-inputgroup>
+    <p-inputgroup inputButtonFocus>
       <input
         #input
         [class.required-input]="isRequired()"
@@ -33,7 +34,7 @@ import { SignalBaseInputComponent } from './signal-base-input.component';
       </button>
     </p-inputgroup>
   `,
-  imports: [TranslateModule, ButtonModule, InputGroup, InputGroupAddon]
+  imports: [TranslateModule, ButtonModule, InputGroup, InputGroupAddon, InputButtonFocusDirective]
 })
 export class SignalFormInputButtonComponent extends SignalBaseInputComponent {
   protected readonly shownValue = computed(() => {
