@@ -10,6 +10,7 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
@@ -112,7 +113,7 @@ public class MergerActionService {
    * @param admin    the recording administrator
    * @return the saved merger, flagged when a concerned tenant cannot apply it yet for lack of a successor close
    */
-  @Transactional(rollbackFor = Exception.class)
+  @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
   public SecurityAction record(SecurityAction action, Security proposal, User admin) throws Exception {
     Integer oldId = idOf(action.getSecurityOld());
     Security old = oldId == null ? null : securities.findByIdForSecurityAction(oldId).orElse(null);
@@ -157,7 +158,7 @@ public class MergerActionService {
    *                 none
    * @return the corrected merger
    */
-  @Transactional(rollbackFor = Exception.class)
+  @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
   public SecurityAction correct(Integer id, SecurityAction request, Security proposal) throws Exception {
     SecurityAction stored = actions.findByIdForUpdate(id)
         .orElseThrow(() -> new DataViolationException("id.security.action", "gt.security.action.not.found", null));

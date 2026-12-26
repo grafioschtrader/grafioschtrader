@@ -5,13 +5,12 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import grafiosch.entities.TaskDataChange;
 import grafiosch.task.ITask;
 import grafiosch.types.ITaskType;
 import grafioschtrader.entities.Security;
+import grafioschtrader.priceupdate.historyquote.SecurityHistoryRebuilder;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.types.TaskTypeExtended;
 
@@ -27,7 +26,7 @@ public class SecurityLoadHistoricalIntraPriceDataTask implements ITask {
   private SecurityJpaRepository securityJpaRepository;
 
   @Autowired
-  private PlatformTransactionManager platformTransactionManager;
+  private SecurityHistoryRebuilder securityHistoryRebuilder;
 
   @Override
   public ITaskType getTaskType() {
@@ -48,9 +47,7 @@ public class SecurityLoadHistoricalIntraPriceDataTask implements ITask {
    */
   @Override
   public void doWork(TaskDataChange taskDataChange) {
-    Security security = new TransactionTemplate(platformTransactionManager)
-        .execute(_ -> securityJpaRepository.findById(taskDataChange.getIdEntity())
-            .map(securityJpaRepository::rebuildSecurityCurrencypairHisotry).orElse(null));
+    Security security = securityHistoryRebuilder.rebuild(taskDataChange.getIdEntity());
     if (security != null) {
       securityJpaRepository.updateLastPriceByList(Arrays.asList(security));
     }

@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSource;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import grafiosch.entities.Globalparameters;
 import grafiosch.entities.User;
@@ -113,6 +114,7 @@ public class HistoryquoteThruConnector<S extends Securitycurrency<S>> extends Ba
       log.error(pe.getMessage() + "Offset: " + pe.getErrorOffset(), pe);
       failed = true;
     } catch (final Exception ex) {
+      rethrowConflictOfSurroundingTransaction(ex);
       failed = true;
       log.error(ex.getMessage() + " " + securitycurrency, ex);
     }
@@ -127,8 +129,21 @@ public class HistoryquoteThruConnector<S extends Securitycurrency<S>> extends Ba
     try {
       return securitycurrencyService.getJpaRepository().save(securitycurrency);
     } catch (final RuntimeException ex) {
+      rethrowConflictOfSurroundingTransaction(ex);
       log.error("Could not save the history quotes of " + securitycurrency, ex);
       return saveFailedHistoryLoad(securitycurrencyService, securitycurrency.getIdSecuritycurrency(), retryBeforeLoad);
+    }
+  }
+
+  /**
+   * Passes a conflict with another transaction on to the caller that has opened the transaction. Nothing more can be
+   * written in it, not even the failed attempt, and only the caller can repeat the load in a new one, see
+   * {@link SecurityHistoryRebuilder}.
+   */
+  private static void rethrowConflictOfSurroundingTransaction(final Exception ex) {
+    if (ex instanceof RuntimeException conflict && TransactionSynchronizationManager.isActualTransactionActive()
+        && SecurityHistoryRebuilder.isConcurrentChange(conflict)) {
+      throw conflict;
     }
   }
 

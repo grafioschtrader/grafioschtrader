@@ -8,12 +8,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import org.hibernate.jpa.HibernateHints;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.EntityGraph.EntityGraphType;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.jpa.repository.query.Procedure;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,6 +32,7 @@ import grafioschtrader.priceupdate.historyquote.SecurityCurrencyMaxHistoryquoteD
 import grafioschtrader.reportviews.historyquotequality.IHistoryquoteQualityWithSecurityProp;
 import grafioschtrader.reportviews.securityaccount.SecurityPositionSummary;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 
 /**
  * Spring Data JPA repository for managing Security entities
@@ -171,7 +174,16 @@ public interface SecurityJpaRepository extends SecurityCurrencypairJpaRepository
 
   Security findByIsinAndCurrency(String isin, String currencySecurity);
 
+  /**
+   * Locks a security until the end of the transaction and reads its present state. A security the session already
+   * manages is refreshed: with open-in-view it may have been read long before the transaction, and Hibernate would
+   * otherwise return that state with its old version, so that the next update of the row fails.
+   *
+   * @param id the security
+   * @return the locked security in its present state, empty when it does not exist
+   */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @QueryHints(@QueryHint(name = HibernateHints.HINT_CACHE_MODE, value = "REFRESH_SESSION"))
   @Query("SELECT s FROM Security s WHERE s.idSecuritycurrency = :id")
   Optional<Security> findByIdForSecurityAction(Integer id);
 

@@ -18,6 +18,7 @@ import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
@@ -153,7 +154,7 @@ public class SpinOffActionService {
    * @param admin            the recording administrator
    * @return the saved action
    */
-  @Transactional(rollbackFor = Exception.class)
+  @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
   public SecurityAction record(SecurityAction action, Map<Integer, Security> proposalsByIndex, User admin)
       throws Exception {
     Integer parentId = idOf(action.getSecurityOld());
@@ -303,7 +304,7 @@ public class SpinOffActionService {
    * @param proposalsByIndex the looked up target of each new allotment without a saved target, keyed by its index
    * @return the corrected action
    */
-  @Transactional(rollbackFor = Exception.class)
+  @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
   public SecurityAction correct(Integer id, SecurityAction request, Map<Integer, Security> proposalsByIndex)
       throws Exception {
     SecurityAction stored = actions.findByIdForUpdate(id)

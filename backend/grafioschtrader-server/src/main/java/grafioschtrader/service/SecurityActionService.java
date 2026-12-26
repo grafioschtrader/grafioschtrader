@@ -372,7 +372,7 @@ public class SecurityActionService {
    * @return the saved ISIN change
    * @throws Exception when the successor cannot be saved, e.g. because a connector check fails
    */
-  @Transactional(rollbackFor = Exception.class)
+  @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
   public SecurityAction createSecurityAction(SecurityAction action, Integer idSecurityOld, Optional<Security> proposal)
       throws Exception {
     // The first statement of the transaction, so that everything read afterwards is as recent as the lock

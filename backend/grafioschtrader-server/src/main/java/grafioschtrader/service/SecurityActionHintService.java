@@ -23,6 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -556,13 +557,18 @@ public class SecurityActionHintService {
    * Records an action from a case, in one transaction with the check that the case is still the one the administrator
    * has seen. A refused request leaves nothing behind.
    *
+   * <p>
+   * READ_COMMITTED, because a price load may commit a change of the successor or of a predecessor while this
+   * transaction runs. Under REPEATABLE READ MariaDB would refuse to lock such a row (error 1020).
+   * </p>
+   *
    * @param reference     the case and the step
    * @param idSecurityOld the instrument the action starts from
    * @param recording     records the action within the transaction
    * @return the recorded action
    * @throws ResponseStatusException with status 409 when the case has changed or belongs to another instrument
    */
-  @Transactional(rollbackFor = Exception.class)
+  @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
   public SecurityAction recordFromCase(CaseReference reference, Integer idSecurityOld,
       Callable<SecurityAction> recording) throws Exception {
     // The first statement of the transaction, so that everything read afterwards is as recent as the lock

@@ -14,6 +14,7 @@ import grafiosch.task.ITask;
 import grafiosch.types.ITaskType;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.entities.Security;
+import grafioschtrader.priceupdate.historyquote.SecurityHistoryRebuilder;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.types.TaskTypeExtended;
@@ -37,14 +38,16 @@ public class SpinOffParentRefreshTask implements ITask {
   private final SecuritysplitJpaRepository securitysplitJpaRepository;
   private final TaskDataChangeJpaRepository taskDataChangeJpaRepository;
   private final PlatformTransactionManager platformTransactionManager;
+  private final SecurityHistoryRebuilder securityHistoryRebuilder;
 
   public SpinOffParentRefreshTask(SecurityJpaRepository securityJpaRepository,
       SecuritysplitJpaRepository securitysplitJpaRepository, TaskDataChangeJpaRepository taskDataChangeJpaRepository,
-      PlatformTransactionManager platformTransactionManager) {
+      PlatformTransactionManager platformTransactionManager, SecurityHistoryRebuilder securityHistoryRebuilder) {
     this.securityJpaRepository = securityJpaRepository;
     this.securitysplitJpaRepository = securitysplitJpaRepository;
     this.taskDataChangeJpaRepository = taskDataChangeJpaRepository;
     this.platformTransactionManager = platformTransactionManager;
+    this.securityHistoryRebuilder = securityHistoryRebuilder;
   }
 
   @Override
@@ -71,8 +74,7 @@ public class SpinOffParentRefreshTask implements ITask {
     if (!exists) {
       return;
     }
-    transaction.executeWithoutResult(_ -> securityJpaRepository.findById(idParent)
-        .ifPresent(securityJpaRepository::rebuildSecurityCurrencypairHisotry));
+    securityHistoryRebuilder.rebuild(idParent);
     taskDataChangeJpaRepository.save(new TaskDataChange(TaskTypeExtended.HOLDINGS_SECURITY_REBUILD,
         TaskDataExecPriority.PRIO_NORMAL, LocalDateTime.now(), idParent, Security.class.getSimpleName()));
   }
