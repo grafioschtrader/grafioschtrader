@@ -150,7 +150,8 @@ function main() {
       'rateLimitConcurrent', rate_limit_concurrent, 'intradayDelaySeconds', intraday_delay_seconds,
       'regexUrlPattern', regex_url_pattern, 'supportsSecurity', supports_security,
       'supportsCurrency', supports_currency, 'needHistoryGapFiller', need_history_gap_filler,
-      'gbxDividerEnabled', gbx_divider_enabled, 'supportedCategories', supported_categories,
+      'gbxDividerEnabled', gbx_divider_enabled, 'gtNetSendAllowed', gt_net_send_allowed,
+      'supportedCategories', supported_categories,
       'geoRestrictions', geo_restrictions, 'tokenConfigYaml', token_config_yaml,
       'descriptionNlsId', description_nls) FROM generic_connector_def`);
 
@@ -209,6 +210,7 @@ function main() {
     supportsCurrency: bool(d.supportsCurrency),
     needHistoryGapFiller: bool(d.needHistoryGapFiller),
     gbxDividerEnabled: bool(d.gbxDividerEnabled),
+    gtNetSendAllowed: bool(d.gtNetSendAllowed),
     supportedCategories: d.supportedCategories,
     geoRestrictions: d.geoRestrictions,
     tokenConfigYaml: d.tokenConfigYaml,

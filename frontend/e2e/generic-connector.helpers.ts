@@ -78,6 +78,7 @@ export interface GenericConnectorDefData {
   supportsCurrency: boolean;
   needHistoryGapFiller: boolean;
   gbxDividerEnabled: boolean;
+  gtNetSendAllowed: boolean;
   supportedCategories: string | null;
   geoRestrictions: string | null;
   tokenConfigYaml: string | null;

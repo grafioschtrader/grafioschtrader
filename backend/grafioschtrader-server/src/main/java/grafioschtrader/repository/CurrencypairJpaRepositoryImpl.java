@@ -41,6 +41,7 @@ import grafioschtrader.dto.CrossRateRequest;
 import grafioschtrader.dto.CrossRateResponse;
 import grafioschtrader.dto.CrossRateResponse.CurrenciesAndClosePrice;
 import grafioschtrader.entities.Currencypair;
+import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.priceupdate.historyquote.BaseHistoryquoteThru;
@@ -581,6 +582,7 @@ public class CurrencypairJpaRepositoryImpl extends SecuritycurrencyService<Curre
   public List<Currencypair> batchUpdateGTNetExchange(List<Currencypair> currencypairs) {
     final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     final List<Currencypair> updatedCurrencypairs = new ArrayList<>();
+    final List<GenericConnectorDef> notAllowed = genericConnectorDefJpaRepository.findByGtNetSendAllowedFalse();
     final LocalDateTime now = LocalDateTime.now();
     for (Currencypair currencypair : currencypairs) {
       Currencypair existing = currencypairJpaRepository.findById(currencypair.getIdSecuritycurrency()).orElse(null);
@@ -594,6 +596,7 @@ public class CurrencypairJpaRepositoryImpl extends SecuritycurrencyService<Curre
       existing.setGtNetHistoricalRecv(currencypair.isGtNetHistoricalRecv());
       existing.setGtNetLastpriceSend(currencypair.isGtNetLastpriceSend());
       existing.setGtNetHistoricalSend(currencypair.isGtNetHistoricalSend());
+      checkGtNetSendAllowed(existing, notAllowed);
       existing.setGtNetLastModifiedTime(now);
       updatedCurrencypairs.add(currencypairJpaRepository.save(existing));
     }

@@ -192,6 +192,17 @@ public interface IFeedConnector {
   boolean isActivated();
 
   /**
+   * Whether prices of this connector may be sent to other instances over GTNet. Programmed connectors always allow it,
+   * a generic connector follows its definition.
+   *
+   * @return false when an instrument using this connector must not share its prices
+   */
+  @Schema(description = "Whether prices of this connector may be sent to other instances over GTNet")
+  default boolean isGtNetSendAllowed() {
+    return true;
+  }
+
+  /**
    * Returns a map of supported feed types and their corresponding feed identifiers. This defines what types of data the
    * connector can provide and how instruments are identified.
    *

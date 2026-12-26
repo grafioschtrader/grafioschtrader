@@ -48,12 +48,12 @@ import grafioschtrader.connector.ConnectorHelper;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
-import grafioschtrader.connector.instrument.generic.CashCh;
 import grafioschtrader.connector.yahoo.YahooHelper;
 import grafioschtrader.dto.AnnualisedPerformance;
 import grafioschtrader.dto.InstrumentStatisticsResult;
 import grafioschtrader.dto.SeasonalReturnsResult;
 import grafioschtrader.dto.StatisticsSummary;
+import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
@@ -984,9 +984,9 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
    * @return true when the stored closes show no jump of the split
    */
   private boolean isStoredHistoryAdjusted(Security security, Securitysplit split, LocalDate fromDate) {
-    return split.isReflectedBy(historyquoteJpaRepository.findByIdSecuritycurrencyAndDateBetweenOrderByDate(
-        security.getIdSecuritycurrency(), fromDate,
-        split.getSplitDate().plusDays(GlobalConstants.SPLIT_DAYS_LOOK_AHEAD_FOR_JUMP)));
+    return split.isReflectedBy(
+        historyquoteJpaRepository.findByIdSecuritycurrencyAndDateBetweenOrderByDate(security.getIdSecuritycurrency(),
+            fromDate, split.getSplitDate().plusDays(GlobalConstants.SPLIT_DAYS_LOOK_AHEAD_FOR_JUMP)));
   }
 
   private Integer getNextAttemptInDaysForSplitHistorical(Security security, LocalDate splitDate) throws Exception {
@@ -1092,7 +1092,6 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
 
   @Override
   public void checkAndClearSecuritycurrencyConnectors(final Security security) {
-    CashCh.checkSharing(security);
     super.checkAndClearSecuritycurrencyConnectors(security);
     if (security.getIdConnectorDividend() != null) {
       FeedSupport fd = IFeedConnector.FeedSupport.FS_DIVIDEND;
@@ -1397,6 +1396,7 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
   public List<Security> batchUpdateGTNetExchange(List<Security> securities) {
     final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     final List<Security> updatedSecurities = new ArrayList<>();
+    final List<GenericConnectorDef> notAllowed = genericConnectorDefJpaRepository.findByGtNetSendAllowedFalse();
     final LocalDateTime now = LocalDateTime.now();
     for (Security security : securities) {
       Security existing = securityJpaRepository.findById(security.getIdSecuritycurrency()).orElse(null);
@@ -1414,7 +1414,7 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
       existing.setGtNetHistoricalRecv(security.isGtNetHistoricalRecv());
       existing.setGtNetLastpriceSend(security.isGtNetLastpriceSend());
       existing.setGtNetHistoricalSend(security.isGtNetHistoricalSend());
-      CashCh.checkSharing(existing);
+      checkGtNetSendAllowed(existing, notAllowed);
       existing.setGtNetLastModifiedTime(now);
       updatedSecurities.add(securityJpaRepository.save(existing));
     }

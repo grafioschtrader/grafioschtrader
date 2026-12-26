@@ -1,6 +1,7 @@
 package grafioschtrader.repository;
 
 import java.lang.annotation.Annotation;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -9,6 +10,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.common.DataHelper;
 import grafiosch.common.LockedWhenUsed;
@@ -19,6 +21,7 @@ import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafiosch.repository.BaseRepositoryImpl;
 import grafiosch.repository.RepositoryHelper;
+import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.instrument.generic.GenericUrlExtensionTemplate;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.entities.GenericConnectorEndpoint;
@@ -46,7 +49,12 @@ public class GenericConnectorDefJpaRepositoryImpl extends BaseRepositoryImpl<Gen
   @Autowired
   private GenericConnectorDefJpaRepository genericConnectorDefJpaRepository;
 
+  /**
+   * Saves the definition. When its prices must not be sent over GTNet, sending is switched off in the same transaction
+   * for every instrument using it, so none keeps sharing prices the connector no longer allows.
+   */
   @Override
+  @Transactional(rollbackFor = Exception.class)
   public GenericConnectorDef saveOnlyAttributes(final GenericConnectorDef entity,
       final GenericConnectorDef existingEntity, final Set<Class<? extends Annotation>> updatePropertyLevelClasses)
       throws Exception {
@@ -78,8 +86,13 @@ public class GenericConnectorDefJpaRepositoryImpl extends BaseRepositoryImpl<Gen
     } else {
       setParentReferences(entity);
     }
-    return RepositoryHelper.saveOnlyAttributes(genericConnectorDefJpaRepository, entity, existingEntity,
-        updatePropertyLevelClasses);
+    GenericConnectorDef saved = RepositoryHelper.saveOnlyAttributes(genericConnectorDefJpaRepository, entity,
+        existingEntity, updatePropertyLevelClasses);
+    if (!saved.isGtNetSendAllowed()) {
+      genericConnectorDefJpaRepository.disableGtNetSend(BaseFeedConnector.ID_PREFIX + saved.getShortId(),
+          LocalDateTime.now());
+    }
+    return saved;
   }
 
   @Override

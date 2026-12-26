@@ -66,6 +66,9 @@ export abstract class SecuritycurrencyEdit extends FormBase {
    */
   private readonly connectorHelpFallback: { [fieldName: string]: string | undefined } = {};
 
+  /** Values of the GTNet send options before a connector that does not allow sending locked them, by field name */
+  private lockedGtNetSendValues: { [fieldName: string]: boolean | null } = {};
+
   // connectorFieldConfig: FieldConfig[];
 
   constructor() {
@@ -143,6 +146,9 @@ export abstract class SecuritycurrencyEdit extends FormBase {
       this.dynamicForm(),
       this.proposeChangeEntityWithEntity()
     );
+    // The transfer may have locked an option before its stored value arrived; remember the stored values instead.
+    this.lockedGtNetSendValues = {};
+    this.lockGtNetSendByConnector();
     focusControl.elementRef?.nativeElement?.focus();
   }
 
@@ -233,7 +239,33 @@ export abstract class SecuritycurrencyEdit extends FormBase {
           if (connectorConfig.labelShowText) {
             connectorConfig.labelShowText = connectorConfig.labelHelpText;
           }
+          this.lockGtNetSendByConnector();
         });
+    }
+  }
+
+  /**
+   * Switches both GTNet send options off and locks them while the history or the last price comes from a connector whose
+   * prices must not be sent. The options become editable again with their previous values once no such connector is
+   * chosen. Without GTNet the form has no send options.
+   */
+  private lockGtNetSendByConnector(): void {
+    const chosen = [this.ID_CONNECTOR_HISTORY, this.ID_CONNECTOR_INTRA].map(
+      (name) => this.configObject[name]?.formControl?.value
+    );
+    const locked = this.feedPriceConnectors.some((fc) => !fc.gtNetSendAllowed && chosen.includes(fc.id));
+    for (const name of ['gtNetHistoricalSend', 'gtNetLastpriceSend']) {
+      const control = this.configObject[name]?.formControl;
+      if (!control) continue;
+      if (locked) {
+        if (!(name in this.lockedGtNetSendValues)) this.lockedGtNetSendValues[name] = control.value;
+        control.setValue(false);
+        control.disable({ emitEvent: false });
+      } else if (name in this.lockedGtNetSendValues) {
+        control.setValue(this.lockedGtNetSendValues[name]);
+        delete this.lockedGtNetSendValues[name];
+        control.enable({ emitEvent: false });
+      }
     }
   }
 

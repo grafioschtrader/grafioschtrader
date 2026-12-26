@@ -1674,6 +1674,14 @@ Two things it has to take care of, and one it must not do:
 With the backend and frontend still active, execute only this spec with
 `npx playwright test e2e/370-gtnet-exchange-flags.spec.ts --project=grafioschtrader-e2e --no-deps`.
 
+## Connector GTNet permission spec (372-*)
+
+`372-connector-gtnet-send.spec.ts` withdraws the option `gtNetSendAllowed` of the generic connector `fuw` in its edit
+dialog. It checks that sending is switched off for the instruments using the connector, that the batch endpoint refuses
+to switch it on again, and that the exchange table and the security dialog lock both send options. It needs the
+connector of `200` and a seeded security using `fuw` for history and last price, sets its starting state itself and
+restores the permission and the flags at the end.
+
 ## GTNet security-import spec (375-*)
 
 `375-gtnet-security-import.spec.ts` covers the tenant-private import staging area: the

@@ -6,7 +6,6 @@ import java.time.ZonedDateTime;
 import java.util.Map;
 import java.util.Optional;
 
-import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.dto.SecurityBaseDataDto;
@@ -54,14 +53,6 @@ public final class CashCh {
     return listingKey != null && listingKey.contains(NAV_MARKET);
   }
 
-  /** Also guard changes to the exchange settings after prices have been downloaded. */
-  public static void checkSharing(Security security) {
-    if ((ID.equals(security.getIdConnectorHistory()) || ID.equals(security.getIdConnectorIntra()))
-        && (security.isGtNetHistoricalSend() || security.isGtNetLastpriceSend())) {
-      throw new DataViolationException("name", "gt.gtnet.exchange.cashch", new Object[] { security.getName() });
-    }
-  }
-
   /**
    * Builds the listing key for the security lookup: that of SIX for a security traded there, otherwise the one of the
    * endpoint rule, which stands for the net asset value and applies only without a MIC. The market numbers of other
@@ -87,7 +78,6 @@ public final class CashCh {
           && isNavEligible(security.getIsin(), security.getCurrency(), security.getStockexchange(),
               security.getAssetClass().getCategoryType(), security.getAssetClass().getSpecialInvestmentInstrument()),
           "fund market or currency");
-      require(!security.isGtNetHistoricalSend() && !security.isGtNetLastpriceSend(), "GTNet sharing enabled");
     }
   }
 

@@ -146,6 +146,22 @@ public class GenericFeedConnector extends BaseFeedConnector {
   }
 
   @Override
+  public boolean isGtNetSendAllowed() {
+    return connectorDef.isGtNetSendAllowed();
+  }
+
+  /**
+   * Refuses a request for an instrument that shares prices although the connector does not allow it. Saving such an
+   * instrument is already rejected; this keeps a flag set in any other way from publishing the prices.
+   */
+  private void checkGtNetSend(Securitycurrency<?> securitycurrency) {
+    if (!isGtNetSendAllowed()
+        && (securitycurrency.isGtNetHistoricalSend() || securitycurrency.isGtNetLastpriceSend())) {
+      throw new IllegalArgumentException(getShortID() + ": prices must not be sent over GTNet");
+    }
+  }
+
+  @Override
   public boolean needHistoricalGapFiller(Security security) {
     return connectorDef.isNeedHistoryGapFiller();
   }
@@ -263,6 +279,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
     if (endpoint == null) {
       throw new UnsupportedOperationException("No FS_HISTORY+SECURITY endpoint configured for " + getShortID());
     }
+    checkGtNetSend(security);
     String ticker = buildTicker(endpoint, security.getUrlHistoryExtend(), null);
     if (isCashCh()) {
       CashCh.checkRequest(ticker, security);
@@ -277,6 +294,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
     if (endpoint == null) {
       throw new UnsupportedOperationException("No FS_HISTORY+CURRENCY endpoint configured for " + getShortID());
     }
+    checkGtNetSend(currencyPair);
     String ticker = buildTicker(endpoint, currencyPair.getUrlHistoryExtend(), currencyPair);
     return fetchHistory(endpoint, ticker, from, to, null, currencyPair);
   }
@@ -309,6 +327,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
     if (endpoint == null) {
       throw new UnsupportedOperationException("No FS_INTRA+SECURITY endpoint configured for " + getShortID());
     }
+    checkGtNetSend(security);
     String ticker = buildTicker(endpoint, security.getUrlIntraExtend(), null);
     if (isCashCh()) {
       CashCh.checkRequest(ticker, security);
@@ -340,6 +359,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
     if (endpoint == null) {
       throw new UnsupportedOperationException("No FS_INTRA+CURRENCY endpoint configured for " + getShortID());
     }
+    checkGtNetSend(currencyPair);
     String ticker = buildTicker(endpoint, currencyPair.getUrlIntraExtend(), currencyPair);
     applyIntradayValues(currencyPair, fetchIntraday(endpoint, ticker, null, currencyPair));
   }

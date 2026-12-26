@@ -1,5 +1,6 @@
 import { requireInitialized } from '../../lib/helper/required-state';
 import { computed, Directive, OnDestroy, OnInit, signal, viewChild, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MenuItem, SortEvent } from '@openng/optimus-ui/api';
 
 import { TableCrudSupportMenu } from '../../lib/datashowbase/table.crud.support.menu';
@@ -12,6 +13,7 @@ import { Securitycurrency } from '../../entities/securitycurrency';
 import { ConfigurableTableComponent } from '../../lib/datashowbase/configurable-table.component';
 import { AuditHelper } from '../../lib/helper/audit.helper';
 import { BaseSettings } from '../../lib/base.settings';
+import { SecurityService } from '../../securitycurrency/service/security.service';
 
 /**
  * Abstract base component for GTNet exchange configuration tables.
@@ -31,6 +33,11 @@ export abstract class GTNetExchangeBaseComponent<T extends Securitycurrency & GT
   implements OnInit, OnDestroy
 {
   protected gtNetExchangeService: GTNetExchangeService = inject(GTNetExchangeService);
+
+  private readonly securityService = inject(SecurityService);
+
+  /** IDs of the connectors whose prices must not be sent; their instruments offer no send checkbox */
+  private readonly noSendConnectors = signal<ReadonlySet<string>>(new Set());
 
   /** IDs of the modified items for the batch save; every change publishes a new set */
   readonly modifiedItems = signal<ReadonlySet<number>>(new Set());
@@ -71,6 +78,12 @@ export abstract class GTNetExchangeBaseComponent<T extends Securitycurrency & GT
   override ngOnInit(): void {
     this.initializeColumns();
     this.loadData();
+    this.securityService
+      .getFeedConnectors()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((connectors) =>
+        this.noSendConnectors.set(new Set(connectors.filter((fc) => !fc.gtNetSendAllowed).map((fc) => fc.id)))
+      );
   }
 
   /**
@@ -135,11 +148,18 @@ export abstract class GTNetExchangeBaseComponent<T extends Securitycurrency & GT
   }
 
   /**
-   * Check if a checkbox should be disabled. A row the user may not change is disabled as a whole; derived classes add
-   * their instrument-specific rules on top of this one.
+   * Check if a checkbox should be disabled. A row the user may not change is disabled as a whole, and the send options
+   * are disabled while the instrument uses a connector whose prices must not be sent. Derived classes add their
+   * instrument-specific rules on top of this one.
    */
   isCheckboxDisabled(item: T, field: string): boolean {
-    return !this.canEditRow(item);
+    return !this.canEditRow(item) || (field.endsWith('Send') && this.usesNoSendConnector(item));
+  }
+
+  /** Whether the history or the last price comes from a connector whose prices must not be sent over GTNet. */
+  private usesNoSendConnector(item: T): boolean {
+    const noSend = this.noSendConnectors();
+    return [item.idConnectorHistory, item.idConnectorIntra].some((id) => id != null && noSend.has(id));
   }
 
   /**

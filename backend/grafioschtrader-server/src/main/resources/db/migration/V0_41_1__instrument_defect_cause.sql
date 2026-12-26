@@ -155,7 +155,7 @@ Geben Sie drei Zahlen mit Bindestrichen ein: <b>Valor-Markt-Währung</b>, z. B. 
 <b>Währung:</b> 1 = CHF, 814 = EUR, 333 = USD.<br>
 Für andere Märkte öffnen Sie den Titel auf <a href="https://www.fuw.ch/boerse" target="_blank">fuw.ch</a>. Die Adresse endet mit denselben drei Zahlen, z. B. valor-322646/44/814 für Allianz: <b>322646-44-814</b>.<br>
 Den NAV eines Fonds (z. B. <b>2340656-393-1</b>) gibt es nur für Schweizer Fonds in CHF an einem Handelsplatz ohne MIC. Für ETFs und Immobilienfonds verwenden Sie den Markt 4.<br>
-Der Versand der Kurse über GTNet muss ausgeschaltet sein.<br>
+Diese Kurse werden nicht über GTNet gesendet, die Versandoptionen sind deshalb gesperrt.<br>
 [historical]
 <b>Die Kurshistorie reicht nur etwa 10 Jahre zurück.</b> Kurse vor einer Abspaltung können von denen der Börse abweichen, ebenso einzelne Tage. Für Titel an der SIX ist der Konnektor <b>Swiss Stock Exchange</b> die bessere Wahl, z. B. mit CH0468525222CHF4.
 [intra]
@@ -171,7 +171,7 @@ Enter three numbers joined by hyphens: <b>security number-market-currency</b>, e
 <b>Currency:</b> 1 = CHF, 814 = EUR, 333 = USD.<br>
 For other markets, open the instrument on <a href="https://www.fuw.ch/boerse" target="_blank">fuw.ch</a>. The address ends with the same three numbers, e.g. valor-322646/44/814 for Allianz: <b>322646-44-814</b>.<br>
 The NAV of a fund (e.g. <b>2340656-393-1</b>) is available only for Swiss funds in CHF on a stock exchange without a MIC. For ETFs and real estate funds, use market 4.<br>
-Sending the prices via GTNet must be switched off.<br>
+These prices are not sent via GTNet, so the send options are locked.<br>
 [historical]
 <b>Price history covers only about 10 years.</b> Prices before a spin-off may differ from those of the exchange, as may individual days. For instruments on SIX, the connector <b>Swiss Stock Exchange</b> is the better choice, e.g. with CH0468525222CHF4.
 [intra]
@@ -179,3 +179,13 @@ The price is delayed by about 15 minutes. For a NAV, the latest published value 
   WHERE d.short_id = 'cashch' AND d.domain_url = 'https://www.cash.ch' AND t.language = 'en'
     AND t.text LIKE 'For Swiss funds with a daily net asset value (NAV) quoted in CHF on the SWF fund market only.%';
 -- SECTION-END cashch_all_securities
+
+-- SECTION-BEGIN generic_connector_gtnet_send
+-- Whether prices of a generic connector may be sent over GTNet. Only cash.ch starts without that permission. The column
+-- is filled only while it is empty, so the choice of an administrator is kept when the script runs again.
+ALTER TABLE generic_connector_def ADD COLUMN IF NOT EXISTS gt_net_send_allowed TINYINT(1) NULL
+  COMMENT '1 when prices of this connector may be sent to other instances over GTNet' AFTER gbx_divider_enabled;
+UPDATE generic_connector_def SET gt_net_send_allowed = IF(short_id = 'cashch', 0, 1) WHERE gt_net_send_allowed IS NULL;
+ALTER TABLE generic_connector_def MODIFY COLUMN gt_net_send_allowed TINYINT(1) NOT NULL DEFAULT 1
+  COMMENT '1 when prices of this connector may be sent to other instances over GTNet';
+-- SECTION-END generic_connector_gtnet_send

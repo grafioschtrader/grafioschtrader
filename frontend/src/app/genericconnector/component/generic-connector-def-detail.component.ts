@@ -124,6 +124,10 @@ export class GenericConnectorDefDetailComponent extends SingleRecordConfigBase {
       templateName: 'check',
       fieldsetName: 'ADVANCED_SETTINGS'
     });
+    this.addFieldPropertyFeqH(DataType.Boolean, 'gtNetSendAllowed', {
+      templateName: 'check',
+      fieldsetName: 'ADVANCED_SETTINGS'
+    });
     this.addFieldPropertyFeqH(DataType.String, 'supportedCategories', {
       translateValues: TranslateValue.UPPER_CASE_ARRAY_TO_COMMA_SEPERATED,
       fieldsetName: 'ADVANCED_SETTINGS'

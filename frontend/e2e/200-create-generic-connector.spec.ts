@@ -116,6 +116,7 @@ async function createConnectorDef(page: Page, c: GenericConnectorDefData): Promi
   await setCheckbox(dialog, 'supportsCurrency', c.supportsCurrency);
   await setCheckbox(dialog, 'needHistoryGapFiller', c.needHistoryGapFiller);
   await setCheckbox(dialog, 'gbxDividerEnabled', c.gbxDividerEnabled);
+  await setCheckbox(dialog, 'gtNetSendAllowed', c.gtNetSendAllowed);
 
   if (c.supportedCategories) {
     await pickMultiSelect(page, dialog, 'supportedCategories', c.supportedCategories.split(','));

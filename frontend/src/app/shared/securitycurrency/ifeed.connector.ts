@@ -2,6 +2,8 @@ export interface IFeedConnector {
   id: string;
   domain: string;
   readableName: string;
+  /** Whether prices of this connector may be sent to other instances over GTNet */
+  gtNetSendAllowed: boolean;
   // securitycurrencyFeedSupport: Map<FeedSupport, FeedIdentifier[]>;
   securitycurrencyFeedSupport: Record<string, string[]>;
   intraDescription: string;

@@ -1,7 +1,12 @@
 package grafioschtrader.repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.rest.UpdateCreateJpaRepository;
 import grafioschtrader.entities.GenericConnectorDef;
@@ -16,4 +21,25 @@ public interface GenericConnectorDefJpaRepository
   List<GenericConnectorDef> findByActivatedTrue();
 
   Optional<GenericConnectorDef> findByShortId(String shortId);
+
+  /**
+   * Finds the connectors, activated or not, whose prices must not be sent over GTNet.
+   */
+  List<GenericConnectorDef> findByGtNetSendAllowedFalse();
+
+  /**
+   * Switches off sending over GTNet for every security and currency pair using the connector for its history or its
+   * last price. The modification time is set, so the next exchange synchronisation withdraws the offer at the peers.
+   *
+   * @param idConnector the full connector ID, such as "gt.datafeed.myconnector"
+   * @param now         the modification time of the exchange settings
+   * @return the number of changed instruments
+   */
+  @Transactional
+  @Modifying
+  @Query(value = """
+      UPDATE securitycurrency SET gt_net_historical_send = 0, gt_net_lastprice_send = 0, gt_net_last_modified_time = ?2
+      WHERE (id_connector_history = ?1 OR id_connector_intra = ?1)
+        AND (gt_net_historical_send = 1 OR gt_net_lastprice_send = 1)""", nativeQuery = true)
+  int disableGtNetSend(String idConnector, LocalDateTime now);
 }

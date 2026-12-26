@@ -20,6 +20,7 @@ export class GenericConnectorDef extends Auditable implements BaseID {
   supportsCurrency = false;
   needHistoryGapFiller = false;
   gbxDividerEnabled = false;
+  gtNetSendAllowed = true;
   supportedCategories: string | null = null;
   geoRestrictions: string | null = null;
   tokenConfigYaml: string | null = null;

@@ -143,6 +143,15 @@ public class GenericConnectorDef extends Auditable implements Serializable {
   @PropertyAlwaysUpdatable
   private boolean gbxDividerEnabled;
 
+  @Column(name = "gt_net_send_allowed")
+  @Schema(description = """
+      Whether prices of this connector may be sent to other instances over GTNet. When false, an instrument using the
+      connector for its history or its last price cannot share any price. Once an endpoint has delivered data, only a
+      user with extended editing rights may change it, because it affects the instruments of every user.""")
+  @PropertyAlwaysUpdatable
+  @LockedWhenUsed
+  private boolean gtNetSendAllowed = true;
+
   @Size(max = 255)
   @Column(name = "supported_categories")
   @Schema(description = "Comma-separated AssetclassCategory enum names this connector supports, e.g. EQUITIES,ETF")
@@ -312,6 +321,14 @@ public class GenericConnectorDef extends Auditable implements Serializable {
 
   public void setGbxDividerEnabled(boolean gbxDividerEnabled) {
     this.gbxDividerEnabled = gbxDividerEnabled;
+  }
+
+  public boolean isGtNetSendAllowed() {
+    return gtNetSendAllowed;
+  }
+
+  public void setGtNetSendAllowed(boolean gtNetSendAllowed) {
+    this.gtNetSendAllowed = gtNetSendAllowed;
   }
 
   public String getSupportedCategories() {

@@ -14,6 +14,7 @@ import { disabled, hidden, metadata, required, SchemaPathTree } from '@angular/f
 import { FIELD_DISPLAY, SignalValueLink } from '../../lib/dynamic-form/signal/signal-form.model';
 import { TranslateModule } from '@ngx-translate/core';
 import { GenericConnectorDefService } from '../service/generic.connector.def.service';
+import { AuditHelper } from '../../lib/helper/audit.helper';
 import { AppHelper } from '../../lib/helper/app.helper';
 import { GenericConnectorDef } from '../../entities/generic.connector.def';
 import { RateLimitType } from '../../shared/types/rate.limit.type';
@@ -53,6 +54,7 @@ interface ConnectorFormModel {
   regexUrlPattern: string | null;
   supportsSecurity: boolean;
   supportsCurrency: boolean;
+  gtNetSendAllowed: boolean;
   supportedCategories: string[] | null;
   geoInclusions: string[] | null;
   geoExclusions: string[] | null;
@@ -133,6 +135,8 @@ export class GenericConnectorDefEditComponent
       disabled(p[field], { when: () => this.fieldsLocked() });
     for (const field of ['needsApiKey', 'supportsSecurity', 'supportsCurrency'] as const)
       disabled(p[field], { when: () => this.fieldsLocked() });
+    // Affects the instruments of every user, so the creator alone may no longer change it once the connector is used.
+    disabled(p.gtNetSendAllowed, { when: () => this.fieldsLocked() && !AuditHelper.hasHigherPrivileges(this.gps) });
     for (const field of ['rateLimitRequests', 'rateLimitPeriodSec', 'rateLimitConcurrent'] as const) {
       const activeType = field === 'rateLimitConcurrent' ? 'SEMAPHORE' : 'TOKEN_BUCKET';
       disabled(p[field], { when: ({ valueOf }) => this.fieldsLocked() || valueOf(p.rateLimitType) !== activeType });
@@ -212,6 +216,7 @@ export class GenericConnectorDefEditComponent
       DynamicFieldHelper.createFieldCheckboxHeqF('supportsCurrency'),
       DynamicFieldHelper.createFieldCheckboxHeqF('needHistoryGapFiller'),
       DynamicFieldHelper.createFieldCheckboxHeqF('gbxDividerEnabled'),
+      DynamicFieldHelper.createFieldCheckboxHeqF('gtNetSendAllowed', { defaultValue: true }),
       DynamicFieldHelper.createFieldMultiSelectStringHeqF('supportedCategories', false),
       DynamicFieldHelper.createFieldTreeSelectHeqF('geoInclusions', false, {
         propagateTreeSelection: false

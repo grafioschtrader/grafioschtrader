@@ -33,11 +33,13 @@ import grafiosch.exceptions.DataViolationException;
 import grafiosch.repository.BaseRepositoryImpl;
 import grafiosch.repository.GlobalparametersJpaRepository;
 import grafioschtrader.connector.ConnectorHelper;
+import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
 import grafioschtrader.defect.DefectField;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
 import grafioschtrader.dto.ISecuritycurrencyIdDateCloseCreateType;
+import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.entities.Stockexchange;
@@ -71,6 +73,9 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
 
   @Autowired
   protected GlobalparametersService globalparametersService;
+
+  @Autowired
+  protected GenericConnectorDefJpaRepository genericConnectorDefJpaRepository;
 
   @Autowired
   protected StockexchangeJpaRepository stockexchangeJpaRepository;
@@ -345,6 +350,7 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
   }
 
   protected void checkAndClearSecuritycurrencyConnectors(final S securitycurrency) {
+    checkGtNetSendAllowed(securitycurrency, genericConnectorDefJpaRepository.findByGtNetSendAllowedFalse());
     if (securitycurrency.getIdConnectorIntra() != null) {
       FeedSupport fd = IFeedConnector.FeedSupport.FS_INTRA;
       IFeedConnector fc = getRegisteredConnector(securitycurrency.getIdConnectorIntra(), fd);
@@ -356,6 +362,29 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
       IFeedConnector fc = getRegisteredConnector(securitycurrency.getIdConnectorHistory(), fd);
       validateConnectorSupports(securitycurrency, fc, fd);
       fc.checkAndClearSecuritycurrencyUrlExtend(securitycurrency, fd);
+    }
+  }
+
+  /**
+   * Rejects an instrument that shares prices over GTNet while its history or its last price comes from a connector
+   * whose prices must not be sent. The definitions decide and not the registered connectors, because the prices already
+   * stored stay subject to the rule when the connector is deactivated.
+   *
+   * @param securitycurrency the instrument with the exchange settings to be stored
+   * @param notAllowed       the connectors that do not allow sending
+   * @throws DataViolationException naming the instrument and the connector concerned
+   */
+  protected void checkGtNetSendAllowed(final S securitycurrency, final List<GenericConnectorDef> notAllowed) {
+    if (!securitycurrency.isGtNetHistoricalSend() && !securitycurrency.isGtNetLastpriceSend()) {
+      return;
+    }
+    for (GenericConnectorDef def : notAllowed) {
+      String idConnector = BaseFeedConnector.ID_PREFIX + def.getShortId();
+      if (idConnector.equals(securitycurrency.getIdConnectorHistory())
+          || idConnector.equals(securitycurrency.getIdConnectorIntra())) {
+        throw new DataViolationException("name", "gt.gtnet.exchange.connector.send",
+            new Object[] { securitycurrency.getName(), def.getReadableName() });
+      }
     }
   }
 

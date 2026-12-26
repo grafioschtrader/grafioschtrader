@@ -104,3 +104,13 @@ ALTER TABLE securitycurrency ADD COLUMN IF NOT EXISTS history_next_attempt DATE 
 INSERT IGNORE INTO globalparameters (property_name, property_int, changed_by_system, input_rule)
   VALUES ('gt.security.action.nasdaq.notices', 0, 0, 'enum:0,1');
 -- SECTION-END nasdaq_notices
+
+-- SECTION-BEGIN generic_connector_gtnet_send
+-- Whether prices of a generic connector may be sent over GTNet. Only cash.ch starts without that permission. The column
+-- is filled only while it is empty, so the choice of an administrator is kept when the script runs again.
+ALTER TABLE generic_connector_def ADD COLUMN IF NOT EXISTS gt_net_send_allowed TINYINT(1) NULL
+  COMMENT '1 when prices of this connector may be sent to other instances over GTNet' AFTER gbx_divider_enabled;
+UPDATE generic_connector_def SET gt_net_send_allowed = IF(short_id = 'cashch', 0, 1) WHERE gt_net_send_allowed IS NULL;
+ALTER TABLE generic_connector_def MODIFY COLUMN gt_net_send_allowed TINYINT(1) NOT NULL DEFAULT 1
+  COMMENT '1 when prices of this connector may be sent to other instances over GTNet';
+-- SECTION-END generic_connector_gtnet_send

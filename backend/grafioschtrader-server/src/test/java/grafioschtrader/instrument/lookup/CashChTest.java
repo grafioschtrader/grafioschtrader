@@ -22,8 +22,6 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 import grafiosch.entities.MultilanguageString;
-import grafiosch.exceptions.DataViolationException;
-import grafioschtrader.connector.instrument.generic.CashCh;
 import grafioschtrader.connector.instrument.generic.GenericFeedConnector;
 import grafioschtrader.connector.securitysearch.FixtureHttpServer;
 import grafioschtrader.entities.Assetclass;
@@ -317,15 +315,22 @@ class CashChTest {
   }
 
   @Test
-  void sendingRequiresRemovingTheRestrictedSource() {
-    var security = fund();
-    security.setIdConnectorHistory(CashCh.ID);
-    security.setGtNetLastpriceSend(true);
-    assertThrows(DataViolationException.class, () -> CashCh.checkSharing(security));
-    security.setGtNetLastpriceSend(false);
-    security.setGtNetHistoricalRecv(true);
-    CashCh.checkSharing(security);
-    assertFalse(security.isGtNetHistoricalSend());
+  void refusesPricesForAnInstrumentThatWouldSendThem() throws Exception {
+    try (var server = new FixtureHttpServer()) {
+      var connector = connector(server);
+      var security = fund();
+      server.status(PATH, 200, HISTORY);
+      security.setGtNetHistoricalRecv(true);
+      security.setGtNetLastpriceSend(true);
+      assertEquals(1, connector.getEodSecurityHistory(security, DAY, DAY).size());
+      connector.getConnectorDef().setGtNetSendAllowed(false);
+      server.requests().clear();
+      assertThrows(IllegalArgumentException.class, () -> connector.getEodSecurityHistory(security, DAY, DAY));
+      assertThrows(IllegalArgumentException.class, () -> connector.updateSecurityLastPrice(security));
+      assertTrue(server.requests().isEmpty());
+      security.setGtNetLastpriceSend(false);
+      assertEquals(1, connector.getEodSecurityHistory(security, DAY, DAY).size());
+    }
   }
 
   @Test
@@ -371,12 +376,6 @@ class CashChTest {
             response);
         assertFalse(connector.testEndpoint("FS_HISTORY", "SECURITY", KEY, DAY, DAY, null, null).isSuccess());
       }
-      security.setGtNetHistoricalSend(true);
-      security.setGtNetLastpriceSend(true);
-      server.requests().clear();
-      assertThrows(IllegalArgumentException.class, () -> connector.getEodSecurityHistory(security, DAY, DAY));
-      assertThrows(IllegalArgumentException.class, () -> connector.updateSecurityLastPrice(security));
-      assertTrue(server.requests().isEmpty());
     }
   }
 
