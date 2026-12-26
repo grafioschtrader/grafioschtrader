@@ -11,8 +11,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * The connectors the latest search found for a security with a defective price connector, at most one row per security.
- * ISIN and exchange are those the search was made for; a row of another ISIN or exchange is ignored.
+ * The connectors the latest search found for a security with a defective connector, at most one row per security. ISIN
+ * and exchange are those the search was made for; a row of another ISIN or exchange is ignored.
  *
  * <p>
  * Only the background search writes the rows, so the entity has no REST write path and needs no limit key. It names no

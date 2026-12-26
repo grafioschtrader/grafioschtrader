@@ -133,7 +133,7 @@ public final class ConnectorRanking {
     return new ConnectorOption(candidate.idConnector(), candidate.readableName(), candidate.urlExtension(),
         series.firstKey(), last, series.lastEntry().getValue().close(), missing, openHighLow,
         comparison == null ? 0 : comparison.days(), comparison == null ? null : comparison.percent(),
-        problem == null && comparison != null, problem, candidate.sourceDomains());
+        problem == null && comparison != null, problem, candidate.sourceDomains(), null, null);
   }
 
   private static NavigableMap<LocalDate, Double> closes(NavigableMap<LocalDate, Quote> series) {
@@ -210,7 +210,7 @@ public final class ConnectorRanking {
   private static ConnectorOption withConfirmation(ConnectorOption o) {
     return new ConnectorOption(o.idConnector(), o.readableName(), o.urlExtension(), o.oldestDate(), o.lastDate(),
         o.lastPrice(), o.missingDays(), o.openHighLow(), o.comparedDays(), o.deviationPercent(), true, o.problem(),
-        o.sourceDomains());
+        o.sourceDomains(), null, null);
   }
 
   /**
@@ -238,7 +238,7 @@ public final class ConnectorRanking {
       return new ConnectorOption(c.idConnector(), c.readableName(), c.urlExtension(), null, c.date(), c.price(), null,
           null, close == null ? 0 : 1, deviation, problem == null && deviation != null
               && deviation <= INTRADAY_CONFIRMED_PERCENT && (c.date() == null || !c.date().isBefore(recent)),
-          problem, c.sourceDomains());
+          problem, c.sourceDomains(), null, null);
     }).sorted(Comparator.comparing((ConnectorOption o) -> o.problem() != null).thenComparing(o -> !o.confirmed())
         .thenComparing(ConnectorRanking::isCashCh).thenComparing(o -> -reference.reliabilityOf(o.idConnector()))
         .thenComparing(ConnectorOption::readableName, String::compareToIgnoreCase)).toList();

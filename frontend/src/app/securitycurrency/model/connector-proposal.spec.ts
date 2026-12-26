@@ -26,6 +26,8 @@ function option(idConnector: string, overrides: Partial<ConnectorOption> = {}): 
     confirmed: true,
     problem: null,
     sourceDomains: [],
+    dividendCount: null,
+    currency: null,
     ...overrides
   };
 }
@@ -66,6 +68,13 @@ describe('toCorrectionRow', () => {
     expect(toCorrectionRow(proposal({ options: [option('six')] }), choice, translate).connectorOption).toBe('six|X');
   });
 
+  it('shows a dividend in its own currency', () => {
+    const dividend = option('divvydiary', { dividendCount: 24, currency: 'USD' });
+    const row = proposal({ field: 'id_connector_dividend', options: [dividend] });
+    expect(toCorrectionRow(row, undefined, translate)).toMatchObject({ currency: 'USD', dividendCount: 24 });
+    expect(toCorrectionRow({ ...row, recommended: false }, undefined, translate).currency).toBe('CHF');
+  });
+
   it('offers no connector with a problem and names two addresses of one provider apart', () => {
     const row = toCorrectionRow(
       proposal({
@@ -89,6 +98,11 @@ describe('ratingKey', () => {
   it('says why there is nothing to choose', () => {
     expect(ratingKey(proposal({ checkedAt: null, options: [] }), undefined)).toBe('CONNECTOR_NOT_SEARCHED');
     expect(ratingKey(proposal({ options: [] }), undefined)).toBe('CONNECTOR_NONE_FOUND');
+    const dividend = (problem: ConnectorOption['problem']) =>
+      proposal({ field: 'id_connector_dividend', options: problem ? [option('eod', { problem })] : [] });
+    expect(ratingKey(dividend(null), undefined)).toBe('CONNECTOR_NO_DISTRIBUTION');
+    expect(ratingKey(dividend('CONNECTOR_OUTDATED'), undefined)).toBe('CONNECTOR_NO_DISTRIBUTION');
+    expect(ratingKey(dividend('CONNECTOR_DEVIATING'), undefined)).toBe('CONNECTOR_DEVIATING');
     expect(ratingKey(proposal({ options: [option('eod', { problem: 'CONNECTOR_OUTDATED' })] }), undefined)).toBe(
       'CONNECTOR_OUTDATED'
     );
@@ -104,16 +118,22 @@ describe('changedChoice', () => {
 });
 
 describe('toCorrections', () => {
-  it('saves both connectors of a security together and leaves out deselected rows', () => {
+  it('saves all connectors of a security together and leaves out deselected rows', () => {
     const rows = [
       proposal(),
       proposal({ field: 'id_connector_intra', options: [option('yahoo')] }),
+      proposal({ field: 'id_connector_dividend', options: [option('eod')] }),
       proposal({ idSecuritycurrency: 2, recommended: false })
     ].map((row) => toCorrectionRow(row, undefined, translate));
     const corrections = toCorrections(rows);
     expect(corrections).toHaveLength(1);
-    expect(corrections[0].rowKeys).toEqual(['1_id_connector_history', '1_id_connector_intra']);
+    expect(corrections[0].rowKeys).toEqual([
+      '1_id_connector_history',
+      '1_id_connector_intra',
+      '1_id_connector_dividend'
+    ]);
     expect(optionKey(corrections[0].history!)).toBe('six|X');
     expect(optionKey(corrections[0].intraday!)).toBe('yahoo|X');
+    expect(optionKey(corrections[0].dividend!)).toBe('eod|X');
   });
 });

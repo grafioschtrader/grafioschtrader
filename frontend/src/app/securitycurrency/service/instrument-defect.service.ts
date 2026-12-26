@@ -58,7 +58,7 @@ export class InstrumentDefectService extends AuthServiceWithLogout<InstrumentDef
       .pipe(catchError(this.handleError.bind(this)));
   }
 
-  /** The defective price connectors of all public securities with the connectors that could replace them. */
+  /** The defective history, intraday and dividend connectors of all public securities with the connectors that could replace them. */
   getConnectorProposals(): Observable<ConnectorProposals> {
     return this.httpClient
       .get<ConnectorProposals>(`${InstrumentDefectService.BASE_URL}/connectors`, this.getHeaders())

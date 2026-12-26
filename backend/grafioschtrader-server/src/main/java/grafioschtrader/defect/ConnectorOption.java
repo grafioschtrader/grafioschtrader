@@ -9,27 +9,33 @@ import grafiosch.BaseConstants;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = """
-    A connector that delivered prices for a security with a defective price connector, with what was measured""")
+    A connector that delivered prices or dividends for a security with a defective connector, with what was measured""")
 public record ConnectorOption(@Schema(description = "Id of the connector") String idConnector,
     @Schema(description = "Name of the connector") String readableName,
     @Schema(description = "URL extension, null when the connector needs none") String urlExtension,
     @Schema(description = """
-        First day with a price, null for an intraday
+        First day with a price, only for a history
         connector""") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate oldestDate,
     @Schema(description = """
-        Day of the last price, null when an intraday connector
-        states none""") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate lastDate,
-    @Schema(description = "The last price") Double lastPrice, @Schema(description = """
-        Trading days of the exchange in the past year without a price; null for an intraday
+        Day of the last price, null when an intraday connector states none; the last ex-date for a dividend
+        connector""") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate lastDate,
+    @Schema(description = "The last price or dividend") Double lastPrice, @Schema(description = """
+        Trading days of the exchange in the past year without a price; only for a history
         connector""") Integer missingDays, @Schema(description = """
-        Whether open, high and low come with nearly every price; null for an intraday connector""") Boolean openHighLow,
+        Whether open, high and low come with nearly every price; only for a history connector""") Boolean openHighLow,
     @Schema(description = """
-        Days with a price here and in GT the deviation was measured on; for an intraday connector 1 when a recent
-        closing price was at hand""") Integer comparedDays, @Schema(description = """
-        Typical deviation from the stored prices in percent, null without a comparison""") Double deviationPercent,
+        Days with a price or dividends here and in GT the deviation was measured on; for an intraday connector 1 when a
+        recent closing price was at hand""") Integer comparedDays,
     @Schema(description = """
-        Whether the stored prices or another connector confirm the prices, so that the connector delivers this security
-        and not another listing""") boolean confirmed,
+        Typical deviation from the stored prices or dividends in percent, null without a comparison""") Double deviationPercent,
+    @Schema(description = """
+        Whether the stored data or another connector confirm what it delivered, so that it belongs to this security and
+        not to another listing""") boolean confirmed,
     @Schema(description = "Why the connector cannot be chosen, null when it can") ConnectorOptionProblem problem,
-    @Schema(description = "Domains of the GTNet instances that use this address") List<String> sourceDomains) {
+    @Schema(description = "Domains of the GTNet instances that use this address") List<String> sourceDomains,
+    @Schema(description = """
+        Number of dividends of the last years, only for a dividend connector""") Integer dividendCount,
+    @Schema(description = """
+        Currency of the last dividend, only for a dividend connector; a price has the currency of the
+        security""") String currency) {
 }

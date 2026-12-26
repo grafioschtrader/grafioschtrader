@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,19 +28,24 @@ import grafiosch.exceptions.TaskInterruptException;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.types.ProgressStateType;
 import grafiosch.types.TaskDataExecPriority;
+import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
 import grafioschtrader.defect.ConnectorRanking.HistoryCandidate;
 import grafioschtrader.defect.ConnectorRanking.IntradayCandidate;
 import grafioschtrader.defect.ConnectorRanking.Quote;
 import grafioschtrader.defect.ConnectorRanking.Reference;
+import grafioschtrader.defect.DividendRanking.DividendCandidate;
+import grafioschtrader.defect.DividendRanking.Payment;
 import grafioschtrader.dto.ConnectorAlternativeDto;
 import grafioschtrader.dto.IDateAndClose;
 import grafioschtrader.dto.IStockexchangeTradingDate;
+import grafioschtrader.entities.Dividend;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecuritycurrencyConnectorProposal;
-import grafioschtrader.instrument.lookup.PriceConnectors;
-import grafioschtrader.instrument.lookup.PriceConnectors.KnownAddress;
+import grafioschtrader.instrument.lookup.DeliveringConnectors;
+import grafioschtrader.instrument.lookup.DeliveringConnectors.KnownAddress;
 import grafioschtrader.instrument.lookup.SecurityLookupService;
+import grafioschtrader.repository.DividendJpaRepository;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyConnectorProposalJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
@@ -51,10 +57,10 @@ import grafioschtrader.types.TaskTypeExtended;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Searches working connectors for all public securities with a defective price connector, so that many of them can be
- * corrected in one go. A background task tests the connectors, measures their prices against the stored ones and keeps
- * the ordered result; nothing changes a security. The user takes the connectors over through the normal save of the
- * security.
+ * Searches working connectors for all public securities with a defective history, intraday or dividend connector, so
+ * that many of them can be corrected in one go. A background task tests the connectors, measures what they deliver
+ * against the stored data and keeps the ordered result; nothing changes a security. The user takes the connectors over
+ * through the normal save of the security.
  *
  * <p>
  * The securities are searched one after the other: with several at a time the data providers refuse requests, and
@@ -83,6 +89,7 @@ public class ConnectorProposalService {
   private final SecuritycurrencyDefectJpaRepository defects;
   private final SecuritycurrencyConnectorProposalJpaRepository proposals;
   private final HistoryquoteJpaRepository historyquotes;
+  private final DividendJpaRepository dividends;
   private final TradingDaysPlusJpaRepository tradingDays;
   private final TaskDataChangeJpaRepository tasks;
   private final ObjectMapper objectMapper;
@@ -91,7 +98,8 @@ public class ConnectorProposalService {
       DefectSuggestionService suggestionService, SecurityLookupService lookupService,
       GlobalparametersService globalparametersService, SecuritycurrencyDefectJpaRepository defects,
       SecuritycurrencyConnectorProposalJpaRepository proposals, HistoryquoteJpaRepository historyquotes,
-      TradingDaysPlusJpaRepository tradingDays, TaskDataChangeJpaRepository tasks, ObjectMapper objectMapper) {
+      DividendJpaRepository dividends, TradingDaysPlusJpaRepository tradingDays, TaskDataChangeJpaRepository tasks,
+      ObjectMapper objectMapper) {
     this.defectService = defectService;
     this.suggestionService = suggestionService;
     this.lookupService = lookupService;
@@ -99,6 +107,7 @@ public class ConnectorProposalService {
     this.defects = defects;
     this.proposals = proposals;
     this.historyquotes = historyquotes;
+    this.dividends = dividends;
     this.tradingDays = tradingDays;
     this.tasks = tasks;
     this.objectMapper = objectMapper;
@@ -107,13 +116,13 @@ public class ConnectorProposalService {
   // ---- view
 
   /**
-   * Lists the defective price connectors of the public securities with the connectors the last search found.
+   * Lists the defective connectors of the public securities with the connectors the last search found.
    *
    * @param user the caller, whose rights decide whether a save creates a change request
    * @return the rows, one without options when the security has not been searched or nothing was found
    */
   public ConnectorProposals getProposals(User user) {
-    Map<Security, List<InstrumentDefect>> defective = defectService.publicPriceDefects(null);
+    Map<Security, List<InstrumentDefect>> defective = defectService.publicConnectorDefects(null);
     Map<Integer, SecuritycurrencyConnectorProposal> found = findProposals(defective.keySet());
     List<ConnectorProposalRow> rows = new ArrayList<>();
     defective.forEach((security, ofSecurity) -> {
@@ -183,7 +192,7 @@ public class ConnectorProposalService {
   // ---- search
 
   /**
-   * Searches the connectors of every public security with a defective price connector and stores each result at once.
+   * Searches the connectors of every public security with a defective connector and stores each result at once.
    * Securities without a result come first, then those with the oldest one, so that a search that runs out of time is
    * continued by the next.
    *
@@ -191,7 +200,7 @@ public class ConnectorProposalService {
    */
   public void search(Duration available) {
     long endNanos = System.nanoTime() + available.minus(SEARCH_RESERVE).toNanos();
-    Set<Security> securities = defectService.publicPriceDefects(null).keySet();
+    Set<Security> securities = defectService.publicConnectorDefects(null).keySet();
     if (securities.isEmpty()) {
       proposals.deleteAllInBatch();
       return;
@@ -219,7 +228,7 @@ public class ConnectorProposalService {
   private void searchOne(Integer idSecuritycurrency) {
     try {
       // Read again, because the user may have corrected the security since the search has started
-      Map<Security, List<InstrumentDefect>> current = defectService.publicPriceDefects(idSecuritycurrency);
+      Map<Security, List<InstrumentDefect>> current = defectService.publicConnectorDefects(idSecuritycurrency);
       for (Map.Entry<Security, List<InstrumentDefect>> entry : current.entrySet()) {
         store(entry.getKey(), search(entry.getKey(), entry.getValue()));
       }
@@ -239,29 +248,64 @@ public class ConnectorProposalService {
   }
 
   private ConnectorProposalResult search(Security security, List<InstrumentDefect> ofSecurity) {
+    boolean history = isDefective(DefectField.ID_CONNECTOR_HISTORY, ofSecurity);
+    boolean intraday = isDefective(DefectField.ID_CONNECTOR_INTRA, ofSecurity);
+    boolean dividend = isDefective(DefectField.ID_CONNECTOR_DIVIDEND, ofSecurity);
+    // The closing prices are needed for the intraday connectors as well, to confirm their price
+    Set<FeedSupport> requested = history || intraday ? EnumSet.of(FeedSupport.FS_HISTORY, FeedSupport.FS_INTRA)
+        : EnumSet.noneOf(FeedSupport.class);
+    if (dividend) {
+      requested.add(FeedSupport.FS_DIVIDEND);
+    }
     List<DefectSuggestion> peers = suggestionService.connectorsOfPeers(security, ofSecurity);
-    PriceConnectors delivered = lookupService.priceConnectors(security,
+    DeliveringConnectors delivered = lookupService.deliveringConnectors(security, requested,
         peers.stream()
             .flatMap(suggestion -> DefectField.fromColumn(suggestion.field).stream().map(
                 field -> new KnownAddress(field.getFeedSupport(), suggestion.connectorId, suggestion.urlExtension)))
             .toList());
     LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    Map<String, Map<String, Double>> reliability = reliability(security, today);
+    PriceOptions prices = history || intraday ? rankPrices(security, delivered, peers, reliability, today)
+        : new PriceOptions(null, null);
+    return new ConnectorProposalResult(history ? prices.history() : null, intraday ? prices.intraday() : null,
+        dividend ? rankDividends(security, delivered, peers, reliability, today) : null);
+  }
+
+  private record PriceOptions(List<ConnectorOption> history, List<ConnectorOption> intraday) {
+  }
+
+  private PriceOptions rankPrices(Security security, DeliveringConnectors delivered, List<DefectSuggestion> peers,
+      Map<String, Map<String, Double>> reliability, LocalDate today) {
     NavigableMap<LocalDate, Double> stored = storedCloses(security);
     Set<LocalDate> sessions = tradingDays
         .getSessionsByStockexchange(List.of(security.getStockexchange().getIdStockexchange()), today.minusYears(1),
             today.minusDays(1))
         .stream().map(IStockexchangeTradingDate::getTradingDate).collect(Collectors.toSet());
-    Map<String, Map<String, Double>> reliability = reliability(security, today);
     int staleDays = globalparametersService.getDefectStaleDays();
     Function<DefectField, Reference> reference = field -> new Reference(today,
         staleDays > 0 ? staleDays : DEFAULT_STALE_DAYS, stored, sessions,
         reliability.getOrDefault(field.getColumn(), Map.of()));
     List<ConnectorOption> history = ConnectorRanking.rankHistory(reference.apply(DefectField.ID_CONNECTOR_HISTORY),
         delivered.history().stream().map(h -> toCandidate(h, peers)).toList());
-    List<ConnectorOption> intraday = ConnectorRanking.rankIntraday(reference.apply(DefectField.ID_CONNECTOR_INTRA),
-        latestClose(history, stored), delivered.intraday().stream().map(i -> toCandidate(i, peers)).toList());
-    return new ConnectorProposalResult(isDefective(DefectField.ID_CONNECTOR_HISTORY, ofSecurity) ? history : null,
-        isDefective(DefectField.ID_CONNECTOR_INTRA, ofSecurity) ? intraday : null);
+    return new PriceOptions(history, ConnectorRanking.rankIntraday(reference.apply(DefectField.ID_CONNECTOR_INTRA),
+        latestClose(history, stored), delivered.intraday().stream().map(i -> toCandidate(i, peers)).toList()));
+  }
+
+  private List<ConnectorOption> rankDividends(Security security, DeliveringConnectors delivered,
+      List<DefectSuggestion> peers, Map<String, Map<String, Double>> reliability, LocalDate today) {
+    return DividendRanking.rank(today,
+        toPayments(dividends.findByIdSecuritycurrencyOrderByExDateAsc(security.getIdSecuritycurrency())),
+        reliability.getOrDefault(DefectField.ID_CONNECTOR_DIVIDEND.getColumn(), Map.of()),
+        delivered.dividend().stream()
+            .map(d -> new DividendCandidate(d.connector().idConnector(), d.connector().readableName(),
+                d.connector().urlExtension(), toPayments(d.dividends()),
+                sourceDomains(DefectField.ID_CONNECTOR_DIVIDEND, d.connector(), peers)))
+            .toList());
+  }
+
+  private static List<Payment> toPayments(List<Dividend> dividends) {
+    return dividends.stream()
+        .map(d -> new Payment(d.getExDate(), d.getAmount(), d.getAmountAdjusted(), d.getCurrency())).toList();
   }
 
   private static boolean isDefective(DefectField field, List<InstrumentDefect> ofSecurity) {
@@ -290,7 +334,7 @@ public class ConnectorProposalService {
     return byField;
   }
 
-  private static HistoryCandidate toCandidate(PriceConnectors.HistoryConnector delivered,
+  private static HistoryCandidate toCandidate(DeliveringConnectors.HistoryConnector delivered,
       List<DefectSuggestion> peers) {
     ConnectorAlternativeDto connector = delivered.connector();
     return new HistoryCandidate(connector.idConnector(), connector.readableName(), connector.urlExtension(),

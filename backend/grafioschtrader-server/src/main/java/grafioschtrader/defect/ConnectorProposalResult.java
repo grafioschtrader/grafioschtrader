@@ -8,10 +8,17 @@ import java.util.List;
  *
  * @param history  the history connectors, the most suitable one first
  * @param intraday the intraday connectors, the most suitable one first
+ * @param dividend the dividend connectors, the most suitable one first
  */
-record ConnectorProposalResult(List<ConnectorOption> history, List<ConnectorOption> intraday) {
+record ConnectorProposalResult(List<ConnectorOption> history, List<ConnectorOption> intraday,
+    List<ConnectorOption> dividend) {
 
   List<ConnectorOption> of(DefectField field) {
-    return field == DefectField.ID_CONNECTOR_HISTORY ? history : intraday;
+    return switch (field) {
+    case ID_CONNECTOR_HISTORY -> history;
+    case ID_CONNECTOR_INTRA -> intraday;
+    case ID_CONNECTOR_DIVIDEND -> dividend;
+    default -> null;
+    };
   }
 }

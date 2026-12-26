@@ -83,7 +83,9 @@ public enum TaskTypeExtended implements ITaskType {
   SECURITY_DEFECT_RESEARCH((byte) 61),
   /** Opens a case for every security whose recorded reverse split has probably replaced its ISIN */
   SECURITY_ACTION_REVERSE_SPLIT_CHECK((byte) 62),
-  /** Searches working connectors for the public securities whose price connector is defective */
+  /**
+   * Searches working connectors for the public securities whose history, intraday or dividend connector is defective
+   */
   DEFECT_CONNECTOR_SEARCH((byte) 63),
   /**
    * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.

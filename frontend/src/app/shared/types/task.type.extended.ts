@@ -112,7 +112,7 @@ export enum TaskTypeExtended {
   /** Opens a hint for every security whose recorded reverse split has probably replaced its ISIN */
   SECURITY_ACTION_REVERSE_SPLIT_CHECK = 62,
 
-  /** Searches working connectors for the public securities whose price connector is defective */
+  /** Searches working connectors for the public securities whose history, intraday or dividend connector is defective */
   DEFECT_CONNECTOR_SEARCH = 63,
 
   /**

@@ -6,7 +6,7 @@ import { DataType } from '../../lib/dynamic-form/models/data.type';
 import type { ConnectorCorrectionRow } from '../model/connector-proposal';
 
 /**
- * The defective price connectors with a checkbox and the choice of a new connector per row. The other columns show what
+ * The defective connectors with a checkbox and the choice of a new connector per row. The other columns show what
  * the search measured for the chosen connector. The owner replaces a changed row.
  */
 @Component({
@@ -50,16 +50,20 @@ export class ConnectorCorrectionTableComponent extends TableEditConfigBase {
     option.cec.optionsProviderFn = (row: ConnectorCorrectionRow) => [{ key: '', value: '' }, ...row.selectable];
     option.fieldValueFN = (row: ConnectorCorrectionRow) =>
       row.selectable.find((selectable) => selectable.key === row.connectorOption)?.value ?? '';
-    this.addColumnFeqH(DataType.String, 'connectorRating', true, false, { width: 140 });
-    this.addColumn(DataType.Numeric, 'lastPrice', 'LAST', true, false, { width: 80, maxFractionDigits: 5 });
+    this.addColumnFeqH(DataType.String, 'connectorRating', true, false, { width: 160 });
+    this.addColumn(DataType.Numeric, 'lastPrice', 'CONNECTOR_LAST_PRICE', true, false, {
+      width: 80,
+      maxFractionDigits: 5
+    });
     this.addColumnFeqH(DataType.String, 'currency', true, false, { width: 60 });
-    this.addColumn(DataType.DateString, 'lastDate', 'LAST_PRICE_DATE', true, false, { width: 85 });
+    this.addColumn(DataType.DateString, 'lastDate', 'CONNECTOR_LAST_DATE', true, false, { width: 90 });
     this.addColumnFeqH(DataType.DateString, 'oldestDate', true, false, { width: 85 });
     this.addColumnFeqH(DataType.NumericShowZero, 'missingDays', true, false, {
       width: 75,
       minFractionDigits: 0,
       maxFractionDigits: 0
     });
+    this.addColumnFeqH(DataType.NumericInteger, 'dividendCount', true, false, { width: 80 });
     this.addColumnFeqH(DataType.NumericShowZero, 'deviationPercent', true, false, { width: 85 });
     this.addColumnFeqH(DataType.Boolean, 'openHighLow', true, false, { width: 80, templateName: 'check' });
     this.addColumn(DataType.String, 'stockexchangeName', 'STOCKEXCHANGE', true, false, { width: 150 });

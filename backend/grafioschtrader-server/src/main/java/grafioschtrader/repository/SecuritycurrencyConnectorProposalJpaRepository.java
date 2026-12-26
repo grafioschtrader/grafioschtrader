@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.entities.SecuritycurrencyConnectorProposal;
 
-/** Connectors found for securities with a defective price connector, at most one row per security. */
+/** Connectors found for securities with a defective connector, at most one row per security. */
 public interface SecuritycurrencyConnectorProposalJpaRepository
     extends JpaRepository<SecuritycurrencyConnectorProposal, Integer> {
 

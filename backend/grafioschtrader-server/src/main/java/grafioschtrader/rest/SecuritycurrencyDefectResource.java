@@ -134,9 +134,9 @@ public class SecuritycurrencyDefectResource {
     return new ResponseEntity<>(tradingVenueService.getVenues(getUser(), idSecuritycurrency), HttpStatus.OK);
   }
 
-  @Operation(summary = "Replacements for all defective price connectors", description = """
-      Returns every public security with a valid ISIN whose history or intraday connector is defective, one row per
-      connector, with the connectors the last search found. Taking one over is a normal
+  @Operation(summary = "Replacements for all defective connectors", description = """
+      Returns every public security with a valid ISIN whose history, intraday or dividend connector is defective,
+      one row per connector, with the connectors the last search found. Taking one over is a normal
       save of the security.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
   @GetMapping(value = "/connectors", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<ConnectorProposals> getConnectorProposals() {

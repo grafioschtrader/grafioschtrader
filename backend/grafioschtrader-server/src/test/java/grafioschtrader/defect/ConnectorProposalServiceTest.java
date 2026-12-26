@@ -30,13 +30,14 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Which stored search results are offered for which defects, against {@code grafioschtrader_t}. Every test prepares its
  * rows inside the test transaction, which is rolled back afterwards. The search itself asks the data providers and is
- * not run here; its rule is covered by {@link ConnectorRankingTest}.
+ * not run here; its rules are covered by {@link ConnectorRankingTest} and {@link DividendRankingTest}.
  */
 @GTIntegrationTestContext
 @Transactional
 class ConnectorProposalServiceTest {
 
   private static final String HISTORY = DefectField.ID_CONNECTOR_HISTORY.getColumn();
+  private static final String DIVIDEND = DefectField.ID_CONNECTOR_DIVIDEND.getColumn();
   private static final String INTRA = DefectField.ID_CONNECTOR_INTRA.getColumn();
   private static final String YAHOO = "gt.datafeed.yahoo";
   private static final String SIX = "gt.datafeed.six";
@@ -79,7 +80,7 @@ class ConnectorProposalServiceTest {
     jdbc.update("UPDATE globalparameters SET property_int = 5 WHERE property_name = 'gt.intra.retry'");
     entityManager.clear();
     store(id, 0, new ConnectorProposalResult(List.of(option(SIX, "X", true), option(YAHOO, "ABC", true)),
-        List.of(option(YAHOO, "ABC", true), option(SIX, "X", false))));
+        List.of(option(YAHOO, "ABC", true), option(SIX, "X", false)), null));
 
     List<ConnectorProposalRow> rows = rowsOf(id, admin());
     assertThat(rows).extracting(ConnectorProposalRow::field).containsExactly(HISTORY, INTRA);
@@ -91,10 +92,37 @@ class ConnectorProposalServiceTest {
   }
 
   @Test
+  @DisplayName("A distributing security without dividend connector has a row; an older result says nothing about it")
+  void dividendRow() {
+    int id = publicSecurityWithoutHistoryConnector();
+    jdbc.update("""
+        UPDATE security SET id_connector_dividend = NULL, dist_frequency = 1, id_asset_class = (
+          SELECT MIN(id_asset_class) FROM assetclass WHERE category_type = 0 AND spec_invest_instrument = 0)
+        WHERE id_securitycurrency = ?""", id);
+    entityManager.clear();
+    store(id, 0, new ConnectorProposalResult(List.of(option(SIX, "X", true)), null, null));
+    assertThat(rowsOf(id, admin())).extracting(ConnectorProposalRow::field).containsExactly(DIVIDEND, HISTORY);
+    assertThat(rowsOf(id, admin()).getFirst().checkedAt()).isNull();
+
+    store(id, 0, new ConnectorProposalResult(null, null, List.of()));
+    assertThat(rowsOf(id, admin()).getFirst()).satisfies(row -> {
+      assertThat(row.checkedAt()).isNotNull();
+      assertThat(row.recommended()).isFalse();
+      assertThat(row.options()).isEmpty();
+    });
+
+    store(id, 0, new ConnectorProposalResult(null, null, List.of(option(YAHOO, "ABC", true))));
+    assertThat(rowsOf(id, admin()).getFirst()).satisfies(row -> {
+      assertThat(row.recommended()).isTrue();
+      assertThat(row.options()).extracting(ConnectorOption::idConnector).containsExactly(YAHOO);
+    });
+  }
+
+  @Test
   @DisplayName("A result that is too old or belongs to another ISIN is not offered, a private security never listed")
   void unusableResults() {
     int id = publicSecurityWithoutHistoryConnector();
-    ConnectorProposalResult result = new ConnectorProposalResult(List.of(option(SIX, "X", true)), null);
+    ConnectorProposalResult result = new ConnectorProposalResult(List.of(option(SIX, "X", true)), null, null);
     store(id, ConnectorProposalService.VALID_DAYS + 1, result);
     assertThat(rowsOf(id, admin())).singleElement().satisfies(row -> assertThat(row.checkedAt()).isNull());
 
@@ -147,6 +175,10 @@ class ConnectorProposalServiceTest {
         WHERE id_securitycurrency IN (SELECT id_securitycurrency FROM security WHERE id_stockexchange = ?)""",
         idStockexchange);
     jdbc.update("UPDATE securitycurrency SET retry_history_load = 2 WHERE id_securitycurrency = ?", id);
+    jdbc.update("""
+        UPDATE security SET id_connector_dividend = 'gt.datafeed.dividend', retry_dividend_load = 0
+        WHERE id_stockexchange = ?""", idStockexchange);
+    jdbc.update("UPDATE security SET retry_dividend_load = 2 WHERE id_securitycurrency = ?", id);
     long active = jdbc.queryForObject(
         "SELECT COUNT(*) FROM security WHERE id_stockexchange = ? AND active_to_date >= UTC_DATE()", Long.class,
         idStockexchange);
@@ -155,6 +187,10 @@ class ConnectorProposalServiceTest {
 
     assertThat(rows).filteredOn(row -> HISTORY.equals(row.getField())).singleElement().satisfies(row -> {
       assertThat(row.getIdConnector()).isEqualTo("gt.datafeed.test");
+      assertThat(row.getSecurities()).isEqualTo(active);
+      assertThat(row.getWorking()).isEqualTo(active - 1);
+    });
+    assertThat(rows).filteredOn(row -> DIVIDEND.equals(row.getField())).singleElement().satisfies(row -> {
       assertThat(row.getSecurities()).isEqualTo(active);
       assertThat(row.getWorking()).isEqualTo(active - 1);
     });
@@ -176,7 +212,7 @@ class ConnectorProposalServiceTest {
 
   private static ConnectorOption option(String idConnector, String urlExtension, boolean confirmed) {
     return new ConnectorOption(idConnector, idConnector, urlExtension, LocalDate.of(2010, 1, 4),
-        LocalDate.of(2026, 12, 23), 10.5, 0, true, 60, 0.0, confirmed, null, List.of());
+        LocalDate.of(2026, 12, 23), 10.5, 0, true, 60, 0.0, confirmed, null, List.of(), null, null);
   }
 
   /** A public security created by nobody a test logs in as, whose history connector is removed. */

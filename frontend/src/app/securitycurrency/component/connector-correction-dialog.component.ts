@@ -25,7 +25,7 @@ import { ConnectorCorrectionTableComponent } from './connector-correction-table.
 const SEARCH_POLL_MS = 10000;
 
 /**
- * Corrects the defective price connectors of many securities in one go. A background search, which an administrator
+ * Corrects the defective history, intraday and dividend connectors of many securities in one go. A background search, which an administrator
  * starts, tests the connectors; the user checks the preselected ones, chooses others where needed and saves the selected
  * rows. Every security is saved through its normal update, one after the other, so the usual checks and rights apply
  * and a failure does not stop the others.
@@ -86,7 +86,7 @@ export class ConnectorCorrectionDialogComponent {
   /** What the user has set, by row; new results of the search do not discard it. */
   private readonly choices = signal<Record<string, ConnectorChoice>>({});
   /**
-   * Rows saved here. A defect can outlast the save, until the prices are reloaded or the change request is accepted, and
+   * Rows saved here. A defect can outlast the save, until the data are reloaded or the change request is accepted, and
    * must not be offered again.
    */
   private readonly savedKeys = signal<ReadonlySet<string>>(new Set());
@@ -176,7 +176,7 @@ export class ConnectorCorrectionDialogComponent {
   }
 
   /** Changes only the connectors of the security as it is stored now. The services show the reason of a failure. */
-  private saveOne({ idSecuritycurrency, history, intraday }: ConnectorCorrection): Observable<boolean> {
+  private saveOne({ idSecuritycurrency, history, intraday, dividend }: ConnectorCorrection): Observable<boolean> {
     return this.securityService.getSecurityByIdSecuritycurrency(idSecuritycurrency).pipe(
       switchMap((security) => {
         if (history) {
@@ -186,6 +186,10 @@ export class ConnectorCorrectionDialogComponent {
         if (intraday) {
           security.idConnectorIntra = intraday.idConnector;
           security.urlIntraExtend = intraday.urlExtension;
+        }
+        if (dividend) {
+          security.idConnectorDividend = dividend.idConnector;
+          security.urlDividendExtend = dividend.urlExtension;
         }
         return this.securityService.update(security);
       }),

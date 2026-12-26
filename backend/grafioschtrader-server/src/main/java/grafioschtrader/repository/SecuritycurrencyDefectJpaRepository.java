@@ -184,8 +184,8 @@ public interface SecuritycurrencyDefectJpaRepository extends JpaRepository<Secur
   List<Object[]> findLastConnectorHistoryDates(List<Integer> ids);
 
   /**
-   * How many active securities of an exchange each price connector serves and for how many it works, i.e. without a
-   * failed attempt.
+   * How many active securities of an exchange each connector serves and for how many it works, i.e. without a failed
+   * attempt.
    *
    * Named query: SecuritycurrencyDefect.findConnectorReliability
    *

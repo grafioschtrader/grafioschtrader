@@ -1,36 +1,41 @@
 import type { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
 
-/** A connector that delivered prices for a security with a defective price connector. */
+/** A connector that delivered prices or dividends for a security with a defective connector. */
 export interface ConnectorOption {
   idConnector: string;
   readableName: string;
   urlExtension: string | null;
-  /** First day with a price, "yyyy-MM-dd"; null for an intraday connector. */
+  /** First day with a price, "yyyy-MM-dd"; only for a history connector. */
   oldestDate: string | null;
-  /** Day of the last price, "yyyy-MM-dd"; null when an intraday connector states none. */
+  /** Day of the last price or the last ex-date, "yyyy-MM-dd"; null when an intraday connector states none. */
   lastDate: string | null;
+  /** The last price or dividend. */
   lastPrice: number | null;
-  /** Trading days of the past year without a price; null for an intraday connector. */
+  /** Trading days of the past year without a price; only for a history connector. */
   missingDays: number | null;
   openHighLow: boolean | null;
   comparedDays: number | null;
   deviationPercent: number | null;
-  /** Whether the prices in GT or another connector confirm the prices. */
+  /** Whether the data in GT or another connector confirm what it delivered. */
   confirmed: boolean;
   /** Why the connector cannot be chosen, null when it can. */
   problem: 'CONNECTOR_OUTDATED' | 'CONNECTOR_DEVIATING' | null;
   /** Domains of the GTNet instances that use this address. */
   sourceDomains: string[];
+  /** Number of dividends of the last years; only for a dividend connector. */
+  dividendCount: number | null;
+  /** Currency of the last dividend; only for a dividend connector. */
+  currency: string | null;
 }
 
-/** A defective price connector of a public security with the connectors that could replace it. */
+/** A defective connector of a public security with the connectors that could replace it. */
 export interface ConnectorProposalRow {
   idSecuritycurrency: number;
   name: string;
   isin: string;
   currency: string;
   stockexchangeName: string;
-  field: 'id_connector_history' | 'id_connector_intra';
+  field: 'id_connector_history' | 'id_connector_intra' | 'id_connector_dividend';
   /** Name of a DefectCause constant. */
   cause: string;
   lastSuccessDate: string | null;
@@ -43,7 +48,7 @@ export interface ConnectorProposalRow {
   options: ConnectorOption[];
 }
 
-/** The defective price connectors as `GET /api/securitycurrencydefect/connectors` returns them. */
+/** The defective connectors as `GET /api/securitycurrencydefect/connectors` returns them. */
 export interface ConnectorProposals {
   /** Whether the caller may start a search. */
   startable: boolean;
@@ -76,6 +81,7 @@ export interface ConnectorCorrectionRow {
   lastDate: string | null;
   oldestDate: string | null;
   missingDays: number | null;
+  dividendCount: number | null;
   deviationPercent: number | null;
   openHighLow: boolean | null;
   urlExtension: string | null;
@@ -94,6 +100,7 @@ export interface ConnectorCorrection {
   rowKeys: string[];
   history?: ConnectorOption;
   intraday?: ConnectorOption;
+  dividend?: ConnectorOption;
 }
 
 /** Identifies the defective connector of a security. */
@@ -106,7 +113,7 @@ export function optionKey(option: ConnectorOption): string {
   return `${option.idConnector}|${option.urlExtension ?? ''}`;
 }
 
-/** Connectors with outdated or deviating prices are never offered. */
+/** Connectors with outdated or deviating data are never offered. */
 function selectableOptions(row: ConnectorProposalRow): ConnectorOption[] {
   return row.options.filter((option) => option.problem == null);
 }
@@ -122,7 +129,12 @@ export function ratingKey(row: ConnectorProposalRow, option: ConnectorOption | u
   if (selectableOptions(row).length > 0) {
     return 'CONNECTOR_NOT_CHOSEN';
   }
-  return row.options[0]?.problem ?? 'CONNECTOR_NONE_FOUND';
+  const problem = row.options[0]?.problem;
+  // An instrument that has stopped paying is outdated at every provider
+  if (row.field === 'id_connector_dividend' && problem !== 'CONNECTOR_DEVIATING') {
+    return 'CONNECTOR_NO_DISTRIBUTION';
+  }
+  return problem ?? 'CONNECTOR_NONE_FOUND';
 }
 
 /**
@@ -148,7 +160,7 @@ export function toCorrectionRow(
     connectorOption: option ? optionKey(option) : '',
     name: row.name,
     isin: row.isin,
-    currency: row.currency,
+    currency: option?.currency ?? row.currency,
     stockexchangeName: row.stockexchangeName,
     connectorField: translate(row.field.toUpperCase()),
     defectCause: translate(row.cause),
@@ -158,6 +170,7 @@ export function toCorrectionRow(
     lastDate: option?.lastDate ?? null,
     oldestDate: option?.oldestDate ?? null,
     missingDays: option?.missingDays ?? null,
+    dividendCount: option?.dividendCount ?? null,
     deviationPercent: option?.deviationPercent ?? null,
     openHighLow: option?.openHighLow ?? null,
     urlExtension: option?.urlExtension ?? null,
@@ -181,7 +194,13 @@ export function changedChoice(row: ConnectorCorrectionRow, field: string, value:
     : { optionKey: String(value ?? ''), chosen: !!value };
 }
 
-/** The selected rows by security, so that both connectors of one security are saved at once. */
+const CORRECTION_FIELDS = {
+  id_connector_history: 'history',
+  id_connector_intra: 'intraday',
+  id_connector_dividend: 'dividend'
+} as const;
+
+/** The selected rows by security, so that all connectors of one security are saved at once. */
 export function toCorrections(rows: ConnectorCorrectionRow[]): ConnectorCorrection[] {
   const bySecurity = new Map<number, ConnectorCorrection>();
   for (const row of rows) {
@@ -196,7 +215,7 @@ export function toCorrections(rows: ConnectorCorrectionRow[]): ConnectorCorrecti
       rowKeys: []
     };
     correction.rowKeys.push(row.rowKey);
-    correction[row.proposal.field === 'id_connector_history' ? 'history' : 'intraday'] = option;
+    correction[CORRECTION_FIELDS[row.proposal.field]] = option;
     bySecurity.set(id, correction);
   }
   return [...bySecurity.values()];

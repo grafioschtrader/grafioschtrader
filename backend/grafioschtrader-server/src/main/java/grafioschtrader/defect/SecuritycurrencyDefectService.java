@@ -257,16 +257,16 @@ public class SecuritycurrencyDefectService {
   }
 
   /**
-   * The public securities with a valid ISIN whose history or intraday connector is defective, ordered by name. Needs no
-   * logged-in user, so that a background task can ask as well.
+   * The public securities with a valid ISIN whose history, intraday or dividend connector is defective, ordered by
+   * name. Needs no logged-in user, so that a background task can ask as well.
    *
    * @param idSecuritycurrency optional security, null for all
-   * @return the securities with the defects of these two connectors
+   * @return the securities with the defects of these connectors
    */
-  Map<Security, List<InstrumentDefect>> publicPriceDefects(Integer idSecuritycurrency) {
+  Map<Security, List<InstrumentDefect>> publicConnectorDefects(Integer idSecuritycurrency) {
     Map<Integer, Map<String, InstrumentDefect>> defects = collectDefects(null, idSecuritycurrency, new HashSet<>());
-    defects.values().forEach(byField -> byField.keySet()
-        .retainAll(Set.of(DefectField.ID_CONNECTOR_HISTORY.getColumn(), DefectField.ID_CONNECTOR_INTRA.getColumn())));
+    defects.values().forEach(byField -> byField.keySet().retainAll(Set.of(DefectField.ID_CONNECTOR_HISTORY.getColumn(),
+        DefectField.ID_CONNECTOR_INTRA.getColumn(), DefectField.ID_CONNECTOR_DIVIDEND.getColumn())));
     defects.values().removeIf(Map::isEmpty);
     if (defects.isEmpty()) {
       return Map.of();

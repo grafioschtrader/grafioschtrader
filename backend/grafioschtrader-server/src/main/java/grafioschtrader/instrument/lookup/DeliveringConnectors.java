@@ -4,18 +4,25 @@ import java.util.List;
 
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
 import grafioschtrader.dto.ConnectorAlternativeDto;
+import grafioschtrader.entities.Dividend;
 import grafioschtrader.entities.Historyquote;
 
 /**
- * The connectors that delivered prices of a stored security.
+ * The connectors that delivered data of a stored security. A feed that was not requested has none.
  *
  * @param history  the history connectors with everything they delivered
  * @param intraday the intraday connectors
+ * @param dividend the dividend connectors with everything they delivered
  */
-public record PriceConnectors(List<HistoryConnector> history, List<ConnectorAlternativeDto> intraday) {
+public record DeliveringConnectors(List<HistoryConnector> history, List<ConnectorAlternativeDto> intraday,
+    List<DividendConnector> dividend) {
 
   /** A history connector with the prices it delivered, in the order of the connector. */
   public record HistoryConnector(ConnectorAlternativeDto connector, List<Historyquote> quotes) {
+  }
+
+  /** A dividend connector with the dividends of the last years it delivered. */
+  public record DividendConnector(ConnectorAlternativeDto connector, List<Dividend> dividends) {
   }
 
   /** An address of a connector that another source names for a security, e.g. another GTNet instance. */

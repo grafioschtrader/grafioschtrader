@@ -312,6 +312,16 @@ public class ConnectorProbe {
   protected void historyDelivered(IFeedConnector connector, String urlExtension, List<Historyquote> quotes) {
   }
 
+  /**
+   * Called with the dividends a dividend probe received, before they are reduced to a sample. Does nothing here.
+   *
+   * @param connector    the connector
+   * @param urlExtension the URL extension that was tried
+   * @param dividends    the dividends, never empty and each with an ex-date
+   */
+  protected void dividendsDelivered(IFeedConnector connector, String urlExtension, List<Dividend> dividends) {
+  }
+
   /** First day of the history probe: the active-from date of the security, at the earliest the oldest trading day. */
   static LocalDate historyStart(Security draft) {
     LocalDate oldestTradingDay = LocalDate.parse(GlobalConstants.OLDEST_TRADING_DAY);
@@ -343,6 +353,7 @@ public class ConnectorProbe {
       return new ConnectorAlternativeDto(connector.getID(), connector.getReadableName(), urlExtension,
           ConnectorProbeStatus.NO_DATA, null, null, 0, null, frequency, null);
     }
+    dividendsDelivered(connector, urlExtension, dividends);
     Dividend last = dividends.stream().max(Comparator.comparing(Dividend::getExDate)).get();
     return new ConnectorAlternativeDto(connector.getID(), connector.getReadableName(), urlExtension,
         ConnectorProbeStatus.OK, last.getExDate(),
