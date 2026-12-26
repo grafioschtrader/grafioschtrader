@@ -62,7 +62,7 @@ export class InstrumentLogoService extends AuthServiceWithLogout<InstrumentLogoR
       }
       this.httpClient
         .get(`${BaseSettings.API_ENDPOINT}${AppSettings.INSTRUMENT_LOGO_KEY}/${ref.idInstrumentLogo}/svg`, {
-          headers: this.prepareHeaders(),
+          headers: this.prepareHeaders('image/svg+xml'),
           params,
           responseType: 'blob'
         })
