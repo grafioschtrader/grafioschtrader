@@ -2,6 +2,7 @@ package grafioschtrader.service;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -240,6 +241,9 @@ public class SecurityActionChainService {
       if (step.actionDate() != null && step.actionDate().isAfter(today)) {
         questions.add(SecurityActionQuestion.FUTURE_DATE);
       }
+      if (firstSpinOffAfter(recorded.steps(), step).isPresent()) {
+        questions.add(SecurityActionQuestion.LATER_SPIN_OFF);
+      }
     }
 
     private static boolean isTermMissing(SecurityActionStep step) {
@@ -257,6 +261,65 @@ public class SecurityActionChainService {
       case NAME_CHANGE -> false;
       };
     }
+  }
+
+  /** Recording an ISIN change is refused while such a spin-off exists, see {@code requireNoLaterSpinOff}. */
+  private static Optional<LocalDate> firstSpinOffAfter(List<SecurityActionStep> recorded, SecurityActionStep step) {
+    return step.event() != SecurityActionStepEvent.ISIN_CHANGE || step.actionDate() == null ? Optional.empty()
+        : recorded.stream().filter(own -> own.event() == SecurityActionStepEvent.SPIN_OFF)
+            .map(SecurityActionStep::actionDate).filter(date -> date.isAfter(step.actionDate())).findFirst();
+  }
+
+  /**
+   * The recorded spin-off that has to be deleted before the next step of a case can be recorded.
+   *
+   * @param security   the instrument of the case
+   * @param evaluation the current evaluation of the case
+   * @return the date of the spin-off, empty when none is in the way
+   */
+  public Optional<LocalDate> blockingSpinOff(Security security, Evaluation evaluation) {
+    return evaluation.questions().contains(SecurityActionQuestion.LATER_SPIN_OFF)
+        ? firstSpinOffAfter(recordedSteps(security), evaluation.next().getFirst())
+        : Optional.empty();
+  }
+
+  /**
+   * The ISIN changes of a case that can be recorded one after the other without a form: its next step and those that
+   * follow it. They end before anything that needs a decision or belongs to a successor GT already has actions for,
+   * whose own case then tells how to continue.
+   *
+   * @param evaluation the current evaluation of the case
+   * @param proposal   its proposal, free of contradictions when the case is ready
+   * @param today      the current day; a step after it cannot be recorded yet
+   * @return the ISIN changes in order, empty when the case is not ready or continues with another event
+   */
+  public List<SecurityActionStep> consecutiveIsinChanges(Evaluation evaluation, SecurityActionProposal proposal,
+      LocalDate today) {
+    if (evaluation.state() != SecurityActionHintState.READY || evaluation.next().size() != 1
+        || evaluation.next().getFirst().event() != SecurityActionStepEvent.ISIN_CHANGE) {
+      return List.of();
+    }
+    List<SecurityActionStep> path = new ArrayList<>(evaluation.next());
+    while (path.size() < MAX_CHAIN_LENGTH) {
+      SecurityActionStep last = path.getLast();
+      Optional<SecurityActionStep> following = proposal.steps().stream()
+          .filter(step -> step.startsAt(last.isinNew(), last.currencyNew())
+              && step.event() != SecurityActionStepEvent.NAME_CHANGE
+              && (step.actionDate() == null || !step.actionDate().isBefore(last.actionDate())))
+          .findFirst().filter(step -> isCompleteIsinChange(step, today))
+          .filter(step -> !actions.existsBySecurityOld_IsinAndSecurityOld_Currency(step.isinOld(), step.currencyOld()));
+      if (following.isEmpty()) {
+        break;
+      }
+      path.add(following.get());
+    }
+    return path;
+  }
+
+  private static boolean isCompleteIsinChange(SecurityActionStep step, LocalDate today) {
+    return step.event() == SecurityActionStepEvent.ISIN_CHANGE && step.actionDate() != null
+        && !step.actionDate().isAfter(today) && !Walk.isTermMissing(step)
+        && Objects.equals(step.currencyOld(), step.currencyNew());
   }
 
   /**

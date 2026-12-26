@@ -18,6 +18,8 @@ public enum SecurityActionQuestion {
   TERM_MISSING,
   /** The successor of an ISIN change trades in another currency. */
   OTHER_CURRENCY,
+  /** A spin-off recorded for the old instrument is dated after its ISIN change and belongs to the successor. */
+  LATER_SPIN_OFF,
   /** The next step takes effect after today. */
   FUTURE_DATE,
   /** The next step is a split, but the instrument is one GT keeps no splits for. */

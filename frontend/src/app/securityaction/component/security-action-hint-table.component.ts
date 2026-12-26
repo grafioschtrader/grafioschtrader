@@ -5,10 +5,10 @@ import { ConfirmationService, MenuItem } from '@openng/optimus-ui/api';
 import { catchError, EMPTY, finalize, map, Subject, switchMap, timer } from 'rxjs';
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { ConfigurableTableComponent } from '../../lib/datashowbase/configurable-table.component';
-import { TranslateValue } from '../../lib/datashowbase/column.config';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { BaseSettings } from '../../lib/base.settings';
 import { TranslateHelper } from '../../lib/helper/translate.helper';
+import { AppHelper } from '../../lib/helper/app.helper';
 import { HelpIds } from '../../lib/help/help.ids';
 import { IGlobalMenuAttach } from '../../lib/mainmenubar/component/iglobal.menu.attach';
 import { ActivePanelService } from '../../lib/mainmenubar/service/active.panel.service';
@@ -50,8 +50,8 @@ const POLL_MS = 5000;
 
 /**
  * Work list of the administrator with the hints to missing security actions. From here the next step of a hint is
- * recorded, several ISIN changes are recorded at once, the GTNet peers are asked, a research with a language model is started, and a hint is dismissed or
- * reopened.
+ * recorded, several ISIN changes are recorded at once, the GTNet peers are asked, a research with a language model is
+ * started, and a hint is dismissed or reopened.
  */
 @Component({
   selector: 'security-action-hint-table',
@@ -85,6 +85,9 @@ const POLL_MS = 5000;
         [contextMenuAppendTo]="'body'">
         <h4 caption>{{ 'SECURITY_ACTION_HINTS' | translate }}</h4>
       </configurable-table>
+      @if (blocked(); as params) {
+        <p role="status">{{ 'SECURITY_ACTION_HINT_BLOCKED' | translate: params }}</p>
+      }
       @if (researchRefusal(); as reason) {
         <p role="status">{{ 'SECURITY_ACTION_RESEARCH_START' | translate }}: {{ reason | translate }}</p>
       }
@@ -143,6 +146,13 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
     const hint = this.selected();
     return hint && isUnsettled(hint) ? (this.offer()?.reasonKey ?? null) : null;
   });
+  /** The spin-off that prevents the next step of the selected hint, as values of the explanation. */
+  readonly blocked = computed(() => {
+    const hint = this.selected();
+    return hint?.blockingSpinOff
+      ? { name: hint.name, date: AppHelper.getDateByFormat(this.gps, hint.blockingSpinOff) }
+      : null;
+  });
   /** Requests to load the list; true for one that follows from a running task and not from the user. */
   private readonly loadRequests = new Subject<boolean>();
 
@@ -157,10 +167,7 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
     this.addColumnFeqH(DataType.DateTimeString, 'firstSeen', true, true, { width: 110 });
     this.addColumnFeqH(DataType.DateTimeString, 'lastSeen', true, true, { width: 110 });
     this.addColumnFeqH(DataType.NumericInteger, 'occurrences', true, true, { width: 70 });
-    this.addColumnFeqH(DataType.String, 'hintState', true, false, {
-      width: 160,
-      translateValues: TranslateValue.NORMAL
-    });
+    this.addColumnFeqH(DataType.String, 'hintState', true, false, { width: 200 });
     this.addColumnFeqH(DataType.String, 'hintRecording', true, true, { width: 140 });
     this.addColumnFeqH(DataType.String, 'hintResearch', true, true, { width: 180 });
     this.multiSortMeta.push({ field: 'lastSeen', order: -1 });
@@ -184,11 +191,10 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
         const rows = list.hints.map((hint) => ({
           ...hint,
           hintSources: hint.sources.map((source) => this.translateService.instant(source)).join(', '),
-          hintState: 'HINT_STATE_' + hint.state,
+          hintState: this.describeState(hint),
           hintResearch: this.describeResearch(hint),
           hintRecording: this.describeRecording(hint)
         }));
-        this.createTranslatedValueStore(rows);
         const recordingBefore = this.rows().filter(isRecording).length;
         this.rows.set(rows);
         // A recording that has ended may have added an action to the tree
@@ -229,6 +235,15 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
         },
         error: () => {}
       });
+  }
+
+  /** State of a hint, or the spin-off that has to be deleted before its next step can be recorded. */
+  private describeState(hint: SecurityActionHintRow): string {
+    return hint.blockingSpinOff
+      ? this.translateService.instant('HINT_STATE_BLOCKED', {
+          date: AppHelper.getDateByFormat(this.gps, hint.blockingSpinOff)
+        })
+      : this.translateService.instant('HINT_STATE_' + hint.state);
   }
 
   /** Outcome of the latest finished research and the state of one that waits, runs or failed. */

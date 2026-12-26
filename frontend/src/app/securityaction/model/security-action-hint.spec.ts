@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { changedFields, eventKey, HintPrefill, hostOf, splitHintOf, statedRatios } from './security-action-hint';
+import {
+  changedFields,
+  completeChains,
+  eventKey,
+  HintPrefill,
+  hostOf,
+  splitHintOf,
+  statedRatios
+} from './security-action-hint';
 
 describe('changedFields', () => {
   const proposed = { actionDate: '2024-11-07', isinNew: 'CH0000000001', fromFactor: 5, toFactor: 1, cashAmount: null };
@@ -12,6 +20,30 @@ describe('changedFields', () => {
     expect(changedFields(proposed, { ...proposed, toFactor: null, cashAmount: 2.5, actionDate: '2024-11-08' })).toEqual(
       ['ACTION_DATE', 'CASH_AMOUNT', 'TO_FACTOR']
     );
+  });
+});
+
+describe('completeChains', () => {
+  const rows = [
+    { idHint: 1, position: 0 },
+    { idHint: 1, position: 1 },
+    { idHint: 1, position: 2 },
+    { idHint: 2, position: 0 }
+  ];
+  const [first, second, third, other] = rows;
+
+  it('takes the earlier steps of the same chain along', () => {
+    expect(completeChains(rows, [other], [other, second])).toEqual([first, second, other]);
+  });
+
+  it('clears the later steps with an earlier one and leaves other chains alone', () => {
+    expect(completeChains(rows, rows, [first, third, other])).toEqual([first, other]);
+    expect(completeChains(rows, [first, second], [second])).toEqual([]);
+  });
+
+  it('keeps all or nothing', () => {
+    expect(completeChains(rows, [first], rows)).toEqual(rows);
+    expect(completeChains(rows, rows, [])).toEqual([]);
   });
 });
 

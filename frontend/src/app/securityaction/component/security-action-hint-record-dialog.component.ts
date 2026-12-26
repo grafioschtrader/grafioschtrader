@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, OnInit, output, signal } from '@angular/core';
+import { afterNextRender, Component, DestroyRef, inject, OnInit, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslatePipe } from '@ngx-translate/core';
 import { ButtonModule } from '@openng/optimus-ui/button';
@@ -9,11 +9,14 @@ import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { Helper } from '../../lib/helper/helper';
 import { InfoLevelType } from '../../lib/message/info.leve.type';
 import { MessageToastService } from '../../lib/message/message.toast.service';
-import { HintRecordRequest, statedBy } from '../model/security-action-hint';
+import { completeChains, HintChainStep, statedBy } from '../model/security-action-hint';
 import { SecurityActionService } from '../service/security-action.service';
 
 /** One ISIN change as it would be recorded, with what identifies it for the server. */
-type RecordableRow = HintRecordRequest & {
+type RecordableRow = HintChainStep & {
+  rowId: string;
+  revision: number;
+  stepKey: string;
   name: string;
   currency: string;
   isinOld: string;
@@ -27,7 +30,8 @@ type RecordableRow = HintRecordRequest & {
 
 /**
  * Lets the administrator tick the ISIN changes to record without opening a form for each. The table shows every value
- * that is recorded and who states it. Nothing is ticked at first, because a recorded action applies to all tenants.
+ * that is recorded and who states it. A security that has changed its ISIN several times has a row per change, which are
+ * recorded in order. Nothing is ticked at first, because a recorded action applies to all tenants.
  */
 @Component({
   selector: 'security-action-hint-record',
@@ -47,7 +51,7 @@ type RecordableRow = HintRecordRequest & {
           [data]="rows()"
           [fields]="fields"
           [fieldsRevision]="fieldsRevision()"
-          dataKey="idHint"
+          dataKey="rowId"
           selectionMode="multiple"
           [selection]="chosen()"
           (selectionChange)="choose($event)"
@@ -99,7 +103,7 @@ export class SecurityActionHintRecordDialogComponent extends TableConfigBase imp
       maxFractionDigits: this.gps.getMaxFractionDigits()
     });
     this.addColumnFeqH(DataType.String, 'hintSources', true, false, { width: 180 });
-    this.multiSortMeta.push({ field: 'name', order: 1 });
+    this.multiSortMeta.push({ field: 'name', order: 1 }, { field: 'actionDate', order: 1 });
     this.prepareTableAndTranslate();
   }
 
@@ -107,14 +111,28 @@ export class SecurityActionHintRecordDialogComponent extends TableConfigBase imp
     this.load();
   }
 
+  /**
+   * Takes over the ticks and completes their chains after the table has rendered them. The table regards a selection that
+   * comes back in the same pass as its own and would not update the check marks of the added or removed rows.
+   */
   choose(selection: RecordableRow | RecordableRow[] | null): void {
-    this.chosen.set(Helper.multipleSelection(selection));
+    const before = this.chosen();
+    const after = Helper.multipleSelection(selection);
+    this.chosen.set(after);
+    afterNextRender(() => this.chosen.set(completeChains(this.rows(), before, after)), { injector: this.injector });
   }
 
   /** Starts the recordings. Hints that have changed since they were read are left out by the server. */
   record(): void {
     this.saving.set(true);
-    const requests = this.chosen().map(({ idHint, revision, stepKey }) => ({ idHint, revision, stepKey }));
+    const requests = this.chosen()
+      .filter((row) => row.position === 0)
+      .map(({ idHint, revision, stepKey }) => ({
+        idHint,
+        revision,
+        stepKey,
+        steps: this.chosen().filter((row) => row.idHint === idHint).length
+      }));
     this.securityActionService
       .recordHints(requests)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -143,20 +161,24 @@ export class SecurityActionHintRecordDialogComponent extends TableConfigBase imp
       .subscribe({
         next: (recordable) => {
           this.rows.set(
-            recordable.map(({ hint, draft }) => ({
-              idHint: hint.idSecurityActionHint,
-              revision: hint.revision,
-              stepKey: draft.stepKey,
-              name: hint.name,
-              currency: hint.currency,
-              isinOld: hint.isinOld,
-              isinNew: draft.isinNew,
-              actionDate: draft.actionDate,
-              fromFactor: draft.fromFactor,
-              toFactor: draft.toFactor,
-              fractionPrice: draft.fractionPrice,
-              hintSources: statedBy(draft)
-            }))
+            recordable.flatMap(({ hint, drafts }) =>
+              drafts.map((draft, position) => ({
+                rowId: `${hint.idSecurityActionHint}#${position}`,
+                idHint: hint.idSecurityActionHint,
+                position,
+                revision: hint.revision,
+                stepKey: draft.stepKey,
+                name: hint.name,
+                currency: hint.currency,
+                isinOld: drafts[position - 1]?.isinNew ?? hint.isinOld,
+                isinNew: draft.isinNew,
+                actionDate: draft.actionDate,
+                fromFactor: draft.fromFactor,
+                toFactor: draft.toFactor,
+                fractionPrice: draft.fractionPrice,
+                hintSources: statedBy(draft)
+              }))
+            )
           );
           this.loaded.set(true);
         },

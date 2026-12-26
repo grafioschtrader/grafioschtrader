@@ -615,6 +615,15 @@ public class SecurityActionHintService {
     return chain.evaluate(hint, security, readProposal(hint), LocalDate.now(ZoneOffset.UTC));
   }
 
+  /**
+   * The ISIN changes of a stored case that can be recorded one after the other without a form.
+   *
+   * @see SecurityActionChainService#consecutiveIsinChanges
+   */
+  public List<SecurityActionStep> recordableSteps(SecurityActionHint hint, Security security) {
+    return chain.consecutiveIsinChanges(evaluate(hint, security), readProposal(hint), LocalDate.now(ZoneOffset.UTC));
+  }
+
   /** @return the refusal of a request that is based on an older state of a case */
   public static ResponseStatusException changed() {
     return new ResponseStatusException(HttpStatus.CONFLICT, CHANGED_KEY);

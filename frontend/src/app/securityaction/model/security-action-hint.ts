@@ -35,6 +35,8 @@ export interface SecurityActionHintRow {
   researchOutcome: SecurityActionResearch['outcome'] | null;
   /** The latest recording in the background while it runs or after it failed. */
   recording: SecurityActionHintRecording | null;
+  /** Date of a recorded spin-off that has to be deleted before the next ISIN change can be recorded. */
+  blockingSpinOff: string | null;
 }
 
 /** A recording in the background that has not succeeded; a successful one has settled the hint. */
@@ -47,7 +49,8 @@ export interface SecurityActionHintRecording {
 /** A hint whose next step is an ISIN change that can be recorded without a form. */
 export interface RecordableHint {
   hint: SecurityActionHintRow;
-  draft: SecurityActionDraft;
+  /** The next ISIN change and the known ones that follow it without a gap. */
+  drafts: SecurityActionDraft[];
 }
 
 /** A hint chosen for recording, as the administrator has seen it. */
@@ -55,11 +58,21 @@ export interface HintRecordRequest {
   idHint: number;
   revision: number;
   stepKey: string;
+  /** Number of consecutive ISIN changes to record, from this step on. */
+  steps: number;
 }
 
+/** One ISIN change of a hint in the dialog that records several of them. */
+export interface HintChainStep {
+  idHint: number;
+  /** Position in the chain, 0 for the next step of the hint. */
+  position: number;
+}
+
+/** Numbers of ISIN changes. */
 export interface HintRecordStart {
   started: number;
-  /** Hints that have changed in the meantime and were left out. */
+  /** Those of hints that have changed in the meantime and were left out. */
   changed: number;
 }
 
@@ -217,6 +230,26 @@ export function isResearching(hint: SecurityActionHintRow): boolean {
 /** True while a recording of the hint waits for its turn or runs. */
 export function isRecording(hint: SecurityActionHintRow): boolean {
   return hint.recording != null && hint.recording.state !== 'FAILED';
+}
+
+/**
+ * Extends a choice of ISIN changes so that no chain has a gap, because a step can only be recorded after the one before
+ * it. Ticking a step takes the earlier ones of its chain with it, clearing one also clears the later ones.
+ *
+ * @param rows all steps that can be chosen
+ * @param before the choice before the click, without gaps
+ * @param after the choice after the click
+ * @returns the rows that are chosen, without gaps
+ */
+export function completeChains<T extends HintChainStep>(rows: T[], before: T[], after: T[]): T[] {
+  const cleared = before.filter((row) => !after.includes(row));
+  return rows.filter((row) => {
+    const sameChain = (other: T): boolean => other.idHint === row.idHint;
+    const clearedHere = cleared.filter(sameChain);
+    return clearedHere.length
+      ? before.includes(row) && clearedHere.every((other) => other.position > row.position)
+      : after.some((other) => sameChain(other) && other.position >= row.position);
+  });
 }
 
 /** Who states the values of a draft: the GTNet peers and the publishers of the public sources. */

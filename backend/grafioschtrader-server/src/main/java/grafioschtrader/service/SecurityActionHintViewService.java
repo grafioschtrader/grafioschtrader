@@ -110,7 +110,8 @@ public class SecurityActionHintViewService {
   }
 
   /**
-   * Reads the cases whose next step can be recorded without a form, the latest reported first.
+   * Reads the cases whose next step can be recorded without a form, the latest reported first, each with the known ISIN
+   * changes that follow.
    *
    * @return the ISIN changes that are ready and not being recorded already, with the values that would be recorded
    */
@@ -123,8 +124,10 @@ public class SecurityActionHintViewService {
   private Optional<RecordableHint> toRecordable(HintRow row) {
     SecurityActionHint hint = hints.findById(row.idSecurityActionHint()).orElseThrow();
     Security security = securities.findById(row.idSecuritycurrency()).orElseThrow();
-    return SecurityActionHintRecordingService.recordableStep(hintService.evaluate(hint, security))
-        .map(step -> new RecordableHint(row, toDraft(security, step)));
+    List<SecurityActionStep> steps = hintService.recordableSteps(hint, security);
+    return steps.isEmpty() ? Optional.empty()
+        : Optional.of(new RecordableHint(row,
+            IntStream.range(0, steps.size()).mapToObj(i -> toDraft(i == 0 ? security : null, steps.get(i))).toList()));
   }
 
   /**
@@ -168,7 +171,17 @@ public class SecurityActionHintViewService {
             .toList();
   }
 
-  private static HintRow toRow(SecurityActionHint hint, Security security, SecurityActionResearch research, Runs runs) {
+  /**
+   * The spin-off that is in the way of the next step. Only a case that has one or looks ready is evaluated: a case that
+   * was stored as ready may predate this check.
+   */
+  private LocalDate blockingSpinOff(SecurityActionHint hint, Security security) {
+    return hint.getState() != SecurityActionHintState.READY && hint.getState() != SecurityActionHintState.NEEDS_INPUT
+        ? null
+        : chain.blockingSpinOff(security, hintService.evaluate(hint, security)).orElse(null);
+  }
+
+  private HintRow toRow(SecurityActionHint hint, Security security, SecurityActionResearch research, Runs runs) {
     List<HintSource> sources = IntStream.range(0, HintSource.values().length)
         .filter(bit -> (hint.getSources() & 1 << bit) != 0).mapToObj(bit -> HintSource.values()[bit]).toList();
     boolean stillReported = hint.getState() == SecurityActionHintState.DISMISSED && hint.getDecidedAt() != null
@@ -177,12 +190,14 @@ public class SecurityActionHintViewService {
         security.getTickerSymbol(), security.getCurrency(), hint.getIsinOld(), hint.getIsinTarget(), sources,
         hint.getFirstSeen(), hint.getLastSeen(), hint.getOccurrences(), hint.getState(), hint.getRevision(),
         hint.getReason(), stillReported, runs.researches().get(hint.getIdSecurityActionHint()),
-        research == null ? null : research.outcome(), runs.recordings().get(hint.getIdSecurityActionHint()));
+        research == null ? null : research.outcome(), runs.recordings().get(hint.getIdSecurityActionHint()),
+        blockingSpinOff(hint, security));
   }
 
+  /** The instrument is null for a step that starts at a successor, which GT may not have yet. */
   private Draft toDraft(Security security, SecurityActionStep step) {
     boolean onlyIdentifier = step.changesOnlyIdentifier();
-    Securitysplit split = chain.eventSplit(security, step).orElse(null);
+    Securitysplit split = security == null ? null : chain.eventSplit(security, step).orElse(null);
     return new Draft(step.key(), SecurityActionType.valueOf(step.event().name()), step.actionDate(), step.isinNew(),
         step.currencyNew(), onlyIdentifier ? null : step.fromFactor(), onlyIdentifier ? null : step.toFactor(),
         step.fractionPrice(), step.cashAmount(), step.allotments(), step.origins(), step.evidence(),

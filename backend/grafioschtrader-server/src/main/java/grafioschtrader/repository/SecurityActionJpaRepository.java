@@ -25,6 +25,9 @@ public interface SecurityActionJpaRepository extends JpaRepository<SecurityActio
    */
   List<SecurityAction> findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(List<Integer> idSecurities);
 
+  /** Tells whether an action is recorded for the security with this ISIN and currency as the old one. */
+  boolean existsBySecurityOld_IsinAndSecurityOld_Currency(String isin, String currency);
+
   /**
    * Tells whether the given security is the successor of an ISIN change, that is whether it was referenced as the new
    * security of an ISIN change. Such a security starts its life at the action date, so a split dated at or before its

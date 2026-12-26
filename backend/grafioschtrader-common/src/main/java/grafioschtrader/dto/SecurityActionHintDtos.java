@@ -15,6 +15,7 @@ import grafioschtrader.types.SecurityActionResearchOutcome;
 import grafioschtrader.types.SecurityActionStepEvent;
 import grafioschtrader.types.SecurityActionType;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
 /** Transfer objects of the work list of missing security actions. */
@@ -36,7 +37,10 @@ public final class SecurityActionHintDtos {
       @Schema(description = "True when a source still reports a dismissed case") boolean stillReported,
       @Schema(description = "Latest research while it runs or after it failed, null otherwise") ResearchRun research,
       @Schema(description = "Outcome of the latest finished research, null without one") SecurityActionResearchOutcome researchOutcome,
-      @Schema(description = "Latest recording in the background while it runs or after it failed, null otherwise") RecordingRun recording) {
+      @Schema(description = "Latest recording in the background while it runs or after it failed, null otherwise") RecordingRun recording,
+      @Schema(description = """
+          Date of a recorded spin-off that prevents the next ISIN change, because it is dated later and belongs to the
+          successor; null without one""") LocalDate blockingSpinOff) {
   }
 
   /** State of the latest recording of a case in the background. */
@@ -50,18 +54,22 @@ public final class SecurityActionHintDtos {
   }
 
   @Schema(description = "A case whose next step is an ISIN change that can be recorded without a form")
-  public record RecordableHint(HintRow hint, @Schema(description = "The values that are recorded") Draft draft) {
+  public record RecordableHint(HintRow hint, @Schema(description = """
+      The values that are recorded, one entry per ISIN change: the next step of the case first, then the known ISIN
+      changes that follow it without a gap""") List<Draft> drafts) {
   }
 
   @Schema(description = "A case the administrator has chosen for recording")
   public record RecordRequest(@NotNull Integer idHint,
       @NotNull @Schema(description = "Revision the choice is based on") Integer revision,
-      @NotNull @Schema(description = "Key of the step the administrator has seen") String stepKey) {
+      @NotNull @Schema(description = "Key of the step the administrator has seen") String stepKey,
+      @NotNull @Min(1) @Schema(description = "Number of consecutive ISIN changes to record, from this step on") Integer steps) {
   }
 
   @Schema(description = "Answer to a request to record several cases in the background")
-  public record RecordStart(@Schema(description = "Number of cases that are being recorded") int started,
-      @Schema(description = "Number of cases that have changed in the meantime and were left out") int changed) {
+  public record RecordStart(@Schema(description = "Number of ISIN changes that are being recorded") int started,
+      @Schema(description = """
+          Number of ISIN changes that were left out, because their case has changed in the meantime""") int changed) {
   }
 
   /** State of the latest research of a case; the outcome of a finished one is part of the proposal. */
