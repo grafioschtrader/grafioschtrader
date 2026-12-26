@@ -15,6 +15,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -345,8 +346,11 @@ public class UserServiceImpl implements UserService {
     return demoAccountService.isDemo(username) || isPasswordAccepted(password);
   }
 
+  // READ_COMMITTED: the user interface sends requests in parallel, so several rejected ones count on the same user row at
+  // once. Under REPEATABLE READ the read below fixes a snapshot, and MariaDB 11.6+ then refuses the update with "Record
+  // has changed since last read" as soon as another of these requests has committed its increment.
   @Override
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
   public User incrementRightsLimitCount(Integer userId, UserRightLimitCounter userRightLimitCounter) {
     User user = userJpaRepository.findById(userId).orElseThrow(() -> new UsernameNotFoundException("user not found."));
     if (demoAccountService.isDemo(user)) {
