@@ -1,0 +1,33 @@
+package grafioschtrader.defect;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+
+import grafiosch.BaseConstants;
+import grafioschtrader.types.DefectCause;
+import io.swagger.v3.oas.annotations.media.Schema;
+
+@Schema(description = """
+    A defective price connector of a public security with the connectors that could replace it""")
+public record ConnectorProposalRow(@Schema(description = "Identifier of the security") Integer idSecuritycurrency,
+    @Schema(description = "Name of the security") String name,
+    @Schema(description = "ISIN of the security") String isin,
+    @Schema(description = "Currency of the security") String currency,
+    @Schema(description = "Name of the stock exchange of the security") String stockexchangeName,
+    @Schema(description = "Column of the defective field: id_connector_history or id_connector_intra") String field,
+    @Schema(description = "Cause of the defect") DefectCause cause, @Schema(description = """
+        Last day the field still worked, null when nothing was
+        ever loaded""") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate lastSuccessDate,
+    @Schema(description = """
+        UTC time of the search, null when none has been
+        made""") @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME) LocalDateTime checkedAt,
+    @Schema(description = """
+        Whether saving creates a change request, because the caller may not edit the security""") boolean changeRequest,
+    @Schema(description = """
+        Whether the first option is recommended: its prices agree with the stored ones or with another
+        connector""") boolean recommended, @Schema(description = """
+        The connectors that delivered prices, the most suitable one first""") List<ConnectorOption> options) {
+}

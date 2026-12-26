@@ -189,3 +189,20 @@ UPDATE generic_connector_def SET gt_net_send_allowed = IF(short_id = 'cashch', 0
 ALTER TABLE generic_connector_def MODIFY COLUMN gt_net_send_allowed TINYINT(1) NOT NULL DEFAULT 1
   COMMENT '1 when prices of this connector may be sent to other instances over GTNet';
 -- SECTION-END generic_connector_gtnet_send
+
+-- SECTION-BEGIN defect_connector_proposal
+-- Connectors the last search found for a security with a defective price connector, one row per security. isin and
+-- id_stockexchange are those the search was made for.
+CREATE TABLE IF NOT EXISTS securitycurrency_connector_proposal (
+  id_connector_proposal INT NOT NULL AUTO_INCREMENT,
+  id_securitycurrency INT NOT NULL,
+  isin CHAR(12) NOT NULL,
+  id_stockexchange INT NOT NULL,
+  checked_at DATETIME NOT NULL,
+  result_json MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (id_connector_proposal),
+  UNIQUE KEY uk_connector_proposal_security (id_securitycurrency),
+  CONSTRAINT fk_connector_proposal_security FOREIGN KEY (id_securitycurrency)
+    REFERENCES security (id_securitycurrency) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- SECTION-END defect_connector_proposal

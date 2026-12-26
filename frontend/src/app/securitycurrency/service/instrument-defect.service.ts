@@ -5,6 +5,7 @@ import { BaseSettings } from '../../lib/base.settings';
 import { AuthServiceWithLogout } from '../../lib/login/service/base.auth.service.with.logout';
 import { AppSettings } from '../../shared/app.settings';
 import type { SecurityActionResearchOffer } from '../../securityaction/model/security-action-hint';
+import type { ConnectorProposals } from '../model/connector-proposal';
 import type { DefectResearchDetail } from '../model/defect-research';
 import type {
   DefectSuggestion,
@@ -54,6 +55,20 @@ export class InstrumentDefectService extends AuthServiceWithLogout<InstrumentDef
   getTradingVenues(idSecuritycurrency: number): Observable<TradingVenueList> {
     return this.httpClient
       .get<TradingVenueList>(`${InstrumentDefectService.BASE_URL}/${idSecuritycurrency}/venues`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** The defective price connectors of all public securities with the connectors that could replace them. */
+  getConnectorProposals(): Observable<ConnectorProposals> {
+    return this.httpClient
+      .get<ConnectorProposals>(`${InstrumentDefectService.BASE_URL}/connectors`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Starts the search for working connectors in the background; one that waits or runs already is no error. */
+  startConnectorSearch(): Observable<void> {
+    return this.httpClient
+      .post<void>(`${InstrumentDefectService.BASE_URL}/connectors`, null, this.getHeaders())
       .pipe(catchError(this.handleError.bind(this)));
   }
 

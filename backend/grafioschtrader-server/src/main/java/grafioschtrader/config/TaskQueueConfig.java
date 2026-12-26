@@ -17,6 +17,15 @@ public class TaskQueueConfig {
   /** The queue of the tasks that call a language model. */
   public static final String AI_QUEUE = "AI";
 
+  /** The queue of the search for working connectors, which waits on the data providers for minutes. */
+  public static final String SEARCH_QUEUE = "SEARCH";
+
+  /** One worker, because the data providers refuse requests when several securities are searched at a time. */
+  @Bean
+  public TaskQueueDefinition searchTaskQueue() {
+    return new TaskQueueDefinition(SEARCH_QUEUE, 1, "TASK_QUEUE_SEARCH");
+  }
+
   @Bean
   public TaskQueueDefinition aiTaskQueue(@Value("${gt.ai.task.parallel:3}") int parallel) {
     return new TaskQueueDefinition(AI_QUEUE, parallel, "TASK_QUEUE_AI");

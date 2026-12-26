@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 
 import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 import grafioschtrader.GlobalConstants;
+import grafioschtrader.common.MinorCurrencyUnit;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.instrument.DividendHistoryResult;
 import grafioschtrader.connector.instrument.IFeedConnector;
@@ -87,7 +88,10 @@ public class ConnectorProbe {
     Security security = new Security();
     security.setName(baseData.name());
     security.setIsin(baseData.isin());
-    security.setCurrency(baseData.currency());
+    // A provider may report GBX or GBp. A security of GT has the major currency, and the connectors divide only then
+    security.setCurrency(
+        MinorCurrencyUnit.isMinorUnit(baseData.currency()) ? MinorCurrencyUnit.getMajorCurrency(baseData.currency())
+            : baseData.currency());
     security.setTickerSymbol(baseData.tickerSymbol());
     // URL checks of connectors such as Xetra test whether the security is still active
     security.setActiveFromDate(baseData.activeFromDate() != null ? baseData.activeFromDate()
@@ -291,10 +295,21 @@ public class ConnectorProbe {
     if (quotes == null || quotes.isEmpty()) {
       return empty(connector, urlExtension);
     }
+    historyDelivered(connector, urlExtension, quotes);
     Historyquote first = quotes.stream().min(Comparator.comparing(BaseHistoryquote::getDate)).get();
     Historyquote last = quotes.stream().max(Comparator.comparing(BaseHistoryquote::getDate)).get();
     return new ConnectorAlternativeDto(connector.getID(), connector.getReadableName(), urlExtension,
         ConnectorProbeStatus.OK, last.getDate(), last.getClose(), quotes.size(), first.getDate(), null, null);
+  }
+
+  /**
+   * Called with the prices a history probe received, before they are reduced to a sample. Does nothing here.
+   *
+   * @param connector    the connector
+   * @param urlExtension the URL extension that was tried
+   * @param quotes       the prices, never empty
+   */
+  protected void historyDelivered(IFeedConnector connector, String urlExtension, List<Historyquote> quotes) {
   }
 
   /** First day of the history probe: the active-from date of the security, at the earliest the oldest trading day. */

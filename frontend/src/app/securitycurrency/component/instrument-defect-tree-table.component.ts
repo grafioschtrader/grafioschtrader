@@ -52,6 +52,7 @@ import {
   toBankruptPreset,
   toEndSuggestion
 } from '../model/defect-research';
+import { ConnectorCorrectionDialogComponent } from './connector-correction-dialog.component';
 import { DefectResearchComponent } from './defect-research.component';
 import { ResearchStartDialogComponent } from '../../securityaction/component/research-start-dialog.component';
 import { DefectSuggestionTableComponent } from './defect-suggestion-table.component';
@@ -199,6 +200,9 @@ interface DefectRow {
         (start)="acceptResearch(research.id, $event)"
         (closeDialog)="researchStart.set(null)" />
     }
+    @if (visibleConnectorDialog()) {
+      <connector-correction-dialog (closeDialog)="handleCloseConnectorDialog($event)" />
+    }
     @if (visibleEditCurrencypairDialog()) {
       <currencypair-edit
         (closeDialog)="handleCloseEditDialog($event)"
@@ -243,6 +247,7 @@ interface DefectRow {
     ResearchStartDialogComponent,
     TradingVenueTableComponent,
     BankruptSecurityEditComponent,
+    ConnectorCorrectionDialogComponent,
     SecurityActionCreateDialogComponent,
     SecurityActionSplitDialogComponent
   ]
@@ -276,6 +281,8 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   readonly visibleEditSecurityDialog = signal(false);
   readonly editedSecurity = signal<Security | null>(null);
   readonly visibleEditCurrencypairDialog = signal(false);
+  /** Dialog correcting the price connectors of many securities. */
+  readonly visibleConnectorDialog = signal(false);
   readonly editedCurrencypair = signal<Currencypair | null>(null);
   /** Correction written into the security dialog when it was opened by taking a suggestion over. */
   readonly suggestionPrefill = signal<DefectSuggestion | null>(null);
@@ -428,6 +435,10 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
         { label: '_INTRADAY_URL', id: 'intradayUrl', command: () => this.openLink('intradayUrl') },
         { label: '_HISTORICAL_URL', id: 'historicalUrl', command: () => this.openLink('historicalUrl') },
         { separator: true },
+        {
+          label: 'CORRECT_CONNECTORS' + BaseSettings.DIALOG_MENU_SUFFIX,
+          command: () => this.visibleConnectorDialog.set(true)
+        },
         { label: 'REFRESH', command: () => this.loadData() }
       ],
       this.translateService
@@ -838,6 +849,14 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
             this.bankruptCallParam.set(new BankruptSecurityCallParam(formDefinition, null, group.name, preset))
           );
       }
+    }
+  }
+
+  /** Reads the defects again when connectors were saved. */
+  handleCloseConnectorDialog(saved: boolean): void {
+    this.visibleConnectorDialog.set(false);
+    if (saved) {
+      this.loadData();
     }
   }
 

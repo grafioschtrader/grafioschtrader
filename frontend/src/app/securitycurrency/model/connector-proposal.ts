@@ -1,0 +1,203 @@
+import type { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
+
+/** A connector that delivered prices for a security with a defective price connector. */
+export interface ConnectorOption {
+  idConnector: string;
+  readableName: string;
+  urlExtension: string | null;
+  /** First day with a price, "yyyy-MM-dd"; null for an intraday connector. */
+  oldestDate: string | null;
+  /** Day of the last price, "yyyy-MM-dd"; null when an intraday connector states none. */
+  lastDate: string | null;
+  lastPrice: number | null;
+  /** Trading days of the past year without a price; null for an intraday connector. */
+  missingDays: number | null;
+  openHighLow: boolean | null;
+  comparedDays: number | null;
+  deviationPercent: number | null;
+  /** Whether the prices in GT or another connector confirm the prices. */
+  confirmed: boolean;
+  /** Why the connector cannot be chosen, null when it can. */
+  problem: 'CONNECTOR_OUTDATED' | 'CONNECTOR_DEVIATING' | null;
+  /** Domains of the GTNet instances that use this address. */
+  sourceDomains: string[];
+}
+
+/** A defective price connector of a public security with the connectors that could replace it. */
+export interface ConnectorProposalRow {
+  idSecuritycurrency: number;
+  name: string;
+  isin: string;
+  currency: string;
+  stockexchangeName: string;
+  field: 'id_connector_history' | 'id_connector_intra';
+  /** Name of a DefectCause constant. */
+  cause: string;
+  lastSuccessDate: string | null;
+  /** UTC time of the search, "yyyy-MM-dd HH:mm"; null when none has been made. */
+  checkedAt: string | null;
+  /** True when saving creates a change request. */
+  changeRequest: boolean;
+  /** True when the first option is recommended. */
+  recommended: boolean;
+  options: ConnectorOption[];
+}
+
+/** The defective price connectors as `GET /api/securitycurrencydefect/connectors` returns them. */
+export interface ConnectorProposals {
+  /** Whether the caller may start a search. */
+  startable: boolean;
+  /** Whether a search is waiting or running. */
+  running: boolean;
+  rows: ConnectorProposalRow[];
+}
+
+/** What the user has set in a row; it survives the results that arrive meanwhile. */
+export interface ConnectorChoice {
+  optionKey: string;
+  chosen: boolean;
+}
+
+/** One row of the table: the defective connector with the figures of the connector chosen for it. */
+export interface ConnectorCorrectionRow {
+  rowKey: string;
+  chosen: boolean;
+  /** Key of the connector to save, empty without one. */
+  connectorOption: string;
+  name: string;
+  isin: string;
+  currency: string;
+  stockexchangeName: string;
+  connectorField: string;
+  defectCause: string;
+  lastSuccessDate: string | null;
+  connectorRating: string;
+  lastPrice: number | null;
+  lastDate: string | null;
+  oldestDate: string | null;
+  missingDays: number | null;
+  deviationPercent: number | null;
+  openHighLow: boolean | null;
+  urlExtension: string | null;
+  sourceDomains: string;
+  checkedAt: string | null;
+  changeRequest: boolean;
+  /** The connectors to choose from. */
+  selectable: ValueKeyHtmlSelectOptions[];
+  proposal: ConnectorProposalRow;
+}
+
+/** The connectors saved together for one security. */
+export interface ConnectorCorrection {
+  idSecuritycurrency: number;
+  changeRequest: boolean;
+  rowKeys: string[];
+  history?: ConnectorOption;
+  intraday?: ConnectorOption;
+}
+
+/** Identifies the defective connector of a security. */
+export function proposalKey(row: ConnectorProposalRow): string {
+  return `${row.idSecuritycurrency}_${row.field}`;
+}
+
+/** Identifies a connector with its address, because a security can have several addresses at one provider. */
+export function optionKey(option: ConnectorOption): string {
+  return `${option.idConnector}|${option.urlExtension ?? ''}`;
+}
+
+/** Connectors with outdated or deviating prices are never offered. */
+function selectableOptions(row: ConnectorProposalRow): ConnectorOption[] {
+  return row.options.filter((option) => option.problem == null);
+}
+
+/** The key of the text that assesses the chosen connector or says why there is none to choose. */
+export function ratingKey(row: ConnectorProposalRow, option: ConnectorOption | undefined): string {
+  if (option) {
+    return option.confirmed ? 'CONNECTOR_CONFIRMED' : 'CONNECTOR_UNCONFIRMED';
+  }
+  if (row.checkedAt == null) {
+    return 'CONNECTOR_NOT_SEARCHED';
+  }
+  if (selectableOptions(row).length > 0) {
+    return 'CONNECTOR_NOT_CHOSEN';
+  }
+  return row.options[0]?.problem ?? 'CONNECTOR_NONE_FOUND';
+}
+
+/**
+ * Builds a row of the table. A recommended connector is preselected; a choice of the user takes precedence as long as
+ * the connector is still offered.
+ *
+ * @param row - The defective connector with its options
+ * @param choice - What the user has set in this row, if anything
+ * @param translate - Returns the text of a key
+ */
+export function toCorrectionRow(
+  row: ConnectorProposalRow,
+  choice: ConnectorChoice | undefined,
+  translate: (key: string) => string
+): ConnectorCorrectionRow {
+  const options = selectableOptions(row);
+  const preselected = row.recommended ? options[0] : undefined;
+  const kept = choice && (choice.optionKey === '' || options.some((o) => optionKey(o) === choice.optionKey));
+  const option = kept ? options.find((o) => optionKey(o) === choice.optionKey) : preselected;
+  return {
+    rowKey: proposalKey(row),
+    chosen: !!option && (kept ? choice.chosen : true),
+    connectorOption: option ? optionKey(option) : '',
+    name: row.name,
+    isin: row.isin,
+    currency: row.currency,
+    stockexchangeName: row.stockexchangeName,
+    connectorField: translate(row.field.toUpperCase()),
+    defectCause: translate(row.cause),
+    lastSuccessDate: row.lastSuccessDate,
+    connectorRating: translate(ratingKey(row, option)),
+    lastPrice: option?.lastPrice ?? null,
+    lastDate: option?.lastDate ?? null,
+    oldestDate: option?.oldestDate ?? null,
+    missingDays: option?.missingDays ?? null,
+    deviationPercent: option?.deviationPercent ?? null,
+    openHighLow: option?.openHighLow ?? null,
+    urlExtension: option?.urlExtension ?? null,
+    sourceDomains: option?.sourceDomains.join(', ') ?? '',
+    checkedAt: row.checkedAt,
+    changeRequest: row.changeRequest,
+    selectable: options.map((o) => ({
+      key: optionKey(o),
+      value: options.some((other) => other !== o && other.idConnector === o.idConnector)
+        ? `${o.readableName} (${o.urlExtension ?? '-'})`
+        : o.readableName
+    })),
+    proposal: row
+  };
+}
+
+/** Choosing a connector selects its row and removing it deselects the row; the checkbox keeps the connector. */
+export function changedChoice(row: ConnectorCorrectionRow, field: string, value: unknown): ConnectorChoice {
+  return field === 'chosen'
+    ? { optionKey: row.connectorOption, chosen: value === true }
+    : { optionKey: String(value ?? ''), chosen: !!value };
+}
+
+/** The selected rows by security, so that both connectors of one security are saved at once. */
+export function toCorrections(rows: ConnectorCorrectionRow[]): ConnectorCorrection[] {
+  const bySecurity = new Map<number, ConnectorCorrection>();
+  for (const row of rows) {
+    const option = row.proposal.options.find((o) => optionKey(o) === row.connectorOption);
+    if (!row.chosen || !option) {
+      continue;
+    }
+    const id = row.proposal.idSecuritycurrency;
+    const correction = bySecurity.get(id) ?? {
+      idSecuritycurrency: id,
+      changeRequest: row.changeRequest,
+      rowKeys: []
+    };
+    correction.rowKeys.push(row.rowKey);
+    correction[row.proposal.field === 'id_connector_history' ? 'history' : 'intraday'] = option;
+    bySecurity.set(id, correction);
+  }
+  return [...bySecurity.values()];
+}

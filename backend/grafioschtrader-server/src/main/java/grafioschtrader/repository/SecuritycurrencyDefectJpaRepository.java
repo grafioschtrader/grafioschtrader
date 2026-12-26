@@ -119,8 +119,8 @@ public interface SecuritycurrencyDefectJpaRepository extends JpaRepository<Secur
 
   /**
    * Visible securities with a distribution frequency that have no dividend connector. A security of an exchange without
-   * market value is left out, because no provider knows it. Whether the kind of instrument can have a dividend connector
-   * at all is left to {@link Security#canHaveDividendConnector()}.
+   * market value is left out, because no provider knows it. Whether the kind of instrument can have a dividend
+   * connector at all is left to {@link Security#canHaveDividendConnector()}.
    *
    * Named query: SecuritycurrencyDefect.findDistributingWithoutDividendConnector
    *
@@ -182,6 +182,30 @@ public interface SecuritycurrencyDefectJpaRepository extends JpaRepository<Secur
       SELECT id_securitycurrency, MAX(date) FROM historyquote WHERE id_securitycurrency IN ?1 AND create_type = 0
       GROUP BY id_securitycurrency""")
   List<Object[]> findLastConnectorHistoryDates(List<Integer> ids);
+
+  /**
+   * How many active securities of an exchange each price connector serves and for how many it works, i.e. without a
+   * failed attempt.
+   *
+   * Named query: SecuritycurrencyDefect.findConnectorReliability
+   *
+   * @param idStockexchange the exchange
+   * @param today           today in UTC; a security whose active_to_date lies before it is left out
+   * @return one row per field and connector
+   */
+  @Query(nativeQuery = true)
+  List<ConnectorReliability> findConnectorReliability(Integer idStockexchange, LocalDate today);
+
+  /** Number of securities a connector serves and works for. */
+  interface ConnectorReliability {
+    String getField();
+
+    String getIdConnector();
+
+    long getSecurities();
+
+    long getWorking();
+  }
 
   /** A connector field whose retry counter has reached its limit. */
   interface RetryExhaustedRow {

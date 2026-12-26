@@ -1,0 +1,210 @@
+package grafioschtrader.defect;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+import grafiosch.entities.Role;
+import grafiosch.entities.User;
+import grafioschtrader.entities.Security;
+import grafioschtrader.entities.SecuritycurrencyConnectorProposal;
+import grafioschtrader.repository.SecurityJpaRepository;
+import grafioschtrader.repository.SecuritycurrencyConnectorProposalJpaRepository;
+import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
+import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.ConnectorReliability;
+import grafioschtrader.rest.GTIntegrationTestContext;
+import grafioschtrader.types.TaskTypeExtended;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Which stored search results are offered for which defects, against {@code grafioschtrader_t}. Every test prepares its
+ * rows inside the test transaction, which is rolled back afterwards. The search itself asks the data providers and is
+ * not run here; its rule is covered by {@link ConnectorRankingTest}.
+ */
+@GTIntegrationTestContext
+@Transactional
+class ConnectorProposalServiceTest {
+
+  private static final String HISTORY = DefectField.ID_CONNECTOR_HISTORY.getColumn();
+  private static final String INTRA = DefectField.ID_CONNECTOR_INTRA.getColumn();
+  private static final String YAHOO = "gt.datafeed.yahoo";
+  private static final String SIX = "gt.datafeed.six";
+
+  @Autowired
+  private ConnectorProposalService proposalService;
+
+  @Autowired
+  private SecuritycurrencyConnectorProposalJpaRepository proposals;
+
+  @Autowired
+  private SecuritycurrencyDefectJpaRepository defects;
+
+  @Autowired
+  private SecurityJpaRepository securities;
+
+  @Autowired
+  private ObjectMapper objectMapper;
+
+  @Autowired
+  private JdbcTemplate jdbc;
+
+  @PersistenceContext
+  private EntityManager entityManager;
+
+  @Test
+  @DisplayName("Each defective price connector has a row with its own options and without its present address")
+  void rowsPerDefect() {
+    int id = publicSecurityWithoutHistoryConnector();
+    assertThat(rowsOf(id, admin())).singleElement().satisfies(row -> {
+      assertThat(row.field()).isEqualTo(HISTORY);
+      assertThat(row.checkedAt()).isNull();
+      assertThat(row.recommended()).isFalse();
+      assertThat(row.options()).isEmpty();
+    });
+
+    jdbc.update("""
+        UPDATE securitycurrency SET retry_intra_load = 1000, id_connector_intra = ?, url_intra_extend = 'ABC'
+        WHERE id_securitycurrency = ?""", YAHOO, id);
+    jdbc.update("UPDATE globalparameters SET property_int = 5 WHERE property_name = 'gt.intra.retry'");
+    entityManager.clear();
+    store(id, 0, new ConnectorProposalResult(List.of(option(SIX, "X", true), option(YAHOO, "ABC", true)),
+        List.of(option(YAHOO, "ABC", true), option(SIX, "X", false))));
+
+    List<ConnectorProposalRow> rows = rowsOf(id, admin());
+    assertThat(rows).extracting(ConnectorProposalRow::field).containsExactly(HISTORY, INTRA);
+    assertThat(rows.getFirst().options()).extracting(ConnectorOption::idConnector).containsExactly(SIX, YAHOO);
+    assertThat(rows.getFirst().recommended()).isTrue();
+    assertThat(rows.getFirst().options().getFirst().lastDate()).isEqualTo(LocalDate.of(2026, 12, 23));
+    assertThat(rows.getLast().options()).extracting(ConnectorOption::idConnector).containsExactly(SIX);
+    assertThat(rows.getLast().recommended()).isFalse();
+  }
+
+  @Test
+  @DisplayName("A result that is too old or belongs to another ISIN is not offered, a private security never listed")
+  void unusableResults() {
+    int id = publicSecurityWithoutHistoryConnector();
+    ConnectorProposalResult result = new ConnectorProposalResult(List.of(option(SIX, "X", true)), null);
+    store(id, ConnectorProposalService.VALID_DAYS + 1, result);
+    assertThat(rowsOf(id, admin())).singleElement().satisfies(row -> assertThat(row.checkedAt()).isNull());
+
+    store(id, 1, result);
+    assertThat(rowsOf(id, admin())).singleElement().satisfies(row -> assertThat(row.options()).hasSize(1));
+
+    jdbc.update("UPDATE securitycurrency_connector_proposal SET isin = 'US0378331005' WHERE id_securitycurrency = ?",
+        id);
+    entityManager.clear();
+    assertThat(rowsOf(id, admin())).singleElement().satisfies(row -> assertThat(row.options()).isEmpty());
+
+    jdbc.update("UPDATE security SET id_tenant_private = 1 WHERE id_securitycurrency = ?", id);
+    entityManager.clear();
+    assertThat(rowsOf(id, admin())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("A user without the right to edit the security sees a change request and may not start the search")
+  void otherUser() {
+    int id = publicSecurityWithoutHistoryConnector();
+    assertThat(rowsOf(id, admin())).allMatch(row -> !row.changeRequest());
+    assertThat(proposalService.getProposals(admin()).startable()).isTrue();
+
+    User other = user(Role.ROLE_USER);
+    assertThat(rowsOf(id, other)).allMatch(ConnectorProposalRow::changeRequest);
+    assertThat(proposalService.getProposals(other).startable()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Starting twice enqueues one search")
+  void startOnce() {
+    jdbc.update("DELETE FROM task_data_change WHERE id_task = ?", TaskTypeExtended.DEFECT_CONNECTOR_SEARCH.getValue());
+    assertThat(proposalService.getProposals(admin()).running()).isFalse();
+    proposalService.start();
+    proposalService.start();
+    entityManager.flush();
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM task_data_change WHERE id_task = ?", Integer.class,
+        TaskTypeExtended.DEFECT_CONNECTOR_SEARCH.getValue())).isEqualTo(1);
+    assertThat(proposalService.getProposals(admin()).running()).isTrue();
+  }
+
+  @Test
+  @DisplayName("The reliability of a connector counts the active securities of the exchange and the working ones")
+  void reliability() {
+    int id = publicSecurityWithoutHistoryConnector();
+    int idStockexchange = jdbc.queryForObject("SELECT id_stockexchange FROM security WHERE id_securitycurrency = ?",
+        Integer.class, id);
+    jdbc.update("""
+        UPDATE securitycurrency SET id_connector_history = 'gt.datafeed.test', retry_history_load = 0
+        WHERE id_securitycurrency IN (SELECT id_securitycurrency FROM security WHERE id_stockexchange = ?)""",
+        idStockexchange);
+    jdbc.update("UPDATE securitycurrency SET retry_history_load = 2 WHERE id_securitycurrency = ?", id);
+    long active = jdbc.queryForObject(
+        "SELECT COUNT(*) FROM security WHERE id_stockexchange = ? AND active_to_date >= UTC_DATE()", Long.class,
+        idStockexchange);
+
+    List<ConnectorReliability> rows = defects.findConnectorReliability(idStockexchange, LocalDate.now(ZoneOffset.UTC));
+
+    assertThat(rows).filteredOn(row -> HISTORY.equals(row.getField())).singleElement().satisfies(row -> {
+      assertThat(row.getIdConnector()).isEqualTo("gt.datafeed.test");
+      assertThat(row.getSecurities()).isEqualTo(active);
+      assertThat(row.getWorking()).isEqualTo(active - 1);
+    });
+  }
+
+  private List<ConnectorProposalRow> rowsOf(int id, User user) {
+    return proposalService.getProposals(user).rows().stream().filter(row -> row.idSecuritycurrency() == id).toList();
+  }
+
+  private void store(int id, int ageInDays, ConnectorProposalResult result) {
+    jdbc.update("DELETE FROM securitycurrency_connector_proposal WHERE id_securitycurrency = ?", id);
+    Security security = securities.findById(id).orElseThrow();
+    SecuritycurrencyConnectorProposal row = new SecuritycurrencyConnectorProposal(id);
+    row.setResult(security, LocalDateTime.now(ZoneOffset.UTC).minusDays(ageInDays),
+        objectMapper.writeValueAsString(result));
+    proposals.saveAndFlush(row);
+    entityManager.clear();
+  }
+
+  private static ConnectorOption option(String idConnector, String urlExtension, boolean confirmed) {
+    return new ConnectorOption(idConnector, idConnector, urlExtension, LocalDate.of(2010, 1, 4),
+        LocalDate.of(2026, 12, 23), 10.5, 0, true, 60, 0.0, confirmed, null, List.of());
+  }
+
+  /** A public security created by nobody a test logs in as, whose history connector is removed. */
+  private int publicSecurityWithoutHistoryConnector() {
+    int id = jdbc.queryForObject("""
+        SELECT s.id_securitycurrency FROM security s
+        JOIN securitycurrency sc ON sc.id_securitycurrency = s.id_securitycurrency
+        JOIN stockexchange e ON e.id_stockexchange = s.id_stockexchange
+        WHERE sc.id_connector_history = ? AND sc.id_connector_intra = ? AND s.id_tenant_private IS NULL
+          AND s.isin IS NOT NULL AND s.active_to_date >= UTC_DATE() AND sc.created_by <> 1 AND e.no_market_value = 0
+          AND s.id_link_securitycurrency IS NULL
+          AND NOT EXISTS (SELECT 1 FROM bankrupt_security b WHERE b.id_securitycurrency = s.id_securitycurrency)
+        ORDER BY s.id_securitycurrency LIMIT 1""", Integer.class, YAHOO, YAHOO);
+    jdbc.update("""
+        UPDATE securitycurrency SET id_connector_history = NULL, retry_intra_load = 0
+        WHERE id_securitycurrency = ?""", id);
+    entityManager.clear();
+    return id;
+  }
+
+  private static User admin() {
+    return user(Role.ROLE_ADMIN);
+  }
+
+  private static User user(String role) {
+    User user = new User(1);
+    user.setIdUser(1);
+    user.setRoles(List.of(new Role(role)));
+    return user;
+  }
+}

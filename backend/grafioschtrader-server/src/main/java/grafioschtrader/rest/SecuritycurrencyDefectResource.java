@@ -22,6 +22,8 @@ import org.springframework.web.server.ResponseStatusException;
 import grafiosch.entities.User;
 import grafiosch.error.ErrorWrapper;
 import grafiosch.error.SingleNativeMsgError;
+import grafioschtrader.defect.ConnectorProposalService;
+import grafioschtrader.defect.ConnectorProposals;
 import grafioschtrader.defect.DefectResearchDetail;
 import grafioschtrader.defect.DefectResearchService;
 import grafioschtrader.defect.DefectResearchViewService;
@@ -76,6 +78,9 @@ public class SecuritycurrencyDefectResource {
   private DefectResearchViewService defectResearchViewService;
 
   @Autowired
+  private ConnectorProposalService connectorProposalService;
+
+  @Autowired
   private MessageSource messageSource;
 
   /** Answers the conflict with a running research with its own status and a translated message. */
@@ -127,6 +132,25 @@ public class SecuritycurrencyDefectResource {
   public ResponseEntity<TradingVenueList> getTradingVenues(
       @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
     return new ResponseEntity<>(tradingVenueService.getVenues(getUser(), idSecuritycurrency), HttpStatus.OK);
+  }
+
+  @Operation(summary = "Replacements for all defective price connectors", description = """
+      Returns every public security with a valid ISIN whose history or intraday connector is defective, one row per
+      connector, with the connectors the last search found. Taking one over is a normal
+      save of the security.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
+  @GetMapping(value = "/connectors", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<ConnectorProposals> getConnectorProposals() {
+    return new ResponseEntity<>(connectorProposalService.getProposals(getUser()), HttpStatus.OK);
+  }
+
+  @Operation(summary = "Admin starts the search for replacements in the background", description = """
+      Answers 202 as well when a search is waiting or running already.""", tags = {
+      RequestGTMappings.SECURITYCURRENCYDEFECT })
+  @PreAuthorize("hasRole('ADMIN')")
+  @PostMapping(value = "/connectors")
+  public ResponseEntity<Void> startConnectorSearch() {
+    connectorProposalService.start();
+    return ResponseEntity.accepted().build();
   }
 
   @Operation(summary = "Dismiss a stored defect", description = """

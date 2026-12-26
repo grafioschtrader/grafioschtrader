@@ -18,6 +18,7 @@ import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.gtnet.GTNetSecurityLookupService;
+import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupRequest;
 import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.service.GlobalparametersService;
@@ -124,17 +125,42 @@ public class DefectSuggestionService {
     return suggestions;
   }
 
-  private List<DefectSuggestion> suggestionsOfPeers(Security security, List<InstrumentDefect> defects,
-      List<SecurityAction> localActions, LocalDate today) {
-    var hits = gtNetSecurityLookupService
+  /**
+   * The connectors other GTNet instances use for a public security, without their security actions. Needs no logged-in
+   * user.
+   *
+   * @param security the security, checked to be public
+   * @param defects  its defects
+   * @return the connectors this instance could save; empty when no instance can be asked
+   */
+  List<DefectSuggestion> connectorsOfPeers(Security security, List<InstrumentDefect> defects) {
+    if (security.getIdTenantPrivate() != null
+        || !isSearchable(security.getCurrency(), security.getIsin(), security.getTickerSymbol())
+        || !gtNetSecurityLookupService.hasSecurityMetadataSuppliers()) {
+      return List.of();
+    }
+    return connectorSuggestions(security, defects, hitsOfPeers(security));
+  }
+
+  private List<SecurityGtnetLookupDTO> hitsOfPeers(Security security) {
+    return gtNetSecurityLookupService
         .lookupSecurity(new SecurityGtnetLookupRequest(DefectField.trimToNull(security.getIsin()),
             security.getCurrency(), DefectField.trimToNull(security.getTickerSymbol())))
         .getSecurities();
-    List<DefectSuggestion> suggestions = new ArrayList<>(
-        DefectSuggestionFilter.suggest(security, defects, hits, (field, id) -> accepts(security, field, id),
-            new DefectSuggestionFilter.RetryLimits(globalparametersService.getMaxHistoryRetry(),
-                globalparametersService.getMaxIntraRetry(), globalparametersService.getMaxDividendRetry(),
-                globalparametersService.getMaxSplitRetry())));
+  }
+
+  private List<DefectSuggestion> connectorSuggestions(Security security, List<InstrumentDefect> defects,
+      List<SecurityGtnetLookupDTO> hits) {
+    return DefectSuggestionFilter.suggest(security, defects, hits, (field, id) -> accepts(security, field, id),
+        new DefectSuggestionFilter.RetryLimits(globalparametersService.getMaxHistoryRetry(),
+            globalparametersService.getMaxIntraRetry(), globalparametersService.getMaxDividendRetry(),
+            globalparametersService.getMaxSplitRetry()));
+  }
+
+  private List<DefectSuggestion> suggestionsOfPeers(Security security, List<InstrumentDefect> defects,
+      List<SecurityAction> localActions, LocalDate today) {
+    List<SecurityGtnetLookupDTO> hits = hitsOfPeers(security);
+    List<DefectSuggestion> suggestions = new ArrayList<>(connectorSuggestions(security, defects, hits));
     boolean mergerRecordedLocally = localActions.stream()
         .anyMatch(local -> local.getActionType() == SecurityActionType.MERGER);
     suggestions.addAll(DefectSuggestionFilter.suggestReplacements(security, hits,

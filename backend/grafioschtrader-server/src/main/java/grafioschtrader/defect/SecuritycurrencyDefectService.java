@@ -38,6 +38,7 @@ import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.RetryExhau
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.StalePriceRow;
 import grafioschtrader.repository.SecuritycurrencyDefectResearchJpaRepository;
 import grafioschtrader.service.GlobalparametersService;
+import grafioschtrader.service.SecurityActionHintService;
 import grafioschtrader.types.DefectCause;
 
 /**
@@ -217,7 +218,8 @@ public class SecuritycurrencyDefectService {
 
   private List<InstrumentDefectGroup> collectGroups(User user, Integer idSecuritycurrency) {
     Set<Integer> storedIds = new HashSet<>();
-    Map<Integer, Map<String, InstrumentDefect>> defects = collectDefects(user, idSecuritycurrency, storedIds);
+    Map<Integer, Map<String, InstrumentDefect>> defects = collectDefects(user.getIdTenant(), idSecuritycurrency,
+        storedIds);
     if (defects.isEmpty()) {
       return List.of();
     }
@@ -249,27 +251,55 @@ public class SecuritycurrencyDefectService {
    * @return the defective fields, empty when the instrument has no defect or is not visible
    */
   Set<DefectField> defectFields(User user, Integer idSecuritycurrency) {
-    return collectDefects(user, idSecuritycurrency, new HashSet<>()).values().stream()
+    return collectDefects(user.getIdTenant(), idSecuritycurrency, new HashSet<>()).values().stream()
         .flatMap(byField -> byField.keySet().stream()).map(DefectField::fromColumn).flatMap(Optional::stream)
         .collect(Collectors.toSet());
   }
 
+  /**
+   * The public securities with a valid ISIN whose history or intraday connector is defective, ordered by name. Needs no
+   * logged-in user, so that a background task can ask as well.
+   *
+   * @param idSecuritycurrency optional security, null for all
+   * @return the securities with the defects of these two connectors
+   */
+  Map<Security, List<InstrumentDefect>> publicPriceDefects(Integer idSecuritycurrency) {
+    Map<Integer, Map<String, InstrumentDefect>> defects = collectDefects(null, idSecuritycurrency, new HashSet<>());
+    defects.values().forEach(byField -> byField.keySet()
+        .retainAll(Set.of(DefectField.ID_CONNECTOR_HISTORY.getColumn(), DefectField.ID_CONNECTOR_INTRA.getColumn())));
+    defects.values().removeIf(Map::isEmpty);
+    if (defects.isEmpty()) {
+      return Map.of();
+    }
+    Map<Integer, LocalDate> lastHistoryDates = lastHistoryDates(defects);
+    Map<Security, List<InstrumentDefect>> result = new LinkedHashMap<>();
+    securitycurrencyDefectJpaRepository.findInstruments(new ArrayList<>(defects.keySet())).stream()
+        .filter(Security.class::isInstance).map(Security.class::cast)
+        .filter(security -> security.getName() != null && SecurityActionHintService.isEligible(security))
+        .sorted(Comparator.comparing(Security::getName, String.CASE_INSENSITIVE_ORDER))
+        .forEach(security -> result.put(security,
+            defects.get(security.getIdSecuritycurrency()).values().stream()
+                .map(defect -> defect.withLastSuccessDate(lastSuccessDate(defect, security, lastHistoryDates)))
+                .sorted(Comparator.comparing(defect -> defect.field)).toList()));
+    return result;
+  }
+
   /** Collects the defects by instrument and field; the ids of the instruments with a stored one go to storedIds. */
-  private Map<Integer, Map<String, InstrumentDefect>> collectDefects(User user, Integer idSecuritycurrency,
+  private Map<Integer, Map<String, InstrumentDefect>> collectDefects(Integer idTenant, Integer idSecuritycurrency,
       Set<Integer> storedIds) {
     LocalDate today = today();
     Map<Integer, Map<String, InstrumentDefect>> defects = new LinkedHashMap<>();
-    for (SecuritycurrencyDefect d : securitycurrencyDefectJpaRepository.findVisibleStoredDefects(today,
-        user.getIdTenant(), idSecuritycurrency)) {
+    for (SecuritycurrencyDefect d : securitycurrencyDefectJpaRepository.findVisibleStoredDefects(today, idTenant,
+        idSecuritycurrency)) {
       storedIds.add(d.getIdSecuritycurrency());
       defects.computeIfAbsent(d.getIdSecuritycurrency(), _ -> new LinkedHashMap<>()).put(d.getField(),
           new InstrumentDefect(d.getField(), causeOfStored(d), d.getOldValue(), d.getOldUrlExtend(),
               d.getDetectedTime(), null, false));
     }
-    addMissingConnectors(defects, today, user.getIdTenant(), idSecuritycurrency);
-    addUnavailableConnectors(defects, today, user.getIdTenant(), idSecuritycurrency);
-    addRetryExhausted(defects, today, user.getIdTenant(), idSecuritycurrency);
-    addStalePrices(defects, today, user.getIdTenant(), idSecuritycurrency);
+    addMissingConnectors(defects, today, idTenant, idSecuritycurrency);
+    addUnavailableConnectors(defects, today, idTenant, idSecuritycurrency);
+    addRetryExhausted(defects, today, idTenant, idSecuritycurrency);
+    addStalePrices(defects, today, idTenant, idSecuritycurrency);
     return defects;
   }
 
@@ -316,8 +346,8 @@ public class SecuritycurrencyDefectService {
           new InstrumentDefect(row.getField(), DefectCause.CONNECTOR_MISSING, null, null, null, null, false));
     }
     String field = DefectField.ID_CONNECTOR_DIVIDEND.getColumn();
-    securitycurrencyDefectJpaRepository
-        .findDistributingWithoutDividendConnector(today, idTenant, idSecuritycurrency).stream()
+    securitycurrencyDefectJpaRepository.findDistributingWithoutDividendConnector(today, idTenant, idSecuritycurrency)
+        .stream()
         // A bond or a CFD has a distribution frequency too, but its form offers no dividend connector
         .filter(Security::canHaveDividendConnector)
         .forEach(security -> defects.computeIfAbsent(security.getIdSecuritycurrency(), _ -> new LinkedHashMap<>())

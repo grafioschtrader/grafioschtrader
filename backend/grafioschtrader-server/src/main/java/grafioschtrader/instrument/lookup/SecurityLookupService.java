@@ -6,10 +6,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -216,6 +218,72 @@ public class SecurityLookupService {
   SecurityLookupResponse lookup(String isin, String currency, String mic, String ticker, Assetclass assetclass,
       Locale locale, boolean tickerInFallback) {
     return lookup(isin, currency, mic, ticker, assetclass, locale, tickerInFallback, null);
+  }
+
+  /**
+   * Searches and probes the price connectors of a stored security: those the lookup finds for its ISIN, exchange and
+   * currency, and further known addresses. Dividends and splits are not requested. On an exchange without a MIC only
+   * listings without a MIC count, because any other one belongs to another exchange.
+   *
+   * @param security the security, with a valid ISIN, its exchange and its asset class
+   * @param known    addresses to probe as well; one of a connector that is unknown or not activated here is left out
+   * @return the connectors that delivered prices
+   */
+  public PriceConnectors priceConnectors(Security security, List<PriceConnectors.KnownAddress> known) {
+    PriceProbe probe = new PriceProbe();
+    SecurityLookupService lookup = new SecurityLookupService(securitySearchService, providers, feedConnectors, probe,
+        assetclassJpaRepository, stockexchangeJpaRepository);
+    Stockexchange stockexchange = security.getStockexchange();
+    String mic = stockexchange.getMic();
+    List<ConnectorAlternativeDto> history = new ArrayList<>();
+    List<ConnectorAlternativeDto> intraday = new ArrayList<>();
+    lookup
+        .lookup(security.getIsin(), security.getCurrency(), mic, security.getTickerSymbol(), security.getAssetClass(),
+            Locale.ENGLISH, true, stockexchange.getIdStockexchange())
+        .candidates().stream().filter(c -> !c.instrumentTypeMismatch() && (mic != null || c.mic() == null))
+        .forEach(c -> {
+          history.addAll(c.historyConnectors());
+          intraday.addAll(c.intraConnectors());
+        });
+    Map<FeedSupport, List<ConnectorAlternativeDto>> further = lookup.probeKnown(security, known, history, intraday);
+    history.addAll(further.getOrDefault(FeedSupport.FS_HISTORY, List.of()));
+    intraday.addAll(further.getOrDefault(FeedSupport.FS_INTRA, List.of()));
+    return new PriceConnectors(
+        delivering(history).map(a -> new PriceConnectors.HistoryConnector(a, probe.historyOf(a))).toList(),
+        delivering(intraday).toList());
+  }
+
+  /** Probes the known addresses the lookup has not tried itself. */
+  private Map<FeedSupport, List<ConnectorAlternativeDto>> probeKnown(Security security,
+      List<PriceConnectors.KnownAddress> known, List<ConnectorAlternativeDto> history,
+      List<ConnectorAlternativeDto> intraday) {
+    Map<FeedSupport, List<PlannedProbe>> planned = new EnumMap<>(FeedSupport.class);
+    List<IFeedConnector> connectors = feedConnectors.get();
+    for (PriceConnectors.KnownAddress address : known) {
+      List<ConnectorAlternativeDto> tried = address.feedSupport() == FeedSupport.FS_HISTORY ? history : intraday;
+      if (tried.stream().noneMatch(a -> a.idConnector().equals(address.idConnector())
+          && Objects.equals(a.urlExtension(), address.urlExtension()))) {
+        connectors.stream().filter(fc -> fc.getID().equals(address.idConnector()) && fc.isActivated()).findFirst()
+            .ifPresent(fc -> planned.computeIfAbsent(address.feedSupport(), _ -> new ArrayList<>())
+                .add(new PlannedProbe(fc, address.urlExtension())));
+      }
+    }
+    if (planned.isEmpty()) {
+      return Map.of();
+    }
+    Assetclass assetclass = security.getAssetClass();
+    SecurityBaseDataDto baseData = new SecurityBaseDataDto(QUERY_ONLY_SOURCE, security.getIsin(), security.getIsin(),
+        security.getCurrency(), security.getStockexchange().getMic(), security.getName(), security.getTickerSymbol(),
+        null, security.getActiveFromDate(), security.getActiveToDate(), null, null, null, null, null, null, Map.of());
+    return connectorAlternatives(planned, baseData, security.getStockexchange(), assetclass.getCategoryType(),
+        assetclass.getSpecialInvestmentInstrument());
+  }
+
+  /** The alternatives that delivered data, each address once. */
+  private static Stream<ConnectorAlternativeDto> delivering(List<ConnectorAlternativeDto> alternatives) {
+    Set<List<String>> seen = new HashSet<>();
+    return alternatives.stream().filter(
+        a -> a.probeStatus() == ConnectorProbeStatus.OK && seen.add(Arrays.asList(a.idConnector(), a.urlExtension())));
   }
 
   private SecurityLookupResponse lookup(String isin, String currency, String mic, String ticker, Assetclass assetclass,
