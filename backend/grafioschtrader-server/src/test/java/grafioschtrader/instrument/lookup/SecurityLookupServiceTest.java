@@ -826,18 +826,18 @@ class SecurityLookupServiceTest {
 
   @Test
   void fundMarketWithoutMicUsesOnlyVerifiedFundPrices() {
-    String isin = CashChFundTest.ISIN;
-    Stockexchange market = CashChFundTest.market();
+    String isin = CashChTest.ISIN;
+    Stockexchange market = CashChTest.market();
     when(stockexchangeJpaRepository.findById(42)).thenReturn(Optional.of(market));
     when(assetclassJpaRepository.findById(99))
         .thenReturn(Optional.of(assetclass(99, AssetclassType.EQUITIES, SpecialInvestmentInstruments.MUTUAL_FUND)));
     try (var server = new FixtureHttpServer()) {
-      var connector = CashChFundTest.connector(server);
+      var connector = CashChTest.connector(server);
       var def = connector.getConnectorDef();
       var intra = def.getEndpoints().getLast();
-      intra.setUrlTemplate(intra.getUrlTemplate().replace(CashChFundTest.PATH, "/quote"));
-      server.status(CashChFundTest.PATH, 200, CashChFundTest.HISTORY);
-      server.status("/quote", 200, CashChFundTest.QUOTE);
+      intra.setUrlTemplate(intra.getUrlTemplate().replace(CashChTest.PATH, "/quote"));
+      server.status(CashChTest.PATH, 200, CashChTest.HISTORY);
+      server.status("/quote", 200, CashChTest.QUOTE);
       var lookup = service(emptyProvider(), () -> List.of(connector));
       def.setActivated(false);
       assertTrue(lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42).candidates().isEmpty());
@@ -846,7 +846,7 @@ class SecurityLookupServiceTest {
       assertTrue(hintKeys(candidate.hints()).contains("LOOKUP_HINT_QUERY_ONLY_NO_MIC"));
       var history = history(candidate, "cashch");
       assertEquals(ConnectorProbeStatus.OK, history.probeStatus());
-      assertEquals(CashChFundTest.KEY, history.urlExtension());
+      assertEquals(CashChTest.KEY, history.urlExtension());
       assertEquals(LocalDate.of(2025, 2, 3), history.oldestDate());
       assertEquals(1, history.sampleCount());
       assertEquals(123.45, history.sampleValue());
@@ -857,14 +857,14 @@ class SecurityLookupServiceTest {
           .lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42).candidates();
       assertEquals(2, swissListing.size());
       assertTrue(swissListing.getFirst().historyConnectors().isEmpty());
-      assertEquals(CashChFundTest.KEY, history(swissListing.getLast(), "cashch").urlExtension());
+      assertEquals(CashChTest.KEY, history(swissListing.getLast(), "cashch").urlExtension());
       var matching = service(listingProvider(isin, "CHF", null, "FUND"), () -> List.of(connector))
           .lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42).candidates();
       assertEquals(1, matching.size());
-      assertEquals(CashChFundTest.KEY, history(matching.getFirst(), "cashch").urlExtension());
+      assertEquals(CashChTest.KEY, history(matching.getFirst(), "cashch").urlExtension());
       assertEquals(6, server.requests().size());
-      server.status("/quote", 200, CashChFundTest.QUOTE.replace("SWF", "SWX"));
-      server.status(CashChFundTest.PATH, 200, "{}");
+      server.status("/quote", 200, CashChTest.QUOTE.replace("SWF", "SWX"));
+      server.status(CashChTest.PATH, 200, "{}");
       assertTrue(lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42).candidates().isEmpty());
       def.setActivated(false);
       assertTrue(lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42).candidates().isEmpty());
@@ -873,9 +873,27 @@ class SecurityLookupServiceTest {
   }
 
   @Test
+  void shareOnSixIsOfferedWithTheListingKeyOfItsCurrency() {
+    String isin = "CH0468525222";
+    Stockexchange six = CashChTest.market();
+    six.setMic("XSWX");
+    when(stockexchangeJpaRepository.findByMic("XSWX")).thenReturn(Optional.of(six));
+    try (var server = new FixtureHttpServer()) {
+      var connector = CashChTest.connector(server);
+      server.status(CashChTest.PATH, 200,
+          CashChTest.HISTORY.replace(CashChTest.KEY, "46852522-4-1").replace(CashChTest.ISIN, isin));
+      var candidate = service(listingProvider(isin, "CHF", "XSWX", "MOVE"), () -> List.of(connector))
+          .lookup(isin, "CHF", "XSWX", null, SHARES, Locale.GERMAN, true).candidates().getFirst();
+      var history = history(candidate, "cashch");
+      assertEquals(ConnectorProbeStatus.OK, history.probeStatus());
+      assertEquals("46852522-4-1", history.urlExtension());
+    }
+  }
+
+  @Test
   void incompatibleMarketAndInstrumentNeverProbeCash() {
-    String isin = CashChFundTest.ISIN;
-    Stockexchange market = CashChFundTest.market();
+    String isin = CashChTest.ISIN;
+    Stockexchange market = CashChTest.market();
     when(stockexchangeJpaRepository.findById(42)).thenReturn(Optional.of(market));
     when(assetclassJpaRepository.findById(99))
         .thenReturn(Optional.of(assetclass(99, AssetclassType.EQUITIES, SpecialInvestmentInstruments.MUTUAL_FUND)));
@@ -884,7 +902,7 @@ class SecurityLookupServiceTest {
     when(assetclassJpaRepository.findById(3)).thenReturn(Optional.of(SHARES));
     when(assetclassJpaRepository.findById(5)).thenReturn(Optional.of(ETFS));
     try (var server = new FixtureHttpServer()) {
-      var connector = CashChFundTest.connector(server);
+      var connector = CashChTest.connector(server);
       var lookup = service(emptyProvider(), () -> List.of(connector));
       for (int id : List.of(3, 5, 98)) {
         lookup.lookup(isin, "CHF", null, null, id, Locale.GERMAN, true, 42);
@@ -892,7 +910,7 @@ class SecurityLookupServiceTest {
       lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true);
       lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 999);
       lookup.lookup(isin, "EUR", null, null, 99, Locale.GERMAN, true, 42);
-      lookup.lookup(isin, "CHF", "XSWX", null, 99, Locale.GERMAN, true, 42);
+      lookup.lookup(isin, "CHF", "XETR", null, 3, Locale.GERMAN, true, 42);
       market.setSecondaryMarket(true);
       lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42);
       market.setSecondaryMarket(false);

@@ -10,7 +10,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-import grafioschtrader.connector.instrument.generic.CashChFund;
+import grafioschtrader.connector.instrument.generic.CashCh;
 import grafioschtrader.dto.ISecuritycurrencyIdDateCloseCreateType;
 import grafioschtrader.entities.Security;
 import grafioschtrader.reportviews.securitycurrency.SecuritycurrencyPosition;
@@ -22,7 +22,8 @@ class WatchlistReportTest {
     LocalDate day = LocalDate.of(2025, 2, 3);
     Security security = new Security();
     security.setIdSecuritycurrency(1);
-    security.setIdConnectorIntra(CashChFund.ID);
+    security.setIdConnectorIntra(CashCh.ID);
+    security.setUrlIntraExtend("2340656-393-1");
     security.setSLast(100d);
     security.setIntradayTimes(day.plusDays(2).atTime(12, 0), day.atStartOfDay());
     var position = new SecuritycurrencyPosition<>(security);

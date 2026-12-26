@@ -39,6 +39,8 @@ describe('security lookup connector selection', () => {
     expect(both.matchedIntraConnector).toBe(feed.idConnector);
     expect(both.matchedIntraUrlExtension).toBe(feed.urlExtension);
     expect(selectedPriceFields({ ...selection, history: null }).tickerSymbol).toBe('OTHER');
+    const share = { ...feed, urlExtension: '46852522-4-1' };
+    expect(selectedPriceFields({ ...selection, history: share }).tickerSymbol).toBe('OTHER');
   });
 
   it('accepts only a successful probe for price feeds', () => {

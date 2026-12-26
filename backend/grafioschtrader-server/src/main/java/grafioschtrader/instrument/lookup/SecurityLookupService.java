@@ -24,9 +24,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
+import grafioschtrader.GlobalConstants;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
-import grafioschtrader.connector.instrument.generic.CashChFund;
+import grafioschtrader.connector.instrument.generic.CashCh;
 import grafioschtrader.connector.instrument.generic.GenericFeedConnectorFactory;
 import grafioschtrader.connector.securitysearch.BivaSecuritySearch;
 import grafioschtrader.connector.securitysearch.BoursoramaInstrumentTypeMapper;
@@ -221,10 +222,11 @@ public class SecurityLookupService {
       Locale locale, boolean tickerInFallback, Integer idStockexchange) {
     List<IFeedConnector> registered = feedConnectors.get();
     List<IFeedConnector> fundConnectors = registered.stream()
-        .filter(fc -> CashChFund.SHORT_ID.equals(fc.getShortID()) && fc.isActivated()).toList();
-    List<IFeedConnector> connectors = registered.stream().filter(fc -> !CashChFund.SHORT_ID.equals(fc.getShortID()))
-        .toList();
+        .filter(fc -> CashCh.SHORT_ID.equals(fc.getShortID()) && fc.isActivated()).toList();
     SecuritySearchQuery query = SecuritySearchQuery.of(isin, currency, mic, ticker);
+    // The listing key of cash.ch can be derived for SIX and, below, for the fund market only.
+    List<IFeedConnector> connectors = GlobalConstants.STOCK_EX_MIC_SIX.equals(query.mic()) ? registered
+        : registered.stream().filter(fc -> !CashCh.SHORT_ID.equals(fc.getShortID())).toList();
     Stockexchange stockexchange = query.mic() == null ? null
         : stockexchangeJpaRepository.findByMic(query.mic()).orElse(null);
     ChosenType chosen = new ChosenType(assetclass.getIdAssetClass(), assetclass.getCategoryType(),
@@ -245,7 +247,7 @@ public class SecurityLookupService {
         .map(r -> new ProviderStatus(r.providerId(), r.status(), r.detail())).toList();
     // SWF is a provider market, not a MIC. Keep exchange listings separate even for the same ISIN.
     Stockexchange fundMarket = fundConnectors.isEmpty() || idStockexchange == null || query.mic() != null ? null
-        : stockexchangeJpaRepository.findById(idStockexchange).filter(exchange -> CashChFund.eligible(query.isin(),
+        : stockexchangeJpaRepository.findById(idStockexchange).filter(exchange -> CashCh.isNavEligible(query.isin(),
             query.currency(), exchange, chosen.categoryType(), chosen.sii())).orElse(null);
     List<SecurityLookupCandidateDto> candidates = new ArrayList<>();
     boolean fundListingFound = false;
@@ -763,12 +765,18 @@ public class SecurityLookupService {
         || feedSupport == FeedSupport.FS_SPLIT && !applicable.split();
   }
 
+  /**
+   * Sorts by name, but cash.ch last: its prices before a corporate action are adjusted differently per title, so it
+   * must not come before an equally suitable connector where the first one is chosen without the user.
+   */
   private static List<IFeedConnector> qualifyingConnectors(List<IFeedConnector> connectors, FeedSupport feedSupport,
       String mic, String countryCode, AssetclassType categoryType, SpecialInvestmentInstruments sii) {
     return connectors.stream()
         .filter(fc -> fc.isActivated() && fc.supportsSecurity()
             && fc.getSecuritycurrencyFeedSupport().containsKey(feedSupport)
             && fc.supports(mic, countryCode, categoryType, sii))
-        .sorted(Comparator.comparing(IFeedConnector::getReadableName, String::compareToIgnoreCase)).toList();
+        .sorted(Comparator.comparing((IFeedConnector fc) -> CashCh.SHORT_ID.equals(fc.getShortID()))
+            .thenComparing(IFeedConnector::getReadableName, String::compareToIgnoreCase))
+        .toList();
   }
 }

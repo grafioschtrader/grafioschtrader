@@ -121,3 +121,61 @@ ALTER TABLE securitycurrency ADD COLUMN IF NOT EXISTS history_next_attempt DATE 
 INSERT IGNORE INTO globalparameters (property_name, property_int, changed_by_system, input_rule)
   VALUES ('gt.security.action.nasdaq.notices', 0, 0, 'enum:0,1');
 -- SECTION-END nasdaq_notices
+
+-- SECTION-BEGIN cashch_all_securities
+-- cash.ch delivers prices of shares, bonds, ETFs, funds, indices and structured products, not only the net asset value
+-- of Swiss funds. A definition or a help text an administrator has changed is kept.
+UPDATE generic_connector_def
+  SET regex_url_pattern = '^[1-9][0-9]{0,11}-[1-9][0-9]{0,6}-[1-9][0-9]{0,3}$',
+    supported_categories = 'EQUITIES,FIXED_INCOME,ETF,MUTUAL_FUND,REAL_ESTATE_FUND,ISSUER_RISK_PRODUCT,NON_INVESTABLE_INDICES'
+  WHERE short_id = 'cashch' AND domain_url = 'https://www.cash.ch'
+    AND regex_url_pattern = '^[1-9][0-9]{0,8}-393-1$' AND supported_categories = 'MUTUAL_FUND';
+
+INSERT INTO generic_connector_field_mapping (id_endpoint, target_field, source_expression, is_required)
+SELECT e.id_endpoint, f.target_field, f.source_expression, 0
+  FROM generic_connector_def d
+  JOIN generic_connector_endpoint e ON e.id_generic_connector = d.id_generic_connector AND e.instrument_type = 'SECURITY'
+  JOIN (SELECT 'FS_HISTORY' AS feed_support, 'open' AS target_field, 'open' AS source_expression
+        UNION ALL SELECT 'FS_HISTORY', 'high', 'high'
+        UNION ALL SELECT 'FS_HISTORY', 'low', 'low'
+        UNION ALL SELECT 'FS_HISTORY', 'volume', 'volume'
+        UNION ALL SELECT 'FS_INTRA', 'high', 'high'
+        UNION ALL SELECT 'FS_INTRA', 'low', 'low'
+        UNION ALL SELECT 'FS_INTRA', 'prevClose', 'dayBefore'
+        UNION ALL SELECT 'FS_INTRA', 'changePercentage', 'iNetVperprVPr') f ON f.feed_support = e.feed_support
+  WHERE d.short_id = 'cashch' AND d.domain_url = 'https://www.cash.ch'
+    AND NOT EXISTS (SELECT 1 FROM generic_connector_field_mapping m
+                    WHERE m.id_endpoint = e.id_endpoint AND m.target_field = f.target_field);
+
+UPDATE multilinguestrings t JOIN generic_connector_def d ON d.description_nls = t.id_string
+  SET t.text = 'Kurse von <a href="https://www.cash.ch/" target="_blank">cash.ch</a> für Aktien, Anleihen, ETFs, Fonds, Indizes und strukturierte Produkte.<br>
+Geben Sie drei Zahlen mit Bindestrichen ein: <b>Valor-Markt-Währung</b>, z. B. <b>46852522-4-1</b> für die Aktie Medacta an der SIX in CHF.<br>
+<b>Valor:</b> die Zahl in der Adresse der Titelseite, z. B. cash.ch/aktien/medacta-grp-rg-<b>46852522</b>.<br>
+<b>Markt:</b> 4 = SIX (auch Indizes wie SMI), 880 = strukturierte Produkte in der Schweiz, 393 = Nettoinventarwert (NAV) Schweizer Fonds, 44 = Xetra, 67 = Nasdaq.<br>
+<b>Währung:</b> 1 = CHF, 814 = EUR, 333 = USD.<br>
+Für andere Märkte öffnen Sie den Titel auf <a href="https://www.fuw.ch/boerse" target="_blank">fuw.ch</a>. Die Adresse endet mit denselben drei Zahlen, z. B. valor-322646/44/814 für Allianz: <b>322646-44-814</b>.<br>
+Den NAV eines Fonds (z. B. <b>2340656-393-1</b>) gibt es nur für Schweizer Fonds in CHF an einem Handelsplatz ohne MIC. Für ETFs und Immobilienfonds verwenden Sie den Markt 4.<br>
+Der Versand der Kurse über GTNet muss ausgeschaltet sein.<br>
+[historical]
+<b>Die Kurshistorie reicht nur etwa 10 Jahre zurück.</b> Kurse vor einer Abspaltung können von denen der Börse abweichen, ebenso einzelne Tage. Für Titel an der SIX ist der Konnektor <b>Swiss Stock Exchange</b> die bessere Wahl, z. B. mit CH0468525222CHF4.
+[intra]
+Der Kurs ist um etwa 15 Minuten verzögert. Bei einem NAV wird der letzte veröffentlichte Wert angezeigt, der von einem früheren Tag stammen kann. Vortageskurs und Tagesänderung bleiben dann leer.'
+  WHERE d.short_id = 'cashch' AND d.domain_url = 'https://www.cash.ch' AND t.language = 'de'
+    AND t.text LIKE 'Nur für Schweizer Fonds mit täglichem Nettoinventarwert (NAV) am Fondsmarkt SWF in CHF.%';
+
+UPDATE multilinguestrings t JOIN generic_connector_def d ON d.description_nls = t.id_string
+  SET t.text = 'Prices from <a href="https://www.cash.ch/" target="_blank">cash.ch</a> for shares, bonds, ETFs, funds, indices and structured products.<br>
+Enter three numbers joined by hyphens: <b>security number-market-currency</b>, e.g. <b>46852522-4-1</b> for the Medacta share on SIX in CHF.<br>
+<b>Security number (Valor):</b> the number in the address of the instrument page, e.g. cash.ch/aktien/medacta-grp-rg-<b>46852522</b>.<br>
+<b>Market:</b> 4 = SIX (also indices such as the SMI), 880 = structured products in Switzerland, 393 = net asset value (NAV) of Swiss funds, 44 = Xetra, 67 = Nasdaq.<br>
+<b>Currency:</b> 1 = CHF, 814 = EUR, 333 = USD.<br>
+For other markets, open the instrument on <a href="https://www.fuw.ch/boerse" target="_blank">fuw.ch</a>. The address ends with the same three numbers, e.g. valor-322646/44/814 for Allianz: <b>322646-44-814</b>.<br>
+The NAV of a fund (e.g. <b>2340656-393-1</b>) is available only for Swiss funds in CHF on a stock exchange without a MIC. For ETFs and real estate funds, use market 4.<br>
+Sending the prices via GTNet must be switched off.<br>
+[historical]
+<b>Price history covers only about 10 years.</b> Prices before a spin-off may differ from those of the exchange, as may individual days. For instruments on SIX, the connector <b>Swiss Stock Exchange</b> is the better choice, e.g. with CH0468525222CHF4.
+[intra]
+The price is delayed by about 15 minutes. For a NAV, the latest published value is shown, which may be from an earlier day. Previous close and daily change are then left blank.'
+  WHERE d.short_id = 'cashch' AND d.domain_url = 'https://www.cash.ch' AND t.language = 'en'
+    AND t.text LIKE 'For Swiss funds with a daily net asset value (NAV) quoted in CHF on the SWF fund market only.%';
+-- SECTION-END cashch_all_securities

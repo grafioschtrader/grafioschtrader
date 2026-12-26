@@ -16,7 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import grafioschtrader.connector.instrument.generic.CashChFund;
+import grafioschtrader.connector.instrument.generic.CashCh;
 import grafioschtrader.connector.securitysearch.FixtureHttpServer;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Security;
@@ -37,7 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The conditional claim and the two timestamps must survive independent transactions. */
 @GTIntegrationTestContext
-class CashChFundIntegrationTest {
+class CashChIntegrationTest {
   @Autowired
   private SecurityJpaRepository repository;
   @Autowired
@@ -59,17 +59,17 @@ class CashChFundIntegrationTest {
             && a.getSpecialInvestmentInstrument() == SpecialInvestmentInstruments.MUTUAL_FUND)
         .findFirst().orElseThrow();
     Stockexchange exchange = em.createQuery("SELECT e FROM Stockexchange e", Stockexchange.class).getResultStream()
-        .filter(e -> CashChFund.eligible(CashChFundTest.ISIN, "CHF", e, fundClass.getCategoryType(),
+        .filter(e -> CashCh.isNavEligible(CashChTest.ISIN, "CHF", e, fundClass.getCategoryType(),
             fundClass.getSpecialInvestmentInstrument()))
         .findFirst().orElseThrow();
     Security fund = new Security("Test Swiss fund NAV", "CHF", fundClass, exchange, LocalDate.of(2020, 1, 1),
         LocalDate.of(2099, 12, 31), DistributionFrequency.DF_NONE, null, null);
     fund.setLeverageFactor(1.0f);
-    fund.setIsin(CashChFundTest.ISIN);
-    fund.setIdConnectorIntra(CashChFund.ID);
-    fund.setIdConnectorHistory(CashChFund.ID);
-    fund.setUrlIntraExtend(CashChFundTest.KEY);
-    fund.setUrlHistoryExtend(CashChFundTest.KEY);
+    fund.setIsin(CashChTest.ISIN);
+    fund.setIdConnectorIntra(CashCh.ID);
+    fund.setIdConnectorHistory(CashCh.ID);
+    fund.setUrlIntraExtend(CashChTest.KEY);
+    fund.setUrlHistoryExtend(CashChTest.KEY);
     fund.setSLast(100d);
     fund.setSTimestamp(LocalDateTime.now().minusDays(2));
     em.persist(fund);
@@ -82,9 +82,9 @@ class CashChFundIntegrationTest {
     Integer id = tx.execute(_ -> createFund());
     LocalDate day = LocalDate.now().minusDays(1);
     try (var server = new FixtureHttpServer(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var connector = CashChFundTest.connector(server);
+      var connector = CashChTest.connector(server);
       var intraday = new IntradayThruConnector<>(repository, parameters, List.of(connector), intradayAccess, null);
-      server.status(CashChFundTest.PATH, 200, CashChFundTest.QUOTE.replace("2025-02-03", day.toString()));
+      server.status(CashChTest.PATH, 200, CashChTest.QUOTE.replace("2025-02-03", day.toString()));
       var barrier = new CyclicBarrier(2);
       var tasks = List.of(1, 2).stream().map(_ -> executor.submit(() -> {
         Security stale = repository.findById(id).orElseThrow();
@@ -107,7 +107,7 @@ class CashChFundIntegrationTest {
 
       tx.executeWithoutResult(
           _ -> em.find(Security.class, id).setIntradayTimes(LocalDateTime.now().minusHours(2), day.atStartOfDay()));
-      server.status(CashChFundTest.PATH, 200, CashChFundTest.QUOTE.replace("123.45", "null"));
+      server.status(CashChTest.PATH, 200, CashChTest.QUOTE.replace("123.45", "null"));
       intraday.updateLastPriceSecurityCurrency(repository.findById(id).orElseThrow(), (short) 4, 60);
       Security failed = repository.findById(id).orElseThrow();
       assertEquals(2, server.requests().size());
@@ -117,10 +117,10 @@ class CashChFundIntegrationTest {
 
       var history = new HistoryquoteThruConnector<>(em, parameters, List.of(connector), historyAccess, Security.class,
           null);
-      server.status(CashChFundTest.PATH, 200, CashChFundTest.HISTORY.replace("123.45", "null"));
+      server.status(CashChTest.PATH, 200, CashChTest.HISTORY.replace("123.45", "null"));
       Security invalid = history.createHistoryQuotesAndSave(repository, failed, day, day);
       assertEquals((short) 1, invalid.getRetryHistoryLoad());
-      server.status(CashChFundTest.PATH, 200, CashChFundTest.HISTORY.replaceFirst("\\[.*\\]", "[]"));
+      server.status(CashChTest.PATH, 200, CashChTest.HISTORY.replaceFirst("\\[.*\\]", "[]"));
       Security empty = history.createHistoryQuotesAndSave(repository, invalid, day, day);
       assertEquals((short) 0, empty.getRetryHistoryLoad());
       assertEquals(4, server.requests().size());

@@ -48,7 +48,7 @@ import grafioschtrader.connector.ConnectorHelper;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
-import grafioschtrader.connector.instrument.generic.CashChFund;
+import grafioschtrader.connector.instrument.generic.CashCh;
 import grafioschtrader.connector.yahoo.YahooHelper;
 import grafioschtrader.dto.AnnualisedPerformance;
 import grafioschtrader.dto.InstrumentStatisticsResult;
@@ -1092,7 +1092,7 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
 
   @Override
   public void checkAndClearSecuritycurrencyConnectors(final Security security) {
-    CashChFund.checkSharing(security);
+    CashCh.checkSharing(security);
     super.checkAndClearSecuritycurrencyConnectors(security);
     if (security.getIdConnectorDividend() != null) {
       FeedSupport fd = IFeedConnector.FeedSupport.FS_DIVIDEND;
@@ -1414,7 +1414,7 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
       existing.setGtNetHistoricalRecv(security.isGtNetHistoricalRecv());
       existing.setGtNetLastpriceSend(security.isGtNetLastpriceSend());
       existing.setGtNetHistoricalSend(security.isGtNetHistoricalSend());
-      CashChFund.checkSharing(existing);
+      CashCh.checkSharing(existing);
       existing.setGtNetLastModifiedTime(now);
       updatedSecurities.add(securityJpaRepository.save(existing));
     }

@@ -1,9 +1,11 @@
 import { ConnectorAlternative, SecurityLookupCandidate, SecurityLookupSelection } from './security-lookup';
 
-/** Apply only the chosen price feeds. A Swiss fund listing key never replaces the ticker in the form. */
+/** Apply only the chosen price feeds. A net asset value of cash.ch never replaces the ticker in the form. */
 export function selectedPriceFields(selection: SecurityLookupSelection) {
   return {
-    tickerSymbol: [selection.history, selection.intra].some((feed) => feed?.idConnector === 'gt.datafeed.cashch')
+    tickerSymbol: [selection.history, selection.intra].some(
+      (feed) => feed?.idConnector === 'gt.datafeed.cashch' && feed.urlExtension?.endsWith('-393-1')
+    )
       ? undefined
       : selection.candidate.tickerSymbol,
     matchedHistoryConnector: selection.history?.idConnector,

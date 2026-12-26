@@ -20,6 +20,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -247,6 +248,9 @@ public class GenericFeedConnector extends BaseFeedConnector {
     if (endpoint == null || endpoint.getUrlExtensionTemplate() == null) {
       return Optional.empty();
     }
+    if (isCashCh()) {
+      return CashCh.deriveListingKey(endpoint.getUrlExtensionTemplate(), baseData);
+    }
     return GenericUrlExtensionTemplate.apply(endpoint.getUrlExtensionTemplate(), baseData)
         .map(extension -> endpoint.isTickerUppercase() ? extension.toUpperCase(Locale.ROOT) : extension);
   }
@@ -260,8 +264,8 @@ public class GenericFeedConnector extends BaseFeedConnector {
       throw new UnsupportedOperationException("No FS_HISTORY+SECURITY endpoint configured for " + getShortID());
     }
     String ticker = buildTicker(endpoint, security.getUrlHistoryExtend(), null);
-    if (isCashFund()) {
-      CashChFund.checkRequest(ticker, security);
+    if (isCashCh()) {
+      CashCh.checkRequest(ticker, security);
     }
     return fetchHistory(endpoint, ticker, from, to, security, null);
   }
@@ -306,10 +310,10 @@ public class GenericFeedConnector extends BaseFeedConnector {
       throw new UnsupportedOperationException("No FS_INTRA+SECURITY endpoint configured for " + getShortID());
     }
     String ticker = buildTicker(endpoint, security.getUrlIntraExtend(), null);
-    if (isCashFund()) {
-      CashChFund.checkRequest(ticker, security);
+    if (isCashCh()) {
+      CashCh.checkRequest(ticker, security);
     }
-    IntradayQuote quote = fetchIntraday(endpoint, ticker, null);
+    IntradayQuote quote = fetchIntraday(endpoint, ticker, security, null);
     applyMinorUnitDivider(security, quote.values());
     applyIntradayValues(security, quote);
   }
@@ -337,7 +341,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
       throw new UnsupportedOperationException("No FS_INTRA+CURRENCY endpoint configured for " + getShortID());
     }
     String ticker = buildTicker(endpoint, currencyPair.getUrlIntraExtend(), currencyPair);
-    applyIntradayValues(currencyPair, fetchIntraday(endpoint, ticker, currencyPair));
+    applyIntradayValues(currencyPair, fetchIntraday(endpoint, ticker, null, currencyPair));
   }
 
   @Override
@@ -394,7 +398,11 @@ public class GenericFeedConnector extends BaseFeedConnector {
     acquireRateLimit();
     try {
       String body = httpGet(url, endpoint);
-      List<Historyquote> quotes = parseHistoryResponse(endpoint, body, ticker, from, to);
+      List<Historyquote> quotes = parseHistoryResponse(endpoint, body, ticker, security, from, to);
+      if (isCashCh()) {
+        ZonedDateTime now = ZonedDateTime.now();
+        quotes.removeIf(hq -> CashCh.isRunningTradingDay(hq.getDate(), security, now));
+      }
       if (endpoint.getEndpointOptions().contains(EndpointOption.SKIP_WEEKEND_DATA)) {
         quotes.removeIf(hq -> {
           DayOfWeek dow = hq.getDate().getDayOfWeek();
@@ -422,8 +430,8 @@ public class GenericFeedConnector extends BaseFeedConnector {
     }
   }
 
-  private IntradayQuote fetchIntraday(GenericConnectorEndpoint endpoint, String ticker, Currencypair currencyPair)
-      throws Exception {
+  private IntradayQuote fetchIntraday(GenericConnectorEndpoint endpoint, String ticker, Security security,
+      Currencypair currencyPair) throws Exception {
     LocalDate from = null;
     LocalDate to = null;
     if (needsDatePlaceholders(endpoint)) {
@@ -434,7 +442,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
     acquireRateLimit();
     try {
       String body = httpGet(url, endpoint);
-      return parseIntradayResponse(endpoint, body, ticker);
+      return parseIntradayResponse(endpoint, body, ticker, security);
     } finally {
       releaseRateLimit();
     }
@@ -723,11 +731,11 @@ public class GenericFeedConnector extends BaseFeedConnector {
   // ======================== Response Parsing ========================
 
   private List<Historyquote> parseHistoryResponse(GenericConnectorEndpoint endpoint, String body, String ticker,
-      LocalDate from, LocalDate to) throws Exception {
+      Security security, LocalDate from, LocalDate to) throws Exception {
     ResponseFormatType format = endpoint.getResponseFormat();
     switch (format) {
     case JSON:
-      return parseJsonHistory(endpoint, body, ticker, from, to);
+      return parseJsonHistory(endpoint, body, ticker, security, from, to);
     case CSV:
       return parseCsvHistory(endpoint, body);
     default:
@@ -738,16 +746,16 @@ public class GenericFeedConnector extends BaseFeedConnector {
   private record IntradayQuote(Map<String, Double> values, LocalDateTime timestamp) {
   }
 
-  private boolean isCashFund() {
-    return CashChFund.SHORT_ID.equals(getShortID());
+  private boolean isCashCh() {
+    return CashCh.SHORT_ID.equals(getShortID());
   }
 
-  private IntradayQuote parseIntradayResponse(GenericConnectorEndpoint endpoint, String body, String ticker)
-      throws Exception {
+  private IntradayQuote parseIntradayResponse(GenericConnectorEndpoint endpoint, String body, String ticker,
+      Security security) throws Exception {
     ResponseFormatType format = endpoint.getResponseFormat();
     switch (format) {
     case JSON:
-      return parseJsonIntraday(endpoint, body, ticker);
+      return parseJsonIntraday(endpoint, body, ticker, security);
     case CSV:
       return new IntradayQuote(parseCsvIntraday(endpoint, body), null);
     case HTML:
@@ -759,10 +767,11 @@ public class GenericFeedConnector extends BaseFeedConnector {
 
   // ======================== JSON Parsing ========================
 
-  private JsonNode readJson(GenericConnectorEndpoint endpoint, String body, String ticker, boolean history) {
+  private JsonNode readJson(GenericConnectorEndpoint endpoint, String body, String ticker, Security security,
+      boolean history) {
     JsonNode root = objectMapper.readTree(body);
-    if (isCashFund()) {
-      CashChFund.checkResponse(root, ticker, history);
+    if (isCashCh()) {
+      CashCh.checkResponse(root, ticker, security, history);
     }
     if (endpoint.getJsonStatusPath() != null && endpoint.getJsonStatusOkValue() != null) {
       JsonNode status = navigatePath(root, endpoint.getJsonStatusPath());
@@ -782,8 +791,8 @@ public class GenericFeedConnector extends BaseFeedConnector {
   }
 
   private List<Historyquote> parseJsonHistory(GenericConnectorEndpoint endpoint, String body, String ticker,
-      LocalDate from, LocalDate to) {
-    JsonNode root = readJson(endpoint, body, ticker, true);
+      Security security, LocalDate from, LocalDate to) {
+    JsonNode root = readJson(endpoint, body, ticker, security, true);
     JsonNode data = jsonData(endpoint, root);
     if (endpoint.getJsonDataStructure() == JsonDataStructure.PARALLEL_ARRAYS) {
       return parallelHistory(endpoint, data);
@@ -793,7 +802,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
     }
     Map<String, Integer> columns = buildColumnIndex(root, endpoint);
     List<Historyquote> quotes = new ArrayList<>();
-    Set<LocalDate> valuationDates = isCashFund() ? new HashSet<>() : null;
+    Set<LocalDate> priceDates = isCashCh() ? new HashSet<>() : null;
     for (JsonNode row : data) {
       // Gettex includes non-trading days with a literal dash in CLOSE_PRC.
       if ("gettex".equals(getShortID()) && "-".equals(row.path("CLOSE_PRC").asString(""))) {
@@ -803,12 +812,12 @@ public class GenericFeedConnector extends BaseFeedConnector {
       for (GenericConnectorFieldMapping mapping : endpoint.getFieldMappings()) {
         JsonNode value = fieldValue(endpoint, row, columns, mapping);
         setJsonHistoryField(hq, mapping, value, endpoint);
-        if (isCashFund() && "date".equals(mapping.getTargetField())) {
-          CashChFund.checkDate(value.asString(), hq.getDate(), from, to);
+        if (isCashCh() && "date".equals(mapping.getTargetField())) {
+          CashCh.checkDate(value.asString(), hq.getDate(), from, to);
         }
       }
-      if (valuationDates != null && (hq.getDate() == null || !valuationDates.add(hq.getDate()) || hq.getClose() <= 0)) {
-        throw new IllegalArgumentException("Missing or duplicate valuation date or invalid NAV");
+      if (priceDates != null && (hq.getDate() == null || !priceDates.add(hq.getDate()) || hq.getClose() <= 0)) {
+        throw new IllegalArgumentException("Missing or duplicate price date or invalid price");
       }
       if (hq.getDate() != null) {
         quotes.add(hq);
@@ -875,9 +884,9 @@ public class GenericFeedConnector extends BaseFeedConnector {
     }
   }
 
-  private IntradayQuote parseJsonIntraday(GenericConnectorEndpoint endpoint, String body, String ticker)
-      throws Exception {
-    JsonNode root = readJson(endpoint, body, ticker, false);
+  private IntradayQuote parseJsonIntraday(GenericConnectorEndpoint endpoint, String body, String ticker,
+      Security security) throws Exception {
+    JsonNode root = readJson(endpoint, body, ticker, security, false);
     JsonNode data = jsonData(endpoint, root);
     boolean useLastBar = endpoint.getEndpointOptions().contains(EndpointOption.INTRADAY_USE_LAST_BAR);
     if (data.isArray() && data.isEmpty()) {
@@ -905,8 +914,12 @@ public class GenericFeedConnector extends BaseFeedConnector {
         values.put(mapping.getTargetField(), val);
       }
     }
-    if (!values.containsKey("last") || isCashFund() && (values.get("last") <= 0 || timestamp == null)) {
+    if (!values.containsKey("last") || isCashCh() && (values.get("last") <= 0 || timestamp == null)) {
       throw new IllegalArgumentException("Incomplete intraday quote");
+    }
+    if (isCashCh() && !values.containsKey("changePercentage")) {
+      // Without a daily change the previous close of cash.ch can be the last price itself, e.g. for a NAV.
+      values.remove("prevClose");
     }
     return new IntradayQuote(values, timestamp);
   }
@@ -1179,6 +1192,9 @@ public class GenericFeedConnector extends BaseFeedConnector {
       throw new IllegalArgumentException("Older valuation day");
     }
     Map<String, Double> values = quote.values();
+    if (isCashCh()) {
+      clearDailyValues(instrument);
+    }
     if (values.containsKey("last")) {
       instrument.setSLast(values.get("last"));
     }
@@ -1194,13 +1210,25 @@ public class GenericFeedConnector extends BaseFeedConnector {
     if (instrument instanceof Security security && values.containsKey("volume")) {
       security.setSVolume(values.get("volume").longValue());
     }
-    if (values.containsKey("changePercentage") || isCashFund()) {
+    if (values.containsKey("changePercentage")) {
       instrument.setSChangePercentage(values.get("changePercentage"));
     }
-    if (values.containsKey("prevClose") || isCashFund()) {
+    if (values.containsKey("prevClose")) {
       instrument.setSPrevClose(values.get("prevClose"));
     }
     instrument.setIntradayTimes(LocalDateTime.now(), quote.timestamp());
+  }
+
+  /** cash.ch leaves out daily values it does not know. Those of an earlier day or connector must not remain. */
+  private static void clearDailyValues(Securitycurrency<?> instrument) {
+    instrument.setSOpen(null);
+    instrument.setSHigh(null);
+    instrument.setSLow(null);
+    instrument.setSPrevClose(null);
+    instrument.setSChangePercentage(null);
+    if (instrument instanceof Security security) {
+      security.setSVolume(null);
+    }
   }
 
   // ======================== Date & Number Parsing ========================
@@ -1311,8 +1339,8 @@ public class GenericFeedConnector extends BaseFeedConnector {
     String url = buildUrl(endpoint, ticker, from, to, currencyPair);
     String maskedUrl = hideApiKeyForError(url);
     try {
-      if (isCashFund()) {
-        CashChFund.checkRequest(ticker, null);
+      if (isCashCh()) {
+        CashCh.checkRequest(ticker, null);
       }
       acquireRateLimit();
       try {
@@ -1329,7 +1357,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
 
         List<Map<String, String>> parsedRows;
         if ("FS_HISTORY".equals(feedSupport)) {
-          List<Historyquote> quotes = parseHistoryResponse(endpoint, body, ticker, from, to);
+          List<Historyquote> quotes = parseHistoryResponse(endpoint, body, ticker, null, from, to);
           parsedRows = new ArrayList<>();
           int limit = Math.min(quotes.size(), 200);
           for (int i = 0; i < limit; i++) {
@@ -1344,7 +1372,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
             parsedRows.add(row);
           }
         } else {
-          IntradayQuote quote = parseIntradayResponse(endpoint, body, ticker);
+          IntradayQuote quote = parseIntradayResponse(endpoint, body, ticker, null);
           Map<String, String> row = new LinkedHashMap<>();
           if (quote.timestamp() != null) {
             row.put("timestamp", quote.timestamp().toInstant(ZoneOffset.UTC).toString());

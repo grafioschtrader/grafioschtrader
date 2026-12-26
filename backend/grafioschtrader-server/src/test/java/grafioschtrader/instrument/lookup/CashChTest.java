@@ -12,13 +12,18 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 
 import grafiosch.entities.MultilanguageString;
 import grafiosch.exceptions.DataViolationException;
-import grafioschtrader.connector.instrument.generic.CashChFund;
+import grafioschtrader.connector.instrument.generic.CashCh;
 import grafioschtrader.connector.instrument.generic.GenericFeedConnector;
 import grafioschtrader.connector.securitysearch.FixtureHttpServer;
 import grafioschtrader.entities.Assetclass;
@@ -35,8 +40,10 @@ import grafioschtrader.types.SpecialInvestmentInstruments;
 import grafioschtrader.types.TickerBuildStrategy;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Exercises the seeded request templates against a loopback server using synthetic fund valuations. */
-class CashChFundTest {
+/**
+ * Exercises the seeded request templates against a loopback server using synthetic valuations and recorded listings.
+ */
+class CashChTest {
   static final String ISIN = "CH0000001237";
   static final String KEY = "123-393-1";
   static final String HISTORY = """
@@ -51,10 +58,18 @@ class CashChFundTest {
   private static final LocalDate DAY = LocalDate.of(2025, 2, 3);
 
   private static String migration() {
-    try (var sql = CashChFundTest.class
-        .getResourceAsStream("/db/migration/V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql")) {
-      return new String(sql.readAllBytes(), StandardCharsets.UTF_8)
-          .split("CREATE OR REPLACE PROCEDURE SeedCashChFund")[1];
+    return migration("V0_41_0__sector_classification_and_yahoo_cboe_bzx_code.sql",
+        "CREATE OR REPLACE PROCEDURE SeedCashChFund");
+  }
+
+  /** The section that opened the connector for all securities and replaced its help text. */
+  private static String extension() {
+    return migration("V0_41_1__instrument_defect_cause.sql", "SECTION-BEGIN cashch_all_securities");
+  }
+
+  private static String migration(String script, String start) {
+    try (var sql = CashChTest.class.getResourceAsStream("/db/migration/" + script)) {
+      return new String(sql.readAllBytes(), StandardCharsets.UTF_8).split(start)[1];
     } catch (IOException ex) {
       throw new UncheckedIOException(ex);
     }
@@ -62,7 +77,8 @@ class CashChFundTest {
 
   static GenericFeedConnector connector(FixtureHttpServer server) {
     var def = GenericConnectorDefs.securityDef("cashch", server.baseUrl().replaceFirst("/$", ""),
-        "^[1-9][0-9]{0,8}-393-1$", "{valorCH}-393-1", false, null, "MUTUAL_FUND");
+        extension().split("regex_url_pattern = '")[1].split("'")[0], "{valorCH}-393-1", false, null,
+        extension().split("supported_categories = '")[1].split("'")[0]);
     var history = def.getEndpoints().getFirst();
     var intra = new GenericConnectorEndpoint();
     intra.setGenericConnectorDef(def);
@@ -83,12 +99,27 @@ class CashChFundTest {
     history.setDateFormatPattern("yyyy-MM-dd['T'HH:mm:ssX]");
     history.setJsonDataStructure(JsonDataStructure.ARRAY_OF_OBJECTS);
     history.setJsonDataPath("data.integration.solid.chart.timeserie.prices");
-    history.setFieldMappings(List.of(field(history, "date", "date"), field(history, "close", "close")));
+    history.setFieldMappings(fields(history, field(history, "date", "date"), field(history, "close", "close")));
     intra.setDateFormatType(DateFormatType.ISO_DATE_TIME);
     intra.setJsonDataStructure(JsonDataStructure.SINGLE_OBJECT);
     intra.setJsonDataPath("data.quoteList.quoteList.edges.0.node");
-    intra.setFieldMappings(List.of(field(intra, "last", "lval"), field(intra, "timestamp", "lvalDatetime")));
+    intra.setFieldMappings(fields(intra, field(intra, "last", "lval"), field(intra, "timestamp", "lvalDatetime")));
     return new GenericFeedConnector(def, null);
+  }
+
+  /** Adds the optional fields of the migration to the required ones. */
+  private static List<GenericConnectorFieldMapping> fields(GenericConnectorEndpoint endpoint,
+      GenericConnectorFieldMapping... required) {
+    var fields = new ArrayList<>(List.of(required));
+    var row = Pattern
+        .compile("SELECT '" + endpoint.getFeedSupport() + "'(?: AS \\w+)?, '(\\w+)'(?: AS \\w+)?, '(\\w+)'")
+        .matcher(extension());
+    while (row.find()) {
+      var mapping = field(endpoint, row.group(1), row.group(2));
+      mapping.setRequired(false);
+      fields.add(mapping);
+    }
+    return fields;
   }
 
   private static GenericConnectorFieldMapping field(GenericConnectorEndpoint endpoint, String target, String source) {
@@ -203,15 +234,97 @@ class CashChFundTest {
     }
   }
 
+  private static Security security(String isin, String currency, String mic, String key) {
+    var security = new Security();
+    security.setAssetClass(
+        new Assetclass(AssetclassType.EQUITIES, SpecialInvestmentInstruments.DIRECT_INVESTMENT, "Share", "Aktie"));
+    security.setIsin(isin);
+    security.setCurrency(currency);
+    var exchange = new Stockexchange();
+    exchange.setMic(mic);
+    exchange.setTimeZone("Europe/Zurich");
+    exchange.setTimeClose(LocalTime.of(17, 40));
+    security.setStockexchange(exchange);
+    security.setUrlHistoryExtend(key);
+    security.setUrlIntraExtend(key);
+    return security;
+  }
+
+  /** Answers of cash.ch for Medacta (SIX) and Apple (Nasdaq), recorded on 2026-12-26; Apple comes without an ISIN. */
+  @Test
+  void exchangeListingsDeliverDailyValues() throws Exception {
+    LocalDate day = LocalDate.of(2026, 12, 23);
+    try (var server = new FixtureHttpServer()) {
+      var connector = connector(server);
+      var medacta = security("CH0468525222", "CHF", "XSWX", "46852522-4-1");
+      server.status(PATH, 200, """
+          {"data":{"integration":{"solid":{"chart":{"timeserie":{"listingKey":"46852522-4-1","name":"Medacta Grp Rg",
+          "isin":"CH0468525222","prices":[{"close":105.2,"open":105.8,"volume":11643,"high":106.2,"low":105,
+          "date":"2026-12-23T00:00:00Z"}]}}}}}}""");
+      var quote = connector.getEodSecurityHistory(medacta, day, day).getFirst();
+      assertEquals(105.2, quote.getClose());
+      assertEquals(105.8, quote.getOpen());
+      assertEquals(106.2, quote.getHigh());
+      assertEquals(105d, quote.getLow());
+      assertEquals(11643L, quote.getVolume());
+      String share = """
+          {"data":{"quoteList":{"quoteList":{"edges":[{"node":{"instrumentKey":"46852522-4-1","isin":"CH0468525222",
+          "mName":"Medacta Grp Rg","mCur":"CHF","market":"SWX","lval":"105.2","lvalDatetime":"2026-12-23T16:31:44Z",
+          "dayBefore":"105.4","iNetVperprVPr":"-0.189753","high":"106.2","low":"105"}}]}}}}""";
+      server.status(PATH, 200, share);
+      connector.updateSecurityLastPrice(medacta);
+      assertEquals(105.2, medacta.getSLast());
+      assertEquals(105.4, medacta.getSPrevClose());
+      assertEquals(-0.19, medacta.getSChangePercentage());
+      assertEquals(106.2, medacta.getSHigh());
+      for (Security wrong : List.of(security("CH0468525222", "USD", "XSWX", "46852522-4-1"),
+          security("CH0038863350", "CHF", "XSWX", "46852522-4-1"),
+          security("CH0468525222", "CHF", "XSWX", "46852522-393-1"),
+          security("DE0008404005", "CHF", "XSWX", "46852522-4-1"))) {
+        assertThrows(IllegalArgumentException.class, () -> connector.updateSecurityLastPrice(wrong));
+      }
+
+      var apple = security("US0378331005", "USD", "XNAS", "908440-67-333");
+      apple.setSHigh(1d);
+      server.status(PATH, 200, """
+          {"data":{"quoteList":{"quoteList":{"edges":[{"node":{"instrumentKey":"908440-67-333","isin":null,
+          "mName":"Apple Rg","mCur":"USD","market":"NMS","lval":"345.67","lvalDatetime":"2026-12-24T22:00:10Z",
+          "dayBefore":"345.67","iNetVperprVPr":null,"high":null,"low":null}}]}}}}""");
+      connector.updateSecurityLastPrice(apple);
+      assertEquals(345.67, apple.getSLast());
+      assertNull(apple.getSPrevClose());
+      assertNull(apple.getSHigh());
+      server.status(PATH, 200, """
+          {"data":{"integration":{"solid":{"chart":{"timeserie":{"listingKey":"908440-67-333","name":null,"isin":null,
+          "prices":[]}}}}}}""");
+      assertThrows(IllegalArgumentException.class, () -> connector.getEodSecurityHistory(apple, day, day));
+    }
+  }
+
+  @Test
+  void runningTradingDayHasNoClosingPrice() throws Exception {
+    LocalDate today = ZonedDateTime.now(ZoneOffset.UTC).toLocalDate();
+    try (var server = new FixtureHttpServer()) {
+      var share = security("CH0468525222", "CHF", "XSWX", "46852522-4-1");
+      share.getStockexchange().setTimeZone("UTC");
+      server.status(PATH, 200,
+          HISTORY.replace(KEY, "46852522-4-1").replace(ISIN, "CH0468525222").replace("2025-02-03", today.toString()));
+      share.getStockexchange().setTimeClose(LocalTime.MAX);
+      assertTrue(connector(server).getEodSecurityHistory(share, today, today).isEmpty());
+      share.getStockexchange().setTimeClose(LocalTime.MIN);
+      assertEquals(1, connector(server).getEodSecurityHistory(share, today, today).size());
+    }
+  }
+
   @Test
   void sendingRequiresRemovingTheRestrictedSource() {
     var security = fund();
-    security.setIdConnectorHistory(CashChFund.ID);
+    security.setIdConnectorHistory(CashCh.ID);
     security.setGtNetLastpriceSend(true);
-    assertThrows(DataViolationException.class, () -> CashChFund.checkSharing(security));
+    assertThrows(DataViolationException.class, () -> CashCh.checkSharing(security));
     security.setGtNetLastpriceSend(false);
     security.setGtNetHistoricalRecv(true);
-    CashChFund.checkSharing(security);
+    CashCh.checkSharing(security);
     assertFalse(security.isGtNetHistoricalSend());
   }
 
@@ -272,14 +385,17 @@ class CashChFundTest {
     try (var server = new FixtureHttpServer()) {
       var connector = connector(server);
       for (String language : List.of("de", "en")) {
-        String help = migration().split("nls_id, '" + language + "', '")[1].split("'\\)")[0];
+        String help = extension().split("SET t.text = '")[language.equals("de") ? 1 : 2].split("'\\R")[0];
+        assertTrue(help.length() <= 2000);
         connector.getConnectorDef().setDescriptionNLS(new MultilanguageString("en", help));
         var description = connector.getDescription();
         String limit = language.equals("de") ? "10 Jahre" : "10 years";
-        assertTrue(description.intraDescription.contains(limit));
         assertTrue(description.historicalDescription.contains(limit));
-        assertTrue(description.historicalDescription.contains("2340656-393-1"));
-        assertFalse(description.intraDescription.contains("2340656-393-1"));
+        assertFalse(description.intraDescription.contains(limit));
+        for (String example : List.of("2340656-393-1", "46852522-4-1", "322646-44-814")) {
+          assertTrue(description.historicalDescription.contains(example));
+          assertTrue(description.intraDescription.contains(example));
+        }
         assertFalse(description.intraDescription.contains("[intra]"));
       }
     }

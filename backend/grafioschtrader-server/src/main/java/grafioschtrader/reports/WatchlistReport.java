@@ -34,7 +34,7 @@ import grafiosch.exceptions.DataViolationException;
 import grafiosch.repository.UDFSpecialTypeDisableUserRepository;
 import grafiosch.types.UDFDataType;
 import grafioschtrader.common.DataBusinessHelper;
-import grafioschtrader.connector.instrument.generic.CashChFund;
+import grafioschtrader.connector.instrument.generic.CashCh;
 import grafioschtrader.dto.IMinMaxDateHistoryquote;
 import grafioschtrader.dto.ISecuritycurrencyIdDateClose;
 import grafioschtrader.dto.ISecuritycurrencyIdDateCloseCreateType;
@@ -771,7 +771,7 @@ public class WatchlistReport {
         && !historyquote.getDate().isAfter(lastPriceDate)) {
       // The latest historical NAV can be the very same valuation. It is not a previous close.
       if (position.lastpriceOrigin == LastpriceOrigin.INTRADAY && securitycurrency.getSChangePercentage() == null
-          && !CashChFund.ID.equals(securitycurrency.getIdConnectorIntra())) {
+          && !CashCh.isNavIntraday(securitycurrency)) {
         securitycurrency.setSPrevClose(historyquote.getClose());
         securitycurrency.setSChangePercentage(
             (securitycurrency.getSLast() - historyquote.getClose()) / historyquote.getClose() * 100);
