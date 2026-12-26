@@ -285,7 +285,7 @@ class DefectResearchRunTest {
     Finding finding = run(ASTRA, LocalDate.of(2024, 7, 17), List.of(NOTICE),
         Map.of(NOTICE, "<p>Astra Space, Inc. (ASTR) CUSIP 04634X202, warrants CUSIP 04634X111</p>"
             + "<p>The merger closed on July 18, 2024, each share was converted into the right to receive $0.50.</p>"),
-        prompt -> result("",
+        _ -> result("",
             step("\"event\":\"MERGER\",\"date\":\"2024-07-18\",\"isinOld\":\"US04634X1037\",\"cashAmount\":0.5,"
                 + "\"cashCurrency\":\"USD\"", "S1", 1, 2, 2))).finding();
     assertThat(finding.steps()).isEmpty();

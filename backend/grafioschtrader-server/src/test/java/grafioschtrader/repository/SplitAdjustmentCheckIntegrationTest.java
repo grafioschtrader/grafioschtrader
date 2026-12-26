@@ -19,8 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 import grafiosch.types.ProgressStateType;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector;
-import grafioschtrader.connector.instrument.IFeedConnector.FeedIdentifier;
-import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;

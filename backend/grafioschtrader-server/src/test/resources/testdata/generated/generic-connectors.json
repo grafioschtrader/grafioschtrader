@@ -21,6 +21,7 @@
     "supportsCurrency": false,
     "needHistoryGapFiller": true,
     "gbxDividerEnabled": false,
+    "gtNetSendAllowed": true,
     "supportedCategories": "EQUITIES,ETF,FIXED_INCOME,ISSUER_RISK_PRODUCT",
     "geoRestrictions": "XBRN EQWB",
     "tokenConfigYaml": null,
@@ -163,8 +164,8 @@
     "readableName": "cash.ch",
     "descriptionNLS": {
       "map": {
-        "de": "Nur für Schweizer Fonds mit täglichem Nettoinventarwert (NAV) am Fondsmarkt SWF in CHF.<br>\n<b>Die Kurshistorie reicht nur etwa 10 Jahre zurück.</b> Bei älteren Fonds können die ersten Jahre fehlen.<br>\n[historical]\nPrüfen Sie in der Wertpapiersuche das älteste Kursdatum. Übernehmen Sie den geprüften Schlüssel oder geben Sie ihn als Valor-Markt-Währung ein, z. B. <b>2340656-393-1</b>. Verwenden Sie keine Börsennotierung (SWX).\n[intra]\nVerwenden Sie denselben Schlüssel. Angezeigt wird der letzte veröffentlichte NAV. Er kann vom Vortag oder einem früheren Bewertungstag stammen. Vortageskurs und Tagesänderung bleiben leer.",
-        "en": "For Swiss funds with a daily net asset value (NAV) quoted in CHF on the SWF fund market only.<br>\n<b>Price history covers only about 10 years.</b> The earliest years of older funds may be missing.<br>\n[historical]\nCheck the oldest price date in the security lookup. Use the verified key or enter it as Swiss security number-market-currency, e.g. <b>2340656-393-1</b>. Do not use a stock exchange listing (SWX).\n[intra]\nUse the same key. The latest published NAV may be from the previous day or an earlier valuation date. Previous close and daily change are left blank."
+        "de": "Kurse von <a href=\"https://www.cash.ch/\" target=\"_blank\">cash.ch</a> für Aktien, Anleihen, ETFs, Fonds, Indizes und strukturierte Produkte.<br>\nGeben Sie drei Zahlen mit Bindestrichen ein: <b>Valor-Markt-Währung</b>, z. B. <b>46852522-4-1</b> für die Aktie Medacta an der SIX in CHF.<br>\n<b>Valor:</b> die Zahl in der Adresse der Titelseite, z. B. cash.ch/aktien/medacta-grp-rg-<b>46852522</b>.<br>\n<b>Markt:</b> 4 = SIX (auch Indizes wie SMI), 880 = strukturierte Produkte in der Schweiz, 393 = Nettoinventarwert (NAV) Schweizer Fonds, 44 = Xetra, 67 = Nasdaq.<br>\n<b>Währung:</b> 1 = CHF, 814 = EUR, 333 = USD.<br>\nFür andere Märkte öffnen Sie den Titel auf <a href=\"https://www.fuw.ch/boerse\" target=\"_blank\">fuw.ch</a>. Die Adresse endet mit denselben drei Zahlen, z. B. valor-322646/44/814 für Allianz: <b>322646-44-814</b>.<br>\nDen NAV eines Fonds (z. B. <b>2340656-393-1</b>) gibt es nur für Schweizer Fonds in CHF an einem Handelsplatz ohne MIC. Für ETFs und Immobilienfonds verwenden Sie den Markt 4.<br>\nDiese Kurse werden nicht über GTNet gesendet, die Versandoptionen sind deshalb gesperrt.<br>\n[historical]\n<b>Die Kurshistorie reicht nur etwa 10 Jahre zurück.</b> Kurse vor einer Abspaltung können von denen der Börse abweichen, ebenso einzelne Tage. Für Titel an der SIX ist der Konnektor <b>Swiss Stock Exchange</b> die bessere Wahl, z. B. mit CH0468525222CHF4.\n[intra]\nDer Kurs ist um etwa 15 Minuten verzögert. Bei einem NAV wird der letzte veröffentlichte Wert angezeigt, der von einem früheren Tag stammen kann. Vortageskurs und Tagesänderung bleiben dann leer.",
+        "en": "Prices from <a href=\"https://www.cash.ch/\" target=\"_blank\">cash.ch</a> for shares, bonds, ETFs, funds, indices and structured products.<br>\nEnter three numbers joined by hyphens: <b>security number-market-currency</b>, e.g. <b>46852522-4-1</b> for the Medacta share on SIX in CHF.<br>\n<b>Security number (Valor):</b> the number in the address of the instrument page, e.g. cash.ch/aktien/medacta-grp-rg-<b>46852522</b>.<br>\n<b>Market:</b> 4 = SIX (also indices such as the SMI), 880 = structured products in Switzerland, 393 = net asset value (NAV) of Swiss funds, 44 = Xetra, 67 = Nasdaq.<br>\n<b>Currency:</b> 1 = CHF, 814 = EUR, 333 = USD.<br>\nFor other markets, open the instrument on <a href=\"https://www.fuw.ch/boerse\" target=\"_blank\">fuw.ch</a>. The address ends with the same three numbers, e.g. valor-322646/44/814 for Allianz: <b>322646-44-814</b>.<br>\nThe NAV of a fund (e.g. <b>2340656-393-1</b>) is available only for Swiss funds in CHF on a stock exchange without a MIC. For ETFs and real estate funds, use market 4.<br>\nThese prices are not sent via GTNet, so the send options are locked.<br>\n[historical]\n<b>Price history covers only about 10 years.</b> Prices before a spin-off may differ from those of the exchange, as may individual days. For instruments on SIX, the connector <b>Swiss Stock Exchange</b> is the better choice, e.g. with CH0468525222CHF4.\n[intra]\nThe price is delayed by about 15 minutes. For a NAV, the latest published value is shown, which may be from an earlier day. Previous close and daily change are then left blank."
       }
     },
     "domainUrl": "https://www.cash.ch",
@@ -174,12 +175,13 @@
     "rateLimitPeriodSec": null,
     "rateLimitConcurrent": null,
     "intradayDelaySeconds": 900,
-    "regexUrlPattern": "^[1-9][0-9]{0,8}-393-1$",
+    "regexUrlPattern": "^[1-9][0-9]{0,11}-[1-9][0-9]{0,6}-[1-9][0-9]{0,3}$",
     "supportsSecurity": true,
     "supportsCurrency": false,
     "needHistoryGapFiller": false,
     "gbxDividerEnabled": false,
-    "supportedCategories": "MUTUAL_FUND",
+    "gtNetSendAllowed": false,
+    "supportedCategories": "EQUITIES,FIXED_INCOME,ETF,MUTUAL_FUND,REAL_ESTATE_FUND,ISSUER_RISK_PRODUCT,NON_INVESTABLE_INDICES",
     "geoRestrictions": null,
     "tokenConfigYaml": null,
     "httpHeaders": [],
@@ -227,6 +229,34 @@
             "csvColumnIndex": null,
             "dividerExpression": null,
             "required": true
+          },
+          {
+            "targetField": "high",
+            "sourceExpression": "high",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": false
+          },
+          {
+            "targetField": "low",
+            "sourceExpression": "low",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": false
+          },
+          {
+            "targetField": "open",
+            "sourceExpression": "open",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": false
+          },
+          {
+            "targetField": "volume",
+            "sourceExpression": "volume",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": false
           }
         ]
       },
@@ -261,11 +291,39 @@
         "endpointOptions": [],
         "fieldMappings": [
           {
+            "targetField": "changePercentage",
+            "sourceExpression": "iNetVperprVPr",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": false
+          },
+          {
+            "targetField": "high",
+            "sourceExpression": "high",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": false
+          },
+          {
             "targetField": "last",
             "sourceExpression": "lval",
             "csvColumnIndex": null,
             "dividerExpression": null,
             "required": true
+          },
+          {
+            "targetField": "low",
+            "sourceExpression": "low",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": false
+          },
+          {
+            "targetField": "prevClose",
+            "sourceExpression": "dayBefore",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": false
           },
           {
             "targetField": "timestamp",
@@ -300,6 +358,7 @@
     "supportsCurrency": true,
     "needHistoryGapFiller": true,
     "gbxDividerEnabled": false,
+    "gtNetSendAllowed": true,
     "supportedCategories": "CURRENCY_PAIR,EQUITIES,NON_INVESTABLE_INDICES,CRYPTOCURRENCY,FIXED_INCOME,ETF,MUTUAL_FUND,ISSUER_RISK_PRODUCT,CFD_DERIVATIVE",
     "geoRestrictions": null,
     "tokenConfigYaml": null,
@@ -634,6 +693,7 @@
     "supportsCurrency": true,
     "needHistoryGapFiller": false,
     "gbxDividerEnabled": false,
+    "gtNetSendAllowed": true,
     "supportedCategories": "CURRENCY_PAIR",
     "geoRestrictions": null,
     "tokenConfigYaml": null,
@@ -711,6 +771,7 @@
     "supportsCurrency": false,
     "needHistoryGapFiller": true,
     "gbxDividerEnabled": false,
+    "gtNetSendAllowed": true,
     "supportedCategories": "EQUITIES,FIXED_INCOME,ETF,MUTUAL_FUND,REAL_ESTATE_FUND,ISSUER_RISK_PRODUCT,CFD_DERIVATIVE",
     "geoRestrictions": "XMUN MUNC MUND",
     "tokenConfigYaml": "seed:\n  url: \"https://www.gettex.de/\"\n  regex: 'const\\s+samlRequest\\s*=\\s*`([\\s\\S]*?)`'\nlogin:\n  url: \"https://lseg-widgets.financial.com/auth/api/v1/sessions/samllogin?fetchToken=true\"\n  body: 'SAMLResponse={seedValue}'\n  contentType: \"application/x-www-form-urlencoded\"\n  base64EncodeSeed: true\n  jwtPath: \"token\"\n  sessionPath: \"sid\"\nrefresh:\n  url: \"https://lseg-widgets.financial.com/auth/api/v1/tokens\"\n  sidHeader: \"sid\"\nttlSeconds: 240",
@@ -886,6 +947,7 @@
     "supportsCurrency": false,
     "needHistoryGapFiller": true,
     "gbxDividerEnabled": false,
+    "gtNetSendAllowed": true,
     "supportedCategories": "EQUITIES",
     "geoRestrictions": "OTXB",
     "tokenConfigYaml": null,
@@ -1017,6 +1079,7 @@
     "supportsCurrency": false,
     "needHistoryGapFiller": false,
     "gbxDividerEnabled": false,
+    "gtNetSendAllowed": true,
     "supportedCategories": null,
     "geoRestrictions": null,
     "tokenConfigYaml": null,
