@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
@@ -33,7 +34,7 @@ class ConnectorRankingTest {
   @DisplayName("A listing in another currency and one that has ended are not eligible, whatever their history")
   void otherListingAndEndedConnector() {
     // db x-trackers MSCI Europe at SIX: Boursorama delivers another listing, EOD stopped years ago
-    List<ConnectorOption> options = ConnectorRanking.rankHistory(reference(weekdays(LONG_AGO, day(-60)), Map.of()),
+    List<ConnectorOption> options = rankHistory(reference(weekdays(LONG_AGO, day(-60)), Map.of()),
         List.of(history("boursorama", LocalDate.of(2010, 1, 4), YESTERDAY, 1.33, true),
             history("eod", LocalDate.of(2010, 1, 4), LocalDate.of(2024, 1, 11), 1, true),
             history("yahoo", LocalDate.of(2023, 4, 3), YESTERDAY, 1, true)));
@@ -55,7 +56,7 @@ class ConnectorRankingTest {
     HistoryCandidate closeOnly = history("closeOnly", LocalDate.of(2000, 1, 3), YESTERDAY, 1, false);
     HistoryCandidate adjusted = history("adjusted", LocalDate.of(2000, 1, 3), YESTERDAY, 0.985, true);
 
-    List<ConnectorOption> options = ConnectorRanking.rankHistory(reference,
+    List<ConnectorOption> options = rankHistory(reference,
         List.of(gaps, closeOnly, adjusted, yahoo, six));
 
     assertThat(ids(options)).containsExactly("six", "yahoo", "adjusted", "closeOnly", "gaps");
@@ -69,7 +70,7 @@ class ConnectorRankingTest {
     HistoryCandidate young = history("young", day(-100), YESTERDAY, 1, true);
     HistoryCandidate old = history("old", LONG_AGO, YESTERDAY, 1, true);
 
-    List<ConnectorOption> options = ConnectorRanking.rankHistory(reference, List.of(young, old));
+    List<ConnectorOption> options = rankHistory(reference, List.of(young, old));
 
     assertThat(ids(options)).containsExactly("old", "young");
     assertThat(options).allMatch(ConnectorOption::confirmed);
@@ -78,7 +79,7 @@ class ConnectorRankingTest {
   @Test
   @DisplayName("Without stored prices the longest history comes first")
   void ageWithoutStoredHistory() {
-    List<ConnectorOption> options = ConnectorRanking.rankHistory(reference(new TreeMap<>(), Map.of("six", 0.97)),
+    List<ConnectorOption> options = rankHistory(reference(new TreeMap<>(), Map.of("six", 0.97)),
         List.of(history("six", LocalDate.of(2018, 1, 3), YESTERDAY, 1, true),
             history("yahoo", LocalDate.of(2005, 1, 3), YESTERDAY, 1, true)));
 
@@ -92,8 +93,8 @@ class ConnectorRankingTest {
     Reference reference = reference(new TreeMap<>(), Map.of());
     HistoryCandidate one = history("consorsbank", day(-300), YESTERDAY, 1, true);
 
-    assertThat(ConnectorRanking.rankHistory(reference, List.of(one))).noneMatch(ConnectorOption::confirmed);
-    assertThat(ConnectorRanking.rankHistory(reference, List.of(one, one))).noneMatch(ConnectorOption::confirmed);
+    assertThat(rankHistory(reference, List.of(one))).noneMatch(ConnectorOption::confirmed);
+    assertThat(rankHistory(reference, List.of(one, one))).noneMatch(ConnectorOption::confirmed);
   }
 
   @Test
@@ -112,6 +113,37 @@ class ConnectorRankingTest {
     assertThat(options.getLast().problem()).isEqualTo(ConnectorOptionProblem.CONNECTOR_DEVIATING);
     assertThat(ConnectorRanking.rankIntraday(reference, null, List.of(intraday("yahoo", TODAY, 12.31))))
         .noneMatch(ConnectorOption::confirmed);
+  }
+
+  @Test
+  @DisplayName("Connectors that agree while the stored prices differ by an exchange rate are eligible, not recommended")
+  void storedPricesInOtherCurrency() {
+    Reference reference = reference(weekdays(LONG_AGO, day(-10)), Map.of());
+    HistoryCandidate yahoo = history("yahoo", LONG_AGO, YESTERDAY, 1.15, true);
+    HistoryCandidate six = history("six", LONG_AGO, YESTERDAY, 1.15, false);
+    HistoryCandidate other = history("other", LONG_AGO, YESTERDAY, 1.5, true);
+
+    List<ConnectorOption> options = ConnectorRanking.rankHistory(reference, List.of(other, six, yahoo),
+        _ -> Optional.of("EUR"));
+    assertThat(ids(options)).containsExactly("yahoo", "six", "other");
+    assertThat(options.subList(0, 2)).allSatisfy(option -> {
+      assertThat(option.problem()).isNull();
+      assertThat(option.storedCurrency()).isEqualTo("EUR");
+      assertThat(option.confirmed()).isFalse();
+    });
+    // Nobody confirms it
+    assertThat(options.getLast().problem()).isEqualTo(ConnectorOptionProblem.CONNECTOR_DEVIATING);
+
+    // A connector that agrees with the stored prices proves them right
+    options = ConnectorRanking.rankHistory(reference,
+        List.of(yahoo, six, history("eod", LONG_AGO, YESTERDAY, 1, true)), _ -> Optional.of("EUR"));
+    assertThat(ids(options)).first().isEqualTo("eod");
+    assertThat(options.subList(1, 3)).extracting(ConnectorOption::problem)
+        .containsOnly(ConnectorOptionProblem.CONNECTOR_DEVIATING);
+  }
+
+  private static List<ConnectorOption> rankHistory(Reference reference, List<HistoryCandidate> candidates) {
+    return ConnectorRanking.rankHistory(reference, candidates, _ -> Optional.empty());
   }
 
   private static LocalDate day(int fromToday) {

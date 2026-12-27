@@ -17,9 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 import grafiosch.entities.Role;
 import grafiosch.entities.User;
 import grafiosch.security.UserAuthentication;
-import grafioschtrader.entities.Security;
+import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.entities.SecuritycurrencyConnectorProposal;
-import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyConnectorProposalJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.ConnectorReliability;
@@ -56,9 +55,6 @@ class ConnectorProposalServiceTest {
 
   @Autowired
   private SecuritycurrencyDefectJpaRepository defects;
-
-  @Autowired
-  private SecurityJpaRepository securities;
 
   @Autowired
   private ObjectMapper objectMapper;
@@ -122,6 +118,51 @@ class ConnectorProposalServiceTest {
       assertThat(row.recommended()).isTrue();
       assertThat(row.options()).extracting(ConnectorOption::idConnector).containsExactly(YAHOO);
     });
+  }
+
+  @Test
+  @DisplayName("A currency pair is listed like a security, without ISIN and exchange, and never ends")
+  void currencypair() {
+    int id = jdbc.queryForObject("""
+        SELECT id_securitycurrency FROM currencypair WHERE from_currency = 'JPY' AND to_currency = 'CHF'""",
+        Integer.class);
+    jdbc.update("""
+        UPDATE securitycurrency SET id_connector_history = NULL, id_connector_intra = ?, retry_intra_load = 0
+        WHERE id_securitycurrency = ?""", YAHOO, id);
+    entityManager.clear();
+    assertThat(rowsOf(id, admin())).singleElement().satisfies(row -> assertThat(row.checkedAt()).isNull());
+    assertThat(solutionOf(id, admin())).isNull();
+
+    store(id, 0, new ConnectorProposalResult(List.of(option(YAHOO, null, true)), null, null, null));
+    assertThat(rowsOf(id, admin())).singleElement().satisfies(row -> {
+      assertThat(row.dtype()).isEqualTo("C");
+      assertThat(row.name()).isEqualTo("JPY/CHF");
+      assertThat(row.isin()).isNull();
+      assertThat(row.currency()).isEqualTo("CHF");
+      assertThat(row.field()).isEqualTo(HISTORY);
+      assertThat(row.recommended()).isTrue();
+      assertThat(row.options()).extracting(ConnectorOption::idConnector).containsExactly(YAHOO);
+    });
+    assertThat(solutionOf(id, admin())).isEqualTo(new DefectSolution(DefectSolutionKind.CONNECTOR, null, null));
+    assertThat(proposalService.getProposals(admin()).ends()).noneMatch(end -> end.idSecuritycurrency() == id);
+    assertThat(defectService.publicSecuritiesWithConnectorDefect()).doesNotContain(id);
+  }
+
+  @Test
+  @DisplayName("The reliability for currency pairs counts the pairs and not the securities")
+  void currencypairReliability() {
+    long pairs = jdbc.queryForObject("SELECT COUNT(*) FROM currencypair", Long.class);
+    jdbc.update("""
+        UPDATE securitycurrency SET id_connector_history = 'gt.datafeed.test', retry_history_load = 0
+        WHERE dtype = 'C'""");
+    jdbc.update("""
+        UPDATE securitycurrency SET retry_history_load = 2
+        WHERE id_securitycurrency = (SELECT MIN(id_securitycurrency) FROM currencypair)""");
+    assertThat(defects.findCurrencypairConnectorReliability()).filteredOn(row -> HISTORY.equals(row.getField()))
+        .singleElement().satisfies(row -> {
+          assertThat(row.getSecurities()).isEqualTo(pairs);
+          assertThat(row.getWorking()).isEqualTo(pairs - 1);
+        });
   }
 
   @Test
@@ -261,9 +302,9 @@ class ConnectorProposalServiceTest {
 
   private void store(int id, int ageInDays, ConnectorProposalResult result) {
     jdbc.update("DELETE FROM securitycurrency_connector_proposal WHERE id_securitycurrency = ?", id);
-    Security security = securities.findById(id).orElseThrow();
+    Securitycurrency<?> instrument = defects.findInstruments(List.of(id)).getFirst();
     SecuritycurrencyConnectorProposal row = new SecuritycurrencyConnectorProposal(id);
-    row.setResult(security, LocalDateTime.now(ZoneOffset.UTC).minusDays(ageInDays),
+    row.setResult(instrument, LocalDateTime.now(ZoneOffset.UTC).minusDays(ageInDays),
         objectMapper.writeValueAsString(result));
     proposals.saveAndFlush(row);
     entityManager.clear();
@@ -271,7 +312,7 @@ class ConnectorProposalServiceTest {
 
   private static ConnectorOption option(String idConnector, String urlExtension, boolean confirmed) {
     return new ConnectorOption(idConnector, idConnector, urlExtension, LocalDate.of(2010, 1, 4),
-        LocalDate.of(2026, 12, 23), 10.5, 0, true, 60, 0.0, confirmed, null, List.of(), null, null);
+        LocalDate.of(2026, 12, 23), 10.5, 0, true, 60, 0.0, confirmed, null, List.of(), null, null, null);
   }
 
   /** A public security created by nobody a test logs in as, whose history connector is removed. */

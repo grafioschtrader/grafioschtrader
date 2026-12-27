@@ -269,6 +269,7 @@ public class ConnectorProbe {
     if (quotes == null || quotes.isEmpty()) {
       return empty(connector, urlExtension);
     }
+    historyDelivered(connector, urlExtension, quotes);
     Historyquote first = quotes.stream().min(Comparator.comparing(BaseHistoryquote::getDate)).get();
     Historyquote last = quotes.stream().max(Comparator.comparing(BaseHistoryquote::getDate)).get();
     return new ConnectorAlternativeDto(connector.getID(), connector.getReadableName(), urlExtension,

@@ -111,7 +111,7 @@ public final class DividendRanking {
     return new ConnectorOption(candidate.idConnector(), candidate.readableName(), candidate.urlExtension(), null,
         last.exDate(), last.amount() != null ? last.amount() : last.amountAdjusted(), null, null,
         withStored == null ? 0 : withStored.matched(), withStored == null ? null : withStored.percent(), confirmed,
-        problem, candidate.sourceDomains(), series.size(), last.currency());
+        problem, candidate.sourceDomains(), series.size(), last.currency(), null);
   }
 
   private static Comparator<ConnectorOption> order(List<ConnectorOption> options, Map<String, Double> reliability) {

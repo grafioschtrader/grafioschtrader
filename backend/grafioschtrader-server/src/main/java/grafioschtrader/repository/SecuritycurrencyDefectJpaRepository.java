@@ -196,7 +196,17 @@ public interface SecuritycurrencyDefectJpaRepository extends JpaRepository<Secur
   @Query(nativeQuery = true)
   List<ConnectorReliability> findConnectorReliability(Integer idStockexchange, LocalDate today);
 
-  /** Number of securities a connector serves and works for. */
+  /**
+   * How many currency pairs each connector serves and for how many it works.
+   *
+   * Named query: SecuritycurrencyDefect.findCurrencypairConnectorReliability
+   *
+   * @return one row per price field and connector
+   */
+  @Query(nativeQuery = true)
+  List<ConnectorReliability> findCurrencypairConnectorReliability();
+
+  /** Number of securities or currency pairs a connector serves and works for. */
   interface ConnectorReliability {
     String getField();
 

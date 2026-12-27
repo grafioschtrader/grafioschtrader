@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.entities.SecuritycurrencyConnectorProposal;
 
-/** Connectors found for securities with a defective connector, at most one row per security. */
+/** Connectors found for instruments with a defective connector, at most one row per instrument. */
 public interface SecuritycurrencyConnectorProposalJpaRepository
     extends JpaRepository<SecuritycurrencyConnectorProposal, Integer> {
 
@@ -20,9 +20,9 @@ public interface SecuritycurrencyConnectorProposalJpaRepository
   List<SecuritycurrencyConnectorProposal> findByIdSecuritycurrencyIn(Collection<Integer> ids);
 
   /**
-   * Deletes the rows of all other securities, whose connectors work again.
+   * Deletes the rows of all other instruments, whose connectors work again.
    *
-   * @param ids the securities that keep their row, must not be empty
+   * @param ids the instruments that keep their row, must not be empty
    */
   @Transactional
   @Modifying

@@ -257,13 +257,13 @@ public class SecuritycurrencyDefectService {
   }
 
   /**
-   * The public securities with a valid ISIN whose history, intraday or dividend connector is defective, ordered by
-   * name. Needs no logged-in user, so that a background task can ask as well.
+   * The public securities with a valid ISIN and the currency pairs whose history, intraday or dividend connector is
+   * defective, ordered by name. Needs no logged-in user, so that a background task can ask as well.
    *
-   * @param idSecuritycurrency optional security, null for all
-   * @return the securities with the defects of these connectors
+   * @param idSecuritycurrency optional instrument, null for all
+   * @return the instruments with the defects of these connectors
    */
-  Map<Security, List<InstrumentDefect>> publicConnectorDefects(Integer idSecuritycurrency) {
+  Map<Securitycurrency<?>, List<InstrumentDefect>> publicConnectorDefects(Integer idSecuritycurrency) {
     Map<Integer, Map<String, InstrumentDefect>> defects = collectDefects(null, idSecuritycurrency, new HashSet<>());
     defects.values().forEach(byField -> byField.keySet().retainAll(Set.of(DefectField.ID_CONNECTOR_HISTORY.getColumn(),
         DefectField.ID_CONNECTOR_INTRA.getColumn(), DefectField.ID_CONNECTOR_DIVIDEND.getColumn())));
@@ -272,14 +272,14 @@ public class SecuritycurrencyDefectService {
       return Map.of();
     }
     Map<Integer, LocalDate> lastHistoryDates = lastHistoryDates(defects);
-    Map<Security, List<InstrumentDefect>> result = new LinkedHashMap<>();
+    Map<Securitycurrency<?>, List<InstrumentDefect>> result = new LinkedHashMap<>();
     securitycurrencyDefectJpaRepository.findInstruments(new ArrayList<>(defects.keySet())).stream()
-        .filter(Security.class::isInstance).map(Security.class::cast)
-        .filter(security -> security.getName() != null && SecurityActionHintService.isEligible(security))
-        .sorted(Comparator.comparing(Security::getName, String.CASE_INSENSITIVE_ORDER))
-        .forEach(security -> result.put(security,
-            defects.get(security.getIdSecuritycurrency()).values().stream()
-                .map(defect -> defect.withLastSuccessDate(lastSuccessDate(defect, security, lastHistoryDates)))
+        .filter(sc -> sc.getName() != null
+            && (sc instanceof Currencypair || sc instanceof Security s && SecurityActionHintService.isEligible(s)))
+        .sorted(Comparator.comparing(Securitycurrency::getName, String.CASE_INSENSITIVE_ORDER))
+        .forEach(sc -> result.put(sc,
+            defects.get(sc.getIdSecuritycurrency()).values().stream()
+                .map(defect -> defect.withLastSuccessDate(lastSuccessDate(defect, sc, lastHistoryDates)))
                 .sorted(Comparator.comparing(defect -> defect.field)).toList()));
     return result;
   }
@@ -290,7 +290,8 @@ public class SecuritycurrencyDefectService {
    * @return their ids
    */
   public List<Integer> publicSecuritiesWithConnectorDefect() {
-    return publicConnectorDefects(null).keySet().stream().map(Security::getIdSecuritycurrency).toList();
+    return publicConnectorDefects(null).keySet().stream().filter(Security.class::isInstance)
+        .map(Securitycurrency::getIdSecuritycurrency).toList();
   }
 
   /** Collects the defects by instrument and field; the ids of the instruments with a stored one go to storedIds. */

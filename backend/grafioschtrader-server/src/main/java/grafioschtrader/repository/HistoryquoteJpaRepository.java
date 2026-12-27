@@ -519,6 +519,22 @@ public interface HistoryquoteJpaRepository extends JpaRepository<Historyquote, I
       @Param("toCurrency") String toCurrency, @Param("dateFrom") LocalDate dateFrom, @Param("dateTo") LocalDate dateTo);
 
   /**
+   * Returns the stored closes of all currency pairs with a currency on either side.
+   *
+   * Named query: Historyquote.getClosesOfPairsWithCurrency
+   *
+   * Columns of each Object[] in order: from_currency (String), to_currency (String), date, close (Double).
+   *
+   * @param currency the currency
+   * @param dateFrom first day, inclusive
+   * @param dateTo   last day, inclusive
+   * @return one row per currency pair and day with a close, unordered
+   */
+  @Query(nativeQuery = true)
+  List<Object[]> getClosesOfPairsWithCurrency(@Param("currency") String currency, @Param("dateFrom") LocalDate dateFrom,
+      @Param("dateTo") LocalDate dateTo);
+
+  /**
    * Retrieves all historical year-end closing prices for securities and currency pairs that are relevant to a specified
    * tenant.
    * <p>

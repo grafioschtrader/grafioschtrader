@@ -50,7 +50,7 @@ export class ConnectorCorrectionTableComponent extends TableEditConfigBase {
     option.cec.optionsProviderFn = (row: ConnectorCorrectionRow) => [{ key: '', value: '' }, ...row.selectable];
     option.fieldValueFN = (row: ConnectorCorrectionRow) =>
       row.selectable.find((selectable) => selectable.key === row.connectorOption)?.value ?? '';
-    this.addColumnFeqH(DataType.String, 'connectorRating', true, false, { width: 160 });
+    this.addColumnFeqH(DataType.String, 'connectorRating', true, false, { width: 220 });
     this.addColumnFeqH(DataType.String, 'saveError', true, false, { width: 220 });
     this.addColumn(DataType.Numeric, 'lastPrice', 'CONNECTOR_LAST_PRICE', true, false, {
       width: 80,
@@ -65,7 +65,7 @@ export class ConnectorCorrectionTableComponent extends TableEditConfigBase {
       maxFractionDigits: 0
     });
     this.addColumnFeqH(DataType.NumericInteger, 'dividendCount', true, false, { width: 80 });
-    this.addColumnFeqH(DataType.NumericShowZero, 'deviationPercent', true, false, { width: 85 });
+    this.addColumnFeqH(DataType.NumericShowZero, 'deviationPercent', true, false, { width: 85, maxFractionDigits: 2 });
     this.addColumnFeqH(DataType.Boolean, 'openHighLow', true, false, { width: 80, templateName: 'check' });
     this.addColumn(DataType.String, 'stockexchangeName', 'STOCKEXCHANGE', true, false, { width: 150 });
     this.addColumnFeqH(DataType.String, 'defectCause', true, false, { width: 170 });

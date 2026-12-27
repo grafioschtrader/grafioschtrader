@@ -1,6 +1,6 @@
 import type { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
 
-/** A connector that delivered prices or dividends for a security with a defective connector. */
+/** A connector that delivered prices or dividends for an instrument with a defective connector. */
 export interface ConnectorOption {
   idConnector: string;
   readableName: string;
@@ -26,15 +26,21 @@ export interface ConnectorOption {
   dividendCount: number | null;
   /** Currency of the last dividend; only for a dividend connector. */
   currency: string | null;
+  /** Other currency the prices stored in GT are presumably in; only for a history connector. */
+  storedCurrency: string | null;
 }
 
-/** A defective connector of a public security with the connectors that could replace it. */
+/** A defective connector of a public security or of a currency pair with the connectors that could replace it. */
 export interface ConnectorProposalRow {
   idSecuritycurrency: number;
+  /** S for a security, C for a currency pair. */
+  dtype: 'S' | 'C';
   name: string;
-  isin: string;
+  /** Null for a currency pair. */
+  isin: string | null;
   currency: string;
-  stockexchangeName: string;
+  /** Null for a currency pair. */
+  stockexchangeName: string | null;
   field: 'id_connector_history' | 'id_connector_intra' | 'id_connector_dividend';
   /** Name of a DefectCause constant. */
   cause: string;
@@ -98,13 +104,14 @@ export interface ConnectorChoice {
 export interface ConnectorCorrectionRow {
   rowKey: string;
   idSecuritycurrency: number;
+  dtype: 'S' | 'C';
   chosen: boolean;
   /** Key of the connector or the end to save, empty without one. */
   connectorOption: string;
   name: string;
-  isin: string;
+  isin: string | null;
   currency: string;
-  stockexchangeName: string;
+  stockexchangeName: string | null;
   connectorField: string;
   defectCause: string;
   lastSuccessDate: string | null;
@@ -137,9 +144,10 @@ export interface CorrectedFields {
   activeToDate?: string;
 }
 
-/** What is saved together for one security. */
+/** What is saved together for one security or currency pair. */
 export interface ConnectorCorrection extends CorrectedFields {
   idSecuritycurrency: number;
+  dtype: 'S' | 'C';
   changeRequest: boolean;
   rowKeys: string[];
 }
@@ -172,13 +180,24 @@ export function optionKey(option: ConnectorOption): string {
   return `${option.idConnector}|${option.urlExtension ?? ''}`;
 }
 
+/** Returns the text of a key with its parameters. */
+type Translate = (key: string, params?: Record<string, unknown>) => string;
+
 /** Connectors with outdated or deviating data are never offered. */
 function selectableOptions(row: ConnectorProposalRow): ConnectorOption[] {
   return row.options.filter((option) => option.problem == null);
 }
 
+/** The other currency the prices in GT are presumably in, also as long as no connector is chosen. */
+function storedCurrencyOf(row: ConnectorProposalRow, option: ConnectorOption | undefined): string | null {
+  return (option ?? (row.preferred ? undefined : selectableOptions(row)[0]))?.storedCurrency ?? null;
+}
+
 /** The key of the text that assesses the chosen connector or says why there is none to choose. */
 export function ratingKey(row: ConnectorProposalRow, option: ConnectorOption | undefined): string {
+  if (storedCurrencyOf(row, option)) {
+    return 'CONNECTOR_STORED_CURRENCY';
+  }
   if (option) {
     return option.confirmed ? 'CONNECTOR_CONFIRMED' : 'CONNECTOR_UNCONFIRMED';
   }
@@ -211,7 +230,7 @@ export function ratingKey(row: ConnectorProposalRow, option: ConnectorOption | u
 export function toCorrectionRow(
   row: ConnectorProposalRow,
   choice: ConnectorChoice | undefined,
-  translate: (key: string) => string,
+  translate: Translate,
   saveError: string | null = null
 ): ConnectorCorrectionRow {
   const options = selectableOptions(row);
@@ -221,6 +240,7 @@ export function toCorrectionRow(
   return {
     rowKey: proposalKey(row),
     idSecuritycurrency: row.idSecuritycurrency,
+    dtype: row.dtype,
     chosen: !!option && (kept ? choice.chosen : true),
     connectorOption: option ? optionKey(option) : '',
     name: row.name,
@@ -230,7 +250,7 @@ export function toCorrectionRow(
     connectorField: translate(row.field.toUpperCase()),
     defectCause: translate(row.cause),
     lastSuccessDate: row.lastSuccessDate,
-    connectorRating: translate(ratingKey(row, option)),
+    connectorRating: translate(ratingKey(row, option), { currency: storedCurrencyOf(row, option) }),
     saveError,
     lastPrice: option?.lastPrice ?? null,
     lastDate: option?.lastDate ?? null,
@@ -276,6 +296,7 @@ export function toEndRow(
   return {
     rowKey: endKey(row),
     idSecuritycurrency: row.idSecuritycurrency,
+    dtype: 'S',
     chosen: !!option && (kept ? choice.chosen : true),
     connectorOption: option?.activeToDate ?? '',
     name: row.name,
@@ -344,7 +365,7 @@ export interface CorrectionState {
 export function toCorrectionRows(
   proposals: ConnectorProposals,
   { choices, saveErrors, savedKeys }: CorrectionState,
-  translate: (key: string) => string,
+  translate: Translate,
   formatDate: (day: string) => string
 ): ConnectorCorrectionRow[] {
   const ends = new Map(proposals.ends.map((end) => [end.idSecuritycurrency, end]));
@@ -379,7 +400,7 @@ export function changedChoice(row: ConnectorCorrectionRow, field: string, value:
     : { optionKey: String(value ?? ''), chosen: !!value };
 }
 
-/** The selected rows by security, so that all corrections of one security are saved at once. */
+/** The selected rows by instrument, so that all corrections of one instrument are saved at once. */
 export function toCorrections(rows: ConnectorCorrectionRow[]): ConnectorCorrection[] {
   const bySecurity = new Map<number, ConnectorCorrection>();
   for (const row of rows) {
@@ -389,6 +410,7 @@ export function toCorrections(rows: ConnectorCorrectionRow[]): ConnectorCorrecti
     const id = row.idSecuritycurrency;
     const correction = bySecurity.get(id) ?? {
       idSecuritycurrency: id,
+      dtype: row.dtype,
       changeRequest: row.changeRequest,
       rowKeys: []
     };
@@ -397,7 +419,7 @@ export function toCorrections(rows: ConnectorCorrectionRow[]): ConnectorCorrecti
   return [...bySecurity.values()];
 }
 
-/** The securities the server has not reached; they are sent with the next request. */
+/** The instruments the server has not reached; they are sent with the next request. */
 export function remainingCorrections(
   corrections: ConnectorCorrection[],
   results: ConnectorCorrectionResult[]

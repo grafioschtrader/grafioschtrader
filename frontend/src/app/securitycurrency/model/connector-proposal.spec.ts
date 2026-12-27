@@ -31,6 +31,7 @@ function option(idConnector: string, overrides: Partial<ConnectorOption> = {}): 
     sourceDomains: [],
     dividendCount: null,
     currency: null,
+    storedCurrency: null,
     ...overrides
   };
 }
@@ -38,6 +39,7 @@ function option(idConnector: string, overrides: Partial<ConnectorOption> = {}): 
 function proposal(overrides: Partial<ConnectorProposalRow> = {}): ConnectorProposalRow {
   return {
     idSecuritycurrency: 1,
+    dtype: 'S',
     name: 'A',
     isin: 'CH0012032048',
     currency: 'CHF',
@@ -119,6 +121,26 @@ describe('ratingKey', () => {
   });
 });
 
+describe('stored prices in another currency', () => {
+  const withCurrency = (key: string, params?: Record<string, unknown>) => `${key} ${params?.['currency'] ?? ''}`.trim();
+
+  it('names the currency before and after the choice, but never preselects the connector', () => {
+    const row = proposal({
+      recommended: false,
+      options: [option('yahoo', { confirmed: false, deviationPercent: 12, storedCurrency: 'EUR' })]
+    });
+    expect(toCorrectionRow(row, undefined, withCurrency)).toMatchObject({
+      chosen: false,
+      connectorRating: 'CONNECTOR_STORED_CURRENCY EUR'
+    });
+    expect(toCorrectionRow(row, { optionKey: 'yahoo|X', chosen: true }, withCurrency)).toMatchObject({
+      chosen: true,
+      connectorRating: 'CONNECTOR_STORED_CURRENCY EUR'
+    });
+    expect(ratingKey({ ...row, preferred: 'SECURITY_ACTION' }, undefined)).toBe('CONNECTOR_ACTION_FIRST');
+  });
+});
+
 describe('changedChoice', () => {
   it('selects the row with a connector and deselects it without', () => {
     const row = toCorrectionRow(proposal({ recommended: false }), undefined, translate);
@@ -178,6 +200,7 @@ describe('toCorrectionRows', () => {
     expect(built[1].connectorRating).toBe('CONNECTOR_NOT_NEEDED');
     expect(toCorrections(built)[0]).toEqual({
       idSecuritycurrency: 1,
+      dtype: 'S',
       changeRequest: false,
       rowKeys: ['1_active_to_date'],
       activeToDate: '2024-03-05'

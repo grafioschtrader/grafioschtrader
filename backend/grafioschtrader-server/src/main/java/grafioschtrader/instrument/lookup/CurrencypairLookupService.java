@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -38,6 +39,7 @@ import grafioschtrader.dto.CurrencypairLookupData;
 import grafioschtrader.dto.CurrencypairLookupResponse;
 import grafioschtrader.dto.CurrencypairSearchHit;
 import grafioschtrader.dto.SecurityLookupResponse.ProviderStatus;
+import grafioschtrader.entities.Currencypair;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.ConnectorProbeStatus;
 import grafioschtrader.types.SecuritySearchStatus;
@@ -134,6 +136,23 @@ public class CurrencypairLookupService {
         .map(r -> new ProviderStatus(r.providerId(), r.status(), r.detail())).toList();
     return new CurrencypairLookupResponse(alternatives.get(FeedSupport.FS_HISTORY),
         alternatives.get(FeedSupport.FS_INTRA), providerStatus);
+  }
+
+  /**
+   * Probes the connectors of a stored currency pair and keeps the prices they delivered. A connector that needs a page
+   * name of its provider is missing, like in {@link #lookup}, and so is one whose prices are on another scale.
+   *
+   * @param currencypair the currency pair
+   * @return the history and intraday connectors that delivered prices
+   */
+  public DeliveringConnectors deliveringConnectors(Currencypair currencypair) {
+    DeliveryProbe probe = new DeliveryProbe(Set.of(FeedSupport.FS_HISTORY, FeedSupport.FS_INTRA));
+    CurrencypairLookupResponse found = new CurrencypairLookupService(searchProviders, feedConnectors, probe)
+        .lookup(currencypair.getFromCurrency(), currencypair.getToCurrency());
+    return new DeliveringConnectors(
+        found.historyConnectors().stream().filter(a -> a.probeStatus() == ConnectorProbeStatus.OK)
+            .map(a -> new DeliveringConnectors.HistoryConnector(a, probe.historyOf(a))).toList(),
+        found.intraConnectors().stream().filter(a -> a.probeStatus() == ConnectorProbeStatus.OK).toList(), List.of());
   }
 
   private static String normalize(String currency) {

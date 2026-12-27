@@ -116,18 +116,25 @@ ALTER TABLE generic_connector_def MODIFY COLUMN gt_net_send_allowed TINYINT(1) N
 -- SECTION-END generic_connector_gtnet_send
 
 -- SECTION-BEGIN defect_connector_proposal
--- Connectors the last search found for a security with a defective price connector, one row per security. isin and
--- id_stockexchange are those the search was made for.
+-- Connectors the last search found for a security or currency pair with a defective connector, one row per instrument.
+-- isin and id_stockexchange are those the search was made for; a currency pair has neither.
 CREATE TABLE IF NOT EXISTS securitycurrency_connector_proposal (
   id_connector_proposal INT NOT NULL AUTO_INCREMENT,
   id_securitycurrency INT NOT NULL,
-  isin CHAR(12) NOT NULL,
-  id_stockexchange INT NOT NULL,
+  isin CHAR(12) NULL,
+  id_stockexchange INT NULL,
   checked_at DATETIME NOT NULL,
   result_json MEDIUMTEXT NOT NULL,
   PRIMARY KEY (id_connector_proposal),
   UNIQUE KEY uk_connector_proposal_security (id_securitycurrency),
   CONSTRAINT fk_connector_proposal_security FOREIGN KEY (id_securitycurrency)
-    REFERENCES security (id_securitycurrency) ON DELETE CASCADE
+    REFERENCES securitycurrency (id_securitycurrency) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- A table created by an earlier state of this script held securities only.
+ALTER TABLE securitycurrency_connector_proposal DROP FOREIGN KEY IF EXISTS fk_connector_proposal_security;
+ALTER TABLE securitycurrency_connector_proposal
+  MODIFY COLUMN isin CHAR(12) NULL,
+  MODIFY COLUMN id_stockexchange INT NULL,
+  ADD CONSTRAINT fk_connector_proposal_security FOREIGN KEY (id_securitycurrency)
+    REFERENCES securitycurrency (id_securitycurrency) ON DELETE CASCADE;
 -- SECTION-END defect_connector_proposal

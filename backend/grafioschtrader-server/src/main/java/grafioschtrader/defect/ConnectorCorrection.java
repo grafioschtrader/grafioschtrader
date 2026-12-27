@@ -12,8 +12,8 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 @Schema(description = """
-    The correction of one defective security: the connectors to be replaced or its end. What is missing here stays as it
-    is""")
+    The correction of one defective security or currency pair: the connectors to be replaced or, for a security, its end.
+    What is missing here stays as it is""")
 public record ConnectorCorrection(@NotNull Integer idSecuritycurrency, @Valid NewConnector history,
     @Valid NewConnector intraday, @Valid NewConnector dividend,
     @Schema(description = """

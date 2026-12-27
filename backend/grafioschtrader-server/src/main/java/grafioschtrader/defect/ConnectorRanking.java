@@ -6,8 +6,10 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import grafioschtrader.connector.instrument.generic.CashCh;
@@ -27,6 +29,12 @@ import grafioschtrader.connector.instrument.generic.CashCh;
  * <p>
  * A connector nobody confirms, neither the stored prices nor another connector, may deliver another listing. It stays
  * eligible but ranks behind the confirmed ones and is never recommended.
+ * </p>
+ *
+ * <p>
+ * When no connector agrees with the stored prices, but several agree with each other and the stored prices differ from
+ * theirs by an exchange rate, the stored prices are in the wrong currency. These connectors are eligible, with the
+ * presumed currency, and are not recommended either: the user decides.
  * </p>
  */
 public final class ConnectorRanking {
@@ -86,11 +94,13 @@ public final class ConnectorRanking {
   /**
    * Orders the history connectors.
    *
-   * @param reference  what they are measured against
-   * @param candidates the connectors with their prices, none empty
+   * @param reference      what they are measured against
+   * @param candidates     the connectors with their prices, none empty
+   * @param storedCurrency returns for the closing prices of a connector the other currency the stored ones are in
    * @return the connectors, the most suitable one first and those that are not eligible last
    */
-  public static List<ConnectorOption> rankHistory(Reference reference, List<HistoryCandidate> candidates) {
+  public static List<ConnectorOption> rankHistory(Reference reference, List<HistoryCandidate> candidates,
+      Function<NavigableMap<LocalDate, Double>, Optional<String>> storedCurrency) {
     List<NavigableMap<LocalDate, Quote>> series = candidates.stream().map(ConnectorRanking::byDate).toList();
     List<ConnectorOption> options = new ArrayList<>();
     for (int i = 0; i < candidates.size(); i++) {
@@ -100,6 +110,18 @@ public final class ConnectorRanking {
       ConnectorOption option = options.get(i);
       if (option.problem() == null && !option.confirmed() && confirmedByOther(i, options, series)) {
         options.set(i, withConfirmation(option));
+      }
+    }
+    if (options.stream().noneMatch(option -> option.problem() == null && option.deviationPercent() != null)) {
+      List<ConnectorOption> measured = List.copyOf(options);
+      for (int i = 0; i < measured.size(); i++) {
+        ConnectorOption option = measured.get(i);
+        if (option.problem() == ConnectorOptionProblem.CONNECTOR_DEVIATING && confirmedByOther(i, measured, series)) {
+          Optional<String> currency = storedCurrency.apply(closes(series.get(i)));
+          if (currency.isPresent()) {
+            options.set(i, withStoredCurrency(option, currency.get()));
+          }
+        }
       }
     }
     return options.stream().sorted(historyOrder(reference, options)).toList();
@@ -133,7 +155,7 @@ public final class ConnectorRanking {
     return new ConnectorOption(candidate.idConnector(), candidate.readableName(), candidate.urlExtension(),
         series.firstKey(), last, series.lastEntry().getValue().close(), missing, openHighLow,
         comparison == null ? 0 : comparison.days(), comparison == null ? null : comparison.percent(),
-        problem == null && comparison != null, problem, candidate.sourceDomains(), null, null);
+        problem == null && comparison != null, problem, candidate.sourceDomains(), null, null, null);
   }
 
   private static NavigableMap<LocalDate, Double> closes(NavigableMap<LocalDate, Quote> series) {
@@ -142,11 +164,12 @@ public final class ConnectorRanking {
     return closes;
   }
 
-  /** Whether an eligible connector of another data source delivers the same prices. */
+  /** Whether a connector of another data source with the same problem, or without one, delivers the same prices. */
   private static boolean confirmedByOther(int index, List<ConnectorOption> options,
       List<NavigableMap<LocalDate, Quote>> series) {
     for (int i = 0; i < options.size(); i++) {
-      if (options.get(i).problem() == null && !options.get(i).idConnector().equals(options.get(index).idConnector())) {
+      if (options.get(i).problem() == options.get(index).problem()
+          && !options.get(i).idConnector().equals(options.get(index).idConnector())) {
         Comparison comparison = compare(closes(series.get(index)), closes(series.get(i)));
         if (comparison != null && comparison.percent() <= SAME_LISTING_PERCENT) {
           return true;
@@ -210,7 +233,13 @@ public final class ConnectorRanking {
   private static ConnectorOption withConfirmation(ConnectorOption o) {
     return new ConnectorOption(o.idConnector(), o.readableName(), o.urlExtension(), o.oldestDate(), o.lastDate(),
         o.lastPrice(), o.missingDays(), o.openHighLow(), o.comparedDays(), o.deviationPercent(), true, o.problem(),
-        o.sourceDomains(), null, null);
+        o.sourceDomains(), null, null, null);
+  }
+
+  private static ConnectorOption withStoredCurrency(ConnectorOption o, String storedCurrency) {
+    return new ConnectorOption(o.idConnector(), o.readableName(), o.urlExtension(), o.oldestDate(), o.lastDate(),
+        o.lastPrice(), o.missingDays(), o.openHighLow(), o.comparedDays(), o.deviationPercent(), false, null,
+        o.sourceDomains(), null, null, storedCurrency);
   }
 
   /**
@@ -238,7 +267,7 @@ public final class ConnectorRanking {
       return new ConnectorOption(c.idConnector(), c.readableName(), c.urlExtension(), null, c.date(), c.price(), null,
           null, close == null ? 0 : 1, deviation, problem == null && deviation != null
               && deviation <= INTRADAY_CONFIRMED_PERCENT && (c.date() == null || !c.date().isBefore(recent)),
-          problem, c.sourceDomains(), null, null);
+          problem, c.sourceDomains(), null, null, null);
     }).sorted(Comparator.comparing((ConnectorOption o) -> o.problem() != null).thenComparing(o -> !o.confirmed())
         .thenComparing(ConnectorRanking::isCashCh).thenComparing(o -> -reference.reliabilityOf(o.idConnector()))
         .thenComparing(ConnectorOption::readableName, String::compareToIgnoreCase)).toList();

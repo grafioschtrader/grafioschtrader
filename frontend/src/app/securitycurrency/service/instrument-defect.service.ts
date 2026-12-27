@@ -63,7 +63,7 @@ export class InstrumentDefectService extends AuthServiceWithLogout<InstrumentDef
       .pipe(catchError(this.handleError.bind(this)));
   }
 
-  /** The defective history, intraday and dividend connectors of all public securities with the connectors that could replace them. */
+  /** The defective connectors of all currency pairs and public securities with the connectors that could replace them. */
   getConnectorProposals(): Observable<ConnectorProposals> {
     return this.httpClient
       .get<ConnectorProposals>(`${InstrumentDefectService.BASE_URL}/connectors`, this.getHeaders())
@@ -78,22 +78,26 @@ export class InstrumentDefectService extends AuthServiceWithLogout<InstrumentDef
   }
 
   /**
-   * Saves new connectors or the end of several securities with one request. The server stops after some seconds; a security
-   * without a result has not been reached and is sent again by the caller.
+   * Saves new connectors or the end of several instruments with one request. Securities and currency pairs are saved
+   * by different requests, so only the instruments of the kind of the first one are sent. The server also stops after
+   * some seconds; an instrument without a result has not been reached and is sent again by the caller.
    */
   correctConnectors(corrections: ConnectorCorrection[]): Observable<ConnectorCorrectionResult[]> {
     const connector = (option: ConnectorOption | undefined) =>
       option && { idConnector: option.idConnector, urlExtension: option.urlExtension };
-    const body = corrections.map(({ idSecuritycurrency, history, intraday, dividend, activeToDate }) => ({
-      idSecuritycurrency,
-      history: connector(history),
-      intraday: connector(intraday),
-      dividend: connector(dividend),
-      activeToDate
-    }));
+    const dtype = corrections[0]?.dtype;
+    const body = corrections
+      .filter((correction) => correction.dtype === dtype)
+      .map(({ idSecuritycurrency, history, intraday, dividend, activeToDate }) => ({
+        idSecuritycurrency,
+        history: connector(history),
+        intraday: connector(intraday),
+        dividend: connector(dividend),
+        activeToDate
+      }));
     return this.httpClient
       .put<ConnectorCorrectionResult[]>(
-        `${BaseSettings.API_ENDPOINT}${AppSettings.SECURITY_KEY}/connectors`,
+        `${BaseSettings.API_ENDPOINT}${dtype === 'C' ? AppSettings.CURRENCYPAIR_KEY : AppSettings.SECURITY_KEY}/connectors`,
         body,
         this.getHeaders()
       )

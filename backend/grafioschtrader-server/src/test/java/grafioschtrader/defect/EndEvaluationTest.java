@@ -92,6 +92,6 @@ class EndEvaluationTest {
 
   private static ConnectorOption connector(LocalDate lastDate, ConnectorOptionProblem problem) {
     return new ConnectorOption("c", "c", null, lastDate.minusYears(1), lastDate, 10.0, 0, true, 60, 0.0, true, problem,
-        List.of(), null, null);
+        List.of(), null, null, null);
   }
 }

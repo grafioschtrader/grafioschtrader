@@ -11,12 +11,13 @@ import grafioschtrader.types.DefectCause;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = """
-    A defective connector of a public security with the connectors that could replace it""")
-public record ConnectorProposalRow(@Schema(description = "Identifier of the security") Integer idSecuritycurrency,
-    @Schema(description = "Name of the security") String name,
-    @Schema(description = "ISIN of the security") String isin,
-    @Schema(description = "Currency of the security") String currency,
-    @Schema(description = "Name of the stock exchange of the security") String stockexchangeName,
+    A defective connector of a public security or of a currency pair with the connectors that could replace it""")
+public record ConnectorProposalRow(@Schema(description = "Identifier of the security or currency pair") Integer idSecuritycurrency,
+    @Schema(description = "S for a security, C for a currency pair") String dtype,
+    @Schema(description = "Name of the security or currency pair") String name,
+    @Schema(description = "ISIN of the security, null for a currency pair") String isin,
+    @Schema(description = "Currency of the prices") String currency,
+    @Schema(description = "Name of the stock exchange, null for a currency pair") String stockexchangeName,
     @Schema(description = "Column of the defective field") String field,
     @Schema(description = "Cause of the defect") DefectCause cause, @Schema(description = """
         Last day the field still worked, null when nothing was

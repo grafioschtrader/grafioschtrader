@@ -15,6 +15,7 @@ import grafioschtrader.connector.instrument.generic.GenericFeedConnector;
 import grafioschtrader.connector.securitysearch.FixtureHttpServer;
 import grafioschtrader.dto.ConnectorAlternativeDto;
 import grafioschtrader.dto.CurrencypairLookupResponse;
+import grafioschtrader.entities.Currencypair;
 import grafioschtrader.types.ConnectorProbeStatus;
 
 /**
@@ -41,6 +42,11 @@ class CurrencypairLookupServiceTest {
       assertNull(history.urlExtension(), "the ticker is built from the two currencies");
       assertEquals(LocalDate.of(2026, 12, 1), history.oldestDate());
       assertEquals(List.of("/fx/EURUSD"), server.requests().stream().map(r -> r.split("\\?")[0]).toList());
+
+      DeliveringConnectors delivered = service.deliveringConnectors(new Currencypair("EUR", "USD"));
+      assertEquals(history, delivered.history().getFirst().connector());
+      assertEquals(history.sampleCount(), delivered.history().getFirst().quotes().size());
+      assertTrue(delivered.intraday().isEmpty());
 
       server.requests().clear();
       CurrencypairLookupResponse crypto = service.lookup("BTC", "USD");

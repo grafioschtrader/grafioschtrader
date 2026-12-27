@@ -12,9 +12,9 @@ import grafioschtrader.defect.ConnectorProposalService;
 import grafioschtrader.types.TaskTypeExtended;
 
 /**
- * Searches working connectors for the public securities with a defective connector. An administrator starts it from the
- * instrument defects or creates it in the task monitor. It needs several seconds per security and mostly waits for the
- * data providers, so it has a queue of its own.
+ * Searches working connectors for the currency pairs and public securities with a defective connector. An administrator
+ * starts it from the instrument defects or creates it in the task monitor. It needs several seconds per instrument and
+ * mostly waits for the data providers, so it has a queue of its own.
  */
 @Component
 public class DefectConnectorSearchTask implements ITask {

@@ -12,9 +12,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -70,6 +72,7 @@ import grafioschtrader.priceupdate.historyquote.HistoryquoteThruCalculation;
 import grafioschtrader.priceupdate.historyquote.HistoryquoteThruConnector;
 import grafioschtrader.priceupdate.historyquote.HistoryquoteThruGTNet;
 import grafioschtrader.priceupdate.historyquote.IHistoryquoteLoad;
+import grafioschtrader.priceupdate.historyquote.PriceCurrencyDetector;
 import grafioschtrader.priceupdate.historyquote.SecurityCurrencyMaxHistoryquoteData;
 import grafioschtrader.priceupdate.intraday.IIntradayLoad;
 import grafioschtrader.priceupdate.intraday.IntradayDerivedDependencyUpdater;
@@ -165,6 +168,9 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
 
   @Autowired
   private HistoryquoteLegacyJpaRepository historyquoteLegacyJpaRepository;
+
+  @Autowired
+  private PriceCurrencyDetector priceCurrencyDetector;
 
   @Autowired
   private AdvancedSearchFieldService advancedSearchFieldService;
@@ -370,7 +376,9 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
    * kept intact even after the merge: post-supplement we cannot distinguish "row came from the new connector" from "row
    * was supplemented from the shadow itself" (both end up with create_type = 0), so any deletion in that case would
    * erase the only remaining record of where the pre-connector-switch data originated. The user retires the shadow
-   * manually via the Issue #199 "Delete all legacy" UI when satisfied the new connector is enough.
+   * manually via the Issue #199 "Delete all legacy" UI when satisfied the new connector is enough. - If the shadow is in
+   * another currency than the new prices, nothing is merged: the connector was changed because of that, and the prices
+   * of a few holidays would otherwise come back in the wrong currency. The shadow is kept.
    */
   private void supplementFromShadow(Security security) {
     if (security == null || security.isDerivedInstrument()) {
@@ -383,6 +391,12 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
       return;
     }
     List<Securitysplit> splits = securitysplitJpaRepository.findByIdSecuritycurrencyOrderBySplitDateAsc(idSec);
+    Optional<String> otherCurrency = findCurrencyOfShadow(security, splits);
+    if (otherCurrency.isPresent()) {
+      log.info("The archived prices of security {} are not merged, they are in {} and not in {}", idSec,
+          otherCurrency.get(), security.getCurrency());
+      return;
+    }
     for (grafioschtrader.dto.IShadowRow row : shadowRows) {
       double postFactor = Securitysplit.calcSplitFatorForFromDate(splits, row.getTransferDate());
       double close = row.getClose() / postFactor;
@@ -393,6 +407,21 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
       historyquoteLegacyJpaRepository.insertLegacyIntoLive(idSec, row.getDate(), close, open, high, low, volume,
           row.getCreateType());
     }
+  }
+
+  /** The currency of the archived prices, empty when it is the one of the security or cannot be told. */
+  private Optional<String> findCurrencyOfShadow(Security security, List<Securitysplit> splits) {
+    Integer idSec = security.getIdSecuritycurrency();
+    NavigableMap<LocalDate, Double> archived = new TreeMap<>();
+    historyquoteLegacyJpaRepository.findByIdSecuritycurrencyOrderByDateDesc(idSec)
+        .forEach(row -> archived.put(row.getDate(),
+            row.getClose() / Securitysplit.calcSplitFatorForFromDate(splits, row.getTransferDate())));
+    NavigableMap<LocalDate, Double> live = new TreeMap<>();
+    historyquoteJpaRepository
+        .getByIdSecuritycurrencyAndCreateTypeNotOrderByDate(idSec,
+            HistoryquoteCreateType.FILL_GAP_BY_CONNECTOR.getValue())
+        .forEach(quote -> live.put(quote.getDate(), quote.getClose()));
+    return priceCurrencyDetector.currencyOf(archived, security.getCurrency()).apply(live);
   }
 
   /**

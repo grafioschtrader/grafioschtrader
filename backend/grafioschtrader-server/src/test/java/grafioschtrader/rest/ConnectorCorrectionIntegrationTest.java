@@ -8,6 +8,8 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 
+import org.hibernate.FlushMode;
+import org.hibernate.Session;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -24,7 +26,9 @@ import grafiosch.security.UserAuthentication;
 import grafioschtrader.defect.ConnectorCorrection;
 import grafioschtrader.defect.ConnectorCorrection.NewConnector;
 import grafioschtrader.defect.ConnectorCorrectionResult;
+import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Security;
+import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.types.HistoryquoteCreateType;
 import grafioschtrader.types.TransactionType;
@@ -46,6 +50,10 @@ class ConnectorCorrectionIntegrationTest {
 
   @Autowired
   private SecurityResource resource;
+  @Autowired
+  private CurrencypairResource currencypairResource;
+  @Autowired
+  private CurrencypairJpaRepository currencypairs;
   @Autowired
   private SecurityJpaRepository securities;
   @Autowired
@@ -98,6 +106,36 @@ class ConnectorCorrectionIntegrationTest {
     assertThat(last.getUrlHistoryExtend()).isEqualTo("CCC.DE");
     assertThat(last.getUrlIntraExtend()).isEqualTo(INVALID);
     assertThat(securities.findById(ids.get(1)).orElseThrow().getUrlIntraExtend()).isEqualTo(INVALID);
+  }
+
+  /**
+   * Only the intraday connector is changed: another history connector would delete and reload the prices of the pair in a
+   * transaction of its own, which the rollback of this test does not undo.
+   */
+  @Test
+  @DisplayName("A connector of a currency pair is replaced by its own request, one that is no pair is reported")
+  void savesCurrencypairs() throws Exception {
+    Integer id = jdbc.queryForObject("""
+        SELECT id_securitycurrency FROM currencypair WHERE from_currency = 'JPY' AND to_currency = 'CHF'""",
+        Integer.class);
+    jdbc.update("""
+        UPDATE securitycurrency SET id_connector_intra = NULL, url_intra_extend = NULL
+        WHERE id_securitycurrency = ?""", id);
+    em.clear();
+    // Every save commits in operation; within the transaction of the test it must be written before the next one
+    em.unwrap(Session.class).setHibernateFlushMode(FlushMode.ALWAYS);
+    String historyConnector = currencypairs.findById(id).orElseThrow().getIdConnectorHistory();
+
+    List<ConnectorCorrectionResult> results = currencypairResource
+        .correctConnectors(List.of(intraday(ids.getFirst(), YAHOO, "AAA.DE"), intraday(id, YAHOO, null))).getBody();
+
+    assertThat(results).extracting(ConnectorCorrectionResult::idSecuritycurrency).containsExactly(ids.getFirst(), id);
+    assertThat(results.getFirst().error()).isNotBlank();
+    assertThat(results.getLast().error()).isNull();
+    Currencypair saved = currencypairs.findById(id).orElseThrow();
+    assertThat(saved.getIdConnectorIntra()).isEqualTo(YAHOO);
+    assertThat(saved.getIdConnectorHistory()).isEqualTo(historyConnector);
+    assertThat(securities.findById(ids.getFirst()).orElseThrow().getIdConnectorIntra()).isEqualTo(FINANZEN_NET);
   }
 
   @Test

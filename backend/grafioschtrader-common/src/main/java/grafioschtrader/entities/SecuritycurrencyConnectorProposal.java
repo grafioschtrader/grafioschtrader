@@ -2,6 +2,7 @@ package grafioschtrader.entities;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -11,8 +12,9 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * The connectors the latest search found for a security with a defective connector, at most one row per security. ISIN
- * and exchange are those the search was made for; a row of another ISIN or exchange is ignored.
+ * The connectors the latest search found for a security or currency pair with a defective connector, at most one row
+ * per instrument. ISIN and exchange are those the search was made for; a row of another ISIN or exchange is ignored. A
+ * currency pair has neither.
  *
  * <p>
  * Only the background search writes the rows, so the entity has no REST write path and needs no limit key. It names no
@@ -35,10 +37,10 @@ public class SecuritycurrencyConnectorProposal implements Serializable {
   @Column(name = "id_securitycurrency", nullable = false)
   private Integer idSecuritycurrency;
 
-  @Column(name = "isin", columnDefinition = "CHAR(12)", nullable = false)
+  @Column(name = "isin", columnDefinition = "CHAR(12)")
   private String isin;
 
-  @Column(name = "id_stockexchange", nullable = false)
+  @Column(name = "id_stockexchange")
   private Integer idStockexchange;
 
   /** When the search ended, UTC. */
@@ -56,12 +58,25 @@ public class SecuritycurrencyConnectorProposal implements Serializable {
     this.idSecuritycurrency = idSecuritycurrency;
   }
 
-  /** Stores what a search found for the present ISIN and exchange of the security. */
-  public void setResult(Security security, LocalDateTime checkedAt, String resultJson) {
-    this.isin = security.getIsin();
-    this.idStockexchange = security.getStockexchange().getIdStockexchange();
+  /** Stores what a search found for the present ISIN and exchange of the instrument. */
+  public void setResult(Securitycurrency<?> instrument, LocalDateTime checkedAt, String resultJson) {
+    this.isin = isinOf(instrument);
+    this.idStockexchange = idStockexchangeOf(instrument);
     this.checkedAt = checkedAt;
     this.resultJson = resultJson;
+  }
+
+  /** Whether the instrument still has the ISIN and the exchange the search was made for. */
+  public boolean isOfPresentListing(Securitycurrency<?> instrument) {
+    return Objects.equals(isin, isinOf(instrument)) && Objects.equals(idStockexchange, idStockexchangeOf(instrument));
+  }
+
+  private static String isinOf(Securitycurrency<?> instrument) {
+    return instrument instanceof Security security ? security.getIsin() : null;
+  }
+
+  private static Integer idStockexchangeOf(Securitycurrency<?> instrument) {
+    return instrument instanceof Security security ? security.getStockexchange().getIdStockexchange() : null;
   }
 
   public Integer getIdConnectorProposal() {

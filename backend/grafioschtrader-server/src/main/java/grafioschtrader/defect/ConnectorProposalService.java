@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
@@ -39,14 +40,18 @@ import grafioschtrader.defect.DividendRanking.Payment;
 import grafioschtrader.dto.ConnectorAlternativeDto;
 import grafioschtrader.dto.IDateAndClose;
 import grafioschtrader.dto.IStockexchangeTradingDate;
+import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Dividend;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.entities.SecuritycurrencyConnectorProposal;
 import grafioschtrader.gtnet.SecurityActionPeerService;
+import grafioschtrader.instrument.lookup.CurrencypairLookupService;
 import grafioschtrader.instrument.lookup.DeliveringConnectors;
 import grafioschtrader.instrument.lookup.DeliveringConnectors.KnownAddress;
 import grafioschtrader.instrument.lookup.SecurityLookupService;
+import grafioschtrader.priceupdate.historyquote.PriceCurrencyDetector;
 import grafioschtrader.repository.DividendJpaRepository;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyConnectorProposalJpaRepository;
@@ -60,16 +65,17 @@ import grafioschtrader.types.TaskTypeExtended;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Searches corrections for all public securities with a defective history, intraday or dividend connector, so that many
- * of them can be corrected in one go. A background task asks the other GTNet instances for missing security actions and
+ * Searches corrections for all currency pairs and public securities with a defective history, intraday or dividend
+ * connector, so that many of them can be corrected in one go. A background task asks the other GTNet instances for missing security actions and
  * for the ends of the securities, tests the connectors, measures what they deliver against the stored data and keeps
  * the ordered result; nothing changes a security. The user takes the corrections over through the normal save of the
- * security.
+ * instrument.
  *
  * <p>
- * The securities are searched one after the other: with several at a time the data providers refuse requests, and
+ * The instruments are searched one after the other: with several at a time the data providers refuse requests, and
  * working connectors would be missing. A private security is left out, because its ISIN must not leave the installation
- * without the action of its owner.
+ * without the action of its owner. For a currency pair only the connectors are searched: it never ends, and the other
+ * instances are not asked about it.
  * </p>
  */
 @Service
@@ -91,6 +97,8 @@ public class ConnectorProposalService {
   private final DefectSolutionService solutionService;
   private final SecurityActionPeerService actionPeerService;
   private final SecurityLookupService lookupService;
+  private final CurrencypairLookupService currencypairLookupService;
+  private final PriceCurrencyDetector priceCurrencyDetector;
   private final GlobalparametersService globalparametersService;
   private final SecuritycurrencyDefectJpaRepository defects;
   private final SecuritycurrencyConnectorProposalJpaRepository proposals;
@@ -103,6 +111,7 @@ public class ConnectorProposalService {
   public ConnectorProposalService(SecuritycurrencyDefectService defectService,
       DefectSuggestionService suggestionService, DefectSolutionService solutionService,
       SecurityActionPeerService actionPeerService, SecurityLookupService lookupService,
+      CurrencypairLookupService currencypairLookupService, PriceCurrencyDetector priceCurrencyDetector,
       GlobalparametersService globalparametersService, SecuritycurrencyDefectJpaRepository defects,
       SecuritycurrencyConnectorProposalJpaRepository proposals, HistoryquoteJpaRepository historyquotes,
       DividendJpaRepository dividends, TradingDaysPlusJpaRepository tradingDays, TaskDataChangeJpaRepository tasks,
@@ -112,6 +121,8 @@ public class ConnectorProposalService {
     this.solutionService = solutionService;
     this.actionPeerService = actionPeerService;
     this.lookupService = lookupService;
+    this.currencypairLookupService = currencypairLookupService;
+    this.priceCurrencyDetector = priceCurrencyDetector;
     this.globalparametersService = globalparametersService;
     this.defects = defects;
     this.proposals = proposals;
@@ -125,23 +136,23 @@ public class ConnectorProposalService {
   // ---- view
 
   /**
-   * Lists the defective connectors of the public securities with the connectors the last search found, and for an
-   * administrator the securities among them that can end.
+   * Lists the defective connectors of the public securities and currency pairs with the connectors the last search
+   * found, and for an administrator the securities among them that can end.
    *
    * @param user the caller, whose rights decide whether a save creates a change request
-   * @return the rows, one without options when the security has not been searched or nothing was found
+   * @return the rows, one without options when the instrument has not been searched or nothing was found
    */
   public ConnectorProposals getProposals(User user) {
-    Map<Security, List<InstrumentDefect>> defective = defectService.publicConnectorDefects(null);
+    Map<Securitycurrency<?>, List<InstrumentDefect>> defective = defectService.publicConnectorDefects(null);
     Corrections found = corrections(user, defective.keySet());
     List<ConnectorProposalRow> rows = new ArrayList<>();
     List<EndProposalRow> ends = new ArrayList<>();
-    defective.forEach((security, ofSecurity) -> {
-      boolean changeRequest = !UserAccessHelper.hasRightsOrPrivilegesForEditingOrDelete(user, security);
-      ofSecurity.forEach(defect -> rows.add(toRow(security, defect, found, changeRequest)));
-      List<EndOption> options = found.ends().get(security.getIdSecuritycurrency());
-      if (options != null) {
-        ends.add(toRow(security, ofSecurity, found, options));
+    defective.forEach((instrument, ofInstrument) -> {
+      boolean changeRequest = !UserAccessHelper.hasRightsOrPrivilegesForEditingOrDelete(user, instrument);
+      ofInstrument.forEach(defect -> rows.add(toRow(instrument, defect, found, changeRequest)));
+      List<EndOption> options = found.ends().get(instrument.getIdSecuritycurrency());
+      if (options != null && instrument instanceof Security security) {
+        ends.add(toRow(security, ofInstrument, found, options));
       }
     });
     return new ConnectorProposals(UserAccessHelper.isAdmin(user), isPending(), rows, ends);
@@ -155,24 +166,24 @@ public class ConnectorProposalService {
    */
   public void addSolutions(User user, List<InstrumentDefectGroup> groups) {
     Map<Integer, InstrumentDefectGroup> candidates = groups.stream()
-        .filter(group -> "S".equals(group.dtype) && !group.defects.isEmpty()
-            && SecurityActionHintService.isEligible(group.isin, group.idTenantPrivate))
+        .filter(group -> !group.defects.isEmpty() && ("C".equals(group.dtype)
+            || SecurityActionHintService.isEligible(group.isin, group.idTenantPrivate)))
         .collect(Collectors.toMap(group -> group.idSecuritycurrency, Function.identity()));
     if (candidates.isEmpty()) {
       return;
     }
-    Set<Security> securities = defects.findInstruments(List.copyOf(candidates.keySet())).stream()
-        .filter(Security.class::isInstance).map(Security.class::cast).collect(Collectors.toSet());
-    Corrections found = corrections(user, securities);
-    for (Security security : securities) {
-      InstrumentDefectGroup group = candidates.get(security.getIdSecuritycurrency());
-      group.setSolution(solutionOf(security, group.defects, found));
+    Set<Securitycurrency<?>> instruments = Set.copyOf(defects.findInstruments(List.copyOf(candidates.keySet())));
+    Corrections found = corrections(user, instruments);
+    for (Securitycurrency<?> instrument : instruments) {
+      InstrumentDefectGroup group = candidates.get(instrument.getIdSecuritycurrency());
+      group.setSolution(solutionOf(instrument, group.defects, found));
     }
   }
 
   /** The first of the known solutions, in the order of {@link DefectSolutionKind}. */
-  private static DefectSolution solutionOf(Security security, List<InstrumentDefect> ofSecurity, Corrections found) {
-    Integer id = security.getIdSecuritycurrency();
+  private static DefectSolution solutionOf(Securitycurrency<?> instrument, List<InstrumentDefect> ofInstrument,
+      Corrections found) {
+    Integer id = instrument.getIdSecuritycurrency();
     DefectSolution action = found.actions().get(id);
     DefectSolutionKind preferred = found.preferred(id);
     if (preferred == DefectSolutionKind.SECURITY_ACTION) {
@@ -181,15 +192,15 @@ public class ConnectorProposalService {
     if (preferred == DefectSolutionKind.END) {
       return new DefectSolution(preferred, null, found.ends().get(id).getFirst().activeToDate());
     }
-    boolean connector = ofSecurity.stream().filter(defect -> DefectField.fromColumn(defect.field).isPresent())
-        .anyMatch(defect -> isRecommended(options(security, DefectField.fromColumn(defect.field).get(), found)));
+    boolean connector = ofInstrument.stream().filter(defect -> DefectField.fromColumn(defect.field).isPresent())
+        .anyMatch(defect -> isRecommended(options(instrument, DefectField.fromColumn(defect.field).get(), found)));
     return connector ? new DefectSolution(DefectSolutionKind.CONNECTOR, null, null) : action;
   }
 
   /**
-   * What is known about the correction of some securities.
+   * What is known about the correction of some instruments.
    *
-   * @param proposals the usable results of the last search by security
+   * @param proposals the usable results of the last search by instrument
    * @param results   the content of these results
    * @param actions   the missing security actions, empty for a caller who is no administrator
    * @param ends      the possible ends, empty for a caller who is no administrator
@@ -198,7 +209,7 @@ public class ConnectorProposalService {
       Map<Integer, ConnectorProposalResult> results, Map<Integer, DefectSolution> actions,
       Map<Integer, List<EndOption>> ends) {
 
-    /** What repairs the security better than a connector, null when nothing is known. */
+    /** What repairs the instrument better than a connector, null when nothing is known. */
     DefectSolutionKind preferred(Integer id) {
       DefectSolution action = actions.get(id);
       return action != null && action.kind() == DefectSolutionKind.SECURITY_ACTION ? action.kind()
@@ -206,58 +217,63 @@ public class ConnectorProposalService {
     }
   }
 
-  private Corrections corrections(User user, Set<Security> securities) {
+  private Corrections corrections(User user, Set<Securitycurrency<?>> instruments) {
     Map<Integer, SecuritycurrencyConnectorProposal> usable = new HashMap<>();
     Map<Integer, ConnectorProposalResult> results = new HashMap<>();
-    Map<Integer, SecuritycurrencyConnectorProposal> stored = findProposals(securities);
-    for (Security security : securities) {
-      SecuritycurrencyConnectorProposal proposal = stored.get(security.getIdSecuritycurrency());
-      ConnectorProposalResult result = proposal == null || !isUsable(proposal, security) ? null : readResult(proposal);
+    Map<Integer, SecuritycurrencyConnectorProposal> stored = findProposals(instruments);
+    for (Securitycurrency<?> instrument : instruments) {
+      SecuritycurrencyConnectorProposal proposal = stored.get(instrument.getIdSecuritycurrency());
+      ConnectorProposalResult result = proposal == null || !isUsable(proposal, instrument) ? null
+          : readResult(proposal);
       if (result != null) {
-        usable.put(security.getIdSecuritycurrency(), proposal);
-        results.put(security.getIdSecuritycurrency(), result);
+        usable.put(instrument.getIdSecuritycurrency(), proposal);
+        results.put(instrument.getIdSecuritycurrency(), result);
       }
     }
     if (!UserAccessHelper.isAdmin(user)) {
       return new Corrections(usable, results, Map.of(), Map.of());
     }
+    List<Security> securities = instruments.stream().filter(Security.class::isInstance).map(Security.class::cast)
+        .toList();
     Map<Integer, DefectSolution> actions = solutionService.missingActions(securities);
     return new Corrections(usable, results, actions, solutionService.ends(securities, results, actions));
   }
 
-  private Map<Integer, SecuritycurrencyConnectorProposal> findProposals(Set<Security> securities) {
-    return securities.isEmpty() ? Map.of()
-        : proposals.findByIdSecuritycurrencyIn(securities.stream().map(Security::getIdSecuritycurrency).toList())
+  private Map<Integer, SecuritycurrencyConnectorProposal> findProposals(Set<Securitycurrency<?>> instruments) {
+    return instruments.isEmpty() ? Map.of()
+        : proposals
+            .findByIdSecuritycurrencyIn(instruments.stream().map(Securitycurrency::getIdSecuritycurrency).toList())
             .stream()
             .collect(Collectors.toMap(SecuritycurrencyConnectorProposal::getIdSecuritycurrency, Function.identity()));
   }
 
-  private static boolean isUsable(SecuritycurrencyConnectorProposal proposal, Security security) {
-    return proposal.getCheckedAt().isAfter(now().minusDays(VALID_DAYS))
-        && Objects.equals(proposal.getIsin(), security.getIsin())
-        && Objects.equals(proposal.getIdStockexchange(), security.getStockexchange().getIdStockexchange());
+  private static boolean isUsable(SecuritycurrencyConnectorProposal proposal, Securitycurrency<?> instrument) {
+    return proposal.getCheckedAt().isAfter(now().minusDays(VALID_DAYS)) && proposal.isOfPresentListing(instrument);
   }
 
   private ConnectorProposalResult readResult(SecuritycurrencyConnectorProposal proposal) {
     try {
       return objectMapper.readValue(proposal.getResultJson(), ConnectorProposalResult.class);
     } catch (RuntimeException e) {
-      log.warn("The connectors found for security {} cannot be read: {}", proposal.getIdSecuritycurrency(),
+      log.warn("The connectors found for instrument {} cannot be read: {}", proposal.getIdSecuritycurrency(),
           e.getMessage());
       return null;
     }
   }
 
-  private static ConnectorProposalRow toRow(Security security, InstrumentDefect defect, Corrections found,
+  private static ConnectorProposalRow toRow(Securitycurrency<?> instrument, InstrumentDefect defect, Corrections found,
       boolean changeRequest) {
-    Integer id = security.getIdSecuritycurrency();
+    Integer id = instrument.getIdSecuritycurrency();
     DefectField field = DefectField.fromColumn(defect.field).orElseThrow();
     ConnectorProposalResult result = found.results().get(id);
     boolean searched = result != null && result.of(field) != null;
-    List<ConnectorOption> options = options(security, field, found);
+    List<ConnectorOption> options = options(instrument, field, found);
     DefectSolutionKind preferred = found.preferred(id);
-    return new ConnectorProposalRow(security.getIdSecuritycurrency(), security.getName(), security.getIsin(),
-        security.getCurrency(), security.getStockexchange().getName(), defect.field, defect.cause,
+    Security security = instrument instanceof Security s ? s : null;
+    return new ConnectorProposalRow(id, security == null ? "C" : "S", instrument.getName(),
+        security == null ? null : security.getIsin(),
+        instrument instanceof Currencypair pair ? pair.getToCurrency() : security.getCurrency(),
+        security == null ? null : security.getStockexchange().getName(), defect.field, defect.cause,
         defect.lastSuccessDate, searched ? found.proposals().get(id).getCheckedAt() : null, changeRequest,
         preferred == null && isRecommended(options), preferred, options);
   }
@@ -274,11 +290,12 @@ public class ConnectorProposalService {
   }
 
   /** The connectors found for a field without the present one, empty when they were not searched. */
-  private static List<ConnectorOption> options(Security security, DefectField field, Corrections found) {
-    ConnectorProposalResult result = found.results().get(security.getIdSecuritycurrency());
+  private static List<ConnectorOption> options(Securitycurrency<?> instrument, DefectField field,
+      Corrections found) {
+    ConnectorProposalResult result = found.results().get(instrument.getIdSecuritycurrency());
     List<ConnectorOption> searched = result == null ? null : result.of(field);
     return searched == null ? List.of()
-        : searched.stream().filter(option -> !isPresent(security, field, option)).toList();
+        : searched.stream().filter(option -> !isPresent(instrument, field, option)).toList();
   }
 
   private static boolean isRecommended(List<ConnectorOption> options) {
@@ -286,9 +303,9 @@ public class ConnectorProposalService {
   }
 
   /** The present connector is the defective one; saving it again would change nothing. */
-  private static boolean isPresent(Security security, DefectField field, ConnectorOption option) {
-    return option.idConnector().equals(field.getValue(security)) && Objects
-        .equals(DefectField.trimToNull(option.urlExtension()), DefectField.trimToNull(field.getUrlExtend(security)));
+  private static boolean isPresent(Securitycurrency<?> instrument, DefectField field, ConnectorOption option) {
+    return option.idConnector().equals(field.getValue(instrument)) && Objects
+        .equals(DefectField.trimToNull(option.urlExtension()), DefectField.trimToNull(field.getUrlExtend(instrument)));
   }
 
   // ---- start
@@ -308,33 +325,37 @@ public class ConnectorProposalService {
   // ---- search
 
   /**
-   * Searches the corrections of every public security with a defective connector and stores each result at once.
-   * Securities without a result come first, then those with the oldest one, so that a search that runs out of time is
+   * Searches the corrections of every currency pair and public security with a defective connector and stores each
+   * result at once. Instruments without a result come first, then those with the oldest one, so that a search that runs out of time is
    * continued by the next.
    *
    * @param available time until the task times out
    */
   public void search(Duration available) {
     long endNanos = System.nanoTime() + available.minus(SEARCH_RESERVE).toNanos();
-    Set<Security> securities = defectService.publicConnectorDefects(null).keySet();
-    if (securities.isEmpty()) {
+    Set<Securitycurrency<?>> instruments = defectService.publicConnectorDefects(null).keySet();
+    if (instruments.isEmpty()) {
       proposals.deleteAllInBatch();
       return;
     }
-    proposals.deleteOthers(securities.stream().map(Security::getIdSecuritycurrency).toList());
-    Map<Integer, SecuritycurrencyConnectorProposal> found = findProposals(securities);
-    List<Integer> ids = securities.stream().map(Security::getIdSecuritycurrency)
-        .sorted(Comparator.comparing(id -> found.containsKey(id) ? found.get(id).getCheckedAt() : LocalDateTime.MIN))
-        .toList();
+    proposals.deleteOthers(instruments.stream().map(Securitycurrency::getIdSecuritycurrency).toList());
+    Map<Integer, SecuritycurrencyConnectorProposal> found = findProposals(instruments);
+    Comparator<Securitycurrency<?>> notSearchedFirst = Comparator
+        .comparing(sc -> found.containsKey(sc.getIdSecuritycurrency())
+            ? found.get(sc.getIdSecuritycurrency()).getCheckedAt()
+            : LocalDateTime.MIN);
+    List<Securitycurrency<?>> ordered = instruments.stream().sorted(notSearchedFirst).toList();
+    List<Integer> ids = ordered.stream().map(Securitycurrency::getIdSecuritycurrency).toList();
     // First, because a missing security action explains the defect better than any connector
-    actionPeerService.checkDefective(ids);
+    actionPeerService.checkDefective(ordered.stream().filter(Security.class::isInstance)
+        .map(Securitycurrency::getIdSecuritycurrency).toList());
     int searched = 0;
     for (Integer id : ids) {
       if (Thread.currentThread().isInterrupted()) {
         throw new TaskInterruptException(new InterruptedException());
       }
       if (System.nanoTime() - endNanos > 0) {
-        log.info("The connector search ended after {} of {} securities, the next one continues", searched, ids.size());
+        log.info("The connector search ended after {} of {} instruments, the next one continues", searched, ids.size());
         return;
       }
       searchOne(id);
@@ -342,27 +363,35 @@ public class ConnectorProposalService {
     }
   }
 
-  /** A failure concerns one security only and leaves its earlier result in place. */
+  /** A failure concerns one instrument only and leaves its earlier result in place. */
   private void searchOne(Integer idSecuritycurrency) {
     try {
-      // Read again, because the user may have corrected the security since the search has started
-      Map<Security, List<InstrumentDefect>> current = defectService.publicConnectorDefects(idSecuritycurrency);
-      for (Map.Entry<Security, List<InstrumentDefect>> entry : current.entrySet()) {
-        store(entry.getKey(), search(entry.getKey(), entry.getValue()));
-      }
+      // Read again, because the user may have corrected the instrument since the search has started
+      defectService.publicConnectorDefects(idSecuritycurrency).forEach((instrument, defectsOf) -> store(instrument,
+          instrument instanceof Security security ? search(security, defectsOf)
+              : search((Currencypair) instrument, defectsOf)));
     } catch (RuntimeException e) {
       if (e instanceof TaskInterruptException) {
         throw e;
       }
-      log.warn("No connectors searched for security {}", idSecuritycurrency, e);
+      log.warn("No connectors searched for instrument {}", idSecuritycurrency, e);
     }
   }
 
-  private void store(Security security, ConnectorProposalResult result) {
-    SecuritycurrencyConnectorProposal row = proposals.findByIdSecuritycurrency(security.getIdSecuritycurrency())
-        .orElseGet(() -> new SecuritycurrencyConnectorProposal(security.getIdSecuritycurrency()));
-    row.setResult(security, now(), objectMapper.writeValueAsString(result));
+  private void store(Securitycurrency<?> instrument, ConnectorProposalResult result) {
+    SecuritycurrencyConnectorProposal row = proposals.findByIdSecuritycurrency(instrument.getIdSecuritycurrency())
+        .orElseGet(() -> new SecuritycurrencyConnectorProposal(instrument.getIdSecuritycurrency()));
+    row.setResult(instrument, now(), objectMapper.writeValueAsString(result));
     proposals.save(row);
+  }
+
+  private ConnectorProposalResult search(Currencypair pair, List<InstrumentDefect> ofPair) {
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    PriceOptions prices = rankPrices(pair, currencypairLookupService.deliveringConnectors(pair), List.of(),
+        reliability(defects.findCurrencypairConnectorReliability()), today);
+    return new ConnectorProposalResult(
+        isDefective(DefectField.ID_CONNECTOR_HISTORY, ofPair) ? prices.history() : null,
+        isDefective(DefectField.ID_CONNECTOR_INTRA, ofPair) ? prices.intraday() : null, null, null);
   }
 
   private ConnectorProposalResult search(Security security, List<InstrumentDefect> ofSecurity) {
@@ -383,7 +412,8 @@ public class ConnectorProposalService {
                 field -> new KnownAddress(field.getFeedSupport(), suggestion.connectorId, suggestion.urlExtension)))
             .toList());
     LocalDate today = LocalDate.now(ZoneOffset.UTC);
-    Map<String, Map<String, Double>> reliability = reliability(security, today);
+    Map<String, Map<String, Double>> reliability = reliability(
+        defects.findConnectorReliability(security.getStockexchange().getIdStockexchange(), today));
     PriceOptions prices = history || intraday ? rankPrices(security, delivered, peers, reliability, today)
         : new PriceOptions(null, null);
     return new ConnectorProposalResult(history ? prices.history() : null, intraday ? prices.intraday() : null,
@@ -393,21 +423,34 @@ public class ConnectorProposalService {
   private record PriceOptions(List<ConnectorOption> history, List<ConnectorOption> intraday) {
   }
 
-  private PriceOptions rankPrices(Security security, DeliveringConnectors delivered, List<DefectSuggestion> peers,
-      Map<String, Map<String, Double>> reliability, LocalDate today) {
-    NavigableMap<LocalDate, Double> stored = storedCloses(security);
-    Set<LocalDate> sessions = tradingDays
-        .getSessionsByStockexchange(List.of(security.getStockexchange().getIdStockexchange()), today.minusYears(1),
-            today.minusDays(1))
-        .stream().map(IStockexchangeTradingDate::getTradingDate).collect(Collectors.toSet());
+  private PriceOptions rankPrices(Securitycurrency<?> instrument, DeliveringConnectors delivered,
+      List<DefectSuggestion> peers, Map<String, Map<String, Double>> reliability, LocalDate today) {
+    NavigableMap<LocalDate, Double> stored = storedCloses(instrument);
+    Set<LocalDate> sessions = sessions(instrument, today);
     int staleDays = globalparametersService.getDefectStaleDays();
     Function<DefectField, Reference> reference = field -> new Reference(today,
         staleDays > 0 ? staleDays : DEFAULT_STALE_DAYS, stored, sessions,
         reliability.getOrDefault(field.getColumn(), Map.of()));
     List<ConnectorOption> history = ConnectorRanking.rankHistory(reference.apply(DefectField.ID_CONNECTOR_HISTORY),
-        delivered.history().stream().map(h -> toCandidate(h, peers)).toList());
+        delivered.history().stream().map(h -> toCandidate(h, peers)).toList(),
+        instrument instanceof Security security ? priceCurrencyDetector.currencyOf(stored, security.getCurrency())
+            : _ -> Optional.empty());
     return new PriceOptions(history, ConnectorRanking.rankIntraday(reference.apply(DefectField.ID_CONNECTOR_INTRA),
         latestClose(history, stored), delivered.intraday().stream().map(i -> toCandidate(i, peers)).toList()));
+  }
+
+  /** The days of the past year up to yesterday on which a price is expected. */
+  private Set<LocalDate> sessions(Securitycurrency<?> instrument, LocalDate today) {
+    if (instrument instanceof Security security) {
+      return tradingDays
+          .getSessionsByStockexchange(List.of(security.getStockexchange().getIdStockexchange()), today.minusYears(1),
+              today.minusDays(1))
+          .stream().map(IStockexchangeTradingDate::getTradingDate).collect(Collectors.toSet());
+    }
+    // Currencies are traded on every weekday but Christmas and New Year
+    return today.minusYears(1).datesUntil(today).filter(day -> day.getDayOfWeek().getValue() <= 5
+        && !(day.getMonthValue() == 12 && day.getDayOfMonth() == 25) && day.getDayOfYear() != 1)
+        .collect(Collectors.toSet());
   }
 
   private List<ConnectorOption> rankDividends(Security security, DeliveringConnectors delivered,
@@ -427,25 +470,24 @@ public class ConnectorProposalService {
         .map(d -> new Payment(d.getExDate(), d.getAmount(), d.getAmountAdjusted(), d.getCurrency())).toList();
   }
 
-  private static boolean isDefective(DefectField field, List<InstrumentDefect> ofSecurity) {
-    return ofSecurity.stream().anyMatch(defect -> defect.field.equals(field.getColumn()));
+  private static boolean isDefective(DefectField field, List<InstrumentDefect> ofInstrument) {
+    return ofInstrument.stream().anyMatch(defect -> defect.field.equals(field.getColumn()));
   }
 
   /** The stored closing prices without those that only repeat the price of an earlier day. */
-  private NavigableMap<LocalDate, Double> storedCloses(Security security) {
+  private NavigableMap<LocalDate, Double> storedCloses(Securitycurrency<?> instrument) {
     NavigableMap<LocalDate, Double> closes = new TreeMap<>();
     for (IDateAndClose quote : historyquotes.getByIdSecuritycurrencyAndCreateTypeNotOrderByDate(
-        security.getIdSecuritycurrency(), HistoryquoteCreateType.FILLED_NON_TRADE_DAY.getValue())) {
+        instrument.getIdSecuritycurrency(), HistoryquoteCreateType.FILLED_NON_TRADE_DAY.getValue())) {
       closes.put(quote.getDate(), quote.getClose());
     }
     return closes;
   }
 
-  /** Share of the securities of the exchange each connector works for, by field and connector. */
-  private Map<String, Map<String, Double>> reliability(Security security, LocalDate today) {
+  /** Share of the instruments each connector works for, by field and connector. */
+  private static Map<String, Map<String, Double>> reliability(List<ConnectorReliability> rows) {
     Map<String, Map<String, Double>> byField = new HashMap<>();
-    for (ConnectorReliability row : defects.findConnectorReliability(security.getStockexchange().getIdStockexchange(),
-        today)) {
+    for (ConnectorReliability row : rows) {
       // Smoothed, so that one working security counts less than ninety of a hundred
       byField.computeIfAbsent(row.getField(), _ -> new HashMap<>()).put(row.getIdConnector(),
           (row.getWorking() + 1.0) / (row.getSecurities() + 2.0));

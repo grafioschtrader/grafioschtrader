@@ -15,6 +15,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -24,6 +25,7 @@ import grafiosch.BaseConstants;
 import grafiosch.entities.GNet;
 import grafiosch.entities.GNetSupplierDetail;
 import grafiosch.entities.User;
+import grafiosch.exceptions.ResourceNotFoundException;
 import grafiosch.repository.GNetJpaRepository;
 import grafiosch.repository.GNetSupplierDetailJpaRepository;
 import grafiosch.rest.UpdateCreateJpaRepository;
@@ -33,6 +35,8 @@ import grafiosch.service.EntityLimitService;
 import grafiosch.types.OperationType;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.connector.instrument.IFeedConnector;
+import grafioschtrader.defect.ConnectorCorrection;
+import grafioschtrader.defect.ConnectorCorrectionResult;
 import grafioschtrader.dto.CrossRateRequest;
 import grafioschtrader.dto.CrossRateResponse;
 import grafioschtrader.dto.GTSecuritiyCurrencyExchange;
@@ -55,6 +59,9 @@ import grafioschtrader.types.SpecialInvestmentInstruments;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
 
 @RestController
 @RequestMapping(RequestGTMappings.CURRENCYPAIR_MAP)
@@ -63,6 +70,9 @@ public class CurrencypairResource extends UpdateCreateResource<Currencypair> {
 
   @Autowired
   private CurrencypairJpaRepository currencypairJpaRepository;
+
+  @Autowired
+  private ConnectorCorrectionService connectorCorrectionService;
 
   @Autowired
   private HistoryquoteJpaRepository historyquoteJpaRepository;
@@ -102,6 +112,20 @@ public class CurrencypairResource extends UpdateCreateResource<Currencypair> {
   @GetMapping(produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<Currencypair>> getAllCurrencypairs() {
     return new ResponseEntity<>(currencypairJpaRepository.findAll(), HttpStatus.OK);
+  }
+
+  @Operation(summary = "Replaces defective connectors of several currency pairs", description = """
+      Saves one currency pair after the other through the normal update, with its checks, rights and limits. Works like
+      the same request for securities, but a currency pair has neither a dividend connector nor an end, so that these
+      are ignored.""", tags = { Currencypair.TABNAME })
+  @PutMapping(value = "/connectors", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<List<ConnectorCorrectionResult>> correctConnectors(
+      @RequestBody @NotEmpty @Size(max = 1000) List<@Valid ConnectorCorrection> corrections) throws Exception {
+    return ResponseEntity.ok(connectorCorrectionService.saveAll(corrections, correction -> {
+      Currencypair stored = currencypairJpaRepository.findById(correction.idSecuritycurrency())
+          .orElseThrow(() -> new ResourceNotFoundException(correction.idSecuritycurrency()));
+      updateEntity(connectorCorrectionService.withPriceConnectors(stored, correction));
+    }));
   }
 
   @Operation(summary = "Return of an existing or newly created currency pair.", description = "If the currency pair does not exist yet, it will be created. Possibly helpful for transactions.", tags = {

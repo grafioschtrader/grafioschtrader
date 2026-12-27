@@ -137,10 +137,10 @@ public class SecuritycurrencyDefectResource {
   }
 
   @Operation(summary = "Replacements for all defective connectors", description = """
-      Returns every public security with a valid ISIN whose history, intraday or dividend connector is defective,
-      one row per connector, with the connectors the last search found. An administrator also gets the
-      securities that can end, because a security action has replaced them or other GTNet instances have ended them.
-      Taking a proposal over is a normal save of the security.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
+      Returns every currency pair and every public security with a valid ISIN whose history, intraday or dividend
+      connector is defective, one row per connector, with the connectors the last search found. An administrator also
+      gets the securities that can end, because a security action has replaced them or other GTNet instances have ended
+      them. Taking a proposal over is a normal save of the instrument.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
   @GetMapping(value = "/connectors", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<ConnectorProposals> getConnectorProposals() {
     return new ResponseEntity<>(connectorProposalService.getProposals(getUser()), HttpStatus.OK);

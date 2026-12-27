@@ -37,5 +37,8 @@ public record ConnectorOption(@Schema(description = "Id of the connector") Strin
         Number of dividends of the last years, only for a dividend connector""") Integer dividendCount,
     @Schema(description = """
         Currency of the last dividend, only for a dividend connector; a price has the currency of the
-        security""") String currency) {
+        security""") String currency, @Schema(description = """
+        Other currency the stored prices of the security are presumably in, because several connectors agree and the
+        stored prices differ from theirs by the exchange rate; only for a history connector, otherwise
+        null""") String storedCurrency) {
 }
