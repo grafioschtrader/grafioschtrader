@@ -5,16 +5,22 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 import java.lang.reflect.InvocationTargetException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.apache.commons.lang3.exception.ExceptionUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.MessageSource;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.format.annotation.DateTimeFormat.ISO;
 import org.springframework.http.HttpStatus;
@@ -24,6 +30,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -35,15 +42,22 @@ import grafiosch.entities.GNet;
 import grafiosch.entities.GNetSupplierDetail;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.entities.User;
+import grafiosch.exceptions.DataViolationException;
+import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
+import grafiosch.exceptions.LimitEntityTransactionException;
+import grafiosch.exceptions.ResourceNotFoundException;
 import grafiosch.repository.GNetJpaRepository;
 import grafiosch.repository.GNetSupplierDetailJpaRepository;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.rest.UpdateCreateJpaRepository;
 import grafiosch.rest.UpdateCreateResource;
+import grafiosch.rest.helper.RestHelper;
 import grafiosch.types.ProgressStateType;
 import grafiosch.types.TaskDataExecPriority;
 import grafiosch.types.TaskTypeBase;
 import grafioschtrader.connector.instrument.IFeedConnector;
+import grafioschtrader.defect.ConnectorCorrection;
+import grafioschtrader.defect.ConnectorCorrectionResult;
 import grafioschtrader.dto.GTSecuritiyCurrencyExchange;
 import grafioschtrader.dto.HisotryqouteLinearFilledSummary;
 import grafioschtrader.dto.HistoryquoteFillGapsBounds;
@@ -81,14 +95,32 @@ import grafioschtrader.types.SpecialInvestmentInstruments;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
 
 @RestController
 @RequestMapping(RequestGTMappings.SECURITY_MAP)
 @Tag(name = Security.TABNAME, description = """
     This is the controller for a security. The deletion of a security is not addressed via this resource. The deletion is done via the watchlist.""")
 public class SecurityResource extends UpdateCreateResource<Security> {
+
+  /**
+   * Time after which the correction of connectors begins no further security. Saving one can ask several providers, and
+   * a reverse proxy usually gives up a request after a minute.
+   */
+  private static final Duration CONNECTOR_CORRECTION_TIME = Duration.ofSeconds(15);
+
+  private static final Logger log = LoggerFactory.getLogger(SecurityResource.class);
+
+  @PersistenceContext
+  private EntityManager entityManager;
+
+  @Autowired
+  private MessageSource messageSource;
 
   @Autowired
   private SecurityJpaRepository securityJpaRepository;
@@ -216,6 +248,79 @@ public class SecurityResource extends UpdateCreateResource<Security> {
       @Parameter(description = "The ID of security", required = true) @PathVariable final Integer idSecuritycurrency) {
     SecurityDataProviderUrls urls = securityJpaRepository.getDataProviderUrls(idSecuritycurrency);
     return new ResponseEntity<>(urls, HttpStatus.OK);
+  }
+
+  @Operation(summary = "Replaces defective connectors of several securities", description = """
+      Saves one security after the other through the normal update, with its checks, rights and limits, so that a user
+      who may not edit a security creates a change request. A security that cannot be saved is reported and does not
+      stop the others. The saves end after some seconds; the answer holds the securities reached until then, in the
+      order of the request, and the client sends the others again.""", tags = { Security.TABNAME })
+  @PutMapping(value = "/connectors", produces = APPLICATION_JSON_VALUE)
+  public ResponseEntity<List<ConnectorCorrectionResult>> correctConnectors(
+      @RequestBody @NotEmpty @Size(max = 1000) List<@Valid ConnectorCorrection> corrections) throws Exception {
+    long endNanos = System.nanoTime() + CONNECTOR_CORRECTION_TIME.toNanos();
+    List<ConnectorCorrectionResult> results = new ArrayList<>();
+    for (ConnectorCorrection correction : corrections) {
+      if (!results.isEmpty() && System.nanoTime() > endNanos) {
+        break;
+      }
+      try {
+        updateEntity(withNewConnectors(correction));
+        results.add(new ConnectorCorrectionResult(correction.idSecuritycurrency(), null));
+      } catch (SecurityException | LimitEntityTransactionException e) {
+        // Concerns the user and not the security. The saved ones are reported first, the next request then fails.
+        if (results.isEmpty()) {
+          throw e;
+        }
+        break;
+      } catch (Exception e) {
+        results.add(new ConnectorCorrectionResult(correction.idSecuritycurrency(), reasonOf(e)));
+      } finally {
+        // Neither a failed save nor the state of the last security may influence the next one
+        entityManager.clear();
+      }
+    }
+    return ResponseEntity.ok(results);
+  }
+
+  /** The security as the client would send it: a copy of the stored one with the new connectors. */
+  private Security withNewConnectors(ConnectorCorrection correction) {
+    Integer idTenant = ((User) SecurityContextHolder.getContext().getAuthentication().getDetails()).getIdTenant();
+    Security security = securityJpaRepository
+        .findByIdTenantPrivateIsNullOrIdTenantPrivateAndIdSecuritycurrency(correction.idSecuritycurrency(), idTenant);
+    if (security == null) {
+      throw new ResourceNotFoundException(correction.idSecuritycurrency());
+    }
+    entityManager.detach(security);
+    if (correction.history() != null) {
+      security.setIdConnectorHistory(correction.history().idConnector());
+      security.setUrlHistoryExtend(correction.history().urlExtension());
+    }
+    if (correction.intraday() != null) {
+      security.setIdConnectorIntra(correction.intraday().idConnector());
+      security.setUrlIntraExtend(correction.intraday().urlExtension());
+    }
+    if (correction.dividend() != null) {
+      security.setIdConnectorDividend(correction.dividend().idConnector());
+      security.setUrlDividendExtend(correction.dividend().urlExtension());
+    }
+    return security;
+  }
+
+  private String reasonOf(Exception e) {
+    Locale locale = RestHelper.getUserLocale();
+    return switch (e) {
+    case DataViolationException violation -> RestHelper.createValidationError(violation, messageSource).getFieldErrors()
+        .stream().map(error -> error.getField() + ": " + error.getMessage()).collect(Collectors.joining(" "));
+    case GeneralNotTranslatedWithArgumentsException general -> messageSource.getMessage(general.getMessageKey(),
+        general.getArguments(), locale);
+    case ResourceNotFoundException notFound -> messageSource.getMessage("entity.not.found",
+        new Object[] { notFound.getId() }, locale);
+    default -> {
+      log.warn("The connectors of a security could not be corrected", e);
+      yield ExceptionUtils.getRootCauseMessage(e);
+    }
+    };
   }
 
   @Override

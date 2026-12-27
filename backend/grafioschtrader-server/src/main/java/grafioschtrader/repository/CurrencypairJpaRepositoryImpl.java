@@ -294,6 +294,12 @@ public class CurrencypairJpaRepositoryImpl extends SecuritycurrencyService<Curre
   }
 
   @Override
+  protected boolean isListingChanged(Currencypair changed, Currencypair existing) {
+    return !(Objects.equals(changed.getFromCurrency(), existing.getFromCurrency())
+        && Objects.equals(changed.getToCurrency(), existing.getToCurrency()));
+  }
+
+  @Override
   protected boolean historyNeedToBeReloaded(final Currencypair securityCurrencyChanged,
       final Currencypair securitycurreny2) {
     return !(Objects.equals(securityCurrencyChanged.getIdConnectorHistory(), securitycurreny2.getIdConnectorHistory())

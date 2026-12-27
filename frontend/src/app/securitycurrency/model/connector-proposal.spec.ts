@@ -5,6 +5,7 @@ import {
   ConnectorProposalRow,
   optionKey,
   ratingKey,
+  remainingCorrections,
   toCorrectionRow,
   toCorrections
 } from './connector-proposal';
@@ -135,5 +136,19 @@ describe('toCorrections', () => {
     expect(optionKey(corrections[0].history!)).toBe('six|X');
     expect(optionKey(corrections[0].intraday!)).toBe('yahoo|X');
     expect(optionKey(corrections[0].dividend!)).toBe('eod|X');
+  });
+});
+
+describe('remainingCorrections', () => {
+  it('sends the securities again that the server has not reached, but not a failed one', () => {
+    const corrections = toCorrections(
+      [1, 2, 3].map((id) => toCorrectionRow(proposal({ idSecuritycurrency: id }), undefined, translate))
+    );
+    const results = [
+      { idSecuritycurrency: 1, error: null },
+      { idSecuritycurrency: 2, error: 'refused' }
+    ];
+    expect(remainingCorrections(corrections, results).map((c) => c.idSecuritycurrency)).toEqual([3]);
+    expect(remainingCorrections(corrections, [])).toHaveLength(3);
   });
 });

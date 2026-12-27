@@ -47,7 +47,6 @@ import grafioschtrader.config.FeatureConfig;
 import grafioschtrader.connector.ConnectorHelper;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector;
-import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
 import grafioschtrader.connector.yahoo.YahooHelper;
 import grafioschtrader.dto.AnnualisedPerformance;
 import grafioschtrader.dto.InstrumentStatisticsResult;
@@ -1092,19 +1091,18 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
 
   @Override
   public void checkAndClearSecuritycurrencyConnectors(final Security security) {
-    super.checkAndClearSecuritycurrencyConnectors(security);
-    if (security.getIdConnectorDividend() != null) {
-      FeedSupport fd = IFeedConnector.FeedSupport.FS_DIVIDEND;
-      IFeedConnector fc = getRegisteredConnector(security.getIdConnectorDividend(), fd);
-      validateConnectorSupports(security, fc, fd);
-      fc.checkAndClearSecuritycurrencyUrlExtend(security, fd);
-    }
-    if (security.getIdConnectorSplit() != null) {
-      FeedSupport fd = IFeedConnector.FeedSupport.FS_SPLIT;
-      IFeedConnector fc = getRegisteredConnector(security.getIdConnectorSplit(), fd);
-      validateConnectorSupports(security, fc, fd);
-      fc.checkAndClearSecuritycurrencyUrlExtend(security, fd);
-    }
+    checkAndClearConnectors(security, null);
+  }
+
+  @Override
+  protected boolean isListingChanged(Security changed, Security existing) {
+    return !(Objects.equals(changed.getIsin(), existing.getIsin())
+        && Objects.equals(changed.getTickerSymbol(), existing.getTickerSymbol())
+        && Objects.equals(changed.getCurrency(), existing.getCurrency())
+        && Objects.equals(changed.getActiveToDate(), existing.getActiveToDate())
+        && Objects.equals(changed.getStockexchange().getIdStockexchange(),
+            existing.getStockexchange().getIdStockexchange())
+        && Objects.equals(changed.getAssetClass().getIdAssetClass(), existing.getAssetClass().getIdAssetClass()));
   }
 
   @Override

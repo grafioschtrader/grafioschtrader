@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { DialogModule } from '@openng/optimus-ui/dialog';
-import { catchError, concatMap, EMPTY, from, map, Observable, of, Subject, switchMap, timer } from 'rxjs';
+import { catchError, EMPTY, expand, Observable, of, Subject, switchMap, tap, timer } from 'rxjs';
 import type { FieldValueChangeEvent } from '../../lib/datashowbase/editable-table.component';
 import { InfoLevelType } from '../../lib/message/info.leve.type';
 import { MessageToastService } from '../../lib/message/message.toast.service';
@@ -11,14 +11,15 @@ import {
   changedChoice,
   type ConnectorChoice,
   type ConnectorCorrection,
+  type ConnectorCorrectionResult,
   type ConnectorCorrectionRow,
   type ConnectorProposals,
   proposalKey,
+  remainingCorrections,
   toCorrectionRow,
   toCorrections
 } from '../model/connector-proposal';
 import { InstrumentDefectService } from '../service/instrument-defect.service';
-import { SecurityService } from '../service/security.service';
 import { ConnectorCorrectionTableComponent } from './connector-correction-table.component';
 
 /** Interval at which the results of a waiting or running search are read. */
@@ -27,8 +28,8 @@ const SEARCH_POLL_MS = 10000;
 /**
  * Corrects the defective history, intraday and dividend connectors of many securities in one go. A background search, which an administrator
  * starts, tests the connectors; the user checks the preselected ones, chooses others where needed and saves the selected
- * rows. Every security is saved through its normal update, one after the other, so the usual checks and rights apply
- * and a failure does not stop the others.
+ * rows. Every security is saved through its normal update, so the usual checks and rights apply. A security that cannot
+ * be saved keeps its row with the reason and does not stop the others.
  */
 @Component({
   selector: 'connector-correction-dialog',
@@ -91,10 +92,15 @@ export class ConnectorCorrectionDialogComponent {
    */
   private readonly savedKeys = signal<ReadonlySet<string>>(new Set());
 
+  /** Why a row could not be saved, until the user changes it. */
+  private readonly saveErrors = signal<Record<string, string>>({});
+
   readonly rows = computed(() =>
     (this.proposals()?.rows ?? [])
       .filter((row) => !this.savedKeys().has(proposalKey(row)))
-      .map((row) => toCorrectionRow(row, this.choices()[proposalKey(row)], this.translate))
+      .map((row) =>
+        toCorrectionRow(row, this.choices()[proposalKey(row)], this.translate, this.saveErrors()[proposalKey(row)])
+      )
   );
   readonly chosenCount = computed(() => this.rows().filter((row) => row.chosen).length);
   readonly notSearched = computed(() => this.rows().filter((row) => row.checkedAt == null).length);
@@ -102,7 +108,6 @@ export class ConnectorCorrectionDialogComponent {
   private readonly translateService = inject(TranslateService);
   private readonly translate = (key: string): string => this.translateService.instant(key);
   private readonly instrumentDefectService = inject(InstrumentDefectService);
-  private readonly securityService = inject(SecurityService);
   private readonly messageToastService = inject(MessageToastService);
   private readonly destroyRef = inject(DestroyRef);
   /** Reads the proposals after a delay in milliseconds; a newer request replaces a waiting one. */
@@ -132,6 +137,7 @@ export class ConnectorCorrectionDialogComponent {
     if (current) {
       const choice = changedChoice(current, field.field, newValue);
       this.choices.update((choices) => ({ ...choices, [row.rowKey]: choice }));
+      this.saveErrors.update(({ [row.rowKey]: _, ...others }) => others);
     }
   }
 
@@ -142,28 +148,30 @@ export class ConnectorCorrectionDialogComponent {
       .subscribe(() => this.loadRequests.next(0));
   }
 
-  /** Saves the selected connectors security by security and reports how many succeeded. */
+  /** Saves the selected connectors with as few requests as possible and reports how many succeeded. */
   save(): void {
-    const corrections = toCorrections(this.rows());
     const count = { saved: 0, requested: 0, failed: 0 };
+    let open = toCorrections(this.rows());
+    const sendOpen = (): Observable<unknown> =>
+      open.length
+        ? this.instrumentDefectService.correctConnectors(open).pipe(
+            tap((results) => {
+              this.applyResults(open, results, count);
+              open = remainingCorrections(open, results);
+            })
+          )
+        : EMPTY;
     this.saving.set(true);
-    from(corrections)
+    sendOpen()
       .pipe(
-        concatMap((correction) => this.saveOne(correction).pipe(map((success) => ({ correction, success })))),
+        expand(sendOpen),
+        // The service has shown the reason; what was saved before stays saved
+        catchError(() => EMPTY),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: ({ correction, success }) => {
-          const fields = correction.rowKeys.length;
-          if (success) {
-            count[correction.changeRequest ? 'requested' : 'saved'] += fields;
-            this.saved.set(true);
-            this.savedKeys.update((keys) => new Set([...keys, ...correction.rowKeys]));
-          } else {
-            count.failed += fields;
-          }
-        },
         complete: () => {
+          count.failed += open.reduce((sum, correction) => sum + correction.rowKeys.length, 0);
           this.saving.set(false);
           this.messageToastService.showMessageI18n(
             count.failed ? InfoLevelType.WARNING : InfoLevelType.SUCCESS,
@@ -175,26 +183,26 @@ export class ConnectorCorrectionDialogComponent {
       });
   }
 
-  /** Changes only the connectors of the security as it is stored now. The services show the reason of a failure. */
-  private saveOne({ idSecuritycurrency, history, intraday, dividend }: ConnectorCorrection): Observable<boolean> {
-    return this.securityService.getSecurityByIdSecuritycurrency(idSecuritycurrency).pipe(
-      switchMap((security) => {
-        if (history) {
-          security.idConnectorHistory = history.idConnector;
-          security.urlHistoryExtend = history.urlExtension;
-        }
-        if (intraday) {
-          security.idConnectorIntra = intraday.idConnector;
-          security.urlIntraExtend = intraday.urlExtension;
-        }
-        if (dividend) {
-          security.idConnectorDividend = dividend.idConnector;
-          security.urlDividendExtend = dividend.urlExtension;
-        }
-        return this.securityService.update(security);
-      }),
-      map(() => true),
-      catchError(() => of(false))
-    );
+  /** Removes the rows of saved securities and keeps the reason in those of the others. */
+  private applyResults(
+    sent: ConnectorCorrection[],
+    results: ConnectorCorrectionResult[],
+    count: { saved: number; requested: number; failed: number }
+  ): void {
+    const errors = new Map(results.map((result) => [result.idSecuritycurrency, result.error]));
+    for (const { idSecuritycurrency, changeRequest, rowKeys } of sent) {
+      const error = errors.get(idSecuritycurrency);
+      if (error === undefined) {
+        continue;
+      }
+      if (error === null) {
+        count[changeRequest ? 'requested' : 'saved'] += rowKeys.length;
+        this.saved.set(true);
+        this.savedKeys.update((keys) => new Set([...keys, ...rowKeys]));
+      } else {
+        count.failed += rowKeys.length;
+        this.saveErrors.update((all) => ({ ...all, ...Object.fromEntries(rowKeys.map((key) => [key, error])) }));
+      }
+    }
   }
 }

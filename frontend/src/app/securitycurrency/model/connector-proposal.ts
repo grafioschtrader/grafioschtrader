@@ -77,6 +77,8 @@ export interface ConnectorCorrectionRow {
   defectCause: string;
   lastSuccessDate: string | null;
   connectorRating: string;
+  /** Why the last attempt to save the row failed. */
+  saveError: string | null;
   lastPrice: number | null;
   lastDate: string | null;
   oldestDate: string | null;
@@ -101,6 +103,13 @@ export interface ConnectorCorrection {
   history?: ConnectorOption;
   intraday?: ConnectorOption;
   dividend?: ConnectorOption;
+}
+
+/** What became of the connectors of one security. */
+export interface ConnectorCorrectionResult {
+  idSecuritycurrency: number;
+  /** Why the security could not be saved, in the language of the user; null when it was. */
+  error: string | null;
 }
 
 /** Identifies the defective connector of a security. */
@@ -144,11 +153,13 @@ export function ratingKey(row: ConnectorProposalRow, option: ConnectorOption | u
  * @param row - The defective connector with its options
  * @param choice - What the user has set in this row, if anything
  * @param translate - Returns the text of a key
+ * @param saveError - Why the last attempt to save the row failed, if it did
  */
 export function toCorrectionRow(
   row: ConnectorProposalRow,
   choice: ConnectorChoice | undefined,
-  translate: (key: string) => string
+  translate: (key: string) => string,
+  saveError: string | null = null
 ): ConnectorCorrectionRow {
   const options = selectableOptions(row);
   const preselected = row.recommended ? options[0] : undefined;
@@ -166,6 +177,7 @@ export function toCorrectionRow(
     defectCause: translate(row.cause),
     lastSuccessDate: row.lastSuccessDate,
     connectorRating: translate(ratingKey(row, option)),
+    saveError,
     lastPrice: option?.lastPrice ?? null,
     lastDate: option?.lastDate ?? null,
     oldestDate: option?.oldestDate ?? null,
@@ -219,4 +231,13 @@ export function toCorrections(rows: ConnectorCorrectionRow[]): ConnectorCorrecti
     bySecurity.set(id, correction);
   }
   return [...bySecurity.values()];
+}
+
+/** The securities the server has not reached; they are sent with the next request. */
+export function remainingCorrections(
+  corrections: ConnectorCorrection[],
+  results: ConnectorCorrectionResult[]
+): ConnectorCorrection[] {
+  const reached = new Set(results.map((result) => result.idSecuritycurrency));
+  return corrections.filter((correction) => !reached.has(correction.idSecuritycurrency));
 }

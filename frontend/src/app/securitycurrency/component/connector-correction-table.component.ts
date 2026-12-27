@@ -51,6 +51,7 @@ export class ConnectorCorrectionTableComponent extends TableEditConfigBase {
     option.fieldValueFN = (row: ConnectorCorrectionRow) =>
       row.selectable.find((selectable) => selectable.key === row.connectorOption)?.value ?? '';
     this.addColumnFeqH(DataType.String, 'connectorRating', true, false, { width: 160 });
+    this.addColumnFeqH(DataType.String, 'saveError', true, false, { width: 220 });
     this.addColumn(DataType.Numeric, 'lastPrice', 'CONNECTOR_LAST_PRICE', true, false, {
       width: 80,
       maxFractionDigits: 5

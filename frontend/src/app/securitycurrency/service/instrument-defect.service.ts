@@ -5,7 +5,12 @@ import { BaseSettings } from '../../lib/base.settings';
 import { AuthServiceWithLogout } from '../../lib/login/service/base.auth.service.with.logout';
 import { AppSettings } from '../../shared/app.settings';
 import type { SecurityActionResearchOffer } from '../../securityaction/model/security-action-hint';
-import type { ConnectorProposals } from '../model/connector-proposal';
+import type {
+  ConnectorCorrection,
+  ConnectorCorrectionResult,
+  ConnectorOption,
+  ConnectorProposals
+} from '../model/connector-proposal';
 import type { DefectResearchDetail } from '../model/defect-research';
 import type {
   DefectSuggestion,
@@ -69,6 +74,28 @@ export class InstrumentDefectService extends AuthServiceWithLogout<InstrumentDef
   startConnectorSearch(): Observable<void> {
     return this.httpClient
       .post<void>(`${InstrumentDefectService.BASE_URL}/connectors`, null, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /**
+   * Saves new connectors for several securities with one request. The server stops after some seconds; a security
+   * without a result has not been reached and is sent again by the caller.
+   */
+  correctConnectors(corrections: ConnectorCorrection[]): Observable<ConnectorCorrectionResult[]> {
+    const connector = (option: ConnectorOption | undefined) =>
+      option && { idConnector: option.idConnector, urlExtension: option.urlExtension };
+    const body = corrections.map(({ idSecuritycurrency, history, intraday, dividend }) => ({
+      idSecuritycurrency,
+      history: connector(history),
+      intraday: connector(intraday),
+      dividend: connector(dividend)
+    }));
+    return this.httpClient
+      .put<ConnectorCorrectionResult[]>(
+        `${BaseSettings.API_ENDPOINT}${AppSettings.SECURITY_KEY}/connectors`,
+        body,
+        this.getHeaders()
+      )
       .pipe(catchError(this.handleError.bind(this)));
   }
 

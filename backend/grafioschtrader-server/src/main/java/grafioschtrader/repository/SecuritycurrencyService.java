@@ -304,7 +304,7 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
     S createEditSecuritycurrency = existingEntity;
     final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     boolean historyAccessHasChanged = securitycurrency.getIdSecuritycurrency() == null && asyncHistoryquotes;
-    checkAndClearSecuritycurrencyConnectors(securitycurrency);
+    checkAndClearConnectors(securitycurrency, existingEntity);
     S cloneSecuritycurrency = beforeSave(securitycurrency, existingEntity, user);
     List<DefectField> changedConnectors = List.of();
     if (existingEntity != null) {
@@ -349,21 +349,40 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
         .filter(f -> f.isConnectorField() && f.connectorChanged(securitycurrency, existingEntity)).toList();
   }
 
-  protected void checkAndClearSecuritycurrencyConnectors(final S securitycurrency) {
+  /**
+   * Checks the connectors of an instrument before it is saved and clears the URL extensions they do not use.
+   *
+   * <p>
+   * The address of a connector is tested, for some providers with a request, only when the save changes it. Otherwise a
+   * provider that refuses the requests of this server would block every other correction of the instrument; that a
+   * stored connector delivers nothing is shown by the instrument defects.
+   * </p>
+   *
+   * @param securitycurrency the instrument with the values to be stored
+   * @param existingEntity   the stored instrument, null when all addresses are to be tested
+   */
+  protected void checkAndClearConnectors(final S securitycurrency, final S existingEntity) {
     checkGtNetSendAllowed(securitycurrency, genericConnectorDefJpaRepository.findByGtNetSendAllowedFalse());
-    if (securitycurrency.getIdConnectorIntra() != null) {
-      FeedSupport fd = IFeedConnector.FeedSupport.FS_INTRA;
-      IFeedConnector fc = getRegisteredConnector(securitycurrency.getIdConnectorIntra(), fd);
-      validateConnectorSupports(securitycurrency, fc, fd);
-      fc.checkAndClearSecuritycurrencyUrlExtend(securitycurrency, fd);
-    }
-    if (securitycurrency.getIdConnectorHistory() != null) {
-      FeedSupport fd = IFeedConnector.FeedSupport.FS_HISTORY;
-      IFeedConnector fc = getRegisteredConnector(securitycurrency.getIdConnectorHistory(), fd);
-      validateConnectorSupports(securitycurrency, fc, fd);
-      fc.checkAndClearSecuritycurrencyUrlExtend(securitycurrency, fd);
+    boolean testAll = existingEntity == null || isListingChanged(securitycurrency, existingEntity);
+    for (DefectField field : DefectField.values()) {
+      if (field.isConnectorField() && field.getValue(securitycurrency) != null) {
+        IFeedConnector fc = getRegisteredConnector(field.getValue(securitycurrency), field.getFeedSupport());
+        validateConnectorSupports(securitycurrency, fc, field.getFeedSupport());
+        if (testAll || field.connectorChanged(securitycurrency, existingEntity)) {
+          fc.checkAndClearSecuritycurrencyUrlExtend(securitycurrency, field.getFeedSupport());
+        }
+      }
     }
   }
+
+  /**
+   * Whether the save changes a value from which connectors build an address or which decides whether they test it.
+   *
+   * @param changed  the instrument with the values to be stored
+   * @param existing the stored instrument
+   * @return true when unchanged connectors have to be tested as well
+   */
+  protected abstract boolean isListingChanged(S changed, S existing);
 
   /**
    * Rejects an instrument that shares prices over GTNet while its history or its last price comes from a connector
