@@ -1,0 +1,46 @@
+CH - 99999999 - 99999999
+Corporate Action Detail Report
+Berichtszeitraum: 23-Dez-2026 - 23-Dez-2026*
+Generiert um: 24-Dez-2026 12:00:00 12:00:00 (W. Europe Standard Time)
+CH - 99999999 Saxo Bank CH
+Switzerland The Circle 38
+8058 Zürich-Flughafen
+Switzerland
+*Trades executed during extended trading hours are recorded in the system with the next day’s trade date and will appear in reports after two business days.
+Saxo Bank CH / The Circle 38 / 8058 Zürich-Flughafen / Switzerland CH - 99999999 Berichtszeitraum
+Währung: USD 23-Dez-2026 - 23-Dez-2026
+Seite 1 von 3 Konten: 80000/888888USD Generiert um: 24-Dez-2026
+Corporate Action Detail, USD
+Berichtszeitraum
+23-Dez-2026 bis 23-Dez-2026
+Corporate Action
+Event Bardividende Dividende pro Aktie 0.25 USD
+Description NVIDIA Corp. Umrechnungskurs 1.000000
+Symbol NVDA:xnas Kapitalmaßnahmen - Bardividenden 50.00 USD
+ISIN US67066G1040 Additional Swiss Withholding Tax USA -7.50 USD
+Additional Swiss Withholding Tax USA (%) 15%
+Kapitalmaßnahmen - Quellensteuer -7.50 USD
+Kapitalmaßnahmen - Quellensteuer (%) 15%
+Transaction description Event Id 7777777
+Saxo Bank CH / The Circle 38 / 8058 Zürich-Flughafen / Switzerland CH - 99999999 Berichtszeitraum
+Währung: USD 23-Dez-2026 - 23-Dez-2026
+Seite 2 von 3 Konten: 80000/888888USD Generiert um: 24-Dez-2026
+Corporate Action Detail, USD
+Berichtszeitraum
+23-Dez-2026 bis 23-Dez-2026
+Betrag Gebuchter Betrag
+Buchungsbetrag-ID Ex-Tag Record Date Einstellungsdatum Zahltag Umrechnungskurs
+USD USD
+Kapitalmaßnahmen -
+88888888801 02-Dez-2026 02-Dez-2026 18-Nov-2026 23-Dez-2026 50.00 1.000000 50.00
+Bardividenden
+Additional Swiss
+88888888802 02-Dez-2026 02-Dez-2026 18-Nov-2026 23-Dez-2026 -7.50 1.000000 -7.50
+Withholding Tax USA
+Kapitalmaßnahmen -
+88888888803 02-Dez-2026 02-Dez-2026 18-Nov-2026 23-Dez-2026 -7.50 1.000000 -7.50
+Quellensteuer
+Nettobetrag - - - - - 35.00 1.000000 35.00
+Saxo Bank CH / The Circle 38 / 8058 Zürich-Flughafen / Switzerland CH - 99999999 Berichtszeitraum
+Währung: USD 23-Dez-2026 - 23-Dez-2026
+Seite 3 von 3 Konten: 80000/888888USD Generiert um: 24-Dez-2026

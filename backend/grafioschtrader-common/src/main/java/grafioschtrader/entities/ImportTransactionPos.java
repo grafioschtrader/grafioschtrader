@@ -736,9 +736,19 @@ public class ImportTransactionPos extends TenantBaseID implements Comparable<Imp
     if (units != 0.0 && posTotal != 0.0) {
       importTransactionPos.setUnits(units);
       importTransactionPos.setQuotation(posTotal / units);
+    } else if (importTransactionPos.needsDividendUnitsFromHoldings() && importPropertiesList.size() == 1
+        && importPropertiesList.getFirst().getUnits() == null) {
+      // Preserve the printed price until the import account is available for the holdings lookup.
+      importTransactionPos.setQuotation(importPropertiesList.getFirst().getQuotation());
     }
 
     return importTransactionPos;
+  }
+
+  /** Whether this template requests the eligible holding for a dividend without a printed quantity. */
+  public boolean needsDividendUnitsFromHoldings() {
+    return units == null && getTransactionType() == TransactionType.DIVIDEND
+        && getKnownOtherFlags().contains(ImportKnownOtherFlags.CAN_DIVIDEND_UNITS_FROM_HOLDINGS);
   }
 
   private static boolean checkCurrencyCodes(String currencyCode, ImportTransactionPos importTransactionPos,

@@ -339,6 +339,16 @@ public class ImportTransactionPosJpaRepositoryImpl implements ImportTransactionP
 
   @Override
   public void setCheckReadyForSingleTransaction(ImportTransactionPos itp) {
+    if (itp.needsDividendUnitsFromHoldings()) {
+      if (itp.getSecurity() != null && itp.getExDate() != null && itp.getQuotation() != null) {
+        importTransactionPosJpaRepository.findDividendUnits(itp.getIdTenant(), itp.getIdTransactionHead(),
+            itp.getSecurity().getIdSecuritycurrency(), itp.getExDate().minusDays(1)).ifPresent(itp::setUnits);
+      }
+      if (itp.getUnits() == null) {
+        itp.setReadyForTransaction(false);
+        return;
+      }
+    }
     replaceRoundedQuotationOnce(itp);
     if (itp.getCashaccount() != null && itp.getTransactionTime() != null && itp.getTransactionType() != null
         && itp.getCashaccountAmount() != null) {

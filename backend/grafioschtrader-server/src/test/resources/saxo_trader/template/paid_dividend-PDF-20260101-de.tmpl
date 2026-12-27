@@ -1,0 +1,30 @@
+Corporate Action Detail, {cac|SL|P|N}
+Berichtszeitraum
+23-Dez-2026 bis 23-Dez-2026
+Corporate Action
+Event {transType|SL|P|N} Dividende pro Aktie {quotation|SL|P} {cin|SL|N}
+Description NVIDIA Corp. Umrechnungskurs {cex|SL|P|N}
+Symbol NVDA:xnas Kapitalmaßnahmen - Bardividenden 50.00 USD
+ISIN {isin|SL|P|N} Additional Swiss Withholding Tax USA -7.50 USD
+Additional Swiss Withholding Tax USA (%) 15%
+Kapitalmaßnahmen - Quellensteuer -7.50 USD
+Kapitalmaßnahmen - Quellensteuer (%) 15%
+Betrag Gebuchter Betrag
+Buchungsbetrag-ID Ex-Tag Record Date Einstellungsdatum Zahltag Umrechnungskurs
+USD USD
+Kapitalmaßnahmen -
+(?:\d+) {exdiv|NL|P} 02-Dez-2026 18-Nov-2026 {datetime|NL|N} (?:[\d'’]+\.\d+) 1.000000 50.00
+Bardividenden
+Additional Swiss
+88888888802 02-Dez-2026 02-Dez-2026 18-Nov-2026 (?:\d{2}-\S+-\d{4}) {tt2|NL|P|N} (?:\d+\.\d+) -7.50
+Withholding Tax USA
+Kapitalmaßnahmen -
+88888888803 02-Dez-2026 02-Dez-2026 18-Nov-2026 (?:\d{2}-\S+-\d{4}) {tt1|NL|P|N} (?:\d+\.\d+) -7.50
+Quellensteuer
+Nettobetrag - - - - - 35.00 1.000000 {ta|SL|N}
+[END]
+templatePurpose=US-Dividende mit zusätzlichem Steuerrückbehalt
+transType=DIVIDEND|Bardividende
+dateFormat=dd-MMM-yyyy
+overRuleSeparators=All<''|.>
+otherFlagOptions=DIVIDEND_UNITS_FROM_HOLDINGS

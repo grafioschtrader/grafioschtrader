@@ -64,6 +64,9 @@ export interface ConfigurationWithLoginGT extends ConfigurationWithLogin {
    */
   fredApiKeyReminder: boolean;
 
+  /** Translation keys of optional sources the main administrator can review in the FRED reminder. */
+  unselectedSectorSources?: string[];
+
   /**
    * The import platform of this instance holding the GT authored import templates (receipt PDFs, transaction
    * CSV export), chosen by an administrator. Null when no platform is configured.

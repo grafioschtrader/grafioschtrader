@@ -25,3 +25,8 @@ UPDATE globalparameters SET property_int = NULL WHERE property_name = 'gt.import
 -- The development database asks real providers for sectors. Saving a test security must never contact one, so the
 -- list is emptied. A no-op as long as a later test migration creates the row.
 UPDATE globalparameters SET property_string = '' WHERE property_name = 'gt.sector.sources';
+
+-- The development database has a FRED API key, so the reminder stays 1 when dumped into V2__testdata.sql.
+-- grafioschtrader_t starts without API keys, so an active reminder opens a modal over the page on admin sign-in.
+-- A no-op as long as a later test migration creates the row.
+UPDATE globalparameters SET property_int = 0 WHERE property_name = 'gt.fred.apikey.reminder';

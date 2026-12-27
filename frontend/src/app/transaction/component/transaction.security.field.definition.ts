@@ -70,19 +70,20 @@ export class TransactionSecurityFieldDefinition {
       width: 80,
       currencyPrecisionField: 'transaction.cashaccount.currency'
     });
+    tcm.addColumn(DataType.Numeric, 'transactionGainLoss', 'GAIN', true, true, {
+      currencyPrecisionField: TransactionSecurityFieldDefinition.SECURITY_CURRENCY_PATH,
+      cellTooltipFN: tcm.gainCellTooltip
+    });
     if (!isMarginInstrument) {
       // The backend leaves it out for a margin instrument, whose list is grouped by position rather than by time.
       currencyColumnConfigMC.push(
-        tcm.addColumn(DataType.Numeric, 'gainLossCumulativeMC', 'GAIN_LOSS_CUMULATIVE', true, true, {
+        tcm.addColumnFeqH(DataType.Numeric, 'gainLossCumulativeMC', true, true, {
           width: 80,
           gainLossColor: true
         })
       );
     }
-    tcm.addColumn(DataType.Numeric, 'transactionGainLoss', 'GAIN', true, true, {
-      currencyPrecisionField: TransactionSecurityFieldDefinition.SECURITY_CURRENCY_PATH,
-      cellTooltipFN: tcm.gainCellTooltip
-    });
+
     tcm.addColumn(DataType.Numeric, 'transactionGainLossPercentage', 'GAIN_PERCENTAGE', true, true);
     tcm.addColumn(DataType.Numeric, 'transactionExchangeRate', 'EXCHANGE_RATE', true, true, {
       maxFractionDigits: gps.getMaxFractionDigits()

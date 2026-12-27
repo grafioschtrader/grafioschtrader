@@ -1,5 +1,6 @@
 package grafioschtrader.repository;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -16,6 +17,20 @@ public interface ImportTransactionPosJpaRepository
   List<ImportTransactionPos> findByIdTransactionHeadAndIdTenant(Integer idTransactionHead, Integer idTenant);
 
   ImportTransactionPos findByIdTransactionPosAndIdTenant(Integer idTransactionPos, Integer idTenant);
+
+  /**
+   * Finds the positive holding of the resolved security in the import head's account before the ex-date. Named query:
+   * ImportTransactionPos.findDividendUnits
+   *
+   * @param idTenant           owner of both the import and the holding
+   * @param idTransactionHead  import identifying the securities account
+   * @param idSecuritycurrency resolved security
+   * @param holdingDate        last calendar day with dividend entitlement
+   * @return eligible units, empty if the holding is missing or ambiguous
+   */
+  @Query(nativeQuery = true)
+  Optional<Double> findDividendUnits(Integer idTenant, Integer idTransactionHead, Integer idSecuritycurrency,
+      LocalDate holdingDate);
 
   //@formatter:off
   /**

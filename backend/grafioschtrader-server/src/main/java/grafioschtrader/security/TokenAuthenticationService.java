@@ -11,6 +11,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import grafiosch.BaseConstants;
 import grafiosch.dto.ConfigurationWithLogin;
@@ -21,6 +22,7 @@ import grafiosch.security.UserAuthentication;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.config.FeatureConfig;
 import grafioschtrader.connector.instrument.fred.FredFeedConnector;
+import grafioschtrader.connector.sector.SectorSources;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
 import grafioschtrader.repository.TenantJpaRepository;
@@ -67,6 +69,9 @@ public class TokenAuthenticationService extends TokenAuthentication {
 
   @Autowired
   private FredFeedConnector fredFeedConnector;
+
+  @Autowired
+  private SectorSources sectorSources;
 
   /**
    * Generates authentication from STOMP WebSocket connection headers.
@@ -129,9 +134,12 @@ public class TokenAuthenticationService extends TokenAuthentication {
   /** The reminder needs the main view, so it waits for the tenant and for a password that meets the rules. */
   @Override
   protected void completeMainAdminConfiguration(User user, ConfigurationWithLogin configuration) {
-    ((ConfigurationWithLoginGT) configuration).fredApiKeyReminder = user.getIdTenant() != null
-        && configuration.passwordRegexOk && globalparametersService.isFredApiKeyReminder()
-        && !fredFeedConnector.isActivated();
+    var login = (ConfigurationWithLoginGT) configuration;
+    login.fredApiKeyReminder = user.getIdTenant() != null && configuration.passwordRegexOk
+        && globalparametersService.isFredApiKeyReminder() && !fredFeedConnector.isActivated();
+    if (login.fredApiKeyReminder) {
+      login.unselectedSectorSources = sectorSources.unselectedNames();
+    }
   }
 
   /**
@@ -230,6 +238,10 @@ public class TokenAuthenticationService extends TokenAuthentication {
      * risk-free rates stay empty.
      */
     public boolean fredApiKeyReminder;
+
+    /** Optional sources to review alongside the FRED reminder. The names are also the translation keys. */
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public List<String> unselectedSectorSources;
 
     /**
      * Creates a comprehensive GrafioschTrader configuration object.

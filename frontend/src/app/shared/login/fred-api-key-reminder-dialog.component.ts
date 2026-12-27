@@ -1,8 +1,8 @@
 import { Component, inject, OnDestroy, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { ButtonModule } from '@openng/optimus-ui/button';
-import { DynamicDialogRef } from '@openng/optimus-ui/dynamicdialog';
+import { DynamicDialogConfig, DynamicDialogRef } from '@openng/optimus-ui/dynamicdialog';
 
 import { BaseSettings } from '../../lib/base.settings';
 import { Globalparameters } from '../../lib/entities/globalparameters';
@@ -23,6 +23,20 @@ const FRED_API_KEY_REMINDER = 'gt.fred.apikey.reminder';
         'FRED_API_KEY_REQUEST' | translate
       }}</a>
     </p>
+    @if (unselectedSectorSources.length) {
+      <hr />
+      <p>
+        <strong>{{ 'UNSELECTED_SECTOR_SOURCES' | translate }}</strong><br />
+        @for (source of unselectedSectorSources; track source) {
+          {{ source | translate }}{{ $last ? '' : ', ' }}
+        }
+      </p>
+      <p>
+        {{ 'SECTOR_SOURCES_REVIEW' | translate }}
+        <a [routerLink]="settingsRoute" (click)="close()">{{ 'GLOBAL_SETTINGS' | translate }}</a>
+        (<code>gt.sector.sources</code>)
+      </p>
+    }
     <div class="mb-3">
       <input
         type="checkbox"
@@ -37,9 +51,11 @@ const FRED_API_KEY_REMINDER = 'gt.fred.apikey.reminder';
       <p-button [label]="'FRED_API_KEY_SETUP' | translate" (click)="setUpApiKey()" />
     </div>
   `,
-  imports: [ButtonModule, TranslateModule]
+  imports: [ButtonModule, RouterLink, TranslateModule]
 })
 export class FredApiKeyReminderDialogComponent implements OnDestroy {
+  protected readonly unselectedSectorSources = inject(DynamicDialogConfig<string[]>).data ?? [];
+  protected readonly settingsRoute = ['/', BaseSettings.MAINVIEW_KEY, BaseSettings.GLOBAL_SETTINGS_KEY];
   protected readonly doNotShowAgain = signal(false);
   private readonly dynamicDialogRef = inject(DynamicDialogRef);
   private readonly router = inject(Router);

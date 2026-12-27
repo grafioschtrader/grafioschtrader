@@ -2,6 +2,8 @@ package grafioschtrader.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.stream.Collectors;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -10,6 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import grafiosch.entities.ConnectorApiKey;
@@ -18,7 +21,9 @@ import grafiosch.entities.User;
 import grafiosch.security.UserAuthentication;
 import grafioschtrader.GlobalParamKeyDefault;
 import grafioschtrader.connector.instrument.fred.FredFeedConnector;
+import grafioschtrader.connector.sector.SectorSources;
 import grafioschtrader.rest.GTIntegrationTestContext;
+import grafioschtrader.types.SectorSource;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
@@ -47,23 +52,35 @@ class FredApiKeyReminderTest {
   }
 
   @Test
-  @DisplayName("The main administrator is reminded while the key is missing")
+  @DisplayName("The reminder names only unselected sector sources and follows changes to the selection")
   void mainAdministrator() throws Exception {
-    assertThat(isReminded(user("=", mainAdminMail), true)).isTrue();
+    User admin = user("=", mainAdminMail);
+    Globalparameters sources = em.find(Globalparameters.class, GlobalParamKeyDefault.GLOB_KEY_SECTOR_SOURCES);
+    sources.setPropertyString(SectorSources.SELECTABLE.stream().filter(source -> source != SectorSource.LANDG)
+        .map(Enum::name).collect(Collectors.joining(",")).toLowerCase(java.util.Locale.ROOT));
+    em.flush();
+    JsonNode login = signIn(admin, true);
+    assertThat(login.get("fredApiKeyReminder").booleanValue()).isTrue();
+    assertThat(login.get("unselectedSectorSources").size()).isEqualTo(1);
+    assertThat(login.get("unselectedSectorSources").get(0).textValue()).isEqualTo("LANDG");
+
+    sources.setPropertyString(sources.getPropertyString() + ",landg");
+    em.flush();
+    assertThat(signIn(admin, true).has("unselectedSectorSources")).isFalse();
   }
 
   @Test
   @DisplayName("Nobody else is reminded, nor someone who first has to change the password")
   void others() throws Exception {
-    assertThat(isReminded(user("<>", mainAdminMail), true)).isFalse();
-    assertThat(isReminded(user("=", mainAdminMail), false)).isFalse();
+    assertNoReminder(user("<>", mainAdminMail), true);
+    assertNoReminder(user("=", mainAdminMail), false);
   }
 
   @Test
   @DisplayName("The administrator can switch the reminder off")
   void switchedOff() throws Exception {
     setReminder(0);
-    assertThat(isReminded(user("=", mainAdminMail), true)).isFalse();
+    assertNoReminder(user("=", mainAdminMail), true);
   }
 
   @Test
@@ -75,7 +92,7 @@ class FredApiKeyReminderTest {
     em.persist(key);
     em.flush();
     try {
-      assertThat(isReminded(user("=", mainAdminMail), true)).isFalse();
+      assertNoReminder(user("=", mainAdminMail), true);
     } finally {
       fredFeedConnector.resetConnectorApiKey();
     }
@@ -92,9 +109,15 @@ class FredApiKeyReminderTest {
         .setParameter(1, mail).setMaxResults(1).getSingleResult();
   }
 
-  private boolean isReminded(User user, boolean passwordRegexOk) throws Exception {
+  private void assertNoReminder(User user, boolean passwordRegexOk) throws Exception {
+    JsonNode login = signIn(user, passwordRegexOk);
+    assertThat(login.get("fredApiKeyReminder").booleanValue()).isFalse();
+    assertThat(login.has("unselectedSectorSources")).isFalse();
+  }
+
+  private JsonNode signIn(User user, boolean passwordRegexOk) throws Exception {
     MockHttpServletResponse response = new MockHttpServletResponse();
     tokenAuthenticationService.addJwtTokenToHeader(response, new UserAuthentication(user), passwordRegexOk);
-    return new ObjectMapper().readTree(response.getContentAsString()).get("fredApiKeyReminder").booleanValue();
+    return new ObjectMapper().readTree(response.getContentAsString());
   }
 }

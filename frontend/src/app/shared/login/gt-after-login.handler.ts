@@ -78,11 +78,11 @@ export class GtAfterLoginHandler extends AfterLoginHandler {
     BaseSettings.resetInterFractionLimit(AppSettings, GlobalSessionNames.STANDARD_CURRENCY_PRECISIONS_AND_LIMITS);
 
     if (configurationWithLogin.fredApiKeyReminder) {
-      this.showFredApiKeyReminder();
+      this.showFredApiKeyReminder(configurationWithLogin.unselectedSectorSources);
     }
   }
 
-  private showFredApiKeyReminder(): void {
+  private showFredApiKeyReminder(unselectedSectorSources: string[] = []): void {
     void import('./fred-api-key-reminder-dialog.component').then((m) =>
       new DynamicDialogHelper(
         this.translateService,
@@ -90,7 +90,7 @@ export class GtAfterLoginHandler extends AfterLoginHandler {
         m.FredApiKeyReminderDialogComponent,
         'FRED_API_KEY_REMINDER'
       )
-        .openDynamicDialog(560)
+        .openDynamicDialog(560, unselectedSectorSources)
         .subscribe()
     );
   }

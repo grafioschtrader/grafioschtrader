@@ -198,6 +198,7 @@ UPDATE security SET active_to_date = '2036-01-01'
 
 -- SECTION-BEGIN fred_api_key_reminder
 -- Off in the test data, so that the reminder never covers the page under test.
-INSERT IGNORE INTO globalparameters (property_name, property_int, changed_by_system, input_rule)
-  VALUES ('gt.fred.apikey.reminder', 0, 0, 'enum:0,1');
+INSERT INTO globalparameters (property_name, property_int, changed_by_system, input_rule)
+  VALUES ('gt.fred.apikey.reminder', 0, 0, 'enum:0,1')
+  ON DUPLICATE KEY UPDATE property_int = 0;
 -- SECTION-END fred_api_key_reminder

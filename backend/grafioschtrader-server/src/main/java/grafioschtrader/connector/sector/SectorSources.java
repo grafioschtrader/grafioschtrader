@@ -45,4 +45,14 @@ public class SectorSources {
   public boolean includes(SectorSource source) {
     return features.isSector() && enabled.get().contains(source.name());
   }
+
+  /** Sources the main administrator can still select, in the same order as in the global settings. */
+  public List<String> unselectedNames() {
+    if (!features.isSector()) {
+      return List.of();
+    }
+    Set<String> selected = enabled.get();
+    return SELECTABLE.stream().filter(source -> !selected.contains(source.name()))
+        .filter(source -> source != SectorSource.GTNET || features.isGtnet()).map(Enum::name).toList();
+  }
 }

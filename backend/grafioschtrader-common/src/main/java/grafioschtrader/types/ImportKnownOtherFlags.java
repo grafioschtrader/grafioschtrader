@@ -51,7 +51,10 @@ public enum ImportKnownOtherFlags implements StableEnum {
    * In the transaction, the Subject to tax property is not set with this configuration for dividend or interest, i.e.
    * the amount is tax free. Otherwise, Subject to Tax is set.
    */
-  CAN_NO_TAX_ON_DIVIDEND_INTEREST((byte) 6);
+  CAN_NO_TAX_ON_DIVIDEND_INTEREST((byte) 6),
+
+  /** The dividend statement omits the quantity. Use the securities account balance before the ex-date. */
+  CAN_DIVIDEND_UNITS_FROM_HOLDINGS((byte) 7);
 
   private final Byte value;
 
