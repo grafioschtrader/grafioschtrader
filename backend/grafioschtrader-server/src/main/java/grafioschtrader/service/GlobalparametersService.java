@@ -151,6 +151,12 @@ public class GlobalparametersService {
         .map(Globalparameters::getPropertyInt).orElse(GlobalParamKeyDefault.DEFAULT_MCP_USE) != 0;
   }
 
+  /** Whether the main administrator still wants to be reminded of the missing API key of FRED. */
+  public boolean isFredApiKeyReminder() {
+    return globalparametersJpaRepository.findById(GlobalParamKeyDefault.GLOB_KEY_FRED_API_KEY_REMINDER)
+        .map(Globalparameters::getPropertyInt).orElse(0) != 0;
+  }
+
   /**
    * The language models in order of priority, as the administrator entered them.
    *

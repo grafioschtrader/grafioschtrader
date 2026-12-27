@@ -59,6 +59,12 @@ export interface ConfigurationWithLoginGT extends ConfigurationWithLogin {
   tenantDisposalCostEstimate: boolean;
 
   /**
+   * True only for the main administrator while the API key of FRED is missing and the reminder is switched on
+   * (gt.fred.apikey.reminder).
+   */
+  fredApiKeyReminder: boolean;
+
+  /**
    * The import platform of this instance holding the GT authored import templates (receipt PDFs, transaction
    * CSV export), chosen by an administrator. Null when no platform is configured.
    */

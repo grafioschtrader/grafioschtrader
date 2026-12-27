@@ -24,6 +24,12 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
   public static final int DEFAULT_MCP_USE = 0;
 
   /**
+   * Whether the main administrator is reminded after signing in that the API key of FRED is missing (0 = off, 1 = on).
+   * The message itself offers to switch it off. A missing row means no reminder.
+   */
+  public static final String GLOB_KEY_FRED_API_KEY_REMINDER = GlobalConstants.GT_PREFIX + "fred.apikey.reminder";
+
+  /**
    * Days after which a value of a user-defined field with the fill source RESOLVER, or the answer that the source has
    * none, is looked up again.
    */

@@ -1,4 +1,7 @@
-import { Injectable } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
+import { TranslateService } from '@ngx-translate/core';
+import { DialogService } from '@openng/optimus-ui/dynamicdialog';
+import { DynamicDialogHelper } from '../../lib/dynamicdialog/component/dynamicDialogHelper';
 import { AfterLoginHandler } from '../../lib/login/service/after-login.handler';
 import { ConfigurationWithLoginGT } from './configuration-with-login-gt';
 import { GlobalGTSessionNames } from '../global.gt.session.names';
@@ -13,6 +16,9 @@ import { AppSettings } from '../app.settings';
  */
 @Injectable()
 export class GtAfterLoginHandler extends AfterLoginHandler {
+  private readonly translateService = inject(TranslateService);
+  private readonly dialogService = inject(DialogService);
+
   handleAfterLogin(configurationWithLogin: ConfigurationWithLoginGT): void {
     // Set default report date to today
     sessionStorage.setItem(
@@ -70,5 +76,22 @@ export class GtAfterLoginHandler extends AfterLoginHandler {
     );
 
     BaseSettings.resetInterFractionLimit(AppSettings, GlobalSessionNames.STANDARD_CURRENCY_PRECISIONS_AND_LIMITS);
+
+    if (configurationWithLogin.fredApiKeyReminder) {
+      this.showFredApiKeyReminder();
+    }
+  }
+
+  private showFredApiKeyReminder(): void {
+    void import('./fred-api-key-reminder-dialog.component').then((m) =>
+      new DynamicDialogHelper(
+        this.translateService,
+        this.dialogService,
+        m.FredApiKeyReminderDialogComponent,
+        'FRED_API_KEY_REMINDER'
+      )
+        .openDynamicDialog(560)
+        .subscribe()
+    );
   }
 }

@@ -14,11 +14,13 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 
 import grafiosch.BaseConstants;
 import grafiosch.dto.ConfigurationWithLogin;
+import grafiosch.entities.User;
 import grafiosch.repository.GNetJpaRepository;
 import grafiosch.security.TokenAuthentication;
 import grafiosch.security.UserAuthentication;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.config.FeatureConfig;
+import grafioschtrader.connector.instrument.fred.FredFeedConnector;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
 import grafioschtrader.repository.TenantJpaRepository;
@@ -62,6 +64,9 @@ public class TokenAuthenticationService extends TokenAuthentication {
 
   @Autowired
   private GNetJpaRepository gnetJpaRepository;
+
+  @Autowired
+  private FredFeedConnector fredFeedConnector;
 
   /**
    * Generates authentication from STOMP WebSocket connection headers.
@@ -119,6 +124,14 @@ public class TokenAuthenticationService extends TokenAuthentication {
     configurationWithLogin.gtNetHasLastpriceExchangePeer = gtNetEnabled
         && gnetJpaRepository.existsExchangePeerByEntityKind(GTNetExchangeKindType.LAST_PRICE.getValue());
     return configurationWithLogin;
+  }
+
+  /** The reminder needs the main view, so it waits for the tenant and for a password that meets the rules. */
+  @Override
+  protected void completeMainAdminConfiguration(User user, ConfigurationWithLogin configuration) {
+    ((ConfigurationWithLoginGT) configuration).fredApiKeyReminder = user.getIdTenant() != null
+        && configuration.passwordRegexOk && globalparametersService.isFredApiKeyReminder()
+        && !fredFeedConnector.isActivated();
   }
 
   /**
@@ -210,6 +223,13 @@ public class TokenAuthenticationService extends TokenAuthentication {
      * cost columns and the exempt investor input of a security account.
      */
     public boolean tenantDisposalCostEstimate;
+
+    /**
+     * True only for the main administrator while the API key of FRED is missing and the reminder is switched on (see
+     * {@link grafioschtrader.GlobalParamKeyDefault#GLOB_KEY_FRED_API_KEY_REMINDER}). Without the key the delivered
+     * risk-free rates stay empty.
+     */
+    public boolean fredApiKeyReminder;
 
     /**
      * Creates a comprehensive GrafioschTrader configuration object.

@@ -190,4 +190,14 @@ UPDATE globalparameters SET property_string = 'gt.datafeed.coinmarketcap'
   WHERE property_name IN ('gt.cryptocurrency.history.connector', 'gt.cryptocurrency.intra.connector')
     AND property_string = 'gt.datafeed.cryptocompare'
     AND NOT EXISTS (SELECT 1 FROM connector_apikey k WHERE k.id_provider = 'cryptocompare');
+
+-- Two funds were delivered with an end of 2026-12-31 although they are still traded.
+UPDATE security SET active_to_date = '2036-01-01'
+  WHERE isin IN ('LU0136242590', 'LU0292096186') AND active_to_date = '2026-12-31';
 -- SECTION-END seed_connectors
+
+-- SECTION-BEGIN fred_api_key_reminder
+-- Off in the test data, so that the reminder never covers the page under test.
+INSERT IGNORE INTO globalparameters (property_name, property_int, changed_by_system, input_rule)
+  VALUES ('gt.fred.apikey.reminder', 0, 0, 'enum:0,1');
+-- SECTION-END fred_api_key_reminder

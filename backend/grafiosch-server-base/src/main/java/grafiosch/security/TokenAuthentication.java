@@ -120,6 +120,15 @@ public abstract class TokenAuthentication {
       boolean passwordRegexOk, Integer idTenant);
 
   /**
+   * Lets an application add what only the main administrator is told after signing in. The default adds nothing.
+   *
+   * @param user          the main administrator who is signing in
+   * @param configuration the configuration returned by {@link #getConfigurationWithLogin}
+   */
+  protected void completeMainAdminConfiguration(User user, ConfigurationWithLogin configuration) {
+  }
+
+  /**
    * Adds JWT token to response header and sends configuration data after successful login.
    *
    * <p>
@@ -161,6 +170,7 @@ public abstract class TokenAuthentication {
       configuration.demoAccount = demoAccountService.isDemo(userEntity);
       if (mainUserAdminMail.equalsIgnoreCase(userEntity.getUsername())) {
         configuration.releaseUpdate = releaseCheckService.getUpdate().orElse(null);
+        completeMainAdminConfiguration(userEntity, configuration);
       }
       // Merge the library-level features (g.use.*) into the application's feature set so they reach the frontend
       // regardless of the application; each FeatureType is serialized by its enum name.
