@@ -1,17 +1,17 @@
 Package: grafioschtrader-installer
 Architecture: all
-Version: 0.41.0
+Version: 0.41.1
 Priority: optional
 Section: admin
 Maintainer: hugograf <hg@hugograf.com>
 Installed-Size: 472
 Depends: bash, curl, git, sudo, logrotate, ca-certificates
-Filename: pool/main/g/grafioschtrader-installer/grafioschtrader-installer_0.41.0_all.deb
+Filename: pool/main/g/grafioschtrader-installer/grafioschtrader-installer_0.41.1_all.deb
 Size: 104792
-MD5sum: e04d6f80527eb86d15f2c5a0d576fb55
-SHA1: 47091a868f2ea579c879534a70b2b6bdb409ff87
-SHA256: 2b80a5d23e1944d9f85ebf5ca03db35469ef60467335b9c66cb07eca937c2bb4
-SHA512: 6636fc46e244432e5f217536d9082f9966843f39066000c7fe46118856880af7dbe4200a2ecd7d20b20480757c88ab7762b29afeb51aaeb5fd0b78b91c3ceb3e
+MD5sum: 64052c52b6afc6eab5d8c543278ee8a3
+SHA1: 6477aa08a022071171a0f63ea4fc27592a07020c
+SHA256: 42246bf9da2683196e9ec301c54064bd37557e032a51d07ce99df15db8b3c547
+SHA512: 88b58cd7507a41512130dd714533b61b4b9f96d2f231079de83e5c4383b1d57d3f695bb5cee22712a7fea77aba9843326cd35717bcf886b6732fdc90954de679
 Homepage: https://github.com/grafioschtrader/grafioschtrader
 Description: installer for a classic Grafioschtrader installation
  Provides the command gt-install, the bootstrap installer of Grafioschtrader for Debian and Ubuntu. It inventories
