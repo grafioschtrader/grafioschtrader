@@ -990,8 +990,6 @@ public class Transaction extends TenantBaseID implements Serializable, Comparabl
    * @throws DataViolationException if calculated security risk doesn't match the recorded value
    */
   private double validateSecurityMarginCashaccountAmount(Transaction openPositionMarginTransaction) {
-    double taxCostC = taxCost == null ? 0.0 : taxCost;
-    double transactionCostC = transactionCost == null ? 0 : transactionCost;
     if (getConnectedIdTransaction() == null) {
       // Open new position accumulate or reduce
       double securityRiskC = DataBusinessHelper.round(Math.abs(validateSecurityGeneralCashaccountAmount(0))
@@ -1002,48 +1000,75 @@ public class Transaction extends TenantBaseID implements Serializable, Comparabl
         throw new DataViolationException("security.risk", "gt.security.risk.calc",
             new Object[] { securityRiskC, securityRisk });
       }
-
-      // cash account amount is tax and transaction cost
-      return DataBusinessHelper.divideMultiplyExchangeRate((taxCostC + transactionCostC) * -1.0, currencyExRate,
-          cashaccount.getCurrency(), security.getCurrency());
-
-    } else if (getTransactionType() == TransactionType.FINANCE_COST) {
-      return validateSecurityGeneralCashaccountAmount(0) * -1;
-    } else {
-      // Close a open position or finance cost
-      return validateSecurityGeneralCashaccountAmount(openPositionMarginTransaction.getQuotation());
     }
+    return calculateBookedAmount(
+        openPositionMarginTransaction == null ? 0 : openPositionMarginTransaction.getQuotation());
   }
 
+  /**
+   * Calculates the cash account amount of a transaction that is connected to an opening margin position.
+   *
+   * @param buyQuotation the quotation of the opening position, it has no influence on finance costs
+   * @return the amount in the currency of the cash account
+   */
   public double recalculateCloseMarginPos(double buyQuotation) {
-    return validateSecurityGeneralCashaccountAmount(buyQuotation);
+    return calculateBookedAmount(buyQuotation);
+  }
+
+  private double calculateBookedAmount(double buyQuotation) {
+    return DataBusinessHelper.divideMultiplyExchangeRate(calculateBookedAmountWithoutExchangeRate(buyQuotation),
+        currencyExRate, security.getCurrency(), cashaccount.getCurrency());
+  }
+
+  /**
+   * Calculates the amount booked on the cash account in the currency of the security. The validation and the automatic
+   * adjustment both have to use it, otherwise an adjusted transaction is booked with another amount than the validated
+   * one. Opening a margin position books only its costs, and a finance cost is a debit.
+   *
+   * @param buyQuotation the quotation of the opening position when a margin position is closed, otherwise 0
+   * @return the signed amount before the exchange rate is applied
+   */
+  private double calculateBookedAmountWithoutExchangeRate(double buyQuotation) {
+    if (isMarginOpenPosition()) {
+      return ((taxCost == null ? 0.0 : taxCost) + (transactionCost == null ? 0.0 : transactionCost)) * -1.0;
+    } else if (isMarginInstrument() && getTransactionType() == TransactionType.FINANCE_COST) {
+      return calculateSecurityTransactionAmountWithoutExchangeRate(0) * -1.0;
+    }
+    return calculateSecurityTransactionAmountWithoutExchangeRate(buyQuotation);
   }
 
   /**
    * Corrects small discrepancies in transaction amounts by adjusting either the currency exchange rate or the quotation
    * price. Prioritizes adjusting exchange rate if a currency pair is involved, otherwise adjusts the quotation. Logs
-   * the correction for audit purposes.
+   * the correction for audit purposes. An opening margin position books only its costs, therefore neither its exchange
+   * rate nor its quotation is derived from that small amount; the amount itself is rounded.
    *
    * @param diff         the amount difference that needs to be corrected
    * @param buyQuotation the original buy quotation for margin calculations
    */
   private void correctSecurityTransactionToAmount(double diff, double buyQuotation) {
+    if (isMarginOpenPosition()) {
+      cashaccountAmount += diff;
+      return;
+    }
     if (idCurrencypair != null) {
       double oldCurrencyExRate = currencyExRate;
       currencyExRate = DataHelper.round(
-          (validateSecurityGeneralCashaccountAmount(buyQuotation) + diff)
-              / calculateSecurityTransactionAmountWithoutExchangeRate(buyQuotation),
+          (calculateBookedAmount(buyQuotation) + diff) / calculateBookedAmountWithoutExchangeRate(buyQuotation),
           GlobalConstants.FID_MAX_CURRENCY_EX_RATE_FRACTION);
       log.debug("Corrected currency exchange rate for difference {} from {} to {}", diff, oldCurrencyExRate,
           currencyExRate);
 
     } else if (quotation != null) {
       double oldQuotation = quotation;
-      quotation = DataHelper.round((getSeucritiesNetPrice(0) + diff) / this.units,
+      // A higher quotation makes the amount of a purchase and of a finance cost smaller
+      double direction = getTransactionType() == TransactionType.ACCUMULATE
+          || getTransactionType() == TransactionType.FINANCE_COST ? -1.0 : 1.0;
+      quotation = DataHelper.round(quotation + direction * diff / getUnitsMultiplyValuePerPoint(),
           BaseConstants.FID_MAX_FRACTION_DIGITS);
       log.debug("Corrected quotation for difference {} from {} to {}", diff, oldQuotation, quotation);
     }
-    cashaccountAmount = this.validateSecurityGeneralCashaccountAmount(buyQuotation);
+    cashaccountAmount = calculateBookedAmount(buyQuotation);
   }
 
   // It is public for test
