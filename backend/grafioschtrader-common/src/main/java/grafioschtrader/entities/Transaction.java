@@ -239,7 +239,9 @@ public class Transaction extends TenantBaseID implements Serializable, Comparabl
   @Column(name = "id_tenant")
   private Integer idTenant;
 
-  @Schema(description = "Used for accrued interest with bonds and daily holding costs with CFD")
+  @Schema(description = """
+      Used for accrued interest with bonds. When a CFD or Forex position is opened, it is the approximate finance cost
+      per day of the whole position in the currency of the instrument.""")
   @Column(name = "asset_investment_value_1")
   @Null(groups = { CashTransaction.class })
   private Double assetInvestmentValue1;

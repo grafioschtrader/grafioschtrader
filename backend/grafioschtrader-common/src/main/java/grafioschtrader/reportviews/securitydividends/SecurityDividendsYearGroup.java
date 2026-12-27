@@ -327,9 +327,9 @@ public class SecurityDividendsYearGroup extends MapGroup<Integer, SecurityDivide
         if (mt.transaction.getAssetInvestmentValue1() != null && mt.transaction.getAssetInvestmentValue1() != 0.0) {
           long daysRemaining = ChronoUnit.DAYS.between(mt.lastFinanceCostDate, endDate);
           if (daysRemaining > 0) {
-            double dailyCost = mt.transaction.getAssetInvestmentValue1();
-            double units = Math.abs(mt.openUnits);
-            cap.hypotheticalFinanceCostMC -= dailyCost * units * daysRemaining * exRate;
+            // The daily cost was entered for the whole position, a partly closed one bears only its open share
+            double dailyCost = mt.transaction.getAssetInvestmentValue1() * mt.getOpenShare();
+            cap.hypotheticalFinanceCostMC -= dailyCost * daysRemaining * exRate;
           }
         }
       }
@@ -339,18 +339,31 @@ public class SecurityDividendsYearGroup extends MapGroup<Integer, SecurityDivide
   public static class MarginTracker {
     public Transaction transaction;
     public double openUnits;
+    /** Units of the opening transaction, on the same split basis as {@link #openUnits}. */
+    private double openedUnits;
     public double splitFactorSinceOpen = 1.0;
     public LocalDate lastFinanceCostDate;
 
     public MarginTracker(Transaction transaction, double openUnits) {
       this.transaction = transaction;
       this.openUnits = openUnits;
+      this.openedUnits = openUnits;
       this.lastFinanceCostDate = transaction.getTransactionTime().toLocalDate();
     }
 
     public void applySplitFactor(double factor) {
       openUnits *= factor;
+      openedUnits *= factor;
       splitFactorSinceOpen *= factor;
+    }
+
+    /**
+     * Determines which part of the opened position is still open. Splits do not change it.
+     *
+     * @return the open share, 1 when nothing has been closed
+     */
+    public double getOpenShare() {
+      return openedUnits == 0.0 ? 0.0 : openUnits / openedUnits;
     }
 
     /**
@@ -361,6 +374,7 @@ public class SecurityDividendsYearGroup extends MapGroup<Integer, SecurityDivide
      */
     public MarginTracker copy() {
       MarginTracker copy = new MarginTracker(transaction, openUnits);
+      copy.openedUnits = openedUnits;
       copy.splitFactorSinceOpen = splitFactorSinceOpen;
       copy.lastFinanceCostDate = lastFinanceCostDate;
       return copy;
