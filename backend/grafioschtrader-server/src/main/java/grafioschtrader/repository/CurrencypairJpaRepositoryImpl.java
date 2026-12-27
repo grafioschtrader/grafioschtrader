@@ -36,10 +36,13 @@ import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.GlobalParamKeyDefault;
+import grafioschtrader.connector.ConnectorHelper;
 import grafioschtrader.connector.instrument.IFeedConnector;
+import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
 import grafioschtrader.dto.CrossRateRequest;
 import grafioschtrader.dto.CrossRateResponse;
 import grafioschtrader.dto.CrossRateResponse.CurrenciesAndClosePrice;
+import grafioschtrader.dto.CurrencypairLookupData;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.entities.Historyquote;
@@ -355,6 +358,11 @@ public class CurrencypairJpaRepositoryImpl extends SecuritycurrencyService<Curre
       currencypairNew.setIdConnectorHistory(globalparametersJpaRepository
           .getReferenceById(GlobalParamKeyDefault.GLOB_KEY_CURRENCY_HISTORY_CONNECTOR).getPropertyString());
     }
+    CurrencypairLookupData lookupData = new CurrencypairLookupData(fromCurrency, toCurrency, List.of());
+    currencypairNew.setUrlHistoryExtend(
+        deriveUrlExtension(currencypairNew.getIdConnectorHistory(), lookupData, FeedSupport.FS_HISTORY));
+    currencypairNew
+        .setUrlIntraExtend(deriveUrlExtension(currencypairNew.getIdConnectorIntra(), lookupData, FeedSupport.FS_INTRA));
     Currencypair currencypair = currencypairJpaRepository.save(currencypairNew);
     log.info("Create non existing currencypair from {}, to {}", fromCurrency, toCurrency);
     if (loadAsync) {
@@ -366,6 +374,17 @@ public class CurrencypairJpaRepositoryImpl extends SecuritycurrencyService<Curre
     }
 
     return currencypair;
+  }
+
+  /**
+   * The URL extension the default connector needs for a pair that is created without a user, e.g. CoinMarketCap for a
+   * cryptocurrency.
+   *
+   * @return the extension, or null when the connector needs or knows none
+   */
+  private String deriveUrlExtension(String idConnector, CurrencypairLookupData lookupData, FeedSupport feedSupport) {
+    IFeedConnector connector = ConnectorHelper.getConnectorByConnectorId(feedConnectorbeans, idConnector, feedSupport);
+    return connector == null ? null : connector.deriveCurrencyUrlExtension(lookupData, feedSupport).orElse(null);
   }
 
   public Currencypair fillEmptyCurrencypair(Currencypair currencypair) {

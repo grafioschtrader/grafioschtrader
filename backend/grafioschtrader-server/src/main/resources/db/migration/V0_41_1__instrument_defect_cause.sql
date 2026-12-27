@@ -213,3 +213,56 @@ ALTER TABLE securitycurrency_connector_proposal
   ADD CONSTRAINT fk_connector_proposal_security FOREIGN KEY (id_securitycurrency)
     REFERENCES securitycurrency (id_securitycurrency) ON DELETE CASCADE;
 -- SECTION-END defect_connector_proposal
+
+-- SECTION-BEGIN seed_connectors
+-- Working connectors for the instruments delivered with a new installation. Every statement asks for the delivered or
+-- missing value, so a connector chosen by a user is kept.
+-- The onvista history feed was removed; its replacements were compared with the former prices.
+UPDATE securitycurrency sc JOIN security s ON s.id_securitycurrency = sc.id_securitycurrency
+  JOIN stockexchange e ON e.id_stockexchange = s.id_stockexchange
+  JOIN (SELECT 'DE0007236101' AS isin, 'EUR' AS currency, 'XETR' AS mic, 'gt.datafeed.xetra' AS connector,
+          'DE0007236101' AS url_extend
+        UNION ALL SELECT 'DE0007100000', 'EUR', 'XETR', 'gt.datafeed.xetra', 'DE0007100000'
+        UNION ALL SELECT 'IT0003465736', 'EUR', 'XMIL', 'gt.datafeed.yahoo', 'FTSEMIB.MI'
+        UNION ALL SELECT 'DK0016268840', 'DKK', 'XCSE', 'gt.datafeed.boursorama', '$OMXC20') n
+    ON n.isin = s.isin AND n.currency = s.currency AND n.mic = e.mic
+  SET sc.id_connector_history = n.connector, sc.url_history_extend = n.url_extend, sc.retry_history_load = 0
+  WHERE sc.id_connector_history IS NULL AND s.id_tenant_private IS NULL;
+DELETE d FROM securitycurrency_defect d JOIN securitycurrency sc ON sc.id_securitycurrency = d.id_securitycurrency
+  JOIN security s ON s.id_securitycurrency = sc.id_securitycurrency
+  WHERE d.field = 'id_connector_history' AND d.old_value = 'gt.datafeed.onvista' AND sc.id_connector_history IS NOT NULL
+    AND s.isin IN ('DE0007236101', 'DE0007100000', 'IT0003465736', 'DK0016268840');
+
+-- UBS ETF FTSE 100 on SIX had no intraday connector.
+UPDATE securitycurrency sc JOIN security s ON s.id_securitycurrency = sc.id_securitycurrency
+  JOIN stockexchange e ON e.id_stockexchange = s.id_stockexchange
+  SET sc.id_connector_intra = 'gt.datafeed.six', sc.url_intra_extend = 'LU0136242590CHF4', sc.retry_intra_load = 0
+  WHERE s.isin = 'LU0136242590' AND s.currency = 'CHF' AND e.mic = 'XSWX' AND sc.id_connector_intra IS NULL;
+
+-- Yahoo answers EXXX.F with an outdated last price, half of the current one; EXXX.DE is the listing on Xetra.
+UPDATE securitycurrency sc JOIN security s ON s.id_securitycurrency = sc.id_securitycurrency
+  SET sc.url_intra_extend = 'EXXX.DE', sc.retry_intra_load = 0
+  WHERE s.isin = 'DE000A0D8Q23' AND sc.id_connector_intra = 'gt.datafeed.yahoo' AND sc.url_intra_extend = 'EXXX.F';
+
+-- Yahoo no longer knows the symbol of the former Daimler AG.
+UPDATE security SET url_split_extend = 'MBG.DE', retry_split_load = 0
+  WHERE isin = 'DE0007100000' AND id_connector_split = 'gt.datafeed.yahoo' AND url_split_extend = 'DAI.DE';
+
+-- The class V of this fund reinvests its income, so it needs no dividend connector.
+UPDATE security s SET s.dist_frequency = 0
+  WHERE s.isin = 'CH0023406561' AND s.dist_frequency = 1 AND s.id_connector_dividend IS NULL
+    AND NOT EXISTS (SELECT 1 FROM dividend d WHERE d.id_securitycurrency = s.id_securitycurrency);
+
+-- The UBC server often answers "Server is too busy". The pair keeps that connector where it loads prices.
+UPDATE securitycurrency sc JOIN currencypair cp ON cp.id_securitycurrency = sc.id_securitycurrency
+  SET sc.id_connector_history = 'gt.datafeed.yahoo', sc.url_history_extend = NULL, sc.retry_history_load = 0
+  WHERE cp.from_currency = 'NZD' AND cp.to_currency = 'CHF' AND sc.id_connector_history = 'gt.datafeed.fxubc'
+    AND (sc.retry_history_load > 0
+      OR NOT EXISTS (SELECT 1 FROM historyquote h WHERE h.id_securitycurrency = sc.id_securitycurrency));
+
+-- CryptoCompare refuses requests without an API key, CoinMarketCap needs none.
+UPDATE globalparameters SET property_string = 'gt.datafeed.coinmarketcap'
+  WHERE property_name IN ('gt.cryptocurrency.history.connector', 'gt.cryptocurrency.intra.connector')
+    AND property_string = 'gt.datafeed.cryptocompare'
+    AND NOT EXISTS (SELECT 1 FROM connector_apikey k WHERE k.id_provider = 'cryptocompare');
+-- SECTION-END seed_connectors
