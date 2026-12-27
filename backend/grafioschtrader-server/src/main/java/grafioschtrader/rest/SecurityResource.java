@@ -36,7 +36,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import grafiosch.BaseConstants;
 import grafiosch.common.ClientClock;
+import grafiosch.common.UserAccessHelper;
 import grafiosch.entities.Auditable;
 import grafiosch.entities.GNet;
 import grafiosch.entities.GNetSupplierDetail;
@@ -58,6 +60,7 @@ import grafiosch.types.TaskTypeBase;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.defect.ConnectorCorrection;
 import grafioschtrader.defect.ConnectorCorrectionResult;
+import grafioschtrader.defect.SecurityEndService;
 import grafioschtrader.dto.GTSecuritiyCurrencyExchange;
 import grafioschtrader.dto.HisotryqouteLinearFilledSummary;
 import grafioschtrader.dto.HistoryquoteFillGapsBounds;
@@ -158,6 +161,9 @@ public class SecurityResource extends UpdateCreateResource<Security> {
   @Autowired
   private InstrumentLogoService instrumentLogoService;
 
+  @Autowired
+  private SecurityEndService securityEndService;
+
   @Operation(summary = "Returns a security by its Id", description = "Only public securities and the user private security will be returned", tags = {
       Security.TABNAME })
   @GetMapping(value = "/{idSecuritycurrency}", produces = APPLICATION_JSON_VALUE)
@@ -250,7 +256,7 @@ public class SecurityResource extends UpdateCreateResource<Security> {
     return new ResponseEntity<>(urls, HttpStatus.OK);
   }
 
-  @Operation(summary = "Replaces defective connectors of several securities", description = """
+  @Operation(summary = "Replaces defective connectors of several securities or ends the securities", description = """
       Saves one security after the other through the normal update, with its checks, rights and limits, so that a user
       who may not edit a security creates a change request. A security that cannot be saved is reported and does not
       stop the others. The saves end after some seconds; the answer holds the securities reached until then, in the
@@ -265,7 +271,7 @@ public class SecurityResource extends UpdateCreateResource<Security> {
         break;
       }
       try {
-        updateEntity(withNewConnectors(correction));
+        updateEntity(corrected(correction));
         results.add(new ConnectorCorrectionResult(correction.idSecuritycurrency(), null));
       } catch (SecurityException | LimitEntityTransactionException e) {
         // Concerns the user and not the security. The saved ones are reported first, the next request then fails.
@@ -283,8 +289,8 @@ public class SecurityResource extends UpdateCreateResource<Security> {
     return ResponseEntity.ok(results);
   }
 
-  /** The security as the client would send it: a copy of the stored one with the new connectors. */
-  private Security withNewConnectors(ConnectorCorrection correction) {
+  /** The security as the client would send it: a copy of the stored one with the correction. */
+  private Security corrected(ConnectorCorrection correction) {
     Integer idTenant = ((User) SecurityContextHolder.getContext().getAuthentication().getDetails()).getIdTenant();
     Security security = securityJpaRepository
         .findByIdTenantPrivateIsNullOrIdTenantPrivateAndIdSecuritycurrency(correction.idSecuritycurrency(), idTenant);
@@ -292,6 +298,10 @@ public class SecurityResource extends UpdateCreateResource<Security> {
       throw new ResourceNotFoundException(correction.idSecuritycurrency());
     }
     entityManager.detach(security);
+    if (correction.activeToDate() != null) {
+      checkEnd(security, correction.activeToDate());
+      security.setActiveToDate(correction.activeToDate());
+    }
     if (correction.history() != null) {
       security.setIdConnectorHistory(correction.history().idConnector());
       security.setUrlHistoryExtend(correction.history().urlExtension());
@@ -307,6 +317,14 @@ public class SecurityResource extends UpdateCreateResource<Security> {
     return security;
   }
 
+  /** The end of a security concerns all tenants, and whether one of them holds it is told to an administrator only. */
+  private void checkEnd(Security security, LocalDate activeToDate) {
+    if (!UserAccessHelper.isAdmin((User) SecurityContextHolder.getContext().getAuthentication().getDetails())) {
+      throw new SecurityException(BaseConstants.RIGHTS_SECURITY_BREACH);
+    }
+    securityEndService.checkEnd(security, activeToDate);
+  }
+
   private String reasonOf(Exception e) {
     Locale locale = RestHelper.getUserLocale();
     return switch (e) {
@@ -317,7 +335,7 @@ public class SecurityResource extends UpdateCreateResource<Security> {
     case ResourceNotFoundException notFound -> messageSource.getMessage("entity.not.found",
         new Object[] { notFound.getId() }, locale);
     default -> {
-      log.warn("The connectors of a security could not be corrected", e);
+      log.warn("The defects of a security could not be corrected", e);
       yield ExceptionUtils.getRootCauseMessage(e);
     }
     };

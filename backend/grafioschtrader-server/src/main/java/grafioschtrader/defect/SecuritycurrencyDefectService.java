@@ -284,6 +284,15 @@ public class SecuritycurrencyDefectService {
     return result;
   }
 
+  /**
+   * The public securities whose defects a security action could explain. Needs no logged-in user.
+   *
+   * @return their ids
+   */
+  public List<Integer> publicSecuritiesWithConnectorDefect() {
+    return publicConnectorDefects(null).keySet().stream().map(Security::getIdSecuritycurrency).toList();
+  }
+
   /** Collects the defects by instrument and field; the ids of the instruments with a stored one go to storedIds. */
   private Map<Integer, Map<String, InstrumentDefect>> collectDefects(Integer idTenant, Integer idSecuritycurrency,
       Set<Integer> storedIds) {

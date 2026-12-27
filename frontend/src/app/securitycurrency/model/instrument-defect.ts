@@ -54,7 +54,20 @@ export interface InstrumentDefectGroup {
   researchBlock?: 'NOT_PUBLIC_ISIN' | 'ACTION_RECORDED' | 'OPEN_HINT' | 'NO_CONNECTOR_DEFECT';
   /** State of the researches into the cause, missing when there was none; only an administrator gets it. */
   research?: DefectResearchState;
+  /** The known way to repair the instrument, missing when there is none. */
+  solution?: DefectSolution;
   defects: InstrumentDefect[];
+}
+
+/**
+ * How an instrument can be repaired. A security action, a hint to one and an end are given only to an administrator.
+ */
+export interface DefectSolution {
+  kind: 'SECURITY_ACTION' | 'END' | 'CONNECTOR' | 'HINT';
+  /** Name of a SecurityActionStepEvent of the missing security action; missing for a hint without known terms. */
+  event?: string;
+  /** Day of the security action or the end, "yyyy-MM-dd". */
+  date?: string;
 }
 
 /** Fields of the price connectors, for whose defects the trading venues are shown. */

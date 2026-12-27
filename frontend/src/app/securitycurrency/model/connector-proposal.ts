@@ -45,7 +45,36 @@ export interface ConnectorProposalRow {
   changeRequest: boolean;
   /** True when the first option is recommended. */
   recommended: boolean;
+  /** What repairs the security instead of a connector; null when nothing is known. Only an administrator gets it. */
+  preferred: 'SECURITY_ACTION' | 'END' | null;
   options: ConnectorOption[];
+}
+
+/** A possible end of a security that is no longer traded. */
+export interface EndOption {
+  /** "yyyy-MM-dd" */
+  activeToDate: string;
+  /** True when a security action recorded in this installation has replaced the security. */
+  local: boolean;
+  /** Domains of the GTNet instances that have ended the security. */
+  sourceDomains: string[];
+  /** What speaks against this end, null when nothing does. */
+  problem: 'END_LATER_PRICES' | 'END_DIFFERENT_DATES' | 'END_OPEN_HINT' | null;
+}
+
+/** A defective security that can end. */
+export interface EndProposalRow {
+  idSecuritycurrency: number;
+  name: string;
+  isin: string;
+  currency: string;
+  stockexchangeName: string;
+  lastSuccessDate: string | null;
+  /** UTC time at which the other instances were asked, "yyyy-MM-dd HH:mm"; null for an end of this installation. */
+  checkedAt: string | null;
+  /** True when the only option is recommended. */
+  recommended: boolean;
+  options: EndOption[];
 }
 
 /** The defective connectors as `GET /api/securitycurrencydefect/connectors` returns them. */
@@ -55,6 +84,8 @@ export interface ConnectorProposals {
   /** Whether a search is waiting or running. */
   running: boolean;
   rows: ConnectorProposalRow[];
+  /** The securities among them that can end; empty for a caller who is no administrator. */
+  ends: EndProposalRow[];
 }
 
 /** What the user has set in a row; it survives the results that arrive meanwhile. */
@@ -63,11 +94,12 @@ export interface ConnectorChoice {
   chosen: boolean;
 }
 
-/** One row of the table: the defective connector with the figures of the connector chosen for it. */
+/** One row of the table: a defective connector with the figures of the one chosen for it, or the end of a security. */
 export interface ConnectorCorrectionRow {
   rowKey: string;
+  idSecuritycurrency: number;
   chosen: boolean;
-  /** Key of the connector to save, empty without one. */
+  /** Key of the connector or the end to save, empty without one. */
   connectorOption: string;
   name: string;
   isin: string;
@@ -90,31 +122,49 @@ export interface ConnectorCorrectionRow {
   sourceDomains: string;
   checkedAt: string | null;
   changeRequest: boolean;
-  /** The connectors to choose from. */
+  /** The connectors or ends to choose from. */
   selectable: ValueKeyHtmlSelectOptions[];
-  proposal: ConnectorProposalRow;
+  /** What the row adds to the correction of its security. */
+  correction: CorrectedFields;
 }
 
-/** The connectors saved together for one security. */
-export interface ConnectorCorrection {
-  idSecuritycurrency: number;
-  changeRequest: boolean;
-  rowKeys: string[];
+/** The new values of a security. */
+export interface CorrectedFields {
   history?: ConnectorOption;
   intraday?: ConnectorOption;
   dividend?: ConnectorOption;
+  /** "yyyy-MM-dd" */
+  activeToDate?: string;
 }
 
-/** What became of the connectors of one security. */
+/** What is saved together for one security. */
+export interface ConnectorCorrection extends CorrectedFields {
+  idSecuritycurrency: number;
+  changeRequest: boolean;
+  rowKeys: string[];
+}
+
+/** What became of the correction of one security. */
 export interface ConnectorCorrectionResult {
   idSecuritycurrency: number;
   /** Why the security could not be saved, in the language of the user; null when it was. */
   error: string | null;
 }
 
+const CORRECTION_FIELDS = {
+  id_connector_history: 'history',
+  id_connector_intra: 'intraday',
+  id_connector_dividend: 'dividend'
+} as const;
+
 /** Identifies the defective connector of a security. */
 export function proposalKey(row: ConnectorProposalRow): string {
   return `${row.idSecuritycurrency}_${row.field}`;
+}
+
+/** Identifies the end of a security among the rows. */
+export function endKey(row: EndProposalRow): string {
+  return `${row.idSecuritycurrency}_active_to_date`;
 }
 
 /** Identifies a connector with its address, because a security can have several addresses at one provider. */
@@ -131,6 +181,9 @@ function selectableOptions(row: ConnectorProposalRow): ConnectorOption[] {
 export function ratingKey(row: ConnectorProposalRow, option: ConnectorOption | undefined): string {
   if (option) {
     return option.confirmed ? 'CONNECTOR_CONFIRMED' : 'CONNECTOR_UNCONFIRMED';
+  }
+  if (row.preferred === 'SECURITY_ACTION') {
+    return 'CONNECTOR_ACTION_FIRST';
   }
   if (row.checkedAt == null) {
     return 'CONNECTOR_NOT_SEARCHED';
@@ -167,6 +220,7 @@ export function toCorrectionRow(
   const option = kept ? options.find((o) => optionKey(o) === choice.optionKey) : preselected;
   return {
     rowKey: proposalKey(row),
+    idSecuritycurrency: row.idSecuritycurrency,
     chosen: !!option && (kept ? choice.chosen : true),
     connectorOption: option ? optionKey(option) : '',
     name: row.name,
@@ -195,40 +249,150 @@ export function toCorrectionRow(
         ? `${o.readableName} (${o.urlExtension ?? '-'})`
         : o.readableName
     })),
-    proposal: row
+    correction: option ? { [CORRECTION_FIELDS[row.field]]: option } : {}
   };
 }
 
-/** Choosing a connector selects its row and removing it deselects the row; the checkbox keeps the connector. */
+/**
+ * Builds the row for the end of a security. A recommended end is preselected.
+ *
+ * @param row - The security with its possible ends
+ * @param choice - What the user has set in this row, if anything
+ * @param translate - Returns the text of a key
+ * @param formatDate - Returns a day in the format of the user
+ * @param saveError - Why the last attempt to save the row failed, if it did
+ */
+export function toEndRow(
+  row: EndProposalRow,
+  choice: ConnectorChoice | undefined,
+  translate: (key: string) => string,
+  formatDate: (day: string) => string,
+  saveError: string | null = null
+): ConnectorCorrectionRow {
+  const find = (key: string) => row.options.find((option) => option.activeToDate === key);
+  const kept = choice && (choice.optionKey === '' || find(choice.optionKey) != null);
+  const option = kept ? find(choice.optionKey) : row.recommended ? row.options[0] : undefined;
+  const rated = option ?? row.options[0];
+  return {
+    rowKey: endKey(row),
+    idSecuritycurrency: row.idSecuritycurrency,
+    chosen: !!option && (kept ? choice.chosen : true),
+    connectorOption: option?.activeToDate ?? '',
+    name: row.name,
+    isin: row.isin,
+    currency: row.currency,
+    stockexchangeName: row.stockexchangeName,
+    connectorField: translate('ACTIVE_TO_DATE'),
+    defectCause: '',
+    lastSuccessDate: row.lastSuccessDate,
+    connectorRating: translate(rated.problem ?? (rated.local ? 'END_BY_ACTION' : 'END_CONFIRMED')),
+    saveError,
+    lastPrice: null,
+    lastDate: null,
+    oldestDate: null,
+    missingDays: null,
+    dividendCount: null,
+    deviationPercent: null,
+    openHighLow: null,
+    urlExtension: null,
+    sourceDomains: rated.sourceDomains.join(', '),
+    checkedAt: row.checkedAt,
+    changeRequest: false,
+    selectable: row.options.map(({ activeToDate }) => ({ key: activeToDate, value: formatDate(activeToDate) })),
+    correction: option ? { activeToDate: option.activeToDate } : {}
+  };
+}
+
+/** A connector is of no use to a security that ends; the row stays visible as long as the end is not saved. */
+function withoutConnector(row: ConnectorCorrectionRow, translate: (key: string) => string): ConnectorCorrectionRow {
+  return {
+    ...row,
+    chosen: false,
+    connectorOption: '',
+    connectorRating: translate('CONNECTOR_NOT_NEEDED'),
+    lastPrice: null,
+    lastDate: null,
+    oldestDate: null,
+    missingDays: null,
+    dividendCount: null,
+    deviationPercent: null,
+    openHighLow: null,
+    urlExtension: null,
+    sourceDomains: '',
+    selectable: [],
+    correction: {}
+  };
+}
+
+/** What the user has done in the dialog so far. */
+export interface CorrectionState {
+  choices: Record<string, ConnectorChoice>;
+  saveErrors: Record<string, string>;
+  /** Keys of the rows saved already, which are not offered again. */
+  savedKeys: ReadonlySet<string>;
+}
+
+/**
+ * Builds the rows of the table: for each security its end, if it can end, followed by its defective connectors. Once
+ * its end is chosen, no connector of the security can be chosen any more.
+ *
+ * @param proposals - The answer of the server
+ * @param state - What the user has done so far
+ * @param translate - Returns the text of a key
+ * @param formatDate - Returns a day in the format of the user
+ */
+export function toCorrectionRows(
+  proposals: ConnectorProposals,
+  { choices, saveErrors, savedKeys }: CorrectionState,
+  translate: (key: string) => string,
+  formatDate: (day: string) => string
+): ConnectorCorrectionRow[] {
+  const ends = new Map(proposals.ends.map((end) => [end.idSecuritycurrency, end]));
+  const rows: ConnectorCorrectionRow[] = [];
+  let endRow: ConnectorCorrectionRow | undefined;
+  let previousId: number | undefined;
+  for (const row of proposals.rows) {
+    const end = ends.get(row.idSecuritycurrency);
+    if (end && savedKeys.has(endKey(end))) {
+      continue;
+    }
+    if (row.idSecuritycurrency !== previousId) {
+      previousId = row.idSecuritycurrency;
+      endRow = end && toEndRow(end, choices[endKey(end)], translate, formatDate, saveErrors[endKey(end)]);
+      if (endRow) {
+        rows.push(endRow);
+      }
+    }
+    const key = proposalKey(row);
+    if (!savedKeys.has(key)) {
+      const connectorRow = toCorrectionRow(row, choices[key], translate, saveErrors[key]);
+      rows.push(endRow?.chosen ? withoutConnector(connectorRow, translate) : connectorRow);
+    }
+  }
+  return rows;
+}
+
+/** Choosing a correction selects its row and removing it deselects the row; the checkbox keeps the correction. */
 export function changedChoice(row: ConnectorCorrectionRow, field: string, value: unknown): ConnectorChoice {
   return field === 'chosen'
     ? { optionKey: row.connectorOption, chosen: value === true }
     : { optionKey: String(value ?? ''), chosen: !!value };
 }
 
-const CORRECTION_FIELDS = {
-  id_connector_history: 'history',
-  id_connector_intra: 'intraday',
-  id_connector_dividend: 'dividend'
-} as const;
-
-/** The selected rows by security, so that all connectors of one security are saved at once. */
+/** The selected rows by security, so that all corrections of one security are saved at once. */
 export function toCorrections(rows: ConnectorCorrectionRow[]): ConnectorCorrection[] {
   const bySecurity = new Map<number, ConnectorCorrection>();
   for (const row of rows) {
-    const option = row.proposal.options.find((o) => optionKey(o) === row.connectorOption);
-    if (!row.chosen || !option) {
+    if (!row.chosen || !row.connectorOption) {
       continue;
     }
-    const id = row.proposal.idSecuritycurrency;
+    const id = row.idSecuritycurrency;
     const correction = bySecurity.get(id) ?? {
       idSecuritycurrency: id,
       changeRequest: row.changeRequest,
       rowKeys: []
     };
-    correction.rowKeys.push(row.rowKey);
-    correction[CORRECTION_FIELDS[row.proposal.field]] = option;
-    bySecurity.set(id, correction);
+    bySecurity.set(id, { ...correction, ...row.correction, rowKeys: [...correction.rowKeys, row.rowKey] });
   }
   return [...bySecurity.values()];
 }

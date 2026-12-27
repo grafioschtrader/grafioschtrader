@@ -70,7 +70,7 @@ export class InstrumentDefectService extends AuthServiceWithLogout<InstrumentDef
       .pipe(catchError(this.handleError.bind(this)));
   }
 
-  /** Starts the search for working connectors in the background; one that waits or runs already is no error. */
+  /** Starts the search for corrections in the background; one that waits or runs already is no error. */
   startConnectorSearch(): Observable<void> {
     return this.httpClient
       .post<void>(`${InstrumentDefectService.BASE_URL}/connectors`, null, this.getHeaders())
@@ -78,17 +78,18 @@ export class InstrumentDefectService extends AuthServiceWithLogout<InstrumentDef
   }
 
   /**
-   * Saves new connectors for several securities with one request. The server stops after some seconds; a security
+   * Saves new connectors or the end of several securities with one request. The server stops after some seconds; a security
    * without a result has not been reached and is sent again by the caller.
    */
   correctConnectors(corrections: ConnectorCorrection[]): Observable<ConnectorCorrectionResult[]> {
     const connector = (option: ConnectorOption | undefined) =>
       option && { idConnector: option.idConnector, urlExtension: option.urlExtension };
-    const body = corrections.map(({ idSecuritycurrency, history, intraday, dividend }) => ({
+    const body = corrections.map(({ idSecuritycurrency, history, intraday, dividend, activeToDate }) => ({
       idSecuritycurrency,
       history: connector(history),
       intraday: connector(intraday),
-      dividend: connector(dividend)
+      dividend: connector(dividend),
+      activeToDate
     }));
     return this.httpClient
       .put<ConnectorCorrectionResult[]>(

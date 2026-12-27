@@ -98,6 +98,7 @@ public class SecuritycurrencyDefectResource {
   public ResponseEntity<InstrumentDefectList> getAll() {
     InstrumentDefectList list = defectSuggestionService.getVisibleDefects(getUser());
     defectResearchService.addResearch(getUser(), list.groups);
+    connectorProposalService.addSolutions(getUser(), list.groups);
     return new ResponseEntity<>(list, HttpStatus.OK);
   }
 
@@ -109,6 +110,7 @@ public class SecuritycurrencyDefectResource {
       @Parameter(description = ID_DESCRIPTION, required = true) @PathVariable final Integer idSecuritycurrency) {
     InstrumentDefectGroup group = defectSuggestionService.getDefectGroup(getUser(), idSecuritycurrency);
     defectResearchService.addResearch(getUser(), List.of(group));
+    connectorProposalService.addSolutions(getUser(), List.of(group));
     return new ResponseEntity<>(group, HttpStatus.OK);
   }
 
@@ -136,8 +138,9 @@ public class SecuritycurrencyDefectResource {
 
   @Operation(summary = "Replacements for all defective connectors", description = """
       Returns every public security with a valid ISIN whose history, intraday or dividend connector is defective,
-      one row per connector, with the connectors the last search found. Taking one over is a normal
-      save of the security.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
+      one row per connector, with the connectors the last search found. An administrator also gets the
+      securities that can end, because a security action has replaced them or other GTNet instances have ended them.
+      Taking a proposal over is a normal save of the security.""", tags = { RequestGTMappings.SECURITYCURRENCYDEFECT })
   @GetMapping(value = "/connectors", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<ConnectorProposals> getConnectorProposals() {
     return new ResponseEntity<>(connectorProposalService.getProposals(getUser()), HttpStatus.OK);

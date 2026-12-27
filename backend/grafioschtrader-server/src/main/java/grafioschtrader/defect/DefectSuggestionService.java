@@ -3,6 +3,7 @@ package grafioschtrader.defect;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -126,20 +127,42 @@ public class DefectSuggestionService {
   }
 
   /**
-   * The connectors other GTNet instances use for a public security, without their security actions. Needs no logged-in
-   * user.
+   * What the other GTNet instances answered about a security.
+   *
+   * @param connectors their connectors this instance could save
+   * @param listings   how they carry the security
+   */
+  record PeerAnswers(List<DefectSuggestion> connectors, List<PeerListing> listings) {
+  }
+
+  /**
+   * Asks the other GTNet instances about a public security. Needs no logged-in user.
    *
    * @param security the security, checked to be public
    * @param defects  its defects
-   * @return the connectors this instance could save; empty when no instance can be asked
+   * @return the answers; empty when no instance can be asked
    */
-  List<DefectSuggestion> connectorsOfPeers(Security security, List<InstrumentDefect> defects) {
+  PeerAnswers askPeers(Security security, List<InstrumentDefect> defects) {
     if (security.getIdTenantPrivate() != null
         || !isSearchable(security.getCurrency(), security.getIsin(), security.getTickerSymbol())
         || !gtNetSecurityLookupService.hasSecurityMetadataSuppliers()) {
-      return List.of();
+      return new PeerAnswers(List.of(), List.of());
     }
-    return connectorSuggestions(security, defects, hitsOfPeers(security));
+    List<SecurityGtnetLookupDTO> hits = hitsOfPeers(security);
+    return new PeerAnswers(connectorSuggestions(security, defects, hits),
+        DefectSuggestionFilter.listings(security, hits));
+  }
+
+  /**
+   * The days on which recorded ISIN changes and mergers have replaced securities.
+   *
+   * @param idSecuritycurrencies the securities
+   * @param today                the current day; an action of this day or later has not replaced a security yet
+   * @return the action dates by security, without the securities that nothing has replaced
+   */
+  Map<Integer, LocalDate> replacementDates(List<Integer> idSecuritycurrencies, LocalDate today) {
+    return replacements(idSecuritycurrencies, today).entrySet().stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().getActionDate()));
   }
 
   private List<SecurityGtnetLookupDTO> hitsOfPeers(Security security) {
@@ -187,14 +210,23 @@ public class DefectSuggestionService {
   /** The securities among the given ones whose end this installation suggests; one query finds the replaced ones. */
   private Set<Integer> endableIds(List<InstrumentDefectGroup> groups) {
     LocalDate today = LocalDate.now(ZoneOffset.UTC);
-    Map<Integer, List<SecurityAction>> actions = securityActionJpaRepository
-        .findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(
-            groups.stream().map(g -> g.idSecuritycurrency).toList())
-        .stream().collect(Collectors.groupingBy(a -> a.getSecurityOld().getIdSecuritycurrency()));
-    return actions.entrySet().stream()
-        .filter(e -> replacement(e.getValue(), today).filter(_ -> !securityEndService.isNeeded(e.getKey(), today))
-            .flatMap(a -> securityEndService.endDate(a.getSecurityOld(), a.getActionDate(), today)).isPresent())
+    return replacements(groups.stream().map(g -> g.idSecuritycurrency).toList(), today).entrySet().stream()
+        .filter(e -> !securityEndService.isNeeded(e.getKey(), today)
+            && securityEndService.endDate(e.getValue().getSecurityOld(), e.getValue().getActionDate(), today)
+                .isPresent())
         .map(Map.Entry::getKey).collect(Collectors.toSet());
+  }
+
+  private Map<Integer, SecurityAction> replacements(List<Integer> idSecuritycurrencies, LocalDate today) {
+    if (idSecuritycurrencies.isEmpty()) {
+      return Map.of();
+    }
+    Map<Integer, List<SecurityAction>> actions = securityActionJpaRepository
+        .findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(idSecuritycurrencies).stream()
+        .collect(Collectors.groupingBy(a -> a.getSecurityOld().getIdSecuritycurrency()));
+    Map<Integer, SecurityAction> replacements = new HashMap<>();
+    actions.forEach((id, ofSecurity) -> replacement(ofSecurity, today).ifPresent(a -> replacements.put(id, a)));
+    return replacements;
   }
 
   /** The ISIN change or merger that has replaced the security; a spin-off leaves its parent in place. */

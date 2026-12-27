@@ -3,10 +3,12 @@ import {
   changedChoice,
   ConnectorOption,
   ConnectorProposalRow,
+  EndProposalRow,
   optionKey,
   ratingKey,
   remainingCorrections,
   toCorrectionRow,
+  toCorrectionRows,
   toCorrections
 } from './connector-proposal';
 
@@ -46,6 +48,7 @@ function proposal(overrides: Partial<ConnectorProposalRow> = {}): ConnectorPropo
     checkedAt: '2026-12-26 08:00',
     changeRequest: false,
     recommended: true,
+    preferred: null,
     options: [option('six'), option('yahoo')],
     ...overrides
   };
@@ -96,6 +99,12 @@ describe('toCorrectionRow', () => {
 });
 
 describe('ratingKey', () => {
+  it('points to a missing security action until a connector is chosen', () => {
+    const row = proposal({ preferred: 'SECURITY_ACTION', recommended: false });
+    expect(ratingKey(row, undefined)).toBe('CONNECTOR_ACTION_FIRST');
+    expect(ratingKey(row, row.options[0])).toBe('CONNECTOR_CONFIRMED');
+  });
+
   it('says why there is nothing to choose', () => {
     expect(ratingKey(proposal({ checkedAt: null, options: [] }), undefined)).toBe('CONNECTOR_NOT_SEARCHED');
     expect(ratingKey(proposal({ options: [] }), undefined)).toBe('CONNECTOR_NONE_FOUND');
@@ -136,6 +145,63 @@ describe('toCorrections', () => {
     expect(optionKey(corrections[0].history!)).toBe('six|X');
     expect(optionKey(corrections[0].intraday!)).toBe('yahoo|X');
     expect(optionKey(corrections[0].dividend!)).toBe('eod|X');
+  });
+});
+
+describe('toCorrectionRows', () => {
+  const end = (overrides: Partial<EndProposalRow> = {}): EndProposalRow => ({
+    idSecuritycurrency: 1,
+    name: 'A',
+    isin: 'CH0012032048',
+    currency: 'CHF',
+    stockexchangeName: 'SIX',
+    lastSuccessDate: '2024-03-05',
+    checkedAt: '2026-12-26 08:00',
+    recommended: true,
+    options: [{ activeToDate: '2024-03-05', local: false, sourceDomains: ['one'], problem: null }],
+    ...overrides
+  });
+  const rows = [proposal(), proposal({ field: 'id_connector_intra' }), proposal({ idSecuritycurrency: 2, name: 'B' })];
+  const nothingDone = { choices: {}, saveErrors: {}, savedKeys: new Set<string>() };
+  const build = (ends: EndProposalRow[], state = nothingDone) =>
+    toCorrectionRows({ startable: true, running: false, rows, ends }, state, translate, (day) => `on ${day}`);
+
+  it('saves the end alone and offers no connector for the security', () => {
+    const built = build([end()]);
+    expect(built.map((row) => [row.rowKey, row.chosen, row.selectable.length])).toEqual([
+      ['1_active_to_date', true, 1],
+      ['1_id_connector_history', false, 0],
+      ['1_id_connector_intra', false, 0],
+      ['2_id_connector_history', true, 2]
+    ]);
+    expect(built[0].selectable[0].value).toBe('on 2024-03-05');
+    expect(built[1].connectorRating).toBe('CONNECTOR_NOT_NEEDED');
+    expect(toCorrections(built)[0]).toEqual({
+      idSecuritycurrency: 1,
+      changeRequest: false,
+      rowKeys: ['1_active_to_date'],
+      activeToDate: '2024-03-05'
+    });
+  });
+
+  it('offers the connectors again when the user deselects the end', () => {
+    const built = build([end()], {
+      ...nothingDone,
+      choices: { '1_active_to_date': { optionKey: '2024-03-05', chosen: false } }
+    });
+    expect(built.map((row) => row.chosen)).toEqual([false, true, true, true]);
+  });
+
+  it('does not preselect an end that something speaks against', () => {
+    const problem = 'END_LATER_PRICES' as const;
+    const [row] = build([end({ recommended: false, options: [{ ...end().options[0], problem }] })]);
+    expect(row).toMatchObject({ chosen: false, connectorOption: '', connectorRating: problem });
+    expect(row.selectable).toHaveLength(1);
+  });
+
+  it('removes all rows of a security whose end was saved', () => {
+    const built = build([end()], { ...nothingDone, savedKeys: new Set(['1_active_to_date']) });
+    expect(built.map((row) => row.rowKey)).toEqual(['2_id_connector_history']);
   });
 });
 

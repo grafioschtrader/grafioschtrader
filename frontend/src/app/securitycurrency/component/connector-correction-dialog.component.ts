@@ -5,6 +5,7 @@ import { ButtonModule } from '@openng/optimus-ui/button';
 import { DialogModule } from '@openng/optimus-ui/dialog';
 import { catchError, EMPTY, expand, Observable, of, Subject, switchMap, tap, timer } from 'rxjs';
 import type { FieldValueChangeEvent } from '../../lib/datashowbase/editable-table.component';
+import { AppHelper } from '../../lib/helper/app.helper';
 import { InfoLevelType } from '../../lib/message/info.leve.type';
 import { MessageToastService } from '../../lib/message/message.toast.service';
 import {
@@ -16,9 +17,10 @@ import {
   type ConnectorProposals,
   proposalKey,
   remainingCorrections,
-  toCorrectionRow,
+  toCorrectionRows,
   toCorrections
 } from '../model/connector-proposal';
+import { GlobalparameterService } from '../../lib/services/globalparameter.service';
 import { InstrumentDefectService } from '../service/instrument-defect.service';
 import { ConnectorCorrectionTableComponent } from './connector-correction-table.component';
 
@@ -26,9 +28,10 @@ import { ConnectorCorrectionTableComponent } from './connector-correction-table.
 const SEARCH_POLL_MS = 10000;
 
 /**
- * Corrects the defective history, intraday and dividend connectors of many securities in one go. A background search, which an administrator
- * starts, tests the connectors; the user checks the preselected ones, chooses others where needed and saves the selected
- * rows. Every security is saved through its normal update, so the usual checks and rights apply. A security that cannot
+ * Corrects many defective securities in one go: with new history, intraday and dividend connectors or, by an
+ * administrator, with the end of a security that is no longer traded. A background search, which an administrator
+ * starts, finds the corrections; the user checks the preselected ones, chooses others where needed and saves the
+ * selected rows. Every security is saved through its normal update, so the usual checks and rights apply. A security that cannot
  * be saved keeps its row with the reason and does not stop the others.
  */
 @Component({
@@ -42,7 +45,7 @@ const SEARCH_POLL_MS = 10000;
       [modal]="true"
       [closable]="!saving()"
       [closeOnEscape]="!saving()"
-      (onHide)="closeDialog.emit(saved())">
+      (onHide)="closeDialog.emit(saved() || searched())">
       <p>{{ 'CORRECT_CONNECTORS_HINT' | translate }}</p>
       @if (proposals(); as loaded) {
         @if (loaded.running) {
@@ -78,12 +81,14 @@ const SEARCH_POLL_MS = 10000;
   `
 })
 export class ConnectorCorrectionDialogComponent {
-  /** Emits whether a security was saved. */
+  /** Emits whether a security was saved or a search has run, so that the defects are read again. */
   readonly closeDialog = output<boolean>();
 
   readonly proposals = signal<ConnectorProposals | null>(null);
   readonly saving = signal(false);
   readonly saved = signal(false);
+  /** Whether a search was waiting or running while the dialog was open. */
+  private readonly searched = signal(false);
   /** What the user has set, by row; new results of the search do not discard it. */
   private readonly choices = signal<Record<string, ConnectorChoice>>({});
   /**
@@ -95,18 +100,22 @@ export class ConnectorCorrectionDialogComponent {
   /** Why a row could not be saved, until the user changes it. */
   private readonly saveErrors = signal<Record<string, string>>({});
 
-  readonly rows = computed(() =>
-    (this.proposals()?.rows ?? [])
-      .filter((row) => !this.savedKeys().has(proposalKey(row)))
-      .map((row) =>
-        toCorrectionRow(row, this.choices()[proposalKey(row)], this.translate, this.saveErrors()[proposalKey(row)])
-      )
-  );
+  readonly rows = computed(() => {
+    const proposals = this.proposals();
+    const state = { choices: this.choices(), saveErrors: this.saveErrors(), savedKeys: this.savedKeys() };
+    return proposals ? toCorrectionRows(proposals, state, this.translate, this.formatDate) : [];
+  });
   readonly chosenCount = computed(() => this.rows().filter((row) => row.chosen).length);
-  readonly notSearched = computed(() => this.rows().filter((row) => row.checkedAt == null).length);
+  readonly notSearched = computed(
+    () =>
+      (this.proposals()?.rows ?? []).filter((row) => row.checkedAt == null && !this.savedKeys().has(proposalKey(row)))
+        .length
+  );
 
   private readonly translateService = inject(TranslateService);
+  private readonly gps = inject(GlobalparameterService);
   private readonly translate = (key: string): string => this.translateService.instant(key);
+  private readonly formatDate = (day: string): string => AppHelper.getDateByFormat(this.gps, day);
   private readonly instrumentDefectService = inject(InstrumentDefectService);
   private readonly messageToastService = inject(MessageToastService);
   private readonly destroyRef = inject(DestroyRef);
@@ -126,6 +135,7 @@ export class ConnectorCorrectionDialogComponent {
           this.proposals.set(proposals);
         }
         if (proposals.running) {
+          this.searched.set(true);
           this.loadRequests.next(SEARCH_POLL_MS);
         }
       });
@@ -148,7 +158,7 @@ export class ConnectorCorrectionDialogComponent {
       .subscribe(() => this.loadRequests.next(0));
   }
 
-  /** Saves the selected connectors with as few requests as possible and reports how many succeeded. */
+  /** Saves the selected corrections with as few requests as possible and reports how many succeeded. */
   save(): void {
     const count = { saved: 0, requested: 0, failed: 0 };
     let open = toCorrections(this.rows());

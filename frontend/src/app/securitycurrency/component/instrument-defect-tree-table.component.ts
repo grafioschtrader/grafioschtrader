@@ -1,5 +1,5 @@
 import { SecurityActionService } from '../../securityaction/service/security-action.service';
-import { SecurityActionHintRow, splitHintOf } from '../../securityaction/model/security-action-hint';
+import { eventKey, SecurityActionHintRow, splitHintOf } from '../../securityaction/model/security-action-hint';
 import { AppHelper } from '../../lib/helper/app.helper';
 import { WatchlistService } from '../../watchlist/service/watchlist.service';
 import { TimeSeriesQuotesService } from '../../historyquote/service/time.series.quotes.service';
@@ -83,6 +83,8 @@ interface DefectRow {
   detectedTime: string | null;
   retryCount: number | null;
   privateInstrument: boolean | null;
+  /** What repairs the instrument, on the instrument level only. */
+  solution: string | null;
   /** State or outcome of the research of the cause, on the instrument level and for an administrator only. */
   research: string | null;
   /** Set on the instrument level when an edit removed its last defect; the row stays until the next load. */
@@ -103,6 +105,10 @@ interface DefectRow {
  * A stored defect that the user may edit can also be dismissed without a repair. A security that nothing but
  * watchlists refers to can be deleted by a user who may edit it; it is then removed from the watchlists of every
  * tenant, which the user confirms separately.
+ *
+ * The column of the solution tells what the searches in the background have found: a security action, the end of the
+ * instrument or a new connector. A security action is recorded from the context menu, the others are corrected for many
+ * instruments at once in a dialog.
  *
  * When the server reports that corrections can be requested for an instrument, its defects can be expanded. The detail
  * row lists the corrections of this installation or of other GTNet instances; taking one over opens the edit dialog with
@@ -281,7 +287,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
   readonly visibleEditSecurityDialog = signal(false);
   readonly editedSecurity = signal<Security | null>(null);
   readonly visibleEditCurrencypairDialog = signal(false);
-  /** Dialog correcting the price connectors of many securities. */
+  /** Dialog correcting many securities at once. */
   readonly visibleConnectorDialog = signal(false);
   readonly editedCurrencypair = signal<Currencypair | null>(null);
   /** Correction written into the security dialog when it was opened by taking a suggestion over. */
@@ -353,6 +359,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     // The first column carries the toggler of the tree and cannot be hidden
     this.addColumnFeqH(DataType.String, 'instrumentField', true, false, { width: 280 });
     this.addColumnFeqH(DataType.String, 'identifierCause', true, true, { width: 150 });
+    this.addColumnFeqH(DataType.String, 'solution', true, true, { width: 320 });
     this.addColumnFeqH(DataType.String, 'currencyOldValue', true, true, { width: 180 });
     this.addColumnFeqH(DataType.DateString, 'lastSuccessDate', true, true, { width: 80 });
     if (this.isAdmin) {
@@ -852,10 +859,10 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     }
   }
 
-  /** Reads the defects again when connectors were saved. */
-  handleCloseConnectorDialog(saved: boolean): void {
+  /** Reads the defects again when corrections were saved or searched. */
+  handleCloseConnectorDialog(changed: boolean): void {
     this.visibleConnectorDialog.set(false);
-    if (saved) {
+    if (changed) {
       this.loadData();
     }
   }
@@ -1091,6 +1098,19 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     });
   }
 
+  /** What repairs the instrument, in words. */
+  private describeSolution({ solution }: InstrumentDefectGroup): string | null {
+    if (!solution) {
+      return null;
+    }
+    const { kind, event, date } = solution;
+    const key = kind === 'HINT' && !(event && date) ? 'HINT_UNKNOWN' : kind;
+    return this.translateService.instant('DEFECT_SOLUTION_' + key, {
+      event: event && this.translateService.instant(eventKey(event)),
+      date: date && AppHelper.getDateByFormat(this.gps, date)
+    });
+  }
+
   /** Outcome of the stored result and the state of a research that waits, runs or failed. */
   private describeResearch({ research }: InstrumentDefectGroup): string | null {
     const outcomeKey = research?.outcome && 'DEFECT_RESEARCH_OUTCOME_' + research.outcome;
@@ -1125,6 +1145,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
       detectedTime: null,
       retryCount: null,
       privateInstrument: group.idTenantPrivate != null,
+      solution: this.describeSolution(group),
       research: this.describeResearch(group),
       resolved: group.defects.length === 0,
       group,
@@ -1141,6 +1162,7 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
         detectedTime: defect.detectedTime,
         retryCount: defect.retryCount,
         privateInstrument: null,
+        solution: null,
         research: null,
         resolved: null,
         group,

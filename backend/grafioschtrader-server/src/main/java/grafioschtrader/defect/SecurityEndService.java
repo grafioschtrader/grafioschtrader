@@ -2,6 +2,7 @@ package grafioschtrader.defect;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -9,6 +10,7 @@ import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 
+import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.entities.Security;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
@@ -61,6 +63,24 @@ public class SecurityEndService {
         .filter(Objects::nonNull).max(LocalDate::compareTo).orElseThrow();
     return Optional.of(end).filter(
         e -> e.isBefore(today) && (security.getActiveToDate() == null || e.isBefore(security.getActiveToDate())));
+  }
+
+  /**
+   * Checks the end somebody has chosen for a security right before it is saved.
+   *
+   * @param security    the security with its present active until date
+   * @param activeToDate the chosen end
+   * @throws DataViolationException when the security is held or still receives units, or when a price, a transaction or
+   *                                its beginning is later than the chosen end
+   */
+  public void checkEnd(Security security, LocalDate activeToDate) {
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    if (isNeeded(security.getIdSecuritycurrency(), today)) {
+      throw new DataViolationException("active.to.date", "gt.defect.end.held", null);
+    }
+    if (endDate(security, activeToDate, today).filter(activeToDate::equals).isEmpty()) {
+      throw new DataViolationException("active.to.date", "gt.defect.end.later", null);
+    }
   }
 
   /**

@@ -33,6 +33,7 @@ import grafioschtrader.defect.ConnectorRanking.HistoryCandidate;
 import grafioschtrader.defect.ConnectorRanking.IntradayCandidate;
 import grafioschtrader.defect.ConnectorRanking.Quote;
 import grafioschtrader.defect.ConnectorRanking.Reference;
+import grafioschtrader.defect.DefectSuggestionService.PeerAnswers;
 import grafioschtrader.defect.DividendRanking.DividendCandidate;
 import grafioschtrader.defect.DividendRanking.Payment;
 import grafioschtrader.dto.ConnectorAlternativeDto;
@@ -42,6 +43,7 @@ import grafioschtrader.entities.Dividend;
 import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecuritycurrencyConnectorProposal;
+import grafioschtrader.gtnet.SecurityActionPeerService;
 import grafioschtrader.instrument.lookup.DeliveringConnectors;
 import grafioschtrader.instrument.lookup.DeliveringConnectors.KnownAddress;
 import grafioschtrader.instrument.lookup.SecurityLookupService;
@@ -52,15 +54,17 @@ import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.ConnectorReliability;
 import grafioschtrader.repository.TradingDaysPlusJpaRepository;
 import grafioschtrader.service.GlobalparametersService;
+import grafioschtrader.service.SecurityActionHintService;
 import grafioschtrader.types.HistoryquoteCreateType;
 import grafioschtrader.types.TaskTypeExtended;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Searches working connectors for all public securities with a defective history, intraday or dividend connector, so
- * that many of them can be corrected in one go. A background task tests the connectors, measures what they deliver
- * against the stored data and keeps the ordered result; nothing changes a security. The user takes the connectors over
- * through the normal save of the security.
+ * Searches corrections for all public securities with a defective history, intraday or dividend connector, so that many
+ * of them can be corrected in one go. A background task asks the other GTNet instances for missing security actions and
+ * for the ends of the securities, tests the connectors, measures what they deliver against the stored data and keeps
+ * the ordered result; nothing changes a security. The user takes the corrections over through the normal save of the
+ * security.
  *
  * <p>
  * The securities are searched one after the other: with several at a time the data providers refuse requests, and
@@ -84,6 +88,8 @@ public class ConnectorProposalService {
 
   private final SecuritycurrencyDefectService defectService;
   private final DefectSuggestionService suggestionService;
+  private final DefectSolutionService solutionService;
+  private final SecurityActionPeerService actionPeerService;
   private final SecurityLookupService lookupService;
   private final GlobalparametersService globalparametersService;
   private final SecuritycurrencyDefectJpaRepository defects;
@@ -95,13 +101,16 @@ public class ConnectorProposalService {
   private final ObjectMapper objectMapper;
 
   public ConnectorProposalService(SecuritycurrencyDefectService defectService,
-      DefectSuggestionService suggestionService, SecurityLookupService lookupService,
+      DefectSuggestionService suggestionService, DefectSolutionService solutionService,
+      SecurityActionPeerService actionPeerService, SecurityLookupService lookupService,
       GlobalparametersService globalparametersService, SecuritycurrencyDefectJpaRepository defects,
       SecuritycurrencyConnectorProposalJpaRepository proposals, HistoryquoteJpaRepository historyquotes,
       DividendJpaRepository dividends, TradingDaysPlusJpaRepository tradingDays, TaskDataChangeJpaRepository tasks,
       ObjectMapper objectMapper) {
     this.defectService = defectService;
     this.suggestionService = suggestionService;
+    this.solutionService = solutionService;
+    this.actionPeerService = actionPeerService;
     this.lookupService = lookupService;
     this.globalparametersService = globalparametersService;
     this.defects = defects;
@@ -116,22 +125,104 @@ public class ConnectorProposalService {
   // ---- view
 
   /**
-   * Lists the defective connectors of the public securities with the connectors the last search found.
+   * Lists the defective connectors of the public securities with the connectors the last search found, and for an
+   * administrator the securities among them that can end.
    *
    * @param user the caller, whose rights decide whether a save creates a change request
    * @return the rows, one without options when the security has not been searched or nothing was found
    */
   public ConnectorProposals getProposals(User user) {
     Map<Security, List<InstrumentDefect>> defective = defectService.publicConnectorDefects(null);
-    Map<Integer, SecuritycurrencyConnectorProposal> found = findProposals(defective.keySet());
+    Corrections found = corrections(user, defective.keySet());
     List<ConnectorProposalRow> rows = new ArrayList<>();
+    List<EndProposalRow> ends = new ArrayList<>();
     defective.forEach((security, ofSecurity) -> {
-      SecuritycurrencyConnectorProposal proposal = found.get(security.getIdSecuritycurrency());
-      ConnectorProposalResult result = proposal == null || !isUsable(proposal, security) ? null : readResult(proposal);
       boolean changeRequest = !UserAccessHelper.hasRightsOrPrivilegesForEditingOrDelete(user, security);
-      ofSecurity.forEach(defect -> rows.add(toRow(security, defect, proposal, result, changeRequest)));
+      ofSecurity.forEach(defect -> rows.add(toRow(security, defect, found, changeRequest)));
+      List<EndOption> options = found.ends().get(security.getIdSecuritycurrency());
+      if (options != null) {
+        ends.add(toRow(security, ofSecurity, found, options));
+      }
     });
-    return new ConnectorProposals(UserAccessHelper.isAdmin(user), isPending(), rows);
+    return new ConnectorProposals(UserAccessHelper.isAdmin(user), isPending(), rows, ends);
+  }
+
+  /**
+   * Adds to defective instruments how they can be repaired, as far as it is known without a new request to anybody.
+   *
+   * @param user   the caller; only an administrator learns of security actions and ends
+   * @param groups the visible defective instruments
+   */
+  public void addSolutions(User user, List<InstrumentDefectGroup> groups) {
+    Map<Integer, InstrumentDefectGroup> candidates = groups.stream()
+        .filter(group -> "S".equals(group.dtype) && !group.defects.isEmpty()
+            && SecurityActionHintService.isEligible(group.isin, group.idTenantPrivate))
+        .collect(Collectors.toMap(group -> group.idSecuritycurrency, Function.identity()));
+    if (candidates.isEmpty()) {
+      return;
+    }
+    Set<Security> securities = defects.findInstruments(List.copyOf(candidates.keySet())).stream()
+        .filter(Security.class::isInstance).map(Security.class::cast).collect(Collectors.toSet());
+    Corrections found = corrections(user, securities);
+    for (Security security : securities) {
+      InstrumentDefectGroup group = candidates.get(security.getIdSecuritycurrency());
+      group.setSolution(solutionOf(security, group.defects, found));
+    }
+  }
+
+  /** The first of the known solutions, in the order of {@link DefectSolutionKind}. */
+  private static DefectSolution solutionOf(Security security, List<InstrumentDefect> ofSecurity, Corrections found) {
+    Integer id = security.getIdSecuritycurrency();
+    DefectSolution action = found.actions().get(id);
+    DefectSolutionKind preferred = found.preferred(id);
+    if (preferred == DefectSolutionKind.SECURITY_ACTION) {
+      return action;
+    }
+    if (preferred == DefectSolutionKind.END) {
+      return new DefectSolution(preferred, null, found.ends().get(id).getFirst().activeToDate());
+    }
+    boolean connector = ofSecurity.stream().filter(defect -> DefectField.fromColumn(defect.field).isPresent())
+        .anyMatch(defect -> isRecommended(options(security, DefectField.fromColumn(defect.field).get(), found)));
+    return connector ? new DefectSolution(DefectSolutionKind.CONNECTOR, null, null) : action;
+  }
+
+  /**
+   * What is known about the correction of some securities.
+   *
+   * @param proposals the usable results of the last search by security
+   * @param results   the content of these results
+   * @param actions   the missing security actions, empty for a caller who is no administrator
+   * @param ends      the possible ends, empty for a caller who is no administrator
+   */
+  private record Corrections(Map<Integer, SecuritycurrencyConnectorProposal> proposals,
+      Map<Integer, ConnectorProposalResult> results, Map<Integer, DefectSolution> actions,
+      Map<Integer, List<EndOption>> ends) {
+
+    /** What repairs the security better than a connector, null when nothing is known. */
+    DefectSolutionKind preferred(Integer id) {
+      DefectSolution action = actions.get(id);
+      return action != null && action.kind() == DefectSolutionKind.SECURITY_ACTION ? action.kind()
+          : EndOption.isRecommended(ends.get(id)) ? DefectSolutionKind.END : null;
+    }
+  }
+
+  private Corrections corrections(User user, Set<Security> securities) {
+    Map<Integer, SecuritycurrencyConnectorProposal> usable = new HashMap<>();
+    Map<Integer, ConnectorProposalResult> results = new HashMap<>();
+    Map<Integer, SecuritycurrencyConnectorProposal> stored = findProposals(securities);
+    for (Security security : securities) {
+      SecuritycurrencyConnectorProposal proposal = stored.get(security.getIdSecuritycurrency());
+      ConnectorProposalResult result = proposal == null || !isUsable(proposal, security) ? null : readResult(proposal);
+      if (result != null) {
+        usable.put(security.getIdSecuritycurrency(), proposal);
+        results.put(security.getIdSecuritycurrency(), result);
+      }
+    }
+    if (!UserAccessHelper.isAdmin(user)) {
+      return new Corrections(usable, results, Map.of(), Map.of());
+    }
+    Map<Integer, DefectSolution> actions = solutionService.missingActions(securities);
+    return new Corrections(usable, results, actions, solutionService.ends(securities, results, actions));
   }
 
   private Map<Integer, SecuritycurrencyConnectorProposal> findProposals(Set<Security> securities) {
@@ -157,16 +248,41 @@ public class ConnectorProposalService {
     }
   }
 
-  private static ConnectorProposalRow toRow(Security security, InstrumentDefect defect,
-      SecuritycurrencyConnectorProposal proposal, ConnectorProposalResult result, boolean changeRequest) {
+  private static ConnectorProposalRow toRow(Security security, InstrumentDefect defect, Corrections found,
+      boolean changeRequest) {
+    Integer id = security.getIdSecuritycurrency();
     DefectField field = DefectField.fromColumn(defect.field).orElseThrow();
-    List<ConnectorOption> searched = result == null ? null : result.of(field);
-    List<ConnectorOption> options = searched == null ? List.of()
-        : searched.stream().filter(option -> !isPresent(security, field, option)).toList();
+    ConnectorProposalResult result = found.results().get(id);
+    boolean searched = result != null && result.of(field) != null;
+    List<ConnectorOption> options = options(security, field, found);
+    DefectSolutionKind preferred = found.preferred(id);
     return new ConnectorProposalRow(security.getIdSecuritycurrency(), security.getName(), security.getIsin(),
         security.getCurrency(), security.getStockexchange().getName(), defect.field, defect.cause,
-        defect.lastSuccessDate, searched == null ? null : proposal.getCheckedAt(), changeRequest,
-        !options.isEmpty() && options.getFirst().confirmed(), options);
+        defect.lastSuccessDate, searched ? found.proposals().get(id).getCheckedAt() : null, changeRequest,
+        preferred == null && isRecommended(options), preferred, options);
+  }
+
+  private static EndProposalRow toRow(Security security, List<InstrumentDefect> ofSecurity, Corrections found,
+      List<EndOption> options) {
+    SecuritycurrencyConnectorProposal proposal = found.proposals().get(security.getIdSecuritycurrency());
+    return new EndProposalRow(security.getIdSecuritycurrency(), security.getName(), security.getIsin(),
+        security.getCurrency(), security.getStockexchange().getName(),
+        ofSecurity.stream().filter(defect -> DefectField.ID_CONNECTOR_HISTORY.getColumn().equals(defect.field))
+            .map(defect -> defect.lastSuccessDate).filter(Objects::nonNull).findFirst().orElse(null),
+        proposal == null || options.getFirst().local() ? null : proposal.getCheckedAt(),
+        EndOption.isRecommended(options), options);
+  }
+
+  /** The connectors found for a field without the present one, empty when they were not searched. */
+  private static List<ConnectorOption> options(Security security, DefectField field, Corrections found) {
+    ConnectorProposalResult result = found.results().get(security.getIdSecuritycurrency());
+    List<ConnectorOption> searched = result == null ? null : result.of(field);
+    return searched == null ? List.of()
+        : searched.stream().filter(option -> !isPresent(security, field, option)).toList();
+  }
+
+  private static boolean isRecommended(List<ConnectorOption> options) {
+    return !options.isEmpty() && options.getFirst().confirmed();
   }
 
   /** The present connector is the defective one; saving it again would change nothing. */
@@ -192,7 +308,7 @@ public class ConnectorProposalService {
   // ---- search
 
   /**
-   * Searches the connectors of every public security with a defective connector and stores each result at once.
+   * Searches the corrections of every public security with a defective connector and stores each result at once.
    * Securities without a result come first, then those with the oldest one, so that a search that runs out of time is
    * continued by the next.
    *
@@ -210,6 +326,8 @@ public class ConnectorProposalService {
     List<Integer> ids = securities.stream().map(Security::getIdSecuritycurrency)
         .sorted(Comparator.comparing(id -> found.containsKey(id) ? found.get(id).getCheckedAt() : LocalDateTime.MIN))
         .toList();
+    // First, because a missing security action explains the defect better than any connector
+    actionPeerService.checkDefective(ids);
     int searched = 0;
     for (Integer id : ids) {
       if (Thread.currentThread().isInterrupted()) {
@@ -257,7 +375,8 @@ public class ConnectorProposalService {
     if (dividend) {
       requested.add(FeedSupport.FS_DIVIDEND);
     }
-    List<DefectSuggestion> peers = suggestionService.connectorsOfPeers(security, ofSecurity);
+    PeerAnswers answers = suggestionService.askPeers(security, ofSecurity);
+    List<DefectSuggestion> peers = answers.connectors();
     DeliveringConnectors delivered = lookupService.deliveringConnectors(security, requested,
         peers.stream()
             .flatMap(suggestion -> DefectField.fromColumn(suggestion.field).stream().map(
@@ -268,7 +387,7 @@ public class ConnectorProposalService {
     PriceOptions prices = history || intraday ? rankPrices(security, delivered, peers, reliability, today)
         : new PriceOptions(null, null);
     return new ConnectorProposalResult(history ? prices.history() : null, intraday ? prices.intraday() : null,
-        dividend ? rankDividends(security, delivered, peers, reliability, today) : null);
+        dividend ? rankDividends(security, delivered, peers, reliability, today) : null, answers.listings());
   }
 
   private record PriceOptions(List<ConnectorOption> history, List<ConnectorOption> intraday) {

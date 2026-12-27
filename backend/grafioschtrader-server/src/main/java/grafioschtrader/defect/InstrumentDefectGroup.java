@@ -48,6 +48,7 @@ public class InstrumentDefectGroup implements ISecurityDataProviderUrls {
   private Boolean researchable;
   private DefectResearchBlock researchBlock;
   private DefectResearchState research;
+  private DefectSolution solution;
   private String historicalUrl;
   private String intradayUrl;
 
@@ -124,6 +125,18 @@ public class InstrumentDefectGroup implements ISecurityDataProviderUrls {
 
   public void setResearch(DefectResearchState research) {
     this.research = research;
+  }
+
+  @Schema(description = """
+      The known way to repair the instrument, missing when there is none. A security action, a hint to one and an end
+      are given only to an administrator.""")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public DefectSolution getSolution() {
+    return solution;
+  }
+
+  public void setSolution(DefectSolution solution) {
+    this.solution = solution;
   }
 
   @Override

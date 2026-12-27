@@ -28,6 +28,8 @@ public record ConnectorProposalRow(@Schema(description = "Identifier of the secu
         Whether saving creates a change request, because the caller may not edit the security""") boolean changeRequest,
     @Schema(description = """
         Whether the first option is recommended: its data agree with the stored ones or with another
-        connector""") boolean recommended, @Schema(description = """
+        connector, and nothing better than a connector is known""") boolean recommended, @Schema(description = """
+        What repairs the security instead of a connector: SECURITY_ACTION or END, null when nothing is
+        known. Only an administrator gets this""") DefectSolutionKind preferred, @Schema(description = """
         The connectors that delivered data, the most suitable one first""") List<ConnectorOption> options) {
 }

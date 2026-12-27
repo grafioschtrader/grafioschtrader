@@ -1096,11 +1096,13 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
 
   @Override
   protected boolean isListingChanged(Security changed, Security existing) {
+    // Nothing is loaded for an ended security, so a defective address must not prevent its end
+    boolean activated = !Objects.equals(changed.getActiveToDate(), existing.getActiveToDate())
+        && !changed.getActiveToDate().isBefore(ClientClock.today());
     return !(Objects.equals(changed.getIsin(), existing.getIsin())
         && Objects.equals(changed.getTickerSymbol(), existing.getTickerSymbol())
         && Objects.equals(changed.getCurrency(), existing.getCurrency())
-        && Objects.equals(changed.getActiveToDate(), existing.getActiveToDate())
-        && Objects.equals(changed.getStockexchange().getIdStockexchange(),
+        && !activated && Objects.equals(changed.getStockexchange().getIdStockexchange(),
             existing.getStockexchange().getIdStockexchange())
         && Objects.equals(changed.getAssetClass().getIdAssetClass(), existing.getAssetClass().getIdAssetClass()));
   }

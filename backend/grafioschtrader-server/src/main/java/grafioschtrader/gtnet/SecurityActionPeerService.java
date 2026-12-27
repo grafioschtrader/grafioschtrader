@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -54,6 +55,7 @@ public class SecurityActionPeerService {
   private static final Logger log = LoggerFactory.getLogger(SecurityActionPeerService.class);
 
   private static final Duration TIME_FOR_ONE_CASE = Duration.ofMinutes(1);
+  private static final Duration TIME_FOR_DEFECTIVE = Duration.ofMinutes(5);
   private static final Duration TIME_FOR_ALL = Duration.ofMinutes(30);
 
   private static final GNetDatasetContract<List<String>, List<Action>> CONTRACT = new GNetDatasetContract<>(
@@ -78,9 +80,24 @@ public class SecurityActionPeerService {
     this.stepCheck = stepCheck;
   }
 
-  /** Asks for all unsettled cases and all public instruments in use, see {@code findPeerCheckIds}. */
-  public void checkAll() {
-    check(hints.findPeerCheckIds(LocalDate.now(ZoneOffset.UTC)), Set.of(), new GNetDatasetSession(TIME_FOR_ALL));
+  /**
+   * Asks for all unsettled cases and all public instruments in use, see {@code findPeerCheckIds}.
+   *
+   * @param defective further instruments nobody may use, whose defects a security action could explain
+   */
+  public void checkAll(Collection<Integer> defective) {
+    Set<Integer> ids = new LinkedHashSet<>(hints.findPeerCheckIds(LocalDate.now(ZoneOffset.UTC)));
+    ids.addAll(defective);
+    check(ids, Set.of(), new GNetDatasetSession(TIME_FOR_ALL));
+  }
+
+  /**
+   * Asks for defective instruments only.
+   *
+   * @param idSecuritycurrencies the instruments; a private one is left out
+   */
+  public void checkDefective(Collection<Integer> idSecuritycurrencies) {
+    check(idSecuritycurrencies, Set.of(), new GNetDatasetSession(TIME_FOR_DEFECTIVE));
   }
 
   /**

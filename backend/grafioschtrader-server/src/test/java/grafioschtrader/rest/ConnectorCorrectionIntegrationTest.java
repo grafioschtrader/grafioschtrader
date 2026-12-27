@@ -3,6 +3,8 @@ package grafioschtrader.rest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 
@@ -16,6 +18,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.common.UserAccessHelper;
+import grafiosch.entities.Role;
 import grafiosch.entities.User;
 import grafiosch.security.UserAuthentication;
 import grafioschtrader.defect.ConnectorCorrection;
@@ -23,6 +26,8 @@ import grafioschtrader.defect.ConnectorCorrection.NewConnector;
 import grafioschtrader.defect.ConnectorCorrectionResult;
 import grafioschtrader.entities.Security;
 import grafioschtrader.repository.SecurityJpaRepository;
+import grafioschtrader.types.HistoryquoteCreateType;
+import grafioschtrader.types.TransactionType;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
@@ -107,6 +112,51 @@ class ConnectorCorrectionIntegrationTest {
     assertThatThrownBy(() -> save(otherIsin)).hasMessageContaining(INVALID);
   }
 
+  @Test
+  @DisplayName("An end is saved in spite of a defective address, but not while it is held or before its last price")
+  void endsASecurity() throws Exception {
+    LocalDate lastPrice = LocalDate.now(ZoneOffset.UTC).minusYears(1);
+    for (Integer id : ids) {
+      jdbc.update("DELETE FROM transaction WHERE id_securitycurrency = ?", id);
+      jdbc.update("DELETE FROM historyquote WHERE id_securitycurrency = ?", id);
+      jdbc.update("INSERT INTO historyquote (id_securitycurrency, date, close, create_type) VALUES (?, ?, 10, ?)", id,
+          lastPrice, HistoryquoteCreateType.CONNECTOR_CREATED.getValue());
+      jdbc.update("UPDATE security SET active_from_date = ? WHERE id_securitycurrency = ?", lastPrice.minusYears(5),
+          id);
+    }
+    jdbc.update("""
+        INSERT INTO transaction (id_cash_account, id_security_account, id_securitycurrency, id_tenant, units,
+          transaction_time, tt_date, quotation, transaction_type, cashaccount_amount)
+        SELECT id_cash_account, id_security_account, ?, id_tenant, 10, ?, ?, 10, ?, 0 FROM transaction
+        WHERE id_security_account IS NOT NULL ORDER BY id_transaction LIMIT 1""", ids.get(1),
+        lastPrice.minusDays(9).atTime(10, 0), lastPrice.minusDays(9), TransactionType.ACCUMULATE.getValue());
+    em.clear();
+
+    List<ConnectorCorrectionResult> results = resource.correctConnectors(
+        List.of(end(ids.get(0), lastPrice), end(ids.get(1), lastPrice), end(ids.get(2), lastPrice.minusDays(1))))
+        .getBody();
+
+    assertThat(results).extracting(result -> result.error() == null).containsExactly(true, false, false);
+    assertThat(stored(ids.get(0)).getActiveToDate()).isEqualTo(lastPrice);
+    assertThat(stored(ids.get(1)).getActiveToDate()).isAfter(lastPrice);
+    assertThat(stored(ids.get(2)).getActiveToDate()).isAfter(lastPrice);
+  }
+
+  @Test
+  @DisplayName("Only an administrator ends a security")
+  void endNeedsAnAdministrator() {
+    User user = new User(1);
+    user.setIdUser(1);
+    user.setRoles(List.of(new Role(Role.ROLE_USER)));
+    SecurityContextHolder.getContext().setAuthentication(new UserAuthentication(user));
+    assertThatThrownBy(() -> resource.correctConnectors(List.of(end(ids.getFirst(), LocalDate.of(2020, 1, 1)))))
+        .isInstanceOf(SecurityException.class);
+  }
+
+  private static ConnectorCorrection end(Integer id, LocalDate activeToDate) {
+    return new ConnectorCorrection(id, null, null, null, activeToDate);
+  }
+
   private Security save(Security changed) throws Exception {
     Security existing = stored(changed.getIdSecuritycurrency());
     return securities.saveOnlyAttributes(changed, existing, Set.copyOf(securities.getUpdatePropertyLevels(existing)));
@@ -119,10 +169,10 @@ class ConnectorCorrectionIntegrationTest {
   }
 
   private static ConnectorCorrection history(Integer id, String idConnector, String urlExtension) {
-    return new ConnectorCorrection(id, new NewConnector(idConnector, urlExtension), null, null);
+    return new ConnectorCorrection(id, new NewConnector(idConnector, urlExtension), null, null, null);
   }
 
   private static ConnectorCorrection intraday(Integer id, String idConnector, String urlExtension) {
-    return new ConnectorCorrection(id, null, new NewConnector(idConnector, urlExtension), null);
+    return new ConnectorCorrection(id, null, new NewConnector(idConnector, urlExtension), null, null);
   }
 }

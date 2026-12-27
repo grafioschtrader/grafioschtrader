@@ -1,6 +1,7 @@
 package grafioschtrader.defect;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -19,6 +20,7 @@ import grafioschtrader.gtnet.model.MergerGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityActionGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
 import grafioschtrader.types.DefectCause;
+import grafioschtrader.types.SecurityActionType;
 
 /**
  * Turns the answers of a GTNet security lookup into corrections for the defects of one public security. Only what this
@@ -181,6 +183,29 @@ public final class DefectSuggestionFilter {
   private static void addDomain(Set<String> domains, SecurityGtnetLookupDTO hit) {
     if (hit.getSourceDomain() != null) {
       domains.add(hit.getSourceDomain());
+    }
+  }
+
+  /**
+   * Reads from the answers how each instance carries the security.
+   *
+   * @param security the defective public security
+   * @param hits     the answers of the GTNet lookup
+   * @return one entry per answer about the same security
+   */
+  static List<PeerListing> listings(Security security, List<SecurityGtnetLookupDTO> hits) {
+    return hits.stream().filter(hit -> hit.getSourceDomain() != null && sameSecurity(security, hit))
+        .map(hit -> new PeerListing(hit.getSourceDomain(), hit.getActiveToDate(), toDate(hit.getHistoryMaxDate()),
+            !hit.getMergers().isEmpty() || hit.getSecurityActions().stream()
+                .anyMatch(action -> action.actionType() == SecurityActionType.ISIN_CHANGE)))
+        .toList();
+  }
+
+  private static LocalDate toDate(String day) {
+    try {
+      return day == null ? null : LocalDate.parse(day);
+    } catch (DateTimeParseException _) {
+      return null;
     }
   }
 

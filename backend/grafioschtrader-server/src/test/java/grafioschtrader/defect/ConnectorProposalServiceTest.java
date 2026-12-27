@@ -11,10 +11,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.entities.Role;
 import grafiosch.entities.User;
+import grafiosch.security.UserAuthentication;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecuritycurrencyConnectorProposal;
 import grafioschtrader.repository.SecurityJpaRepository;
@@ -22,6 +24,7 @@ import grafioschtrader.repository.SecuritycurrencyConnectorProposalJpaRepository
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.ConnectorReliability;
 import grafioschtrader.rest.GTIntegrationTestContext;
+import grafioschtrader.types.HistoryquoteCreateType;
 import grafioschtrader.types.TaskTypeExtended;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -44,6 +47,9 @@ class ConnectorProposalServiceTest {
 
   @Autowired
   private ConnectorProposalService proposalService;
+
+  @Autowired
+  private SecuritycurrencyDefectService defectService;
 
   @Autowired
   private SecuritycurrencyConnectorProposalJpaRepository proposals;
@@ -80,7 +86,7 @@ class ConnectorProposalServiceTest {
     jdbc.update("UPDATE globalparameters SET property_int = 5 WHERE property_name = 'gt.intra.retry'");
     entityManager.clear();
     store(id, 0, new ConnectorProposalResult(List.of(option(SIX, "X", true), option(YAHOO, "ABC", true)),
-        List.of(option(YAHOO, "ABC", true), option(SIX, "X", false)), null));
+        List.of(option(YAHOO, "ABC", true), option(SIX, "X", false)), null, null));
 
     List<ConnectorProposalRow> rows = rowsOf(id, admin());
     assertThat(rows).extracting(ConnectorProposalRow::field).containsExactly(HISTORY, INTRA);
@@ -100,18 +106,18 @@ class ConnectorProposalServiceTest {
           SELECT MIN(id_asset_class) FROM assetclass WHERE category_type = 0 AND spec_invest_instrument = 0)
         WHERE id_securitycurrency = ?""", id);
     entityManager.clear();
-    store(id, 0, new ConnectorProposalResult(List.of(option(SIX, "X", true)), null, null));
+    store(id, 0, new ConnectorProposalResult(List.of(option(SIX, "X", true)), null, null, null));
     assertThat(rowsOf(id, admin())).extracting(ConnectorProposalRow::field).containsExactly(DIVIDEND, HISTORY);
     assertThat(rowsOf(id, admin()).getFirst().checkedAt()).isNull();
 
-    store(id, 0, new ConnectorProposalResult(null, null, List.of()));
+    store(id, 0, new ConnectorProposalResult(null, null, List.of(), null));
     assertThat(rowsOf(id, admin()).getFirst()).satisfies(row -> {
       assertThat(row.checkedAt()).isNotNull();
       assertThat(row.recommended()).isFalse();
       assertThat(row.options()).isEmpty();
     });
 
-    store(id, 0, new ConnectorProposalResult(null, null, List.of(option(YAHOO, "ABC", true))));
+    store(id, 0, new ConnectorProposalResult(null, null, List.of(option(YAHOO, "ABC", true)), null));
     assertThat(rowsOf(id, admin()).getFirst()).satisfies(row -> {
       assertThat(row.recommended()).isTrue();
       assertThat(row.options()).extracting(ConnectorOption::idConnector).containsExactly(YAHOO);
@@ -122,7 +128,7 @@ class ConnectorProposalServiceTest {
   @DisplayName("A result that is too old or belongs to another ISIN is not offered, a private security never listed")
   void unusableResults() {
     int id = publicSecurityWithoutHistoryConnector();
-    ConnectorProposalResult result = new ConnectorProposalResult(List.of(option(SIX, "X", true)), null, null);
+    ConnectorProposalResult result = new ConnectorProposalResult(List.of(option(SIX, "X", true)), null, null, null);
     store(id, ConnectorProposalService.VALID_DAYS + 1, result);
     assertThat(rowsOf(id, admin())).singleElement().satisfies(row -> assertThat(row.checkedAt()).isNull());
 
@@ -149,6 +155,59 @@ class ConnectorProposalServiceTest {
     User other = user(Role.ROLE_USER);
     assertThat(rowsOf(id, other)).allMatch(ConnectorProposalRow::changeRequest);
     assertThat(proposalService.getProposals(other).startable()).isFalse();
+  }
+
+  @Test
+  @DisplayName("An administrator is offered the end other instances state, and its connectors lose the recommendation")
+  void endOfOtherInstances() {
+    int id = publicSecurityWithoutHistoryConnector();
+    notHeldWithLastPrice(id, LocalDate.of(2024, 3, 5));
+    // The intraday price of a delisted security can still agree with its last closing price
+    store(id, 0, new ConnectorProposalResult(List.of(), List.of(option(SIX, "X", true)), null,
+        List.of(new PeerListing("one.example", LocalDate.of(2024, 3, 1), LocalDate.of(2024, 3, 5), false),
+            new PeerListing("two.example", LocalDate.of(2036, 1, 1), null, false))));
+    jdbc.update("""
+        UPDATE securitycurrency SET retry_intra_load = 1000, id_connector_intra = ? WHERE id_securitycurrency = ?""",
+        YAHOO, id);
+    entityManager.clear();
+
+    ConnectorProposals proposals = proposalService.getProposals(admin());
+    assertThat(proposals.ends()).filteredOn(end -> end.idSecuritycurrency() == id).singleElement().satisfies(end -> {
+      assertThat(end.recommended()).isTrue();
+      assertThat(end.options()).containsExactly(
+          new EndOption(LocalDate.of(2024, 3, 5), false, List.of("one.example"), null));
+    });
+    assertThat(rowsOf(id, admin())).allSatisfy(row -> {
+      assertThat(row.recommended()).isFalse();
+      assertThat(row.preferred()).isEqualTo(DefectSolutionKind.END);
+    });
+    assertThat(solutionOf(id, admin()))
+        .isEqualTo(new DefectSolution(DefectSolutionKind.END, null, LocalDate.of(2024, 3, 5)));
+
+    User other = user(Role.ROLE_USER);
+    assertThat(proposalService.getProposals(other).ends()).isEmpty();
+    assertThat(rowsOf(id, other)).extracting(ConnectorProposalRow::recommended).containsExactly(false, true);
+    assertThat(solutionOf(id, other)).isEqualTo(new DefectSolution(DefectSolutionKind.CONNECTOR, null, null));
+  }
+
+  private DefectSolution solutionOf(int id, User user) {
+    SecurityContextHolder.getContext().setAuthentication(new UserAuthentication(user));
+    try {
+      InstrumentDefectGroup group = defectService.getDefectGroup(user, id);
+      proposalService.addSolutions(user, List.of(group));
+      return group.getSolution();
+    } finally {
+      SecurityContextHolder.clearContext();
+    }
+  }
+
+  private void notHeldWithLastPrice(int id, LocalDate lastPrice) {
+    jdbc.update("DELETE FROM transaction WHERE id_securitycurrency = ?", id);
+    jdbc.update("DELETE FROM historyquote WHERE id_securitycurrency = ?", id);
+    jdbc.update("INSERT INTO historyquote (id_securitycurrency, date, close, create_type) VALUES (?, ?, 10, ?)", id,
+        lastPrice, HistoryquoteCreateType.CONNECTOR_CREATED.getValue());
+    jdbc.update("UPDATE security SET active_from_date = ? WHERE id_securitycurrency = ?", lastPrice.minusYears(5), id);
+    entityManager.clear();
   }
 
   @Test
