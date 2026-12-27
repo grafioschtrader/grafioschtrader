@@ -88,6 +88,7 @@ grafioschtrader.sector
 grafioschtrader.instrument
 grafioschtrader.instrument.lookup
 grafioschtrader.tools
+grafioschtrader.research
 grafioschtrader.reports
 grafioschtrader.reports.udfalluserfields
 grafioschtrader.report.pdf

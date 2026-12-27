@@ -154,6 +154,7 @@ grafioschtrader.reportviews.transaction
 grafioschtrader.reportviews.transactioncost
 grafioschtrader.repository
 grafioschtrader.repository.helper
+grafioschtrader.research
 grafioschtrader.rest
 grafioschtrader.search
 grafioschtrader.sector
