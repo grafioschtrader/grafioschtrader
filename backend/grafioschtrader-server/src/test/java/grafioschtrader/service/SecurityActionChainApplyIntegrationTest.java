@@ -29,6 +29,10 @@ import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.dto.IsinChangeApplyRequestDto;
 import grafioschtrader.dto.PendingSecurityActionChainDto;
 import grafioschtrader.dto.PendingSecurityActionChainDto.Obstacle;
+import grafioschtrader.dto.SecurityActionHintDtos.HintResolution;
+import grafioschtrader.dto.SecurityActionHintDtos.ResolutionActor;
+import grafioschtrader.dto.SecurityActionProposal;
+import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.dto.SpinOffApplyRequestDto;
 import grafioschtrader.dto.SpinOffDecisionDto;
 import grafioschtrader.dto.SpinOffPreviewDto;
@@ -41,7 +45,9 @@ import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.entities.SecurityActionApplication;
+import grafioschtrader.entities.SecurityActionHint;
 import grafioschtrader.entities.Securityaccount;
+import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.entities.Stockexchange;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.entities.TradingPlatformPlan;
@@ -54,7 +60,11 @@ import grafioschtrader.rest.SecurityActionResource;
 import grafioschtrader.task.exec.RebuildHolingAllTenantOrSingleTask;
 import grafioschtrader.tax.germany.GermanTaxReportService;
 import grafioschtrader.types.AssetclassType;
+import grafioschtrader.types.CreateType;
 import grafioschtrader.types.HistoryquoteCreateType;
+import grafioschtrader.types.SecurityActionHintState;
+import grafioschtrader.types.SecurityActionQuestion;
+import grafioschtrader.types.SecurityActionStepEvent;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 import grafioschtrader.types.SpinOffHistoryBasis;
@@ -297,6 +307,143 @@ class SecurityActionChainApplyIntegrationTest {
     assertThat(transactionsOf(tenant)).hasSize(2).allMatch(t -> t.getIdSecurityActionApp() == null);
   }
 
+  @Test
+  @DisplayName("Spin-offs recorded for the old security: the plan follows every step until the right chain is applied")
+  void plansTheResolution() throws Exception {
+    quote(old, FIRST_SPIN_OFF, 60);
+    Securitysplit reverseSplit = new Securitysplit(old.getId(), REVERSE_SPLIT, 8, 1, CreateType.CONNECTOR_CREATED);
+    reverseSplit.setCreateModifyTime(LocalDateTime.now());
+    em.persist(reverseSplit);
+    SecurityAction wrongFirst = spinOff(old, health, FIRST_SPIN_OFF, 3);
+    SecurityAction wrongSecond = spinOff(old, energy, SECOND_SPIN_OFF, 4);
+    determineHistory(wrongSecond);
+    Tenant blocked = testTenant();
+    Account blockedAccount = account(blocked, "Later booking");
+    booking(blockedAccount, old, TransactionType.ACCUMULATE, 96, 10, REVERSE_SPLIT.minusYears(1));
+    applySpinOff(wrongFirst, Map.of(blockedAccount, Decision.BOOK));
+    Transaction later = booking(blockedAccount, health, TransactionType.REDUCE, 1, 70, FIRST_SPIN_OFF.plusMonths(3));
+    Tenant free = testTenant();
+    Account freeAccount = account(free, "Free");
+    booking(freeAccount, old, TransactionType.ACCUMULATE, 96, 10, REVERSE_SPLIT.minusYears(1));
+    applySpinOff(wrongFirst, Map.of(freeAccount, Decision.BOOK));
+    SecurityActionApplication simulation = simulationApplication(wrongFirst, free);
+    em.flush();
+    em.createNativeQuery("UPDATE security_action SET applied_count = 7 WHERE id_security_action = ?1")
+        .setParameter(1, wrongFirst.getId()).executeUpdate();
+
+    SecurityActionStep change = new SecurityActionStep(SecurityActionStepEvent.ISIN_CHANGE, REVERSE_SPLIT,
+        old.getIsin(), "EUR", current.getIsin(), "EUR", 8, 1, null, null, List.of(), List.of("peer.example"));
+    SecurityActionHint hint = new SecurityActionHint(old, LocalDateTime.now());
+    hint.seen(SecurityActionHint.SOURCE_GTNET, LocalDateTime.now());
+    hint.setState(SecurityActionHintState.READY);
+    storeProposal(hint, change);
+    HintResolution before = resolution(hint);
+    assertThat(before.questions()).containsExactly(SecurityActionQuestion.LATER_SPIN_OFF);
+    assertThat(before.hint().needsResolution()).as("the stored state is outdated").isTrue();
+    assertThat(progress(before)).containsExactly("REVERSE open", "DELETE open", "RECORD open 0/3",
+        "PRICE_BASIS open 0/2", "APPLY open");
+    assertThat(before.steps().getFirst()).satisfies(step -> {
+      assertThat(step.clients()).as("counted from the applications, not from the applied count").isEqualTo(2);
+      assertThat(step.simulations()).isEqualTo(1);
+      assertThat(step.obstacles()).as("the later sale").isEqualTo(1);
+    });
+    assertThat(before.steps().get(2).actions()).as("the spin-offs belong to the new security")
+        .extracting(SecurityActionStep::isinOld).containsExactly(old.getIsin(), current.getIsin(), current.getIsin());
+
+    em.remove(em.find(Transaction.class, later.getId()));
+    em.remove(em.find(SecurityActionApplication.class, simulation.getId()));
+    for (Tenant tenant : List.of(blocked, free)) {
+      admin.setIdTenant(tenant.getId());
+      resource.reverseSecurityAction(wrongFirst.getId());
+    }
+    assertThat(progress(resolution(hint))).startsWith("REVERSE done", "DELETE open", "RECORD open 0/3");
+
+    storeProposal(hint, change, reportedSpinOff(health, FIRST_SPIN_OFF, 3),
+        reportedSpinOff(energy, SECOND_SPIN_OFF, 4));
+    resource.deleteSecurityAction(wrongFirst.getId());
+    resource.deleteSecurityAction(wrongSecond.getId());
+    completeParentRefresh();
+    HintResolution deleted = resolution(hint);
+    assertThat(progress(deleted)).startsWith("REVERSE done", "DELETE done", "RECORD open 0/3");
+    assertThat(deleted.hint().state()).isEqualTo(SecurityActionHintState.READY);
+    assertThat(deleted.questions()).isEmpty();
+    assertThat(resource.getRecordableHints()).as("the dialog records the whole chain at once")
+        .filteredOn(row -> row.hint().idSecurityActionHint().equals(hint.getId())).singleElement()
+        .satisfies(row -> assertThat(row.steps()).hasSize(3));
+
+    SecurityAction isinChange = isinChange(old, current, REVERSE_SPLIT, null, null);
+    assertThat(progress(resolution(hint))).startsWith("REVERSE done", "DELETE done", "RECORD open 1/3");
+    SecurityAction first = spinOff(health, FIRST_SPIN_OFF, 3);
+    SecurityAction second = spinOff(energy, SECOND_SPIN_OFF, 4);
+    HintResolution recorded = resolution(hint);
+    assertThat(progress(recorded)).containsExactly("REVERSE done", "DELETE done", "RECORD done 3/3",
+        "PRICE_BASIS open 0/2", "APPLY open");
+    assertThat(recorded.steps().get(3).actor()).isEqualTo(ResolutionActor.RESOLUTION_BY_ADMINISTRATOR);
+    determineHistory(first);
+    determineHistory(second);
+    assertThat(progress(resolution(hint))).endsWith("PRICE_BASIS done 2/2", "APPLY open");
+
+    assertThat(resolution(hint).steps().getLast().clients()).isEqualTo(2);
+    applyChain(free, freeAccount, isinChange, first, second);
+    assertThat(resolution(hint).steps().getLast().clients()).isEqualTo(1);
+    applyChain(blocked, blockedAccount, isinChange, first, second);
+    assertThat(progress(resolution(hint))).allMatch(step -> step.contains(" done"));
+    rebuildHoldings(free);
+    assertThat(openHoldings(free)).as("the stored split is applied once")
+        .isEqualTo(Map.of("Conglomerate", 12.0, "Health", 4.0, "Energy", 3.0));
+  }
+
+  private void applyChain(Tenant tenant, Account account, SecurityAction change, SecurityAction... spinOffs) {
+    admin.setIdTenant(tenant.getId());
+    applyIsinChange(change);
+    for (SecurityAction spinOff : spinOffs) {
+      applySpinOff(spinOff, Map.of(account, Decision.BOOK));
+    }
+  }
+
+  private HintResolution resolution(SecurityActionHint hint) {
+    em.flush();
+    em.clear();
+    return resource.getHintResolution(hint.getId());
+  }
+
+  /** The steps as "kind state completed/total". */
+  private static List<String> progress(HintResolution resolution) {
+    return resolution.steps().stream().map(step -> step.kind().name().substring("RESOLUTION_".length())
+        + (step.done() ? " done" : " open") + (step.total() == null ? "" : " " + step.completed() + "/" + step.total()))
+        .toList();
+  }
+
+  private void storeProposal(SecurityActionHint hint, SecurityActionStep... steps) {
+    hint.setResultJson(mapper.writeValueAsString(SecurityActionProposal.EMPTY.withSteps(List.of(steps))));
+    if (hint.getId() == null) {
+      em.persist(hint);
+    } else {
+      em.merge(hint);
+    }
+    em.flush();
+  }
+
+  private SecurityActionStep reportedSpinOff(Security target, LocalDate date, int fromFactor) {
+    return new SecurityActionStep(SecurityActionStepEvent.SPIN_OFF, date, current.getIsin(), "EUR", null, null, null,
+        null, null, null,
+        List.of(new SecurityActionStep.Allotment(target.getIsin(), "EUR", fromFactor, 1, 0.2,
+            List.of(new SecurityActionStep.GermanTax("peer.example", SpinOffTaxTreatmentDe.COST_SPLIT, null)))),
+        List.of("peer.example"));
+  }
+
+  private SecurityActionApplication simulationApplication(SecurityAction action, Tenant parent) {
+    Tenant environment = new Tenant("Simulation", "EUR", 0, TenantKindType.SIMULATION_COPY, false);
+    environment.setIdParentTenant(parent.getId());
+    em.persist(environment);
+    SecurityActionApplication application = new SecurityActionApplication();
+    application.setSecurityAction(em.getReference(SecurityAction.class, action.getId()));
+    application.setIdTenant(environment.getId());
+    application.setAppliedTime(LocalDateTime.now());
+    em.persist(application);
+    return application;
+  }
+
   private List<Integer> pendingSteps() {
     return resource.getPendingChains().stream().flatMap(chain -> chain.steps().stream())
         .map(PendingSecurityActionChainDto.Step::idSecurityAction).toList();
@@ -330,6 +477,10 @@ class SecurityActionChainApplyIntegrationTest {
   }
 
   private SecurityAction spinOff(Security target, LocalDate date, int fromFactor) throws Exception {
+    return spinOff(current, target, date, fromFactor);
+  }
+
+  private SecurityAction spinOff(Security parent, Security target, LocalDate date, int fromFactor) throws Exception {
     SecurityActionAllotment allotment = new SecurityActionAllotment();
     allotment.setSecurityNew(target);
     allotment.setIsinNew(target.getIsin());
@@ -339,7 +490,7 @@ class SecurityActionChainApplyIntegrationTest {
     allotment.setTaxTreatmentDe(SpinOffTaxTreatmentDe.COST_SPLIT);
     SecurityAction request = new SecurityAction();
     request.setActionType(SecurityActionType.SPIN_OFF);
-    request.setSecurityOld(current);
+    request.setSecurityOld(parent);
     request.setActionDate(date);
     request.getAllotments().add(allotment);
     return saved(request);

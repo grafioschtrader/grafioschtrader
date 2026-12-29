@@ -5,7 +5,8 @@ import { GlobalparameterService } from '../../lib/services/globalparameter.servi
 import { AppHelper } from '../../lib/helper/app.helper';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { ShowRecordConfigBase } from '../../lib/datashowbase/show.record.config.base';
-import { eventKey, SecurityActionHintDetail, SecurityActionStep } from '../model/security-action-hint';
+import { SecurityActionHintDetail } from '../model/security-action-hint';
+import { StepDescriptionPipe } from './step-description.pipe';
 
 /**
  * What is known about a missing security action, shown beside its form: the steps with their origins, the open
@@ -13,7 +14,7 @@ import { eventKey, SecurityActionHintDetail, SecurityActionStep } from '../model
  */
 @Component({
   selector: 'security-action-hint-panel',
-  imports: [TranslatePipe, Button],
+  imports: [TranslatePipe, Button, StepDescriptionPipe],
   template: `
     <section role="status">
       @if (detail().hint.isinTarget; as isin) {
@@ -26,7 +27,7 @@ import { eventKey, SecurityActionHintDetail, SecurityActionStep } from '../model
       <ul>
         @for (view of steps(); track $index) {
           <li>
-            {{ view.text }}
+            {{ view.step | stepDescription }}
             @if (view.origins) {
               · {{ view.origins }}
             }
@@ -75,20 +76,12 @@ export class SecurityActionHintPanelComponent {
   readonly variantChange = output<number>();
 
   private readonly dateField = ShowRecordConfigBase.createColumnConfig(DataType.DateString, 'actionDate', null);
-  private readonly cashField = ShowRecordConfigBase.createColumnConfig(
-    DataType.Numeric,
-    'cashAmount',
-    null,
-    true,
-    false,
-    { maxFractionDigits: 6 }
-  );
 
   readonly variants = computed(() => Array.from({ length: this.variantCount() }, (_, index) => index));
 
   readonly steps = computed(() =>
     this.detail().steps.map((view) => ({
-      text: this.describe(view.step),
+      step: view.step,
       origins: view.step.origins.join(', '),
       recorded: view.recorded,
       next: view.next
@@ -97,16 +90,14 @@ export class SecurityActionHintPanelComponent {
 
   readonly reverseSplit = computed(() => {
     const split = this.detail().reverseSplit;
-    return split
-      ? { date: this.format({ actionDate: split.date }, 'date'), ratio: split.oldUnits + ':' + split.newUnits }
-      : null;
+    return split ? { date: this.formatDate(split.date), ratio: split.oldUnits + ':' + split.newUnits } : null;
   });
 
   readonly eventSplit = computed(() => {
     const draft = this.detail().drafts[this.variant()];
     return draft?.eventSplitDate
       ? {
-          date: this.format({ actionDate: draft.eventSplitDate }, 'date'),
+          date: this.formatDate(draft.eventSplitDate),
           ratio: draft.eventSplitFromFactor + ':' + draft.eventSplitToFactor
         }
       : null;
@@ -118,26 +109,13 @@ export class SecurityActionHintPanelComponent {
       .join(', ')
   );
 
-  private describe(step: SecurityActionStep): string {
-    const target = (t: { isinNew: string | null; currencyNew: string | null }): string =>
-      [t.isinNew, t.currencyNew].filter(Boolean).join(' ');
-    const ratio = (t: { fromFactor: number | null; toFactor: number | null }): string =>
-      t.fromFactor == null || t.toFactor == null ? '' : ` (${t.fromFactor}:${t.toFactor})`;
-    const delivered = [step, ...step.allotments].filter((t) => t.isinNew).map((t) => target(t) + ratio(t));
-    if (step.successorName) {
-      delivered.push(step.successorName + ratio(step));
-    }
-    if (step.cashAmount != null) {
-      delivered.push(this.format(step, 'cash') + ' ' + step.currencyOld);
-    }
-    return (
-      `${step.actionDate ? this.format(step, 'date') + ' ' : ''}${this.translateService.instant(eventKey(step.event))}: ` +
-      `${step.isinOld} → ${delivered.length ? delivered.join(' + ') : ratio(step).trim()}`
+  private formatDate(actionDate: string): string {
+    return AppHelper.getValueByPathWithField(
+      this.gps,
+      this.translateService,
+      { actionDate },
+      this.dateField,
+      this.dateField.field
     );
-  }
-
-  private format(data: object, type: 'date' | 'cash'): string {
-    const field = type === 'date' ? this.dateField : this.cashField;
-    return AppHelper.getValueByPathWithField(this.gps, this.translateService, data, field, field.field);
   }
 }

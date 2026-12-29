@@ -37,6 +37,34 @@ export interface SecurityActionHintRow {
   recording: SecurityActionHintRecording | null;
   /** Date of a recorded spin-off that has to be deleted before the next ISIN change can be recorded. */
   blockingSpinOff: string | null;
+  /** True when what is recorded contradicts the reports; the hint then shows a plan and no next step. */
+  needsResolution: boolean;
+}
+
+/** A step of the plan that resolves a contradiction; kind and actor are text keys. */
+export interface HintResolutionStep {
+  kind: string;
+  actor: string;
+  done: boolean;
+  /** Finished and all actions of a step that has several, null for a step without. */
+  completed: number | null;
+  total: number | null;
+  /** Clients that still have to act, null when the step is not up to them. */
+  clients: number | null;
+  simulations: number | null;
+  /** Applications that cannot be reversed at the moment. */
+  obstacles: number | null;
+  /** The actions that are still open in this step. */
+  actions: SecurityActionStep[];
+}
+
+/** How a contradiction between recorded and reported actions is resolved, calculated on every request. */
+export interface HintResolution {
+  hint: SecurityActionHintRow;
+  questions: string[];
+  recorded: SecurityActionStep[];
+  reported: SecurityActionStep[];
+  steps: HintResolutionStep[];
 }
 
 /** A recording in the background that has not succeeded; a successful one has settled the hint. */
@@ -358,6 +386,22 @@ export function splitHintOf(prefill: SecurityActionPrefill): HintPrefill | null 
 /** Identifies the next step of a hint, undefined when it has none. */
 export function nextStepKey(detail: SecurityActionHintDetail): string | undefined {
   return detail.steps.find((view) => view.next)?.key;
+}
+
+/** The instruments a step delivers with their ratios and the cash amount, for example "CH0012345678 CHF (8:1)". */
+export function deliveredBy(step: SecurityActionStep, formatCash: (step: SecurityActionStep) => string): string {
+  const ratio = (t: { fromFactor: number | null; toFactor: number | null }): string =>
+    t.fromFactor == null || t.toFactor == null ? '' : ` (${t.fromFactor}:${t.toFactor})`;
+  const delivered = [step, ...step.allotments]
+    .filter((t) => t.isinNew)
+    .map((t) => [t.isinNew, t.currencyNew].filter(Boolean).join(' ') + ratio(t));
+  if (step.successorName) {
+    delivered.push(step.successorName + ratio(step));
+  }
+  if (step.cashAmount != null) {
+    delivered.push(formatCash(step) + ' ' + step.currencyOld);
+  }
+  return delivered.length ? delivered.join(' + ') : ratio(step).trim();
 }
 
 /** The label of the event of a step; the actions GT records share their labels with the dialogs. */

@@ -35,6 +35,7 @@ import grafioschtrader.dto.PendingSecurityActionChainDto;
 import grafioschtrader.dto.SecurityActionHintDtos.HintDecision;
 import grafioschtrader.dto.SecurityActionHintDtos.HintDetail;
 import grafioschtrader.dto.SecurityActionHintDtos.HintList;
+import grafioschtrader.dto.SecurityActionHintDtos.HintResolution;
 import grafioschtrader.dto.SecurityActionHintDtos.RecordRequest;
 import grafioschtrader.dto.SecurityActionHintDtos.RecordStart;
 import grafioschtrader.dto.SecurityActionHintDtos.RecordableHint;
@@ -171,6 +172,13 @@ public class SecurityActionResource {
   @GetMapping("/hints/{id}")
   public HintDetail getHint(@PathVariable Integer id) {
     return securityActionHintViewService.detail(id);
+  }
+
+  @Operation(summary = "Admin reads how the contradiction of a case is resolved and how far that has come")
+  @PreAuthorize("hasRole('ADMIN')")
+  @GetMapping("/hints/{id}/resolution")
+  public HintResolution getHintResolution(@PathVariable Integer id) {
+    return securityActionHintViewService.resolution(id);
   }
 
   @Operation(summary = "Admin reads the steps of the cases that can be recorded without a form")

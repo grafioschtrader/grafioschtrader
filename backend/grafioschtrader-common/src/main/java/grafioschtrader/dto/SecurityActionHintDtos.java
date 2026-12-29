@@ -43,7 +43,9 @@ public final class SecurityActionHintDtos {
       @Schema(description = "Latest recording in the background while it runs or after it failed, null otherwise") RecordingRun recording,
       @Schema(description = """
           Date of a recorded spin-off that prevents the next ISIN change, because it is dated later and belongs to the
-          successor; null without one""") LocalDate blockingSpinOff) {
+          successor; null without one""") LocalDate blockingSpinOff, @Schema(description = """
+          True when what is recorded contradicts the reports, so that a plan of several persons and no single step leads
+          on, see HintResolution""") boolean needsResolution) {
   }
 
   /** State of the latest recording of a case in the background. */
@@ -184,6 +186,38 @@ public final class SecurityActionHintDtos {
       @Schema(description = """
           The recorded reverse split that has probably replaced the ISIN; null for a case that has another reason or
           knows a step""") RecordedSplit reverseSplit) {
+  }
+
+  /** Kind of a step of a resolution plan, in the order they are done. Every constant is the key of its text. */
+  public enum ResolutionStepKind {
+    RESOLUTION_CORRECT_SPLIT, RESOLUTION_REVERSE, RESOLUTION_DELETE, RESOLUTION_RECORD, RESOLUTION_PRICE_BASIS,
+    RESOLUTION_APPLY
+  }
+
+  /** Who does a step of a resolution plan. Every constant is the key of its text. */
+  public enum ResolutionActor {
+    RESOLUTION_BY_CLIENTS, RESOLUTION_BY_ADMINISTRATOR, RESOLUTION_BY_GT
+  }
+
+  @Schema(description = "A step of a resolution plan. It names numbers of tenants, never the tenants themselves")
+  public record ResolutionStep(ResolutionStepKind kind, ResolutionActor actor, boolean done,
+      @Schema(description = "Number of finished actions of a step that has several, null for a step without") Integer completed,
+      @Schema(description = "Number of actions of the step, null for a step without") Integer total,
+      @Schema(description = "Number of clients that still have to act, null when it is not up to them") Integer clients,
+      @Schema(description = "Number of simulation environments beside the clients, null like them") Integer simulations,
+      @Schema(description = """
+          Number of applications that cannot be reversed at the moment, for example because of a later booking. Only the
+          tenant concerned sees the reason""") Integer obstacles,
+      @Schema(description = "The actions that are still open in this step") List<SecurityActionStep> actions) {
+  }
+
+  @Schema(description = """
+      How a contradiction between recorded and reported actions is resolved. It is calculated from the present state on
+      every request""")
+  public record HintResolution(HintRow hint, Set<SecurityActionQuestion> questions,
+      @Schema(description = "What GT has recorded and a source contradicts") List<SecurityActionStep> recorded,
+      @Schema(description = "What the sources state instead") List<SecurityActionStep> reported,
+      List<ResolutionStep> steps) {
   }
 
   @Schema(description = "Decision of an administrator on a case")

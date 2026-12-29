@@ -173,12 +173,8 @@ public class MergerApplyService {
       throw invalid("gt.security.action.already.reversed");
     }
     List<Transaction> tagged = transactions.findByIdSecurityActionApp(application.getId());
-    if (tagged.stream().anyMatch(Transaction::isSimulationOpening)) {
-      throw new GeneralNotTranslatedWithArgumentsException("gt.simulation.opening.protected", null);
-    }
-    support.requireNoDependentAction(action, application, tenant, "gt.security.action.merger.reverse.blocked.action");
+    requireReversible(action, application, tagged);
     List<Transaction> system = tagged.stream().filter(MergerApplyService::systemCreated).toList();
-    requireSuccessorStaysPositive(action, tenant, system);
 
     application.setIdTransactionSell(null);
     application.setIdTransactionBuy(null);
@@ -191,6 +187,34 @@ public class MergerApplyService {
     transactions.deleteAll(system);
     support.countApplication(id, tenant, -1);
     support.scheduleRebuild(tenant);
+  }
+
+  /**
+   * Tells whether an application could be reversed now, for the plan of an administrator. Only the tenant learns what
+   * is in the way.
+   *
+   * @param action      the action
+   * @param application an active application of it
+   * @return false when {@link #reverse} would refuse it
+   */
+  public boolean isReversible(SecurityAction action, SecurityActionApplication application) {
+    try {
+      requireReversible(action, application, transactions.findByIdSecurityActionApp(application.getId()));
+      return true;
+    } catch (DataViolationException | GeneralNotTranslatedWithArgumentsException _) {
+      return false;
+    }
+  }
+
+  private void requireReversible(SecurityAction action, SecurityActionApplication application,
+      List<Transaction> tagged) {
+    if (tagged.stream().anyMatch(Transaction::isSimulationOpening)) {
+      throw new GeneralNotTranslatedWithArgumentsException("gt.simulation.opening.protected", null);
+    }
+    support.requireNoDependentAction(action, application, application.getIdTenant(),
+        "gt.security.action.merger.reverse.blocked.action");
+    requireSuccessorStaysPositive(action, application.getIdTenant(),
+        tagged.stream().filter(MergerApplyService::systemCreated).toList());
   }
 
   /**

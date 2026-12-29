@@ -3,9 +3,11 @@ import {
   changedFields,
   chooseTax,
   completeChains,
+  deliveredBy,
   eventKey,
   HintPrefill,
   hostOf,
+  SecurityActionStep,
   splitHintOf,
   statedRatios,
   taxesOf
@@ -100,4 +102,30 @@ it('chooseTax drops the stated share with the treatment it belongs to and restor
     taxTreatmentDe: null,
     costAllocationDe: null
   });
+});
+
+it('deliveredBy names every target with its ratio, a successor without an ISIN and the cash amount', () => {
+  const step = {
+    isinNew: null,
+    fromFactor: null,
+    toFactor: null,
+    cashAmount: null,
+    currencyOld: 'EUR',
+    allotments: []
+  };
+  const describeStep = (changes: object): string =>
+    deliveredBy({ ...step, ...changes } as unknown as SecurityActionStep, (s) => String(s.cashAmount));
+  expect(describeStep({ isinNew: 'X', currencyNew: 'EUR', fromFactor: 8, toFactor: 1 })).toBe('X EUR (8:1)');
+  expect(
+    describeStep({
+      allotments: [
+        { isinNew: 'Y', currencyNew: 'EUR', fromFactor: 3, toFactor: 1 },
+        { isinNew: 'Z', currencyNew: null, fromFactor: null, toFactor: null }
+      ]
+    })
+  ).toBe('Y EUR (3:1) + Z');
+  expect(describeStep({ successorName: 'New Ltd', fromFactor: 2, toFactor: 1, cashAmount: 7.5 })).toBe(
+    'New Ltd (2:1) + 7.5 EUR'
+  );
+  expect(describeStep({ fromFactor: 8, toFactor: 1 })).toBe('(8:1)');
 });

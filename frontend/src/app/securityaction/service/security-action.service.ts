@@ -25,6 +25,7 @@ import {
   HintPrefill,
   HintRecordRequest,
   HintRecordStart,
+  HintResolution,
   HintReference,
   RecordableHint,
   SecurityActionHintDetail,
@@ -104,6 +105,13 @@ export class SecurityActionService
   getHint(idHint: number): Observable<SecurityActionHintDetail> {
     return this.httpClient
       .get<SecurityActionHintDetail>(`${SecurityActionService.BASE_URL}/hints/${idHint}`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Reads how the contradiction of a hint is resolved and how far that has come. */
+  getHintResolution(idHint: number): Observable<HintResolution> {
+    return this.httpClient
+      .get<HintResolution>(`${SecurityActionService.BASE_URL}/hints/${idHint}/resolution`, this.getHeaders())
       .pipe(catchError(this.handleError.bind(this)));
   }
 

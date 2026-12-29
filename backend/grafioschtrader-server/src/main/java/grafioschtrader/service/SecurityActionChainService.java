@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 
@@ -115,13 +116,112 @@ public class SecurityActionChainService {
     List<SecurityAction> recorded = actionsOf(security);
     Optional<SecurityAction> successor = successorAction(recorded);
     if (successor.isPresent()) {
-      return new Evaluation(SecurityActionHintState.RECORDED, List.of(), Set.of(), successor.get());
+      return contradictingSteps(security, toStep(successor.get()), proposal).isEmpty()
+          ? new Evaluation(SecurityActionHintState.RECORDED, List.of(), Set.of(), successor.get())
+          : new Evaluation(SecurityActionHintState.NEEDS_INPUT, List.of(),
+              Set.of(SecurityActionQuestion.RECORDED_DIFFERENTLY), successor.get());
     }
     if (proposal.steps().isEmpty()) {
       return Evaluation.of(SecurityActionHintState.OPEN);
     }
     return new Walk(security, hint.getIsinTarget(), proposal, new Recorded(recordedSteps(recorded), splitsOf(security)))
         .evaluate(today);
+  }
+
+  /**
+   * The reported steps that replace an instrument in another way than GT has recorded. An instrument is replaced only
+   * once, so every reported ISIN change or merger is compared with the own one, whatever its date. A step the
+   * administrator has already decided against is left out.
+   */
+  private static List<SecurityActionStep> contradictingSteps(Security security, SecurityActionStep recorded,
+      SecurityActionProposal proposal) {
+    return proposal.steps().stream().filter(step -> step.startsAt(security.getIsin(), security.getCurrency()))
+        .filter(step -> !proposal.dismissedKeys().contains(step.key())).filter(step -> contradicts(recorded, step))
+        .toList();
+  }
+
+  /**
+   * Whether a reported replacement of an instrument contradicts the recorded one: another kind, successor, ratio or
+   * cash amount, or a date that differs by more than {@link SecurityActionTerms#EVENT_SPLIT_DAYS}. A value a public
+   * source does not state is no contradiction.
+   *
+   * @param recorded the recorded ISIN change or merger
+   * @param reported a step of the same instrument
+   * @return true when both cannot describe the same event; false for a step that does not end the instrument
+   */
+  static boolean contradicts(SecurityActionStep recorded, SecurityActionStep reported) {
+    if (!reported.endsInstrument()) {
+      return false;
+    }
+    boolean onlyNamed = reported.successorName() != null;
+    boolean otherSuccessor = !onlyNamed && !(Objects.equals(recorded.isinNew(), reported.isinNew())
+        && Objects.equals(recorded.currencyNew(), reported.currencyNew()));
+    boolean otherRatio = recorded.fromFactor() != null && recorded.toFactor() != null && reported.fromFactor() != null
+        && reported.toFactor() != null && !SecurityActionTerms.sameRatio(recorded.fromFactor(), recorded.toFactor(),
+            reported.fromFactor(), reported.toFactor());
+    boolean otherCash = !SecurityActionStep.compatible(recorded.cashAmount(), reported.cashAmount())
+        || !onlyNamed && (recorded.cashAmount() == null) != (reported.cashAmount() == null);
+    boolean otherDate = reported.actionDate() != null && Math.abs(
+        ChronoUnit.DAYS.between(recorded.actionDate(), reported.actionDate())) > SecurityActionTerms.EVENT_SPLIT_DAYS;
+    return recorded.event() != reported.event() || otherSuccessor || otherRatio || otherCash || otherDate;
+  }
+
+  /**
+   * What GT has recorded for an instrument against the reports of its case, and the actions that belong elsewhere.
+   *
+   * @param recorded the recorded actions and stored splits that are contradicted, as steps
+   * @param reported the reported steps that contradict them
+   * @param toDelete the contradicted actions, and the spin-offs dated after a missing ISIN change, which belong to its
+   *                 successor
+   */
+  public record Conflict(List<SecurityActionStep> recorded, List<SecurityActionStep> reported,
+      List<SecurityAction> toDelete) {
+  }
+
+  /**
+   * Compares the reports of a case with what is recorded for its instrument.
+   *
+   * @param security the instrument of the case
+   * @param proposal the proposal of the case
+   * @return the contradictions, with empty lists when there are none
+   */
+  public Conflict conflictOf(Security security, SecurityActionProposal proposal) {
+    List<SecurityAction> own = actionsOf(security);
+    Optional<SecurityAction> successor = successorAction(own);
+    if (successor.isPresent()) {
+      SecurityActionStep replacement = toStep(successor.get());
+      List<SecurityActionStep> reported = contradictingSteps(security, replacement, proposal);
+      return reported.isEmpty() ? new Conflict(List.of(), List.of(), List.of())
+          : new Conflict(List.of(replacement), reported, List.of(successor.get()));
+    }
+    Recorded recorded = new Recorded(recordedSteps(own), splitsOf(security));
+    List<SecurityActionStep> steps = proposal.steps().stream()
+        .filter(step -> step.startsAt(security.getIsin(), security.getCurrency())).toList();
+    List<SecurityActionStep> reported = steps.stream().filter(step -> Boolean.FALSE.equals(recorded.matches(step)))
+        .toList();
+    Set<String> contradicted = reported.stream().map(SecurityActionStep::key).collect(Collectors.toSet());
+    Optional<LocalDate> isinChange = steps.stream()
+        .filter(step -> step.event() == SecurityActionStepEvent.ISIN_CHANGE && step.actionDate() != null)
+        .map(SecurityActionStep::actionDate).min(LocalDate::compareTo);
+    List<SecurityAction> toDelete = own.stream().filter(
+        action -> contradicted.contains(toStep(action).key()) || action.getActionType() == SecurityActionType.SPIN_OFF
+            && isinChange.filter(action.getActionDate()::isAfter).isPresent())
+        .toList();
+    Set<LocalDate> splitDates = reported.stream().filter(step -> step.event().isSplit())
+        .map(SecurityActionStep::actionDate).collect(Collectors.toSet());
+    List<SecurityActionStep> counterparts = Stream
+        .concat(recorded.steps().stream().filter(step -> contradicted.contains(step.key())), recorded.splits().stream()
+            .filter(split -> splitDates.contains(split.getSplitDate())).map(split -> toStep(security, split)))
+        .toList();
+    return new Conflict(counterparts, reported, toDelete);
+  }
+
+  private static SecurityActionStep toStep(Security security, Securitysplit split) {
+    return new SecurityActionStep(
+        split.getFromFactor() > split.getToFactor() ? SecurityActionStepEvent.REVERSE_SPLIT
+            : SecurityActionStepEvent.SPLIT,
+        split.getSplitDate(), security.getIsin(), security.getCurrency(), null, null, split.getFromFactor(),
+        split.getToFactor(), null, null, List.of(), List.of());
   }
 
   /** One walk along the proposed steps, starting at the instrument of the case. */
@@ -223,9 +323,7 @@ public class SecurityActionChainService {
       if (variants.values().stream().anyMatch(count -> count > 1)) {
         questions.add(SecurityActionQuestion.DIFFERENT_TERMS);
       }
-      List<SecurityActionStep> leaving = here.stream().filter(
-          step -> step.event() == SecurityActionStepEvent.ISIN_CHANGE || step.event() == SecurityActionStepEvent.MERGER)
-          .toList();
+      List<SecurityActionStep> leaving = here.stream().filter(SecurityActionStep::endsInstrument).toList();
       if (leaving.stream().map(SecurityActionStep::key).distinct().count() > 1) {
         questions.add(SecurityActionQuestion.DIFFERENT_SUCCESSORS);
       }
@@ -448,6 +546,42 @@ public class SecurityActionChainService {
       current = action.get().getSecurityNew();
     }
     return List.copyOf(path.values());
+  }
+
+  /**
+   * Follows the recorded ISIN changes and mergers back to the instruments that a current one has replaced.
+   *
+   * @param security the current instrument
+   * @return its predecessors, the nearest first; empty when it has replaced none
+   */
+  public List<Security> replacedSecurities(Security security) {
+    Map<Integer, Security> found = new LinkedHashMap<>();
+    List<Security> level = List.of(security);
+    for (int depth = 0; depth < MAX_CHAIN_LENGTH && !level.isEmpty(); depth++) {
+      level = level.stream()
+          .flatMap(
+              successor -> actions.findBySecurityNew_IdSecuritycurrency(successor.getIdSecuritycurrency()).stream())
+          .map(SecurityAction::getSecurityOld)
+          .filter(old -> !old.getIdSecuritycurrency().equals(security.getIdSecuritycurrency())
+              && found.putIfAbsent(old.getIdSecuritycurrency(), old) == null)
+          .toList();
+    }
+    return List.copyOf(found.values());
+  }
+
+  /**
+   * The recorded action that states a step with its terms.
+   *
+   * @param security the instrument the step starts from
+   * @param step     an ISIN change, a merger or a spin-off
+   * @return the action, empty when it is missing or recorded with other terms
+   */
+  public Optional<SecurityAction> recordedAction(Security security, SecurityActionStep step) {
+    return actionsOf(security).stream().filter(action -> {
+      SecurityActionStep own = toStep(action);
+      return step.endsInstrument() ? own.endsInstrument() && !contradicts(own, step)
+          : own.key().equals(step.key()) && own.sameTerms(step);
+    }).findFirst();
   }
 
   private static Optional<SecurityAction> successorAction(List<SecurityAction> recorded) {

@@ -32,6 +32,7 @@ import {
   splitHintOf
 } from '../model/security-action-hint';
 import { describeResearchOffer, describeResearchProgress } from '../model/research-offer.text';
+import { HintResolutionDialogComponent } from './hint-resolution-dialog.component';
 import { ResearchStartDialogComponent } from './research-start-dialog.component';
 import { SecurityActionCreateDialogComponent } from './security-action-create-dialog.component';
 import { SecurityActionHintRecordDialogComponent } from './security-action-hint-record-dialog.component';
@@ -50,13 +51,14 @@ const POLL_MS = 5000;
 
 /**
  * Work list of the administrator with the hints to missing security actions. From here the next step of a hint is
- * recorded, several ISIN changes are recorded at once, the GTNet peers are asked, a research with a language model is
+ * recorded, several ISIN changes are recorded at once, the plan to resolve a contradiction is shown, the GTNet peers are asked, a research with a language model is
  * started, and a hint is dismissed or reopened.
  */
 @Component({
   selector: 'security-action-hint-table',
   imports: [
     ConfigurableTableComponent,
+    HintResolutionDialogComponent,
     ResearchStartDialogComponent,
     SecurityActionCreateDialogComponent,
     SecurityActionHintRecordDialogComponent,
@@ -105,6 +107,9 @@ const POLL_MS = 5000;
     @if (recordingSeveral()) {
       <security-action-hint-record (closeDialog)="closeRecordDialog($event)" />
     }
+    @if (resolving(); as idHint) {
+      <hint-resolution-dialog [idHint]="idHint" (closeDialog)="closeResolution()" />
+    }
     @if (researchStart(); as research) {
       <research-start-dialog
         headerKey="SECURITY_ACTION_RESEARCH_START"
@@ -133,6 +138,8 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
   readonly prefill = signal<HintPrefill | null>(null);
   /** True while the dialog to record several ISIN changes is shown. */
   readonly recordingSeveral = signal(false);
+  /** The hint whose resolution plan is shown. */
+  readonly resolving = signal<number | null>(null);
   /** A research whose start the administrator is asked to confirm; the dialog is shown while it is set. */
   readonly researchStart = signal<{ hint: SecurityActionHintRow; message: string } | null>(null);
   protected readonly splitHintOf = splitHintOf;
@@ -332,13 +339,18 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
       return [];
     }
     return [
-      {
-        label:
-          (hint.state === 'READY' ? 'SECURITY_ACTION_HINT_RECORD' : 'SECURITY_ACTION_HINT_BY_HAND') +
-          BaseSettings.DIALOG_MENU_SUFFIX,
-        disabled: isRecording(hint),
-        command: () => this.open(hint.idSecurityActionHint)
-      },
+      hint.needsResolution
+        ? {
+            label: 'SECURITY_ACTION_HINT_RESOLUTION' + BaseSettings.DIALOG_MENU_SUFFIX,
+            command: () => this.resolving.set(hint.idSecurityActionHint)
+          }
+        : {
+            label:
+              (hint.state === 'READY' ? 'SECURITY_ACTION_HINT_RECORD' : 'SECURITY_ACTION_HINT_BY_HAND') +
+              BaseSettings.DIALOG_MENU_SUFFIX,
+            disabled: isRecording(hint),
+            command: () => this.open(hint.idSecurityActionHint)
+          },
       { label: 'SECURITY_ACTION_HINT_ASK_PEERS', disabled: this.asking(), command: () => this.askPeers(hint) },
       {
         label: 'SECURITY_ACTION_RESEARCH_START' + BaseSettings.DIALOG_MENU_SUFFIX,
@@ -449,6 +461,12 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({ error: () => {} });
+  }
+
+  /** The state may have changed since the list was read, for example because a client has reversed its application. */
+  closeResolution(): void {
+    this.resolving.set(null);
+    this.loadRequests.next(false);
   }
 
   closeRecordDialog(started: boolean): void {

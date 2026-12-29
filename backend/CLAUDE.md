@@ -756,6 +756,11 @@ of a peer never changes an issue or issuer another fund uses. Sector data leaves
 only if its own source is in `gt.sector.gtnet.share.sources` (`SectorShareSources`); a new field therefore needs a
 stored source, as `equity_issue.name_source` is for the name.
 
+`security-state` states what an installation has stored for many securities at once: exchange, connectors, distribution
+frequency, end and the mark without price data. The search for defect corrections asks for it
+(`SecurityStateDatasetProvider`, `SecurityStatePeerService`). A statement is never a proof there: the consumer tests it
+with its own connectors, and "no answer" stays distinct from "not known".
+
 1. Define the payload records and one `GNetDataset` constant (name, version, exchange kind). Reuse an existing kind unless
    an administrator should be able to share the data separately; a new kind keeps `requiresGrant() = true`.
 2. Supply it with a bean implementing `IGNetDatasetProvider`. It is registered and announced at startup and sees only the

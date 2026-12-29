@@ -60,7 +60,8 @@ type RecordableRow = HintChainStep & {
 /**
  * Lets the administrator tick the security actions to record without opening a form for each. The table shows every value
  * that is recorded, who states it and how many tenants it concerns. Actions that follow one another have a row each and
- * are recorded in order. A spin-off can be ticked once every target has a tax treatment. Nothing is ticked at first, because a recorded action applies to all tenants.
+ * are recorded in order. A spin-off can be ticked once every target has a tax treatment. Nothing is ticked at first,
+ * because a recorded action applies to all tenants.
  */
 @Component({
   selector: 'security-action-hint-record',

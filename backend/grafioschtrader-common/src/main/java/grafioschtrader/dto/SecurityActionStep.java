@@ -145,6 +145,12 @@ public record SecurityActionStep(SecurityActionStepEvent event,
     return isinNew != null && (event == SecurityActionStepEvent.ISIN_CHANGE || event == SecurityActionStepEvent.MERGER);
   }
 
+  /** @return true when the instrument ends with this step, whether another one continues it or not */
+  @JsonIgnore
+  public boolean endsInstrument() {
+    return event == SecurityActionStepEvent.ISIN_CHANGE || event == SecurityActionStepEvent.MERGER;
+  }
+
   /** @return the ISINs the holder receives with this step, of a successor and of the targets of a spin-off */
   @JsonIgnore
   public Set<String> targets() {
@@ -204,7 +210,8 @@ public record SecurityActionStep(SecurityActionStepEvent event,
     return (long) from1 * to2 == (long) to1 * from2;
   }
 
-  private static boolean compatible(Double a, Double b) {
+  /** Whether two amounts are the same up to rounding. One that is not stated does not contradict. */
+  public static boolean compatible(Double a, Double b) {
     return a == null || b == null || Math.abs(a - b) <= AMOUNT_TOLERANCE * Math.max(Math.abs(a), Math.abs(b));
   }
 

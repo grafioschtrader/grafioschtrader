@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -85,7 +86,8 @@ public class SecurityActionPeerService {
   }
 
   /**
-   * Asks for all unsettled cases and all public instruments in use, see {@code findPeerCheckIds}.
+   * Asks for all unsettled cases and all public instruments in use, see {@code findPeerCheckIds}, and for the
+   * instruments they have replaced.
    *
    * @param defective further instruments nobody may use, whose defects a security action could explain
    */
@@ -126,17 +128,24 @@ public class SecurityActionPeerService {
   private void check(Collection<Integer> idSecuritycurrencies, Set<String> successors, GNetDatasetSession session) {
     // Visibility and ISIN are read here, right before sending, because a case may be older than a change of them
     Map<Integer, Security> asked = new LinkedHashMap<>();
+    Map<Integer, Security> replaced = new LinkedHashMap<>();
     for (Security security : securities.findAllById(idSecuritycurrencies)) {
       List<SecurityAction> path = chain.successorActions(security);
       Security current = path.isEmpty() ? security : path.getLast().getSecurityNew();
       if (SecurityActionHintService.isEligible(security) && SecurityActionHintService.isEligible(current)) {
         asked.put(current.getIdSecuritycurrency(), current);
+        path.forEach(action -> replaced.put(action.getSecurityOld().getIdSecuritycurrency(), action.getSecurityOld()));
       }
     }
     if (asked.isEmpty()) {
       return;
     }
-    Set<String> isins = asked.values().stream().map(Security::getIsin).collect(Collectors.toCollection(TreeSet::new));
+    // A replaced instrument is no longer in use itself, so an error in its action shows only when it is asked for too
+    asked.values().forEach(
+        current -> chain.replacedSecurities(current).forEach(old -> replaced.put(old.getIdSecuritycurrency(), old)));
+    replaced.values().removeIf(old -> !SecurityActionHintService.isEligible(old));
+    Set<String> isins = Stream.concat(asked.values().stream(), replaced.values().stream()).map(Security::getIsin)
+        .collect(Collectors.toCollection(TreeSet::new));
     isins.addAll(successors);
     Map<String, PeerAnswer> answers = new HashMap<>();
     askAll(session, isins, answers);
@@ -148,7 +157,7 @@ public class SecurityActionPeerService {
     if (answers.isEmpty()) {
       return;
     }
-    for (Integer id : asked.keySet()) {
+    for (Integer id : Stream.concat(replaced.keySet().stream(), asked.keySet().stream()).toList()) {
       try {
         hintService.takeOverPeerSteps(id, List.copyOf(answers.values()));
       } catch (RuntimeException e) {

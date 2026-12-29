@@ -215,9 +215,7 @@ public class IsinChangeApplyService {
     }
     Integer appId = application.getIdSecurityActionApp();
     List<Transaction> tagged = transactions.findByIdSecurityActionApp(appId);
-    support.requireNoDependentAction(action, application, tenant,
-        "gt.security.action.isin.change.reverse.blocked.action");
-    support.requireNoSpinOffEntitlement(tagged);
+    requireReversible(action, application, tagged);
 
     Integer idOld = action.getSecurityOld().getIdSecuritycurrency();
     transactions.saveAll(releaseUserPairs(tagged, idOld));
@@ -239,6 +237,30 @@ public class IsinChangeApplyService {
     applications.save(application);
     support.countApplication(id, tenant, -1);
     support.scheduleRebuild(tenant);
+  }
+
+  /**
+   * Tells whether an application could be reversed now, for the plan of an administrator. Only the tenant learns what
+   * is in the way.
+   *
+   * @param action      the action
+   * @param application an active application of it
+   * @return false when {@link #reverse} would refuse it
+   */
+  public boolean isReversible(SecurityAction action, SecurityActionApplication application) {
+    try {
+      requireReversible(action, application, transactions.findByIdSecurityActionApp(application.getId()));
+      return true;
+    } catch (DataViolationException | GeneralNotTranslatedWithArgumentsException _) {
+      return false;
+    }
+  }
+
+  private void requireReversible(SecurityAction action, SecurityActionApplication application,
+      List<Transaction> tagged) {
+    support.requireNoDependentAction(action, application, application.getIdTenant(),
+        "gt.security.action.isin.change.reverse.blocked.action");
+    support.requireNoSpinOffEntitlement(tagged);
   }
 
   /**

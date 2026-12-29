@@ -20,6 +20,12 @@ import grafiosch.gnet.dataset.GNetDatasetRegistry;
 import grafiosch.gnet.dataset.GNetDatasetResult;
 import grafiosch.gnet.dataset.GNetDatasetSession;
 import grafiosch.gnet.dataset.GNetDatasetSupplier;
+import grafioschtrader.dto.SecurityActionHintDtos.HintDecision;
+import grafioschtrader.dto.SecurityActionHintDtos.HintDetail;
+import grafioschtrader.dto.SecurityActionHintDtos.HintResolution;
+import grafioschtrader.dto.SecurityActionHintDtos.ResolutionStep;
+import grafioschtrader.dto.SecurityActionHintDtos.ResolutionStepKind;
+import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
@@ -32,7 +38,10 @@ import grafioschtrader.gtnet.model.SecurityActionDatasetV1.Allotment;
 import grafioschtrader.gtnet.model.SecurityActionDatasetV1.Query;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
+import grafioschtrader.types.SecurityActionHintReason;
 import grafioschtrader.types.SecurityActionHintState;
+import grafioschtrader.types.SecurityActionQuestion;
+import grafioschtrader.types.SecurityActionStepEvent;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.SpinOffTaxTreatmentDe;
 import tools.jackson.databind.ObjectMapper;
@@ -108,6 +117,96 @@ class SecurityActionPeerIntegrationTest extends SecurityActionHintTestBase {
         .containsExactly(a.getIsin() + "[one.example]", b.getIsin() + "[two.example]");
     assertThat(askedOne).as("the successor is asked for in a second round").containsExactly(List.of(a.getIsin()),
         List.of(b.getIsin()));
+  }
+
+  @Test
+  @DisplayName("A recorded ISIN change is compared with the peers although its instrument is replaced")
+  void findsAWronglyRecordedIsinChange() {
+    record(a, b, STEP_1, 5, 1);
+    record(b, c, STEP_2, 2, 1);
+    Map<String, Function<List<String>, List<Action>>> peers = new LinkedHashMap<>();
+    peers.put("one.example",
+        isins -> isins.contains(a.getIsin()) ? List.of(action("ISIN_CHANGE", a, b, 8, 1)) : List.of());
+    peers.put("two.example", _ -> List.of(shifted(action("ISIN_CHANGE", b, c, 2, 1), 2)));
+    // Only the last successor is still in use, the error lies two instruments before it
+    service(peers).checkDefective(List.of(c.getId()));
+
+    assertThat(hintOf(b)).as("a date two days off is the same event").isNull();
+    assertThat(hintOf(c)).isNull();
+    HintDetail detail = resource.getHint(hintOf(a).getId());
+    assertThat(detail.hint().state()).isEqualTo(SecurityActionHintState.NEEDS_INPUT);
+    assertThat(detail.hint().needsResolution()).isTrue();
+    assertThat(detail.questions()).containsExactly(SecurityActionQuestion.RECORDED_DIFFERENTLY);
+    assertThat(detail.drafts()).isEmpty();
+    HintResolution resolution = resource.getHintResolution(hintOf(a).getId());
+    assertThat(resolution.recorded()).extracting(SecurityActionStep::fromFactor).containsExactly(5);
+    assertThat(resolution.reported()).singleElement().satisfies(step -> {
+      assertThat(step.fromFactor()).isEqualTo(8);
+      assertThat(step.origins()).containsExactly("one.example");
+    });
+    assertThat(resolution.steps()).filteredOn(step -> !step.done()).extracting(ResolutionStep::kind).containsExactly(
+        ResolutionStepKind.RESOLUTION_DELETE, ResolutionStepKind.RESOLUTION_RECORD,
+        ResolutionStepKind.RESOLUTION_APPLY);
+
+    resource.decideHint(hintOf(a).getId(),
+        new HintDecision(hintOf(a).getRevision(), SecurityActionHintReason.WRONG_HINT));
+    service(peers).checkDefective(List.of(c.getId()));
+    assertThat(hintOf(a).getState()).as("the same report does not open the case again")
+        .isEqualTo(SecurityActionHintState.DISMISSED);
+    peers.put("one.example", _ -> List.of(shifted(action("ISIN_CHANGE", a, b, 5, 1), 6)));
+    service(peers).checkDefective(List.of(c.getId()));
+    assertThat(hintOf(a).getState()).as("another report does").isEqualTo(SecurityActionHintState.NEEDS_INPUT);
+    peers.put("one.example", _ -> List.of(action("ISIN_CHANGE", a, b, 5, 1)));
+    service(peers).checkDefective(List.of(c.getId()));
+    assertThat(hintOf(a).getState()).as("the peer has corrected its action")
+        .isEqualTo(SecurityActionHintState.RECORDED);
+  }
+
+  @Test
+  @DisplayName("A variant that was not chosen when recording from the case does not return as a contradiction")
+  void aRejectedVariantIsDecided() throws Exception {
+    Map<String, Function<List<String>, List<Action>>> peers = new LinkedHashMap<>();
+    peers.put("one.example", _ -> List.of(action("ISIN_CHANGE", a, b, 5, 1)));
+    peers.put("two.example", _ -> List.of(action("ISIN_CHANGE", a, b, 8, 1)));
+    service(peers).checkDefective(List.of(a.getId()));
+    HintDetail detail = resource.getHint(hintOf(a).getId());
+    assertThat(detail.questions()).containsExactly(SecurityActionQuestion.DIFFERENT_TERMS);
+    Integer idAction = resource.createSecurityAction(request(a, b, STEP_1, 5, 1), detail.hint().idSecurityActionHint(),
+        detail.hint().revision(), detail.drafts().getFirst().stepKey()).getBody().getId();
+    assertThat(hintOf(a).getState()).isEqualTo(SecurityActionHintState.RECORDED);
+    service(peers).checkDefective(List.of(b.getId()));
+    assertThat(hintOf(a).getState()).isEqualTo(SecurityActionHintState.RECORDED);
+
+    resource.deleteSecurityAction(idAction);
+    record(a, b, STEP_1, 3, 1);
+    assertThat(hintOf(a).getState()).as("recorded without the case, unlike both reports")
+        .isEqualTo(SecurityActionHintState.NEEDS_INPUT);
+  }
+
+  @Test
+  @DisplayName("Another successor, kind or cash amount contradicts a recorded replacement, a missing name does not")
+  void namesEveryContradiction() {
+    SecurityActionStep merger = step(SecurityActionStepEvent.MERGER, STEP_1, a, b.getIsin(), "CHF", 2, 1, 7.5);
+    assertThat(
+        List.of(merger, step(SecurityActionStepEvent.MERGER, STEP_1.minusDays(5), a, b.getIsin(), "CHF", 4, 2, 7.5),
+            step(SecurityActionStepEvent.MERGER, STEP_1, a, b.getIsin(), "CHF", 1000, 501, 7.5),
+            step(SecurityActionStepEvent.MERGER, STEP_1, a, null, null, 2, 1, null).withSuccessorName("Successor"),
+            step(SecurityActionStepEvent.SPIN_OFF, STEP_1, a, null, null, null, null, null)))
+                .noneMatch(step -> SecurityActionChainService.contradicts(merger, step));
+    assertThat(List.of(isinChange(a, b, STEP_1, 2, 1),
+        step(SecurityActionStepEvent.MERGER, STEP_1, a, c.getIsin(), "CHF", 2, 1, 7.5),
+        step(SecurityActionStepEvent.MERGER, STEP_1, a, b.getIsin(), "USD", 2, 1, 7.5),
+        step(SecurityActionStepEvent.MERGER, STEP_1, a, b.getIsin(), "CHF", 3, 1, 7.5),
+        step(SecurityActionStepEvent.MERGER, STEP_1, a, b.getIsin(), "CHF", 2, 1, 7.6),
+        step(SecurityActionStepEvent.MERGER, STEP_1, a, b.getIsin(), "CHF", 2, 1, null),
+        step(SecurityActionStepEvent.MERGER, STEP_1.plusDays(6), a, b.getIsin(), "CHF", 2, 1, 7.5)))
+            .allMatch(step -> SecurityActionChainService.contradicts(merger, step));
+  }
+
+  private static Action shifted(Action action, int days) {
+    return new Action(action.type(), action.actionDate().plusDays(days), action.isinOld(), action.currencyOld(),
+        action.isinNew(), action.currencyNew(), action.fromFactor(), action.toFactor(), action.fractionPrice(),
+        action.cashAmount(), action.allotments());
   }
 
   @Test

@@ -15,10 +15,9 @@ import grafioschtrader.entities.Securitysplit;
  * <p>
  * The event split is a split of the old security within {@value #EVENT_SPLIT_DAYS} calendar days of the action date
  * with the ratio of the action, up to the rounding of a provider; an action without a ratio takes any split in this
- * window. The effective ratio is that
- * of the action, otherwise that of the event split, otherwise 1 : 1. Units of the old security are always counted in
- * the share basis of the action date, so an event split dated on or before it has converted them already and the
- * successor is bought 1 : 1. In every other case the effective ratio converts.
+ * window. The effective ratio is that of the action, otherwise that of the event split, otherwise 1 : 1. Units of the
+ * old security are always counted in the share basis of the action date, so an event split dated on or before it has
+ * converted them already and the successor is bought 1 : 1. In every other case the effective ratio converts.
  * </p>
  *
  * @param fromFactor       old units of the effective ratio
@@ -105,10 +104,14 @@ public record SecurityActionTerms(int fromFactor, int toFactor, LocalDate eventS
     return action.getFromFactor() != null && action.getToFactor() != null;
   }
 
-  /** Compares two ratios without reducing them: a / b equals c / d when a * d equals b * c, up to the tolerance. */
   private static boolean sameRatio(int from, int to, Securitysplit split) {
-    double left = (double) from * split.getToFactor();
-    double right = (double) to * split.getFromFactor();
+    return sameRatio(from, to, split.getFromFactor(), split.getToFactor());
+  }
+
+  /** Compares two ratios without reducing them: a / b equals c / d when a * d equals b * c, up to the tolerance. */
+  static boolean sameRatio(int from, int to, int otherFrom, int otherTo) {
+    double left = (double) from * otherTo;
+    double right = (double) to * otherFrom;
     return Math.abs(left - right) <= RATIO_TOLERANCE * Math.max(left, right);
   }
 

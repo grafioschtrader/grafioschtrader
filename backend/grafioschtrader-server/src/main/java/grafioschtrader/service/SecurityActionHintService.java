@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -341,9 +342,17 @@ public class SecurityActionHintService {
         && evaluation.state() != SecurityActionHintState.DISMISSED) {
       hint.setDecision(null, null);
     }
+    // What an administrator has decided against counts only as long as the case is dismissed or the action recorded
+    boolean outdatedDecision = evaluation.successor() == null && evaluation.state() != SecurityActionHintState.DISMISSED
+        && !proposal.dismissedKeys().isEmpty();
+    if (outdatedDecision) {
+      result = result.withDismissedKeys(Set.of());
+    }
     if (changed || hint.getState() != evaluation.state() || !proposal.questions().equals(evaluation.questions())) {
       hint.setState(evaluation.state());
       hint.raiseRevision();
+      writeProposal(hint, result);
+    } else if (outdatedDecision) {
       writeProposal(hint, result);
     }
     hints.save(hint);
@@ -389,15 +398,20 @@ public class SecurityActionHintService {
 
   /**
    * Takes over what the peers know about an instrument. Opens a case when they have recorded an action GT lacks. An
-   * answer replaces what the same peer stated before; a peer without an answer keeps its statements.
+   * answer replaces what the same peer stated before; a peer without an answer keeps its statements. An instrument GT
+   * has already replaced gets a case only when a peer states another replacement than GT has recorded.
    *
-   * @param idSecuritycurrency the instrument, for which its latest recorded successor stands in
+   * @param idSecuritycurrency the instrument
    * @param answers            the answers of the peers
    */
   public void takeOverPeerSteps(Integer idSecuritycurrency, List<PeerAnswer> answers) {
     inOwnTransaction(() -> {
       Security security = securities.findByIdForSecurityAction(idSecuritycurrency).orElse(null);
-      if (!isEligible(security) || !chain.successorActions(security).isEmpty()) {
+      if (!isEligible(security)) {
+        return;
+      }
+      if (!chain.successorActions(security).isEmpty()) {
+        compareReplacement(security, answers);
         return;
       }
       List<SecurityActionStep> stated = SecurityActionProposal.reachableFrom(answers.stream()
@@ -424,6 +438,36 @@ public class SecurityActionHintService {
         evaluate(hint, security, combined, !combined.steps().equals(known.steps()), 0);
       }
     });
+  }
+
+  /** Compares what the peers state about the end of a replaced instrument with the action GT has recorded for it. */
+  private void compareReplacement(Security security, List<PeerAnswer> answers) {
+    List<SecurityActionStep> stated = answers.stream()
+        .flatMap(answer -> answer.steps().stream().filter(SecurityActionStep::endsInstrument)
+            .filter(step -> step.startsAt(security.getIsin(), security.getCurrency()))
+            .map(step -> step.withOrigins(List.of(answer.domain()))))
+        .toList();
+    boolean contradicted = !chain
+        .conflictOf(security, SecurityActionProposal.EMPTY.withSteps(SecurityActionProposal.combine(List.of(), stated)))
+        .reported().isEmpty();
+    if (!contradicted && hints.findForUpdate(security.getIdSecuritycurrency()).isEmpty()) {
+      return;
+    }
+    SecurityActionHint hint = openCase(security);
+    SecurityActionProposal known = readProposal(hint);
+    List<SecurityActionStep> kept = known.steps().stream()
+        .flatMap(step -> step.endsInstrument() && step.startsAt(security.getIsin(), security.getCurrency())
+            ? withoutReplacedStatements(List.of(step), answers).stream()
+            : Stream.of(step))
+        .toList();
+    SecurityActionProposal combined = known.withSteps(SecurityActionProposal.combine(kept, stated));
+    boolean changed = !combined.steps().equals(known.steps());
+    if (contradicted) {
+      hint.seen(SecurityActionHint.SOURCE_GTNET, now());
+    }
+    if (contradicted || changed) {
+      evaluate(hint, security, combined, changed, 0);
+    }
   }
 
   private static List<SecurityActionStep> withoutReplacedStatements(List<SecurityActionStep> steps,
@@ -556,7 +600,8 @@ public class SecurityActionHintService {
 
   /**
    * Records an action from a case, in one transaction with the check that the case is still the one the administrator
-   * has seen. A refused request leaves nothing behind.
+   * has seen. A refused request leaves nothing behind. The reports of the case count as decided, so that a variant the
+   * administrator has not chosen does not return as a contradiction to the recorded action.
    *
    * <p>
    * READ_COMMITTED, because a price load may commit a change of the successor or of a predecessor while this
@@ -580,6 +625,9 @@ public class SecurityActionHintService {
             && evaluate(hint, security).next().stream().noneMatch(step -> step.key().equals(reference.stepKey()))) {
       throw changed();
     }
+    SecurityActionProposal seen = readProposal(hint);
+    writeProposal(hint, seen.withDismissedKeys(seen.stepKeys()));
+    hints.save(hint);
     return recording.call();
   }
 

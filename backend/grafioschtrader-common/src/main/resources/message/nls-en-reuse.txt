@@ -141,3 +141,5 @@ NICKEL
 
 # --- Deliberate: international identifier.
 CUSIP
+# The administrator of the resolution plan is called the same in German.
+RESOLUTION_BY_ADMINISTRATOR

@@ -199,13 +199,9 @@ public class SpinOffApplyService {
       throw invalid("gt.security.action.already.reversed");
     }
     List<Transaction> tagged = transactions.findByIdSecurityActionApp(application.getId());
-    // The legs of a simulation environment are a copy of the source tenant's opening state, never its own application
-    if (tagged.stream().anyMatch(Transaction::isSimulationOpening)) {
-      throw new GeneralNotTranslatedWithArgumentsException("gt.simulation.opening.protected", null);
-    }
+    requireReversible(action, application, tagged);
     List<Transaction> legs = tagged.stream().filter(t -> t.getSecurityActionRole() != null).toList();
     List<Transaction> own = tagged.stream().filter(t -> t.getSecurityActionRole() == null).toList();
-    requireNoDependentBooking(action, application, tenant, legs);
 
     application.setIdTransactionSell(null);
     application.setIdTransactionBuy(null);
@@ -216,6 +212,33 @@ public class SpinOffApplyService {
     transactions.deleteAll(legs);
     support.countApplication(id, tenant, -1);
     support.scheduleRebuild(tenant);
+  }
+
+  /**
+   * Tells whether an application could be reversed now, for the plan of an administrator. Only the tenant learns what
+   * is in the way.
+   *
+   * @param action      the action
+   * @param application an active application of it
+   * @return false when {@link #reverse} would refuse it
+   */
+  public boolean isReversible(SecurityAction action, SecurityActionApplication application) {
+    try {
+      requireReversible(action, application, transactions.findByIdSecurityActionApp(application.getId()));
+      return true;
+    } catch (DataViolationException | GeneralNotTranslatedWithArgumentsException _) {
+      return false;
+    }
+  }
+
+  private void requireReversible(SecurityAction action, SecurityActionApplication application,
+      List<Transaction> tagged) {
+    // The legs of a simulation environment are a copy of the source tenant's opening state, never its own application
+    if (tagged.stream().anyMatch(Transaction::isSimulationOpening)) {
+      throw new GeneralNotTranslatedWithArgumentsException("gt.simulation.opening.protected", null);
+    }
+    requireNoDependentBooking(action, application, application.getIdTenant(),
+        tagged.stream().filter(t -> t.getSecurityActionRole() != null).toList());
   }
 
   /**

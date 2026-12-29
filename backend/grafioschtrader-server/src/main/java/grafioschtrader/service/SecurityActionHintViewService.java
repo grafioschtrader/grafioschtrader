@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -26,6 +27,7 @@ import grafioschtrader.dto.SecurityActionHintDtos.Draft;
 import grafioschtrader.dto.SecurityActionHintDtos.DraftAllotment;
 import grafioschtrader.dto.SecurityActionHintDtos.HintDetail;
 import grafioschtrader.dto.SecurityActionHintDtos.HintList;
+import grafioschtrader.dto.SecurityActionHintDtos.HintResolution;
 import grafioschtrader.dto.SecurityActionHintDtos.HintRow;
 import grafioschtrader.dto.SecurityActionHintDtos.HintSource;
 import grafioschtrader.dto.SecurityActionHintDtos.RecordableHint;
@@ -43,8 +45,10 @@ import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.repository.SecurityActionHintJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.securityaction.research.SecurityActionResearchService;
+import grafioschtrader.service.SecurityActionChainService.Conflict;
 import grafioschtrader.service.SecurityActionChainService.Evaluation;
 import grafioschtrader.types.SecurityActionHintState;
+import grafioschtrader.types.SecurityActionQuestion;
 import grafioschtrader.types.SecurityActionType;
 
 /** Describes the cases of missing security actions for the work list of the administrator. */
@@ -57,6 +61,10 @@ public class SecurityActionHintViewService {
   private static final List<Byte> UNSETTLED = Arrays.stream(SecurityActionHintState.values())
       .filter(SecurityActionHintState::isUnsettled).map(SecurityActionHintState::getValue).toList();
 
+  /** The questions no single step answers, because something recorded has to be taken back first. */
+  private static final Set<SecurityActionQuestion> NEED_RESOLUTION = EnumSet.of(SecurityActionQuestion.LATER_SPIN_OFF,
+      SecurityActionQuestion.RECORDED_DIFFERENTLY);
+
   private final SecurityActionHintJpaRepository hints;
   private final SecurityJpaRepository securities;
   private final SecurityActionHintService hintService;
@@ -64,11 +72,12 @@ public class SecurityActionHintViewService {
   private final SecurityActionResearchService researchService;
   private final SecurityActionHintRecordingService recordingService;
   private final RecordableStepService recordableStepService;
+  private final SecurityActionResolutionService resolutionService;
 
   public SecurityActionHintViewService(SecurityActionHintJpaRepository hints, SecurityJpaRepository securities,
       SecurityActionHintService hintService, SecurityActionChainService chain,
       SecurityActionResearchService researchService, SecurityActionHintRecordingService recordingService,
-      RecordableStepService recordableStepService) {
+      RecordableStepService recordableStepService, SecurityActionResolutionService resolutionService) {
     this.hints = hints;
     this.securities = securities;
     this.hintService = hintService;
@@ -76,6 +85,7 @@ public class SecurityActionHintViewService {
     this.researchService = researchService;
     this.recordingService = recordingService;
     this.recordableStepService = recordableStepService;
+    this.resolutionService = resolutionService;
   }
 
   /**
@@ -146,8 +156,7 @@ public class SecurityActionHintViewService {
    * @throws ResponseStatusException with status 409 when the case no longer exists
    */
   public HintDetail detail(Integer idHint) {
-    SecurityActionHint hint = hints.findById(idHint)
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, SecurityActionHintService.CHANGED_KEY));
+    SecurityActionHint hint = requireHint(idHint);
     Security security = securities.findById(hint.getIdSecuritycurrency()).orElseThrow();
     Evaluation evaluation = hintService.evaluate(hint, security);
     Set<String> nextKeys = evaluation.next().stream().map(SecurityActionStep::key).collect(Collectors.toSet());
@@ -161,6 +170,29 @@ public class SecurityActionHintViewService {
     return new HintDetail(toRow(hint, security, proposal, runs), steps, evaluation.questions(),
         chain.recordedSteps(security), drafts, toSplitDrafts(security, evaluation.next()), proposal.research(),
         reverseSplitOf(hint, security, proposal));
+  }
+
+  /**
+   * Describes how the contradiction of a case is resolved, with the progress of every step. It can be asked for as long
+   * as the case exists, so that the steps after the question has gone are shown as well.
+   *
+   * @param idHint the case
+   * @return the plan as it follows from the present state
+   * @throws ResponseStatusException with status 409 when the case no longer exists
+   */
+  public HintResolution resolution(Integer idHint) {
+    SecurityActionHint hint = requireHint(idHint);
+    Security security = securities.findById(hint.getIdSecuritycurrency()).orElseThrow();
+    SecurityActionProposal proposal = hintService.readProposal(hint);
+    Conflict conflict = chain.conflictOf(security, proposal);
+    return new HintResolution(toRow(hint, security, proposal, runsOf(List.of(hint))),
+        hintService.evaluate(hint, security).questions(), conflict.recorded(), conflict.reported(),
+        resolutionService.plan(security, proposal, conflict));
+  }
+
+  private SecurityActionHint requireHint(Integer idHint) {
+    return hints.findById(idHint)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, SecurityActionHintService.CHANGED_KEY));
   }
 
   /** The split behind a case that knows nothing else, so that the administrator sees its reason. */
@@ -197,7 +229,8 @@ public class SecurityActionHintViewService {
         hint.getFirstSeen(), hint.getLastSeen(), hint.getOccurrences(), hint.getState(), hint.getRevision(),
         hint.getReason(), stillReported, runs.researches().get(hint.getIdSecurityActionHint()),
         research == null ? null : research.outcome(), recording,
-        evaluation == null ? null : chain.blockingSpinOff(security, evaluation).orElse(null));
+        evaluation == null ? null : chain.blockingSpinOff(security, evaluation).orElse(null),
+        evaluation != null && evaluation.questions().stream().anyMatch(NEED_RESOLUTION::contains));
   }
 
   /** The instrument is null for a step that starts at a successor, which GT may not have yet. */
