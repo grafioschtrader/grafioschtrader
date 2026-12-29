@@ -51,8 +51,8 @@ const POLL_MS = 5000;
 
 /**
  * Work list of the administrator with the hints to missing security actions. From here the next step of a hint is
- * recorded, several ISIN changes are recorded at once, the plan to resolve a contradiction is shown, the GTNet peers are asked, a research with a language model is
- * started, and a hint is dismissed or reopened.
+ * recorded, several actions are recorded at once, the plan to resolve a contradiction is shown, the GTNet peers are
+ * asked, a research with a language model is started, and a hint is dismissed or reopened.
  */
 @Component({
   selector: 'security-action-hint-table',
@@ -136,7 +136,7 @@ export class SecurityActionHintTableComponent extends TableConfigBase implements
   readonly selected = signal<HintTableRow | null>(null);
   readonly contextMenuItems = signal<MenuItem[]>([]);
   readonly prefill = signal<HintPrefill | null>(null);
-  /** True while the dialog to record several ISIN changes is shown. */
+  /** True while the dialog to record several actions is shown. */
   readonly recordingSeveral = signal(false);
   /** The hint whose resolution plan is shown. */
   readonly resolving = signal<number | null>(null);

@@ -131,9 +131,13 @@ type RecordableRow = HintChainStep & {
   styles: `
     .step-target {
       display: grid;
-      grid-template-columns: 9.5rem 5.5rem 4.5rem 1fr;
+      grid-template-columns: 8.5rem 4rem 4rem minmax(0, 1fr);
       align-items: center;
       gap: 0.25rem;
+    }
+    .step-target p-select {
+      width: 100%;
+      min-width: 0;
     }
   `
 })

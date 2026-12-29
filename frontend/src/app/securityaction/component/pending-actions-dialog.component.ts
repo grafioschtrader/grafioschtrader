@@ -58,7 +58,7 @@ import { SpinOffApplyPanelComponent } from './spin-off-apply-panel.component';
       } @else if (!loading()) {
         <p-button [label]="'PENDING_ACTIONS_RETRY' | translate" [text]="true" (onClick)="load()" />
       }
-      <ol class="list-unstyled">
+      <ol style="list-style: none; padding-left: 0">
         @for (step of steps(); track step.idSecurityAction; let i = $index) {
           <li
             [class.fw-bold]="i === done().length"
