@@ -148,28 +148,44 @@ public class McpSecurityConfig {
       toolBeans.add(gtMcpHelpTools);
     }
     return new SyncStatelessMcpToolProvider(toolBeans).getToolSpecifications().stream()
-        .map(tool -> GTMcpConnectorTools.CHECK_TOOL.equals(tool.tool().name()) ? describeDraft(tool) : tool).toList();
+        .map(tool -> switch (tool.tool().name()) {
+        case GTMcpConnectorTools.CHECK_TOOL -> describeDraft(tool,
+            Map.of("draft", schemaOf(ConnectorDraft.class), "testCase", schemaOf(ConnectorTestCase.class)));
+        case GTMcpConnectorTools.CREATE_TOOL -> describeDraft(tool,
+            Map.of("draft", schemaOf(ConnectorDraft.class, "readableName", "description")));
+        default -> tool;
+        }).toList();
   }
 
   /**
-   * Puts the fields of a draft and of its test case into the input schema. The tool takes both as maps, for which the
+   * Puts the fields of a draft and of its test case into the input schema. The tools take both as maps, for which the
    * generated schema names no field.
+   *
+   * @param described the schema by name of the parameter
    */
-  private static SyncToolSpecification describeDraft(SyncToolSpecification specification) {
+  private static SyncToolSpecification describeDraft(SyncToolSpecification specification,
+      Map<String, JsonNode> described) {
     Tool tool = specification.tool();
     Map<String, Object> schema = new LinkedHashMap<>(tool.inputSchema());
     Map<String, Object> properties = new LinkedHashMap<>();
     ((Map<?, ?>) schema.get("properties")).forEach((name, property) -> properties.put((String) name, property));
-    properties.put("draft", schemaOf(ConnectorDraft.class));
-    properties.put("testCase", schemaOf(ConnectorTestCase.class));
+    properties.putAll(described);
     schema.put("properties", properties);
     return new SyncToolSpecification(new Tool(tool.name(), tool.title(), tool.description(), schema,
         tool.outputSchema(), tool.annotations(), tool.meta(), tool.icons()), specification.callHandler());
   }
 
-  private static JsonNode schemaOf(Class<?> type) {
+  /**
+   * The schema of a type.
+   *
+   * @param alsoRequired fields that this tool demands although the type leaves them optional
+   */
+  private static JsonNode schemaOf(Class<?> type, String... alsoRequired) {
     ObjectNode schema = (ObjectNode) JsonMapper.shared().readTree(McpJsonSchemaGenerator.generateFromClass(type));
     schema.remove("$schema");
+    for (String field : alsoRequired) {
+      schema.withArray("required").add(field);
+    }
     return schema;
   }
 

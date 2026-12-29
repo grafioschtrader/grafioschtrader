@@ -127,7 +127,13 @@ public class ConnectorDraftCheckService {
     return checker.check(def, cases, () -> usersWithRunningCheck.remove(idUser));
   }
 
-  private void checkShortId(String shortId) {
+  /**
+   * Refuses a short id that another generic connector uses or that belongs to another data provider.
+   *
+   * @param shortId the short id of a draft
+   * @throws ConnectorDraftException when it cannot be used
+   */
+  void checkShortId(String shortId) {
     if (connectorDefs.findByShortId(shortId).isPresent()) {
       throw invalid("shortId", "gt.connector.draft.short.id.exists", shortId);
     }

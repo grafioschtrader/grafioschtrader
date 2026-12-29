@@ -1,5 +1,6 @@
 package grafioschtrader.mcp;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -17,6 +18,7 @@ import grafioschtrader.connector.instrument.generic.ConnectorCheckResult;
 import grafioschtrader.connector.instrument.generic.ConnectorDraftCheckService;
 import grafioschtrader.connector.instrument.generic.ConnectorDraftException;
 import grafioschtrader.connector.instrument.generic.ConnectorDraftReader;
+import grafioschtrader.connector.instrument.generic.ConnectorDraftService;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.repository.GenericConnectorDefJpaRepository;
 
@@ -28,12 +30,15 @@ public class McpConnectorToolService {
   private final GenericConnectorDefJpaRepository connectorDefs;
   private final ObjectProvider<IFeedConnector> programmedConnectors;
   private final ConnectorDraftCheckService checkService;
+  private final ConnectorDraftService draftService;
 
   public McpConnectorToolService(GenericConnectorDefJpaRepository connectorDefs,
-      ObjectProvider<IFeedConnector> programmedConnectors, ConnectorDraftCheckService checkService) {
+      ObjectProvider<IFeedConnector> programmedConnectors, ConnectorDraftCheckService checkService,
+      ConnectorDraftService draftService) {
     this.connectorDefs = connectorDefs;
     this.programmedConnectors = programmedConnectors;
     this.checkService = checkService;
+    this.draftService = draftService;
   }
 
   /** An endpoint of an existing connector. */
@@ -56,6 +61,11 @@ public class McpConnectorToolService {
     public int rowCount() {
       return genericConnectors.size() + builtInConnectors.size();
     }
+  }
+
+  /** A saved draft and what remains to be done before it loads prices. */
+  public record SavedDraft(Integer idGenericConnector, String shortId, String name, boolean activated,
+      List<String> nextSteps) {
   }
 
   ConnectorList listGenericConnectors() {
@@ -85,10 +95,7 @@ public class McpConnectorToolService {
    * @param testCase the instruments to try as the client sent them, null for none
    */
   ConnectorCheckResult checkGenericConnector(Map<String, Object> draft, Map<String, Object> testCase) {
-    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
-    if (user.isHomeTenantReadOnly() || user.isTenantAccessReadOnly()) {
-      throw new McpToolException(McpErrorCode.DOMAIN_ERROR, "gt.mcp.tenant.read.only");
-    }
+    User user = requireWritable();
     try {
       return checkService.check(ConnectorDraftReader.readDraft(draft), ConnectorDraftReader.readTestCase(testCase),
           user);
@@ -98,6 +105,43 @@ public class McpConnectorToolService {
       throw new McpToolException(McpErrorCode.DOMAIN_ERROR, "gt.connector.draft.budget",
           e.limitEntityTransactionError.limit);
     }
+  }
+
+  /**
+   * Saves a draft as an inactive connector of the current user.
+   *
+   * @param draft the draft as the client sent it
+   */
+  SavedDraft createGenericConnectorDraft(Map<String, Object> draft) throws Exception {
+    User user = requireWritable();
+    try {
+      GenericConnectorDef saved = draftService.save(ConnectorDraftReader.readDraft(draft), user);
+      return new SavedDraft(saved.getIdGenericConnector(), saved.getShortId(), saved.getReadableName(),
+          saved.isActivated(), nextSteps(saved));
+    } catch (ConnectorDraftException e) {
+      throw toToolException(e);
+    }
+  }
+
+  private static List<String> nextSteps(GenericConnectorDef saved) {
+    List<String> steps = new ArrayList<>();
+    steps.add("The user reviews the connector in GT under Base data, generic connectors.");
+    steps.add("""
+        The user clarifies the terms of use of the provider. Sending the prices over GTNet is off; the user may switch \
+        it on only if the terms allow it.""");
+    if (saved.isNeedsApiKey()) {
+      steps.add("An administrator enters the API key in GT. The key never belongs in this conversation.");
+    }
+    steps.add("An administrator activates the connector. Before that no instrument can use it.");
+    return steps;
+  }
+
+  private static User requireWritable() {
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    if (user.isHomeTenantReadOnly() || user.isTenantAccessReadOnly()) {
+      throw new McpToolException(McpErrorCode.DOMAIN_ERROR, "gt.mcp.tenant.read.only");
+    }
+    return user;
   }
 
   private static McpToolException toToolException(ConnectorDraftException e) {

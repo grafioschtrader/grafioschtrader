@@ -42,6 +42,7 @@ import grafioschtrader.connector.instrument.generic.ConnectorCheckResult.Severit
 import grafioschtrader.connector.instrument.generic.ConnectorCheckResult.Verdict;
 import grafioschtrader.connector.instrument.generic.ProviderServer.Answer;
 import grafioschtrader.entities.Assetclass;
+import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Stockexchange;
@@ -171,6 +172,29 @@ class ConnectorDraftCheckerTest {
 
     changes.put("options", "[\"SKIP_WEEKEND_DATA\", \"REMOVE_DUPLICATE_DATES\"]");
     assertThat(history().findings()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Rows of a weekend are right for a cryptocurrency, surplus for another pair and open without currencies")
+  void weekendOfACurrencyPair() {
+    changes.put("instrumentType", "\"CURRENCY\"");
+    provider.answerJson("[" + rowList(START, TODAY.minusDays(7), _ -> true) + "," + row(TODAY.minusDays(6), 100) + ","
+        + row(TODAY, 100) + "]");
+
+    assertThat(weekend(new Currencypair("BTC", "EUR"))).isEmpty();
+    assertThat(weekend(new Currencypair("EUR", "CHF"))).singleElement().satisfies(finding -> {
+      assertThat(finding.severity()).isEqualTo(Severity.WARNING);
+      assertThat(finding.details()).containsKey("option");
+    });
+    assertThat(weekend(null)).singleElement().satisfies(finding -> {
+      assertThat(finding.severity()).isEqualTo(Severity.INFO);
+      assertThat(finding.details()).doesNotContainKey("option").containsEntry("reason", "CURRENCIES_NOT_NAMED");
+    });
+  }
+
+  private List<Finding> weekend(Currencypair pair) {
+    return history(new ConnectorCheckCases(null, new Case("abc", "abc", null, pair, null), null)).findings().stream()
+        .filter(finding -> finding.code() == FindingCode.WEEKEND_ROWS).toList();
   }
 
   @Test

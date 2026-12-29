@@ -84,7 +84,7 @@ public class ConnectorDraftValidator {
 
   /**
    * Checks a draft and creates the definition a connector is built from. Whether the short id is still free is not
-   * checked here, see {@link ConnectorDraftCheckService}.
+   * checked here, see {@link ConnectorDraftCheckService#checkShortId}.
    *
    * @param draft the draft as {@link ConnectorDraftReader} read it
    * @return an unsaved, inactive definition that does not share its prices over GTNet
@@ -119,6 +119,24 @@ public class ConnectorDraftValidator {
     def.setSupportsSecurity(serves(def, InstrumentType.SECURITY));
     def.setSupportsCurrency(serves(def, InstrumentType.CURRENCY));
     checkHosts(def);
+    return def;
+  }
+
+  /**
+   * Turns a draft into a definition that can be saved. In contrast to a check, every user sees the result, so it needs
+   * a name and a description in every language of the user interface.
+   *
+   * @param draft the draft as {@link ConnectorDraftReader} read it
+   * @return an unsaved, inactive definition that does not share its prices over GTNet
+   * @throws ConnectorDraftException for the first rule that is broken
+   */
+  public GenericConnectorDef toSavableDefinition(ConnectorDraft draft) {
+    GenericConnectorDef def = toDefinition(draft);
+    require(draft.readableName(), "readableName");
+    Map<String, String> texts = require(draft.description(), "description");
+    for (String language : UiLanguages.codes()) {
+      def.getDescriptionNLS().getMap().put(language, require(texts.get(language), "description." + language).strip());
+    }
     return def;
   }
 

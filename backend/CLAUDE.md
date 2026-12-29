@@ -783,7 +783,7 @@ Rules for every payload:
 
 The MCP server (`grafioschtrader.mcp`, GitHub issues #284 and #330) reads, and its only writes are standalone
 security alerts (price, position, price change) and their deletion — an alert sends messages and never books. It can
-also try the draft of a generic connector, which stores nothing. Bookings and every other change of portfolio data
+also try the draft of a generic connector, which stores nothing, and save it as an inactive connector. Bookings and every other change of portfolio data
 stay out of reach of an assistant.
 
 - **Every tool has a scope in `McpToolScopes`** (`READ` / `WRITE` / `WRITE_EXTERNAL`; a name missing from the map
@@ -804,6 +804,8 @@ stay out of reach of an assistant.
   `GenericConnectorDef` / `GenericConnectorEndpoint` that a draft may set therefore needs an entry in `ConnectorDraft`
   and in `ConnectorDraftValidator`. Provider text leaves the check only as `untrustedContent.bodySnippet`, never in a
   finding or the log. Each check spends the daily budget `ConnectorDraftCheck`; a draft with an API key sends nothing.
+- **`create_generic_connector_draft` saves through `ConnectorDraftService`**, with the limits of the user interface. The
+  connector stays inactive and `gtNetSendAllowed` false. No tool activates, changes or deletes a connector.
 - **Tools are registered explicitly.** `spring.ai.mcp.server.tool-callback-converter=false` also disables the
   `@McpTool` spec factory, and the annotation scanner is off, so a tool exists only if it is a method of
   `GTMcpReadTools`, `GTMcpAlertTools`, `GTMcpConnectorTools` or `GTMcpHelpTools` —

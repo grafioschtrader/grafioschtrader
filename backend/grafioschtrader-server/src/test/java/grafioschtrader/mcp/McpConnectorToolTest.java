@@ -40,6 +40,7 @@ import grafiosch.types.AccessTokenScope;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.connector.instrument.generic.ProviderServer;
 import grafioschtrader.entities.Tenant;
+import grafioschtrader.repository.GenericConnectorDefJpaRepository;
 import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.rest.BaseIntegrationTest;
 import grafioschtrader.types.TenantKindType;
@@ -58,6 +59,7 @@ class McpConnectorToolTest extends BaseIntegrationTest {
 
   private static final String EMAIL = "mcp-connector-tool@test.local";
   private static final String CHECK = "check_generic_connector";
+  private static final String CREATE = "create_generic_connector_draft";
   private static final Map<String, Object> TEST_CASE = Map.of("security", Map.of("historyExtension", "ABC"));
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -71,6 +73,8 @@ class McpConnectorToolTest extends BaseIntegrationTest {
   private TenantJpaRepository tenants;
   @Autowired
   private UserAccessTokenJpaRepository tokens;
+  @Autowired
+  private GenericConnectorDefJpaRepository connectorDefs;
   @Autowired
   private EntityLimitService entityLimitService;
   @Autowired
@@ -107,10 +111,13 @@ class McpConnectorToolTest extends BaseIntegrationTest {
   @DisplayName("Tokens for reading and for writing get HTTP 403 with the missing scope, and nothing is requested")
   void lowerScopesAreRefused() {
     for (AccessTokenScope scope : List.of(AccessTokenScope.READ, AccessTokenScope.WRITE)) {
-      String header = mcpRequest(personalToken(scope), "tools/call",
-          Map.of("name", CHECK, "arguments", Map.of("draft", draft(), "testCase", TEST_CASE))).exchange().expectStatus()
-              .isForbidden().returnResult(String.class).getResponseHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE);
-      assertThat(header).contains("error=\"insufficient_scope\"").contains("mcp.external");
+      String token = personalToken(scope);
+      for (String name : List.of(CHECK, CREATE)) {
+        String header = mcpRequest(token, "tools/call", Map.of("name", name, "arguments", Map.of("draft", draft())))
+            .exchange().expectStatus().isForbidden().returnResult(String.class).getResponseHeaders()
+            .getFirst(HttpHeaders.WWW_AUTHENTICATE);
+        assertThat(header).contains("error=\"insufficient_scope\"").contains("mcp.external");
+      }
     }
     assertThat(provider.requested()).isEmpty();
   }
@@ -215,6 +222,44 @@ class McpConnectorToolTest extends BaseIntegrationTest {
   }
 
   @Test
+  @DisplayName("A saved draft is returned with the next steps, and its short id is taken from then on")
+  void createDraft() {
+    Map<String, Object> draft = new HashMap<>(draft());
+    draft.put("needsApiKey", true);
+    draft.put("readableName", "Saved by an assistant");
+    draft.put("description", Map.of("de", "Kurse", "en", "Prices"));
+    try {
+      JsonNode saved = tool(externalToken, CREATE, Map.of("draft", draft));
+
+      assertThat(saved.get("idGenericConnector").asInt()).isPositive();
+      assertThat(saved.get("shortId").asString()).isEqualTo("mcpcheck");
+      assertThat(saved.get("activated").asBoolean()).isFalse();
+      assertThat(saved.get("nextSteps")).hasSize(4);
+      assertThat(jdbcTemplate.queryForObject("SELECT created_by FROM generic_connector_def WHERE short_id = 'mcpcheck'",
+          Integer.class)).isEqualTo(user.getIdUser());
+
+      JsonNode error = error(externalToken, CREATE, Map.of("draft", draft));
+      assertThat(error.get("code").asString()).isEqualTo("INVALID_ARGUMENT");
+      assertThat(error.get("parameter").asString()).isEqualTo("shortId");
+    } finally {
+      connectorDefs.findByShortId("mcpcheck").ifPresent(connectorDefs::delete);
+    }
+  }
+
+  @Test
+  @DisplayName("The tool that saves declares name and description as mandatory")
+  void schemaOfTheSavedDraft() {
+    for (JsonNode tool : call(externalToken, "tools/list", Map.of()).get("tools")) {
+      if (CREATE.equals(tool.get("name").asString())) {
+        assertThat(names(tool.at("/inputSchema/properties/draft/required"))).containsExactlyInAnyOrder("shortId",
+            "domainUrl", "endpoints", "readableName", "description");
+        return;
+      }
+    }
+    throw new AssertionError(CREATE + " is not offered");
+  }
+
+  @Test
   @DisplayName("The list names generic and built-in connectors without headers")
   void listConnectors() {
     JsonNode result = tool(personalToken(AccessTokenScope.READ), "list_generic_connectors", Map.of());
@@ -260,7 +305,11 @@ class McpConnectorToolTest extends BaseIntegrationTest {
   }
 
   private JsonNode error(String token, Map<String, Object> arguments) {
-    JsonNode result = call(token, "tools/call", Map.of("name", CHECK, "arguments", arguments));
+    return error(token, CHECK, arguments);
+  }
+
+  private JsonNode error(String token, String name, Map<String, Object> arguments) {
+    JsonNode result = call(token, "tools/call", Map.of("name", name, "arguments", arguments));
     assertThat(result.get("isError").asBoolean()).as(result.toString()).isTrue();
     return JSON.readTree(result.at("/content/0/text").asString());
   }

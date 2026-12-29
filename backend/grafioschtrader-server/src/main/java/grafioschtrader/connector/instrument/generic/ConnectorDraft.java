@@ -113,7 +113,8 @@ public record ConnectorDraft(
           {valorCH}""") String urlExtensionTemplate, @JsonProperty(required = false) @Schema(description = """
           Rows the provider returns at most per request. GT then asks for the days after the last row until the end \
           date is reached""") Integer maxDataPoints, @JsonProperty(required = false) @Schema(description = """
-          FS_HISTORY: SKIP_WEEKEND_DATA, REMOVE_DUPLICATE_DATES; FS_INTRA: INTRADAY_USE_LAST_BAR takes the last \
+          FS_HISTORY: SKIP_WEEKEND_DATA (not for cryptocurrencies, which trade on weekends), \
+          REMOVE_DUPLICATE_DATES; FS_INTRA: INTRADAY_USE_LAST_BAR takes the last \
           instead of the first element""") List<EndpointOption> options,
       @JsonProperty(required = false) @Schema(description = """
           Fields of the response. Empty to see only what GT receives from the address""") List<FieldMapping> fieldMappings) {

@@ -40,6 +40,7 @@ import grafioschtrader.connector.instrument.generic.ConnectorCheckResult.Verdict
 import grafioschtrader.connector.instrument.generic.ConnectorDraft.Feed;
 import grafioschtrader.connector.instrument.generic.ConnectorDraft.InstrumentType;
 import grafioschtrader.connector.instrument.generic.ConnectorDraftChecker.EndpointRun;
+import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.entities.GenericConnectorEndpoint;
 import grafioschtrader.entities.Historyquote;
@@ -265,8 +266,8 @@ final class ConnectorCheckEvaluator {
         : compare(rows, testCase.reference(), "SECURITY".equals(endpoint.getInstrumentType()), findings);
   }
 
-  private static void addDeliveredFindings(GenericConnectorEndpoint endpoint, EndpointRun run,
-      List<Historyquote> delivered, List<Finding> findings) {
+  private void addDeliveredFindings(GenericConnectorEndpoint endpoint, EndpointRun run, List<Historyquote> delivered,
+      List<Finding> findings) {
     if (!run.pages().stream().allMatch(ConnectorCheckEvaluator::isAscending)) {
       findings
           .add(FindingCode.NOT_ASCENDING.with(endpoint.getMaxDataPoints() == null ? Severity.WARNING : Severity.ERROR,
@@ -283,7 +284,20 @@ final class ConnectorCheckEvaluator {
     long weekend = delivered.stream().map(row -> row.getDate().getDayOfWeek())
         .filter(day -> day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY).count();
     if (weekend > 0 && !options.contains(EndpointOption.SKIP_WEEKEND_DATA)) {
-      findings.add(FindingCode.WEEKEND_ROWS.with("rows", weekend, "option", EndpointOption.SKIP_WEEKEND_DATA));
+      addWeekendFinding(endpoint, weekend, findings);
+    }
+  }
+
+  /**
+   * Cryptocurrencies trade on weekends, so their rows belong to the history. Without both currencies of the test case
+   * GT cannot tell, and advising to skip the rows could lose real prices.
+   */
+  private void addWeekendFinding(GenericConnectorEndpoint endpoint, long rows, List<Finding> findings) {
+    Currencypair pair = cases.of(endpoint).currencyPair();
+    if (pair == null && InstrumentType.CURRENCY.name().equals(endpoint.getInstrumentType())) {
+      findings.add(FindingCode.WEEKEND_ROWS.with(Severity.INFO, "rows", rows, "reason", "CURRENCIES_NOT_NAMED"));
+    } else if (pair == null || !pair.getIsCryptocurrency()) {
+      findings.add(FindingCode.WEEKEND_ROWS.with("rows", rows, "option", EndpointOption.SKIP_WEEKEND_DATA));
     }
   }
 

@@ -65,7 +65,10 @@ public record ConnectorCheckResult(@Schema(description = "Verdict over all endpo
     ROWS_DROPPED(Severity.WARNING),
     /** A date appears more than once and REMOVE_DUPLICATE_DATES is not set. */
     DUPLICATE_DATES(Severity.WARNING),
-    /** Rows on a weekend and SKIP_WEEKEND_DATA is not set. */
+    /**
+     * Rows on a weekend and SKIP_WEEKEND_DATA is not set. Never for a cryptocurrency; only a hint when the test case
+     * does not name the currencies.
+     */
     WEEKEND_ROWS(Severity.WARNING),
     /** The number of rows looks like a limit of the provider and maxDataPoints is not set. */
     PAGE_LIMIT_SUSPECTED(Severity.WARNING),
