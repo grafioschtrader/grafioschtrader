@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -74,12 +75,12 @@ final class SecurityActionChain {
 
   /** Whether the security is the successor of an action or one of its targets. */
   static boolean leadsTo(SecurityAction action, Integer idSecurity) {
-    return successors(action).anyMatch(s -> s != null && idSecurity.equals(s.getIdSecuritycurrency()));
+    return successors(action).anyMatch(s -> idSecurity.equals(s.getIdSecuritycurrency()));
   }
 
   /** The successor of an ISIN change or merger, the targets of a spin-off. */
-  private static Stream<Security> successors(SecurityAction action) {
+  static Stream<Security> successors(SecurityAction action) {
     return Stream.concat(Stream.ofNullable(action.getSecurityNew()),
-        action.getAllotments().stream().map(SecurityActionAllotment::getSecurityNew));
+        action.getAllotments().stream().map(SecurityActionAllotment::getSecurityNew)).filter(Objects::nonNull);
   }
 }

@@ -172,7 +172,8 @@ class SpinOffRecordingIntegrationTest {
     assertViolation(() -> resource.correctSpinOff(saved.getId(), ratio), "gt.security.action.immutable");
     correction.setActionDate(EX_DATE.plusDays(1));
     assertViolation(() -> resource.correctSpinOff(saved.getId(), correction), "gt.security.action.immutable");
-    assertViolation(() -> resource.applySecurityAction(saved.getId()), "gt.security.action.spinoff.preview.stale");
+    assertViolation(() -> resource.applySecurityAction(saved.getId(), null),
+        "gt.security.action.spinoff.preview.stale");
   }
 
   @Test
@@ -394,14 +395,15 @@ class SpinOffRecordingIntegrationTest {
   }
 
   @Test
-  void proposesSkipForAManualPatternOrAnImportedDeliveryAndRejectsStaleUnits() throws Exception {
+  void proposesLinkForOwnBookingsSkipForADoubtfulOneAndRejectsStaleUnits() throws Exception {
     Tenant tenant = testTenant();
     Account manual = account(tenant, "Manual");
     Account imported = account(tenant, "Imported delivery");
     Account simple = account(tenant, "Unrelated purchase");
+    Account doubtful = account(tenant, "Almost entitled");
     SecurityAction action = actionWithPrices();
     Security child = action.getAllotments().getFirst().getSecurityNew();
-    for (Account account : List.of(manual, imported, simple)) {
+    for (Account account : List.of(manual, imported, simple, doubtful)) {
       booking(account, parent, TransactionType.ACCUMULATE, 100, 58, EX_DATE.minusMonths(4));
     }
     booking(manual, parent, TransactionType.REDUCE, 100, 76, EX_DATE);
@@ -409,14 +411,17 @@ class SpinOffRecordingIntegrationTest {
     booking(manual, child, TransactionType.ACCUMULATE, 25, 48, EX_DATE);
     booking(imported, child, TransactionType.ACCUMULATE, 25, 48, EX_DATE);
     booking(simple, child, TransactionType.ACCUMULATE, 10, 48, EX_DATE);
+    booking(doubtful, child, TransactionType.ACCUMULATE, 24, 48, EX_DATE);
     var preview = resource.previewSpinOff(action.getId());
     assertThat(preview.accounts()).extracting(row -> row.idSecurityaccount() + ":" + row.decision()).containsExactly(
-        manual.security().getId() + ":SKIP", imported.security().getId() + ":SKIP",
-        simple.security().getId() + ":BOOK");
+        manual.security().getId() + ":LINK", imported.security().getId() + ":LINK", simple.security().getId() + ":BOOK",
+        doubtful.security().getId() + ":SKIP");
+    assertThat(preview.accounts()).extracting(row -> row.linked().size()).containsExactly(3, 1, 0, 0);
     assertThat(preview.accounts().get(1).targets()).singleElement().satisfies(t -> assertThat(t.recorded()).isTrue());
     var decisions = List.of(new SpinOffDecisionDto(manual.security().getId(), Decision.SKIP, List.of()),
         new SpinOffDecisionDto(imported.security().getId(), Decision.SKIP, List.of()),
-        new SpinOffDecisionDto(simple.security().getId(), Decision.BOOK, List.of()));
+        new SpinOffDecisionDto(simple.security().getId(), Decision.BOOK, List.of()),
+        new SpinOffDecisionDto(doubtful.security().getId(), Decision.SKIP, List.of()));
     assertViolation(
         () -> resource.applySecurityAction(action.getId(), new SpinOffApplyRequestDto("outdated", decisions)),
         "gt.security.action.spinoff.preview.stale");

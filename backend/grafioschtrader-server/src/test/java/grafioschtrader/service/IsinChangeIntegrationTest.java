@@ -36,9 +36,14 @@ import grafiosch.entities.Role;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
+import grafiosch.repository.EntityLimitJpaRepository;
 import grafiosch.repository.RoleJpaRepository;
 import grafiosch.repository.TaskDataChangeJpaRepository;
+import grafiosch.service.EntityLimitService;
 import grafiosch.types.TaskDataExecPriority;
+import grafioschtrader.config.LimitKeyConfig;
+import grafioschtrader.dto.IsinChangeApplyRequestDto;
+import grafioschtrader.dto.IsinChangePreviewDto;
 import grafioschtrader.dto.SecuritysplitDeleteAndCreateMultiple;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Cashaccount;
@@ -46,12 +51,14 @@ import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Portfolio;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
+import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.Securityaccount;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.entities.Stockexchange;
 import grafioschtrader.entities.Tenant;
 import grafioschtrader.entities.TradingPlatformPlan;
 import grafioschtrader.entities.Transaction;
+import grafioschtrader.exceptions.TransactionLimitExceededException;
 import grafioschtrader.repository.CopyTenantService;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
 import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
@@ -66,6 +73,7 @@ import grafioschtrader.task.exec.RebuildHolingAllTenantOrSingleTask;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CreateType;
 import grafioschtrader.types.HistoryquoteCreateType;
+import grafioschtrader.types.IsinChangePriceSource;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 import grafioschtrader.types.TaskTypeExtended;
@@ -106,6 +114,10 @@ class IsinChangeIntegrationTest {
   @Autowired
   private RoleJpaRepository roles;
   @Autowired
+  private EntityLimitJpaRepository entityLimits;
+  @Autowired
+  private EntityLimitService limitService;
+  @Autowired
   private CopyTenantService copyTenantService;
   @Autowired
   private SecurityActionHintService hintService;
@@ -134,6 +146,8 @@ class IsinChangeIntegrationTest {
 
   @AfterEach
   void clearAuthentication() {
+    // The cached limit outlives the rolled back row
+    limitService.evictUser(admin.getIdUser());
     SecurityContextHolder.clearContext();
   }
 
@@ -153,14 +167,14 @@ class IsinChangeIntegrationTest {
     SecurityAction step2 = record(b, c, STEP_2, 2, 1);
     assertThat(step2.getAffectedCount()).as("the tenant holds only the predecessor").isEqualTo(1);
     assertThat(resource.getTree().getBody().affectedByCurrentTenant).contains(step1.getId(), step2.getId());
-    assertViolation(() -> resource.applySecurityAction(step2.getId(), null), "gt.security.action.earlier.not.applied");
+    assertViolation(() -> apply(step2), "gt.security.action.earlier.not.applied");
 
-    resource.applySecurityAction(step1.getId(), null);
+    apply(step1);
     assertThat(positions(tenant)).isEqualTo(
         Map.of("Before step 1/Chain B", 20.0, "Between the steps/Chain B", 100.0, "After step 2/Chain B", 100.0));
     int idDirect = booking(direct, b, TransactionType.ACCUMULATE, 40, 55, LocalDate.of(2025, 6, 2)).getId();
     int idDirectLate = booking(direct, b, TransactionType.ACCUMULATE, 7, 55, LocalDate.of(2026, 12, 1)).getId();
-    resource.applySecurityAction(step2.getId(), null);
+    apply(step2);
     assertThat(positions(tenant)).isEqualTo(Map.of("Before step 1/Chain C", 10.0, "Between the steps/Chain C", 50.0,
         "After step 2/Chain C", 100.0, "Direct on B/Chain C", 27.0));
     assertViolation(() -> resource.reverseSecurityAction(step1.getId()),
@@ -192,7 +206,7 @@ class IsinChangeIntegrationTest {
     }
     SecurityAction action = record(a, b, STEP_1, ratio ? 5 : null, ratio ? 1 : null);
 
-    resource.applySecurityAction(action.getId(), null);
+    apply(action);
     em.flush();
     em.clear();
     assertThat(transactionsOf(tenant).stream().filter(t -> t.getIdSecurityActionApp() != null)
@@ -208,12 +222,104 @@ class IsinChangeIntegrationTest {
   }
 
   @Test
+  @DisplayName("The preview shows every account; a replaced transaction, a missing plan version and /apply are refused")
+  void bookingNeedsTheConfirmedPreview() throws Exception {
+    Tenant tenant = testTenant();
+    Account held = account(tenant, "Held");
+    Account later = account(tenant, "Bought later");
+    booking(held, a, TransactionType.ACCUMULATE, 103, 8, STEP_1.minusYears(1));
+    booking(held, a, TransactionType.ACCUMULATE, 7, 50, STEP_1.plusMonths(1));
+    Transaction replaced = booking(later, a, TransactionType.ACCUMULATE, 30, 50, STEP_1.plusMonths(2));
+    SecurityAction action = request(a, b, STEP_1, 5, 1);
+    action.setFractionPrice(41.0);
+    Integer id = resource.createSecurityAction(action, null, null, null).getBody().getId();
+
+    IsinChangePreviewDto preview = resource.previewIsinChange(id);
+    assertThat(preview.price()).isEqualTo(10.0);
+    assertThat(preview.priceSource()).isEqualTo(IsinChangePriceSource.CLOSE_ON_ACTION_DATE);
+    assertThat(preview.priceDate()).isEqualTo(STEP_1);
+    assertThat(preview.movedTransactions()).isEqualTo(2);
+    assertThat(preview.accounts()).containsExactly(
+        new IsinChangePreviewDto.Account(held.security().getId(), "Held", "CHF", 103, 20.6, 0.6, 1030.0, 1, List.of(),
+            IsinChangePreviewDto.Step.ISIN_CHANGE_BOOK),
+        new IsinChangePreviewDto.Account(later.security().getId(), "Bought later", null, 0, 0, 0, null, 1, List.of(),
+            IsinChangePreviewDto.Step.ISIN_CHANGE_MOVE));
+
+    em.remove(replaced);
+    booking(later, a, TransactionType.ACCUMULATE, 30, 50, STEP_1.plusMonths(2));
+    em.flush();
+    var outdated = new IsinChangeApplyRequestDto(preview.planVersion());
+    assertViolation(() -> resource.applyIsinChange(id, outdated), "gt.security.action.isin.change.preview.stale");
+    assertViolation(() -> resource.applyIsinChange(id, new IsinChangeApplyRequestDto(null)),
+        "gt.security.action.isin.change.preview.stale");
+    assertViolation(() -> resource.applySecurityAction(id, null), "gt.security.action.preview.required");
+    assertThat(transactionsOf(tenant)).hasSize(3).allMatch(t -> t.getIdSecurityActionApp() == null);
+
+    var applied = apply(id);
+    assertThat(applied.getSecurityAction().getAppliedCount()).isEqualTo(1);
+    assertThat(transactionsOf(tenant).stream().filter(t -> "System-Created".equals(t.getNote()))
+        .map(Transaction::getCashaccountAmount)).containsExactlyInAnyOrder(1030.0, -1030.0, 24.6);
+  }
+
+  @Test
+  @DisplayName("An own sale and purchase are linked with their amounts, stay after the reversal and are linked again")
+  void linksAnOwnPair() throws Exception {
+    Tenant tenant = testTenant();
+    Account account = account(tenant, "Own pair");
+    booking(account, a, TransactionType.ACCUMULATE, 100, 8, STEP_1.minusYears(1));
+    Transaction sale = booking(account, a, TransactionType.REDUCE, 100, 7.9, STEP_1.plusDays(1));
+    Transaction purchase = booking(account, b, TransactionType.ACCUMULATE, 20, 39.5, STEP_1.plusDays(1));
+    SecurityAction action = record(a, b, STEP_1, 5, 1);
+    for (int round = 0; round < 2; round++) {
+      assertThat(resource.previewIsinChange(action.getId()).accounts()).singleElement().satisfies(row -> {
+        assertThat(row.step()).isEqualTo(IsinChangePreviewDto.Step.ISIN_CHANGE_LINK);
+        assertThat(row.recognized()).extracting(c -> c.idTransaction()).containsExactly(sale.getId(), purchase.getId());
+      });
+      apply(action);
+      assertThat(transactionsOf(tenant)).hasSize(3)
+          .filteredOn(t -> t.getConnectedIdTransaction() != null && t.getIdSecurityActionApp() != null)
+          .extracting(Transaction::getCashaccountAmount).containsExactlyInAnyOrder(790.0, -790.0);
+      resource.reverseSecurityAction(action.getId());
+      assertThat(transactionsOf(tenant)).hasSize(3)
+          .allMatch(t -> t.getIdSecurityActionApp() == null && t.getConnectedIdTransaction() == null);
+    }
+  }
+
+  @Test
+  @DisplayName("The transaction limit counts a pair only for the accounts that still hold units, and nothing is written")
+  void checksTheTransactionLimitBeforeWriting() throws Exception {
+    Tenant tenant = testTenant();
+    booking(account(tenant, "Held 1"), a, TransactionType.ACCUMULATE, 10, 8, STEP_1);
+    booking(account(tenant, "Held 2"), a, TransactionType.ACCUMULATE, 5, 8, STEP_1);
+    Account sold = account(tenant, "Sold");
+    booking(sold, a, TransactionType.ACCUMULATE, 5, 8, STEP_1);
+    booking(sold, a, TransactionType.REDUCE, 5, 8, STEP_1);
+    booking(account(tenant, "Bought later"), a, TransactionType.ACCUMULATE, 10, 8, STEP_1.plusDays(1));
+    SecurityAction action = record(a, b, STEP_1, 5, 1);
+    limitTransactions(8);
+    assertThatThrownBy(() -> apply(action)).isInstanceOf(TransactionLimitExceededException.class);
+    assertThat(transactionsOf(tenant)).hasSize(5).allMatch(t -> t.getIdSecurityActionApp() == null);
+    limitTransactions(9);
+    apply(action);
+    assertThat(transactionsOf(tenant)).hasSize(9);
+  }
+
+  private void limitTransactions(int maximum) {
+    var key = LimitKeyConfig.KEY_TRANSACTION;
+    entityLimits.findByLimitTypeAndEntityName(key.limitType().getValue(), key.entityName()).stream()
+        .filter(limit -> key.equals(limit.getLimitKey()) && limit.getIdRole() == null && limit.getIdUser() == null)
+        .findFirst().orElseThrow().setLimitValue(maximum);
+    em.flush();
+    limitService.evictUser(admin.getIdUser());
+  }
+
+  @Test
   @DisplayName("An independent split five years earlier counts: 100 bought, 1 to 2, 200 converted")
   void independentEarlierSplit() throws Exception {
     Tenant tenant = testTenant();
     booking(account(tenant, "Split"), a, TransactionType.ACCUMULATE, 100, 8, STEP_1.minusYears(6));
     split(a, STEP_1.minusYears(5), 1, 2);
-    resource.applySecurityAction(record(a, b, STEP_1, 5, 1).getId(), null);
+    apply(record(a, b, STEP_1, 5, 1));
     assertThat(positions(tenant)).isEqualTo(Map.of("Split/Chain A", -100.0, "Split/Chain B", 40.0));
     rebuildHoldings(tenant);
     assertThat(openHoldings(tenant)).isEqualTo(Map.of("Chain B", 40.0));
@@ -308,7 +414,7 @@ class IsinChangeIntegrationTest {
     booking(account(tenant, "Late split"), a, TransactionType.ACCUMULATE, 100, 8, STEP_1.minusYears(1));
     SecurityAction action = record(a, b, STEP_1, 5, 1);
     var delivered = List.of(new Securitysplit(a.getId(), STEP_1, 5, 1, CreateType.CONNECTOR_CREATED));
-    resource.applySecurityAction(action.getId(), null);
+    apply(action);
 
     replaceConnectorSplits(a, delivered);
     assertThat(storedSplits(a)).isEmpty();
@@ -318,7 +424,7 @@ class IsinChangeIntegrationTest {
     resource.reverseSecurityAction(action.getId());
     replaceConnectorSplits(a, delivered);
     assertThat(storedSplits(a)).containsExactly("2024-11-07 5:1");
-    resource.applySecurityAction(action.getId(), null);
+    apply(action);
     rebuildHoldings(tenant);
     assertThat(openHoldings(tenant)).as("converted once").isEqualTo(Map.of("Chain B", 20.0));
   }
@@ -342,7 +448,7 @@ class IsinChangeIntegrationTest {
     assertThat(storedSplits(a)).containsExactly("2024-11-07 5:1");
 
     SecurityAction action = record(a, b, STEP_1, 5, 1);
-    resource.applySecurityAction(action.getId(), null);
+    apply(action);
     assertViolation(() -> splits.deleteAndCreateMultiple(edit(a, List.of(event))),
         "gt.security.action.event.split.applied");
     resource.reverseSecurityAction(action.getId());
@@ -359,7 +465,7 @@ class IsinChangeIntegrationTest {
     booking(account, a, TransactionType.ACCUMULATE, 100, 8, STEP_1.minusYears(1));
     booking(account, a, TransactionType.ACCUMULATE, 30, 50, STEP_1.plusMonths(2));
     SecurityAction action = record(a, b, STEP_1, 5, 1);
-    resource.applySecurityAction(action.getId(), null);
+    apply(action);
     Tenant target = new Tenant("ISIN change copy", "CHF", 0, TenantKindType.MAIN, false);
     em.persist(target);
     em.flush();
@@ -389,6 +495,18 @@ class IsinChangeIntegrationTest {
     request.setFromFactor(from);
     request.setToFactor(to);
     return request;
+  }
+
+  private SecurityActionApplication apply(SecurityAction action) {
+    return apply(action.getId());
+  }
+
+  /** Confirms the preview as it is, like a user who opens the dialog and applies at once. */
+  private SecurityActionApplication apply(Integer idAction) {
+    em.flush();
+    return resource
+        .applyIsinChange(idAction, new IsinChangeApplyRequestDto(resource.previewIsinChange(idAction).planVersion()))
+        .getBody();
   }
 
   private SecurityAction record(Security old, Security successor, LocalDate date, Integer from, Integer to)

@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -26,17 +27,28 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
+import grafioschtrader.dto.IsinChangeApplyRequestDto;
 import grafioschtrader.entities.Assetclass;
+import grafioschtrader.entities.Cashaccount;
+import grafioschtrader.entities.Historyquote;
+import grafioschtrader.entities.Portfolio;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
+import grafioschtrader.entities.Securityaccount;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.entities.Stockexchange;
+import grafioschtrader.entities.Tenant;
+import grafioschtrader.entities.TradingPlatformPlan;
+import grafioschtrader.entities.Transaction;
 import grafioschtrader.repository.SecuritysplitJpaRepositoryImpl;
 import grafioschtrader.rest.GTIntegrationTestContext;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.CreateType;
+import grafioschtrader.types.HistoryquoteCreateType;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.SpecialInvestmentInstruments;
+import grafioschtrader.types.TenantKindType;
+import grafioschtrader.types.TransactionType;
 import jakarta.persistence.EntityManager;
 
 /**
@@ -47,6 +59,7 @@ import jakarta.persistence.EntityManager;
 class IsinChangeConcurrencyTest {
   private static final LocalDate ACTION_DATE = LocalDate.of(2024, 11, 7);
   private static final String ISIN_OLD = isin("CH998765480");
+  private static final String TENANT_NAME = "Concurrent ISIN change";
   private static final String ISIN_NEW = isin("CH998765481");
 
   @Autowired
@@ -77,10 +90,12 @@ class IsinChangeConcurrencyTest {
 
   @AfterEach
   void deleteTestData() {
+    deleteTenants();
     for (Integer id : jdbc.queryForList("SELECT id_securitycurrency FROM security WHERE isin IN (?, ?)", Integer.class,
         ISIN_OLD, ISIN_NEW)) {
       jdbc.update("DELETE FROM security_action WHERE id_security_old = ? OR id_security_new = ?", id, id);
       jdbc.update("DELETE FROM securitysplit WHERE id_securitycurrency = ?", id);
+      jdbc.update("DELETE FROM historyquote WHERE id_securitycurrency = ?", id);
       jdbc.update("DELETE FROM task_data_change WHERE entity = 'Security' AND id_entity = ?", id);
       jdbc.update("DELETE FROM security WHERE id_securitycurrency = ?", id);
       jdbc.update("DELETE FROM securitycurrency WHERE id_securitycurrency = ?", id);
@@ -120,13 +135,100 @@ class IsinChangeConcurrencyTest {
         old.getId())).containsExactlyInAnyOrder(ACTION_DATE, ACTION_DATE.minusYears(2));
   }
 
-  private String record(CountDownLatch start) throws Exception {
-    User admin = new User(1);
+  @Test
+  @DisplayName("Two tenants apply the same ISIN change at the same time: both are counted")
+  void countsTwoSimultaneousApplications() throws Exception {
+    assertThat(record(new CountDownLatch(0))).isEqualTo("recorded");
+    Integer idAction = jdbc.queryForObject("SELECT id_security_action FROM security_action WHERE id_security_old = ?",
+        Integer.class, old.getId());
+    List<Integer> tenants = new TransactionTemplate(transactionManager).execute(_ -> {
+      em.persist(new Historyquote(old.getId(), HistoryquoteCreateType.CONNECTOR_CREATED, ACTION_DATE, 10));
+      return List.of(tenantHoldingOld(), tenantHoldingOld());
+    });
+    CountDownLatch start = new CountDownLatch(1);
+    CyclicBarrier previewed = new CyclicBarrier(2);
+    List<Future<String>> results;
+    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+      results = tenants.stream().map(id -> executor.submit(() -> apply(idAction, id, start, previewed))).toList();
+      start.countDown();
+    }
+    assertThat(List.of(results.get(0).get(), results.get(1).get())).containsExactly("applied", "applied");
+    assertThat(count("SELECT applied_count FROM security_action WHERE id_security_action = ?", idAction)).isEqualTo(2);
+    assertThat(count("SELECT COUNT(*) FROM security_action_application WHERE id_security_action = ?", idAction))
+        .isEqualTo(2);
+  }
+
+  private String apply(Integer idAction, Integer idTenant, CountDownLatch start, CyclicBarrier previewed)
+      throws Exception {
+    signIn(idTenant);
+    try {
+      start.await();
+      String planVersion = service.previewIsinChange(idAction).planVersion();
+      previewed.await();
+      service.applyIsinChange(idAction, new IsinChangeApplyRequestDto(planVersion));
+      return "applied";
+    } finally {
+      SecurityContextHolder.clearContext();
+    }
+  }
+
+  private Integer tenantHoldingOld() {
+    Tenant tenant = new Tenant(TENANT_NAME, "CHF", 0, TenantKindType.MAIN, false);
+    em.persist(tenant);
+    Portfolio portfolio = new Portfolio(tenant.getId(), "Concurrent", "CHF");
+    em.persist(portfolio);
+    Cashaccount cash = new Cashaccount("Concurrent CHF", 0.0, "CHF", portfolio);
+    cash.setIdTenant(tenant.getId());
+    cash.setBorrowingRate(0.0);
+    em.persist(cash);
+    Securityaccount account = new Securityaccount("Concurrent", portfolio);
+    account.setIdTenant(tenant.getId());
+    account.setTradingPlatformPlan(em.createQuery("SELECT p FROM TradingPlatformPlan p", TradingPlatformPlan.class)
+        .setMaxResults(1).getSingleResult());
+    em.persist(account);
+    Transaction purchase = new Transaction(account.getId(), cash, old, -1000.0, 100.0, 10.0, TransactionType.ACCUMULATE,
+        null, null, null, ACTION_DATE.minusYears(1).atStartOfDay(), null, null, null, null);
+    purchase.setIdTenant(tenant.getId());
+    em.persist(purchase);
+    return tenant.getId();
+  }
+
+  private void deleteTenants() {
+    for (Integer id : jdbc.queryForList("SELECT id_tenant FROM tenant WHERE tenant_name = ?", Integer.class,
+        TENANT_NAME)) {
+      jdbc.update("DELETE FROM task_data_change WHERE entity = 'Tenant' AND id_entity = ?", id);
+      jdbc.update("""
+          DELETE m FROM security_action_app_move m JOIN security_action_application a
+          ON a.id_security_action_app = m.id_security_action_app WHERE a.id_tenant = ?""", id);
+      jdbc.update("""
+          UPDATE security_action_application SET id_transaction_sell = NULL, id_transaction_buy = NULL
+          WHERE id_tenant = ?""", id);
+      jdbc.update("DELETE FROM transaction WHERE id_tenant = ?", id);
+      jdbc.update("DELETE FROM security_action_application WHERE id_tenant = ?", id);
+      jdbc.update("""
+          DELETE c, s FROM securitycashaccount b JOIN portfolio p ON p.id_portfolio = b.id_portfolio
+          LEFT JOIN cashaccount c ON c.id_securitycash_account = b.id_securitycash_account
+          LEFT JOIN securityaccount s ON s.id_securitycash_account = b.id_securitycash_account
+          WHERE p.id_tenant = ?""", id);
+      jdbc.update("""
+          DELETE b FROM securitycashaccount b JOIN portfolio p ON p.id_portfolio = b.id_portfolio
+          WHERE p.id_tenant = ?""", id);
+      jdbc.update("DELETE FROM portfolio WHERE id_tenant = ?", id);
+      jdbc.update("DELETE FROM tenant WHERE id_tenant = ?", id);
+    }
+  }
+
+  private static void signIn(Integer idTenant) {
+    User admin = new User(idTenant);
     admin.setIdUser(0);
     admin.setLocaleStr("en");
     var authentication = new UsernamePasswordAuthenticationToken("concurrent admin", "");
     authentication.setDetails(admin);
     SecurityContextHolder.getContext().setAuthentication(authentication);
+  }
+
+  private String record(CountDownLatch start) throws Exception {
+    signIn(1);
     SecurityAction request = new SecurityAction();
     request.setActionType(SecurityActionType.ISIN_CHANGE);
     request.setIsinOld(ISIN_OLD);

@@ -38,7 +38,7 @@ class SecurityActionUserPairTest {
     Transaction marginClose = tx(41, newSecurity, TransactionType.REDUCE, null);
     marginClose.setConnectedIdTransaction(marginOpen.getIdTransaction());
 
-    List<Transaction> released = SecurityActionService.releaseUserPairs(
+    List<Transaction> released = IsinChangeApplyService.releaseUserPairs(
         List.of(userSell, userBuy, systemSell, systemBuy, reassignedSale, marginOpen, marginClose), ID_OLD);
 
     assertThat(released).containsExactlyInAnyOrder(userSell, userBuy);

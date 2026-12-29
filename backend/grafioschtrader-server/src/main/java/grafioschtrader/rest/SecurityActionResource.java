@@ -27,8 +27,11 @@ import grafiosch.entities.User;
 import grafiosch.error.ErrorWrapper;
 import grafiosch.error.SingleNativeMsgError;
 import grafiosch.exceptions.DataViolationException;
+import grafioschtrader.dto.IsinChangeApplyRequestDto;
+import grafioschtrader.dto.IsinChangePreviewDto;
 import grafioschtrader.dto.MergerApplyRequestDto;
 import grafioschtrader.dto.MergerPreviewDto;
+import grafioschtrader.dto.PendingSecurityActionChainDto;
 import grafioschtrader.dto.SecurityActionHintDtos.HintDecision;
 import grafioschtrader.dto.SecurityActionHintDtos.HintDetail;
 import grafioschtrader.dto.SecurityActionHintDtos.HintList;
@@ -57,6 +60,7 @@ import grafioschtrader.service.SecurityActionHintRecordingService;
 import grafioschtrader.service.SecurityActionHintService;
 import grafioschtrader.service.SecurityActionHintService.CaseReference;
 import grafioschtrader.service.SecurityActionHintViewService;
+import grafioschtrader.service.SecurityActionPendingService;
 import grafioschtrader.service.SecurityActionRecorder;
 import grafioschtrader.service.SecurityActionService;
 import grafioschtrader.service.SpinOffActionService;
@@ -85,6 +89,9 @@ public class SecurityActionResource {
 
   @Autowired
   private SecurityActionService securityActionService;
+
+  @Autowired
+  private SecurityActionPendingService securityActionPendingService;
 
   @Autowired
   private SpinOffActionService spinOffActionService;
@@ -340,14 +347,35 @@ public class SecurityActionResource {
   }
 
   /**
-   * Applies a security action. An ISIN change needs no body; a spin-off needs the plan version of the confirmed preview
-   * and one decision per securities account.
+   * Applies a spin-off with the plan version of the confirmed preview and one decision per securities account. An ISIN
+   * change and a merger have endpoints of their own.
    */
-  @Operation(summary = "User applies a security action to their holdings")
+  @Operation(summary = "User applies a spin-off to their holdings")
   @PostMapping("/{id}/apply")
   public ResponseEntity<SecurityActionApplication> applySecurityAction(@PathVariable Integer id,
-      @RequestBody(required = false) SpinOffApplyRequestDto request) {
+      @RequestBody SpinOffApplyRequestDto request) {
     return ResponseEntity.ok(securityActionService.applySecurityAction(id, request));
+  }
+
+  @Operation(summary = "Returns the open security actions of the current tenant as chains to apply step by step")
+  @GetMapping("/pending")
+  public List<PendingSecurityActionChainDto> getPendingChains() {
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    return securityActionPendingService.pendingChains(user.getIdTenant());
+  }
+
+  @Operation(summary = "Previews the bookings of an ISIN change for the current tenant")
+  @GetMapping("/{id}/isinchange/preview")
+  public IsinChangePreviewDto previewIsinChange(@PathVariable Integer id) {
+    return securityActionService.previewIsinChange(id);
+  }
+
+  /** Applies an ISIN change with the plan version of the confirmed preview. */
+  @Operation(summary = "User applies an ISIN change to their holdings")
+  @PostMapping("/{id}/isinchange/apply")
+  public ResponseEntity<SecurityActionApplication> applyIsinChange(@PathVariable Integer id,
+      @RequestBody IsinChangeApplyRequestDto request) {
+    return ResponseEntity.ok(securityActionService.applyIsinChange(id, request));
   }
 
   @Operation(summary = "Previews merger bookings for the current tenant")
@@ -383,10 +411,6 @@ public class SecurityActionResource {
       @RequestBody List<SpinOffWithholdingDto> withholdings) {
     securityActionService.correctSpinOffWithholding(id, withholdings);
     return ResponseEntity.noContent().build();
-  }
-
-  public ResponseEntity<SecurityActionApplication> applySecurityAction(Integer id) {
-    return applySecurityAction(id, null);
   }
 
   @Operation(summary = "User reverses an applied ISIN change, spin-off or merger")

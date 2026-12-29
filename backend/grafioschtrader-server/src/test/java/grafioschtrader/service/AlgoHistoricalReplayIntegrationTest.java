@@ -739,13 +739,18 @@ class AlgoHistoricalReplayIntegrationTest {
     }
   }
 
+  private SecurityActionApplication applyIsinChange(Integer idAction) {
+    return securityActions.applyIsinChange(idAction,
+        new grafioschtrader.dto.IsinChangeApplyRequestDto(securityActions.previewIsinChange(idAction).planVersion()));
+  }
+
   private void transactionLimit(int maximum) {
     limit(LimitKeyConfig.KEY_TRANSACTION, maximum);
   }
 
   private void limit(grafiosch.dto.LimitKey key, int maximum) {
-    EntityLimit limit = entityLimits.findByLimitTypeAndEntityName(key.limitType().getValue(), key.entityName())
-        .stream().filter(candidate -> key.equals(candidate.getLimitKey()))
+    EntityLimit limit = entityLimits.findByLimitTypeAndEntityName(key.limitType().getValue(), key.entityName()).stream()
+        .filter(candidate -> key.equals(candidate.getLimitKey()))
         .filter(candidate -> candidate.getIdRole() == null && candidate.getIdUser() == null).findFirst().orElseThrow();
     limit.setLimitValue(maximum);
     em.flush();
@@ -948,10 +953,12 @@ class AlgoHistoricalReplayIntegrationTest {
   private void assertHoldingRows(Tenant environment, Security security, LocalDate splitDate, double factor) {
     em.flush();
     em.clear();
-    var rows = em.createQuery("SELECT h FROM HoldSecurityaccountSecurity h WHERE h.idTenant = ?1"
-        + " AND h.hssk.idSecuritycurrency = ?2 ORDER BY h.hssk.fromHoldDate",
-        grafioschtrader.entities.HoldSecurityaccountSecurity.class).setParameter(1, environment.getId())
-        .setParameter(2, security.getId()).getResultList();
+    var rows = em
+        .createQuery(
+            "SELECT h FROM HoldSecurityaccountSecurity h WHERE h.idTenant = ?1"
+                + " AND h.hssk.idSecuritycurrency = ?2 ORDER BY h.hssk.fromHoldDate",
+            grafioschtrader.entities.HoldSecurityaccountSecurity.class)
+        .setParameter(1, environment.getId()).setParameter(2, security.getId()).getResultList();
     var before = rows.stream().filter(r -> r.getHssk().getFromHoldDate().isBefore(splitDate)).toList().getLast();
     var after = rows.stream().filter(r -> !r.getHssk().getFromHoldDate().isBefore(splitDate)).findFirst().orElseThrow();
     assertThat(after.getHssk().getFromHoldDate()).isEqualTo(splitDate);
@@ -1506,10 +1513,10 @@ class AlgoHistoricalReplayIntegrationTest {
     Tenant environment = environment();
     var openingLedger = ledgerSnapshot(environment.getId());
     userPurchase(tenantId, security);
-    SecurityActionApplication mainApplication = securityActions.applySecurityAction(action.getId());
+    SecurityActionApplication mainApplication = applyIsinChange(action.getId());
     var mainLedger = ledgerSnapshot(tenantId);
     Transaction purchase = userPurchase(environment.getId(), security);
-    SecurityActionApplication application = securityActions.applySecurityAction(action.getId());
+    SecurityActionApplication application = applyIsinChange(action.getId());
     em.flush();
     em.clear();
     int appliedCount = em.find(SecurityAction.class, action.getId()).getAppliedCount();
@@ -1533,7 +1540,7 @@ class AlgoHistoricalReplayIntegrationTest {
     assertThat(ledgerSnapshot(tenantId)).isEqualTo(mainLedger);
     assertThat(em.find(SecurityActionApplication.class, mainApplication.getId())).isNotNull();
     userPurchase(environment.getId(), security);
-    assertThat(securityActions.applySecurityAction(action.getId()).getId()).isNotEqualTo(application.getId());
+    assertThat(applyIsinChange(action.getId()).getId()).isNotEqualTo(application.getId());
   }
 
   @Test
@@ -1599,8 +1606,9 @@ class AlgoHistoricalReplayIntegrationTest {
   }
 
   private SecurityAction actionOn(Security old) {
-    return em.createQuery("SELECT a FROM SecurityAction a WHERE a.securityOld.idSecuritycurrency = ?1",
-        SecurityAction.class).setParameter(1, old.getId()).getSingleResult();
+    return em
+        .createQuery("SELECT a FROM SecurityAction a WHERE a.securityOld.idSecuritycurrency = ?1", SecurityAction.class)
+        .setParameter(1, old.getId()).getSingleResult();
   }
 
   private enum MergerForm {
@@ -1728,7 +1736,7 @@ class AlgoHistoricalReplayIntegrationTest {
         "gt.security.action.has.simulations");
     securityaccount();
     userPurchase(tenantId, security);
-    securityActions.applySecurityAction(idAction);
+    applyIsinChange(idAction);
     assertAppliedCount(idAction, 1);
     login();
     assertThat(applicationLegs(completed(run(environment())))).hasSize(2);
@@ -1871,11 +1879,9 @@ class AlgoHistoricalReplayIntegrationTest {
 
     var result = completed(run(environment));
 
-    assertThat(generatedTrades(result))
-        .extracting(t -> t.getSecurity().getId(), Transaction::getTransactionType, Transaction::getUnits,
-            Transaction::getQuotation)
-        .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(security.getId(), TransactionType.ACCUMULATE, 33.0, 89.0),
+    assertThat(generatedTrades(result)).extracting(t -> t.getSecurity().getId(), Transaction::getTransactionType,
+        Transaction::getUnits, Transaction::getQuotation)
+        .containsExactly(org.assertj.core.groups.Tuple.tuple(security.getId(), TransactionType.ACCUMULATE, 33.0, 89.0),
             org.assertj.core.groups.Tuple.tuple(security.getId(), TransactionType.REDUCE, 33.0, 100.0),
             org.assertj.core.groups.Tuple.tuple(successor.getId(), TransactionType.ACCUMULATE, 16.5, 180.0));
     assertThat(result.getTotalTrades()).isEqualTo(1);
@@ -1983,8 +1989,9 @@ class AlgoHistoricalReplayIntegrationTest {
     assertConstantEquity(environment);
     var legs = applicationLegs(result);
     double soldUnits = form == OldSecurity.SPLIT_ON_THE_DATE ? 100 : 1000;
-    assertThat(legs).extracting(Transaction::getTransactionType, Transaction::getUnits, Transaction::getQuotation,
-        Transaction::getCashaccountAmount, Transaction::getTransactionTime)
+    assertThat(legs)
+        .extracting(Transaction::getTransactionType, Transaction::getUnits, Transaction::getQuotation,
+            Transaction::getCashaccountAmount, Transaction::getTransactionTime)
         .containsExactly(
             org.assertj.core.groups.Tuple.tuple(TransactionType.REDUCE, soldUnits, 100_000 / soldUnits, 100_000.0,
                 date.atTime(12, 0)),
@@ -2016,15 +2023,16 @@ class AlgoHistoricalReplayIntegrationTest {
     Tenant environment = environment();
     var prepared = replay.prepare(environment.getId(), end, user);
     em.flush();
-    SecurityAction action = em.createQuery("SELECT a FROM SecurityAction a WHERE a.securityOld.idSecuritycurrency = ?1",
-        SecurityAction.class).setParameter(1, security.getId()).getSingleResult();
+    SecurityAction action = em
+        .createQuery("SELECT a FROM SecurityAction a WHERE a.securityOld.idSecuritycurrency = ?1", SecurityAction.class)
+        .setParameter(1, security.getId()).getSingleResult();
     if ("DELETED".equals(change)) {
       em.remove(action);
     } else if ("RATIO".equals(change)) {
       action.setFromFactor(20);
     } else {
-      action.setSecurityNew(em.find(Security.class, exposureOtherSecurity(security.getId(),
-          action.getSecurityNew().getId()).getId()));
+      action.setSecurityNew(
+          em.find(Security.class, exposureOtherSecurity(security.getId(), action.getSecurityNew().getId()).getId()));
     }
     em.flush();
     em.clear();
@@ -2075,9 +2083,10 @@ class AlgoHistoricalReplayIntegrationTest {
     assertThat(replay.equitySeries(environment.getId())).isEqualTo(equity);
     assertThat(applicationLegs(second)).filteredOn(t -> t.getConnectedIdTransaction() != null).hasSize(4);
     assertThat(ledgerSnapshot(tenantId)).as("the client is untouched").isEqualTo(clientLedger);
-    assertAppliedCount(em.createQuery(
-        "SELECT a.idSecurityAction FROM SecurityAction a WHERE a.securityOld.idSecuritycurrency = ?1", Integer.class)
-        .setParameter(1, security.getId()).getSingleResult(), 0);
+    assertAppliedCount(
+        em.createQuery("SELECT a.idSecurityAction FROM SecurityAction a WHERE a.securityOld.idSecuritycurrency = ?1",
+            Integer.class).setParameter(1, security.getId()).getSingleResult(),
+        0);
   }
 
   @Test
@@ -2177,8 +2186,8 @@ class AlgoHistoricalReplayIntegrationTest {
         .hasSize(sameDay ? 1 : 0);
     if (!sameDay) {
       assertConstantEquity(environment);
-      assertThat(netUnits(source.transactions(environment.getId(), end.plusDays(1)), child))
-          .isCloseTo(100.0 / 3, within(1e-6));
+      assertThat(netUnits(source.transactions(environment.getId(), end.plusDays(1)), child)).isCloseTo(100.0 / 3,
+          within(1e-6));
     }
     assertHoldingsMatchTheLedger(environment);
   }
@@ -2243,11 +2252,9 @@ class AlgoHistoricalReplayIntegrationTest {
 
     var orders = generatedTrades(result).stream().filter(t -> t.getIdSecurityActionApp() == null).toList();
     assertThat(orders).allSatisfy(t -> assertThat(t.getIdAlgoStrategy()).isEqualTo(idStrategy));
-    assertThat(orders)
-        .extracting(t -> t.getSecurity().getId(), Transaction::getTransactionType, Transaction::getUnits,
-            Transaction::getQuotation)
-        .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(security.getId(), TransactionType.ACCUMULATE, 33.0, 89.0),
+    assertThat(orders).extracting(t -> t.getSecurity().getId(), Transaction::getTransactionType, Transaction::getUnits,
+        Transaction::getQuotation)
+        .containsExactly(org.assertj.core.groups.Tuple.tuple(security.getId(), TransactionType.ACCUMULATE, 33.0, 89.0),
             org.assertj.core.groups.Tuple.tuple(successor.getId(), TransactionType.ACCUMULATE, 1.0, 790.0),
             org.assertj.core.groups.Tuple.tuple(successor.getId(), TransactionType.REDUCE, 4.3, 1000.0));
     assertThat(result.getTotalTrades()).isEqualTo(1);
@@ -2278,10 +2285,8 @@ class AlgoHistoricalReplayIntegrationTest {
     var result = completed(run(environment));
 
     var purchases = generatedTrades(result).stream().filter(t -> t.getIdSecurityActionApp() == null).toList();
-    assertThat(purchases)
-        .extracting(t -> t.getSecurity().getId(), Transaction::getTransactionTime, Transaction::getUnits,
-            Transaction::getQuotation)
-        .containsExactly(
+    assertThat(purchases).extracting(t -> t.getSecurity().getId(), Transaction::getTransactionTime,
+        Transaction::getUnits, Transaction::getQuotation).containsExactly(
             org.assertj.core.groups.Tuple.tuple(security.getId(), opening.plusDays(1).atStartOfDay(), 25.0, 100.0),
             org.assertj.core.groups.Tuple.tuple(successor.getId(), date.atTime(12, 0), 2.0, 1000.0),
             org.assertj.core.groups.Tuple.tuple(successor.getId(), opening.plusDays(15).atStartOfDay(), 2.0, 1000.0));
@@ -2393,8 +2398,8 @@ class AlgoHistoricalReplayIntegrationTest {
     var ledger = source.transactions(environment.getId(), end.plusDays(1));
     assertThat(netUnits(ledger, security)).isEqualTo(1000);
     assertThat(netUnits(ledger, child)).isCloseTo(1000.0 / 3, within(1e-6));
-    assertThat(actionLegs(first).stream().mapToDouble(Transaction::getCashaccountAmount).sum())
-        .isCloseTo(0, within(1e-6));
+    assertThat(actionLegs(first).stream().mapToDouble(Transaction::getCashaccountAmount).sum()).isCloseTo(0,
+        within(1e-6));
     var rows = eventsOf(first).stream().filter(e -> e.getEventType() == AlgoEventType.SECURITY_ACTION).toList();
     assertThat(rows).hasSize(2).allSatisfy(row -> {
       assertThat(row.getRationale()).isEqualTo("REPLAY_ACTION_SPIN_OFF");
@@ -2463,8 +2468,10 @@ class AlgoHistoricalReplayIntegrationTest {
     assertThat(eventsOf(result)).filteredOn(e -> e.getEventType() == AlgoEventType.DECISION)
         .as("invested once and never reduced").hasSize(1);
     assertThat(result.getPaidDividends()).isCloseTo(3 * units, within(0.01));
-    assertThat(generatedTrades(result)).filteredOn(t -> t.getSecurity().getId().equals(child.getId())
-        && t.getTransactionType() == TransactionType.REDUCE).isEmpty();
+    assertThat(generatedTrades(result))
+        .filteredOn(
+            t -> t.getSecurity().getId().equals(child.getId()) && t.getTransactionType() == TransactionType.REDUCE)
+        .isEmpty();
   }
 
   @Test
@@ -2504,8 +2511,8 @@ class AlgoHistoricalReplayIntegrationTest {
       em.clear();
       var result = completed(run(environment));
       assertThat(actionLegs(result)).hasSize(3);
-      assertThat(replay.equitySeries(environment.getId())).extracting(point -> point.date())
-          .contains(exDate, exDate.plusDays(1), exDate.plusDays(2));
+      assertThat(replay.equitySeries(environment.getId())).extracting(point -> point.date()).contains(exDate,
+          exDate.plusDays(1), exDate.plusDays(2));
       assertThat(eventsOf(result)).filteredOn(e -> e.getEventType() == AlgoEventType.REBALANCE_PLAN)
           .as("the checkpoint of the second week waits for the first close").extracting(AlgoEventLog::getEventDate)
           .contains(firstClose).noneMatch(date -> !date.isBefore(exDate) && date.isBefore(firstClose));
@@ -2558,8 +2565,9 @@ class AlgoHistoricalReplayIntegrationTest {
     Tenant environment = environment();
     var prepared = replay.prepare(environment.getId(), end, user);
     em.flush();
-    SecurityAction action = em.createQuery("SELECT a FROM SecurityAction a WHERE a.securityOld.idSecuritycurrency = ?1",
-        SecurityAction.class).setParameter(1, security.getId()).getSingleResult();
+    SecurityAction action = em
+        .createQuery("SELECT a FROM SecurityAction a WHERE a.securityOld.idSecuritycurrency = ?1", SecurityAction.class)
+        .setParameter(1, security.getId()).getSingleResult();
     if (deleted) {
       em.remove(action);
     } else {
@@ -2648,7 +2656,7 @@ class AlgoHistoricalReplayIntegrationTest {
     Tenant second = environment();
     for (Integer idTenant : List.of(tenantId, first.getId(), second.getId())) {
       userPurchase(idTenant, security);
-      securityActions.applySecurityAction(idAction);
+      applyIsinChange(idAction);
       assertAppliedCount(idAction, 1);
     }
     assertViolation(() -> securityActions.deleteSecurityAction(idAction), "id.security.action",

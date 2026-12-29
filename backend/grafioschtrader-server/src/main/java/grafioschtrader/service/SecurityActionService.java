@@ -2,7 +2,6 @@ package grafioschtrader.service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -23,18 +22,17 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import grafiosch.BaseConstants;
-import grafiosch.common.DataHelper;
 import grafiosch.common.UserAccessHelper;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
-import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
 import grafioschtrader.dto.CashAccountTransfer;
-import grafioschtrader.dto.IMinMaxDateHistoryquote;
+import grafioschtrader.dto.IsinChangeApplyRequestDto;
+import grafioschtrader.dto.IsinChangePreviewDto;
 import grafioschtrader.dto.MergerApplyRequestDto;
 import grafioschtrader.dto.MergerPreviewDto;
 import grafioschtrader.dto.SecurityActionTreeData;
@@ -44,7 +42,6 @@ import grafioschtrader.dto.SpinOffWithholdingDto;
 import grafioschtrader.dto.SpinOffWithholdingRowDto;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Currencypair;
-import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.SecurityActionApplication;
@@ -56,8 +53,6 @@ import grafioschtrader.entities.Transaction;
 import grafioschtrader.instrument.lookup.SuccessorSecurityProposer;
 import grafioschtrader.repository.CashaccountJpaRepository;
 import grafioschtrader.repository.CurrencypairJpaRepository;
-import grafioschtrader.repository.DividendSplitsHelper;
-import grafioschtrader.repository.HistoryquoteJpaRepository;
 import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
 import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
@@ -66,15 +61,11 @@ import grafioschtrader.repository.SecurityaccountJpaRepository;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
-import grafioschtrader.service.IsinChangeLegs.OwnerUnits;
-import grafioschtrader.service.IsinChangePairDetector.PerformedPair;
 import grafioschtrader.service.SecurityActionNotifier.RecordedNotice;
 import grafioschtrader.service.SecurityActionSupport.PredecessorTrades;
-import grafioschtrader.service.SpinOffLegs.Rate;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.TaskTypeExtended;
 import grafioschtrader.types.TransactionType;
-import jakarta.persistence.EntityManager;
 
 /**
  * Service handling SecurityAction (admin ISIN changes) and SecurityTransfer (user account transfers). Provides methods
@@ -99,9 +90,6 @@ public class SecurityActionService {
   private TransactionJpaRepository transactionJpaRepository;
 
   @Autowired
-  private HistoryquoteJpaRepository historyquoteJpaRepository;
-
-  @Autowired
   private SecuritysplitJpaRepository securitysplitJpaRepository;
 
   @Autowired
@@ -117,9 +105,6 @@ public class SecurityActionService {
   private TaskDataChangeJpaRepository taskDataChangeJpaRepository;
 
   @Autowired
-  private EntityManager entityManager;
-
-  @Autowired
   private SecurityActionSupport securityActionSupport;
 
   @Autowired
@@ -127,6 +112,9 @@ public class SecurityActionService {
 
   @Autowired
   private MergerApplyService mergerApplyService;
+
+  @Autowired
+  private IsinChangeApplyService isinChangeApplyService;
 
   @Autowired
   private SecurityActionHintService securityActionHintService;
@@ -145,6 +133,22 @@ public class SecurityActionService {
 
   public SpinOffPreviewDto previewSpinOff(Integer action, Integer tenant) {
     return spinOffApplyService.preview(action, tenant);
+  }
+
+  /** The proposed bookings of an ISIN change for the current tenant. */
+  public IsinChangePreviewDto previewIsinChange(Integer idSecurityAction) {
+    return isinChangeApplyService.preview(idSecurityAction, currentTenant());
+  }
+
+  /**
+   * Applies an ISIN change for the current tenant.
+   *
+   * @param idSecurityAction the ISIN change
+   * @param request          the plan version of the confirmed preview
+   * @return the application with the price of the pairs and the number of accounts that already had one
+   */
+  public SecurityActionApplication applyIsinChange(Integer idSecurityAction, IsinChangeApplyRequestDto request) {
+    return isinChangeApplyService.apply(idSecurityAction, currentTenant(), request);
   }
 
   /** The proposed merger bookings of the current tenant. */
@@ -224,7 +228,7 @@ public class SecurityActionService {
    * @param systemActions all system actions
    * @return the test for one of these actions
    */
-  private BiPredicate<SecurityAction, Integer> affectsByTrades(Integer idTenant, List<SecurityAction> systemActions) {
+  BiPredicate<SecurityAction, Integer> affectsByTrades(Integer idTenant, List<SecurityAction> systemActions) {
     Set<Integer> oldSecurityIds = systemActions.stream().map(a -> a.getSecurityOld().getIdSecuritycurrency())
         .collect(Collectors.toSet());
     Map<Integer, List<Transaction>> tradesBySecurity = oldSecurityIds.isEmpty() ? Map.of()
@@ -246,7 +250,7 @@ public class SecurityActionService {
    * @param affects       whether an action concerns the tenant by its transactions on a security
    * @return the IDs of the actions that concern the tenant
    */
-  private static Set<Integer> affectedActionIds(List<SecurityAction> systemActions,
+  static Set<Integer> affectedActionIds(List<SecurityAction> systemActions,
       Map<Integer, SecurityActionApplication> applications, BiPredicate<SecurityAction, Integer> affects) {
     Set<Integer> affected = new HashSet<>();
     for (SecurityAction action : systemActions) {
@@ -407,7 +411,7 @@ public class SecurityActionService {
     }
 
     SecurityAction savedAction = securityActionJpaRepository.save(action);
-    savedAction.setPairPriceMissing(heldOnActionDate && findPairPrice(savedAction).isEmpty());
+    savedAction.setPairPriceMissing(heldOnActionDate && isinChangeApplyService.findPairPrice(savedAction).isEmpty());
     notices.accept(noticeOf(savedAction, affectedTenantIds));
     securityActionHintService.refresh(List.of(idSecurityOld));
     return savedAction;
@@ -498,180 +502,22 @@ public class SecurityActionService {
   }
 
   /**
-   * Applies an ISIN change for the current tenant. First bulk-reassigns all post-action-date transactions to the new
-   * security, then creates SELL/BUY pairs for the position remaining up to and including the action date. Finally
-   * schedules a holdings rebuild task.
-   * <p>
-   * The pair is priced with {@link #findPairPrice}, so it is booked in the share basis the units were traded in even
-   * when the old security has been re-based by a later split. Without a closing price on the action date it falls back
-   * to the exchange value of the fraction price and then to the last closing price of a history that ended before the
-   * action date; the returned application names the source. Splits of the successor that only repeat the corporate
-   * event of this ISIN change are removed by {@link #removeRedundantSuccessorSplits}.
-   * </p>
-   * <p>
-   * An ISIN change with a fraction price, typically the merger of two funds, books a third transaction per securities
-   * account: the sale of the fractional part of the converted units at that price, see {@link #createPair}.
-   * </p>
-   * <p>
-   * A securities account in which the tenant has already carried out the ISIN change receives no second pair; see
-   * {@link IsinChangePairDetector}. A pair the system created in an application whose records were lost is taken over
-   * by this application and priced again, see {@link #adoptSystemPair}. A pair the user entered keeps its amounts and
-   * is only linked to the application, see {@link #linkUserPair}, so that the German tax help continues its lots
-   * instead of realizing a gain; reversing the application removes the link and leaves the pair in place. The returned
-   * application carries the number of such accounts.
-   * </p>
-   * <p>
-   * <b>Why direct save() instead of saveOnlyAttributes():</b> The SELL/BUY pair is saved via
-   * {@code transactionJpaRepository.save()} intentionally, bypassing the business rule checks in
-   * {@code TransactionJpaRepositoryImpl}. After the bulk reassignment of post-action-date transactions (including
-   * dividends, finance costs, etc.) to the new security, the standard plausibility checks would fail — e.g. dividend
-   * transactions would reference a security the tenant no longer holds, and units integrity checks would be
-   * inconsistent. Since the holdings are fully rebuilt via a scheduled task after this operation, the intermediate
-   * state is acceptable. The closedUntil restriction is also intentionally bypassed because ISIN changes are
-   * system-level operations that must succeed regardless of user-defined closed periods.
+   * Applies a spin-off for the current tenant with one decision per entitled securities account. An ISIN change and a
+   * merger are refused, because each is confirmed with the preview of its own kind, see {@link #applyIsinChange} and
+   * {@link #applyMerger}.
+   *
+   * @param idSecurityAction the spin-off
+   * @param request          the plan version of the confirmed preview and the decisions
+   * @return the application with the number of booked and skipped accounts
    */
-  @Transactional(isolation = Isolation.READ_COMMITTED)
-  public SecurityActionApplication applySecurityAction(Integer idSecurityAction) {
-    return applySecurityAction(idSecurityAction, null);
-  }
-
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public SecurityActionApplication applySecurityAction(Integer idSecurityAction, SpinOffApplyRequestDto request) {
-    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
-    Integer idTenant = user.getIdTenant();
-
     SecurityAction action = securityActionJpaRepository.findById(idSecurityAction)
         .orElseThrow(() -> new DataViolationException("id.security.action", "gt.security.action.not.found", null));
-    if (action.getActionType() == SecurityActionType.SPIN_OFF) {
-      return spinOffApplyService.apply(idSecurityAction, idTenant, request);
+    if (action.getActionType() != SecurityActionType.SPIN_OFF) {
+      throw new DataViolationException("action.type", "gt.security.action.preview.required", null);
     }
-    if (action.getActionType() == SecurityActionType.MERGER) {
-      // A merger is applied with its own decisions per account through applyMerger
-      throw new DataViolationException("action.type", "gt.security.action.immutable", null);
-    }
-    tenantJpaRepository.lockMonitoringTenant(idTenant);
-
-    Optional<SecurityActionApplication> existing = securityActionApplicationJpaRepository
-        .findBySecurityAction_IdSecurityActionAndIdTenant(idSecurityAction, idTenant);
-    if (existing.isPresent() && !existing.get().isReversed()) {
-      throw new DataViolationException("id.security.action", "gt.security.action.already.applied", null);
-    }
-
-    securityActionSupport.requireEarlierActionsApplied(action, idTenant);
-
-    // Check tenant has any transactions for old security before proceeding
-    List<Transaction> allTenantTransactions = transactionJpaRepository.findByIdTenantAndIdSecurity(idTenant,
-        action.getSecurityOld().getIdSecuritycurrency());
-    if (allTenantTransactions.isEmpty()) {
-      throw new DataViolationException("id.security.action", "gt.security.action.no.holdings", null);
-    }
-    if (allTenantTransactions.stream()
-        .anyMatch(t -> t.getSecurityActionRole() != null && t.getTransactionDate().isAfter(action.getActionDate()))) {
-      throw new DataViolationException("action.date", "gt.security.action.isin.change.spinoff.conflict", null);
-    }
-    if (allTenantTransactions.stream()
-        .anyMatch(t -> t.isSimulationOpening() && t.getTransactionDate().isAfter(action.getActionDate()))) {
-      throw new GeneralNotTranslatedWithArgumentsException("gt.simulation.opening.protected", null);
-    }
-
-    List<Securitysplit> oldSplits = securitysplitJpaRepository
-        .findByIdSecuritycurrencyOrderBySplitDateAsc(action.getSecurityOld().getIdSecuritycurrency());
-    List<PerformedPair> performedPairs = IsinChangePairDetector.detect(action, oldSplits, allTenantTransactions,
-        transactionJpaRepository.findByIdTenantAndIdSecurity(idTenant,
-            action.getSecurityNew().getIdSecuritycurrency()));
-    Set<Integer> performedAccounts = performedPairs.stream().map(pair -> pair.sell().getIdSecurityaccount())
-        .collect(Collectors.toSet());
-    Map<Integer, Double> unitsByAccount = remainingUnitsByAccount(allTenantTransactions, oldSplits,
-        action.getActionDate(), performedAccounts);
-
-    // Sale and purchase per securities account, and the sale of a fraction settled in cash
-    int rowsPerAccount = action.getFractionPrice() == null ? 2 : 3;
-    int rows = rowsPerAccount
-        * (int) unitsByAccount.keySet().stream().filter(idSecurityaccount -> securityaccountJpaRepository
-            .findByIdSecuritycashAccountAndIdTenant(idSecurityaccount, idTenant) != null).count();
-    transactionJpaRepository.throwWhenTransactionLimitReached(idTenant, rows);
-
-    // Price of one old unit on the action date, in the share basis that was traded on that day; a new pair needs it
-    Optional<IsinChangePairPrice> pairPrice = findPairPrice(action);
-    if (!unitsByAccount.isEmpty() && pairPrice.isEmpty()) {
-      throw new DataViolationException("action.date", "gt.security.action.no.pair.price", null);
-    }
-
-    // The successor may have inherited the corporate event of this ISIN change as a split of its own
-    SecurityActionTerms terms = SecurityActionTerms.of(action, oldSplits);
-    removeRedundantSuccessorSplits(action, terms);
-
-    // Save the application record first to get its ID for tagging transactions
-    SecurityActionApplication application = securityActionApplicationJpaRepository
-        .save(prepareApplication(existing, action, idTenant));
-    Integer appId = application.getIdSecurityActionApp();
-
-    // Step 1: Bulk reassign all transactions after the action date to the new security. The action date itself stays
-    // with the old security, because the SELL/BUY pair below is priced with its close of that very day. A sale that
-    // already carried out the ISIN change stays with the old security, even when it is dated after the action date.
-    List<Integer> excludedIds = performedPairs.stream().map(pair -> pair.sell().getIdTransaction()).toList();
-    transactionJpaRepository.recordReassignedTransactions(idTenant, action.getSecurityOld().getIdSecuritycurrency(),
-        appId, action.getActionDate(), excludedIds.isEmpty() ? List.of(-1) : excludedIds);
-    transactionJpaRepository.reassignTransactionsToNewSecurity(action.getSecurityNew().getIdSecuritycurrency(), appId);
-    entityManager.flush();
-    entityManager.clear();
-
-    // Steps 2-5: Take over the pairs the system created before, then create the pairs that are still missing
-    Transaction[] firstPair = bookPairs(action, terms, idTenant, performedPairs, unitsByAccount, pairPrice, appId);
-    application.setIdTransactionSell(firstPair == null ? null : firstPair[0].getIdTransaction());
-    application.setIdTransactionBuy(firstPair == null ? null : firstPair[1].getIdTransaction());
-    application = securityActionApplicationJpaRepository.save(application);
-    application.setAlreadyPerformedCount(performedPairs.size());
-    if (firstPair != null && pairPrice.isPresent()) {
-      IsinChangePairPrice price = pairPrice.get();
-      application.setPairPrice(price.price(), price.source(), price.quoteDate());
-    }
-
-    if (securityActionSupport.isMainClient(idTenant)) {
-      action.setAppliedCount(action.getAppliedCount() + 1);
-      securityActionJpaRepository.save(action);
-    }
-
-    // Step 6: Schedule holdings rebuild for this tenant
-    taskDataChangeJpaRepository.save(new TaskDataChange(TaskTypeExtended.REBUILD_HOLDINGS_ALL_OR_SINGLE_TENANT,
-        TaskDataExecPriority.PRIO_NORMAL, LocalDateTime.now().plusMinutes(1), idTenant, Tenant.class.getSimpleName()));
-
-    return application;
-  }
-
-  private SecurityActionApplication prepareApplication(Optional<SecurityActionApplication> existing,
-      SecurityAction action, Integer idTenant) {
-    SecurityActionApplication application = existing.orElse(new SecurityActionApplication());
-    application.setSecurityAction(action);
-    application.setIdTenant(idTenant);
-    application.setAppliedTime(LocalDateTime.now());
-    application.setReversed(false);
-    return application;
-  }
-
-  /**
-   * Takes over the pairs an earlier application created and books the pairs that are still missing.
-   *
-   * @return sale and purchase of the first pair taken over or created, null when there is none
-   */
-  private Transaction[] bookPairs(SecurityAction action, SecurityActionTerms terms, Integer idTenant,
-      List<PerformedPair> performedPairs, Map<Integer, Double> unitsByAccount, Optional<IsinChangePairPrice> pairPrice,
-      Integer appId) {
-    double closePrice = pairPrice.map(IsinChangePairPrice::price).orElse(0.0);
-    Transaction[] firstPair = null;
-    for (PerformedPair pair : performedPairs) {
-      if (pair.systemCreated()) {
-        Transaction[] adopted = adoptSystemPair(pair, action, pairPrice, appId);
-        firstPair = firstPair == null ? adopted : firstPair;
-      } else {
-        linkUserPair(pair, appId);
-      }
-    }
-    for (Map.Entry<Integer, Double> entry : unitsByAccount.entrySet()) {
-      Transaction[] created = createPair(action, terms, idTenant, entry.getKey(), entry.getValue(), closePrice, appId);
-      firstPair = firstPair == null ? created : firstPair;
-    }
-    return firstPair;
+    return spinOffApplyService.apply(idSecurityAction, currentTenant(), request);
   }
 
   /**
@@ -701,37 +547,6 @@ public class SecurityActionService {
   }
 
   /**
-   * Creates the SELL/BUY pair of one securities account and, when the ISIN change carries a fraction price, the sale of
-   * the fractional part of the converted units, see {@link IsinChangeLegs}. The purchase takes over all converted units
-   * at the value of the old position, so the sale of the fraction realizes its gain or loss and credits the cash
-   * settlement, as the bank's statement shows it. All rows are tagged with the application, so that reversing the ISIN
-   * change deletes them. It uses direct save(), see the Javadoc of {@link #applySecurityAction} for the rationale.
-   *
-   * @return sale and purchase, or null when the securities account does not belong to the tenant
-   */
-  private Transaction[] createPair(SecurityAction action, SecurityActionTerms terms, Integer idTenant,
-      Integer idSecurityaccount, double units, double closePrice, Integer appId) {
-    Securityaccount securityaccount = securityaccountJpaRepository
-        .findByIdSecuritycashAccountAndIdTenant(idSecurityaccount, idTenant);
-    if (securityaccount == null) {
-      return null;
-    }
-    String currency = action.getSecurityOld().getCurrency();
-    Cashaccount cash = findPreferredCashaccount(securityaccount, currency);
-    Rate rate = securityActionSupport.exchangeRate(currency, cash.getCurrency(), action.getActionDate());
-    int precision = globalparametersService.getPrecisionForCurrency(cash.getCurrency());
-    var amounts = IsinChangeLegs.amounts(units, closePrice, terms, action.getFractionPrice(), rate.multiplier(),
-        precision);
-    List<Transaction> legs = transactionJpaRepository.saveAll(IsinChangeLegs.book(action, idTenant, appId, cash,
-        idSecurityaccount, units, closePrice, terms.convertPrice(closePrice), amounts, rate,
-        IsinChangeLegs.fractionParts(amounts.fraction(), List.of(new OwnerUnits(null, amounts.successorUnits()))),
-        precision));
-    IsinChangeLegs.connectPair(legs);
-    transactionJpaRepository.saveAll(legs.subList(0, 2));
-    return new Transaction[] { legs.get(0), legs.get(1) };
-  }
-
-  /**
    * The part of the converted units that the fund or issuer pays out in cash instead of delivering it. Units that are
    * whole within the rounding of the converted units have no fraction.
    *
@@ -748,158 +563,23 @@ public class SecurityActionService {
   }
 
   /**
-   * Takes over a pair an earlier application of this ISIN change created and whose records were lost. The pair is
-   * tagged with the application, so that reversing it deletes the pair, and it is priced again like a new pair: the
-   * sale on the action date with the price of the pair, a sale on another day with the closing price of its day, both
-   * in the share basis traded on that day, the purchase with the same amount. Older applications priced it with the
-   * split-adjusted close.
-   *
-   * @param pairPrice the price of a pair on the action date, see {@link #findPairPrice}
-   * @return sale and purchase as saved
-   */
-  private Transaction[] adoptSystemPair(PerformedPair pair, SecurityAction action,
-      Optional<IsinChangePairPrice> pairPrice, Integer appId) {
-    Transaction sellTx = transactionJpaRepository.findById(pair.sell().getIdTransaction()).orElseThrow();
-    Transaction buyTx = transactionJpaRepository.findById(pair.buy().getIdTransaction()).orElseThrow();
-    double sellPrice = sellTx.getTransactionDate().equals(action.getActionDate()) ? pairPrice
-        .orElseThrow(() -> new DataViolationException("action.date", "gt.security.action.no.pair.price", null)).price()
-        : getAsTradedClose(action.getSecurityOld().getIdSecuritycurrency(), sellTx.getTransactionDate(), "action.date",
-            "gt.security.action.no.price.on.date");
-    String cashCurrency = sellTx.getCashaccount().getCurrency();
-    Rate rate = securityActionSupport.exchangeRate(action.getSecurityOld().getCurrency(), cashCurrency,
-        sellTx.getTransactionDate());
-    double value = sellTx.getUnits() * sellPrice;
-    double amount = DataHelper.round(value * rate.multiplier(),
-        globalparametersService.getPrecisionForCurrency(cashCurrency));
-    sellTx.setQuotation(sellPrice);
-    sellTx.setCashaccountAmount(amount);
-    buyTx.setQuotation(value / buyTx.getUnits());
-    buyTx.setCashaccountAmount(-amount);
-    for (Transaction leg : List.of(sellTx, buyTx)) {
-      leg.setIdCurrencypair(rate.pairId());
-      leg.setCurrencyExRate(rate.pairId() == null ? null : rate.multiplier());
-      leg.setIdSecurityActionApp(appId);
-    }
-    return new Transaction[] { transactionJpaRepository.save(sellTx), transactionJpaRepository.save(buyTx) };
-  }
-
-  /**
-   * Links a pair the user entered to the application, the way a pair of the system is linked: both carry the
-   * application and point to each other. Amounts, prices and the note stay as entered. A pair of which one side is
-   * already linked to another transaction, such as a margin position, stays untouched.
-   */
-  private void linkUserPair(PerformedPair pair, Integer appId) {
-    Transaction sellTx = transactionJpaRepository.findById(pair.sell().getIdTransaction()).orElseThrow();
-    Transaction buyTx = transactionJpaRepository.findById(pair.buy().getIdTransaction()).orElseThrow();
-    if (sellTx.getConnectedIdTransaction() == null && buyTx.getConnectedIdTransaction() == null) {
-      sellTx.setIdSecurityActionApp(appId);
-      sellTx.setConnectedIdTransaction(buyTx.getIdTransaction());
-      buyTx.setIdSecurityActionApp(appId);
-      buyTx.setConnectedIdTransaction(sellTx.getIdTransaction());
-      transactionJpaRepository.saveAll(List.of(sellTx, buyTx));
-    }
-  }
-
-  /**
-   * Removes the link of the pairs the user entered from the application, so that they stay in place with their former
-   * state. They are the sales of the old security linked to a purchase; transactions reassigned to the successor are no
-   * sales of the old security.
-   */
-  private void unlinkUserPairs(List<Transaction> appTransactions, Integer idOldSecurity) {
-    transactionJpaRepository.saveAll(releaseUserPairs(appTransactions, idOldSecurity));
-  }
-
-  /**
-   * Clears application and link of the user's pairs among the transactions of an application.
-   *
-   * @param appTransactions the transactions carrying the application
-   * @param idOldSecurity   the old security of the ISIN change
-   * @return the released transactions, sale and purchase of every user pair
-   */
-  static List<Transaction> releaseUserPairs(List<Transaction> appTransactions, Integer idOldSecurity) {
-    Map<Integer, Transaction> byId = appTransactions.stream()
-        .collect(Collectors.toMap(Transaction::getIdTransaction, t -> t));
-    List<Transaction> unlinked = new ArrayList<>();
-    for (Transaction sellTx : appTransactions) {
-      Transaction buyTx = sellTx.getConnectedIdTransaction() == null ? null
-          : byId.get(sellTx.getConnectedIdTransaction());
-      if (sellTx.getTransactionType() == TransactionType.REDUCE && buyTx != null
-          && !IsinChangePairDetector.SYSTEM_CREATED.equals(sellTx.getNote())
-          && idOldSecurity.equals(sellTx.getSecurity().getIdSecuritycurrency())) {
-        for (Transaction t : List.of(sellTx, buyTx)) {
-          t.setIdSecurityActionApp(null);
-          t.setConnectedIdTransaction(null);
-          unlinked.add(t);
-        }
-      }
-    }
-    return unlinked;
-  }
-
-  /**
-   * Reverses an applied ISIN change for the current tenant; a spin-off and a merger are reversed by their own services.
-   * Moves exactly the transactions back that applying had moved, deletes the system-created SELL/BUY pair, marks the
-   * application as reversed, and schedules a holdings rebuild task. A chain is reversed from its last step backwards.
+   * Reverses the application of an action for the current tenant, each kind with its own service. A chain is reversed
+   * from its last step backwards.
    */
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public void reverseSecurityAction(Integer idSecurityAction) {
-    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
-    Integer idTenant = user.getIdTenant();
-    tenantJpaRepository.lockMonitoringTenant(idTenant);
-
-    SecurityActionApplication application = securityActionApplicationJpaRepository
-        .findBySecurityAction_IdSecurityActionAndIdTenant(idSecurityAction, idTenant)
-        .orElseThrow(() -> new DataViolationException("id.security.action", "gt.security.action.not.applied", null));
-
-    if (application.isReversed()) {
-      throw new DataViolationException("id.security.action", "gt.security.action.already.reversed", null);
+    Integer idTenant = currentTenant();
+    SecurityAction action = securityActionJpaRepository.findById(idSecurityAction)
+        .orElseThrow(() -> new DataViolationException("id.security.action", "gt.security.action.not.found", null));
+    switch (action.getActionType()) {
+    case SPIN_OFF -> spinOffApplyService.reverse(idSecurityAction, idTenant);
+    case MERGER -> mergerApplyService.reverse(idSecurityAction, idTenant);
+    case ISIN_CHANGE -> isinChangeApplyService.reverse(idSecurityAction, idTenant);
     }
+  }
 
-    SecurityAction action = application.getSecurityAction();
-    if (action.getActionType() == SecurityActionType.SPIN_OFF) {
-      spinOffApplyService.reverse(idSecurityAction, idTenant);
-      return;
-    }
-    if (action.getActionType() == SecurityActionType.MERGER) {
-      mergerApplyService.reverse(idSecurityAction, idTenant);
-      return;
-    }
-    Integer appId = application.getIdSecurityActionApp();
-    List<Transaction> appTransactions = transactionJpaRepository.findByIdSecurityActionApp(appId);
-    securityActionSupport.requireNoDependentAction(action, application, idTenant,
-        "gt.security.action.isin.change.reverse.blocked.action");
-    assertNoSpinOffEntitlement(appTransactions);
-
-    // Step 1: Release the pairs the user entered, then revert bulk-reassigned transactions back to old security
-    unlinkUserPairs(appTransactions, action.getSecurityOld().getIdSecuritycurrency());
-    transactionJpaRepository.flush();
-    transactionJpaRepository.revertReassignedTransactions(action.getSecurityOld().getIdSecuritycurrency(), appId);
-    transactionJpaRepository.deleteReassignedTransactionRecords(appId);
-
-    // Step 2: Delete system-created SELL/BUY transactions
-    List<Transaction> systemTransactions = transactionJpaRepository.findByIdSecurityActionApp(appId).stream()
-        .filter(t -> "System-Created".equals(t.getNote())).collect(Collectors.toList());
-    // Clear connected references before deleting
-    for (Transaction t : systemTransactions) {
-      t.setConnectedIdTransaction(null);
-    }
-    transactionJpaRepository.saveAll(systemTransactions);
-    transactionJpaRepository.flush();
-    transactionJpaRepository.deleteAll(systemTransactions);
-
-    application.setReversed(true);
-    application.setIdTransactionSell(null);
-    application.setIdTransactionBuy(null);
-    securityActionApplicationJpaRepository.save(application);
-
-    if (securityActionSupport.isMainClient(idTenant)) {
-      action.setAppliedCount(Math.max(0, action.getAppliedCount() - 1));
-      securityActionJpaRepository.save(action);
-    }
-
-    // Schedule holdings rebuild for this tenant
-    taskDataChangeJpaRepository.save(new TaskDataChange(TaskTypeExtended.REBUILD_HOLDINGS_ALL_OR_SINGLE_TENANT,
-        TaskDataExecPriority.PRIO_NORMAL, LocalDateTime.now().plusMinutes(1), idTenant, Tenant.class.getSimpleName()));
+  private static Integer currentTenant() {
+    return ((User) SecurityContextHolder.getContext().getAuthentication().getDetails()).getIdTenant();
   }
 
   /**
@@ -963,7 +643,7 @@ public class SecurityActionService {
     }
 
     List<Transaction> transferTransactions = transactionJpaRepository.findByIdSecurityTransfer(idSecurityTransfer);
-    assertNoSpinOffEntitlement(transferTransactions);
+    securityActionSupport.requireNoSpinOffEntitlement(transferTransactions);
 
     // Clear transfer's FK references to transactions first
     transfer.setIdTransactionSell(null);
@@ -985,12 +665,6 @@ public class SecurityActionService {
     // hold_cashaccount_deposit still counting the removed transactions.
     taskDataChangeJpaRepository.save(new TaskDataChange(TaskTypeExtended.REBUILD_HOLDINGS_ALL_OR_SINGLE_TENANT,
         TaskDataExecPriority.PRIO_NORMAL, LocalDateTime.now().plusMinutes(1), idTenant, Tenant.class.getSimpleName()));
-  }
-
-  private void assertNoSpinOffEntitlement(List<Transaction> transactions) {
-    if (transactions.stream().anyMatch(transactionJpaRepository::precedesSpinOffEntitlement)) {
-      throw new DataViolationException("units", "gt.transaction.spinoff.entitlement.changed", null);
-    }
   }
 
   /**
@@ -1029,8 +703,8 @@ public class SecurityActionService {
     Cashaccount sourceCashaccount = findPreferredCashaccount(sourceAccount, transfer.getSecurity().getCurrency());
     Cashaccount targetCashaccount = findPreferredCashaccount(targetAccount, transfer.getSecurity().getCurrency());
 
-    double closePrice = getAsTradedClose(transfer.getSecurity().getIdSecuritycurrency(), transfer.getTransferDate(),
-        "transfer.date", "gt.security.transfer.no.price.on.date");
+    double closePrice = isinChangeApplyService.getAsTradedClose(transfer.getSecurity().getIdSecuritycurrency(),
+        transfer.getTransferDate(), "transfer.date", "gt.security.transfer.no.price.on.date");
 
     String securityCurrency = transfer.getSecurity().getCurrency();
     LocalDate transferDate = transfer.getTransferDate();
@@ -1157,90 +831,6 @@ public class SecurityActionService {
       throw e;
     } catch (Exception e) {
       throw new RuntimeException(e);
-    }
-  }
-
-  /**
-   * Determines the price of one old unit at which the ISIN change books its pair, see {@link IsinChangePairPrice}.
-   *
-   * @param action the ISIN change with old and new security
-   * @return the price and its source, empty when the old security has no usable quote and the action no fraction price
-   *         in the currency of the old security
-   */
-  Optional<IsinChangePairPrice> findPairPrice(SecurityAction action) {
-    Integer idSecurityOld = action.getSecurityOld().getIdSecuritycurrency();
-    LocalDate actionDate = action.getActionDate();
-    Historyquote latestQuote = historyquoteJpaRepository
-        .findFirstByIdSecuritycurrencyAndDateLessThanEqualOrderByDateDesc(idSecurityOld, actionDate).orElse(null);
-    List<Securitysplit> oldSplits = securitysplitJpaRepository
-        .findByIdSecuritycurrencyOrderBySplitDateAsc(idSecurityOld);
-    return IsinChangePairPrice.resolve(action, SecurityActionTerms.of(action, oldSplits), latestQuote,
-        historyquoteJpaRepository.existsByIdSecuritycurrencyAndDateGreaterThan(idSecurityOld, actionDate),
-        Securitysplit.calcSplitFatorForFromDate(oldSplits, actionDate), IsinChangePairPrice.sameCurrency(action));
-  }
-
-  /**
-   * Returns the closing price of a security on the given date, expressed in the share basis that was actually traded on
-   * that day.
-   * <p>
-   * A {@link Historyquote} always holds the connector's current basis: after a split the whole history is reloaded and
-   * every older quote is re-based to the new number of shares. {@code transaction.units} on the other hand are never
-   * rewritten and stay as traded. {@link Securitysplit#calcSplitFatorForFromDate} returns the product of all splits
-   * after the date, which is exactly the factor that bridges the two — the same value that
-   * {@code hold_securityaccount_security.split_price_factor} stores. Without it a system SELL/BUY pair generated after
-   * a reverse split would be booked at a multiple of the price that belongs to the untouched units.
-   * </p>
-   *
-   * @param idSecuritycurrency the security whose closing price is read
-   * @param date               the day of the quote, normally the action or transfer date
-   * @param fieldKey           NLS field key of the date property for the error when no quote exists on that day
-   * @param messageKey         NLS message key for the error when no quote exists on that day
-   * @return the closing price converted to the traded share basis, rounded to
-   *         {@code BaseConstants.FID_MAX_FRACTION_DIGITS}
-   */
-  private double getAsTradedClose(Integer idSecuritycurrency, LocalDate date, String fieldKey, String messageKey) {
-    double close = historyquoteJpaRepository.findByIdSecuritycurrencyAndDate(idSecuritycurrency, date)
-        .map(Historyquote::getClose).orElseThrow(() -> new DataViolationException(fieldKey, messageKey, null));
-    return DataBusinessHelper.round(close * Securitysplit.calcSplitFatorForFromDate(
-        securitysplitJpaRepository.findByIdSecuritycurrencyOrderBySplitDateAsc(idSecuritycurrency), date));
-  }
-
-  /**
-   * Removes the splits of an ISIN-change successor that duplicate the conversion the action itself expresses.
-   * <p>
-   * The successor usually keeps the ticker symbol of its predecessor, so the split connector delivers the very
-   * corporate event that caused the ISIN change as a split of the new security as well. Its own price history starts at
-   * the change, therefore a split dated at or before the oldest quote never shaped that history and only converts the
-   * generated BUY a second time. The same holds for a split dated a few days after the action date that has the ratio
-   * of the ISIN change. The {@link SecurityActionTerms} are the authority for the conversion.
-   * </p>
-   * <p>
-   * Only the successor of an ISIN change is treated this way. For an ordinary security whose connector delivers a
-   * shorter history than the tenant's transactions reach back, an old split legitimately still applies.
-   * </p>
-   *
-   * @param action the ISIN change
-   * @param terms  its conversion
-   */
-  private void removeRedundantSuccessorSplits(SecurityAction action, SecurityActionTerms terms) {
-    Integer idSecuritycurrency = action.getSecurityNew().getIdSecuritycurrency();
-    LocalDate oldestQuoteDate = historyquoteJpaRepository
-        .getMinMaxDateByIdSecuritycurrencyIds(List.of(idSecuritycurrency)).stream().findFirst()
-        .map(IMinMaxDateHistoryquote::getMinDate).orElse(null);
-    List<Securitysplit> redundant = securitysplitJpaRepository
-        .findByIdSecuritycurrencyOrderBySplitDateAsc(idSecuritycurrency).stream()
-        // Without a history yet, the split import filter in SecuritysplitJpaRepositoryImpl catches older splits later
-        .filter(ss -> oldestQuoteDate != null && !ss.getSplitDate().isAfter(oldestQuoteDate)
-            || terms.isRepeatedBySuccessorSplit(action, ss))
-        .toList();
-    if (!redundant.isEmpty()) {
-      securitysplitJpaRepository.deleteAll(redundant);
-      DividendSplitsHelper.queueDividendReload(action.getSecurityNew(), List.of(), taskDataChangeJpaRepository);
-      securityActionHintService.refresh(List.of(idSecuritycurrency));
-      // The split affected every tenant holding the successor, not only the one applying the ISIN change.
-      taskDataChangeJpaRepository
-          .save(new TaskDataChange(TaskTypeExtended.HOLDINGS_SECURITY_REBUILD, TaskDataExecPriority.PRIO_NORMAL,
-              LocalDateTime.now().plusMinutes(1), idSecuritycurrency, Security.class.getSimpleName()));
     }
   }
 

@@ -61,6 +61,14 @@ export interface SpinOffWithholdingChange {
             <td>{{ getValueByPath(row, field) }}</td>
           }
           <td>
+            @if (row.linked.length) {
+              <div>{{ 'SPIN_OFF_LINKED_BOOKINGS' | translate }}:</div>
+              <ul>
+                @for (candidate of row.linked; track candidate.idTransaction) {
+                  <li>{{ candidateText(candidate) }} · {{ candidate.type | translate }}</li>
+                }
+              </ul>
+            }
             @if (row.parentCandidates.length) {
               <details>
                 <summary>{{ 'SPIN_OFF_CANDIDATE_COUNT' | translate: { count: row.parentCandidates.length } }}</summary>
@@ -80,7 +88,7 @@ export interface SpinOffWithholdingChange {
               [disabled]="busy()"
               (change)="decide(row, decision.value)"
               #decision>
-              @for (option of options(); track option.key) {
+              @for (option of row.linked.length ? options() : unlinkedOptions(); track option.key) {
                 <option [value]="option.key" [selected]="option.key === row.decision">
                   {{ option.value | translate }}
                 </option>
@@ -157,6 +165,8 @@ export class SpinOffPreviewTableComponent extends TableConfigBase {
   readonly busy = input(false);
   readonly decisionChanged = output<SpinOffDecisionChange>();
   readonly withholdingChanged = output<SpinOffWithholdingChange>();
+  /** LINK is offered only where the server recognized the own bookings. */
+  readonly unlinkedOptions = computed(() => this.options().filter((option) => option.key !== 'LINK'));
   readonly targetById = computed(() => new Map(this.targets().map((t) => [t.idSecuritycurrency, t])));
 
   /** Columns of the targets of an expanded account. */
@@ -222,7 +232,7 @@ export class SpinOffPreviewTableComponent extends TableConfigBase {
   }
 
   decide(row: SpinOffPreviewAccount, decision: string): void {
-    if (decision === 'BOOK' || decision === 'SKIP') {
+    if (decision === 'BOOK' || decision === 'SKIP' || (decision === 'LINK' && row.linked.length)) {
       this.decisionChanged.emit({ idSecurityaccount: row.idSecurityaccount, decision });
     }
   }

@@ -67,6 +67,30 @@ class SpinOffUnitsTest {
     assertThat(SpinOffApplyService.manuallyRecordedParent(List.of(), 100, List.of(), EX_DATE)).isFalse();
   }
 
+  @Test
+  void recognizesExactlyOneOwnPurchaseOfTheEntitlementOrItsWholePart() {
+    var nine = trade(TransactionType.ACCUMULATE, 9, EX_DATE, 1);
+    var ten = trade(TransactionType.ACCUMULATE, 10, EX_DATE.plusDays(3), 2);
+    var eleven = trade(TransactionType.ACCUMULATE, 11, EX_DATE, 3);
+    var withFraction = trade(TransactionType.ACCUMULATE, 10.25, EX_DATE, 4);
+    var early = trade(TransactionType.ACCUMULATE, 10, EX_DATE.minusDays(1), 5);
+    var connected = trade(TransactionType.ACCUMULATE, 10, EX_DATE, 6);
+    connected.setConnectedIdTransaction(99);
+    var transferred = trade(TransactionType.ACCUMULATE, 10, EX_DATE, 7);
+    transferred.setIdSecurityTransfer(5);
+
+    assertThat(SpinOffApplyService.ownPurchase(List.of(nine, ten, eleven, withFraction, early, connected, transferred),
+        10, List.of(), EX_DATE)).contains(ten);
+    assertThat(SpinOffApplyService.ownPurchase(List.of(nine, ten, eleven), 10.25, List.of(), EX_DATE)).contains(ten);
+    assertThat(SpinOffApplyService.ownPurchase(List.of(nine, withFraction), 10.25, List.of(), EX_DATE))
+        .contains(withFraction);
+    assertThat(SpinOffApplyService.ownPurchase(List.of(ten, withFraction), 10.25, List.of(), EX_DATE))
+        .as("two purchases fit").isEmpty();
+    var laterSplit = new Securitysplit(1, EX_DATE.plusDays(1), 1, 2, CreateType.CONNECTOR_CREATED);
+    assertThat(SpinOffApplyService.ownPurchase(List.of(ten), 5, List.of(laterSplit), EX_DATE))
+        .as("10 units after a split 1 to 2 are 5 on the ex-date").contains(ten);
+  }
+
   private static Transaction trade(TransactionType type, double units, LocalDate date, int id) {
     Transaction t = new Transaction();
     var security = new Security();

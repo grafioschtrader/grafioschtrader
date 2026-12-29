@@ -22,8 +22,8 @@ const SPIN_OFF_APPLY_FIXTURE_PATH = path.resolve(
 
 const RX = {
   groupName: /\(\d+\)\s*$/,
-  apply: /^(Apply ISIN change|ISIN-Änderung anwenden)$/,
-  // The menu entry opens a dialog and therefore carries the dialog suffix
+  // The menu entries open a dialog and therefore carry the dialog suffix
+  apply: /^(Apply ISIN change|ISIN-Änderung anwenden)(\.\.\.|…)?$/,
   applySpinOff: /^(Apply spin-off|Abspaltung anwenden)(\.\.\.|…)?$/,
   addTarget: /^(Add a target by ISIN and trading currency|Zielwertpapier über ISIN und Handelswährung hinzufügen)$/,
   selectTarget: /^(Add a target from the instruments|Zielwertpapier aus den Instrumenten hinzufügen)$/,
@@ -501,11 +501,16 @@ export async function applyIsinChange(page: Page, action: ApiSecurityAction): Pr
     await expect(menu.getByText(RX.create), 'non-admin create command').toHaveCount(0);
     const responsePromise = page.waitForResponse(
       (response) =>
-        new URL(response.url()).pathname === `/api/securityaction/${action.idSecurityAction}/apply` &&
+        new URL(response.url()).pathname === `/api/securityaction/${action.idSecurityAction}/isinchange/apply` &&
         response.request().method() === 'POST',
-      { timeout: 30_000 }
+      { timeout: 60_000 }
     );
     await menu.getByRole('menuitem', { name: RX.apply }).click();
+    const dialog = page.locator('isin-change-apply-dialog .p-dialog');
+    await expect(dialog.locator('isin-change-preview-table tbody tr').first()).toBeVisible({ timeout: 30_000 });
+    const submit = dialog.locator('button[type="submit"]');
+    await expect(submit).toBeEnabled({ timeout: 15_000 });
+    await submit.click();
     const response = await responsePromise;
     expect(response.ok(), `applying Security Action: ${await response.text()}`).toBeTruthy();
   });

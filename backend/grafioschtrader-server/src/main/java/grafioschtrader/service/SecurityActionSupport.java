@@ -1,9 +1,14 @@
 package grafioschtrader.service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -13,7 +18,11 @@ import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 
+import grafiosch.entities.TaskDataChange;
 import grafiosch.exceptions.DataViolationException;
+import grafiosch.repository.TaskDataChangeJpaRepository;
+import grafiosch.types.ProgressStateType;
+import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.Security;
@@ -21,6 +30,7 @@ import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.Securitysplit;
+import grafioschtrader.entities.Tenant;
 import grafioschtrader.entities.Transaction;
 import grafioschtrader.repository.CashaccountJpaRepository;
 import grafioschtrader.repository.CurrencypairJpaRepository;
@@ -31,6 +41,7 @@ import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
 import grafioschtrader.service.SpinOffLegs.Rate;
 import grafioschtrader.types.SecurityActionType;
+import grafioschtrader.types.TaskTypeExtended;
 
 /**
  * Lookups and checks shared by the security actions: the rate between two currencies on a day, the cash account a
@@ -46,10 +57,12 @@ public class SecurityActionSupport {
   private final SecurityActionJpaRepository actions;
   private final SecurityActionApplicationJpaRepository applications;
   private final TenantJpaRepository tenants;
+  private final TaskDataChangeJpaRepository tasks;
 
   public SecurityActionSupport(CashaccountJpaRepository cashAccounts, CurrencypairJpaRepository pairs,
       TransactionJpaRepository transactions, SecuritysplitJpaRepository splits, SecurityActionJpaRepository actions,
-      SecurityActionApplicationJpaRepository applications, TenantJpaRepository tenants) {
+      SecurityActionApplicationJpaRepository applications, TenantJpaRepository tenants,
+      TaskDataChangeJpaRepository tasks) {
     this.cashAccounts = cashAccounts;
     this.pairs = pairs;
     this.transactions = transactions;
@@ -57,6 +70,7 @@ public class SecurityActionSupport {
     this.actions = actions;
     this.applications = applications;
     this.tenants = tenants;
+    this.tasks = tasks;
   }
 
   /**
@@ -80,6 +94,52 @@ public class SecurityActionSupport {
   void countApplication(Integer idSecurityAction, Integer tenant, int delta) {
     if (isMainClient(tenant)) {
       actions.incrementAppliedCount(idSecurityAction, delta);
+    }
+  }
+
+  /**
+   * Requests the rebuild of the holdings of a tenant after its transactions were written directly. A request that still
+   * waits is postponed, so that several steps of a chain lead to one rebuild. One that is running is left alone and
+   * does not count, because it may have read the transactions before this step.
+   *
+   * @param tenant the tenant whose transactions changed
+   */
+  void scheduleRebuild(Integer tenant) {
+    LocalDateTime start = LocalDateTime.now().plusMinutes(1);
+    byte waiting = ProgressStateType.PROG_WAITING.getValue();
+    boolean postponed = tasks
+        .findIdsByTaskAndEntityAndState(TaskTypeExtended.REBUILD_HOLDINGS_ALL_OR_SINGLE_TENANT.getValue(), tenant,
+            waiting)
+        .stream().anyMatch(idTask -> tasks.postpone(idTask, waiting, start) > 0);
+    if (!postponed) {
+      tasks.save(new TaskDataChange(TaskTypeExtended.REBUILD_HOLDINGS_ALL_OR_SINGLE_TENANT,
+          TaskDataExecPriority.PRIO_NORMAL, start, tenant, Tenant.class.getSimpleName()));
+    }
+  }
+
+  /**
+   * Refuses to remove or move bookings from which the entitlement of an applied spin-off follows.
+   *
+   * @param bookings the bookings to remove or move
+   */
+  void requireNoSpinOffEntitlement(List<Transaction> bookings) {
+    if (bookings.stream().anyMatch(transactions::precedesSpinOffEntitlement)) {
+      throw new DataViolationException("units", "gt.transaction.spinoff.entitlement.changed", null);
+    }
+  }
+
+  /**
+   * SHA-256 of the text of a plan, by which applying recognizes that the plan is still the one the tenant confirmed.
+   *
+   * @param plan everything that feeds the bookings
+   * @return the fingerprint as hexadecimal text
+   */
+  static String fingerprint(CharSequence plan) {
+    try {
+      return HexFormat.of()
+          .formatHex(MessageDigest.getInstance("SHA-256").digest(plan.toString().getBytes(StandardCharsets.UTF_8)));
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
     }
   }
 

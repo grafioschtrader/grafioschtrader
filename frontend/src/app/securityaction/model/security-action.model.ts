@@ -6,7 +6,7 @@ export type SecurityActionType = 'ISIN_CHANGE' | 'SPIN_OFF' | 'MERGER';
 export type MergerTaxTreatmentDe = 'UNDETERMINED' | 'SHARE_SWAP' | 'TAXABLE_EXCHANGE';
 export type MergerDecision = 'BOOK' | 'LINK' | 'SKIP';
 export type SpinOffTaxTreatmentDe = 'UNDETERMINED' | 'COST_SPLIT' | 'TAXABLE_DISTRIBUTION' | 'ZERO_COST_BASIS';
-export type SpinOffDecision = 'BOOK' | 'SKIP';
+export type SpinOffDecision = 'BOOK' | 'LINK' | 'SKIP';
 export type SpinOffHistoryBasis = 'UNDETERMINED' | 'UNADJUSTED' | 'ADJUSTED';
 export type SpinOffHistoryBasisOrigin = 'REFERENCE' | 'STEP' | 'ADMINISTRATOR';
 /** Setting of the history basis in the edit dialog; AUTOMATIC returns the decision to the parent refresh. */
@@ -278,6 +278,8 @@ export interface SpinOffPreviewAccount {
   repurchaseAmount: number;
   targets: SpinOffPreviewAccountTarget[];
   parentCandidates: SpinOffCandidate[];
+  /** Own bookings that LINK connects, empty when they were not recognized and LINK is not possible */
+  linked: SpinOffCandidate[];
   decision: SpinOffDecision;
 }
 
@@ -288,6 +290,72 @@ export interface SpinOffPreview {
   planVersion: string;
   targets: SpinOffPreviewTarget[];
   accounts: SpinOffPreviewAccount[];
+}
+
+/**
+ * What applying an ISIN change does in a securities account; the names are translation keys.
+ * Values of the backend enum IsinChangePreviewDto.Step.
+ */
+export type IsinChangeStep =
+  'ISIN_CHANGE_BOOK' | 'ISIN_CHANGE_LINK' | 'ISIN_CHANGE_TAKE_OVER' | 'ISIN_CHANGE_KEEP' | 'ISIN_CHANGE_MOVE';
+
+export interface IsinChangePreviewAccount {
+  idSecurityaccount: number;
+  accountName: string;
+  /** Null when no pair is booked in the account */
+  cashCurrency: string | null;
+  units: number;
+  newUnits: number;
+  fraction: number;
+  amount: number | null;
+  /** Transactions after the action date that move to the successor */
+  movedTransactions: number;
+  /** Sale and purchase that already carried out the ISIN change */
+  recognized: SpinOffCandidate[];
+  step: IsinChangeStep;
+}
+
+export interface IsinChangePreview {
+  actionDate: string;
+  oldName: string;
+  oldIsin: string;
+  oldCurrency: string;
+  newName: string;
+  newIsin: string;
+  fromFactor: number | null;
+  toFactor: number | null;
+  fractionPrice: number | null;
+  /** Price of one old unit, null when no pair is booked */
+  price: number | null;
+  priceSource: IsinChangePriceSource | null;
+  priceDate: string | null;
+  movedTransactions: number;
+  planVersion: string;
+  accounts: IsinChangePreviewAccount[];
+}
+
+/**
+ * What keeps an open step from being applied; the names are translation keys that say what to do.
+ * Values of the backend enum PendingSecurityActionChainDto.Obstacle.
+ */
+export type PendingActionObstacle =
+  'SECURITY_ACTION_OBSTACLE_HISTORY_RELOADING' | 'SECURITY_ACTION_OBSTACLE_HISTORY_BASIS';
+
+/** One action the tenant still has to apply. */
+export interface PendingActionStep {
+  idSecurityAction: number;
+  actionType: SecurityActionType;
+  actionDate: string;
+  nameOld: string;
+  isinOld: string;
+  /** Name and ISIN of each successor or target */
+  successors: string[];
+  obstacle: PendingActionObstacle | null;
+}
+
+/** Connected open actions, in the order in which they are applied. */
+export interface PendingActionChain {
+  steps: PendingActionStep[];
 }
 
 /** A child booking of the tenant's applied spin-off with the tax withheld on it. */

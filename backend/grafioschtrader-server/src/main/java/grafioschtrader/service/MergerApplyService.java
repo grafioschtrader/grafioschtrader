@@ -1,13 +1,9 @@
 package grafioschtrader.service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -15,13 +11,11 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import grafiosch.entities.TaskDataChange;
 import grafiosch.exceptions.DataViolationException;
 import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
-import grafiosch.repository.TaskDataChangeJpaRepository;
-import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.dto.MergerApplyRequestDto;
 import grafioschtrader.dto.MergerApplyRequestDto.AccountDecision;
@@ -35,7 +29,6 @@ import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.Securitysplit;
-import grafioschtrader.entities.Tenant;
 import grafioschtrader.entities.Transaction;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
 import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
@@ -46,7 +39,6 @@ import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
 import grafioschtrader.service.SpinOffLegs.Rate;
 import grafioschtrader.types.SecurityActionType;
-import grafioschtrader.types.TaskTypeExtended;
 import grafioschtrader.types.TransactionType;
 import jakarta.persistence.EntityManager;
 
@@ -69,14 +61,13 @@ public class MergerApplyService {
   private final SecuritysplitJpaRepository splits;
   private final SecurityActionSupport support;
   private final GlobalparametersService parameters;
-  private final TaskDataChangeJpaRepository tasks;
   private final TenantJpaRepository tenants;
   private final EntityManager entityManager;
 
   public MergerApplyService(SecurityActionJpaRepository actions, SecurityActionApplicationJpaRepository applications,
       TransactionJpaRepository transactions, SecurityaccountJpaRepository accounts, HistoryquoteJpaRepository quotes,
       SecuritysplitJpaRepository splits, SecurityActionSupport support, GlobalparametersService parameters,
-      TaskDataChangeJpaRepository tasks, TenantJpaRepository tenants, EntityManager entityManager) {
+      TenantJpaRepository tenants, EntityManager entityManager) {
     this.actions = actions;
     this.applications = applications;
     this.transactions = transactions;
@@ -85,7 +76,6 @@ public class MergerApplyService {
     this.splits = splits;
     this.support = support;
     this.parameters = parameters;
-    this.tasks = tasks;
     this.tenants = tenants;
     this.entityManager = entityManager;
   }
@@ -115,7 +105,7 @@ public class MergerApplyService {
    * @param request the plan version of the confirmed preview and one decision per securities account
    * @return the application with the number of booked and skipped accounts
    */
-  @Transactional
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   public SecurityActionApplication apply(Integer id, Integer tenant, MergerApplyRequestDto request) {
     tenants.lockMonitoringTenant(tenant);
     SecurityAction action = actions.findByIdForUpdate(id).filter(a -> a.getActionType() == SecurityActionType.MERGER)
@@ -162,7 +152,7 @@ public class MergerApplyService {
     applications.save(application);
     support.countApplication(id, tenant, 1);
     entityManager.refresh(action);
-    scheduleRebuild(tenant);
+    support.scheduleRebuild(tenant);
     return result(application, action, booked, decisions.size() - booked);
   }
 
@@ -173,7 +163,7 @@ public class MergerApplyService {
    * @param id     the merger
    * @param tenant the tenant
    */
-  @Transactional
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   public void reverse(Integer id, Integer tenant) {
     tenants.lockMonitoringTenant(tenant);
     SecurityAction action = actions.findByIdForUpdate(id).orElseThrow(() -> invalid("gt.security.action.not.found"));
@@ -200,7 +190,7 @@ public class MergerApplyService {
     transactions.flush();
     transactions.deleteAll(system);
     support.countApplication(id, tenant, -1);
-    scheduleRebuild(tenant);
+    support.scheduleRebuild(tenant);
   }
 
   /**
@@ -366,7 +356,7 @@ public class MergerApplyService {
   static Recognized recognize(List<Transaction> oldWindow, List<Transaction> newWindow, double units, double ratio,
       Trades trades, LocalDate date) {
     Optional<Transaction> sale = oldWindow.stream()
-        .filter(t -> t.getTransactionType() == TransactionType.REDUCE && linkable(t)
+        .filter(t -> t.getTransactionType() == TransactionType.REDUCE && SpinOffApplyService.linkable(t)
             && !t.getTransactionDate().isBefore(date)
             && DataBusinessHelper.round(SpinOffApplyService.unitsOnDate(t, trades.oldSplits(), date) - units) == 0)
         .findFirst();
@@ -388,15 +378,10 @@ public class MergerApplyService {
   private static Transaction purchase(List<Transaction> newWindow, double successorUnits, Trades trades, LocalDate date,
       LocalDate saleDay) {
     return newWindow.stream()
-        .filter(t -> t.getTransactionType() == TransactionType.ACCUMULATE && linkable(t)
+        .filter(t -> t.getTransactionType() == TransactionType.ACCUMULATE && SpinOffApplyService.linkable(t)
             && (saleDay == null || saleDay.equals(t.getTransactionDate()))
             && Math.abs(SpinOffApplyService.unitsOnDate(t, trades.successorSplits(), date) - successorUnits) <= 1)
         .findFirst().orElse(null);
-  }
-
-  private static boolean linkable(Transaction t) {
-    return t.getIdSecurityTransfer() == null && t.getUnits() != null && t.getConnectedIdTransaction() == null
-        && !IsinChangePairDetector.SYSTEM_CREATED.equals(t.getNote());
   }
 
   /** Whether the old security was sold in an account on or after the action date, in whatever way. */
@@ -438,12 +423,7 @@ public class MergerApplyService {
           .append(plan.newRate().multiplier()).append(',').append(plan.fxNewToOld()).append(',').append(row.linkSale())
           .append(',').append(row.linkPurchase()).append(',').append(row.decision());
     }
-    try {
-      return HexFormat.of()
-          .formatHex(MessageDigest.getInstance("SHA-256").digest(text.toString().getBytes(StandardCharsets.UTF_8)));
-    } catch (NoSuchAlgorithmException e) {
-      throw new IllegalStateException(e);
-    }
+    return SecurityActionSupport.fingerprint(text);
   }
 
   /**
@@ -557,11 +537,6 @@ public class MergerApplyService {
     application.setSkippedAccounts(skipped);
     application.setAlreadyPerformedCount(skipped);
     return application;
-  }
-
-  private void scheduleRebuild(Integer tenant) {
-    tasks.save(new TaskDataChange(TaskTypeExtended.REBUILD_HOLDINGS_ALL_OR_SINGLE_TENANT,
-        TaskDataExecPriority.PRIO_NORMAL, LocalDateTime.now().plusMinutes(1), tenant, Tenant.class.getSimpleName()));
   }
 
   private static DataViolationException stale(SecurityAction action) {

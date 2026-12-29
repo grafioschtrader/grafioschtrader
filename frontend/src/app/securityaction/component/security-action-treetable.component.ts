@@ -41,6 +41,8 @@ import { InfoLevelType } from '../../lib/message/info.leve.type';
 import { SecurityActionCreateDialogComponent } from './security-action-create-dialog.component';
 import { ProcessedActionData } from '../../lib/types/processed.action.data';
 import { ProcessedAction } from '../../lib/types/processed.action';
+import { IsinChangeApplyDialogComponent } from './isin-change-apply-dialog.component';
+import { PendingActionsDialogComponent } from './pending-actions-dialog.component';
 import { MergerApplyDialogComponent } from './merger-apply-dialog.component';
 import { SpinOffApplyDialogComponent } from './spin-off-apply-dialog.component';
 import { SpinOffWithholdingDialogComponent } from './spin-off-withholding-dialog.component';
@@ -67,6 +69,16 @@ enum NodeLevel {
         [badge]="!showHints() && unsettledHints() > 0 ? '' + unsettledHints() : undefined"
         [text]="true"
         (onClick)="showHints.set(!showHints())" />
+    }
+    @if (pendingCount(); as count) {
+      <p-button
+        [label]="'APPLY_PENDING_ACTIONS' | translate"
+        [badge]="'' + count"
+        [text]="true"
+        (onClick)="applyPending.set(true)" />
+    }
+    @if (applyPending()) {
+      <pending-actions-dialog (closeDialog)="closePreview($event)" />
     }
     @if (showHints()) {
       <security-action-hint-table (unsettledChange)="unsettledHints.set($event)" (actionRecorded)="readData()" />
@@ -109,10 +121,13 @@ enum NodeLevel {
             (closeDialog)="handleCloseCreateDialog($event)" />
         }
         @if (spinOffToApply(); as actionId) {
-          <spin-off-apply-dialog [actionId]="actionId" [visibleDialog]="true" (closeDialog)="closePreview($event)" />
+          <spin-off-apply-dialog [actionId]="actionId" (closeDialog)="closePreview($event)" />
         }
         @if (mergerToApply(); as actionId) {
-          <merger-apply-dialog [actionId]="actionId" [visibleDialog]="true" (closeDialog)="closePreview($event)" />
+          <merger-apply-dialog [actionId]="actionId" (closeDialog)="closePreview($event)" />
+        }
+        @if (isinChangeToApply(); as actionId) {
+          <isin-change-apply-dialog [actionId]="actionId" (closeDialog)="closePreview($event)" />
         }
         @if (spinOffWithholding(); as actionId) {
           <spin-off-withholding-dialog
@@ -128,8 +143,10 @@ enum NodeLevel {
     TranslatePipe,
     ConfigurableTreeTableComponent,
     SecurityActionCreateDialogComponent,
+    IsinChangeApplyDialogComponent,
     MergerApplyDialogComponent,
     SpinOffApplyDialogComponent,
+    PendingActionsDialogComponent,
     SpinOffWithholdingDialogComponent,
     SecurityActionHintTableComponent,
     SecurityTransferTableComponent,
@@ -144,10 +161,15 @@ export class SecurityActionTreetableComponent
   private activePanelService: ActivePanelService = inject(ActivePanelService);
   private messageToastService: MessageToastService = inject(MessageToastService);
   private readonly confirmationService = inject(ConfirmationService);
+  readonly isinChangeToApply = signal<number | null>(null);
   readonly mergerToApply = signal<number | null>(null);
   readonly spinOffToApply = signal<number | null>(null);
   /** Spin-off whose withheld tax the tenant corrects, null while the dialog is closed */
   readonly spinOffWithholding = signal<number | null>(null);
+
+  /** Actions that concern the own tenant and are not applied; the dialog leads through them */
+  readonly pendingCount = signal(0);
+  readonly applyPending = signal(false);
 
   readonly treeNodes = signal<TreeNode[]>([]);
   readonly transfers = signal<SecurityTransfer[]>([]);
@@ -290,6 +312,10 @@ export class SecurityActionTreetableComponent
         this.createTranslateValuesStoreForTranslation(treeNodes);
         this.treeNodes.set(treeNodes);
         this.transfers.set(data.clientTransfers ?? []);
+        this.pendingCount.set(
+          (data.affectedByCurrentTenant ?? []).filter((id) => data.appliedByCurrentTenant[id]?.reversed !== false)
+            .length
+        );
       });
   }
 
@@ -514,8 +540,8 @@ export class SecurityActionTreetableComponent
     }
     if (action.actionType === 'ISIN_CHANGE' && affected && (!app || app.reversed)) {
       menuItems.push({
-        ...this.applyItem(node, 'APPLY_ISIN_CHANGE'),
-        command: () => this.applyIsinChange()
+        ...this.applyItem(node, 'APPLY_ISIN_CHANGE', BaseSettings.DIALOG_MENU_SUFFIX),
+        command: () => this.isinChangeToApply.set(action.idSecurityAction)
       });
     }
     if (action.actionType === 'ISIN_CHANGE' && app && !app.reversed) {
@@ -568,6 +594,8 @@ export class SecurityActionTreetableComponent
   }
 
   closePreview(event: ProcessedActionData): void {
+    this.applyPending.set(false);
+    this.isinChangeToApply.set(null);
     this.mergerToApply.set(null);
     this.spinOffToApply.set(null);
     if (event.action === ProcessedAction.CREATED) {
@@ -616,52 +644,6 @@ export class SecurityActionTreetableComponent
       this.resetMenu();
       this.readData();
     }
-  }
-
-  private applyIsinChange(): void {
-    const action: SecurityAction | undefined = this.selectedNode?.data.entity;
-    const actionId = action?.idSecurityAction;
-    if (actionId == null) return;
-    this.securityActionService.applySecurityAction(actionId).subscribe((application) => {
-      if ((application?.alreadyPerformedCount ?? 0) > 0) {
-        this.messageToastService.showMessageI18n(InfoLevelType.INFO, 'APPLY_ISIN_CHANGE_ALREADY_PERFORMED', {
-          count: application.alreadyPerformedCount
-        });
-      } else if (!this.showPairPriceFallback(application)) {
-        this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'APPLY_ISIN_CHANGE_SUCCESS');
-      }
-      this.readData();
-    });
-  }
-
-  /**
-   * Tells the user that the pair of an ISIN change was not priced with the close of the action date, together with
-   * the price and its source, so that an unexpected realized gain can be traced.
-   *
-   * @param application - The answer to applying the ISIN change
-   * @returns True when a message was shown
-   * @private
-   */
-  private showPairPriceFallback(application: SecurityActionApplication): boolean {
-    const price = application?.pairPrice;
-    if (price == null || application.pairPriceSource == null) {
-      return false;
-    }
-    const formattedPrice = AppHelper.numberFormat(this.gps, price, this.gps.getMaxFractionDigits());
-    if (application.pairPriceSource === 'FRACTION_EXCHANGE_VALUE') {
-      this.messageToastService.showMessageI18n(InfoLevelType.INFO, 'APPLY_ISIN_CHANGE_PRICE_FRACTION', {
-        price: formattedPrice
-      });
-      return true;
-    }
-    if (application.pairPriceSource === 'LAST_CLOSE_BEFORE') {
-      this.messageToastService.showMessageI18n(InfoLevelType.INFO, 'APPLY_ISIN_CHANGE_PRICE_LAST_CLOSE', {
-        price: formattedPrice,
-        date: Helper.formatDateValueAsString(application.pairPriceDate, this.gps.getDateFormat())
-      });
-      return true;
-    }
-    return false;
   }
 
   private reverseIsinChange(): void {

@@ -115,6 +115,37 @@ public interface TaskDataChangeJpaRepository extends JpaRepository<TaskDataChang
       WHERE t.idTask = ?1 AND t.idEntity IS NULL AND t.progressStateType = ?2""")
   LocalDateTime findLatestEarliestStartOfUntargeted(byte idTask, byte progressStateType);
 
+  /**
+   * The tasks of a type for an entity that are in the given state.
+   *
+   * @param idTask            the task type value
+   * @param idEntity          the entity the task is for
+   * @param progressStateType the progress state
+   * @return the ids of the tasks, the oldest first
+   */
+  @Query("""
+      SELECT t.idTaskDataChange FROM TaskDataChange t
+      WHERE t.idTask = :idTask AND t.idEntity = :idEntity AND t.progressStateType = :progressStateType
+      ORDER BY t.idTaskDataChange""")
+  List<Integer> findIdsByTaskAndEntityAndState(byte idTask, Integer idEntity, byte progressStateType);
+
+  /**
+   * Moves the start of a task that is in the given state. The condition is part of the update, so a task that started
+   * in the meantime is not changed and the caller learns it from the result. The row is addressed by its key, because
+   * the table has no other index and a search in the update would wait for the tasks of others.
+   *
+   * @param idTaskDataChange  the task
+   * @param progressStateType the progress state, normally waiting
+   * @param start             the new earliest start time
+   * @return 1, or 0 when the task was no longer in this state
+   */
+  @Modifying(flushAutomatically = true)
+  @Transactional
+  @Query("""
+      UPDATE TaskDataChange t SET t.earliestStartTime = :start
+      WHERE t.idTaskDataChange = :idTaskDataChange AND t.progressStateType = :progressStateType""")
+  int postpone(Integer idTaskDataChange, byte progressStateType, LocalDateTime start);
+
   long removeByExecEndTimeBefore(LocalDateTime dateTime);
 
   @Modifying

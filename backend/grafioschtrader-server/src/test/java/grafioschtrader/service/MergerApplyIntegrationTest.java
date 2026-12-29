@@ -237,6 +237,12 @@ class MergerApplyIntegrationTest {
     assertThat(released.getQuotation()).isEqualTo(28.61);
     assertThat(released.getNote()).isEqualTo("Bank statement");
     assertThat(em.find(Transaction.class, ownPurchase.getId()).getConnectedIdTransaction()).isNull();
+
+    MergerPreviewDto again = resource.previewMerger(action.getId());
+    assertThat(again.accounts()).singleElement().satisfies(row -> assertThat(row.decision()).isEqualTo(Decision.LINK));
+    var relinked = resource.applyMerger(action.getId(), decide(again, Decision.LINK)).getBody();
+    assertThat(transactions.findByIdSecurityActionApp(relinked.getId())).extracting(Transaction::getId)
+        .containsExactlyInAnyOrder(ownSale.getId(), ownPurchase.getId());
   }
 
   @Test

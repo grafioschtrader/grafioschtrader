@@ -283,7 +283,7 @@ class SimulationOpeningTransactionIntegrationTest {
   void securityActionIsProtected() {
     Transaction opening = booking(TransactionType.ACCUMULATE, cash, true);
     SecurityAction action = securityAction();
-    assertThatThrownBy(() -> actions.applySecurityAction(action.getId())).isInstanceOfSatisfying(
+    assertThatThrownBy(() -> actions.previewIsinChange(action.getId())).isInstanceOfSatisfying(
         GeneralNotTranslatedWithArgumentsException.class,
         exception -> assertThat(exception.getMessageKey()).isEqualTo("gt.simulation.opening.protected"));
     assertUnchanged(opening);

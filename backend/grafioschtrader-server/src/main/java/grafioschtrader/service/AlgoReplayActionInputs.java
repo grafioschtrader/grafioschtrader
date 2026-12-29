@@ -44,17 +44,17 @@ public class AlgoReplayActionInputs {
   private final SecurityActionJpaRepository actions;
   private final SecuritysplitJpaRepository splits;
   private final HistoryquoteJpaRepository quotes;
-  private final SecurityActionService securityActionService;
+  private final IsinChangeApplyService isinChangeApplyService;
   private final SecurityActionSupport support;
   private final SpinOffParentRefreshService parentRefresh;
 
   public AlgoReplayActionInputs(SecurityActionJpaRepository actions, SecuritysplitJpaRepository splits,
-      HistoryquoteJpaRepository quotes, SecurityActionService securityActionService, SecurityActionSupport support,
+      HistoryquoteJpaRepository quotes, IsinChangeApplyService isinChangeApplyService, SecurityActionSupport support,
       SpinOffParentRefreshService parentRefresh) {
     this.actions = actions;
     this.splits = splits;
     this.quotes = quotes;
-    this.securityActionService = securityActionService;
+    this.isinChangeApplyService = isinChangeApplyService;
     this.support = support;
     this.parentRefresh = parentRefresh;
   }
@@ -74,8 +74,9 @@ public class AlgoReplayActionInputs {
 
     static Link of(ReplayAction action) {
       return new Link(action.type(), action.date(), action.idOld(),
-          Stream.concat(Stream.ofNullable(action.idNew()),
-              action.allotments().stream().map(ReplayAllotment::idSecurity)).toList());
+          Stream
+              .concat(Stream.ofNullable(action.idNew()), action.allotments().stream().map(ReplayAllotment::idSecurity))
+              .toList());
     }
   }
 
@@ -140,9 +141,8 @@ public class AlgoReplayActionInputs {
     Set<Integer> ids = new TreeSet<>(start);
     boolean added = true;
     while (added) {
-      added = ids.addAll(links.stream()
-          .filter(link -> link.type() == SecurityActionType.ISIN_CHANGE
-              && link.delivered().stream().anyMatch(ids::contains))
+      added = ids.addAll(links.stream().filter(
+          link -> link.type() == SecurityActionType.ISIN_CHANGE && link.delivered().stream().anyMatch(ids::contains))
           .map(Link::idOld).toList());
     }
     return ids;
@@ -222,7 +222,7 @@ public class AlgoReplayActionInputs {
     draft.fromFactor = terms.fromFactor();
     draft.toFactor = terms.toFactor();
     draft.containedInUnits = terms.containedInUnits();
-    securityActionService.findPairPrice(action).ifPresentOrElse(price -> {
+    isinChangeApplyService.findPairPrice(action).ifPresentOrElse(price -> {
       draft.oldPrice = price.price();
       draft.newPrice = terms.convertPrice(price.price());
     }, () -> draft.refuse("gt.security.action.no.pair.price"));
@@ -231,8 +231,8 @@ public class AlgoReplayActionInputs {
         successor.getIdSecuritycurrency(), date, end, 0).ifPresent(quote -> draft.newPriceDate = quote.getDate());
     splitsOf(successor).stream()
         .filter(split -> split.getSplitDate().isAfter(date) && terms.isRepeatedBySuccessorSplit(action, split))
-        .findFirst().ifPresent(split -> draft.refuse("gt.simulation.action.split.repeated", successor.getName(),
-            split.getSplitDate()));
+        .findFirst().ifPresent(
+            split -> draft.refuse("gt.simulation.action.split.repeated", successor.getName(), split.getSplitDate()));
   }
 
   private void spinOff(Draft draft, LocalDate end) {
@@ -251,9 +251,9 @@ public class AlgoReplayActionInputs {
       Integer childId = child.getIdSecuritycurrency();
       SpinOffApplyService.DatedClose[] close = new SpinOffApplyService.DatedClose[1];
       draft.attempt(() -> close[0] = SpinOffApplyService.childClose(quotes, child, splitsOf(child), date));
-      draft.allotments.add(new ReplayAllotment(childId, child.getCurrency(), allotment.getFromFactor(),
-          allotment.getToFactor(), close[0] == null ? null : close[0].close(),
-          close[0] == null ? null : close[0].date()));
+      draft.allotments
+          .add(new ReplayAllotment(childId, child.getCurrency(), allotment.getFromFactor(), allotment.getToFactor(),
+              close[0] == null ? null : close[0].close(), close[0] == null ? null : close[0].date()));
       if (close[0] != null) {
         draft.requirePriced(child, close[0].date(), end);
         draft.attempt(() -> rate(draft, child.getCurrency(), parent.getCurrency(), close[0].date()));
@@ -290,8 +290,7 @@ public class AlgoReplayActionInputs {
     SecurityAction action = draft.action;
     String oldCurrency = action.getSecurityOld().getCurrency();
     Set<String> settlement = new LinkedHashSet<>();
-    portfolios.forEach(
-        portfolio -> settlement.add(support.preferredCashaccount(portfolio, oldCurrency).getCurrency()));
+    portfolios.forEach(portfolio -> settlement.add(support.preferredCashaccount(portfolio, oldCurrency).getCurrency()));
     Set<String> converted = new LinkedHashSet<>(List.of(oldCurrency));
     if (action.getActionType() != SecurityActionType.ISIN_CHANGE) {
       deliveredBy(action).forEach(security -> converted.add(security.getCurrency()));
@@ -355,10 +354,9 @@ public class AlgoReplayActionInputs {
     private ReplayAction freeze() {
       Security successor = action.getSecurityNew();
       return new ReplayAction(action.getIdSecurityAction(), action.getActionType(), action.getActionDate(),
-          action.getSecurityOld().getIdSecuritycurrency(),
-          successor == null ? null : successor.getIdSecuritycurrency(), fromFactor, toFactor, containedInUnits,
-          action.getFractionPrice(), action.getCashAmount(), oldPrice, newPrice, newPriceDate, List.copyOf(allotments),
-          List.copyOf(rates), historyConvertible, unavailable);
+          action.getSecurityOld().getIdSecuritycurrency(), successor == null ? null : successor.getIdSecuritycurrency(),
+          fromFactor, toFactor, containedInUnits, action.getFractionPrice(), action.getCashAmount(), oldPrice, newPrice,
+          newPriceDate, List.copyOf(allotments), List.copyOf(rates), historyConvertible, unavailable);
     }
   }
 }

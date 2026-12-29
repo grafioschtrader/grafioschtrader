@@ -6,8 +6,10 @@ import { BaseSettings } from '../../lib/base.settings';
 import { Security } from '../../entities/security';
 import { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
 import {
+  IsinChangePreview,
   MergerApplyRequest,
   MergerPreview,
+  PendingActionChain,
   SecurityAction,
   SecurityActionApplication,
   SecurityActionTreeData,
@@ -271,10 +273,34 @@ export class SecurityActionService
       .pipe(catchError(this.handleError.bind(this)));
   }
 
-  /** Applies a security action; an ISIN change needs no request, a spin-off the confirmed plan and decisions. */
-  applySecurityAction(id: number, request: SpinOffApplyRequest | null = null): Observable<SecurityActionApplication> {
+  /** Applies a spin-off with the confirmed plan and the decision for each securities account. */
+  applySpinOff(id: number, request: SpinOffApplyRequest): Observable<SecurityActionApplication> {
     return this.httpClient
       .post<SecurityActionApplication>(`${SecurityActionService.BASE_URL}/${id}/apply`, request, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  previewIsinChange(id: number): Observable<IsinChangePreview> {
+    return this.httpClient
+      .get<IsinChangePreview>(`${SecurityActionService.BASE_URL}/${id}/isinchange/preview`, this.getHeaders())
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Applies an ISIN change exactly as previewed; the server refuses another plan version. */
+  applyIsinChange(id: number, request: { planVersion: string }): Observable<SecurityActionApplication> {
+    return this.httpClient
+      .post<SecurityActionApplication>(
+        `${SecurityActionService.BASE_URL}/${id}/isinchange/apply`,
+        request,
+        this.getHeaders()
+      )
+      .pipe(catchError(this.handleError.bind(this)));
+  }
+
+  /** Reads the actions the tenant still has to apply, connected ones as a chain in the order of their dates. */
+  getPendingChains(): Observable<PendingActionChain[]> {
+    return this.httpClient
+      .get<PendingActionChain[]>(`${SecurityActionService.BASE_URL}/pending`, this.getHeaders())
       .pipe(catchError(this.handleError.bind(this)));
   }
 

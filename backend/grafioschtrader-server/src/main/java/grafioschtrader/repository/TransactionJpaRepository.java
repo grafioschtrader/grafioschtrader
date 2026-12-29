@@ -285,7 +285,8 @@ public interface TransactionJpaRepository extends JpaRepository<Transaction, Int
   /**
    * Moves the transactions recorded by {@link #recordReassignedTransactions} to the new security and tags them with the
    * application. A sale or purchase that another application connected keeps its tag, because both sides of such a pair
-   * have to carry the same application.
+   * have to carry the same application. So does an own booking the user linked to a spin-off (action type 1), which has
+   * no partner; reversing the spin-off releases it by this tag.
    *
    * Named query: {@code Transaction.reassignTransactionsToNewSecurity}
    *

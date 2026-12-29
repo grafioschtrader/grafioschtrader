@@ -26,8 +26,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public record SpinOffPreviewDto(@JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate actionDate,
     double parentClose, String parentCurrency, String planVersion, List<Target> targets, List<Account> accounts) {
 
+  /** Book the legs, connect the own purchases without splitting the cost of the parent, or leave the account alone. */
   public enum Decision {
-    BOOK, SKIP
+    BOOK, LINK, SKIP
   }
 
   /**
@@ -48,10 +49,12 @@ public record SpinOffPreviewDto(@JsonFormat(pattern = BaseConstants.STANDARD_DAT
    * @param parentRate       exchange rate from the parent currency to the cash account currency on the ex-date
    * @param targets          the targets in this account, ordered like the targets of the preview
    * @param parentCandidates own bookings of the parent around the ex-date
+   * @param linked           the own bookings that {@code LINK} connects: one purchase per target and, when recorded,
+   *                         the sale and the repurchase of the parent; empty when they were not recognized
    */
   public record Account(Integer idSecurityaccount, String accountName, String cashCurrency, double parentUnits,
       double parentRate, double saleAmount, double repurchaseAmount, List<AccountTarget> targets,
-      List<Candidate> parentCandidates, Decision decision) {
+      List<Candidate> parentCandidates, List<Candidate> linked, Decision decision) {
   }
 
   /**

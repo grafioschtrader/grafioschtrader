@@ -664,13 +664,16 @@ Sanctioned bypasses and why they are safe:
 
 | Path | Why it bypasses | Compensation |
 |------|-----------------|--------------|
-| `SecurityActionService.applySecurityAction` / `reverseSecurityAction` | bulk reassign + system SELL/BUY pair, must ignore closedUntil | schedules the rebuild |
-| `SpinOffApplyService.apply` / `reverse` | validates the entitlement and books or removes the three cash-neutral legs as one system action, independent of closedUntil | queues a tenant rebuild in the booking transaction |
-| `MergerApplyService.apply` / `reverse` | books sale, purchase and fraction of a merger dated on the action day, or links the user's own pair, independent of closedUntil | queues a tenant rebuild in the booking transaction |
+| `IsinChangeApplyService.apply` / `reverse` | bulk reassign + system SELL/BUY pair or link of the user's own, must ignore closedUntil | `SecurityActionSupport.scheduleRebuild` in the booking transaction |
+| `SpinOffApplyService.apply` / `reverse` | validates the entitlement and books or removes the three cash-neutral legs as one system action, or links the user's own bookings (only `id_security_action_app`, no role), independent of closedUntil | `SecurityActionSupport.scheduleRebuild` in the booking transaction |
+| `MergerApplyService.apply` / `reverse` | books sale, purchase and fraction of a merger dated on the action day, or links the user's own pair, independent of closedUntil | `SecurityActionSupport.scheduleRebuild` in the booking transaction |
 | `AlgoReplaySecurityActionBooking.bookIsinChange` / `bookSpinOff` / `bookMerger` | books the legs of an ISIN change, a spin-off or a merger into a simulation environment during a replay, on the action date even when it is no trading day | rebuilds the security and cash holdings of the environment in the booking transaction, because the next step of the replay day reads them |
 | `SecurityActionService.reverseTransfer` | must break the `connected_id_transaction` cycle before deleting | schedules the rebuild |
 | `TransferDividendToTransactionTest` (unofficial task) | bulk generation from the dividend table | schedules the rebuild |
 | `TransactionJpaRepositoryImpl.updateTaxableInterest` / `applyExDatesFromTaxData` | only `taxable_interest` / `ex_date` change | none needed — neither column feeds a hold table |
+
+`SecurityActionSupport.scheduleRebuild` postpones a rebuild of the tenant that still waits instead of adding a second one,
+so the steps of a chain lead to one rebuild. A running one never counts, it may have read the transactions before.
 
 `scripts/check-hold-tables.mjs` verifies the three hold tables against the `transaction` table read-only and is the way to confirm a new bypass did not desynchronise anything.
 
