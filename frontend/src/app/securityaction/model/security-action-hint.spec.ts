@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   changedFields,
+  chooseTax,
   completeChains,
   eventKey,
   HintPrefill,
   hostOf,
   splitHintOf,
-  statedRatios
+  statedRatios,
+  taxesOf
 } from './security-action-hint';
 
 describe('changedFields', () => {
@@ -78,4 +80,24 @@ it('statedRatios gives the ratio of the step or of each target of a spin-off and
       ]
     })
   ).toEqual([{ isin: 'A', from: 10, to: 1 }]);
+});
+
+it('chooseTax drops the stated share with the treatment it belongs to and restores it with that treatment', () => {
+  const target = { currencyNew: 'USD', fromFactor: 1, toFactor: 1, costAllocation: 0.2 };
+  const [stated, open] = taxesOf({
+    stepKey: 'k',
+    allotments: [
+      { ...target, isinNew: 'A', taxTreatmentDe: 'COST_SPLIT', costAllocationDe: 0.25 },
+      { ...target, isinNew: 'B', taxTreatmentDe: null, costAllocationDe: null }
+    ]
+  });
+  expect(chooseTax(stated, 'TAXABLE_DISTRIBUTION')).toMatchObject({ isinNew: 'A', costAllocationDe: null });
+  expect(chooseTax(stated, 'COST_SPLIT').costAllocationDe).toBe(0.25);
+  expect(open).toEqual({
+    stepKey: 'k',
+    isinNew: 'B',
+    currencyNew: 'USD',
+    taxTreatmentDe: null,
+    costAllocationDe: null
+  });
 });

@@ -8,12 +8,14 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import grafioschtrader.types.SecurityActionStepEvent;
+import grafioschtrader.types.SpinOffTaxTreatmentDe;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = """
@@ -50,7 +52,56 @@ public record SecurityActionStep(SecurityActionStepEvent event,
   @Schema(description = "A target of a spin-off")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record Allotment(String isinNew, String currencyNew, Integer fromFactor, Integer toFactor,
-      @Schema(description = "Share of the cost basis that passes to the target, between 0 and 1") Double costAllocation) {
+      @Schema(description = "Share of the cost basis that passes to the target, between 0 and 1") Double costAllocation,
+      @Schema(description = """
+          German tax treatments that were stated for the target, at most one per origin. They are an assessment and no
+          part of the terms""") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<GermanTax> taxes) {
+
+    public Allotment {
+      taxes = taxes == null ? List.of()
+          : taxes.stream().sorted(Comparator.comparing(GermanTax::origin, Comparator.nullsFirst(String::compareTo)))
+              .toList();
+    }
+
+    public Allotment(String isinNew, String currencyNew, Integer fromFactor, Integer toFactor, Double costAllocation) {
+      this(isinNew, currencyNew, fromFactor, toFactor, costAllocation, List.of());
+    }
+
+    /**
+     * The tax treatment all statements agree on. One that is silent about it does not contradict.
+     *
+     * @return the treatment without an origin and with the share if that one is undisputed as well, null when nobody
+     *         states a treatment or two of them differ
+     */
+    @JsonIgnore
+    public GermanTax agreedTax() {
+      if (taxes.isEmpty() || taxes.stream().map(GermanTax::treatment).distinct().count() > 1) {
+        return null;
+      }
+      List<Double> shares = taxes.stream().map(GermanTax::costAllocation).filter(Objects::nonNull).distinct().toList();
+      return new GermanTax(null, taxes.getFirst().treatment(), shares.size() == 1 ? shares.getFirst() : null);
+    }
+
+    private Allotment withTaxes(List<GermanTax> newTaxes) {
+      return new Allotment(isinNew, currencyNew, fromFactor, toFactor, costAllocation, newTaxes);
+    }
+
+    private Allotment combine(Allotment other) {
+      return new Allotment(isinNew, currencyNew, fromFactor, toFactor,
+          costAllocation == null ? other.costAllocation : costAllocation,
+          Stream
+              .concat(taxes.stream(),
+                  other.taxes.stream()
+                      .filter(tax -> taxes.stream().noneMatch(own -> Objects.equals(own.origin(), tax.origin()))))
+              .toList());
+    }
+  }
+
+  @Schema(description = "The German tax treatment of a target as one origin states it")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record GermanTax(@Schema(description = "GTNet peer, absent for a statement of this instance") String origin,
+      SpinOffTaxTreatmentDe treatment,
+      @Schema(description = "Share of the cost basis for German tax, absent when it equals the general one") Double costAllocation) {
   }
 
   public SecurityActionStep {
@@ -163,10 +214,15 @@ public record SecurityActionStep(SecurityActionStepEvent event,
    */
   public SecurityActionStep combine(SecurityActionStep other) {
     return new SecurityActionStep(event, actionDate, isinOld, currencyOld, isinNew, currencyNew, fromFactor, toFactor,
-        fractionPrice == null ? other.fractionPrice : fractionPrice, cashAmount,
-        allotments.stream().allMatch(allotment -> allotment.costAllocation() != null) ? allotments : other.allotments,
+        fractionPrice == null ? other.fractionPrice : fractionPrice, cashAmount, combineAllotments(other.allotments),
         List.copyOf(new TreeSet<>(Stream.concat(origins.stream(), other.origins.stream()).toList())),
         combineEvidence(other.evidence), successorName == null ? other.successorName : successorName);
+  }
+
+  /** Two statements with the same terms name the same targets in the same order. */
+  private List<Allotment> combineAllotments(List<Allotment> others) {
+    return allotments.size() != others.size() ? allotments
+        : IntStream.range(0, allotments.size()).mapToObj(i -> allotments.get(i).combine(others.get(i))).toList();
   }
 
   private List<SecurityActionEvidence> combineEvidence(List<SecurityActionEvidence> others) {
@@ -176,9 +232,26 @@ public record SecurityActionStep(SecurityActionStepEvent event,
         .limit(MAX_EVIDENCE).toList();
   }
 
+  /**
+   * The step with other origins. A tax treatment without an origin becomes the one of a single new origin, and that of
+   * an origin that no longer states the step leaves with it.
+   */
   public SecurityActionStep withOrigins(List<String> newOrigins) {
+    String single = newOrigins.size() == 1 ? newOrigins.getFirst() : null;
+    List<Allotment> stated = allotments.stream()
+        .map(allotment -> allotment.withTaxes(allotment.taxes().stream()
+            .map(tax -> tax.origin() == null ? new GermanTax(single, tax.treatment(), tax.costAllocation()) : tax)
+            .filter(tax -> tax.origin() != null && newOrigins.contains(tax.origin())).toList()))
+        .toList();
     return new SecurityActionStep(event, actionDate, isinOld, currencyOld, isinNew, currencyNew, fromFactor, toFactor,
-        fractionPrice, cashAmount, allotments, newOrigins, evidence, successorName);
+        fractionPrice, cashAmount, stated, newOrigins, evidence, successorName);
+  }
+
+  /** @return only what is recorded of the step, so that two of them are equal when every term is */
+  public SecurityActionStep termsOnly() {
+    return new SecurityActionStep(event, actionDate, isinOld, currencyOld, isinNew, currencyNew, fromFactor, toFactor,
+        fractionPrice, cashAmount, allotments.stream().map(allotment -> allotment.withTaxes(List.of())).toList(),
+        List.of());
   }
 
   public SecurityActionStep withEvidence(List<SecurityActionEvidence> newEvidence) {

@@ -21,16 +21,20 @@ import grafiosch.gnet.dataset.GNetDatasetResult;
 import grafiosch.gnet.dataset.GNetDatasetSession;
 import grafiosch.gnet.dataset.GNetDatasetSupplier;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.gtnet.GTNetExchangeKindType;
 import grafioschtrader.gtnet.SecurityActionDatasetProvider;
 import grafioschtrader.gtnet.SecurityActionPeerService;
 import grafioschtrader.gtnet.model.EquitySectorDatasetV1;
 import grafioschtrader.gtnet.model.SecurityActionDatasetV1;
 import grafioschtrader.gtnet.model.SecurityActionDatasetV1.Action;
+import grafioschtrader.gtnet.model.SecurityActionDatasetV1.Allotment;
 import grafioschtrader.gtnet.model.SecurityActionDatasetV1.Query;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
 import grafioschtrader.types.SecurityActionHintState;
+import grafioschtrader.types.SecurityActionType;
+import grafioschtrader.types.SpinOffTaxTreatmentDe;
 import tools.jackson.databind.ObjectMapper;
 
 /** The dataset security-action on both sides; only the transport between the instances is replaced. */
@@ -104,6 +108,47 @@ class SecurityActionPeerIntegrationTest extends SecurityActionHintTestBase {
         .containsExactly(a.getIsin() + "[one.example]", b.getIsin() + "[two.example]");
     assertThat(askedOne).as("the successor is asked for in a second round").containsExactly(List.of(a.getIsin()),
         List.of(b.getIsin()));
+  }
+
+  @Test
+  @DisplayName("The tax treatment of every target travels with a spin-off, an unknown one is no statement")
+  void transfersTaxTreatments() {
+    var request = new grafioschtrader.entities.SecurityAction();
+    request.setActionType(SecurityActionType.SPIN_OFF);
+    request.setSecurityOld(a);
+    request.setIsinOld(a.getIsin());
+    request.setActionDate(STEP_1);
+    request.addAllotment(allotment(b, SpinOffTaxTreatmentDe.COST_SPLIT, 0.25));
+    request.addAllotment(allotment(c, SpinOffTaxTreatmentDe.TAXABLE_DISTRIBUTION, null));
+    save(request);
+    Action sent = provider.answer(new Query(List.of(a.getIsin()))).body().actions().getFirst();
+    jdbc.update("""
+        DELETE l FROM security_action_allotment l JOIN security_action s ON s.id_security_action = l.id_security_action
+        WHERE s.isin_old = ?""", a.getIsin());
+    jdbc.update("DELETE FROM security_action WHERE isin_old = ?", a.getIsin());
+
+    List<Allotment> strange = sent.allotments().stream().map(target -> new Allotment(target.isinNew(),
+        target.currencyNew(), target.fromFactor(), target.toFactor(), target.costAllocation(), "NEW_TREATMENT", 7.0))
+        .toList();
+    Action newer = new Action(sent.type(), sent.actionDate(), sent.isinOld(), sent.currencyOld(), sent.isinNew(),
+        sent.currencyNew(), sent.fromFactor(), sent.toFactor(), sent.fractionPrice(), sent.cashAmount(), strange);
+    service(Map.of("one.example", _ -> List.of(sent), "newer.example", _ -> List.of(newer))).checkCase(caseOf(a));
+
+    assertThat(resource.getHint(hintOf(a).getId()).drafts().getFirst().allotments())
+        .extracting(target -> target.isinNew() + " " + target.taxTreatmentDe() + " " + target.costAllocationDe())
+        .containsExactlyInAnyOrder(b.getIsin() + " COST_SPLIT 0.25", c.getIsin() + " TAXABLE_DISTRIBUTION null");
+  }
+
+  private static SecurityActionAllotment allotment(Security child, SpinOffTaxTreatmentDe treatment, Double share) {
+    SecurityActionAllotment allotment = new SecurityActionAllotment();
+    allotment.setSecurityNew(child);
+    allotment.setIsinNew(child.getIsin());
+    allotment.setFromFactor(10);
+    allotment.setToFactor(1);
+    allotment.setCostAllocation(0.2);
+    allotment.setTaxTreatmentDe(treatment);
+    allotment.setCostAllocationDe(share);
+    return allotment;
   }
 
   /** Records without the check of the applications, so that the note reaches the database. */

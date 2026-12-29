@@ -17,6 +17,7 @@ import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 
 import grafioschtrader.types.SecurityActionQuestion;
+import grafioschtrader.types.SpinOffTaxTreatmentDe;
 
 /**
  * What the sources of a case propose, as stored in {@code security_action_hint.result_json}.
@@ -28,20 +29,52 @@ import grafioschtrader.types.SecurityActionQuestion;
  *                      value this version does not know is left out, so that the proposal stays readable
  * @param incomplete    whether steps were left out because the proposal was too large
  * @param research      outcome of the latest research, null without one
+ * @param chosen        the steps an administrator has chosen for recording, null without an unfinished choice; it is
+ *                      independent of the stated steps, which may change before the recording
  */
 public record SecurityActionProposal(int version, List<SecurityActionStep> steps, Set<String> dismissedKeys,
     @JsonFormat(with = JsonFormat.Feature.READ_UNKNOWN_ENUM_VALUES_AS_NULL) @JsonSetter(contentNulls = Nulls.SKIP) Set<SecurityActionQuestion> questions,
-    boolean incomplete, @JsonInclude(JsonInclude.Include.NON_NULL) SecurityActionResearch research) {
+    boolean incomplete, @JsonInclude(JsonInclude.Include.NON_NULL) SecurityActionResearch research,
+    @JsonInclude(JsonInclude.Include.NON_NULL) Choice chosen) {
 
   public static final int CURRENT_VERSION = 1;
 
   public static final SecurityActionProposal EMPTY = new SecurityActionProposal(CURRENT_VERSION, List.of(), Set.of(),
-      Set.of(), false, null);
+      Set.of(), false, null, null);
 
   public SecurityActionProposal {
     steps = steps == null ? List.of() : steps.stream().sorted(SecurityActionStep.CHRONOLOGICAL).toList();
     dismissedKeys = dismissedKeys == null ? Set.of() : dismissedKeys;
     questions = questions == null ? Set.of() : questions;
+  }
+
+  /**
+   * The steps an administrator has confirmed for recording.
+   *
+   * @param revision   revision of the case the choice was made with; the task that records it carries the same one
+   * @param steps      the steps in the order they are recorded
+   * @param failureKey message key of the reason why the recording stopped at the first of these steps, stored with the
+   *                   case of the instrument where it did; null for a choice that waits for its recording
+   */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record Choice(int revision, List<ChosenStep> steps, String failureKey) {
+  }
+
+  /**
+   * A confirmed step.
+   *
+   * @param terms its terms, see {@link SecurityActionStep#termsOnly()}
+   * @param taxes the tax treatment of every target of a spin-off
+   */
+  public record ChosenStep(SecurityActionStep terms, List<ChosenTax> taxes) {
+    public ChosenStep {
+      taxes = taxes == null ? List.of() : taxes;
+    }
+  }
+
+  /** The confirmed German tax treatment of one target of a spin-off. */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record ChosenTax(String isinNew, String currencyNew, SpinOffTaxTreatmentDe treatment, Double costAllocation) {
   }
 
   @JsonIgnore
@@ -50,19 +83,26 @@ public record SecurityActionProposal(int version, List<SecurityActionStep> steps
   }
 
   public SecurityActionProposal withSteps(List<SecurityActionStep> newSteps) {
-    return new SecurityActionProposal(CURRENT_VERSION, newSteps, dismissedKeys, questions, false, research);
+    return new SecurityActionProposal(CURRENT_VERSION, newSteps, dismissedKeys, questions, false, research, chosen);
   }
 
   public SecurityActionProposal withDismissedKeys(Set<String> keys) {
-    return new SecurityActionProposal(CURRENT_VERSION, steps, keys, questions, incomplete, research);
+    return new SecurityActionProposal(CURRENT_VERSION, steps, keys, questions, incomplete, research, chosen);
   }
 
   public SecurityActionProposal withQuestions(Set<SecurityActionQuestion> newQuestions) {
-    return new SecurityActionProposal(CURRENT_VERSION, steps, dismissedKeys, newQuestions, incomplete, research);
+    return new SecurityActionProposal(CURRENT_VERSION, steps, dismissedKeys, newQuestions, incomplete, research,
+        chosen);
   }
 
   public SecurityActionProposal withResearch(SecurityActionResearch newResearch) {
-    return new SecurityActionProposal(CURRENT_VERSION, steps, dismissedKeys, questions, incomplete, newResearch);
+    return new SecurityActionProposal(CURRENT_VERSION, steps, dismissedKeys, questions, incomplete, newResearch,
+        chosen);
+  }
+
+  public SecurityActionProposal withChosen(Choice newChoice) {
+    return new SecurityActionProposal(CURRENT_VERSION, steps, dismissedKeys, questions, incomplete, research,
+        newChoice);
   }
 
   /** @return the steps without their public sources; one that rests on them alone is left out */
@@ -74,7 +114,7 @@ public record SecurityActionProposal(int version, List<SecurityActionStep> steps
   /** Keeps what the next form needs when the whole proposal does not fit into the column. */
   public SecurityActionProposal firstStepOnly() {
     return new SecurityActionProposal(CURRENT_VERSION, steps.isEmpty() ? steps : List.of(steps.getFirst()), Set.of(),
-        questions, true, research);
+        questions, true, research, chosen);
   }
 
   /**

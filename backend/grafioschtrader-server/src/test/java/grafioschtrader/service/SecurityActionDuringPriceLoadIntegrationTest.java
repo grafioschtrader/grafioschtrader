@@ -112,7 +112,8 @@ class SecurityActionDuringPriceLoadIntegrationTest {
       Security old = securities.findById(idOld).orElseThrow();
       writeFromAnotherConnection();
 
-      actionService.createSecurityAction(isinChange(old), idOld, Optional.empty());
+      actionService.createSecurityAction(isinChange(old), idOld, Optional.empty(), _ -> {
+      });
     } finally {
       TransactionSynchronizationManager.unbindResource(emf);
       session.close();

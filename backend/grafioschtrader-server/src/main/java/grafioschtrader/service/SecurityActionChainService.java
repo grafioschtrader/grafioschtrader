@@ -18,8 +18,10 @@ import org.springframework.stereotype.Service;
 import grafioschtrader.dto.RecordedSplit;
 import grafioschtrader.dto.SecurityActionProposal;
 import grafioschtrader.dto.SecurityActionStep;
+import grafioschtrader.dto.SecurityActionStep.GermanTax;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
+import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.entities.SecurityActionHint;
 import grafioschtrader.entities.Securitysplit;
 import grafioschtrader.repository.SecurityActionJpaRepository;
@@ -41,10 +43,13 @@ public class SecurityActionChainService {
 
   private final SecurityActionJpaRepository actions;
   private final SecuritysplitJpaRepository splits;
+  private final SecurityActionStepCheck stepCheck;
 
-  public SecurityActionChainService(SecurityActionJpaRepository actions, SecuritysplitJpaRepository splits) {
+  public SecurityActionChainService(SecurityActionJpaRepository actions, SecuritysplitJpaRepository splits,
+      SecurityActionStepCheck stepCheck) {
     this.actions = actions;
     this.splits = splits;
+    this.stepCheck = stepCheck;
   }
 
   /**
@@ -284,42 +289,68 @@ public class SecurityActionChainService {
   }
 
   /**
-   * The ISIN changes of a case that can be recorded one after the other without a form: its next step and those that
-   * follow it. They end before anything that needs a decision or belongs to a successor GT already has actions for,
-   * whose own case then tells how to continue.
+   * The steps of a case that can be recorded one after the other without a form: its next step and those that follow
+   * it. An ISIN change and a merger continue at their successor, a spin-off at the same instrument. The path ends
+   * before anything that needs a decision or is entered elsewhere, such as a split, and before a successor GT already
+   * has actions for, whose own case then tells how to continue. What happens to the target of a spin-off belongs to the
+   * case of the target.
    *
+   * @param security   the instrument of the case
    * @param evaluation the current evaluation of the case
    * @param proposal   its proposal, free of contradictions when the case is ready
    * @param today      the current day; a step after it cannot be recorded yet
-   * @return the ISIN changes in order, empty when the case is not ready or continues with another event
+   * @return the steps in order, empty when the case is not ready or its next step is incomplete
    */
-  public List<SecurityActionStep> consecutiveIsinChanges(Evaluation evaluation, SecurityActionProposal proposal,
-      LocalDate today) {
-    if (evaluation.state() != SecurityActionHintState.READY || evaluation.next().size() != 1
-        || evaluation.next().getFirst().event() != SecurityActionStepEvent.ISIN_CHANGE) {
+  public List<SecurityActionStep> consecutiveSteps(Security security, Evaluation evaluation,
+      SecurityActionProposal proposal, LocalDate today) {
+    if (evaluation.state() != SecurityActionHintState.READY || evaluation.next().size() != 1) {
       return List.of();
     }
-    List<SecurityActionStep> path = new ArrayList<>(evaluation.next());
-    while (path.size() < MAX_CHAIN_LENGTH) {
-      SecurityActionStep last = path.getLast();
-      Optional<SecurityActionStep> following = proposal.steps().stream()
-          .filter(step -> step.startsAt(last.isinNew(), last.currencyNew())
-              && step.event() != SecurityActionStepEvent.NAME_CHANGE
-              && (step.actionDate() == null || !step.actionDate().isBefore(last.actionDate())))
-          .findFirst().filter(step -> isCompleteIsinChange(step, today))
-          .filter(step -> !actions.existsBySecurityOld_IsinAndSecurityOld_Currency(step.isinOld(), step.currencyOld()));
-      if (following.isEmpty()) {
-        break;
-      }
-      path.add(following.get());
+    Recorded recorded = new Recorded(recordedSteps(security), splitsOf(security));
+    List<SecurityActionStep> path = new ArrayList<>();
+    Optional<SecurityActionStep> next = Optional.of(evaluation.next().getFirst());
+    while (path.size() < MAX_CHAIN_LENGTH && next.filter(step -> isRecordable(step, today)).isPresent()) {
+      path.add(next.get());
+      next = stepAfter(next.get(), security, recorded, proposal.steps());
     }
     return path;
   }
 
-  private static boolean isCompleteIsinChange(SecurityActionStep step, LocalDate today) {
-    return step.event() == SecurityActionStepEvent.ISIN_CHANGE && step.actionDate() != null
-        && !step.actionDate().isAfter(today) && !Walk.isTermMissing(step)
-        && Objects.equals(step.currencyOld(), step.currencyNew());
+  /** The step that comes after another one, empty at the end and before an instrument GT already has actions for. */
+  private Optional<SecurityActionStep> stepAfter(SecurityActionStep last, Security security, Recorded recorded,
+      List<SecurityActionStep> steps) {
+    if (last.event() == SecurityActionStepEvent.SPIN_OFF) {
+      boolean own = last.startsAt(security.getIsin(), security.getCurrency());
+      return steps.stream()
+          .filter(step -> step.startsAt(last.isinOld(), last.currencyOld())
+              && SecurityActionStep.CHRONOLOGICAL.compare(step, last) > 0
+              && step.event() != SecurityActionStepEvent.NAME_CHANGE
+              && !(own && Boolean.TRUE.equals(recorded.matches(step))))
+          .findFirst().filter(step -> !own || firstSpinOffAfter(recorded.steps(), step).isEmpty());
+    }
+    if (!last.leadsToSuccessor()
+        || actions.existsBySecurityOld_IsinAndSecurityOld_Currency(last.isinNew(), last.currencyNew())) {
+      return Optional.empty();
+    }
+    return steps.stream()
+        .filter(step -> step.startsAt(last.isinNew(), last.currencyNew())
+            && step.event() != SecurityActionStepEvent.NAME_CHANGE
+            && (step.actionDate() == null || !step.actionDate().isBefore(last.actionDate())))
+        .findFirst();
+  }
+
+  /** Whether every value of a step is known and it can be recorded today, see {@link Walk#checkForm}. */
+  private boolean isRecordable(SecurityActionStep step, LocalDate today) {
+    if (step.actionDate() == null || step.actionDate().isAfter(today) || Walk.isTermMissing(step)
+        || stepCheck.isPrivateHere(step.isinNew(), step.currencyNew()) || step.allotments().stream()
+            .anyMatch(allotment -> stepCheck.isPrivateHere(allotment.isinNew(), allotment.currencyNew()))) {
+      return false;
+    }
+    return switch (step.event()) {
+    case ISIN_CHANGE -> Objects.equals(step.currencyOld(), step.currencyNew());
+    case MERGER, SPIN_OFF -> true;
+    case SPLIT, REVERSE_SPLIT, NAME_CHANGE -> false;
+    };
   }
 
   /**
@@ -371,12 +402,14 @@ public class SecurityActionChainService {
     return new SecurityActionStep(SecurityActionStepEvent.valueOf(action.getActionType().name()),
         action.getActionDate(), action.getIsinOld(), old.getCurrency(), action.getIsinNew(),
         successor == null ? null : successor.getCurrency(), from, to, action.getFractionPrice(), action.getCashAmount(),
-        action.getAllotments().stream()
-            .map(allotment -> new SecurityActionStep.Allotment(allotment.getIsinNew(),
-                allotment.getSecurityNew() == null ? null : allotment.getSecurityNew().getCurrency(),
-                allotment.getFromFactor(), allotment.getToFactor(), allotment.getCostAllocation()))
-            .toList(),
-        List.of());
+        action.getAllotments().stream().map(SecurityActionChainService::toAllotment).toList(), List.of());
+  }
+
+  private static SecurityActionStep.Allotment toAllotment(SecurityActionAllotment allotment) {
+    return new SecurityActionStep.Allotment(allotment.getIsinNew(),
+        allotment.getSecurityNew() == null ? null : allotment.getSecurityNew().getCurrency(), allotment.getFromFactor(),
+        allotment.getToFactor(), allotment.getCostAllocation(), allotment.getTaxTreatmentDe() == null ? List.of()
+            : List.of(new GermanTax(null, allotment.getTaxTreatmentDe(), allotment.getCostAllocationDe())));
   }
 
   /**

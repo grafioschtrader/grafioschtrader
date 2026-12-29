@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -154,6 +155,32 @@ public class SecurityActionSupport {
     predecessorTrades(idSecurityOld, actionDate, dayBefore)
         .forEach(p -> tenants.addAll(holders(p.trades(), p.splits(), p.endOfDay())));
     return tenants;
+  }
+
+  /**
+   * The tenants that will have to apply an ISIN change, by the rule of {@link SecurityActionService#affectsTenant}.
+   * They can be more than the holders of the day before, because a purchase on the day itself and later transactions
+   * move to the successor as well.
+   *
+   * @param idSecurityOld the security that is replaced
+   * @param actionDate    the action date
+   * @return the ids of the concerned tenants
+   */
+  Set<Integer> tenantsOfIsinChange(Integer idSecurityOld, LocalDate actionDate) {
+    SecurityAction action = new SecurityAction();
+    action.setActionType(SecurityActionType.ISIN_CHANGE);
+    action.setActionDate(actionDate);
+    Set<Integer> tenants = tenantsOf(action, transactions.findBySecurity_idSecuritycurrency(idSecurityOld),
+        splits.findByIdSecuritycurrencyOrderBySplitDateAsc(idSecurityOld));
+    predecessorTrades(idSecurityOld, actionDate, actionDate)
+        .forEach(p -> tenants.addAll(tenantsOf(action, p.trades(), p.splits())));
+    return tenants;
+  }
+
+  private static Set<Integer> tenantsOf(SecurityAction action, List<Transaction> trades, List<Securitysplit> splits) {
+    return trades.stream().collect(Collectors.groupingBy(Transaction::getIdTenant)).entrySet().stream()
+        .filter(own -> SecurityActionService.affectsTenant(action, own.getValue(), splits)).map(Map.Entry::getKey)
+        .collect(Collectors.toCollection(HashSet::new));
   }
 
   /**

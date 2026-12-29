@@ -136,7 +136,8 @@ class IsinChangeConcurrencyTest {
     request.setToFactor(1);
     try {
       start.await();
-      service.createSecurityAction(request, old.getId(), Optional.empty());
+      service.createSecurityAction(request, old.getId(), Optional.empty(), _ -> {
+      });
       return "recorded";
     } catch (DataViolationException e) {
       return e.getDataViolation().getFirst().getMessageKey();

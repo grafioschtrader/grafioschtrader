@@ -15,6 +15,7 @@ import grafiosch.gnet.dataset.GNetDataset;
 import grafiosch.gnet.dataset.GNetDatasetAnswer;
 import grafiosch.gnet.dataset.IGNetDatasetProvider;
 import grafioschtrader.dto.SecurityActionStep;
+import grafioschtrader.dto.SecurityActionStep.GermanTax;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.gtnet.model.SecurityActionDatasetV1;
@@ -104,11 +105,14 @@ public class SecurityActionDatasetProvider implements IGNetDatasetProvider<Query
   private static Action toWire(SecurityActionStep step) {
     return new Action(step.event().name(), step.actionDate(), step.isinOld(), step.currencyOld(), step.isinNew(),
         step.currencyNew(), step.fromFactor(), step.toFactor(), step.fractionPrice(), step.cashAmount(),
-        step.allotments()
-            .isEmpty()
-                ? null
-                : step.allotments().stream().map(allotment -> new Allotment(allotment.isinNew(),
-                    allotment.currencyNew(), allotment.fromFactor(), allotment.toFactor(), allotment.costAllocation()))
-                    .toList());
+        step.allotments().isEmpty() ? null
+            : step.allotments().stream().map(SecurityActionDatasetProvider::toWire).toList());
+  }
+
+  private static Allotment toWire(SecurityActionStep.Allotment allotment) {
+    GermanTax tax = allotment.agreedTax();
+    return new Allotment(allotment.isinNew(), allotment.currencyNew(), allotment.fromFactor(), allotment.toFactor(),
+        allotment.costAllocation(), tax == null ? null : tax.treatment().name(),
+        tax == null ? null : tax.costAllocation());
   }
 }

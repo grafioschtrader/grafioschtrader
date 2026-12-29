@@ -33,6 +33,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import grafioschtrader.connector.instrument.IsinRedirectException;
 import grafioschtrader.dto.SecurityActionProposal;
+import grafioschtrader.dto.SecurityActionProposal.Choice;
 import grafioschtrader.dto.SecurityActionResearch;
 import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.entities.Security;
@@ -616,12 +617,25 @@ public class SecurityActionHintService {
   }
 
   /**
-   * The ISIN changes of a stored case that can be recorded one after the other without a form.
+   * The steps of a stored case that can be recorded one after the other without a form.
    *
-   * @see SecurityActionChainService#consecutiveIsinChanges
+   * @see SecurityActionChainService#consecutiveSteps
    */
   public List<SecurityActionStep> recordableSteps(SecurityActionHint hint, Security security) {
-    return chain.consecutiveIsinChanges(evaluate(hint, security), readProposal(hint), LocalDate.now(ZoneOffset.UTC));
+    return chain.consecutiveSteps(security, evaluate(hint, security), readProposal(hint),
+        LocalDate.now(ZoneOffset.UTC));
+  }
+
+  /**
+   * Stores with a locked case which steps an administrator has chosen for recording. The revision stays, because the
+   * case itself has not changed.
+   *
+   * @param hint   the locked case
+   * @param choice the choice, which replaces an earlier one; null removes it
+   */
+  void storeChoice(SecurityActionHint hint, Choice choice) {
+    writeProposal(hint, readProposal(hint).withChosen(choice));
+    hints.save(hint);
   }
 
   /** @return the refusal of a request that is based on an older state of a case */

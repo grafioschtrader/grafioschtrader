@@ -47,7 +47,10 @@ public final class SecurityActionDatasetV1 {
 
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record Allotment(String isinNew, String currencyNew, Integer fromFactor, Integer toFactor,
-      Double costAllocation) {
+      Double costAllocation, @Schema(description = """
+          Name of the SpinOffTaxTreatmentDe recorded for the target. It is optional, and the receiver ignores an unknown
+          one""") String taxTreatmentDe,
+      @Schema(description = "Share of the cost basis for German tax when it differs") Double costAllocationDe) {
   }
 
   private SecurityActionDatasetV1() {

@@ -116,14 +116,14 @@ export class SecurityActionService
     );
   }
 
-  /** Reads the hints whose next step is an ISIN change that can be recorded without a form. */
+  /** Reads the hints whose next step can be recorded without a form, with the steps that follow. */
   getRecordableHints(): Observable<RecordableHint[]> {
     return this.httpClient
       .get<RecordableHint[]>(`${SecurityActionService.BASE_URL}/hints/recordable`, this.getHeaders())
       .pipe(catchError(this.handleError.bind(this)));
   }
 
-  /** Records the ISIN changes of several hints in the background; the list of the hints tells their state. */
+  /** Records the steps of several hints in the background; the list of the hints tells their state. */
   recordHints(requests: HintRecordRequest[]): Observable<HintRecordStart> {
     return this.httpClient
       .post<HintRecordStart>(`${SecurityActionService.BASE_URL}/hints/record`, requests, this.getHeaders())

@@ -23,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import grafioschtrader.dto.RecordedSplit;
 import grafioschtrader.dto.SecurityActionHintDtos.Draft;
+import grafioschtrader.dto.SecurityActionHintDtos.DraftAllotment;
 import grafioschtrader.dto.SecurityActionHintDtos.HintDetail;
 import grafioschtrader.dto.SecurityActionHintDtos.HintList;
 import grafioschtrader.dto.SecurityActionHintDtos.HintRow;
@@ -62,16 +63,19 @@ public class SecurityActionHintViewService {
   private final SecurityActionChainService chain;
   private final SecurityActionResearchService researchService;
   private final SecurityActionHintRecordingService recordingService;
+  private final RecordableStepService recordableStepService;
 
   public SecurityActionHintViewService(SecurityActionHintJpaRepository hints, SecurityJpaRepository securities,
       SecurityActionHintService hintService, SecurityActionChainService chain,
-      SecurityActionResearchService researchService, SecurityActionHintRecordingService recordingService) {
+      SecurityActionResearchService researchService, SecurityActionHintRecordingService recordingService,
+      RecordableStepService recordableStepService) {
     this.hints = hints;
     this.securities = securities;
     this.hintService = hintService;
     this.chain = chain;
     this.researchService = researchService;
     this.recordingService = recordingService;
+    this.recordableStepService = recordableStepService;
   }
 
   /**
@@ -94,9 +98,10 @@ public class SecurityActionHintViewService {
         .findAllById(found.map(SecurityActionHint::getIdSecuritycurrency).getContent()).stream()
         .collect(Collectors.toMap(Security::getIdSecuritycurrency, Function.identity()));
     Runs runs = runsOf(found.getContent());
-    return new HintList(found.map(
-        hint -> toRow(hint, byId.get(hint.getIdSecuritycurrency()), hintService.readProposal(hint).research(), runs))
-        .getContent(), found.getTotalElements(), hints.countByStateIn(UNSETTLED));
+    return new HintList(
+        found.map(hint -> toRow(hint, byId.get(hint.getIdSecuritycurrency()), hintService.readProposal(hint), runs))
+            .getContent(),
+        found.getTotalElements(), hints.countByStateIn(UNSETTLED));
   }
 
   /** The researches and recordings of cases that wait, run or have failed. */
@@ -110,10 +115,10 @@ public class SecurityActionHintViewService {
   }
 
   /**
-   * Reads the cases whose next step can be recorded without a form, the latest reported first, each with the known ISIN
-   * changes that follow.
+   * Reads the cases whose next step can be recorded without a form, the latest reported first, each with the known
+   * steps that follow.
    *
-   * @return the ISIN changes that are ready and not being recorded already, with the values that would be recorded
+   * @return the steps that are ready and not being recorded already, with the values that would be recorded
    */
   public List<RecordableHint> recordable() {
     return list(List.of(SecurityActionHintState.READY), null, 0, MAX_PAGE_SIZE).hints().stream()
@@ -125,9 +130,12 @@ public class SecurityActionHintViewService {
     SecurityActionHint hint = hints.findById(row.idSecurityActionHint()).orElseThrow();
     Security security = securities.findById(row.idSecuritycurrency()).orElseThrow();
     List<SecurityActionStep> steps = hintService.recordableSteps(hint, security);
-    return steps.isEmpty() ? Optional.empty()
-        : Optional.of(new RecordableHint(row,
-            IntStream.range(0, steps.size()).mapToObj(i -> toDraft(i == 0 ? security : null, steps.get(i))).toList()));
+    if (steps.isEmpty()) {
+      return Optional.empty();
+    }
+    List<Draft> drafts = IntStream.range(0, steps.size()).mapToObj(i -> toDraft(i == 0 ? security : null, steps.get(i)))
+        .toList();
+    return Optional.of(new RecordableHint(row, recordableStepService.describe(security, steps, drafts)));
   }
 
   /**
@@ -150,7 +158,7 @@ public class SecurityActionHintViewService {
         .toList();
     List<Draft> drafts = evaluation.next().stream().filter(step -> !step.event().isSplit())
         .map(step -> toDraft(security, step)).toList();
-    return new HintDetail(toRow(hint, security, proposal.research(), runs), steps, evaluation.questions(),
+    return new HintDetail(toRow(hint, security, proposal, runs), steps, evaluation.questions(),
         chain.recordedSteps(security), drafts, toSplitDrafts(security, evaluation.next()), proposal.research(),
         reverseSplitOf(hint, security, proposal));
   }
@@ -171,17 +179,15 @@ public class SecurityActionHintViewService {
             .toList();
   }
 
-  /**
-   * The spin-off that is in the way of the next step. Only a case that has one or looks ready is evaluated: a case that
-   * was stored as ready may predate this check.
-   */
-  private LocalDate blockingSpinOff(SecurityActionHint hint, Security security) {
-    return hint.getState() != SecurityActionHintState.READY && hint.getState() != SecurityActionHintState.NEEDS_INPUT
-        ? null
-        : chain.blockingSpinOff(security, hintService.evaluate(hint, security)).orElse(null);
-  }
-
-  private HintRow toRow(SecurityActionHint hint, Security security, SecurityActionResearch research, Runs runs) {
+  private HintRow toRow(SecurityActionHint hint, Security security, SecurityActionProposal proposal, Runs runs) {
+    SecurityActionResearch research = proposal.research();
+    // Only a case that has a next step or looks ready is evaluated: one that was stored as ready may be outdated
+    Evaluation evaluation = hint.getState() == SecurityActionHintState.READY
+        || hint.getState() == SecurityActionHintState.NEEDS_INPUT ? hintService.evaluate(hint, security) : null;
+    RecordingRun recording = runs.recordings().get(hint.getIdSecurityActionHint());
+    if (recording == null && evaluation != null) {
+      recording = SecurityActionHintRecordingService.stoppedRun(proposal.chosen(), evaluation);
+    }
     List<HintSource> sources = IntStream.range(0, HintSource.values().length)
         .filter(bit -> (hint.getSources() & 1 << bit) != 0).mapToObj(bit -> HintSource.values()[bit]).toList();
     boolean stillReported = hint.getState() == SecurityActionHintState.DISMISSED && hint.getDecidedAt() != null
@@ -190,8 +196,8 @@ public class SecurityActionHintViewService {
         security.getTickerSymbol(), security.getCurrency(), hint.getIsinOld(), hint.getIsinTarget(), sources,
         hint.getFirstSeen(), hint.getLastSeen(), hint.getOccurrences(), hint.getState(), hint.getRevision(),
         hint.getReason(), stillReported, runs.researches().get(hint.getIdSecurityActionHint()),
-        research == null ? null : research.outcome(), runs.recordings().get(hint.getIdSecurityActionHint()),
-        blockingSpinOff(hint, security));
+        research == null ? null : research.outcome(), recording,
+        evaluation == null ? null : chain.blockingSpinOff(security, evaluation).orElse(null));
   }
 
   /** The instrument is null for a step that starts at a successor, which GT may not have yet. */
@@ -200,8 +206,8 @@ public class SecurityActionHintViewService {
     Securitysplit split = security == null ? null : chain.eventSplit(security, step).orElse(null);
     return new Draft(step.key(), SecurityActionType.valueOf(step.event().name()), step.actionDate(), step.isinNew(),
         step.currencyNew(), onlyIdentifier ? null : step.fromFactor(), onlyIdentifier ? null : step.toFactor(),
-        step.fractionPrice(), step.cashAmount(), step.allotments(), step.origins(), step.evidence(),
-        split == null ? null : split.getSplitDate(), split == null ? null : split.getFromFactor(),
-        split == null ? null : split.getToFactor());
+        step.fractionPrice(), step.cashAmount(), step.allotments().stream().map(DraftAllotment::of).toList(),
+        step.origins(), step.evidence(), split == null ? null : split.getSplitDate(),
+        split == null ? null : split.getFromFactor(), split == null ? null : split.getToFactor());
   }
 }

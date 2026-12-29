@@ -2,11 +2,7 @@ package grafioschtrader.rest;
 
 import java.time.LocalDate;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.Callable;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.MessageSource;
@@ -51,7 +47,6 @@ import grafioschtrader.dto.SpinOffWithholdingDto;
 import grafioschtrader.dto.SpinOffWithholdingRowDto;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
-import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.entities.SecurityActionApplication;
 import grafioschtrader.entities.SecurityTransfer;
 import grafioschtrader.gtnet.SecurityActionPeerService;
@@ -62,6 +57,7 @@ import grafioschtrader.service.SecurityActionHintRecordingService;
 import grafioschtrader.service.SecurityActionHintService;
 import grafioschtrader.service.SecurityActionHintService.CaseReference;
 import grafioschtrader.service.SecurityActionHintViewService;
+import grafioschtrader.service.SecurityActionRecorder;
 import grafioschtrader.service.SecurityActionService;
 import grafioschtrader.service.SpinOffActionService;
 import grafioschtrader.types.MergerTaxTreatmentDe;
@@ -100,6 +96,9 @@ public class SecurityActionResource {
   private MergerActionService mergerActionService;
 
   @Autowired
+  private SecurityActionRecorder securityActionRecorder;
+
+  @Autowired
   private SecurityActionHintService securityActionHintService;
 
   @Autowired
@@ -132,9 +131,8 @@ public class SecurityActionResource {
   }
 
   /**
-   * Creates a system action. Instrument lookup can take several seconds, so it runs before the save transaction. The
-   * targets of a spin-off are first checked for duplicates and for the parent, so that no lookup runs needlessly. A
-   * merger looks up its successor the same way.
+   * Creates a system action. Instrument lookup can take several seconds, so it runs before the save transaction, see
+   * {@link SecurityActionRecorder}.
    *
    * @param hintId       the case of a missing action this recording settles, null without one
    * @param hintRevision the revision the form was opened with; the request is refused with 409 when it is outdated
@@ -148,28 +146,7 @@ public class SecurityActionResource {
       @RequestParam(required = false) String hintStep) throws Exception {
     CaseReference reference = hintId == null ? null : new CaseReference(hintId, hintRevision, hintStep);
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
-    if (securityAction.getActionType() == SecurityActionType.SPIN_OFF) {
-      spinOffActionService.requireDistinctTargets(securityAction);
-      Map<Integer, Security> targets = lookUpTargets(securityAction, user.createAndGetJavaLocale());
-      return ResponseEntity.ok(record(reference, idOfOldSecurity(securityAction),
-          () -> spinOffActionService.record(securityAction, targets, user)));
-    }
-    if (securityAction.getActionType() == SecurityActionType.MERGER) {
-      var successor = mergerActionService.lookUpSuccessor(securityAction, user.createAndGetJavaLocale());
-      return ResponseEntity.ok(record(reference, idOfOldSecurity(securityAction),
-          () -> mergerActionService.record(securityAction, successor, user)));
-    }
-    return ResponseEntity.ok(securityActionHintRecordingService.recordIsinChange(securityAction, reference, user));
-  }
-
-  private SecurityAction record(CaseReference reference, Integer idSecurityOld, Callable<SecurityAction> recording)
-      throws Exception {
-    return reference == null ? recording.call()
-        : securityActionHintService.recordFromCase(reference, idSecurityOld, recording);
-  }
-
-  private static Integer idOfOldSecurity(SecurityAction action) {
-    return action.getSecurityOld() == null ? null : action.getSecurityOld().getIdSecuritycurrency();
+    return ResponseEntity.ok(securityActionRecorder.record(securityAction, reference, user));
   }
 
   @Operation(summary = "Admin reads the cases of missing security actions, the latest reported first")
@@ -189,7 +166,7 @@ public class SecurityActionResource {
     return securityActionHintViewService.detail(id);
   }
 
-  @Operation(summary = "Admin reads the ISIN changes that can be recorded without a form")
+  @Operation(summary = "Admin reads the steps of the cases that can be recorded without a form")
   @PreAuthorize("hasRole('ADMIN')")
   @GetMapping("/hints/recordable")
   public List<RecordableHint> getRecordableHints() {
@@ -197,7 +174,7 @@ public class SecurityActionResource {
   }
 
   /** Answers 202: every case is recorded by a background task of its own, whose state the list of the cases tells. */
-  @Operation(summary = "Admin records the ISIN changes of several cases in the background")
+  @Operation(summary = "Admin records the steps of several cases in the background")
   @PreAuthorize("hasRole('ADMIN')")
   @PostMapping("/hints/record")
   public ResponseEntity<RecordStart> recordHints(
@@ -252,26 +229,6 @@ public class SecurityActionResource {
 
   private static User currentUser() {
     return (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
-  }
-
-  /**
-   * Looks up every target of a spin-off that has no saved instrument yet, by its ISIN and trading currency.
-   *
-   * @return the proposed instrument of each such allotment, keyed by the index of the allotment
-   */
-  private Map<Integer, Security> lookUpTargets(SecurityAction action, Locale locale) {
-    Security parent = action.getSecurityOld();
-    Map<Integer, Security> proposals = new HashMap<>();
-    List<SecurityActionAllotment> allotments = action.getAllotments();
-    for (int i = 0; i < allotments.size(); i++) {
-      SecurityActionAllotment allotment = allotments.get(i);
-      Security child = allotment.getSecurityNew();
-      if (child == null || child.getIdSecuritycurrency() == null) {
-        proposals.put(i, spinOffActionService.previewChild(parent == null ? null : parent.getIdSecuritycurrency(),
-            allotment.getIsinNew(), child == null ? null : child.getCurrency(), action.getActionDate(), locale));
-      }
-    }
-    return proposals;
   }
 
   @Operation(summary = "Returns the system security action types")
@@ -355,7 +312,8 @@ public class SecurityActionResource {
           mergerActionService.lookUpSuccessor(action, user.createAndGetJavaLocale()));
     }
     spinOffActionService.requireDistinctTargets(action);
-    return spinOffActionService.correct(id, action, lookUpTargets(action, user.createAndGetJavaLocale()));
+    return spinOffActionService.correct(id, action,
+        spinOffActionService.lookUpTargets(action, user.createAndGetJavaLocale()));
   }
 
   private List<ValueKeyHtmlSelectOptions> enumOptions(Enum<?>[] values) {

@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -31,11 +32,13 @@ import grafiosch.gnet.dataset.GNetDatasetSession;
 import grafiosch.gnet.dataset.GNetDatasetSupplier;
 import grafioschtrader.dto.SecurityActionProposal;
 import grafioschtrader.dto.SecurityActionStep;
+import grafioschtrader.dto.SecurityActionStep.GermanTax;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.SecurityActionHint;
 import grafioschtrader.gtnet.model.SecurityActionDatasetV1;
 import grafioschtrader.gtnet.model.SecurityActionDatasetV1.Action;
+import grafioschtrader.gtnet.model.SecurityActionDatasetV1.Allotment;
 import grafioschtrader.gtnet.model.SecurityActionDatasetV1.Query;
 import grafioschtrader.repository.SecurityActionHintJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
@@ -44,6 +47,7 @@ import grafioschtrader.service.SecurityActionHintService;
 import grafioschtrader.service.SecurityActionHintService.PeerAnswer;
 import grafioschtrader.service.SecurityActionStepCheck;
 import grafioschtrader.types.SecurityActionStepEvent;
+import grafioschtrader.types.SpinOffTaxTreatmentDe;
 
 /**
  * Asks the GTNet peers for security actions and turns their answers into proposals. All peers are asked, because one
@@ -221,14 +225,25 @@ public class SecurityActionPeerService {
     }
     // Targets of an event that has none are no reason to refuse the action
     List<SecurityActionStep.Allotment> allotments = event != SecurityActionStepEvent.SPIN_OFF ? List.of()
-        : action
-            .allotments().stream().map(allotment -> new SecurityActionStep.Allotment(allotment.isinNew(),
-                allotment.currencyNew(), allotment.fromFactor(), allotment.toFactor(), allotment.costAllocation()))
-            .toList();
+        : action.allotments().stream().map(SecurityActionPeerService::toAllotment).toList();
     SecurityActionStep step = new SecurityActionStep(event, action.actionDate(), action.isinOld(), action.currencyOld(),
         action.isinNew(), action.currencyNew(), action.fromFactor(), action.toFactor(), action.fractionPrice(),
         action.cashAmount(), allotments, List.of());
     return stepCheck.isPlausible(step) ? Optional.of(step) : Optional.empty();
+  }
+
+  private static SecurityActionStep.Allotment toAllotment(Allotment allotment) {
+    return new SecurityActionStep.Allotment(allotment.isinNew(), allotment.currencyNew(), allotment.fromFactor(),
+        allotment.toFactor(), allotment.costAllocation(), toTax(allotment).stream().toList());
+  }
+
+  /** The tax treatment is an assessment of the peer. One this version does not know, or a wrong share, is left out. */
+  private static Optional<GermanTax> toTax(Allotment allotment) {
+    Double share = allotment.costAllocationDe();
+    return Arrays.stream(SpinOffTaxTreatmentDe.values())
+        .filter(treatment -> treatment.name().equals(allotment.taxTreatmentDe())).findFirst()
+        .map(treatment -> new GermanTax(null, treatment,
+            share != null && share > 0 && share < 1 && treatment.splitsCost() ? share : null));
   }
 
   /** Whether an action has every value the form needs, as a recorded one always has. */

@@ -102,8 +102,8 @@ public enum TaskTypeExtended implements ITaskType {
    * history basis and reloads the parent's history, then rebuilds its holdings.
    */
   SPIN_OFF_PARENT_REFRESH((byte) 81),
-  /** Records the ISIN change of one case of a missing security action an administrator has ticked in the work list */
-  SECURITY_ACTION_RECORD_ISIN_CHANGE((byte) 82),
+  /** Records the steps of one case of a missing security action an administrator has ticked in the work list */
+  SECURITY_ACTION_RECORD_STEP((byte) 82),
   // Update from V_0
   UPD_V_0_11_0((byte) 90),
 

@@ -12,11 +12,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,8 +24,6 @@ import org.springframework.util.StringUtils;
 import grafiosch.common.ClientClock;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
-import grafiosch.repository.UserJpaRepository;
-import grafiosch.service.SendMailInternalExternalService;
 import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.dto.SpinOffAllocationProposalDto;
 import grafioschtrader.dto.SpinOffAllocationProposalDto.TargetProposal;
@@ -44,6 +41,7 @@ import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
 import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
+import grafioschtrader.service.SecurityActionNotifier.RecordedNotice;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.SpinOffHistoryBasis;
@@ -61,7 +59,6 @@ public class SpinOffActionService {
   /** Upper bound of the allotments of one spin-off; it bounds the preview and the number of legs per account. */
   public static final int MAX_ALLOTMENTS = 10;
 
-  private static final Logger LOG = LoggerFactory.getLogger(SpinOffActionService.class);
   private static final double SUM_EPS = 1e-9;
 
   private final SecurityActionJpaRepository actions;
@@ -70,8 +67,6 @@ public class SpinOffActionService {
   private final HistoryquoteJpaRepository quotes;
   private final SecuritysplitJpaRepository splits;
   private final CurrencypairJpaRepository currencyPairs;
-  private final UserJpaRepository users;
-  private final SendMailInternalExternalService mail;
   private final SuccessorSecurityProposer proposer;
   private final SpinOffParentRefreshService parentRefresh;
   private final SecurityActionSupport support;
@@ -79,17 +74,14 @@ public class SpinOffActionService {
 
   public SpinOffActionService(SecurityActionJpaRepository actions, SecurityActionApplicationJpaRepository applications,
       SecurityJpaRepository securities, HistoryquoteJpaRepository quotes, SecuritysplitJpaRepository splits,
-      CurrencypairJpaRepository currencyPairs, UserJpaRepository users, SendMailInternalExternalService mail,
-      SuccessorSecurityProposer proposer, SpinOffParentRefreshService parentRefresh, SecurityActionSupport support,
-      SecurityActionHintService hintService) {
+      CurrencypairJpaRepository currencyPairs, SuccessorSecurityProposer proposer,
+      SpinOffParentRefreshService parentRefresh, SecurityActionSupport support, SecurityActionHintService hintService) {
     this.actions = actions;
     this.applications = applications;
     this.securities = securities;
     this.quotes = quotes;
     this.splits = splits;
     this.currencyPairs = currencyPairs;
-    this.users = users;
-    this.mail = mail;
     this.proposer = proposer;
     this.parentRefresh = parentRefresh;
     this.support = support;
@@ -113,6 +105,28 @@ public class SpinOffActionService {
         existing != null ? existing
             : proposer.proposeSpinOffChild(parent, isin, currencyCode, actionDate, locale)
                 .orElseThrow(SpinOffActionService::missingChild));
+  }
+
+  /**
+   * Looks up every target of a spin-off that has no saved instrument yet, by its ISIN and trading currency.
+   *
+   * @param action the spin-off as the administrator entered it, with distinct targets
+   * @param locale the language for the links of a proposal
+   * @return the proposed instrument of each such allotment, keyed by the index of the allotment
+   */
+  public Map<Integer, Security> lookUpTargets(SecurityAction action, Locale locale) {
+    Integer idParent = idOf(action.getSecurityOld());
+    Map<Integer, Security> proposals = new HashMap<>();
+    List<SecurityActionAllotment> allotments = action.getAllotments();
+    for (int i = 0; i < allotments.size(); i++) {
+      SecurityActionAllotment allotment = allotments.get(i);
+      Security child = allotment.getSecurityNew();
+      if (idOf(child) == null) {
+        proposals.put(i, previewChild(idParent, allotment.getIsinNew(), child == null ? null : child.getCurrency(),
+            action.getActionDate(), locale));
+      }
+    }
+    return proposals;
   }
 
   /**
@@ -152,11 +166,12 @@ public class SpinOffActionService {
    * @param action           the spin-off as the administrator entered it
    * @param proposalsByIndex the looked up target of each allotment without a saved target, keyed by its index
    * @param admin            the recording administrator
+   * @param notices          receives what the concerned tenants have to be told
    * @return the saved action
    */
   @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
-  public SecurityAction record(SecurityAction action, Map<Integer, Security> proposalsByIndex, User admin)
-      throws Exception {
+  public SecurityAction record(SecurityAction action, Map<Integer, Security> proposalsByIndex, User admin,
+      Consumer<RecordedNotice> notices) throws Exception {
     Integer parentId = idOf(action.getSecurityOld());
     // Lock the parent even when the duplicate check has no action row to lock yet.
     Security parent = validateParent(
@@ -186,7 +201,7 @@ public class SpinOffActionService {
     stored.setHistoryBasis(SpinOffHistoryBasis.UNDETERMINED);
     stored.setAllotments(allotments);
     SecurityAction saved = actions.save(stored);
-    notifyTenants(saved, admin.getIdUser(), tenants);
+    notices.accept(noticeOf(saved, tenants));
     parentRefresh.enqueue(parentId);
     hintService.refresh(List.of(parentId));
     return saved;
@@ -688,19 +703,13 @@ public class SpinOffActionService {
     return null;
   }
 
-  private void notifyTenants(SecurityAction action, Integer adminId, Set<Integer> tenants) {
+  private static RecordedNotice noticeOf(SecurityAction action, Set<Integer> tenants) {
     String subject = "Spin-off: " + action.getIsinOld() + " -> "
         + action.getAllotments().stream().map(SecurityActionAllotment::getIsinNew).collect(Collectors.joining(", "));
     String ratios = action.getAllotments().stream()
         .map(a -> "%s %d : %d".formatted(a.getIsinNew(), a.getFromFactor(), a.getToFactor()))
         .collect(Collectors.joining("; "));
     String body = "Spin-off on %s. Parent units : target units = %s.".formatted(action.getActionDate(), ratios);
-    for (Integer tenant : tenants) {
-      try {
-        users.findByIdTenant(tenant).ifPresent(user -> mail.sendInternalMail(adminId, user.getIdUser(), subject, body));
-      } catch (RuntimeException e) {
-        LOG.warn("Could not send spin-off notification to tenant {}", tenant, e);
-      }
-    }
+    return new RecordedNotice(subject, body, tenants);
   }
 }

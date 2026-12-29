@@ -648,10 +648,7 @@ export class SecurityActionCreateDialogComponent
 
   private rowsOfDraft(draft: SecurityActionDraft): SpinOffAllotmentRow[] {
     return draft.allotments.map((allotment, index) =>
-      rowOfGtnetAllotment(
-        { ...allotment, costAllocationSource: null, taxTreatmentDe: 'UNDETERMINED', costAllocationDe: null },
-        index + 1
-      )
+      rowOfGtnetAllotment({ ...allotment, costAllocationSource: null }, index + 1)
     );
   }
 

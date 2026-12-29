@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BiPredicate;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -29,8 +30,6 @@ import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 import grafiosch.repository.TaskDataChangeJpaRepository;
-import grafiosch.repository.UserJpaRepository;
-import grafiosch.service.SendMailInternalExternalService;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.defect.SecuritycurrencyDefectService;
@@ -69,6 +68,7 @@ import grafioschtrader.repository.TenantJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
 import grafioschtrader.service.IsinChangeLegs.OwnerUnits;
 import grafioschtrader.service.IsinChangePairDetector.PerformedPair;
+import grafioschtrader.service.SecurityActionNotifier.RecordedNotice;
 import grafioschtrader.service.SecurityActionSupport.PredecessorTrades;
 import grafioschtrader.service.SpinOffLegs.Rate;
 import grafioschtrader.types.SecurityActionType;
@@ -112,12 +112,6 @@ public class SecurityActionService {
 
   @Autowired
   private CurrencypairJpaRepository currencypairJpaRepository;
-
-  @Autowired
-  private UserJpaRepository userJpaRepository;
-
-  @Autowired
-  private SendMailInternalExternalService sendMailInternalExternalService;
 
   @Autowired
   private TaskDataChangeJpaRepository taskDataChangeJpaRepository;
@@ -361,21 +355,22 @@ public class SecurityActionService {
    * that its connectors are checked and its prices, dividends and splits are loaded by the usual tasks. The successor
    * is the proposal of {@link SuccessorSecurityProposer}, built from the security lookup for the new ISIN, or, without
    * one, a copy of the old security. Counts affected tenants, those holding only a predecessor of the old security
-   * included, and sends internal mail notifications. An old security that no tenant holds on the action date is ended
-   * on that date, see {@link #endOldSecurityWithoutHoldings}. When a tenant holds it on that date but no price for the
-   * pair can be found, the returned action is marked with {@link SecurityAction#isPairPriceMissing()}, because applying
-   * it would fail until a quote is added.
+   * included. An old security that no tenant holds on the action date is ended on that date, see
+   * {@link #endOldSecurityWithoutHoldings}. When a tenant holds it on that date but no price for the pair can be found,
+   * the returned action is marked with {@link SecurityAction#isPairPriceMissing()}, because applying it would fail
+   * until a quote is added.
    *
    * @param action        the ISIN change as the administrator entered it
    * @param idSecurityOld the old security, see {@link #resolveOldSecurity}
    * @param proposal      the successor proposed from the lookup; empty when the old security is to be copied. It is
    *                      ignored when a security with the new ISIN already exists.
+   * @param notices       receives what the affected tenants have to be told
    * @return the saved ISIN change
    * @throws Exception when the successor cannot be saved, e.g. because a connector check fails
    */
   @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
-  public SecurityAction createSecurityAction(SecurityAction action, Integer idSecurityOld, Optional<Security> proposal)
-      throws Exception {
+  public SecurityAction createSecurityAction(SecurityAction action, Integer idSecurityOld, Optional<Security> proposal,
+      Consumer<RecordedNotice> notices) throws Exception {
     // The first statement of the transaction, so that everything read afterwards is as recent as the lock
     Security securityOld = securityJpaRepository.findByIdForSecurityAction(idSecurityOld)
         .orElseThrow(() -> new DataViolationException("isin.old", "gt.security.action.old.isin.not.found", null));
@@ -413,7 +408,7 @@ public class SecurityActionService {
 
     SecurityAction savedAction = securityActionJpaRepository.save(action);
     savedAction.setPairPriceMissing(heldOnActionDate && findPairPrice(savedAction).isEmpty());
-    notifyOfIsinChange(savedAction, user.getIdUser(), affectedTenantIds);
+    notices.accept(noticeOf(savedAction, affectedTenantIds));
     securityActionHintService.refresh(List.of(idSecurityOld));
     return savedAction;
   }
@@ -465,18 +460,11 @@ public class SecurityActionService {
   }
 
   /** Sends an internal mail about a recorded ISIN change to the user of every affected tenant. */
-  private void notifyOfIsinChange(SecurityAction action, Integer idUserFrom, Set<Integer> affectedTenantIds) {
-    for (Integer idTenant : affectedTenantIds) {
-      try {
-        userJpaRepository.findByIdTenant(idTenant)
-            .ifPresent(tenantUser -> sendMailInternalExternalService.sendInternalMail(idUserFrom,
-                tenantUser.getIdUser(), "ISIN Change: " + action.getIsinOld() + " -> " + action.getIsinNew(),
-                "Security ISIN " + action.getIsinOld() + " changed to " + action.getIsinNew() + " on "
-                    + action.getActionDate() + ". Apply in Security Actions."));
-      } catch (Exception e) {
-        // Don't fail the whole operation if one mail fails
-      }
-    }
+  private static RecordedNotice noticeOf(SecurityAction action, Set<Integer> affectedTenantIds) {
+    return new RecordedNotice(
+        "ISIN Change: " + action.getIsinOld() + " -> " + action.getIsinNew(), "Security ISIN " + action.getIsinOld()
+            + " changed to " + action.getIsinNew() + " on " + action.getActionDate() + ". Apply in Security Actions.",
+        affectedTenantIds);
   }
 
   /**

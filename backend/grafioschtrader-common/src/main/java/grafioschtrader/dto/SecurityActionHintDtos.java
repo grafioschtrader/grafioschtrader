@@ -8,13 +8,16 @@ import java.util.Set;
 import com.fasterxml.jackson.annotation.JsonFormat;
 
 import grafiosch.BaseConstants;
+import grafioschtrader.dto.SecurityActionStep.GermanTax;
 import grafioschtrader.types.SecurityActionHintReason;
 import grafioschtrader.types.SecurityActionHintState;
 import grafioschtrader.types.SecurityActionQuestion;
 import grafioschtrader.types.SecurityActionResearchOutcome;
 import grafioschtrader.types.SecurityActionStepEvent;
 import grafioschtrader.types.SecurityActionType;
+import grafioschtrader.types.SpinOffTaxTreatmentDe;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
@@ -53,23 +56,47 @@ public final class SecurityActionHintDtos {
       @Schema(description = "Message key of the reason of a failure") String messageKey) {
   }
 
-  @Schema(description = "A case whose next step is an ISIN change that can be recorded without a form")
+  @Schema(description = "A case whose next step can be recorded without its form")
   public record RecordableHint(HintRow hint, @Schema(description = """
-      The values that are recorded, one entry per ISIN change: the next step of the case first, then the known ISIN
-      changes that follow it without a gap""") List<Draft> drafts) {
+      The steps in the order they are recorded: the next one of the case first, then the known ones that follow it
+      without a gap""") List<RecordableStep> steps) {
+  }
+
+  @Schema(description = "A step that can be recorded without its form, and whom it concerns")
+  public record RecordableStep(@Schema(description = "The values that are recorded") Draft draft, String isinOld,
+      String currencyOld,
+      @Schema(description = "Number of tenants that held the old instrument on the day before") int holders,
+      @Schema(description = """
+          Number of tenants that have to apply an ISIN change; it also counts those with a purchase on the day itself or
+          later transactions. Null for another event""") Integer concerned, @Schema(description = """
+          True when the step starts from a successor. The numbers then follow from the holders of its predecessors, who
+          can still sell before""") boolean provisional, @Schema(description = """
+          Day of the latest price a connector delivered after the action, when the old instrument ends with the
+          recording because nobody holds it; null otherwise""") LocalDate deliveredAfter) {
   }
 
   @Schema(description = "A case the administrator has chosen for recording")
   public record RecordRequest(@NotNull Integer idHint,
       @NotNull @Schema(description = "Revision the choice is based on") Integer revision,
       @NotNull @Schema(description = "Key of the step the administrator has seen") String stepKey,
-      @NotNull @Min(1) @Schema(description = "Number of consecutive ISIN changes to record, from this step on") Integer steps) {
+      @NotNull @Min(1) @Schema(description = "Number of consecutive steps to record, from this step on") Integer steps,
+      @Schema(description = "Tax treatment of every target of the chosen spin-offs") List<@Valid TaxChoice> taxes) {
+
+    public RecordRequest {
+      taxes = taxes == null ? List.of() : taxes;
+    }
+  }
+
+  @Schema(description = "The German tax treatment an administrator has chosen for one target of a spin-off")
+  public record TaxChoice(@NotNull String stepKey, @NotNull String isinNew, @NotNull String currencyNew,
+      SpinOffTaxTreatmentDe taxTreatmentDe,
+      @Schema(description = "Share of the cost basis for German tax when it differs") Double costAllocationDe) {
   }
 
   @Schema(description = "Answer to a request to record several cases in the background")
-  public record RecordStart(@Schema(description = "Number of ISIN changes that are being recorded") int started,
+  public record RecordStart(@Schema(description = "Number of steps that are being recorded") int started,
       @Schema(description = """
-          Number of ISIN changes that were left out, because their case has changed in the meantime""") int changed) {
+          Number of steps that were left out, because their case has changed in the meantime""") int changed) {
   }
 
   /** State of the latest research of a case; the outcome of a finished one is part of the proposal. */
@@ -118,10 +145,24 @@ public final class SecurityActionHintDtos {
       empty for a mere change of the identifier.""")
   public record Draft(String stepKey, SecurityActionType actionType, LocalDate actionDate, String isinNew,
       String currencyNew, Integer fromFactor, Integer toFactor, Double fractionPrice, Double cashAmount,
-      List<SecurityActionStep.Allotment> allotments, List<String> origins, List<SecurityActionEvidence> evidence,
+      List<DraftAllotment> allotments, List<String> origins, List<SecurityActionEvidence> evidence,
       @Schema(description = """
           Date of a stored split of the old instrument that expresses this ISIN change and therefore already converts
           the units""") LocalDate eventSplitDate, Integer eventSplitFromFactor, Integer eventSplitToFactor) {
+  }
+
+  @Schema(description = "A target of a spin-off in a form")
+  public record DraftAllotment(String isinNew, String currencyNew, Integer fromFactor, Integer toFactor,
+      Double costAllocation,
+      @Schema(description = "Tax treatment all peers agree on, null when none states one or two differ") SpinOffTaxTreatmentDe taxTreatmentDe,
+      Double costAllocationDe) {
+
+    public static DraftAllotment of(SecurityActionStep.Allotment allotment) {
+      GermanTax tax = allotment.agreedTax();
+      return new DraftAllotment(allotment.isinNew(), allotment.currencyNew(), allotment.fromFactor(),
+          allotment.toFactor(), allotment.costAllocation(), tax == null ? null : tax.treatment(),
+          tax == null ? null : tax.costAllocation());
+    }
   }
 
   @Schema(description = """

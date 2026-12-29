@@ -10,9 +10,9 @@ import grafioschtrader.service.SecurityActionHintRecordingService;
 import grafioschtrader.types.TaskTypeExtended;
 
 /**
- * Records the ISIN change of one case an administrator has ticked in the work list. The entity is the case, the old
- * value number the administrator and the old value string what the administrator has seen of the case. It runs in the
- * main queue, one case after the other and before the price loads the recording of the successors enqueues.
+ * Records the steps an administrator has chosen from one case of the work list. The entity is the case, the old value
+ * number the administrator and the old value string the revision of the choice, which is stored with the case. It runs
+ * in the main queue, one case after the other and before the price loads the recording of the successors enqueues.
  */
 @Component
 public class SecurityActionHintRecordTask implements ITask {
@@ -25,7 +25,7 @@ public class SecurityActionHintRecordTask implements ITask {
 
   @Override
   public ITaskType getTaskType() {
-    return TaskTypeExtended.SECURITY_ACTION_RECORD_ISIN_CHANGE;
+    return TaskTypeExtended.SECURITY_ACTION_RECORD_STEP;
   }
 
   @Override

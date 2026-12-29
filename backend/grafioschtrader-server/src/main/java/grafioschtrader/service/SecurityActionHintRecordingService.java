@@ -2,13 +2,13 @@ package grafioschtrader.service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,31 +31,37 @@ import grafioschtrader.dto.SecurityActionHintDtos.RecordRequest;
 import grafioschtrader.dto.SecurityActionHintDtos.RecordStart;
 import grafioschtrader.dto.SecurityActionHintDtos.RecordingRun;
 import grafioschtrader.dto.SecurityActionHintDtos.RecordingRunState;
+import grafioschtrader.dto.SecurityActionProposal.Choice;
+import grafioschtrader.dto.SecurityActionProposal.ChosenStep;
+import grafioschtrader.dto.SecurityActionProposal.ChosenTax;
 import grafioschtrader.dto.SecurityActionStep;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
+import grafioschtrader.entities.SecurityActionAllotment;
 import grafioschtrader.entities.SecurityActionHint;
-import grafioschtrader.instrument.lookup.SuccessorSecurityProposer;
 import grafioschtrader.repository.SecurityActionHintJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
+import grafioschtrader.service.SecurityActionChainService.Evaluation;
 import grafioschtrader.service.SecurityActionHintService.CaseReference;
+import grafioschtrader.service.SecurityActionNotifier.RecordedNotice;
+import grafioschtrader.types.SecurityActionStepEvent;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.types.TaskTypeExtended;
 
 /**
- * Records ISIN changes from the cases an administrator has ticked in the work list. The lookup of a successor takes
- * several seconds, so every case becomes a background task of its own: one that fails leaves the others recorded and
- * keeps its reason. Only a case that is ready and continues with an ISIN change qualifies, because its values are
- * complete and undisputed. The ISIN changes that follow it can be ticked with it: each one becomes a case of the
- * successor once the step before it is recorded, and is then recorded if that case still has the values the
- * administrator has seen.
+ * Records security actions from the cases an administrator has ticked in the work list. Only steps whose values are
+ * complete and undisputed qualify, see {@link SecurityActionChainService#consecutiveSteps}. The confirmed terms are
+ * stored with the case. One background task per case records its chosen steps one after the other, each in a
+ * transaction of its own, because the lookup of a successor takes several seconds. Before each step the statements of
+ * the sources are compared with the confirmed terms, and any difference ends the run. The steps before it stay
+ * recorded, the reason is kept with the case of the instrument where the run stopped, and a new run continues there.
  */
 @Service
 public class SecurityActionHintRecordingService {
 
   private static final Logger log = LoggerFactory.getLogger(SecurityActionHintRecordingService.class);
 
-  private static final TaskTypeExtended TASK_TYPE = TaskTypeExtended.SECURITY_ACTION_RECORD_ISIN_CHANGE;
+  private static final TaskTypeExtended TASK_TYPE = TaskTypeExtended.SECURITY_ACTION_RECORD_STEP;
   private static final String ENTITY = SecurityActionHint.class.getSimpleName();
   private static final String FAILED_KEY = "gt.security.action.hint.record.failed";
   /** Width of the column with the message key of a failed task. */
@@ -64,66 +70,53 @@ public class SecurityActionHintRecordingService {
   private final SecurityActionHintJpaRepository hints;
   private final SecurityJpaRepository securities;
   private final SecurityActionHintService hintService;
-  private final SecurityActionService actionService;
-  private final SuccessorSecurityProposer successorProposer;
+  private final SecurityActionChainService chain;
+  private final SecurityActionRecorder recorder;
+  private final SecurityActionNotifier notifier;
   private final TaskDataChangeJpaRepository tasks;
   private final UserJpaRepository users;
 
   public SecurityActionHintRecordingService(SecurityActionHintJpaRepository hints, SecurityJpaRepository securities,
-      SecurityActionHintService hintService, SecurityActionService actionService,
-      SuccessorSecurityProposer successorProposer, TaskDataChangeJpaRepository tasks, UserJpaRepository users) {
+      SecurityActionHintService hintService, SecurityActionChainService chain, SecurityActionRecorder recorder,
+      SecurityActionNotifier notifier, TaskDataChangeJpaRepository tasks, UserJpaRepository users) {
     this.hints = hints;
     this.securities = securities;
     this.hintService = hintService;
-    this.actionService = actionService;
-    this.successorProposer = successorProposer;
+    this.chain = chain;
+    this.recorder = recorder;
+    this.notifier = notifier;
     this.tasks = tasks;
     this.users = users;
   }
 
-  /**
-   * What the administrator has seen of a case, short enough for a task: the keys of the steps would not fit. The
-   * revision stands for the values of all steps, because every change of the proposal raises it.
-   */
-  private record Seen(int revision, LocalDate firstStep, int steps) {
-
-    private static Seen parse(String text) {
-      String[] parts = text == null ? new String[0] : text.split("\\|");
-      if (parts.length != 3) {
-        throw SecurityActionHintService.changed();
-      }
-      return new Seen(Integer.parseInt(parts[0]), LocalDate.parse(parts[1]), Integer.parseInt(parts[2]));
-    }
-
-    private String format() {
-      return revision + "|" + firstStep + "|" + steps;
-    }
-
-    private boolean isStill(SecurityActionHint hint, List<SecurityActionStep> recordable) {
-      return hint.getRevision() == revision && recordable.size() >= steps
-          && recordable.getFirst().actionDate().equals(firstStep);
-    }
-  }
+  // ---- choice
 
   /**
-   * Enqueues the recording of the chosen cases. A case that is already waiting or running is not enqueued again.
+   * Stores the chosen steps with their cases and enqueues the recording. Nothing is enqueued when a chosen spin-off
+   * lacks the tax treatment of a target. A case that is already waiting or running keeps its choice.
    *
-   * @param requests the cases with the revision and the step the administrator has seen
+   * @param requests the cases with the revision and the steps the administrator has seen
    * @param user     the administrator
-   * @return how many ISIN changes are being recorded and how many were left out with a case that has changed
+   * @return how many steps are being recorded and how many were left out with a case that has changed
+   * @throws DataViolationException when the distribution of a chosen spin-off is incomplete
    */
   public RecordStart start(Collection<RecordRequest> requests, User user) {
+    for (RecordRequest request : requests) {
+      hints.findById(request.idHint())
+          .ifPresent(hint -> choose(hint, securities.findById(hint.getIdSecuritycurrency()).orElseThrow(), request)
+              .ifPresent(SecurityActionHintRecordingService::requireDistribution));
+    }
     int started = 0;
     int changed = 0;
     for (RecordRequest request : requests) {
       try {
         hintService.changeLocked(request.idHint(), (security, hint) -> {
-          List<SecurityActionStep> steps = hintService.recordableSteps(hint, security);
-          if (!Objects.equals(hint.getRevision(), request.revision()) || steps.size() < request.steps()
-              || !steps.getFirst().key().equals(request.stepKey())) {
-            throw SecurityActionHintService.changed();
+          Choice choice = choose(hint, security, request).orElseThrow(SecurityActionHintService::changed);
+          requireDistribution(choice);
+          if (!isPending(hint.getIdSecurityActionHint())) {
+            hintService.storeChoice(hint, choice);
+            enqueue(hint, user);
           }
-          enqueue(hint, steps.getFirst(), request.steps(), user);
         });
         started += request.steps();
       } catch (ResponseStatusException e) {
@@ -133,15 +126,35 @@ public class SecurityActionHintRecordingService {
     return new RecordStart(started, changed);
   }
 
-  private void enqueue(SecurityActionHint hint, SecurityActionStep first, int steps, User user) {
-    Integer idHint = hint.getIdSecurityActionHint();
-    if (!isPending(idHint)) {
-      TaskDataChange task = new TaskDataChange(TASK_TYPE, TaskDataExecPriority.PRIO_NORMAL, LocalDateTime.now(), idHint,
-          ENTITY);
-      task.setOldValueNumber(user.getIdUser().doubleValue());
-      task.setOldValueString(new Seen(hint.getRevision(), first.actionDate(), steps).format());
-      tasks.save(task);
+  /** The steps of a request with their present terms, empty when the case is no longer the one that was seen. */
+  private Optional<Choice> choose(SecurityActionHint hint, Security security, RecordRequest request) {
+    List<SecurityActionStep> steps = hintService.recordableSteps(hint, security);
+    if (!Objects.equals(hint.getRevision(), request.revision()) || steps.size() < request.steps()
+        || !steps.getFirst().key().equals(request.stepKey())) {
+      return Optional.empty();
     }
+    return Optional.of(new Choice(hint.getRevision(),
+        steps.subList(0, request.steps()).stream().map(step -> toChosen(step, request)).toList(), null));
+  }
+
+  private static ChosenStep toChosen(SecurityActionStep step, RecordRequest request) {
+    return new ChosenStep(step.termsOnly(), step.event() != SecurityActionStepEvent.SPIN_OFF ? List.of()
+        : request.taxes().stream().filter(tax -> tax.stepKey().equals(step.key()))
+            .map(tax -> new ChosenTax(tax.isinNew(), tax.currencyNew(), tax.taxTreatmentDe(), tax.costAllocationDe()))
+            .toList());
+  }
+
+  private static void requireDistribution(Choice choice) {
+    choice.steps().stream().filter(step -> step.terms().event() == SecurityActionStepEvent.SPIN_OFF)
+        .forEach(step -> SpinOffActionService.validateDistribution(toAllotments(step)));
+  }
+
+  private void enqueue(SecurityActionHint hint, User user) {
+    TaskDataChange task = new TaskDataChange(TASK_TYPE, TaskDataExecPriority.PRIO_NORMAL, LocalDateTime.now(),
+        hint.getIdSecurityActionHint(), ENTITY);
+    task.setOldValueNumber(user.getIdUser().doubleValue());
+    task.setOldValueString(String.valueOf(hint.getRevision()));
+    tasks.save(task);
   }
 
   private boolean isPending(Integer idHint) {
@@ -150,8 +163,10 @@ public class SecurityActionHintRecordingService {
             idHint, state.getValue()));
   }
 
+  // ---- state
+
   /**
-   * The state of the latest recording of each case.
+   * The state of the latest recording that started from each case.
    *
    * @param idHints the cases
    * @return the state by case; a case without a recording or with a finished one is missing
@@ -173,40 +188,144 @@ public class SecurityActionHintRecordingService {
   }
 
   /**
-   * Records the ISIN change of a case on behalf of the administrator who has chosen it, and enqueues the one that
-   * follows when it was chosen as well.
+   * The failure of a recording that started from the case of a predecessor and stopped at this one.
    *
-   * @param idHint the case
-   * @param idUser the administrator, null for a task that was created by hand
-   * @param seen   the revision, the date of the step and the number of steps the administrator has seen
-   * @throws TaskBackgroundException with the message key of the cause when nothing was recorded
+   * @param choice     the choice stored with the case, null without one
+   * @param evaluation the current evaluation of the case
+   * @return the failure, null when there was none or its step is no longer the next one
    */
-  public void run(Integer idHint, Integer idUser, String seen) throws TaskBackgroundException {
-    User user = idUser == null ? null : users.findById(idUser).orElse(null);
-    if (user == null || !UserAccessHelper.isAdmin(user)) {
-      throw new TaskBackgroundException(FAILED_KEY, false);
+  static RecordingRun stoppedRun(Choice choice, Evaluation evaluation) {
+    return choice == null || choice.failureKey() == null
+        || evaluation.next().stream().noneMatch(step -> step.key().equals(choice.steps().getFirst().terms().key()))
+            ? null
+            : new RecordingRun(RecordingRunState.FAILED, choice.failureKey());
+  }
+
+  // ---- recording
+
+  /** Progress of one run: what is left of the choice and at which instrument it continues. */
+  private static final class Run {
+    private final SecurityActionHint origin;
+    private final Choice choice;
+    private final List<RecordedNotice> notices = new ArrayList<>();
+    private int done;
+    private Security current;
+
+    private Run(SecurityActionHint origin, Choice choice, Security start) {
+      this.origin = origin;
+      this.choice = choice;
+      this.current = start;
     }
-    SecurityContextHolder.getContext().setAuthentication(new UserAuthentication(user));
-    try {
-      recordStep(idHint, Seen.parse(seen), user);
-    } catch (Exception e) {
-      log.warn("The ISIN change of case {} was not recorded", idHint, e);
-      throw new TaskBackgroundException(messageKeyOf(e), List.of(e.toString()), false);
-    } finally {
-      SecurityContextHolder.clearContext();
+
+    private boolean isFinished() {
+      return done == choice.steps().size();
+    }
+
+    private ChosenStep next() {
+      return choice.steps().get(done);
     }
   }
 
-  private void recordStep(Integer idHint, Seen seen, User user) throws Exception {
+  /**
+   * Records the chosen steps of a case on behalf of the administrator who has chosen them. Every concerned tenant
+   * receives one message about the steps that were recorded, also when the run stops before the last one.
+   *
+   * @param idHint the case
+   * @param idUser the administrator, null for a task that was created by hand
+   * @param seen   the revision of the choice, or what the administrator has seen in the format of {@link Seen}
+   * @throws TaskBackgroundException with the message key of the cause when a step was not recorded
+   */
+  public void run(Integer idHint, Integer idUser, String seen) throws TaskBackgroundException {
+    Run run = null;
+    try {
+      authenticate(idUser);
+      run = begin(idHint, seen);
+      while (!run.isFinished()) {
+        recordStep(run, authenticate(idUser));
+      }
+      hintService.changeLocked(idHint, (_, hint) -> hintService.storeChoice(hint, null));
+    } catch (Exception e) {
+      log.warn("The steps chosen from case {} were not all recorded", idHint, e);
+      String messageKey = messageKeyOf(e);
+      noteWhereItStopped(run, messageKey);
+      throw new TaskBackgroundException(messageKey, List.of(e.toString()), false);
+    } finally {
+      SecurityContextHolder.clearContext();
+      if (run != null) {
+        notifier.send(idUser, run.notices);
+      }
+    }
+  }
+
+  /** Reads the user again, because the role can be withdrawn while the task waits or runs. */
+  private User authenticate(Integer idUser) {
+    User user = idUser == null ? null : users.findById(idUser).orElse(null);
+    if (user == null || !UserAccessHelper.isAdmin(user)) {
+      throw new SecurityException("Only an administrator records security actions");
+    }
+    SecurityContextHolder.getContext().setAuthentication(new UserAuthentication(user));
+    return user;
+  }
+
+  private Run begin(Integer idHint, String seen) {
     SecurityActionHint hint = hints.findById(idHint).orElseThrow(SecurityActionHintService::changed);
-    Security old = securities.findById(hint.getIdSecuritycurrency()).orElseThrow(SecurityActionHintService::changed);
-    List<SecurityActionStep> steps = hintService.recordableSteps(hint, old);
-    if (!seen.isStill(hint, steps)) {
+    Security start = securities.findById(hint.getIdSecuritycurrency()).orElseThrow(SecurityActionHintService::changed);
+    if (seen != null && seen.contains("|")) {
+      return new Run(hint, Seen.parse(seen).toChoice(hint, isinChangesOf(hint, start)), start);
+    }
+    Choice choice = hintService.readProposal(hint).chosen();
+    if (choice == null || !String.valueOf(choice.revision()).equals(seen)) {
       throw SecurityActionHintService.changed();
     }
-    SecurityActionStep step = steps.getFirst();
+    return new Run(hint, choice, start);
+  }
+
+  private void recordStep(Run run, User admin) throws Exception {
+    ChosenStep chosen = run.next();
+    SecurityActionStep terms = chosen.terms();
+    Security old = securities.findById(run.current.getIdSecuritycurrency())
+        .orElseThrow(SecurityActionHintService::changed);
+    if (!chain.isRecorded(old, terms)) {
+      SecurityActionHint hint = hints.findByIdSecuritycurrencyIn(List.of(old.getIdSecuritycurrency())).stream()
+          .findFirst().orElseThrow(SecurityActionHintService::changed);
+      List<SecurityActionStep> steps = hintService.recordableSteps(hint, old);
+      // Compares every term exactly, because a value that only one side states is no contradiction for sameTerms
+      if (steps.isEmpty() || !steps.getFirst().termsOnly().equals(terms)) {
+        throw SecurityActionHintService.changed();
+      }
+      List<RecordedNotice> notices = new ArrayList<>();
+      recorder.record(toAction(old, chosen),
+          new CaseReference(hint.getIdSecurityActionHint(), hint.getRevision(), terms.key()), admin, notices::add);
+      run.notices.addAll(notices);
+    }
+    run.done++;
+    if (terms.leadsToSuccessor() && !run.isFinished()) {
+      run.current = chain.successorActions(old).stream().findFirst().map(SecurityAction::getSecurityNew)
+          .orElseThrow(SecurityActionHintService::changed);
+    }
+  }
+
+  /** The task shows its failure with the case it started from; at a successor the case of the successor needs it. */
+  private void noteWhereItStopped(Run run, String messageKey) {
+    if (run == null || run.isFinished()
+        || run.current.getIdSecuritycurrency().equals(run.origin.getIdSecuritycurrency())) {
+      return;
+    }
+    try {
+      hints.findByIdSecuritycurrencyIn(List.of(run.current.getIdSecuritycurrency())).stream().findFirst()
+          .ifPresent(stopped -> hintService.changeLocked(stopped.getIdSecurityActionHint(),
+              (_, hint) -> hintService.storeChoice(hint, new Choice(hint.getRevision(),
+                  run.choice.steps().subList(run.done, run.choice.steps().size()), messageKey))));
+    } catch (RuntimeException e) {
+      log.error("The reason why recording stopped at instrument {} could not be stored",
+          run.current.getIdSecuritycurrency(), e);
+    }
+  }
+
+  private static SecurityAction toAction(Security old, ChosenStep chosen) {
+    SecurityActionStep step = chosen.terms();
     SecurityAction action = new SecurityAction();
-    action.setActionType(SecurityActionType.ISIN_CHANGE);
+    action.setActionType(SecurityActionType.valueOf(step.event().name()));
     action.setSecurityOld(old);
     action.setIsinOld(old.getIsin());
     action.setIsinNew(step.isinNew());
@@ -216,64 +335,70 @@ public class SecurityActionHintRecordingService {
       action.setToFactor(step.toFactor());
     }
     action.setFractionPrice(step.fractionPrice());
-    SecurityAction recorded = recordIsinChange(action, new CaseReference(idHint, hint.getRevision(), step.key()), user);
-    enqueueNext(recorded.getSecurityNew().getIdSecuritycurrency(), steps.subList(1, seen.steps()), user);
+    action.setCashAmount(step.cashAmount());
+    if (action.getActionType() == SecurityActionType.MERGER && step.isinNew() != null) {
+      action.setSecurityNew(named(step.isinNew(), step.currencyNew()));
+    }
+    toAllotments(chosen).forEach(action::addAllotment);
+    return action;
   }
+
+  private static List<SecurityActionAllotment> toAllotments(ChosenStep chosen) {
+    return chosen.terms().allotments().stream().map(target -> {
+      SecurityActionAllotment allotment = new SecurityActionAllotment();
+      allotment.setIsinNew(target.isinNew());
+      allotment.setSecurityNew(named(target.isinNew(), target.currencyNew()));
+      allotment.setFromFactor(target.fromFactor());
+      allotment.setToFactor(target.toFactor());
+      allotment.setCostAllocation(target.costAllocation());
+      chosen.taxes().stream()
+          .filter(tax -> tax.isinNew().equals(target.isinNew()) && tax.currencyNew().equals(target.currencyNew()))
+          .findFirst().ifPresent(tax -> {
+            allotment.setTaxTreatmentDe(tax.treatment());
+            allotment.setCostAllocationDe(tax.costAllocation());
+          });
+      return allotment;
+    }).toList();
+  }
+
+  /** An instrument that is named by ISIN and currency only, for which the recording finds or proposes the real one. */
+  private static Security named(String isin, String currency) {
+    Security security = new Security();
+    security.setIsin(isin);
+    security.setCurrency(currency);
+    return security;
+  }
+
+  // ---- tasks of an earlier version
 
   /**
-   * Enqueues the ISIN change that follows a recorded one. The case of the successor may know more than the case it
-   * comes from, for example a contradicting ratio or a spin-off in between. It then stays in the work list for a
-   * decision.
-   *
-   * @param idSuccessor the instrument the recorded ISIN change leads to
-   * @param chosen      the steps the administrator has chosen beyond the recorded one
-   * @param user        the administrator
+   * What the administrator has seen of a case, as a task carried it before the choice was stored with the case. It
+   * stands for ISIN changes only.
    */
-  private void enqueueNext(Integer idSuccessor, List<SecurityActionStep> chosen, User user) {
-    if (chosen.isEmpty()) {
-      return;
+  private record Seen(int revision, LocalDate firstStep, int steps) {
+
+    private static Seen parse(String text) {
+      String[] parts = text.split("\\|");
+      if (parts.length != 3) {
+        throw SecurityActionHintService.changed();
+      }
+      return new Seen(Integer.parseInt(parts[0]), LocalDate.parse(parts[1]), Integer.parseInt(parts[2]));
     }
-    try {
-      Integer idHint = hints.findByIdSecuritycurrencyIn(List.of(idSuccessor)).stream().findFirst()
-          .orElseThrow(SecurityActionHintService::changed).getIdSecurityActionHint();
-      hintService.changeLocked(idHint, (security, hint) -> {
-        List<SecurityActionStep> steps = hintService.recordableSteps(hint, security);
-        if (!startsWith(steps, chosen)) {
-          throw SecurityActionHintService.changed();
-        }
-        enqueue(hint, steps.getFirst(), chosen.size(), user);
-      });
-    } catch (RuntimeException e) {
-      // The step before it is recorded, so its task has succeeded
-      log.info("The ISIN change that follows for instrument {} waits for a decision: {}", idSuccessor, e.getMessage());
+
+    private Choice toChoice(SecurityActionHint hint, List<SecurityActionStep> recordable) {
+      if (hint.getRevision() != revision || recordable.size() < steps
+          || !recordable.getFirst().actionDate().equals(firstStep)) {
+        throw SecurityActionHintService.changed();
+      }
+      return new Choice(revision,
+          recordable.subList(0, steps).stream().map(step -> new ChosenStep(step.termsOnly(), List.of())).toList(),
+          null);
     }
   }
 
-  private static boolean startsWith(List<SecurityActionStep> steps, List<SecurityActionStep> chosen) {
-    return steps.size() >= chosen.size() && IntStream.range(0, chosen.size()).allMatch(i -> {
-      SecurityActionStep step = steps.get(i);
-      return step.key().equals(chosen.get(i).key()) && step.sameTerms(chosen.get(i))
-          && Objects.equals(step.fractionPrice(), chosen.get(i).fractionPrice());
-    });
-  }
-
-  /**
-   * Records an ISIN change. The successor is looked up before the transaction that saves it, because the lookup can
-   * take several seconds.
-   *
-   * @param action    the ISIN change
-   * @param reference the case it settles, null without one
-   * @param user      the administrator
-   * @return the saved ISIN change
-   * @throws Exception when the ISIN change is refused or its successor cannot be saved
-   */
-  public SecurityAction recordIsinChange(SecurityAction action, CaseReference reference, User user) throws Exception {
-    Security old = actionService.resolveOldSecurity(action);
-    Integer idOld = old.getIdSecuritycurrency();
-    Optional<Security> successor = successorProposer.propose(old, action, user.createAndGetJavaLocale());
-    return reference == null ? actionService.createSecurityAction(action, idOld, successor)
-        : hintService.recordFromCase(reference, idOld,
-            () -> actionService.createSecurityAction(action, idOld, successor));
+  private List<SecurityActionStep> isinChangesOf(SecurityActionHint hint, Security security) {
+    return hintService.recordableSteps(hint, security).stream()
+        .takeWhile(step -> step.event() == SecurityActionStepEvent.ISIN_CHANGE).toList();
   }
 
   /** A task keeps only a short message key and no values for it, everything else is told in general terms. */

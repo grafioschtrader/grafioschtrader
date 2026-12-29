@@ -6,9 +6,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,8 +15,6 @@ import org.springframework.util.StringUtils;
 
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
-import grafiosch.repository.UserJpaRepository;
-import grafiosch.service.SendMailInternalExternalService;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.SecurityActionApplication;
@@ -26,6 +23,7 @@ import grafioschtrader.repository.HistoryquoteJpaRepository;
 import grafioschtrader.repository.SecurityActionApplicationJpaRepository;
 import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
+import grafioschtrader.service.SecurityActionNotifier.RecordedNotice;
 import grafioschtrader.types.MergerTaxTreatmentDe;
 import grafioschtrader.types.SecurityActionType;
 import grafioschtrader.validation.ISINValidator;
@@ -38,30 +36,25 @@ import grafioschtrader.validation.ValidCurrencyCodeValidator;
  */
 @Service
 public class MergerActionService {
-  private static final Logger LOG = LoggerFactory.getLogger(MergerActionService.class);
   private static final int MAX_NOTE_LENGTH = 4000;
 
   private final SecurityActionJpaRepository actions;
   private final SecurityActionApplicationJpaRepository applications;
   private final SecurityJpaRepository securities;
   private final HistoryquoteJpaRepository quotes;
-  private final UserJpaRepository users;
-  private final SendMailInternalExternalService mail;
   private final SuccessorSecurityProposer proposer;
   private final SecurityActionSupport support;
   private final SecurityActionService securityActionService;
   private final SecurityActionHintService hintService;
 
   public MergerActionService(SecurityActionJpaRepository actions, SecurityActionApplicationJpaRepository applications,
-      SecurityJpaRepository securities, HistoryquoteJpaRepository quotes, UserJpaRepository users,
-      SendMailInternalExternalService mail, SuccessorSecurityProposer proposer, SecurityActionSupport support,
-      SecurityActionService securityActionService, SecurityActionHintService hintService) {
+      SecurityJpaRepository securities, HistoryquoteJpaRepository quotes, SuccessorSecurityProposer proposer,
+      SecurityActionSupport support, SecurityActionService securityActionService,
+      SecurityActionHintService hintService) {
     this.actions = actions;
     this.applications = applications;
     this.securities = securities;
     this.quotes = quotes;
-    this.users = users;
-    this.mail = mail;
     this.proposer = proposer;
     this.support = support;
     this.securityActionService = securityActionService;
@@ -104,17 +97,18 @@ public class MergerActionService {
 
   /**
    * Records a merger. The old security is locked first, so that two concurrent recordings cannot both pass the check
-   * against a second successor. The concerned tenants receive an internal message; when no tenant holds the old
-   * security, it ends on the action date.
+   * against a second successor. When no tenant holds the old security, it ends on the action date.
    *
    * @param action   the merger as the administrator entered it
    * @param proposal the successor resolved by {@link #lookUpSuccessor}, null when the request names it by id or has
    *                 none
    * @param admin    the recording administrator
+   * @param notices  receives what the concerned tenants have to be told
    * @return the saved merger, flagged when a concerned tenant cannot apply it yet for lack of a successor close
    */
   @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
-  public SecurityAction record(SecurityAction action, Security proposal, User admin) throws Exception {
+  public SecurityAction record(SecurityAction action, Security proposal, User admin, Consumer<RecordedNotice> notices)
+      throws Exception {
     Integer oldId = idOf(action.getSecurityOld());
     Security old = oldId == null ? null : securities.findByIdForSecurityAction(oldId).orElse(null);
     if (old == null) {
@@ -139,7 +133,7 @@ public class MergerActionService {
     if (tenants.isEmpty()) {
       securityActionService.endOldSecurityWithoutHoldings(old, saved.getActionDate());
     } else {
-      notifyTenants(saved, admin.getIdUser(), tenants);
+      notices.accept(noticeOf(saved, tenants));
       saved.setPairPriceMissing(successor != null && MergerApplyService
           .firstValidClose(quotes, successor.getIdSecuritycurrency(), saved.getActionDate()).isEmpty());
     }
@@ -266,7 +260,7 @@ public class MergerActionService {
     return requested == null ? MergerTaxTreatmentDe.UNDETERMINED : requested;
   }
 
-  private void notifyTenants(SecurityAction action, Integer adminId, Set<Integer> tenants) {
+  private static RecordedNotice noticeOf(SecurityAction action, Set<Integer> tenants) {
     String subject = "Merger: " + action.getIsinOld() + " -> "
         + (action.getIsinNew() == null ? "cash" : action.getIsinNew());
     StringBuilder body = new StringBuilder("Merger on %s.".formatted(action.getActionDate()));
@@ -277,14 +271,7 @@ public class MergerActionService {
     if (action.getIsinNew() != null) {
       body.append(" Old units : successor units = %d : %d.".formatted(action.getFromFactor(), action.getToFactor()));
     }
-    for (Integer tenant : tenants) {
-      try {
-        users.findByIdTenant(tenant)
-            .ifPresent(user -> mail.sendInternalMail(adminId, user.getIdUser(), subject, body.toString()));
-      } catch (RuntimeException e) {
-        LOG.warn("Could not send merger notification to tenant {}", tenant, e);
-      }
-    }
+    return new RecordedNotice(subject, body.toString(), tenants);
   }
 
   private static void validateNote(String note) {
