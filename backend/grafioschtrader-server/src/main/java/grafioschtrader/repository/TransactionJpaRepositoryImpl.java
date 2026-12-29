@@ -140,7 +140,8 @@ public class TransactionJpaRepositoryImpl extends BaseRepositoryImpl<Transaction
     checkTransactionSecurityAndCashaccountBeforSave(cashAccountTransfer.getDepositTransaction());
     checkCurrencypair(cashAccountTransfer.getWithdrawalTransaction(),
         cashAccountTransfer.getWithdrawalTransaction().getCashaccount().getCurrency(),
-        cashAccountTransfer.getDepositTransaction().getCashaccount().getCurrency());
+        cashAccountTransfer.getDepositTransaction().getCashaccount().getCurrency(),
+        cashAccountTransfer.getDepositTransaction());
     cashAccountTransfer.getDepositTransaction().clearCurrencypairExRate();
 
     cashAccountTransfer.setToMinus();
@@ -541,7 +542,7 @@ public class TransactionJpaRepositoryImpl extends BaseRepositoryImpl<Transaction
   private void checkCurrencypair(final Transaction transaction) {
     if (transaction.getSecurity() != null) {
       this.checkCurrencypair(transaction, transaction.getSecurity().getCurrency(),
-          transaction.getCashaccount().getCurrency());
+          transaction.getCashaccount().getCurrency(), null);
     }
   }
 
@@ -552,10 +553,12 @@ public class TransactionJpaRepositoryImpl extends BaseRepositoryImpl<Transaction
    * @param transaction    the transaction to validate
    * @param sourceCurrency the source currency (typically security currency)
    * @param targetCurrency the target currency (typically cash account currency)
+   * @param deposit        the receiving side when the transaction is the withdrawal of a cash account transfer, else
+   *                       null. For a transfer of a few cents the rounding of the two amounts alone may exceed the limit.
    * @throws DataViolationException if currency pair is wrong or exchange rate exceeds limits
    */
   private void checkCurrencypair(final Transaction transaction, final String sourceCurrency,
-      final String targetCurrency) {
+      final String targetCurrency, final Transaction deposit) {
 
     if (sourceCurrency.equals(targetCurrency)) {
       transaction.setIdCurrencypair(null);
@@ -574,12 +577,33 @@ public class TransactionJpaRepositoryImpl extends BaseRepositoryImpl<Transaction
           transaction.getTransactionTime().toLocalDate());
       if (expectedExchangeRate != null) {
         double diff = 100.0 / (expectedExchangeRate / Math.abs(expectedExchangeRate - transaction.getCurrencyExRate()));
-        if (diff >= GlobalConstants.ACCEPTESD_PERCENTAGE_EXCHANGE_RATE_DIFF) {
+        if (diff >= GlobalConstants.ACCEPTESD_PERCENTAGE_EXCHANGE_RATE_DIFF
+            && (deposit == null || !isRoundedTransfer(transaction.getCashaccountAmount(),
+                deposit.getCashaccountAmount(), expectedExchangeRate,
+                globalparametersService.getPrecisionForCurrency(sourceCurrency),
+                globalparametersService.getPrecisionForCurrency(targetCurrency)))) {
           throw new DataViolationException("currencypair", "gt.exchangerate.exceeds.expected",
               new Object[] { transaction.getCurrencyExRate(), DataBusinessHelper.round(diff), expectedExchangeRate });
         }
       }
     }
+  }
+
+  /**
+   * Tells whether the two amounts of a cash account transfer fit the expected exchange rate when each of them may be
+   * rounded by half of the smallest unit of its currency. Package private for unit tests.
+   *
+   * @param withdrawal          amount taken from the source account, the sign is ignored
+   * @param deposit             amount received on the target account, the sign is ignored
+   * @param expectedRate        price of one unit of the source currency in the target currency
+   * @param withdrawalPrecision decimal places of the source currency
+   * @param depositPrecision    decimal places of the target currency
+   * @return true when rounding alone explains the deviation from the expected rate
+   */
+  static boolean isRoundedTransfer(double withdrawal, double deposit, double expectedRate, int withdrawalPrecision,
+      int depositPrecision) {
+    double tolerance = 0.5 / Math.pow(10, depositPrecision) + 0.5 / Math.pow(10, withdrawalPrecision) * expectedRate;
+    return Math.abs(Math.abs(deposit) - Math.abs(withdrawal) * expectedRate) <= tolerance;
   }
 
   /**

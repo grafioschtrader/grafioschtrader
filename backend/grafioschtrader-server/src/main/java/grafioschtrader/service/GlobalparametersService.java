@@ -108,6 +108,13 @@ public class GlobalparametersService {
         .orElse(GlobalParamKeyDefault.DEFAULT_UDF_FILL_RESOLVER_REFRESH_DAYS);
   }
 
+  /** @return the most lines, including the header, a CSV file of a transaction import may have */
+  public int getImportCsvMaxLines() {
+    return boundedInt(GlobalParamKeyDefault.GLOB_KEY_IMPORT_CSV_MAX_LINES,
+        GlobalParamKeyDefault.MIN_IMPORT_CSV_MAX_LINES, GlobalParamKeyDefault.MAX_IMPORT_CSV_MAX_LINES,
+        GlobalParamKeyDefault.DEFAULT_IMPORT_CSV_MAX_LINES);
+  }
+
   /**
    * Round trips paid with instance keys per UTC day; 0 disables instance-funded calls only.
    *

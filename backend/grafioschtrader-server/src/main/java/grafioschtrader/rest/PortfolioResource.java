@@ -128,7 +128,7 @@ public class PortfolioResource extends UpdateCreateDeleteWithTenantResource<Port
 
   @Operation(summary = "Returns the income and costs of the dividends report aggregated for charts", description = """
       Dividends, bond interest, cash account interest, withholding tax, fees and finance costs per year, per month and
-      per asset class in the main currency. Uses the same transactions and exchange rates as /dividends.""", tags = {
+      per asset class and instrument in the main currency. Uses the same transactions and exchange rates as /dividends.""", tags = {
       Portfolio.TABNAME })
   @GetMapping(value = "/dividendschart", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<SecurityDividendsChart> getDividendsChartByTenant(

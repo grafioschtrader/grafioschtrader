@@ -24,6 +24,7 @@ import { FormBase } from '../../lib/edit/form.base';
 import { DynamicFormComponent } from '../../lib/dynamic-form/containers/dynamic-form/dynamic-form.component';
 import { DYNAMIC_FORM_IMPORTS } from '../../lib/dynamic-form/dynamic-form.imports';
 import { DynamicFieldHelper } from '../../lib/helper/dynamic.field.helper';
+import { SelectOptionsHelper } from '../../lib/helper/select.options.helper';
 import { TranslateHelper } from '../../lib/helper/translate.helper';
 import { AppHelper } from '../../lib/helper/app.helper';
 import { ValueKeyHtmlSelectOptions } from '../../lib/dynamic-form/models/value.key.html.select.options';
@@ -44,6 +45,7 @@ import {
   SecurityDividendsChart
 } from '../../entities/view/securitydividends/security.dividends.chart';
 import { IdsAccounts } from '../model/ids.accounts';
+import { dividendsSunburst } from '../model/dividends.sunburst';
 import { TenantDividendsChartService } from '../service/tenant.dividends.chart.service';
 import { PlotlyHelper, PlotlyThemeSurface } from '../../shared/chart/plotly.helper';
 import { ThemeService } from '../../lib/theme/theme.service';
@@ -110,6 +112,9 @@ const TAX_OPACITY = 0.4;
       @if (chartNeedsYear()) {
         <small>{{ 'DIVIDENDS_CHART_YEAR_HINT' | translate }}</small>
       }
+      @if (excludedNegative()) {
+        <small>{{ 'INCOME_SHARE_POSITIVE_ONLY' | translate }}</small>
+      }
       @if (noDataTextKey()) {
         <h4>{{ noDataTextKey() | translate }}</h4>
       }
@@ -149,6 +154,7 @@ export class TenantDividendsChartComponent
 
   /** Translation key of the hint shown instead of an empty chart, null when the chart has data. */
   readonly noDataTextKey = signal<string | null>(null);
+  readonly excludedNegative = signal(false);
   private readonly destroyRef = inject(DestroyRef);
   private readonly renderInjector = inject(Injector);
 
@@ -188,7 +194,7 @@ export class TenantDividendsChartComponent
   constructor() {
     super();
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 2, null, true);
-    PlotlyHelper.effectOnThemeChange(this.themeService.isDark, () => this.restyleForTheme());
+    PlotlyHelper.effectOnThemeChange(this.themeService.isDark, () => this.refreshFigure());
     const monthFormat = new Intl.DateTimeFormat(this.gps.getLocale(), { month: 'short' });
     this.monthNames = Array.from({ length: 12 }, (_, i) => monthFormat.format(new Date(2000, i, 1)));
 
@@ -235,7 +241,10 @@ export class TenantDividendsChartComponent
             .subscribe((chartType) => {
               this.usersettingsService.saveSingleValue(this.getStoreKey(AppSettings.DIV_CHART_TYPE), chartType);
               this.drawChart();
-            })
+            }),
+          requireFormControl(this.configObject.shareDisplay)
+            .valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe(() => this.refreshFigure())
         );
         this.formReady = true;
         this.drawChart();
@@ -268,7 +277,14 @@ export class TenantDividendsChartComponent
   }
 
   private createInputFormDefinition(): void {
-    this.config = [DynamicFieldHelper.createFieldSelectStringHeqF('chartType', true, { usedLayoutColumns: 6 })];
+    this.config = [
+      DynamicFieldHelper.createFieldSelectStringHeqF('chartType', true, { usedLayoutColumns: 8 }),
+      DynamicFieldHelper.createFieldSelectStringHeqF('shareDisplay', true, {
+        usedLayoutColumns: 4,
+        invisible: true,
+        defaultValue: 'PERCENTAGE'
+      })
+    ];
     this.configObject = TranslateHelper.prepareFieldsAndErrors(this.translateService, this.config);
     const chartTypes = Object.values(IncomeChartType);
     this.translateService
@@ -294,6 +310,12 @@ export class TenantDividendsChartComponent
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((data: SecurityDividendsChart) => {
         this.chartData = data;
+        this.configObject.shareDisplay.valueKeyHtmlOptions =
+          SelectOptionsHelper.translateExistingValueKeyHtmlSelectOptions(
+            this.translateService,
+            data.shareDisplayOptions ?? [],
+            false
+          );
         this.resolveSelectedYear();
         this.drawChart();
       });
@@ -329,9 +351,14 @@ export class TenantDividendsChartComponent
     }
     const chartType: IncomeChartType = requireFormControl(this.configObject.chartType).value;
     this.selectedChartType.set(chartType);
+    this.configObject.shareDisplay.invisible =
+      chartType !== IncomeChartType.INCOME_CHART_ASSETCLASS_SHARE || !this.chartData.shareDisplayOptions?.length;
+    this.excludedNegative.set(false);
     this.surface = PlotlyHelper.getThemeSurface(this.chartElement().nativeElement);
     const figure = this.buildFigure(chartType, this.selectedYear);
-    this.noDataTextKey.set(figure ? null : CHART_NEEDS_YEAR[chartType] ? 'NO_INCOME_IN_YEAR' : 'NO_DATA_AVAILABLE');
+    const emptyKey =
+      CHART_NEEDS_YEAR[chartType] && !this.excludedNegative() ? 'NO_INCOME_IN_YEAR' : 'NO_DATA_AVAILABLE';
+    this.noDataTextKey.set(figure ? null : emptyKey);
     const version = ++this.drawVersion;
     this.figureShown = false;
     this.plotly?.purge(this.chartElement().nativeElement);
@@ -364,10 +391,9 @@ export class TenantDividendsChartComponent
   }
 
   /**
-   * Rebuilds the shown chart with the colors of the new scheme, because the chart chrome and marker borders of this
-   * figure are taken from the surface, and updates it in place, keeping zoom and hidden legend entries.
+   * Applies a theme or label change in place, preserving the selected sunburst branch, zoom and hidden series.
    */
-  private restyleForTheme(): void {
+  private refreshFigure(): void {
     if (!this.plotly || !this.figureShown || this.destroyed || !this.initializedChartData) {
       return;
     }
@@ -515,30 +541,26 @@ export class TenantDividendsChartComponent
     return { data, layout: this.createLayout('INCOME_CHART_ASSETCLASS_YEARS', null, 'relative') };
   }
 
-  /** Share of each asset class in the net distributions of the selected year. */
+  /** Annual net distributions by category, asset class and instrument, from the centre outwards. */
   private buildAssetclassShareChart(year: number | null): { data: any[]; layout: any } | null {
-    const groups = this.groupAssetclasses(this.chartData.incomeAssetclasses.filter((ia) => ia.year === year)).filter(
-      (g) => g.total > 0
-    );
-    if (groups.length === 0) {
-      return null;
-    }
-    const data = [
-      {
-        type: 'pie',
-        hole: 0.55,
-        sort: false,
-        direction: 'clockwise',
-        labels: groups.map((g) => g.name),
-        values: groups.map((g) => g.total),
-        marker: { colors: groups.map((_, i) => SERIES[i]), line: { color: this.surface.surfaceBg, width: 2 } },
-        textinfo: 'percent',
-        hovertemplate: `%{label}<br>%{value:${this.numberFormat()}} ${this.chartData.mainCurrency} (%{percent})<extra></extra>`
-      }
-    ];
-    const layout = this.createLayout('INCOME_CHART_ASSETCLASS_SHARE', String(year), null);
-    layout.legend = { orientation: 'v', x: 1.02, y: 0.5, font: { color: this.surface.textColor } };
-    return { data, layout };
+    const showAmount = requireFormControl(this.configObject.shareDisplay).value === 'AMOUNT';
+    const { trace, excludedNegative } = dividendsSunburst(this.chartData.incomeAssetclasses, year, {
+      showAmount,
+      currency: this.chartData.mainCurrency,
+      numberFormat: this.numberFormat(),
+      surface: this.surface.surfaceBg,
+      assetclasses: this.chartData.assetclasses,
+      language: this.gps.getUserLang(),
+      translate: (key) => this.translateService.instant(key)
+    });
+    this.excludedNegative.set(excludedNegative);
+    if (!trace) return null;
+    const suffix = showAmount ? `${year} (${this.chartData.mainCurrency})` : String(year);
+    const layout = this.createLayout('INCOME_CHART_ASSETCLASS_SHARE', suffix, null);
+    layout.margin = { t: 45, l: 8, r: 8, b: 8 };
+    layout.hovermode = 'closest';
+    // Leave uniformtext off as in the look-through sunburst. Plotly disables animated drill-down when it is set.
+    return { data: [trace], layout };
   }
 
   /** Net income per year and month as a heat map, the withholding tax is shown in the tooltip. */
@@ -604,16 +626,11 @@ export class TenantDividendsChartComponent
   private groupAssetclasses(
     rows: IncomeAssetclass[]
   ): { name: string; total: number; netByYear: Map<number, number> }[] {
-    const language = this.gps.getUserLang();
     const byId = new Map<number, { name: string; total: number; netByYear: Map<number, number> }>();
     rows.forEach((r) => {
       let group = byId.get(r.idAssetClass);
       if (!group) {
-        const assetclass = this.chartData.assetclasses.find((ac) => ac.idAssetClass === r.idAssetClass);
-        const name =
-          BusinessSelectOptionsHelper.translateAssetclass(this.translateService, language, assetclass, null)?.value ??
-          '';
-        group = { name, total: 0, netByYear: new Map() };
+        group = { name: this.assetclassName(r.idAssetClass), total: 0, netByYear: new Map() };
         byId.set(r.idAssetClass, group);
       }
       group.total += r.netMC;
@@ -629,6 +646,14 @@ export class TenantDividendsChartComponent
       g.netByYear.forEach((v, y) => other.netByYear.set(y, (other.netByYear.get(y) ?? 0) + v));
     });
     return [...groups.slice(0, MAX_ASSETCLASS_SERIES), other];
+  }
+
+  private assetclassName(id: number): string {
+    const assetclass = this.chartData.assetclasses.find((ac) => ac.idAssetClass === id);
+    return (
+      BusinessSelectOptionsHelper.translateAssetclass(this.translateService, this.gps.getUserLang(), assetclass, null)
+        ?.value ?? ''
+    );
   }
 
   private hasDistributions(iy: IncomeYear): boolean {

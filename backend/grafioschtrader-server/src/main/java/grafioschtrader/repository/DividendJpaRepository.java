@@ -32,6 +32,17 @@ public interface DividendJpaRepository extends JpaRepository<Dividend, Integer>,
       WHERE d.idSecuritycurrency IN ?1 GROUP BY d.idSecuritycurrency""")
   List<Object[]> findLastExDates(List<Integer> idSecuritycurrencies);
 
+  /**
+   * The different ex-dates of a security whose dividends were paid within a period.
+   *
+   * @param idSecuritycurrency the security
+   * @param from               first payment date
+   * @param to                 last payment date
+   * @return the ex-dates, empty when no dividend with a payment date is known
+   */
+  @Query("SELECT DISTINCT d.exDate FROM Dividend d WHERE d.idSecuritycurrency = ?1 AND d.payDate BETWEEN ?2 AND ?3")
+  List<LocalDate> findExDatesByPayDateBetween(Integer idSecuritycurrency, LocalDate from, LocalDate to);
+
   List<Dividend> findByIdSecuritycurrencyAndCreateTypeOrderByExDateAsc(Integer idSecuritycurrency, byte createType);
 
   /**

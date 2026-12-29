@@ -9,14 +9,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 
 import grafiosch.types.Language;
 import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Security;
 import grafioschtrader.reportviews.securitycurrency.WatchlistTreemap;
+import grafioschtrader.reportviews.securitycurrency.WatchlistTreemap.SectorBranch;
 import grafioschtrader.reportviews.securitycurrency.WatchlistTreemapExcluded;
 import grafioschtrader.reportviews.securitycurrency.WatchlistTreemapNode;
+import grafioschtrader.types.SectorGroup;
 import grafioschtrader.types.WatchlistTreemapNodeType;
 
 /**
@@ -76,15 +79,23 @@ public final class WatchlistTreemapBuilder {
   }
 
   private record Tile(Security security, double capMC) {
+    String id() {
+      return SECURITY_PREFIX + security.getIdSecuritycurrency();
+    }
+  }
+
+  /** The optional sector view uses the same dominant sector as the position report and a translated group label. */
+  public record SectorGrouping(Map<Integer, SectorGroup> bySecurity, Function<SectorGroup, String> label) {
   }
 
   /**
    * Creates the nodes and the exclusions of the market map.
    *
-   * @param input the loaded values
+   * @param input   the loaded values
+   * @param sectors sector classification and labels, null when the feature is disabled
    * @return the market map, never null; without nodes when no stock can be drawn
    */
-  public static WatchlistTreemap build(Input input) {
+  public static WatchlistTreemap build(Input input, SectorGrouping sectors) {
     List<WatchlistTreemapExcluded> excluded = new ArrayList<>();
     List<Tile> tiles = new ArrayList<>();
     LocalDateTime newest = newestPrice(input);
@@ -98,7 +109,8 @@ public final class WatchlistTreemapBuilder {
             reason != null ? reason : missingValueReason(security, input)));
       }
     }
-    return new WatchlistTreemap(input.mainCurrency(), input.notApplicableCount(), createNodes(tiles, input), excluded);
+    return new WatchlistTreemap(input.mainCurrency(), input.notApplicableCount(), createNodes(tiles, input), excluded,
+        sectors == null ? List.of() : sectorGroups(tiles, sectors));
   }
 
   /** The newest price time of the stocks, ignoring a time in the future so that it cannot shift the reference. */
@@ -168,31 +180,50 @@ public final class WatchlistTreemapBuilder {
     if (tiles.isEmpty()) {
       return List.of();
     }
-    Map<Integer, List<Tile>> tilesByAssetclass = new LinkedHashMap<>();
-    tiles.forEach(tile -> tilesByAssetclass
-        .computeIfAbsent(tile.security().getAssetClass().getIdAssetClass(), _ -> new ArrayList<>()).add(tile));
     List<WatchlistTreemapNode> nodes = new ArrayList<>();
     nodes.add(new WatchlistTreemapNode(ROOT_ID, null, WatchlistTreemapNodeType.ROOT, null, 0, totalCap(tiles),
         weightedChange(tiles), null, null, null, null, null));
-    tilesByAssetclass.values().stream().sorted(Comparator.comparingDouble(WatchlistTreemapBuilder::totalCap).reversed())
-        .forEach(group -> addGroup(nodes, group, input));
+    for (var group : grouped(tiles, s -> s.getAssetClass().getIdAssetClass())) {
+      var stocks = group.getValue();
+      String id = GROUP_PREFIX + group.getKey();
+      nodes.add(groupNode(id, groupLabel(stocks.getFirst().security().getAssetClass(), input.language()), stocks));
+      stocks.forEach(tile -> nodes.add(stockNode(id, tile, input)));
+    }
     return nodes;
   }
 
-  private static void addGroup(List<WatchlistTreemapNode> nodes, List<Tile> tiles, Input input) {
-    Assetclass assetclass = tiles.getFirst().security().getAssetClass();
-    String groupId = GROUP_PREFIX + assetclass.getIdAssetClass();
-    nodes.add(new WatchlistTreemapNode(groupId, ROOT_ID, WatchlistTreemapNodeType.GROUP,
-        groupLabel(assetclass, input.language()), 0, totalCap(tiles), weightedChange(tiles), null, null, null, null,
-        null));
-    tiles.stream().sorted(Comparator.comparingDouble(Tile::capMC).reversed()).forEach(tile -> {
-      Security security = tile.security();
-      nodes.add(new WatchlistTreemapNode(SECURITY_PREFIX + security.getIdSecuritycurrency(), groupId,
-          WatchlistTreemapNodeType.SECURITY, security.getName(), tile.capMC(), tile.capMC(),
-          security.getSChangePercentage(), security.getIdSecuritycurrency(), security.getCurrency(),
-          security.getSTimestamp(), security.getResolvedLogo(),
-          input.heldIds().contains(security.getIdSecuritycurrency())));
-    });
+  private static List<SectorBranch> sectorGroups(List<Tile> tiles, SectorGrouping sectors) {
+    List<SectorBranch> branches = new ArrayList<>();
+    for (var group : grouped(tiles,
+        s -> sectors.bySecurity().getOrDefault(s.getIdSecuritycurrency(), SectorGroup.UNCLASSIFIED))) {
+      SectorGroup sector = group.getKey();
+      var node = groupNode("sector/" + sector.name(), sectors.label().apply(sector), group.getValue());
+      branches.add(new SectorBranch(node, group.getValue().stream().map(Tile::id).toList()));
+    }
+    return branches;
+  }
+
+  /** Both hierarchies put the largest groups and stocks first, retaining the listing order for ties. */
+  private static <K> List<Map.Entry<K, List<Tile>>> grouped(List<Tile> tiles, Function<Security, K> key) {
+    Map<K, List<Tile>> groups = new LinkedHashMap<>();
+    tiles.forEach(tile -> groups.computeIfAbsent(key.apply(tile.security()), _ -> new ArrayList<>()).add(tile));
+    groups.values().forEach(group -> group.sort(Comparator.comparingDouble(Tile::capMC).reversed()));
+    return groups.entrySet().stream()
+        .sorted(Map.Entry.comparingByValue(Comparator.comparingDouble(WatchlistTreemapBuilder::totalCap).reversed()))
+        .toList();
+  }
+
+  private static WatchlistTreemapNode groupNode(String id, String label, List<Tile> tiles) {
+    return new WatchlistTreemapNode(id, ROOT_ID, WatchlistTreemapNodeType.GROUP, label, 0, totalCap(tiles),
+        weightedChange(tiles), null, null, null, null, null);
+  }
+
+  private static WatchlistTreemapNode stockNode(String groupId, Tile tile, Input input) {
+    Security security = tile.security();
+    return new WatchlistTreemapNode(tile.id(), groupId, WatchlistTreemapNodeType.SECURITY, security.getName(),
+        tile.capMC(), tile.capMC(), security.getSChangePercentage(), security.getIdSecuritycurrency(),
+        security.getCurrency(), security.getSTimestamp(), security.getResolvedLogo(),
+        input.heldIds().contains(security.getIdSecuritycurrency()));
   }
 
   private static String groupLabel(Assetclass assetclass, Language language) {

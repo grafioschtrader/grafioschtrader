@@ -21,10 +21,12 @@ import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Stockexchange;
 import grafioschtrader.reports.WatchlistTreemapBuilder.Amount;
 import grafioschtrader.reports.WatchlistTreemapBuilder.Input;
+import grafioschtrader.reports.WatchlistTreemapBuilder.SectorGrouping;
 import grafioschtrader.reportviews.securitycurrency.WatchlistTreemap;
 import grafioschtrader.reportviews.securitycurrency.WatchlistTreemapExcluded;
 import grafioschtrader.reportviews.securitycurrency.WatchlistTreemapNode;
 import grafioschtrader.types.AssetclassType;
+import grafioschtrader.types.SectorGroup;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 
 /**
@@ -67,6 +69,39 @@ class WatchlistTreemapBuilderTest {
     assertThat(node(treemap, "grp/1").label()).isEqualTo("Aktien Schweiz");
     // (10000 x 1 + 4000 x -2 + 1800 x 3) / 15800 = 0.4684
     assertThat(node(treemap, "root").changePercentage()).isCloseTo(0.4684, within(0.01));
+  }
+
+  @Test
+  @DisplayName("Sectors regroup the same priced listings across asset classes, keeping unclassified stocks")
+  void alternativeSectorGroups() {
+    Security swiss = stock(1, "CH1", "CHF", SWISS, 10, 1.0, NOW);
+    Security us = stock(2, "US2", "USD", USA, 50, -2.0, NOW);
+    Security unknown = priced(3, NOW);
+    Security duplicate = stock(4, "US2", "CHF", SWISS, 99, 5.0, NOW.minusMinutes(10));
+    Security noCap = stock(5, "US5", "USD", USA, 30, 4.0, NOW);
+    shares.put(1, 100.0);
+    shares.put(2, 100.0);
+    shares.put(4, 1000.0);
+    var input = input(swiss, us, unknown, duplicate, noCap);
+    var original = WatchlistTreemapBuilder.build(input, null);
+    var sectors = new SectorGrouping(
+        Map.of(1, SectorGroup.TECHNOLOGY, 2, SectorGroup.TECHNOLOGY, 4, SectorGroup.ENERGY, 5, SectorGroup.ENERGY),
+        sector -> sector == SectorGroup.TECHNOLOGY ? "Technologie" : "Nicht klassifiziert");
+    var result = WatchlistTreemapBuilder.build(input, sectors);
+
+    assertThat(original.sectorGroups()).isEmpty();
+    assertThat(result.nodes()).isEqualTo(original.nodes());
+    assertThat(result.excluded()).isEqualTo(original.excluded());
+    assertThat(result.sectorGroups()).hasSize(2);
+    var unclassified = result.sectorGroups().getFirst();
+    assertThat(unclassified.group().id()).isEqualTo("sector/UNCLASSIFIED");
+    assertThat(unclassified.stockIds()).containsExactly("sec/3");
+    var technology = result.sectorGroups().getLast();
+    assertThat(technology.group().label()).isEqualTo("Technologie");
+    assertThat(technology.stockIds()).containsExactly("sec/2", "sec/1");
+    // 1000 CHF at +1% and 4000 CHF at -2%.
+    assertThat(technology.group().totalValueMC()).isEqualTo(5000);
+    assertThat(technology.group().changePercentage()).isCloseTo(-1.4, within(0.001));
   }
 
   @Test
@@ -146,8 +181,11 @@ class WatchlistTreemapBuilderTest {
   }
 
   private WatchlistTreemap build(Security... stocks) {
-    return WatchlistTreemapBuilder
-        .build(new Input(List.of(stocks), shares, marketCaps, rates, closes, Set.of(), "CHF", Language.GERMAN, 0, NOW));
+    return WatchlistTreemapBuilder.build(input(stocks), null);
+  }
+
+  private Input input(Security... stocks) {
+    return new Input(List.of(stocks), shares, marketCaps, rates, closes, Set.of(), "CHF", Language.GERMAN, 0, NOW);
   }
 
   private static WatchlistTreemapNode node(WatchlistTreemap treemap, String id) {

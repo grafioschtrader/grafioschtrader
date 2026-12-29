@@ -186,7 +186,18 @@ public class SectorReportDataService {
    */
   @Transactional(readOnly = true)
   public Map<Integer, Classification> load(List<SecurityPositionSummary> positions) {
-    var instruments = positions.stream().map(SecurityPositionSummary::getSecurity)
+    return loadSecurities(positions.stream().map(SecurityPositionSummary::getSecurity).toList());
+  }
+
+  /**
+   * Loads published classifications with the same tenant and proxy checks for watchlists and held positions.
+   *
+   * @param securitiesInScope instruments of the requested report
+   * @return classifications keyed by security id, including unclassified instruments
+   */
+  @Transactional(readOnly = true)
+  public Map<Integer, Classification> loadSecurities(List<Security> securitiesInScope) {
+    var instruments = securitiesInScope.stream()
         .filter(s -> s.getId() > 0 && (!s.isMarginInstrument() || SectorProxyService.classifiableCfd(s))).toList();
     if (instruments.stream().anyMatch(s -> !access.canRead(s))) {
       throw new AccessDeniedException("No read access to this sector profile");

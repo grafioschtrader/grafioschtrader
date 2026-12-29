@@ -59,7 +59,7 @@ export class PortfolioService extends AuthServiceWithLogout<Portfolio> implement
   }
 
   /**
-   * Loads the income and costs of the dividends report aggregated per year, month and asset class for its charts.
+   * Loads the income and costs of the dividends report per year, month, asset class and instrument for its charts.
    *
    * @param idsSecurityaccount - Security accounts to include; [] or [-1] includes all
    * @param idsCashaccount - Cash accounts to include; [-1] includes all

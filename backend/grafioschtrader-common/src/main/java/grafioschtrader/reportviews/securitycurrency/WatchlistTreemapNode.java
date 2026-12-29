@@ -14,10 +14,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
  */
 @Schema(description = "One node of the watchlist market map, as a flat list entry with the id of its parent")
 public record WatchlistTreemapNode(
-    @Schema(description = "Stable node id: 'root', 'grp/<idAssetClass>' or 'sec/<idSecuritycurrency>'") String id,
+    @Schema(description = "Stable node id: 'root', 'grp/<idAssetClass>', 'sector/<name>' or 'sec/<idSecuritycurrency>'") String id,
     @Schema(description = "Id of the parent node, null for the root") String parentId,
     @Schema(description = "Level of the node") WatchlistTreemapNodeType nodeType, @Schema(description = """
-        Name of the stock or sub category of the asset class in the language of the user; null for the root and for a
+        Name of the stock, sector or asset class subcategory in the language of the user. Null for the root and for a
         sub category without text""") String label,
     @Schema(description = "Area in main currency: the market capitalisation of a stock, 0 for other nodes") double valueMC,
     @Schema(description = "Market capitalisation in main currency, for other nodes the sum of their stocks") double totalValueMC,

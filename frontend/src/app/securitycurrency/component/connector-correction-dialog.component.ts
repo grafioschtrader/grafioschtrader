@@ -8,6 +8,7 @@ import type { FieldValueChangeEvent } from '../../lib/datashowbase/editable-tabl
 import { AppHelper } from '../../lib/helper/app.helper';
 import { InfoLevelType } from '../../lib/message/info.leve.type';
 import { MessageToastService } from '../../lib/message/message.toast.service';
+import { getConnectorCorrectionHelpId } from '../../shared/help/help.ids';
 import {
   changedChoice,
   type ConnectorChoice,
@@ -62,6 +63,15 @@ const SEARCH_POLL_MS = 10000;
       }
       <connector-correction-table [rows]="rows()" [saving]="saving()" (changed)="onChanged($event)" />
       <ng-template #footer>
+        <button
+          pButton
+          type="button"
+          style="margin-inline-end: auto"
+          [rounded]="true"
+          [attr.aria-label]="'CORRECT_CONNECTORS_HELP' | translate"
+          (click)="helpLink()">
+          <i class="pi pi-question" pButtonIcon></i>
+        </button>
         @if (proposals()?.startable) {
           <button
             pButton
@@ -142,6 +152,12 @@ export class ConnectorCorrectionDialogComponent {
         }
       });
     this.loadRequests.next(0);
+  }
+
+  /** Opens the section on correcting multiple defects in the user's language. */
+  helpLink(): void {
+    const language = this.gps.getUserLang();
+    this.gps.toExternalHelpWebpage(language, getConnectorCorrectionHelpId(language));
   }
 
   onChanged({ row, field, newValue }: FieldValueChangeEvent<ConnectorCorrectionRow>): void {

@@ -80,8 +80,8 @@ public class ImportTransactionPos extends TenantBaseID implements Comparable<Imp
   private Byte transactionType;
 
   @Schema(description = """
-      -- NOT USED YET AND EMPTY --
-      Type of transaction as text as specified in the importing document.""")
+      Kind of booking recognized in the document. Set only by import implementations of a platform which need it to
+      tell a purchase, a sale or a corporate action that could not be evaluated from other positions.""")
   @Basic(optional = false)
   @Column(name = "transaction_type_imp")
   private String transactionTypeImp;
@@ -749,6 +749,46 @@ public class ImportTransactionPos extends TenantBaseID implements Comparable<Imp
   public boolean needsDividendUnitsFromHoldings() {
     return units == null && getTransactionType() == TransactionType.DIVIDEND
         && getKnownOtherFlags().contains(ImportKnownOtherFlags.CAN_DIVIDEND_UNITS_FROM_HOLDINGS);
+  }
+
+  /** Whether quantity and dividend per unit of this open dividend are derived from its value date. */
+  @JsonIgnore
+  public boolean needsDividendUnitsByValueDate() {
+    return idTransaction == null && getTransactionType() == TransactionType.DIVIDEND
+        && getKnownOtherFlags().contains(ImportKnownOtherFlags.DIVIDEND_UNITS_BY_VALUE_DATE);
+  }
+
+  /**
+   * Drops everything derived for a dividend with a value date only. The tax of an earlier attempt to book it was
+   * converted into the currency of the security and is converted back.
+   */
+  public void clearDividendByValueDate() {
+    units = null;
+    quotation = null;
+    exDate = null;
+    readyForTransaction = false;
+    if (currencyExRate != null) {
+      taxCost = taxCost == null ? null : DataBusinessHelper.roundStandard(taxCost * currencyExRate);
+      currencyExRate = null;
+    }
+  }
+
+  /**
+   * Sets the quantity of a dividend with a value date only, and the dividend per unit that explains the credited amount
+   * and the tax. When the security trades in another currency than the cash account, the exchange rate of the day is
+   * applied while booking.
+   *
+   * @param units entitled units, greater than zero
+   */
+  public void setDividendByValueDate(double units) {
+    this.units = units;
+    quotation = (cashaccountAmount + (taxCost == null ? 0.0 : taxCost)) / units;
+    removeKnowOtherFlags(ImportKnownOtherFlags.SECURITY_CURRENCY_MISMATCH);
+    if (security.getCurrency().equals(currencyAccount)) {
+      removeKnowOtherFlags(ImportKnownOtherFlags.CAN_CASH_SECURITY_CURRENCY_MISMATCH_BUT_EXCHANGE_RATE);
+    } else {
+      addKnowOtherFlags(ImportKnownOtherFlags.CAN_CASH_SECURITY_CURRENCY_MISMATCH_BUT_EXCHANGE_RATE);
+    }
   }
 
   private static boolean checkCurrencyCodes(String currencyCode, ImportTransactionPos importTransactionPos,

@@ -25,6 +25,11 @@ import grafioschtrader.mcp.oauth.McpOAuthIntegrationTest;
  * </p>
  *
  * <p>
+ * The portfolio imports and {@code DegiroAccountImportResourceTest} work in portfolios of their own and remove them
+ * again, so they leave the fixture of the later tests unchanged.
+ * </p>
+ *
+ * <p>
  * {@code McpServerIntegrationTest} and {@code McpOAuthIntegrationTest} come last: the tools read the portfolios and
  * transactions created before.
  * </p>
@@ -32,7 +37,8 @@ import grafioschtrader.mcp.oauth.McpOAuthIntegrationTest;
 @Suite
 @SelectClasses({ TradingDaysPlusResourceTest.class, TransactionResourceTest.class,
     HoldCashaccountReplayRebuildTest.class, PpImportResourceTest.class, GhostfolioImportResourceTest.class,
-    ParqetImportResourceTest.class, McpServerIntegrationTest.class, McpOAuthIntegrationTest.class })
+    ParqetImportResourceTest.class, DegiroAccountImportResourceTest.class, McpServerIntegrationTest.class,
+    McpOAuthIntegrationTest.class })
 public class ResourceTestSuite_50 {
 
 }

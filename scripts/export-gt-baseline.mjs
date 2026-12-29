@@ -94,6 +94,8 @@ const GLOBALPARAMETER_OVERRIDES = {
   'gt.historyquote.quality.update.date': { property_date: 'CURDATE() - INTERVAL 2 DAY' },
   'gt.gtnet.exchange.sync.timestamp': { property_date_time: 'UTC_TIMESTAMP() - INTERVAL 1 DAY' },
   'gt.source.demo.idtenant': { property_int: 'NULL' },
+  'gt.source.demo.idtenant.de': { property_int: '0' },
+  'gt.source.demo.idtenant.en': { property_int: '0' },
   'g.gnet.my.entry.id': { property_int: 'NULL' },
 };
 

@@ -12,18 +12,24 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 
 import grafiosch.types.Language;
+import grafioschtrader.config.FeatureConfig;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Stockexchange;
 import grafioschtrader.reports.WatchlistTreemapBuilder.Amount;
+import grafioschtrader.reports.WatchlistTreemapBuilder.SectorGrouping;
 import grafioschtrader.reportviews.securitycurrency.WatchlistTreemap;
 import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.SecurityFundamentalJpaRepository;
+import grafioschtrader.sector.SectorReportDataService;
 import grafioschtrader.service.PriceFreshnessService;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.FundamentalMetric;
+import grafioschtrader.types.SectorGroup;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 
 /**
@@ -43,6 +49,18 @@ public class WatchlistTreemapReport {
   @Autowired
   private PriceFreshnessService priceFreshnessService;
 
+  @Autowired
+  private FeatureConfig features;
+
+  @Autowired
+  private SectorReportDataService sectorData;
+
+  @Autowired
+  private MessageSource messages;
+
+  @Value("${gt.sector.dominant.min:0.5}")
+  private double minimumShare;
+
   /**
    * Calculates the market map.
    *
@@ -59,7 +77,7 @@ public class WatchlistTreemapReport {
     List<Security> stocks = securities.stream().filter(security -> isActiveDirectStock(security, today)).toList();
     int notApplicableCount = securities.size() - stocks.size() + currencypairCount;
     if (stocks.isEmpty()) {
-      return new WatchlistTreemap(mainCurrency, notApplicableCount, List.of(), List.of());
+      return new WatchlistTreemap(mainCurrency, notApplicableCount, List.of(), List.of(), List.of());
     }
     List<Integer> ids = stocks.stream().map(Security::getIdSecuritycurrency).toList();
     Map<Integer, Double> shares = loadShares(ids, today);
@@ -67,7 +85,14 @@ public class WatchlistTreemapReport {
     LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
     return WatchlistTreemapBuilder.build(new WatchlistTreemapBuilder.Input(stocks, shares, marketCaps,
         loadRates(stocks, marketCaps, mainCurrency, today), loadCloses(stocks, today, now), heldIds, mainCurrency,
-        language, notApplicableCount, now));
+        language, notApplicableCount, now), features.isSector() ? loadSectors(stocks, language) : null);
+  }
+
+  private SectorGrouping loadSectors(List<Security> stocks, Language language) {
+    Map<Integer, SectorGroup> groups = new HashMap<>();
+    sectorData.loadSecurities(stocks)
+        .forEach((id, classification) -> groups.put(id, SectorGroup.dominant(classification.bySector(), minimumShare)));
+    return new SectorGrouping(groups, sector -> messages.getMessage(sector.name(), null, language.getLocale()));
   }
 
   private static boolean isActiveDirectStock(Security security, LocalDate today) {

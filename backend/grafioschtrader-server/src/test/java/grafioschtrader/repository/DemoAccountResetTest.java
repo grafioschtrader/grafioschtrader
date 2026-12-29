@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import grafiosch.BaseConstants;
 import grafiosch.entities.Globalparameters;
 import grafiosch.entities.Role;
 import grafiosch.entities.TaskDataChange;
@@ -122,6 +124,37 @@ class DemoAccountResetTest {
   }
 
   @Test
+  @DisplayName("Zero sources prevent scheduling and leave demo data untouched even for an already queued reset")
+  void disabledSourcesSkipReset() {
+    User demo = createUser(DEMO, false, null);
+    Fill old = fillTenant(demo);
+    setSourceParameter(GlobalParamKeyDefault.GLOB_KEY_SOURCE_DEMO_ID_TENANT_DE, 0);
+    setSourceParameter(GlobalParamKeyDefault.GLOB_KEY_SOURCE_DEMO_ID_TENANT_EN, 0);
+
+    task.createCopyTenantToDemoAccountsTask();
+    assertThat(count("SELECT COUNT(*) FROM task_data_change WHERE id_task = ?",
+        TaskTypeExtended.COPY_SOURCE_ACCOUNT_TO_DEMO_ACCOUNTS.getValue())).isZero();
+    runScheduled();
+
+    assertThat(count("SELECT COUNT(*) FROM portfolio WHERE id_portfolio = ?", old.idPortfolio)).isOne();
+    assertThat(queuedTasks(TaskTypeExtended.REBUILD_HOLDINGS_ALL_OR_SINGLE_TENANT, demo.getIdTenant(), "Tenant"))
+        .isZero();
+  }
+
+  @Test
+  @DisplayName("A queued retry skips a disabled language while another source is still configured")
+  void disabledLanguageSkipsRetry() {
+    User demo = createUser(DEMO, false, null);
+    Fill old = fillTenant(demo);
+    setSourceParameter(GlobalParamKeyDefault.GLOB_KEY_SOURCE_DEMO_ID_TENANT_EN, 0);
+    TaskDataChange retry = new TaskDataChange(TaskTypeExtended.COPY_SOURCE_ACCOUNT_TO_DEMO_ACCOUNTS,
+        TaskDataExecPriority.PRIO_LOW, LocalDateTime.now(), demo.getIdUser(), User.class.getSimpleName());
+    retry.setOldValueNumber(1d);
+    task.doWork(retry);
+    assertThat(count("SELECT COUNT(*) FROM portfolio WHERE id_portfolio = ?", old.idPortfolio)).isOne();
+  }
+
+  @Test
   @DisplayName("The reset removes transfers, applications, algorithmic data, grants, viewers and the own clients")
   void resetRemovesRelationsAndBlockingRows() {
     User demo = createUser(DEMO, false, null);
@@ -163,6 +196,7 @@ class DemoAccountResetTest {
   @Test
   @DisplayName("Two resets in a row leave the demo copy of the source, and source and unrelated tenant unchanged")
   void resetWritesTheDemoCopy() {
+    setSourceParameter(GlobalParamKeyDefault.GLOB_KEY_SOURCE_DEMO_ID_TENANT_DE, 0);
     User demo = createUser(DEMO, false, null);
     fillTenant(demo);
     jdbc.update("INSERT INTO user_dashboard (id_user, layout) VALUES (?, '{}')", demo.getIdUser());
@@ -172,6 +206,7 @@ class DemoAccountResetTest {
 
     runScheduled();
     String afterFirst = snapshot(demo.getIdTenant());
+    setSourceParameter(GlobalParamKeyDefault.GLOB_KEY_SOURCE_DEMO_ID_TENANT_DE, null);
     runScheduled();
 
     Integer demoTenant = demo.getIdTenant();
@@ -320,8 +355,8 @@ class DemoAccountResetTest {
    */
   private Integer privateInstrument(Integer idTenant) {
     Integer id = insert("""
-        INSERT INTO securitycurrency (dtype, created_by, last_modified_by, version) VALUES ('S', ?, ?, 0)""",
-        source.getIdUser(), source.getIdUser());
+        INSERT INTO securitycurrency (dtype, created_by, last_modified_by, version, gt_net_lastprice_send,
+        gt_net_historical_send) VALUES ('S', ?, ?, 0, 0, 0)""", source.getIdUser(), source.getIdUser());
     jdbc.update("""
         INSERT INTO security (id_securitycurrency, name, currency, active_from_date, active_to_date, dist_frequency,
         denomination, leverage_factor, id_stockexchange, id_asset_class, id_tenant_private)
@@ -475,6 +510,8 @@ class DemoAccountResetTest {
    */
   private void removeFixture() {
     new TransactionTemplate(transactionManager).executeWithoutResult(_ -> {
+      // The shared action must outlive its applications, but its creator is one of the users removed below.
+      jdbc.update("UPDATE security_action SET created_by = ? WHERE note = ?", BaseConstants.SYSTEM_ID_USER, NOTE);
       for (String email : FIXTURE_USERS) {
         users.findByEmail(email).filter(User::isHomeTenantReadOnly).ifPresent(this::removeUser);
       }
@@ -513,11 +550,7 @@ class DemoAccountResetTest {
   }
 
   private void setSourceParameter(String key, Integer idTenant) {
-    jdbc.update("DELETE FROM globalparameters WHERE property_name = ?", key);
-    if (idTenant != null) {
-      jdbc.update("INSERT INTO globalparameters (property_name, property_int, changed_by_system) VALUES (?, ?, 0)", key,
-          idTenant);
-    }
+    jdbc.update("UPDATE globalparameters SET property_int = ? WHERE property_name = ?", idTenant, key);
     emf.getCache().evict(Globalparameters.class);
   }
 

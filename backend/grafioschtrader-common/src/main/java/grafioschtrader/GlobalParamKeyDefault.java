@@ -343,6 +343,12 @@ public class GlobalParamKeyDefault extends GlobalParamKeyBaseDefault {
    */
   public static final String GLOB_KEY_GT_IMPORT_PLATFORM_ID = GlobalConstants.GT_PREFIX + "import.platform.id";
 
+  /** Most lines, including the header, a CSV file of a transaction import may have. Larger files are rejected. */
+  public static final String GLOB_KEY_IMPORT_CSV_MAX_LINES = GlobalConstants.GT_PREFIX + "import.csv.max.lines";
+  public static final int DEFAULT_IMPORT_CSV_MAX_LINES = 20_000;
+  public static final int MIN_IMPORT_CSV_MAX_LINES = 1_000;
+  public static final int MAX_IMPORT_CSV_MAX_LINES = 200_000;
+
   public static final String GLOB_KEY_SOURCE_DEMO_ID_TENANT_DE = GlobalConstants.GT_PREFIX + "source.demo.idtenant.de";
   public static final String GLOB_KEY_SOURCE_DEMO_ID_TENANT_EN = GlobalConstants.GT_PREFIX + "source.demo.idtenant.en";
 

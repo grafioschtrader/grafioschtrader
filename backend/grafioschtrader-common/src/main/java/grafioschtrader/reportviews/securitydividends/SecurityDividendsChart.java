@@ -11,17 +11,18 @@ import java.util.TreeMap;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import grafiosch.common.DataHelper;
+import grafiosch.dto.ValueKeyHtmlSelectOptions;
 import grafioschtrader.entities.Assetclass;
+import grafioschtrader.entities.Security;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * Income and cost figures of the dividends report, aggregated for its charts. The values are built from the same
  * transactions and with the same exchange rates as {@link SecurityDividendsGrandTotal}, so the yearly totals of the
- * charts reconcile with the dividends table. Individual securities are deliberately not broken down; the finest
- * grouping is the asset class.
+ * charts reconcile with the dividends table. Each asset class includes the instruments contributing to its total.
  */
 @Schema(description = """
-    Income and cost figures of the dividends report aggregated per year, per month and per asset class in the main
+    Income and cost figures of the dividends report aggregated per year, month, asset class and instrument in the main
     currency, intended for charts. Interest means distributions of instruments in the asset class category
     FIXED_INCOME or CONVERTIBLE_BOND, dividends all other distributions.""")
 public class SecurityDividendsChart {
@@ -59,19 +60,28 @@ public class SecurityDividendsChart {
   }
 
   /**
-   * Adds a distribution to the asset class breakdown of the given year.
+   * Adds a distribution to both levels of the annual breakdown, combining payments across the selected accounts.
    *
-   * @param year       the calendar year of the distribution
-   * @param assetclass the asset class of the distributing instrument
-   * @param netMC      the received amount in the main currency
-   * @param taxMC      the withheld tax in the main currency
+   * @param year     the calendar year of the distribution
+   * @param security the distributing instrument
+   * @param netMC    the received amount in the main currency
+   * @param taxMC    the withheld tax in the main currency
    */
-  public void addAssetclassIncome(int year, Assetclass assetclass, double netMC, double taxMC) {
+  public void addSecurityIncome(int year, Security security, double netMC, double taxMC) {
+    Assetclass assetclass = security.getAssetClass();
     assetclassMap.putIfAbsent(assetclass.getIdAssetClass(), assetclass);
     IncomeAssetclass incomeAssetclass = incomeAssetclassMap.computeIfAbsent(year, _ -> new HashMap<>()).computeIfAbsent(
         assetclass.getIdAssetClass(), _ -> new IncomeAssetclass(year, assetclass.getIdAssetClass(), precisionMC));
     incomeAssetclass.netMC += netMC;
     incomeAssetclass.taxMC += taxMC;
+    incomeAssetclass.securities.computeIfAbsent(security.getIdSecuritycurrency(),
+        id -> new IncomeSecurity(id, security.getName())).netMC += netMC;
+  }
+
+  @Schema(description = "Label choices for the annual breakdown, with translation keys as values")
+  public List<ValueKeyHtmlSelectOptions> getShareDisplayOptions() {
+    return List.of(new ValueKeyHtmlSelectOptions("PERCENTAGE", "PERCENTAGE"),
+        new ValueKeyHtmlSelectOptions("AMOUNT", "AMOUNT"));
   }
 
   /**
@@ -264,6 +274,20 @@ public class SecurityDividendsChart {
     }
   }
 
+  @Schema(description = "Net distributions of one instrument in one calendar year in the main currency")
+  public static class IncomeSecurity {
+    public final int idSecuritycurrency;
+    public final String name;
+
+    @Schema(description = "Net amount before display rounding so that the sum of the sectors retains currency precision")
+    public double netMC;
+
+    private IncomeSecurity(int idSecuritycurrency, String name) {
+      this.idSecuritycurrency = idSecuritycurrency;
+      this.name = name;
+    }
+  }
+
   @Schema(description = "Distributions of one asset class in one calendar year in the main currency")
   public static class IncomeAssetclass {
     @Schema(description = "Calendar year")
@@ -278,6 +302,13 @@ public class SecurityDividendsChart {
     public double netMC;
 
     public double taxMC;
+
+    private final Map<Integer, IncomeSecurity> securities = new TreeMap<>();
+
+    @Schema(description = "Annual distributions per instrument across the selected accounts")
+    public List<IncomeSecurity> getSecurities() {
+      return new ArrayList<>(securities.values());
+    }
 
     public IncomeAssetclass(int year, int idAssetClass, int precisionMC) {
       this.year = year;

@@ -1,5 +1,8 @@
 package grafioschtrader.repository;
 
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.annotation.Annotation;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -289,6 +292,7 @@ public class ImportTransactionHeadJpaRepositoryImpl extends BaseRepositoryImpl<I
             user.createAndGetJavaLocale());
       } else if (singleMultiTemplateFormatType.templateFormatType == TemplateFormatType.CSV) {
         // Import a csv file with many transaction
+        checkCsvLines(uploadFiles[0]);
         pti.importCSV(importTransactionHead, uploadFiles[0], importTransactionTemplateList,
             importTransactionPosJpaRepository, securityJpaRepository, importTransactionPosFailedJpaRepository,
             user.createAndGetJavaLocale(), idTransactionImportTemplate);
@@ -351,13 +355,53 @@ public class ImportTransactionHeadJpaRepositoryImpl extends BaseRepositoryImpl<I
    * row.
    * </p>
    *
-   * @throws SecurityException when the tenant total of import positions is exhausted
+   * @throws GeneralNotTranslatedWithArgumentsException when the tenant total of import positions is exhausted. Many
+   *                                                    kept imports are no attack, so this is not counted as a breach.
    */
   private void checkRoomForOneFurtherPosition() {
     User user = entityLimitService.getCurrentUserOrNull();
     if (user != null && !entityLimitService.fitsWithinLimit(user, LimitKeyConfig.KEY_IMPORT_TRANSACTION_POS, null, 1)) {
-      throw new SecurityException(BaseConstants.LIMIT_SECURITY_BREACH);
+      throw new GeneralNotTranslatedWithArgumentsException("gt.import.pos.limit",
+          new Object[] { 1, entityLimitService.resolve(user, LimitKeyConfig.KEY_IMPORT_TRANSACTION_POS).orElse(0) });
     }
+  }
+
+  /**
+   * Rejects a CSV file with too many lines before a reader loads it. The count stops at the first line above the limit.
+   *
+   * @param uploadFile the uploaded CSV file
+   * @throws IOException when the upload cannot be read
+   */
+  private void checkCsvLines(MultipartFile uploadFile) throws IOException {
+    int maxLines = globalparametersService.getImportCsvMaxLines();
+    try (InputStream is = new BufferedInputStream(uploadFile.getInputStream())) {
+      if (hasMoreLines(is, maxLines)) {
+        throw new GeneralNotTranslatedWithArgumentsException("gt.import.csv.too.many.lines", new Object[] { maxLines });
+      }
+    }
+  }
+
+  /**
+   * Tells whether a text has more physical lines than allowed. LF, CR and CRLF end a line, and a last line without a
+   * line break counts as well. Counting bytes is sufficient, because UTF-8 and the single byte encodings use
+   * these two values for nothing else. Package private for unit tests.
+   *
+   * @param is       content of the file
+   * @param maxLines most lines allowed
+   * @return true as soon as one more line begins
+   * @throws IOException when the content cannot be read
+   */
+  static boolean hasMoreLines(InputStream is, int maxLines) throws IOException {
+    int lines = 0;
+    int previous = '\n';
+    for (int c = is.read(); c >= 0; c = is.read()) {
+      boolean lineFeedOfCrLf = previous == '\r' && c == '\n';
+      if (!lineFeedOfCrLf && (previous == '\n' || previous == '\r') && ++lines > maxLines) {
+        return true;
+      }
+      previous = c;
+    }
+    return false;
   }
 
   @Override

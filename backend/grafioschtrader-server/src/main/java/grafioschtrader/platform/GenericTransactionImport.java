@@ -88,7 +88,8 @@ public class GenericTransactionImport extends BaseTransactionImport implements I
       ImportTransactionPosJpaRepository importTransactionPosJpaRepository, SecurityJpaRepository securityJpaRepository,
       ImportTransactionPosFailedJpaRepository importTransactionPosFailedJpaRepository, Locale userLocale,
       Integer idTransactionImportTemplate) throws IOException {
-    GenericTransactionImportCSV gti = getCSVImporter(importTransactionHead, uploadFile, importTransactionTemplateList);
+    GenericTransactionImportCSV gti = getCSVImporter(importTransactionHead, uploadFile, importTransactionTemplateList,
+        idTransactionImportTemplate);
     gti.importCSV(importTransactionPosJpaRepository, securityJpaRepository, importTransactionPosFailedJpaRepository,
         userLocale, idTransactionImportTemplate);
 
@@ -112,6 +113,22 @@ public class GenericTransactionImport extends BaseTransactionImport implements I
   public GenericTransactionImportCSV getCSVImporter(ImportTransactionHead importTransactionHead,
       MultipartFile uploadFile, List<ImportTransactionTemplate> importTransactionTemplateList) {
     return new GenericTransactionImportCSV(importTransactionHead, uploadFile, importTransactionTemplateList);
+  }
+
+  /**
+   * Creates the reader of a CSV file. A platform with differently structured files overrides this method and selects the
+   * reader by the chosen template.
+   *
+   * @param importTransactionHead         import head receiving the positions
+   * @param uploadFile                    the CSV file
+   * @param importTransactionTemplateList CSV templates of the platform
+   * @param idTransactionImportTemplate   ID of the template chosen by the user, null when none was sent
+   * @return the reader
+   */
+  protected GenericTransactionImportCSV getCSVImporter(ImportTransactionHead importTransactionHead,
+      MultipartFile uploadFile, List<ImportTransactionTemplate> importTransactionTemplateList,
+      Integer idTransactionImportTemplate) {
+    return getCSVImporter(importTransactionHead, uploadFile, importTransactionTemplateList);
   }
 
 }

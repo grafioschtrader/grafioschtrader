@@ -1,5 +1,7 @@
 package grafioschtrader.platformimport.csv;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -7,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
+import org.apache.commons.lang3.EnumUtils;
 import org.apache.commons.lang3.StringUtils;
 
 import grafiosch.exceptions.DataViolationException;
@@ -49,6 +52,8 @@ import grafioschtrader.platformimport.TemplateConfiguration;
  * <li>delimiterField - Column separator character like "," or ";" (mandatory)</li>
  * <li>bond - Bond price indicator: "quotation|%" for percentage-based pricing</li>
  * <li>ignoreLineByFieldValue - Skip rows: "ta||-" ignores rows with "-" in total amount</li>
+ * <li>bookingText - Kind of booking by the beginning of its text: "FEE|Transaktionsgebühr", may be repeated. Evaluated
+ * only by import implementations for account statements, see {@link CsvBookingKind}</li>
  * </ul>
  *
  * <h3>Multi-Row Transaction Support</h3>
@@ -99,6 +104,15 @@ public class TemplateConfigurationAndStateCsv extends TemplateConfiguration {
 
   /** Configuration key for line filtering rules. */
   private static final String CONF_IGNORE_LINE_BY_FIELD_VALUE = "ignoreLineByFieldValue";
+
+  /** Configuration key that assigns the beginning of a booking text to a kind of booking. */
+  private static final String CONF_BOOKING_TEXT = "bookingText";
+
+  /** Beginnings of booking texts with their kind, the longest first. */
+  private final List<BookingText> bookingTexts = new ArrayList<>();
+
+  /** Values of bookingText that name an unknown kind, no text or a text used before. */
+  private final List<String> bookingTextErrors = new ArrayList<>();
 
   /** Contains the header to property mapping of a template */
   private Map<String, String> columnHeaderNamePropertyMap = new HashMap<>();
@@ -184,7 +198,60 @@ public class TemplateConfigurationAndStateCsv extends TemplateConfiguration {
       String ignoreField[] = splitEqual[1].split(Pattern.quote("||"));
       ignoreLineByFieldValueMap.put(ignoreField[0], ignoreField[1]);
       break;
+    case CONF_BOOKING_TEXT:
+      addBookingText(splitEqual.length > 1 ? splitEqual[1] : "");
+      break;
     }
+  }
+
+  /**
+   * Adds the assignment of a booking text. The transaction types of all kinds are made known by the name of the kind,
+   * so such a template needs no transType option.
+   *
+   * @param value kind and beginning of the text, separated by a vertical bar
+   */
+  private void addBookingText(String value) {
+    String[] kindText = value.split(Pattern.quote("|"), 2);
+    CsvBookingKind kind = EnumUtils.getEnum(CsvBookingKind.class, kindText[0].strip());
+    String start = kindText.length > 1 ? normalizeBookingText(kindText[1]) : "";
+    if (kind == null || start.isEmpty() || bookingTexts.stream().anyMatch(b -> b.start().equals(start))) {
+      bookingTextErrors.add(value);
+      return;
+    }
+    bookingTexts.add(new BookingText(kind, start));
+    bookingTexts.sort(Comparator.comparingInt((BookingText b) -> b.start().length()).reversed());
+    for (CsvBookingKind k : CsvBookingKind.values()) {
+      if (k.getTransactionType() != null) {
+        transactionTypesMap.put(k.name(), k.getTransactionType());
+      }
+    }
+  }
+
+  /**
+   * Tells whether a template assigns booking texts to kinds of booking, without evaluating it.
+   *
+   * @param templateAsTxt text of the template
+   * @return true when at least one line starts with the bookingText option
+   */
+  public static boolean containsBookingText(String templateAsTxt) {
+    return templateAsTxt.lines().anyMatch(line -> line.startsWith(CONF_BOOKING_TEXT + "="));
+  }
+
+  private static String normalizeBookingText(String text) {
+    return StringUtils.normalizeSpace(text).toLowerCase(Locale.ROOT);
+  }
+
+  /**
+   * Determines the kind of booking by its text. Case and repeated spaces are ignored. When several beginnings match,
+   * the longest one wins.
+   *
+   * @param text booking text of a line
+   * @return the kind, null when the template does not know the text
+   */
+  public CsvBookingKind getBookingKind(String text) {
+    String normalized = normalizeBookingText(text);
+    return bookingTexts.stream().filter(b -> normalized.startsWith(b.start())).map(BookingText::kind).findFirst()
+        .orElse(null);
   }
 
   /**
@@ -204,7 +271,17 @@ public class TemplateConfigurationAndStateCsv extends TemplateConfiguration {
    * @return true if all template columns are found in the CSV header
    */
   public boolean isValidTemplateForForm(String headerLine) {
-    String[] headerFields = StringUtils.splitByWholeSeparatorPreserveAllTokens(headerLine, delimiterField);
+    return isValidTemplateForForm(StringUtils.splitByWholeSeparatorPreserveAllTokens(headerLine, delimiterField));
+  }
+
+  /**
+   * Validates whether this template can process a CSV file with the given column headers and creates the column
+   * mappings.
+   *
+   * @param headerFields the column headers in the order of the file
+   * @return true if all template columns are found
+   */
+  public boolean isValidTemplateForForm(String[] headerFields) {
     columnPropertyMapping = new HashMap<>();
     propertyColumnMapping = new HashMap<>();
     for (int i = 0; i < headerFields.length; i++) {
@@ -242,6 +319,10 @@ public class TemplateConfigurationAndStateCsv extends TemplateConfiguration {
         dataViolationException.addDataViolation(CONF_TEMPLATE_ID, "gt.imptemplate.notunique.csv.id",
             templateIdPurposeCsvOpt.get().getTemplatePurpose(), false);
       }
+    }
+    for (String bookingTextError : bookingTextErrors) {
+      dataViolationException.addDataViolation(CONF_BOOKING_TEXT, "gt.imptemplate.bookingtext",
+          new Object[] { bookingTextError }, false);
     }
     super.validateTemplate(dataViolationException);
   }
@@ -310,6 +391,10 @@ public class TemplateConfigurationAndStateCsv extends TemplateConfiguration {
    */
   public Map<String, Integer> getPropertyColumnMapping() {
     return propertyColumnMapping;
+  }
+
+  /** Normalized beginning of a booking text with its kind. */
+  private record BookingText(CsvBookingKind kind, String start) {
   }
 
 }

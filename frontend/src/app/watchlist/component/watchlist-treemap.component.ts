@@ -27,17 +27,23 @@ import { reportResourceErrors } from '../../lib/login/service/resource.error.rep
 import type { IGlobalMenuAttach, PanelClickEvent } from '../../lib/mainmenubar/component/iglobal.menu.attach';
 import { ActivePanelService } from '../../lib/mainmenubar/service/active.panel.service';
 import { GlobalparameterService } from '../../lib/services/globalparameter.service';
+import { UserSettingsService } from '../../lib/services/user.settings.service';
 import { PlotlyInstance, PlotlyLoaderService } from '../../shared/chart/plotly.loader';
 import { PlotlyLocales } from '../../shared/plotlylocale/plotly.locales';
 import { InstrumentLogoService } from '../../shared/securitycurrency/instrument-logo.service';
-import { WatchlistTreemap, WatchlistTreemapNode } from '../model/watchlist-treemap';
+import {
+  WatchlistTreemap,
+  WatchlistTreemapGrouping,
+  WatchlistTreemapNode,
+  watchlistTreemapNodes
+} from '../model/watchlist-treemap';
 import { WatchlistService } from '../service/watchlist.service';
 import { WatchlistTreemapChart } from './watchlist.treemap.chart';
 import { PlotlyHelper } from '../../shared/chart/plotly.helper';
 import { ThemeService } from '../../lib/theme/theme.service';
 
 /**
- * Market map of a watchlist: the stocks are grouped by the sub category of their asset class, the area of a tile is the
+ * Market map of a watchlist: stocks are grouped by asset class subcategory or sector. The area of a tile is the
  * market capitalisation in the main currency of the tenant and its colour the current price change. Stocks that cannot
  * be drawn are named below the chart with their reason. A right click on the tile of a stock opens the menu of its price
  * history, which is also offered in the show menu of the main menu bar.
@@ -48,7 +54,19 @@ import { ThemeService } from '../../lib/theme/theme.service';
       class="data-container watchlist-treemap"
       (click)="onComponentClick($event)"
       [class]="{ 'active-border': isActivated(), 'passiv-border': !isActivated() }">
-      <div>
+      <div class="d-flex align-items-center flex-wrap gap-2">
+        @if (useSector && data()?.sectorGroups?.length) {
+          <label for="watchlist-treemap-grouping" class="mb-0">{{ 'WATCHLIST_TREEMAP_GROUPING' | translate }}</label>
+          <select
+            #groupingSelect
+            id="watchlist-treemap-grouping"
+            class="form-select form-select-sm"
+            [value]="grouping()"
+            (change)="changeGrouping(groupingSelect.value)">
+            <option value="ASSETCLASS">{{ 'ASSETCLASS' | translate }}</option>
+            <option value="SECTOR">{{ 'SECTOR' | translate }}</option>
+          </select>
+        }
         <p-button
           [label]="'WATCHLIST_TREEMAP_REFRESH' | translate"
           [loading]="treemap.isLoading()"
@@ -91,6 +109,9 @@ import { ThemeService } from '../../lib/theme/theme.service';
         flex-direction: column;
         height: calc(100% - 8px);
       }
+      .watchlist-treemap select {
+        width: auto;
+      }
       .watchlist-treemap-plot {
         flex: 1 1 auto;
         min-height: 320px;
@@ -108,6 +129,12 @@ export class WatchlistTreemapComponent implements OnDestroy, IGlobalMenuAttach {
   private readonly viewSizeChangedService = inject(ViewSizeChangedService);
   private readonly translateService = inject(TranslateService);
   private readonly gps = inject(GlobalparameterService);
+  private readonly settings = inject(UserSettingsService);
+  private readonly groupingKey = `${this.gps.getIdUser()}_watchlistTreemapGrouping`;
+  readonly useSector = this.gps.useSector();
+  readonly grouping = signal<WatchlistTreemapGrouping>(
+    this.useSector && this.settings.readSingleValue(this.groupingKey) === 'SECTOR' ? 'SECTOR' : 'ASSETCLASS'
+  );
   private readonly plotlyLoader = inject(PlotlyLoaderService);
   private readonly renderInjector = inject(Injector);
   private readonly timeSeriesQuotesService = inject(TimeSeriesQuotesService);
@@ -178,7 +205,8 @@ export class WatchlistTreemapComponent implements OnDestroy, IGlobalMenuAttach {
     effect(() => {
       if (!this.treemap.isLoading() && this.treemap.hasValue()) {
         const loaded = this.treemap.value();
-        untracked(() => this.draw(loaded));
+        const nodes = watchlistTreemapNodes(loaded, this.grouping());
+        untracked(() => this.draw({ ...loaded, nodes }));
       }
     });
     effect(() => {
@@ -186,6 +214,13 @@ export class WatchlistTreemapComponent implements OnDestroy, IGlobalMenuAttach {
       untracked(() => this.refreshLogoPreview?.());
     });
     this.viewSizeChangedService.viewSizeChanged$.pipe(takeUntilDestroyed()).subscribe(() => this.resizeChart());
+  }
+
+  /** Switch the hierarchy of the loaded quotes and remember the choice across watchlists of this user. */
+  changeGrouping(value: string): void {
+    const grouping = this.useSector && value === 'SECTOR' ? 'SECTOR' : 'ASSETCLASS';
+    this.grouping.set(grouping);
+    this.settings.saveSingleValue(this.groupingKey, grouping);
   }
 
   isActivated(): boolean {
@@ -233,7 +268,7 @@ export class WatchlistTreemapComponent implements OnDestroy, IGlobalMenuAttach {
   callMeDeactivate(): void {}
 
   getHelpContextId(): string {
-    return HelpIds.HELP_WATCHLIST;
+    return HelpIds.HELP_WATCHLIST_TREEMAP;
   }
 
   ngOnDestroy(): void {

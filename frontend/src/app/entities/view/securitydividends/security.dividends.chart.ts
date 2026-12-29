@@ -1,4 +1,5 @@
-import { Assetclass } from '../../assetclass';
+import type { Assetclass } from '../../assetclass';
+import type { ValueKeyHtmlSelectOptions } from '../../../lib/dynamic-form/models/value.key.html.select.options';
 
 /**
  * Income and costs of the dividends report, aggregated by the backend for the charts of the dividends view. All
@@ -7,6 +8,8 @@ import { Assetclass } from '../../assetclass';
  */
 export interface SecurityDividendsChart {
   mainCurrency: string;
+  /** Label modes for the annual sunburst. */
+  shareDisplayOptions: ValueKeyHtmlSelectOptions[];
   /** One entry per year, ascending, without gaps between the first and the last year. */
   incomeYears: IncomeYear[];
   /** Distributions per year and asset class. */
@@ -53,4 +56,12 @@ export interface IncomeAssetclass {
   idAssetClass: number;
   netMC: number;
   taxMC: number;
+  securities: IncomeSecurity[];
+}
+
+/** Annual net distributions across the selected accounts, before display rounding. */
+export interface IncomeSecurity {
+  idSecuritycurrency: number;
+  name: string;
+  netMC: number;
 }

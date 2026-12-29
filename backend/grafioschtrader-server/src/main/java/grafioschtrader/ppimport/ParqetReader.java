@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 import grafioschtrader.platform.GenericTransactionImportCSV;
+import grafioschtrader.platformimport.csv.CsvRecords;
 
 /**
  * Accept the activities export of Parqet: a CSV file separated by semicolons whose header names at least the activity
@@ -77,59 +78,12 @@ public final class ParqetReader implements ImportFileReader.Reader {
   }
 
   /**
-   * Split the text into records as RFC 4180 describes, with a semicolon as separator. A quoted field may contain
-   * separators, line breaks and doubled quotes, so the text is never split into lines first.
+   * Split the text into records with a semicolon as separator.
    *
    * @param text decoded file
    * @return fields per record, without the trailing empty field of a closing separator
    */
   static List<List<String>> records(String text) {
-    List<List<String>> result = new ArrayList<>();
-    List<String> record = new ArrayList<>();
-    var field = new StringBuilder();
-    boolean quoted = false, started = false;
-    for (int i = 0; i < text.length(); i++) {
-      char c = text.charAt(i);
-      if (quoted) {
-        // A line break inside a note is kept as one LF, whatever the line ends of the file.
-        if (c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n')
-          continue;
-        if (c != '"')
-          field.append(c);
-        else if (i + 1 < text.length() && text.charAt(i + 1) == '"') {
-          field.append('"');
-          i++;
-        } else
-          quoted = false;
-      } else if (c == '"') {
-        quoted = true;
-        started = true;
-      } else if (c == SEPARATOR) {
-        record.add(field.toString());
-        field.setLength(0);
-        started = true;
-      } else if (c == '\n' || c == '\r') {
-        if (c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n')
-          i++;
-        end(result, record, field, started);
-        record = new ArrayList<>();
-        started = false;
-      } else {
-        field.append(c);
-        started = true;
-      }
-    }
-    end(result, record, field, started);
-    return result;
-  }
-
-  private static void end(List<List<String>> result, List<String> record, StringBuilder field, boolean started) {
-    if (!started && record.isEmpty())
-      return;
-    record.add(field.toString());
-    field.setLength(0);
-    if (record.size() > 1 && record.getLast().isEmpty())
-      record.removeLast();
-    result.add(record);
+    return CsvRecords.parse(text, SEPARATOR, true).stream().map(CsvRecords.CsvRecord::fields).toList();
   }
 }

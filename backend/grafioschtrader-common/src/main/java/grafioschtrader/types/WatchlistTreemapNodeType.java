@@ -4,7 +4,7 @@ package grafioschtrader.types;
 public enum WatchlistTreemapNodeType {
   /** The whole watchlist */
   ROOT,
-  /** The stocks of one asset class, labelled with its sub category */
+  /** The stocks of one asset class or one economic sector */
   GROUP,
   /** A single stock */
   SECURITY

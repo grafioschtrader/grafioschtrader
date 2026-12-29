@@ -2,12 +2,11 @@ package grafioschtrader.task.exec;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
-import java.util.Objects;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,7 +39,7 @@ import grafioschtrader.types.TaskTypeExtended;
  * accounts by their e-mail address. An installation without demo accounts configures a pattern that matches
  * nothing.</li>
  * <li>{@code gt.source.demo.idtenant.de} and {@code gt.source.demo.idtenant.en} in the global settings are the source
- * tenants. A language whose source is missing or unusable is skipped.</li>
+ * tenants. Zero or an absent value disables the language. An invalid configured source is reported as a failure.</li>
  * </ul>
  *
  * <p>
@@ -85,6 +84,9 @@ public class CopyTenantToDemoAccountsTask implements ITask {
 
   @Scheduled(cron = "${gt.demo.account.tenant.copy}", zone = BaseConstants.TIME_ZONE)
   public void createCopyTenantToDemoAccountsTask() {
+    if (configuredSources().isEmpty()) {
+      return;
+    }
     TaskDataChange taskDataChange = new TaskDataChange(getTaskType(), TaskDataExecPriority.PRIO_LOW);
     taskDataChangeRepository.save(taskDataChange);
   }
@@ -96,12 +98,14 @@ public class CopyTenantToDemoAccountsTask implements ITask {
    */
   @Override
   public void doWork(TaskDataChange taskDataChange) {
+    Map<DemoLanguage, Integer> sources = configuredSources();
+    if (sources.isEmpty()) {
+      return;
+    }
     List<String> failures = new ArrayList<>();
-    Set<Integer> protectedTenants = Stream.of(DemoLanguage.values()).map(this::sourceIdTenant).filter(Objects::nonNull)
-        .collect(Collectors.toUnmodifiableSet());
     if (taskDataChange.getIdEntity() == null) {
-      for (DemoLanguage language : DemoLanguage.values()) {
-        Optional<DemoSource> source = resolveSource(language, protectedTenants, failures);
+      for (DemoLanguage language : sources.keySet()) {
+        Optional<DemoSource> source = resolveSource(language, sources, failures);
         if (source.isPresent()) {
           for (User target : userJpaRepository.getUsersByMailPattern(demoAccountService.patternOf(language))) {
             resetAccount(source.get(), target.getIdUser(), 0, failures);
@@ -109,14 +113,14 @@ public class CopyTenantToDemoAccountsTask implements ITask {
         }
       }
     } else {
-      retryAccount(taskDataChange, protectedTenants, failures);
+      retryAccount(taskDataChange, sources, failures);
     }
     if (!failures.isEmpty()) {
       throw new IllegalStateException("Reset of demo accounts failed: " + String.join("; ", failures));
     }
   }
 
-  private void retryAccount(TaskDataChange taskDataChange, Set<Integer> protectedTenants, List<String> failures) {
+  private void retryAccount(TaskDataChange taskDataChange, Map<DemoLanguage, Integer> sources, List<String> failures) {
     Integer idUser = taskDataChange.getIdEntity();
     int attempt = taskDataChange.getOldValueNumber() == null ? 1 : taskDataChange.getOldValueNumber().intValue();
     Optional<DemoLanguage> language = userJpaRepository.findById(idUser)
@@ -125,7 +129,7 @@ public class CopyTenantToDemoAccountsTask implements ITask {
       failures.add("user " + idUser + ": no demo account");
       return;
     }
-    resolveSource(language.get(), protectedTenants, failures)
+    resolveSource(language.get(), sources, failures)
         .ifPresent(source -> resetAccount(source, idUser, attempt, failures));
   }
 
@@ -165,37 +169,37 @@ public class CopyTenantToDemoAccountsTask implements ITask {
   }
 
   /**
-   * Resolves and checks the source of a language before any account of it is touched. A skipped language counts as one
-   * failure and never stops the other language.
+   * Checks a configured source before any account of its language is touched. An invalid source counts as one failure
+   * and never stops the other language.
    */
-  private Optional<DemoSource> resolveSource(DemoLanguage language, Set<Integer> protectedTenants,
+  private Optional<DemoSource> resolveSource(DemoLanguage language, Map<DemoLanguage, Integer> sources,
       List<String> failures) {
-    Integer idTenant = sourceIdTenant(language);
-    String reason = null;
-    User owner = null;
+    Integer idTenant = sources.get(language);
     if (idTenant == null) {
-      reason = "the global parameter " + sourceKey(language) + " is not set";
-    } else {
-      List<User> writable = userJpaRepository.findByIdTenantAndHomeTenantReadOnlyFalse(idTenant);
-      if (writable.size() != 1) {
-        reason = "tenant " + idTenant + " has " + writable.size() + " writable users instead of one";
-      } else if (demoAccountService.isDemo(writable.getFirst())) {
-        reason = "the owner of tenant " + idTenant + " is itself a demo account";
-      } else {
-        owner = writable.getFirst();
-      }
-    }
-    if (reason != null) {
-      log.error("Demo accounts of language {} are skipped: {}", language, reason);
-      failures.add("language " + language + ": " + reason);
       return Optional.empty();
     }
-    return Optional.of(new DemoSource(language, owner, idTenant, protectedTenants));
+    List<User> writable = userJpaRepository.findByIdTenantAndHomeTenantReadOnlyFalse(idTenant);
+    String reason;
+    if (writable.size() != 1) {
+      reason = "tenant " + idTenant + " has " + writable.size() + " writable users instead of one";
+    } else if (demoAccountService.isDemo(writable.getFirst())) {
+      reason = "the owner of tenant " + idTenant + " is itself a demo account";
+    } else {
+      return Optional.of(new DemoSource(language, writable.getFirst(), idTenant, Set.copyOf(sources.values())));
+    }
+    log.error("Demo accounts of language {} are skipped: {}", language, reason);
+    failures.add("language " + language + ": " + reason);
+    return Optional.empty();
   }
 
-  private Integer sourceIdTenant(DemoLanguage language) {
-    return globalparametersJpaRepository.findById(sourceKey(language)).map(Globalparameters::getPropertyInt)
-        .orElse(null);
+  /** Read both ids again at execution time so a queued reset respects changes made since scheduling. */
+  private Map<DemoLanguage, Integer> configuredSources() {
+    Map<DemoLanguage, Integer> sources = new EnumMap<>(DemoLanguage.class);
+    for (DemoLanguage language : DemoLanguage.values()) {
+      globalparametersJpaRepository.findById(sourceKey(language)).map(Globalparameters::getPropertyInt)
+          .filter(id -> id != 0).ifPresent(id -> sources.put(language, id));
+    }
+    return sources;
   }
 
   private static String sourceKey(DemoLanguage language) {

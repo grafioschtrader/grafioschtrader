@@ -54,7 +54,14 @@ public enum ImportKnownOtherFlags implements StableEnum {
   CAN_NO_TAX_ON_DIVIDEND_INTEREST((byte) 6),
 
   /** The dividend statement omits the quantity. Use the securities account balance before the ex-date. */
-  CAN_DIVIDEND_UNITS_FROM_HOLDINGS((byte) 7);
+  CAN_DIVIDEND_UNITS_FROM_HOLDINGS((byte) 7),
+
+  /**
+   * The document names neither quantity nor ex-date of a dividend, only its value date, which is stored as ISO date in
+   * the reserved text field of the position. Security, quantity and dividend per unit are determined again from the
+   * holdings whenever the position is checked, until it is booked. Set by the import implementation of a platform.
+   */
+  DIVIDEND_UNITS_BY_VALUE_DATE((byte) 8);
 
   private final Byte value;
 

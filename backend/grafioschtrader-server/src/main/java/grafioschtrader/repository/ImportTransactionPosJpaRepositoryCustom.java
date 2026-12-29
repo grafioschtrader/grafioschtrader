@@ -7,6 +7,7 @@ import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 import grafioschtrader.entities.ImportTransactionHead;
 import grafioschtrader.entities.ImportTransactionPos;
 import grafioschtrader.entities.Security;
+import grafioschtrader.platform.ImportPosDraft;
 import grafioschtrader.platformimport.CombineTemplateAndImpTransPos;
 import grafioschtrader.repository.ImportTransactionPosJpaRepositoryImpl.CreatedTransactionsResult;
 
@@ -297,4 +298,21 @@ public interface ImportTransactionPosJpaRepositoryCustom {
    * @throws grafiosch.exceptions.LimitEntityTransactionException when today's budget is exhausted
    */
   ImportTransactionPos saveNewPosWithLimitCheck(ImportTransactionPos importTransactionPos);
+
+  /**
+   * Persists all positions of one document in one database transaction, or none of them. After an interrupted import
+   * nobody could tell which bookings of an account statement are missing.
+   *
+   * <p>
+   * The same three limits as in {@link #saveNewPosWithLimitCheck(ImportTransactionPos)} are checked once for all
+   * positions. A long statement is no attack, so an exhausted lifetime cap is reported as an ordinary error and not
+   * counted as a security breach. Both sides of a cash account transfer are linked, and the reason of a position that
+   * could not be evaluated is stored in the language of the user.
+   * </p>
+   *
+   * @param drafts the positions of one import head in the order they are to be stored
+   * @throws grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException when a lifetime cap would be exceeded
+   * @throws grafiosch.exceptions.LimitEntityTransactionException            when today's budget would be exceeded
+   */
+  void saveNewPositions(List<ImportPosDraft> drafts);
 }

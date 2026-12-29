@@ -338,6 +338,151 @@
   },
   {
     "e2e": "e",
+    "shortId": "cnbc",
+    "readableName": "CNBC",
+    "descriptionNLS": {
+      "map": {
+        "de": "Aktien und ETF an US-Handelsplätzen. Bereinigte Tageskurse für die angefragten Kalenderjahre. Bei älteren Daten können Eröffnungskurs und Volumen fehlen. Intraday kann der letzte Chartkurs aus dem ausserbörslichen Handel stammen. Für beide URL-Erweiterungen das US-Symbol nach /quotes/ auf www.cnbc.com verwenden, z. B. AAPL oder QQQ. Name und Handelsplatz prüfen.",
+        "en": "Stocks and ETFs on US exchanges. Adjusted daily prices for the requested calendar years. Older data may lack opening prices and volume. The latest intraday chart price may include extended hours. For both URL extensions use the US symbol after /quotes/ on www.cnbc.com, e.g. AAPL or QQQ. Verify the name and exchange."
+      }
+    },
+    "domainUrl": "https://ts-api.cnbc.com/",
+    "needsApiKey": false,
+    "rateLimitType": "TOKEN_BUCKET",
+    "rateLimitRequests": 5,
+    "rateLimitPeriodSec": 60,
+    "rateLimitConcurrent": null,
+    "intradayDelaySeconds": 900,
+    "regexUrlPattern": "^[A-Z0-9][A-Z0-9.\\-]{0,15}$",
+    "supportsSecurity": true,
+    "supportsCurrency": false,
+    "needHistoryGapFiller": false,
+    "gbxDividerEnabled": false,
+    "gtNetSendAllowed": false,
+    "supportedCategories": "EQUITIES,ETF",
+    "geoRestrictions": "US",
+    "tokenConfigYaml": null,
+    "httpHeaders": [],
+    "endpoints": [
+      {
+        "feedSupport": "FS_HISTORY",
+        "instrumentType": "SECURITY",
+        "urlTemplate": "harmony/app/bars/{ticker}/1D/{fromYear}0101000000/{toYear}1231235959/adjusted/EST5EDT.json",
+        "httpMethod": "GET",
+        "responseFormat": "JSON",
+        "numberFormat": "PLAIN",
+        "dateFormatType": "UNIX_MILLIS",
+        "dateFormatPattern": null,
+        "jsonDataStructure": "ARRAY_OF_OBJECTS",
+        "jsonDataPath": "barData.priceBars",
+        "jsonColumnNamesPath": null,
+        "jsonStatusPath": null,
+        "jsonStatusOkValue": null,
+        "csvDelimiter": null,
+        "csvSkipHeaderLines": 1,
+        "htmlCssSelector": null,
+        "htmlExtractMode": null,
+        "htmlTextCleanup": null,
+        "htmlExtractRegex": null,
+        "htmlSplitDelimiter": null,
+        "tickerBuildStrategy": "URL_EXTEND",
+        "currencyPairSeparator": null,
+        "currencyPairSuffix": null,
+        "tickerUppercase": true,
+        "urlExtensionTemplate": "{ticker}",
+        "maxDataPoints": null,
+        "paginationEnabled": false,
+        "endpointOptions": [],
+        "fieldMappings": [
+          {
+            "targetField": "close",
+            "sourceExpression": "close",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": true
+          },
+          {
+            "targetField": "date",
+            "sourceExpression": "tradeTimeinMills",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": true
+          },
+          {
+            "targetField": "high",
+            "sourceExpression": "high",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": false
+          },
+          {
+            "targetField": "low",
+            "sourceExpression": "low",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": false
+          },
+          {
+            "targetField": "open",
+            "sourceExpression": "open",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": false
+          },
+          {
+            "targetField": "volume",
+            "sourceExpression": "volume",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": false
+          }
+        ]
+      },
+      {
+        "feedSupport": "FS_INTRA",
+        "instrumentType": "SECURITY",
+        "urlTemplate": "harmony/app/charts/1D.json?symbol={ticker}",
+        "httpMethod": "GET",
+        "responseFormat": "JSON",
+        "numberFormat": "PLAIN",
+        "dateFormatType": "UNIX_MILLIS",
+        "dateFormatPattern": null,
+        "jsonDataStructure": "ARRAY_OF_OBJECTS",
+        "jsonDataPath": "barData.priceBars",
+        "jsonColumnNamesPath": null,
+        "jsonStatusPath": null,
+        "jsonStatusOkValue": null,
+        "csvDelimiter": null,
+        "csvSkipHeaderLines": 1,
+        "htmlCssSelector": null,
+        "htmlExtractMode": null,
+        "htmlTextCleanup": null,
+        "htmlExtractRegex": null,
+        "htmlSplitDelimiter": null,
+        "tickerBuildStrategy": "URL_EXTEND",
+        "currencyPairSeparator": null,
+        "currencyPairSuffix": null,
+        "tickerUppercase": true,
+        "urlExtensionTemplate": "{ticker}",
+        "maxDataPoints": null,
+        "paginationEnabled": false,
+        "endpointOptions": [
+          "INTRADAY_USE_LAST_BAR"
+        ],
+        "fieldMappings": [
+          {
+            "targetField": "last",
+            "sourceExpression": "close",
+            "csvColumnIndex": null,
+            "dividerExpression": null,
+            "required": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "e2e": "e",
     "shortId": "fuw",
     "readableName": "Finanz und Wirtschaft",
     "descriptionNLS": {

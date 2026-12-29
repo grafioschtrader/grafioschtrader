@@ -82,6 +82,7 @@ export const AppHelpIds: Record<string, string> = {
   HELP_WATCHLIST_WATCHLIST: 'watchlistinstrument/watchlist',
   HELP_WATCHLIST_PERFORMANCE: 'watchlistinstrument/watchlist/performance',
   HELP_WATCHLIST_INDICATOR: 'watchlistinstrument/watchlist/indicator',
+  HELP_WATCHLIST_TREEMAP: 'watchlistinstrument/watchlist/treemap/',
   HELP_WATCHLIST_UDF: 'watchlistinstrument/watchlist/udf',
   /** Overrides the library default: Grafioschtrader describes the values of additional fields with the watchlist. */
   HELP_UDF_DATA_EDIT: 'watchlistinstrument/watchlist/udf',
@@ -135,6 +136,12 @@ export const AppHelpIds: Record<string, string> = {
   HELP_GT_NET: HelpIds.HELP_MESSAGE_SYSTEM + '/gtnet',
   HELP_GT_NET_EXCHANGE: HelpIds.HELP_MESSAGE_SYSTEM + '/gtnet/exchange'
 };
+
+/** Hugo derives the section anchors from the translated headings on the instrument defects page. */
+export function getConnectorCorrectionHelpId(language: string): string {
+  const anchor = language === 'de' ? 'viele-defekte-auf-einmal-korrigieren' : 'correcting-many-defects-at-once';
+  return `${AppHelpIds.HELP_WATCHLIST_INSTRUMENT_DEFECTS}/#${anchor}`;
+}
 
 /**
  * Help page of every application task type that can be created in the batch processing monitor. Registered at

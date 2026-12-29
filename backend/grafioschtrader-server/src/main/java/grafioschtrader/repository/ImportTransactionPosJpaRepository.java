@@ -32,6 +32,35 @@ public interface ImportTransactionPosJpaRepository
   Optional<Double> findDividendUnits(Integer idTenant, Integer idTransactionHead, Integer idSecuritycurrency,
       LocalDate holdingDate);
 
+  /**
+   * Counts the purchases, sales and corporate actions of an ISIN that are still open in an import and were booked
+   * before the given day. Positions that could not be evaluated are included. A possible duplicate is not, because it
+   * is booked already. Requires transaction_type_imp to name the kind of booking, see CsvBookingKind. Named query:
+   * ImportTransactionPos.countOpenTradesOfIsinBefore
+   *
+   * @param idTransactionHead import to search
+   * @param isin              ISIN of the security
+   * @param beforeDate        first day that does not count
+   * @return number of open positions
+   */
+  @Query(nativeQuery = true)
+  int countOpenTradesOfIsinBefore(Integer idTransactionHead, String isin, LocalDate beforeDate);
+
+  /**
+   * Finds the holdings of all listings of an ISIN in the import head's securities account that overlap a period,
+   * ordered by security and first day. Named query: ImportTransactionPos.findHoldingsOfIsinInPeriod
+   *
+   * @param idTenant          owner of both the import and the holdings
+   * @param idTransactionHead import identifying the securities account
+   * @param isin              ISIN of the security
+   * @param fromDate          first day of the period
+   * @param toDate            last day of the period
+   * @return overlapping holdings greater than zero
+   */
+  @Query(nativeQuery = true)
+  List<HoldingPeriod> findHoldingsOfIsinInPeriod(Integer idTenant, Integer idTransactionHead, String isin,
+      LocalDate fromDate, LocalDate toDate);
+
   //@formatter:off
   /**
    * Finds potential transaction matches for the specified import position IDs.
@@ -106,5 +135,18 @@ public interface ImportTransactionPosJpaRepository
   //@formatter:on
   @Query(nativeQuery = true)
   List<ImportTransactionPos> findByIsinAndCurrencyWithNoSecurity(String isin, String currency);
+
+  /** Unchanged holding of a security over a period; an open end is null. */
+  interface HoldingPeriod {
+    Integer getIdSecuritycurrency();
+
+    String getCurrency();
+
+    double getHoldings();
+
+    LocalDate getFromHoldDate();
+
+    LocalDate getToHoldDate();
+  }
 
 }

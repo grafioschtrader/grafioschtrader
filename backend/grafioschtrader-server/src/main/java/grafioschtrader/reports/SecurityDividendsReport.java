@@ -186,7 +186,7 @@ public class SecurityDividendsReport {
   }
 
   /**
-   * Aggregates the income and costs of the dividends report for its charts: per year, per month and per asset class,
+   * Aggregates the income and costs of the dividends report for its charts per year, month, asset class and instrument,
    * all in the tenant's main currency.
    *
    * <p>
@@ -241,7 +241,7 @@ public class SecurityDividendsReport {
         incomeYear.addDistribution(monthIndex,
             categoryType == AssetclassType.FIXED_INCOME || categoryType == AssetclassType.CONVERTIBLE_BOND, netMC,
             taxMC);
-        chart.addAssetclassIncome(year, security.getAssetClass(), netMC, taxMC);
+        chart.addSecurityIncome(year, security, netMC, taxMC);
       } else if (transaction.getTransactionType() == TransactionType.FINANCE_COST) {
         double costMC = transaction.getCashaccountAmount()
             * SecurityDividendsPosition.calcFinanceCostExchangeRate(transaction, dateCurrencyMap);
