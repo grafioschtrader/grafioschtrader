@@ -64,7 +64,6 @@ class DegiroAccountImportResourceTest extends BaseIntegrationTest {
   private final Map<String, Integer> cashaccounts = new HashMap<>();
   private int idPortfolio;
   private int idSecurityaccount;
-  private int idPlan;
   private int idTemplate;
   /** Whether the template is new; a template that existed before is kept. */
   private boolean templateCreated;
@@ -89,7 +88,6 @@ class DegiroAccountImportResourceTest extends BaseIntegrationTest {
     plan.setPlatformPlanNameByLanguage(NAME, Language.ENGLISH);
     TradingPlatformPlan createdPlan = authenticatedClient(USER).post().uri(TRADINGPLATFORMPLAND_MAP).body(plan)
         .exchange().expectStatus().isOk().expectBody(TradingPlatformPlan.class).returnResult().getResponseBody();
-    idPlan = createdPlan.getIdTradingPlatformPlan();
 
     idPortfolio = create(PORTFOLIO_MAP, Map.of("name", NAME, "currency", "CHF")).path("idPortfolio").intValue();
     var portfolio = Map.of("idPortfolio", idPortfolio, "name", NAME, "currency", "CHF");

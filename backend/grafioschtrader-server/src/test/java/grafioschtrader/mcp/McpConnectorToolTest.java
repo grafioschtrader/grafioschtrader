@@ -87,7 +87,7 @@ class McpConnectorToolTest extends BaseIntegrationTest {
   @Autowired
   private PlatformTransactionManager transactionManager;
 
-  private final ProviderServer provider = new ProviderServer().answerJson("[]");
+  private final ProviderServer provider = new ProviderServer();
   private McpTestSwitch.State previousState;
   private User user;
   private String externalToken;
@@ -95,6 +95,7 @@ class McpConnectorToolTest extends BaseIntegrationTest {
 
   @BeforeAll
   void setUp() {
+    provider.answerJson("[]");
     removeUser();
     user = createUser();
     externalToken = personalToken(AccessTokenScope.WRITE_EXTERNAL);
@@ -296,14 +297,22 @@ class McpConnectorToolTest extends BaseIntegrationTest {
   @Test
   @DisplayName("The list names generic and built-in connectors without headers")
   void listConnectors() {
-    JsonNode result = tool(personalToken(AccessTokenScope.READ), "list_generic_connectors", Map.of());
+    Map<String, Object> draft = new HashMap<>(draft());
+    draft.put("readableName", "Saved by an assistant");
+    draft.put("description", Map.of("de", "Kurse", "en", "Prices"));
+    try {
+      tool(externalToken, CREATE, Map.of("draft", draft));
+      JsonNode result = tool(personalToken(AccessTokenScope.READ), "list_generic_connectors", Map.of());
 
-    assertThat(result.get("genericConnectors")).isNotEmpty();
-    assertThat(result.get("genericConnectors").get(0).propertyNames()).containsExactlyInAnyOrder("shortId", "name",
-        "domainUrl", "activated", "changeable", "needsApiKey", "supportedCategories", "geoRestrictions", "endpoints");
-    List<String> builtIn = new ArrayList<>();
-    result.get("builtInConnectors").forEach(connector -> builtIn.add(connector.get("shortId").asString()));
-    assertThat(builtIn).contains("yahoo", "finnhub");
+      assertThat(result.get("genericConnectors")).isNotEmpty();
+      assertThat(result.get("genericConnectors").get(0).propertyNames()).containsExactlyInAnyOrder("shortId", "name",
+          "domainUrl", "activated", "changeable", "needsApiKey", "supportedCategories", "geoRestrictions", "endpoints");
+      List<String> builtIn = new ArrayList<>();
+      result.get("builtInConnectors").forEach(connector -> builtIn.add(connector.get("shortId").asString()));
+      assertThat(builtIn).contains("yahoo", "finnhub");
+    } finally {
+      connectorDefs.findByShortId("mcpcheck").ifPresent(connectorDefs::delete);
+    }
   }
 
   // ------------------------------------------------ Helpers ----------------------------------------------
