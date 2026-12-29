@@ -67,6 +67,12 @@ export const AppHelpIds: Record<string, string> = {
   HELP_SECTOR_REPLICATION: 'admindata/adminonly/lookthrough/sectorreplication',
   HELP_SECTOR_MARKET_CLASS: 'admindata/adminonly/lookthrough/sectormarketclass',
 
+  // AI and language models
+  /** The keys with which Grafioschtrader asks a language model. */
+  HELP_AI_PROVIDER_KEYS: 'ai/providerkeys',
+  /** Overrides the library path: the GT manual groups the access of AI assistants under AI and language models. */
+  HELP_INTRO_SETTINGS_AI_ASSISTANT: 'ai/assistant/connection',
+
   // Watchlist
   HELP_SECTOR_PANEL: 'watchlistinstrument/sectorpanel',
   HELP_WATCHLIST: 'watchlistinstrument',

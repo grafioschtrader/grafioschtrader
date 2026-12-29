@@ -168,7 +168,7 @@ export class TenantAIProviderTableComponent extends TableCrudSupportMenu<TenantA
       .subscribe({ next: (result) => this.testResult.set(result), error: () => {} });
   }
   override getHelpContextId(): string {
-    return HelpIds.HELP_INTRO_SETTINGS;
+    return HelpIds.HELP_AI_PROVIDER_KEYS;
   }
   /** The dialog is opened through DialogService and has no help button of its own. */
   helpLink(): void {

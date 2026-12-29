@@ -42,7 +42,7 @@ export class TenantAIProviderEditComponent extends SimpleEntityEditBase<TenantAI
   readonly existingProviders = input.required<string[]>();
 
   constructor() {
-    super(HelpIds.HELP_INTRO_SETTINGS, 'TENANT_AI_PROVIDER', inject(TenantAIProviderService));
+    super(HelpIds.HELP_AI_PROVIDER_KEYS, 'TENANT_AI_PROVIDER', inject(TenantAIProviderService));
   }
   ngOnInit(): void {
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 4, this.helpLink.bind(this));
