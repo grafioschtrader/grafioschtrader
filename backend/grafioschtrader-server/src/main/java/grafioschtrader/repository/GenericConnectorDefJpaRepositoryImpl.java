@@ -22,6 +22,7 @@ import grafiosch.exceptions.DataViolationException;
 import grafiosch.repository.BaseRepositoryImpl;
 import grafiosch.repository.RepositoryHelper;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
+import grafioschtrader.connector.instrument.generic.GenericConnectorApiKeys;
 import grafioschtrader.connector.instrument.generic.GenericUrlExtensionTemplate;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.entities.GenericConnectorEndpoint;
@@ -49,6 +50,9 @@ public class GenericConnectorDefJpaRepositoryImpl extends BaseRepositoryImpl<Gen
   @Autowired
   private GenericConnectorDefJpaRepository genericConnectorDefJpaRepository;
 
+  @Autowired
+  private GenericConnectorApiKeys genericConnectorApiKeys;
+
   /**
    * Saves the definition. When its prices must not be sent over GTNet, sending is switched off in the same transaction
    * for every instrument using it, so none keeps sharing prices the connector no longer allows.
@@ -62,6 +66,9 @@ public class GenericConnectorDefJpaRepositoryImpl extends BaseRepositoryImpl<Gen
         grafioschtrader.service.YamlConfigurationValidation.Format.TOKENS, entity.getTokenConfigYaml(),
         "token.config.yaml");
 
+    if (existingEntity == null) {
+      genericConnectorApiKeys.checkNewShortId(entity.getShortId());
+    }
     validateCollectionSizes(entity);
     normalizeUrlExtensionTemplates(entity);
     validateUrlExtensionTemplates(entity);

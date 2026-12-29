@@ -127,6 +127,26 @@ class GenericConnectorResourceTest extends BaseIntegrationTest {
         Integer.class, SHORT_ID)).isZero();
   }
 
+  @Test
+  @Order(4)
+  @DisplayName("The short ID of a programmed connector is refused, because its API key would go to the new address")
+  void shortIdOfOtherProviderRefused() {
+    GenericConnectorDef def = def(List.of(endpoint("FS_HISTORY", "SECURITY", TickerBuildStrategy.URL_EXTEND)));
+    def.setShortId("finnhub");
+    def.setNeedsApiKey(true);
+
+    String body = authenticatedClient(RestTestHelper.USER).post().uri(RequestGTMappings.GENERIC_CONNECTOR_MAP).body(def)
+        .exchange().expectStatus().isBadRequest().expectBody(String.class).returnResult().getResponseBody();
+
+    assertThat(body).containsAnyOf(reservedMessage(Locale.ENGLISH), reservedMessage(Locale.GERMAN));
+    assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM generic_connector_def WHERE short_id = 'finnhub'",
+        Integer.class)).isZero();
+  }
+
+  private String reservedMessage(Locale locale) {
+    return messageSource.getMessage("gt.connector.def.short.id.reserved", new Object[] { "finnhub" }, locale);
+  }
+
   private String message(Locale locale) {
     return messageSource.getMessage("gt.connector.url.extension.template.not.applicable", null, locale);
   }

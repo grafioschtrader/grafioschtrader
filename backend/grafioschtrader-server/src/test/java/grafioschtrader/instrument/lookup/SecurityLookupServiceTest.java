@@ -32,6 +32,7 @@ import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedIdentifier;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
 import grafioschtrader.connector.instrument.euronext.EuronextFeedConnector;
+import grafioschtrader.connector.instrument.generic.GenericConnectorHttp;
 import grafioschtrader.connector.instrument.generic.GenericFeedConnector;
 import grafioschtrader.connector.instrument.six.SixFeedConnector;
 import grafioschtrader.connector.securitysearch.FixtureHttpServer;
@@ -689,12 +690,13 @@ class SecurityLookupServiceTest {
 
   private static GenericFeedConnector isinConnector(FixtureHttpServer server, String shortId, String mic) {
     return new GenericFeedConnector(GenericConnectorDefs.securityDef(shortId, server.baseUrl(),
-        GenericConnectorDefs.ISIN_PATTERN, "{isin}", true, mic, "EQUITIES,ETF"), null);
+        GenericConnectorDefs.ISIN_PATTERN, "{isin}", true, mic, "EQUITIES,ETF"), null,
+        GenericConnectorHttp.withLoopback());
   }
 
   private static GenericFeedConnector gettexConnector(FixtureHttpServer server, String mic, boolean tickerUppercase) {
     return new GenericFeedConnector(GenericConnectorDefs.securityDef("gettex", server.baseUrl(), GTX_PATTERN,
-        "{ticker}.GTX", tickerUppercase, mic, "EQUITIES,ETF"), null);
+        "{ticker}.GTX", tickerUppercase, mic, "EQUITIES,ETF"), null, GenericConnectorHttp.withLoopback());
   }
 
   private static ConnectorAlternativeDto history(SecurityLookupCandidateDto candidate, String shortId) {
@@ -817,7 +819,8 @@ class SecurityLookupServiceTest {
           .candidates().isEmpty());
       Supplier<List<IFeedConnector>> withoutRule = () -> List
           .of(new GenericFeedConnector(GenericConnectorDefs.securityDef("otcx", server.baseUrl(),
-              GenericConnectorDefs.ISIN_PATTERN, null, true, "OTXB", "EQUITIES"), null));
+              GenericConnectorDefs.ISIN_PATTERN, null, true, "OTXB", "EQUITIES"), null,
+              GenericConnectorHttp.withLoopback()));
       assertTrue(service(emptyProvider(), withoutRule)
           .lookup("CH0016290014", "CHF", "OTXB", null, SHARES, Locale.GERMAN, true).candidates().isEmpty());
       assertTrue(server.requests().isEmpty());

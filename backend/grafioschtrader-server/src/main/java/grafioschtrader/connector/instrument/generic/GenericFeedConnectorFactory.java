@@ -2,7 +2,6 @@ package grafioschtrader.connector.instrument.generic;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -13,8 +12,6 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
-import grafiosch.entities.ConnectorApiKey;
-import grafiosch.repository.ConnectorApiKeyJpaRepository;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.repository.GenericConnectorDefJpaRepository;
@@ -38,7 +35,7 @@ public class GenericFeedConnectorFactory {
   private GenericConnectorDefJpaRepository genericConnectorDefJpaRepository;
 
   @Autowired
-  private ConnectorApiKeyJpaRepository connectorApiKeyJpaRepository;
+  private GenericConnectorApiKeys genericConnectorApiKeys;
 
   @Autowired
   private List<SecuritycurrencyService<?, ?>> securitycurrencyServices;
@@ -101,14 +98,7 @@ public class GenericFeedConnectorFactory {
     List<GenericFeedConnector> created = new ArrayList<>();
     for (GenericConnectorDef def : defs) {
       try {
-        String apiKey = null;
-        if (def.isNeedsApiKey() && !def.hasAutoToken()) {
-          Optional<ConnectorApiKey> keyOpt = connectorApiKeyJpaRepository.findById(def.getShortId());
-          if (keyOpt.isPresent()) {
-            apiKey = keyOpt.get().getApiKey();
-          }
-        }
-        created.add(new GenericFeedConnector(def, apiKey));
+        created.add(new GenericFeedConnector(def, genericConnectorApiKeys.findApiKey(def).orElse(null)));
         log.info("Registered generic connector: {} ({})", def.getShortId(), def.getReadableName());
       } catch (Exception e) {
         log.error("Failed to register generic connector '{}': {}", def.getShortId(), e.getMessage(), e);

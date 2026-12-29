@@ -1,15 +1,12 @@
 package grafioschtrader.connector.instrument.generic;
 
-import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import grafiosch.common.UserAccessHelper;
-import grafiosch.entities.ConnectorApiKey;
 import grafiosch.entities.User;
-import grafiosch.repository.ConnectorApiKeyJpaRepository;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.entities.GenericConnectorEndpoint;
 import grafioschtrader.repository.GenericConnectorDefJpaRepository;
@@ -27,7 +24,7 @@ public class GenericConnectorTestService {
   private GenericConnectorDefJpaRepository genericConnectorDefJpaRepository;
 
   @Autowired
-  private ConnectorApiKeyJpaRepository connectorApiKeyJpaRepository;
+  private GenericConnectorApiKeys genericConnectorApiKeys;
 
   /**
    * Executes a test request for the specified connector endpoint.
@@ -55,15 +52,8 @@ public class GenericConnectorTestService {
 
     String ticker = buildTestTicker(endpoint, request);
 
-    String apiKey = null;
-    if (def.isNeedsApiKey() && !def.hasAutoToken()) {
-      Optional<ConnectorApiKey> keyOpt = connectorApiKeyJpaRepository.findById(def.getShortId());
-      if (keyOpt.isPresent()) {
-        apiKey = keyOpt.get().getApiKey();
-      }
-    }
-
-    GenericFeedConnector tempConnector = new GenericFeedConnector(def, apiKey);
+    GenericFeedConnector tempConnector = new GenericFeedConnector(def,
+        genericConnectorApiKeys.findApiKey(def).orElse(null));
     return tempConnector.testEndpoint(request.getFeedSupport(), request.getInstrumentType(), ticker,
         request.getFromDate(), request.getToDate(), request.getFromCurrency(), request.getToCurrency());
   }

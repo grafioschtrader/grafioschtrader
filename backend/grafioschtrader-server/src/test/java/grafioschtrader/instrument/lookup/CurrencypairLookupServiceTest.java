@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import grafioschtrader.connector.instrument.IFeedConnector;
+import grafioschtrader.connector.instrument.generic.GenericConnectorHttp;
 import grafioschtrader.connector.instrument.generic.GenericFeedConnector;
 import grafioschtrader.connector.securitysearch.FixtureHttpServer;
 import grafioschtrader.dto.ConnectorAlternativeDto;
@@ -30,7 +31,8 @@ class CurrencypairLookupServiceTest {
     try (FixtureHttpServer server = new FixtureHttpServer()) {
       server.status("/fx/EURUSD", 200, GenericConnectorDefs.HISTORY_CSV);
       IFeedConnector fxubc = new GenericFeedConnector(
-          GenericConnectorDefs.currencyPairDef("fxubc_gen", server.baseUrl()), null);
+          GenericConnectorDefs.currencyPairDef("fxubc_gen", server.baseUrl()), null,
+          GenericConnectorHttp.withLoopback());
       CurrencypairLookupService service = new CurrencypairLookupService(List.of(), () -> List.of(fxubc),
           new ConnectorProbe());
 

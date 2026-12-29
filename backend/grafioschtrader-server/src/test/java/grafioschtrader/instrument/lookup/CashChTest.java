@@ -22,6 +22,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 import grafiosch.entities.MultilanguageString;
+import grafioschtrader.connector.instrument.generic.GenericConnectorHttp;
 import grafioschtrader.connector.instrument.generic.GenericFeedConnector;
 import grafioschtrader.connector.securitysearch.FixtureHttpServer;
 import grafioschtrader.entities.Assetclass;
@@ -102,7 +103,7 @@ class CashChTest {
     intra.setJsonDataStructure(JsonDataStructure.SINGLE_OBJECT);
     intra.setJsonDataPath("data.quoteList.quoteList.edges.0.node");
     intra.setFieldMappings(fields(intra, field(intra, "last", "lval"), field(intra, "timestamp", "lvalDatetime")));
-    return new GenericFeedConnector(def, null);
+    return new GenericFeedConnector(def, null, GenericConnectorHttp.withLoopback());
   }
 
   /** Adds the optional fields of the migration to the required ones. */
@@ -218,7 +219,7 @@ class CashChTest {
       def.setShortId("fixture");
       var intra = def.getEndpoints().getLast();
       intra.setFieldMappings(List.of(field(intra, "last", "lval")));
-      var connector = new GenericFeedConnector(def, null);
+      var connector = new GenericFeedConnector(def, null, GenericConnectorHttp.withLoopback());
       var security = fund();
       security.setIntradayTimes(DAY.atStartOfDay(), DAY.atStartOfDay());
       server.status(PATH, 200, QUOTE);

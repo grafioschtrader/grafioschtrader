@@ -87,6 +87,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
   private final GenericConnectorDef connectorDef;
   private final Bucket rateLimitBucket;
   private final Semaphore rateLimitSemaphore;
+  private final GenericConnectorHttp http;
   private String apiKey;
 
   /** Parsed from YAML in constructor; null when no auto-token is configured. */
@@ -96,10 +97,18 @@ public class GenericFeedConnector extends BaseFeedConnector {
   private final Object tokenLock = new Object();
 
   public GenericFeedConnector(GenericConnectorDef connectorDef, String apiKey) {
+    this(connectorDef, apiKey, GenericConnectorHttp.publicAddressesOnly());
+  }
+
+  /**
+   * Creates a connector with its own way of sending requests, so that a test can answer them with a local server.
+   */
+  public GenericFeedConnector(GenericConnectorDef connectorDef, String apiKey, GenericConnectorHttp http) {
     super(buildSupportedFeed(connectorDef), connectorDef.getShortId(), connectorDef.getReadableName(),
         connectorDef.getRegexUrlPattern(), buildUrlCheckSet(connectorDef));
     this.connectorDef = connectorDef;
     this.apiKey = apiKey;
+    this.http = http;
     this.rateLimitBucket = buildBucket(connectorDef);
     this.rateLimitSemaphore = buildSemaphore(connectorDef);
     this.tokenConfig = parseTokenConfig(connectorDef.getTokenConfigYaml());
@@ -567,17 +576,31 @@ public class GenericFeedConnector extends BaseFeedConnector {
   }
 
   private HttpResponse<String> doHttpGet(String url) throws Exception {
-    HttpClient client = getHttpClient();
     HttpRequest request = buildHttpGetRequest(url);
+    checkApiKeyDestination(request.uri());
     try {
-      return client.send(request, HttpResponse.BodyHandlers.ofString());
+      return http.send(HttpClient.Version.HTTP_2, newCookieManager(), request, apiKey);
     } catch (IOException e) {
       log.warn("HTTP request failed for {}, retrying with HTTP/1.1: {}", getShortID(),
           hideApiKeyForError(String.valueOf(e.getMessage())));
-      HttpClient fallbackClient = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-          .followRedirects(HttpClient.Redirect.NORMAL).cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
-          .connectTimeout(Duration.ofSeconds(30)).build();
-      return fallbackClient.send(request, HttpResponse.BodyHandlers.ofString());
+      return http.send(HttpClient.Version.HTTP_1_1, newCookieManager(), request, apiKey);
+    }
+  }
+
+  private static CookieManager newCookieManager() {
+    return new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+  }
+
+  /**
+   * Refuses to send an API key to another host than the one of the domain URL. An administrator enters the key for that
+   * domain, which cannot be changed afterwards, whereas the creator may still change an unused endpoint, whose URL
+   * template can name another host.
+   */
+  private void checkApiKeyDestination(URI uri) {
+    if (apiKey != null && tokenConfig == null
+        && !GenericConnectorHttp.isSameHost(uri, createUri(connectorDef.getDomainUrl()))) {
+      throw new IllegalArgumentException(
+          "A connector with an API key may only call the host of its domain URL, not " + uri.getHost());
     }
   }
 
@@ -649,15 +672,12 @@ public class GenericFeedConnector extends BaseFeedConnector {
    * (and optional session ID) from the JSON response.
    */
   private void acquireToken() throws Exception {
-    // Use HTTP/1.1 for token operations — LSEG API drops HTTP/2 connections with EOF
-    HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-        .followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(30)).build();
     String seedOrigin = URI.create(tokenConfig.getSeed().getUrl()).resolve("/").toString();
 
     // Step 1: GET seed page
     HttpRequest seedRequest = HttpRequest.newBuilder().uri(URI.create(tokenConfig.getSeed().getUrl()))
         .header("User-Agent", GlobalConstants.USER_AGENT_HTTPCLIENT).timeout(Duration.ofSeconds(30)).GET().build();
-    HttpResponse<String> seedResponse = client.send(seedRequest, HttpResponse.BodyHandlers.ofString());
+    HttpResponse<String> seedResponse = sendTokenRequest(seedRequest);
     if (seedResponse.statusCode() != 200) {
       throw new RuntimeException("Seed page returned HTTP " + seedResponse.statusCode() + " for " + getShortID());
     }
@@ -693,7 +713,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
         .header("Accept", "application/json").header("Origin", seedOrigin)
         .header("Referer", tokenConfig.getSeed().getUrl()).timeout(Duration.ofSeconds(30))
         .POST(HttpRequest.BodyPublishers.ofString(loginBody)).build();
-    HttpResponse<String> loginResponse = client.send(loginRequest, HttpResponse.BodyHandlers.ofString());
+    HttpResponse<String> loginResponse = sendTokenRequest(loginRequest);
     if (loginResponse.statusCode() != 200 && loginResponse.statusCode() != 201) {
       log.error("Login POST failed for {}: HTTP {}, body: {}", getShortID(), loginResponse.statusCode(),
           loginResponse.body() != null ? loginResponse.body().substring(0, Math.min(loginResponse.body().length(), 500))
@@ -725,15 +745,12 @@ public class GenericFeedConnector extends BaseFeedConnector {
    * Refreshes the JWT using the cached session ID, without re-running the seed step.
    */
   private void refreshToken() throws Exception {
-    HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-        .followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(30)).build();
-
     TokenConfig.RefreshConfig rc = tokenConfig.getRefresh();
     HttpRequest refreshRequest = HttpRequest.newBuilder().uri(URI.create(rc.getUrl()))
         .header("User-Agent", GlobalConstants.USER_AGENT_HTTPCLIENT).header("Accept", "application/json")
         .header(rc.getSidHeader(), cachedSid).timeout(Duration.ofSeconds(30)).POST(HttpRequest.BodyPublishers.noBody())
         .build();
-    HttpResponse<String> refreshResponse = client.send(refreshRequest, HttpResponse.BodyHandlers.ofString());
+    HttpResponse<String> refreshResponse = sendTokenRequest(refreshRequest);
     if (refreshResponse.statusCode() != 200) {
       throw new RuntimeException("Token refresh returned HTTP " + refreshResponse.statusCode());
     }
@@ -746,6 +763,11 @@ public class GenericFeedConnector extends BaseFeedConnector {
     this.apiKey = jwtNode.asString();
     this.tokenExpiresAt = Instant.now().plusSeconds(tokenConfig.getTtlSeconds());
     log.debug("Auto-token refreshed for {} (ttl={}s)", getShortID(), tokenConfig.getTtlSeconds());
+  }
+
+  /** Uses HTTP/1.1, because the LSEG API drops HTTP/2 connections with EOF. */
+  private HttpResponse<String> sendTokenRequest(HttpRequest request) throws IOException, InterruptedException {
+    return http.send(HttpClient.Version.HTTP_1_1, null, request, cachedSid);
   }
 
   // ======================== Response Parsing ========================

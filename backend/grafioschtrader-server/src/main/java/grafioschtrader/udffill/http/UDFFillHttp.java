@@ -377,7 +377,7 @@ public class UDFFillHttp {
    * @param address the address
    * @return true for a public address
    */
-  static boolean isPublic(InetAddress address) {
+  public static boolean isPublic(InetAddress address) {
     byte[] b = address.getAddress();
     if (address instanceof Inet6Address) {
       if (isEmbeddedIpv4(b)) {
