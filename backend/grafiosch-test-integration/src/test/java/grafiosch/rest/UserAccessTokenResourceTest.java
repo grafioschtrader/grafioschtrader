@@ -58,6 +58,7 @@ class UserAccessTokenResourceTest extends BaseIntegrationTest {
   void invalidCreationsAreRefused() {
     create("token-range", AccessTokenScope.READ, UserAccessToken.MAX_EXPIRES_IN_DAYS + 1, 400);
     create("token-write-range", AccessTokenScope.WRITE, UserAccessToken.MAX_WRITE_EXPIRES_IN_DAYS + 1, 400);
+    create("token-ext-range", AccessTokenScope.WRITE_EXTERNAL, UserAccessToken.MAX_WRITE_EXPIRES_IN_DAYS + 1, 400);
     create("token-dup", AccessTokenScope.WRITE, UserAccessToken.MAX_WRITE_EXPIRES_IN_DAYS, 200);
     create("token-dup", AccessTokenScope.READ, 30, 400);
     create("token-read-max", AccessTokenScope.READ, UserAccessToken.MAX_EXPIRES_IN_DAYS, 200);
@@ -72,6 +73,7 @@ class UserAccessTokenResourceTest extends BaseIntegrationTest {
     entityManagerFactory.getCache().evict(User.class, idUser);
     try {
       create("token-write-read-only", AccessTokenScope.WRITE, 30, 400);
+      create("token-ext-read-only", AccessTokenScope.WRITE_EXTERNAL, 30, 400);
     } finally {
       jdbcTemplate.update("UPDATE user SET home_tenant_read_only = 0 WHERE id_user = ?", idUser);
       entityManagerFactory.getCache().evict(User.class, idUser);

@@ -139,10 +139,36 @@ class OAuthBoundariesTest {
     assertThat(OAuthAuthorizeResource.grantedScope(pending(AccessTokenScope.READ), consent(true), writable))
         .as("a reading request stays reading").isEqualTo(AccessTokenScope.READ);
     assertThat(OAuthAuthorizeResource.grantedScope(write, consent(true), readOnly)).isEqualTo(AccessTokenScope.READ);
+    PendingRequest external = pending(AccessTokenScope.WRITE_EXTERNAL);
+    assertThat(OAuthAuthorizeResource.grantedScope(external, consent(true), writable))
+        .as("a client of the time before mcp.external").isEqualTo(AccessTokenScope.WRITE);
+    assertThat(OAuthAuthorizeResource.grantedScope(external, consent(true, true), writable))
+        .isEqualTo(AccessTokenScope.WRITE_EXTERNAL);
+    assertThat(OAuthAuthorizeResource.grantedScope(external, consent(false, true), writable))
+        .isEqualTo(AccessTokenScope.READ);
+    assertThat(OAuthAuthorizeResource.grantedScope(external, consent(true, true), readOnly))
+        .isEqualTo(AccessTokenScope.READ);
+    assertThat(OAuthAuthorizeResource.grantedScope(write, consent(true, true), writable))
+        .as("external access that was not requested").isEqualTo(AccessTokenScope.WRITE);
+  }
+
+  @Test
+  @DisplayName("Each scope includes the ones before it, as a parameter and as a level")
+  void scopesAreLevels() {
+    assertThat(OAuthScopes.toScope("mcp.read mcp.external")).contains(AccessTokenScope.WRITE_EXTERNAL);
+    assertThat(OAuthScopes.toScope("mcp.write")).contains(AccessTokenScope.WRITE);
+    assertThat(OAuthScopes.toScope("mcp.admin")).isEmpty();
+    assertThat(OAuthScopes.toOAuthScope(AccessTokenScope.WRITE)).isEqualTo("mcp.read mcp.write");
+    assertThat(AccessTokenScope.WRITE.includes(AccessTokenScope.WRITE_EXTERNAL)).isFalse();
+    assertThat(AccessTokenScope.WRITE_EXTERNAL.includes(AccessTokenScope.WRITE)).isTrue();
   }
 
   private static OAuthAuthorizeResource.ConsentRequest consent(Boolean allowWrite) {
-    return new OAuthAuthorizeResource.ConsentRequest("id", true, allowWrite);
+    return consent(allowWrite, null);
+  }
+
+  private static OAuthAuthorizeResource.ConsentRequest consent(Boolean allowWrite, Boolean allowExternal) {
+    return new OAuthAuthorizeResource.ConsentRequest("id", true, allowWrite, allowExternal);
   }
 
   private static PendingRequest pending() {

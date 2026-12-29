@@ -34,7 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
  * and writes one line to the operation log.
  *
  * <p>
- * The scope comes first: a tool that needs {@link AccessTokenScope#WRITE}, called with a token that may only read, ends
+ * The scope comes first: a tool that needs a higher {@link AccessTokenScope} than the token of the caller has ends
  * with {@link McpErrorCode#INSUFFICIENT_SCOPE} before any limit is touched. The scope a tool needs is the one
  * {@link McpToolScopes} names, the same mapping the scope filter of the security chain uses. The limits are then passed
  * in a fixed order. The request bucket and the check for a running heavy report come first and consume no budget; the
@@ -118,8 +118,10 @@ public class McpToolExecutor {
         throw new IllegalStateException("Tool called without access token authentication");
       }
       McpCaller caller = createCaller(user, principal);
-      if (requiredScope == AccessTokenScope.WRITE && caller.scope() != AccessTokenScope.WRITE) {
-        throw new McpToolException(McpErrorCode.INSUFFICIENT_SCOPE, "gt.mcp.insufficient.scope");
+      if (!caller.scope().includes(requiredScope)) {
+        throw new McpToolException(McpErrorCode.INSUFFICIENT_SCOPE,
+            requiredScope == AccessTokenScope.WRITE_EXTERNAL ? "gt.mcp.insufficient.scope.external"
+                : "gt.mcp.insufficient.scope");
       }
       limitService.consumeRequest(user.getIdUser());
       if (heavy) {

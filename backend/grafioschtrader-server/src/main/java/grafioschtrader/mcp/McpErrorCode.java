@@ -20,7 +20,7 @@ public enum McpErrorCode {
   /** Unexpected failure, logged with a correlation id; extra field {@code correlationId}. */
   INTERNAL,
   /**
-   * The tool needs a scope the token does not have: a writing tool called with a token or connector that may only read.
+   * The tool needs a scope the token does not have, for example a writing tool called with a token that may only read.
    * Checked before any limit is consumed.
    */
   INSUFFICIENT_SCOPE,

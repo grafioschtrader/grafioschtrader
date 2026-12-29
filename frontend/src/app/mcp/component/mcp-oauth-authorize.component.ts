@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { ButtonModule } from '@openng/optimus-ui/button';
@@ -25,13 +26,14 @@ type PageState = 'checking' | 'consent' | 'error' | 'redirecting';
  * </p>
  *
  * <p>
- * A client that asks for mcp.write receives writing only when the user ticks the box, which is never preselected. A
- * user whose home tenant is read-only is not offered the box and is told that only reading can be granted.
+ * A client that asks for mcp.write receives writing only when the user ticks the box, which is never preselected. The
+ * same holds for mcp.external, whose box can be ticked only together with the first one, because it includes writing. A
+ * user whose home tenant is read-only is not offered the boxes and is told that only reading can be granted.
  * </p>
  */
 @Component({
   selector: 'mcp-oauth-authorize',
-  imports: [TranslateModule, ButtonModule, MessageModule, CheckboxModule],
+  imports: [FormsModule, TranslateModule, ButtonModule, MessageModule, CheckboxModule],
   template: `
     <div style="max-width: 640px; margin: 2rem auto; padding: 0 16px">
       <h2>{{ 'MCP_OAUTH_TITLE' | translate }}</h2>
@@ -66,6 +68,17 @@ type PageState = 'checking' | 'consent' | 'error' | 'redirecting';
                     (onChange)="onAllowWrite($event)" />
                   <label for="mcpAllowWrite">{{ 'MCP_OAUTH_ALLOW_WRITE' | translate }}</label>
                 </div>
+                @if (externalRequested()) {
+                  <div style="display: flex; gap: 0.5rem; align-items: flex-start; margin-bottom: 0.5rem">
+                    <p-checkbox
+                      [binary]="true"
+                      inputId="mcpAllowExternal"
+                      [ngModel]="allowExternal()"
+                      [disabled]="deciding() || !allowWrite()"
+                      (onChange)="onAllowExternal($event)" />
+                    <label for="mcpAllowExternal">{{ 'MCP_OAUTH_ALLOW_EXTERNAL' | translate }}</label>
+                  </div>
+                }
                 @if (!allowWrite()) {
                   <p>{{ 'MCP_OAUTH_READ_ONLY_HINT' | translate }}</p>
                 }
@@ -110,8 +123,13 @@ export class McpOAuthAuthorizeComponent implements OnInit {
   readonly deciding = signal(false);
   /** The user's choice to grant writing; never preselected. */
   readonly allowWrite = signal(false);
+  /** The user's choice to let GT call addresses the client names and to save shared connectors; never preselected. */
+  readonly allowExternal = signal(false);
+  private readonly requestedScopes = computed(() => (this.validation()?.scope ?? '').split(' '));
   /** Whether the client asked for mcp.write, as the validation reports the requested scope. */
-  readonly writeRequested = computed(() => (this.validation()?.scope ?? '').split(' ').includes('mcp.write'));
+  readonly writeRequested = computed(() => this.requestedScopes().includes('mcp.write'));
+  /** Whether the client asked for mcp.external, which includes mcp.write. */
+  readonly externalRequested = computed(() => this.requestedScopes().includes('mcp.external'));
   /** A read-only home tenant can only grant reading; the server enforces it as well. */
   protected readonly readOnlyUser = inject(GlobalparameterService).isReadOnlyUser();
   /**
@@ -173,6 +191,13 @@ export class McpOAuthAuthorizeComponent implements OnInit {
 
   onAllowWrite(event: CheckboxChangeEvent): void {
     this.allowWrite.set(!!event.checked);
+    if (!event.checked) {
+      this.allowExternal.set(false);
+    }
+  }
+
+  onAllowExternal(event: CheckboxChangeEvent): void {
+    this.allowExternal.set(!!event.checked);
   }
 
   decide(approve: boolean): void {
@@ -180,8 +205,9 @@ export class McpOAuthAuthorizeComponent implements OnInit {
     const requestId = validation?.authorizationRequestId;
     if (!requestId || this.deciding()) return;
     this.deciding.set(true);
+    const allowWrite = approve && this.writeRequested() && !this.readOnlyUser && this.allowWrite();
     this.mcpOAuthService
-      .consent(requestId, approve, approve && this.writeRequested() && !this.readOnlyUser && this.allowWrite())
+      .consent(requestId, approve, allowWrite, allowWrite && this.externalRequested() && this.allowExternal())
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => this.goTo(response.redirect),

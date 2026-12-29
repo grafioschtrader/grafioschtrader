@@ -24,14 +24,15 @@ public class UserAccessTokenCreateRequest {
   private String tokenName;
 
   @Schema(description = """
-      What the token may do: READ for reading tools, WRITE additionally for writing tools. WRITE is refused for a user
-      whose home tenant is read-only""")
+      What the token may do: READ for reading tools, WRITE additionally for writing tools, WRITE_EXTERNAL additionally for
+      tools that call addresses named by the client or create data visible to other users. Only READ is accepted for a
+      user whose home tenant is read-only""")
   @NotNull
   private AccessTokenScope scope = AccessTokenScope.READ;
 
   @Schema(description = """
       Lifetime of the token in days, counted from now. There are no tokens without expiry. At most 365 days for READ
-      and 90 days for WRITE; the annotation can only carry the larger bound, the server checks the one of the scope""")
+      and 90 days for the other scopes; the annotation can only carry the larger bound, the server checks the one of the scope""")
   @NotNull
   @Min(1)
   @Max(UserAccessToken.MAX_EXPIRES_IN_DAYS)

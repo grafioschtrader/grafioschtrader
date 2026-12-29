@@ -109,16 +109,16 @@ public class McpOAuthIntegrationTest extends BaseIntegrationTest {
         .expectStatus().isUnauthorized().returnResult(String.class).getResponseHeaders()
         .getFirst(HttpHeaders.WWW_AUTHENTICATE);
     assertThat(header).isEqualTo("Bearer resource_metadata=\"https://host.example/.well-known/"
-        + "oauth-protected-resource/gt/api/mcp\", scope=\"mcp.read mcp.write\"");
+        + "oauth-protected-resource/gt/api/mcp\", scope=\"mcp.read mcp.write mcp.external\"");
 
     JsonNode resource = getJson("/.well-known/oauth-protected-resource/gt/api/mcp");
     assertThat(resource.get("resource").asString()).isEqualTo(RESOURCE);
-    assertThat(resource.get("scopes_supported").toString()).isEqualTo("[\"mcp.read\",\"mcp.write\"]");
+    assertThat(resource.get("scopes_supported").toString()).isEqualTo("[\"mcp.read\",\"mcp.write\",\"mcp.external\"]");
     assertThat(resource.get("authorization_servers").get(0).asString()).isEqualTo(ISSUER);
 
     JsonNode server = getJson("/.well-known/oauth-authorization-server/gt");
     assertThat(server.get("issuer").asString()).isEqualTo(ISSUER);
-    assertThat(server.get("scopes_supported").toString()).isEqualTo("[\"mcp.read\",\"mcp.write\"]");
+    assertThat(server.get("scopes_supported").toString()).isEqualTo("[\"mcp.read\",\"mcp.write\",\"mcp.external\"]");
     assertThat(server.get("authorization_endpoint").asString()).isEqualTo(ISSUER + "/grafioschtrader/oauth/authorize");
     assertThat(server.get("token_endpoint").asString()).isEqualTo(ISSUER + "/api/oauth/token");
     assertThat(server.get("grant_types_supported").toString()).isEqualTo("[\"authorization_code\",\"refresh_token\"]");

@@ -27,9 +27,10 @@ import { ValueKeyHtmlSelectOptions } from '../../dynamic-form/models/value.key.h
  * The table is told at once through {@link tokenCreated}, so it shows the new row however the dialog is closed;
  * copying the token closes the dialog.
  *
- * The scope is chosen here: READ for the reading tools, WRITE additionally for the writing tools of the application. A
- * WRITE token lives at most {@link MAX_WRITE_DAYS} days, so choosing WRITE lowers a longer lifetime to that bound; the
- * server checks the bound of the scope again.
+ * The scope is chosen here: READ for the reading tools, WRITE additionally for the writing tools of the application,
+ * WRITE_EXTERNAL additionally for tools that call addresses named by the client or create data other users see. A token
+ * that may write lives at most {@link MAX_WRITE_DAYS} days, so choosing one of them lowers a longer lifetime to that
+ * bound; the server checks the bound of the scope again.
  */
 @Component({
   selector: 'user-access-token-create-dialog',
@@ -49,8 +50,8 @@ import { ValueKeyHtmlSelectOptions } from '../../dynamic-form/models/value.key.h
         [translateService]="translateService"
         #form="dynamicForm"
         (submitBt)="submit($event)" />
-      @if (writeScope()) {
-        <p-message severity="info" [text]="'ACCESS_TOKEN_WRITE_HINT' | translate" />
+      @if (scopeHint(); as hint) {
+        <p-message severity="info" [text]="hint | translate" />
       }
     } @else {
       <p-message severity="warn" [text]="'ACCESS_TOKEN_SHOWN_ONCE' | translate" />
@@ -76,10 +77,15 @@ export class UserAccessTokenCreateDialogComponent extends SimpleEditBase impleme
   readonly tokenCreated = output<void>();
   /** Set once the server created the token; it is held only as long as this dialog is open. */
   readonly created = signal<UserAccessTokenCreated | null>(null);
-  /** True while WRITE is selected, which shows what such a token allows. */
-  readonly writeScope = signal(false);
+  /** Text key that says what a token of the selected scope allows, null for READ. */
+  readonly scopeHint = signal<string | null>(null);
 
-  /** Upper lifetime bound of a WRITE token, the same as UserAccessToken.MAX_WRITE_EXPIRES_IN_DAYS on the server. */
+  private static readonly SCOPE_HINTS: Record<string, string> = {
+    WRITE: 'ACCESS_TOKEN_WRITE_HINT',
+    WRITE_EXTERNAL: 'ACCESS_TOKEN_EXTERNAL_HINT'
+  };
+
+  /** Upper lifetime bound of a token that may write, the same as UserAccessToken.MAX_WRITE_EXPIRES_IN_DAYS on the server. */
   static readonly MAX_WRITE_DAYS = 90;
 
   constructor() {
@@ -96,7 +102,7 @@ export class UserAccessTokenCreateDialogComponent extends SimpleEditBase impleme
       true
     ) as FieldConfig[];
     const scope = DynamicFieldHelper.createFieldSelectString('scope', 'SCOPE', true);
-    scope.valueKeyHtmlOptions = ['READ', 'WRITE'].map(
+    scope.valueKeyHtmlOptions = ['READ', 'WRITE', 'WRITE_EXTERNAL'].map(
       (key) => new ValueKeyHtmlSelectOptions(key, this.translateService.instant(key))
     );
     // The scope follows the name, before the lifetime it bounds
@@ -116,13 +122,13 @@ export class UserAccessTokenCreateDialogComponent extends SimpleEditBase impleme
       form.setDefaultValuesAndEnableSubmit();
       form.setValue('scope', 'READ');
       form.setValue('expiresInDays', 90);
-      this.writeScope.set(false);
+      this.scopeHint.set(null);
       requireFormControl(this.configObject.scope)
         .valueChanges.pipe(this.untilDialogClosed())
         .subscribe((scope: string) => {
-          this.writeScope.set(scope === 'WRITE');
+          this.scopeHint.set(UserAccessTokenCreateDialogComponent.SCOPE_HINTS[scope] ?? null);
           const days = requireFormControl(this.configObject.expiresInDays).value;
-          if (scope === 'WRITE' && days > UserAccessTokenCreateDialogComponent.MAX_WRITE_DAYS) {
+          if (this.scopeHint() && days > UserAccessTokenCreateDialogComponent.MAX_WRITE_DAYS) {
             form.setValue('expiresInDays', UserAccessTokenCreateDialogComponent.MAX_WRITE_DAYS);
           }
         });

@@ -9,8 +9,8 @@ import grafiosch.types.AccessTokenScope;
  * read it here, so the HTTP answer and the tool error cannot disagree.
  *
  * <p>
- * Every reading tool is listed on its own. A tool name that is missing here needs {@link AccessTokenScope#WRITE}: a
- * forgotten entry must never open writing to a token that may only read.
+ * Every tool is listed on its own. A tool name that is missing here needs {@link AccessTokenScope#WRITE_EXTERNAL}, the
+ * highest level: a forgotten entry must never open a tool to a token that may do less.
  * </p>
  */
 public final class McpToolScopes {
@@ -33,10 +33,11 @@ public final class McpToolScopes {
    * The scope a tool needs.
    *
    * @param toolName the name of the tool as the client calls it
-   * @return its scope, {@link AccessTokenScope#WRITE} for an unknown name
+   * @return its scope, {@link AccessTokenScope#WRITE_EXTERNAL} for an unknown name
    */
   public static AccessTokenScope required(String toolName) {
-    return toolName == null ? AccessTokenScope.WRITE : SCOPES.getOrDefault(toolName, AccessTokenScope.WRITE);
+    return toolName == null ? AccessTokenScope.WRITE_EXTERNAL
+        : SCOPES.getOrDefault(toolName, AccessTokenScope.WRITE_EXTERNAL);
   }
 
   /** All tool names with their scope, for the contract test of the tool catalogue. */

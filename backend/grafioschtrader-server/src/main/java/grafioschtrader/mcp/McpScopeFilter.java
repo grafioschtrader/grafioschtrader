@@ -9,7 +9,7 @@ import java.io.SequenceInputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.function.Supplier;
+import java.util.function.Function;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -31,7 +31,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Answers a call of a writing tool with a token that may only read with HTTP 403 and
+ * Answers a call of a tool with a token whose scope does not include it with HTTP 403 and
  * {@code WWW-Authenticate: Bearer error="insufficient_scope"}, so that a client that knows the step-up authorization of
  * MCP can ask the user for the missing permission.
  *
@@ -50,13 +50,14 @@ public class McpScopeFilter extends OncePerRequestFilter {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
-  private final Supplier<String> insufficientScopeChallenge;
+  private final Function<AccessTokenScope, String> insufficientScopeChallenge;
 
   /**
-   * @param insufficientScopeChallenge supplies the {@code WWW-Authenticate} value of the 403 answer; it follows the
-   *                                   global parameters and is therefore asked for on every refusal
+   * @param insufficientScopeChallenge builds the {@code WWW-Authenticate} value of the 403 answer for the scope of the
+   *                                   called tool; it follows the global parameters and is therefore asked for on every
+   *                                   refusal
    */
-  public McpScopeFilter(Supplier<String> insufficientScopeChallenge) {
+  public McpScopeFilter(Function<AccessTokenScope, String> insufficientScopeChallenge) {
     this.insufficientScopeChallenge = insufficientScopeChallenge;
   }
 
@@ -65,34 +66,35 @@ public class McpScopeFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     if (!HttpMethod.POST.matches(request.getMethod())
         || !(request.getAttribute(AccessTokenPrincipal.REQUEST_ATTRIBUTE) instanceof AccessTokenPrincipal principal)
-        || principal.scope() == AccessTokenScope.WRITE) {
+        || principal.scope() == AccessTokenScope.WRITE_EXTERNAL) {
       chain.doFilter(request, response);
       return;
     }
     byte[] prefix = request.getInputStream().readNBytes(MAX_INSPECTED_BYTES + 1);
     PrefixedBodyRequest wrapped = new PrefixedBodyRequest(request, prefix);
-    if (prefix.length <= MAX_INSPECTED_BYTES && callsWritingTool(prefix)) {
-      response.setHeader(HttpHeaders.WWW_AUTHENTICATE, insufficientScopeChallenge.get());
+    AccessTokenScope required = prefix.length <= MAX_INSPECTED_BYTES ? requiredScope(prefix) : AccessTokenScope.READ;
+    if (!principal.scope().includes(required)) {
+      response.setHeader(HttpHeaders.WWW_AUTHENTICATE, insufficientScopeChallenge.apply(required));
       RestErrorHandler.createErrorResponseForServlet(response, HttpStatus.FORBIDDEN,
-          new SingleNativeMsgError("The access token may only read; this tool requires the scope mcp.write"));
+          new SingleNativeMsgError("The scope of the access token does not include this tool"));
       return;
     }
     chain.doFilter(wrapped, response);
   }
 
-  /** True for a JSON object with method {@code tools/call} whose tool needs {@link AccessTokenScope#WRITE}. */
-  static boolean callsWritingTool(byte[] body) {
+  /** The scope of the tool that a JSON object with method {@code tools/call} names; reading for any other body. */
+  private static AccessTokenScope requiredScope(byte[] body) {
     JsonNode node;
     try {
       node = JSON.readTree(body);
     } catch (RuntimeException e) {
-      return false;
+      return AccessTokenScope.READ;
     }
     if (node == null || !node.isObject() || !"tools/call".equals(node.path("method").asString(null))) {
-      return false;
+      return AccessTokenScope.READ;
     }
     JsonNode name = node.path("params").path("name");
-    return McpToolScopes.required(name.isString() ? name.asString() : null) == AccessTokenScope.WRITE;
+    return McpToolScopes.required(name.isString() ? name.asString() : null);
   }
 
   /** Replays the inspected prefix and then the unread rest of the original body. */

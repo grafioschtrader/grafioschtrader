@@ -53,7 +53,7 @@ public class UserAccessTokenJpaRepositoryImpl implements UserAccessTokenJpaRepos
       // A token always reads the home tenant; creating one while working in another tenant would suggest otherwise.
       throw new DataViolationException("token.name", "g.access.token.switched.tenant", null);
     }
-    if (request.getScope() == AccessTokenScope.WRITE && user.isHomeTenantReadOnly()) {
+    if (request.getScope().includes(AccessTokenScope.WRITE) && user.isHomeTenantReadOnly()) {
       // A user who may not write in the home tenant cannot hand writing to a client either.
       throw new DataViolationException("scope", "g.access.token.scope.not.allowed", null);
     }

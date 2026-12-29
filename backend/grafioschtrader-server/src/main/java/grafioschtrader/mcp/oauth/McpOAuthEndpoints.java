@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import grafiosch.types.AccessTokenScope;
 import grafioschtrader.mcp.McpAvailability;
 import grafioschtrader.mcp.McpSecurityConfig;
 
@@ -59,6 +60,7 @@ public class McpOAuthEndpoints {
   public static final String CONSENT_PATH = "/api/oauth/consent";
   public static final String SCOPE_READ = "mcp.read";
   public static final String SCOPE_WRITE = "mcp.write";
+  public static final String SCOPE_EXTERNAL = "mcp.external";
 
   private final McpAvailability mcpAvailability;
   private final String authorizePagePath;
@@ -134,19 +136,20 @@ public class McpOAuthEndpoints {
    * from which a client discovers the authorization server; without OAuth it is a bare {@code Bearer}.
    */
   public String getWwwAuthenticate() {
-    return challenge(null);
+    return challenge(null, AccessTokenScope.WRITE_EXTERNAL);
   }
 
   /**
-   * The {@code WWW-Authenticate} value of a 403 answer to a tool call that needs {@link #SCOPE_WRITE} from a token that
-   * may only read. With {@code error="insufficient_scope"} a client that knows the step-up authorization of MCP can ask
+   * The {@code WWW-Authenticate} value of a 403 answer to a call of a tool whose scope the token does not include. With {@code error="insufficient_scope"} a client that knows the step-up authorization of MCP can ask
    * the user for the missing permission.
+   *
+   * @param required the scope of the called tool, which the challenge names with the ones it includes
    */
-  public String getInsufficientScopeChallenge() {
-    return challenge("insufficient_scope");
+  public String getInsufficientScopeChallenge(AccessTokenScope required) {
+    return challenge("insufficient_scope", required);
   }
 
-  private String challenge(String error) {
+  private String challenge(String error, AccessTokenScope scope) {
     String metadataUrl = getProtectedResourceMetadataUrl();
     StringBuilder value = new StringBuilder("Bearer");
     String separator = " ";
@@ -156,7 +159,7 @@ public class McpOAuthEndpoints {
     }
     if (metadataUrl != null) {
       value.append(separator).append("resource_metadata=\"").append(metadataUrl).append("\", scope=\"")
-          .append(SCOPE_READ).append(' ').append(SCOPE_WRITE).append('"');
+          .append(OAuthScopes.toOAuthScope(scope)).append('"');
     }
     return value.toString();
   }

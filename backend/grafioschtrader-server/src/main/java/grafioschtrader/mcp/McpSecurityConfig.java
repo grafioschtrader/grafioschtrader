@@ -97,7 +97,7 @@ public class McpSecurityConfig {
     http.addFilterAfter(new AccessTokenAuthenticationFilter(accessTokenAuthenticationService,
         loginAttemptServiceIpAddress, oauthEndpoints::getWwwAuthenticate, oauthEndpoints::getResource),
         McpOriginFilter.class);
-    // A writing tool called with a token that may only read: 403 insufficient_scope, for the step-up authorization
+    // A tool called with a token whose scope does not include it: 403 insufficient_scope, for the step-up authorization
     http.addFilterAfter(new McpScopeFilter(oauthEndpoints::getInsufficientScopeChallenge),
         AccessTokenAuthenticationFilter.class);
     return http.build();

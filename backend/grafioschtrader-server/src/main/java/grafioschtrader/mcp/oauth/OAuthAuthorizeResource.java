@@ -89,8 +89,11 @@ public class OAuthAuthorizeResource {
 
   @Schema(description = """
       The user's decision on a validated authorization request. allowWrite is the user's explicit permission to create
-      and delete alerts; it only takes effect when the client asked for mcp.write and the home tenant is writable.""")
-  public record ConsentRequest(String authorizationRequestId, boolean approve, Boolean allowWrite) {
+      and delete alerts, allowExternal in addition the one to let GT call addresses the client names and to save generic
+      connectors every user sees. Each only takes effect when the client asked for the scope and the home tenant is
+      writable, and allowExternal only together with allowWrite.""")
+  public record ConsentRequest(String authorizationRequestId, boolean approve, Boolean allowWrite,
+      Boolean allowExternal) {
   }
 
   @Schema(description = "Where the browser goes next: back to the client, with a code or with an error")
@@ -184,12 +187,17 @@ public class OAuthAuthorizeResource {
 
   /**
    * The scope the user actually grants. A client asks for every scope it was told about, so a request for
-   * {@code mcp.write} alone does not grant writing: the user has to tick it, and a user whose home tenant is read-only
-   * cannot grant it at all. Everything else receives reading.
+   * {@code mcp.write} or {@code mcp.external} alone grants neither: the user has to tick each of them, and a user whose
+   * home tenant is read-only cannot grant them at all. Everything else receives reading.
    */
   static AccessTokenScope grantedScope(PendingRequest pending, ConsentRequest consent, User user) {
-    return pending.scope() == AccessTokenScope.WRITE && Boolean.TRUE.equals(consent.allowWrite())
-        && !user.isHomeTenantReadOnly() ? AccessTokenScope.WRITE : AccessTokenScope.READ;
+    if (!pending.scope().includes(AccessTokenScope.WRITE) || !Boolean.TRUE.equals(consent.allowWrite())
+        || user.isHomeTenantReadOnly()) {
+      return AccessTokenScope.READ;
+    }
+    return pending.scope().includes(AccessTokenScope.WRITE_EXTERNAL) && Boolean.TRUE.equals(consent.allowExternal())
+        ? AccessTokenScope.WRITE_EXTERNAL
+        : AccessTokenScope.WRITE;
   }
 
   private String redirectWithError(String redirectUri, String error, String state) {
