@@ -38,6 +38,7 @@ import java.util.Set;
 import java.util.concurrent.Semaphore;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -85,6 +86,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
 
   private static final Logger log = LoggerFactory.getLogger(GenericFeedConnector.class);
   private static final ObjectMapper objectMapper = new ObjectMapper();
+  private static final int TEST_ROWS_PER_END = 100;
   private static final List<String> DATE_PLACEHOLDERS = List.of("{fromDate}", "{toDate}", "{fromUnix}", "{toUnix}",
       "{fromUnixMs}", "{toUnixMs}", "{fromDay}", "{fromMonth}", "{fromYear}", "{toDay}", "{toMonth}", "{toYear}");
 
@@ -1444,10 +1446,18 @@ public class GenericFeedConnector extends BaseFeedConnector {
     if (probe.status() != 200) {
       return GenericConnectorTestResult.error(probe.url(), probe.status(), snippet, "HTTP " + probe.status(), duration);
     }
-    List<Map<String, String>> parsedRows = "FS_HISTORY".equals(feedSupport)
-        ? probe.delivered().stream().limit(200).map(GenericFeedConnector::historyRow).toList()
+    boolean history = "FS_HISTORY".equals(feedSupport);
+    List<Map<String, String>> parsedRows = history
+        ? firstAndLast(probe.delivered()).map(GenericFeedConnector::historyRow).toList()
         : List.of(intradayRow(probe));
-    return GenericConnectorTestResult.success(probe.url(), probe.status(), snippet, parsedRows, duration);
+    return GenericConnectorTestResult.success(probe.url(), probe.status(), snippet, parsedRows,
+        history ? probe.delivered().size() : parsedRows.size(), duration);
+  }
+
+  /** Both ends of a long history, so that a test shows how far back it goes and whether it is up to date. */
+  private static Stream<Historyquote> firstAndLast(List<Historyquote> rows) {
+    return rows.size() <= 2 * TEST_ROWS_PER_END ? rows.stream()
+        : Stream.concat(rows.stream().limit(TEST_ROWS_PER_END), rows.stream().skip(rows.size() - TEST_ROWS_PER_END));
   }
 
   private static Map<String, String> historyRow(Historyquote hq) {

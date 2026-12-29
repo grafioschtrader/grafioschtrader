@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -115,13 +117,34 @@ class GenericFeedConnectorReadingTest {
     provider.answerJson("""
         [{"d":"2026-12-04","c":1},{"d":"2026-12-05","c":2},{"d":"2026-12-04","c":3}]""");
     GenericConnectorEndpoint endpoint = jsonHistory("h");
-    endpoint
-        .setEndpointOptions(EnumSet.of(EndpointOption.SKIP_WEEKEND_DATA, EndpointOption.REMOVE_DUPLICATE_DATES));
+    endpoint.setEndpointOptions(EnumSet.of(EndpointOption.SKIP_WEEKEND_DATA, EndpointOption.REMOVE_DUPLICATE_DATES));
 
     EndpointProbe probe = probe(def(endpoint));
 
     assertThat(probe.delivered()).hasSize(3);
     assertThat(probe.usable()).extracting(Historyquote::getClose).containsExactly(1.0);
+  }
+
+  @Test
+  @DisplayName("The test of an endpoint shows both ends of a long history and all rows of a short one")
+  void endsOfALongHistory() {
+    provider.answerJson(dailyRows(450));
+    GenericConnectorTestResult result = testHistory();
+    assertThat(result.getParsedRowCount()).isEqualTo(450);
+    assertThat(result.getParsedRows()).hasSize(200).extracting(row -> row.get("date")).doesNotHaveDuplicates()
+        .startsWith(FROM.toString()).endsWith(FROM.plusDays(449).toString());
+
+    provider.answerJson(dailyRows(200));
+    assertThat(testHistory().getParsedRows()).hasSize(200).extracting(row -> row.get("date")).doesNotHaveDuplicates();
+  }
+
+  private GenericConnectorTestResult testHistory() {
+    return connector(def(jsonHistory("h"))).testEndpoint("FS_HISTORY", "SECURITY", "ABC", FROM, TO, null, null);
+  }
+
+  private static String dailyRows(int days) {
+    return IntStream.range(0, days).mapToObj(day -> "{\"d\":\"" + FROM.plusDays(day) + "\",\"c\":10}")
+        .collect(Collectors.joining(",", "[", "]"));
   }
 
   @Test

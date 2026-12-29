@@ -59,7 +59,11 @@ import { InfoLevelType } from '../../lib/message/info.leve.type';
                 <ng-template #header>
                   <tr>
                     @for (col of parsedColumns(); track col) {
-                      <th>{{ col }}</th>
+                      @if (col === 'date') {
+                        <th [pSortableColumn]="col">{{ col }} <p-sortIcon [field]="col" /></th>
+                      } @else {
+                        <th>{{ col }}</th>
+                      }
                     }
                   </tr>
                 </ng-template>
@@ -105,12 +109,19 @@ export class GenericConnectorTestDialogComponent extends SimpleFormEditBase impl
     const result = this.testResult();
     if (!result) return [];
     const translations = this.summaryTranslations();
-    const items = [
+    const items: { key: string; label: string; value: string | number | boolean }[] = [
       { key: 'success', label: translations['SUCCESS'], value: result.success },
       { key: 'httpStatus', label: translations['HTTP_STATUS'], value: result.httpStatus },
       { key: 'requestUrl', label: translations['REQUEST_URL'], value: result.requestUrl },
       { key: 'executionTimeMs', label: translations['EXECUTION_TIME_MS'], value: result.executionTimeMs }
     ];
+    if (result.parsedRows?.length) {
+      items.push({
+        key: 'parsedRowCount',
+        label: translations['PARSED_ROWS_SHOWN'],
+        value: `${result.parsedRows.length} / ${result.parsedRowCount}`
+      });
+    }
     return result.errorMessage
       ? [...items, { key: 'errorMessage', label: translations['ERROR_MESSAGE'], value: result.errorMessage }]
       : items;
@@ -134,7 +145,7 @@ export class GenericConnectorTestDialogComponent extends SimpleFormEditBase impl
     this.configObject = TranslateHelper.prepareFieldsAndErrors(this.translateService, this.config);
     this.applyFieldVisibility();
 
-    const keys = ['SUCCESS', 'HTTP_STATUS', 'REQUEST_URL', 'EXECUTION_TIME_MS', 'ERROR_MESSAGE'];
+    const keys = ['SUCCESS', 'HTTP_STATUS', 'REQUEST_URL', 'EXECUTION_TIME_MS', 'PARSED_ROWS_SHOWN', 'ERROR_MESSAGE'];
     this.translateService
       .get(keys)
       .pipe(takeUntilDestroyed(this.destroyRef))

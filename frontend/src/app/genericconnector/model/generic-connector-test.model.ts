@@ -16,5 +16,7 @@ export interface GenericConnectorTestResult {
   httpStatus: number;
   rawResponseSnippet: string;
   parsedRows: { [key: string]: string }[];
+  /** All rows read from the response; parsedRows holds only the first and the last of a long history. */
+  parsedRowCount: number;
   executionTimeMs: number;
 }

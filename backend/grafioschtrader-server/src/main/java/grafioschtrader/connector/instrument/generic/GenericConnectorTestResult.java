@@ -16,16 +16,19 @@ public class GenericConnectorTestResult {
   private int httpStatus;
   private String rawResponseSnippet;
   private List<Map<String, String>> parsedRows;
+  /** All rows read from the response; {@link #parsedRows} holds only the first and the last of a long history. */
+  private int parsedRowCount;
   private long executionTimeMs;
 
   public static GenericConnectorTestResult success(String requestUrl, int httpStatus, String rawResponseSnippet,
-      List<Map<String, String>> parsedRows, long executionTimeMs) {
+      List<Map<String, String>> parsedRows, int parsedRowCount, long executionTimeMs) {
     GenericConnectorTestResult r = new GenericConnectorTestResult();
     r.success = true;
     r.requestUrl = requestUrl;
     r.httpStatus = httpStatus;
     r.rawResponseSnippet = rawResponseSnippet;
     r.parsedRows = parsedRows;
+    r.parsedRowCount = parsedRowCount;
     r.executionTimeMs = executionTimeMs;
     return r;
   }
@@ -88,6 +91,14 @@ public class GenericConnectorTestResult {
 
   public void setParsedRows(List<Map<String, String>> parsedRows) {
     this.parsedRows = parsedRows;
+  }
+
+  public int getParsedRowCount() {
+    return parsedRowCount;
+  }
+
+  public void setParsedRowCount(int parsedRowCount) {
+    this.parsedRowCount = parsedRowCount;
   }
 
   public long getExecutionTimeMs() {
