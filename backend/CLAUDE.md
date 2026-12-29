@@ -782,21 +782,32 @@ Rules for every payload:
 ## MCP Server for AI Assistants — Tools, Switches and OAuth
 
 The MCP server (`grafioschtrader.mcp`, GitHub issues #284 and #330) reads, and its only writes are standalone
-security alerts (price, position, price change) and their deletion — an alert sends messages and never books.
-Bookings and every other change of portfolio data stay out of reach of an assistant.
+security alerts (price, position, price change) and their deletion — an alert sends messages and never books. It can
+also try the draft of a generic connector, which stores nothing. Bookings and every other change of portfolio data
+stay out of reach of an assistant.
 
-- **Every tool has a scope in `McpToolScopes`** (`READ` / `WRITE`; a name missing from the map requires `WRITE`).
-  `McpScopeFilter` refuses a writing call of a READ token with HTTP 403 `insufficient_scope` before the tool runs, and
+- **Every tool has a scope in `McpToolScopes`** (`READ` / `WRITE` / `WRITE_EXTERNAL`; a name missing from the map
+  requires the last). The scopes are levels, each includes the ones before (`AccessTokenScope.includes`).
+  `WRITE_EXTERNAL` (OAuth `mcp.external`) is for a tool that calls an address the client names or saves data every user
+  of the installation sees. `McpScopeFilter` refuses a call the token's scope does not include with HTTP 403 `insufficient_scope` before the tool runs, and
   `McpToolExecutor.execute(name, requiredScope, …)` checks again before any limit is spent. A new tool needs its
-  entry there. A WRITE token lives at most 90 days (`UserAccessToken.MAX_WRITE_EXPIRES_IN_DAYS`); OAuth grants WRITE
-  only when the consent checkbox is ticked (`OAuthAuthorizeResource.grantedScope`), never for a read-only home tenant.
+  entry there. A token above READ lives at most 90 days (`UserAccessToken.MAX_WRITE_EXPIRES_IN_DAYS`); OAuth grants
+  WRITE and WRITE_EXTERNAL only when their consent checkboxes are ticked (`OAuthAuthorizeResource.grantedScope`),
+  never for a read-only home tenant.
 - **Alert tools go through `McpAlertToolService`**, which locks the tenant (`lockMonitoringTenant`) and runs its
   create methods under READ COMMITTED, so two identical concurrent calls return one alert. Each call counts against
   the `AlgoSecurity` / `AlgoStrategy` daily limit like a UI save.
+- **`check_generic_connector` only translates**; the check itself is `ConnectorDraftCheckService` in
+  `grafioschtrader.connector.instrument.generic`, which knows no MCP. A draft arrives as `Map` and goes through the
+  strict `ConnectorDraftReader`, because a typed parameter would lose unknown fields silently;
+  `McpSecurityConfig.describeDraft` publishes the schema of `ConnectorDraft` and `ConnectorTestCase`. A new field of
+  `GenericConnectorDef` / `GenericConnectorEndpoint` that a draft may set therefore needs an entry in `ConnectorDraft`
+  and in `ConnectorDraftValidator`. Provider text leaves the check only as `untrustedContent.bodySnippet`, never in a
+  finding or the log. Each check spends the daily budget `ConnectorDraftCheck`; a draft with an API key sends nothing.
 - **Tools are registered explicitly.** `spring.ai.mcp.server.tool-callback-converter=false` also disables the
   `@McpTool` spec factory, and the annotation scanner is off, so a tool exists only if it is a method of
-  `GTMcpReadTools`, `GTMcpAlertTools` or `GTMcpHelpTools` — `McpSecurityConfig.gtMcpToolSpecifications` builds the list
-  with `SyncStatelessMcpToolProvider`. No other bean may become a public tool. The stateless endpoint path is
+  `GTMcpReadTools`, `GTMcpAlertTools`, `GTMcpConnectorTools` or `GTMcpHelpTools` —
+  `McpSecurityConfig.gtMcpToolSpecifications` builds the list with `SyncStatelessMcpToolProvider`. No other bean may become a public tool. The stateless endpoint path is
   `spring.ai.mcp.server.streamable-http.mcp-endpoint`, not a `stateless.*` property.
 - **The help tools read only the documentation index** (`grafioschtrader.mcp.help`), the `helpindex.json` per language
   that the gt-user-manual build publishes (`layouts/home.helpindex.json` there; its format is a contract with every

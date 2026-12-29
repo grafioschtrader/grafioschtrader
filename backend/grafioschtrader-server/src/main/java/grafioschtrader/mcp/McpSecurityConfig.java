@@ -2,10 +2,13 @@ package grafioschtrader.mcp;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.springframework.ai.mcp.annotation.method.tool.utils.McpJsonSchemaGenerator;
 import org.springframework.ai.mcp.annotation.provider.tool.SyncStatelessMcpToolProvider;
 import org.springframework.ai.mcp.server.webmvc.transport.WebMvcStatelessServerTransport;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,10 +34,16 @@ import grafiosch.security.AccessTokenAuthenticationService;
 import grafiosch.security.AccessTokenClientInfoProvider;
 import grafiosch.security.filter.AccessTokenAuthenticationFilter;
 import grafiosch.service.LoginAttemptServiceIpAddress;
+import grafioschtrader.connector.instrument.generic.ConnectorDraft;
+import grafioschtrader.connector.instrument.generic.ConnectorTestCase;
 import grafioschtrader.mcp.help.HelpIndexProvider;
 import grafioschtrader.mcp.oauth.McpOAuthEndpoints;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification;
+import io.modelcontextprotocol.spec.McpSchema.Tool;
 import io.modelcontextprotocol.spec.McpStatelessServerTransport;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The security chain and the tool registration of the MCP server under {@code /api/mcp}. Everything here exists only
@@ -126,19 +135,42 @@ public class McpSecurityConfig {
   }
 
   /**
-   * The tools offered by the server. They are registered explicitly from the three tool beans, the reading tools, the
-   * alert tools and the help tools, with the annotation scanner and the conversion of {@code ToolCallback} beans
-   * switched off, so that no other bean can become a public tool. The help tools are left out when the instance has no
-   * address to load the documentation from.
+   * The tools offered by the server. They are registered explicitly from the four tool beans, the reading tools, the
+   * alert tools, the connector tools and the help tools, with the annotation scanner and the conversion of
+   * {@code ToolCallback} beans switched off, so that no other bean can become a public tool. The help tools are left
+   * out when the instance has no address to load the documentation from.
    */
   @Bean
   List<SyncToolSpecification> gtMcpToolSpecifications(GTMcpReadTools gtMcpReadTools, GTMcpAlertTools gtMcpAlertTools,
-      GTMcpHelpTools gtMcpHelpTools, HelpIndexProvider helpIndexProvider) {
-    List<Object> toolBeans = new ArrayList<>(List.of(gtMcpReadTools, gtMcpAlertTools));
+      GTMcpConnectorTools gtMcpConnectorTools, GTMcpHelpTools gtMcpHelpTools, HelpIndexProvider helpIndexProvider) {
+    List<Object> toolBeans = new ArrayList<>(List.of(gtMcpReadTools, gtMcpAlertTools, gtMcpConnectorTools));
     if (helpIndexProvider.isConfigured()) {
       toolBeans.add(gtMcpHelpTools);
     }
-    return new SyncStatelessMcpToolProvider(toolBeans).getToolSpecifications();
+    return new SyncStatelessMcpToolProvider(toolBeans).getToolSpecifications().stream()
+        .map(tool -> GTMcpConnectorTools.CHECK_TOOL.equals(tool.tool().name()) ? describeDraft(tool) : tool).toList();
+  }
+
+  /**
+   * Puts the fields of a draft and of its test case into the input schema. The tool takes both as maps, for which the
+   * generated schema names no field.
+   */
+  private static SyncToolSpecification describeDraft(SyncToolSpecification specification) {
+    Tool tool = specification.tool();
+    Map<String, Object> schema = new LinkedHashMap<>(tool.inputSchema());
+    Map<String, Object> properties = new LinkedHashMap<>();
+    ((Map<?, ?>) schema.get("properties")).forEach((name, property) -> properties.put((String) name, property));
+    properties.put("draft", schemaOf(ConnectorDraft.class));
+    properties.put("testCase", schemaOf(ConnectorTestCase.class));
+    schema.put("properties", properties);
+    return new SyncToolSpecification(new Tool(tool.name(), tool.title(), tool.description(), schema,
+        tool.outputSchema(), tool.annotations(), tool.meta(), tool.icons()), specification.callHandler());
+  }
+
+  private static JsonNode schemaOf(Class<?> type) {
+    ObjectNode schema = (ObjectNode) JsonMapper.shared().readTree(McpJsonSchemaGenerator.generateFromClass(type));
+    schema.remove("$schema");
+    return schema;
   }
 
   /**

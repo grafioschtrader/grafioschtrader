@@ -15,7 +15,7 @@ public enum McpErrorCode {
   QUOTA_EXCEEDED,
   /** The request bucket of the user is empty; extra field {@code retryAfterSeconds}. */
   RATE_LIMITED,
-  /** A heavy report of the same user is still running. */
+  /** A heavy report or a connector check of the same user is still running. */
   BUSY,
   /** Unexpected failure, logged with a correlation id; extra field {@code correlationId}. */
   INTERNAL,

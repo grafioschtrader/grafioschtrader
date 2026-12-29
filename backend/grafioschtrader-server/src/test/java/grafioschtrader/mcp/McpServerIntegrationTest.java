@@ -162,11 +162,13 @@ public class McpServerIntegrationTest extends BaseIntegrationTest {
     assertThat(names).containsExactlyInAnyOrder("list_portfolios", "account_summary", "holdings", "period_performance",
         "dividends", "security_transactions", "cashaccount_transactions", "find_instrument", "list_alerts",
         "search_help", "read_help", "create_price_alert", "create_position_alert", "create_price_change_alert",
-        "delete_alert");
-    // Every offered tool has its own entry in the scope mapping: eleven reading tools, four writing ones
+        "delete_alert", "list_generic_connectors", "check_generic_connector");
+    // Every offered tool has its own entry in the scope mapping
     assertThat(McpToolScopes.all().keySet()).containsExactlyInAnyOrderElementsOf(names);
-    assertThat(McpToolScopes.all().values().stream().filter(s -> s == AccessTokenScope.READ).count()).isEqualTo(11);
+    assertThat(McpToolScopes.all().values().stream().filter(s -> s == AccessTokenScope.READ).count()).isEqualTo(12);
     assertThat(McpToolScopes.all().values().stream().filter(s -> s == AccessTokenScope.WRITE).count()).isEqualTo(4);
+    assertThat(McpToolScopes.all().values().stream().filter(s -> s == AccessTokenScope.WRITE_EXTERNAL).count())
+        .isEqualTo(1);
   }
 
   @Test
