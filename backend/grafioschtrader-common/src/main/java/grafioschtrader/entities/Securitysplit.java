@@ -100,6 +100,16 @@ public class Securitysplit extends DividendSplit implements Serializable {
     this.idSecuritysplit = idSecuritysplit;
   }
 
+  /**
+   * Tells whether a quote is a price of the market.
+   *
+   * @param quote the quote
+   * @return false for a repeated or interpolated price and for a close that is not positive
+   */
+  public static boolean isTraded(Historyquote quote) {
+    return quote.getClose() > 0 && !NOT_TRADED.contains(quote.getCreateType());
+  }
+
   public LocalDate getSplitDate() {
     return splitDate;
   }
@@ -149,7 +159,7 @@ public class Securitysplit extends DividendSplit implements Serializable {
       return false;
     }
     List<Historyquote> traded = quotes.stream()
-        .filter(quote -> quote.getClose() > 0 && !NOT_TRADED.contains(quote.getCreateType())).toList();
+        .filter(Securitysplit::isTraded).toList();
     long before = traded.stream().filter(quote -> quote.getDate().isBefore(splitDate)).count();
     if (before == 0 || traded.size() - before < MIN_CLOSES_AFTER_SPLIT) {
       return false;

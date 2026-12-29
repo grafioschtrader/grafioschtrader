@@ -93,6 +93,12 @@ public abstract class LimitKeyConfig {
   public static final String ENTITY_NAME_MCP_TOOL_CALL = "McpToolCall";
 
   /**
+   * Pseudo entity name for the daily budget of checks of a connector draft. A check calls addresses the user names, so
+   * it has a budget of its own beside the one of the tool calls.
+   */
+  public static final String ENTITY_NAME_CONNECTOR_DRAFT_CHECK = "ConnectorDraftCheck";
+
+  /**
    * Pseudo entity name for the daily budget of the trading calendar. Its unit is one stock exchange year touched, not
    * one {@code trading_days_minus} row: a calendar is always edited or copied a year at a time, and counting rows would
    * make a single sparse year and a whole copied decade cost almost the same. {@code TradingDaysMinus} has no daily key
@@ -211,6 +217,7 @@ public abstract class LimitKeyConfig {
   public static final LimitKey KEY_DAY_PP_IMPORT_REQUEST = LimitKey.dayCud(ENTITY_NAME_PP_IMPORT_REQUEST);
   public static final LimitKey KEY_DAY_HISTORYQUOTE_READ = LimitKey.dayRead(ENTITY_NAME_HISTORYQUOTE_READ);
   public static final LimitKey KEY_DAY_MCP_TOOL_CALL = LimitKey.dayRead(ENTITY_NAME_MCP_TOOL_CALL);
+  public static final LimitKey KEY_DAY_CONNECTOR_DRAFT_CHECK = LimitKey.dayRead(ENTITY_NAME_CONNECTOR_DRAFT_CHECK);
   public static final LimitKey KEY_DAY_TRADING_DAYS_MINUS_YEAR = LimitKey.dayCud(ENTITY_NAME_TRADING_DAYS_MINUS_YEAR);
 
   private LimitKeyConfig() {
@@ -441,6 +448,7 @@ public abstract class LimitKeyConfig {
     LimitKeyRegistry.registerReadPseudoEntityName(ENTITY_NAME_HISTORYQUOTE_READ, Historyquote.class);
     // The tool calls read the tenant's portfolios, which is what the administration shows the budget as.
     LimitKeyRegistry.registerReadPseudoEntityName(ENTITY_NAME_MCP_TOOL_CALL, Portfolio.class);
+    LimitKeyRegistry.registerReadPseudoEntityName(ENTITY_NAME_CONNECTOR_DRAFT_CHECK, GenericConnectorDef.class);
   }
 
   private static void registerFlat(LimitKey limitKey, Class<?> entityClass, int defaultValue, String inputRule,

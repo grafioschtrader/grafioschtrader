@@ -1520,8 +1520,11 @@ public class GenericFeedConnector extends BaseFeedConnector {
       failure = e;
     } catch (Exception e) {
       failure = e;
+    } catch (StackOverflowError _) {
+      // A regular expression with nested repetitions recurses once per character
+      failure = new IllegalArgumentException("Regular expression given up: it is too deeply nested");
     }
-    return new EndpointProbe(url == null ? null : hideApiKeyForError(url),
+    return new EndpointProbe(from, url == null ? null : hideApiKeyForError(url),
         response == null ? null : response.uri().getHost(), response == null ? 0 : response.statusCode(),
         response == null ? null : response.headers().firstValue("Content-Type").orElse(null),
         response == null ? null : response.body(), (System.nanoTime() - start) / 1_000_000, parsed.quotes(), usable,
