@@ -21,6 +21,17 @@ public interface DividendJpaRepository extends JpaRepository<Dividend, Integer>,
 
   List<Dividend> findByIdSecuritycurrencyOrderByExDateAsc(Integer idSecuritycurrency);
 
+  /**
+   * The newest ex-date of some securities.
+   *
+   * @param idSecuritycurrencies the securities
+   * @return rows of security id and ex-date, without the securities that have no dividend
+   */
+  @Query("""
+      SELECT d.idSecuritycurrency, MAX(d.exDate) FROM Dividend d
+      WHERE d.idSecuritycurrency IN ?1 GROUP BY d.idSecuritycurrency""")
+  List<Object[]> findLastExDates(List<Integer> idSecuritycurrencies);
+
   List<Dividend> findByIdSecuritycurrencyAndCreateTypeOrderByExDateAsc(Integer idSecuritycurrency, byte createType);
 
   /**

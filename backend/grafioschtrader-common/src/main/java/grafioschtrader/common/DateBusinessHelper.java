@@ -16,4 +16,18 @@ public class DateBusinessHelper {
     return LocalDateTime.of(getOldestTradingDayAsLocalDate(), LocalTime.MIDNIGHT);
   }
 
+  /**
+   * Converts the date column of a native query row.
+   *
+   * @param value the value of the driver
+   * @return the date, null for any other value
+   */
+  public static LocalDate toLocalDate(Object value) {
+    return switch (value) {
+    case LocalDate date -> date;
+    case java.sql.Date date -> date.toLocalDate();
+    case null, default -> null;
+    };
+  }
+
 }

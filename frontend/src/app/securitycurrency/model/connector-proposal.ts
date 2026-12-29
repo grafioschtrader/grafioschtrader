@@ -30,6 +30,18 @@ export interface ConnectorOption {
   storedCurrency: string | null;
 }
 
+/** Another distribution frequency other GTNet instances state for a security. */
+export interface FrequencyOption {
+  /** Name of a DistributionFrequency constant. */
+  frequency: string;
+  /** Domains of the GTNet instances that state it. */
+  sourceDomains: string[];
+  /** True when nothing speaks against it. */
+  recommended: boolean;
+}
+
+type ConnectorField = 'id_connector_history' | 'id_connector_intra' | 'id_connector_dividend';
+
 /** A defective connector of a public security or of a currency pair with the connectors that could replace it. */
 export interface ConnectorProposalRow {
   idSecuritycurrency: number;
@@ -41,7 +53,7 @@ export interface ConnectorProposalRow {
   currency: string;
   /** Null for a currency pair. */
   stockexchangeName: string | null;
-  field: 'id_connector_history' | 'id_connector_intra' | 'id_connector_dividend';
+  field: ConnectorField;
   /** Name of a DefectCause constant. */
   cause: string;
   lastSuccessDate: string | null;
@@ -52,8 +64,10 @@ export interface ConnectorProposalRow {
   /** True when the first option is recommended. */
   recommended: boolean;
   /** What repairs the security instead of a connector; null when nothing is known. Only an administrator gets it. */
-  preferred: 'SECURITY_ACTION' | 'END' | null;
+  preferred: 'SECURITY_ACTION' | 'END' | 'LISTING' | null;
   options: ConnectorOption[];
+  /** Other distribution frequencies; only for a dividend connector. */
+  frequencies: FrequencyOption[];
 }
 
 /** A possible end of a security that is no longer traded. */
@@ -68,8 +82,33 @@ export interface EndOption {
   problem: 'END_LATER_PRICES' | 'END_DIFFERENT_DATES' | 'END_OPEN_HINT' | null;
 }
 
-/** A defective security that can end. */
-export interface EndProposalRow {
+/** Another stock exchange with the connectors that deliver the prices there; both are saved together. */
+export interface ListingOption {
+  mic: string;
+  stockexchangeName: string;
+  history: ConnectorOption;
+  /** Null when none was found; the present intraday connector is then removed. */
+  intraday: ConnectorOption | null;
+  /** Domains of the GTNet instances that carry the security there. */
+  sourceDomains: string[];
+  /** What speaks against this exchange, null when nothing does. LISTING_DEVIATING excludes it. */
+  problem: 'LISTING_DEVIATING' | 'LISTING_DIFFERENT_MICS' | 'LISTING_UNCONFIRMED' | 'LISTING_SEARCH_INCOMPLETE' | null;
+}
+
+/** A possible marking of a security as without price data. */
+export interface NoPriceOption {
+  /** "yyyy-MM-dd" */
+  noDataSince: string;
+  /** First day without trading that can be saved as well, "yyyy-MM-dd"; null without an agreed one. */
+  noTradingSince: string | null;
+  /** Domains of the GTNet instances that have marked the security. */
+  sourceDomains: string[];
+  /** What speaks against this marking, null when nothing does. */
+  problem: 'NO_PRICE_LATER_PRICES' | 'NO_PRICE_DIFFERENT_DATES' | 'NO_PRICE_SEARCH_INCOMPLETE' | null;
+}
+
+/** A defective security with corrections that concern it as a whole and not a single connector. */
+export interface SecurityProposalRow<O> {
   idSecuritycurrency: number;
   name: string;
   isin: string;
@@ -80,7 +119,9 @@ export interface EndProposalRow {
   checkedAt: string | null;
   /** True when the only option is recommended. */
   recommended: boolean;
-  options: EndOption[];
+  /** The connector fields this correction replaces; nothing else that concerns one of them can be saved with it. */
+  replacedFields: ConnectorField[];
+  options: O[];
 }
 
 /** The defective connectors as `GET /api/securitycurrencydefect/connectors` returns them. */
@@ -90,8 +131,12 @@ export interface ConnectorProposals {
   /** Whether a search is waiting or running. */
   running: boolean;
   rows: ConnectorProposalRow[];
-  /** The securities among them that can end; empty for a caller who is no administrator. */
-  ends: EndProposalRow[];
+  /** The securities among them that can end; this and the next two are empty for a caller who is no administrator. */
+  ends: SecurityProposalRow<EndOption>[];
+  /** The securities for which connectors were found on another stock exchange. */
+  listings: SecurityProposalRow<ListingOption>[];
+  /** The securities that can be marked as without price data. */
+  noPrices: SecurityProposalRow<NoPriceOption>[];
 }
 
 /** What the user has set in a row; it survives the results that arrive meanwhile. */
@@ -100,13 +145,13 @@ export interface ConnectorChoice {
   chosen: boolean;
 }
 
-/** One row of the table: a defective connector with the figures of the one chosen for it, or the end of a security. */
+/** One row of the table: a defective connector with the figures of the one chosen for it, or a correction of a security. */
 export interface ConnectorCorrectionRow {
   rowKey: string;
   idSecuritycurrency: number;
   dtype: 'S' | 'C';
   chosen: boolean;
-  /** Key of the connector or the end to save, empty without one. */
+  /** Key of the correction to save, empty without one. */
   connectorOption: string;
   name: string;
   isin: string | null;
@@ -129,7 +174,9 @@ export interface ConnectorCorrectionRow {
   sourceDomains: string;
   checkedAt: string | null;
   changeRequest: boolean;
-  /** The connectors or ends to choose from. */
+  /** The connector fields the row concerns. */
+  fields: ConnectorField[];
+  /** The corrections to choose from. */
   selectable: ValueKeyHtmlSelectOptions[];
   /** What the row adds to the correction of its security. */
   correction: CorrectedFields;
@@ -142,6 +189,10 @@ export interface CorrectedFields {
   dividend?: ConnectorOption;
   /** "yyyy-MM-dd" */
   activeToDate?: string;
+  listing?: ListingOption;
+  noPriceData?: { noDataSince: string; noTradingSince: string | null };
+  /** Name of a DistributionFrequency constant. */
+  distributionFrequency?: string;
 }
 
 /** What is saved together for one security or currency pair. */
@@ -168,11 +219,6 @@ const CORRECTION_FIELDS = {
 /** Identifies the defective connector of a security. */
 export function proposalKey(row: ConnectorProposalRow): string {
   return `${row.idSecuritycurrency}_${row.field}`;
-}
-
-/** Identifies the end of a security among the rows. */
-export function endKey(row: EndProposalRow): string {
-  return `${row.idSecuritycurrency}_active_to_date`;
 }
 
 /** Identifies a connector with its address, because a security can have several addresses at one provider. */
@@ -218,9 +264,73 @@ export function ratingKey(row: ConnectorProposalRow, option: ConnectorOption | u
   return problem ?? 'CONNECTOR_NONE_FOUND';
 }
 
+/** What can be saved for a defective connector: a connector, a distribution frequency, or both together. */
+interface ConnectorSelection {
+  key: string;
+  text: string;
+  option?: ConnectorOption;
+  frequency?: FrequencyOption;
+}
+
+/** A security that distributes nothing has no dividend connector, so DF_NONE is never combined with one. */
+function selectionsOf(row: ConnectorProposalRow, translate: Translate): ConnectorSelection[] {
+  const options = selectableOptions(row);
+  const connectors = options.map((option) => ({
+    key: optionKey(option),
+    text: options.some((other) => other !== option && other.idConnector === option.idConnector)
+      ? `${option.readableName} (${option.urlExtension ?? '-'})`
+      : option.readableName,
+    option
+  }));
+  const frequencies = row.frequencies.map((frequency) => ({
+    key: frequency.frequency,
+    text: translate('FREQUENCY_OPTION', { frequency: translate(frequency.frequency) }),
+    frequency
+  }));
+  const both = connectors.flatMap((connector) =>
+    frequencies
+      .filter(({ frequency }) => frequency.frequency !== 'DF_NONE')
+      .map(({ key, text, frequency }) => ({
+        key: `${connector.key}|${key}`,
+        text: `${connector.text}, ${text}`,
+        option: connector.option,
+        frequency
+      }))
+  );
+  return [...connectors, ...frequencies, ...both];
+}
+
 /**
- * Builds a row of the table. A recommended connector is preselected; a choice of the user takes precedence as long as
- * the connector is still offered.
+ * The selected correction of a row and whether it is to be saved. A choice of the user takes precedence as long as it
+ * is still offered.
+ */
+function selected<T extends { key: string }>(
+  selections: T[],
+  preselected: T | undefined,
+  choice: ConnectorChoice | undefined
+): { selection: T | undefined; chosen: boolean } {
+  const kept = choice && (choice.optionKey === '' || selections.some(({ key }) => key === choice.optionKey));
+  const selection = kept ? selections.find(({ key }) => key === choice.optionKey) : preselected;
+  return { selection, chosen: !!selection && (kept ? choice.chosen : true) };
+}
+
+/** The figures the search measured for a connector, all empty without one. */
+function figuresOf(option: ConnectorOption | undefined) {
+  return {
+    lastPrice: option?.lastPrice ?? null,
+    lastDate: option?.lastDate ?? null,
+    oldestDate: option?.oldestDate ?? null,
+    missingDays: option?.missingDays ?? null,
+    dividendCount: option?.dividendCount ?? null,
+    deviationPercent: option?.deviationPercent ?? null,
+    openHighLow: option?.openHighLow ?? null,
+    urlExtension: option?.urlExtension ?? null
+  };
+}
+
+/**
+ * Builds a row of the table. A recommended connector or distribution frequency is preselected; a choice of the user
+ * takes precedence as long as it is still offered.
  *
  * @param row - The defective connector with its options
  * @param choice - What the user has set in this row, if anything
@@ -233,16 +343,26 @@ export function toCorrectionRow(
   translate: Translate,
   saveError: string | null = null
 ): ConnectorCorrectionRow {
-  const options = selectableOptions(row);
-  const preselected = row.recommended ? options[0] : undefined;
-  const kept = choice && (choice.optionKey === '' || options.some((o) => optionKey(o) === choice.optionKey));
-  const option = kept ? options.find((o) => optionKey(o) === choice.optionKey) : preselected;
+  const selections = selectionsOf(row, translate);
+  const preselected = row.recommended
+    ? selections[0]
+    : selections.find(({ option, frequency }) => !option && frequency?.recommended);
+  const { selection, chosen } = selected(selections, preselected, choice);
+  const { option, frequency } = selection ?? {};
+  const rating =
+    frequency && !option
+      ? frequency.recommended
+        ? 'FREQUENCY_CONFIRMED'
+        : 'FREQUENCY_STATED'
+      : !option && !selectableOptions(row).length && row.frequencies.length
+        ? 'CONNECTOR_NOT_CHOSEN'
+        : ratingKey(row, option);
   return {
     rowKey: proposalKey(row),
     idSecuritycurrency: row.idSecuritycurrency,
     dtype: row.dtype,
-    chosen: !!option && (kept ? choice.chosen : true),
-    connectorOption: option ? optionKey(option) : '',
+    chosen,
+    connectorOption: selection?.key ?? '',
     name: row.name,
     isin: row.isin,
     currency: option?.currency ?? row.currency,
@@ -250,95 +370,185 @@ export function toCorrectionRow(
     connectorField: translate(row.field.toUpperCase()),
     defectCause: translate(row.cause),
     lastSuccessDate: row.lastSuccessDate,
-    connectorRating: translate(ratingKey(row, option), { currency: storedCurrencyOf(row, option) }),
+    connectorRating: translate(rating, { currency: storedCurrencyOf(row, option) }),
     saveError,
-    lastPrice: option?.lastPrice ?? null,
-    lastDate: option?.lastDate ?? null,
-    oldestDate: option?.oldestDate ?? null,
-    missingDays: option?.missingDays ?? null,
-    dividendCount: option?.dividendCount ?? null,
-    deviationPercent: option?.deviationPercent ?? null,
-    openHighLow: option?.openHighLow ?? null,
-    urlExtension: option?.urlExtension ?? null,
-    sourceDomains: option?.sourceDomains.join(', ') ?? '',
+    ...figuresOf(option),
+    sourceDomains: [...new Set([...(option?.sourceDomains ?? []), ...(frequency?.sourceDomains ?? [])])].join(', '),
     checkedAt: row.checkedAt,
     changeRequest: row.changeRequest,
-    selectable: options.map((o) => ({
-      key: optionKey(o),
-      value: options.some((other) => other !== o && other.idConnector === o.idConnector)
-        ? `${o.readableName} (${o.urlExtension ?? '-'})`
-        : o.readableName
-    })),
-    correction: option ? { [CORRECTION_FIELDS[row.field]]: option } : {}
+    fields: [row.field],
+    selectable: selections.map(({ key, text }) => ({ key, value: text })),
+    correction: {
+      ...(option && { [CORRECTION_FIELDS[row.field]]: option }),
+      ...(frequency && { distributionFrequency: frequency.frequency })
+    }
   };
 }
 
+/** One correction of a security as a whole. */
+interface SecuritySelection {
+  key: string;
+  text: string;
+  rating: string;
+  sourceDomains: string[];
+  /** The connector whose figures are shown. */
+  option?: ConnectorOption;
+  correction: CorrectedFields;
+}
+
+/** The kind of a correction of a security as a whole. */
+interface SecurityRowKind {
+  /** Distinguishes the row from the others of the security. */
+  suffix: string;
+  /** Text key of the kind. */
+  fieldKey: string;
+}
+
 /**
- * Builds the row for the end of a security. A recommended end is preselected.
+ * Builds the row for corrections of a security as a whole. A recommended one is preselected.
  *
- * @param row - The security with its possible ends
- * @param choice - What the user has set in this row, if anything
+ * @param row - The security with its possible corrections
+ * @param kind - The kind of these corrections
+ * @param selections - The corrections to choose from, the first of a recommended row first
+ * @param unselectable - Shown when there is nothing to choose from
+ * @param state - What the user has done so far
  * @param translate - Returns the text of a key
- * @param formatDate - Returns a day in the format of the user
- * @param saveError - Why the last attempt to save the row failed, if it did
  */
-export function toEndRow(
-  row: EndProposalRow,
-  choice: ConnectorChoice | undefined,
-  translate: (key: string) => string,
-  formatDate: (day: string) => string,
-  saveError: string | null = null
+function toSecurityRow<O>(
+  row: SecurityProposalRow<O>,
+  { suffix, fieldKey }: SecurityRowKind,
+  selections: SecuritySelection[],
+  unselectable: SecuritySelection | undefined,
+  { choices, saveErrors }: CorrectionState,
+  translate: Translate
 ): ConnectorCorrectionRow {
-  const find = (key: string) => row.options.find((option) => option.activeToDate === key);
-  const kept = choice && (choice.optionKey === '' || find(choice.optionKey) != null);
-  const option = kept ? find(choice.optionKey) : row.recommended ? row.options[0] : undefined;
-  const rated = option ?? row.options[0];
+  const rowKey = `${row.idSecuritycurrency}_${suffix}`;
+  const { selection, chosen } = selected(selections, row.recommended ? selections[0] : undefined, choices[rowKey]);
+  const rated = selection ?? selections[0] ?? unselectable;
   return {
-    rowKey: endKey(row),
+    rowKey,
     idSecuritycurrency: row.idSecuritycurrency,
     dtype: 'S',
-    chosen: !!option && (kept ? choice.chosen : true),
-    connectorOption: option?.activeToDate ?? '',
+    chosen,
+    connectorOption: selection?.key ?? '',
     name: row.name,
     isin: row.isin,
     currency: row.currency,
     stockexchangeName: row.stockexchangeName,
-    connectorField: translate('ACTIVE_TO_DATE'),
+    connectorField: translate(fieldKey),
     defectCause: '',
     lastSuccessDate: row.lastSuccessDate,
-    connectorRating: translate(rated.problem ?? (rated.local ? 'END_BY_ACTION' : 'END_CONFIRMED')),
-    saveError,
-    lastPrice: null,
-    lastDate: null,
-    oldestDate: null,
-    missingDays: null,
-    dividendCount: null,
-    deviationPercent: null,
-    openHighLow: null,
-    urlExtension: null,
-    sourceDomains: rated.sourceDomains.join(', '),
+    connectorRating: rated?.rating ?? '',
+    saveError: saveErrors[rowKey] ?? null,
+    ...figuresOf(rated?.option),
+    sourceDomains: rated?.sourceDomains.join(', ') ?? '',
     checkedAt: row.checkedAt,
     changeRequest: false,
-    selectable: row.options.map(({ activeToDate }) => ({ key: activeToDate, value: formatDate(activeToDate) })),
-    correction: option ? { activeToDate: option.activeToDate } : {}
+    fields: row.replacedFields,
+    selectable: selections.map(({ key, text }) => ({ key, value: text })),
+    correction: selection?.correction ?? {}
   };
 }
 
-/** A connector is of no use to a security that ends; the row stays visible as long as the end is not saved. */
-function withoutConnector(row: ConnectorCorrectionRow, translate: (key: string) => string): ConnectorCorrectionRow {
+type FormatDate = (day: string) => string;
+
+function toEndRow(
+  row: SecurityProposalRow<EndOption>,
+  state: CorrectionState,
+  translate: Translate,
+  formatDate: FormatDate
+): ConnectorCorrectionRow {
+  const selections = row.options.map(({ activeToDate, local, problem, sourceDomains }) => ({
+    key: activeToDate,
+    text: formatDate(activeToDate),
+    rating: translate(problem ?? (local ? 'END_BY_ACTION' : 'END_CONFIRMED')),
+    sourceDomains,
+    correction: { activeToDate }
+  }));
+  return toSecurityRow(
+    row,
+    { suffix: 'active_to_date', fieldKey: 'ACTIVE_TO_DATE' },
+    selections,
+    undefined,
+    state,
+    translate
+  );
+}
+
+/** An exchange with deviating prices cannot be chosen; its deviation is shown as the reason. */
+function toListingRow(
+  row: SecurityProposalRow<ListingOption>,
+  state: CorrectionState,
+  translate: Translate
+): ConnectorCorrectionRow {
+  const all = row.options.map((listing) => ({
+    key: listing.mic,
+    text: `${listing.stockexchangeName}: ${listing.history.readableName}`,
+    rating: translate(listing.problem ?? 'LISTING_CONFIRMED', {
+      mic: listing.mic,
+      percent: listing.history.deviationPercent?.toFixed(1) ?? '?'
+    }),
+    sourceDomains: listing.sourceDomains,
+    option: listing.history,
+    correction: { listing },
+    selectable: listing.problem !== 'LISTING_DEVIATING'
+  }));
+  return toSecurityRow(
+    row,
+    { suffix: 'listing', fieldKey: 'LISTING_CORRECTION' },
+    all.filter(({ selectable }) => selectable),
+    all[0],
+    state,
+    translate
+  );
+}
+
+/** The day without trading changes simulations of the past, so it is offered as a choice of its own. */
+function toNoPriceRow(
+  row: SecurityProposalRow<NoPriceOption>,
+  state: CorrectionState,
+  translate: Translate,
+  formatDate: FormatDate
+): ConnectorCorrectionRow {
+  const selections = row.options.flatMap(({ noDataSince, noTradingSince, problem, sourceDomains }) => {
+    const date = formatDate(noDataSince);
+    const common = { rating: translate(problem ?? 'NO_PRICE_CONFIRMED'), sourceDomains };
+    const withoutTrading = {
+      ...common,
+      key: noDataSince,
+      text: translate('NO_PRICE_OPTION', { date }),
+      correction: { noPriceData: { noDataSince, noTradingSince: null } }
+    };
+    return noTradingSince
+      ? [
+          withoutTrading,
+          {
+            ...common,
+            key: `${noDataSince}|${noTradingSince}`,
+            text: translate('NO_PRICE_TRADING_OPTION', { date, tradingDate: formatDate(noTradingSince) }),
+            correction: { noPriceData: { noDataSince, noTradingSince } }
+          }
+        ]
+      : [withoutTrading];
+  });
+  return toSecurityRow(
+    row,
+    { suffix: 'no_price_data', fieldKey: 'NO_PRICE_DATA' },
+    selections,
+    undefined,
+    state,
+    translate
+  );
+}
+
+/** A correction another chosen one replaces; the row stays visible as long as the other one is not saved. */
+function notNeeded(row: ConnectorCorrectionRow, translate: Translate): ConnectorCorrectionRow {
   return {
     ...row,
     chosen: false,
     connectorOption: '',
     connectorRating: translate('CONNECTOR_NOT_NEEDED'),
-    lastPrice: null,
-    lastDate: null,
-    oldestDate: null,
-    missingDays: null,
-    dividendCount: null,
-    deviationPercent: null,
-    openHighLow: null,
-    urlExtension: null,
+    ...figuresOf(undefined),
     sourceDomains: '',
     selectable: [],
     correction: {}
@@ -354,8 +564,9 @@ export interface CorrectionState {
 }
 
 /**
- * Builds the rows of the table: for each security its end, if it can end, followed by its defective connectors. Once
- * its end is chosen, no connector of the security can be chosen any more.
+ * Builds the rows of the table: for each security the corrections that concern it as a whole, followed by its defective
+ * connectors. A chosen correction excludes the later ones of the security that concern a field it replaces, and a saved
+ * one removes them.
  *
  * @param proposals - The answer of the server
  * @param state - What the user has done so far
@@ -364,30 +575,33 @@ export interface CorrectionState {
  */
 export function toCorrectionRows(
   proposals: ConnectorProposals,
-  { choices, saveErrors, savedKeys }: CorrectionState,
+  state: CorrectionState,
   translate: Translate,
-  formatDate: (day: string) => string
+  formatDate: FormatDate
 ): ConnectorCorrectionRow[] {
-  const ends = new Map(proposals.ends.map((end) => [end.idSecuritycurrency, end]));
-  const rows: ConnectorCorrectionRow[] = [];
-  let endRow: ConnectorCorrectionRow | undefined;
-  let previousId: number | undefined;
-  for (const row of proposals.rows) {
-    const end = ends.get(row.idSecuritycurrency);
-    if (end && savedKeys.has(endKey(end))) {
-      continue;
-    }
-    if (row.idSecuritycurrency !== previousId) {
-      previousId = row.idSecuritycurrency;
-      endRow = end && toEndRow(end, choices[endKey(end)], translate, formatDate, saveErrors[endKey(end)]);
-      if (endRow) {
-        rows.push(endRow);
-      }
-    }
+  const securityRows = [
+    ...proposals.ends.map((row) => toEndRow(row, state, translate, formatDate)),
+    ...proposals.listings.map((row) => toListingRow(row, state, translate)),
+    ...proposals.noPrices.map((row) => toNoPriceRow(row, state, translate, formatDate))
+  ];
+  const connectorRows = proposals.rows.map((row) => {
     const key = proposalKey(row);
-    if (!savedKeys.has(key)) {
-      const connectorRow = toCorrectionRow(row, choices[key], translate, saveErrors[key]);
-      rows.push(endRow?.chosen ? withoutConnector(connectorRow, translate) : connectorRow);
+    return toCorrectionRow(row, state.choices[key], translate, state.saveErrors[key]);
+  });
+  const rows: ConnectorCorrectionRow[] = [];
+  for (const id of new Set(proposals.rows.map((row) => row.idSecuritycurrency))) {
+    const saved = new Set<ConnectorField>();
+    const chosen = new Set<ConnectorField>();
+    for (const row of [...securityRows, ...connectorRows].filter((r) => r.idSecuritycurrency === id)) {
+      if (state.savedKeys.has(row.rowKey)) {
+        row.fields.forEach((field) => saved.add(field));
+      } else if (!row.fields.some((field) => saved.has(field))) {
+        const excluded = row.fields.some((field) => chosen.has(field));
+        rows.push(excluded ? notNeeded(row, translate) : row);
+        if (row.chosen && !excluded) {
+          row.fields.forEach((field) => chosen.add(field));
+        }
+      }
     }
   }
   return rows;

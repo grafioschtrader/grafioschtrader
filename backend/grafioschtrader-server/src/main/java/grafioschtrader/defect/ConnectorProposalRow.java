@@ -12,7 +12,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = """
     A defective connector of a public security or of a currency pair with the connectors that could replace it""")
-public record ConnectorProposalRow(@Schema(description = "Identifier of the security or currency pair") Integer idSecuritycurrency,
+public record ConnectorProposalRow(
+    @Schema(description = "Identifier of the security or currency pair") Integer idSecuritycurrency,
     @Schema(description = "S for a security, C for a currency pair") String dtype,
     @Schema(description = "Name of the security or currency pair") String name,
     @Schema(description = "ISIN of the security, null for a currency pair") String isin,
@@ -30,7 +31,9 @@ public record ConnectorProposalRow(@Schema(description = "Identifier of the secu
     @Schema(description = """
         Whether the first option is recommended: its data agree with the stored ones or with another
         connector, and nothing better than a connector is known""") boolean recommended, @Schema(description = """
-        What repairs the security instead of a connector: SECURITY_ACTION or END, null when nothing is
+        What repairs the security instead of a connector: SECURITY_ACTION, END or LISTING, null when nothing is
         known. Only an administrator gets this""") DefectSolutionKind preferred, @Schema(description = """
-        The connectors that delivered data, the most suitable one first""") List<ConnectorOption> options) {
+        The connectors that delivered data, the most suitable one first""") List<ConnectorOption> options,
+    @Schema(description = """
+        Other distribution frequencies, only for the dividend connector of a security""") List<FrequencyOption> frequencies) {
 }

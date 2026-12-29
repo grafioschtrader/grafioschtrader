@@ -19,8 +19,10 @@ import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.gtnet.GTNetSecurityLookupService;
+import grafioschtrader.gtnet.PeerListing;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupRequest;
+import grafioschtrader.gtnet.model.SecurityGtnetLookupResponse;
 import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.SecurityActionType;
@@ -129,28 +131,28 @@ public class DefectSuggestionService {
   /**
    * What the other GTNet instances answered about a security.
    *
-   * @param connectors their connectors this instance could save
    * @param listings   how they carry the security
+   * @param unanswered number of asked instances that did not answer
    */
-  record PeerAnswers(List<DefectSuggestion> connectors, List<PeerListing> listings) {
+  record PeerAnswers(List<PeerListing> listings, int unanswered) {
   }
 
   /**
    * Asks the other GTNet instances about a public security. Needs no logged-in user.
    *
-   * @param security the security, checked to be public
-   * @param defects  its defects
+   * @param security    the security, checked to be public
+   * @param askedBefore ids of the instances that were asked for its state by the dataset
    * @return the answers; empty when no instance can be asked
    */
-  PeerAnswers askPeers(Security security, List<InstrumentDefect> defects) {
+  PeerAnswers askPeers(Security security, Set<Integer> askedBefore) {
     if (security.getIdTenantPrivate() != null
         || !isSearchable(security.getCurrency(), security.getIsin(), security.getTickerSymbol())
         || !gtNetSecurityLookupService.hasSecurityMetadataSuppliers()) {
-      return new PeerAnswers(List.of(), List.of());
+      return new PeerAnswers(List.of(), 0);
     }
-    List<SecurityGtnetLookupDTO> hits = hitsOfPeers(security);
-    return new PeerAnswers(connectorSuggestions(security, defects, hits),
-        DefectSuggestionFilter.listings(security, hits));
+    SecurityGtnetLookupResponse response = gtNetSecurityLookupService.lookupSecurity(requestFor(security), askedBefore);
+    return new PeerAnswers(DefectSuggestionFilter.listings(security, response.getSecurities(), retryLimits()),
+        response.getPeersQueried() - response.getPeersResponded());
   }
 
   /**
@@ -166,18 +168,24 @@ public class DefectSuggestionService {
   }
 
   private List<SecurityGtnetLookupDTO> hitsOfPeers(Security security) {
-    return gtNetSecurityLookupService
-        .lookupSecurity(new SecurityGtnetLookupRequest(DefectField.trimToNull(security.getIsin()),
-            security.getCurrency(), DefectField.trimToNull(security.getTickerSymbol())))
-        .getSecurities();
+    return gtNetSecurityLookupService.lookupSecurity(requestFor(security)).getSecurities();
+  }
+
+  private static SecurityGtnetLookupRequest requestFor(Security security) {
+    return new SecurityGtnetLookupRequest(DefectField.trimToNull(security.getIsin()), security.getCurrency(),
+        DefectField.trimToNull(security.getTickerSymbol()));
+  }
+
+  private DefectSuggestionFilter.RetryLimits retryLimits() {
+    return new DefectSuggestionFilter.RetryLimits(globalparametersService.getMaxHistoryRetry(),
+        globalparametersService.getMaxIntraRetry(), globalparametersService.getMaxDividendRetry(),
+        globalparametersService.getMaxSplitRetry());
   }
 
   private List<DefectSuggestion> connectorSuggestions(Security security, List<InstrumentDefect> defects,
       List<SecurityGtnetLookupDTO> hits) {
     return DefectSuggestionFilter.suggest(security, defects, hits, (field, id) -> accepts(security, field, id),
-        new DefectSuggestionFilter.RetryLimits(globalparametersService.getMaxHistoryRetry(),
-            globalparametersService.getMaxIntraRetry(), globalparametersService.getMaxDividendRetry(),
-            globalparametersService.getMaxSplitRetry()));
+        retryLimits());
   }
 
   private List<DefectSuggestion> suggestionsOfPeers(Security security, List<InstrumentDefect> defects,
@@ -211,9 +219,8 @@ public class DefectSuggestionService {
   private Set<Integer> endableIds(List<InstrumentDefectGroup> groups) {
     LocalDate today = LocalDate.now(ZoneOffset.UTC);
     return replacements(groups.stream().map(g -> g.idSecuritycurrency).toList(), today).entrySet().stream()
-        .filter(e -> !securityEndService.isNeeded(e.getKey(), today)
-            && securityEndService.endDate(e.getValue().getSecurityOld(), e.getValue().getActionDate(), today)
-                .isPresent())
+        .filter(e -> !securityEndService.isNeeded(e.getKey(), today) && securityEndService
+            .endDate(e.getValue().getSecurityOld(), e.getValue().getActionDate(), today).isPresent())
         .map(Map.Entry::getKey).collect(Collectors.toSet());
   }
 
@@ -246,7 +253,7 @@ public class DefectSuggestionService {
    * Whether the save of the security would accept the connector in the field: activated, supporting the field and
    * securities, and from {@code gt.force.connector.match >= 1} on supporting the exchange and asset class.
    */
-  private boolean accepts(Security security, DefectField field, String idConnector) {
+  boolean accepts(Security security, DefectField field, String idConnector) {
     boolean forceMatch = globalparametersService.getForceConnectorMatch() >= 1;
     return securitycurrencyDefectService.instanceConnectors().stream()
         .anyMatch(fc -> fc.getID().equals(idConnector) && fc.isActivated()

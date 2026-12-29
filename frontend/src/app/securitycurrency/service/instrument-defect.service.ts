@@ -83,17 +83,24 @@ export class InstrumentDefectService extends AuthServiceWithLogout<InstrumentDef
    * some seconds; an instrument without a result has not been reached and is sent again by the caller.
    */
   correctConnectors(corrections: ConnectorCorrection[]): Observable<ConnectorCorrectionResult[]> {
-    const connector = (option: ConnectorOption | undefined) =>
+    const connector = (option: ConnectorOption | null | undefined) =>
       option && { idConnector: option.idConnector, urlExtension: option.urlExtension };
     const dtype = corrections[0]?.dtype;
     const body = corrections
       .filter((correction) => correction.dtype === dtype)
-      .map(({ idSecuritycurrency, history, intraday, dividend, activeToDate }) => ({
-        idSecuritycurrency,
-        history: connector(history),
-        intraday: connector(intraday),
-        dividend: connector(dividend),
-        activeToDate
+      .map((correction) => ({
+        idSecuritycurrency: correction.idSecuritycurrency,
+        history: connector(correction.history),
+        intraday: connector(correction.intraday),
+        dividend: connector(correction.dividend),
+        activeToDate: correction.activeToDate,
+        listing: correction.listing && {
+          mic: correction.listing.mic,
+          history: connector(correction.listing.history),
+          intraday: connector(correction.listing.intraday)
+        },
+        noPriceData: correction.noPriceData,
+        distributionFrequency: correction.distributionFrequency
       }));
     return this.httpClient
       .put<ConnectorCorrectionResult[]>(

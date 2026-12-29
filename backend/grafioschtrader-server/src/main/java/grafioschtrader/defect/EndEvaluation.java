@@ -12,10 +12,12 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
+import grafioschtrader.gtnet.PeerListing;
+
 /**
  * Judges the ends that other GTNet instances or a recorded security action give a defective security. The statement of
- * another instance alone proves nothing, because it may be a copy with the same mistake: an end is only recommended when
- * neither the prices and transactions of this installation nor those of any instance or connector contradict it.
+ * another instance alone proves nothing, because it may be a copy with the same mistake: an end is only recommended
+ * when neither the prices and transactions of this installation nor those of any instance or connector contradict it.
  */
 final class EndEvaluation {
 

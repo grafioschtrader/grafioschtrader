@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,14 +23,9 @@ import grafiosch.m2m.client.BaseDataClient;
 import grafiosch.m2m.client.BaseDataClient.SendResult;
 import grafiosch.repository.GNetJpaRepository;
 import grafiosch.repository.GlobalparametersJpaRepository;
-import grafioschtrader.connector.instrument.BaseFeedConnector;
-import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
-import grafioschtrader.connector.instrument.generic.GenericFeedConnector;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.GTNetSecurityImpPos;
-import grafioschtrader.entities.GenericConnectorDef;
-import grafioschtrader.entities.GenericConnectorEndpoint;
 import grafioschtrader.gtnet.model.ConnectorHint;
 import grafioschtrader.gtnet.model.ConnectorHint.ConnectorCapability;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
@@ -43,7 +38,6 @@ import grafioschtrader.gtnet.model.msg.SecurityBatchLookupResponseMsg;
 import grafioschtrader.gtnet.model.msg.SecurityLookupMsg;
 import grafioschtrader.gtnet.model.msg.SecurityLookupResponseMsg;
 import grafioschtrader.repository.AssetclassJpaRepository;
-import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.service.GTNetExchangeLogService;
 import tools.jackson.databind.ObjectMapper;
 
@@ -69,7 +63,7 @@ public class GTNetSecurityLookupService {
   private GlobalparametersJpaRepository globalparametersJpaRepository;
 
   @Autowired
-  private SecurityJpaRepository securityJpaRepository;
+  private PeerConnectorMatcher peerConnectorMatcher;
 
   @Autowired
   private AssetclassJpaRepository assetclassJpaRepository;
@@ -88,6 +82,17 @@ public class GTNetSecurityLookupService {
    * @return response containing matching securities from all responding peers and query statistics
    */
   public SecurityGtnetLookupResponse lookupSecurity(SecurityGtnetLookupRequest request) {
+    return lookupSecurity(request, Set.of());
+  }
+
+  /**
+   * Looks up security metadata like {@link #lookupSecurity(SecurityGtnetLookupRequest)}, but leaves out some peers.
+   *
+   * @param request     the search criteria (ISIN, currency, and/or ticker symbol)
+   * @param askedBefore ids of the peers that were asked for the same security in another way
+   * @return response containing matching securities from all responding peers and query statistics
+   */
+  public SecurityGtnetLookupResponse lookupSecurity(SecurityGtnetLookupRequest request, Set<Integer> askedBefore) {
     List<SecurityGtnetLookupDTO> results = new ArrayList<>();
     List<String> errors = new ArrayList<>();
 
@@ -124,7 +129,8 @@ public class GTNetSecurityLookupService {
     List<GNet> suppliers = gnetJpaRepository.findSecurityMetadataSuppliers();
 
     // Exclude own entry to prevent self-communication
-    suppliers = suppliers.stream().filter(supplier -> !supplier.getIdGNet().equals(myGTNetId)).toList();
+    suppliers = suppliers.stream().filter(supplier -> !supplier.getIdGNet().equals(myGTNetId))
+        .filter(supplier -> !askedBefore.contains(supplier.getIdGNet())).toList();
 
     if (suppliers.isEmpty()) {
       SecurityGtnetLookupResponse response = new SecurityGtnetLookupResponse(results, 0, 0);
@@ -461,14 +467,14 @@ public class GTNetSecurityLookupService {
     int matchScore = 0;
 
     for (ConnectorHint hint : hints) {
-      String localConnectorId = findLocalConnector(hint);
-      if (localConnectorId == null) {
-        continue;
-      }
-
       // Match each capability
       if (hint.getCapabilities() != null) {
         for (ConnectorCapability capability : hint.getCapabilities()) {
+          String localConnectorId = peerConnectorMatcher.match(hint.getConnectorFamily(), hint.getDomainUrl(),
+              hint.getRegexUrlPattern(), toFeedSupport(capability)).orElse(null);
+          if (localConnectorId == null) {
+            continue;
+          }
           switch (capability) {
           case HISTORY:
             if (dto.getMatchedHistoryConnector() == null) {
@@ -509,94 +515,13 @@ public class GTNetSecurityLookupService {
         dto.getMatchedSplitConnector());
   }
 
-  /**
-   * Finds a local connector matching the given hint. For built-in connectors (hint has no domainUrl), matches by
-   * connector family only. For generic connectors, additionally verifies that domainUrl and regexUrlPattern match and
-   * that the local connector has the required endpoints for the hint's capabilities.
-   *
-   * @param hint the connector hint from a remote peer
-   * @return the full connector ID if a compatible local connector is found, null otherwise
-   */
-  private String findLocalConnector(ConnectorHint hint) {
-    String connectorFamily = hint.getConnectorFamily();
-    if (connectorFamily == null || connectorFamily.isBlank()) {
-      return null;
-    }
-
-    String expectedId = BaseFeedConnector.ID_PREFIX + connectorFamily;
-
-    for (IFeedConnector connector : securityJpaRepository.getFeedConnectors()) {
-      if (!connector.getID().equals(expectedId)) {
-        continue;
-      }
-
-      // Built-in connector: family match is sufficient
-      if (!hint.isGenericConnector()) {
-        return expectedId;
-      }
-
-      // Generic connector: require configuration match
-      if (connector instanceof GenericFeedConnector gfc) {
-        GenericConnectorDef localDef = gfc.getConnectorDef();
-        if (Objects.equals(hint.getDomainUrl(), localDef.getDomainUrl())
-            && Objects.equals(hint.getRegexUrlPattern(), localDef.getRegexUrlPattern())
-            && hasRequiredEndpoints(gfc, hint.getCapabilities())) {
-          return expectedId;
-        }
-        log.debug(
-            "Generic connector {} found locally but config mismatch: domainUrl=[{}] vs [{}], "
-                + "regexUrlPattern=[{}] vs [{}]",
-            connectorFamily, hint.getDomainUrl(), localDef.getDomainUrl(), hint.getRegexUrlPattern(),
-            localDef.getRegexUrlPattern());
-      }
-      // Local connector has the same family but is not a GenericFeedConnector — skip
-    }
-
-    return null;
-  }
-
-  /**
-   * Checks whether the local generic connector has endpoints matching every capability in the given set. Maps each
-   * {@link ConnectorCapability} to the corresponding {@link FeedSupport} value and verifies that at least one endpoint
-   * exists for it.
-   *
-   * @param gfc          the local generic feed connector
-   * @param capabilities the set of capabilities required by the hint
-   * @return true if every capability has a matching endpoint, false otherwise
-   */
-  private boolean hasRequiredEndpoints(GenericFeedConnector gfc, java.util.Set<ConnectorCapability> capabilities) {
-    if (capabilities == null || capabilities.isEmpty()) {
-      return true;
-    }
-    GenericConnectorDef def = gfc.getConnectorDef();
-    List<GenericConnectorEndpoint> endpoints = def.getEndpoints();
-    if (endpoints == null || endpoints.isEmpty()) {
-      return false;
-    }
-
-    for (ConnectorCapability cap : capabilities) {
-      String requiredFeedSupport = mapCapabilityToFeedSupport(cap);
-      if (requiredFeedSupport == null) {
-        continue;
-      }
-      boolean found = endpoints.stream().anyMatch(ep -> requiredFeedSupport.equals(ep.getFeedSupport()));
-      if (!found) {
-        log.debug("Generic connector {} missing endpoint for {}", gfc.getID(), requiredFeedSupport);
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /**
-   * Maps a {@link ConnectorCapability} to the corresponding GenericConnectorEndpoint feedSupport string. Generic
-   * connectors only support FS_HISTORY and FS_INTRA; DIVIDEND and SPLIT are not applicable.
-   */
-  private static String mapCapabilityToFeedSupport(ConnectorCapability capability) {
+  /** The feed of this instance a capability of a hint stands for. */
+  private static FeedSupport toFeedSupport(ConnectorCapability capability) {
     return switch (capability) {
-    case HISTORY -> FeedSupport.FS_HISTORY.name();
-    case INTRADAY -> FeedSupport.FS_INTRA.name();
-    case DIVIDEND, SPLIT -> null;
+    case HISTORY -> FeedSupport.FS_HISTORY;
+    case INTRADAY -> FeedSupport.FS_INTRA;
+    case DIVIDEND -> FeedSupport.FS_DIVIDEND;
+    case SPLIT -> FeedSupport.FS_SPLIT;
     };
   }
 

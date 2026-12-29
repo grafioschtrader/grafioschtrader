@@ -2,10 +2,12 @@ package grafioschtrader.defect;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 
 import grafiosch.BaseConstants;
+import grafioschtrader.defect.ConnectorCorrection.NewConnector;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = """
@@ -41,4 +43,10 @@ public record ConnectorOption(@Schema(description = "Id of the connector") Strin
         Other currency the stored prices of the security are presumably in, because several connectors agree and the
         stored prices differ from theirs by the exchange rate; only for a history connector, otherwise
         null""") String storedCurrency) {
+
+  /** Whether this is the connector with this URL extension. */
+  boolean isAddress(NewConnector connector) {
+    return connector != null && idConnector.equals(connector.idConnector())
+        && Objects.equals(DefectField.trimToNull(urlExtension), DefectField.trimToNull(connector.urlExtension()));
+  }
 }

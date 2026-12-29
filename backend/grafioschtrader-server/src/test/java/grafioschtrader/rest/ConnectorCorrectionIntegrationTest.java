@@ -109,8 +109,8 @@ class ConnectorCorrectionIntegrationTest {
   }
 
   /**
-   * Only the intraday connector is changed: another history connector would delete and reload the prices of the pair in a
-   * transaction of its own, which the rollback of this test does not undo.
+   * Only the intraday connector is changed: another history connector would delete and reload the prices of the pair in
+   * a transaction of its own, which the rollback of this test does not undo.
    */
   @Test
   @DisplayName("A connector of a currency pair is replaced by its own request, one that is no pair is reported")
@@ -169,6 +169,8 @@ class ConnectorCorrectionIntegrationTest {
         WHERE id_security_account IS NOT NULL ORDER BY id_transaction LIMIT 1""", ids.get(1),
         lastPrice.minusDays(9).atTime(10, 0), lastPrice.minusDays(9), TransactionType.ACCUMULATE.getValue());
     em.clear();
+    // Every save commits in operation; within the transaction of the test it must be written before the next one
+    em.unwrap(Session.class).setHibernateFlushMode(FlushMode.ALWAYS);
 
     List<ConnectorCorrectionResult> results = resource.correctConnectors(
         List.of(end(ids.get(0), lastPrice), end(ids.get(1), lastPrice), end(ids.get(2), lastPrice.minusDays(1))))
@@ -192,7 +194,7 @@ class ConnectorCorrectionIntegrationTest {
   }
 
   private static ConnectorCorrection end(Integer id, LocalDate activeToDate) {
-    return new ConnectorCorrection(id, null, null, null, activeToDate);
+    return new ConnectorCorrection(id, null, null, null, activeToDate, null, null, null);
   }
 
   private Security save(Security changed) throws Exception {
@@ -207,10 +209,10 @@ class ConnectorCorrectionIntegrationTest {
   }
 
   private static ConnectorCorrection history(Integer id, String idConnector, String urlExtension) {
-    return new ConnectorCorrection(id, new NewConnector(idConnector, urlExtension), null, null, null);
+    return new ConnectorCorrection(id, new NewConnector(idConnector, urlExtension), null, null, null, null, null, null);
   }
 
   private static ConnectorCorrection intraday(Integer id, String idConnector, String urlExtension) {
-    return new ConnectorCorrection(id, null, new NewConnector(idConnector, urlExtension), null, null);
+    return new ConnectorCorrection(id, null, new NewConnector(idConnector, urlExtension), null, null, null, null, null);
   }
 }

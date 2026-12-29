@@ -16,9 +16,13 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 import grafioschtrader.entities.Security;
+import grafioschtrader.gtnet.PeerListing;
+import grafioschtrader.gtnet.PeerListing.PeerFeed;
+import grafioschtrader.gtnet.model.ConnectorHint.ConnectorCapability;
 import grafioschtrader.gtnet.model.MergerGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityActionGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
+import grafioschtrader.gtnet.model.SecurityStateDatasetV1.FeedUse;
 import grafioschtrader.types.DefectCause;
 import grafioschtrader.types.SecurityActionType;
 
@@ -190,15 +194,41 @@ public final class DefectSuggestionFilter {
    * Reads from the answers how each instance carries the security.
    *
    * @param security the defective public security
-   * @param hits     the answers of the GTNet lookup
+   * @param hits     the answers of the GTNet lookup with their locally matched connectors
+   * @param limits   the retry limits of this instance, because the answers do not state those of the other one
    * @return one entry per answer about the same security
    */
-  static List<PeerListing> listings(Security security, List<SecurityGtnetLookupDTO> hits) {
+  static List<PeerListing> listings(Security security, List<SecurityGtnetLookupDTO> hits, RetryLimits limits) {
     return hits.stream().filter(hit -> hit.getSourceDomain() != null && sameSecurity(security, hit))
         .map(hit -> new PeerListing(hit.getSourceDomain(), hit.getActiveToDate(), toDate(hit.getHistoryMaxDate()),
             !hit.getMergers().isEmpty() || hit.getSecurityActions().stream()
-                .anyMatch(action -> action.actionType() == SecurityActionType.ISIN_CHANGE)))
+                .anyMatch(action -> action.actionType() == SecurityActionType.ISIN_CHANGE),
+            null, DefectField.trimToNull(hit.getStockexchangeMic()), hit.getDistributionFrequency(), null, null,
+            feeds(hit, limits)))
         .toList();
+  }
+
+  private static List<PeerFeed> feeds(SecurityGtnetLookupDTO hit, RetryLimits limits) {
+    List<PeerFeed> feeds = new ArrayList<>();
+    addFeed(feeds, hit, FeedUse.HISTORY, ConnectorCapability.HISTORY, DefectField.ID_CONNECTOR_HISTORY, limits);
+    addFeed(feeds, hit, FeedUse.INTRADAY, ConnectorCapability.INTRADAY, DefectField.ID_CONNECTOR_INTRA, limits);
+    addFeed(feeds, hit, FeedUse.DIVIDEND, ConnectorCapability.DIVIDEND, DefectField.ID_CONNECTOR_DIVIDEND, limits);
+    return feeds;
+  }
+
+  private static void addFeed(List<PeerFeed> feeds, SecurityGtnetLookupDTO hit, FeedUse use,
+      ConnectorCapability capability, DefectField field, RetryLimits limits) {
+    if (hit.getConnectorHints() != null && hit.getConnectorHints().stream()
+        .anyMatch(hint -> hint.getCapabilities() != null && hint.getCapabilities().contains(capability))) {
+      feeds.add(new PeerFeed(use, DefectField.trimToNull(matchedConnector(hit, field)),
+          DefectField.trimToNull(matchedUrlExtension(hit, field)), isExhausted(hit, field, limits)));
+    }
+  }
+
+  private static boolean isExhausted(SecurityGtnetLookupDTO hit, DefectField field, RetryLimits limits) {
+    int limit = limits.of(field);
+    Short retry = peerRetry(hit, field);
+    return limit > 0 && retry != null && retry >= limit;
   }
 
   private static LocalDate toDate(String day) {
@@ -230,9 +260,7 @@ public final class DefectSuggestionFilter {
         && Objects.equals(urlExtension, DefectField.trimToNull(defectiveExtension))) {
       return null;
     }
-    int limit = limits.of(field);
-    Short retry = peerRetry(hit, field);
-    if (limit > 0 && retry != null && retry >= limit) {
+    if (isExhausted(hit, field, limits)) {
       return null;
     }
     return listOf(field.getColumn(), connector, urlExtension, null);

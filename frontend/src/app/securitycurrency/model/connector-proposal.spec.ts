@@ -3,10 +3,13 @@ import {
   changedChoice,
   ConnectorOption,
   ConnectorProposalRow,
-  EndProposalRow,
+  EndOption,
+  ListingOption,
+  NoPriceOption,
   optionKey,
   ratingKey,
   remainingCorrections,
+  SecurityProposalRow,
   toCorrectionRow,
   toCorrectionRows,
   toCorrections
@@ -52,6 +55,7 @@ function proposal(overrides: Partial<ConnectorProposalRow> = {}): ConnectorPropo
     recommended: true,
     preferred: null,
     options: [option('six'), option('yahoo')],
+    frequencies: [],
     ...overrides
   };
 }
@@ -171,7 +175,7 @@ describe('toCorrections', () => {
 });
 
 describe('toCorrectionRows', () => {
-  const end = (overrides: Partial<EndProposalRow> = {}): EndProposalRow => ({
+  const end = (overrides: Partial<SecurityProposalRow<EndOption>> = {}): SecurityProposalRow<EndOption> => ({
     idSecuritycurrency: 1,
     name: 'A',
     isin: 'CH0012032048',
@@ -180,13 +184,19 @@ describe('toCorrectionRows', () => {
     lastSuccessDate: '2024-03-05',
     checkedAt: '2026-12-26 08:00',
     recommended: true,
+    replacedFields: ['id_connector_history', 'id_connector_intra', 'id_connector_dividend'],
     options: [{ activeToDate: '2024-03-05', local: false, sourceDomains: ['one'], problem: null }],
     ...overrides
   });
   const rows = [proposal(), proposal({ field: 'id_connector_intra' }), proposal({ idSecuritycurrency: 2, name: 'B' })];
   const nothingDone = { choices: {}, saveErrors: {}, savedKeys: new Set<string>() };
-  const build = (ends: EndProposalRow[], state = nothingDone) =>
-    toCorrectionRows({ startable: true, running: false, rows, ends }, state, translate, (day) => `on ${day}`);
+  const build = (ends: SecurityProposalRow<EndOption>[], state = nothingDone) =>
+    toCorrectionRows(
+      { startable: true, running: false, rows, ends, listings: [], noPrices: [] },
+      state,
+      translate,
+      (day) => `on ${day}`
+    );
 
   it('saves the end alone and offers no connector for the security', () => {
     const built = build([end()]);
@@ -225,6 +235,108 @@ describe('toCorrectionRows', () => {
   it('removes all rows of a security whose end was saved', () => {
     const built = build([end()], { ...nothingDone, savedKeys: new Set(['1_active_to_date']) });
     expect(built.map((row) => row.rowKey)).toEqual(['2_id_connector_history']);
+  });
+});
+
+describe('corrections of a security as a whole', () => {
+  const head = {
+    idSecuritycurrency: 1,
+    name: 'A',
+    isin: 'DE0006969603',
+    currency: 'EUR',
+    stockexchangeName: 'Xetra',
+    lastSuccessDate: '2026-06-05',
+    checkedAt: '2026-12-26 08:00',
+    recommended: true,
+    replacedFields: ['id_connector_history', 'id_connector_intra']
+  } satisfies Partial<SecurityProposalRow<unknown>>;
+  const listing = (overrides: Partial<ListingOption> = {}): ListingOption => ({
+    mic: 'XFRA',
+    stockexchangeName: 'Frankfurt',
+    history: option('xetra'),
+    intraday: null,
+    sourceDomains: ['one'],
+    problem: null,
+    ...overrides
+  });
+  const noPrice: NoPriceOption = {
+    noDataSince: '2026-06-08',
+    noTradingSince: '2026-07-01',
+    sourceDomains: ['one'],
+    problem: null
+  };
+  const dividend = proposal({ field: 'id_connector_dividend', options: [option('eod')] });
+  const build = (listings: ListingOption[], noPrices: NoPriceOption[], choices = {}) =>
+    toCorrectionRows(
+      {
+        startable: true,
+        running: false,
+        rows: [proposal(), dividend],
+        ends: [],
+        listings: listings.length ? [{ ...head, options: listings }] : [],
+        noPrices: noPrices.length ? [{ ...head, options: noPrices }] : []
+      },
+      { choices, saveErrors: {}, savedKeys: new Set<string>() },
+      translate,
+      (day) => day
+    );
+
+  it('saves the exchange with its connector and keeps the dividend connector selectable', () => {
+    const built = build([listing()], []);
+    expect(built.map((row) => [row.rowKey, row.chosen])).toEqual([
+      ['1_listing', true],
+      ['1_id_connector_history', false],
+      ['1_id_connector_dividend', true]
+    ]);
+    const [correction] = toCorrections(built);
+    expect(correction.listing?.mic).toBe('XFRA');
+    expect(correction.history).toBeUndefined();
+    expect(correction.dividend?.idConnector).toBe('eod');
+  });
+
+  it('shows an exchange with deviating prices, but does not offer it', () => {
+    const [row, history] = build([listing({ problem: 'LISTING_DEVIATING' })], []);
+    expect(row).toMatchObject({ chosen: false, selectable: [], connectorRating: 'LISTING_DEVIATING', lastPrice: 10 });
+    expect(history.chosen).toBe(true);
+  });
+
+  it('never preselects the day without trading', () => {
+    const [row] = build([], [noPrice]);
+    expect(row.connectorOption).toBe('2026-06-08');
+    expect(row.correction.noPriceData).toEqual({ noDataSince: '2026-06-08', noTradingSince: null });
+    const choices = { '1_no_price_data': { optionKey: '2026-06-08|2026-07-01', chosen: true } };
+    expect(build([], [noPrice], choices)[0].correction.noPriceData?.noTradingSince).toBe('2026-07-01');
+  });
+});
+
+describe('distribution frequencies', () => {
+  const row = (frequency: string, recommended: boolean, options: ConnectorOption[]) =>
+    toCorrectionRow(
+      proposal({
+        field: 'id_connector_dividend',
+        recommended: false,
+        options,
+        frequencies: [{ frequency, sourceDomains: ['one'], recommended }]
+      }),
+      undefined,
+      translate
+    );
+
+  it('combines a frequency with a connector, but not the one without distributions', () => {
+    expect(row('DF_YEAR', false, [option('eod')])).toMatchObject({ chosen: false, connectorOption: '' });
+    expect(row('DF_YEAR', false, [option('eod')]).selectable.map(({ key }) => key)).toEqual([
+      'eod|X',
+      'DF_YEAR',
+      'eod|X|DF_YEAR'
+    ]);
+    expect(row('DF_NONE', false, [option('eod')]).selectable.map(({ key }) => key)).toEqual(['eod|X', 'DF_NONE']);
+  });
+
+  it('preselects a recommended frequency and saves it alone', () => {
+    const built = row('DF_NONE', true, []);
+    expect(built).toMatchObject({ chosen: true, connectorRating: 'FREQUENCY_CONFIRMED', sourceDomains: 'one' });
+    expect(toCorrections([built])[0]).toMatchObject({ distributionFrequency: 'DF_NONE' });
+    expect(toCorrections([built])[0].dividend).toBeUndefined();
   });
 });
 

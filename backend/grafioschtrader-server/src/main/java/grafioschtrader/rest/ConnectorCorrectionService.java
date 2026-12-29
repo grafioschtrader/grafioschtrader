@@ -4,22 +4,32 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSource;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import grafioschtrader.defect.ConnectorCorrection;
-import grafioschtrader.defect.ConnectorCorrectionResult;
+import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 import grafiosch.exceptions.LimitEntityTransactionException;
 import grafiosch.exceptions.ResourceNotFoundException;
 import grafiosch.rest.helper.RestHelper;
+import grafiosch.service.DailyLimitService;
+import grafiosch.types.OperationType;
+import grafioschtrader.defect.ConnectorCorrection;
+import grafioschtrader.defect.ConnectorCorrection.NoPriceData;
+import grafioschtrader.defect.ConnectorCorrectionResult;
+import grafioschtrader.entities.BankruptSecurity;
 import grafioschtrader.entities.Securitycurrency;
+import grafioschtrader.repository.BankruptSecurityJpaRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
@@ -39,9 +49,22 @@ public class ConnectorCorrectionService {
   private EntityManager entityManager;
 
   private final MessageSource messageSource;
+  private final BankruptSecurityJpaRepository bankruptSecurities;
+  private final DailyLimitService dailyLimitService;
+  private final TransactionTemplate transactionTemplate;
 
-  public ConnectorCorrectionService(MessageSource messageSource) {
+  public ConnectorCorrectionService(MessageSource messageSource, BankruptSecurityJpaRepository bankruptSecurities,
+      DailyLimitService dailyLimitService, PlatformTransactionManager transactionManager) {
     this.messageSource = messageSource;
+    this.bankruptSecurities = bankruptSecurities;
+    this.dailyLimitService = dailyLimitService;
+    this.transactionTemplate = new TransactionTemplate(transactionManager);
+  }
+
+  /** A save that can fail with any exception. */
+  @FunctionalInterface
+  interface Save {
+    void run() throws Exception;
   }
 
   /** The normal update of one instrument, with its checks, rights and limits. */
@@ -96,6 +119,47 @@ public class ConnectorCorrectionService {
       stored.setUrlIntraExtend(correction.intraday().urlExtension());
     }
     return stored;
+  }
+
+  /**
+   * Saves the changes of a security together with its marking as without price data. An existing marking stays as it is,
+   * with its note.
+   *
+   * @param correction the checked correction; without a marking only the save runs
+   * @param save       saves the changes of the security
+   * @throws Exception when one of the two fails; then nothing is saved
+   */
+  void saveWithMarking(ConnectorCorrection correction, Save save) throws Exception {
+    NoPriceData marking = correction.noPriceData();
+    if (marking == null) {
+      save.run();
+      return;
+    }
+    Exception failure = transactionTemplate.execute(status -> {
+      try {
+        save.run();
+        mark(correction.idSecuritycurrency(), marking);
+        return null;
+      } catch (Exception e) {
+        status.setRollbackOnly();
+        return e;
+      }
+    });
+    if (failure != null) {
+      throw failure;
+    }
+  }
+
+  private void mark(Integer idSecuritycurrency, NoPriceData marking) throws Exception {
+    if (bankruptSecurities.findByIdSecuritycurrency(idSecuritycurrency).isPresent()) {
+      return;
+    }
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    String entity = BankruptSecurity.class.getSimpleName();
+    dailyLimitService.check(user, entity, 1);
+    bankruptSecurities.saveOnlyAttributes(
+        new BankruptSecurity(idSecuritycurrency, marking.noDataSince(), marking.noTradingSince(), null), null, Set.of());
+    dailyLimitService.log(user.getIdUser(), entity, OperationType.ADD, 1);
   }
 
   private String reasonOf(Exception e) {

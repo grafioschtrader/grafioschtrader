@@ -1,5 +1,6 @@
 package grafioschtrader.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -19,6 +20,8 @@ public interface BankruptSecurityJpaRepository
     extends JpaRepository<BankruptSecurity, Integer>, UpdateCreateJpaRepository<BankruptSecurity> {
 
   Optional<BankruptSecurity> findByIdSecuritycurrency(Integer idSecuritycurrency);
+
+  List<BankruptSecurity> findByIdSecuritycurrencyIn(Collection<Integer> idSecuritycurrencies);
 
   /**
    * Ids of all marked instruments. The recurring dividend, split and sector queries leave them out: their

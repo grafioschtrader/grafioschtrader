@@ -1,8 +1,10 @@
 package grafioschtrader.repository;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -24,6 +26,18 @@ public interface SecurityActionJpaRepository extends JpaRepository<SecurityActio
    * @return the actions, ordered by action date
    */
   List<SecurityAction> findBySecurityOld_IdSecuritycurrencyInOrderByActionDateAsc(List<Integer> idSecurities);
+
+  /**
+   * Finds the securities an ISIN change or a merger has replaced. One replaced by a private security is left out.
+   *
+   * @param idSecurities the securities to check
+   * @return those of them that are replaced
+   */
+  @Query("""
+      SELECT a.securityOld.idSecuritycurrency FROM SecurityAction a LEFT JOIN a.securityNew n
+      WHERE a.securityOld.idSecuritycurrency IN ?1 AND a.actionType IN (0, 2)
+      AND (n.idSecuritycurrency IS NULL OR n.idTenantPrivate IS NULL)""")
+  Set<Integer> findReplacedIds(Collection<Integer> idSecurities);
 
   /** Tells whether an action is recorded for the security with this ISIN and currency as the old one. */
   boolean existsBySecurityOld_IsinAndSecurityOld_Currency(String isin, String currency);

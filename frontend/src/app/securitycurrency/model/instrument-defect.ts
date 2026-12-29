@@ -60,14 +60,16 @@ export interface InstrumentDefectGroup {
 }
 
 /**
- * How an instrument can be repaired. A security action, a hint to one and an end are given only to an administrator.
+ * How an instrument can be repaired. Only an administrator gets another kind than CONNECTOR.
  */
 export interface DefectSolution {
-  kind: 'SECURITY_ACTION' | 'END' | 'CONNECTOR' | 'HINT';
+  kind: 'SECURITY_ACTION' | 'END' | 'LISTING' | 'CONNECTOR' | 'NO_PRICE_DATA' | 'HINT';
   /** Name of a SecurityActionStepEvent of the missing security action; missing for a hint without known terms. */
   event?: string;
-  /** Day of the security action or the end, "yyyy-MM-dd". */
+  /** Day of the security action or the end, or the first one without price data, "yyyy-MM-dd". */
   date?: string;
+  /** MIC of the other stock exchange; only for LISTING. */
+  mic?: string;
 }
 
 /** Fields of the price connectors, for whose defects the trading venues are shown. */

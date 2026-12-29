@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import grafioschtrader.defect.EndEvaluation.StatedEnd;
+import grafioschtrader.gtnet.PeerListing;
 
 /** Which ends of other instances are offered, and which of them GT recommends. */
 class EndEvaluationTest {
@@ -72,8 +73,8 @@ class EndEvaluationTest {
     List<PeerListing> peers = List.of(peer("one", ENDED, null));
     assertThat(evaluate(peers, ownLastPrice(null), null, true)).extracting(EndOption::problem)
         .containsExactly(EndProblem.END_OPEN_HINT);
-    assertThat(EndEvaluation.statedBy(
-        List.of(peer("one", ENDED, null), new PeerListing("two", ENDED, null, true)), TODAY)).isEmpty();
+    assertThat(EndEvaluation.statedBy(List.of(peer("one", ENDED, null),
+        new PeerListing("two", ENDED, null, true, null, null, null, null, null, null)), TODAY)).isEmpty();
   }
 
   private static List<EndOption> evaluate(List<PeerListing> peers,
@@ -87,7 +88,7 @@ class EndEvaluationTest {
   }
 
   private static PeerListing peer(String domain, LocalDate activeToDate, LocalDate lastPrice) {
-    return new PeerListing(domain, activeToDate, lastPrice, false);
+    return new PeerListing(domain, activeToDate, lastPrice, false, null, null, null, null, null, null);
   }
 
   private static ConnectorOption connector(LocalDate lastDate, ConnectorOptionProblem problem) {

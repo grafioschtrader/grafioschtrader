@@ -11,6 +11,7 @@ import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 
 import grafiosch.exceptions.DataViolationException;
+import grafioschtrader.common.DateBusinessHelper;
 import grafioschtrader.entities.Security;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
@@ -68,7 +69,7 @@ public class SecurityEndService {
   /**
    * Checks the end somebody has chosen for a security right before it is saved.
    *
-   * @param security    the security with its present active until date
+   * @param security     the security with its present active until date
    * @param activeToDate the chosen end
    * @throws DataViolationException when the security is held or still receives units, or when a price, a transaction or
    *                                its beginning is later than the chosen end
@@ -91,6 +92,6 @@ public class SecurityEndService {
    */
   public Optional<LocalDate> lastDeliveredPrice(Integer idSecuritycurrency) {
     return securitycurrencyDefectJpaRepository.findLastConnectorHistoryDates(List.of(idSecuritycurrency)).stream()
-        .map(row -> SecuritycurrencyDefectService.toLocalDate(row[1])).filter(Objects::nonNull).findFirst();
+        .map(row -> DateBusinessHelper.toLocalDate(row[1])).filter(Objects::nonNull).findFirst();
   }
 }

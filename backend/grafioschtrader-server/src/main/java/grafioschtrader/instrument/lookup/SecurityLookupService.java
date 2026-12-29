@@ -247,13 +247,16 @@ public class SecurityLookupService {
     found.put(FeedSupport.FS_INTRA, candidates.stream().flatMap(c -> c.intraConnectors().stream()).toList());
     found.put(FeedSupport.FS_DIVIDEND, candidates.stream().flatMap(c -> c.dividendConnectors().stream()).toList());
     Map<FeedSupport, List<ConnectorAlternativeDto>> further = lookup.probeKnown(security, known, found);
-    Function<FeedSupport, List<ConnectorAlternativeDto>> delivering = feedSupport -> delivering(
-        Stream.concat(found.get(feedSupport).stream(), further.getOrDefault(feedSupport, List.of()).stream()));
+    Function<FeedSupport, Stream<ConnectorAlternativeDto>> all = feedSupport -> Stream
+        .concat(found.get(feedSupport).stream(), further.getOrDefault(feedSupport, List.of()).stream());
+    Function<FeedSupport, List<ConnectorAlternativeDto>> delivering = all.andThen(SecurityLookupService::delivering);
     return new DeliveringConnectors(
         delivering.apply(FeedSupport.FS_HISTORY).stream()
             .map(a -> new DeliveringConnectors.HistoryConnector(a, probe.historyOf(a))).toList(),
         delivering.apply(FeedSupport.FS_INTRA), delivering.apply(FeedSupport.FS_DIVIDEND).stream()
-            .map(a -> new DeliveringConnectors.DividendConnector(a, probe.dividendsOf(a))).toList());
+            .map(a -> new DeliveringConnectors.DividendConnector(a, probe.dividendsOf(a))).toList(),
+        DeliveringConnectors.unanswered(all.apply(FeedSupport.FS_HISTORY)),
+        DeliveringConnectors.unanswered(all.apply(FeedSupport.FS_DIVIDEND)));
   }
 
   /** Probes the known addresses the lookup has not tried itself. */

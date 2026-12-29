@@ -6,7 +6,7 @@ import { DataType } from '../../lib/dynamic-form/models/data.type';
 import type { ConnectorCorrectionRow } from '../model/connector-proposal';
 
 /**
- * The defective connectors and the ends of securities with a checkbox and the choice of the correction per row. The
+ * The defective connectors and the corrections of securities as a whole with a checkbox and the choice of the correction per row. The
  * other columns show what the search measured for the chosen connector. The owner replaces a changed row.
  */
 @Component({

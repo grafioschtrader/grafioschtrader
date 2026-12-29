@@ -50,6 +50,7 @@ import grafioschtrader.connector.ConnectorHelper;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.yahoo.YahooHelper;
+import grafioschtrader.defect.DefectField;
 import grafioschtrader.dto.AnnualisedPerformance;
 import grafioschtrader.dto.InstrumentStatisticsResult;
 import grafioschtrader.dto.SeasonalReturnsResult;
@@ -348,17 +349,14 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
 
   /**
    * Archives every existing historyquote row of the given security into historyquote_legacy if the save changed
-   * id_connector_history or url_history_extend. Runs synchronously inside the save transaction so the archive is
-   * committed before the async wipe task ({@code SECURITY_LOAD_HISTORICAL_INTRA_PRICE_DATA}) fires.
+   * id_connector_history, url_history_extend or the stock exchange. Runs synchronously inside the save transaction so
+   * the archive is committed before the async wipe task ({@code SECURITY_LOAD_HISTORICAL_INTRA_PRICE_DATA}) fires.
    */
   private void archivePreviousHistoryIfConnectorChanged(Security security, Security securityBefore) {
     if (securityBefore == null || security.isDerivedInstrument()) {
       return;
     }
-    boolean connectorOrUrlChanged = !Objects.equals(securityBefore.getIdConnectorHistory(),
-        security.getIdConnectorHistory())
-        || !Objects.equals(securityBefore.getUrlHistoryExtend(), security.getUrlHistoryExtend());
-    if (!connectorOrUrlChanged) {
+    if (!isHistoryAccessChanged(security, securityBefore)) {
       return;
     }
     historyquoteLegacyJpaRepository.copyLiveToLegacy(security.getIdSecuritycurrency(), LocalDate.now());
@@ -471,10 +469,32 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
       return hasDerivedFieldsChanged(securityCurrencyChanged, targetSecurity)
           || activeFromDateWasSetToOlder(securityCurrencyChanged, targetSecurity);
     } else {
-      return !(Objects.equals(securityCurrencyChanged.getIdConnectorHistory(), targetSecurity.getIdConnectorHistory())
-          && Objects.equals(securityCurrencyChanged.getUrlHistoryExtend(), targetSecurity.getUrlHistoryExtend()))
+      return isHistoryAccessChanged(securityCurrencyChanged, targetSecurity)
           || activeFromDateWasSetToOlder(securityCurrencyChanged, targetSecurity);
     }
+  }
+
+  /**
+   * Whether the prices come from somewhere else: from another connector or address, or with the same ones from another
+   * stock exchange. A connector such as Xetra derives the source from the exchange, so its address can stay the same.
+   */
+  private boolean isHistoryAccessChanged(Security changed, Security existing) {
+    return !Objects.equals(changed.getIdConnectorHistory(), existing.getIdConnectorHistory())
+        || !Objects.equals(changed.getUrlHistoryExtend(), existing.getUrlHistoryExtend())
+        || changed.getIdConnectorHistory() != null && isStockexchangeChanged(changed, existing);
+  }
+
+  private static boolean isStockexchangeChanged(Security changed, Security existing) {
+    return !Objects.equals(changed.getStockexchange().getIdStockexchange(),
+        existing.getStockexchange().getIdStockexchange());
+  }
+
+  /** The prices depend on the stock exchange, the dividends and splits do not. */
+  @Override
+  protected boolean isAccessChanged(DefectField field, Security changed, Security existing) {
+    return super.isAccessChanged(field, changed, existing)
+        || (field == DefectField.ID_CONNECTOR_HISTORY || field == DefectField.ID_CONNECTOR_INTRA)
+            && field.getValue(changed) != null && isStockexchangeChanged(changed, existing);
   }
 
   /**
@@ -1131,8 +1151,7 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
     return !(Objects.equals(changed.getIsin(), existing.getIsin())
         && Objects.equals(changed.getTickerSymbol(), existing.getTickerSymbol())
         && Objects.equals(changed.getCurrency(), existing.getCurrency())
-        && !activated && Objects.equals(changed.getStockexchange().getIdStockexchange(),
-            existing.getStockexchange().getIdStockexchange())
+        && !activated && !isStockexchangeChanged(changed, existing)
         && Objects.equals(changed.getAssetClass().getIdAssetClass(), existing.getAssetClass().getIdAssetClass()));
   }
 

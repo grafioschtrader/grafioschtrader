@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -204,7 +205,7 @@ class DefectSuggestionServiceIntegrationTest {
     }
 
     @Override
-    public SecurityGtnetLookupResponse lookupSecurity(SecurityGtnetLookupRequest request) {
+    public SecurityGtnetLookupResponse lookupSecurity(SecurityGtnetLookupRequest request, Set<Integer> askedBefore) {
       questions++;
       return new SecurityGtnetLookupResponse(List.of(answer), 1, 1);
     }

@@ -16,7 +16,7 @@ import org.junit.platform.suite.api.Suite;
 @Suite
 @SelectClasses({ GTNetAppGrantEnforcementTest.class, GTNetAppSecurityLookupTest.class,
     GTNetAppLastpriceExchangeTest.class, GTNetAppHistoryquoteExchangeTest.class, GTNetAppExchangeSyncTest.class,
-    GTNetAppSupplierDetailTest.class, GTNetAppSecurityActionDatasetTest.class,
+    GTNetAppSupplierDetailTest.class, GTNetAppSecurityActionDatasetTest.class, GTNetAppSecurityStateDatasetTest.class,
     GTNetAppEquitySectorDatasetTest.class })
 public class GTNetApplicationPeerTestSuite {
 }

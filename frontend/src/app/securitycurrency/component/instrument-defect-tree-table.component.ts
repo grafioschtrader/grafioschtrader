@@ -1103,11 +1103,12 @@ export class InstrumentDefectTreeTableComponent extends TreeTableConfigBase impl
     if (!solution) {
       return null;
     }
-    const { kind, event, date } = solution;
+    const { kind, event, date, mic } = solution;
     const key = kind === 'HINT' && !(event && date) ? 'HINT_UNKNOWN' : kind;
     return this.translateService.instant('DEFECT_SOLUTION_' + key, {
       event: event && this.translateService.instant(eventKey(event)),
-      date: date && AppHelper.getDateByFormat(this.gps, date)
+      date: date && AppHelper.getDateByFormat(this.gps, date),
+      mic
     });
   }
 

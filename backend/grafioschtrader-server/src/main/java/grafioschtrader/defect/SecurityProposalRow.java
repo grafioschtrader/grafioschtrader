@@ -10,8 +10,9 @@ import grafiosch.BaseConstants;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = """
-    A defective public security that is probably no longer traded, with the ends it could get. Nobody holds it""")
-public record EndProposalRow(@Schema(description = "Identifier of the security") Integer idSecuritycurrency,
+    A defective public security with corrections that concern it as a whole and not a single connector: its possible ends,
+    other stock exchanges, or markings as without price data""")
+public record SecurityProposalRow<O>(@Schema(description = "Identifier of the security") Integer idSecuritycurrency,
     @Schema(description = "Name of the security") String name,
     @Schema(description = "ISIN of the security") String isin,
     @Schema(description = "Currency of the security") String currency,
@@ -23,5 +24,8 @@ public record EndProposalRow(@Schema(description = "Identifier of the security")
         UTC time at which the other instances were asked, null for an end this installation has derived
         itself""") @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME) LocalDateTime checkedAt,
     @Schema(description = "Whether the only option is recommended, because nothing speaks against it") boolean recommended,
-    @Schema(description = "The possible ends, the latest first") List<EndOption> options) {
+    @Schema(description = """
+        Columns of the connector fields this correction replaces. Once it is chosen, no other correction of the security
+        that concerns one of them can be saved with it""") List<String> replacedFields,
+    @Schema(description = "The possible corrections") List<O> options) {
 }

@@ -23,6 +23,7 @@ import grafiosch.BaseConstants;
 import grafiosch.common.UserAccessHelper;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
+import grafioschtrader.common.DateBusinessHelper;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.generic.GenericFeedConnectorFactory;
 import grafioschtrader.entities.Currencypair;
@@ -321,7 +322,7 @@ public class SecuritycurrencyDefectService {
     Map<Integer, LocalDate> dates = new HashMap<>();
     if (!ids.isEmpty()) {
       for (Object[] row : securitycurrencyDefectJpaRepository.findLastConnectorHistoryDates(ids)) {
-        dates.put(((Number) row[0]).intValue(), toLocalDate(row[1]));
+        dates.put(((Number) row[0]).intValue(), DateBusinessHelper.toLocalDate(row[1]));
       }
     }
     return dates;
@@ -337,14 +338,6 @@ public class SecuritycurrencyDefectService {
       return sc.getSTimestamp().toLocalDate();
     }
     return null;
-  }
-
-  static LocalDate toLocalDate(Object value) {
-    return switch (value) {
-    case LocalDate date -> date;
-    case java.sql.Date date -> date.toLocalDate();
-    case null, default -> null;
-    };
   }
 
   /** A stored defect of the same field stays, because it still knows the connector that was removed. */

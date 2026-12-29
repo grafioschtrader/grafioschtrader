@@ -28,11 +28,12 @@ import { ConnectorCorrectionTableComponent } from './connector-correction-table.
 const SEARCH_POLL_MS = 10000;
 
 /**
- * Corrects many defective securities and currency pairs in one go: with new history, intraday and dividend connectors or, by an
- * administrator, with the end of a security that is no longer traded. A background search, which an administrator
- * starts, finds the corrections; the user checks the preselected ones, chooses others where needed and saves the
- * selected rows. Every security is saved through its normal update, so the usual checks and rights apply. A security that cannot
- * be saved keeps its row with the reason and does not stop the others.
+ * Corrects many defective securities and currency pairs in one go: with new history, intraday and dividend connectors or
+ * another distribution frequency. An administrator can also end a security that is no longer traded, move it to another
+ * stock exchange or mark it as without price data. A background search, which an administrator starts, finds the
+ * corrections; the user checks the preselected ones, chooses others where needed and saves the selected rows. Every
+ * security is saved through its normal update, so the usual checks and rights apply. A security that cannot be saved
+ * keeps its row with the reason and does not stop the others.
  */
 @Component({
   selector: 'connector-correction-dialog',

@@ -338,7 +338,7 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
   }
 
   /**
-   * Returns the connector fields whose connector or URL extension the save changes, including a change to none.
+   * Returns the connector fields whose access the save changes, including a change to none.
    *
    * @param securitycurrency the instrument as sent by the client
    * @param existingEntity   the stored instrument before the changes are applied
@@ -346,7 +346,19 @@ public abstract class SecuritycurrencyService<S extends Securitycurrency<S>, U e
    */
   private List<DefectField> changedConnectorFields(S securitycurrency, S existingEntity) {
     return Arrays.stream(DefectField.values())
-        .filter(f -> f.isConnectorField() && f.connectorChanged(securitycurrency, existingEntity)).toList();
+        .filter(f -> f.isConnectorField() && isAccessChanged(f, securitycurrency, existingEntity)).toList();
+  }
+
+  /**
+   * Whether the save changes from where the data of a connector field are loaded.
+   *
+   * @param field    the connector field
+   * @param changed  the instrument with the values to be stored
+   * @param existing the stored instrument
+   * @return true when the field starts anew with a full retry budget
+   */
+  protected boolean isAccessChanged(DefectField field, S changed, S existing) {
+    return field.connectorChanged(changed, existing);
   }
 
   /**

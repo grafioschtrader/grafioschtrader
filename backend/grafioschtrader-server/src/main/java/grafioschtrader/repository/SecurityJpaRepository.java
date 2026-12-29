@@ -192,6 +192,12 @@ public interface SecurityJpaRepository extends SecurityCurrencypairJpaRepository
   /** Public instruments of several ISINs. One ISIN can occur in several currencies. */
   List<Security> findByIsinInAndIdTenantPrivateIsNull(Collection<String> isins);
 
+  /** Like {@link #findByIsinInAndIdTenantPrivateIsNull}, with exchange and asset class read by the same statement. */
+  @Query("""
+      SELECT s FROM Security s JOIN FETCH s.stockexchange JOIN FETCH s.assetClass
+      WHERE s.isin IN ?1 AND s.idTenantPrivate IS NULL""")
+  List<Security> findPublicWithExchangeByIsinIn(Collection<String> isins);
+
   List<Security> findAllByIsinIn(Set<String> isinSet);
 
   boolean existsByIdInstrumentLogo(Integer idInstrumentLogo);

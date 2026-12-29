@@ -152,7 +152,8 @@ public class CurrencypairLookupService {
     return new DeliveringConnectors(
         found.historyConnectors().stream().filter(a -> a.probeStatus() == ConnectorProbeStatus.OK)
             .map(a -> new DeliveringConnectors.HistoryConnector(a, probe.historyOf(a))).toList(),
-        found.intraConnectors().stream().filter(a -> a.probeStatus() == ConnectorProbeStatus.OK).toList(), List.of());
+        found.intraConnectors().stream().filter(a -> a.probeStatus() == ConnectorProbeStatus.OK).toList(), List.of(),
+        DeliveringConnectors.unanswered(found.historyConnectors().stream()), 0);
   }
 
   private static String normalize(String currency) {

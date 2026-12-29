@@ -116,8 +116,8 @@ public class CurrencypairResource extends UpdateCreateResource<Currencypair> {
 
   @Operation(summary = "Replaces defective connectors of several currency pairs", description = """
       Saves one currency pair after the other through the normal update, with its checks, rights and limits. Works like
-      the same request for securities, but a currency pair has neither a dividend connector nor an end, so that these
-      are ignored.""", tags = { Currencypair.TABNAME })
+      the same request for securities, but only the price connectors of a currency pair can be replaced; everything
+      else is ignored.""", tags = { Currencypair.TABNAME })
   @PutMapping(value = "/connectors", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<ConnectorCorrectionResult>> correctConnectors(
       @RequestBody @NotEmpty @Size(max = 1000) List<@Valid ConnectorCorrection> corrections) throws Exception {

@@ -38,6 +38,7 @@ import grafiosch.entities.GNet;
 import grafiosch.entities.GNetSupplierDetail;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.entities.User;
+import grafiosch.exceptions.DataViolationException;
 import grafiosch.exceptions.ResourceNotFoundException;
 import grafiosch.repository.GNetJpaRepository;
 import grafiosch.repository.GNetSupplierDetailJpaRepository;
@@ -49,7 +50,9 @@ import grafiosch.types.TaskDataExecPriority;
 import grafiosch.types.TaskTypeBase;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.defect.ConnectorCorrection;
+import grafioschtrader.defect.ConnectorCorrection.NewListing;
 import grafioschtrader.defect.ConnectorCorrectionResult;
+import grafioschtrader.defect.ConnectorProposalService;
 import grafioschtrader.defect.SecurityEndService;
 import grafioschtrader.dto.GTSecuritiyCurrencyExchange;
 import grafioschtrader.dto.HisotryqouteLinearFilledSummary;
@@ -79,6 +82,7 @@ import grafioschtrader.repository.GTNetSupplierDetailHistJpaRepository;
 import grafioschtrader.repository.GTNetSupplierDetailLastJpaRepository;
 import grafioschtrader.repository.SecurityDerivedLinkJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
+import grafioschtrader.repository.StockexchangeJpaRepository;
 import grafioschtrader.search.SecuritycurrencySearch;
 import grafioschtrader.service.InstrumentLogoService;
 import grafioschtrader.task.exec.GTNetExchangeSyncTask;
@@ -140,6 +144,12 @@ public class SecurityResource extends UpdateCreateResource<Security> {
 
   @Autowired
   private SecurityEndService securityEndService;
+
+  @Autowired
+  private ConnectorProposalService connectorProposalService;
+
+  @Autowired
+  private StockexchangeJpaRepository stockexchangeJpaRepository;
 
   @Operation(summary = "Returns a security by its Id", description = "Only public securities and the user private security will be returned", tags = {
       Security.TABNAME })
@@ -233,27 +243,44 @@ public class SecurityResource extends UpdateCreateResource<Security> {
     return new ResponseEntity<>(urls, HttpStatus.OK);
   }
 
-  @Operation(summary = "Replaces defective connectors of several securities or ends the securities", description = """
+  @Operation(summary = "Corrects several defective securities", description = """
       Saves one security after the other through the normal update, with its checks, rights and limits, so that a user
-      who may not edit a security creates a change request. A security that cannot be saved is reported and does not
-      stop the others. The saves end after some seconds; the answer holds the securities reached until then, in the
-      order of the request, and the client sends the others again.""", tags = { Security.TABNAME })
+      who may not edit a security creates a change request. Another stock exchange, the marking as without price data and
+      another distribution frequency are accepted only while the last search still offers them. A security that cannot
+      be saved is reported and does not stop the others. The saves end after some seconds; the answer holds the
+      securities reached until then, in the order of the request, and the client sends the others again.""", tags = { Security.TABNAME })
   @PutMapping(value = "/connectors", produces = APPLICATION_JSON_VALUE)
   public ResponseEntity<List<ConnectorCorrectionResult>> correctConnectors(
       @RequestBody @NotEmpty @Size(max = 1000) List<@Valid ConnectorCorrection> corrections) throws Exception {
-    return ResponseEntity.ok(
-        connectorCorrectionService.saveAll(corrections, correction -> updateEntity(corrected(correction))));
+    return ResponseEntity.ok(connectorCorrectionService.saveAll(corrections, this::saveCorrection));
+  }
+
+  /** The marking as without price data and the changes of the security are saved together or not at all. */
+  private void saveCorrection(ConnectorCorrection correction) throws Exception {
+    Security security = corrected(correction);
+    connectorCorrectionService.saveWithMarking(correction, () -> {
+      if (correction.changesSecurity()) {
+        updateEntity(security);
+      }
+    });
   }
 
   /** The security as the client would send it: a copy of the stored one with the correction. */
   private Security corrected(ConnectorCorrection correction) {
-    Integer idTenant = ((User) SecurityContextHolder.getContext().getAuthentication().getDetails()).getIdTenant();
-    Security security = securityJpaRepository
-        .findByIdTenantPrivateIsNullOrIdTenantPrivateAndIdSecuritycurrency(correction.idSecuritycurrency(), idTenant);
+    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    Security security = securityJpaRepository.findByIdTenantPrivateIsNullOrIdTenantPrivateAndIdSecuritycurrency(
+        correction.idSecuritycurrency(), user.getIdTenant());
     if (security == null) {
       throw new ResourceNotFoundException(correction.idSecuritycurrency());
     }
+    connectorProposalService.checkOffered(user, correction);
     connectorCorrectionService.withPriceConnectors(security, correction);
+    if (correction.listing() != null) {
+      moveTo(security, correction.listing());
+    }
+    if (correction.distributionFrequency() != null) {
+      security.setDistributionFrequency(correction.distributionFrequency());
+    }
     if (correction.activeToDate() != null) {
       checkEnd(security, correction.activeToDate());
       security.setActiveToDate(correction.activeToDate());
@@ -263,6 +290,16 @@ public class SecurityResource extends UpdateCreateResource<Security> {
       security.setUrlDividendExtend(correction.dividend().urlExtension());
     }
     return security;
+  }
+
+  /** Without an intraday connector for the new exchange the present one would load the prices of the old one. */
+  private void moveTo(Security security, NewListing listing) {
+    security.setStockexchange(stockexchangeJpaRepository.findByMic(listing.mic())
+        .orElseThrow(() -> new DataViolationException("STOCKEXCHANGE", "gt.defect.offer.changed", null)));
+    security.setIdConnectorHistory(listing.history().idConnector());
+    security.setUrlHistoryExtend(listing.history().urlExtension());
+    security.setIdConnectorIntra(listing.intraday() == null ? null : listing.intraday().idConnector());
+    security.setUrlIntraExtend(listing.intraday() == null ? null : listing.intraday().urlExtension());
   }
 
   /** The end of a security concerns all tenants, and whether one of them holds it is told to an administrator only. */

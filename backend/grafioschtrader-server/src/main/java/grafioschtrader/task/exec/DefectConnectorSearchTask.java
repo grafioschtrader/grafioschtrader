@@ -8,7 +8,7 @@ import grafiosch.entities.TaskDataChange;
 import grafiosch.task.ITask;
 import grafiosch.types.ITaskType;
 import grafioschtrader.config.TaskQueueConfig;
-import grafioschtrader.defect.ConnectorProposalService;
+import grafioschtrader.defect.ConnectorSearchService;
 import grafioschtrader.types.TaskTypeExtended;
 
 /**
@@ -21,10 +21,10 @@ public class DefectConnectorSearchTask implements ITask {
 
   private static final long TIMEOUT_SECONDS = 7200;
 
-  private final ConnectorProposalService proposalService;
+  private final ConnectorSearchService searchService;
 
-  public DefectConnectorSearchTask(ConnectorProposalService proposalService) {
-    this.proposalService = proposalService;
+  public DefectConnectorSearchTask(ConnectorSearchService searchService) {
+    this.searchService = searchService;
   }
 
   @Override
@@ -34,7 +34,7 @@ public class DefectConnectorSearchTask implements ITask {
 
   @Override
   public void doWork(TaskDataChange taskDataChange) {
-    proposalService.search(Duration.ofSeconds(TIMEOUT_SECONDS));
+    searchService.search(Duration.ofSeconds(TIMEOUT_SECONDS));
   }
 
   @Override
