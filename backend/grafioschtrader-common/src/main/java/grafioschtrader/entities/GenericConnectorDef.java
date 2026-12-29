@@ -51,9 +51,9 @@ public class GenericConnectorDef extends Auditable implements Serializable {
   private Integer idGenericConnector;
 
   @NotNull
-  @Size(min = 2, max = 32)
+  @Size(min = 2, max = 23)
   @Column(name = "short_id")
-  @Schema(description = "Unique short identifier, becomes gt.datafeed.<shortId> as the connector ID")
+  @Schema(description = "Unique short identifier, becomes gt.datafeed.<shortId> as the connector ID, whose column holds 35 characters")
   @PropertySelectiveUpdatableOrWhenNull
   @LockedWhenUsed
   private String shortId;

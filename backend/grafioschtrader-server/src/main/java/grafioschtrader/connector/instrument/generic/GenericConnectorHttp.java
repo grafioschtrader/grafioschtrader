@@ -8,11 +8,15 @@ import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Flow;
 import java.util.function.Predicate;
 
 import grafioschtrader.udffill.http.UDFFillHttp;
@@ -25,7 +29,8 @@ import grafioschtrader.udffill.http.UDFFillHttp;
  * <li>a host is refused when one of its addresses is not public ({@link UDFFillHttp#isPublic});</li>
  * <li>at most {@value #MAX_REDIRECTS} redirects, followed here rather than by the client, so that each target passes
  * the same checks; none leads from https to http;</li>
- * <li>a request header that carries a secret is not sent on to another host.</li>
+ * <li>a request header that carries a secret is not sent on to another host;</li>
+ * <li>a response is read up to a maximum size.</li>
  * </ul>
  * The client resolves the host again when it connects. Both lookups are answered by the address cache of the JVM, which
  * keeps a positive answer for 30 seconds by default.
@@ -37,20 +42,31 @@ public final class GenericConnectorHttp {
   private static final Set<Integer> REDIRECT_STATUS = Set.of(301, 302, 303, 307, 308);
   private static final Set<Integer> REDIRECT_KEEPS_METHOD = Set.of(307, 308);
 
-  private final Predicate<InetAddress> addressAllowed;
+  /** Largest response of a connector in operation. Decades of daily prices take a few megabytes. */
+  static final long MAX_BODY_BYTES = 50L * 1024 * 1024;
 
-  private GenericConnectorHttp(Predicate<InetAddress> addressAllowed) {
+  private final Predicate<InetAddress> addressAllowed;
+  private final long maxBodyBytes;
+
+  private GenericConnectorHttp(Predicate<InetAddress> addressAllowed, long maxBodyBytes) {
     this.addressAllowed = addressAllowed;
+    this.maxBodyBytes = maxBodyBytes;
   }
 
   /** The instance every connector of a running installation uses. */
   public static GenericConnectorHttp publicAddressesOnly() {
-    return new GenericConnectorHttp(UDFFillHttp::isPublic);
+    return new GenericConnectorHttp(UDFFillHttp::isPublic, MAX_BODY_BYTES);
   }
 
   /** Reaches this computer as well. Only for tests that answer the requests with a local server. */
   public static GenericConnectorHttp withLoopback() {
-    return new GenericConnectorHttp(address -> address.isLoopbackAddress() || UDFFillHttp.isPublic(address));
+    return new GenericConnectorHttp(address -> address.isLoopbackAddress() || UDFFillHttp.isPublic(address),
+        MAX_BODY_BYTES);
+  }
+
+  /** The same rules for addresses with another maximum size of a response. */
+  GenericConnectorHttp withMaxBodyBytes(long maxBytes) {
+    return new GenericConnectorHttp(addressAllowed, maxBytes);
   }
 
   /**
@@ -61,7 +77,9 @@ public final class GenericConnectorHttp {
    * @param request the request; its User-Agent and other headers are kept for the redirects
    * @param secrets values whose headers stay with the host of the request; null entries are ignored
    * @return the last response, which is a redirect itself when it names no usable target
-   * @throws IllegalArgumentException when the URL or the target of a redirect is refused
+   * @throws AddressRefusedException when the URL or the target of a redirect is refused
+   * @throws UnknownHostException    when a host does not resolve
+   * @throws BodyTooLargeException   when the response exceeds the maximum size
    */
   public HttpResponse<String> send(HttpClient.Version version, CookieHandler cookies, HttpRequest request,
       String... secrets) throws IOException, InterruptedException {
@@ -74,32 +92,48 @@ public final class GenericConnectorHttp {
       HttpRequest current = request;
       for (int redirects = 0;; redirects++) {
         checkTarget(current.uri());
-        HttpResponse<String> response = client.send(current, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = sendOnce(client, current);
         URI target = redirectTarget(response);
         if (target == null) {
           return response;
         }
         if (redirects == MAX_REDIRECTS) {
-          throw new IllegalArgumentException("More than " + MAX_REDIRECTS + " redirects");
+          throw new AddressRefusedException("More than " + MAX_REDIRECTS + " redirects");
         }
         current = redirected(current, target, response.statusCode(), secrets);
       }
     }
   }
 
-  private void checkTarget(URI uri) {
+  private HttpResponse<String> sendOnce(HttpClient client, HttpRequest request)
+      throws IOException, InterruptedException {
+    HttpResponse.BodyHandler<String> text = HttpResponse.BodyHandlers.ofString();
+    try {
+      return client.send(request, info -> new LimitedBody(text.apply(info), maxBodyBytes));
+    } catch (IOException e) {
+      // The client wraps the error of the body into one of its own
+      for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+        if (cause instanceof BodyTooLargeException tooLarge) {
+          throw tooLarge;
+        }
+      }
+      throw e;
+    }
+  }
+
+  private void checkTarget(URI uri) throws UnknownHostException {
     String host = uri.getHost();
     if (!isHttp(uri) || host == null || uri.getRawUserInfo() != null) {
-      throw new IllegalArgumentException("Only http and https URLs with a host and without user info are allowed");
+      throw new AddressRefusedException("Only http and https URLs with a host and without user info are allowed");
     }
     InetAddress[] addresses;
     try {
       addresses = InetAddress.getAllByName(host);
     } catch (UnknownHostException _) {
-      throw new IllegalArgumentException("Host does not resolve: " + host);
+      throw new UnknownHostException("Host does not resolve: " + host);
     }
     if (!Arrays.stream(addresses).allMatch(addressAllowed)) {
-      throw new IllegalArgumentException("Host is not a public address: " + host);
+      throw new AddressRefusedException("Host is not a public address: " + host);
     }
   }
 
@@ -136,5 +170,63 @@ public final class GenericConnectorHttp {
   static boolean isSameHost(URI first, URI second) {
     return first.getHost() != null && second.getHost() != null
         && first.getHost().toLowerCase(Locale.ROOT).equals(second.getHost().toLowerCase(Locale.ROOT));
+  }
+
+  /**
+   * Passes a response on until it exceeds the maximum size, then cancels the transfer. The limiting subscriber of the
+   * JDK reports the excess as an unspecific {@link IOException}, which looks like a failed connection.
+   */
+  private static final class LimitedBody implements HttpResponse.BodySubscriber<String> {
+    private final HttpResponse.BodySubscriber<String> text;
+    private final long maxBytes;
+    private Flow.Subscription subscription;
+    private long bytes;
+    private boolean ended;
+
+    LimitedBody(HttpResponse.BodySubscriber<String> text, long maxBytes) {
+      this.text = text;
+      this.maxBytes = maxBytes;
+    }
+
+    @Override
+    public CompletionStage<String> getBody() {
+      return text.getBody();
+    }
+
+    @Override
+    public void onSubscribe(Flow.Subscription newSubscription) {
+      subscription = newSubscription;
+      text.onSubscribe(newSubscription);
+    }
+
+    @Override
+    public void onNext(List<ByteBuffer> item) {
+      if (ended) {
+        return;
+      }
+      bytes += item.stream().mapToLong(ByteBuffer::remaining).sum();
+      if (bytes > maxBytes) {
+        subscription.cancel();
+        onError(new BodyTooLargeException(maxBytes));
+      } else {
+        text.onNext(item);
+      }
+    }
+
+    @Override
+    public void onError(Throwable throwable) {
+      if (!ended) {
+        ended = true;
+        text.onError(throwable);
+      }
+    }
+
+    @Override
+    public void onComplete() {
+      if (!ended) {
+        ended = true;
+        text.onComplete();
+      }
+    }
   }
 }

@@ -194,7 +194,7 @@ export class GenericConnectorDefEditComponent
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 5, this.helpLink.bind(this));
 
     this.config = [
-      DynamicFieldHelper.createFieldInputStringHeqF('shortId', 32, true),
+      DynamicFieldHelper.createFieldInputStringHeqF('shortId', 23, true),
       DynamicFieldHelper.createFieldTextareaInputStringHeqF('readableName', 100, true),
       DynamicFieldHelper.createFieldTextareaInputString('en', 'DESCRIPTION', 2000, true, {
         labelSuffix: 'EN',

@@ -7,9 +7,11 @@ import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.URI;
 import java.net.URLEncoder;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 import java.time.DayOfWeek;
@@ -83,6 +85,8 @@ public class GenericFeedConnector extends BaseFeedConnector {
 
   private static final Logger log = LoggerFactory.getLogger(GenericFeedConnector.class);
   private static final ObjectMapper objectMapper = new ObjectMapper();
+  private static final List<String> DATE_PLACEHOLDERS = List.of("{fromDate}", "{toDate}", "{fromUnix}", "{toUnix}",
+      "{fromUnixMs}", "{toUnixMs}", "{fromDay}", "{fromMonth}", "{fromYear}", "{toDay}", "{toMonth}", "{toYear}");
 
   private final GenericConnectorDef connectorDef;
   private final Bucket rateLimitBucket;
@@ -427,36 +431,50 @@ public class GenericFeedConnector extends BaseFeedConnector {
     acquireRateLimit();
     try {
       String body = httpGet(url, endpoint);
-      List<Historyquote> quotes = parseHistoryResponse(endpoint, body, ticker, security, from, to);
-      if (isCashCh()) {
-        ZonedDateTime now = ZonedDateTime.now();
-        quotes.removeIf(hq -> CashCh.isRunningTradingDay(hq.getDate(), security, now));
-      }
-      if (endpoint.getEndpointOptions().contains(EndpointOption.SKIP_WEEKEND_DATA)) {
-        quotes.removeIf(hq -> {
-          DayOfWeek dow = hq.getDate().getDayOfWeek();
-          return dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY;
-        });
-      }
-      if (endpoint.getEndpointOptions().contains(EndpointOption.REMOVE_DUPLICATE_DATES)) {
-        Set<LocalDate> seenDates = new HashSet<>();
-        quotes.removeIf(hq -> !seenDates.add(hq.getDate()));
-      }
-      if (security != null && connectorDef.isGbxDividerEnabled()) {
-        double divider = FeedConnectorHelper.getMinorUnitDivider(security);
-        if (divider != 1.0) {
-          for (Historyquote hq : quotes) {
-            hq.setClose(hq.getClose() / divider);
-            hq.setOpen(hq.getOpen() / divider);
-            hq.setHigh(hq.getHigh() / divider);
-            hq.setLow(hq.getLow() / divider);
-          }
-        }
-      }
-      return quotes;
+      return usableHistory(endpoint, parseHistoryResponse(endpoint, body, ticker, security, from, to).quotes(),
+          security);
     } finally {
       releaseRateLimit();
     }
+  }
+
+  /**
+   * Turns the delivered rows into those that are stored: without the running trading day of cash.ch, weekends and
+   * repeated dates as the endpoint asks for, and in the major currency unit.
+   *
+   * @param quotes   the delivered rows; the prices of the returned rows are converted in place
+   * @param security the security whose exchange decides on the minor unit, null for a currency pair
+   */
+  private List<Historyquote> usableHistory(GenericConnectorEndpoint endpoint, List<Historyquote> quotes,
+      Security security) {
+    List<Historyquote> usable = new ArrayList<>(quotes);
+    if (isCashCh()) {
+      ZonedDateTime now = ZonedDateTime.now();
+      usable.removeIf(hq -> CashCh.isRunningTradingDay(hq.getDate(), security, now));
+    }
+    if (endpoint.getEndpointOptions().contains(EndpointOption.SKIP_WEEKEND_DATA)) {
+      usable.removeIf(hq -> {
+        DayOfWeek dow = hq.getDate().getDayOfWeek();
+        return dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY;
+      });
+    }
+    if (endpoint.getEndpointOptions().contains(EndpointOption.REMOVE_DUPLICATE_DATES)) {
+      Set<LocalDate> seenDates = new HashSet<>();
+      usable.removeIf(hq -> !seenDates.add(hq.getDate()));
+    }
+    double divider = security != null && connectorDef.isGbxDividerEnabled()
+        ? FeedConnectorHelper.getMinorUnitDivider(security)
+        : 1.0;
+    if (divider != 1.0) {
+      for (Historyquote hq : usable) {
+        hq.setClose(hq.getClose() / divider);
+        // A provider may deliver closing prices only
+        hq.setOpen(hq.getOpen() == null ? null : hq.getOpen() / divider);
+        hq.setHigh(hq.getHigh() == null ? null : hq.getHigh() / divider);
+        hq.setLow(hq.getLow() == null ? null : hq.getLow() / divider);
+      }
+    }
+    return usable;
   }
 
   private IntradayQuote fetchIntraday(GenericConnectorEndpoint endpoint, String ticker, Security security,
@@ -493,8 +511,13 @@ public class GenericFeedConnector extends BaseFeedConnector {
       long fromUnix = from.atStartOfDay(ZoneId.systemDefault()).toEpochSecond();
       long toUnix = to.atStartOfDay(ZoneId.systemDefault()).toEpochSecond();
 
-      template = template.replace("{fromDate}", formatDate(endpoint, from, false));
-      template = template.replace("{toDate}", formatDate(endpoint, to, true));
+      // The pattern may describe a date with time in the response, which a date alone cannot be formatted with
+      if (template.contains("{fromDate}")) {
+        template = template.replace("{fromDate}", formatDate(endpoint, from, false));
+      }
+      if (template.contains("{toDate}")) {
+        template = template.replace("{toDate}", formatDate(endpoint, to, true));
+      }
       template = template.replace("{fromUnix}", String.valueOf(fromUnix));
       template = template.replace("{toUnix}", String.valueOf(toUnix));
       template = template.replace("{fromUnixMs}", String.valueOf(fromUnix * 1000));
@@ -519,7 +542,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
     return connectorDef.getDomainUrl() + template;
   }
 
-  private String buildTicker(GenericConnectorEndpoint endpoint, String urlExtend, Currencypair currencyPair) {
+  String buildTicker(GenericConnectorEndpoint endpoint, String urlExtend, Currencypair currencyPair) {
     String ticker;
     if (endpoint.getTickerBuildStrategy() == TickerBuildStrategy.CURRENCY_PAIR && currencyPair != null) {
       String sep = endpoint.getCurrencyPairSeparator() != null ? endpoint.getCurrencyPairSeparator() : "";
@@ -580,6 +603,9 @@ public class GenericFeedConnector extends BaseFeedConnector {
     checkApiKeyDestination(request.uri());
     try {
       return http.send(HttpClient.Version.HTTP_2, newCookieManager(), request, apiKey);
+    } catch (BodyTooLargeException | UnknownHostException | HttpTimeoutException e) {
+      // Another protocol version does not change these
+      throw e;
     } catch (IOException e) {
       log.warn("HTTP request failed for {}, retrying with HTTP/1.1: {}", getShortID(),
           hideApiKeyForError(String.valueOf(e.getMessage())));
@@ -599,7 +625,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
   private void checkApiKeyDestination(URI uri) {
     if (apiKey != null && tokenConfig == null
         && !GenericConnectorHttp.isSameHost(uri, createUri(connectorDef.getDomainUrl()))) {
-      throw new IllegalArgumentException(
+      throw new AddressRefusedException(
           "A connector with an API key may only call the host of its domain URL, not " + uri.getHost());
     }
   }
@@ -632,7 +658,8 @@ public class GenericFeedConnector extends BaseFeedConnector {
         if (apiKey != null) {
           value = value.replace("{apiKey}", apiKey);
         }
-        requestBuilder.header(header.getHeaderName(), value);
+        // Replaces a default of the same name instead of sending both
+        requestBuilder.setHeader(header.getHeaderName(), value);
       }
     }
 
@@ -772,7 +799,11 @@ public class GenericFeedConnector extends BaseFeedConnector {
 
   // ======================== Response Parsing ========================
 
-  private List<Historyquote> parseHistoryResponse(GenericConnectorEndpoint endpoint, String body, String ticker,
+  /** Rows with a readable date, and the number of rows that had none or lacked a required field. */
+  private record ParsedHistory(List<Historyquote> quotes, int droppedRows) {
+  }
+
+  private ParsedHistory parseHistoryResponse(GenericConnectorEndpoint endpoint, String body, String ticker,
       Security security, LocalDate from, LocalDate to) throws Exception {
     ResponseFormatType format = endpoint.getResponseFormat();
     switch (format) {
@@ -799,12 +830,20 @@ public class GenericFeedConnector extends BaseFeedConnector {
     case JSON:
       return parseJsonIntraday(endpoint, body, ticker, security);
     case CSV:
-      return new IntradayQuote(parseCsvIntraday(endpoint, body), null);
+      return complete(parseCsvIntraday(endpoint, body));
     case HTML:
-      return new IntradayQuote(parseHtmlIntraday(endpoint, body), null);
+      return complete(parseHtmlIntraday(endpoint, body));
     default:
       throw new UnsupportedOperationException("Response format " + format + " not supported for intraday");
     }
+  }
+
+  /** A response without a last price is an error of the provider or of the definition, not a quote. */
+  private static IntradayQuote complete(Map<String, Double> values) {
+    if (!values.containsKey("last")) {
+      throw new IllegalArgumentException("Incomplete intraday quote");
+    }
+    return new IntradayQuote(values, null);
   }
 
   // ======================== JSON Parsing ========================
@@ -832,7 +871,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
     return data;
   }
 
-  private List<Historyquote> parseJsonHistory(GenericConnectorEndpoint endpoint, String body, String ticker,
+  private ParsedHistory parseJsonHistory(GenericConnectorEndpoint endpoint, String body, String ticker,
       Security security, LocalDate from, LocalDate to) {
     JsonNode root = readJson(endpoint, body, ticker, security, true);
     JsonNode data = jsonData(endpoint, root);
@@ -844,6 +883,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
     }
     Map<String, Integer> columns = buildColumnIndex(root, endpoint);
     List<Historyquote> quotes = new ArrayList<>();
+    int dropped = 0;
     Set<LocalDate> priceDates = isCashCh() ? new HashSet<>() : null;
     for (JsonNode row : data) {
       // Gettex includes non-trading days with a literal dash in CLOSE_PRC.
@@ -863,12 +903,14 @@ public class GenericFeedConnector extends BaseFeedConnector {
       }
       if (hq.getDate() != null) {
         quotes.add(hq);
+      } else {
+        dropped++;
       }
     }
-    return quotes;
+    return new ParsedHistory(quotes, dropped);
   }
 
-  private List<Historyquote> parallelHistory(GenericConnectorEndpoint endpoint, JsonNode data) {
+  private ParsedHistory parallelHistory(GenericConnectorEndpoint endpoint, JsonNode data) {
     Map<String, JsonNode> arrays = new HashMap<>();
     int size = 0;
     for (GenericConnectorFieldMapping mapping : endpoint.getFieldMappings()) {
@@ -881,6 +923,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
       }
     }
     List<Historyquote> quotes = new ArrayList<>();
+    int dropped = 0;
     for (int i = 0; i < size; i++) {
       Historyquote hq = new Historyquote();
       for (GenericConnectorFieldMapping mapping : endpoint.getFieldMappings()) {
@@ -889,9 +932,11 @@ public class GenericFeedConnector extends BaseFeedConnector {
       }
       if (hq.getDate() != null) {
         quotes.add(hq);
+      } else {
+        dropped++;
       }
     }
-    return quotes;
+    return new ParsedHistory(quotes, dropped);
   }
 
   private JsonNode fieldValue(GenericConnectorEndpoint endpoint, JsonNode row, Map<String, Integer> columns,
@@ -997,8 +1042,9 @@ public class GenericFeedConnector extends BaseFeedConnector {
 
   // ======================== CSV Parsing ========================
 
-  private List<Historyquote> parseCsvHistory(GenericConnectorEndpoint endpoint, String body) {
+  private ParsedHistory parseCsvHistory(GenericConnectorEndpoint endpoint, String body) {
     List<Historyquote> quotes = new ArrayList<>();
+    int dropped = 0;
     String[] lines = body.split("\\r?\\n");
     int skip = endpoint.getCsvSkipHeaderLines() != null ? endpoint.getCsvSkipHeaderLines() : 1;
     String delimiter = resolveCsvDelimiter(endpoint);
@@ -1013,21 +1059,17 @@ public class GenericFeedConnector extends BaseFeedConnector {
       boolean valid = true;
       for (GenericConnectorFieldMapping mapping : endpoint.getFieldMappings()) {
         int colIdx = mapping.getCsvColumnIndex() != null ? mapping.getCsvColumnIndex() : 0;
-        if (colIdx < columns.length) {
-          try {
-            setHistoryField(hq, mapping, stripQuotes(columns[colIdx].trim()), endpoint);
-          } catch (Exception e) {
-            if (mapping.isRequired()) {
-              valid = false;
-            }
-          }
-        }
+        boolean set = colIdx < columns.length
+            && setHistoryField(hq, mapping, stripQuotes(columns[colIdx].trim()), endpoint);
+        valid &= set || !mapping.isRequired();
       }
       if (valid && hq.getDate() != null) {
         quotes.add(hq);
+      } else {
+        dropped++;
       }
     }
-    return quotes;
+    return new ParsedHistory(quotes, dropped);
   }
 
   private Map<String, Double> parseCsvIntraday(GenericConnectorEndpoint endpoint, String body) {
@@ -1093,6 +1135,10 @@ public class GenericFeedConnector extends BaseFeedConnector {
     }
   }
 
+  private static String cleanUp(String text, String regex) {
+    return Pattern.compile(regex).matcher(GuardedText.untilInterrupted(text)).replaceAll("").trim();
+  }
+
   private Map<String, Double> parseHtmlRegexGroups(GenericConnectorEndpoint endpoint, Document doc) {
     Element element = doc.select(endpoint.getHtmlCssSelector()).first();
     if (element == null) {
@@ -1100,11 +1146,11 @@ public class GenericFeedConnector extends BaseFeedConnector {
     }
     String text = element.text();
     if (endpoint.getHtmlTextCleanup() != null) {
-      text = text.replaceAll(endpoint.getHtmlTextCleanup(), "").trim();
+      text = cleanUp(text, endpoint.getHtmlTextCleanup());
     }
 
     Pattern pattern = Pattern.compile(endpoint.getHtmlExtractRegex());
-    Matcher matcher = pattern.matcher(text);
+    Matcher matcher = pattern.matcher(GuardedText.untilInterrupted(text));
     Map<String, Double> values = new HashMap<>();
     if (matcher.find()) {
       for (GenericConnectorFieldMapping mapping : endpoint.getFieldMappings()) {
@@ -1134,11 +1180,11 @@ public class GenericFeedConnector extends BaseFeedConnector {
     }
     String text = element.text();
     if (endpoint.getHtmlTextCleanup() != null) {
-      text = text.replaceAll(endpoint.getHtmlTextCleanup(), "").trim();
+      text = cleanUp(text, endpoint.getHtmlTextCleanup());
     }
 
     String delimiter = endpoint.getHtmlSplitDelimiter() != null ? endpoint.getHtmlSplitDelimiter() : "\\s+";
-    String[] parts = text.split(delimiter);
+    String[] parts = Pattern.compile(delimiter).split(GuardedText.untilInterrupted(text));
     Map<String, Double> values = new HashMap<>();
     for (GenericConnectorFieldMapping mapping : endpoint.getFieldMappings()) {
       int idx = mapping.getCsvColumnIndex() != null ? mapping.getCsvColumnIndex() : 0;
@@ -1164,7 +1210,7 @@ public class GenericFeedConnector extends BaseFeedConnector {
       if (element != null) {
         String text = element.text();
         if (endpoint.getHtmlTextCleanup() != null) {
-          text = text.replaceAll(endpoint.getHtmlTextCleanup(), "").trim();
+          text = cleanUp(text, endpoint.getHtmlTextCleanup());
         }
         try {
           double val = parseNumber(text, endpoint.getNumberFormat());
@@ -1182,10 +1228,15 @@ public class GenericFeedConnector extends BaseFeedConnector {
 
   // ======================== Field Mapping ========================
 
-  private void setHistoryField(Historyquote hq, GenericConnectorFieldMapping mapping, String rawValue,
+  /**
+   * Sets one field of a history row.
+   *
+   * @return false when the value is empty or cannot be read, which leaves the field as it is
+   */
+  private boolean setHistoryField(Historyquote hq, GenericConnectorFieldMapping mapping, String rawValue,
       GenericConnectorEndpoint endpoint) {
     if (rawValue == null || rawValue.isEmpty()) {
-      return;
+      return false;
     }
     String target = mapping.getTargetField();
     try {
@@ -1220,11 +1271,13 @@ public class GenericFeedConnector extends BaseFeedConnector {
           break;
         }
       }
+      return true;
     } catch (Exception e) {
       if (endpoint.getResponseFormat() == ResponseFormatType.JSON && mapping.isRequired()) {
         throw new IllegalArgumentException("Invalid JSON field: " + mapping.getSourceExpression(), e);
       }
       log.debug("Failed to set history field '{}' from '{}': {}", target, rawValue, e.getMessage());
+      return false;
     }
   }
 
@@ -1328,6 +1381,8 @@ public class GenericFeedConnector extends BaseFeedConnector {
         rateLimitSemaphore.acquire();
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
+        // Going on would release a permit that was never acquired
+        throw new IllegalStateException("Interrupted while waiting for a free request", e);
       }
     }
   }
@@ -1378,62 +1433,99 @@ public class GenericFeedConnector extends BaseFeedConnector {
       currencyPair.setToCurrency(toCurrency);
     }
 
-    String url = buildUrl(endpoint, ticker, from, to, currencyPair);
-    String maskedUrl = hideApiKeyForError(url);
+    EndpointProbe probe = probe(endpoint, ticker, from, to, null, currencyPair);
+    String snippet = probe.body() != null && probe.body().length() > 5000 ? probe.body().substring(0, 5000)
+        : probe.body();
+    long duration = System.currentTimeMillis() - startTime;
+    if (probe.failure() != null) {
+      return GenericConnectorTestResult.error(probe.url(), probe.status(), snippet,
+          probe.failure().getClass().getSimpleName() + ": " + probe.failure().getMessage(), duration);
+    }
+    if (probe.status() != 200) {
+      return GenericConnectorTestResult.error(probe.url(), probe.status(), snippet, "HTTP " + probe.status(), duration);
+    }
+    List<Map<String, String>> parsedRows = "FS_HISTORY".equals(feedSupport)
+        ? probe.delivered().stream().limit(200).map(GenericFeedConnector::historyRow).toList()
+        : List.of(intradayRow(probe));
+    return GenericConnectorTestResult.success(probe.url(), probe.status(), snippet, parsedRows, duration);
+  }
+
+  private static Map<String, String> historyRow(Historyquote hq) {
+    Map<String, String> row = new LinkedHashMap<>();
+    row.put("date", hq.getDate() != null ? hq.getDate().toString() : "");
+    row.put("open", String.valueOf(hq.getOpen()));
+    row.put("high", String.valueOf(hq.getHigh()));
+    row.put("low", String.valueOf(hq.getLow()));
+    row.put("close", String.valueOf(hq.getClose()));
+    row.put("volume", String.valueOf(hq.getVolume()));
+    return row;
+  }
+
+  private static Map<String, String> intradayRow(EndpointProbe probe) {
+    Map<String, String> row = new LinkedHashMap<>();
+    if (probe.timestamp() != null) {
+      row.put("timestamp", probe.timestamp().toInstant(ZoneOffset.UTC).toString());
+    }
+    probe.intraday().forEach((field, value) -> row.put(field, String.valueOf(value)));
+    return row;
+  }
+
+  /**
+   * Sends one request to an endpoint and reads the response the way loading the prices does, without changing an
+   * instrument or the state of the endpoint. An endpoint without field mappings is only called.
+   *
+   * @param endpoint     endpoint of this connector
+   * @param ticker       the ticker as {@link #buildTicker} returns it
+   * @param from         first day; may be null for an intraday endpoint without date placeholders
+   * @param to           last day, null together with {@code from}
+   * @param security     decides on the conversion from a minor currency unit, may be null
+   * @param currencyPair fills the currency placeholders, may be null
+   * @return the outcome; a failure of the request or of reading its response is part of it
+   */
+  EndpointProbe probe(GenericConnectorEndpoint endpoint, String ticker, LocalDate from, LocalDate to, Security security,
+      Currencypair currencyPair) {
+    boolean history = "FS_HISTORY".equals(endpoint.getFeedSupport());
+    long start = System.nanoTime();
+    String url = null;
+    HttpResponse<String> response = null;
+    ParsedHistory parsed = new ParsedHistory(List.of(), 0);
+    List<Historyquote> usable = List.of();
+    IntradayQuote quote = new IntradayQuote(Map.of(), null);
+    Exception failure = null;
     try {
+      url = buildUrl(endpoint, ticker, from, to, currencyPair);
       if (isCashCh()) {
         CashCh.checkRequest(ticker, null);
       }
       acquireRateLimit();
       try {
         ensureTokenValid();
-        HttpResponse<String> response = doHttpGet(url);
-        int status = response.statusCode();
-        String body = response.body();
-        String snippet = body != null && body.length() > 5000 ? body.substring(0, 5000) : body;
-
-        if (status != 200) {
-          return GenericConnectorTestResult.error(maskedUrl, status, snippet, "HTTP " + status,
-              System.currentTimeMillis() - startTime);
-        }
-
-        List<Map<String, String>> parsedRows;
-        if ("FS_HISTORY".equals(feedSupport)) {
-          List<Historyquote> quotes = parseHistoryResponse(endpoint, body, ticker, null, from, to);
-          parsedRows = new ArrayList<>();
-          int limit = Math.min(quotes.size(), 200);
-          for (int i = 0; i < limit; i++) {
-            Historyquote hq = quotes.get(i);
-            Map<String, String> row = new LinkedHashMap<>();
-            row.put("date", hq.getDate() != null ? hq.getDate().toString() : "");
-            row.put("open", String.valueOf(hq.getOpen()));
-            row.put("high", String.valueOf(hq.getHigh()));
-            row.put("low", String.valueOf(hq.getLow()));
-            row.put("close", String.valueOf(hq.getClose()));
-            row.put("volume", String.valueOf(hq.getVolume()));
-            parsedRows.add(row);
-          }
-        } else {
-          IntradayQuote quote = parseIntradayResponse(endpoint, body, ticker, null);
-          Map<String, String> row = new LinkedHashMap<>();
-          if (quote.timestamp() != null) {
-            row.put("timestamp", quote.timestamp().toInstant(ZoneOffset.UTC).toString());
-          }
-          for (Map.Entry<String, Double> entry : quote.values().entrySet()) {
-            row.put(entry.getKey(), String.valueOf(entry.getValue()));
-          }
-          parsedRows = List.of(row);
-        }
-
-        return GenericConnectorTestResult.success(maskedUrl, status, snippet, parsedRows,
-            System.currentTimeMillis() - startTime);
+        response = doHttpGet(url);
       } finally {
         releaseRateLimit();
       }
+      if (response.statusCode() == 200 && !endpoint.getFieldMappings().isEmpty()) {
+        if (history) {
+          parsed = parseHistoryResponse(endpoint, response.body(), ticker, security, from, to);
+          usable = usableHistory(endpoint, parsed.quotes(), security);
+        } else {
+          quote = parseIntradayResponse(endpoint, response.body(), ticker, security);
+          if (security != null) {
+            applyMinorUnitDivider(security, quote.values());
+          }
+        }
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      failure = e;
     } catch (Exception e) {
-      return GenericConnectorTestResult.error(maskedUrl, 0, null, e.getClass().getSimpleName() + ": " + e.getMessage(),
-          System.currentTimeMillis() - startTime);
+      failure = e;
     }
+    return new EndpointProbe(url == null ? null : hideApiKeyForError(url),
+        response == null ? null : response.uri().getHost(), response == null ? 0 : response.statusCode(),
+        response == null ? null : response.headers().firstValue("Content-Type").orElse(null),
+        response == null ? null : response.body(), (System.nanoTime() - start) / 1_000_000, parsed.quotes(), usable,
+        parsed.droppedRows(), quote.values(), quote.timestamp(), failure);
   }
 
   // ======================== Static Builders ========================
@@ -1490,11 +1582,8 @@ public class GenericFeedConnector extends BaseFeedConnector {
 
   // ======================== Endpoint Lookup ========================
 
-  private boolean needsDatePlaceholders(GenericConnectorEndpoint endpoint) {
-    String tpl = endpoint.getUrlTemplate();
-    return tpl.contains("{fromDate}") || tpl.contains("{toDate}") || tpl.contains("{fromDay}")
-        || tpl.contains("{fromMonth}") || tpl.contains("{fromYear}") || tpl.contains("{toDay}")
-        || tpl.contains("{toMonth}") || tpl.contains("{toYear}");
+  boolean needsDatePlaceholders(GenericConnectorEndpoint endpoint) {
+    return DATE_PLACEHOLDERS.stream().anyMatch(endpoint.getUrlTemplate()::contains);
   }
 
   private GenericConnectorEndpoint findEndpoint(String feedSupport, String instrumentType) {
