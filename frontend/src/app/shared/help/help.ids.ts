@@ -69,9 +69,9 @@ export const AppHelpIds: Record<string, string> = {
 
   // AI and language models
   /** The keys with which Grafioschtrader asks a language model. */
-  HELP_AI_PROVIDER_KEYS: 'ai/providerkeys',
+  HELP_AI_PROVIDER_KEYS: 'intro/settings/ai/providerkeys',
   /** Overrides the library path: the GT manual groups the access of AI assistants under AI and language models. */
-  HELP_INTRO_SETTINGS_AI_ASSISTANT: 'ai/assistant/connection',
+  HELP_INTRO_SETTINGS_AI_ASSISTANT: 'intro/settings/ai/assistant/connection',
 
   // Watchlist
   HELP_SECTOR_PANEL: 'watchlistinstrument/sectorpanel',
