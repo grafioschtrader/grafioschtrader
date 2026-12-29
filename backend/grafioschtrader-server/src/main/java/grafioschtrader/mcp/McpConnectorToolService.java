@@ -15,6 +15,7 @@ import grafiosch.entities.User;
 import grafiosch.exceptions.LimitEntityTransactionException;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.connector.instrument.generic.ConnectorCheckResult;
+import grafioschtrader.connector.instrument.generic.ConnectorDraft;
 import grafioschtrader.connector.instrument.generic.ConnectorDraftCheckService;
 import grafioschtrader.connector.instrument.generic.ConnectorDraftException;
 import grafioschtrader.connector.instrument.generic.ConnectorDraftReader;
@@ -45,9 +46,14 @@ public class McpConnectorToolService {
   public record EndpointInfo(String feedSupport, String instrumentType, String responseFormat) {
   }
 
-  /** An existing generic connector without its headers, token configuration and creator. */
+  /**
+   * An existing generic connector without its headers, token configuration and creator.
+   *
+   * @param changeable whether the current user may still change it by a draft
+   */
   public record GenericConnectorInfo(String shortId, String name, String domainUrl, boolean activated,
-      boolean needsApiKey, List<String> supportedCategories, String geoRestrictions, List<EndpointInfo> endpoints) {
+      boolean changeable, boolean needsApiKey, List<String> supportedCategories, String geoRestrictions,
+      List<EndpointInfo> endpoints) {
   }
 
   /** A connector that is part of the program. */
@@ -69,17 +75,18 @@ public class McpConnectorToolService {
   }
 
   ConnectorList listGenericConnectors() {
+    User user = currentUser();
     return new ConnectorList(
         connectorDefs.findAll().stream().sorted(Comparator.comparing(GenericConnectorDef::getShortId))
-            .map(McpConnectorToolService::info).toList(),
+            .map(def -> info(def, draftService.isChangeable(def, user))).toList(),
         programmedConnectors.stream()
             .map(connector -> new BuiltInConnectorInfo(connector.getShortID(), connector.getReadableName()))
             .sorted(Comparator.comparing(BuiltInConnectorInfo::shortId)).toList());
   }
 
-  private static GenericConnectorInfo info(GenericConnectorDef def) {
+  private static GenericConnectorInfo info(GenericConnectorDef def, boolean changeable) {
     return new GenericConnectorInfo(def.getShortId(), def.getReadableName(), def.getDomainUrl(), def.isActivated(),
-        def.isNeedsApiKey(),
+        changeable, def.isNeedsApiKey(),
         def.getSupportedCategories() == null ? List.of()
             : Arrays.asList(def.getSupportedCategories().split("\\s*,\\s*")),
         def.getGeoRestrictions(),
@@ -115,20 +122,50 @@ public class McpConnectorToolService {
   SavedDraft createGenericConnectorDraft(Map<String, Object> draft) throws Exception {
     User user = requireWritable();
     try {
-      GenericConnectorDef saved = draftService.save(ConnectorDraftReader.readDraft(draft), user);
-      return new SavedDraft(saved.getIdGenericConnector(), saved.getShortId(), saved.getReadableName(),
-          saved.isActivated(), nextSteps(saved));
+      return savedDraft(draftService.save(ConnectorDraftReader.readDraft(draft), user));
     } catch (ConnectorDraftException e) {
       throw toToolException(e);
     }
+  }
+
+  /**
+   * Returns a connector of the current user as a draft.
+   *
+   * @param shortId the short id of a connector the user can still change
+   */
+  ConnectorDraft getGenericConnectorDraft(String shortId) {
+    try {
+      return draftService.read(shortId, currentUser());
+    } catch (ConnectorDraftException e) {
+      throw toToolException(e);
+    }
+  }
+
+  /**
+   * Replaces an inactive connector of the current user by a draft.
+   *
+   * @param draft the complete draft as the client sent it
+   */
+  SavedDraft updateGenericConnectorDraft(Map<String, Object> draft) throws Exception {
+    User user = requireWritable();
+    try {
+      return savedDraft(draftService.update(ConnectorDraftReader.readDraft(draft), user));
+    } catch (ConnectorDraftException e) {
+      throw toToolException(e);
+    }
+  }
+
+  private static SavedDraft savedDraft(GenericConnectorDef saved) {
+    return new SavedDraft(saved.getIdGenericConnector(), saved.getShortId(), saved.getReadableName(),
+        saved.isActivated(), nextSteps(saved));
   }
 
   private static List<String> nextSteps(GenericConnectorDef saved) {
     List<String> steps = new ArrayList<>();
     steps.add("The user reviews the connector in GT under Base data, generic connectors.");
     steps.add("""
-        The user clarifies the terms of use of the provider. Sending the prices over GTNet is off; the user may switch \
-        it on only if the terms allow it.""");
+        The user clarifies the terms of use of the provider. The prices may be sent over GTNet only if the \
+        terms allow it; a new connector has this switched off.""");
     if (saved.isNeedsApiKey()) {
       steps.add("An administrator enters the API key in GT. The key never belongs in this conversation.");
     }
@@ -137,11 +174,15 @@ public class McpConnectorToolService {
   }
 
   private static User requireWritable() {
-    User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
+    User user = currentUser();
     if (user.isHomeTenantReadOnly() || user.isTenantAccessReadOnly()) {
       throw new McpToolException(McpErrorCode.DOMAIN_ERROR, "gt.mcp.tenant.read.only");
     }
     return user;
+  }
+
+  private static User currentUser() {
+    return (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
   }
 
   private static McpToolException toToolException(ConnectorDraftException e) {

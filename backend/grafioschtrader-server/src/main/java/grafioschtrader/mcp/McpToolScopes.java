@@ -26,7 +26,9 @@ public final class McpToolScopes {
       Map.entry("create_price_change_alert", AccessTokenScope.WRITE), Map.entry("delete_alert", AccessTokenScope.WRITE),
       Map.entry("list_generic_connectors", AccessTokenScope.READ),
       Map.entry(GTMcpConnectorTools.CHECK_TOOL, AccessTokenScope.WRITE_EXTERNAL),
-      Map.entry(GTMcpConnectorTools.CREATE_TOOL, AccessTokenScope.WRITE_EXTERNAL));
+      Map.entry(GTMcpConnectorTools.CREATE_TOOL, AccessTokenScope.WRITE_EXTERNAL),
+      Map.entry(GTMcpConnectorTools.GET_TOOL, AccessTokenScope.WRITE_EXTERNAL),
+      Map.entry(GTMcpConnectorTools.UPDATE_TOOL, AccessTokenScope.WRITE_EXTERNAL));
 
   private McpToolScopes() {
   }

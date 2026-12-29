@@ -805,7 +805,10 @@ stay out of reach of an assistant.
   and in `ConnectorDraftValidator`. Provider text leaves the check only as `untrustedContent.bodySnippet`, never in a
   finding or the log. Each check spends the daily budget `ConnectorDraftCheck`; a draft with an API key sends nothing.
 - **`create_generic_connector_draft` saves through `ConnectorDraftService`**, with the limits of the user interface. The
-  connector stays inactive and `gtNetSendAllowed` false. No tool activates, changes or deletes a connector.
+  connector stays inactive and `gtNetSendAllowed` false. `get_` / `update_generic_connector_draft` read and replace it
+  only while `StoredConnectorDraft.requireChangeable` allows it: own, inactive, never delivered a price, and without a
+  setting `ConnectorDraft` cannot express. A new field of a draft therefore also needs its entry in
+  `StoredConnectorDraft.toDraft`, otherwise an update resets it. No tool activates or deletes a connector.
 - **Tools are registered explicitly.** `spring.ai.mcp.server.tool-callback-converter=false` also disables the
   `@McpTool` spec factory, and the annotation scanner is off, so a tool exists only if it is a method of
   `GTMcpReadTools`, `GTMcpAlertTools`, `GTMcpConnectorTools` or `GTMcpHelpTools` —

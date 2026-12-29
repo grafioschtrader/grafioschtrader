@@ -151,7 +151,7 @@ public class McpSecurityConfig {
         .map(tool -> switch (tool.tool().name()) {
         case GTMcpConnectorTools.CHECK_TOOL -> describeDraft(tool,
             Map.of("draft", schemaOf(ConnectorDraft.class), "testCase", schemaOf(ConnectorTestCase.class)));
-        case GTMcpConnectorTools.CREATE_TOOL -> describeDraft(tool,
+        case GTMcpConnectorTools.CREATE_TOOL, GTMcpConnectorTools.UPDATE_TOOL -> describeDraft(tool,
             Map.of("draft", schemaOf(ConnectorDraft.class, "readableName", "description")));
         default -> tool;
         }).toList();

@@ -50,6 +50,8 @@ class ConnectorDraftServiceTest extends BaseIntegrationTest {
   @Autowired
   private ConnectorDraftService service;
   @Autowired
+  private ConnectorDraftCheckService checkService;
+  @Autowired
   private GenericConnectorDefJpaRepository connectorDefs;
   @Autowired
   private GenericFeedConnectorFactory factory;
@@ -172,6 +174,95 @@ class ConnectorDraftServiceTest extends BaseIntegrationTest {
     assertThat(service.save(draft(Map.of()), user).getIdGenericConnector()).isPositive();
   }
 
+  @Test
+  @DisplayName("A changed draft replaces the stored connector, and only the GTNet setting survives")
+  void changedDraft() throws Exception {
+    Integer id = service.save(draft(Map.of()), user).getIdGenericConnector();
+    jdbcTemplate.update("UPDATE generic_connector_def SET gt_net_send_allowed = 1 WHERE id_generic_connector = ?", id);
+    Integer idHistory = connectorDefs.findById(id).orElseThrow().getEndpoints().getFirst().getIdEndpoint();
+    int updates = countOfToday("count_update");
+    Map<String, Object> changes = ConnectorDraftValidatorTest.map("""
+        {"readableName": "Changed draft", "description": {"de": "Neu", "en": "New"}, "httpHeaders": [],
+         "endpoints": [{"feedSupport": "FS_INTRA", "instrumentType": "SECURITY", "urlTemplate": "q/{ticker}",
+         "responseFormat": "JSON", "jsonDataStructure": "SINGLE_OBJECT",
+         "fieldMappings": [{"targetField": "last", "source": "l"}]},
+         {"feedSupport": "FS_HISTORY", "instrumentType": "SECURITY", "urlTemplate": "bars/{ticker}/{fromYear}",
+         "responseFormat": "JSON", "jsonDataStructure": "ARRAY_OF_OBJECTS",
+         "fieldMappings": [{"targetField": "date", "source": "t"}, {"targetField": "close", "source": "c"},
+         {"targetField": "open", "source": "o"}]}]}""");
+
+    service.update(draft(changes), user);
+
+    GenericConnectorDef stored = connectorDefs.findById(id).orElseThrow();
+    assertThat(stored.getReadableName()).isEqualTo("Changed draft");
+    assertThat(stored.isActivated()).isFalse();
+    assertThat(stored.isGtNetSendAllowed()).isTrue();
+    assertThat(stored.getCreatedBy()).isEqualTo(user.getIdUser());
+    assertThat(stored.getDescriptionNLS().getMap()).containsEntry("de", "Neu").containsEntry("en", "New");
+    assertThat(stored.getHttpHeaders()).isEmpty();
+    assertThat(stored.getEndpoints()).hasSize(2);
+    assertThat(stored.getEndpoints().getFirst()).satisfies(history -> {
+      assertThat(history.getIdEndpoint()).isEqualTo(idHistory);
+      assertThat(history.getUrlTemplate()).isEqualTo("bars/{ticker}/{fromYear}");
+      assertThat(history.getEndpointOptions()).isEmpty();
+      assertThat(history.getFieldMappings()).extracting(mapping -> mapping.getSourceExpression())
+          .containsExactlyInAnyOrder("t", "c", "o");
+    });
+    assertThat(countOfToday("count_update")).isEqualTo(updates + 1);
+
+    ConnectorDraft read = service.read(SHORT_ID, user);
+    service.update(read, user);
+    assertThat(service.read(SHORT_ID, user)).isEqualTo(read);
+
+    service.update(draft(Map.of()), user);
+    assertThat(connectorDefs.findById(id).orElseThrow().getEndpoints()).singleElement()
+        .satisfies(history -> assertThat(history.getFieldMappings()).hasSize(2));
+  }
+
+  @Test
+  @DisplayName("Only an inactive connector of the user that never delivered a price can be read and changed")
+  void unchangeableConnectors() throws Exception {
+    assertUnchangeable("not.found");
+    Integer id = service.save(draft(Map.of()), user).getIdGenericConnector();
+
+    jdbcTemplate.update("UPDATE generic_connector_def SET activated = 1 WHERE id_generic_connector = ?", id);
+    assertUnchangeable("in.use");
+    jdbcTemplate.update("UPDATE generic_connector_def SET activated = 0 WHERE id_generic_connector = ?", id);
+    jdbcTemplate
+        .update("UPDATE generic_connector_endpoint SET ever_used_successfully = 1 WHERE id_generic_connector = ?", id);
+    assertUnchangeable("in.use");
+    jdbcTemplate
+        .update("UPDATE generic_connector_endpoint SET ever_used_successfully = 0 WHERE id_generic_connector = ?", id);
+    jdbcTemplate
+        .update("UPDATE generic_connector_http_header SET header_name = 'Cookie' WHERE id_generic_connector = ?", id);
+    assertUnchangeable("other.settings");
+    jdbcTemplate
+        .update("UPDATE generic_connector_http_header SET header_name = 'X-Client' WHERE id_generic_connector = ?", id);
+    jdbcTemplate.update("UPDATE generic_connector_def SET created_by = ? WHERE id_generic_connector = ?",
+        user.getIdUser() + 1, id);
+    assertUnchangeable("not.own");
+    jdbcTemplate.update("UPDATE generic_connector_def SET created_by = ? WHERE id_generic_connector = ?",
+        user.getIdUser(), id);
+
+    ConnectorDraftException otherDomain = catchThrowableOfType(ConnectorDraftException.class,
+        () -> service.update(draft(Map.of("domainUrl", "https://other.example.com/")), user));
+    assertThat(otherDomain.getPath()).isEqualTo("domainUrl");
+    assertThat(connectorDefs.findById(id).orElseThrow().getReadableName()).isEqualTo("Saved draft");
+  }
+
+  @Test
+  @DisplayName("A change can be checked under the short id of the own draft, not under that of an activated connector")
+  void checkOfAChange() throws Exception {
+    Integer id = service.save(draft(Map.of()), user).getIdGenericConnector();
+    ConnectorTestCase none = new ConnectorTestCase(null, null, null);
+    assertThat(checkService.check(draft(Map.of()), none, user)).isNotNull();
+
+    jdbcTemplate.update("UPDATE generic_connector_def SET activated = 1 WHERE id_generic_connector = ?", id);
+    assertThat(
+        catchThrowableOfType(ConnectorDraftException.class, () -> checkService.check(draft(Map.of()), none, user))
+            .getMessageKey()).isEqualTo("gt.connector.draft.short.id.exists");
+  }
+
   // ------------------------------------------------ Helpers ----------------------------------------------
 
   private static ConnectorDraft draft(Map<String, Object> changes) {
@@ -185,6 +276,15 @@ class ConnectorDraftServiceTest extends BaseIntegrationTest {
         () -> service.save(draft(changes), user));
     assertThat(refusal).as(path).isNotNull();
     assertThat(refusal.getPath()).isEqualTo(path);
+  }
+
+  /** Neither reading nor changing is possible, whatever the draft contains. */
+  private void assertUnchangeable(String messageKey) {
+    assertThat(catchThrowableOfType(ConnectorDraftException.class, () -> service.read(SHORT_ID, user)).getMessageKey())
+        .isEqualTo("gt.connector.draft." + messageKey);
+    assertThat(catchThrowableOfType(ConnectorDraftException.class,
+        () -> service.update(draft(Map.of("readableName", "Other")), user)).getMessageKey())
+            .isEqualTo("gt.connector.draft." + messageKey);
   }
 
   private void signIn() {
@@ -214,9 +314,13 @@ class ConnectorDraftServiceTest extends BaseIntegrationTest {
   }
 
   private int changesOfToday() {
+    return countOfToday("count_insert");
+  }
+
+  private int countOfToday(String column) {
     return jdbcTemplate.queryForObject("""
-        SELECT COALESCE(SUM(count_insert), 0) FROM user_entity_change_count WHERE id_user = ? AND date = CURDATE()
-        AND entity_name = 'GenericConnectorDef'""", Integer.class, user.getIdUser());
+        SELECT COALESCE(SUM(%s), 0) FROM user_entity_change_count WHERE id_user = ? AND date = CURDATE()
+        AND entity_name = 'GenericConnectorDef'""".formatted(column), Integer.class, user.getIdUser());
   }
 
   private void removeConnector() {

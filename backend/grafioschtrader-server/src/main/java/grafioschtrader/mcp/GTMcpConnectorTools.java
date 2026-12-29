@@ -11,9 +11,10 @@ import org.springframework.stereotype.Component;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 
 /**
- * The tools of the MCP server for generic connectors: see which exist, try a new one and save it. The check calls an
- * address the client names and a saved draft is visible to every user, so both need the scope {@code WRITE_EXTERNAL}
- * ({@link McpToolScopes}).
+ * The tools of the MCP server for generic connectors: see which exist, try a new one, save it and change it while it is
+ * a draft. The check calls an address the client names and a saved draft is visible to every user, so these tools need
+ * the scope {@code WRITE_EXTERNAL} ({@link McpToolScopes}). So does reading a draft, because it contains the headers of
+ * the connector.
  *
  * <p>
  * The draft and the test case arrive as maps. With a typed parameter the library would drop an unknown field before the
@@ -27,6 +28,8 @@ public class GTMcpConnectorTools {
 
   static final String CHECK_TOOL = "check_generic_connector";
   static final String CREATE_TOOL = "create_generic_connector_draft";
+  static final String GET_TOOL = "get_generic_connector_draft";
+  static final String UPDATE_TOOL = "update_generic_connector_draft";
 
   private final McpToolExecutor executor;
   private final McpConnectorToolService service;
@@ -40,7 +43,8 @@ public class GTMcpConnectorTools {
       Lists the generic connectors of this installation, active and inactive ones, and the ids and names of the \
       connectors built into Grafioschtrader (GT). A connector loads historical or last prices from a data provider. \
       Call it before you draft a new generic connector: the provider may already be covered, and a shortId in use \
-      cannot be used again. It shows no headers and no API keys.""", annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
+      cannot be used again. changeable marks an inactive connector of the user that you can still improve with \
+      get_generic_connector_draft and update_generic_connector_draft. It shows no headers and no API keys.""", annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
   public CallToolResult listGenericConnectors() {
     return executor.execute("list_generic_connectors", false, _ -> service.listGenericConnectors());
   }
@@ -79,10 +83,34 @@ public class GTMcpConnectorTools {
       In addition to the fields the check needs, readableName and a description in every language of the user \
       interface are mandatory; an error names the missing field. The description tells other users what the provider \
       offers and where to find the URL extension of an instrument.
-      The tool cannot change, activate or delete a connector: a saved shortId is taken, and the user makes further \
-      changes in GT. Do not repeat the call after a success. Pass the nextSteps of the answer on to the user.""", annotations = @McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = false))
+      A saved shortId is taken: use update_generic_connector_draft for later changes. No tool can activate or delete a \
+      connector. Do not repeat the call after a success. Pass the nextSteps of the answer on to the user.""", annotations = @McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = false))
   public CallToolResult createGenericConnectorDraft(
       @McpToolParam(description = "The draft of the connector") Map<String, Object> draft) {
     return executor.execute(CREATE_TOOL, false, _ -> service.createGenericConnectorDraft(draft));
+  }
+
+  @McpTool(name = GET_TOOL, description = """
+      Requires the permission for external access. Returns a generic connector of the user in the form of a draft, as \
+      check_generic_connector and update_generic_connector_draft take it. This works only while the connector is \
+      changeable: the user created it, it is inactive and it has never delivered a price. Call it right before a \
+      change, because the user may have edited the connector in Grafioschtrader (GT) meanwhile.""", annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
+  public CallToolResult getGenericConnectorDraft(
+      @McpToolParam(description = "The shortId of the connector") String shortId) {
+    return executor.execute(GET_TOOL, false, _ -> service.getGenericConnectorDraft(shortId));
+  }
+
+  @McpTool(name = UPDATE_TOOL, description = """
+      Requires the permission for external access. Replaces a changeable generic connector of the user, the one with \
+      the shortId of the draft. It stays inactive.
+      The draft must be complete: what it leaves out is removed or gets its default value. So start from \
+      get_generic_connector_draft, change only what is needed and keep the rest. shortId and domainUrl cannot be \
+      changed; for another domainUrl save a new connector with another shortId.
+      Check the changed draft with check_generic_connector first. Then tell the user what changes and which verdict it \
+      got, and call this tool only after they agreed. An activated connector, one that has delivered prices or one of \
+      another user cannot be changed here; the error says why. Pass the nextSteps of the answer on to the user.""", annotations = @McpAnnotations(readOnlyHint = false, destructiveHint = true, idempotentHint = true, openWorldHint = false))
+  public CallToolResult updateGenericConnectorDraft(
+      @McpToolParam(description = "The complete changed draft") Map<String, Object> draft) {
+    return executor.execute(UPDATE_TOOL, false, _ -> service.updateGenericConnectorDraft(draft));
   }
 }

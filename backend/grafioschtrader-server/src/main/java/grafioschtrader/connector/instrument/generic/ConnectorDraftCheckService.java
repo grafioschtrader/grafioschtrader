@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -96,7 +97,8 @@ public class ConnectorDraftCheckService {
   }
 
   /**
-   * Checks a draft.
+   * Checks a draft. It may carry the short id of a connector the user can still change, so that a change is tried
+   * before it is saved.
    *
    * @param draft    the draft
    * @param testCase the instruments to try
@@ -108,7 +110,13 @@ public class ConnectorDraftCheckService {
    */
   public ConnectorCheckResult check(ConnectorDraft draft, ConnectorTestCase testCase, User user) {
     GenericConnectorDef def = validator.toDefinition(draft);
-    checkShortId(def.getShortId());
+    Optional<GenericConnectorDef> own = connectorDefs.findByShortId(def.getShortId())
+        .filter(stored -> StoredConnectorDraft.isChangeable(stored, user));
+    if (own.isPresent()) {
+      StoredConnectorDraft.requireSameDomain(own.get(), def);
+    } else {
+      checkShortId(def.getShortId());
+    }
     ConnectorCheckCases cases = cases(def, testCase, user.getIdTenant());
     if (!ConnectorDraftChecker.sendsRequests(def, cases)) {
       return checker.check(def, cases, () -> {

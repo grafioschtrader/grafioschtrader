@@ -219,7 +219,7 @@ public class ConnectorDraftValidator {
     return headers;
   }
 
-  private static void checkHeader(GenericConnectorDef def, HttpHeader header, String path) {
+  static void checkHeader(GenericConnectorDef def, HttpHeader header, String path) {
     String name = require(header.name(), path + ".name").toLowerCase(Locale.ROOT);
     String value = require(header.value(), path + ".value");
     if (REFUSED_HEADERS.contains(name)) {

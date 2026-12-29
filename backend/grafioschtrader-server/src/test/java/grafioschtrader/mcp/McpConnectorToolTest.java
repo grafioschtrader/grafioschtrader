@@ -47,6 +47,7 @@ import grafioschtrader.types.TenantKindType;
 import jakarta.persistence.EntityManagerFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The connector tools over the real HTTP path: who may call the check, what the client learns about the draft from the
@@ -60,6 +61,8 @@ class McpConnectorToolTest extends BaseIntegrationTest {
   private static final String EMAIL = "mcp-connector-tool@test.local";
   private static final String CHECK = "check_generic_connector";
   private static final String CREATE = "create_generic_connector_draft";
+  private static final String GET = "get_generic_connector_draft";
+  private static final String UPDATE = "update_generic_connector_draft";
   private static final Map<String, Object> TEST_CASE = Map.of("security", Map.of("historyExtension", "ABC"));
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -112,7 +115,7 @@ class McpConnectorToolTest extends BaseIntegrationTest {
   void lowerScopesAreRefused() {
     for (AccessTokenScope scope : List.of(AccessTokenScope.READ, AccessTokenScope.WRITE)) {
       String token = personalToken(scope);
-      for (String name : List.of(CHECK, CREATE)) {
+      for (String name : List.of(CHECK, CREATE, GET, UPDATE)) {
         String header = mcpRequest(token, "tools/call", Map.of("name", name, "arguments", Map.of("draft", draft())))
             .exchange().expectStatus().isForbidden().returnResult(String.class).getResponseHeaders()
             .getFirst(HttpHeaders.WWW_AUTHENTICATE);
@@ -247,16 +250,47 @@ class McpConnectorToolTest extends BaseIntegrationTest {
   }
 
   @Test
-  @DisplayName("The tool that saves declares name and description as mandatory")
+  @DisplayName("A saved draft is listed as changeable, read back and replaced by what was read and changed")
+  void changeDraft() {
+    Map<String, Object> draft = new HashMap<>(draft());
+    draft.put("readableName", "Saved by an assistant");
+    draft.put("description", Map.of("de", "Kurse", "en", "Prices"));
+    try {
+      tool(externalToken, CREATE, Map.of("draft", draft));
+      JsonNode listed = null;
+      for (JsonNode connector : tool(externalToken, "list_generic_connectors", Map.of()).get("genericConnectors")) {
+        listed = "mcpcheck".equals(connector.get("shortId").asString()) ? connector : listed;
+      }
+      assertThat(listed.get("changeable").asBoolean()).isTrue();
+
+      ObjectNode read = (ObjectNode) tool(externalToken, GET, Map.of("shortId", "mcpcheck"));
+      read.put("readableName", "Improved by an assistant");
+      JsonNode saved = tool(externalToken, UPDATE, Map.of("draft", JSON.convertValue(read, Map.class)));
+
+      assertThat(saved.get("name").asString()).isEqualTo("Improved by an assistant");
+      assertThat(saved.get("activated").asBoolean()).isFalse();
+      assertThat(tool(externalToken, GET, Map.of("shortId", "mcpcheck"))).isEqualTo(read);
+
+      JsonNode error = error(externalToken, GET, Map.of("shortId", "finnhub-unknown"));
+      assertThat(error.get("code").asString()).isEqualTo("INVALID_ARGUMENT");
+      assertThat(error.get("parameter").asString()).isEqualTo("shortId");
+    } finally {
+      connectorDefs.findByShortId("mcpcheck").ifPresent(connectorDefs::delete);
+    }
+  }
+
+  @Test
+  @DisplayName("The tools that save declare name and description as mandatory")
   void schemaOfTheSavedDraft() {
+    List<String> described = new ArrayList<>();
     for (JsonNode tool : call(externalToken, "tools/list", Map.of()).get("tools")) {
-      if (CREATE.equals(tool.get("name").asString())) {
+      if (List.of(CREATE, UPDATE).contains(tool.get("name").asString())) {
         assertThat(names(tool.at("/inputSchema/properties/draft/required"))).containsExactlyInAnyOrder("shortId",
             "domainUrl", "endpoints", "readableName", "description");
-        return;
+        described.add(tool.get("name").asString());
       }
     }
-    throw new AssertionError(CREATE + " is not offered");
+    assertThat(described).containsExactlyInAnyOrder(CREATE, UPDATE);
   }
 
   @Test
@@ -266,7 +300,7 @@ class McpConnectorToolTest extends BaseIntegrationTest {
 
     assertThat(result.get("genericConnectors")).isNotEmpty();
     assertThat(result.get("genericConnectors").get(0).propertyNames()).containsExactlyInAnyOrder("shortId", "name",
-        "domainUrl", "activated", "needsApiKey", "supportedCategories", "geoRestrictions", "endpoints");
+        "domainUrl", "activated", "changeable", "needsApiKey", "supportedCategories", "geoRestrictions", "endpoints");
     List<String> builtIn = new ArrayList<>();
     result.get("builtInConnectors").forEach(connector -> builtIn.add(connector.get("shortId").asString()));
     assertThat(builtIn).contains("yahoo", "finnhub");

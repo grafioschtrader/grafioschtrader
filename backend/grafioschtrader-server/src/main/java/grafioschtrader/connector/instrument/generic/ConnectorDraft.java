@@ -3,6 +3,7 @@ package grafioschtrader.connector.instrument.generic;
 import java.util.List;
 import java.util.Map;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import grafioschtrader.connector.instrument.IFeedConnector.AssetclassCategory;
@@ -27,6 +28,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * would otherwise declare it as mandatory.
  * </p>
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 @Schema(description = "Draft of a generic connector to one data provider")
 public record ConnectorDraft(
     @Schema(description = "Unique short id: 2 to 23 characters of a-z, 0-9, _ and -") String shortId,
@@ -73,6 +75,7 @@ public record ConnectorDraft(
       @Schema(description = "Value; {apiKey} stands for the API key, for example 'Bearer {apiKey}'") String value) {
   }
 
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   @Schema(description = "One request of the provider and how its response is read")
   public record Endpoint(@Schema(description = "FS_HISTORY: daily closes; FS_INTRA: last price") Feed feedSupport,
       InstrumentType instrumentType, @Schema(description = """
@@ -120,6 +123,7 @@ public record ConnectorDraft(
           Fields of the response. Empty to see only what GT receives from the address""") List<FieldMapping> fieldMappings) {
   }
 
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   @Schema(description = "Where a value stands in the response")
   public record FieldMapping(
       @Schema(description = """
