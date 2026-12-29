@@ -411,10 +411,22 @@ class SecuritycurrencyDefectServiceTest {
         LocalDate.now(ZoneOffset.UTC).minusDays(age), createType));
   }
 
+  /** The currency pair EUR/CAD, created inside the rolled back transaction when the database does not have it. */
   private int eurCadId() {
-    return jdbc.queryForObject(
+    List<Integer> existing = jdbc.queryForList(
         "SELECT id_securitycurrency FROM currencypair WHERE from_currency = 'EUR' AND to_currency = 'CAD'",
         Integer.class);
+    if (!existing.isEmpty()) {
+      return existing.getFirst();
+    }
+    jdbc.update("""
+        INSERT INTO securitycurrency (dtype, id_connector_history, id_connector_intra, gt_net_lastprice_send,
+          gt_net_historical_send, created_by, last_modified_by, version)
+        VALUES ('C', ?, ?, 0, 0, 0, 0, 0)""", YAHOO, YAHOO);
+    int id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Integer.class);
+    jdbc.update("INSERT INTO currencypair (id_securitycurrency, from_currency, to_currency) VALUES (?, 'EUR', 'CAD')",
+        id);
+    return id;
   }
 
   /** An active public security whose history and intraday connector is Yahoo, which needs no API key. */

@@ -67,12 +67,16 @@ const LEGAL_KEY = /^[A-Za-z0-9_.|]+$/;
  * Tokens that look like translation keys in src/app/lib but are not.
  *
  * The reference scan cannot tell an UPPER_SNAKE translation key from an UPPER_SNAKE TypeScript identifier, and both
- * shapes are common. Enum members deliberately do NOT belong here -- an enum constant rendered with
+ * shapes are common. An enum member belongs here only when the library never shows it -- a constant rendered with
  * TranslateValue.NORMAL really is resolved as a key at runtime. Only genuinely unrelated identifiers go in this list.
  */
 const NOT_NLS_KEYS = new Set([
   // GlobalSessionNames.ID_TENANT = 'idTenant' -- a sessionStorage entry name.
-  'ID_TENANT'
+  'ID_TENANT',
+  // AuditEditMode.CHANGE_REQUEST -- the mode of a dialog; the text is a column header of the application.
+  'CHANGE_REQUEST',
+  // FeatureType.GTNET -- a switch the server reports; the text is a data source of the application.
+  'GTNET'
 ]);
 
 // ---------------------------------------------------------------------------------------------- reading and writing
