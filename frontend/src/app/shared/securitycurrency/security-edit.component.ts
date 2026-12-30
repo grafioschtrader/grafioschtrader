@@ -53,7 +53,7 @@ import { SecurityBondTermsComponent } from './security-bond-terms.component';
 import { SecurityLookupDialogComponent } from '../../securitylookup/component/security-lookup-dialog.component';
 import { SecurityLookupSelection } from '../../securitylookup/model/security-lookup';
 import { chooseDistributionFrequency, selectedPriceFields } from '../../securitylookup/model/security-lookup-selection';
-import { SplitEntry, withSplit } from './split-entry';
+import { SplitEntry, withPeerSplits, withSplit } from './split-entry';
 import { type DefectSuggestion, DefectSuggestionKind } from '../../securitycurrency/model/instrument-defect';
 
 export function isManualIssuerCountryChange(
@@ -660,6 +660,7 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
    * Applies matched connector configurations and URL extensions when provided by backend.
    */
   private applyGtnetLookupData(dto: SecurityGtnetLookupDTO): void {
+    this.applyPeerSplits(dto);
     // Set direct field values; without a name chosen in the lookup, the one in the form stays
     if (dto.name) {
       requireFormControl(this.configObject.name).setValue(dto.name);
@@ -726,6 +727,20 @@ export class SecurityEditComponent extends SecuritycurrencyEdit implements OnIni
 
     // Apply matched connector configurations
     this.applyMatchedConnectors(dto);
+  }
+
+  /**
+   * Shows the splits of the chosen GTNet hit in the split table of a new security, where the user can check them before
+   * saving. A hit without this information removes the splits taken over before only when it is another security. The
+   * splits of an existing security stay untouched. Call it before the ISIN of the hit is written into the form.
+   */
+  private applyPeerSplits(dto: SecurityGtnetLookupDTO): void {
+    const isin = requireFormControl(this.configObject.isin).value;
+    if (this.securityCurrencypairCallParam()?.idSecuritycurrency != null || (!dto.splits && dto.isin === isin)) {
+      return;
+    }
+    const rows = withPeerSplits(this.seetc().dataList(), dto.splits ?? []);
+    this.seetc().setDataList(rows, rows.length > 0, []);
   }
 
   /**

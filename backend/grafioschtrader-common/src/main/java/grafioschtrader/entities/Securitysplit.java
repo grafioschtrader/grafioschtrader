@@ -39,7 +39,10 @@ public class Securitysplit extends DividendSplit implements Serializable {
   /** A smaller split moves the price no more than a strong trading day does, so its jump cannot be told apart. */
   private static final double MIN_RATIO_FOR_JUMP = 2;
 
-  /** The share of the split's logarithmic price step a daily move may reach without being taken for that step. */
+  /**
+   * The share of the split's logarithmic price step a daily move may reach without being taken for that step, and by
+   * which it may miss the step and still be taken for it.
+   */
   private static final double MAX_SHARE_OF_JUMP = 1.0 / 3;
 
   /** Closes needed from the split date on, because a provider may date the step one trading day later. */
@@ -158,8 +161,7 @@ public class Securitysplit extends DividendSplit implements Serializable {
     if (Math.max(fromFactor, toFactor) < MIN_RATIO_FOR_JUMP * Math.min(fromFactor, toFactor)) {
       return false;
     }
-    List<Historyquote> traded = quotes.stream()
-        .filter(Securitysplit::isTraded).toList();
+    List<Historyquote> traded = quotes.stream().filter(Securitysplit::isTraded).toList();
     long before = traded.stream().filter(quote -> quote.getDate().isBefore(splitDate)).count();
     if (before == 0 || traded.size() - before < MIN_CLOSES_AFTER_SPLIT) {
       return false;
@@ -171,6 +173,28 @@ public class Securitysplit extends DividendSplit implements Serializable {
       }
     }
     return true;
+  }
+
+  /**
+   * Tells whether quotes are certainly not adjusted for this split, because one of their daily moves comes near its
+   * price step. False means "not certain", never "adjusted", and is always the answer for a ratio below 2.
+   *
+   * @param quotes the quotes of this security a few days around the split date in ascending order of date
+   * @return true when the quotes still contain the price step of the split
+   */
+  public boolean isUnadjustedIn(List<Historyquote> quotes) {
+    double step = Math.log(getFactor());
+    if (Math.max(fromFactor, toFactor) < MIN_RATIO_FOR_JUMP * Math.min(fromFactor, toFactor)) {
+      return false;
+    }
+    List<Historyquote> traded = quotes.stream().filter(Securitysplit::isTraded).toList();
+    for (int i = 1; i < traded.size(); i++) {
+      double move = Math.log(traded.get(i).getClose() / traded.get(i - 1).getClose());
+      if (Math.abs(move + step) < Math.abs(step) * MAX_SHARE_OF_JUMP) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

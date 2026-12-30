@@ -1,5 +1,6 @@
 package grafioschtrader.gtnet.handler.impl;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -9,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +41,7 @@ import grafioschtrader.gtnet.model.ConnectorHint.ConnectorCapability;
 import grafioschtrader.gtnet.model.MergerGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityActionGtnetDTO;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
+import grafioschtrader.gtnet.model.SplitGtnetDTO;
 import grafioschtrader.gtnet.model.SubCategoryDetector;
 import grafioschtrader.gtnet.model.msg.SecurityLookupMsg;
 import grafioschtrader.gtnet.model.msg.SecurityLookupResponseMsg;
@@ -287,11 +290,26 @@ public class SecurityLookupHandler extends AbstractGNetMessageHandler {
       log.debug("Could not load history quality for security {}: {}", idSecurity, e.getMessage());
     }
 
-    // Dividend and split counts
     dto.setDividendCount((int) dividendJpaRepository.countByIdSecuritycurrency(idSecurity));
-    dto.setSplitCount((int) securitysplitJpaRepository.countByIdSecuritycurrency(idSecurity));
+    setSplits(dto, security);
 
     return dto;
+  }
+
+  /**
+   * Adds the splits of the security. A split on the date of a recorded spin-off is left out: it is how a data provider
+   * expresses the spin-off, and the receiver would multiply its units by it. Without any split the list is only sent
+   * when a working split connector confirms that there was none.
+   */
+  private void setSplits(SecurityGtnetLookupDTO dto, Security security) {
+    Integer idSecurity = security.getIdSecuritycurrency();
+    Set<LocalDate> spinOffDates = securityActionJpaRepository.findSpinOffsOfParent(idSecurity).stream()
+        .map(SecurityAction::getActionDate).collect(Collectors.toSet());
+    List<SplitGtnetDTO> splits = securitysplitJpaRepository.findByIdSecuritycurrencyOrderBySplitDateAsc(idSecurity)
+        .stream().filter(split -> !spinOffDates.contains(split.getSplitDate())).map(SplitGtnetDTO::of).toList();
+    dto.setSplitCount(splits.size());
+    boolean known = !splits.isEmpty() || security.getIdConnectorSplit() != null && security.getRetrySplitLoad() == 0;
+    dto.setSplits(known ? splits : null);
   }
 
   private List<ConnectorHint> buildConnectorHints(Security security) {

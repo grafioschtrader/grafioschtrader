@@ -36,6 +36,14 @@ export interface ConnectorHint {
   regexUrlPattern?: string;
 }
 
+/** A split of the peer's security: fromFactor old units become toFactor new units. */
+export interface SplitGtnetDTO {
+  /** Date as YYYY-MM-DD */
+  splitDate: string;
+  fromFactor: number;
+  toFactor: number;
+}
+
 /**
  * DTO for security metadata received from GTNet peers.
  * Contains instance-agnostic data that can be used across different GT installations.
@@ -112,6 +120,8 @@ export interface SecurityGtnetLookupDTO {
   // Dividend and split counts
   dividendCount?: number;
   splitCount?: number;
+  /** Splits of the security by date; empty when it had none, absent when the peer cannot tell. */
+  splits?: SplitGtnetDTO[];
 
   /** Matched local asset class ID based on categoryType, specialInvestmentInstrument, and subCategoryNLS */
   matchedAssetClassId?: number;

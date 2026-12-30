@@ -79,7 +79,7 @@ class ImportSecurityMatcherIntegrationTest extends SecurityActionHintTestBase {
     b.setIdConnectorSplit("gt.datafeed.yahoo");
     // Rolled back, so that no job of the running test context picks the tasks up
     new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-      List.of(a, b, c).forEach(security -> DividendSplitsHelper.queueFirstLoad(security, tasks));
+      List.of(a, b, c).forEach(security -> DividendSplitsHelper.queueFirstLoad(security, true, tasks));
       em.flush();
       assertThat(queued(a)).containsExactly(TaskTypeExtended.SECURITY_SPLIT_UPDATE_FOR_SECURITY.getValue(),
           TaskTypeExtended.SECURITY_DIVIDEND_UPDATE_FOR_SECURITY.getValue());

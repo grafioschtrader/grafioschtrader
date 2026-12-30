@@ -17,8 +17,8 @@ import { AppSettings } from '../../shared/app.settings';
 /**
  * Table component for displaying security lookup results from GTNet peers.
  * Displays a list of SecurityGtnetLookupDTO entries with single selection support.
- * Rows are expandable to show connector configuration boxes (History, Intraday, Dividend, Split) followed by a box
- * with the instrument's base data (trading period, distribution frequency, links).
+ * Rows are expandable to show connector configuration boxes (History, Intraday, Dividend, Split) followed by a box with
+ * the splits and one with the instrument's base data (trading period, distribution frequency, links).
  * When user selects an entry and clicks "Apply Selected", emits the selected DTO.
  */
 @Component({
@@ -77,6 +77,17 @@ import { AppSettings } from '../../shared/app.settings';
                 }
               </fieldset>
             }
+          }
+          @if (security.splits?.length) {
+            <fieldset class="connector-box">
+              <legend>{{ 'SECURITY_SPLITS' | translate }}</legend>
+              @for (split of security.splits; track split.splitDate) {
+                <div>
+                  <span class="connector-label">{{ formatDate(split.splitDate) }}:</span>
+                  <span class="connector-value"> {{ split.fromFactor }} : {{ split.toFactor }}</span>
+                </div>
+              }
+            </fieldset>
           }
           @if (hasSecurityProperties(security)) {
             <fieldset class="connector-box">

@@ -55,6 +55,7 @@ import grafioschtrader.entities.Security;
 import grafioschtrader.entities.SecurityAction;
 import grafioschtrader.entities.SecurityActionHint;
 import grafioschtrader.entities.Securitysplit;
+import grafioschtrader.gtnet.model.SplitGtnetDTO;
 import grafioschtrader.repository.SecurityJpaRepository.SplitAdjustedHistoryquotes;
 import grafioschtrader.repository.SecurityJpaRepository.SplitAdjustedHistoryquotesResult;
 import grafioschtrader.service.GlobalparametersService;
@@ -254,6 +255,35 @@ public class SecuritysplitJpaRepositoryImpl implements SecuritysplitJpaRepositor
   @Override
   public List<String> loadSplitDataOfSpinOffParent(Security security) {
     return loadSplitData(security, null, false);
+  }
+
+  @Override
+  @Transactional
+  public boolean takeOverSplitsOfPeer(Security security, List<SplitGtnetDTO> splits) {
+    Integer idSecuritycurrency = security.getIdSecuritycurrency();
+    List<Securitysplit> usable = splits.stream().filter(split -> split != null && split.usable())
+        .map(split -> split.toSecuritysplit(idSecuritycurrency)).filter(this::fitsStoredPrices).toList();
+    if (!security.canHaveSplitConnector() || usable.size() > globalparametersService.getMaxInstrumentSplits()
+        || usable.stream().map(Securitysplit::getSplitDate).distinct().count() < usable.size()) {
+      return false;
+    }
+    if (!usable.isEmpty()) {
+      replaceConnectorSplits(idSecuritycurrency, usable);
+    }
+    return usable.size() == splits.size();
+  }
+
+  private boolean fitsStoredPrices(Securitysplit split) {
+    LocalDate splitDate = split.getSplitDate();
+    boolean unadjusted = split.isUnadjustedIn(
+        historyquoteJpaRepository.findByIdSecuritycurrencyAndDateBetweenOrderByDate(split.getIdSecuritycurrency(),
+            splitDate.minusDays(GlobalConstants.SPLIT_DAYS_LOOK_AHEAD_FOR_JUMP),
+            splitDate.plusDays(GlobalConstants.SPLIT_DAYS_LOOK_AHEAD_FOR_JUMP)));
+    if (unadjusted) {
+      log.warn("Split {}:{} on {} of a GTNet peer is left out, the prices of security {} are not adjusted for it",
+          split.getFromFactor(), split.getToFactor(), splitDate, split.getIdSecuritycurrency());
+    }
+    return !unadjusted;
   }
 
   private List<String> loadSplitData(Security security, LocalDate requestedSplitdate, boolean checkHistory) {

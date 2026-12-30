@@ -8,6 +8,7 @@ import java.util.Optional;
 import grafioschtrader.dto.SecuritysplitDeleteAndCreateMultiple;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Securitysplit;
+import grafioschtrader.gtnet.model.SplitGtnetDTO;
 
 public interface SecuritysplitJpaRepositoryCustom {
 
@@ -39,6 +40,18 @@ public interface SecuritysplitJpaRepositoryCustom {
    * @return error messages of the connector, empty on success
    */
   List<String> loadSplitDataOfSpinOffParent(Security security);
+
+  /**
+   * Stores the splits another GTNet instance delivered for a new security, as if its split connector had read them, so
+   * that the connector may replace them later. Call it after the price history was loaded: a split is left out when the
+   * stored prices still jump by its ratio, because converting the units as well would falsify every value before it. A
+   * split outside the permitted ranges or in the future is left out too.
+   *
+   * @param security the new security
+   * @param splits   the received splits
+   * @return true when all of them were taken over, also when there were none
+   */
+  boolean takeOverSplitsOfPeer(Security security, List<SplitGtnetDTO> splits);
 
   /**
    * Loads the historical price data of a security if it reflects the split, otherwise another task is created for the

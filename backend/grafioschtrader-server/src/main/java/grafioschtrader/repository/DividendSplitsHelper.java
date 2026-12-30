@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import grafiosch.entities.TaskDataChange;
 import grafiosch.repository.TaskDataChangeJpaRepository;
+import grafiosch.types.ProgressStateType;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.connector.instrument.IFeedConnector;
 import grafioschtrader.entities.Dividend;
@@ -96,19 +97,25 @@ public abstract class DividendSplitsHelper {
   /**
    * Queues the first load of the splits and dividends of a security that was created without passing through the
    * regular save of a security, which queues them itself. The dividends follow the splits, because their split-adjusted
-   * amounts are calculated from the stored splits.
+   * amounts are calculated from the stored splits. Splits stored before this call have already queued the dividends.
    *
    * @param security                    the new security; a kind of data without a connector is left out
+   * @param loadSplits                  false when the splits of the security are already complete
    * @param taskDataChangeJpaRepository the queue of the background tasks
    */
-  public static void queueFirstLoad(Security security, TaskDataChangeJpaRepository taskDataChangeJpaRepository) {
+  public static void queueFirstLoad(Security security, boolean loadSplits,
+      TaskDataChangeJpaRepository taskDataChangeJpaRepository) {
     LocalDateTime now = LocalDateTime.now();
-    if (security.getIdConnectorSplit() != null) {
+    boolean splitJob = loadSplits && security.getIdConnectorSplit() != null;
+    if (splitJob) {
       taskDataChangeJpaRepository.save(
           new TaskDataChange(TaskTypeExtended.SECURITY_SPLIT_UPDATE_FOR_SECURITY, TaskDataExecPriority.PRIO_NORMAL,
               now.plusMinutes(1), security.getIdSecuritycurrency(), Security.class.getSimpleName()));
     }
-    if (security.getIdConnectorDividend() != null) {
+    if (security.getIdConnectorDividend() != null
+        && (splitJob || !taskDataChangeJpaRepository.existsByIdTaskAndIdEntityAndProgressStateType(
+            TaskTypeExtended.SECURITY_DIVIDEND_UPDATE_FOR_SECURITY.getValue(), security.getIdSecuritycurrency(),
+            ProgressStateType.PROG_WAITING.getValue()))) {
       taskDataChangeJpaRepository.save(dividendReload(security, now.plusMinutes(5)));
     }
   }

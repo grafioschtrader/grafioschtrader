@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -34,6 +35,7 @@ import grafiosch.service.UserService;
 import grafiosch.task.ITask;
 import grafiosch.types.ITaskType;
 import grafiosch.types.OperationType;
+import grafioschtrader.GlobalConstants;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.GTNetSecurityImpGap;
@@ -47,6 +49,7 @@ import grafioschtrader.gtnet.ImportSecurityMatcher;
 import grafioschtrader.gtnet.model.ConnectorHint;
 import grafioschtrader.gtnet.model.ConnectorHint.ConnectorCapability;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
+import grafioschtrader.gtnet.model.SplitGtnetDTO;
 import grafioschtrader.gtnet.model.msg.HistoryquoteCoverageResponseMsg;
 import grafioschtrader.repository.AssetclassJpaRepository;
 import grafioschtrader.repository.DividendSplitsHelper;
@@ -56,6 +59,7 @@ import grafioschtrader.repository.GTNetSecurityImpPosJpaRepository;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
 import grafioschtrader.repository.ImportTransactionPosJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
+import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.repository.StockexchangeJpaRepository;
 import grafioschtrader.service.GTNetHistoricalImportService;
 import grafioschtrader.service.GTNetHistoricalImportService.PeerSelection;
@@ -81,7 +85,9 @@ import grafioschtrader.types.TaskTypeExtended;
  * <li>Queries GTNet peers for coverage metadata (message code 85) to find peer with longest history</li>
  * <li>Fetches historical prices from the selected peer (message code 80)</li>
  * <li>Falls back to connector if no GTNet peer has data</li>
- * <li>Queues the load of the splits and dividends, which run as jobs of their own after this one</li>
+ * <li>Takes over the splits the peer delivered with the metadata, as far as they fit the loaded prices</li>
+ * <li>Queues the load of the dividends, and that of the splits when the peer could not settle them. Both run as jobs of
+ * their own after this one</li>
  * </ol>
  *
  * The user who started the import is charged with the limits but does not become the creator of the securities, because
@@ -145,6 +151,9 @@ public class GTNetSecurityImportTask implements ITask {
   private HistoryquoteJpaRepository historyquoteJpaRepository;
 
   @Autowired
+  private SecuritysplitJpaRepository securitysplitJpaRepository;
+
+  @Autowired
   private TaskDataChangeJpaRepository taskDataChangeJpaRepository;
 
   private static final String ENTITY_NAME_GTNET_SECURITY_IMPORT = LimitKeyConfig.ENTITY_NAME_GTNET_SECURITY_IMPORT;
@@ -187,29 +196,78 @@ public class GTNetSecurityImportTask implements ITask {
         .lookupSecuritiesBatch(positions);
 
     int[] counters = { 0, 0, 0, 0 }; // created, linked, failed, processed
-    List<GTNetSecurityImpPos> pendingHistoricalImports = new ArrayList<>();
+    List<NewSecurity> newSecurities = new ArrayList<>();
 
     try {
       for (GTNetSecurityImpPos pos : positions) {
         counters[3]++;
-        processPosition(pos, lookupResults, head, ctx, counters, positions.size(), pendingHistoricalImports);
+        processPosition(pos, lookupResults, head, ctx, counters, positions.size(), newSecurities);
       }
     } finally {
       // Also when a limit stops the import, because the securities created until then are kept
       log.info("GTNet security import ended for head {}: {} created, {} linked, {} failed", idHead, counters[0],
           counters[1], counters[2]);
-      loadDataOfNewSecurities(pendingHistoricalImports);
+      loadDataOfNewSecurities(newSecurities);
     }
   }
 
   /**
-   * Loads the prices of the created securities and queues the jobs for their splits and dividends.
+   * Loads the prices of the created securities, takes over their splits and queues the jobs for the rest.
    */
-  private void loadDataOfNewSecurities(List<GTNetSecurityImpPos> createdPositions) {
-    processHistoricalImports(createdPositions);
-    for (GTNetSecurityImpPos pos : createdPositions) {
-      DividendSplitsHelper.queueFirstLoad(pos.getSecurity(), taskDataChangeJpaRepository);
+  private void loadDataOfNewSecurities(List<NewSecurity> newSecurities) {
+    processHistoricalImports(newSecurities.stream().map(NewSecurity::pos).toList());
+    for (NewSecurity newSecurity : newSecurities) {
+      loadSplitsAndDividends(newSecurity.pos().getSecurity(), newSecurity.splits());
     }
+  }
+
+  /**
+   * Takes over the splits of the peer and queues the jobs for the dividends and, where the peer does not settle them,
+   * for the splits. That is the case when the peer does not know the splits, when its own split connector fails, when
+   * one of its splits does not fit the loaded prices, and shortly after a split, when the prices may not be adjusted
+   * yet.
+   *
+   * @param security the created security with its loaded prices
+   * @param peer     the splits of the peer
+   */
+  void loadSplitsAndDividends(Security security, PeerSplits peer) {
+    boolean settled = securitysplitJpaRepository.takeOverSplitsOfPeer(security, peer.splits()) && peer.reliable();
+    LocalDate recent = LocalDate.now().minusDays((long) GlobalConstants.MAX_DAYS_FOR_SECURITY_IS_REFLECTING_SPLIT);
+    boolean recentSplit = settled && peer.splits().stream().anyMatch(split -> split.splitDate().isAfter(recent));
+    DividendSplitsHelper.queueFirstLoad(security, !settled || recentSplit, taskDataChangeJpaRepository);
+  }
+
+  /**
+   * Chooses the splits among the answers of the peers: those of the best match, or of another answer for the same
+   * security when the best match cannot tell them reliably.
+   *
+   * @param answers   all usable answers for the position
+   * @param bestMatch the answer the security is created from
+   * @return the splits to take over
+   */
+  static PeerSplits splitsOf(List<SecurityGtnetLookupDTO> answers, SecurityGtnetLookupDTO bestMatch) {
+    return Stream.concat(Stream.of(bestMatch), answers.stream())
+        .filter(answer -> Objects.equals(answer.getIsin(), bestMatch.getIsin())
+            && Objects.equals(answer.getCurrency(), bestMatch.getCurrency()))
+        .map(PeerSplits::of).filter(PeerSplits::reliable).findFirst().orElseGet(() -> PeerSplits.of(bestMatch));
+  }
+
+  /**
+   * The splits of a peer's answer.
+   *
+   * @param splits   the splits, empty when the peer had none or did not name them
+   * @param reliable false when the peer did not name its splits or its own split connector fails
+   */
+  record PeerSplits(List<SplitGtnetDTO> splits, boolean reliable) {
+
+    static PeerSplits of(SecurityGtnetLookupDTO answer) {
+      return answer.getSplits() == null ? new PeerSplits(List.of(), false)
+          : new PeerSplits(answer.getSplits(), answer.getRetrySplitLoad() == null || answer.getRetrySplitLoad() == 0);
+    }
+  }
+
+  /** A position with the security created for it and the splits its peers named. */
+  private record NewSecurity(GTNetSecurityImpPos pos, PeerSplits splits) {
   }
 
   /**
@@ -237,17 +295,17 @@ public class GTNetSecurityImportTask implements ITask {
   /**
    * Processes a single position: finds matches, links or creates security.
    *
-   * @param pos                      the position to process
-   * @param lookupResults            batch lookup results keyed by position ID
-   * @param head                     the import head containing tenant info
-   * @param ctx                      the import context with user and flags
-   * @param counters                 array of [created, linked, failed, processed]
-   * @param totalPositions           total number of positions for limit calculation
-   * @param pendingHistoricalImports list to track positions that need historical import
+   * @param pos            the position to process
+   * @param lookupResults  batch lookup results keyed by position ID
+   * @param head           the import head containing tenant info
+   * @param ctx            the import context with user and flags
+   * @param counters       array of [created, linked, failed, processed]
+   * @param totalPositions total number of positions for limit calculation
+   * @param newSecurities  the created securities, whose prices, splits and dividends are still to be loaded
    */
   private void processPosition(GTNetSecurityImpPos pos, Map<Integer, List<SecurityGtnetLookupDTO>> lookupResults,
-      GTNetSecurityImpHead head, ImportContext ctx, int[] counters, int totalPositions,
-      List<GTNetSecurityImpPos> pendingHistoricalImports) throws TaskBackgroundException {
+      GTNetSecurityImpHead head, ImportContext ctx, int[] counters, int totalPositions, List<NewSecurity> newSecurities)
+      throws TaskBackgroundException {
     try {
       gtNetSecurityImpGapJpaRepository.deleteByIdGtNetSecurityImpPos(pos.getIdGtNetSecurityImpPos());
 
@@ -283,7 +341,7 @@ public class GTNetSecurityImportTask implements ITask {
       }
 
       checkAndEnforceLimits(ctx, counters, totalPositions);
-      createAndLinkNewSecurity(pos, bestMatch, head, ctx, counters, pendingHistoricalImports);
+      createAndLinkNewSecurity(pos, bestMatch, splitsOf(matches, bestMatch), ctx, counters, newSecurities);
 
     } catch (TaskBackgroundException tbe) {
       throw tbe;
@@ -339,11 +397,10 @@ public class GTNetSecurityImportTask implements ITask {
   }
 
   /**
-   * Creates a new security from the DTO, links it to the position, and adds to pending historical imports list.
+   * Creates a new security from the DTO, links it to the position, and notes it for loading its data.
    */
-  private void createAndLinkNewSecurity(GTNetSecurityImpPos pos, SecurityGtnetLookupDTO bestMatch,
-      GTNetSecurityImpHead head, ImportContext ctx, int[] counters,
-      List<GTNetSecurityImpPos> pendingHistoricalImports) {
+  private void createAndLinkNewSecurity(GTNetSecurityImpPos pos, SecurityGtnetLookupDTO bestMatch, PeerSplits splits,
+      ImportContext ctx, int[] counters, List<NewSecurity> newSecurities) {
     Security newSecurity = createSecurityFromDTO(bestMatch);
 
     if (newSecurity != null) {
@@ -356,8 +413,7 @@ public class GTNetSecurityImportTask implements ITask {
           pos.getIdGtNetSecurityImpPos());
       counters[0]++;
 
-      // Track for historical import
-      pendingHistoricalImports.add(pos);
+      newSecurities.add(new NewSecurity(pos, splits));
 
       if (ctx.idUser != null) {
         logSecurityCreation(ctx.idUser);

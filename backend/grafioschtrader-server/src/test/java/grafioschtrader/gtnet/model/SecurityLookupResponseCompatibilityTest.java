@@ -3,6 +3,7 @@ package grafioschtrader.gtnet.model;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -70,5 +71,18 @@ class SecurityLookupResponseCompatibilityTest {
     SecurityGtnetLookupDTO security = new SecurityGtnetLookupDTO();
     security.setIsin("LU0259321452");
     assertThat(objectMapper.writeValueAsString(security)).doesNotContain("securityActions").doesNotContain("mergers");
+  }
+
+  @Test
+  @DisplayName("No splits and unknown splits stay apart, and a split travels with its three values only")
+  void splits() {
+    SecurityGtnetLookupDTO security = new SecurityGtnetLookupDTO();
+    assertThat(objectMapper.writeValueAsString(security)).doesNotContain("\"splits\"");
+    security.setSplits(List.of());
+    assertThat(objectMapper.writeValueAsString(security)).contains("\"splits\":[]");
+    security.setSplits(List.of(new SplitGtnetDTO(LocalDate.of(2020, 8, 31), 1, 4)));
+    String json = objectMapper.writeValueAsString(security);
+    assertThat(json).contains("\"splits\":[{\"splitDate\":\"2020-08-31\",\"fromFactor\":1,\"toFactor\":4}]");
+    assertThat(objectMapper.readValue(json, SecurityGtnetLookupDTO.class).getSplits()).isEqualTo(security.getSplits());
   }
 }

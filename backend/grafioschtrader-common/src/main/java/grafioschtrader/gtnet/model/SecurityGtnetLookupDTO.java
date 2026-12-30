@@ -99,6 +99,13 @@ public class SecurityGtnetLookupDTO {
   @JsonInclude(JsonInclude.Include.NON_EMPTY)
   private List<MergerGtnetDTO> mergers;
 
+  @Schema(description = """
+      Splits of the security, ordered by date. An empty list means that the security had no split. Absent when the
+      supplier has none and cannot tell whether there was one, or when it predates the field. A split by which a data
+      provider expresses a recorded spin-off is left out.""")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private List<SplitGtnetDTO> splits;
+
   // Connector retry counters
   @Schema(description = "Retry counter for historical price data loading")
   private Short retryHistoryLoad;
@@ -416,6 +423,14 @@ public class SecurityGtnetLookupDTO {
 
   public void setAssetClassMatchType(String assetClassMatchType) {
     this.assetClassMatchType = assetClassMatchType;
+  }
+
+  public List<SplitGtnetDTO> getSplits() {
+    return splits;
+  }
+
+  public void setSplits(List<SplitGtnetDTO> splits) {
+    this.splits = splits;
   }
 
   public Short getRetryHistoryLoad() {

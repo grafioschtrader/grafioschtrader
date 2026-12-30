@@ -103,7 +103,7 @@ class GTNetSecurityImportOwnerIntegrationTest {
     dividend.setCreateModifyTime(LocalDateTime.now());
     em.persist(dividend);
     security.setIdConnectorSplit("gt.datafeed.yahoo");
-    DividendSplitsHelper.queueFirstLoad(security, tasks);
+    DividendSplitsHelper.queueFirstLoad(security, true, tasks);
     GTNetSecurityImpPos position = position(security, true);
 
     GTNetSecurityImpPos updated = positions.deleteLinkedSecurity(position.getIdGtNetSecurityImpPos(), idTenant);
