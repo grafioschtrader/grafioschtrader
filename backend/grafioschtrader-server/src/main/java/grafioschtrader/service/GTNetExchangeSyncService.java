@@ -1,7 +1,10 @@
 package grafioschtrader.service;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -13,10 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.entities.GNet;
 import grafiosch.entities.GNetConfig;
+import grafiosch.entities.GNetEntity;
 import grafiosch.entities.GNetSupplierDetail;
 import grafiosch.gnet.GNetRequestBudgetService;
 import grafiosch.gnet.GNetResponseResult;
 import grafiosch.gnet.GNetResponseValidator;
+import grafiosch.gnet.GNetTime;
 import grafiosch.gnet.GNetTimeoutHelper;
 import grafiosch.gnet.m2m.model.MessageEnvelope;
 import grafiosch.m2m.GNetMessageHelper;
@@ -56,6 +61,9 @@ import tools.jackson.databind.ObjectMapper;
  * <li>Remote server responds GT_NET_EXCHANGE_SYNC_RESPONSE_S with its own changed items</li>
  * <li>Local server updates its GNetSupplierDetail based on response</li>
  * </ol>
+ *
+ * The items travel in as many requests as the limit published by the peer demands, because a peer refuses a longer list
+ * as a whole and counts it as a violation.
  */
 @Service
 public class GTNetExchangeSyncService {
@@ -131,19 +139,83 @@ public class GTNetExchangeSyncService {
     // Build request with local items (all items in full recreation mode, changed items otherwise)
     List<ExchangeSyncItem> itemsToSend = fullRecreation ? getAllExchangeItems()
         : getChangedExchangeItems(sinceTimestamp);
-    ExchangeSyncMsg requestPayload = ExchangeSyncMsg.forRequest(fullRecreation ? null : sinceTimestamp, itemsToSend);
+    List<ExchangeSyncMsg> requests = splitIntoRequests(peer, fullRecreation ? null : sinceTimestamp, itemsToSend);
 
     // Get local GTNet entry
     Integer myGTNetId = GNetMessageHelper.getGNetMyEntryIDOrThrow(globalparametersJpaRepository);
     GNet myGTNet = gnetJpaRepository.findById(myGTNetId)
         .orElseThrow(() -> new IllegalStateException("Local GTNet entry not found"));
 
-    // Build and send request
+    log.debug("Sending exchange sync to {} with {} items in {} requests (fullRecreation={})",
+        peer.getDomainRemoteName(), itemsToSend.size(), requests.size(), fullRecreation);
+
+    // The first refused or unanswered request ends the run: the following ones would only meet the same refusal.
+    for (int i = 0; i < requests.size(); i++) {
+      if (!sendRequest(peer, config, myGTNet, requests.get(i), fullRecreation && i == 0)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Distributes the items over requests that stay within the limit the peer publishes.
+   *
+   * <p>
+   * Every request is answered with the changes of the peer since the timestamp it carries. Only the first one asks for
+   * them, the others carry a timestamp in the future, so that the peer does not repeat its whole list per request.
+   * There is always at least one request, since the changes of the peer are wanted even without own items.
+   * </p>
+   *
+   * @param peer           the remote GTNet server
+   * @param sinceTimestamp the timestamp since when changes of the peer are wanted, null for all
+   * @param items          the items to send
+   * @return the requests in the order in which they are sent
+   */
+  static List<ExchangeSyncMsg> splitIntoRequests(GNet peer, LocalDateTime sinceTimestamp,
+      List<ExchangeSyncItem> items) {
+    int limit = Objects.requireNonNullElse(smallestSyncableMaxLimit(peer), GNetEntity.DEFAULT_MAX_LIMIT);
+    List<ExchangeSyncMsg> requests = new ArrayList<>();
+    requests.add(ExchangeSyncMsg.forRequest(sinceTimestamp, items.subList(0, Math.min(limit, items.size()))));
+    LocalDateTime noFurtherChanges = GNetTime.now().plusDays(1);
+    for (int from = limit; from < items.size(); from += limit) {
+      requests.add(
+          ExchangeSyncMsg.forRequest(noFurtherChanges, items.subList(from, Math.min(from + limit, items.size()))));
+    }
+    return requests;
+  }
+
+  /**
+   * The tightest bound an instance publishes for any syncable kind.
+   *
+   * <p>
+   * A sync request is not per kind, so there is no single entity to read the limit from. Sender and receiver both take
+   * the smallest, which keeps the bound consistent with what a peer is told it may send for the most restricted kind.
+   * </p>
+   *
+   * @param gnet the GTNet entry of the receiving instance
+   * @return the smallest configured maxLimit, or null when no syncable entity is configured
+   */
+  public static Short smallestSyncableMaxLimit(GNet gnet) {
+    return Arrays.stream(GTNetExchangeKindType.values()).filter(GTNetExchangeKindType::isSyncable)
+        .map(kind -> gnet.getEntityByKind(kind.getValue()).map(GNetEntity::getMaxLimit).orElse(null))
+        .filter(Objects::nonNull).min(Short::compareTo).orElse(null);
+  }
+
+  /**
+   * Sends one request and stores the supplier details of its answer.
+   *
+   * @param peer            the remote GTNet server
+   * @param config          the configuration of the connection with the peer
+   * @param myGTNet         the local GTNet entry
+   * @param requestPayload  the items and the timestamp to send
+   * @param recreateDetails true to replace all supplier details of the peer by the answer, false to update them
+   * @return true if the peer answered and the answer was processed
+   */
+  private boolean sendRequest(GNet peer, GNetConfig config, GNet myGTNet, ExchangeSyncMsg requestPayload,
+      boolean recreateDetails) {
     MessageEnvelope requestEnvelope = MessageEnvelope.forExchange(myGTNet,
         GTNetMessageCodeType.GT_NET_EXCHANGE_SYNC_SEL_RR_C.getValue(), objectMapper.valueToTree(requestPayload));
-
-    log.debug("Sending exchange sync to {} with {} items (fullRecreation={})", peer.getDomainRemoteName(),
-        itemsToSend.size(), fullRecreation);
 
     if (!gnetRequestBudgetService.chargeOutgoing(peer, requestEnvelope.messageCode)) {
       return false;
@@ -176,16 +248,15 @@ public class GTNetExchangeSyncService {
       return true;
     }
 
-    // Process response - update or recreate supplier details based on mode
     try {
       ExchangeSyncMsg responsePayload = outcome.payloadOrNull();
-      if (fullRecreation) {
+      if (recreateDetails) {
         recreateSupplierDetails(peer, responsePayload.items);
       } else {
         updateSupplierDetails(peer, responsePayload.items);
       }
-      log.info("Exchange sync with {} complete: sent {}, received {} (fullRecreation={})", peer.getDomainRemoteName(),
-          itemsToSend.size(), responsePayload.getItemCount(), fullRecreation);
+      log.info("Exchange sync with {}: sent {}, received {} (recreateDetails={})", peer.getDomainRemoteName(),
+          requestPayload.getItemCount(), responsePayload.getItemCount(), recreateDetails);
       return true;
     } catch (Exception e) {
       log.error("Failed to parse exchange sync response from {}", peer.getDomainRemoteName(), e);

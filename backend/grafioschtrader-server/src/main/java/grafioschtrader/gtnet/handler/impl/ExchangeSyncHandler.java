@@ -1,7 +1,6 @@
 package grafioschtrader.gtnet.handler.impl;
 
 import java.time.LocalDateTime;
-import java.util.Arrays;
 import java.util.List;
 
 import org.slf4j.Logger;
@@ -10,14 +9,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import grafiosch.entities.GNet;
-import grafiosch.entities.GNetEntity;
 import grafiosch.entities.GNetMessage;
 import grafiosch.gnet.MessageCategory;
 import grafiosch.gnet.handler.AbstractGNetMessageHandler;
 import grafiosch.gnet.handler.GNetMessageContext;
 import grafiosch.gnet.handler.HandlerResult;
 import grafiosch.gnet.m2m.model.MessageEnvelope;
-import grafioschtrader.gtnet.GTNetExchangeKindType;
 import grafioschtrader.gtnet.GTNetMessageCodeType;
 import grafioschtrader.gtnet.model.msg.ExchangeSyncMsg;
 import grafioschtrader.gtnet.model.msg.ExchangeSyncMsg.ExchangeSyncItem;
@@ -83,7 +80,7 @@ public class ExchangeSyncHandler extends AbstractGNetMessageHandler {
 
     // The item list writes one supplier-detail row per element and was unbounded. It is capped against the same
     // maxLimit the price handlers use, taken from whichever syncable entity is configured with the smallest bound.
-    Short maxLimit = smallestSyncableMaxLimit(myGTNet);
+    Short maxLimit = GTNetExchangeSyncService.smallestSyncableMaxLimit(myGTNet);
     if (maxLimit != null && request.getItemCount() > maxLimit) {
       log.warn("Exchange sync from {} exceeded max_limit: {} items sent, limit is {}",
           context.getRemoteGNet() != null ? context.getRemoteGNet().getIdGNet() : null, request.getItemCount(),
@@ -114,23 +111,6 @@ public class ExchangeSyncHandler extends AbstractGNetMessageHandler {
         null, storedRequest);
     MessageEnvelope envelope = createResponseEnvelopeWithPayload(context, responseMsg, response);
     return new HandlerResult.ImmediateResponse<>(envelope);
-  }
-
-  /**
-   * The tightest bound this instance publishes for any syncable kind.
-   *
-   * <p>
-   * A sync request is not per kind, so there is no single entity to read the limit from. Taking the smallest keeps the
-   * bound consistent with what a peer is told it may send for the most restricted kind.
-   * </p>
-   *
-   * @param myGTNet the local GTNet entry
-   * @return the smallest configured maxLimit, or null when no syncable entity is configured
-   */
-  private Short smallestSyncableMaxLimit(GNet myGTNet) {
-    return Arrays.stream(GTNetExchangeKindType.values()).filter(GTNetExchangeKindType::isSyncable)
-        .map(kind -> myGTNet.getEntityByKind(kind.getValue()).map(GNetEntity::getMaxLimit).orElse(null))
-        .filter(limit -> limit != null).min(Short::compareTo).orElse(null);
   }
 
   /**

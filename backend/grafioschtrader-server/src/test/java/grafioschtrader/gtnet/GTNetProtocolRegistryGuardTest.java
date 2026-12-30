@@ -62,14 +62,13 @@ class GTNetProtocolRegistryGuardTest {
   @Test
   @DisplayName("Only the codes that stay open are delete protected")
   void theOpenRequestsAreTheOnesThatWaitForAnAnswer() {
-    // The list the repository used to hardcode held three of these five: a pending token refresh and a pending
-    // exchange sync were invisible to the reply gate and to the delete protection.
+    // Only core requests can be answered later. The exchange sync is answered in the same HTTP call: while it was listed
+    // here, every refused one stayed on the receiver as an open request that could never be deleted.
     assertThat(fullRegistry().requestCodesRequiringResponse()).containsExactlyInAnyOrder(
         GNetCoreMessageCode.GT_NET_FIRST_HANDSHAKE_SEL_RR_S.getValue(),
         GNetCoreMessageCode.GT_NET_TOKEN_REFRESH_SEL_RR_C.getValue(),
         GNetCoreMessageCode.GT_NET_UPDATE_SERVERLIST_SEL_RR_C.getValue(),
-        GNetCoreMessageCode.GT_NET_DATA_REQUEST_SEL_RR_C.getValue(),
-        GTNetMessageCodeType.GT_NET_EXCHANGE_SYNC_SEL_RR_C.getValue());
+        GNetCoreMessageCode.GT_NET_DATA_REQUEST_SEL_RR_C.getValue());
   }
 
   @Test

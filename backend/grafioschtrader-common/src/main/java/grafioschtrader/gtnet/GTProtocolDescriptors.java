@@ -14,8 +14,8 @@ import grafioschtrader.gtnet.model.msg.SecurityLookupMsg;
  *
  * <p>
  * These codes are machine-to-machine throughout: a background task or a service sends them, the answer comes back in
- * the same HTTP response, and none of them is offered in the message dialog. Only the exchange sync stays open across
- * requests, which is why it is the one application code that carries {@code requiresResponse}.
+ * the same HTTP response, and none of them is offered in the message dialog. None therefore stays open across requests,
+ * and none carries {@code requiresResponse}.
  * </p>
  *
  * <p>
@@ -59,9 +59,10 @@ public abstract class GTProtocolDescriptors {
         GNetProtocolDescriptor.response(GTNetMessageCodeType.GT_NET_LASTPRICE_MAX_LIMIT_EXCEEDED_S).transientSend()
             .systemOnlyAnswer().build(),
 
-        // Exchange configuration sync (70-71). The only application request that stays open until its answer arrives.
+        // Exchange configuration sync (70-71). The answer comes back in the same HTTP call, so a request without one was
+        // refused and never gets one. It must not count as open, or it could never be deleted.
         GNetProtocolDescriptor.request(GTNetMessageCodeType.GT_NET_EXCHANGE_SYNC_SEL_RR_C).transientSend()
-            .requiresResponse().reprocessable().responses(GTNetMessageCodeType.GT_NET_EXCHANGE_SYNC_RESPONSE_S).build(),
+            .reprocessable().responses(GTNetMessageCodeType.GT_NET_EXCHANGE_SYNC_RESPONSE_S).build(),
         GNetProtocolDescriptor.response(GTNetMessageCodeType.GT_NET_EXCHANGE_SYNC_RESPONSE_S).transientSend()
             .systemOnlyAnswer().build(),
 
