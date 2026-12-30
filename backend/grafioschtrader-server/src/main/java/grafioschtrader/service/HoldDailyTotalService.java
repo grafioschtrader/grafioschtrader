@@ -14,7 +14,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import grafioschtrader.entities.HoldDailyTotalState;
 import grafioschtrader.entities.Portfolio;
@@ -34,7 +35,7 @@ import grafioschtrader.types.TenantKindType;
  *
  * <p>
  * The rows are copies of the period holdings queries of the performance report, so they match that report by
- * construction. Per tenant, in one transaction:
+ * construction. Per tenant:
  * </p>
  * <ol>
  * <li>The marker {@code hold_daily_total_state.recalc_from_date} is lowered to the earliest day on which a price the
@@ -52,6 +53,13 @@ import grafioschtrader.types.TenantKindType;
  * A tenant without a marker has never been computed: its rows are deleted and its history is computed from the zero
  * base day, the last trading day before its first security position, or else from that first hold day. This covers new
  * tenants, tenants restored from an export and tenants whose hold tables were rebuilt.
+ * </p>
+ *
+ * <p>
+ * Each calendar year is computed in a transaction of its own that moves the marker behind the year. The marker is
+ * locked meanwhile, and a booking of the tenant waits for it; over a long history one transaction would hold up a
+ * booking for the better part of a minute. Between two years the marker tells the readers how far the rows are current,
+ * so an interrupted run leaves nothing wrong behind and the next one continues.
  * </p>
  *
  * <p>
@@ -92,6 +100,19 @@ public class HoldDailyTotalService {
   @Autowired
   private TradingDaysPlusJpaRepository tradingDaysPlusJpaRepository;
 
+  @Autowired
+  private PlatformTransactionManager transactionManager;
+
+  /**
+   * What one transaction of a run has done.
+   *
+   * @param days        the number of days written on the tenant level
+   * @param runFromDate the earliest day the run has computed so far, null when nothing was to do
+   * @param more        true when a later year is still to be computed
+   */
+  private record YearResult(int days, LocalDate runFromDate, boolean more) {
+  }
+
   /**
    * The tenants a run without a given tenant covers: every main tenant. Simulation copies are excluded.
    *
@@ -103,41 +124,92 @@ public class HoldDailyTotalService {
   }
 
   /**
-   * Brings one tenant up to date. The marker stays locked until the transaction ends, so a booking lowering it
-   * meanwhile waits and then lowers the marker written here instead of being overwritten by it.
+   * Brings one tenant up to date, one calendar year per transaction. The marker stays locked until the transaction of a
+   * year ends, so a booking lowering it meanwhile waits and then lowers the marker written here instead of being
+   * overwritten by it. The next year starts at the marker it finds, which includes the days of such a booking.
    *
    * @param idTenant the tenant
    * @param today    the current day in UTC; the rows reach up to the latest trading day on or before it
    * @return the number of days computed on the tenant level, 0 when there was nothing to do
    */
-  @Transactional
   public int updateTenant(Integer idTenant, LocalDate today) {
-    LocalDateTime scanTime = holdDailyTotalStateJpaRepository.getDatabaseNow().minusMinutes(QUOTE_SCAN_OVERLAP_MINUTES);
-    HoldDailyTotalState state = holdDailyTotalStateJpaRepository.lockByIdTenant(idTenant).orElse(null);
-    if (state == null) {
-      state = createState(idTenant);
-      if (state == null) {
-        return 0;
-      }
-    } else if (state.getQuoteCheckedTime() != null) {
-      LocalDate changedQuoteDate = holdDailyTotalJpaRepository.getEarliestChangedQuoteDateByTenant(idTenant,
-          state.getQuoteCheckedTime());
-      if (changedQuoteDate != null && changedQuoteDate.isBefore(state.getRecalcFromDate())) {
-        state.setRecalcFromDate(changedQuoteDate);
-      }
+    long started = System.currentTimeMillis();
+    TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+    LocalDate runFromDate = null;
+    int days = 0;
+    YearResult result;
+    do {
+      final LocalDate runFrom = runFromDate;
+      result = transactionTemplate.execute(_ -> updateNextYear(idTenant, runFrom, today));
+      days += result.days();
+      runFromDate = result.runFromDate();
+    } while (result.more());
+    if (runFromDate != null) {
+      log.debug("hold_daily_total of tenant {} from {}: {} days in {} ms", idTenant, runFromDate, days,
+          System.currentTimeMillis() - started);
     }
-    state.setQuoteCheckedTime(scanTime);
+    return days;
+  }
 
+  /**
+   * Computes the days from the marker to the end of its calendar year and moves the marker behind them. Runs in the
+   * transaction of its own that {@link #updateTenant} opens.
+   *
+   * @param idTenant    the tenant
+   * @param runFromDate the earliest day this run has computed so far, null for its first year
+   * @param today       the current day in UTC
+   * @return what was computed and whether a further year follows
+   */
+  private YearResult updateNextYear(Integer idTenant, LocalDate runFromDate, LocalDate today) {
+    HoldDailyTotalState state = lockState(idTenant, runFromDate == null);
+    if (state == null) {
+      return new YearResult(0, runFromDate, false);
+    }
     LocalDate fromDate = state.getRecalcFromDate();
     TradingDaysPlus latestTradingDay = tradingDaysPlusJpaRepository
         .findTopByTradingDateLessThanOrderByTradingDateDesc(today.plusDays(1));
     if (latestTradingDay == null || fromDate.isAfter(latestTradingDay.getTradingDate())) {
-      return 0;
+      return new YearResult(0, runFromDate, false);
     }
-    LocalDate toDate = latestTradingDay.getTradingDate();
+    LocalDate lastDate = latestTradingDay.getTradingDate();
+    LocalDate endOfYear = fromDate.withDayOfYear(fromDate.lengthOfYear());
+    boolean more = endOfYear.isBefore(lastDate);
+    LocalDate toDate = more ? endOfYear : lastDate;
+    LocalDate earliestDate = runFromDate == null || fromDate.isBefore(runFromDate) ? fromDate : runFromDate;
     int days = recompute(idTenant, fromDate, toDate);
-    state.setRecalcFromDate(getNextRecalcFromDate(idTenant, fromDate, toDate, today));
-    return days;
+    state.setRecalcFromDate(
+        more ? toDate.plusDays(1) : getNextRecalcFromDate(idTenant, earliestDate, lastDate, today));
+    return new YearResult(days, earliestDate, more);
+  }
+
+  /**
+   * Locks the marker of a tenant. The first year of a run also lowers it to the earliest day whose price has changed
+   * since the previous run. A tenant without a marker gets one; that also happens in the middle of a run when its hold
+   * tables were rebuilt meanwhile.
+   *
+   * @param idTenant  the tenant
+   * @param firstYear true for the first year of a run
+   * @return the locked marker, or null when the tenant has not held any security yet
+   */
+  private HoldDailyTotalState lockState(Integer idTenant, boolean firstYear) {
+    LocalDateTime scanTime = holdDailyTotalStateJpaRepository.getDatabaseNow().minusMinutes(QUOTE_SCAN_OVERLAP_MINUTES);
+    HoldDailyTotalState state = holdDailyTotalStateJpaRepository.lockByIdTenant(idTenant).orElse(null);
+    if (state == null) {
+      state = createState(idTenant);
+      if (state != null) {
+        state.setQuoteCheckedTime(scanTime);
+      }
+    } else if (firstYear) {
+      if (state.getQuoteCheckedTime() != null) {
+        LocalDate changedQuoteDate = holdDailyTotalJpaRepository.getEarliestChangedQuoteDateByTenant(idTenant,
+            state.getQuoteCheckedTime());
+        if (changedQuoteDate != null && changedQuoteDate.isBefore(state.getRecalcFromDate())) {
+          state.setRecalcFromDate(changedQuoteDate);
+        }
+      }
+      state.setQuoteCheckedTime(scanTime);
+    }
+    return state;
   }
 
   /**
@@ -160,9 +232,9 @@ public class HoldDailyTotalService {
   }
 
   /**
-   * Replaces the rows of a tenant from one day on, on the tenant level and for every portfolio. The range is processed
-   * in calendar years, which bounds the size of each query of a long history; every day is computed on its own by the
-   * queries, so the result does not depend on the chunking.
+   * Replaces the rows of a tenant from one day on, on the tenant level and for every portfolio. The rows after the
+   * range are deleted as well, they are outdated and follow with the next years. Every day is computed on its own by
+   * the queries, so the result does not depend on the division into years.
    *
    * @param idTenant the tenant
    * @param fromDate the first day to compute, inclusive
@@ -170,37 +242,20 @@ public class HoldDailyTotalService {
    * @return the number of rows written on the tenant level
    */
   private int recompute(Integer idTenant, LocalDate fromDate, LocalDate toDate) {
-    long started = System.currentTimeMillis();
     holdDailyTotalJpaRepository.removeByIdTenantFromDate(idTenant, fromDate);
-    List<Portfolio> portfolios = portfolioJpaRepository.findByIdTenantOrderByName(idTenant);
     LocalDate zeroBaseTenant = holdSecurityaccountSecurityJpaRepository.getZeroBaseDateByTenant(idTenant);
-    List<LocalDate> zeroBasePortfolios = portfolios.stream()
-        .map(p -> holdSecurityaccountSecurityJpaRepository.getZeroBaseDateByPortfolio(p.getIdPortfolio())).toList();
-    int tenantRows = 0;
-    for (LocalDate chunkFrom = fromDate; !chunkFrom.isAfter(toDate); chunkFrom = chunkFrom.plusYears(1)
-        .withDayOfYear(1)) {
-      LocalDate chunkTo = chunkFrom.withDayOfYear(chunkFrom.lengthOfYear());
-      if (chunkTo.isAfter(toDate)) {
-        chunkTo = toDate;
-      }
-      final LocalDate cFrom = chunkFrom;
-      final LocalDate cTo = chunkTo;
-      List<IPeriodHolding> tenantHoldings = withZeroBase(
-          holdSecurityaccountSecurityJpaRepository.getPeriodHoldingsByTenant(idTenant, cFrom, cTo), zeroBaseTenant,
-          cFrom, cTo,
-          () -> holdSecurityaccountSecurityJpaRepository.getPeriodHoldingZeroBaseByTenant(idTenant, zeroBaseTenant));
-      tenantRows += save(idTenant, null, tenantHoldings);
-      for (int i = 0; i < portfolios.size(); i++) {
-        Integer idPortfolio = portfolios.get(i).getIdPortfolio();
-        LocalDate zeroBase = zeroBasePortfolios.get(i);
-        save(idTenant, idPortfolio, withZeroBase(
-            holdSecurityaccountSecurityJpaRepository.getPeriodHoldingsByPortfolio(idPortfolio, cFrom, cTo), zeroBase,
-            cFrom, cTo,
-            () -> holdSecurityaccountSecurityJpaRepository.getPeriodHoldingZeroBaseByPortfolio(idPortfolio, zeroBase)));
-      }
+    int tenantRows = save(idTenant, null, withZeroBase(
+        holdSecurityaccountSecurityJpaRepository.getPeriodHoldingsByTenant(idTenant, fromDate, toDate), zeroBaseTenant,
+        fromDate, toDate,
+        () -> holdSecurityaccountSecurityJpaRepository.getPeriodHoldingZeroBaseByTenant(idTenant, zeroBaseTenant)));
+    for (Portfolio portfolio : portfolioJpaRepository.findByIdTenantOrderByName(idTenant)) {
+      Integer idPortfolio = portfolio.getIdPortfolio();
+      LocalDate zeroBase = holdSecurityaccountSecurityJpaRepository.getZeroBaseDateByPortfolio(idPortfolio);
+      save(idTenant, idPortfolio, withZeroBase(
+          holdSecurityaccountSecurityJpaRepository.getPeriodHoldingsByPortfolio(idPortfolio, fromDate, toDate),
+          zeroBase, fromDate, toDate,
+          () -> holdSecurityaccountSecurityJpaRepository.getPeriodHoldingZeroBaseByPortfolio(idPortfolio, zeroBase)));
     }
-    log.debug("hold_daily_total of tenant {} from {} to {}: {} days in {} ms", idTenant, fromDate, toDate, tenantRows,
-        System.currentTimeMillis() - started);
     return tenantRows;
   }
 

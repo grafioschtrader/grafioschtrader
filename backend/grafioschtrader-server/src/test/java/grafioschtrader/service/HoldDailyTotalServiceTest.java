@@ -3,6 +3,8 @@ package grafioschtrader.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,17 +14,19 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import grafioschtrader.entities.HoldDailyTotal;
 import grafioschtrader.entities.HoldDailyTotalState;
@@ -63,6 +67,8 @@ class HoldDailyTotalServiceTest {
   private TenantJpaRepository tenantJpaRepository;
   @Mock
   private TradingDaysPlusJpaRepository tradingDaysPlusJpaRepository;
+  @Mock
+  private PlatformTransactionManager transactionManager;
 
   @InjectMocks
   private HoldDailyTotalService service;
@@ -186,8 +192,9 @@ class HoldDailyTotalServiceTest {
     LocalDate yesterday = TODAY.minusDays(1);
     HoldDailyTotalState state = state(yesterday);
     latestTradingDay(TODAY);
-    when(holdSecurityaccountSecurityJpaRepository.getMissingsQuoteDaysByTenant(ID_TENANT))
-        .thenReturn(Set.of(yesterday, TODAY.minusYears(2)));
+    when(tradingDaysPlusJpaRepository.findByTradingDateBetweenOrderByTradingDate(yesterday, TODAY))
+        .thenReturn(List.of(new TradingDaysPlus(yesterday), new TradingDaysPlus(TODAY)));
+    when(holdDailyTotalJpaRepository.getHoldDatesByTenant(ID_TENANT, yesterday, TODAY)).thenReturn(List.of(TODAY));
 
     service.updateTenant(ID_TENANT, TODAY);
 
@@ -213,6 +220,35 @@ class HoldDailyTotalServiceTest {
     verify(holdDailyTotalJpaRepository).removeByIdTenant(ID_TENANT);
     verify(holdDailyTotalJpaRepository, never()).getEarliestChangedQuoteDateByTenant(any(), any());
     assertThat(savedRows()).extracting(HoldDailyTotal::getHoldDate).containsExactly(zeroBase, TODAY);
+  }
+
+  @Test
+  @DisplayName("A booking between two years of a run takes the run back to its day")
+  void bookingBetweenTwoYears() {
+    LocalDate start = LocalDate.of(2025, 3, 3);
+    LocalDate booked = LocalDate.of(2025, 11, 3);
+    HoldDailyTotalState state = state(start);
+    latestTradingDay(TODAY);
+    AtomicInteger commits = new AtomicInteger();
+    doAnswer(_ -> {
+      if (commits.incrementAndGet() == 1) {
+        assertThat(state.getRecalcFromDate()).isEqualTo(LocalDate.of(2026, 1, 1));
+        state.setRecalcFromDate(booked);
+      }
+      return null;
+    }).when(transactionManager).commit(any());
+
+    service.updateTenant(ID_TENANT, TODAY);
+
+    assertThat(commits).hasValue(3);
+    InOrder order = inOrder(holdSecurityaccountSecurityJpaRepository);
+    order.verify(holdSecurityaccountSecurityJpaRepository).getPeriodHoldingsByTenant(ID_TENANT, start,
+        LocalDate.of(2025, 12, 31));
+    order.verify(holdSecurityaccountSecurityJpaRepository).getPeriodHoldingsByTenant(ID_TENANT, booked,
+        LocalDate.of(2025, 12, 31));
+    order.verify(holdSecurityaccountSecurityJpaRepository).getPeriodHoldingsByTenant(ID_TENANT,
+        LocalDate.of(2026, 1, 1), TODAY);
+    assertThat(state.getRecalcFromDate()).isEqualTo(TODAY.plusDays(1));
   }
 
 }

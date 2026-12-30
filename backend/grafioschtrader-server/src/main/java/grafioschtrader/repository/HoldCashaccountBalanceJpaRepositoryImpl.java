@@ -9,6 +9,7 @@ import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.entities.Currencypair;
@@ -125,7 +126,9 @@ public class HoldCashaccountBalanceJpaRepositoryImpl implements HoldCashaccountB
   }
 
   @Override
-  @Transactional
+  // READ_COMMITTED for an import, which has no transaction around it: HoldDailyTotalService may commit the marker of the
+  // tenant while this method waits for it
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   @Modifying
   public void adjustCashaccountBalance(Transaction transaction, TransactionPreImage preImage) {
     Tenant tenant = tenantJpaRepository.getReferenceById(transaction.getIdTenant());

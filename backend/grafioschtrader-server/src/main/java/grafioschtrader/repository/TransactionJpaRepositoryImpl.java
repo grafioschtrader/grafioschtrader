@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.BaseConstants;
@@ -128,7 +129,8 @@ public class TransactionJpaRepositoryImpl extends BaseRepositoryImpl<Transaction
   }
 
   @Override
-  @Transactional
+  // READ_COMMITTED: HoldDailyTotalService may commit the marker of the tenant while this booking waits for it
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   @Modifying
   public CashAccountTransfer updateCreateCashaccountTransfer(CashAccountTransfer cashAccountTransfer,
       CashAccountTransfer cashAccountTransferExisting) {
@@ -180,7 +182,8 @@ public class TransactionJpaRepositoryImpl extends BaseRepositoryImpl<Transaction
   }
 
   @Override
-  @Transactional
+  // READ_COMMITTED: HoldDailyTotalService may commit the marker of the tenant while this booking waits for it
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   @Modifying
   public Transaction saveOnlyAttributes(final Transaction transaction, Transaction existingEntity,
       final Set<Class<? extends Annotation>> updatePropertyLevelClasses) {
@@ -853,7 +856,8 @@ public class TransactionJpaRepositoryImpl extends BaseRepositoryImpl<Transaction
   }
 
   @Override
-  @Transactional
+  // READ_COMMITTED: HoldDailyTotalService may commit the marker of the tenant while this booking waits for it
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   @Modifying
   public void deleteSingleDoubleTransaction(final Integer idTransaction) {
     final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
@@ -861,7 +865,8 @@ public class TransactionJpaRepositoryImpl extends BaseRepositoryImpl<Transaction
   }
 
   @Override
-  @Transactional
+  // READ_COMMITTED: HoldDailyTotalService may commit the marker of the tenant while this booking waits for it
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   @Modifying
   public void deleteSingleDoubleTransactionOfTenant(final Integer idTenant, final Integer idTransaction) {
     tenantJpaRepository.lockMonitoringTenant(idTenant);
