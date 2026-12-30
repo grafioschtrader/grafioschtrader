@@ -172,6 +172,11 @@ public class UserServiceImpl implements UserService {
   }
 
   @Override
+  public Optional<User> findMainAdmin() {
+    return userJpaRepository.findByEmail(mainUserAdminMail);
+  }
+
+  @Override
   public User createUserForVerification(final UserDTO userDTO, final String hostNameAndBaseName) throws Exception {
     checkApplExeedsUserLimit(userDTO.getLocaleStr());
     checkPasswordAgainstRegex(userDTO.getPassword());

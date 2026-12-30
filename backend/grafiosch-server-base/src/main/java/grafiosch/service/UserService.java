@@ -68,6 +68,13 @@ public interface UserService extends UserDetailsService {
   Optional<User> findUser(Integer id);
 
   /**
+   * Finds the main administrator, who is the user registered with the e-mail address of {@code g.main.user.admin.mail}.
+   *
+   * @return the main administrator, or empty when nobody is registered with this address
+   */
+  Optional<User> findMainAdmin();
+
+  /**
    * Updates user profile information excluding password changes.
    *
    * <p>

@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import grafiosch.BaseConstants;
 import grafiosch.entities.GNet;
 import grafiosch.entities.TaskDataChange;
 import grafiosch.entities.User;
@@ -29,6 +30,7 @@ import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.repository.UserEntityChangeCountJpaRepository;
 import grafiosch.repository.UserJpaRepository;
 import grafiosch.service.EntityLimitService;
+import grafiosch.service.UserService;
 import grafiosch.task.ITask;
 import grafiosch.types.ITaskType;
 import grafiosch.types.OperationType;
@@ -82,8 +84,9 @@ import grafioschtrader.types.TaskTypeExtended;
  * <li>Queues the load of the splits and dividends, which run as jobs of their own after this one</li>
  * </ol>
  *
- * The user who started the import is charged with the limits but does not become the creator of the securities. They
- * belong to nobody, because any user can run the import and would otherwise own instruments that everybody uses.
+ * The user who started the import is charged with the limits but does not become the creator of the securities, because
+ * any user can run the import and would otherwise own instruments that everybody uses. They belong to the main
+ * administrator, or to the system user when there is none.
  *
  * @see TaskTypeExtended#GTNET_SECURITY_IMPORT_POSITIONS
  * @see GTNetHistoricalImportService for the historical import orchestration
@@ -125,6 +128,9 @@ public class GTNetSecurityImportTask implements ITask {
 
   @Autowired
   private UserJpaRepository userJpaRepository;
+
+  @Autowired
+  private UserService userService;
 
   @Autowired
   private UserEntityChangeCountJpaRepository userEntityChangeCountJpaRepository;
@@ -426,13 +432,13 @@ public class GTNetSecurityImportTask implements ITask {
   }
 
   /**
-   * Creates a new public security from the GTNet lookup DTO. Its creator is the user 0 of the background tasks, see the
-   * class description.
+   * Creates a new public security from the GTNet lookup DTO. The creator is set after the insert, because the audit of
+   * a background task always inserts the system user.
    *
    * @param dto the lookup result DTO containing security metadata
    * @return the created and persisted Security, or null if required data is missing
    */
-  private Security createSecurityFromDTO(SecurityGtnetLookupDTO dto) {
+  Security createSecurityFromDTO(SecurityGtnetLookupDTO dto) {
     Assetclass assetclass = findOrCreateAssetclass(dto);
     if (assetclass == null) {
       log.warn("Could not find asset class for security {}", dto.getIsin());
@@ -456,7 +462,9 @@ public class GTNetSecurityImportTask implements ITask {
     applyConnectorSettings(security, dto);
     applyOptionalProperties(security, dto);
 
-    return securityJpaRepository.save(security);
+    Security created = securityJpaRepository.save(security);
+    created.setCreatedBy(userService.findMainAdmin().map(User::getIdUser).orElse(BaseConstants.SYSTEM_ID_USER));
+    return securityJpaRepository.save(created);
   }
 
   /**

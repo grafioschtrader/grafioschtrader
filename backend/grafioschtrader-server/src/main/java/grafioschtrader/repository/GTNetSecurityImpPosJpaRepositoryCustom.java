@@ -62,9 +62,12 @@ public interface GTNetSecurityImpPosJpaRepositoryCustom {
    * This operation:
    * <ol>
    * <li>Unlinks the security from the position (sets security reference to null)</li>
-   * <li>Deletes all history quotes for the security</li>
+   * <li>Deletes the history quotes, the splits and dividends of the connectors and the waiting tasks of the
+   * security</li>
    * <li>Deletes the security entity from the database</li>
    * </ol>
+   * Only a security that the import created itself can be deleted. One that it merely matched existed before and does
+   * not belong to the import.
    *
    * @param idGtNetSecurityImpPos the position ID
    * @param idTenant              the tenant ID for access verification

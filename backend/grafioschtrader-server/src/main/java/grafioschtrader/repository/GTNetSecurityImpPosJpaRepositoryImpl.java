@@ -23,9 +23,11 @@ import grafiosch.common.CSVImportHelper;
 import grafiosch.common.FieldColumnMapping;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
+import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.service.DailyLimitService;
 import grafiosch.service.EntityLimitService;
 import grafiosch.types.OperationType;
+import grafiosch.types.ProgressStateType;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.dto.UploadHistoryquotesSuccess;
@@ -34,6 +36,7 @@ import grafioschtrader.entities.GTNetSecurityImpHead;
 import grafioschtrader.entities.GTNetSecurityImpPos;
 import grafioschtrader.entities.ImportTransactionPos;
 import grafioschtrader.entities.Security;
+import grafioschtrader.types.CreateType;
 import jakarta.transaction.Transactional;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
@@ -60,6 +63,15 @@ public class GTNetSecurityImpPosJpaRepositoryImpl implements GTNetSecurityImpPos
 
   @Autowired
   private HistoryquoteJpaRepository historyquoteJpaRepository;
+
+  @Autowired
+  private SecuritysplitJpaRepository securitysplitJpaRepository;
+
+  @Autowired
+  private DividendJpaRepository dividendJpaRepository;
+
+  @Autowired
+  private TaskDataChangeJpaRepository taskDataChangeJpaRepository;
 
   @Autowired
   private ImportTransactionPosJpaRepository importTransactionPosJpaRepository;
@@ -114,6 +126,11 @@ public class GTNetSecurityImpPosJpaRepositoryImpl implements GTNetSecurityImpPos
       throw new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH);
     }
 
+    // The link and the mark of a security created by the import are set by the server only, because the mark decides
+    // whether the security may be deleted through the position
+    Security linkedSecurity = null;
+    boolean createdByImport = false;
+
     // If updating existing, verify it belongs to this header
     if (entity.getId() != null) {
       Optional<GTNetSecurityImpPos> existing = gtNetSecurityImpPosJpaRepository.findById(entity.getId());
@@ -121,7 +138,11 @@ public class GTNetSecurityImpPosJpaRepositoryImpl implements GTNetSecurityImpPos
           || !existing.get().getIdGtNetSecurityImpHead().equals(entity.getIdGtNetSecurityImpHead())) {
         throw new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH);
       }
+      linkedSecurity = existing.get().getSecurity();
+      createdByImport = existing.get().isSecurityCreatedByImport();
     }
+    entity.setSecurity(linkedSecurity);
+    entity.setSecurityCreatedByImport(createdByImport);
 
     // Check if a security with the same ISIN+currency already exists
     if (entity.getIsin() != null && entity.getCurrency() != null) {
@@ -351,15 +372,27 @@ public class GTNetSecurityImpPosJpaRepositoryImpl implements GTNetSecurityImpPos
     if (position.getSecurity() == null) {
       throw new DataViolationException("security", "gt.net.security.not.linked", null);
     }
+    if (!position.isSecurityCreatedByImport()) {
+      throw new DataViolationException("security", "gt.net.security.not.created.by.import", null);
+    }
 
     Integer idSecuritycurrency = position.getSecurity().getIdSecuritycurrency();
 
     // Unlink security from position
     position.setSecurity(null);
+    position.setSecurityCreatedByImport(false);
     gtNetSecurityImpPosJpaRepository.save(position);
 
     // Delete history quotes for the security
     historyquoteJpaRepository.removeAllSecurityHistoryquote(idSecuritycurrency);
+
+    // The jobs of the import load splits and dividends; those entered by a user keep the security from being deleted
+    securitysplitJpaRepository.deleteByIdSecuritycurrencyAndCreateType(idSecuritycurrency,
+        CreateType.CONNECTOR_CREATED.getValue());
+    dividendJpaRepository.deleteByIdSecuritycurrencyAndCreateType(idSecuritycurrency,
+        CreateType.CONNECTOR_CREATED.getValue());
+    taskDataChangeJpaRepository.removeByIdEntityAndEntityAndProgressStateType(idSecuritycurrency,
+        Security.class.getSimpleName(), ProgressStateType.PROG_WAITING.getValue());
 
     // Delete the security
     securityJpaRepository.deleteById(idSecuritycurrency);

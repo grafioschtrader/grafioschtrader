@@ -94,6 +94,16 @@ public interface TaskDataChangeJpaRepository extends JpaRepository<TaskDataChang
   @Transactional
   void removeByIdTaskAndProgressStateType(byte idTask, byte progressStateType);
 
+  /**
+   * Removes the tasks of one entity in the given state, for example the waiting ones when the entity is deleted.
+   *
+   * @param idEntity          the ID of the entity
+   * @param entity            the simple class name of the entity
+   * @param progressStateType the state of the tasks to remove
+   */
+  @Transactional
+  void removeByIdEntityAndEntityAndProgressStateType(Integer idEntity, String entity, byte progressStateType);
+
   /** Deletes all tasks in exactly the given state, across task types and queues. */
   @Modifying
   @Transactional

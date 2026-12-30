@@ -381,13 +381,17 @@ public abstract class LimitKeyConfig {
     registerFlat(KEY_STOCKEXCHANGE, Stockexchange.class, 100, RULE_SHARED_DATA, "MAX_STOCKEXCHANGE", true);
 
     // Counted through the staging table rather than a column on security, because nothing on the security itself
-    // records that an import created it.
-    LimitKeyRegistry.register(new LimitKeyRegistration(KEY_GTNET_SECURITY_IMPORT, Security.class,
-        (entityManager, user, _, _) -> user == null ? 0 : entityManager.createQuery("""
-            SELECT count(p) FROM GTNetSecurityImpPos p WHERE p.securityCreatedByImport = true
-              AND p.security.createdBy = ?1
-            """, Long.class).setParameter(1, user.getIdUser()).getSingleResult().intValue(), 20000, RULE_SHARED_DATA,
-        "MAX_GT_NET_SECURITY_IMPORT", false));
+    // records that an import created it. The creator does not tell who imported it either, since that is the main
+    // administrator, so the securities count for the user whose tenant owns the import set.
+    LimitKeyRegistry
+        .register(
+            new LimitKeyRegistration(KEY_GTNET_SECURITY_IMPORT, Security.class,
+                (entityManager, user, _, _) -> user == null || user.getIdTenant() == null ? 0
+                    : entityManager
+                        .createQuery(GTNET_IMP_POS_OF_TENANT
+                            + " AND p.securityCreatedByImport = true AND p.security IS NOT NULL", Long.class)
+                        .setParameter(1, user.getIdTenant()).getSingleResult().intValue(),
+                20000, RULE_SHARED_DATA, "MAX_GT_NET_SECURITY_IMPORT", false));
 
     // Reference data a user may create beside the instruments. Each had a daily budget only; the defaults are ceilings
     // on

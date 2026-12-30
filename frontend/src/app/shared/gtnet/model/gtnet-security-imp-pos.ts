@@ -13,6 +13,8 @@ export class GTNetSecurityImpPos implements BaseID {
   tickerSymbol: string | null = null;
   currency: string | null = null;
   security: Security | null = null;
+  /** True when the import created the linked security itself; only then it can be deleted through the position. */
+  securityCreatedByImport = false;
 
   /**
    * List of gaps (mismatches) identified during the last GTNet import attempt.

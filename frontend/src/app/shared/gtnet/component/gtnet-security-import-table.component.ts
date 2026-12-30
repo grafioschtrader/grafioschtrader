@@ -484,7 +484,7 @@ export class GTNetSecurityImportTableComponent extends TableEditConfigBase imple
       });
       menuItems.push({
         label: 'DELETE_LINKED_SECURITY',
-        disabled: !this.selectedPosition()?.security,
+        disabled: !this.selectedPosition()?.security || !this.selectedPosition()?.securityCreatedByImport,
         command: () => this.handleDeleteLinkedSecurity()
       });
     }
@@ -579,7 +579,7 @@ export class GTNetSecurityImportTableComponent extends TableEditConfigBase imple
   private handleDeleteLinkedSecurity(): void {
     const selected = this.selectedPosition();
     const id = selected?.idGtNetSecurityImpPos;
-    if (!selected?.security || id == null) {
+    if (!selected?.security || !selected.securityCreatedByImport || id == null) {
       return;
     }
 
