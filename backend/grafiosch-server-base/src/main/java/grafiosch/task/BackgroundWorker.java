@@ -33,8 +33,11 @@ import grafiosch.types.ProgressStateType;
 @ConditionalOnProperty(name = "g.background.worker.enabled", havingValue = "true", matchIfMissing = true)
 public class BackgroundWorker implements DisposableBean, ApplicationListener<ApplicationReadyEvent> {
 
-  /** Polling interval in seconds for checking new tasks. */
+  /** Pause in seconds until the next poll when no task was due or the poll failed. */
   private static final long POLLING_TIME_SECONDS = 15;
+
+  /** Pause in seconds after a task, so that many waiting tasks are not held up by the polling interval. */
+  private static final long PAUSE_AFTER_TASK_SECONDS = 1;
 
   /** Stands for "no task claimed" in the query, which cannot take an empty list. */
   private static final List<Integer> NOTHING_CLAIMED = List.of(-1);
@@ -86,26 +89,39 @@ public class BackgroundWorker implements DisposableBean, ApplicationListener<App
   private void runWorker(List<Byte> taskTypes, Map<Integer, String> claimed) {
     while (runningLoop) {
       try {
-        Optional<TaskDataChange> next = claimNext(taskTypes, claimed);
-        if (next.isPresent()) {
-          try {
-            taskExecutionService.executeWithTimeout(next.get());
-          } finally {
-            synchronized (claimed) {
-              claimed.remove(next.get().getIdTaskDataChange());
-            }
-          }
-        }
-        TimeUnit.SECONDS.sleep(POLLING_TIME_SECONDS);
+        TimeUnit.SECONDS.sleep(runNext(taskTypes, claimed) ? PAUSE_AFTER_TASK_SECONDS : POLLING_TIME_SECONDS);
       } catch (InterruptedException ie) {
         log.warn("Background worker {} was interrupted", Thread.currentThread().getName());
         if (!runningLoop) {
           return;
         }
-      } catch (RuntimeException e) {
-        // A failing query must not end the worker for good; the next poll tries again
-        log.error("Background worker {} failed to take the next task", Thread.currentThread().getName(), e);
       }
+    }
+  }
+
+  /**
+   * Executes the next due task of the queue.
+   *
+   * @return true when a task was executed, false when none was due or it could not be taken
+   */
+  private boolean runNext(List<Byte> taskTypes, Map<Integer, String> claimed) throws InterruptedException {
+    try {
+      Optional<TaskDataChange> next = claimNext(taskTypes, claimed);
+      if (next.isEmpty()) {
+        return false;
+      }
+      try {
+        taskExecutionService.executeWithTimeout(next.get());
+        return true;
+      } finally {
+        synchronized (claimed) {
+          claimed.remove(next.get().getIdTaskDataChange());
+        }
+      }
+    } catch (RuntimeException e) {
+      // A failing query must not end the worker for good; the next poll tries again
+      log.error("Background worker {} failed to take the next task", Thread.currentThread().getName(), e);
+      return false;
     }
   }
 
