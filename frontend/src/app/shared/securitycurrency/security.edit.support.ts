@@ -38,6 +38,12 @@ export class SecurityEditSupport {
   private static readonly HISTORY_SETTINGS = 'HISTORY_SETTINGS';
   private static readonly INTRA_SETTINGS = 'INTRA_SETTINGS';
 
+  /**
+   * Upper limit of the retry counters. The server counts past the configured limits when it also asks GTNet, and a lower
+   * value than the stored one would make the form invalid, so that the instrument could no longer be saved.
+   */
+  private static readonly MAX_RETRY_COUNTER = 999;
+
   private static denominationValidation?: ValidatorFn[] | null;
   private static denominationErrors?: ErrorMessageRules[] | null;
 
@@ -257,10 +263,17 @@ export class SecurityEditSupport {
       );
     }
     fc.push(
-      DynamicFieldHelper.createFieldMinMaxNumberHeqF(DataType.Numeric, 'retryHistoryLoad', true, 0, 3, {
-        defaultValue: 0,
-        fieldsetName: this.HISTORY_SETTINGS
-      })
+      DynamicFieldHelper.createFieldMinMaxNumberHeqF(
+        DataType.Numeric,
+        'retryHistoryLoad',
+        true,
+        0,
+        SecurityEditSupport.MAX_RETRY_COUNTER,
+        {
+          defaultValue: 0,
+          fieldsetName: this.HISTORY_SETTINGS
+        }
+      )
     );
     if (securityDerived === SecurityDerived.Security || securityDerived === SecurityDerived.Currencypair) {
       this.setGTNetFields(
@@ -284,10 +297,17 @@ export class SecurityEditSupport {
       );
     }
     fc.push(
-      DynamicFieldHelper.createFieldMinMaxNumberHeqF(DataType.Numeric, 'retryIntraLoad', true, 0, 3, {
-        defaultValue: 0,
-        fieldsetName: this.INTRA_SETTINGS
-      })
+      DynamicFieldHelper.createFieldMinMaxNumberHeqF(
+        DataType.Numeric,
+        'retryIntraLoad',
+        true,
+        0,
+        SecurityEditSupport.MAX_RETRY_COUNTER,
+        {
+          defaultValue: 0,
+          fieldsetName: this.INTRA_SETTINGS
+        }
+      )
     );
     return fc;
   }
@@ -312,10 +332,17 @@ export class SecurityEditSupport {
       })
     );
     fc.push(
-      DynamicFieldHelper.createFieldMinMaxNumberHeqF(DataType.Numeric, 'retryDividendLoad', true, 0, 3, {
-        defaultValue: 0,
-        fieldsetName: AppSettings.DIVIDEND_SETTINGS
-      })
+      DynamicFieldHelper.createFieldMinMaxNumberHeqF(
+        DataType.Numeric,
+        'retryDividendLoad',
+        true,
+        0,
+        SecurityEditSupport.MAX_RETRY_COUNTER,
+        {
+          defaultValue: 0,
+          fieldsetName: AppSettings.DIVIDEND_SETTINGS
+        }
+      )
     );
     return fc;
   }
@@ -334,10 +361,17 @@ export class SecurityEditSupport {
       })
     );
     fc.push(
-      DynamicFieldHelper.createFieldMinMaxNumberHeqF(DataType.Numeric, 'retrySplitLoad', true, 0, 3, {
-        defaultValue: 0,
-        fieldsetName: AppSettings.SPLIT_SETTINGS
-      })
+      DynamicFieldHelper.createFieldMinMaxNumberHeqF(
+        DataType.Numeric,
+        'retrySplitLoad',
+        true,
+        0,
+        SecurityEditSupport.MAX_RETRY_COUNTER,
+        {
+          defaultValue: 0,
+          fieldsetName: AppSettings.SPLIT_SETTINGS
+        }
+      )
     );
     return fc;
   }
