@@ -1,7 +1,7 @@
 # Rechte an Importvorlagen nach Vorlagengruppe — Spezifikation
 
-**Code baseline:** backend 0.41.2, highest Flyway script `V0_41_2__demo_account_sources.sql` (test copy
-`V33__demo_account_sources.sql`).
+**Code baseline:** backend 0.41.2, highest Flyway script `V0_41_3__import_template_rights.sql` (test copy
+`V34__import_template_rights.sql`).
 
 ## 1. Ziel
 
@@ -15,7 +15,6 @@ Nach der Umsetzung gilt:
 - In einer fremden Vorlagengruppe führen Erstellen und Ändern zu einem Datenänderungswunsch, Löschen ist nicht
   möglich.
 - Das Hochladen von `.tmpl`-Dateien folgt denselben Regeln wie der Dialog.
-- Die mitgelieferten Vorlagengruppen gehören einem Administrator, in der Regel dem Hauptadministrator.
 
 ## 2. Rechte
 
@@ -60,118 +59,9 @@ In einem schreibgeschützten Mandanten sind weder direkte Änderungen noch Daten
 - `HistoryquoteResourceBase` leitet die Rechte an einem Kurs bereits vom übergeordneten Instrument ab. Dieses Muster
   gilt auch für die Vorlagen.
 
-## 4. Stufe 1 — Eigentümer der mitgelieferten Vorlagengruppen
+## 4. Stufe 1 — Rechte aus der Vorlagengruppe
 
-### 4.1 Ausgangslage
-
-Registriert sich der Hauptadministrator (`g.main.user.admin.mail`), legt `UserServiceImpl.createUser` die Aufgabe
-`MOVE_CREATED_BY_USER_TO_OTHER_USER` an. Sie läuft frühestens fünf Minuten später und ruft die Prozedur
-`moveCreatedByUserToOtherUser` auf. Diese setzt in allen Tabellen mit einer Spalte `created_by`, ausser jenen mit dem
-Präfix `user`, den Wert 1 auf die ID des Hauptadministrators. Er wird so Eigentümer der mitgelieferten geteilten Daten.
-Die Anmeldung selbst ändert keine Eigentümer.
-
-Zwei Arten von mitgelieferten Gruppen erreicht die Aufgabe nicht:
-
-- **Gruppen 1 bis 5** (Swissquote, Migros Bank, E-Trading (Postfinance), CornèrTrader, Strateo): `V0_10_0__init.sql` und
-  `B0_38_0__baseline.sql` legen sie mit `created_by = 7` an. Sie gehören dem Benutzer, der die ID 7 bekommt.
-- **Gruppe «Grafioschtrader»:** `V0_36_3__gt_import_platform_calendar_index_scope_and_rule_sets.sql` legt sie mit
-  `created_by = 1` und automatisch vergebener ID an. Lief die Aufgabe auf einer Installation schon vor diesem Skript,
-  bleibt die Gruppe bei der ID 1.
-
-### 4.2 Regel
-
-Beide Arten gehen an denselben neuen Eigentümer. Die Migration bestimmt ihn in dieser Reihenfolge:
-
-1. Eigentümer der mitgelieferten Gruppe 6 (DEGIRO), sofern er Administrator ist. Das ist in der Regel der
-   Hauptadministrator.
-2. Der Administrator mit der kleinsten ID.
-3. Gibt es noch keinen Administrator, die ID 1. Die Aufgabe aus §4.1 überträgt die Gruppen später dem
-   Hauptadministrator.
-
-Die E-Mail-Adresse des Hauptadministrators steht nur in der Konfiguration und ist in einem SQL-Skript nicht verfügbar.
-Für die Rechte genügt ein Administrator: Jeder Administrator ändert alle Gruppen und sieht alle offenen
-Datenänderungswünsche.
-
-Eine Gruppe gilt unter diesen Bedingungen als mitgeliefert:
-
-| Gruppe | Erkennung |
-|---|---|
-| 1 bis 5 | ID, `created_by = 7`, erstellt vor dem 1. Februar 2021 |
-| 6 (DEGIRO) | ID, erstellt vor dem 1. März 2021 |
-| «Grafioschtrader» | Name, `created_by = 1` und eine Vorlage mit `created_by = 1` und **Gültig ab** 1. Januar 2000, die höchstens 60 Sekunden vor oder nach der Gruppe erstellt wurde |
-
-Die Vorlagen der Gruppe «Grafioschtrader» entstehen im selben Skript wie die Gruppe. Hat das Skript eine namensgleiche
-Gruppe eines Benutzers vorgefunden, liegen die Zeitpunkte auseinander, und die Gruppe bleibt bei diesem Benutzer.
-
-### 4.3 Migration
-
-Neues Skript `V0_41_3__import_template_rights.sql`, sofern die nächste Version 0.41.3 heisst. Existiert für diese
-Version bereits ein nicht veröffentlichtes Skript, wird der Abschnitt dort angehängt.
-
-```sql
-SET @id_shipped_owner = COALESCE(
-  (SELECT MIN(p.created_by)
-     FROM imp_trans_platform p
-     JOIN user_role ur ON ur.id_user = p.created_by
-     JOIN role r ON r.id_role = ur.id_role
-    WHERE p.id_trans_imp_platform = 6
-      AND p.creation_time < '2021-03-01 00:00:00'
-      AND r.rolename = 'ROLE_ADMIN'),
-  (SELECT MIN(ur.id_user) FROM user_role ur JOIN role r ON r.id_role = ur.id_role
-    WHERE r.rolename = 'ROLE_ADMIN'),
-  1);
-
-UPDATE imp_trans_platform p
-   SET p.created_by = @id_shipped_owner
- WHERE p.id_trans_imp_platform BETWEEN 1 AND 5
-   AND p.created_by = 7
-   AND p.creation_time < '2021-02-01 00:00:00';
-
-UPDATE imp_trans_platform p
-   SET p.created_by = @id_shipped_owner
- WHERE p.name = 'Grafioschtrader'
-   AND p.created_by = 1
-   AND EXISTS (SELECT 1
-                 FROM imp_trans_template t
-                WHERE t.id_trans_imp_platform = p.id_trans_imp_platform
-                  AND t.created_by = 1
-                  AND t.valid_since = '2000-01-01'
-                  AND ABS(TIMESTAMPDIFF(SECOND, p.creation_time, t.creation_time)) <= 60);
-
-UPDATE propose_change_entity pe
-  JOIN propose_request pr ON pr.id_propose_request = pe.id_propose_request
-  JOIN imp_trans_platform p ON p.id_trans_imp_platform = pe.id_entity
-   SET pe.id_owner_entity = p.created_by
- WHERE pr.entity = 'ImportTransactionPlatform'
-   AND pr.data_change_state = 0;
-```
-
-Die letzte Anweisung stellt offene Datenänderungswünsche zu einer Gruppe auf deren Eigentümer um. Ein zweiter Lauf
-ändert nichts mehr. Die veröffentlichten Skripte bleiben unverändert. Der Abschnitt wird in die entsprechende
-Testmigration `V34__import_template_rights.sql` übernommen.
-
-### 4.4 Meldung nach dem Hochladen
-
-In `messages_de.properties` fehlt im Text `UPLOAD_TEMPLATES_SUCCESS` das Wort «keine»: «Nicht Besitzer daher keine
-Speicherung». Die Korrektur gehört zu dieser Stufe; Stufe 3 ersetzt den Text.
-
-### 4.5 Abnahme
-
-| Ausgangslage | Ergebnis |
-|---|---|
-| Neue Datenbank ohne Benutzer | Alle sieben mitgelieferten Gruppen gehören der ID 1. |
-| Danach registriert sich der Hauptadministrator als dritter Benutzer | Nach der Aufgabe gehören ihm alle sieben Gruppen. |
-| Hauptadministrator ID 1, Gruppen 1 bis 5 bei ID 7 | Die Gruppen 1 bis 5 gehören der ID 1. |
-| Hauptadministrator ID 3, gewöhnlicher Benutzer ID 1, Gruppe «Grafioschtrader» bei ID 1 | Die Gruppen 1 bis 5 und «Grafioschtrader» gehören der ID 3, auch wenn «Grafioschtrader» nicht die ID 7 hat. |
-| Wie vorher, Gruppe 6 fehlt oder gehört einem gewöhnlichen Benutzer | Dasselbe Ergebnis, die Gruppe 6 bleibt unverändert. |
-| Der gewöhnliche Benutzer ID 1 hatte vor `V0_36_3` selbst eine Gruppe «Grafioschtrader» | Sie gehört weiterhin ihm. |
-| Selbst angelegte Gruppen mit beliebiger ID | Unverändert. |
-
-Ein zweiter Lauf des Skripts ändert in keinem Fall eine Zeile.
-
-## 5. Stufe 2 — Rechte aus der Vorlagengruppe
-
-### 5.1 Ändern und löschen
+### 4.1 Ändern und löschen
 
 `UpdateCreate` erhält die Methode
 
@@ -200,18 +90,18 @@ Vorlage in eine fremde Gruppe verschieben.
 Repositories vorher `createdBy` und `creationTime` aus dem gespeicherten Datensatz. Die `version` der Anfrage bleibt
 erhalten, damit Hibernate gleichzeitige Änderungen erkennt.
 
-### 5.2 Erstellen in einer fremden Gruppe
+### 4.2 Erstellen in einer fremden Gruppe
 
-Bis Stufe 3 lehnt der Server das Erstellen in einer fremden Gruppe mit `RIGHTS_SECURITY_BREACH` ab. Der Menüpunkt zum
-Erstellen ist dort deaktiviert. Stufe 2 und 3 sollen in derselben Version erscheinen, damit diese Einschränkung keinen
+Bis Stufe 2 lehnt der Server das Erstellen in einer fremden Gruppe mit `RIGHTS_SECURITY_BREACH` ab. Der Menüpunkt zum
+Erstellen ist dort deaktiviert. Stufe 1 und 2 sollen in derselben Version erscheinen, damit diese Einschränkung keinen
 Benutzer erreicht.
 
-### 5.3 Hochladen
+### 4.3 Hochladen
 
 `saveImportedTemplate` prüft das Recht an der Vorlagengruppe statt an der Vorlage. In einer fremden Gruppe zählen in
 dieser Stufe alle Dateien als `notOwner`.
 
-### 5.4 Prüfung vor dem Datenänderungswunsch
+### 4.4 Prüfung vor dem Datenänderungswunsch
 
 Die Prüfung wandert aus `saveOnlyAttributes` in die eigene Methode `validateTemplate(ImportTransactionTemplate)`.
 `saveOnlyAttributes` ruft sie weiterhin auf. Sie prüft:
@@ -234,13 +124,14 @@ ohne Standardverhalten; `checkProposeChangeAndSave` ruft sie auf, bevor es einen
 `ImportTransactionTemplateResource` verbindet sie mit `validateTemplate`. Der Antragsteller sieht einen Fehler damit im
 Dialog, und es entsteht kein Wunsch.
 
-### 5.5 Offene Datenänderungswünsche folgen dem Eigentümer
+### 4.5 Offene Datenänderungswünsche folgen dem Eigentümer
 
 `id_owner_entity` bestimmt, wer einen offenen Wunsch sieht und ablehnen darf. Der Wert muss deshalb jedem
 Eigentümerwechsel folgen.
 
 **Bestehende Wünsche zu Vorlagen** nennen den Ersteller der Vorlage. Die Migration stellt sie auf den Eigentümer der
-Gruppe um. Der Abschnitt steht im Skript nach jenem aus §4.3:
+Gruppe um. Die Anweisung wird an `V0_41_3__import_template_rights.sql` und an dessen Testkopie angehängt, solange die
+Version 0.41.3 nicht veröffentlicht ist:
 
 ```sql
 UPDATE propose_change_entity pe
@@ -252,11 +143,11 @@ UPDATE propose_change_entity pe
    AND pr.data_change_state = 0;
 ```
 
-**Spätere Übertragungen** laufen alle über `UserJpaRepositoryImpl.moveCreatedByUserToOtherUser`, sowohl die Aufgabe aus
-§4.1 als auch die Übertragung in der Benutzerverwaltung. Die Methode überträgt immer alle geteilten Daten eines
-Benutzers. Sie setzt deshalb in derselben Transaktion bei allen offenen Wünschen mit
-`id_owner_entity = fromIdUser` den Wert auf `toIdUser`. Das gilt für jede Entität und für alle Arten von Wünschen.
-Entschiedene Wünsche behalten ihren Empfänger.
+**Spätere Übertragungen** laufen alle über `UserJpaRepositoryImpl.moveCreatedByUserToOtherUser`: die Übertragung in der
+Benutzerverwaltung und die Aufgabe `MOVE_CREATED_BY_USER_TO_OTHER_USER`, die dem Hauptadministrator nach seiner
+Registrierung die mitgelieferten Daten gibt. Die Methode überträgt immer alle geteilten Daten eines Benutzers. Sie setzt
+deshalb in derselben Transaktion bei allen offenen Wünschen mit `id_owner_entity = fromIdUser` den Wert auf `toIdUser`.
+Das gilt für jede Entität und für alle Arten von Wünschen. Entschiedene Wünsche behalten ihren Empfänger.
 
 Die Prozedur ändert `created_by` an Hibernate vorbei, und `ImportTransactionPlatform` liegt im Second-Level-Cache. Nach
 dem Commit leert die Methode diesen Cache mit `EntityManagerFactory.getCache().evictAll()`. Sonst behielte der bisherige
@@ -265,7 +156,7 @@ Eigentümer seine Rechte, bis der Eintrag abläuft.
 Löscht ein Benutzer sein Konto, setzt GT `created_by` seiner geteilten Daten auf 0. Über Wünsche zu diesen Gruppen
 entscheiden dann nur noch Administratoren und Privilegierte Benutzer.
 
-### 5.6 Entscheidung über einen Wunsch
+### 4.6 Entscheidung über einen Wunsch
 
 Eine Anfrage mit `idProposeRequest` ist immer eine Entscheidung über diesen Wunsch. `UpdateCreate` behandelt sie so:
 
@@ -287,7 +178,7 @@ Vorlage bleibt unverändert. Der Unterlegene erhält die Meldung, dass der Wunsc
 Der Empfänger darf die vorgeschlagenen Werte vor dem Annehmen anpassen, wie bei allen Datenänderungswünschen. Er hat das
 Recht, die Vorlage direkt zu ändern.
 
-### 5.7 Benutzeroberfläche
+### 4.7 Benutzeroberfläche
 
 - `AuditHelper.auditEditMode`, `configureFormFromAuditableRights` und `transferToFormAndChangeButtonForProposaleEdit`
   erhalten einen optionalen Parameter mit dem Objekt, an dem die Rechte hängen. Ohne ihn gilt wie bisher die bearbeitete
@@ -306,7 +197,7 @@ Recht, die Vorlage direkt zu ändern.
 - Das Ablagefeld für Dateien in `import.transaction.template.component.ts` ist ausgeblendet, wenn
   `gps.isReadOnlyUser()` zutrifft. Der Server lehnt das Hochladen dort bereits ab.
 
-### 5.8 Abnahme
+### 4.8 Abnahme
 
 - Ein Benutzer mit Limits ändert eine Vorlage in seiner eigenen Gruppe: Die Vorlage ist geändert, es gibt keinen Wunsch.
 - Derselbe Benutzer ändert eine Vorlage in einer fremden Gruppe, die er selbst erstellt hat: Die Vorlage ist
@@ -325,11 +216,12 @@ Recht, die Vorlage direkt zu ändern.
 - Annehmen und Ablehnen desselben Wunsches treffen gleichzeitig ein: Genau eine Entscheidung gilt. Bei einer Ablehnung
   ist die Vorlage unverändert.
 
-## 6. Stufe 3 — Datenänderungswunsch für neue Vorlagen
+## 5. Stufe 2 — Datenänderungswunsch für neue Vorlagen
 
-### 6.1 Datenmodell
+### 5.1 Datenmodell
 
-Die Erweiterung liegt in der Bibliothek und kennt keine Importvorlagen.
+Die Erweiterung liegt in der Bibliothek und kennt keine Importvorlagen. Die Anweisungen stehen im selben Skript wie jene
+aus §4.5.
 
 ```sql
 ALTER TABLE propose_change_entity MODIFY COLUMN id_entity INT(11) NULL;
@@ -344,13 +236,13 @@ ALTER TABLE propose_change_entity ADD CONSTRAINT CK_ProposeChangeEntity_Target
 | Ändern | ID des Datensatzes | `NULL` |
 | Erstellen | `NULL` | ID des übergeordneten Datensatzes, an dem die Rechte hängen |
 
-`id_parent_entity` hat keinen Fremdschlüssel, weil die Tabelle für beliebige Entitäten gilt. §6.5 regelt das Aufräumen.
+`id_parent_entity` hat keinen Fremdschlüssel, weil die Tabelle für beliebige Entitäten gilt. §5.5 regelt das Aufräumen.
 
 `propose_change_entity` gehört zur Bibliothek. Deshalb erhält `backend/grafiosch-test-integration/migration-baseline/`
 das Folgeskript `V0_10_8__propose_new_entity.sql` mit denselben Anweisungen. `V0_10_0__init.sql` erzeugt
 `scripts/export-grafiosch-baseline.mjs` beim nächsten Release neu.
 
-### 6.2 Wunsch erzeugen
+### 5.2 Wunsch erzeugen
 
 Ein neuer Dienst `ProposeChangeService` in `grafiosch-server-base` übernimmt das Erzeugen beider Arten, damit Dialog und
 Hochladen denselben Code verwenden. Er speichert den Wunsch und dessen Felder in einer Transaktion:
@@ -374,12 +266,12 @@ wird die Anfrage abgelehnt. Liefert die Methode ein Objekt, unterscheidet `creat
 
 | Anfrage | Ablauf |
 |---|---|
-| Mit `idProposeRequest` | Annahme eines Wunsches nach §6.4 |
+| Mit `idProposeRequest` | Annahme eines Wunsches nach §5.4 |
 | Ohne `idProposeRequest`, mit Rechten am Objekt | Direkt speichern |
 | Ohne `idProposeRequest`, ohne Rechte am Objekt | Wunsch erzeugen |
 
 Vor einem neuen Wunsch laufen zwei Prüfungen für den Antragsteller: das Tageslimit für `ImportTransactionTemplate` und
-`validateBeforeProposal` (§5.4). Der Wunsch zählt als eine Operation im Tageslimit. Die Obergrenze für Vorlagen gilt für
+`validateBeforeProposal` (§4.4). Der Wunsch zählt als eine Operation im Tageslimit. Die Obergrenze für Vorlagen gilt für
 den Antragsteller nicht, weil sie gespeicherte Vorlagen nach `created_by` zählt und die Vorlage erst bei der Annahme
 entsteht.
 
@@ -389,7 +281,7 @@ Gruppe, die gleichzeitig gelöscht wird.
 
 Die Antwort enthält die Entität ohne ID.
 
-### 6.3 Wunsch anzeigen
+### 5.3 Wunsch anzeigen
 
 `getProposeChangeEntityWithEntity` behandelt eine leere `id_entity` als Neuerstellung: Es erzeugt eine leere Instanz,
 trägt die gespeicherten Felder ein und liefert sie als `proposedEntity`. `entity` ist in diesem Fall `null`. Ein Wunsch
@@ -399,10 +291,10 @@ zum Erstellen wird beim Lesen nicht gelöscht.
 `AND (p.idEntity IS NULL OR EXISTS (...))`. Die Klammer ist nötig, damit Zustand, Entität und Benutzer für beide Arten
 gelten.
 
-### 6.4 Wunsch annehmen oder ablehnen
+### 5.4 Wunsch annehmen oder ablehnen
 
 Der Empfänger speichert den Dialog. Die Anfrage trägt eine `idProposeRequest`, aber keine ID der Vorlage. Zusätzlich zu
-§5.6 gilt:
+§4.6 gilt:
 
 - Der Wunsch hat keine `id_entity`, und `id_parent_entity` stimmt mit der Vorlagengruppe der Anfrage überein.
 - Der Benutzer hat Rechte an dieser Gruppe.
@@ -415,7 +307,7 @@ ohne Bedeutung.
 
 Das Ablehnen über `updateProposeChangeEntity` benötigt keine Änderung.
 
-### 6.5 Vorlagengruppe löschen
+### 5.5 Vorlagengruppe löschen
 
 Eine Gruppe ohne Vorlagen darf gelöscht werden, auch wenn offene Wünsche zum Erstellen bestehen.
 `ImportTransactionPlatformResource` überschreibt `deleteById` und führt in einer Transaktion zuerst das Löschen der
@@ -425,7 +317,7 @@ Gruppe samt `flush` und danach das Löschen dieser Wünsche aus. Verhindert ein 
 Die Bibliothek stellt dafür in `ProposeChangeEntityJpaRepository` eine Anweisung nach `entity`, `id_parent_entity` und
 offenem Zustand bereit. Sie löscht in `propose_request`; die abhängigen Zeilen folgen über deren Fremdschlüssel.
 
-### 6.6 Hochladen
+### 5.6 Hochladen
 
 `saveImportedTemplate` verwendet in einer fremden Gruppe `ProposeChangeService`. Als Begründung (`note_request`) dient
 der Dateiname. Die Methode setzt die Gruppen-ID vor jeder Prüfung.
@@ -465,12 +357,12 @@ Fall neu. Der Benutzer kann später dieselben Dateien nochmals hochladen; die er
 `UPLOAD_TEMPLATES_SUCCESS` nennt die neuen Zähler auf Deutsch und Englisch. Im Frontend ändern sich die Schnittstelle in
 `import.transaction.template.service.ts` und die Übergabe der Werte in `import.transaction.template.component.ts`.
 
-### 6.7 Benutzeroberfläche
+### 5.7 Benutzeroberfläche
 
 - Der Menüpunkt zum Erstellen ist in jeder Gruppe aktiv. In einer fremden Gruppe öffnet der Dialog im Modus
   `CHANGE_REQUEST` mit dem Begründungsfeld und der Schaltfläche **Datenänderungsantrag speichern**.
 - `AuditHelper.auditEditMode` und `transferToFormAndChangeButtonForProposaleEdit` wählen für eine neue Entität heute
-  immer `DIRECT_EDIT`. Mit dem Rechteobjekt aus §5.7 entscheidet dieses auch bei einer neuen Entität: ohne Rechte
+  immer `DIRECT_EDIT`. Mit dem Rechteobjekt aus §4.7 entscheidet dieses auch bei einer neuen Entität: ohne Rechte
   `CHANGE_REQUEST`, mit Rechten und vorhandenem Wunsch `PROPOSAL_REVIEW`, sonst `DIRECT_EDIT`.
 - `AuditHelper.oldValueLabel` zeigt bei einer Neuerstellung keine alten Werte an.
 - `SimpleEntityEditBase.submit` meldet heute immer `MSG_RECORD_SAVED`. Enthält die Antwort auf eine neue Entität keine
@@ -480,7 +372,7 @@ Fall neu. Der Benutzer kann später dieselben Dateien nochmals hochladen; die er
 - Die Tabellen **Ihre Datenänderungswünsche** und **Datenänderungswunsch für Sie** zeigen in der letzten Spalte an, ob
   ein Wunsch einen Datensatz erstellt oder ändert.
 
-### 6.8 Abnahme
+### 5.8 Abnahme
 
 - Ein Benutzer mit Limits erstellt eine Vorlage in einer fremden Gruppe: `imp_trans_template` bleibt unverändert, der
   Eigentümer der Gruppe sieht den Wunsch, und ein Import verwendet die Vorlage nicht.
@@ -503,15 +395,15 @@ Fall neu. Der Benutzer kann später dieselben Dateien nochmals hochladen; die er
 - Löschen einer Gruppe mit offenem Wunsch zum Erstellen: Gruppe und Wunsch sind gelöscht. Verhindert ein
   Handelsplattform-Plan das Löschen, bestehen beide weiter.
 
-## 7. Tests
+## 6. Tests
 
 Die Regeln hängen an Datenbank und Anmeldung. Sie werden deshalb als Integrationstest gegen die Testdatenbank geprüft,
 nicht mit nachgebildeten Repositories.
 
-- `ImportTransactionTemplateResourceTest` deckt §5.8 und §6.8 ab. Die Klasse steht in `ResourceTestSuite_1` nach
+- `ImportTransactionTemplateResourceTest` deckt §4.8 und §5.8 ab. Die Klasse steht in `ResourceTestSuite_1` nach
   `ImportTransactionPlatformResourceTest`, verwendet eine eigene Gruppe je Benutzer und löscht ihre Daten wieder. Das
   Tageslimit aus `limit_entity.csv` (10 Vorlagen für Benutzer mit Limits) begrenzt die Zahl der Schritte je Benutzer.
-- `DashboardPersistenceTest` erhält einen Wunsch ohne `id_entity`.
+- `DashboardPersistenceTest` in `grafiosch-test-integration` erhält einen Wunsch ohne `id_entity`.
 - `ImportTransactionTemplateUploadTest` bleibt gültig. Der Test erzeugt die Klasse ohne Spring; die Vorlagengruppe wird
   deshalb erst in `saveImportedTemplate` geladen.
 - `DegiroAccountImportResourceTest` akzeptiert beim Hochladen auch `unchanged`.
@@ -519,34 +411,30 @@ nicht mit nachgebildeten Repositories.
 - Ein neuer Playwright-Test `382-import-template-proposal.spec.ts` verwendet zwei gewöhnliche Benutzer: A beantragt eine
   Vorlage in der Gruppe von B und sieht die eigene Meldung, aber keine neue Zeile. B öffnet den Wunsch, sieht Gruppe,
   Werte und Begründung und nimmt an. A sieht den Wunsch als angenommen.
-- Stufe 1 wird in den Fällen aus §4.5 geprüft. Die Testdatenbank enthält die mitgelieferten Gruppen nicht; jeder Fall
-  legt sie mit den ursprünglichen Werten an und entfernt sie wieder.
 
-## 8. Benutzerhandbuch
+## 7. Benutzerhandbuch
 
 - `basedata/imptranstemplate`: Rechte nach Vorlagengruppe, Datenänderungswunsch beim Erstellen und Hochladen, eigene
   Vorlagengruppe als Weg ohne Zustimmung, Bedeutung der Zähler nach dem Hochladen.
 - `shared/content/fragments/proposechange`: Ein Datenänderungswunsch kann auch einen neuen Datensatz betreffen. Das
   Fragment gilt für mehrere Produkte und wird auf Deutsch, Englisch und Französisch angepasst.
 
-## 9. Entscheidungen
+## 8. Entscheidungen
 
 | Frage | Entscheidung | Grund |
 |---|---|---|
 | Woran hängen die Rechte? | An der Vorlagengruppe | Eine Vorlage wirkt auf alle Importe der Gruppe. |
 | Behält der Ersteller einer Vorlage Rechte in einer fremden Gruppe? | Nein | Eine bewilligte Vorlage liesse sich sonst ohne Zustimmung ändern. |
-| Wem gehören die mitgelieferten Gruppen? | Einem Administrator, in der Regel dem Hauptadministrator | Er ist auch Eigentümer der übrigen mitgelieferten Daten. |
-| Was gilt, wenn ein Administrator die Gruppen 1 bis 5 bewusst der ID 7 übertragen hat? | Die Migration überträgt sie trotzdem | Der Wert ist vom mitgelieferten nicht unterscheidbar. |
 | Wie wird eine beantragte Vorlage gespeichert? | Als Datenänderungswunsch ohne `id_entity` | Eine inaktive Vorlage müsste jede Importabfrage ausfiltern. |
 | Wo liegt die Neuerstellung per Wunsch? | In der Bibliothek, für Entitäten nur auf ausdrückliche Wahl aktiv | Andere geteilte Daten können sie später nutzen, ihr Verhalten bleibt unverändert. |
 | Darf der Empfänger einen Wunsch vor der Annahme anpassen? | Ja | Er darf die Vorlage ohnehin direkt ändern, und es gilt für alle Datenänderungswünsche. |
 | Wessen Obergrenze zählt bei einer beantragten Vorlage? | Jene des annehmenden Benutzers | Er wird Ersteller der Vorlage. |
 
-## 10. Nicht enthalten
+## 9. Nicht enthalten
 
 - Rechte an anderen geteilten Daten, etwa Handelsplattform-Plänen oder Anlageklassen.
 - Eigentümer anderer geteilter Daten, die spätere Flyway-Skripte mit der ID 1 anlegen.
 - Der Zustand vor der Registrierung des Hauptadministrators: Registriert sich ein anderer Benutzer zuerst, gehören ihm
-  bis zur Aufgabe aus §4.1 alle mitgelieferten Daten mit der ID 1.
+  bis zur Aufgabe `MOVE_CREATED_BY_USER_TO_OTHER_USER` alle mitgelieferten Daten mit der ID 1.
 - Werkzeuge für KI-Assistenten zum Prüfen und Speichern von Importvorlagen.
 - Eine Warnung, wenn eine neue Vorlage denselben Beleg erkennt wie eine bestehende.
