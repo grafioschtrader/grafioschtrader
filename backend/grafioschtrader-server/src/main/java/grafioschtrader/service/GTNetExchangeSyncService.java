@@ -3,10 +3,13 @@ package grafioschtrader.service;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,7 +34,6 @@ import grafiosch.repository.GNetConfigJpaRepository;
 import grafiosch.repository.GNetJpaRepository;
 import grafiosch.repository.GNetSupplierDetailJpaRepository;
 import grafiosch.repository.GlobalparametersJpaRepository;
-import grafioschtrader.dto.IHistoryquoteQuality;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.GTNetSupplierDetailHist;
 import grafioschtrader.entities.GTNetSupplierDetailLast;
@@ -45,6 +47,7 @@ import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.GTNetSupplierDetailHistJpaRepository;
 import grafioschtrader.repository.GTNetSupplierDetailLastJpaRepository;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
+import grafioschtrader.repository.HistoryquoteJpaRepository.HistoryRangeQuality;
 import grafioschtrader.repository.SecurityJpaRepository;
 import tools.jackson.databind.ObjectMapper;
 
@@ -110,35 +113,24 @@ public class GTNetExchangeSyncService {
   private ObjectMapper objectMapper;
 
   /**
-   * Synchronizes exchange configuration with a single peer using incremental mode.
-   *
-   * @param peer           the remote GTNet server
-   * @param sinceTimestamp only include changes after this timestamp
-   * @return true if sync was successful
-   */
-  public boolean syncWithPeer(GNet peer, LocalDateTime sinceTimestamp) {
-    return syncWithPeer(peer, sinceTimestamp, false);
-  }
-
-  /**
    * Synchronizes exchange configuration with a single peer.
    *
    * @param peer           the remote GTNet server
-   * @param sinceTimestamp only include changes after this timestamp (ignored in full recreation mode)
+   * @param sinceTimestamp the changes of the peer after this timestamp are wanted (ignored in full recreation mode)
    * @param fullRecreation if true, ignores timestamp and recreates all GNetSupplierDetail entries for this peer
+   * @param itemsToSend    the local items. They are the same for every peer and expensive to collect, so a run over
+   *                       several peers collects them once
    * @return true if sync was successful
    */
   @Transactional
-  public boolean syncWithPeer(GNet peer, LocalDateTime sinceTimestamp, boolean fullRecreation) {
+  public boolean syncWithPeer(GNet peer, LocalDateTime sinceTimestamp, boolean fullRecreation,
+      List<ExchangeSyncItem> itemsToSend) {
     GNetConfig config = peer.getGnetConfig();
     if (config == null) {
       log.debug("Skipping peer without config: {}", peer.getDomainRemoteName());
       return false;
     }
 
-    // Build request with local items (all items in full recreation mode, changed items otherwise)
-    List<ExchangeSyncItem> itemsToSend = fullRecreation ? getAllExchangeItems()
-        : getChangedExchangeItems(sinceTimestamp);
     List<ExchangeSyncMsg> requests = splitIntoRequests(peer, fullRecreation ? null : sinceTimestamp, itemsToSend);
 
     // Get local GTNet entry
@@ -272,33 +264,8 @@ public class GTNetExchangeSyncService {
    * @return list of exchange sync items with send flags and settings enabled
    */
   public List<ExchangeSyncItem> getChangedExchangeItems(LocalDateTime sinceTimestamp) {
-    List<ExchangeSyncItem> items = new java.util.ArrayList<>();
-
-    // Get changed securities with GTNet send enabled
-    List<Security> changedSecurities = securityJpaRepository
-        .findByGtNetLastModifiedTimeAfterAndIsinIsNotNull(sinceTimestamp);
-    for (Security security : changedSecurities) {
-      if (security.isGtNetLastpriceSend() || security.isGtNetHistoricalSend()) {
-        ExchangeSyncItem item = ExchangeSyncItem.forSecurity(security.getIsin(), security.getCurrency(),
-            security.isGtNetLastpriceSend(), security.isGtNetHistoricalSend());
-        populateSettingsFromSecuritycurrency(item, security);
-        items.add(item);
-      }
-    }
-
-    // Get changed currency pairs with GTNet send enabled
-    List<Currencypair> changedCurrencypairs = currencypairJpaRepository
-        .findByGtNetLastModifiedTimeAfter(sinceTimestamp);
-    for (Currencypair cp : changedCurrencypairs) {
-      if (cp.isGtNetLastpriceSend() || cp.isGtNetHistoricalSend()) {
-        ExchangeSyncItem item = ExchangeSyncItem.forCurrencypair(cp.getFromCurrency(), cp.getToCurrency(),
-            cp.isGtNetLastpriceSend(), cp.isGtNetHistoricalSend());
-        populateSettingsFromSecuritycurrency(item, cp);
-        items.add(item);
-      }
-    }
-
-    return items;
+    return createItems(securityJpaRepository.findByGtNetLastModifiedTimeAfterAndIsinIsNotNull(sinceTimestamp),
+        currencypairJpaRepository.findByGtNetLastModifiedTimeAfter(sinceTimestamp));
   }
 
   /**
@@ -308,57 +275,76 @@ public class GTNetExchangeSyncService {
    * @return list of all exchange sync items with at least one send flag enabled
    */
   public List<ExchangeSyncItem> getAllExchangeItems() {
-    List<ExchangeSyncItem> items = new java.util.ArrayList<>();
+    return createItems(securityJpaRepository.findAllWithGtNetSendEnabled(),
+        currencypairJpaRepository.findAllWithGtNetSendEnabled());
+  }
 
-    // All securities with GTNet send enabled
-    List<Security> allSecurities = securityJpaRepository.findAllWithGtNetSendEnabled();
-    for (Security security : allSecurities) {
-      ExchangeSyncItem item = ExchangeSyncItem.forSecurity(security.getIsin(), security.getCurrency(),
-          security.isGtNetLastpriceSend(), security.isGtNetHistoricalSend());
-      populateSettingsFromSecuritycurrency(item, security);
-      items.add(item);
+  /**
+   * Creates the items of the instruments with at least one send flag.
+   *
+   * @param securities    the securities to offer
+   * @param currencypairs the currency pairs to offer
+   * @return the items, securities first
+   */
+  private List<ExchangeSyncItem> createItems(List<Security> securities, List<Currencypair> currencypairs) {
+    List<ExchangeSyncItem> items = new ArrayList<>();
+    Map<Integer, ExchangeSyncItem> historyItems = new HashMap<>();
+    for (Security security : securities) {
+      if (security.isGtNetLastpriceSend() || security.isGtNetHistoricalSend()) {
+        ExchangeSyncItem item = ExchangeSyncItem.forSecurity(security.getIsin(), security.getCurrency(),
+            security.isGtNetLastpriceSend(), security.isGtNetHistoricalSend());
+        populateSettings(item, security);
+        items.add(item);
+        if (item.historicalSend) {
+          historyItems.put(security.getIdSecuritycurrency(), item);
+        }
+      }
     }
+    populateHistoryQuality(historyItems);
 
-    // All currency pairs with GTNet send enabled
-    List<Currencypair> allCurrencypairs = currencypairJpaRepository.findAllWithGtNetSendEnabled();
-    for (Currencypair cp : allCurrencypairs) {
-      ExchangeSyncItem item = ExchangeSyncItem.forCurrencypair(cp.getFromCurrency(), cp.getToCurrency(),
-          cp.isGtNetLastpriceSend(), cp.isGtNetHistoricalSend());
-      populateSettingsFromSecuritycurrency(item, cp);
-      items.add(item);
+    // Currency pairs carry no history quality, their OHL content is provider dependent and mostly close-only
+    for (Currencypair cp : currencypairs) {
+      if (cp.isGtNetLastpriceSend() || cp.isGtNetHistoricalSend()) {
+        ExchangeSyncItem item = ExchangeSyncItem.forCurrencypair(cp.getFromCurrency(), cp.getToCurrency(),
+            cp.isGtNetLastpriceSend(), cp.isGtNetHistoricalSend());
+        populateSettings(item, cp);
+        items.add(item);
+      }
     }
-
     return items;
   }
 
   /**
-   * Populates the history and intra settings fields on an ExchangeSyncItem from the Securitycurrency entity.
+   * Populates the retry counters and the intraday timestamp of an item.
    *
    * @param item the sync item to populate
    * @param sc   the security or currency pair entity
    */
-  private void populateSettingsFromSecuritycurrency(ExchangeSyncItem item, Securitycurrency<?> sc) {
+  private void populateSettings(ExchangeSyncItem item, Securitycurrency<?> sc) {
     if (item.lastpriceSend) {
       item.retryIntraLoad = sc.getRetryIntraLoad();
       item.sTimestamp = sc.getSTimestamp();
     }
     if (item.historicalSend) {
       item.retryHistoryLoad = sc.getRetryHistoryLoad();
-      try {
-        IHistoryquoteQuality quality = historyquoteJpaRepository
-            .getMissingsDaysCountByIdSecurity(sc.getIdSecuritycurrency());
-        if (quality != null) {
-          if (quality.getMinDate() != null) {
-            item.historyMinDate = quality.getMinDate().toString();
-          }
-          if (quality.getMaxDate() != null) {
-            item.historyMaxDate = quality.getMaxDate().toString();
-          }
-          item.ohlPercentage = quality.getOhlPercentage();
-        }
-      } catch (Exception e) {
-        log.debug("Could not load history quality for {}: {}", sc.getIdSecuritycurrency(), e.getMessage());
-      }
+    }
+  }
+
+  /**
+   * Populates date range and OHL percentage of all securities with one query. The quality report per security would
+   * need longer than the peer waits for an answer.
+   *
+   * @param items the items that offer historical prices, by the id of the security
+   */
+  private void populateHistoryQuality(Map<Integer, ExchangeSyncItem> items) {
+    if (items.isEmpty()) {
+      return;
+    }
+    for (HistoryRangeQuality quality : historyquoteJpaRepository.getHistoryRangeQuality(items.keySet())) {
+      ExchangeSyncItem item = items.get(quality.getIdSecuritycurrency());
+      item.historyMinDate = Objects.toString(quality.getMinDate(), null);
+      item.historyMaxDate = Objects.toString(quality.getMaxDate(), null);
+      item.ohlPercentage = quality.getOhlPercentage();
     }
   }
 
@@ -383,31 +369,14 @@ public class GTNetExchangeSyncService {
     log.debug("Deleted existing supplier details for {}", supplier.getDomainRemoteName());
 
     int created = 0;
-
-    // Create new entries from response items
-    if (items != null) {
-      for (ExchangeSyncItem item : items) {
-        try {
-          Securitycurrency<?> sc = findSecuritycurrency(item);
-          if (sc == null) {
-            log.debug("Instrument not found locally: {}", item.getKey());
-            continue;
-          }
-
-          // Create entry for lastprice if enabled
-          if (item.lastpriceSend) {
-            createSupplierDetailWithSettings(config, sc, GTNetExchangeKindType.LAST_PRICE, item);
-            created++;
-          }
-
-          // Create entry for historical if enabled
-          if (item.historicalSend) {
-            createSupplierDetailWithSettings(config, sc, GTNetExchangeKindType.HISTORICAL_PRICES, item);
-            created++;
-          }
-        } catch (Exception e) {
-          log.warn("Failed to create supplier detail for {}: {}", item.getKey(), e.getMessage());
-        }
+    for (LocalItem localItem : findLocalItems(items)) {
+      if (localItem.item().lastpriceSend) {
+        createSupplierDetailWithSettings(config, localItem, GTNetExchangeKindType.LAST_PRICE);
+        created++;
+      }
+      if (localItem.item().historicalSend) {
+        createSupplierDetailWithSettings(config, localItem, GTNetExchangeKindType.HISTORICAL_PRICES);
+        created++;
       }
     }
 
@@ -422,19 +391,20 @@ public class GTNetExchangeSyncService {
    * Creates a new GNetSupplierDetail entry with its child settings entity.
    *
    * @param config     the GTNet config for the supplier
-   * @param sc         the security or currency pair
+   * @param localItem  the instrument with the sync item containing settings data
    * @param entityKind the entity kind (LAST_PRICE or HISTORICAL_PRICES)
-   * @param item       the sync item containing settings data
+   * @return the saved supplier detail
    */
-  private void createSupplierDetailWithSettings(GNetConfig config, Securitycurrency<?> sc,
-      GTNetExchangeKindType entityKind, ExchangeSyncItem item) {
+  private GNetSupplierDetail createSupplierDetailWithSettings(GNetConfig config, LocalItem localItem,
+      GTNetExchangeKindType entityKind) {
     GNetSupplierDetail detail = new GNetSupplierDetail();
     detail.setGnetConfig(config);
-    detail.setIdEntity(sc.getIdSecuritycurrency());
+    detail.setIdEntity(localItem.idSecuritycurrency());
     detail.setEntityKind(entityKind.getValue());
     detail = gnetSupplierDetailJpaRepository.save(detail);
 
-    saveChildSettings(detail, entityKind, item);
+    saveChildSettings(detail, entityKind, localItem.item());
+    return detail;
   }
 
   /**
@@ -490,40 +460,30 @@ public class GTNetExchangeSyncService {
       return;
     }
 
+    List<LocalItem> localItems = findLocalItems(items);
+    Map<DetailKey, GNetSupplierDetail> details = gnetSupplierDetailJpaRepository
+        .findByGnetConfigIdGNet(config.getIdGNet()).stream()
+        .collect(Collectors.toMap(detail -> new DetailKey(detail.getIdEntity(), detail.getEntityKind()),
+            Function.identity(), (a, _) -> a));
     int created = 0;
     int deleted = 0;
-
-    for (ExchangeSyncItem item : items) {
-      try {
-        Securitycurrency<?> sc = findSecuritycurrency(item);
-        if (sc == null) {
-          log.debug("Instrument not found locally: {}", item.getKey());
-          continue;
-        }
-
-        // Handle intraday entity kind
-        if (item.lastpriceSend) {
-          if (upsertSupplierDetail(config, sc, GTNetExchangeKindType.LAST_PRICE, item)) {
-            created++;
-          }
-        } else {
-          if (deleteSupplierDetail(config, sc, GTNetExchangeKindType.LAST_PRICE)) {
+    for (GTNetExchangeKindType entityKind : List.of(GTNetExchangeKindType.LAST_PRICE,
+        GTNetExchangeKindType.HISTORICAL_PRICES)) {
+      loadChildSettings(localItems, details, entityKind);
+      for (LocalItem localItem : localItems) {
+        DetailKey key = new DetailKey(localItem.idSecuritycurrency(), entityKind.getValue());
+        GNetSupplierDetail detail = details.get(key);
+        if (!localItem.offers(entityKind)) {
+          if (detail != null) {
+            gnetSupplierDetailJpaRepository.delete(details.remove(key));
             deleted++;
           }
-        }
-
-        // Handle historical entity kind
-        if (item.historicalSend) {
-          if (upsertSupplierDetail(config, sc, GTNetExchangeKindType.HISTORICAL_PRICES, item)) {
-            created++;
-          }
+        } else if (detail != null) {
+          updateChildSettings(detail, entityKind, localItem.item());
         } else {
-          if (deleteSupplierDetail(config, sc, GTNetExchangeKindType.HISTORICAL_PRICES)) {
-            deleted++;
-          }
+          details.put(key, createSupplierDetailWithSettings(config, localItem, entityKind));
+          created++;
         }
-      } catch (Exception e) {
-        log.warn("Failed to update supplier detail for {}: {}", item.getKey(), e.getMessage());
       }
     }
 
@@ -531,8 +491,32 @@ public class GTNetExchangeSyncService {
     config.setSupplierLastUpdate(java.time.LocalDateTime.now());
     gnetConfigJpaRepository.save(config);
 
-    log.debug("Updated supplier details for {}: {} created/updated, {} deleted", supplier.getDomainRemoteName(),
-        created, deleted);
+    log.debug("Updated supplier details for {}: {} created, {} deleted", supplier.getDomainRemoteName(), created,
+        deleted);
+  }
+
+  /**
+   * Finds the local instruments of the received items. All of them are read before the first supplier detail is
+   * written, since every read in between would make Hibernate check all entities written so far.
+   *
+   * @param items the received items, may be null
+   * @return the items whose instrument exists here, in the received order
+   */
+  private List<LocalItem> findLocalItems(List<ExchangeSyncItem> items) {
+    List<LocalItem> localItems = new ArrayList<>();
+    for (ExchangeSyncItem item : Objects.requireNonNullElse(items, List.<ExchangeSyncItem>of())) {
+      try {
+        Securitycurrency<?> sc = findSecuritycurrency(item);
+        if (sc == null) {
+          log.debug("Instrument not found locally: {}", item.getKey());
+        } else {
+          localItems.add(new LocalItem(sc.getIdSecuritycurrency(), item));
+        }
+      } catch (Exception e) {
+        log.warn("Failed to find the instrument of {}: {}", item.getKey(), e.getMessage());
+      }
+    }
+    return localItems;
   }
 
   /**
@@ -548,21 +532,20 @@ public class GTNetExchangeSyncService {
   }
 
   /**
-   * Creates or updates a GNetSupplierDetail entry with its child settings.
-   *
-   * @return true if a new entry was created, false if updated
+   * Reads the settings that are about to be updated with one query into the session, where the single reads of
+   * {@link #updateChildSettings} find them. Those of a detail to be deleted stay out, because the database removes them
+   * and the session must not hold a row without its parent.
    */
-  private boolean upsertSupplierDetail(GNetConfig config, Securitycurrency<?> sc, GTNetExchangeKindType entityKind,
-      ExchangeSyncItem item) {
-    Optional<GNetSupplierDetail> existing = findSupplierDetail(config, sc, entityKind);
-    if (existing.isPresent()) {
-      // Update existing child settings
-      updateChildSettings(existing.get(), entityKind, item);
-      return false;
+  private void loadChildSettings(List<LocalItem> localItems, Map<DetailKey, GNetSupplierDetail> details,
+      GTNetExchangeKindType entityKind) {
+    List<Integer> detailIds = localItems.stream().filter(localItem -> localItem.offers(entityKind))
+        .map(localItem -> details.get(new DetailKey(localItem.idSecuritycurrency(), entityKind.getValue())))
+        .filter(Objects::nonNull).map(GNetSupplierDetail::getIdGNetSupplierDetail).toList();
+    if (entityKind == GTNetExchangeKindType.HISTORICAL_PRICES) {
+      gtNetSupplierDetailHistJpaRepository.findAllById(detailIds);
+    } else {
+      gtNetSupplierDetailLastJpaRepository.findAllById(detailIds);
     }
-
-    createSupplierDetailWithSettings(config, sc, entityKind, item);
-    return true;
   }
 
   /**
@@ -591,28 +574,15 @@ public class GTNetExchangeSyncService {
     }
   }
 
-  /**
-   * Deletes a GNetSupplierDetail entry if it exists. ON DELETE CASCADE handles child cleanup.
-   *
-   * @return true if an entry was deleted
-   */
-  private boolean deleteSupplierDetail(GNetConfig config, Securitycurrency<?> sc, GTNetExchangeKindType entityKind) {
-    Optional<GNetSupplierDetail> existing = findSupplierDetail(config, sc, entityKind);
-    if (existing.isPresent()) {
-      gnetSupplierDetailJpaRepository.delete(existing.get());
-      return true;
+  /** A received item together with the local instrument it describes. */
+  private record LocalItem(Integer idSecuritycurrency, ExchangeSyncItem item) {
+
+    boolean offers(GTNetExchangeKindType entityKind) {
+      return entityKind == GTNetExchangeKindType.LAST_PRICE ? item.lastpriceSend : item.historicalSend;
     }
-    return false;
   }
 
-  /**
-   * Finds a supplier detail by config, securitycurrency, and entity kind.
-   */
-  private Optional<GNetSupplierDetail> findSupplierDetail(GNetConfig config, Securitycurrency<?> sc,
-      GTNetExchangeKindType entityKind) {
-    return gnetSupplierDetailJpaRepository.findAll().stream()
-        .filter(d -> d.getGnetConfig() != null && d.getGnetConfig().getIdGNet().equals(config.getIdGNet())
-            && sc.getIdSecuritycurrency().equals(d.getIdEntity()) && d.getEntityKind() == entityKind.getValue())
-        .findFirst();
+  /** What identifies a supplier detail within one peer. */
+  private record DetailKey(Integer idEntity, byte entityKind) {
   }
 }

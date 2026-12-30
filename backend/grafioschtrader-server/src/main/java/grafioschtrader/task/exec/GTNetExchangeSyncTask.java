@@ -22,6 +22,7 @@ import grafiosch.task.ITask;
 import grafiosch.types.ITaskType;
 import grafiosch.types.TaskDataExecPriority;
 import grafiosch.types.TaskTypeBase;
+import grafioschtrader.gtnet.model.msg.ExchangeSyncMsg.ExchangeSyncItem;
 import grafioschtrader.service.GTNetExchangeSyncService;
 import grafioschtrader.service.GlobalparametersService;
 
@@ -123,12 +124,14 @@ public class GTNetExchangeSyncTask implements ITask {
       return;
     }
 
+    List<ExchangeSyncItem> itemsToSend = fullRecreation ? exchangeSyncService.getAllExchangeItems()
+        : exchangeSyncService.getChangedExchangeItems(lastSyncTimestamp);
     int successCount = 0;
     int failCount = 0;
 
     for (GNet peer : allSuppliers) {
       try {
-        boolean success = exchangeSyncService.syncWithPeer(peer, lastSyncTimestamp, fullRecreation);
+        boolean success = exchangeSyncService.syncWithPeer(peer, lastSyncTimestamp, fullRecreation, itemsToSend);
         if (success) {
           successCount++;
         } else {

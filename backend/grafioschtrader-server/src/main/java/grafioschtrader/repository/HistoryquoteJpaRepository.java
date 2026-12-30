@@ -332,6 +332,20 @@ public interface HistoryquoteJpaRepository extends JpaRepository<Historyquote, I
   IHistoryquoteQuality getMissingsDaysCountByIdSecurity(Integer idSecuritycurrency);
 
   /**
+   * Reads the date range and the OHL percentage of many securities at once, without the comparison with the trading
+   * calendar that makes {@link #getMissingsDaysCountByIdSecurity} expensive. The range covers the quotes within the
+   * active period of the security up to yesterday, also those on a day without trading. The OHL percentage counts all
+   * quotes.
+   *
+   * Named query: Historyquote.getHistoryRangeQuality
+   *
+   * @param idSecuritycurrencies the ids of the securities, must not be empty
+   * @return one row per security that has quotes, in no particular order
+   */
+  @Query(nativeQuery = true)
+  List<HistoryRangeQuality> getHistoryRangeQuality(Collection<Integer> idSecuritycurrencies);
+
+  /**
    * Retrieves a data quality report for the historical quotes of a specific security or currency pair.
    * <p>
    * This report, encapsulated in an IHistoryquoteQuality object, provides various metrics to assess the completeness
@@ -860,6 +874,17 @@ public interface HistoryquoteJpaRepository extends JpaRepository<Historyquote, I
   @Query("SELECT h.idSecuritycurrency, MIN(h.date), MAX(h.date), COUNT(h) FROM Historyquote h "
       + "WHERE h.idSecuritycurrency IN ?1 GROUP BY h.idSecuritycurrency")
   List<Object[]> findCoverageBySecuritycurrencyIds(List<Integer> idSecuritycurrencies);
+
+  /** Date range of the quotes of one security and the percentage (0-100) of them with open, high and low. */
+  public interface HistoryRangeQuality {
+    Integer getIdSecuritycurrency();
+
+    LocalDate getMinDate();
+
+    LocalDate getMaxDate();
+
+    Double getOhlPercentage();
+  }
 
   public interface SecurityCurrencyIdAndDate {
     Integer getIdSecuritycurrency();

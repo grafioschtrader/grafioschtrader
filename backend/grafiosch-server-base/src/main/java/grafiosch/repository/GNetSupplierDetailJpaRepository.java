@@ -25,6 +25,14 @@ public interface GNetSupplierDetailJpaRepository extends JpaRepository<GNetSuppl
   void deleteByIdGNet(Integer idGNet);
 
   /**
+   * Finds all supplier details of one peer.
+   *
+   * @param idGNet the GTNet peer ID
+   * @return the supplier details of that peer
+   */
+  List<GNetSupplierDetail> findByGnetConfigIdGNet(Integer idGNet);
+
+  /**
    * Finds all GNetSupplierDetail entries for given instruments and entity kind. Used for filtering instruments when
    * querying AC_OPEN suppliers, ensuring that only instruments a supplier is known to support are sent in requests.
    *
