@@ -168,12 +168,7 @@ const DRAFT_ROW_KEY = '__DRAFT__';
             <i class="pi pi-trash" pButtonIcon></i>
           </p-button>
         }
-        <div class="ms-auto d-flex gap-2">
-          <p-button
-            [label]="'CANCEL' | translate"
-            severity="secondary"
-            [disabled]="validating() || deleting()"
-            (onClick)="cancel()" />
+        <div class="ms-auto">
           <p-button [label]="'APPLY' | translate" [loading]="validating()" [disabled]="!canApply()" (onClick)="apply()">
             <i class="pi pi-check" pButtonIcon></i>
           </p-button>
@@ -554,10 +549,6 @@ export class InstrumentLogoSelectDialogComponent
     }
     this.draftRow.set(null);
     this.errorMessage.set(null);
-  }
-
-  cancel(): void {
-    this.dynamicDialogRef.close(null);
   }
 
   apply(): void {
