@@ -1,4 +1,5 @@
 import { Service } from '@angular/core';
+import { HttpResponse } from '@angular/common/http';
 import { AuthServiceWithLogout } from '../../login/service/base.auth.service.with.logout';
 import { GNet, GNetMaintenanceWindow, GNetWithMessages, MsgRequest } from '../model/gnet';
 import { GNetMessage } from '../model/gnet.message';
@@ -153,12 +154,18 @@ export class GNetService extends AuthServiceWithLogout<GNet> implements ServiceE
       .pipe(catchError(this.handleError.bind(this)));
   }
 
-  async exportGNetData(): Promise<Blob> {
-    const blob$ = this.httpClient.get<Blob>(`${BaseSettings.API_ENDPOINT}gtnetdataexport/export`, {
+  /**
+   * Downloads the GTNet tables as an SQL file.
+   *
+   * @returns the response, whose body is the file and whose Content-Disposition header names it after the own domain
+   */
+  async exportGNetData(): Promise<HttpResponse<Blob>> {
+    const response$ = this.httpClient.get<Blob>(`${BaseSettings.API_ENDPOINT}gtnetdataexport/export`, {
       headers: this.prepareHeaders('text/plain'),
+      observe: 'response',
       responseType: 'blob' as 'json'
     });
-    return await lastValueFrom(blob$);
+    return await lastValueFrom(response$);
   }
 
   importGNetData(formData: FormData): Observable<any> {

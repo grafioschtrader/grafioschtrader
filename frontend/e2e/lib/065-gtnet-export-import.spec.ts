@@ -58,6 +58,10 @@ test.describe.serial('GTNet data export and import', () => {
     const downloadPromise = page.waitForEvent('download', { timeout: 30_000 });
     await clickShowMenuItem(page, container, GTNET_RX.gtNetExport);
     const download = await downloadPromise;
+    const ownEntry = before.gnetList.find((gtNet) => gtNet.idGNet === before.gnetMyEntryId);
+    expect(download.suggestedFilename(), 'the file is named after the own domain').toBe(
+      `${new URL(ownEntry!.domainRemoteName).hostname}.sql`
+    );
     await download.saveAs(exportFile);
 
     const sql = fs.readFileSync(exportFile, 'utf-8');

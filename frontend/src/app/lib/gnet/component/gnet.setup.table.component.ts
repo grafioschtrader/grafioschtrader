@@ -854,9 +854,10 @@ export class GNetSetupTableComponent extends TableCrudSupportMenu<GNet> {
       return;
     }
     try {
-      const blob = await this.gnetService.exportGNetData();
-      if (blob) {
-        saveAs(blob, 'gtnet_export.sql');
+      const response = await this.gnetService.exportGNetData();
+      if (response.body) {
+        const fileName = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1];
+        saveAs(response.body, fileName ?? 'gtnet_export.sql');
         this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'GT_NET_EXPORT_SUCCESS');
       }
     } catch {

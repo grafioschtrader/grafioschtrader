@@ -58,14 +58,15 @@ public class GNetDataExportResource {
   @Autowired(required = false)
   private GNetExportTables exportTables;
 
-  @Operation(summary = "Exports all GTNet data as SQL", description = "Admin-only. Returns a single SQL file with DELETE + INSERT statements for every GTNet table this instance owns.", tags = {
+  @Operation(summary = "Exports all GTNet data as SQL", description = "Admin-only. Returns a single SQL file with DELETE + INSERT statements for every GTNet table this instance owns. The file is named after the domain of the own entry.", tags = {
       RequestMappings.GTNETDATAEXPORT })
   @PreAuthorize("hasRole('ADMIN')")
   @GetMapping(value = "/export", produces = MediaType.TEXT_PLAIN_VALUE)
   public ResponseEntity<String> exportGNetData() {
     String sql = configTransferService.exportGNetConfig(header(), deleteOnlyTables(), exportAndDeleteTables());
     HttpHeaders headers = new HttpHeaders();
-    headers.setContentDisposition(ContentDisposition.attachment().filename("gtnet_export.sql").build());
+    headers.setContentDisposition(
+        ContentDisposition.attachment().filename(configTransferService.getExportFileName()).build());
     return new ResponseEntity<>(sql, headers, HttpStatus.OK);
   }
 

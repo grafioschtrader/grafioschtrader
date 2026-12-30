@@ -69,6 +69,17 @@ public class GNetDomainService {
   }
 
   /**
+   * Reads the host name out of a peer domain, without scheme, port and path.
+   *
+   * @param domain the domain as it was entered, may be null or blank
+   * @return the lower-case host, or null when the value is not an absolute URL with a host
+   */
+  public String hostOf(String domain) {
+    String canonical = canonicalize(domain);
+    return canonical == null ? null : URI.create(canonical).getHost();
+  }
+
+  /**
    * Whether two domains name the same peer. Both are canonicalized first; a value that cannot be canonicalized never
    * equals anything, so a malformed domain cannot be argued into matching a well-formed one.
    *

@@ -48,18 +48,37 @@ public class GNetConfigTransferService {
       GNetMaintenanceWindow.TABNAME, GNetMessage.GT_NET_MESSAGE_PARAM, GNetMessage.TABNAME, GNetConfigEntity.TABNAME,
       GNetSupplierDetail.TABNAME, GNetEntity.TABNAME, GNetConfig.TABNAME, GNetMessageAnswer.TABNAME, GNet.TABNAME };
 
+  private static final String EXPORT_FILE_EXTENSION = ".sql";
+
+  /** Name of the export file, without extension, of an instance that has no own entry with a valid domain. */
+  private static final String EXPORT_FILE_FALLBACK_NAME = "gtnet_export";
+
   private static final Pattern IMPORT_STATEMENT_TABLE = Pattern
       .compile("^(?:DELETE\\s+FROM|INSERT\\s+INTO|UPDATE)\\s+`([^`]+)`(?:\\s|$|\\()", Pattern.CASE_INSENSITIVE);
 
   private final JdbcTemplate jdbcTemplate;
   private final GlobalparametersJpaRepository globalparametersJpaRepository;
   private final GNetInstanceProbeService instanceProbeService;
+  private final GNetDomainService domainService;
 
   public GNetConfigTransferService(JdbcTemplate jdbcTemplate,
-      GlobalparametersJpaRepository globalparametersJpaRepository, GNetInstanceProbeService instanceProbeService) {
+      GlobalparametersJpaRepository globalparametersJpaRepository, GNetInstanceProbeService instanceProbeService,
+      GNetDomainService domainService) {
     this.jdbcTemplate = jdbcTemplate;
     this.globalparametersJpaRepository = globalparametersJpaRepository;
     this.instanceProbeService = instanceProbeService;
+    this.domainService = domainService;
+  }
+
+  /**
+   * Names the export file after the host of this instance's own entry, so that the exports of several instances can be
+   * told apart. Characters a file name cannot carry, such as the colons of an IPv6 address, are replaced.
+   *
+   * @return the host with the extension .sql, or gtnet_export.sql when there is no own entry with a valid domain
+   */
+  public String getExportFileName() {
+    String host = domainService.hostOf(readOwnDomain());
+    return (host == null ? EXPORT_FILE_FALLBACK_NAME : host.replaceAll("[^a-z0-9._-]", "_")) + EXPORT_FILE_EXTENSION;
   }
 
   /**
@@ -130,7 +149,7 @@ public class GNetConfigTransferService {
     allowedTables.addAll(Arrays.asList(exportAndDeleteTables));
     // Read before the first DELETE: afterwards the row this instance identified itself with is gone. A domain name
     // survives an id renumbering, an id does not, so the domain is what carries the identity across the import.
-    String previousOwnDomain = readOwnDomainBeforeImport();
+    String previousOwnDomain = readOwnDomain();
     String[] statements = trimmed.split(";\\s*\n");
     for (String stmt : statements) {
       String cleaned = stmt.strip();
@@ -144,7 +163,7 @@ public class GNetConfigTransferService {
   }
 
   /**
-   * Reads the domain name of the entry {@code g.gnet.my.entry.id} names at the moment the import starts.
+   * Reads the domain name of the entry {@code g.gnet.my.entry.id} names at the moment of the call.
    *
    * <p>
    * Deliberately a JDBC read rather than {@code gnetJpaRepository.findById}: the import writes through
@@ -152,9 +171,9 @@ public class GNetConfigTransferService {
    * already deleted.
    * </p>
    *
-   * @return the own domain name before the import, or null when this instance has no own entry
+   * @return the own domain name, or null when this instance has no own entry
    */
-  private String readOwnDomainBeforeImport() {
+  private String readOwnDomain() {
     Integer myEntryId = globalparametersJpaRepository.getGNetMyEntryID();
     if (myEntryId == null) {
       return null;
