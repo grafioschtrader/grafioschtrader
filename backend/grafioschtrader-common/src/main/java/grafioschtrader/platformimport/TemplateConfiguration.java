@@ -150,6 +150,9 @@ public abstract class TemplateConfiguration {
   /** Regex pattern for recognizing numeric values in text. */
   protected String numberTypeRegex;
 
+  /** A part of a date format: a quoted text, the same letter one or more times, or the characters between them. */
+  private static final Pattern DATE_PATTERN_PART = Pattern.compile("'[^']*'|([A-Za-z])\\1*|[^A-Za-z']+");
+
   /** Regex pattern for recognizing date values in text. */
   protected String dateTypeRegex;
 
@@ -317,15 +320,12 @@ public abstract class TemplateConfiguration {
     case CONF_DATE_FORMAT -> {
       dateFormat = keyValue[1];
       dateFormatRow = row;
-      dateTypeRegex = dateFormat.replaceAll("\\-", "\\\\-").replaceAll("\\.", "\\\\.").replaceFirst("yyyy", "\\\\d{4}")
-          .replaceFirst("M{3,}", "\\\\p{L}+").replaceFirst("hh|HH", "\\\\d{1,2}")
-          .replaceAll("dd|MM|yy|mm|ss", "\\\\d{2}").replaceFirst("a", "[AaPp][Mm]");
+      dateTypeRegex = toRegex(dateFormat);
     }
     case CONF_TIME_FORMAT -> {
       timeFormat = keyValue[1];
       timeFormatRow = row;
-      timeTypeRegex = timeFormat.replaceFirst("hh|HH", "\\\\d{1,2}").replaceAll("dd|MM|yy|mm|ss", "\\\\d{2}")
-          .replaceFirst("a", "[AaPp][Mm]");
+      timeTypeRegex = toRegex(timeFormat);
     }
     case CONF_OVER_RULE_SEPARATORS -> separators[0] = keyValue[1];
     case CONF_OTHER_FLAG_OPTIONS -> processOtherFlagOptions(keyValue[1], row);
@@ -588,6 +588,27 @@ public abstract class TemplateConfiguration {
         addFinding(TemplateFindingCode.PERSONAL_DATA_SUSPECTED, row, null);
       }
     }
+  }
+
+  /**
+   * Creates the regular expression that finds a date or time of the given format in the text of a document. A single
+   * letter such as {@code d} stands for one or two digits, as {@link DateTimeFormatter} reads it.
+   */
+  private static String toRegex(String pattern) {
+    return DATE_PATTERN_PART.matcher(pattern).replaceAll(part -> Matcher.quoteReplacement(partToRegex(part.group())));
+  }
+
+  private static String partToRegex(String part) {
+    int length = part.length();
+    return switch (part.charAt(0)) {
+    case 'y', 'u' -> length == 2 ? "\\d{2}" : "\\d{4}";
+    case 'M', 'L' -> length > 2 ? "\\p{L}+" : length == 2 ? "\\d{2}" : "\\d{1,2}";
+    case 'd', 'm', 's' -> length == 2 ? "\\d{2}" : "\\d{1,2}";
+    case 'H', 'h' -> "\\d{1,2}";
+    case 'a' -> "[AaPp][Mm]";
+    case '\'' -> length == 2 ? "'" : Pattern.quote(part.replace("'", ""));
+    default -> Pattern.quote(part);
+    };
   }
 
   /** The converter of the values uses the same formatter class. */

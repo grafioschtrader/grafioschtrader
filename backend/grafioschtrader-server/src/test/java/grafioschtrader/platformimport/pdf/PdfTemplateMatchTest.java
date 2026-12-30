@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.within;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -191,6 +192,31 @@ class PdfTemplateMatchTest {
     assertThat(position.getUnits()).isEqualTo(20);
     assertThat(position.getQuotation()).isCloseTo(5.5, within(1e-9));
     assertThat(ImportAmountCheck.of(position).status()).isEqualTo(Status.MATCHES);
+  }
+
+  @ParameterizedTest(name = "{0} as {1} for a user with {2}")
+  @CsvSource({ "24. Februar 2025, d. MMMM yyyy, de-CH, 2025-02-24T00:00",
+      "2. Juni 2026, d. MMMM yyyy, de-CH, 2026-06-02T00:00", "2. März 2026, d. MMMM yyyy, en, 2026-03-02T00:00",
+      "13 May 2019, dd MMM yyyy, de, 2019-05-13T00:00", "13-Okt-2019, dd-MMM-yyyy, en, 2019-10-13T00:00",
+      "3/7/24, d/M/yy, de, 2024-07-03T00:00", "15.03.2024 9:31, dd.MM.yyyy H:mm, de, 2024-03-15T09:31",
+      "13-May-2019 02:05:09 PM, dd-MMM-yyyy hh:mm:ss a, de, 2019-05-13T14:05:09",
+      "2. of June 2026, d. 'of' MMMM yyyy, en, 2026-06-02T00:00", "2. Juni 2026, dd. MMMM yyyy, de,",
+      "15x03x2024, dd.MM.yyyy, de," })
+  @DisplayName("Dates are read with one or two digits and with month names of the user or the other language")
+  void dateFormats(String printed, String dateFormat, Locale locale, LocalDateTime expected) {
+    var parser = new ParseFormInputPDFasTXT(DOCUMENT.replace("15.03.2024", printed), ImportTransactionHelperPdf
+        .readTemplates(List.of(stored(1, null, TEMPLATE.replace("dd.MM.yyyy", dateFormat))), locale));
+    parser.parseInput();
+    assertThat(parser.getChosen() == null ? null : parser.getChosen().getDatetime()).isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @CsvSource({ "Total CHF 51.02 Zu Ihren Lasten, 51.02", "Total CHF 51.02, 51.02", "Total in CHF 51.02," })
+  @DisplayName("A field located only by the line counts the words before it, not those after it")
+  void positionInLine(String line, Double total) {
+    TemplateMatch chosen = parse(DOCUMENT.replace("Total CHF 51.02", line),
+        stored(1, null, TEMPLATE.replace("{ta|SL|N}", "{ta|SL}"))).getChosen();
+    assertThat(chosen == null ? null : chosen.getRows().getFirst().get("ta")).isEqualTo(total);
   }
 
   private static ImportAmountCheck amount(String document, String template) {

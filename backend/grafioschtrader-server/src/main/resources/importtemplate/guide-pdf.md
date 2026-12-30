@@ -198,8 +198,11 @@ These reference the **first word of another line** for context.
 
 **Word-count matching rule:** When `SL`, `PL`, or `NL` is the **only** anchor
 for a field (no `P`, `N`, `Pc`, `Nc`), GT uses **position-based extraction** —
-it counts the words in both the template line and the document line and
-extracts the value at the same word position. The word count must match.
+it takes the word of the document line at the position the field has in the
+template line. The number of words before the value must be the same, the words
+after it do not matter. `Total {cac|P|SL} {ta|SL}` therefore reads both
+`Total EUR 65.10` and `Total CHF 65.10 Zu Ihren Lasten`. A value that contains
+a space, such as `24. Februar 2025`, cannot be read this way.
 
 ### 4.3 CRITICAL: Why You Must Use At Least Two Anchors
 
@@ -253,7 +256,7 @@ Instrument VanEck Semiconductor UCITS ETF Handelszeit {date|P} {time|N}
 | `P` alone | Regex on every line, first match wins | Risky |
 | `N` alone | Regex on every line, first match wins | Risky |
 | `P\|N` | Tighter regex (sandwich), but still every line | Better but still risky |
-| `SL` alone | Line filter only, position-based extraction | OK if word count stable |
+| `SL` alone | Line filter only, position-based extraction | OK if the words before the value are stable |
 | `P\|SL` | Line filter + regex | Safe |
 | `N\|SL` | Line filter + regex | Safe |
 | `P\|N\|SL` | Line filter + tight regex | Safest |
@@ -348,9 +351,16 @@ Java `DateTimeFormatter` pattern for parsing dates.
 dateFormat=dd.MM.yyyy
 dateFormat=yyyy-MM-dd
 dateFormat=dd MMM yyyy
+dateFormat=d. MMMM yyyy
 ```
 
-Month names (`MMM`) are parsed in the user's language, then in English (German
+`dd` and `MM` need two digits. `d` and `M` accept one or two, so use
+`d. MMMM yyyy` when a document prints `2. Juni 2026`. `MMM` is an abbreviated
+month name (`Feb`), `MMMM` a full one (`Februar`). A document has only one
+`dateFormat`: if it prints dates in several formats, take the fields from the
+dates that have the same one.
+
+Month names are parsed in the user's language, then in English (German
 for English users). German abbreviations without a dot, as printed by some
 platforms (`Mär`, `Mai`, `Okt`, `Dez`), are accepted as well. Do not use `\w`
 in a `(?:...)` regex that must match such a month: `\w` does not match `ä`;
@@ -589,6 +599,7 @@ Match the date pattern to Java `DateTimeFormatter`:
 - `13.05.2019` → `dd.MM.yyyy`
 - `2019-05-13` → `yyyy-MM-dd`
 - `13 May 2019` → `dd MMM yyyy`
+- `2. Juni 2026`, `24. Februar 2025` → `d. MMMM yyyy`
 - `05/13/2019` → `MM/dd/yyyy`
 
 ### Step 7: Build the Template Body

@@ -67,7 +67,7 @@ public class ValueFormatConverter {
    * separators, and locale.
    *
    * @param dateFormat                the date format pattern for Date and LocalDate parsing
-   * @param localTimeFormat           the time format pattern for LocalTime parsing, null to use legacy Date handling
+   * @param localTimeFormat           the time format pattern for LocalTime parsing, null when there is no LocalTime
    * @param thousandSeparators        the character used as thousand separator in numbers
    * @param thousandSeparatorsPattern regex pattern for removing thousand separators
    * @param decimalSeparator          the character used as decimal separator in numbers
@@ -76,13 +76,11 @@ public class ValueFormatConverter {
   public ValueFormatConverter(String dateFormat, String localTimeFormat, char thousandSeparators,
       String thousandSeparatorsPattern, char decimalSeparator, Locale userLocale) {
     localDateFormatterEnglish = DateTimeFormatter.ofPattern(dateFormat, Locale.ENGLISH);
-    if (localTimeFormat == null) {
-      localDateFormatter = localDateFormatterEnglish;
-    } else {
+    localDateFormatter = DateTimeFormatter.ofPattern(dateFormat, userLocale);
+    Locale fallbackLocale = userLocale.getLanguage().equals("en") ? Locale.GERMAN : Locale.ENGLISH;
+    localDateFormatterFallback = DateTimeFormatter.ofPattern(dateFormat, fallbackLocale);
+    if (localTimeFormat != null) {
       localTimeFormater = DateTimeFormatter.ofPattern(localTimeFormat);
-      localDateFormatter = DateTimeFormatter.ofPattern(dateFormat, userLocale);
-      Locale fallbackLocale = userLocale.getLanguage().equals("en") ? Locale.GERMAN : Locale.ENGLISH;
-      localDateFormatterFallback = DateTimeFormatter.ofPattern(dateFormat, fallbackLocale);
     }
     this.setSeparators(decimalSeparator, thousandSeparators);
     this.thousandSeparatorsPattern = thousandSeparatorsPattern;
