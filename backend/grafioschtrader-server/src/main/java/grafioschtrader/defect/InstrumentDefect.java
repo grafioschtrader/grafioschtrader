@@ -38,7 +38,7 @@ public class InstrumentDefect {
   public final String oldUrlExtend;
 
   @Schema(description = "UTC time of detection of a stored defect; null for a computed cause")
-  @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME)
+  @JsonFormat(pattern = BaseConstants.STANDARD_DATE_TIME_FORMAT)
   public final LocalDateTime detectedTime;
 
   @Schema(description = "Retry counter of the connector; set only for RETRY_EXHAUSTED")

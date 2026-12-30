@@ -25,7 +25,7 @@ public record ConnectorProposalRow(
         ever loaded""") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate lastSuccessDate,
     @Schema(description = """
         UTC time of the search, null when none has been
-        made""") @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME) LocalDateTime checkedAt,
+        made""") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_TIME_FORMAT) LocalDateTime checkedAt,
     @Schema(description = """
         Whether saving creates a change request, because the caller may not edit the security""") boolean changeRequest,
     @Schema(description = """

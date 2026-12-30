@@ -22,7 +22,7 @@ public record SecurityProposalRow<O>(@Schema(description = "Identifier of the se
         none""") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_FORMAT) LocalDate lastSuccessDate,
     @Schema(description = """
         UTC time at which the other instances were asked, null for an end this installation has derived
-        itself""") @JsonFormat(pattern = BaseConstants.STANDARD_LOCAL_DATE_TIME) LocalDateTime checkedAt,
+        itself""") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_TIME_FORMAT) LocalDateTime checkedAt,
     @Schema(description = "Whether the only option is recommended, because nothing speaks against it") boolean recommended,
     @Schema(description = """
         Columns of the connector fields this correction replaces. Once it is chosen, no other correction of the security
