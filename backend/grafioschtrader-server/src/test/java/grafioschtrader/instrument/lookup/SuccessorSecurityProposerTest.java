@@ -32,6 +32,7 @@ import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Stockexchange;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.types.AssetclassType;
+import grafioschtrader.types.DistributionFrequency;
 import grafioschtrader.types.ConnectorProbeStatus;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 
@@ -105,8 +106,9 @@ class SuccessorSecurityProposerTest {
   }
 
   @Test
-  @DisplayName("An instrument that distributes nothing receives no dividend connector, not even the old one")
+  @DisplayName("An instrument without distributions receives neither the dividend connector nor the old frequency")
   void distributesNothingClearsDividendConnector() {
+    old.setDistributionFrequency(DistributionFrequency.DF_AD_HOC);
     lookupAnswers(true,
         candidate("Novartis AG", true, List.of(alternative(SIX, NEW_ISIN + "CHF4", ConnectorProbeStatus.OK)),
             List.of(alternative(DIVVY, NEW_ISIN, ConnectorProbeStatus.NO_DATA))));
@@ -115,6 +117,7 @@ class SuccessorSecurityProposerTest {
 
     assertNull(successor.getIdConnectorDividend());
     assertNull(successor.getUrlDividendExtend());
+    assertEquals(DistributionFrequency.DF_NONE, successor.getDistributionFrequency());
   }
 
   @Test

@@ -377,6 +377,10 @@ public class SuccessorSecurityProposer {
     if (candidate.distributionFrequency() != null) {
       return candidate.distributionFrequency();
     }
+    if (candidate.distributesNothing()) {
+      // The frequency of the predecessor without a dividend connector would be reported as an instrument defect
+      return DistributionFrequency.DF_NONE;
+    }
     if (dividend != null && dividend.distributionFrequency() != null) {
       return dividend.distributionFrequency();
     }
