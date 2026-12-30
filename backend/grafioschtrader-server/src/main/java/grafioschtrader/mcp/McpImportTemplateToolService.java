@@ -16,6 +16,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
+import grafiosch.BaseConstants;
 import grafiosch.common.UserAccessHelper;
 import grafiosch.entities.User;
 import grafioschtrader.connector.instrument.generic.ConnectorDraftException;
@@ -24,6 +25,7 @@ import grafioschtrader.entities.ImportTransactionPlatform;
 import grafioschtrader.entities.ImportTransactionTemplate;
 import grafioschtrader.platform.ImportTemplateCheckService;
 import grafioschtrader.platform.ImportTemplateCheckService.TemplateCheck;
+import grafioschtrader.platform.ImportTemplateSaveService;
 import grafioschtrader.repository.ImportTransactionPlatformJpaRepository;
 import grafioschtrader.repository.ImportTransactionTemplateJpaRepository;
 import grafioschtrader.types.TemplateCategory;
@@ -47,12 +49,15 @@ public class McpImportTemplateToolService {
   private final ImportTransactionPlatformJpaRepository platforms;
   private final ImportTransactionTemplateJpaRepository templates;
   private final ImportTemplateCheckService checkService;
+  private final ImportTemplateSaveService saveService;
 
   public McpImportTemplateToolService(ImportTransactionPlatformJpaRepository platforms,
-      ImportTransactionTemplateJpaRepository templates, ImportTemplateCheckService checkService) {
+      ImportTransactionTemplateJpaRepository templates, ImportTemplateCheckService checkService,
+      ImportTemplateSaveService saveService) {
     this.platforms = platforms;
     this.templates = templates;
     this.checkService = checkService;
+    this.saveService = saveService;
   }
 
   /**
@@ -82,6 +87,16 @@ public class McpImportTemplateToolService {
   /** A stored template in the form of a draft. */
   public record StoredTemplate(Integer idTemplateGroup, Integer idImportTemplate, Integer version,
       ImportTemplateDraft draft) {
+  }
+
+  /**
+   * What became of a template.
+   *
+   * @param idImportTemplate the stored template, null for a new one that is only requested
+   * @param version          its version, for the next change
+   */
+  public record SavedTemplate(ImportTemplateSaveService.Outcome outcome, Integer idImportTemplate, Integer version,
+      List<String> nextSteps) {
   }
 
   /** The guide on how to write a template. */
@@ -157,6 +172,82 @@ public class McpImportTemplateToolService {
       withoutText.setStackTrace(e.getStackTrace());
       log.error("Check of an import template failed", withoutText);
       throw new McpToolException(McpErrorCode.INTERNAL, "gt.imptemplate.check.failed");
+    }
+  }
+
+  /**
+   * Saves a draft as a new template of a group, or a request for it.
+   *
+   * @param idTemplateGroup the group
+   * @param draft           the draft as the client sent it
+   * @param reason          the reason of a request
+   */
+  SavedTemplate createImportTemplate(Integer idTemplateGroup, Map<String, Object> draft, String reason)
+      throws Exception {
+    User user = McpConnectorToolService.requireWritable();
+    requireGroup(idTemplateGroup);
+    requireReason(reason);
+    ImportTransactionTemplate template = createSavableTemplate(draft, idTemplateGroup, null, user);
+    try {
+      return savedTemplate(saveService.create(template, reason, user));
+    } catch (ImportTemplateSaveService.TooManyTemplatesException e) {
+      // Not the SecurityException of the user interface: an assistant would be told that the object is not the user's
+      throw new McpToolException(McpErrorCode.DOMAIN_ERROR, "gt.imptemplate.max.templates");
+    }
+  }
+
+  /**
+   * Replaces a stored template by a draft, or saves a request for it.
+   *
+   * @param idImportTemplate the stored template
+   * @param version          its version when the client read it
+   * @param draft            the complete draft as the client sent it
+   * @param reason           the reason of a request
+   */
+  SavedTemplate updateImportTemplate(Integer idImportTemplate, Integer version, Map<String, Object> draft,
+      String reason) throws Exception {
+    User user = McpConnectorToolService.requireWritable();
+    Integer idTemplateGroup = requireTemplate(idImportTemplate).getIdTransactionImportPlatform();
+    requireReason(reason);
+    ImportTransactionTemplate template = createSavableTemplate(draft, idTemplateGroup, idImportTemplate, user);
+    return savedTemplate(saveService.update(idImportTemplate, version, template, reason, user));
+  }
+
+  private ImportTransactionTemplate createSavableTemplate(Map<String, Object> draft, Integer idTemplateGroup,
+      Integer idImportTemplate, User user) {
+    ImportTransactionTemplate template = createTemplate(readDraft(draft), idTemplateGroup, idImportTemplate);
+    List<ImportTemplateCheckService.Finding> errors = checkService.findErrors(template, user);
+    if (!errors.isEmpty()) {
+      throw new McpToolException(McpErrorCode.INVALID_ARGUMENT, "gt.imptemplate.draft.errors")
+          .with("parameter", "draft").with("findings", errors);
+    }
+    return template;
+  }
+
+  private static SavedTemplate savedTemplate(ImportTemplateSaveService.SaveResult result) {
+    ImportTransactionTemplate stored = result.template();
+    return new SavedTemplate(result.outcome(), stored == null ? null : stored.getId(),
+        stored == null ? null : stored.getVersion(), List.of(nextStep(result.outcome())));
+  }
+
+  private static String nextStep(ImportTemplateSaveService.Outcome outcome) {
+    return switch (outcome) {
+    case CREATED, UPDATED -> """
+        The template is in use from the next import on, for all users of the group. The user now imports the document \
+        in GT and compares the transaction with it.""";
+    case PROPOSED_NEW, PROPOSED_CHANGE -> """
+        Only a data change request was saved. An import uses the template after the owner of the group, an \
+        administrator or a privileged user has accepted the request in GT.""";
+    case UNCHANGED_STORED -> "Nothing was saved: the stored template already has this content.";
+    case UNCHANGED_REQUESTED -> """
+        Nothing was saved: the user already has an open data change request with this content. It has no effect \
+        before somebody accepts it in GT.""";
+    };
+  }
+
+  private static void requireReason(String reason) {
+    if (reason == null || reason.isBlank() || reason.length() > BaseConstants.FID_MAX_LETTERS) {
+      throw McpToolException.invalidArgument("reason", "1 - " + BaseConstants.FID_MAX_LETTERS + " characters");
     }
   }
 

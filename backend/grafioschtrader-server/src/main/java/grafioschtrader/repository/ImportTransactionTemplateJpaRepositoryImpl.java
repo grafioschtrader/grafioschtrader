@@ -17,8 +17,6 @@ import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-import org.apache.commons.lang3.SerializationUtils;
-import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,25 +27,18 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import grafiosch.BaseConstants;
-import grafiosch.common.DataHelper;
-import grafiosch.common.PropertyAlwaysUpdatable;
-import grafiosch.common.PropertySelectiveUpdatableOrWhenNull;
-import grafiosch.common.UserAccessHelper;
 import grafiosch.dto.ValueKeyHtmlSelectOptions;
 import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolationException;
 import grafiosch.exceptions.ResourceNotFoundException;
 import grafiosch.repository.BaseRepositoryImpl;
-import grafiosch.service.DailyLimitService;
-import grafiosch.service.EntityLimitService;
 import grafiosch.service.ProposeChangeService;
-import grafiosch.types.OperationType;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.common.DataBusinessHelper;
-import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.dto.SuccessFailedImportTransactionTemplate;
 import grafioschtrader.entities.ImportTransactionPlatform;
 import grafioschtrader.entities.ImportTransactionTemplate;
+import grafioschtrader.platform.ImportTemplateSaveService;
 import grafioschtrader.platformimport.TemplateConfiguration;
 import grafioschtrader.platformimport.csv.TemplateConfigurationAndStateCsv;
 import grafioschtrader.platformimport.csv.TemplateIdPurposeCsv;
@@ -103,9 +94,6 @@ public class ImportTransactionTemplateJpaRepositoryImpl extends BaseRepositoryIm
   /** Property holding the template group, which carries the rights on a template. */
   private static final String PARENT_PROPERTY = "idTransactionImportPlatform";
 
-  private static final Set<Class<? extends Annotation>> UPDATE_LEVELS = Set
-      .of(PropertySelectiveUpdatableOrWhenNull.class, PropertyAlwaysUpdatable.class);
-
   @Autowired
   private ImportTransactionPlatformJpaRepository importTransactionPlatformJpaRepository;
 
@@ -113,10 +101,7 @@ public class ImportTransactionTemplateJpaRepositoryImpl extends BaseRepositoryIm
   private ImportTransactionTemplateJpaRepository importTransactionTemplateJpaRepository;
 
   @Autowired
-  private DailyLimitService dailyLimitService;
-
-  @Autowired
-  private EntityLimitService entityLimitService;
+  private ImportTemplateSaveService importTemplateSaveService;
 
   @Autowired
   private ProposeChangeService proposeChangeService;
@@ -149,7 +134,7 @@ public class ImportTransactionTemplateJpaRepositoryImpl extends BaseRepositoryIm
       }
     }
     validateSyntax(importTransactionTemplate);
-    findByKey(importTransactionTemplate).filter(other -> !other.getIdTransactionImportTemplate().equals(idTemplate))
+    findByKeyOf(importTransactionTemplate).filter(other -> !other.getIdTransactionImportTemplate().equals(idTemplate))
         .ifPresent(other -> {
           throw keyNotUnique(other.getTemplatePurpose());
         });
@@ -169,7 +154,8 @@ public class ImportTransactionTemplateJpaRepositoryImpl extends BaseRepositoryIm
     importTemplate.parseTemplateAndThrowError(true);
   }
 
-  private Optional<ImportTransactionTemplate> findByKey(ImportTransactionTemplate itt) {
+  @Override
+  public Optional<ImportTransactionTemplate> findByKeyOf(ImportTransactionTemplate itt) {
     return importTransactionTemplateJpaRepository
         .findByIdTransactionImportPlatformAndTemplateCategoryAndTemplateFormatTypeAndValidSinceAndTemplateLanguage(
             itt.getIdTransactionImportPlatform(), itt.getTemplateCategory().getValue(),
@@ -324,14 +310,8 @@ public class ImportTransactionTemplateJpaRepositoryImpl extends BaseRepositoryIm
 
   /**
    * Saves the template of one uploaded file, or a data change request when its group belongs to another user, and
-   * counts the outcome.
-   *
-   * <p>
-   * Everything that is written consumes one unit of the daily {@code ImportTransactionTemplate} budget, exactly as in
-   * the dialog. A file that changes nothing costs nothing, not even with an exhausted budget. An upload that runs out
-   * of budget keeps the files it already processed and fails on the first one that no longer fits; uploading the same
-   * files again on another day continues there.
-   * </p>
+   * counts the outcome. An upload that runs out of the daily budget keeps the files it already processed and fails on
+   * the first one that no longer fits; uploading the same files again on another day continues there.
    *
    * @param user     the user who uploads the file
    * @param itt      the template of the file with all metadata and the id of its group
@@ -339,75 +319,19 @@ public class ImportTransactionTemplateJpaRepositoryImpl extends BaseRepositoryIm
    * @param sfitt    counters of the upload
    */
   private void saveImportedTemplate(final User user, ImportTransactionTemplate itt, String fileName,
-      SuccessFailedImportTransactionTemplate sfitt) throws ReflectiveOperationException {
-    final Integer idPlatform = itt.getIdTransactionImportPlatform();
-    final ImportTransactionPlatform platform = importTransactionPlatformJpaRepository.findById(idPlatform)
-        .orElseThrow(() -> new ResourceNotFoundException(idPlatform));
-    final boolean hasRights = UserAccessHelper.hasRightsOrPrivilegesForEditingOrDelete(user, platform);
-    final ImportTransactionTemplate ittExisting = findByKey(itt).orElse(null);
-    if (ittExisting != null) {
-      if (itt.hasSameContent(ittExisting)) {
-        sfitt.unchanged++;
-        return;
-      }
-      // The stored template stays as it is, because the request consists of the differences to it
-      ImportTransactionTemplate ittChanged = SerializationUtils.clone(ittExisting);
-      DataHelper.updateEntityWithUpdatable(itt, ittChanged, UPDATE_LEVELS);
-      itt = ittChanged;
-    }
-    if (!hasRights && isAlreadyProposed(user, itt, ittExisting, platform)) {
-      sfitt.unchanged++;
-      return;
-    }
-
-    final String entityName = ImportTransactionTemplate.class.getSimpleName();
-    dailyLimitService.check(user, entityName, 1);
+      SuccessFailedImportTransactionTemplate sfitt) throws Exception {
     try {
-      if (hasRights) {
-        saveUploaded(user, itt, ittExisting, sfitt);
-      } else {
-        proposeUploaded(itt, ittExisting, platform, StringUtils.left(fileName, BaseConstants.FID_MAX_LETTERS), sfitt);
+      switch (importTemplateSaveService.createOrReplace(itt, fileName, user).outcome()) {
+      case CREATED -> sfitt.successNew++;
+      case UPDATED -> sfitt.successUpdated++;
+      case PROPOSED_NEW -> sfitt.proposedNew++;
+      case PROPOSED_CHANGE -> sfitt.proposedUpdated++;
+      case UNCHANGED_STORED, UNCHANGED_REQUESTED -> sfitt.unchanged++;
       }
     } catch (DataViolationException e) {
       sfitt.contentError++;
-      return;
-    }
-    dailyLimitService.log(user.getIdUser(), entityName, ittExisting == null ? OperationType.ADD : OperationType.UPDATE,
-        1);
-  }
-
-  private boolean isAlreadyProposed(User user, ImportTransactionTemplate itt, ImportTransactionTemplate ittExisting,
-      ImportTransactionPlatform platform) throws ReflectiveOperationException {
-    return ittExisting == null
-        ? proposeChangeService.isNewEntityAlreadyProposed(user.getIdUser(), itt, platform, PARENT_PROPERTY)
-        : proposeChangeService.isChangeAlreadyProposed(user.getIdUser(), itt, ittExisting, UPDATE_LEVELS);
-  }
-
-  private void saveUploaded(User user, ImportTransactionTemplate itt, ImportTransactionTemplate ittExisting,
-      SuccessFailedImportTransactionTemplate sfitt) {
-    // A new file adds a row outside the generic create, so the lifetime cap is checked here; an update adds none.
-    if (ittExisting == null
-        && !entityLimitService.fitsWithinLimit(user, LimitKeyConfig.KEY_IMPORT_TRANSACTION_TEMPLATE, null, 1)) {
+    } catch (ImportTemplateSaveService.TooManyTemplatesException e) {
       throw new SecurityException(BaseConstants.LIMIT_SECURITY_BREACH);
-    }
-    saveOnlyAttributes(itt, ittExisting, UPDATE_LEVELS);
-    if (ittExisting == null) {
-      sfitt.successNew++;
-    } else {
-      sfitt.successUpdated++;
-    }
-  }
-
-  private void proposeUploaded(ImportTransactionTemplate itt, ImportTransactionTemplate ittExisting,
-      ImportTransactionPlatform platform, String noteRequest, SuccessFailedImportTransactionTemplate sfitt)
-      throws ReflectiveOperationException {
-    validateTemplate(itt);
-    if (ittExisting == null) {
-      importTransactionTemplateJpaRepository.proposeNewTemplate(itt, noteRequest);
-      sfitt.proposedNew++;
-    } else {
-      proposeChangeService.proposeChange(itt, ittExisting, platform, UPDATE_LEVELS, noteRequest);
-      sfitt.proposedUpdated++;
     }
   }
 

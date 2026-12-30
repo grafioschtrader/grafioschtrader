@@ -3,6 +3,7 @@ package grafioschtrader.entities;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -214,6 +215,15 @@ public class ImportTransactionTemplate extends Auditable {
   public boolean hasSameContent(ImportTransactionTemplate other) {
     return StringUtils.trimToEmpty(templatePurpose).equals(StringUtils.trimToEmpty(other.templatePurpose))
         && comparableText().equals(other.comparableText());
+  }
+
+  /**
+   * Tells whether another template has the same category, document type, language and date. Together with the group
+   * they form the key of a template.
+   */
+  public boolean hasSameKey(ImportTransactionTemplate other) {
+    return templateCategory == other.templateCategory && templateFormatType == other.templateFormatType
+        && Objects.equals(templateLanguage, other.templateLanguage) && Objects.equals(validSince, other.validSince);
   }
 
   private String comparableText() {

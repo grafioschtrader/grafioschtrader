@@ -29,6 +29,8 @@ public final class McpToolScopes {
       Map.entry(GTMcpImportTemplateTools.GET_TOOL, AccessTokenScope.READ),
       Map.entry(GTMcpImportTemplateTools.GUIDE_TOOL, AccessTokenScope.READ),
       Map.entry(GTMcpImportTemplateTools.CHECK_TOOL, AccessTokenScope.READ),
+      Map.entry(GTMcpImportTemplateTools.CREATE_TOOL, AccessTokenScope.WRITE_EXTERNAL),
+      Map.entry(GTMcpImportTemplateTools.UPDATE_TOOL, AccessTokenScope.WRITE_EXTERNAL),
       Map.entry(GTMcpConnectorTools.CHECK_TOOL, AccessTokenScope.WRITE_EXTERNAL),
       Map.entry(GTMcpConnectorTools.CREATE_TOOL, AccessTokenScope.WRITE_EXTERNAL),
       Map.entry(GTMcpConnectorTools.GET_TOOL, AccessTokenScope.WRITE_EXTERNAL),

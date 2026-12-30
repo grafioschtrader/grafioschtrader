@@ -135,10 +135,10 @@ public class McpSecurityConfig {
   }
 
   /**
-   * The tools offered by the server. They are registered explicitly from the four tool beans, the reading tools, the
-   * alert tools, the connector tools and the help tools, with the annotation scanner and the conversion of
-   * {@code ToolCallback} beans switched off, so that no other bean can become a public tool. The help tools are left
-   * out when the instance has no address to load the documentation from.
+   * The tools offered by the server. They are registered explicitly from the five tool beans, the reading tools, the
+   * alert tools, the connector tools, the import template tools and the help tools, with the annotation scanner and the
+   * conversion of {@code ToolCallback} beans switched off, so that no other bean can become a public tool. The help
+   * tools are left out when the instance has no address to load the documentation from.
    */
   @Bean
   List<SyncToolSpecification> gtMcpToolSpecifications(GTMcpReadTools gtMcpReadTools, GTMcpAlertTools gtMcpAlertTools,
@@ -155,8 +155,8 @@ public class McpSecurityConfig {
             Map.of("draft", schemaOf(ConnectorDraft.class), "testCase", schemaOf(ConnectorTestCase.class)));
         case GTMcpConnectorTools.CREATE_TOOL, GTMcpConnectorTools.UPDATE_TOOL -> describeDraft(tool,
             Map.of("draft", schemaOf(ConnectorDraft.class, "readableName", "description")));
-        case GTMcpImportTemplateTools.CHECK_TOOL -> describeDraft(tool,
-            Map.of("draft", schemaOf(ImportTemplateDraft.class)));
+        case GTMcpImportTemplateTools.CHECK_TOOL, GTMcpImportTemplateTools.CREATE_TOOL, GTMcpImportTemplateTools.UPDATE_TOOL -> describeDraft(
+            tool, Map.of("draft", schemaOf(ImportTemplateDraft.class)));
         default -> tool;
         }).toList();
   }

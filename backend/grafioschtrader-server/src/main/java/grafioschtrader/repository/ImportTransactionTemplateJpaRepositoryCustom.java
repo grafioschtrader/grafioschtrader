@@ -1,6 +1,7 @@
 package grafioschtrader.repository;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.web.multipart.MultipartFile;
 
@@ -72,6 +73,13 @@ public interface ImportTransactionTemplateJpaRepositoryCustom extends BaseReposi
    * @throws DataViolationException if the template can not be saved
    */
   void validateTemplate(ImportTransactionTemplate importTransactionTemplate);
+
+  /**
+   * Finds the stored template with the same key: group, category, document type, valid since date and language.
+   *
+   * @param importTransactionTemplate the template whose key is looked for
+   */
+  Optional<ImportTransactionTemplate> findByKeyOf(ImportTransactionTemplate importTransactionTemplate);
 
   /**
    * Saves the request to create a template in a group of another user. The template itself is not saved.

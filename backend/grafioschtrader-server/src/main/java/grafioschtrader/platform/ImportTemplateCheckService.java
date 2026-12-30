@@ -199,6 +199,20 @@ public class ImportTemplateCheckService {
       User user, Locale locale) {
   }
 
+  /**
+   * Checks the rules a template has to obey to be saved, without a document. A key that is in use is not reported: it
+   * depends on the content of the other template whether that is an error.
+   *
+   * @param draft the draft with the id of its group; receives the purpose named in its text
+   * @return the errors, empty when the draft can be saved
+   */
+  public List<Finding> findErrors(ImportTransactionTemplate draft, User user) {
+    return checkDraft(draft, user.createAndGetJavaLocale()).stream()
+        .filter(finding -> finding.severity() == Severity.ERROR
+            && !finding.code().equals(TemplateFindingCode.KEY_NOT_UNIQUE.name()))
+        .toList();
+  }
+
   private List<Finding> checkDraft(ImportTransactionTemplate draft, Locale locale) {
     List<TemplateFinding> findings = new ArrayList<>(new TemplateConfigurationPDFasTXT(draft, locale).parseTemplate());
     if (!draft.copyPurposeInTextToFieldPurpose() || draft.getTemplatePurpose().isBlank()
@@ -206,12 +220,8 @@ public class ImportTemplateCheckService {
       findings.add(TemplateFinding.of(TemplateFindingCode.PURPOSE_INVALID, null,
           ImportTransactionTemplate.CONF_TEMPLATE_PURPOSE, ImportTransactionTemplate.MAX_LENGTH_PURPOSE));
     }
-    templates
-        .findByIdTransactionImportPlatformAndTemplateCategoryAndTemplateFormatTypeAndValidSinceAndTemplateLanguage(
-            draft.getIdTransactionImportPlatform(), draft.getTemplateCategory().getValue(),
-            draft.getTemplateFormatType().getValue(), draft.getValidSince(), draft.getTemplateLanguage())
-        .filter(other -> !other.getId().equals(draft.getId())).ifPresent(other -> findings.add(
-            TemplateFinding.of(TemplateFindingCode.KEY_NOT_UNIQUE, null, "validSince", other.getTemplatePurpose())));
+    templates.findByKeyOf(draft).filter(other -> !other.getId().equals(draft.getId())).ifPresent(other -> findings
+        .add(TemplateFinding.of(TemplateFindingCode.KEY_NOT_UNIQUE, null, "validSince", other.getTemplatePurpose())));
     return findings.stream().map(finding -> new Finding(finding.code().name(), finding.code().getSeverity(),
         finding.line(), describe(finding, locale))).toList();
   }

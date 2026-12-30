@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -109,6 +111,20 @@ abstract class McpToolTestBase extends BaseIntegrationTest {
     created.setIdTenant(tenants
         .saveAndFlush(new Tenant(nickname, "CHF", created.getIdUser(), TenantKindType.MAIN, false)).getIdTenant());
     return users.saveAndFlush(created);
+  }
+
+  /** Gives the user of this class another role; the next call of a tool already uses it. */
+  protected void changeRole(String roleName) {
+    // As in GT, an administrator or a privileged user keeps the role of a user
+    user.setRoles(Stream.of(roleName, Role.ROLE_LIMIT_EDIT.equals(roleName) ? roleName : Role.ROLE_USER).distinct()
+        .map(roles::findByRolename).collect(Collectors.toList()));
+    user = users.saveAndFlush(user);
+  }
+
+  /** Makes the tenant of the user read-only or writable again. */
+  protected void changeReadOnly(boolean readOnly) {
+    user.setHomeTenantReadOnly(readOnly);
+    user = users.saveAndFlush(user);
   }
 
   /** Deletes the account of this class, including one a failed earlier run left behind. */

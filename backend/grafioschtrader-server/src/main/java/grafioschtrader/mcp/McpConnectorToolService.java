@@ -173,7 +173,8 @@ public class McpConnectorToolService {
     return steps;
   }
 
-  private static User requireWritable() {
+  /** The current user, unless their tenant is read-only at the moment; also for the tools that save templates. */
+  static User requireWritable() {
     User user = currentUser();
     if (user.isHomeTenantReadOnly() || user.isTenantAccessReadOnly()) {
       throw new McpToolException(McpErrorCode.DOMAIN_ERROR, "gt.mcp.tenant.read.only");
