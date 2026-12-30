@@ -5,11 +5,15 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -18,10 +22,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import grafiosch.entities.Auditable;
 import grafiosch.exceptions.DataViolationException;
+import grafiosch.exceptions.ResourceNotFoundException;
 import grafiosch.rest.UpdateCreateDeleteAuditResource;
 import grafiosch.rest.UpdateCreateJpaRepository;
 import grafioschtrader.entities.ImportTransactionPlatform;
+import grafioschtrader.entities.ImportTransactionTemplate;
 import grafioschtrader.platform.IPlatformTransactionImport;
 import grafioschtrader.platformimport.pdf.ImportTransactionHelperPdf;
 import grafioschtrader.repository.ImportTransactionPlatformJpaRepository;
@@ -39,6 +46,9 @@ public class ImportTransactionPlatformResource extends UpdateCreateDeleteAuditRe
 
   @Autowired
   private GlobalparametersService globalparametersService;
+
+  @Autowired
+  private PlatformTransactionManager transactionManager;
 
   @Operation(summary = "Return of all template groups", description = "", tags = {
       RequestGTMappings.IMPORTTRANSACTION_PLATFORM })
@@ -82,6 +92,29 @@ public class ImportTransactionPlatformResource extends UpdateCreateDeleteAuditRe
   @Override
   protected UpdateCreateJpaRepository<ImportTransactionPlatform> getUpdateCreateJpaRepository() {
     return importTransactionPlatformJpaRepository;
+  }
+
+  @Override
+  protected Auditable getRightsEntity(ImportTransactionPlatform entity) {
+    return importTransactionPlatformJpaRepository.findById(entity.getId())
+        .orElseThrow(() -> new ResourceNotFoundException(entity.getId()));
+  }
+
+  /**
+   * Deletes the template group together with the open requests to create a template in it. The group goes first: if a
+   * trading platform plan still refers to it, the deletion fails and the requests remain.
+   */
+  @Override
+  protected Optional<ImportTransactionPlatform> deleteById(final Integer id) {
+    TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+    transactionTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+    return transactionTemplate.execute(_ -> {
+      Optional<ImportTransactionPlatform> deleted = super.deleteById(id);
+      importTransactionPlatformJpaRepository.flush();
+      proposeChangeEntityJpaRepository
+          .deleteOpenByEntityAndIdParentEntity(ImportTransactionTemplate.class.getSimpleName(), id);
+      return deleted;
+    });
   }
 
   @Operation(summary = "Receives PDF as an upload and converts it into a text string and returns it.", description = "", tags = {

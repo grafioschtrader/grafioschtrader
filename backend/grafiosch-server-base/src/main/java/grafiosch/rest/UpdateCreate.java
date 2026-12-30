@@ -3,15 +3,20 @@ package grafiosch.rest;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
 import java.lang.reflect.InvocationTargetException;
-import java.util.List;
-import java.util.Optional;
+import java.lang.reflect.UndeclaredThrowableException;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.Callable;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -25,16 +30,16 @@ import grafiosch.entities.Auditable;
 import grafiosch.entities.BaseID;
 import grafiosch.entities.EntityLimit;
 import grafiosch.entities.ProposeChangeEntity;
-import grafiosch.entities.ProposeChangeField;
 import grafiosch.entities.ProposeTransientTransfer;
 import grafiosch.entities.TenantBase;
 import grafiosch.entities.TenantBaseID;
 import grafiosch.entities.User;
 import grafiosch.entities.UserBaseID;
+import grafiosch.exceptions.DataViolationException;
 import grafiosch.exceptions.ResourceNotFoundException;
 import grafiosch.limit.LimitKeyRegistry;
 import grafiosch.repository.ProposeChangeEntityJpaRepository;
-import grafiosch.repository.ProposeChangeFieldJpaRepository;
+import grafiosch.service.ProposeChangeService;
 import grafiosch.types.OperationType;
 import grafiosch.types.ProposeDataChangeState;
 import jakarta.persistence.EntityManager;
@@ -66,7 +71,10 @@ public abstract class UpdateCreate<T extends BaseID<Integer>> extends DailyLimit
   private EntityManager entityManager;
 
   @Autowired
-  private ProposeChangeFieldJpaRepository proposeChangeFieldJpaRepository;
+  private ProposeChangeService proposeChangeService;
+
+  @Autowired
+  private PlatformTransactionManager transactionManager;
 
   @Autowired
   protected ProposeChangeEntityJpaRepository proposeChangeEntityJpaRepository;
@@ -120,6 +128,19 @@ public abstract class UpdateCreate<T extends BaseID<Integer>> extends DailyLimit
         checkAndSetEntityWithUser(entity, user);
       }
       checkDailyLimitOnCRUDOperations(entity, user);
+      final Auditable rightsEntity = getRightsEntityForCreate(entity);
+      if (rightsEntity != null) {
+        final boolean hasRights = UserAccessHelper.hasRightsOrPrivilegesForEditingOrDelete(user, rightsEntity);
+        if (((ProposeTransientTransfer) entity).getIdProposeRequest() != null) {
+          return acceptNewEntity(user, entity, rightsEntity, hasRights);
+        } else if (!hasRights) {
+          validateBeforeProposal(entity);
+          proposeNewEntity(entity);
+          logAddUpdDel(user.getIdUser(), entity, OperationType.ADD);
+          // Without an id the client recognizes that nothing but a request was saved
+          return ResponseEntity.ok().body(entity);
+        }
+      }
     }
     // Unlike the daily check this runs for tenant-owned and shared entities alike: shared data such as Security or
     // Assetclass now carries a lifetime cap counted by created_by, which the tenant-only branch would never reach.
@@ -134,6 +155,76 @@ public abstract class UpdateCreate<T extends BaseID<Integer>> extends DailyLimit
       updateEntity(entity);
     }
     return ResponseEntity.ok().body(result);
+  }
+
+  /**
+   * Accepts the request of another user to create an entity. The new entity and the decision are saved together, so a
+   * request that was refused at the same time leaves no entity behind.
+   *
+   * @param user         the user who accepts the request
+   * @param entity       the entity to be created, carrying the id of the request
+   * @param rightsEntity the parent of the new entity that carries the rights
+   * @param hasRights    whether the user may decide on the request
+   * @return ResponseEntity containing the created entity
+   * @throws Exception if the request can not be accepted or saving fails
+   */
+  private ResponseEntity<T> acceptNewEntity(User user, T entity, Auditable rightsEntity, boolean hasRights)
+      throws Exception {
+    if (!hasRights) {
+      throw proposalNotDecidable();
+    }
+    checkFlatMaxLimitOnCreate(entity, user);
+    final T result = decideProposalInTransaction(() -> {
+      ProposeChangeEntity proposeChangeEntity = getOpenProposal(entity, null, rightsEntity.getId());
+      T saved = getUpdateCreateJpaRepository().saveOnlyAttributes(entity, null,
+          Set.of(PropertySelectiveUpdatableOrWhenNull.class, PropertyAlwaysUpdatable.class));
+      saveAccepted(proposeChangeEntity, entity);
+      return saved;
+    });
+    logAddUpdDel(user.getIdUser(), result, OperationType.ADD);
+    return ResponseEntity.ok().body(result);
+  }
+
+  /**
+   * Returns the parent entity that carries the rights to create the entity. Override it when a user without rights on
+   * the parent shall submit a data change request instead of creating the entity.
+   *
+   * @param entity the entity to be created
+   * @return the parent carrying the rights, or null when every user may create the entity directly
+   */
+  protected Auditable getRightsEntityForCreate(T entity) {
+    return null;
+  }
+
+  /**
+   * Records the request to create an entity. Must be implemented together with {@link #getRightsEntityForCreate}.
+   *
+   * @param entity the proposed entity
+   * @throws Exception if the request can not be saved
+   */
+  protected void proposeNewEntity(T entity) throws Exception {
+    throw new UnsupportedOperationException();
+  }
+
+  /**
+   * Checks the entity before a data change request is saved, so that the user who submits it sees an error and not the
+   * recipient. Does nothing by default.
+   *
+   * @param entity the entity with the proposed values
+   * @throws Exception if the entity could not be saved in this state
+   */
+  protected void validateBeforeProposal(T entity) throws Exception {
+  }
+
+  /**
+   * Returns the entity whose creator may change the given entity and decides on data change requests for it. Override it
+   * when the rights depend on a parent entity.
+   *
+   * @param entity the entity as supplied by the client
+   * @return the entity carrying the rights
+   */
+  protected Auditable getRightsEntity(T entity) {
+    return (Auditable) entity;
   }
 
   /**
@@ -188,9 +279,9 @@ public abstract class UpdateCreate<T extends BaseID<Integer>> extends DailyLimit
       // It runs always here for auditable, also in a case of a proposal.
       if (UserAccessHelper.hasHigherPrivileges(user)) {
         // User with "admin" and "all edit" rights can change every entity
-        resultEntity = checkProposeChangeAndSave(user, entity, (Auditable) entity, true);
+        resultEntity = checkProposeChangeAndSave(user, entity, getRightsEntity(entity), true);
       } else {
-        resultEntity = checkProposeChangeAndSave(user, entity, (Auditable) entity, false);
+        resultEntity = checkProposeChangeAndSave(user, entity, getRightsEntity(entity), false);
       }
       logAddUpdDel(user.getIdUser(), entity, OperationType.UPDATE);
     } else if (entity instanceof UserBaseID) {
@@ -216,7 +307,7 @@ public abstract class UpdateCreate<T extends BaseID<Integer>> extends DailyLimit
    * @param entity The proposal as supplied by the client.
    * @return ResponseEntity containing the updated proposal.
    * @throws Exception         If any error occurs during saving.
-   * @throws SecurityException If the user is not allowed to act on the proposal, or it is no longer open.
+   * @throws SecurityException If the user is not allowed to act on the proposal.
    */
   @SuppressWarnings("unchecked")
   protected ResponseEntity<T> updateProposeChangeEntity(User user, ProposeChangeEntity entity) throws Exception {
@@ -227,7 +318,7 @@ public abstract class UpdateCreate<T extends BaseID<Integer>> extends DailyLimit
       throw new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH);
     }
     if (existing.getDataChangeState() != ProposeDataChangeState.OPEN) {
-      throw new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH);
+      throw proposalNotDecidable();
     }
 
     // This is exclusively the reject path; accepting a proposal runs through the target entity's resource. The
@@ -235,7 +326,7 @@ public abstract class UpdateCreate<T extends BaseID<Integer>> extends DailyLimit
     existing.setDataChangeState(ProposeDataChangeState.REJECT);
     existing.setNoteAcceptReject(entity.getNoteAcceptReject());
     T existingAsT = (T) existing;
-    ResponseEntity<T> resultEntity = updateSaveEntity(existingAsT, existingAsT);
+    ResponseEntity<T> resultEntity = decideProposalInTransaction(() -> updateSaveEntity(existingAsT, existingAsT));
 
     logAddUpdDel(user.getIdUser(), existingAsT, OperationType.UPDATE);
     return resultEntity;
@@ -299,7 +390,11 @@ public abstract class UpdateCreate<T extends BaseID<Integer>> extends DailyLimit
     if (hasHigherPrivileges || hasRightsForEditingEntity(user, entity, existingEntity, parentEntity)) {
       // user can change its own created entity
       result = changeEntityWithPossibleProposals(user, entity, existingEntity);
+    } else if (((ProposeTransientTransfer) entity).getIdProposeRequest() != null) {
+      // The user decides on a request, but lost the rights in the meantime. That must not become another request.
+      throw proposalNotDecidable();
     } else {
+      validateBeforeProposal(entity);
       return createProposaleChangeResponse(entity, existingEntity, parentEntity);
     }
     return result;
@@ -320,29 +415,80 @@ public abstract class UpdateCreate<T extends BaseID<Integer>> extends DailyLimit
     Integer idProposeRequest = ((ProposeTransientTransfer) entity).getIdProposeRequest();
     if (idProposeRequest != null) {
       // It is a proposed change entity
-      Optional<ProposeChangeEntity> proposeChangeEntityOpt = proposeChangeEntityJpaRepository
-          .findById(idProposeRequest);
-      if (proposeChangeEntityOpt.isPresent()) {
-        ProposeChangeEntity proposeChangeEntity = proposeChangeEntityOpt.get();
-        if (proposeChangeEntity.getEntity().equals(entity.getClass().getSimpleName())
-            && proposeChangeEntity.getIdEntity().equals(entity.getId())) {
-          // Reject acting on a proposal that was already handled (rejected/accepted) to prevent re-processing a
-          // stale proposal.
-          if (proposeChangeEntity.getDataChangeState() != ProposeDataChangeState.OPEN) {
-            throw new SecurityException(BaseConstants.CLIENT_SECURITY_BREACH);
-          }
-          proposeChangeEntity.setDataChangeState(ProposeDataChangeState.ACCEPTED);
-          proposeChangeEntity.setNoteAcceptReject(((ProposeTransientTransfer) entity).getNoteRequestOrReject());
-          result = updateSaveEntity(entity, existingEntity);
-          proposeChangeEntityJpaRepository.save(proposeChangeEntity);
-        }
-
-      }
+      ProposeChangeEntity proposeChangeEntity = getOpenProposal(entity, entity.getId(), null);
+      result = updateSaveEntity(entity, existingEntity);
+      saveAccepted(proposeChangeEntity, entity);
     } else {
       // No proposal -> User has higher privileges or is owner of the entity
       result = updateSaveEntity(entity, existingEntity);
     }
     return result;
+  }
+
+  /**
+   * Loads the request the entity refers to and makes sure that it is open and really concerns this entity.
+   *
+   * @param entity         The entity carrying the id of the request.
+   * @param idEntity       The id of the entity to be changed, or null when the request creates an entity.
+   * @param idParentEntity The id of the parent of a new entity, or null when the request changes an entity.
+   * @return The open request.
+   * @throws DataViolationException If there is no such open request.
+   */
+  private ProposeChangeEntity getOpenProposal(T entity, Integer idEntity, Integer idParentEntity) {
+    return proposeChangeEntityJpaRepository.findById(((ProposeTransientTransfer) entity).getIdProposeRequest())
+        .filter(proposal -> proposal.getEntity().equals(entity.getClass().getSimpleName())
+            && Objects.equals(proposal.getIdEntity(), idEntity)
+            && Objects.equals(proposal.getIdParentEntity(), idParentEntity)
+            && proposal.getDataChangeState() == ProposeDataChangeState.OPEN)
+        .orElseThrow(this::proposalNotDecidable);
+  }
+
+  private void saveAccepted(ProposeChangeEntity proposeChangeEntity, T entity) {
+    proposeChangeEntity.setDataChangeState(ProposeDataChangeState.ACCEPTED);
+    proposeChangeEntity.setNoteAcceptReject(((ProposeTransientTransfer) entity).getNoteRequestOrReject());
+    proposeChangeEntityJpaRepository.save(proposeChangeEntity);
+  }
+
+  /**
+   * A request can be decided on or change its recipient while the dialog of a user is still open. That is no attempt to
+   * bypass the rights, so it must not count as a security breach.
+   */
+  private DataViolationException proposalNotDecidable() {
+    return new DataViolationException("PROPOSE_CHANGE_ENTITY", "g.propose.change.not.decidable", new Object[0]);
+  }
+
+  /**
+   * Runs the decision on a data change request in one transaction and reports a competing decision to the user.
+   *
+   * <p>
+   * READ_COMMITTED lets the version of the request reveal the other decision. Under REPEATABLE READ MariaDB from 11.6
+   * on ends the statement with the error 1020 instead.
+   * </p>
+   *
+   * @param <R>      The type of the result.
+   * @param decision Saves the decision and the entity concerned.
+   * @return The result of the decision.
+   * @throws Exception If the decision fails, in which case nothing is saved.
+   */
+  protected <R> R decideProposalInTransaction(Callable<R> decision) throws Exception {
+    TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+    transactionTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+    try {
+      return transactionTemplate.execute(_ -> {
+        try {
+          return decision.call();
+        } catch (RuntimeException e) {
+          throw e;
+        } catch (Exception e) {
+          throw new UndeclaredThrowableException(e);
+        }
+      });
+    } catch (ConcurrencyFailureException e) {
+      log.warn("Competing decision on a data change request: {}", e.getMessage());
+      throw proposalNotDecidable();
+    } catch (UndeclaredThrowableException e) {
+      throw (Exception) e.getCause();
+    }
   }
 
   /**
@@ -369,17 +515,9 @@ public abstract class UpdateCreate<T extends BaseID<Integer>> extends DailyLimit
    */
   protected T createProposaleChange(T entity, T existingEntity, Auditable parentEntity)
       throws IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-    List<ProposeChangeField> proposeChangeFieldList = DataHelper.getDiffPropertiesOfEntity(entity, existingEntity,
-        getUpdateCreateJpaRepository().getUpdatePropertyLevels(existingEntity));
-
-    if (!proposeChangeFieldList.isEmpty()) {
-      final ProposeChangeEntity proposeChangeEntityNew = proposeChangeEntityJpaRepository
-          .save(new ProposeChangeEntity(entity.getClass().getSimpleName(), entity.getId(), parentEntity.getCreatedBy(),
-              ((ProposeTransientTransfer) entity).getNoteRequestOrReject()));
-      proposeChangeFieldList.forEach(
-          proposeChangeField -> proposeChangeField.setIdProposeRequest(proposeChangeEntityNew.getIdProposeRequest()));
-      proposeChangeFieldJpaRepository.saveAll(proposeChangeFieldList);
-    }
+    proposeChangeService.proposeChange(entity, existingEntity, parentEntity,
+        getUpdateCreateJpaRepository().getUpdatePropertyLevels(existingEntity),
+        ((ProposeTransientTransfer) entity).getNoteRequestOrReject());
     return existingEntity;
   }
 

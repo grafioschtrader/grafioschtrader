@@ -1745,6 +1745,15 @@ so spec 380 must remain after that prerequisite.
 With the backend and frontend still active, execute only this spec with
 `npx playwright test e2e/380-propose-data-change.spec.ts --project=grafioschtrader-e2e --no-deps`.
 
+## Import-template proposal spec (382-*)
+
+`382-import-template-proposal.spec.ts` checks that the rights on an import template follow from its template group.
+`limit2` proposes a template for the group `E2E template rights` of `limit1`, sees the message that nothing exists yet
+and no new row; `limit1` reviews and accepts it; `limit2` finds the request accepted. The spec needs only the registered
+users. It empties the group at the start and keeps it, because a user with limits may create few groups per day.
+
+Run with `npx playwright test e2e/382-import-template-proposal.spec.ts --project=grafioschtrader-e2e --no-deps`.
+
 ## Reusable library suite
 
 Start the services in separate terminals:

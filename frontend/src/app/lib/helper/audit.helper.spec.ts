@@ -71,6 +71,26 @@ describe('audit edit mode', () => {
   });
 });
 
+describe('audit edit mode with the rights on another entity', () => {
+  const own = userCreatedBy(7);
+  const foreign = userCreatedBy(3);
+  const proposal = AuditHelper.convertToProposeChangeEntityWithEntity(
+    userCreatedBy(3),
+    new ProposeUserTask(UserTaskType.LIMIT_CUD_CHANGE)
+  );
+
+  it('ignores the creator of the edited entity', () => {
+    expect(AuditHelper.auditEditMode(session(), own, null, foreign)).toBe(AuditEditMode.CHANGE_REQUEST);
+    expect(AuditHelper.auditEditMode(session(), foreign, null, own)).toBe(AuditEditMode.DIRECT_EDIT);
+  });
+
+  it('also decides for a new entity', () => {
+    expect(AuditHelper.auditEditMode(session(), null, null, foreign)).toBe(AuditEditMode.CHANGE_REQUEST);
+    expect(AuditHelper.auditEditMode(session(), null, proposal, own)).toBe(AuditEditMode.PROPOSAL_REVIEW);
+    expect(AuditHelper.auditEditMode(session(), null, null, own)).toBe(AuditEditMode.DIRECT_EDIT);
+  });
+});
+
 describe('old value of a reviewed proposal', () => {
   const select: FieldConfig = {
     field: 'mostPrivilegedRole',

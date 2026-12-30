@@ -2,6 +2,7 @@ package grafiosch.entities;
 
 import java.util.Objects;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.Column;
 import jakarta.persistence.DiscriminatorValue;
 import jakarta.persistence.Entity;
@@ -21,8 +22,15 @@ public class ProposeChangeEntity extends ProposeRequest {
 
   private static final long serialVersionUID = 1L;
 
+  @Schema(description = "The record to be changed. This is null when the request creates a new record.")
   @Column(name = "id_entity")
   private Integer idEntity;
+
+  @Schema(description = """
+      The parent record of a new record, which carries the rights. This is null when the request changes an existing
+      record.""")
+  @Column(name = "id_parent_entity")
+  private Integer idParentEntity;
 
   @Column(name = "id_owner_entity")
   private Integer idOwnerEntity;
@@ -51,6 +59,14 @@ public class ProposeChangeEntity extends ProposeRequest {
 
   public void setIdEntity(Integer idEntity) {
     this.idEntity = idEntity;
+  }
+
+  public Integer getIdParentEntity() {
+    return idParentEntity;
+  }
+
+  public void setIdParentEntity(Integer idParentEntity) {
+    this.idParentEntity = idParentEntity;
   }
 
   @Override

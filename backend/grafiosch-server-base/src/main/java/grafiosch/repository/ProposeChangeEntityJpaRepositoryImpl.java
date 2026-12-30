@@ -72,6 +72,13 @@ public class ProposeChangeEntityJpaRepositoryImpl extends ProposeRequestService<
 
     for (ProposeChangeEntity proposeChangeEntity : proposeChangeEntityList) {
       Class<?> entityClass = getEntityClass(proposeChangeEntity.getEntity());
+      if (proposeChangeEntity.getIdEntity() == null) {
+        // The request creates a new record, so there is no current state to compare with
+        Object entityNew = entityClass.getDeclaredConstructor().newInstance();
+        copyProposeChangeFieldToBusinessClass(proposeChangeEntity.getProposeChangeFieldList(), entityNew);
+        proposeChangeEntityWithEntityList.add(new ProposeChangeEntityWithEntity(proposeChangeEntity, null, entityNew));
+        continue;
+      }
       Object entityExisting = entityManager.find(entityClass, proposeChangeEntity.getIdEntity());
       if (entityExisting != null) {
         entityManager.detach(entityExisting);

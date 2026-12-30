@@ -42,7 +42,8 @@ public class DashboardProposalRepository {
       String id = target.getSingularAttributes().stream().filter(a -> a.isId()).findFirst().orElseThrow().getName();
       // Only metamodel names enter the JPQL; proposal strings and request inputs are bound parameters.
       String predicate = " FROM ProposeChangeEntity p WHERE p.dataChangeState = :state AND p.entity = :type AND "
-          + scope + " AND EXISTS (SELECT e FROM " + target.getName() + " e WHERE e." + id + " = p.idEntity)";
+          + scope + " AND (p.idEntity IS NULL OR EXISTS (SELECT e FROM " + target.getName() + " e WHERE e." + id
+          + " = p.idEntity))";
       var countQuery = em.createQuery("SELECT COUNT(p)" + predicate, Long.class);
       var listQuery = em.createQuery("SELECT p.idProposeRequest, p.entity, p.noteRequest, p.creationTime" + predicate
           + " ORDER BY p.creationTime DESC, p.idProposeRequest DESC", Object[].class).setMaxResults(maxRows);

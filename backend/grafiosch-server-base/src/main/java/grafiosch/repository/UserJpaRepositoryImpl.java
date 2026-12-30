@@ -1,6 +1,7 @@
 package grafiosch.repository;
 
 import java.lang.annotation.Annotation;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -20,6 +21,9 @@ import org.springframework.boot.actuate.info.Info;
 import org.springframework.boot.actuate.info.InfoContributor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import grafiosch.BaseConstants;
 import grafiosch.dto.ValueKeyHtmlSelectOptions;
@@ -28,6 +32,7 @@ import grafiosch.entities.Role;
 import grafiosch.entities.User;
 import grafiosch.limit.EntityLimitCache;
 import grafiosch.usertask.UserTaskType;
+import jakarta.persistence.EntityManagerFactory;
 
 public class UserJpaRepositoryImpl extends BaseRepositoryImpl<User>
     implements UserJpaRepositoryCustom, InfoContributor {
@@ -43,6 +48,12 @@ public class UserJpaRepositoryImpl extends BaseRepositoryImpl<User>
 
   @Autowired
   private ProposeUserTaskJpaRepository proposeUserTaskJpaRepository;
+
+  @Autowired
+  private ProposeChangeEntityJpaRepository proposeChangeEntityJpaRepository;
+
+  @Autowired
+  private EntityManagerFactory entityManagerFactory;
 
   @Autowired
   private JdbcTemplate jdbcTemplate;
@@ -94,13 +105,33 @@ public class UserJpaRepositoryImpl extends BaseRepositoryImpl<User>
   }
 
   @Override
+  @Transactional(rollbackFor = SQLException.class)
   public Integer moveCreatedByUserToOtherUser(Integer fromIdUser, Integer toIdUser) throws SQLException {
-    String url = jdbcTemplate.getDataSource().getConnection().getMetaData().getURL();
+    String url;
+    try (Connection connection = jdbcTemplate.getDataSource().getConnection()) {
+      url = connection.getMetaData().getURL();
+    }
     String databaseName = StringUtils.substringAfterLast(url, "/");
     if (databaseName.contains("?")) {
       databaseName = StringUtils.substringBefore(databaseName, "?");
     }
-    return userJpaRepository.moveCreatedByUserToOtherUser(fromIdUser, toIdUser, databaseName);
+    Integer rowsChanged = userJpaRepository.moveCreatedByUserToOtherUser(fromIdUser, toIdUser, databaseName);
+    proposeChangeEntityJpaRepository.moveOpenToOtherOwner(fromIdUser, toIdUser);
+    evictEntityCacheAfterCommit();
+    return rowsChanged;
+  }
+
+  /**
+   * The stored procedure changes the owners past Hibernate. Without the eviction the previous owner would keep the
+   * rights on every cached entity until its entry expires.
+   */
+  private void evictEntityCacheAfterCommit() {
+    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+      @Override
+      public void afterCommit() {
+        entityManagerFactory.getCache().evictAll();
+      }
+    });
   }
 
   @Override

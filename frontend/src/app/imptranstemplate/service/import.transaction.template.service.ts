@@ -135,7 +135,9 @@ export class ImportTransactionTemplateService
 export interface SuccessFailedImportTransactionTemplate {
   successNew: number;
   successUpdated: number;
-  notOwner: number;
+  proposedNew: number;
+  proposedUpdated: number;
+  unchanged: number;
   fileNameError: number;
   contentError: number;
 }

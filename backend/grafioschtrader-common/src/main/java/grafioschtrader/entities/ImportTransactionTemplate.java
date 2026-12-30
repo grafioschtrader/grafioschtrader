@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.util.Assert;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
@@ -197,6 +198,24 @@ public class ImportTransactionTemplate extends Auditable {
   public boolean hasStorableTextLengths() {
     return templatePurpose != null && templatePurpose.length() <= MAX_LENGTH_PURPOSE && templateAsTxt != null
         && templateAsTxt.length() <= MAX_LENGTH_TEMPLATE;
+  }
+
+  /**
+   * Tells whether another template has the same purpose and text. The text of an exported template differs from the
+   * stored one without a change by the user: the export moves the line with the purpose and uses the line breaks of the
+   * server, and the dialog removes white space around the text. These differences are ignored.
+   *
+   * @param other the template to compare with
+   * @return true if replacing one template with the other would change nothing
+   */
+  public boolean hasSameContent(ImportTransactionTemplate other) {
+    return StringUtils.trimToEmpty(templatePurpose).equals(StringUtils.trimToEmpty(other.templatePurpose))
+        && comparableText().equals(other.comparableText());
+  }
+
+  private String comparableText() {
+    return StringUtils.defaultString(templateAsTxt).replaceAll("\\r\\n?", "\n")
+        .replaceAll("(?m)^" + TEMPLATE_PURPOSE + ".*(?:\\n|\\z)", "").trim();
   }
 
   public void replacePurposeInTemplateAsText() {

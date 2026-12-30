@@ -1,6 +1,6 @@
 import { afterNextRender, Component, inject, Injector, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subscription } from 'rxjs';
+import { finalize, Subscription } from 'rxjs';
 
 import { TranslateModule } from '@ngx-translate/core';
 import { ActivatedRoute } from '@angular/router';
@@ -52,7 +52,7 @@ import { TemplateFormCheckDialogComponent } from './template-form-check-dialog.c
         <h4 class="ui-widget-header singleRowTableHeader">
           {{ 'IMPORT_TRANSACTION_PLATFORM' | translate }}
         </h4>
-        @if (selectedEntity) {
+        @if (selectedEntity && !gps.isReadOnlyUser()) {
           <div class="right-half drop-import-template">
             <ngx-file-drop
               dropZoneLabel="{{ 'DROP_TEMPLATE_HERE' | translate }}"
@@ -305,18 +305,25 @@ export class ImportTransactionTemplateComponent
     if (!platform || platform.idTransactionImportPlatform == null) return;
     this.importTransactionTemplateService
       .uploadImportTemplateFiles(platform.idTransactionImportPlatform, formData)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        // An upload that exceeds the daily limit fails, but keeps the files it already saved
+        finalize(() => {
+          if (this.selectedEntity?.idTransactionImportPlatform === platform.idTransactionImportPlatform) {
+            this.setChildData(this.selectedEntity);
+          }
+        })
+      )
       .subscribe((sitt: SuccessFailedImportTransactionTemplate) => {
         this.messageToastService.showMessageI18nEnableHtml(InfoLevelType.INFO, 'UPLOAD_TEMPLATES_SUCCESS', {
           successNew: sitt.successNew,
           successUpdated: sitt.successUpdated,
-          notOwner: sitt.notOwner,
+          proposedNew: sitt.proposedNew,
+          proposedUpdated: sitt.proposedUpdated,
+          unchanged: sitt.unchanged,
           fileNameError: sitt.fileNameError,
           contentError: sitt.contentError
         });
-        if (this.selectedEntity?.idTransactionImportPlatform === platform.idTransactionImportPlatform) {
-          this.setChildData(this.selectedEntity);
-        }
       });
   }
 }

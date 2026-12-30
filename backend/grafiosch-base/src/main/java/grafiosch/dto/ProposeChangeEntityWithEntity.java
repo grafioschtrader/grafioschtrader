@@ -11,7 +11,7 @@ public class ProposeChangeEntityWithEntity implements Serializable {
 
   @Schema(description = "Contains the proposal for changing the entity.")
   public ProposeChangeEntity proposeChangeEntity;
-  @Schema(description = "The entity as it currently is")
+  @Schema(description = "The entity as it currently is. This is null when the request creates a new entity.")
   public Object entity;
   @Schema(description = "The entity as proposed, so this contains the changes")
   public Object proposedEntity;

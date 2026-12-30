@@ -105,7 +105,8 @@ class DegiroAccountImportResourceTest extends BaseIntegrationTest {
         .contentType(MediaType.MULTIPART_FORM_DATA).body(file(TEMPLATE, resource(TEMPLATE)).build()).exchange()
         .expectStatus().isOk().expectBody(JsonNode.class).returnResult().getResponseBody();
     templateCreated = uploaded.path("successNew").intValue() == 1;
-    assertThat(templateCreated || uploaded.path("successUpdated").intValue() == 1).as("%s", uploaded).isTrue();
+    assertThat(uploaded.path("successNew").intValue() + uploaded.path("successUpdated").intValue()
+        + uploaded.path("unchanged").intValue()).as("%s", uploaded).isEqualTo(1);
     idTemplate = jdbc.queryForObject(
         "SELECT MAX(id_trans_imp_template) FROM imp_trans_template WHERE id_trans_imp_platform = ?", Integer.class,
         platform.getIdTransactionImportPlatform());

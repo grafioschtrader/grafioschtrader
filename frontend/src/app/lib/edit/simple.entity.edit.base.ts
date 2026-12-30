@@ -65,6 +65,14 @@ export abstract class SimpleEntityEditBase<
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (returnEntity) => {
+          if (this.isOnlyProposed(returnEntity)) {
+            this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'MSG_PROPOSE_NEW_SAVED', {
+              i18nRecord: this.i18nRecord
+            });
+            this.closeDialog.emit(new ProcessedActionData(ProcessedAction.NO_CHANGE));
+            this.viewChanged();
+            return;
+          }
           this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'MSG_RECORD_SAVED', {
             i18nRecord: this.i18nRecord
           });
@@ -86,6 +94,17 @@ export abstract class SimpleEntityEditBase<
           this.viewChanged();
         }
       });
+  }
+
+  /**
+   * Tells whether the server saved a data change request instead of a new entity. Override it for an entity whose
+   * creation can be proposed; the response then has no id.
+   *
+   * @param returnEntity - The response of the server
+   * @returns True when the entity does not exist yet
+   */
+  protected isOnlyProposed(returnEntity: T): boolean {
+    return false;
   }
 
   /**

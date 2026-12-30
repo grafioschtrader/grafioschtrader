@@ -30,6 +30,7 @@ import { DYNAMIC_FORM_IMPORTS } from '../../lib/dynamic-form/dynamic-form.import
     (onShow)="onShow($event)"
     (onHide)="onHide($event)"
     [modal]="true">
+    <p>{{ 'IMPORT_TRANSACTION_PLATFORM' | translate }}: {{ platform.name }}</p>
     <dynamic-form
       [config]="config"
       [formConfig]="formConfig"
@@ -51,9 +52,14 @@ export class ImportTransactionEditTemplateComponent
   constructor() {
     super(
       HelpIds.HELP_BASEDATA_IMPORT_TRANSACTION_TEMPLATE_TEMPLATE,
-      'IMPORT_SET',
+      'IMPORT_TRANSACTION_TEMPLATE',
       inject(ImportTransactionTemplateService)
     );
+  }
+
+  /** The template group, which carries the rights on its templates. */
+  get platform(): ImportTransactionPlatform {
+    return <ImportTransactionPlatform>this.callParam().parentObject;
   }
 
   ngOnInit(): void {
@@ -81,7 +87,8 @@ export class ImportTransactionEditTemplateComponent
       this.gps,
       <Auditable>this.callParam().thisObject,
       this.form(),
-      this.proposeChangeEntityWithEntity()
+      this.proposeChangeEntityWithEntity(),
+      this.platform
     );
     this.importTransactionTemplateService
       .getPossibleLanguagesForTemplate()
@@ -100,15 +107,17 @@ export class ImportTransactionEditTemplateComponent
       });
   }
 
+  protected override isOnlyProposed(returnEntity: ImportTransactionTemplate): boolean {
+    return returnEntity.idTransactionImportTemplate == null;
+  }
+
   protected override getNewOrExistingInstanceBeforeSave(value: { [name: string]: any }): ImportTransactionTemplate {
     const importTransactionTemplate = new ImportTransactionTemplate();
     const callParam = this.callParam();
     if (callParam.thisObject) {
       Object.assign(importTransactionTemplate, callParam.thisObject);
     } else {
-      importTransactionTemplate.idTransactionImportPlatform = (<ImportTransactionPlatform>(
-        callParam.parentObject
-      )).idTransactionImportPlatform;
+      importTransactionTemplate.idTransactionImportPlatform = this.platform.idTransactionImportPlatform;
     }
     AuditHelper.copyProposeChangeEntityToEntityAfterEdit(
       this.form(),

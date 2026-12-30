@@ -117,8 +117,12 @@ public class DashboardPersistenceTest {
     int closed = propose("E", "User", 2);
     jdbc.update("INSERT INTO propose_change_entity (id_propose_request,id_entity,id_owner_entity) VALUES (?,?,?)",
         closed, target, target);
-    assertThat(proposals.proposals(user, true, 20).count()).isEqualTo(before + 1);
-    assertThat(proposals.proposals(user, false, 20).rows()).extracting(r -> r.id()).contains(visible)
+    int creation = propose("E", "User", 0);
+    jdbc.update("""
+        INSERT INTO propose_change_entity (id_propose_request,id_parent_entity,id_owner_entity) VALUES (?,?,?)""",
+        creation, target, target);
+    assertThat(proposals.proposals(user, true, 20).count()).isEqualTo(before + 2);
+    assertThat(proposals.proposals(user, false, 20).rows()).extracting(r -> r.id()).contains(visible, creation)
         .doesNotContain(orphan, closed);
     assertThat(
         jdbc.queryForObject("SELECT COUNT(*) FROM propose_request WHERE id_propose_request = ?", Integer.class, orphan))

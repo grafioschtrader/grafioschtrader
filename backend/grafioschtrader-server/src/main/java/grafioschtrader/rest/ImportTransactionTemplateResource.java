@@ -3,6 +3,7 @@ package grafioschtrader.rest;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -17,14 +18,19 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import grafiosch.common.UserAccessHelper;
 import grafiosch.dto.ValueKeyHtmlSelectOptions;
+import grafiosch.entities.Auditable;
 import grafiosch.entities.User;
+import grafiosch.exceptions.ResourceNotFoundException;
 import grafiosch.rest.UpdateCreateDeleteAuditResource;
 import grafiosch.rest.UpdateCreateJpaRepository;
 import grafioschtrader.dto.SuccessFailedImportTransactionTemplate;
+import grafioschtrader.entities.ImportTransactionPlatform;
 import grafioschtrader.entities.ImportTransactionTemplate;
 import grafioschtrader.entities.TradingPlatformPlan;
 import grafioschtrader.platformimport.FormTemplateCheck;
+import grafioschtrader.repository.ImportTransactionPlatformJpaRepository;
 import grafioschtrader.repository.ImportTransactionTemplateJpaRepository;
 import grafioschtrader.repository.TradingPlatformPlanJpaRepository;
 import io.swagger.v3.oas.annotations.Operation;
@@ -39,6 +45,9 @@ public class ImportTransactionTemplateResource extends UpdateCreateDeleteAuditRe
 
   @Autowired
   private ImportTransactionTemplateJpaRepository importTransactionTemplateJpaRepository;
+
+  @Autowired
+  private ImportTransactionPlatformJpaRepository importTransactionPlatformJpaRepository;
 
   @Autowired
   private TradingPlatformPlanJpaRepository tradingPlatformPlanJpaRepository;
@@ -112,6 +121,55 @@ public class ImportTransactionTemplateResource extends UpdateCreateDeleteAuditRe
     return importTransactionTemplateJpaRepository;
   }
 
+  /** The rights on a template follow from its stored group and never from the group the client sends. */
+  @Override
+  protected Auditable getRightsEntity(ImportTransactionTemplate entity) {
+    return getPlatform(importTransactionTemplateJpaRepository.findIdPlatformByIdTemplate(entity.getId())
+        .orElseThrow(() -> new ResourceNotFoundException(entity.getId())));
+  }
+
+  @Override
+  protected Auditable getRightsEntityForCreate(ImportTransactionTemplate entity) {
+    return getPlatform(entity.getIdTransactionImportPlatform());
+  }
+
+  private ImportTransactionPlatform getPlatform(Integer idTransactionImportPlatform) {
+    return Optional.ofNullable(idTransactionImportPlatform).flatMap(importTransactionPlatformJpaRepository::findById)
+        .orElseThrow(() -> new ResourceNotFoundException(idTransactionImportPlatform));
+  }
+
+  @Override
+  protected boolean hasRightsForEditingEntity(User user, ImportTransactionTemplate newEntity,
+      ImportTransactionTemplate existingEntity, Auditable parentEntity) {
+    return UserAccessHelper.hasRightsForEditingOrDeleteOnEntity(user, parentEntity);
+  }
+
+  @Override
+  protected boolean hasRightsForDeleteEntity(User user, ImportTransactionTemplate entity) {
+    return UserAccessHelper.hasRightsOrPrivilegesForEditingOrDelete(user,
+        getPlatform(entity.getIdTransactionImportPlatform()));
+  }
+
+  @Override
+  protected void validateBeforeProposal(ImportTransactionTemplate entity) {
+    importTransactionTemplateJpaRepository.validateTemplate(entity);
+  }
+
+  @Override
+  protected void proposeNewEntity(ImportTransactionTemplate entity) throws Exception {
+    importTransactionTemplateJpaRepository.proposeNewTemplate(entity, entity.getNoteRequestOrReject());
+  }
+
+  /** Saves the template and the decision together, so that a refused request never changes the template. */
+  @Override
+  protected ResponseEntity<ImportTransactionTemplate> changeEntityWithPossibleProposals(final User userAtWork,
+      ImportTransactionTemplate entity, ImportTransactionTemplate existingEntity) throws Exception {
+    return entity.getIdProposeRequest() == null
+        ? super.changeEntityWithPossibleProposals(userAtWork, entity, existingEntity)
+        : decideProposalInTransaction(() -> super.changeEntityWithPossibleProposals(userAtWork, entity,
+            existingEntity));
+  }
+
   @Operation(summary = "Validate transaction data against PDF templates", description = """
       Processes form input (typically extracted PDF text) against available PDF templates to identify matching
       parsing rules and extract structured transaction data. This endpoint attempts to match the input against all
@@ -152,6 +210,7 @@ public class ImportTransactionTemplateResource extends UpdateCreateDeleteAuditRe
       Processes and imports multiple template files for the specified platform. Files must follow the naming
       convention: category-format-date-language.tmpl (e.g., 'accumulate-csv-2024-01-15-en.tmpl'). The operation
       validates file names, extracts metadata, validates template content, and creates or updates template records.
+      In a template group of another user, data change requests are saved instead of the templates.
       Returns detailed statistics about successful uploads, updates, and various error conditions.""", tags = {
       RequestGTMappings.IMPORTTRANSACTIONTEMPLATE })
   @PostMapping(value = "uploadtemplatefiles/{idTransactionImportPlatform}", produces = APPLICATION_JSON_VALUE)

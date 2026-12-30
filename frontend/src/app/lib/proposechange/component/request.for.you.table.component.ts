@@ -107,6 +107,10 @@ export class RequestForYouTableComponent extends TableConfigBase implements OnIn
     this.addCreatedByColumn();
     this.addColumn(DataType.NumericInteger, 'proposeChangeEntity.idOwnerEntity', 'OWNER_ENTITY', true, false);
     this.addColumnFeqH(DataType.DateTimeSecondString, 'proposeChangeEntity.creationTime', true, false);
+    this.addColumn(DataType.String, 'proposeChangeEntity.idEntity', 'PROPOSE_CHANGE_KIND', true, false, {
+      fieldValueFN: (proposal: ProposeChangeEntityWithEntity) =>
+        this.translateService.instant(proposal.entity ? 'PROPOSE_KIND_CHANGE' : 'PROPOSE_KIND_NEW')
+    });
     this.prepareTableAndTranslate();
     this.destroyRef.onDestroy(() => this.menuSubscription?.unsubscribe());
   }
@@ -189,6 +193,9 @@ export class RequestForYouTableComponent extends TableConfigBase implements OnIn
           this.resolveEditComponentType(entityMapping).then(() =>
             this.loadEditComponent(proposeChangeEntityWithEntity, entityMapping)
           );
+        } else if (!entityMapping.visibleDialog) {
+          // The handler found the entity no longer editable, so the list is out of date
+          this.readData();
         }
       });
     }

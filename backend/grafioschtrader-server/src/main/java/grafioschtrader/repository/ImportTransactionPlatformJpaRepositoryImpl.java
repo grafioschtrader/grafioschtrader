@@ -23,6 +23,11 @@ public class ImportTransactionPlatformJpaRepositoryImpl extends BaseRepositoryIm
   @Override
   public ImportTransactionPlatform saveOnlyAttributes(ImportTransactionPlatform importTransactionPlatform,
       ImportTransactionPlatform existingEntity, final Set<Class<? extends Annotation>> updatePropertyLevelClasses) {
+    if (existingEntity != null) {
+      // The creator is the source of the rights on the group and its templates, so it never comes from the client
+      importTransactionPlatform.setCreatedBy(existingEntity.getCreatedBy());
+      importTransactionPlatform.setCreationTime(existingEntity.getCreationTime());
+    }
     return importTransactionPlatformJpaRepository.save(importTransactionPlatform);
   }
 

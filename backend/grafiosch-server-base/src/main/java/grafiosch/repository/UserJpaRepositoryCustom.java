@@ -39,7 +39,7 @@ public interface UserJpaRepositoryCustom extends BaseRepositoryCustom<User> {
    * Reassigns all database records created by one user to another user.
    *
    * This method determines the current database name from the JDBC connection URL and then performs a bulk update of
-   * all “created by” references.
+   * all “created by” references. The open data change requests for these entities go to the new owner as well.
    *
    * @param fromIdUser the ID of the user whose created-by references will be moved
    * @param toIdUser   the ID of the user who will become the new creator

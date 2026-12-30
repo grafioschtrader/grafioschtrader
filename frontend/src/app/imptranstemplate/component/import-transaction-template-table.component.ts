@@ -1,3 +1,4 @@
+import { AuditHelper } from '../../lib/helper/audit.helper';
 import { requireInitialized } from '../../lib/helper/required-state';
 import { Component, inject } from '@angular/core';
 
@@ -70,7 +71,8 @@ export class ImportTransactionTemplateTableComponent extends TableCrudSupportMen
     this.initializedCallParam = value;
   }
   readonly ownerHighlight = (entity: ImportTransactionTemplate, field: ColumnConfig): boolean =>
-    this.isNotSingleModeAndOwner(entity, field);
+    this.selectImportTransactionPlatform != null &&
+    this.isNotSingleModeAndOwner(this.selectImportTransactionPlatform, field);
   private readSubscription?: Subscription;
 
   // Parent selected entity
@@ -161,7 +163,11 @@ export class ImportTransactionTemplateTableComponent extends TableCrudSupportMen
     return menuItems;
   }
 
+  /** The rights on a template follow from its template group. */
   protected override hasRightsForDeleteEntity(entity: ImportTransactionTemplate): boolean {
-    return super.hasRightsForDeleteEntity(entity);
+    return (
+      this.selectImportTransactionPlatform != null &&
+      AuditHelper.hasRightsForEditingOrDeleteAuditable(this.gps, this.selectImportTransactionPlatform)
+    );
   }
 }

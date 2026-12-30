@@ -6,6 +6,8 @@ import java.util.Locale;
 import org.springframework.web.multipart.MultipartFile;
 
 import grafiosch.dto.ValueKeyHtmlSelectOptions;
+import grafiosch.exceptions.DataViolationException;
+import grafiosch.exceptions.ResourceNotFoundException;
 import grafiosch.repository.BaseRepositoryCustom;
 import grafioschtrader.dto.SuccessFailedImportTransactionTemplate;
 import grafioschtrader.entities.ImportTransactionTemplate;
@@ -63,6 +65,26 @@ import jakarta.servlet.http.HttpServletResponse;
  * @see BaseRepositoryCustom
  */
 public interface ImportTransactionTemplateJpaRepositoryCustom extends BaseRepositoryCustom<ImportTransactionTemplate> {
+
+  /**
+   * Checks whether a template could be saved: its syntax, that its group is the stored one, and that no other template
+   * of the group has the same category, document type, language and valid since date.
+   *
+   * @param importTransactionTemplate the template to check, with the id of its group
+   * @throws DataViolationException if the template can not be saved
+   */
+  void validateTemplate(ImportTransactionTemplate importTransactionTemplate);
+
+  /**
+   * Saves the request to create a template in a group of another user. The template itself is not saved.
+   *
+   * @param importTransactionTemplate the proposed template with the id of its group
+   * @param noteRequest               the reason for the request, may be null
+   * @throws ResourceNotFoundException if the group does not exist (any more)
+   */
+  void proposeNewTemplate(ImportTransactionTemplate importTransactionTemplate, String noteRequest)
+      throws ReflectiveOperationException;
+
   FormTemplateCheck checkFormAgainstTemplate(FormTemplateCheck formTemplateCheck, Locale userLocale) throws Exception;
 
   /**
@@ -139,7 +161,7 @@ public interface ImportTransactionTemplateJpaRepositoryCustom extends BaseReposi
    * <li>Filename parsing for template metadata (category, format, date, language)</li>
    * <li>Template content validation and purpose extraction</li>
    * <li>Duplicate detection and update handling</li>
-   * <li>Permission validation for template ownership</li>
+   * <li>In a group of another user, a data change request instead of saving the template</li>
    * <li>Detailed success/failure tracking for each file</li>
    * </ul>
    *

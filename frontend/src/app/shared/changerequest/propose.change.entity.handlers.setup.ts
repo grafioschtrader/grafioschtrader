@@ -8,6 +8,7 @@ import { GlobalparameterService } from '../../lib/services/globalparameter.servi
 import { AssetclassPrepareEdit } from './assetclass.prepare.edit';
 import { StockexchangePrepareEdit } from './stockexchange.prepare.edit';
 import { ImportTransactionPlatformPrepareEdit } from './import.transaction.platform.prepare.edit';
+import { ImportTransactionTemplatePrepareEdit } from './import.transaction.template.prepare.edit';
 import { SecurityPrepareEdit } from './security.prepare.edit';
 import { HistoryquotePrepareEdit } from './historyquote.prepare.edit';
 import { HistoryquoteLegacyPrepareEdit } from './historyquote.legacy.prepare.edit';
@@ -65,10 +66,10 @@ export function setupProposeChangeEntityHandlers(
       )
   );
 
-  // Register ImportTransactionTemplate (uses same prepare handler as platform)
+  // Register ImportTransactionTemplate
   registry.registerEntityHandler(
     AppSettings.IMPORT_TRANSACTION_TEMPLATE,
-    new ImportTransactionPlatformPrepareEdit(importTransactionPlatformService),
+    new ImportTransactionTemplatePrepareEdit(importTransactionPlatformService),
     () =>
       import('../../imptranstemplate/component/import-transaction-edit-template.component').then(
         (m) => m.ImportTransactionEditTemplateComponent

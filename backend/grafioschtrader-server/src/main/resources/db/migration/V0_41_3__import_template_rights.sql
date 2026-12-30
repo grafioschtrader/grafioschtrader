@@ -45,3 +45,20 @@ UPDATE propose_change_entity pe
    SET pe.id_owner_entity = p.created_by
  WHERE pr.entity = 'ImportTransactionPlatform'
    AND pr.data_change_state = 0;
+
+-- The rights on a template follow from its group, so open change requests for a template go to the owner of the group.
+UPDATE propose_change_entity pe
+  JOIN propose_request pr ON pr.id_propose_request = pe.id_propose_request
+  JOIN imp_trans_template t ON t.id_trans_imp_template = pe.id_entity
+  JOIN imp_trans_platform p ON p.id_trans_imp_platform = t.id_trans_imp_platform
+   SET pe.id_owner_entity = p.created_by
+ WHERE pr.entity = 'ImportTransactionTemplate'
+   AND pr.data_change_state = 0;
+
+-- A change request can also create a record. It then names the parent record that carries the rights instead of the
+-- record to be changed.
+ALTER TABLE propose_change_entity MODIFY COLUMN id_entity INT(11) NULL;
+ALTER TABLE propose_change_entity ADD COLUMN IF NOT EXISTS id_parent_entity INT(11) NULL AFTER id_entity;
+ALTER TABLE propose_change_entity DROP CONSTRAINT IF EXISTS CK_ProposeChangeEntity_Target;
+ALTER TABLE propose_change_entity ADD CONSTRAINT CK_ProposeChangeEntity_Target
+  CHECK ((id_entity IS NULL) <> (id_parent_entity IS NULL));

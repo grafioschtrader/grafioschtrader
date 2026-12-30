@@ -55,22 +55,32 @@ export class AuditHelper {
   public static readonly SAVE_CHANGE_REQUEST = 'SAVE_CHANGE_REQUEST';
 
   /**
-   * Configures a reactive form for proposal editing based on entity existence and user rights. For an existing
-   * entity the audit edit mode decides; a new entity is always edited directly.
+   * Configures a reactive form for proposal editing based on entity existence and user rights. The audit edit mode
+   * decides for an existing entity and for one whose rights depend on another entity; any other new entity is edited
+   * directly.
    *
    * @param gps Global parameter service for user context and permissions
    * @param entityAuditable The auditable entity being edited (null for new entities)
    * @param form The reactive dynamic form of the dialog
    * @param proposeChangeEntityWithEntity Proposal change context with original and proposed entities
+   * @param rightsEntity The entity carrying the rights when it is not the edited one, for example its parent
    */
   public static transferToFormAndChangeButtonForProposaleEdit(
     gps: GlobalparameterService,
     entityAuditable: Auditable | null | undefined,
     form: DynamicFormComponent,
-    proposeChangeEntityWithEntity: ProposeChangeEntityWithEntity | null | undefined
+    proposeChangeEntityWithEntity: ProposeChangeEntityWithEntity | null | undefined,
+    rightsEntity: Auditable | null | undefined = entityAuditable
   ): void {
-    if (entityAuditable) {
-      AuditHelper.configureFormFromAuditableRights(gps, entityAuditable, form, proposeChangeEntityWithEntity, true);
+    if (rightsEntity) {
+      AuditHelper.configureFormFromAuditableRights(
+        gps,
+        entityAuditable,
+        form,
+        proposeChangeEntityWithEntity,
+        true,
+        rightsEntity
+      );
     } else {
       AuditHelper.applyReactiveAuditEditMode(form, AuditEditMode.DIRECT_EDIT, proposeChangeEntityWithEntity);
     }
@@ -129,17 +139,19 @@ export class AuditHelper {
    * @param gps Global parameter service for user permissions
    * @param entityAuditable Auditable entity being edited, absent for a new entity
    * @param proposeChangeEntityWithEntity Pending change request, absent when there is none
+   * @param rightsEntity The entity carrying the rights when it is not the edited one. It also decides for a new entity.
    * @returns The edit mode the note fields and buttons of the dialog follow
    */
   public static auditEditMode(
     gps: GlobalparameterService,
     entityAuditable: Auditable | null | undefined,
-    proposeChangeEntityWithEntity: ProposeChangeEntityWithEntity | null | undefined
+    proposeChangeEntityWithEntity: ProposeChangeEntityWithEntity | null | undefined,
+    rightsEntity: Auditable | null | undefined = entityAuditable
   ): AuditEditMode {
-    if (!entityAuditable) {
+    if (!rightsEntity) {
       return AuditEditMode.DIRECT_EDIT;
     }
-    if (!AuditHelper.hasRightsForEditingOrDeleteAuditable(gps, entityAuditable)) {
+    if (!AuditHelper.hasRightsForEditingOrDeleteAuditable(gps, rightsEntity)) {
       return AuditEditMode.CHANGE_REQUEST;
     }
     return proposeChangeEntityWithEntity ? AuditEditMode.PROPOSAL_REVIEW : AuditEditMode.DIRECT_EDIT;
@@ -190,21 +202,23 @@ export class AuditHelper {
    * header of the change request, and the old values of a reviewed proposal as label titles.
    *
    * @param gps Global parameter service for user permissions
-   * @param entityAuditable Auditable entity being edited
+   * @param entityAuditable Auditable entity being edited, absent for a new entity
    * @param form The reactive dynamic form of the dialog
    * @param proposeChangeEntityWithEntity Proposal context (null for direct editing)
    * @param transferToForm Whether to populate form with entity data
+   * @param rightsEntity The entity carrying the rights when it is not the edited one
    */
   public static configureFormFromAuditableRights(
     gps: GlobalparameterService,
-    entityAuditable: Auditable,
+    entityAuditable: Auditable | null | undefined,
     form: DynamicFormComponent,
     proposeChangeEntityWithEntity: ProposeChangeEntityWithEntity | null | undefined,
-    transferToForm: boolean
+    transferToForm: boolean,
+    rightsEntity: Auditable | null | undefined = entityAuditable
   ): void {
-    const mode = AuditHelper.auditEditMode(gps, entityAuditable, proposeChangeEntityWithEntity);
+    const mode = AuditHelper.auditEditMode(gps, entityAuditable, proposeChangeEntityWithEntity, rightsEntity);
     AuditHelper.applyReactiveAuditEditMode(form, mode, proposeChangeEntityWithEntity);
-    if (transferToForm) {
+    if (transferToForm && entityAuditable) {
       form.transferBusinessObjectToForm(entityAuditable);
     }
     proposeChangeEntityWithEntity &&
@@ -467,14 +481,15 @@ export class AuditHelper {
    *
    * @param fieldConfig The field
    * @param proposeChangeEntityWithEntity The original and the proposed entity
-   * @returns The old value as text, empty for an absent old value; undefined when the proposal leaves it unchanged
+   * @returns The old value as text, empty for an absent old value; undefined when the proposal leaves it unchanged or
+   *   creates the entity
    */
   public static oldValueLabel(
     fieldConfig: FieldConfig,
     proposeChangeEntityWithEntity: ProposeChangeEntityWithEntity
   ): string | undefined {
     const field = fieldConfig.dataproperty ? fieldConfig.dataproperty : fieldConfig.field;
-    if (!field) {
+    if (!field || !proposeChangeEntityWithEntity.entity) {
       return undefined;
     }
     let oldValue = Helper.getValueByPath(proposeChangeEntityWithEntity.entity, field);

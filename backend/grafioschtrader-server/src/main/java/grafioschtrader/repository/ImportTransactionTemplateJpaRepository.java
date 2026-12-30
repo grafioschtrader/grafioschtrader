@@ -25,6 +25,15 @@ public interface ImportTransactionTemplateJpaRepository extends JpaRepository<Im
       Integer idTransactionImportPlatform, byte templateFormatType);
 
   /**
+   * Reads the stored template group of a template without loading the template itself.
+   *
+   * @param idTransactionImportTemplate the ID of the template
+   * @return the ID of its template group, or empty when the template does not exist
+   */
+  @Query("SELECT t.idTransactionImportPlatform FROM ImportTransactionTemplate t WHERE t.idTransactionImportTemplate = ?1")
+  Optional<Integer> findIdPlatformByIdTemplate(Integer idTransactionImportTemplate);
+
+  /**
    * Fetches template import metadata (template ID, purpose and parsed templateId) for all CSV-format templates of the
    * specified import platform.
    *

@@ -51,6 +51,10 @@ export class YourProposalTableComponent extends TableCrudSupportMenu<ProposeChan
       translateValues: TranslateValue.NORMAL
     });
     this.addColumn(DataType.String, 'noteAcceptReject', 'PROPOSEACCEPTREJECT', true, false);
+    this.addColumn(DataType.String, 'idEntity', 'PROPOSE_CHANGE_KIND', true, false, {
+      fieldValueFN: (proposal: ProposeChangeEntity) =>
+        this.translateService.instant(proposal.idEntity == null ? 'PROPOSE_KIND_NEW' : 'PROPOSE_KIND_CHANGE')
+    });
     this.prepareTableAndTranslate();
   }
 
