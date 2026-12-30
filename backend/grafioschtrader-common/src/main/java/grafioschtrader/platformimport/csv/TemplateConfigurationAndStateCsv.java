@@ -6,16 +6,17 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.EnumUtils;
 import org.apache.commons.lang3.StringUtils;
 
-import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.entities.ImportTransactionTemplate;
+import grafioschtrader.platformimport.ImportFieldCatalog;
 import grafioschtrader.platformimport.ImportProperties;
 import grafioschtrader.platformimport.TemplateConfiguration;
+import grafioschtrader.platformimport.TemplateFindingCode;
+import grafioschtrader.types.TemplateFormatType;
 
 /**
  * CSV-specific template configuration for parsing financial transaction data from CSV documents.
@@ -157,20 +158,24 @@ public class TemplateConfigurationAndStateCsv extends TemplateConfiguration {
     this.templateIdPurposeCsvList = templateIdPurposeCsvList;
   }
 
-  /**
-   * Reads CSV column header to property mappings from template lines. Each line before [END] contains a mapping like
-   * "cac=Currency".
-   *
-   * @param templateLines          Array of template lines
-   * @param startRowConfig         Index where configuration section begins
-   * @param dataViolationException Exception to collect validation errors
-   */
+  /** Reads the assignment of columns to fields, one per line. */
   @Override
-  protected void readTemplateProperties(String[] templateLines, int startRowConfig,
-      DataViolationException dataViolationException) {
+  protected void readTemplateProperties(String[] templateLines, int startRowConfig) {
+    // A reader for booking texts belongs to one platform and has fields of its own
+    boolean ownFields = !bookingTexts.isEmpty() || !bookingTextErrors.isEmpty();
     for (int i = 0; i < startRowConfig; i++) {
-      String splitEqual[] = templateLines[i].split("=");
-      columnHeaderNamePropertyMap.put(splitEqual[1], splitEqual[0]);
+      String[] fieldColumn = templateLines[i].split("=");
+      if (fieldColumn.length < 2) {
+        addFinding(TemplateFindingCode.CONFIG_LINE_INVALID, i, templateLines[i], templateLines[i]);
+        continue;
+      }
+      if (!ownFields && !ImportFieldCatalog.fields(TemplateFormatType.CSV).contains(fieldColumn[0])) {
+        addFinding(TemplateFindingCode.UNKNOWN_FIELD, i, fieldColumn[0], fieldColumn[0]);
+      }
+      columnHeaderNamePropertyMap.put(fieldColumn[1], fieldColumn[0]);
+    }
+    if (columnHeaderNamePropertyMap.isEmpty()) {
+      addFinding(TemplateFindingCode.NO_FIELDS, null, SECTION_END);
     }
   }
 
@@ -181,7 +186,7 @@ public class TemplateConfigurationAndStateCsv extends TemplateConfiguration {
    * @param splitEqual Configuration key and value pair
    */
   @Override
-  protected void addionalConfigurations(String[] splitEqual) {
+  protected boolean addionalConfigurations(String[] splitEqual, int row) {
     switch (splitEqual[0]) {
     case CONF_TEMPLATE_ID:
       templateId = Integer.parseInt(splitEqual[1]);
@@ -201,7 +206,10 @@ public class TemplateConfigurationAndStateCsv extends TemplateConfiguration {
     case CONF_BOOKING_TEXT:
       addBookingText(splitEqual.length > 1 ? splitEqual[1] : "");
       break;
+    default:
+      return false;
     }
+    return true;
   }
 
   /**
@@ -303,28 +311,24 @@ public class TemplateConfigurationAndStateCsv extends TemplateConfiguration {
    * @param dataViolationException Exception to collect validation errors
    */
   @Override
-  protected void validateTemplate(final DataViolationException dataViolationException) {
+  protected void validateTemplate() {
     if (delimiterField == null) {
-      dataViolationException.addDataViolation(CONF_DELIMITER_FIELD, "gt.imptemplate.missing.delimiter", null, false);
+      addFinding(TemplateFindingCode.DELIMITER_MISSING, null, CONF_DELIMITER_FIELD);
     }
     if (templateId == null) {
-      dataViolationException.addDataViolation(CONF_TEMPLATE_ID, "gt.imptemplate.missing.csv.id", null, false);
-    } else {
-      Optional<TemplateIdPurposeCsv> templateIdPurposeCsvOpt = templateIdPurposeCsvList.stream()
+      addFinding(TemplateFindingCode.CSV_ID_MISSING, null, CONF_TEMPLATE_ID);
+    } else if (templateIdPurposeCsvList != null) {
+      templateIdPurposeCsvList.stream()
           .filter(tp -> tp.getTemplateId().equals(templateId)
               && (importTransactionTemplate.getIdTransactionImportTemplate() == null || !importTransactionTemplate
                   .getIdTransactionImportTemplate().equals(tp.getIdTransactionImportTemplate())))
-          .findFirst();
-      if (templateIdPurposeCsvOpt.isPresent()) {
-        dataViolationException.addDataViolation(CONF_TEMPLATE_ID, "gt.imptemplate.notunique.csv.id",
-            templateIdPurposeCsvOpt.get().getTemplatePurpose(), false);
-      }
+          .findFirst().ifPresent(
+              tp -> addFinding(TemplateFindingCode.CSV_ID_NOT_UNIQUE, null, CONF_TEMPLATE_ID, tp.getTemplatePurpose()));
     }
     for (String bookingTextError : bookingTextErrors) {
-      dataViolationException.addDataViolation(CONF_BOOKING_TEXT, "gt.imptemplate.bookingtext",
-          new Object[] { bookingTextError }, false);
+      addFinding(TemplateFindingCode.BOOKING_TEXT_INVALID, null, CONF_BOOKING_TEXT, bookingTextError);
     }
-    super.validateTemplate(dataViolationException);
+    super.validateTemplate();
   }
 
   /**

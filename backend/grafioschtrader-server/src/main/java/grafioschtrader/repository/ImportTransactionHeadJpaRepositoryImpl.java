@@ -11,7 +11,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -35,7 +34,6 @@ import grafioschtrader.entities.ImportTransactionPos;
 import grafioschtrader.entities.ImportTransactionTemplate;
 import grafioschtrader.entities.Securityaccount;
 import grafioschtrader.entities.Transaction;
-import grafioschtrader.platform.GenericTransactionImport;
 import grafioschtrader.platform.IPlatformTransactionImport;
 import grafioschtrader.platformimport.ImportTransactionHelper;
 import grafioschtrader.repository.ImportTransactionPosJpaRepositoryImpl.CreatedTransactionsResult;
@@ -226,20 +224,10 @@ public class ImportTransactionHeadJpaRepositoryImpl extends BaseRepositoryImpl<I
               importTransactionPlatform.getIdTransactionImportPlatform(),
               singleMultiTemplateFormatType.templateFormatType.getValue());
 
-      Optional<IPlatformTransactionImport> pti = platformTransactionImportList.stream()
-          .filter(platformTransactionImport -> platformTransactionImport.getID()
-              .equals(importTransactionPlatform.getIdCsvImportImplementation()))
-          .findFirst();
-
-      if (pti.isPresent()) {
-        readUploadedFilesAndSaveAsImport(importTransactionHead, importTransactionTemplateList, pti.get(), uploadFiles,
-            singleMultiTemplateFormatType, idTransactionImportTemplate);
-      } else {
-        // Use Generic
-        IPlatformTransactionImport ptiGeneric = new GenericTransactionImport();
-        readUploadedFilesAndSaveAsImport(importTransactionHead, importTransactionTemplateList, ptiGeneric, uploadFiles,
-            singleMultiTemplateFormatType, idTransactionImportTemplate);
-      }
+      readUploadedFilesAndSaveAsImport(importTransactionHead, importTransactionTemplateList,
+          IPlatformTransactionImport.select(platformTransactionImportList,
+              importTransactionPlatform.getIdCsvImportImplementation()),
+          uploadFiles, singleMultiTemplateFormatType, idTransactionImportTemplate);
     }
   }
 
@@ -383,8 +371,8 @@ public class ImportTransactionHeadJpaRepositoryImpl extends BaseRepositoryImpl<I
 
   /**
    * Tells whether a text has more physical lines than allowed. LF, CR and CRLF end a line, and a last line without a
-   * line break counts as well. Counting bytes is sufficient, because UTF-8 and the single byte encodings use
-   * these two values for nothing else. Package private for unit tests.
+   * line break counts as well. Counting bytes is sufficient, because UTF-8 and the single byte encodings use these two
+   * values for nothing else. Package private for unit tests.
    *
    * @param is       content of the file
    * @param maxLines most lines allowed

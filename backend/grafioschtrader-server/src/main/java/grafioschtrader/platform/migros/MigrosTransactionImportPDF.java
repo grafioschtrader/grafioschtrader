@@ -44,11 +44,11 @@ public class MigrosTransactionImportPDF extends GenericTransactionImportPDF {
    */
   @Override
   protected String cleanReadPDF(String readPDFAsText) {
-    if (readPDFAsText.startsWith("ABCDE")) {
-      return cleanGreyPointAsChar(readPDFAsText);
-    } else {
-      return readPDFAsText;
-    }
+    return clean(readPDFAsText);
+  }
+
+  static String clean(String readPDFAsText) {
+    return readPDFAsText.startsWith("ABCDE") ? cleanGreyPointAsChar(readPDFAsText) : readPDFAsText;
   }
 
   /**
@@ -63,7 +63,7 @@ public class MigrosTransactionImportPDF extends GenericTransactionImportPDF {
    * @param readPDFAsText PDF text containing corrupted digit patterns
    * @return Text with corrected numeric formatting
    */
-  private String cleanGreyPointAsChar(String readPDFAsText) {
+  private static String cleanGreyPointAsChar(String readPDFAsText) {
     return readPDFAsText.replaceFirst("E([0-9])EE", "$1");
   }
 

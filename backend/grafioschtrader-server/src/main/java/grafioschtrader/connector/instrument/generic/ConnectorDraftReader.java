@@ -46,7 +46,15 @@ public final class ConnectorDraftReader {
     return values == null ? new ConnectorTestCase(null, null, null) : read(values, ConnectorTestCase.class, "testCase");
   }
 
-  private static <T> T read(Map<String, Object> values, Class<T> type, String root) {
+  /**
+   * Reads the fields a client sent as a type and refuses whatever the type does not know.
+   *
+   * @param values the fields as the client sent them
+   * @param type   the type to read
+   * @param root   name of the parameter, the path of an error that concerns no single field
+   * @throws ConnectorDraftException when a field is unknown or has the wrong type
+   */
+  public static <T> T read(Map<String, Object> values, Class<T> type, String root) {
     if (values == null) {
       throw ConnectorDraftException.invalid(root, "gt.connector.draft.required");
     }

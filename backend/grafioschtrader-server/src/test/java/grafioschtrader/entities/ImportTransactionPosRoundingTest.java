@@ -55,8 +55,8 @@ class ImportTransactionPosRoundingTest {
     String templateAsTxt = """
         TRANSACTION RECEIPT
         {transType|P|N} Reference: GT-00000000
-        Date {date|P}
-        Charge CHF {ta|SL|N}
+        Date {datetime|P}
+        Charge {cac|SL|P} {ta|SL|N}
         [END]
         transType=FINANCE_COST|Financing
         dateFormat=dd.MM.yyyy

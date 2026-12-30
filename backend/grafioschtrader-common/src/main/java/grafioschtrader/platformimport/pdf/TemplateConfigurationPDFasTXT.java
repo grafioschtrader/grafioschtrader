@@ -4,17 +4,22 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.entities.ImportTransactionTemplate;
+import grafioschtrader.platformimport.ImportFieldCatalog;
 import grafioschtrader.platformimport.TemplateConfiguration;
+import grafioschtrader.platformimport.TemplateFindingCode;
+import grafioschtrader.types.TemplateFormatType;
 
 /**
  * PDF-specific template configuration for parsing financial transaction data from PDF documents converted to text.
@@ -110,127 +115,181 @@ public class TemplateConfigurationPDFasTXT extends TemplateConfiguration {
    * Processes PDF template lines to extract field definitions with anchor points. Each line before [END] is analyzed
    * for field definitions like {datetime|P|N}.
    *
-   * @param templateLines          Array of template lines
-   * @param startRowConfig         Index where configuration section begins
-   * @param dataViolationException Exception to collect validation errors
+   * @param templateLines  Array of template lines
+   * @param startRowConfig Index where configuration section begins
    */
   @Override
-  protected void readTemplateProperties(String[] templateLines, int startRowConfig,
-      DataViolationException dataViolationException) {
-
-    log.info("Import template: {}", this.importTransactionTemplate.getTemplatePurpose());
+  protected void readTemplateProperties(String[] templateLines, int startRowConfig) {
+    log.debug("Import template: {}", importTransactionTemplate.getIdTransactionImportTemplate());
     this.templateLines = templateLines;
-    for (int i = 0; i <= startRowConfig - 1; i++) {
-      createRowPropertiesPattern(i, startRowConfig - 1, dataViolationException);
+    for (int i = 0; i < startRowConfig; i++) {
+      createRowPropertiesPattern(i, startRowConfig - 1);
     }
+    checkFields();
   }
 
   /**
-   * Processes a single template line to extract field definitions and create property configurations. Builds anchor
-   * point patterns and validates field positioning within the line.
+   * Processes a single template line to extract field definitions and create property configurations.
    *
-   * @param startRow               Current line index being processed
-   * @param lastLine               Index of the last template line
-   * @param dataViolationException Exception to collect validation errors
+   * @param row      Current line index being processed
+   * @param lastLine Index of the last template line
    */
-  private void createRowPropertiesPattern(int startRow, int lastLine, DataViolationException dataViolationException) {
-    String[] rowSplitSpace = templateLines[startRow].split("\\s+(?![^\\[]*\\])");
-
-    Matcher matcher = templatePropertyMatcher.matcher(templateLines[startRow]);
+  private void createRowPropertiesPattern(int row, int lastLine) {
+    String[] words = templateLines[row].split("\\s+(?![^\\[]*\\])");
+    Matcher matcher = templatePropertyMatcher.matcher(templateLines[row]);
     while (matcher.find()) {
       // Every property with Options like {date|P|N}
-      String propertyWithOptionsAndBraces = matcher.group(1);
-
-      String propertyOptionsString = propertyWithOptionsAndBraces.substring(1,
-          propertyWithOptionsAndBraces.length() - 1);
-
-      String[] propertyOptionsSplit = propertyOptionsString.split(Pattern.quote("|"));
-      String fieldName = propertyOptionsSplit[0];
-
-      int propteryColumn = this.getColumnOfPropertyInRow(rowSplitSpace, propertyOptionsString);
-
-      Class<?> dataType = propertyDataTypeMap.get(fieldName);
-      PropertyWithOptionsConfiguration propertyWithOptions = new PropertyWithOptionsConfiguration(fieldName, dataType,
-          addBraces(getValuePattern(dataType)), startRow, propteryColumn);
-      propertyOptionsList.add(propertyWithOptions);
-
-      for (int i = 1; i < propertyOptionsSplit.length; i++) {
-        switch (propertyOptionsSplit[i]) {
-        case "P":
-          propertyWithOptions.prevRegex = getPrevStringPattern(rowSplitSpace, propteryColumn);
-          break;
-        case "N":
-          propertyWithOptions.nextRegex = getNextStringPattern(rowSplitSpace, propteryColumn);
-          break;
-        case "Pc":
-          propertyWithOptions.prevConcatenatedString = getPrevConcatenatedString(rowSplitSpace, propteryColumn,
-              propertyWithOptionsAndBraces);
-          break;
-        case "Nc":
-          propertyWithOptions.nextConcatenatedString = getNextConcatenatedString(rowSplitSpace, propteryColumn,
-              propertyWithOptionsAndBraces);
-          break;
-        case "PL":
-        case "PLI":
-          if (startRow > 0) {
-            String[] rowSplitSpacePL = templateLines[startRow - 1].split("\\s+", 2);
-            propertyWithOptions.startPL = setFirstWord(rowSplitSpacePL, propertyWithOptionsAndBraces,
-                dataViolationException, propertyOptionsSplit[i], 1);
-            propertyWithOptions.startLineSingleCount = propertyOptionsSplit[i].equals("PLI") ? false : true;
-          } else {
-            dataViolationException.addDataViolation(propertyWithOptionsAndBraces, "gt.imptemplate.pl.row", null, false);
-          }
-          break;
-        case "SL":
-        case "SLI":
-          propertyWithOptions.startSL = setFirstWord(rowSplitSpace, propertyWithOptionsAndBraces,
-              dataViolationException, propertyOptionsSplit[i], 2);
-          propertyWithOptions.startLineSingleCount = propertyOptionsSplit[i].equals("SLI") ? false : true;
-          break;
-        case "NL":
-        case "NLI":
-          if (startRow < lastLine) {
-            String[] rowSplitSpaceNL = templateLines[startRow + 1].split("\\s+", 2);
-            propertyWithOptions.startNL = setFirstWord(rowSplitSpaceNL, propertyWithOptionsAndBraces,
-                dataViolationException, propertyOptionsSplit[i], 1);
-            propertyWithOptions.startLineSingleCount = propertyOptionsSplit[i].equals("NLI") ? false : true;
-          } else {
-            dataViolationException.addDataViolation(propertyWithOptionsAndBraces, "gt.imptemplate.nl.row", null, false);
-          }
-          break;
-        case "R":
-          propertyWithOptions.firstColumnTable = true;
-          break;
-        case "O":
-          propertyWithOptions.optional = true;
-          break;
-        default:
-          dataViolationException.addDataViolation(propertyWithOptionsAndBraces, "gt.imptemplate.anchor.config",
-              propertyOptionsSplit[i], false);
-        }
+      String definition = matcher.group(1);
+      String withoutBraces = definition.substring(1, definition.length() - 1);
+      String[] options = withoutBraces.split(Pattern.quote("|"));
+      int column = getColumnOfPropertyInRow(words, withoutBraces);
+      Class<?> dataType = propertyDataTypeMap.get(options[0]);
+      if (!ImportFieldCatalog.fields(TemplateFormatType.PDF).contains(options[0])) {
+        addFinding(TemplateFindingCode.UNKNOWN_FIELD, row, definition, options[0]);
       }
-      propertyWithOptions.createRegex();
+      PropertyWithOptionsConfiguration property = new PropertyWithOptionsConfiguration(options[0], dataType,
+          addBraces(getValuePattern(dataType)), row, column);
+      propertyOptionsList.add(property);
+      for (int i = 1; i < options.length; i++) {
+        applyOption(property, options[i], definition, words, lastLine);
+      }
+      try {
+        property.createRegex();
+      } catch (PatternSyntaxException e) {
+        addFinding(TemplateFindingCode.REGEX_INVALID, row, definition, definition);
+      }
     }
   }
 
   /**
-   * Validates and extracts the first word from a line for anchor point configuration.
+   * Applies one option of a field definition.
    *
-   * @param rowSplitSpace                Words from the line
-   * @param propertyWithOptionsAndBraces Full property definition for error reporting
-   * @param dataViolationException       Exception to collect validation errors
-   * @param propertyOption               The anchor option being processed
-   * @param requiredWords                Minimum number of words required in the line
-   * @return First word of the line, or null if validation fails
+   * @param property   the field
+   * @param option     the option, an anchor point, R or O
+   * @param definition the whole definition, for a finding
+   * @param words      words of the line of the field
+   * @param lastLine   index of the last line before the configuration
    */
-  private String setFirstWord(String[] rowSplitSpace, String propertyWithOptionsAndBraces,
-      DataViolationException dataViolationException, String propertyOption, int requiredWords) {
-    if (rowSplitSpace.length >= requiredWords) {
-      return rowSplitSpace[0];
-    } else {
-      dataViolationException.addDataViolation(propertyWithOptionsAndBraces, "gt.imptemplate.line.beginning",
-          propertyOption, false);
+  private void applyOption(PropertyWithOptionsConfiguration property, String option, String definition, String[] words,
+      int lastLine) {
+    int row = property.getLineNo();
+    int column = property.propteryColumn;
+    switch (option) {
+    case "P" -> {
+      property.prevRegex = getPrevStringPattern(words, column);
+      checkAnchorWord(words, column - 1, row, definition);
     }
+    case "N" -> {
+      property.nextRegex = getNextStringPattern(words, column);
+      checkAnchorWord(words, column + 1, row, definition);
+    }
+    case "Pc" -> property.prevConcatenatedString = getPrevConcatenatedString(words, column, definition);
+    case "Nc" -> property.nextConcatenatedString = getNextConcatenatedString(words, column, definition);
+    case "PL", "PLI" -> {
+      if (row == 0) {
+        addFindingWithMessage(TemplateFindingCode.ANCHOR_INVALID, row, definition, "gt.imptemplate.pl.row");
+        return;
+      }
+      property.startPL = getFirstWord(templateLines[row - 1].split("\\s+", 2), row, definition, option, 1);
+      property.startLineSingleCount = option.equals("PL");
+    }
+    case "SL", "SLI" -> {
+      property.startSL = getFirstWord(words, row, definition, option, 2);
+      property.startLineSingleCount = option.equals("SL");
+    }
+    case "NL", "NLI" -> {
+      if (row >= lastLine) {
+        addFindingWithMessage(TemplateFindingCode.ANCHOR_INVALID, row, definition, "gt.imptemplate.nl.row");
+        return;
+      }
+      property.startNL = getFirstWord(templateLines[row + 1].split("\\s+", 2), row, definition, option, 1);
+      property.startLineSingleCount = option.equals("NL");
+    }
+    case "R" -> {
+      property.firstColumnTable = true;
+      return;
+    }
+    case "O" -> {
+      property.optional = true;
+      return;
+    }
+    default -> {
+      addFinding(TemplateFindingCode.ANCHOR_INVALID, row, definition, option);
+      return;
+    }
+    }
+    property.anchorCount++;
+  }
+
+  /** A capturing group in the word beside a field takes the place of the value. */
+  private void checkAnchorWord(String[] words, int column, int row, String definition) {
+    if (column < 0 || column >= words.length || !isNonCaptureGroup(words, column, 0)) {
+      return;
+    }
+    try {
+      if (Pattern.compile(words[column]).matcher("").groupCount() > 0) {
+        addFinding(TemplateFindingCode.CAPTURING_GROUP, row, definition, words[column]);
+      }
+    } catch (PatternSyntaxException e) {
+      // Found when the whole expression is created
+    }
+  }
+
+  /** Checks which fields the template has. An optional field does not count as present. */
+  private void checkFields() {
+    if (propertyOptionsList.isEmpty()) {
+      addFinding(TemplateFindingCode.NO_FIELDS, null, SECTION_END);
+      return;
+    }
+    Set<String> required = new HashSet<>();
+    Set<String> present = new HashSet<>();
+    Set<Integer> tableRows = new HashSet<>();
+    for (PropertyWithOptionsConfiguration property : propertyOptionsList) {
+      present.add(property.fieldName);
+      if (!property.optional) {
+        required.add(property.fieldName);
+      }
+      if (property.firstColumnTable) {
+        tableRows.add(property.getLineNo());
+      }
+    }
+    checkRequiredFields(required, present);
+    for (PropertyWithOptionsConfiguration property : propertyOptionsList) {
+      if (property.anchorCount < 2 && !tableRows.contains(property.getLineNo())) {
+        addFinding(TemplateFindingCode.SINGLE_ANCHOR, property.getLineNo(), property.fieldName, property.fieldName);
+      }
+    }
+  }
+
+  private void checkRequiredFields(Set<String> required, Set<String> present) {
+    if (!required.contains("transType")) {
+      // An optional transaction type still works for the documents that name it
+      addFinding(present.contains("transType") ? TemplateFindingCode.REQUIRED_FIELD_MISSING
+          : TemplateFindingCode.TRANSACTION_TYPE_FIELD_MISSING, null, "transType", "transType");
+    }
+    for (String field : List.of("cac", "ta")) {
+      if (!required.contains(field)) {
+        addFinding(TemplateFindingCode.REQUIRED_FIELD_MISSING, null, field, field);
+      }
+    }
+    if (!required.contains("datetime") && !(required.contains("date") && required.contains("time"))) {
+      addFinding(TemplateFindingCode.REQUIRED_FIELD_MISSING, null, "datetime", "datetime");
+    }
+    if (present.contains("time") && timeFormat == null) {
+      addFinding(TemplateFindingCode.TIME_FORMAT_INVALID, null, CONF_TIME_FORMAT);
+    }
+    if (!present.contains("isin") && !present.contains("symbol")) {
+      addFinding(TemplateFindingCode.NO_SECURITY_FIELD, null, "isin");
+    }
+  }
+
+  /** The first word of a line, null with a finding when the line has too few words. */
+  private String getFirstWord(String[] words, int row, String definition, String option, int requiredWords) {
+    if (words.length >= requiredWords) {
+      return words[0];
+    }
+    addFindingWithMessage(TemplateFindingCode.ANCHOR_INVALID, row, definition, "gt.imptemplate.line.beginning", option,
+        requiredWords);
     return null;
   }
 
@@ -379,9 +438,9 @@ public class TemplateConfigurationPDFasTXT extends TemplateConfiguration {
     return templateLines[property.getLineNo()].split("\\s+").length;
   }
 
-  @Override
-  public ImportTransactionTemplate getImportTransactionTemplate() {
-    return importTransactionTemplate;
+  /** The line of a property in the original text of the template, counted from 1. */
+  int getOriginalLine(PropertyWithOptionsConfiguration property) {
+    return originalLine(property.getLineNo());
   }
 
 }

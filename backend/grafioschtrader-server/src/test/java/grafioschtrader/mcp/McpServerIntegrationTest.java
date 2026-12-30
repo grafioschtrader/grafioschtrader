@@ -163,10 +163,11 @@ public class McpServerIntegrationTest extends BaseIntegrationTest {
         "dividends", "security_transactions", "cashaccount_transactions", "find_instrument", "list_alerts",
         "search_help", "read_help", "create_price_alert", "create_position_alert", "create_price_change_alert",
         "delete_alert", "list_generic_connectors", "check_generic_connector", "create_generic_connector_draft",
-        "get_generic_connector_draft", "update_generic_connector_draft");
+        "get_generic_connector_draft", "update_generic_connector_draft", "list_import_templates", "get_import_template",
+        "get_import_template_guide", "check_import_template");
     // Every offered tool has its own entry in the scope mapping
     assertThat(McpToolScopes.all().keySet()).containsExactlyInAnyOrderElementsOf(names);
-    assertThat(McpToolScopes.all().values().stream().filter(s -> s == AccessTokenScope.READ).count()).isEqualTo(12);
+    assertThat(McpToolScopes.all().values().stream().filter(s -> s == AccessTokenScope.READ).count()).isEqualTo(16);
     assertThat(McpToolScopes.all().values().stream().filter(s -> s == AccessTokenScope.WRITE).count()).isEqualTo(4);
     assertThat(McpToolScopes.all().values().stream().filter(s -> s == AccessTokenScope.WRITE_EXTERNAL).count())
         .isEqualTo(4);

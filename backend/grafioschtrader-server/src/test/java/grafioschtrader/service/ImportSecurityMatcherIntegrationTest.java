@@ -67,8 +67,31 @@ class ImportSecurityMatcherIntegrationTest extends SecurityActionHintTestBase {
     var position = new ImportTransactionPos();
     position.setSymbolImp(TICKER + ":xswx");
     position.setCurrencySecurity("CHF");
-    TransactionImportHelper.setSecurityToImportWhenPossible(position, securities);
+    TransactionImportHelper.setSecurityToImportWhenPossible(position, 1, securities);
     assertThat(position.getSecurity()).isNull();
+  }
+
+  @Test
+  @DisplayName("Private securities of another tenant are neither found by a transaction import nor make one ambiguous")
+  void transactionImportIgnoresForeignPrivateSecurities() {
+    Integer idTenant = jdbc.queryForObject("SELECT MIN(id_tenant) FROM tenant", Integer.class);
+    // Set by SQL, because GT itself clears ISIN and ticker of a private security
+    List.of(b, c, d).forEach(security -> jdbc
+        .update("UPDATE security SET id_tenant_private = ? WHERE id_securitycurrency = ?", idTenant, security.getId()));
+    var byTicker = new ImportTransactionPos();
+    byTicker.setSymbolImp(TICKER);
+    byTicker.setCurrencySecurity("CHF");
+    var byIsin = new ImportTransactionPos();
+    byIsin.setIsin(b.getIsin());
+    byIsin.setCurrencySecurity("CHF");
+
+    TransactionImportHelper.setSecurityToImportWhenPossible(byTicker, idTenant + 1, securities);
+    TransactionImportHelper.setSecurityToImportWhenPossible(byIsin, idTenant + 1, securities);
+    assertThat(byTicker.getSecurity()).extracting(Security::getIsin).isEqualTo(a.getIsin());
+    assertThat(byIsin.getSecurity()).isNull();
+
+    TransactionImportHelper.setSecurityToImportWhenPossible(byIsin, idTenant, securities);
+    assertThat(byIsin.getSecurity()).extracting(Security::getIsin).isEqualTo(b.getIsin());
   }
 
   @Test

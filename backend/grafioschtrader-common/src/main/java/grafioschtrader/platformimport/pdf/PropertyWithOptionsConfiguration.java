@@ -86,6 +86,9 @@ public class PropertyWithOptionsConfiguration {
   /** Flag indicating if this property is optional and can be missing */
   public boolean optional;
 
+  /** Number of anchor points in the definition */
+  int anchorCount;
+
   /**
    * Creates a new property configuration with basic identification and positioning information.
    *
@@ -123,7 +126,7 @@ public class PropertyWithOptionsConfiguration {
     String regex = valueTypeRegex;
     regex = this.createPrevNextConcatenatedRegex(regex);
     regex = this.createPrevNextRegex(regex);
-    log.info("{} PL: {}  SL: {}  NL: {}  Regex: {}", fieldName, startPL, startSL, startNL, regex);
+    log.debug("{} PL: {}  SL: {}  NL: {}  Regex: {}", fieldName, startPL, startSL, startNL, regex);
     regexPattern = Pattern.compile(regex, Pattern.CASE_INSENSITIVE);
   }
 
@@ -179,18 +182,22 @@ public class PropertyWithOptionsConfiguration {
    * @param startRow             Current row index being processed for matching
    * @param importProperties     Container where extracted values will be stored, or null for validation-only matching
    * @param valueFormatConverter Converter for proper data type formatting and locale handling
+   * @param timeLimit            Ends the matching when it takes too long
    * @return true if the property was successfully matched and extracted, false otherwise
    * @throws Exception if value conversion fails or regex matching encounters errors
    */
   public boolean matchePropertyAndSetValue(String[] formInputLines, int startRow, ImportProperties importProperties,
-      ValueFormatConverter valueFormatConverter) throws Exception {
+      ValueFormatConverter valueFormatConverter, MatchTimeLimit timeLimit) throws Exception {
     if (startPL != null || startSL != null || startNL != null) {
-      return matchLineBeginningAndRegex(startPL, formInputLines, startRow, -1, importProperties, valueFormatConverter)
-          || matchLineBeginningAndRegex(startSL, formInputLines, startRow, 0, importProperties, valueFormatConverter)
-          || matchLineBeginningAndRegex(startNL, formInputLines, startRow, 1, importProperties, valueFormatConverter);
+      return matchLineBeginningAndRegex(startPL, formInputLines, startRow, -1, importProperties, valueFormatConverter,
+          timeLimit)
+          || matchLineBeginningAndRegex(startSL, formInputLines, startRow, 0, importProperties, valueFormatConverter,
+              timeLimit)
+          || matchLineBeginningAndRegex(startNL, formInputLines, startRow, 1, importProperties, valueFormatConverter,
+              timeLimit);
     } else {
       // Only regex
-      return matchRegexAndSetValue(formInputLines[startRow], importProperties, valueFormatConverter);
+      return matchRegexAndSetValue(formInputLines[startRow], importProperties, valueFormatConverter, timeLimit);
     }
   }
 
@@ -209,11 +216,13 @@ public class PropertyWithOptionsConfiguration {
    * @param minusPlus            Line offset (-1 for previous, 0 for same, 1 for next line)
    * @param importProperties     Container for extracted values
    * @param valueFormatConverter Converter for value formatting
+   * @param timeLimit            Ends the matching when it takes too long
    * @return true if line beginning matches and subsequent regex matching succeeds
    * @throws Exception if value processing fails
    */
   private boolean matchLineBeginningAndRegex(String startStringTemplate, String[] formInputLines, int startRow,
-      int minusPlus, ImportProperties importProperties, ValueFormatConverter valueFormatConverter) throws Exception {
+      int minusPlus, ImportProperties importProperties, ValueFormatConverter valueFormatConverter,
+      MatchTimeLimit timeLimit) throws Exception {
     boolean matches = false;
     if (startStringTemplate != null && ((minusPlus == 1 && startRow + minusPlus < formInputLines.length)
         || (minusPlus == 0) || (minusPlus == -1 && startRow > 0))) {
@@ -228,12 +237,12 @@ public class PropertyWithOptionsConfiguration {
           if (linePLSLNL.length() > startLineOptions[i].length()) {
             String target = linePLSLNL.substring(0, startLineOptions[i].length());
             matches = lineBeginningContains(startLineOptions[i], formInputLines, startRow, importProperties,
-                valueFormatConverter, target, rowSplitSpace);
+                valueFormatConverter, timeLimit, target, rowSplitSpace);
           }
         }
       } else {
         matches = lineBeginningContains(startStringTemplate, formInputLines, startRow, importProperties,
-            valueFormatConverter, rowSplitSpace[0], rowSplitSpace);
+            valueFormatConverter, timeLimit, rowSplitSpace[0], rowSplitSpace);
       }
     }
     return matches;
@@ -253,25 +262,26 @@ public class PropertyWithOptionsConfiguration {
    * @param startRow             Current row for value extraction
    * @param importProperties     Container for extracted values
    * @param valueFormatConverter Converter for value formatting
+   * @param timeLimit            Ends the matching when it takes too long
    * @param target               Actual string found at line beginning
    * @param rowSplitSpace        Pre-split words from the line
    * @return true if line beginning matches and value extraction succeeds
    * @throws Exception if value processing fails
    */
   private boolean lineBeginningContains(String startString, String[] formInputLines, int startRow,
-      ImportProperties importProperties, ValueFormatConverter valueFormatConverter, String target,
-      String[] rowSplitSpace) throws Exception {
+      ImportProperties importProperties, ValueFormatConverter valueFormatConverter, MatchTimeLimit timeLimit,
+      String target, String[] rowSplitSpace) throws Exception {
 
     if (rowSplitSpace.length > 0 && startString.equalsIgnoreCase(target)) {
       if (hasRegexSelectorOtherThanLineBeginning() || !startLineSingleCount) {
-        return matchRegexAndSetValue(formInputLines[startRow], importProperties, valueFormatConverter);
+        return matchRegexAndSetValue(formInputLines[startRow], importProperties, valueFormatConverter, timeLimit);
       } else {
         // The property has no other selector than PL|SL|NL. In this case the position
         // of FIELD value
         // is estimated by the templates word count.
         rowSplitSpace = formInputLines[startRow].split("\\s+");
         return (rowSplitSpace.length > propteryColumn)
-            ? matchRegexAndSetValue(rowSplitSpace[propteryColumn], importProperties, valueFormatConverter)
+            ? matchRegexAndSetValue(rowSplitSpace[propteryColumn], importProperties, valueFormatConverter, timeLimit)
             : false;
       }
     }
@@ -290,12 +300,13 @@ public class PropertyWithOptionsConfiguration {
    * @param formInputString      Input string to match against the regex pattern
    * @param importProperties     Container for storing extracted values, or null for validation-only matching
    * @param valueFormatConverter Converter for proper data type conversion and locale handling
+   * @param timeLimit            Ends the matching when it takes too long
    * @return true if regex matches and value extraction/conversion succeeds, false otherwise
    * @throws Exception if regex processing encounters errors
    */
   private boolean matchRegexAndSetValue(String formInputString, ImportProperties importProperties,
-      ValueFormatConverter valueFormatConverter) throws Exception {
-    Matcher matcher = regexPattern.matcher(formInputString);
+      ValueFormatConverter valueFormatConverter, MatchTimeLimit timeLimit) throws Exception {
+    Matcher matcher = regexPattern.matcher(timeLimit.guard(formInputString));
     if (matcher.find()) {
       if (importProperties != null) {
         try {

@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import grafioschtrader.common.MinorCurrencyUnit;
@@ -444,6 +445,46 @@ public class ImportProperties {
 
   public void setQuotationDecimalsMap(Map<String, Integer> quotationDecimalsMap) {
     this.quotationDecimalsMap = quotationDecimalsMap;
+  }
+
+  /** The fields that have a value by their name in the template, in the order of the {@link ImportFieldCatalog}. */
+  public Map<String, Object> getFieldValues() {
+    Map<String, Object> values = new LinkedHashMap<>();
+    LocalDateTime dateAndTime = getDatetime();
+    put(values, "datetime", dateAndTime);
+    if (dateAndTime == null) {
+      put(values, "date", date);
+      put(values, "time", time);
+    }
+    put(values, "exdiv", exdiv);
+    put(values, "transType", transType);
+    put(values, "sn", sn);
+    put(values, "isin", isin);
+    put(values, "symbol", symbol);
+    put(values, "units", units);
+    put(values, "quotation", quotation);
+    put(values, "ac", ac);
+    put(values, "cin", cin);
+    put(values, "cac", cac);
+    put(values, "cex", cex);
+    put(values, "tc1", tc1);
+    put(values, "tc2", tc2);
+    put(values, "tc3", tc3);
+    put(values, "reduce", reduce);
+    put(values, "tt1", tt1);
+    put(values, "tt2", tt2);
+    put(values, "cct", cct);
+    put(values, "ta", ta);
+    put(values, "sf1", sf1);
+    put(values, "per", per);
+    put(values, ORDER, order);
+    return values;
+  }
+
+  private static void put(Map<String, Object> values, String field, Object value) {
+    if (value != null) {
+      values.put(field, value);
+    }
   }
 
   @Override

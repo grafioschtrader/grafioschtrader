@@ -512,7 +512,8 @@ public class ImportTransactionPos extends TenantBaseID implements Comparable<Imp
   public void setAccruedInterest(Double accruedInterest, boolean add) {
     if (accruedInterest != null) {
       accruedInterest = Math.abs(accruedInterest);
-      this.accruedInterest = add ? this.accruedInterest + accruedInterest : accruedInterest;
+      this.accruedInterest = add && this.accruedInterest != null ? this.accruedInterest + accruedInterest
+          : accruedInterest;
     }
   }
 
@@ -686,17 +687,32 @@ public class ImportTransactionPos extends TenantBaseID implements Comparable<Imp
     return createFromImportPropertiesSecuritySuccess(null, null, null, null, importPropertiesList);
   }
 
+  /**
+   * Creates a position that belongs to no file, for checking a PDF template.
+   *
+   * @param importPropertiesList the values of the document, one entry for each row of a table; they are normalized
+   */
+  public static ImportTransactionPos createFromPdfText(List<ImportProperties> importPropertiesList) {
+    importPropertiesList.forEach(ImportProperties::normalizeMinorCurrencyUnits);
+    return createFromImportPropertiesForSecurityTransaction(new ImportTransactionPos(null, null, null, null),
+        importPropertiesList, false);
+  }
+
   public static ImportTransactionPos createFromImportPropertiesSecuritySuccess(Integer idTenant,
       String fileNameOriginal, Integer idTransactionHead, Integer idTransactionImportTemplate,
       List<ImportProperties> importPropertiesList) {
     importPropertiesList.forEach(ImportProperties::normalizeMinorCurrencyUnits);
     ImportTransactionPos importTransactionPos = new ImportTransactionPos(idTenant, fileNameOriginal, idTransactionHead,
         idTransactionImportTemplate);
-    return createFromImportPropertiesForSecurityTransaction(importTransactionPos, importPropertiesList);
+    return createFromImportPropertiesForSecurityTransaction(importTransactionPos, importPropertiesList,
+        importTransactionPos.getFileType().equals(CSV_FILE));
   }
 
+  /**
+   * @param totalPerRow whether every row has its own total amount, as in a CSV file; a PDF document has only one
+   */
   private static ImportTransactionPos createFromImportPropertiesForSecurityTransaction(
-      ImportTransactionPos importTransactionPos, List<ImportProperties> importPropertiesList) {
+      ImportTransactionPos importTransactionPos, List<ImportProperties> importPropertiesList, boolean totalPerRow) {
     double units = 0.0;
     double posTotal = 0.0;
     boolean percentage = false;
@@ -723,7 +739,7 @@ public class ImportTransactionPos extends TenantBaseID implements Comparable<Imp
         units += transUnits;
         posTotal += transUnits * ip.getQuotation();
         if (i > 0) {
-          if (ip.getTa() != null && importTransactionPos.getFileType().equals(CSV_FILE)) {
+          if (ip.getTa() != null && totalPerRow) {
             importTransactionPos.setCashaccountAmount(importTransactionPos.getCashaccountAmount() + ip.getTa());
           }
           importTransactionPos.setTransactionCost(ip.getTc1(), ip.getTc2(), ip.getTc3(), ip.getReduce(), true);
@@ -798,8 +814,8 @@ public class ImportTransactionPos extends TenantBaseID implements Comparable<Imp
       if (validator.isValid(currencyCode, null)) {
         return true;
       } else {
-        log.warn("Wrong currency code '{}' in file {} and part {}", currencyCode,
-            importTransactionPos.getFileNameOriginal(), ip.getFileOrLineNumber());
+        log.warn("Wrong currency code in file {} and part {}", importTransactionPos.getFileNameOriginal(),
+            ip.getFileOrLineNumber());
         return false;
       }
     }

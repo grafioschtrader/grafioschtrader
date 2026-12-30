@@ -142,8 +142,10 @@ public class McpSecurityConfig {
    */
   @Bean
   List<SyncToolSpecification> gtMcpToolSpecifications(GTMcpReadTools gtMcpReadTools, GTMcpAlertTools gtMcpAlertTools,
-      GTMcpConnectorTools gtMcpConnectorTools, GTMcpHelpTools gtMcpHelpTools, HelpIndexProvider helpIndexProvider) {
-    List<Object> toolBeans = new ArrayList<>(List.of(gtMcpReadTools, gtMcpAlertTools, gtMcpConnectorTools));
+      GTMcpConnectorTools gtMcpConnectorTools, GTMcpImportTemplateTools gtMcpImportTemplateTools,
+      GTMcpHelpTools gtMcpHelpTools, HelpIndexProvider helpIndexProvider) {
+    List<Object> toolBeans = new ArrayList<>(
+        List.of(gtMcpReadTools, gtMcpAlertTools, gtMcpConnectorTools, gtMcpImportTemplateTools));
     if (helpIndexProvider.isConfigured()) {
       toolBeans.add(gtMcpHelpTools);
     }
@@ -153,6 +155,8 @@ public class McpSecurityConfig {
             Map.of("draft", schemaOf(ConnectorDraft.class), "testCase", schemaOf(ConnectorTestCase.class)));
         case GTMcpConnectorTools.CREATE_TOOL, GTMcpConnectorTools.UPDATE_TOOL -> describeDraft(tool,
             Map.of("draft", schemaOf(ConnectorDraft.class, "readableName", "description")));
+        case GTMcpImportTemplateTools.CHECK_TOOL -> describeDraft(tool,
+            Map.of("draft", schemaOf(ImportTemplateDraft.class)));
         default -> tool;
         }).toList();
   }

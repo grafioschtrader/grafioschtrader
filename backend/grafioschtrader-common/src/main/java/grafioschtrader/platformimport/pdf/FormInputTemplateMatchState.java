@@ -44,6 +44,9 @@ public class FormInputTemplateMatchState {
   /** Maximum row processed to prevent redundant parsing */
   private int maxRow = 0;
 
+  /** Ends the matching when it takes too long */
+  private final MatchTimeLimit timeLimit;
+
   /** Name of the last successfully matched property for tracking purposes */
   private String lastMatchingProperty;
 
@@ -62,9 +65,12 @@ public class FormInputTemplateMatchState {
    *                                      PDF format
    * @param fileNumber                    Unique identifier for the file being processed, used for tracking and
    *                                      reference in the resulting import properties
+   * @param timeLimit                     Ends the matching when it takes too long
    */
-  public FormInputTemplateMatchState(TemplateConfigurationPDFasTXT templateConfigurationPDFasTXT, Integer fileNumber) {
+  public FormInputTemplateMatchState(TemplateConfigurationPDFasTXT templateConfigurationPDFasTXT, Integer fileNumber,
+      MatchTimeLimit timeLimit) {
     this.templateConfigurationPDFasTXT = templateConfigurationPDFasTXT;
+    this.timeLimit = timeLimit;
     importPropertiesPrimary = new ImportProperties(templateConfigurationPDFasTXT.getTransactionTypesMap(),
         templateConfigurationPDFasTXT.getImportKnownOtherFlagsSet().clone(), fileNumber,
         templateConfigurationPDFasTXT.getIgnoreTaxOnDivInt());
@@ -72,10 +78,7 @@ public class FormInputTemplateMatchState {
     importPropertiesPrimary.setQuotationDecimalsMap(templateConfigurationPDFasTXT.getQuotationDecimalsMap());
     importPropertiesList.add(importPropertiesPrimary);
 
-    valueFormatConverter = new ValueFormatConverter(templateConfigurationPDFasTXT.getDateFormat(),
-        templateConfigurationPDFasTXT.getTimeFormat(), templateConfigurationPDFasTXT.getThousandSeparators(),
-        templateConfigurationPDFasTXT.getThousandSeparatorsPattern(),
-        templateConfigurationPDFasTXT.getDecimalSeparator(), templateConfigurationPDFasTXT.getLocale());
+    valueFormatConverter = templateConfigurationPDFasTXT.createValueFormatConverter();
 
     properties = templateConfigurationPDFasTXT.getPropertyWithOptionsConfiguration();
     setNextActProperty(0);
@@ -107,6 +110,7 @@ public class FormInputTemplateMatchState {
    * @param row            The current row index being processed, used for position tracking and state management
    */
   public void matchTemplatesProperties(String[] formInputLines, int row) throws Exception {
+    timeLimit.check();
     if (row >= maxRow) {
       if (actProperty.isFirstColumnTable()) {
         maxRow = matchTableRow(formInputLines, row);
@@ -144,13 +148,14 @@ public class FormInputTemplateMatchState {
    */
   public void scanForOptionalProperties(String[] formInputLines) throws Exception {
     for (OptionalProperties op : openOptionalProperies) {
-      propertyIndex = op.propertyIndex;
-      actProperty = properties.get(propertyIndex);
+      PropertyWithOptionsConfiguration property = properties.get(op.propertyIndex);
       boolean matches = false;
-      int endRow = op.endRowNo == null ? formInputLines.length - 1 : op.endRowNo;
+      // A table can end with the document, then the next line does not exist
+      int endRow = op.endRowNo == null ? formInputLines.length - 1 : Math.min(op.endRowNo, formInputLines.length - 1);
       for (int row = op.startRowNo; row <= endRow && !matches; row++) {
-        matches = actProperty.matchePropertyAndSetValue(formInputLines, row, importPropertiesPrimary,
-            valueFormatConverter);
+        timeLimit.check();
+        matches = property.matchePropertyAndSetValue(formInputLines, row, importPropertiesPrimary, valueFormatConverter,
+            timeLimit);
       }
     }
   }
@@ -181,7 +186,7 @@ public class FormInputTemplateMatchState {
     int templateLineNo = actProperty.getLineNo();
     boolean matches = false;
     while (!formMatches && actProperty.getLineNo() == templateLineNo && (matches = actProperty
-        .matchePropertyAndSetValue(formInputLines, row, importPropertiesPrimary, valueFormatConverter))) {
+        .matchePropertyAndSetValue(formInputLines, row, importPropertiesPrimary, valueFormatConverter, timeLimit))) {
       if (matches) {
         lastMatchingProperty = actProperty.getFieldName();
       }
@@ -260,7 +265,7 @@ public class FormInputTemplateMatchState {
    * @throws Exception if table pattern generation fails, regex matching errors occur, or value conversion fails
    */
   private int matchTableRow(String[] formInputLines, int row) throws Exception {
-    if (actProperty.matchePropertyAndSetValue(formInputLines, row, null, null)) {
+    if (actProperty.matchePropertyAndSetValue(formInputLines, row, null, null, timeLimit)) {
       int startRow = row;
       int lastColumnIndex = getLastTableColumnIndex(actProperty.getLineNo());
       // PropertyWithOptionsConfiguration lastColumnProperty =
@@ -270,6 +275,7 @@ public class FormInputTemplateMatchState {
       int requiredColumns = lastColumnIndex - propertyIndex + 1;
       boolean successRowRead = false;
       do { // For each row, at least one row
+        timeLimit.check();
         int optionalIndex = 0;
         if (tableRowPatterns.length == 2) {
           String[] words = formInputLines[row].split("\\s+");
@@ -277,7 +283,7 @@ public class FormInputTemplateMatchState {
           requiredColumns = lastColumnIndex - propertyIndex + 1 - optionalIndex;
         }
 
-        Matcher matcher = tableRowPatterns[optionalIndex].matcher(formInputLines[row]);
+        Matcher matcher = tableRowPatterns[optionalIndex].matcher(timeLimit.guard(formInputLines[row]));
         if (matcher.find() && matcher.groupCount() == requiredColumns) {
           ImportProperties ipRepeated = this.importPropertiesPrimary;
           if (row > startRow) {
@@ -299,7 +305,7 @@ public class FormInputTemplateMatchState {
           successRowRead = false;
         }
 
-      } while (successRowRead);
+      } while (successRowRead && row < formInputLines.length);
       if (row > startRow) {
         // There was at least one successfully match
         propertyIndex = lastColumnIndex;
@@ -383,6 +389,15 @@ public class FormInputTemplateMatchState {
 
   public String getLastMatchingProperty() {
     return lastMatchingProperty;
+  }
+
+  /** The required property that is matched next, the one a document failed at when it ends before. */
+  PropertyWithOptionsConfiguration getNextProperty() {
+    return actProperty;
+  }
+
+  int getPropertyIndex() {
+    return propertyIndex;
   }
 
   /**

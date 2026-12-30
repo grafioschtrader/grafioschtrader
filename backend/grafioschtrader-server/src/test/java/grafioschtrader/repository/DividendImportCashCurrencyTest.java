@@ -78,7 +78,7 @@ class DividendImportCashCurrencyTest {
     pos.setCashaccount(cashaccount);
     when(securities.findByIsinAndCurrency("DK0062498333", "DKK")).thenReturn(dkk);
     when(securities.findByIsinAndCurrency("DK0062498333", "EUR")).thenReturn(eur);
-    TransactionImportHelper.setSecurityToImportWhenPossible(pos, securities);
+    TransactionImportHelper.setSecurityToImportWhenPossible(pos, null, securities);
     repository.setCheckReadyForSingleTransaction(pos);
     assertThat(pos.getSecurity()).isSameAs(dkk);
     assertThat(pos.isReadyForTransaction()).isTrue();
@@ -123,7 +123,7 @@ class DividendImportCashCurrencyTest {
     when(securities.findByIsinAndCurrency("US98978V1035", "USD")).thenReturn(usdSecurity);
     when(securities.findByIsinAndCurrency("US98978V1035", "EUR")).thenReturn(eurSecurity);
     zoetis.setCashaccount(pos.getCashaccount());
-    TransactionImportHelper.setSecurityToImportWhenPossible(zoetis, securities);
+    TransactionImportHelper.setSecurityToImportWhenPossible(zoetis, null, securities);
     repository.setCheckReadyForSingleTransaction(zoetis);
     repository.addPossibleExchangeRateForDividend(head, zoetis);
     assertThat(zoetis.getSecurity()).isSameAs(eurSecurity);
@@ -145,7 +145,7 @@ class DividendImportCashCurrencyTest {
 
     ImportTransactionPos zoetis = parseCornerDividend("doc-as-text/20261201_dividende_USD_to_EUR.txt");
     zoetis.setCashaccount(pos.getCashaccount());
-    TransactionImportHelper.setSecurityToImportWhenPossible(zoetis, securities);
+    TransactionImportHelper.setSecurityToImportWhenPossible(zoetis, null, securities);
     assertThat(zoetis.getKnownOtherFlags()).contains(ImportKnownOtherFlags.SECURITY_CURRENCY_MISMATCH);
 
     repository.setCheckReadyForSingleTransaction(zoetis);
@@ -172,7 +172,7 @@ class DividendImportCashCurrencyTest {
     ImportTransactionPos tampered = parseCornerDividend("doc-as-text/20261201_dividende_USD_to_EUR.txt");
     tampered.setCashaccount(pos.getCashaccount());
     tampered.setCashaccountAmount(75.19);
-    TransactionImportHelper.setSecurityToImportWhenPossible(tampered, securities);
+    TransactionImportHelper.setSecurityToImportWhenPossible(tampered, null, securities);
     repository.setCheckReadyForSingleTransaction(tampered);
     repository.addPossibleExchangeRateForDividend(head, tampered);
     assertThat(tampered.getCurrencySecurity()).isEqualTo("USD");

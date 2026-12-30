@@ -16,6 +16,11 @@ public class FormTemplateCheck {
   @Schema(description = "Transaction position information including file details and import status")
   private ImportTransactionPos importTransactionPos;
 
+  @Schema(description = """
+      Comparison of the calculated with the printed total amount. With NOT_CALCULABLE the calculated amount of the
+      position has no meaning. Null when no template matches.""")
+  private ImportAmountCheck.Status amountStatus;
+
   @Schema(description = "Template that successfully parsed the form data, if any")
   private ParsedTemplateState successParsedTemplateState;
 
@@ -52,6 +57,14 @@ public class FormTemplateCheck {
 
   public void setFailedParseTemplateStateList(List<FailedParsedTemplateState> failedParseTemplateStateList) {
     this.failedParsedTemplateStateList = failedParseTemplateStateList;
+  }
+
+  public ImportAmountCheck.Status getAmountStatus() {
+    return amountStatus;
+  }
+
+  public void setAmountStatus(ImportAmountCheck.Status amountStatus) {
+    this.amountStatus = amountStatus;
   }
 
   public ParsedTemplateState getSuccessParsedTemplateState() {

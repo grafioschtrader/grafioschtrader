@@ -62,6 +62,12 @@ public abstract class TransactionImportHelper {
    * proceed with the best available match.
    * </p>
    *
+   * <h4>Private Securities</h4>
+   * <p>
+   * A private security of another tenant is treated as if it did not exist. It is neither linked nor does it make a
+   * public one ambiguous.
+   * </p>
+   *
    * <h4>Ticker Symbol Processing</h4>
    * <p>
    * For ticker symbol identification, the method handles compound symbols (containing colons) by extracting the base
@@ -70,20 +76,21 @@ public abstract class TransactionImportHelper {
    *
    * @param importTransactionPos  The transaction position being processed, which may contain ISIN, ticker symbol, and
    *                              currency information for security identification
+   * @param idTenant              Tenant for whom the security must be visible
    * @param securityJpaRepository Repository for querying security data using various search criteria including ISIN,
    *                              ticker symbols, and currency filters
    */
-  public static void setSecurityToImportWhenPossible(ImportTransactionPos importTransactionPos,
+  public static void setSecurityToImportWhenPossible(ImportTransactionPos importTransactionPos, Integer idTenant,
       SecurityJpaRepository securityJpaRepository) {
 
     if (importTransactionPos.getIsin() != null) {
       String currency = importTransactionPos.getCurrencySecurity() == null ? importTransactionPos.getCurrencyAccount()
           : importTransactionPos.getCurrencySecurity();
       Security security = securityJpaRepository.findByIsinAndCurrency(importTransactionPos.getIsin(), currency);
-      if (security != null) {
+      if (security != null && security.tenantHasAccess(idTenant)) {
         importTransactionPos.setSecurity(security);
       } else {
-        List<Security> securities = securityJpaRepository.findByIsin(importTransactionPos.getIsin());
+        List<Security> securities = visible(securityJpaRepository.findByIsin(importTransactionPos.getIsin()), idTenant);
         if (securities.size() == 1) {
           // When there is only one
           importTransactionPos.setSecurity(securities.get(0));
@@ -96,12 +103,17 @@ public abstract class TransactionImportHelper {
           : importTransactionPos.getCurrencySecurity();
       String[] tickerSymbolParts = importTransactionPos.getSymbolImp().split(":");
       if (tickerSymbolParts.length > 0) {
-        List<Security> securities = securityJpaRepository.findByTickerSymbolAndCurrency(tickerSymbolParts[0], currency);
+        List<Security> securities = visible(
+            securityJpaRepository.findByTickerSymbolAndCurrency(tickerSymbolParts[0], currency), idTenant);
         if (securities.size() == 1) {
           // With an ambiguous ticker the user has to choose
           importTransactionPos.setSecurity(securities.getFirst());
         }
       }
     }
+  }
+
+  private static List<Security> visible(List<Security> securities, Integer idTenant) {
+    return securities.stream().filter(security -> security.tenantHasAccess(idTenant)).toList();
   }
 }

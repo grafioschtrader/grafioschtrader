@@ -56,6 +56,7 @@ import grafioschtrader.entities.Transaction;
 import grafioschtrader.instrument.SecurityMarginUnitsCheck;
 import grafioschtrader.platform.ImportPosDraft;
 import grafioschtrader.platformimport.CombineTemplateAndImpTransPos;
+import grafioschtrader.platformimport.ImportAmountCheck;
 import grafioschtrader.types.ImportKnownOtherFlags;
 import grafioschtrader.types.TransactionType;
 import jakarta.persistence.EntityManager;
@@ -440,7 +441,7 @@ public class ImportTransactionPosJpaRepositoryImpl implements ImportTransactionP
       case FINANCE_COST:
         if (itp.getSecurity() != null) {
           itp.calcDiffCashaccountAmountWhenPossible();
-          autoAcceptRoundingDiff(itp);
+          ImportAmountCheck.acceptRoundingDifference(itp);
           if (itp.getDiffCashaccountAmount() == 0.0
               || (itp.getDiffCashaccountAmount() != 0.0 && itp.getAcceptedTotalDiff() != null
                   && itp.getDiffCashaccountAmount() == itp.getAcceptedTotalDiff().doubleValue())) {
@@ -516,45 +517,19 @@ public class ImportTransactionPosJpaRepositoryImpl implements ImportTransactionP
   }
 
   /**
-   * Replaces a quotation printed rounded by the document with the one calculated back from the total amount, when the
-   * import template configures quotationDecimals. The configuration is transient and only present while the position is
-   * created, so this happens once; it is cleared afterwards so that later checks in the same run leave the quotation
-   * alone. A calculated quotation outside the rounding interval of the printed one keeps the printed quotation and is
-   * reported as transaction error, which also leaves the calculation difference visible.
+   * Replaces a quotation printed rounded by the document, see
+   * {@link ImportAmountCheck#replaceRoundedQuotation(ImportTransactionPos)}. A calculated quotation outside the
+   * rounding interval of the printed one is reported as transaction error, which also leaves the calculation difference
+   * visible.
    *
    * @param itp the newly created import position
    */
   private void replaceRoundedQuotationOnce(ImportTransactionPos itp) {
-    Integer decimals = itp.resolveQuotationDecimals();
-    itp.setQuotationDecimalsMap(null);
-    if (decimals != null) {
-      Double printedQuotation = itp.getQuotation();
-      if (!itp.replaceRoundedQuotation(decimals)) {
-        itp.setTransactionError(messageSource.getMessage("gt.import.quotation.outside.rounding",
-            new Object[] { String.valueOf(printedQuotation),
-                String
-                    .valueOf(DataHelper.round(itp.reverseCalculateQuotation(), BaseConstants.FID_MAX_FRACTION_DIGITS)),
-                decimals },
-            RestHelper.getUserLocale()));
-      }
-    }
-  }
-
-  /**
-   * Automatically accepts a small calculation difference when it lies within the rounding tolerance configured in the
-   * import template (calcRounding). Such differences originate from rounding on the trading platform's document (e.g.
-   * {@code 175 * 1.2546 = 219.555} booked as {@code 219.56}). When accepted, the imported amount is booked to the cash
-   * account and the residual difference is later recorded on the transaction. Has no effect when the template
-   * configures no tolerance, the difference is zero, or the user already decided on the difference.
-   *
-   * @param itp the import position whose calculation difference is evaluated
-   */
-  private void autoAcceptRoundingDiff(ImportTransactionPos itp) {
-    if (itp.getDiffCashaccountAmount() != 0.0 && itp.getAcceptedTotalDiff() == null) {
-      Double step = itp.getCalcRoundingStep();
-      if (step != null && Math.abs(itp.getDiffCashaccountAmount()) <= step + ROUNDING_TOLERANCE_EPSILON) {
-        itp.adjustAcceptedTotalDiffToDiffTotal();
-      }
+    ImportAmountCheck.QuotationMismatch mismatch = ImportAmountCheck.replaceRoundedQuotation(itp);
+    if (mismatch != null) {
+      itp.setTransactionError(messageSource.getMessage("gt.import.quotation.outside.rounding", new Object[] {
+          String.valueOf(mismatch.printed()), String.valueOf(mismatch.calculated()), mismatch.decimals() },
+          RestHelper.getUserLocale()));
     }
   }
 
@@ -688,8 +663,8 @@ public class ImportTransactionPosJpaRepositoryImpl implements ImportTransactionP
           }
           if (connectedTransfer) {
             // Connected cash account transfer
-            savedImpPosAndTransactions.addAll(saveCashAccountTransferOrErrors(
-                new ImportTransactionPos[] { itp, otherItp }, user, idCurrencypair));
+            savedImpPosAndTransactions.addAll(
+                saveCashAccountTransferOrErrors(new ImportTransactionPos[] { itp, otherItp }, user, idCurrencypair));
             doneCashaccountTranssferId.add(otherItp.getIdTransactionPos());
           } else {
             // Other transaction
@@ -908,7 +883,7 @@ public class ImportTransactionPosJpaRepositoryImpl implements ImportTransactionP
       return false;
     }
     Security target = securityJpaRepository.findByIsinAndCurrency(itp.getIsin(), itp.getCurrencyAccount());
-    if (target == null) {
+    if (target == null || !target.tenantHasAccess(itp.getIdTenant())) {
       return false;
     }
     if (normalizeDividendToCashCurrency(itp, target, rate, costCurrency)) {

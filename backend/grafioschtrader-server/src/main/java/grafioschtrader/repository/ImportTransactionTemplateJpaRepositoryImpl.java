@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -48,17 +47,10 @@ import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.dto.SuccessFailedImportTransactionTemplate;
 import grafioschtrader.entities.ImportTransactionPlatform;
-import grafioschtrader.entities.ImportTransactionPos;
 import grafioschtrader.entities.ImportTransactionTemplate;
-import grafioschtrader.platform.TransactionImportHelper;
-import grafioschtrader.platformimport.FormTemplateCheck;
-import grafioschtrader.platformimport.ImportProperties;
-import grafioschtrader.platformimport.ParsedTemplateState;
 import grafioschtrader.platformimport.TemplateConfiguration;
 import grafioschtrader.platformimport.csv.TemplateConfigurationAndStateCsv;
 import grafioschtrader.platformimport.csv.TemplateIdPurposeCsv;
-import grafioschtrader.platformimport.pdf.ImportTransactionHelperPdf;
-import grafioschtrader.platformimport.pdf.ParseFormInputPDFasTXT;
 import grafioschtrader.platformimport.pdf.TemplateConfigurationPDFasTXT;
 import grafioschtrader.types.TemplateCategory;
 import grafioschtrader.types.TemplateFormatType;
@@ -119,9 +111,6 @@ public class ImportTransactionTemplateJpaRepositoryImpl extends BaseRepositoryIm
 
   @Autowired
   private ImportTransactionTemplateJpaRepository importTransactionTemplateJpaRepository;
-
-  @Autowired
-  private SecurityJpaRepository securityJpaRepository;
 
   @Autowired
   private DailyLimitService dailyLimitService;
@@ -199,37 +188,6 @@ public class ImportTransactionTemplateJpaRepositoryImpl extends BaseRepositoryIm
     ImportTransactionPlatform platform = importTransactionPlatformJpaRepository.findByIdAndLock(idPlatform)
         .orElseThrow(() -> new ResourceNotFoundException(idPlatform));
     proposeChangeService.proposeNewEntity(importTransactionTemplate, platform, PARENT_PROPERTY, noteRequest);
-  }
-
-  @Override
-  @Transactional
-  public FormTemplateCheck checkFormAgainstTemplate(FormTemplateCheck formTemplateCheck, Locale userLocale)
-      throws Exception {
-    List<ImportTransactionTemplate> importTransactionTemplateList = importTransactionTemplateJpaRepository
-        .findByIdTransactionImportPlatformAndTemplateFormatTypeOrderByTemplatePurpose(
-            formTemplateCheck.getIdTransactionImportPlatform(), TemplateFormatType.PDF.getValue());
-
-    Map<TemplateConfigurationPDFasTXT, ImportTransactionTemplate> templateScannedMap = ImportTransactionHelperPdf
-        .readTemplates(importTransactionTemplateList, userLocale);
-    ParseFormInputPDFasTXT parseInputPDFasTXT = new ParseFormInputPDFasTXT(formTemplateCheck.getPdfAsTxt(),
-        templateScannedMap);
-    List<ImportProperties> importPropertiesList = parseInputPDFasTXT.parseInput();
-
-    if (importPropertiesList != null) {
-      // Found matching template
-      ImportTransactionPos importTransactionPos = ImportTransactionPos
-          .createFromImportPropertiesSecurity(importPropertiesList);
-      TransactionImportHelper.setSecurityToImportWhenPossible(importTransactionPos, securityJpaRepository);
-      importTransactionPos.calcDiffCashaccountAmountWhenPossible();
-      formTemplateCheck.setImportTransactionPos(importTransactionPos);
-      ImportTransactionTemplate importTransactionTemplate = parseInputPDFasTXT.getSuccessTemplate(importPropertiesList);
-      formTemplateCheck.setSuccessParsedTemplateState(new ParsedTemplateState(
-          importTransactionTemplate.getTemplatePurpose(), importTransactionTemplate.getValidSince()));
-    } else {
-      // Found no matching template
-      formTemplateCheck.setFailedParseTemplateStateList(parseInputPDFasTXT.getLastMatchingProperties());
-    }
-    return formTemplateCheck;
   }
 
   @Override
@@ -365,8 +323,8 @@ public class ImportTransactionTemplateJpaRepositoryImpl extends BaseRepositoryIm
   }
 
   /**
-   * Saves the template of one uploaded file, or a data change request when its group belongs to another user, and counts
-   * the outcome.
+   * Saves the template of one uploaded file, or a data change request when its group belongs to another user, and
+   * counts the outcome.
    *
    * <p>
    * Everything that is written consumes one unit of the daily {@code ImportTransactionTemplate} budget, exactly as in

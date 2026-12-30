@@ -22,4 +22,9 @@ public class MigrosTransactionImport extends GenericTransactionImport {
     return new MigrosTransactionImportPDF(importTransactionHead, importTransactionTemplateList);
   }
 
+  @Override
+  public String cleanPdfText(String pdfAsText) {
+    return MigrosTransactionImportPDF.clean(pdfAsText);
+  }
+
 }

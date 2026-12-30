@@ -22,6 +22,7 @@ import grafiosch.entities.User;
 import grafiosch.exceptions.DataViolation;
 import grafiosch.exceptions.DataViolationException;
 import grafioschtrader.GlobalConstants;
+import grafioschtrader.common.GuardedText;
 import grafioschtrader.connector.instrument.FeedConnectorHelper;
 import grafioschtrader.connector.instrument.generic.ConnectorCheckCases.Case;
 import grafioschtrader.connector.instrument.generic.ConnectorCheckCases.Reference;

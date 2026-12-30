@@ -1,13 +1,20 @@
 package grafioschtrader.platformimport;
 
 import java.text.DecimalFormatSymbols;
-import java.text.SimpleDateFormat;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import org.apache.commons.lang3.EnumUtils;
 
 import grafiosch.BaseConstants;
 import grafiosch.common.EnumHelper;
@@ -46,7 +53,7 @@ import grafioschtrader.types.TransactionType;
  * </ul>
  *
  * <p>
- * This class is not thread-safe. Parsing errors are collected in a DataViolationException.
+ * This class is not thread-safe. Everything that is wrong with the template is collected as {@link TemplateFinding}.
  * </p>
  */
 public abstract class TemplateConfiguration {
@@ -61,13 +68,13 @@ public abstract class TemplateConfiguration {
   private static final String CONF_IGNORE_TAX_ON_DIV_INT = "ignoreTaxOnDivInt";
 
   /** Configuration key for transaction type mappings. */
-  private static final String CONF_TRANSACTION_TYPE = "transType";
+  protected static final String CONF_TRANSACTION_TYPE = "transType";
 
   /** Configuration key for date format pattern. */
   private static final String CONF_DATE_FORMAT = "dateFormat";
 
   /** Configuration key for time format pattern. */
-  private static final String CONF_TIME_FORMAT = "timeFormat";
+  protected static final String CONF_TIME_FORMAT = "timeFormat";
 
   /** Configuration key for custom number format separators. */
   private static final String CONF_OVER_RULE_SEPARATORS = "overRuleSeparators";
@@ -95,6 +102,10 @@ public abstract class TemplateConfiguration {
    */
   public static final String CALC_ROUNDING_DEFAULT_KEY = "*";
 
+  /** Transaction types GT uses only for its own calculations. */
+  private static final Set<TransactionType> NOT_IMPORTABLE = EnumSet.of(TransactionType.HYPOTHETICAL_BUY,
+      TransactionType.HYPOTHETICAL_SELL, TransactionType.ACCRUED_INTEREST);
+
   /** Wildcard separator configuration applying to all locales. */
   private static final String ALL_SEPARATOR = "All";
 
@@ -104,8 +115,11 @@ public abstract class TemplateConfiguration {
   /** The import transaction template being configured. */
   protected ImportTransactionTemplate importTransactionTemplate;
 
-  /** Normalized template text with consistent line endings and whitespace. */
-  protected String template;
+  /** Lines of the template with their numbers in the original text. */
+  private ImportTextLines textLines;
+
+  /** Everything found so far. */
+  private final List<TemplateFinding> findings = new ArrayList<>();
 
   /** User's locale for number and date formatting. */
   protected Locale userLocale;
@@ -123,18 +137,12 @@ public abstract class TemplateConfiguration {
    */
   protected Map<String, Double> calcRoundingMap = new HashMap<>();
 
-  /** Raw calcRounding value that failed to parse, used to report a validation error when saving the template. */
-  protected String calcRoundingConfigError;
-
   /**
    * Number of decimal places to which the document rounds the quotation. The default value is stored under
    * {@link #CALC_ROUNDING_DEFAULT_KEY}; per-currency overrides are keyed by the upper-case ISO currency code of the
    * quotation. Empty when the template does not configure quotationDecimals.
    */
   protected Map<String, Integer> quotationDecimalsMap = new HashMap<>();
-
-  /** Raw quotationDecimals value that failed to parse, used to report a validation error when saving the template. */
-  protected String quotationDecimalsConfigError;
 
   /** Regex pattern for matching thousand separators in numbers. */
   protected String thousandSeparatorsPattern = "";
@@ -161,6 +169,12 @@ public abstract class TemplateConfiguration {
   /** Time format pattern string (e.g., "HH:mm:ss"). */
   protected String timeFormat;
 
+  private Integer dateFormatRow;
+  private Integer timeFormatRow;
+
+  /** Whether the template names its separators, otherwise the locale of the user decides. */
+  private boolean overRulesSeparators;
+
   /**
    * Maps transaction type text from trading platform documents to internal transaction types. Examples: "Purchase" ->
    * ACCUMULATE, "Sale" -> REDUCE, "Dividend" -> DIVIDEND
@@ -171,12 +185,10 @@ public abstract class TemplateConfiguration {
    * Abstract method that subclasses must implement to read template-specific properties. This method is called after
    * the configuration section has been parsed.
    *
-   * @param templateLines          Array of template lines, already normalized
-   * @param startRowConfig         Index where the configuration section begins (after [END])
-   * @param dataViolationException Exception object to collect any validation errors
+   * @param templateLines  Array of template lines, already normalized
+   * @param startRowConfig Index where the configuration section begins (after [END])
    */
-  protected abstract void readTemplateProperties(String[] templateLines, int startRowConfig,
-      DataViolationException dataViolationException);
+  protected abstract void readTemplateProperties(String[] templateLines, int startRowConfig);
 
   /**
    * Constructs a new template configuration with the specified import template and user locale.
@@ -190,109 +202,167 @@ public abstract class TemplateConfiguration {
   }
 
   /**
-   * Parses the template and immediately throws an exception if any validation errors are found.
+   * Parses the template and throws an exception when it cannot be used.
    *
-   * @param forSaving Whether this parsing is for saving the template (enables additional validation)
-   * @throws DataViolationException if any validation errors are found during parsing
+   * @param forSaving true to refuse every error; false to refuse only what makes a stored template unusable
+   * @throws DataViolationException with the errors
    */
   public void parseTemplateAndThrowError(boolean forSaving) {
-    final DataViolationException dataViolationException = parseTemplat(forSaving);
+    parseTemplate();
+    final DataViolationException dataViolationException = new DataViolationException();
+    findings.stream().filter(finding -> forSaving ? finding.isError() : finding.code().isBlocking())
+        .forEach(finding -> dataViolationException.addDataViolation(finding.field(), finding.messageKey(),
+            finding.arguments().toArray(), false));
     if (dataViolationException.hasErrors()) {
       throw dataViolationException;
     }
   }
 
   /**
-   * Parses an import template for financial transaction documents and extracts field mappings and configuration.
-   * Handles the complete template processing workflow: normalization, configuration parsing, field mapping setup, and
-   * validation.
+   * Reads fields and configuration of the template and checks all rules. A rule that is broken does not end the check,
+   * so that all findings can be shown at once.
    *
-   * @param forSaving Whether this parsing is for template validation before saving
-   * @return A DataViolationException containing any validation errors found (may be empty)
+   * @return all findings, errors and warnings
    */
-  protected DataViolationException parseTemplat(boolean forSaving) {
-    final DataViolationException dataViolationException = new DataViolationException();
-    template = importTransactionTemplate.getTemplateAsTxt().replaceAll("(?m)^\\s*$[\n\r]{1,}", "")
-        .replaceAll("\r\n|\r|\n", System.lineSeparator()).replaceAll(" +", " ").trim();
-    String[] templateLines = template.split(System.lineSeparator());
-
-    int startRowConfig = readTemplateConfiguration(templateLines);
+  public List<TemplateFinding> parseTemplate() {
+    textLines = ImportTextLines.of(importTransactionTemplate.getTemplateAsTxt(), false);
+    int startRowConfig = readTemplateConfiguration(textLines.lines());
     decimalSeparator = decimalFormatSymbols.getDecimalSeparator();
     numberTypeRegex = createNumberRegexByLocale();
-    readTemplateProperties(templateLines, startRowConfig, dataViolationException);
-
-    if (forSaving) {
-      validateTemplate(dataViolationException);
+    if (startRowConfig < 0) {
+      addFinding(TemplateFindingCode.END_MISSING, null, SECTION_END);
+    } else {
+      readTemplateProperties(textLines.lines(), startRowConfig);
     }
-    return dataViolationException;
+    validateTemplate();
+    return getFindings();
+  }
+
+  /** The findings of {@link #parseTemplate()}. */
+  public List<TemplateFinding> getFindings() {
+    return Collections.unmodifiableList(findings);
+  }
+
+  /** Whether documents can be matched with this template, even if it may not be saved like this again. */
+  public boolean isExecutable() {
+    return findings.stream().noneMatch(finding -> finding.code().isBlocking());
   }
 
   /**
-   * Reads and parses the configuration section of the template (after the [END] marker). Processes configuration
-   * key-value pairs for date/time formats, transaction types, number separators, and feature flags.
+   * Adds a finding.
+   *
+   * @param row index of the normalized line, null when the finding concerns no line
+   */
+  protected void addFinding(TemplateFindingCode code, Integer row, String field, Object... arguments) {
+    findings.add(TemplateFinding.of(code, originalLine(row), field, arguments));
+  }
+
+  /** Adds a finding whose message is more precise than the one of its code. */
+  protected void addFindingWithMessage(TemplateFindingCode code, Integer row, String field, String messageKey,
+      Object... arguments) {
+    findings.add(TemplateFinding.withMessage(code, originalLine(row), field, messageKey, arguments));
+  }
+
+  /** The number of a normalized line in the original text. */
+  protected Integer originalLine(Integer row) {
+    return row == null ? null : textLines.lineNumbers()[row];
+  }
+
+  /**
+   * Reads the configuration section of the template, the lines after the [END] marker.
    *
    * @param templateLines Array of all template lines
    * @return Index of the line containing [END], or -1 if not found
    */
   private int readTemplateConfiguration(String[] templateLines) {
     int startRowConfig = -1;
-    String separators = null;
+    String[] separators = new String[1];
     for (int i = 0; i < templateLines.length; i++) {
       if (templateLines[i].toUpperCase().equals(SECTION_END)) {
         startRowConfig = i;
-      }
-      if (startRowConfig > 0 && i > startRowConfig) {
-        String splitEqual[] = templateLines[i].split("=", 2);
-        switch (splitEqual[0]) {
-        case CONF_IGNORE_TAX_ON_DIV_INT:
-          ignoreTaxOnDivInt = splitEqual[1];
-          break;
-        case CONF_TRANSACTION_TYPE:
-          String transTypeSplit[] = splitEqual[1].split(Pattern.quote("|"));
-          String transTypeWordsSplit[] = transTypeSplit[1].split(",");
-          for (String element : transTypeWordsSplit) {
-            transactionTypesMap.put(element.trim(), TransactionType.getTransactionTypeByName((transTypeSplit[0])));
+      } else if (startRowConfig >= 0) {
+        String[] keyValue = templateLines[i].split("=", 2);
+        try {
+          if (!readConfigurationLine(keyValue, i, separators)) {
+            addFinding(TemplateFindingCode.UNKNOWN_CONFIG_KEY, i, keyValue[0], keyValue[0]);
           }
-          break;
-        case CONF_DATE_FORMAT:
-          dateFormat = splitEqual[1];
-          dateTypeRegex = dateFormat.replaceAll("\\-", "\\\\-").replaceAll("\\.", "\\\\.")
-              .replaceFirst("yyyy", "\\\\d{4}").replaceFirst("M{3,}", "\\\\p{L}+").replaceFirst("hh|HH", "\\\\d{1,2}")
-              .replaceAll("dd|MM|yy|mm|ss", "\\\\d{2}").replaceFirst("a", "[AaPp][Mm]");
-          break;
-        case CONF_TIME_FORMAT:
-          timeFormat = splitEqual[1];
-          timeTypeRegex = timeFormat.replaceFirst("hh|HH", "\\\\d{1,2}").replaceAll("dd|MM|yy|mm|ss", "\\\\d{2}")
-              .replaceFirst("a", "[AaPp][Mm]");
-          break;
-        case CONF_OVER_RULE_SEPARATORS:
-          separators = splitEqual[1];
-          break;
-        case CONF_OTHER_FLAG_OPTIONS:
-          processOtherFlagOptions(splitEqual[1]);
-          break;
-        case CONF_CALC_ROUNDING:
-          try {
-            parseCalcRounding(splitEqual[1]);
-          } catch (RuntimeException ex) {
-            calcRoundingConfigError = splitEqual.length > 1 ? splitEqual[1] : "";
-          }
-          break;
-        case CONF_QUOTATION_DECIMALS:
-          try {
-            parseQuotationDecimals(splitEqual[1]);
-          } catch (RuntimeException ex) {
-            quotationDecimalsConfigError = splitEqual.length > 1 ? splitEqual[1] : "";
-          }
-          break;
-        default:
-          // May be some other configurations
-          addionalConfigurations(splitEqual);
+        } catch (RuntimeException e) {
+          addFinding(TemplateFindingCode.CONFIG_LINE_INVALID, i, keyValue[0], keyValue[0]);
         }
       }
     }
-    createSeparatorPattern(separators);
+    try {
+      createSeparatorPattern(separators[0]);
+    } catch (RuntimeException e) {
+      addFinding(TemplateFindingCode.CONFIG_LINE_INVALID, null, CONF_OVER_RULE_SEPARATORS, CONF_OVER_RULE_SEPARATORS);
+      thousandSeparatorsPattern = "";
+      createSeparatorPattern(null);
+    }
+    overRulesSeparators = separators[0] != null;
     return startRowConfig;
+  }
+
+  /**
+   * Reads one line of the configuration.
+   *
+   * @param keyValue   key and value of the line, only the key when it has no equals sign
+   * @param row        index of the line
+   * @param separators receives the value of overRuleSeparators
+   * @return false when nobody knows the key
+   */
+  private boolean readConfigurationLine(String[] keyValue, int row, String[] separators) {
+    switch (keyValue[0]) {
+    case CONF_IGNORE_TAX_ON_DIV_INT -> ignoreTaxOnDivInt = keyValue[1];
+    case CONF_TRANSACTION_TYPE -> readTransactionType(keyValue[1], row);
+    case CONF_DATE_FORMAT -> {
+      dateFormat = keyValue[1];
+      dateFormatRow = row;
+      dateTypeRegex = dateFormat.replaceAll("\\-", "\\\\-").replaceAll("\\.", "\\\\.").replaceFirst("yyyy", "\\\\d{4}")
+          .replaceFirst("M{3,}", "\\\\p{L}+").replaceFirst("hh|HH", "\\\\d{1,2}")
+          .replaceAll("dd|MM|yy|mm|ss", "\\\\d{2}").replaceFirst("a", "[AaPp][Mm]");
+    }
+    case CONF_TIME_FORMAT -> {
+      timeFormat = keyValue[1];
+      timeFormatRow = row;
+      timeTypeRegex = timeFormat.replaceFirst("hh|HH", "\\\\d{1,2}").replaceAll("dd|MM|yy|mm|ss", "\\\\d{2}")
+          .replaceFirst("a", "[AaPp][Mm]");
+    }
+    case CONF_OVER_RULE_SEPARATORS -> separators[0] = keyValue[1];
+    case CONF_OTHER_FLAG_OPTIONS -> processOtherFlagOptions(keyValue[1], row);
+    case CONF_CALC_ROUNDING -> readNumbers(keyValue, row, this::parseCalcRounding,
+        TemplateFindingCode.CALC_ROUNDING_INVALID);
+    case CONF_QUOTATION_DECIMALS -> readNumbers(keyValue, row, this::parseQuotationDecimals,
+        TemplateFindingCode.QUOTATION_DECIMALS_INVALID);
+    case ImportTransactionTemplate.CONF_TEMPLATE_PURPOSE -> {
+      // Read by the template itself
+    }
+    default -> {
+      return addionalConfigurations(keyValue, row);
+    }
+    }
+    return true;
+  }
+
+  private void readNumbers(String[] keyValue, int row, Consumer<String> parser, TemplateFindingCode code) {
+    String value = keyValue.length > 1 ? keyValue[1] : "";
+    try {
+      parser.accept(value);
+    } catch (RuntimeException e) {
+      addFinding(code, row, keyValue[0], value);
+    }
+  }
+
+  private void readTransactionType(String value, int row) {
+    String[] typeWords = value.split(Pattern.quote("|"));
+    TransactionType transactionType = EnumUtils.getEnumIgnoreCase(TransactionType.class, typeWords[0]);
+    String[] words = typeWords[1].split(",");
+    if (transactionType == null || NOT_IMPORTABLE.contains(transactionType)) {
+      addFinding(TemplateFindingCode.UNKNOWN_TRANSACTION_TYPE, row, CONF_TRANSACTION_TYPE, typeWords[0]);
+      return;
+    }
+    for (String word : words) {
+      transactionTypesMap.put(word.trim(), transactionType);
+    }
   }
 
   /**
@@ -310,14 +380,17 @@ public abstract class TemplateConfiguration {
    * </ul>
    *
    * @param flagOptionsStr Pipe-separated list of flag names
+   * @param row            index of the line
    */
-  private void processOtherFlagOptions(String flagOptionsStr) {
+  private void processOtherFlagOptions(String flagOptionsStr, int row) {
     String[] flagOptions = flagOptionsStr.split(Pattern.quote("|"));
     for (String flagOption : flagOptions) {
       String option = "CAN_" + flagOption;
       ImportKnownOtherFlags okof = EnumHelper.enumContainsNameAsString(option, ImportKnownOtherFlags.class);
       if (okof != null) {
         importKnownOtherFlagsSet.add(okof);
+      } else {
+        addFinding(TemplateFindingCode.UNKNOWN_FLAG, row, CONF_OTHER_FLAG_OPTIONS, flagOption);
       }
     }
   }
@@ -475,7 +548,7 @@ public abstract class TemplateConfiguration {
    */
   private double parsePositiveDouble(String numberStr) {
     double parsed = Double.parseDouble(numberStr.trim());
-    if (parsed <= 0) {
+    if (!Double.isFinite(parsed) || parsed <= 0) {
       throw new IllegalArgumentException("Rounding value must be positive: " + numberStr);
     }
     return parsed;
@@ -486,39 +559,51 @@ public abstract class TemplateConfiguration {
    * unrecognized configuration keys.
    *
    * @param splitEqual Array containing the configuration key and value (split on "=")
+   * @param row        index of the line
+   * @return true when the key is known
    */
-  protected void addionalConfigurations(String[] splitEqual) {
-    // Default implementation does nothing - subclasses can override
+  protected boolean addionalConfigurations(String[] splitEqual, int row) {
+    return false;
   }
 
   /**
-   * Validates that the import template has the minimum required configuration for processing financial transaction
-   * documents. Ensures date formats are valid and transaction type mappings are defined.
-   *
-   * @param dataViolationException Exception object to collect validation errors
+   * Checks what every template needs: a date format, an assignment of transaction types and formats that can be used.
    */
-  protected void validateTemplate(final DataViolationException dataViolationException) {
-    if (dateFormat == null) {
-      dataViolationException.addDataViolation(CONF_DATE_FORMAT, "gt.imptemplate.date", null, false);
-    } else {
-      try {
-        new SimpleDateFormat(dateFormat);
-      } catch (IllegalArgumentException iae) {
-        dataViolationException.addDataViolation(CONF_DATE_FORMAT, "gt.imptemplate.date", null, false);
+  protected void validateTemplate() {
+    if (dateFormat == null || !isDatePattern(dateFormat)) {
+      addFinding(TemplateFindingCode.DATE_FORMAT_INVALID, dateFormatRow, CONF_DATE_FORMAT);
+    }
+    if (timeFormat != null && !isDatePattern(timeFormat)) {
+      addFinding(TemplateFindingCode.TIME_FORMAT_INVALID, timeFormatRow, CONF_TIME_FORMAT);
+    }
+    if (transactionTypesMap.isEmpty()
+        && findings.stream().noneMatch(f -> f.code() == TemplateFindingCode.UNKNOWN_TRANSACTION_TYPE)) {
+      addFinding(TemplateFindingCode.TRANSACTION_TYPES_MISSING, null, CONF_TRANSACTION_TYPE);
+    }
+    if (!overRulesSeparators) {
+      addFinding(TemplateFindingCode.NUMBER_FORMAT_BY_USER, null, CONF_OVER_RULE_SEPARATORS);
+    }
+    for (int row = 0; row < textLines.lines().length; row++) {
+      if (PersonalDataDetector.containsPersonalData(textLines.lines()[row])) {
+        addFinding(TemplateFindingCode.PERSONAL_DATA_SUSPECTED, row, null);
       }
     }
-    if (transactionTypesMap.isEmpty()) {
-      dataViolationException.addDataViolation(CONF_TRANSACTION_TYPE, "gt.imptemplate.missing.transactiontype", null,
-          false);
+  }
+
+  /** The converter of the values uses the same formatter class. */
+  private static boolean isDatePattern(String pattern) {
+    try {
+      DateTimeFormatter.ofPattern(pattern);
+      return true;
+    } catch (IllegalArgumentException e) {
+      return false;
     }
-    if (calcRoundingConfigError != null) {
-      dataViolationException.addDataViolation(CONF_CALC_ROUNDING, "gt.imptemplate.calcrounding",
-          new Object[] { calcRoundingConfigError }, false);
-    }
-    if (quotationDecimalsConfigError != null) {
-      dataViolationException.addDataViolation(CONF_QUOTATION_DECIMALS, "gt.imptemplate.quotationdecimals",
-          new Object[] { quotationDecimalsConfigError }, false);
-    }
+  }
+
+  /** Creates the converter from the text of a document to the values of the fields. */
+  public ValueFormatConverter createValueFormatConverter() {
+    return new ValueFormatConverter(dateFormat, timeFormat, getThousandSeparators(), thousandSeparatorsPattern,
+        decimalSeparator, userLocale);
   }
 
   /**

@@ -39,12 +39,15 @@ public class ImportTransactionTemplate extends Auditable {
   public static final String TABNAME = "imp_trans_template";
 
   /** Length of the database column template_purpose. */
-  private static final int MAX_LENGTH_PURPOSE = 50;
+  public static final int MAX_LENGTH_PURPOSE = 50;
 
   /** Length of the database column template_as_txt. */
-  private static final int MAX_LENGTH_TEMPLATE = 4096;
+  public static final int MAX_LENGTH_TEMPLATE = 4096;
 
-  private static final String TEMPLATE_PURPOSE = "templatePurpose=";
+  /** Configuration key of the line in the text that names the purpose. */
+  public static final String CONF_TEMPLATE_PURPOSE = "templatePurpose";
+
+  private static final String TEMPLATE_PURPOSE = CONF_TEMPLATE_PURPOSE + "=";
   private static final long serialVersionUID = 1L;
 
   @Id
@@ -223,7 +226,8 @@ public class ImportTransactionTemplate extends Auditable {
     templateAsTxt = templateAsTxt.replaceFirst(TEMPLATE_PURPOSE + ".*(?:\\r?\\n)?", "");
     // add purpose
     templateAsTxt = templateAsTxt.replaceFirst(Pattern.quote(TemplateConfiguration.SECTION_END),
-        TemplateConfiguration.SECTION_END + System.lineSeparator() + TEMPLATE_PURPOSE + this.templatePurpose);
+        Matcher.quoteReplacement(
+            TemplateConfiguration.SECTION_END + System.lineSeparator() + TEMPLATE_PURPOSE + this.templatePurpose));
   }
 
   @Override

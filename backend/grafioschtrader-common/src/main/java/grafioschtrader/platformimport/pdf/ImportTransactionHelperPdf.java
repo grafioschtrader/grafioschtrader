@@ -2,15 +2,18 @@ package grafioschtrader.platformimport.pdf;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import grafioschtrader.entities.ImportTransactionTemplate;
 
@@ -40,6 +43,8 @@ import grafioschtrader.entities.ImportTransactionTemplate;
  * </p>
  */
 public abstract class ImportTransactionHelperPdf {
+
+  private static final Logger log = LoggerFactory.getLogger(ImportTransactionHelperPdf.class);
 
   /**
    * Converts a PDF input stream to text string using Apache PDFBox with position-aware text extraction.
@@ -94,20 +99,48 @@ public abstract class ImportTransactionHelperPdf {
    * @param userLocale                    The locale setting for template configuration, affecting date patterns, number
    *                                      formats, and other locale-sensitive parsing behaviors. Should match the
    *                                      expected format of the PDF documents to be processed.
-   * @return A map associating each successfully configured PDF template with its source entity, enabling efficient
-   *         template lookup during PDF processing operations. Only templates that pass configuration validation are
-   *         included in the returned map.
-   * @see TemplateConfigurationPDFasTXT#parseTemplateAndThrowError(boolean)
+   * @return A map associating each executable PDF template with its source entity, in the order of the list. A template
+   *         that cannot be used is left out, so that it does not stop the others.
    */
   public static Map<TemplateConfigurationPDFasTXT, ImportTransactionTemplate> readTemplates(
       List<ImportTransactionTemplate> importTransactionTemplateList, Locale userLocale) {
-    Map<TemplateConfigurationPDFasTXT, ImportTransactionTemplate> templateScannedMap = new HashMap<>();
+    return readTemplates(importTransactionTemplateList, userLocale, _ -> {
+    });
+  }
+
+  /**
+   * Like {@link #readTemplates(List, Locale)}, also telling which templates were left out.
+   *
+   * @param skipped receives each template that cannot be used
+   */
+  public static Map<TemplateConfigurationPDFasTXT, ImportTransactionTemplate> readTemplates(
+      List<ImportTransactionTemplate> importTransactionTemplateList, Locale userLocale,
+      Consumer<ImportTransactionTemplate> skipped) {
+    Map<TemplateConfigurationPDFasTXT, ImportTransactionTemplate> templateScannedMap = new LinkedHashMap<>();
     for (ImportTransactionTemplate itt : importTransactionTemplateList) {
-      TemplateConfigurationPDFasTXT templateConfigurationPDFasTXT = new TemplateConfigurationPDFasTXT(itt, userLocale);
-      templateScannedMap.put(templateConfigurationPDFasTXT, itt);
-      templateConfigurationPDFasTXT.parseTemplateAndThrowError(false);
+      TemplateConfigurationPDFasTXT configuration = readExecutable(itt, userLocale);
+      if (configuration == null) {
+        log.warn("Import template {} cannot be used and is skipped", itt.getIdTransactionImportTemplate());
+        skipped.accept(itt);
+      } else {
+        templateScannedMap.put(configuration, itt);
+      }
     }
     return templateScannedMap;
+  }
+
+  private static TemplateConfigurationPDFasTXT readExecutable(ImportTransactionTemplate template, Locale userLocale) {
+    TemplateConfigurationPDFasTXT configuration = new TemplateConfigurationPDFasTXT(template, userLocale);
+    try {
+      configuration.parseTemplate();
+      if (configuration.isExecutable()) {
+        configuration.createValueFormatConverter();
+        return configuration;
+      }
+    } catch (RuntimeException e) {
+      log.debug("Import template {}: {}", template.getIdTransactionImportTemplate(), e.getClass().getSimpleName());
+    }
+    return null;
   }
 
 }

@@ -1,7 +1,6 @@
 package grafioschtrader.repository;
 
 import java.util.List;
-import java.util.Locale;
 
 import org.springframework.web.multipart.MultipartFile;
 
@@ -11,7 +10,6 @@ import grafiosch.exceptions.ResourceNotFoundException;
 import grafiosch.repository.BaseRepositoryCustom;
 import grafioschtrader.dto.SuccessFailedImportTransactionTemplate;
 import grafioschtrader.entities.ImportTransactionTemplate;
-import grafioschtrader.platformimport.FormTemplateCheck;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
@@ -84,8 +82,6 @@ public interface ImportTransactionTemplateJpaRepositoryCustom extends BaseReposi
    */
   void proposeNewTemplate(ImportTransactionTemplate importTransactionTemplate, String noteRequest)
       throws ReflectiveOperationException;
-
-  FormTemplateCheck checkFormAgainstTemplate(FormTemplateCheck formTemplateCheck, Locale userLocale) throws Exception;
 
   /**
    * Retrieves all available languages that can be used for template creation and localization. This method provides a

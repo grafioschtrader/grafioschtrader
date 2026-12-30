@@ -12,15 +12,14 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.apache.commons.io.FileUtils;
-import org.apache.commons.lang3.LocaleUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import grafiosch.entities.User;
 import grafioschtrader.entities.ImportTransactionPlatform;
 import grafioschtrader.platformimport.FailedParsedTemplateState;
 import grafioschtrader.platformimport.FormTemplateCheck;
 import grafioschtrader.repository.ImportTransactionPlatformJpaRepository;
-import grafioschtrader.repository.ImportTransactionTemplateJpaRepository;
 
 public abstract class PdfReaderTest {
 
@@ -28,7 +27,7 @@ public abstract class PdfReaderTest {
   ImportTransactionPlatformJpaRepository importTransactionPlatformJpaRepository;
 
   @Autowired
-  ImportTransactionTemplateJpaRepository importTransactionTemplateJpaRepository;
+  ImportTemplateCheckService importTemplateCheckService;
 
   abstract protected String getPlatformName();
 
@@ -38,11 +37,12 @@ public abstract class PdfReaderTest {
     ImportTransactionPlatform importTransactionPlatform = importTransactionPlatformJpaRepository
         .findFristByNameContaining(getPlatformName());
     FormTemplateCheck formTemplateCheck = new FormTemplateCheck();
+    User user = new User();
+    user.setLocaleStr("de-CH");
     formTemplateCheck.setIdTransactionImportPlatform(importTransactionPlatform.getIdTransactionImportPlatform());
     for (File file : files) {
       formTemplateCheck.setPdfAsTxt(FileUtils.readFileToString(file, StandardCharsets.UTF_8));
-      FormTemplateCheck formTemplateCheckRc = importTransactionTemplateJpaRepository
-          .checkFormAgainstTemplate(formTemplateCheck, LocaleUtils.toLocale("de_CH"));
+      FormTemplateCheck formTemplateCheckRc = importTemplateCheckService.checkForm(formTemplateCheck, user);
       System.out.println("File: " + file.getName());
       assertNull(formTemplateCheckRc.getFailedParsedTemplateStateList(),
           () -> buildFailureMessage(file, formTemplateCheckRc.getFailedParsedTemplateStateList()));

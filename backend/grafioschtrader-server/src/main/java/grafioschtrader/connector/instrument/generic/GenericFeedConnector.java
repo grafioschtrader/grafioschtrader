@@ -51,6 +51,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import grafiosch.entities.User;
 import grafioschtrader.GlobalConstants;
+import grafioschtrader.common.GuardedText;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
 import grafioschtrader.connector.instrument.FeedConnectorHelper;
 import grafioschtrader.dto.SecurityBaseDataDto;

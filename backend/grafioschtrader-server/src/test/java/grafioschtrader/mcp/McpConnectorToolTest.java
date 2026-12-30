@@ -3,13 +3,10 @@ package grafioschtrader.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -19,34 +16,15 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestInstance.Lifecycle;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.test.web.servlet.client.RestTestClient.RequestHeadersSpec;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
-import grafiosch.entities.Role;
-import grafiosch.entities.User;
-import grafiosch.entities.UserAccessToken;
-import grafiosch.exportdelete.MySqlDeleteMyData;
-import grafiosch.repository.RoleJpaRepository;
-import grafiosch.repository.UserAccessTokenJpaRepository;
-import grafiosch.repository.UserJpaRepository;
 import grafiosch.service.EntityLimitService;
 import grafiosch.types.AccessTokenScope;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.connector.instrument.generic.ProviderServer;
-import grafioschtrader.entities.Tenant;
 import grafioschtrader.repository.GenericConnectorDefJpaRepository;
-import grafioschtrader.repository.TenantJpaRepository;
-import grafioschtrader.rest.BaseIntegrationTest;
-import grafioschtrader.types.TenantKindType;
-import jakarta.persistence.EntityManagerFactory;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -56,42 +34,28 @@ import tools.jackson.databind.node.ObjectNode;
  * {@code ConnectorDraftCheckerTest}; here the installation keeps its rule that only public addresses are called.
  */
 @TestInstance(Lifecycle.PER_CLASS)
-class McpConnectorToolTest extends BaseIntegrationTest {
+class McpConnectorToolTest extends McpToolTestBase {
 
-  private static final String EMAIL = "mcp-connector-tool@test.local";
   private static final String CHECK = "check_generic_connector";
   private static final String CREATE = "create_generic_connector_draft";
   private static final String GET = "get_generic_connector_draft";
   private static final String UPDATE = "update_generic_connector_draft";
   private static final Map<String, Object> TEST_CASE = Map.of("security", Map.of("historyExtension", "ABC"));
-  private static final JsonMapper JSON = JsonMapper.builder().build();
 
   @Autowired
   private McpConnectorToolService service;
   @Autowired
-  private UserJpaRepository users;
-  @Autowired
-  private RoleJpaRepository roles;
-  @Autowired
-  private TenantJpaRepository tenants;
-  @Autowired
-  private UserAccessTokenJpaRepository tokens;
-  @Autowired
   private GenericConnectorDefJpaRepository connectorDefs;
   @Autowired
   private EntityLimitService entityLimitService;
-  @Autowired
-  private JdbcTemplate jdbcTemplate;
-  @Autowired
-  private EntityManagerFactory entityManagerFactory;
-  @Autowired
-  private PlatformTransactionManager transactionManager;
 
   private final ProviderServer provider = new ProviderServer();
   private McpTestSwitch.State previousState;
-  private User user;
   private String externalToken;
-  private int requestId;
+
+  McpConnectorToolTest() {
+    super("mcp-connector-tool@test.local");
+  }
 
   @BeforeAll
   void setUp() {
@@ -335,67 +299,7 @@ class McpConnectorToolTest extends BaseIntegrationTest {
     return refusal;
   }
 
-  private static List<String> names(JsonNode array) {
-    List<String> names = new ArrayList<>();
-    array.forEach(name -> names.add(name.asString()));
-    return names;
-  }
-
-  private JsonNode tool(String token, String name, Map<String, Object> arguments) {
-    JsonNode result = call(token, "tools/call", Map.of("name", name, "arguments", arguments));
-    assertThat(result.get("isError").asBoolean()).as(result.toString()).isFalse();
-    return JSON.readTree(result.at("/content/0/text").asString());
-  }
-
   private JsonNode error(String token, Map<String, Object> arguments) {
     return error(token, CHECK, arguments);
-  }
-
-  private JsonNode error(String token, String name, Map<String, Object> arguments) {
-    JsonNode result = call(token, "tools/call", Map.of("name", name, "arguments", arguments));
-    assertThat(result.get("isError").asBoolean()).as(result.toString()).isTrue();
-    return JSON.readTree(result.at("/content/0/text").asString());
-  }
-
-  private JsonNode call(String token, String method, Map<String, Object> params) {
-    return JSON.readTree(mcpRequest(token, method, params).exchange().expectStatus().isOk().expectBody(String.class)
-        .returnResult().getResponseBody()).get("result");
-  }
-
-  private RequestHeadersSpec<?> mcpRequest(String token, String method, Map<String, Object> params) {
-    return restTestClient.post().uri("/api/mcp").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-        .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM).contentType(MediaType.APPLICATION_JSON)
-        .body(JSON.writeValueAsString(Map.of("jsonrpc", "2.0", "id", ++requestId, "method", method, "params", params)));
-  }
-
-  private String personalToken(AccessTokenScope scope) {
-    String plain = UserAccessToken.TOKEN_PREFIX + UUID.randomUUID().toString().replace("-", "");
-    LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-    tokens.save(new UserAccessToken(user.getIdUser(), "connector-" + requestId++, UserAccessToken.hashToken(plain),
-        plain.substring(0, UserAccessToken.DISPLAY_PREFIX_LENGTH), scope, now, now.plusDays(1)));
-    return plain;
-  }
-
-  private User createUser() {
-    String nickname = EMAIL.substring(0, EMAIL.indexOf('@'));
-    User created = new User(EMAIL, new BCryptPasswordEncoder().encode("A123abcd"), nickname, "en", 0);
-    created.setEnabled(true);
-    created.setRoles(List.of(roles.findByRolename(Role.ROLE_USER)));
-    created = users.saveAndFlush(created);
-    created.setIdTenant(tenants
-        .saveAndFlush(new Tenant(nickname, "CHF", created.getIdUser(), TenantKindType.MAIN, false)).getIdTenant());
-    return users.saveAndFlush(created);
-  }
-
-  /** Deletes the account of this class, including one a failed earlier run left behind. */
-  private void removeUser() {
-    new TransactionTemplate(transactionManager).executeWithoutResult(_ -> users.findByEmail(EMAIL).ifPresent(u -> {
-      jdbcTemplate.update("DELETE FROM entity_limit WHERE id_user = ?", u.getIdUser());
-      if (u.getIdTenant() == null) {
-        jdbcTemplate.update("DELETE FROM user WHERE id_user = ?", u.getIdUser());
-      } else {
-        new MySqlDeleteMyData(jdbcTemplate, u).deleteMyData();
-      }
-    }));
   }
 }

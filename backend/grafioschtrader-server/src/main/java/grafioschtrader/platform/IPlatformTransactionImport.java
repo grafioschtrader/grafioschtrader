@@ -156,4 +156,27 @@ public interface IPlatformTransactionImport {
       ImportTransactionPosJpaRepository importTransactionPosJpaRepository, SecurityJpaRepository securityJpaRepository,
       ImportTransactionPosFailedJpaRepository importTransactionPosFailedJpaRepository, Locale userLocale);
 
+  /**
+   * Repairs the text of a PDF document before it is matched with the templates.
+   *
+   * @param pdfAsText the text as it was extracted from the document
+   * @return the text to match, for most platforms the same
+   */
+  default String cleanPdfText(String pdfAsText) {
+    return pdfAsText;
+  }
+
+  /**
+   * Chooses the implementation of a template group.
+   *
+   * @param implementations           all implementations
+   * @param idCsvImportImplementation id of the implementation, null when the group names none
+   * @return the implementation, the generic one when the group names none or an unknown one
+   */
+  static IPlatformTransactionImport select(List<IPlatformTransactionImport> implementations,
+      String idCsvImportImplementation) {
+    return implementations.stream().filter(platform -> platform.getID().equals(idCsvImportImplementation)).findFirst()
+        .orElseGet(GenericTransactionImport::new);
+  }
+
 }

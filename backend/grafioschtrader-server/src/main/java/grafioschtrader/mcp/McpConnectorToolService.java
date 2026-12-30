@@ -185,7 +185,8 @@ public class McpConnectorToolService {
     return (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
   }
 
-  private static McpToolException toToolException(ConnectorDraftException e) {
+  /** Translates what is wrong with a draft, also for the drafts of other tools. */
+  static McpToolException toToolException(ConnectorDraftException e) {
     McpErrorCode code = switch (e.getReason()) {
     case INVALID -> McpErrorCode.INVALID_ARGUMENT;
     case NOT_VISIBLE -> McpErrorCode.NOT_OWNED;

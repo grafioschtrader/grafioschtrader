@@ -70,7 +70,7 @@ export class TemplateFormCheckDialogComponent extends SimpleFormEditBase impleme
     this.formConfig = AppHelper.getDefaultFormConfig(this.gps, 3, this.helpLink.bind(this));
 
     this.config = [
-      DynamicFieldHelper.createFieldTextareaInputString('templateAsTxt', 'PDF_FORM_AS_TXT', 4096, true, {
+      DynamicFieldHelper.createFieldTextareaInputString('templateAsTxt', 'PDF_FORM_AS_TXT', 20000, true, {
         textareaRows: 20
       }),
       DynamicFieldHelper.createFunctionButton('CHECK_TEMPLATE_FORM', (e) => this.checkFormAgainstTemplate(e)),

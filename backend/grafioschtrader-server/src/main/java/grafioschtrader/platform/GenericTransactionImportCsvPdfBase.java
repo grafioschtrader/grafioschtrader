@@ -215,7 +215,8 @@ public abstract class GenericTransactionImportCsvPdfBase {
     ImportTransactionPos importTransactionPos = ImportTransactionPos.createFromImportPropertiesSecuritySuccess(
         importTransactionHead.getIdTenant(), fileNameOriginal, importTransactionHead.getIdTransactionHead(),
         importTransactionTemplate.getIdTransactionImportTemplate(), importPropertiesList);
-    TransactionImportHelper.setSecurityToImportWhenPossible(importTransactionPos, securityJpaRepository);
+    TransactionImportHelper.setSecurityToImportWhenPossible(importTransactionPos, importTransactionHead.getIdTenant(),
+        securityJpaRepository);
     return importTransactionPos;
   }
 

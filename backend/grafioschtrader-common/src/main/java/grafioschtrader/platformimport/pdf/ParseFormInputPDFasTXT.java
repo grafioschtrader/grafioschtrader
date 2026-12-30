@@ -1,16 +1,19 @@
 package grafioschtrader.platformimport.pdf;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.NavigableMap;
-import java.util.TreeMap;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import grafioschtrader.common.GuardedText;
 import grafioschtrader.entities.ImportTransactionPosFailed;
 import grafioschtrader.entities.ImportTransactionTemplate;
 import grafioschtrader.platformimport.FailedParsedTemplateState;
 import grafioschtrader.platformimport.ImportProperties;
+import grafioschtrader.platformimport.ImportTextLines;
 
 /**
  * Parses PDF text input against multiple transaction import templates simultaneously to extract financial transaction
@@ -24,7 +27,7 @@ import grafioschtrader.platformimport.ImportProperties;
  *
  * <h3>Multi-Template Matching</h3>
  * <p>
- * The parser tries all templates simultaneously rather than sequentially, which enables:
+ * The parser tries every template, which enables:
  * </p>
  * <ul>
  * <li>Automatic template selection based on document content</li>
@@ -47,7 +50,7 @@ import grafioschtrader.platformimport.ImportProperties;
  * When multiple templates match the same document:
  * </p>
  * <ul>
- * <li>Templates with validity dates before the transaction date are considered</li>
+ * <li>Templates that became valid before or on the transaction date are considered</li>
  * <li>The most recent valid template is selected</li>
  * <li>This handles document format changes over time</li>
  * </ul>
@@ -70,8 +73,7 @@ import grafioschtrader.platformimport.ImportProperties;
  */
 public class ParseFormInputPDFasTXT {
 
-  /** Pattern for removing empty lines from PDF text input. */
-  private static final String REMOVE_EMPTY_LINE_PATTERN = "(?m)^\\s*$[\n\r]{1,}";
+  private static final Logger log = LoggerFactory.getLogger(ParseFormInputPDFasTXT.class);
 
   /** Original PDF text input to be parsed. */
   private String inputString;
@@ -82,8 +84,13 @@ public class ParseFormInputPDFasTXT {
   /** Normalized input text split into individual lines for processing. */
   private String[] formInputLines;
 
-  /** List of parsing states, one for each template being attempted. */
-  private List<FormInputTemplateMatchState> formInputTemplateMatchStateList = new ArrayList<>();
+  /** The result of each template, in the order of the templates. */
+  private final List<TemplateMatch> matches = new ArrayList<>();
+
+  private final MatchTimeLimit timeLimit;
+
+  private TemplateMatch chosen;
+  private boolean noTemplateValidAtDate;
 
   /**
    * Creates a new PDF form parser with the specified input text and available templates.
@@ -93,17 +100,29 @@ public class ParseFormInputPDFasTXT {
    */
   public ParseFormInputPDFasTXT(String inputString,
       Map<TemplateConfigurationPDFasTXT, ImportTransactionTemplate> templateScannedMap) {
+    this(inputString, templateScannedMap, new MatchTimeLimit());
+  }
+
+  /**
+   * Creates a new PDF form parser with its own time limit.
+   *
+   * @param inputString        PDF text content to be parsed for transaction data
+   * @param templateScannedMap Map of template configurations to import templates
+   * @param timeLimit          the time for this document
+   */
+  public ParseFormInputPDFasTXT(String inputString,
+      Map<TemplateConfigurationPDFasTXT, ImportTransactionTemplate> templateScannedMap, MatchTimeLimit timeLimit) {
     this.inputString = inputString;
     this.templateScannedMap = templateScannedMap;
+    this.timeLimit = timeLimit;
   }
 
   /**
    * Parses the input text using all available templates to extract transaction properties.
    *
    * @return List of ImportProperties if parsing succeeded, null if no template matched
-   * @throws Exception if parsing encounters errors
    */
-  public List<ImportProperties> parseInput() throws Exception {
+  public List<ImportProperties> parseInput() {
     return parseInput(null);
   }
 
@@ -113,22 +132,35 @@ public class ParseFormInputPDFasTXT {
    *
    * @param fileNumber Optional file identifier for batch processing
    * @return List of ImportProperties if parsing succeeded, null if no template matched
-   * @throws Exception if parsing encounters errors
    */
-  public List<ImportProperties> parseInput(Integer fileNumber) throws Exception {
-    templateScannedMap
-        .forEach((k, _) -> formInputTemplateMatchStateList.add(new FormInputTemplateMatchState(k, fileNumber)));
-    String formInput = inputString.replaceAll(REMOVE_EMPTY_LINE_PATTERN, "")
-        .replaceAll("\r\n|\r|\n", System.lineSeparator()).replaceAll(" +", " ").trim();
-    formInputLines = formInput.split(System.lineSeparator());
-    for (int i = 0; i < formInputLines.length; i++) {
-      formInputLines[i] = formInputLines[i].trim();
+  public List<ImportProperties> parseInput(Integer fileNumber) {
+    formInputLines = ImportTextLines.of(inputString, true).lines();
+    templateScannedMap.keySet().forEach(configuration -> matches.add(match(configuration, fileNumber)));
+    if (isIncomplete()) {
+      return null;
     }
-    for (int row = 0; row < formInputLines.length; row++) {
-      matchRequiredTemplatesPropertyByRow(row);
-    }
-    Map<FormInputTemplateMatchState, List<ImportProperties>> matchingTemplateMap = matchOptionalTemplatesProperties();
-    return getMatchingPropertyList(matchingTemplateMap);
+    chosen = choose();
+    return chosen == null ? null : chosen.getImportPropertiesList();
+  }
+
+  /** The result of each template, in the order of the templates. */
+  public List<TemplateMatch> getMatches() {
+    return matches;
+  }
+
+  /** The template an import uses, null when there is none. */
+  public TemplateMatch getChosen() {
+    return chosen;
+  }
+
+  /** Whether the time was over before all templates were tried, so that nobody knows which one is the right one. */
+  public boolean isIncomplete() {
+    return matches.stream().anyMatch(match -> match.getOutcome() == TemplateMatch.Outcome.NOT_FINISHED);
+  }
+
+  /** Whether several templates match the document, but none is valid at its date. */
+  public boolean isNoTemplateValidAtDate() {
+    return noTemplateValidAtDate;
   }
 
   /**
@@ -139,9 +171,8 @@ public class ParseFormInputPDFasTXT {
    * @return The import transaction template that generated these properties
    */
   public ImportTransactionTemplate getSuccessTemplate(List<ImportProperties> importPropertiesList) {
-    FormInputTemplateMatchState formInputTemplateMatchState = formInputTemplateMatchStateList.stream()
-        .filter(fitms -> fitms.getImportPropertiesList() == importPropertiesList).findFirst().get();
-    return formInputTemplateMatchState.getTemplateConfigurationPDFasTXT().getImportTransactionTemplate();
+    return matches.stream().filter(match -> match.getImportPropertiesList() == importPropertiesList).findFirst()
+        .orElseThrow().getTemplate();
   }
 
   /**
@@ -153,12 +184,9 @@ public class ParseFormInputPDFasTXT {
    */
   public List<ImportTransactionPosFailed> getImportTransactionPosFailed(Integer idTransactionPos) {
     List<ImportTransactionPosFailed> importTransactionPosFailedList = new ArrayList<>();
-    for (FormInputTemplateMatchState fitms : formInputTemplateMatchStateList) {
-      TemplateConfigurationPDFasTXT templateConfigurationPDFasTXT = fitms.getTemplateConfigurationPDFasTXT();
-      ImportTransactionTemplate importTransactionTemplate = templateConfigurationPDFasTXT
-          .getImportTransactionTemplate();
+    for (TemplateMatch match : matches) {
       importTransactionPosFailedList.add(new ImportTransactionPosFailed(idTransactionPos,
-          importTransactionTemplate.getIdTransactionImportTemplate(), fitms.getLastMatchingProperty()));
+          match.getTemplate().getIdTransactionImportTemplate(), match.getLastMatchingField()));
     }
     return importTransactionPosFailedList;
   }
@@ -171,74 +199,82 @@ public class ParseFormInputPDFasTXT {
    */
   public List<FailedParsedTemplateState> getLastMatchingProperties() {
     List<FailedParsedTemplateState> failedParseTemplateStateList = new ArrayList<>();
-    for (FormInputTemplateMatchState fitms : formInputTemplateMatchStateList) {
-      TemplateConfigurationPDFasTXT templateConfigurationPDFasTXT = fitms.getTemplateConfigurationPDFasTXT();
-      ImportTransactionTemplate importTransactionTemplate = templateConfigurationPDFasTXT
-          .getImportTransactionTemplate();
-      failedParseTemplateStateList.add(new FailedParsedTemplateState(importTransactionTemplate.getTemplatePurpose(),
-          importTransactionTemplate.getValidSince(), fitms.getLastMatchingProperty()));
+    for (TemplateMatch match : matches) {
+      failedParseTemplateStateList.add(new FailedParsedTemplateState(match.getTemplate().getTemplatePurpose(),
+          match.getTemplate().getValidSince(), match.getLastMatchingField()));
     }
     return failedParseTemplateStateList;
   }
 
   /**
-   * Attempts to match required template properties for all templates against a specific text line. Each template
-   * maintains its own parsing state as it progresses through the document.
+   * Matches the document with one template. Whatever goes wrong concerns this template only.
    *
-   * @param row Line number in the normalized input text
-   * @throws Exception if property matching encounters errors
+   * @param configuration the template
+   * @param fileNumber    Optional file identifier for batch processing
    */
-  private void matchRequiredTemplatesPropertyByRow(int row) throws Exception {
-    for (FormInputTemplateMatchState tms : formInputTemplateMatchStateList) {
-      tms.matchTemplatesProperties(formInputLines, row);
+  private TemplateMatch match(TemplateConfigurationPDFasTXT configuration, Integer fileNumber) {
+    FormInputTemplateMatchState state = new FormInputTemplateMatchState(configuration, fileNumber, timeLimit);
+    if (timeLimit.isDocumentOver()) {
+      return new TemplateMatch(state, TemplateMatch.Outcome.NOT_FINISHED);
     }
-  }
-
-  /**
-   * Processes optional properties for templates that successfully matched all required fields. Only templates that
-   * completed required property matching participate in this phase.
-   *
-   * @return Map of successful template states to their extracted transaction properties
-   * @throws Exception if optional property processing encounters errors
-   */
-  private Map<FormInputTemplateMatchState, List<ImportProperties>> matchOptionalTemplatesProperties() throws Exception {
-    Map<FormInputTemplateMatchState, List<ImportProperties>> matchingTemplateMap = new HashMap<>();
-
-    for (FormInputTemplateMatchState tms : formInputTemplateMatchStateList) {
-      if (tms.isFormMatches()) {
-        tms.scanForOptionalProperties(formInputLines);
-        matchingTemplateMap.put(tms, tms.getImportPropertiesList());
+    timeLimit.startTemplate();
+    try {
+      for (int row = 0; row < formInputLines.length && !state.isFormMatches(); row++) {
+        state.matchTemplatesProperties(formInputLines, row);
       }
+      if (state.isFormMatches()) {
+        state.scanForOptionalProperties(formInputLines);
+        return new TemplateMatch(state, TemplateMatch.Outcome.MATCHES);
+      }
+    } catch (GuardedText.TooSlowException | StackOverflowError e) {
+      log.warn("Import template {} takes too long for a document",
+          configuration.getImportTransactionTemplate().getIdTransactionImportTemplate());
+      return new TemplateMatch(state,
+          timeLimit.isDocumentOver() ? TemplateMatch.Outcome.NOT_FINISHED : TemplateMatch.Outcome.TOO_SLOW);
+    } catch (Exception e) {
+      // For example a value in a table that cannot be converted; its text does not belong in the log
+      log.debug("Import template {} failed on a document: {}",
+          configuration.getImportTransactionTemplate().getIdTransactionImportTemplate(), e.getClass().getSimpleName());
     }
-    return matchingTemplateMap;
+    return new TemplateMatch(state, TemplateMatch.Outcome.NOT_MATCHING);
   }
 
   /**
-   * Selects the best matching template when multiple templates successfully parse the document. Uses template validity
-   * dates to choose the most appropriate template for the transaction date.
+   * Chooses the template for the document. The only one that matches is taken regardless of its date. Among several,
+   * the one that became valid last before or on the day of the document wins. With the same date the one saved first
+   * wins, a template that is not saved comes last.
    *
-   * @param matchingTemplateMap Map of successful template matches
-   * @return Transaction properties from the selected template, or null if no matches
+   * @return the chosen template, null when none can be used
    */
-  private List<ImportProperties> getMatchingPropertyList(
-      Map<FormInputTemplateMatchState, List<ImportProperties>> matchingTemplateMap) {
-    NavigableMap<Long, List<ImportProperties>> timeMatchingPropertiesMap = new TreeMap<>();
-    if (matchingTemplateMap.size() > 1) {
-      for (Map.Entry<FormInputTemplateMatchState, List<ImportProperties>> entry : matchingTemplateMap.entrySet()) {
-        FormInputTemplateMatchState formInputTemplateMatchState = entry.getKey();
-        TemplateConfigurationPDFasTXT templateConfigurationPDFasTXT = formInputTemplateMatchState
-            .getTemplateConfigurationPDFasTXT();
-        ImportTransactionTemplate importTransactionTemplate = templateScannedMap.get(templateConfigurationPDFasTXT);
-        ImportProperties importProperties = entry.getValue().get(0);
-
-        if (importTransactionTemplate.getValidSince().atStartOfDay().isBefore(importProperties.getDatetime())) {
-          timeMatchingPropertiesMap.put(importTransactionTemplate.getValidSince().toEpochDay(), entry.getValue());
+  private TemplateMatch choose() {
+    List<TemplateMatch> candidates = new ArrayList<>();
+    for (TemplateMatch match : matches) {
+      if (match.getOutcome() == TemplateMatch.Outcome.MATCHES) {
+        if (match.getImportPropertiesList().getFirst().getTransactionType() == null) {
+          match.setExclusion(TemplateMatch.Exclusion.NO_TRANSACTION_TYPE);
+        } else {
+          candidates.add(match);
         }
       }
-      return timeMatchingPropertiesMap.lastEntry().getValue();
-    } else if (matchingTemplateMap.size() == 1) {
-      return matchingTemplateMap.entrySet().iterator().next().getValue();
     }
-    return null;
+    if (candidates.size() < 2) {
+      return candidates.isEmpty() ? null : candidates.getFirst();
+    }
+    candidates.forEach(ParseFormInputPDFasTXT::excludeByDate);
+    TemplateMatch latest = candidates.stream().filter(match -> match.getExclusion() == null)
+        .max(Comparator.comparing(TemplateMatch::getValidSince).thenComparing(
+            match -> match.getTemplate().getIdTransactionImportTemplate(),
+            Comparator.nullsFirst(Comparator.reverseOrder())))
+        .orElse(null);
+    noTemplateValidAtDate = latest == null;
+    return latest;
+  }
+
+  private static void excludeByDate(TemplateMatch match) {
+    if (match.getDatetime() == null) {
+      match.setExclusion(TemplateMatch.Exclusion.NO_DATE);
+    } else if (match.getValidSince().isAfter(match.getDatetime().toLocalDate())) {
+      match.setExclusion(TemplateMatch.Exclusion.NOT_YET_VALID);
+    }
   }
 }

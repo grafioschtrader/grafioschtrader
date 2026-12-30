@@ -48,7 +48,7 @@ export class TransformPdfToTxtDialogComponent extends SimpleFormEditBase impleme
       DynamicFieldHelper.createFileUpload(DataType.File, 'fileToUpload', 'PDF_ORIGINAL_FORM', 'pdf', true, {
         handleChangeFileInputFN: this.handleFileInput.bind(this)
       }),
-      DynamicFieldHelper.createFieldTextareaInputString('templateAsTxt', 'PDF_TEMPLATE_AS_TXT', 4096, false, {
+      DynamicFieldHelper.createFieldTextareaInputString('templateAsTxt', 'PDF_TEMPLATE_AS_TXT', 20000, false, {
         textareaRows: 30,
         readonly: true
       }),

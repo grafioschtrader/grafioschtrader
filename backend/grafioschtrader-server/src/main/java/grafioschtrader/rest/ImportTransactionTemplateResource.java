@@ -29,6 +29,7 @@ import grafioschtrader.dto.SuccessFailedImportTransactionTemplate;
 import grafioschtrader.entities.ImportTransactionPlatform;
 import grafioschtrader.entities.ImportTransactionTemplate;
 import grafioschtrader.entities.TradingPlatformPlan;
+import grafioschtrader.platform.ImportTemplateCheckService;
 import grafioschtrader.platformimport.FormTemplateCheck;
 import grafioschtrader.repository.ImportTransactionPlatformJpaRepository;
 import grafioschtrader.repository.ImportTransactionTemplateJpaRepository;
@@ -42,6 +43,9 @@ import jakarta.servlet.http.HttpServletResponse;
 @RequestMapping(RequestGTMappings.IMPORTTRANSACTIONTEMPLATE_MAP)
 @Tag(name = RequestGTMappings.IMPORTTRANSACTIONTEMPLATE, description = "Controller for Import Transaction Tempalte")
 public class ImportTransactionTemplateResource extends UpdateCreateDeleteAuditResource<ImportTransactionTemplate> {
+
+  @Autowired
+  private ImportTemplateCheckService importTemplateCheckService;
 
   @Autowired
   private ImportTransactionTemplateJpaRepository importTransactionTemplateJpaRepository;
@@ -166,8 +170,8 @@ public class ImportTransactionTemplateResource extends UpdateCreateDeleteAuditRe
       ImportTransactionTemplate entity, ImportTransactionTemplate existingEntity) throws Exception {
     return entity.getIdProposeRequest() == null
         ? super.changeEntityWithPossibleProposals(userAtWork, entity, existingEntity)
-        : decideProposalInTransaction(() -> super.changeEntityWithPossibleProposals(userAtWork, entity,
-            existingEntity));
+        : decideProposalInTransaction(
+            () -> super.changeEntityWithPossibleProposals(userAtWork, entity, existingEntity));
   }
 
   @Operation(summary = "Validate transaction data against PDF templates", description = """
@@ -177,11 +181,9 @@ public class ImportTransactionTemplateResource extends UpdateCreateDeleteAuditRe
       details or failure information indicating why no templates matched.""", tags = {
       RequestGTMappings.IMPORTTRANSACTIONTEMPLATE })
   @PostMapping(value = "/checkformagainsttemplate")
-  public ResponseEntity<FormTemplateCheck> checkFormAgainstTemplate(@RequestBody FormTemplateCheck formTemplateCheck)
-      throws Exception {
+  public ResponseEntity<FormTemplateCheck> checkFormAgainstTemplate(@RequestBody FormTemplateCheck formTemplateCheck) {
     final User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
-    return new ResponseEntity<>(importTransactionTemplateJpaRepository.checkFormAgainstTemplate(formTemplateCheck,
-        user.createAndGetJavaLocale()), HttpStatus.OK);
+    return new ResponseEntity<>(importTemplateCheckService.checkForm(formTemplateCheck, user), HttpStatus.OK);
   }
 
   @Operation(summary = "Get available languages for template creation", description = """

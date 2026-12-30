@@ -31,6 +31,8 @@ export class TemplateFormCheckDialogResultSuccessComponent extends SingleRecordC
     return result
       ? {
           ...result.importTransactionPos,
+          // Without quantity or total the calculated amount would only pretend a difference
+          ...(result.amountStatus === 'NOT_CALCULABLE' && { calcCashaccountAmount: null }),
           templatePurpose: result.successParsedTemplateState?.templatePurpose,
           validSince: result.successParsedTemplateState?.validSince
         }
