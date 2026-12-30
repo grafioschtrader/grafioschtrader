@@ -59,7 +59,7 @@ Aus dem Code ergeben sich drei weitere Punkte:
 | E4 | Ein Assistent schreibt nur in Vorlagengruppen direkt, die der Benutzer selbst erstellt hat. In allen anderen Gruppen entsteht ein Datenänderungswunsch, auch bei Administratoren und privilegierten Benutzern. | Eine Vorlage wirkt sofort auf die Importe aller Benutzer der Gruppe. So nimmt immer ein Mensch die Änderung in GT an. In der Benutzeroberfläche bleiben die Rechte unverändert. |
 | E5 | Kein Werkzeug löscht eine Vorlage, erstellt eine Vorlagengruppe oder nimmt einen Datenänderungswunsch an. | Das bleibt in der Benutzeroberfläche. |
 | E6 | Die strengeren Regeln aus §5.1 gelten für jedes Speichern, auch im Dialog und beim Hochladen. | Eine fehlerhafte Vorlage schadet unabhängig davon, wer sie schreibt. |
-| E7 | Die massgebende Anleitung liegt in GT und wird mit ausgeliefert. | Sie muss zum Parser derselben Version passen. |
+| E7 | Die massgebende Anleitung liegt in GT und wird mit ausgeliefert. Die bisherige Adresse bleibt als Hinweis mit Link bestehen. | Sie muss zum Parser derselben Version passen, und wer ohne MCP arbeitet, findet sie weiterhin. |
 
 ## 4. Werkzeuge
 
@@ -256,9 +256,16 @@ Es braucht keine Tabelle, kein neues Limit und kein Flyway-Skript.
 
 ## 6. Anleitung für den Assistenten
 
-`LLM_PDF_TEMPLATE_SPEC.md` zieht nach
-`backend/grafioschtrader-server/src/main/resources/importtemplate/guide-pdf.md`. Das README von
-`gt-import-transaction-template` verweist auf die Datei in GT, die Kopie dort entfällt. Beim Umzug:
+Grundlage ist die veröffentlichte Anleitung
+[LLM_PDF_TEMPLATE_SPEC.md](https://github.com/grafioschtrader/gt-import-transaction-template/blob/master/LLM_PDF_TEMPLATE_SPEC.md)
+im Projekt `gt-import-transaction-template`. Ihr Inhalt zieht nach
+`backend/grafioschtrader-server/src/main/resources/importtemplate/guide-pdf.md`; nur diese Fassung wird gepflegt.
+
+Die Datei `LLM_PDF_TEMPLATE_SPEC.md` bleibt unter ihrer Adresse bestehen, damit vorhandene Links weiter funktionieren. Sie
+enthält nur noch einen kurzen Hinweis und den Link zur Anleitung im GT-Projekt auf GitHub. Das README jenes Projekts
+verlinkt die Anleitung in GT direkt. Der Hinweis ersetzt den Inhalt erst, wenn `guide-pdf.md` auf GitHub veröffentlicht ist.
+
+Beim Umzug:
 
 - Der Ablauf nennt `check_import_template` anstelle der Selbstprüfung. Wer die Anleitung ohne MCP nutzt, prüft mit dem Dialog
   «Prüfe Importvorlagen mit PDF als Text».
