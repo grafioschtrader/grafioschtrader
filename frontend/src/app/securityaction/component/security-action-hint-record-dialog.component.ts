@@ -117,10 +117,6 @@ type RecordableRow = HintChainStep & {
         </configurable-table>
       }
       <ng-template #footer>
-        <button pButton type="button" severity="secondary" (click)="closeDialog.emit(false)">
-          <i class="pi pi-times" pButtonIcon></i>
-          <span pButtonLabel>{{ 'CANCEL' | translate }}</span>
-        </button>
         <button pButton type="button" [disabled]="!chosen().length || saving()" (click)="record()">
           <i class="pi pi-check" pButtonIcon></i>
           <span pButtonLabel>{{ 'SECURITY_ACTION_HINTS_RECORD_START' | translate: { count: chosen().length } }}</span>
