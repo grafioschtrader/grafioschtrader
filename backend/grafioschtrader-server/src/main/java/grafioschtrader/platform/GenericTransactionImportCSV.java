@@ -10,13 +10,9 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
 import org.mozilla.universalchardet.UniversalDetector;
@@ -26,12 +22,13 @@ import org.springframework.web.multipart.MultipartFile;
 
 import grafiosch.common.ValueFormatConverter;
 import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
+import grafioschtrader.common.GuardedText;
 import grafioschtrader.entities.ImportTransactionHead;
 import grafioschtrader.entities.ImportTransactionPos;
 import grafioschtrader.entities.ImportTransactionPosFailed;
 import grafioschtrader.entities.ImportTransactionTemplate;
+import grafioschtrader.platform.CsvTransactionReader.ParsedLine;
 import grafioschtrader.platformimport.ImportProperties;
-import grafioschtrader.platformimport.TemplateConfiguration;
 import grafioschtrader.platformimport.csv.ImportTransactionHelperCsv;
 import grafioschtrader.platformimport.csv.TemplateConfigurationAndStateCsv;
 import grafioschtrader.repository.ImportTransactionPosFailedJpaRepository;
@@ -135,11 +132,8 @@ import grafioschtrader.repository.SecurityJpaRepository;
  */
 public class GenericTransactionImportCSV extends GenericTransactionImportCsvPdfBase {
 
-  /** Order value indicating no specific order grouping for individual transactions. */
-  public static final String ORDER_NOTHING = "0";
-
-  /** Pattern to match order values that should be treated as individual transactions. */
-  private static final Pattern ignoreOrderPattern = Pattern.compile("^" + ORDER_NOTHING + "+$");
+  /** Size of the column for the reason of a line that could not be read. */
+  private static final int MAX_LENGTH_ERROR = 120;
 
   /** CSV file to be imported. */
   private final MultipartFile uploadFile;
@@ -178,8 +172,10 @@ public class GenericTransactionImportCSV extends GenericTransactionImportCsvPdfB
       SecurityJpaRepository securityJpaRepository,
       ImportTransactionPosFailedJpaRepository importTransactionPosFailedJpaRepository, Locale userLocale,
       Integer templateId) throws IOException {
+    // Only the chosen template is read, so that a faulty one of the same group does not stop the import
     Map<TemplateConfigurationAndStateCsv, ImportTransactionTemplate> templateScannedMap = ImportTransactionHelperCsv
-        .readTemplates(importTransactionTemplateList, userLocale);
+        .readTemplates(importTransactionTemplateList.stream()
+            .filter(template -> template.getIdTransactionImportTemplate().equals(templateId)).toList(), userLocale);
     parseCsv(templateScannedMap, importTransactionPosJpaRepository, securityJpaRepository,
         importTransactionPosFailedJpaRepository, templateId);
   }
@@ -210,13 +206,15 @@ public class GenericTransactionImportCSV extends GenericTransactionImportCsvPdfB
         // Template does not have required columns
         throw new GeneralNotTranslatedWithArgumentsException("gt.import.column.missmatch", null);
       }
-      ValueFormatConverter valueFormatConverter = new ValueFormatConverter(template.getDateFormat(),
-          template.getTimeFormat(), template.getThousandSeparators(), template.getThousandSeparatorsPattern(),
-          template.getDecimalSeparator(), template.getLocale());
-      importDataLines(new CsvImportRun(template, templateScannedMap.get(template), valueFormatConverter,
-          uploadFile.getOriginalFilename(),
-          importTransactionHead.getSecurityaccount().getPortfolio().getCashaccountList(),
-          importTransactionPosJpaRepository, securityJpaRepository, importTransactionPosFailedJpaRepository), reader);
+      importDataLines(
+          new CsvImportRun(template, templateScannedMap.get(template), CsvTransactionReader.createConverter(template),
+              uploadFile.getOriginalFilename(),
+              importTransactionHead.getSecurityaccount().getPortfolio().getCashaccountList(),
+              importTransactionPosJpaRepository, securityJpaRepository, importTransactionPosFailedJpaRepository),
+          reader);
+    } catch (GuardedText.TooSlowException e) {
+      throw new GeneralNotTranslatedWithArgumentsException("gt.imptemplate.check.regex.slow",
+          new Object[] { templateScannedMap.get(template).getTemplatePurpose() });
     }
   }
 
@@ -228,7 +226,7 @@ public class GenericTransactionImportCSV extends GenericTransactionImportCsvPdfB
    * @return the fields, empty ones included
    */
   protected String[] splitLine(String line, String delimiter) {
-    return StringUtils.splitByWholeSeparatorPreserveAllTokens(line, delimiter);
+    return CsvTransactionReader.split(line, delimiter);
   }
 
   /**
@@ -243,76 +241,29 @@ public class GenericTransactionImportCSV extends GenericTransactionImportCsvPdfB
   }
 
   /**
-   * Evaluates the lines after the header one by one. Lines of the same day and order number are combined to one
-   * transaction.
+   * Evaluates the lines after the header and saves an import position for every transaction and every line that could
+   * not be read.
    *
    * @param run    the chosen template and the target of the import
    * @param reader reader positioned at the first line after the header
    * @throws IOException if file reading fails
    */
   protected void importDataLines(CsvImportRun run, BufferedReader reader) throws IOException {
-    List<ImportProperties> importPropertiesDuringDay = new ArrayList<>();
-    int lineCounter = 1;
-    while (reader.ready()) {
-      parseSingleDataLine(run, reader.readLine(), ++lineCounter, importPropertiesDuringDay);
-    }
-    if (!importPropertiesDuringDay.isEmpty()) {
-      transferToImportTransactionPosForOneDay(run, importPropertiesDuringDay);
-    }
-  }
-
-  /**
-   * Processes a single CSV data line with field extraction, validation, and transaction grouping. Handles day boundary
-   * detection for transaction grouping, applies line filtering rules, and manages the accumulation of transaction
-   * properties for order-based grouping.
-   *
-   * @param run                       the chosen template and the target of the import
-   * @param line                      CSV line to process
-   * @param lineCounter               Current line number for error reporting
-   * @param importPropertiesDuringDay Accumulator for same-day transactions
-   */
-  private void parseSingleDataLine(CsvImportRun run, String line, int lineCounter,
-      List<ImportProperties> importPropertiesDuringDay) {
     TemplateConfigurationAndStateCsv template = run.template();
-    String[] values = splitLine(line, template.getDelimiterField());
-    if (!ignoreLineByFieldValueCheck(values, template)) {
-      ParseLineSuccessError parseLineSuccessError = parseDataLine(lineCounter, values, template,
-          run.valueFormatConverter());
-
-      if (parseLineSuccessError.hasSuccess()) {
-        if (!importPropertiesDuringDay.isEmpty() && !importPropertiesDuringDay.get(0).getDatetime().toLocalDate()
-            .equals(parseLineSuccessError.importProperties.getDatetime().toLocalDate())) {
-          // Day of transaction has changed
-          transferToImportTransactionPosForOneDay(run, importPropertiesDuringDay);
-          importPropertiesDuringDay.clear();
-        }
-        importPropertiesDuringDay.add(parseLineSuccessError.importProperties);
-
-      } else if (!parseLineSuccessError.isEmpty()) {
-        failedReadLine(run, parseLineSuccessError, lineCounter);
+    var csvReader = new CsvTransactionReader(template, line -> splitLine(line, template.getDelimiterField()),
+        (lineNumber, values) -> parseDataLine(lineNumber, values, template, run.valueFormatConverter()));
+    csvReader.read(reader, new CsvTransactionReader.Target() {
+      @Override
+      public void transaction(List<ImportProperties> rows) {
+        checkAndSaveSuccessImportTransaction(run.importTransactionTemplate(), run.cashaccountList(), rows,
+            run.fileName(), run.importTransactionPosJpaRepository(), run.securityJpaRepository());
       }
-    }
-  }
 
-  /**
-   * Determines whether a CSV line should be ignored based on field value filtering rules. Applies configured regex
-   * patterns to specific fields to exclude header rows, footer rows, or other irrelevant data from transaction
-   * processing.
-   *
-   * @param values   Array of field values from the CSV line
-   * @param template Template configuration containing filtering rules
-   * @return true if the line should be ignored, false if it should be processed
-   */
-  private boolean ignoreLineByFieldValueCheck(String[] values, TemplateConfigurationAndStateCsv template) {
-    if (!template.getIgnoreLineByFieldValueMap().isEmpty()) {
-      for (Map.Entry<String, String> entry : template.getIgnoreLineByFieldValueMap().entrySet()) {
-        int column = template.getPropertyColumnMapping().get(entry.getKey());
-        if (values[column].matches(entry.getValue())) {
-          return true;
-        }
+      @Override
+      public void failedLine(int lineNumber, ParsedLine line) {
+        saveFailedLine(run, line, lineNumber);
       }
-    }
-    return false;
+    });
   }
 
   /**
@@ -377,96 +328,35 @@ public class GenericTransactionImportCSV extends GenericTransactionImportCsvPdfB
   }
 
   /**
-   * Converts a single CSV line into an ImportProperties object with field validation and type conversion. Handles
-   * special cases like bond indicators, applies data type conversions, and provides detailed error information for
-   * debugging failed conversions.
+   * Reads the fields of a line. A platform with rules of its own completes or corrects the values here.
    *
-   * @param lineNumber           Line number for error reporting
-   * @param values               Array of string values from the CSV line
-   * @param template             Template configuration for field mapping and validation
-   * @param valueFormatConverter Converter for data type transformation
-   * @return ParseLineSuccessError containing either successful ImportProperties or error details
+   * @param lineNumber           number of the line in the file
+   * @param values               the fields of the line
+   * @param template             the chosen template
+   * @param valueFormatConverter converts the values
    */
-  protected ParseLineSuccessError parseDataLine(Integer lineNumber, String[] values,
-      TemplateConfigurationAndStateCsv template, ValueFormatConverter valueFormatConverter) {
-    String lastSuccessProperty = null;
-    ImportProperties importProperties = new ImportProperties(template.getTransactionTypesMap(),
-        template.getImportKnownOtherFlagsSet().clone(), lineNumber, template.getIgnoreTaxOnDivInt());
-    importProperties.setCalcRoundingMap(template.getCalcRoundingMap());
-    importProperties.setQuotationDecimalsMap(template.getQuotationDecimalsMap());
-    for (int i = 0; i < values.length; i++) {
-      String propertyName = template.getColumnPropertyMapping().get(i);
-      if (propertyName != null) {
-        String value = values[i];
-        if (!StringUtils.isEmpty(value)) {
-          if (propertyName.equals(template.getBondProperty()) && value.contains(template.getBondIndicator())) {
-            importProperties.setPer(template.getBondIndicator());
-          }
-          try {
-            valueFormatConverter.convertAndSetValue(importProperties, propertyName, value,
-                TemplateConfiguration.getPropertyDataTypeMap().get(propertyName));
-          } catch (Exception ex) {
-            log.error("Line: {}  Field: {}", lineNumber, propertyName);
-            return new ParseLineSuccessError(null, lastSuccessProperty, ex.toString());
-          }
-          lastSuccessProperty = propertyName;
-        }
-      }
-    }
-    return new ParseLineSuccessError(importProperties, lastSuccessProperty);
+  protected ParsedLine parseDataLine(Integer lineNumber, String[] values, TemplateConfigurationAndStateCsv template,
+      ValueFormatConverter valueFormatConverter) {
+    return CsvTransactionReader.parseLine(lineNumber, values, template, valueFormatConverter);
   }
 
   /**
-   * Groups transactions by day and order, then creates import positions for each logical transaction. Handles complex
-   * scenarios where single financial transactions span multiple CSV rows, using order numbers to group related rows and
-   * day boundaries to separate transaction batches.
+   * Saves an import position for a line that could not be read, with the last field that was read and the reason.
    *
-   * @param run                       the chosen template and the target of the import
-   * @param importPropertiesDuringDay List of same-day transaction properties
+   * @param run        the chosen template and the target of the import
+   * @param line       what is known about the line
+   * @param lineNumber number of the line in the file
    */
-  private void transferToImportTransactionPosForOneDay(CsvImportRun run,
-      List<ImportProperties> importPropertiesDuringDay) {
-    if (importPropertiesDuringDay.size() > 1 && run.template().isOrderSupport()) {
-      Map<String, List<ImportProperties>> orderMap = importPropertiesDuringDay.stream()
-          .collect(Collectors.groupingBy(ImportProperties::getOrder));
-      for (Map.Entry<String, List<ImportProperties>> entry : orderMap.entrySet()) {
-        if (entry.getKey() == null || entry.getKey().isBlank()
-            || StringUtils.isNumeric(entry.getKey()) && ignoreOrderPattern.matcher(entry.getKey()).matches()) {
-          entry.getValue().forEach(ip -> saveImportTransactionPos(run, Arrays.asList(ip)));
-        } else {
-          // Instance of ImportProperties with same order belongs together
-          saveImportTransactionPos(run, entry.getValue());
-        }
-      }
-    } else {
-      importPropertiesDuringDay.forEach(ip -> saveImportTransactionPos(run, Arrays.asList(ip)));
-    }
-  }
-
-  /** Creates and saves the import positions of the lines that form one logical transaction. */
-  private void saveImportTransactionPos(CsvImportRun run, List<ImportProperties> importPropertiesList) {
-    checkAndSaveSuccessImportTransaction(run.importTransactionTemplate(), run.cashaccountList(), importPropertiesList,
-        run.fileName(), run.importTransactionPosJpaRepository(), run.securityJpaRepository());
-  }
-
-  /**
-   * Records detailed information about CSV line parsing failures for debugging and troubleshooting. Creates import
-   * position records with failure details including the last successfully parsed field and specific error messages for
-   * template and data format issues.
-   *
-   * @param run                   the chosen template and the target of the import
-   * @param parseLineSuccessError Error details from parsing attempt
-   * @param lineNumber            Line number where parsing failed
-   */
-  private void failedReadLine(CsvImportRun run, ParseLineSuccessError parseLineSuccessError, Integer lineNumber) {
+  private void saveFailedLine(CsvImportRun run, ParsedLine line, Integer lineNumber) {
     ImportTransactionPos importTransactionPos = new ImportTransactionPos(importTransactionHead.getIdTenant(),
         run.fileName(), importTransactionHead.getIdTransactionHead());
     importTransactionPos.setIdFilePart(lineNumber);
     importTransactionPos = run.importTransactionPosJpaRepository().saveNewPosWithLimitCheck(importTransactionPos);
     run.importTransactionPosFailedJpaRepository()
         .save(new ImportTransactionPosFailed(importTransactionPos.getIdTransactionPos(),
-            run.importTransactionTemplate().getIdTransactionImportTemplate(), parseLineSuccessError.lastSuccessProperty,
-            parseLineSuccessError.isEmpty() ? "Incomplete information" : parseLineSuccessError.errorMessage));
+            run.importTransactionTemplate().getIdTransactionImportTemplate(), line.lastSuccessProperty(),
+            line.errorMessage() == null ? "Incomplete information"
+                : StringUtils.left(line.errorMessage(), MAX_LENGTH_ERROR)));
   }
 
   /**
@@ -484,39 +374,6 @@ public class GenericTransactionImportCSV extends GenericTransactionImportCsvPdfB
         .filter(e -> e.getValue().getIdTransactionImportTemplate().equals(idTransactionImportTemplate)).findFirst()
         .map(Map.Entry::getKey).orElseThrow(() -> new GeneralNotTranslatedWithArgumentsException("gt.import.csv.id",
             new Object[] { idTransactionImportTemplate }));
-  }
-
-  /**
-   * Container class for tracking parsing results and error information for individual CSV lines. Provides detailed
-   * success/failure status and diagnostic information for troubleshooting template matching and data conversion issues.
-   */
-  public static class ParseLineSuccessError {
-    /** Successfully parsed transaction properties, null if parsing failed. */
-    public ImportProperties importProperties;
-
-    /** Name of the last field that was successfully parsed before failure. */
-    public String lastSuccessProperty;
-
-    /** Detailed error message describing parsing failure. */
-    public String errorMessage;
-
-    public ParseLineSuccessError(ImportProperties importProperties, String lastSuccessProperty) {
-      this.importProperties = importProperties;
-      this.lastSuccessProperty = lastSuccessProperty;
-    }
-
-    public ParseLineSuccessError(ImportProperties importProperties, String lastSuccessProperty, String errorMessage) {
-      this(importProperties, lastSuccessProperty);
-      this.errorMessage = errorMessage;
-    }
-
-    public boolean hasSuccess() {
-      return importProperties != null && !importProperties.maybeEmpty();
-    }
-
-    public boolean isEmpty() {
-      return importProperties != null && lastSuccessProperty == null;
-    }
   }
 
 }

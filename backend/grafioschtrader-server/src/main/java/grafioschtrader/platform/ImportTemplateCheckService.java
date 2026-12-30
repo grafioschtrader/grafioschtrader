@@ -27,6 +27,7 @@ import grafioschtrader.platformimport.ParsedTemplateState;
 import grafioschtrader.platformimport.TemplateFinding;
 import grafioschtrader.platformimport.TemplateFindingCode;
 import grafioschtrader.platformimport.TemplateFindingCode.Severity;
+import grafioschtrader.platformimport.csv.TemplateConfigurationAndStateCsv;
 import grafioschtrader.platformimport.pdf.ImportTransactionHelperPdf;
 import grafioschtrader.platformimport.pdf.ParseFormInputPDFasTXT;
 import grafioschtrader.platformimport.pdf.TemplateConfigurationPDFasTXT;
@@ -78,7 +79,9 @@ public class ImportTemplateCheckService {
     NOT_RECOGNIZED(Severity.ERROR), OTHER_TEMPLATE_WINS(Severity.ERROR), NO_TEMPLATE_VALID_AT_DATE(Severity.ERROR),
     EMPTY_REQUIRED_VALUE(Severity.ERROR), REPLACES_OTHER_TEMPLATE(Severity.WARNING),
     AMBIGUOUS_VALID_SINCE(Severity.WARNING), AMOUNT_DIFFERENCE(Severity.WARNING), SECURITY_NOT_FOUND(Severity.WARNING),
-    UNITS_FROM_HOLDINGS(Severity.WARNING), REGEX_SLOW(Severity.WARNING), STORED_TEMPLATE_BROKEN(Severity.WARNING);
+    UNITS_FROM_HOLDINGS(Severity.WARNING), REGEX_SLOW(Severity.WARNING), STORED_TEMPLATE_BROKEN(Severity.WARNING),
+    COLUMN_MISSING(Severity.ERROR), COLUMN_AMBIGUOUS(Severity.ERROR), VALUE_NOT_READABLE(Severity.ERROR),
+    LINE_INCOMPLETE(Severity.ERROR);
 
     private final Severity severity;
 
@@ -176,7 +179,7 @@ public class ImportTemplateCheckService {
   public TemplateCheck check(Integer idPlatform, List<String> documents, ImportTransactionTemplate draft, User user) {
     ImportTransactionPlatform platform = getPlatform(idPlatform);
     Locale locale = user.createAndGetJavaLocale();
-    List<Finding> findings = draft == null ? List.of() : checkDraft(draft, locale);
+    List<Finding> findings = draft == null ? List.of() : checkRules(draft, locale);
     if (findings.stream().anyMatch(finding -> finding.severity() == Severity.ERROR)) {
       return new TemplateCheck(findings, List.of());
     }
@@ -207,14 +210,19 @@ public class ImportTemplateCheckService {
    * @return the errors, empty when the draft can be saved
    */
   public List<Finding> findErrors(ImportTransactionTemplate draft, User user) {
-    return checkDraft(draft, user.createAndGetJavaLocale()).stream()
+    return checkRules(draft, user.createAndGetJavaLocale()).stream()
         .filter(finding -> finding.severity() == Severity.ERROR
             && !finding.code().equals(TemplateFindingCode.KEY_NOT_UNIQUE.name()))
         .toList();
   }
 
-  private List<Finding> checkDraft(ImportTransactionTemplate draft, Locale locale) {
-    List<TemplateFinding> findings = new ArrayList<>(new TemplateConfigurationPDFasTXT(draft, locale).parseTemplate());
+  /**
+   * Checks the rules a template has to obey.
+   *
+   * @param draft the template with the id of its group; receives the purpose named in its text
+   */
+  List<Finding> checkRules(ImportTransactionTemplate draft, Locale locale) {
+    List<TemplateFinding> findings = new ArrayList<>(readRules(draft, locale));
     if (!draft.copyPurposeInTextToFieldPurpose() || draft.getTemplatePurpose().isBlank()
         || draft.getTemplatePurpose().length() > ImportTransactionTemplate.MAX_LENGTH_PURPOSE) {
       findings.add(TemplateFinding.of(TemplateFindingCode.PURPOSE_INVALID, null,
@@ -224,6 +232,19 @@ public class ImportTemplateCheckService {
         .add(TemplateFinding.of(TemplateFindingCode.KEY_NOT_UNIQUE, null, "validSince", other.getTemplatePurpose())));
     return findings.stream().map(finding -> new Finding(finding.code().name(), finding.code().getSeverity(),
         finding.line(), describe(finding, locale))).toList();
+  }
+
+  private List<TemplateFinding> readRules(ImportTransactionTemplate template, Locale locale) {
+    if (template.getTemplateFormatType() != TemplateFormatType.CSV) {
+      return new TemplateConfigurationPDFasTXT(template, locale).parseTemplate();
+    }
+    if (TemplateConfigurationAndStateCsv.containsBookingText(template.getTemplateAsTxt())
+        || platformImport(getPlatform(template.getIdTransactionImportPlatform())).hasOwnCsvReader()) {
+      // The general rules do not apply to such a template either
+      return List.of(TemplateFinding.of(TemplateFindingCode.OWN_CSV_IMPORT, null, null));
+    }
+    return new TemplateConfigurationAndStateCsv(template, locale,
+        templates.getTemplateIdPurposeCsv(template.getIdTransactionImportPlatform())).parseTemplate();
   }
 
   /** The message with the field it is about, because several findings have the same message. */
@@ -241,7 +262,7 @@ public class ImportTemplateCheckService {
     RecognizedBy recognizedBy = parser.isIncomplete() ? RecognizedBy.INCOMPLETE
         : chosen == null ? RecognizedBy.NONE : chosen == draft ? RecognizedBy.DRAFT : RecognizedBy.STORED;
 
-    Findings findings = new Findings(context.locale());
+    Findings findings = createFindings(context.locale());
     addSelectionFindings(findings, parser, context, draft, document);
     Result result = chosen == null ? null : createResult(chosen, context.user(), findings);
     Result draftResult = draftMatches && chosen != draft ? createResult(draft, context.user(), findings) : null;
@@ -285,12 +306,24 @@ public class ImportTemplateCheckService {
   private Result createResult(TemplateMatch match, User user, Findings findings) {
     // Creating the position converts the values, therefore the ones of the document are taken before
     List<Map<String, Object>> rows = match.getRows();
+    return createResult(rows,
+        match.getExclusion() == TemplateMatch.Exclusion.NO_TRANSACTION_TYPE ? null : createPosition(match, user),
+        findings);
+  }
+
+  /**
+   * Calculates an import position and collects what the user should know about it.
+   *
+   * @param rows     the values as they were read
+   * @param position the position created from them, null when the transaction type is unknown
+   * @param findings receives the findings
+   */
+  Result createResult(List<Map<String, Object>> rows, ImportTransactionPos position, Findings findings) {
     REQUIRED_VALUES.stream().filter(field -> isEmpty(rows.getFirst().get(field)))
         .forEach(field -> findings.add(DocumentFindingCode.EMPTY_REQUIRED_VALUE, field));
-    if (match.getExclusion() == TemplateMatch.Exclusion.NO_TRANSACTION_TYPE) {
+    if (position == null) {
       return new Result(rows, null, null, null, null, null, null);
     }
-    ImportTransactionPos position = createPosition(match, user);
     ImportAmountCheck amount = ImportAmountCheck.of(position);
     if (amount.status() == ImportAmountCheck.Status.DIFFERENT) {
       findings.add(DocumentFindingCode.AMOUNT_DIFFERENCE, amount.difference());
@@ -350,9 +383,12 @@ public class ImportTemplateCheckService {
     Matcher header = TRANSFORM_HEADER.matcher(document);
     String text = header.find() && document.substring(0, header.start()).isBlank() ? document.substring(header.end())
         : document;
-    return IPlatformTransactionImport
-        .select(platforms.getPlatformTransactionImport(), platform.getIdCsvImportImplementation())
-        .cleanPdfText(text.stripLeading());
+    return platformImport(platform).cleanPdfText(text.stripLeading());
+  }
+
+  private IPlatformTransactionImport platformImport(ImportTransactionPlatform platform) {
+    return IPlatformTransactionImport.select(platforms.getPlatformTransactionImport(),
+        platform.getIdCsvImportImplementation());
   }
 
   private ImportTransactionPlatform getPlatform(Integer idPlatform) {
@@ -364,16 +400,27 @@ public class ImportTemplateCheckService {
         TemplateFormatType.PDF.getValue());
   }
 
+  /** Starts the findings about a document or a line, with texts in the language of the user. */
+  Findings createFindings(Locale locale) {
+    return new Findings(messageSource, locale);
+  }
+
   /** Collects the findings about one document. */
-  private final class Findings {
+  static final class Findings {
     private final List<Finding> list = new ArrayList<>();
+    private final MessageSource messageSource;
     private final Locale locale;
 
-    private Findings(Locale locale) {
+    private Findings(MessageSource messageSource, Locale locale) {
+      this.messageSource = messageSource;
       this.locale = locale;
     }
 
-    private void add(DocumentFindingCode code, Object... arguments) {
+    List<Finding> list() {
+      return list;
+    }
+
+    void add(DocumentFindingCode code, Object... arguments) {
       list.add(new Finding(code.name(), code.severity, null, messageSource.getMessage(
           "gt.imptemplate.check." + code.name().toLowerCase(Locale.ROOT).replace('_', '.'), arguments, locale)));
     }

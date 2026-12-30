@@ -1,11 +1,17 @@
 package grafioschtrader.platform;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
+import grafioschtrader.common.DataBusinessHelper;
+import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.ImportTransactionPos;
 import grafioschtrader.entities.Security;
+import grafioschtrader.platformimport.ImportProperties;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.types.ImportKnownOtherFlags;
+import grafioschtrader.types.TransactionType;
 
 /**
  * Utility class providing helper methods for transaction import operations, particularly security identification and
@@ -27,6 +33,65 @@ import grafioschtrader.types.ImportKnownOtherFlags;
  * </p>
  */
 public abstract class TransactionImportHelper {
+
+  /**
+   * Creates the import positions of the lines or rows that form one transaction. Nothing is saved.
+   *
+   * @param idTenant             the tenant whose private securities count as well
+   * @param fileName             name of the imported file, null when a template is only checked
+   * @param idTransactionHead    the import the positions belong to, null when a template is only checked
+   * @param idTemplate           the template that read the values
+   * @param importPropertiesList the values; amounts in minor units such as pence are converted
+   * @return a modifiable list with one position, or the deposit and the withdrawal of a transfer between two accounts
+   */
+  public static List<ImportTransactionPos> createPositions(Integer idTenant, String fileName, Integer idTransactionHead,
+      Integer idTemplate, List<ImportProperties> importPropertiesList, SecurityJpaRepository securityJpaRepository) {
+    return switch (importPropertiesList.getFirst().getTransactionType()) {
+    case ACCUMULATE, DIVIDEND, REDUCE, FINANCE_COST -> new ArrayList<>(List.of(createSecurityPosition(idTenant,
+        fileName, idTransactionHead, idTemplate, importPropertiesList, securityJpaRepository)));
+    // Bookings without a security; two of them with the same order number are a transfer
+    default -> (importPropertiesList.size() == 2 ? transferSides(importPropertiesList) : importPropertiesList).stream()
+        .map(importProperties -> ImportTransactionPos.createFromImportPropertiesSuccess(idTenant, fileName,
+            idTransactionHead, idTemplate, importProperties))
+        .collect(Collectors.toCollection(ArrayList::new));
+    };
+  }
+
+  /**
+   * Creates the import position of a transaction in a security and looks for the security.
+   *
+   * @see #createPositions
+   */
+  public static ImportTransactionPos createSecurityPosition(Integer idTenant, String fileName,
+      Integer idTransactionHead, Integer idTemplate, List<ImportProperties> importPropertiesList,
+      SecurityJpaRepository securityJpaRepository) {
+    ImportTransactionPos importTransactionPos = ImportTransactionPos.createFromImportPropertiesSecuritySuccess(idTenant,
+        fileName, idTransactionHead, idTemplate, importPropertiesList);
+    setSecurityToImportWhenPossible(importTransactionPos, idTenant, securityJpaRepository);
+    return importTransactionPos;
+  }
+
+  /**
+   * Orders the two sides of a transfer between accounts of the same portfolio and derives the exchange rate from their
+   * amounts when the currencies differ.
+   *
+   * @return the deposit and the withdrawal
+   */
+  private static List<ImportProperties> transferSides(List<ImportProperties> importPropertiesList) {
+    int indexDeposit = importPropertiesList.getFirst().getTransactionType() == TransactionType.WITHDRAWAL ? 1 : 0;
+    ImportProperties deposit = importPropertiesList.get(indexDeposit);
+    ImportProperties withdrawal = importPropertiesList.get(1 - indexDeposit);
+    Currencypair currencypair = deposit.getCac() == null ? null
+        : DataBusinessHelper.getCurrencypairWithSetOfFromAndTo(withdrawal.getCac(), deposit.getCac());
+    if (currencypair != null && deposit.getTa() != null && withdrawal.getTa() != null) {
+      double exchangeRate = deposit.getCac().equals(currencypair.getFromCurrency())
+          ? Math.abs(withdrawal.getTa() / deposit.getTa())
+          : Math.abs(deposit.getTa() / withdrawal.getTa());
+      deposit.setCex(exchangeRate);
+      withdrawal.setCex(exchangeRate);
+    }
+    return List.of(deposit, withdrawal);
+  }
 
   /**
    * Attempts to identify and link a security to an import transaction position using available identifiers.

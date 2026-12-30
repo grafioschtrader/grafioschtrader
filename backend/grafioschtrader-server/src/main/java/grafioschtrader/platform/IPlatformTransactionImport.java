@@ -157,6 +157,14 @@ public interface IPlatformTransactionImport {
       ImportTransactionPosFailedJpaRepository importTransactionPosFailedJpaRepository, Locale userLocale);
 
   /**
+   * Whether the platform reads CSV files with rules of its own that a template does not show. Such a template can only
+   * be tried by an import. A platform that overrides the reader for CSV has to return true.
+   */
+  default boolean hasOwnCsvReader() {
+    return false;
+  }
+
+  /**
    * Repairs the text of a PDF document before it is matched with the templates.
    *
    * @param pdfAsText the text as it was extracted from the document

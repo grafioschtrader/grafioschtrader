@@ -1,16 +1,20 @@
 package grafioschtrader.platformimport.csv;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 import org.apache.commons.lang3.EnumUtils;
 import org.apache.commons.lang3.StringUtils;
 
+import grafioschtrader.common.GuardedText;
 import grafioschtrader.entities.ImportTransactionTemplate;
 import grafioschtrader.platformimport.ImportFieldCatalog;
 import grafioschtrader.platformimport.ImportProperties;
@@ -109,6 +113,9 @@ public class TemplateConfigurationAndStateCsv extends TemplateConfiguration {
   /** Configuration key that assigns the beginning of a booking text to a kind of booking. */
   private static final String CONF_BOOKING_TEXT = "bookingText";
 
+  /** Time for comparing one value with a rule for leaving out lines; it only ends expressions that explode. */
+  private static final Duration IGNORE_RULE_LIMIT = Duration.ofMillis(200);
+
   /** Beginnings of booking texts with their kind, the longest first. */
   private final List<BookingText> bookingTexts = new ArrayList<>();
 
@@ -125,7 +132,7 @@ public class TemplateConfigurationAndStateCsv extends TemplateConfiguration {
   private Map<String, Integer> propertyColumnMapping;
 
   /** Rules for ignoring CSV rows based on field values. */
-  private Map<String, String> ignoreLineByFieldValueMap = new HashMap<>();
+  private final Map<String, Pattern> ignoreLineByFieldValueMap = new HashMap<>();
 
   /** Unique identifier for this CSV template. */
   private Integer templateId;
@@ -201,7 +208,11 @@ public class TemplateConfigurationAndStateCsv extends TemplateConfiguration {
       break;
     case CONF_IGNORE_LINE_BY_FIELD_VALUE:
       String ignoreField[] = splitEqual[1].split(Pattern.quote("||"));
-      ignoreLineByFieldValueMap.put(ignoreField[0], ignoreField[1]);
+      try {
+        ignoreLineByFieldValueMap.put(ignoreField[0], Pattern.compile(ignoreField[1]));
+      } catch (PatternSyntaxException e) {
+        addFinding(TemplateFindingCode.REGEX_INVALID, row, ignoreField[0], ignoreField[1]);
+      }
       break;
     case CONF_BOOKING_TEXT:
       addBookingText(splitEqual.length > 1 ? splitEqual[1] : "");
@@ -379,12 +390,23 @@ public class TemplateConfigurationAndStateCsv extends TemplateConfiguration {
   }
 
   /**
-   * Returns rules for ignoring CSV rows based on field values.
+   * Tells whether the import leaves out a line, because the whole value of one of its fields matches a rule of the
+   * template. Only valid after the template was compared with the header.
    *
-   * @return Map of field name to ignore pattern
+   * @param values the fields of the line
+   * @throws grafioschtrader.common.GuardedText.TooSlowException when the regular expression of a rule takes too long
    */
-  public Map<String, String> getIgnoreLineByFieldValueMap() {
-    return ignoreLineByFieldValueMap;
+  public boolean isLineIgnored(String[] values) {
+    return ignoreLineByFieldValueMap.entrySet().stream().anyMatch(rule -> {
+      Integer column = propertyColumnMapping.get(rule.getKey());
+      return column != null && column < values.length
+          && GuardedText.matches(rule.getValue(), values[column], IGNORE_RULE_LIMIT);
+    });
+  }
+
+  /** The column headers the template expects in the file. */
+  public Set<String> getColumnHeaders() {
+    return columnHeaderNamePropertyMap.keySet();
   }
 
   /**

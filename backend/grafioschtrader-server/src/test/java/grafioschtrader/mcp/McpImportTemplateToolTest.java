@@ -124,11 +124,13 @@ class McpImportTemplateToolTest extends McpToolTestBase {
   }
 
   @Test
-  @DisplayName("The guide for PDF is delivered, for CSV there is none")
+  @DisplayName("There is a guide for PDF and one for CSV")
   void guide() {
     assertThat(tool(token, "get_import_template_guide", Map.of("documentType", "PDF")).get("guide").asString())
         .contains("check_import_template").contains("### 5.9 `calcRounding`");
-    assertThat(error(token, "get_import_template_guide", Map.of("documentType", "CSV")).get("code").asString())
+    assertThat(tool(token, "get_import_template_guide", Map.of("documentType", "CSV")).get("guide").asString())
+        .contains("check_import_template").contains("### 4.2 `delimiterField`");
+    assertThat(error(token, "get_import_template_guide", Map.of("documentType", "XLS")).get("code").asString())
         .isEqualTo("INVALID_ARGUMENT");
   }
 

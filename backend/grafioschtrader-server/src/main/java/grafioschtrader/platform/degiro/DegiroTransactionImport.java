@@ -25,8 +25,8 @@ public class DegiroTransactionImport extends GenericTransactionImport {
   }
 
   /**
-   * Selects the reader for the account statement when the chosen template assigns booking texts. The templateId
-   * is no criterion, because every language needs its own.
+   * Selects the reader for the account statement when the chosen template assigns booking texts. The templateId is no
+   * criterion, because every language needs its own.
    */
   @Override
   protected GenericTransactionImportCSV getCSVImporter(ImportTransactionHead importTransactionHead,
@@ -39,6 +39,12 @@ public class DegiroTransactionImport extends GenericTransactionImport {
         ? new DegiroAccountImportCSV(importTransactionHead, uploadFile, importTransactionTemplateList)
         : super.getCSVImporter(importTransactionHead, uploadFile, importTransactionTemplateList,
             idTransactionImportTemplate);
+  }
+
+  /** The transactions have no column for buying and selling, the bookings of the statement have to be combined. */
+  @Override
+  public boolean hasOwnCsvReader() {
+    return true;
   }
 
 }

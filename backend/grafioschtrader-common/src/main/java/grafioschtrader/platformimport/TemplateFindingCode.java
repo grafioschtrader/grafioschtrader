@@ -20,7 +20,7 @@ public enum TemplateFindingCode {
   DELIMITER_MISSING(false, "gt.imptemplate.missing.delimiter"), CSV_ID_MISSING(false, "gt.imptemplate.missing.csv.id"),
   CSV_ID_NOT_UNIQUE(false, "gt.imptemplate.notunique.csv.id"),
   BOOKING_TEXT_INVALID(false, "gt.imptemplate.bookingtext"), PURPOSE_INVALID(false, "gt.imptemplate.purpose"),
-  KEY_NOT_UNIQUE(false, "gt.imptemplate.notunique.key"),
+  KEY_NOT_UNIQUE(false, "gt.imptemplate.notunique.key"), OWN_CSV_IMPORT(false, "gt.imptemplate.own.csv"),
   NO_SECURITY_FIELD(Severity.WARNING, "gt.imptemplate.no.security"),
   SINGLE_ANCHOR(Severity.WARNING, "gt.imptemplate.single.anchor"),
   NUMBER_FORMAT_BY_USER(Severity.WARNING, "gt.imptemplate.number.format"),

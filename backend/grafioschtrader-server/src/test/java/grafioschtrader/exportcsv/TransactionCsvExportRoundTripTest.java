@@ -22,17 +22,16 @@ import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.web.MockMultipartFile;
 
 import grafiosch.common.ValueFormatConverter;
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.Cashaccount;
-import grafioschtrader.entities.ImportTransactionHead;
 import grafioschtrader.entities.ImportTransactionPos;
 import grafioschtrader.entities.ImportTransactionTemplate;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Transaction;
+import grafioschtrader.platform.CsvTransactionReader;
 import grafioschtrader.platform.GenericTransactionImportCSV;
 import grafioschtrader.platformimport.ImportProperties;
 import grafioschtrader.platformimport.csv.ImportTransactionHelperCsv;
@@ -50,7 +49,7 @@ import grafioschtrader.types.TransactionType;
  * transaction. Runs without a Spring context or database; any drift between the generator labels
  * ({@link GtCsvExportDefs}) and the template files makes these tests fail. The parse path is the real one: header
  * validation via {@code isValidTemplateForForm}, line filtering via the template's ignore rule and field conversion
- * through {@code GenericTransactionImportCSV.parseDataLine}.
+ * through {@code CsvTransactionReader.parseLine}.
  */
 class TransactionCsvExportRoundTripTest {
 
@@ -279,7 +278,7 @@ class TransactionCsvExportRoundTripTest {
 
   /**
    * Generates the CSV for one export file and parses it back through the real import path: template header validation,
-   * the template's ignore rule and {@code GenericTransactionImportCSV.parseDataLine}.
+   * the template's ignore rule and {@code CsvTransactionReader.parseLine}.
    */
   private ParsedCsv generateAndParse(List<Transaction> transactions, Set<Integer> idsInFile, Locale locale)
       throws IOException {
@@ -303,36 +302,22 @@ class TransactionCsvExportRoundTripTest {
     assertEquals(COLUMN_COUNT, template.getColumnPropertyMapping().size());
     assertTrue(template.isOrderSupport());
 
-    ValueFormatConverter valueFormatConverter = new ValueFormatConverter(template.getDateFormat(),
-        template.getTimeFormat(), template.getThousandSeparators(), template.getThousandSeparatorsPattern(),
-        template.getDecimalSeparator(), template.getLocale());
-    TestCsvParser parser = new TestCsvParser(csv, templates);
+    ValueFormatConverter valueFormatConverter = CsvTransactionReader.createConverter(template);
     List<ImportProperties> importProperties = new ArrayList<>();
     List<String[]> rawRows = new ArrayList<>();
     for (int i = 1; i < lines.length; i++) {
       String[] values = StringUtils.splitByWholeSeparatorPreserveAllTokens(lines[i], template.getDelimiterField());
       assertEquals(COLUMN_COUNT, values.length, "Every data line must have all columns: " + lines[i]);
       rawRows.add(values);
-      if (isIgnoredByTemplate(values, template)) {
+      if (template.isLineIgnored(values)) {
         continue;
       }
-      GenericTransactionImportCSV.ParseLineSuccessError result = parser.parse(i + 1, values, template,
+      CsvTransactionReader.ParsedLine result = CsvTransactionReader.parseLine(i + 1, values, template,
           valueFormatConverter);
-      assertTrue(result.hasSuccess(), "Line could not be parsed: " + lines[i] + " error: " + result.errorMessage);
-      importProperties.add(result.importProperties);
+      assertTrue(result.hasSuccess(), "Line could not be parsed: " + lines[i] + " error: " + result.errorMessage());
+      importProperties.add(result.properties());
     }
     return new ParsedCsv(importProperties, rawRows);
-  }
-
-  /** Applies the template's ignoreLineByFieldValue rules exactly like GenericTransactionImportCSV does. */
-  private boolean isIgnoredByTemplate(String[] values, TemplateConfigurationAndStateCsv template) {
-    for (Map.Entry<String, String> entry : template.getIgnoreLineByFieldValueMap().entrySet()) {
-      int column = template.getPropertyColumnMapping().get(entry.getKey());
-      if (values[column].matches(entry.getValue())) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private ImportProperties singleRow(ParsedCsv parsed) {
@@ -411,20 +396,6 @@ class TransactionCsvExportRoundTripTest {
     assetclass.setSpecialInvestmentInstrument(specialInvestmentInstrument);
     security.setAssetClass(assetclass);
     return security;
-  }
-
-  /** Exposes the protected real parse method of the CSV importer for the round trip. */
-  private static class TestCsvParser extends GenericTransactionImportCSV {
-    TestCsvParser(String csv, List<ImportTransactionTemplate> templates) {
-      super(new ImportTransactionHead(),
-          new MockMultipartFile("file", "gt_transactions.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8)),
-          templates);
-    }
-
-    ParseLineSuccessError parse(int lineNumber, String[] values, TemplateConfigurationAndStateCsv template,
-        ValueFormatConverter valueFormatConverter) {
-      return parseDataLine(lineNumber, values, template, valueFormatConverter);
-    }
   }
 
   /** Builds the template entities from the shipped .tmpl files exactly like the template file upload does. */

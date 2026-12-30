@@ -1,11 +1,8 @@
 package grafioschtrader.platform;
 
-import java.util.ArrayList;
 import java.util.List;
 
-import grafioschtrader.common.DataBusinessHelper;
 import grafioschtrader.entities.Cashaccount;
-import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.ImportTransactionHead;
 import grafioschtrader.entities.ImportTransactionPos;
 import grafioschtrader.entities.ImportTransactionTemplate;
@@ -13,7 +10,6 @@ import grafioschtrader.entities.Portfolio;
 import grafioschtrader.platformimport.ImportProperties;
 import grafioschtrader.repository.ImportTransactionPosJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
-import grafioschtrader.types.TransactionType;
 
 /**
  * Abstract base class providing common transaction import processing logic for CSV, PDF, and text file formats.
@@ -120,82 +116,21 @@ public abstract class GenericTransactionImportCsvPdfBase {
       List<Cashaccount> cashaccountList, List<ImportProperties> importPropertiesList, String fileNameOriginal,
       ImportTransactionPosJpaRepository importTransactionPosJpaRepository,
       SecurityJpaRepository securityJpaRepository) {
-    List<ImportTransactionPos> importTransactionPosList = new ArrayList<>();
-    switch (importPropertiesList.getFirst().getTransactionType()) {
-    case ACCUMULATE:
-    case DIVIDEND:
-    case REDUCE:
-    case FINANCE_COST:
-      importTransactionPosList.add(createSecurityTransaction(importTransactionTemplate, cashaccountList,
-          importPropertiesList, fileNameOriginal, securityJpaRepository));
-      break;
-
-    default:
-      if (importPropertiesList.size() > 1) {
-        // Account Transfer in the same portfolio
-        importTransactionPosList.addAll(accountTransferSamePortfolio(importTransactionTemplate, cashaccountList,
-            importPropertiesList, fileNameOriginal, importTransactionPosJpaRepository));
-      } else {
-        // Transaction without security
-        importTransactionPosList.add(ImportTransactionPos.createFromImportPropertiesSuccess(
-            importTransactionHead.getIdTenant(), fileNameOriginal, importTransactionHead.getIdTransactionHead(),
-            importTransactionTemplate.getIdTransactionImportTemplate(), importPropertiesList.getFirst()));
-      }
+    List<ImportTransactionPos> importTransactionPosList = TransactionImportHelper.createPositions(
+        importTransactionHead.getIdTenant(), fileNameOriginal, importTransactionHead.getIdTransactionHead(),
+        importTransactionTemplate.getIdTransactionImportTemplate(), importPropertiesList, securityJpaRepository);
+    if (importTransactionPosList.size() == 2) {
+      // The two sides of a transfer point to each other, which needs their ids
+      importTransactionPosList.replaceAll(importTransactionPosJpaRepository::saveNewPosWithLimitCheck);
+      ImportTransactionPos first = importTransactionPosList.getFirst();
+      ImportTransactionPos second = importTransactionPosList.getLast();
+      first.setConnectedIdTransactionPos(second.getIdTransactionPos());
+      second.setConnectedIdTransactionPos(first.getIdTransactionPos());
     }
     importTransactionPosList.forEach(importTransactionPos -> {
       setCashaccountAndCheckReadyState(cashaccountList, importTransactionPos, importTransactionPosJpaRepository);
       importTransactionPosJpaRepository.saveNewPosWithLimitCheck(importTransactionPos);
     });
-  }
-
-  /**
-   * Processes cash transfers between different accounts within the same portfolio. Handles multi-currency transfers by
-   * calculating appropriate exchange rates based on the deposit and withdrawal amounts. Links the related transactions
-   * for proper accounting.
-   *
-   * @param importTransactionTemplate         Template used for parsing the transfer data
-   * @param cashaccountList                   Available cash accounts in the portfolio
-   * @param importPropertiesList              Transfer properties (typically deposit and withdrawal)
-   * @param fileNameOriginal                  Original filename of the imported document
-   * @param importTransactionPosJpaRepository Repository for persisting import positions
-   * @return List of linked import positions representing the complete transfer
-   */
-  private List<ImportTransactionPos> accountTransferSamePortfolio(ImportTransactionTemplate importTransactionTemplate,
-      List<Cashaccount> cashaccountList, List<ImportProperties> importPropertiesList, String fileNameOriginal,
-      ImportTransactionPosJpaRepository importTransactionPosJpaRepository) {
-
-    List<ImportTransactionPos> importTransactionPosList = new ArrayList<>();
-    int lineNumberIndex = 0;
-    if (importPropertiesList.get(0).getTransactionType() == TransactionType.WITHDRAWAL) {
-      lineNumberIndex = 1;
-    }
-    ImportProperties depositIp = importPropertiesList.get(lineNumberIndex);
-    ImportProperties withdrawalIp = importPropertiesList.get((lineNumberIndex + 1) % 2);
-    Currencypair currencypair = DataBusinessHelper.getCurrencypairWithSetOfFromAndTo(withdrawalIp.getCac(),
-        depositIp.getCac());
-    Double exchangeRate = null;
-    if (currencypair != null) {
-      if (depositIp.getCac().equals(currencypair.getFromCurrency())) {
-        exchangeRate = Math.abs(withdrawalIp.getTa() / depositIp.getTa());
-      } else {
-        exchangeRate = Math.abs(depositIp.getTa() / withdrawalIp.getTa());
-      }
-      depositIp.setCex(exchangeRate);
-      withdrawalIp.setCex(exchangeRate);
-    }
-
-    importTransactionPosList
-        .add(createAndSaveImportTransactionPos(importTransactionPosJpaRepository, importTransactionTemplate,
-            importTransactionHead.getIdTenant(), fileNameOriginal, importTransactionHead.getIdTransactionHead(),
-            importTransactionTemplate.getIdTransactionImportTemplate(), depositIp));
-    importTransactionPosList
-        .add(createAndSaveImportTransactionPos(importTransactionPosJpaRepository, importTransactionTemplate,
-            importTransactionHead.getIdTenant(), fileNameOriginal, importTransactionHead.getIdTransactionHead(),
-            importTransactionTemplate.getIdTransactionImportTemplate(), withdrawalIp));
-
-    importTransactionPosList.get(0).setConnectedIdTransactionPos(importTransactionPosList.get(1).getIdTransactionPos());
-    importTransactionPosList.get(1).setConnectedIdTransactionPos(importTransactionPosList.get(0).getIdTransactionPos());
-    return importTransactionPosList;
   }
 
   /**
@@ -212,12 +147,9 @@ public abstract class GenericTransactionImportCsvPdfBase {
   protected ImportTransactionPos createSecurityTransaction(ImportTransactionTemplate importTransactionTemplate,
       List<Cashaccount> cashaccountList, List<ImportProperties> importPropertiesList, String fileNameOriginal,
       SecurityJpaRepository securityJpaRepository) {
-    ImportTransactionPos importTransactionPos = ImportTransactionPos.createFromImportPropertiesSecuritySuccess(
-        importTransactionHead.getIdTenant(), fileNameOriginal, importTransactionHead.getIdTransactionHead(),
-        importTransactionTemplate.getIdTransactionImportTemplate(), importPropertiesList);
-    TransactionImportHelper.setSecurityToImportWhenPossible(importTransactionPos, importTransactionHead.getIdTenant(),
-        securityJpaRepository);
-    return importTransactionPos;
+    return TransactionImportHelper.createSecurityPosition(importTransactionHead.getIdTenant(), fileNameOriginal,
+        importTransactionHead.getIdTransactionHead(), importTransactionTemplate.getIdTransactionImportTemplate(),
+        importPropertiesList, securityJpaRepository);
   }
 
   /**
@@ -232,29 +164,6 @@ public abstract class GenericTransactionImportCsvPdfBase {
       ImportTransactionPos importTransactionPos, ImportTransactionPosJpaRepository importTransactionPosJpaRepository) {
     setCashaccoutWhenPossibe(cashaccountList, importTransactionPos);
     importTransactionPosJpaRepository.setCheckReadyForSingleTransaction(importTransactionPos);
-  }
-
-  /**
-   * Creates and immediately persists an import position for simple transactions. Used internally for account transfers
-   * and other multi-step transaction processing.
-   *
-   * @param importTransactionPosJpaRepository Repository for persisting the import position
-   * @param importTransactionTemplate         Template used for parsing
-   * @param idTenant                          Tenant identifier
-   * @param fileName                          Original filename
-   * @param idTransactionHead                 Import session identifier
-   * @param idTransactionImportTemplate       Template identifier
-   * @param importProperties                  Parsed transaction properties
-   * @return Persisted import position with assigned ID
-   */
-  private ImportTransactionPos createAndSaveImportTransactionPos(
-      ImportTransactionPosJpaRepository importTransactionPosJpaRepository,
-      ImportTransactionTemplate importTransactionTemplate, Integer idTenant, String fileName, Integer idTransactionHead,
-      Integer idTransactionImportTemplate, ImportProperties importProperties) {
-    ImportTransactionPos importTransactionPos = ImportTransactionPos.createFromImportPropertiesSuccess(
-        importTransactionHead.getIdTenant(), fileName, importTransactionHead.getIdTransactionHead(),
-        importTransactionTemplate.getIdTransactionImportTemplate(), importProperties);
-    return importTransactionPosJpaRepository.saveNewPosWithLimitCheck(importTransactionPos);
   }
 
 }

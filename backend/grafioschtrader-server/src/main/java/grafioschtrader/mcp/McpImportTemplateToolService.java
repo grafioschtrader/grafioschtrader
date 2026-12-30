@@ -5,10 +5,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
+import org.apache.commons.lang3.EnumUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -23,8 +25,8 @@ import grafioschtrader.connector.instrument.generic.ConnectorDraftException;
 import grafioschtrader.connector.instrument.generic.ConnectorDraftReader;
 import grafioschtrader.entities.ImportTransactionPlatform;
 import grafioschtrader.entities.ImportTransactionTemplate;
+import grafioschtrader.platform.ImportCsvTemplateCheckService;
 import grafioschtrader.platform.ImportTemplateCheckService;
-import grafioschtrader.platform.ImportTemplateCheckService.TemplateCheck;
 import grafioschtrader.platform.ImportTemplateSaveService;
 import grafioschtrader.repository.ImportTransactionPlatformJpaRepository;
 import grafioschtrader.repository.ImportTransactionTemplateJpaRepository;
@@ -38,25 +40,28 @@ public class McpImportTemplateToolService {
 
   private static final Logger log = LoggerFactory.getLogger(McpImportTemplateToolService.class);
 
-  static final String GUIDE_PDF = "importtemplate/guide-pdf.md";
+  static final String GUIDE = "importtemplate/guide-%s.md";
 
   /** Reason of a refused id. */
   private static final String LIST_HINT = GTMcpImportTemplateTools.LIST_TOOL;
 
   private static final int MAX_DOCUMENTS = 5;
   private static final int MAX_DOCUMENT_LENGTH = 20_000;
+  private static final int MAX_CSV_DATA_LINES = 50;
 
   private final ImportTransactionPlatformJpaRepository platforms;
   private final ImportTransactionTemplateJpaRepository templates;
   private final ImportTemplateCheckService checkService;
+  private final ImportCsvTemplateCheckService csvCheckService;
   private final ImportTemplateSaveService saveService;
 
   public McpImportTemplateToolService(ImportTransactionPlatformJpaRepository platforms,
       ImportTransactionTemplateJpaRepository templates, ImportTemplateCheckService checkService,
-      ImportTemplateSaveService saveService) {
+      ImportCsvTemplateCheckService csvCheckService, ImportTemplateSaveService saveService) {
     this.platforms = platforms;
     this.templates = templates;
     this.checkService = checkService;
+    this.csvCheckService = csvCheckService;
     this.saveService = saveService;
   }
 
@@ -140,31 +145,40 @@ public class McpImportTemplateToolService {
   }
 
   Guide getImportTemplateGuide(String documentType) throws IOException {
-    if (!TemplateFormatType.PDF.name().equals(documentType)) {
-      throw McpToolException.invalidArgument("documentType", "PDF");
+    TemplateFormatType formatType = EnumUtils.getEnum(TemplateFormatType.class, documentType);
+    if (formatType == null) {
+      throw McpToolException.invalidArgument("documentType", "PDF, CSV");
     }
-    return new Guide(TemplateFormatType.PDF,
-        new ClassPathResource(GUIDE_PDF).getContentAsString(StandardCharsets.UTF_8));
+    return new Guide(formatType, new ClassPathResource(GUIDE.formatted(formatType.name().toLowerCase(Locale.ROOT)))
+        .getContentAsString(StandardCharsets.UTF_8));
   }
 
   /**
-   * Checks documents with the templates of a group.
+   * Checks PDF documents with the templates of a group, or a CSV file with one template.
    *
    * @param idTemplateGroup  the group
    * @param documents        the texts of the documents
    * @param draft            the draft as the client sent it, null for the stored templates alone
-   * @param idImportTemplate the stored template the draft replaces, null for a new one
+   * @param idImportTemplate the stored template the draft replaces, null for a new one. Without a draft the stored
+   *                         template for CSV to check
+   * @return a {@link ImportTemplateCheckService.TemplateCheck} for PDF, a
+   *         {@link ImportCsvTemplateCheckService.CsvTemplateCheck} for CSV
    */
-  TemplateCheck checkImportTemplate(Integer idTemplateGroup, List<String> documents, Map<String, Object> draft,
+  Object checkImportTemplate(Integer idTemplateGroup, List<String> documents, Map<String, Object> draft,
       Integer idImportTemplate) {
     requireGroup(idTemplateGroup);
     requireDocuments(documents);
-    if (draft == null && idImportTemplate != null) {
-      throw McpToolException.invalidArgument("idImportTemplate", "only together with draft");
+    ImportTransactionTemplate template = draft != null
+        ? createTemplate(readDraft(draft), idTemplateGroup, idImportTemplate)
+        : idImportTemplate == null ? null : requireStoredCsvTemplate(idImportTemplate, idTemplateGroup);
+    boolean csv = template != null && template.getTemplateFormatType() == TemplateFormatType.CSV;
+    if (csv) {
+      requireCsvDocument(documents);
     }
-    ImportTransactionTemplate template = draft == null ? null
-        : createTemplate(readDraft(draft), idTemplateGroup, idImportTemplate);
     try {
+      if (csv) {
+        return csvCheckService.check(template, draft == null, documents.getFirst(), currentUser());
+      }
       return checkService.check(idTemplateGroup, documents, template, currentUser());
     } catch (RuntimeException e) {
       // The message can contain text of the document, so only the kind and the place of the failure are logged
@@ -268,6 +282,26 @@ public class McpImportTemplateToolService {
     }
   }
 
+  private static void requireCsvDocument(List<String> documents) {
+    if (documents.size() > 1 || documents.getFirst().stripTrailing().lines().count() > MAX_CSV_DATA_LINES + 1) {
+      throw McpToolException.invalidArgument("documents",
+          "CSV: 1 text with the header and at most " + MAX_CSV_DATA_LINES + " lines");
+    }
+  }
+
+  /** The stored template of the group, ready to be checked: its purpose is part of the text like in a draft. */
+  private ImportTransactionTemplate requireStoredCsvTemplate(Integer idImportTemplate, Integer idTemplateGroup) {
+    ImportTransactionTemplate template = requireTemplate(idImportTemplate);
+    if (!idTemplateGroup.equals(template.getIdTransactionImportPlatform())
+        || template.getTemplateFormatType() != TemplateFormatType.CSV) {
+      throw McpToolException.invalidArgument("idImportTemplate",
+          "without draft a CSV template of the group " + idTemplateGroup);
+    }
+    // Detached like in getImportTemplate
+    template.replacePurposeInTemplateAsText();
+    return template;
+  }
+
   private static ImportTemplateDraft readDraft(Map<String, Object> values) {
     ImportTemplateDraft draft;
     try {
@@ -280,9 +314,6 @@ public class McpImportTemplateToolService {
     requireField("language", draft.language());
     requireField("validSince", draft.validSince());
     requireField("templateText", draft.templateText());
-    if (draft.documentType() != TemplateFormatType.PDF) {
-      throw McpToolException.invalidArgument("documentType", "PDF");
-    }
     if (draft.templateText().length() > ImportTransactionTemplate.MAX_LENGTH_TEMPLATE) {
       throw McpToolException.invalidArgument("templateText",
           "1 - " + ImportTransactionTemplate.MAX_LENGTH_TEMPLATE + " characters");

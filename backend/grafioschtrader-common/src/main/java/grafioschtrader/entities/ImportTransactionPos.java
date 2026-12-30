@@ -740,7 +740,8 @@ public class ImportTransactionPos extends TenantBaseID implements Comparable<Imp
         posTotal += transUnits * ip.getQuotation();
         if (i > 0) {
           if (ip.getTa() != null && totalPerRow) {
-            importTransactionPos.setCashaccountAmount(importTransactionPos.getCashaccountAmount() + ip.getTa());
+            Double previousTotal = importTransactionPos.getCashaccountAmount();
+            importTransactionPos.setCashaccountAmount(previousTotal == null ? ip.getTa() : previousTotal + ip.getTa());
           }
           importTransactionPos.setTransactionCost(ip.getTc1(), ip.getTc2(), ip.getTc3(), ip.getReduce(), true);
           importTransactionPos.setTaxCost(ip.getTt1(), ip.getTt2(), true);
