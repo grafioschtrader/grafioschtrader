@@ -63,6 +63,7 @@ import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.ConnectorR
 import grafioschtrader.repository.StockexchangeJpaRepository;
 import grafioschtrader.repository.TradingDaysPlusJpaRepository;
 import grafioschtrader.service.GlobalparametersService;
+import grafioschtrader.types.DefectCause;
 import grafioschtrader.types.HistoryquoteCreateType;
 import tools.jackson.databind.ObjectMapper;
 
@@ -223,7 +224,7 @@ public class ConnectorSearchService {
         Stream.of(DefectField.ID_CONNECTOR_HISTORY, DefectField.ID_CONNECTOR_INTRA, DefectField.ID_CONNECTOR_DIVIDEND)
             .filter(field -> isDefective(field, ofSecurity))
             .flatMap(
-                field -> knownAddresses(security, field, peers).filter(address -> !isPresent(security, field, address)))
+                field -> addressesToTry(security, field, isExhausted(field, ofSecurity), peers))
             .distinct().toList());
     LocalDate today = LocalDate.now(ZoneOffset.UTC);
     Map<String, Map<String, Double>> reliability = reliabilityAt(security.getStockexchange(), today);
@@ -257,11 +258,27 @@ public class ConnectorSearchService {
         .map(feed -> new KnownAddress(field.getFeedSupport(), feed.idConnector(), feed.urlExtension()));
   }
 
+  /**
+   * The addresses to test for a defective field. The present one is tested only when it was given up after too many
+   * failures, because the data source may deliver again; with any other cause the test would say nothing new.
+   */
+  private Stream<KnownAddress> addressesToTry(Security security, DefectField field, boolean exhausted,
+      List<PeerListing> peers) {
+    Stream<KnownAddress> present = exhausted ? Stream.of(new KnownAddress(field.getFeedSupport(),
+        field.getValue(security), DefectField.trimToNull(field.getUrlExtend(security)))) : Stream.empty();
+    return Stream.concat(present,
+        knownAddresses(security, field, peers).filter(address -> !isPresent(security, field, address)));
+  }
+
+  private static boolean isExhausted(DefectField field, List<InstrumentDefect> ofInstrument) {
+    return ofInstrument.stream()
+        .anyMatch(defect -> defect.field.equals(field.getColumn()) && defect.cause == DefectCause.RETRY_EXHAUSTED);
+  }
+
   private static boolean isUsable(PeerListing peer, DefectField field, String mic) {
     return field == DefectField.ID_CONNECTOR_DIVIDEND || mic != null && mic.equals(peer.mic());
   }
 
-  /** The present connector is the defective one, so its address needs no further trial. */
   private static boolean isPresent(Security security, DefectField field, KnownAddress address) {
     return address.idConnector().equals(field.getValue(security))
         && Objects.equals(address.urlExtension(), DefectField.trimToNull(field.getUrlExtend(security)));

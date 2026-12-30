@@ -70,7 +70,7 @@ class ConnectorProposalServiceTest {
   private EntityManager entityManager;
 
   @Test
-  @DisplayName("Each defective price connector has a row with its own options and without its present address")
+  @DisplayName("Each defective price connector has a row with its options, the present one only if it delivers again")
   void rowsPerDefect() {
     int id = publicSecurityWithoutHistoryConnector();
     assertThat(rowsOf(id, admin())).singleElement().satisfies(row -> {
@@ -93,8 +93,20 @@ class ConnectorProposalServiceTest {
     assertThat(rows.getFirst().options()).extracting(ConnectorOption::idConnector).containsExactly(SIX, YAHOO);
     assertThat(rows.getFirst().recommended()).isTrue();
     assertThat(rows.getFirst().options().getFirst().lastDate()).isEqualTo(LocalDate.of(2026, 12, 23));
-    assertThat(rows.getLast().options()).extracting(ConnectorOption::idConnector).containsExactly(SIX);
-    assertThat(rows.getLast().recommended()).isFalse();
+    assertThat(rows.getLast().options()).extracting(ConnectorOption::idConnector).containsExactly(YAHOO, SIX);
+    assertThat(rows.getLast().recommended()).isTrue();
+
+    ConnectorOption outdated = new ConnectorOption(YAHOO, YAHOO, "ABC", null, LocalDate.of(2026, 6, 8), 10.5, null,
+        null, 0, null, false, ConnectorOptionProblem.CONNECTOR_OUTDATED, List.of(), null, null, null);
+    store(id, 0, result(null, List.of(option(SIX, "X", false), outdated), null, null));
+    assertThat(rowsOf(id, admin()).getLast().options()).extracting(ConnectorOption::idConnector).containsExactly(SIX);
+
+    // Switched off, not given up: a price in the search does not make it usable
+    jdbc.update("UPDATE securitycurrency SET retry_intra_load = 0, id_connector_intra = 'gt.datafeed.gone' "
+        + "WHERE id_securitycurrency = ?", id);
+    entityManager.clear();
+    store(id, 0, result(null, List.of(option("gt.datafeed.gone", "ABC", true)), null, null));
+    assertThat(rowsOf(id, admin()).getLast().options()).isEmpty();
   }
 
   @Test

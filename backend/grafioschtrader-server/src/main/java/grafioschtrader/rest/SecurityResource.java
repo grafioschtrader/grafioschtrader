@@ -288,6 +288,7 @@ public class SecurityResource extends UpdateCreateResource<Security> {
     if (correction.dividend() != null) {
       security.setIdConnectorDividend(correction.dividend().idConnector());
       security.setUrlDividendExtend(correction.dividend().urlExtension());
+      security.setRetryDividendLoad((short) 0);
     }
     return security;
   }

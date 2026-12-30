@@ -139,6 +139,25 @@ class ConnectorCorrectionIntegrationTest {
   }
 
   @Test
+  @DisplayName("Saving the present connector starts its attempts anew")
+  void savesThePresentConnector() throws Exception {
+    Integer id = ids.getFirst();
+    jdbc.update("""
+        UPDATE securitycurrency SET id_connector_intra = ?, url_intra_extend = 'AAA.DE', retry_intra_load = 1000
+        WHERE id_securitycurrency = ?""", YAHOO, id);
+    em.clear();
+    // Every save commits in operation; within the transaction of the test it must be written before the next one
+    em.unwrap(Session.class).setHibernateFlushMode(FlushMode.ALWAYS);
+
+    assertThat(resource.correctConnectors(List.of(intraday(id, YAHOO, "AAA.DE"))).getBody()).singleElement()
+        .satisfies(result -> assertThat(result.error()).isNull());
+
+    Security saved = securities.findById(id).orElseThrow();
+    assertThat(saved.getIdConnectorIntra()).isEqualTo(YAHOO);
+    assertThat(saved.getRetryIntraLoad()).isEqualTo((short) 0);
+  }
+
+  @Test
   @DisplayName("An unchanged address is tested again once the connector builds another address from the security")
   void testsUnchangedAddressOfAnotherListing() throws Exception {
     Security changed = stored(ids.getFirst());

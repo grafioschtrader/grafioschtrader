@@ -32,6 +32,7 @@ import grafioschtrader.entities.SecuritycurrencyConnectorProposal;
 import grafioschtrader.repository.SecuritycurrencyConnectorProposalJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
 import grafioschtrader.service.SecurityActionHintService;
+import grafioschtrader.types.DefectCause;
 import grafioschtrader.types.TaskTypeExtended;
 import tools.jackson.databind.ObjectMapper;
 
@@ -182,7 +183,7 @@ public class ConnectorProposalService {
       };
     }
     boolean connector = ofInstrument.stream().filter(defect -> DefectField.fromColumn(defect.field).isPresent())
-        .anyMatch(defect -> isRecommended(options(instrument, DefectField.fromColumn(defect.field).get(), found)));
+        .anyMatch(defect -> isRecommended(options(instrument, defect, found)));
     if (connector) {
       return new DefectSolution(DefectSolutionKind.CONNECTOR, null, null);
     }
@@ -285,7 +286,7 @@ public class ConnectorProposalService {
     DefectField field = DefectField.fromColumn(defect.field).orElseThrow();
     ConnectorProposalResult result = found.results().get(id);
     boolean searched = result != null && result.of(field) != null;
-    List<ConnectorOption> options = options(instrument, field, found);
+    List<ConnectorOption> options = options(instrument, defect, found);
     DefectSolutionKind preferred = found.preferred(id);
     boolean dividend = field == DefectField.ID_CONNECTOR_DIVIDEND;
     if (dividend && preferred == DefectSolutionKind.LISTING) {
@@ -319,12 +320,19 @@ public class ConnectorProposalService {
         replaced.stream().map(DefectField::getColumn).toList(), options));
   }
 
-  /** The connectors found for a field without the present one, empty when they were not searched. */
-  private static List<ConnectorOption> options(Securitycurrency<?> instrument, DefectField field, Corrections found) {
+  /**
+   * The connectors found for a defective field, empty when they were not searched. The present one is the defective one
+   * and left out, unless it was only given up after too many failures and has delivered again in the search: saving it
+   * then starts its attempts anew.
+   */
+  private static List<ConnectorOption> options(Securitycurrency<?> instrument, InstrumentDefect defect,
+      Corrections found) {
+    DefectField field = DefectField.fromColumn(defect.field).orElseThrow();
     ConnectorProposalResult result = found.results().get(instrument.getIdSecuritycurrency());
     List<ConnectorOption> searched = result == null ? null : result.of(field);
     return searched == null ? List.of()
-        : searched.stream().filter(option -> !isPresent(instrument, field, option)).toList();
+        : searched.stream().filter(option -> !isPresent(instrument, field, option)
+            || defect.cause == DefectCause.RETRY_EXHAUSTED && option.problem() == null).toList();
   }
 
   private static boolean isRecommended(List<ConnectorOption> options) {
@@ -339,7 +347,6 @@ public class ConnectorProposalService {
     return option.storedCurrency() != null && !option.sourceDomains().isEmpty();
   }
 
-  /** The present connector is the defective one; saving it again would change nothing. */
   private static boolean isPresent(Securitycurrency<?> instrument, DefectField field, ConnectorOption option) {
     return option.idConnector().equals(field.getValue(instrument)) && Objects
         .equals(DefectField.trimToNull(option.urlExtension()), DefectField.trimToNull(field.getUrlExtend(instrument)));

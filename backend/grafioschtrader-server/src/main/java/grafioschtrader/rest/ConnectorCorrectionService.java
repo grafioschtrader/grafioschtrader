@@ -107,16 +107,21 @@ public class ConnectorCorrectionService {
     return results;
   }
 
-  /** Makes the stored instrument what a client would send: detached and with the new price connectors. */
+  /**
+   * Makes the stored instrument what a client would send: detached and with the new price connectors. Their attempts
+   * start anew, also for a connector that stays the same because it delivers again.
+   */
   <T extends Securitycurrency<?>> T withPriceConnectors(T stored, ConnectorCorrection correction) {
     entityManager.detach(stored);
     if (correction.history() != null) {
       stored.setIdConnectorHistory(correction.history().idConnector());
       stored.setUrlHistoryExtend(correction.history().urlExtension());
+      stored.setRetryHistoryLoad((short) 0);
     }
     if (correction.intraday() != null) {
       stored.setIdConnectorIntra(correction.intraday().idConnector());
       stored.setUrlIntraExtend(correction.intraday().urlExtension());
+      stored.setRetryIntraLoad((short) 0);
     }
     return stored;
   }
