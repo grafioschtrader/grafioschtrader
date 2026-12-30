@@ -24,6 +24,7 @@ import grafiosch.exceptions.GeneralNotTranslatedWithArgumentsException;
 import grafioschtrader.entities.ImportTransactionHead;
 import grafioschtrader.entities.ImportTransactionPos;
 import grafioschtrader.entities.ImportTransactionTemplate;
+import grafioschtrader.platform.CsvTransactionReader;
 import grafioschtrader.platformimport.ImportProperties;
 import grafioschtrader.platformimport.csv.CsvBookingKind;
 import grafioschtrader.platformimport.csv.CsvRecords;
@@ -32,6 +33,7 @@ import grafioschtrader.platformimport.csv.TemplateConfigurationAndStateCsv;
 import grafioschtrader.types.ImportKnownOtherFlags;
 import grafioschtrader.types.TemplateCategory;
 import grafioschtrader.types.TemplateFormatType;
+import grafioschtrader.types.TransactionType;
 
 /**
  * Evaluates invented DEGIRO account statements. The expected amounts were calculated by hand from the lines of the
@@ -163,20 +165,21 @@ class DegiroAccountImportTest {
 
   @Test
   void unexplainedBalanceUnknownTextAndOptionAreReported() throws IOException {
-    List<DegiroBooking> bookings = evaluate(HEADER + """
-        05-01-2021,09:00,05-01-2021,DAX C13000,DE000C0000A1,Kauf 1 zu je 3.5 EUR (DE000C0000A1),,EUR,-350.00,EUR,650.30,x
-        04-01-2021,09:00,04-01-2021,,,Neuer Text,,EUR,-5.00,EUR,1000.30,
-        03-01-2021,09:00,03-01-2021,,,Einzahlung,,EUR,5.00,EUR,1005.30,
-        02-01-2021,09:00,02-01-2021,,,Einzahlung,,EUR,1000.00,EUR,1000.00,
-        """);
+    List<DegiroBooking> bookings = evaluate(HEADER
+        + """
+            05-01-2021,09:00,05-01-2021,DAX C13000,DE000C0000A1,Kauf 1 zu je 3.5 EUR (DE000C0000A1),,EUR,-350.00,EUR,650.30,x
+            04-01-2021,09:00,04-01-2021,,,Neuer Text,,EUR,-5.00,EUR,1000.30,
+            03-01-2021,09:00,03-01-2021,,,Einzahlung,,EUR,5.00,EUR,1005.30,
+            02-01-2021,09:00,02-01-2021,,,Einzahlung,,EUR,1000.00,EUR,1000.00,
+            """);
     // The deposit of 5.00 is booked, the 0.30 it does not explain is reported next to it
     assertThat(amounts(bookings, CsvBookingKind.DEPOSIT)).containsExactly(1000.0, 5.0);
     assertThat(bookings.stream().filter(DegiroBooking::isFailed)).extracting(DegiroBooking::messageKey)
         .containsExactly("gt.import.degiro.balance.jump", "gt.import.degiro.unknown.text", "gt.import.degiro.order");
     assertThat(bookings.stream().filter(DegiroBooking::isFailed)).extracting(b -> b.openAmount().getValue())
         .containsExactly(30L, -500L, -35000L);
-    assertThat(bookings.stream().filter(DegiroBooking::isFailed)).extracting(b -> b.lead().line())
-        .containsExactly(4, 3, 2);
+    assertThat(bookings.stream().filter(DegiroBooking::isFailed)).extracting(b -> b.lead().line()).containsExactly(4, 3,
+        2);
   }
 
   @Test
@@ -250,6 +253,45 @@ class DegiroAccountImportTest {
     }
   }
 
+  @Test
+  void transactionsAreReadWithTheirOwnRules() throws IOException {
+    TemplateConfigurationAndStateCsv template = template("""
+        date=Datum
+        time=Uhrzeit
+        units=Anzahl
+        cex=Wechselkurs
+        ta=Gesamt
+        order=Order-ID
+        [END]
+        templatePurpose=Kauf und Verkauf
+        templateId=1
+        transType=ACCUMULATE|Buy
+        transType=REDUCE|Sell
+        dateFormat=dd.MM.yyyy
+        timeFormat=H:mm
+        delimiterField=;
+        """);
+    template.parseTemplateAndThrowError(true);
+    assertThat(template.isValidTemplateForForm("Datum;Uhrzeit;Anzahl;Wechselkurs;Gesamt;Order-ID")).isTrue();
+    var importer = new DegiroTransactionImportCSV(new ImportTransactionHead(),
+        new MockMultipartFile("file", "Transactions.csv", "text/csv", new byte[0]), List.of());
+    var converter = CsvTransactionReader.createConverter(template);
+    ImportProperties sale = importer
+        .parseDataLine(2, new String[] { "15.03.2024", "9:31", "-5", "2", "100", "" }, template, converter)
+        .properties();
+    assertThat(sale.getTransactionType()).isEqualTo(TransactionType.REDUCE);
+    assertThat(sale.getCex()).isEqualTo(2.002);
+    ImportProperties buy = importer
+        .parseDataLine(3, new String[] { "15.03.2024", "9:31", "5", "", "-100", "a1" }, template, converter)
+        .properties();
+    assertThat(buy.getTransactionType()).isEqualTo(TransactionType.ACCUMULATE);
+    assertThat(buy.getOrder()).isEqualTo("a1");
+    // A wrong number or an empty line does not end the import
+    assertThat(importer.parseDataLine(4, new String[] { "15.03.2024", "9:31", "x", "", "1", "" }, template, converter)
+        .failedProperty()).isEqualTo("units");
+    assertThat(importer.parseDataLine(5, new String[] { "" }, template, converter).isEmpty()).isTrue();
+  }
+
   // Helpers
   // ----------------------------------------------------------------------------
 
@@ -261,10 +303,11 @@ class DegiroAccountImportTest {
     int headerEnd = csv.indexOf('\n');
     String[] header = importer.adaptHeader(importer.splitLine(csv.substring(0, headerEnd), ","));
     assertThat(template.isValidTemplateForForm(header)).isTrue();
-    return DegiroAccountEvaluator.evaluate(
-        DegiroStatement.read(CsvRecords.parse(csv.substring(headerEnd + 1), ',', false).stream()
-            .map(r -> new CsvRecords.CsvRecord(r.line() + 1, r.fields())).toList(), header.length, template),
-        template);
+    return DegiroAccountEvaluator
+        .evaluate(
+            DegiroStatement.read(CsvRecords.parse(csv.substring(headerEnd + 1), ',', false).stream()
+                .map(r -> new CsvRecords.CsvRecord(r.line() + 1, r.fields())).toList(), header.length, template),
+            template);
   }
 
   private static void assertRejected(String csv, String messageKey) {
@@ -285,8 +328,7 @@ class DegiroAccountImportTest {
     assertThat(first.getCct()).isNull();
   }
 
-  private static void assertTransfer(DegiroBooking booking, double withdrawal, String from, double deposit,
-      String to) {
+  private static void assertTransfer(DegiroBooking booking, double withdrawal, String from, double deposit, String to) {
     assertThat(booking.properties()).extracting(ImportProperties::getTa).containsExactly(withdrawal, deposit);
     assertThat(booking.properties()).extracting(ImportProperties::getCac).containsExactly(from, to);
     assertThat(booking.properties())
