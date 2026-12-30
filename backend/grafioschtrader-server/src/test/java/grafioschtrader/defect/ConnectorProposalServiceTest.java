@@ -98,6 +98,23 @@ class ConnectorProposalServiceTest {
   }
 
   @Test
+  @DisplayName("Prices stored in another currency recommend a connector only if another instance uses its address")
+  void storedInOtherCurrency() {
+    int id = publicSecurityWithoutHistoryConnector();
+    store(id, 0, result(List.of(replacingEuro(List.of())), null, null, null));
+    assertThat(rowsOf(id, admin()).getFirst().recommended()).isFalse();
+
+    store(id, 0, result(List.of(replacingEuro(List.of("https://peer.example"))), null, null, null));
+    assertThat(rowsOf(id, admin()).getFirst().recommended()).isTrue();
+    assertThat(solutionOf(id, admin())).isEqualTo(new DefectSolution(DefectSolutionKind.CONNECTOR, null, null));
+  }
+
+  private static ConnectorOption replacingEuro(List<String> sourceDomains) {
+    return new ConnectorOption(SIX, SIX, "X", LocalDate.of(2010, 1, 4), LocalDate.of(2026, 12, 23), 10.5, 0, true, 60,
+        12.03, false, null, sourceDomains, null, null, "EUR");
+  }
+
+  @Test
   @DisplayName("A distributing security without dividend connector has a row; an older result says nothing about it")
   void dividendRow() {
     int id = publicSecurityWithoutHistoryConnector();

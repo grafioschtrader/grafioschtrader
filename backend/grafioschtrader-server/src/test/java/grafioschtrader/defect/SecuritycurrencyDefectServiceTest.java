@@ -27,6 +27,7 @@ import grafiosch.repository.GlobalparametersJpaRepository;
 import grafioschtrader.GlobalParamKeyDefault;
 import grafioschtrader.entities.Currencypair;
 import grafioschtrader.entities.Security;
+import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
@@ -375,6 +376,8 @@ class SecuritycurrencyDefectServiceTest {
       assertThat(group.getIntradayUrl()).endsWith("/chart/EURCAD=X");
     });
     assertThatThrownBy(() -> defectService.getDefectGroup(admin, orphanId)).isInstanceOf(SecurityException.class);
+    assertThat(defectService.publicConnectorDefects(null).keySet())
+        .extracting(Securitycurrency::getIdSecuritycurrency).contains(id).doesNotContain(orphanId);
   }
 
   @Test

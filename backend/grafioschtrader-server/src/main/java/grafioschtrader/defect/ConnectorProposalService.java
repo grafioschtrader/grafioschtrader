@@ -328,7 +328,15 @@ public class ConnectorProposalService {
   }
 
   private static boolean isRecommended(List<ConnectorOption> options) {
-    return !options.isEmpty() && options.getFirst().confirmed();
+    return !options.isEmpty() && (options.getFirst().confirmed() || replacesOtherCurrency(options.getFirst()));
+  }
+
+  /**
+   * Stored prices in another currency are what has to be replaced, unless the currency of the security is the wrong
+   * one. Another instance that loads the same ISIN, currency and exchange from this address rules that out.
+   */
+  private static boolean replacesOtherCurrency(ConnectorOption option) {
+    return option.storedCurrency() != null && !option.sourceDomains().isEmpty();
   }
 
   /** The present connector is the defective one; saving it again would change nothing. */

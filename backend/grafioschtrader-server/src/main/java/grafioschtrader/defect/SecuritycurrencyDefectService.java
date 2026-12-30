@@ -205,16 +205,20 @@ public class SecuritycurrencyDefectService {
     return found.getFirst();
   }
 
+  private static boolean isVisible(User user, Securitycurrency<?> securitycurrency) {
+    return isComplete(securitycurrency) && (!(securitycurrency instanceof Security s) || s.getIdTenantPrivate() == null
+        || s.getIdTenantPrivate().equals(user.getIdTenant()));
+  }
+
   /**
    * Hibernate can instantiate the subtype from the discriminator even when its joined row is missing. Such a base row
-   * has no editable instrument and lacks the mandatory fields needed to build provider links.
+   * has no editable instrument and lacks the mandatory fields needed to build provider links or to ask a provider.
    */
-  private boolean isVisible(User user, Securitycurrency<?> securitycurrency) {
+  private static boolean isComplete(Securitycurrency<?> securitycurrency) {
     if (securitycurrency instanceof Currencypair cp) {
       return DefectField.trimToNull(cp.getFromCurrency()) != null && DefectField.trimToNull(cp.getToCurrency()) != null;
     }
-    return securitycurrency instanceof Security s && s.getName() != null
-        && (s.getIdTenantPrivate() == null || s.getIdTenantPrivate().equals(user.getIdTenant()));
+    return securitycurrency instanceof Security s && s.getName() != null;
   }
 
   private List<InstrumentDefectGroup> collectGroups(User user, Integer idSecuritycurrency) {
@@ -275,7 +279,7 @@ public class SecuritycurrencyDefectService {
     Map<Integer, LocalDate> lastHistoryDates = lastHistoryDates(defects);
     Map<Securitycurrency<?>, List<InstrumentDefect>> result = new LinkedHashMap<>();
     securitycurrencyDefectJpaRepository.findInstruments(new ArrayList<>(defects.keySet())).stream()
-        .filter(sc -> sc.getName() != null
+        .filter(sc -> isComplete(sc)
             && (sc instanceof Currencypair || sc instanceof Security s && SecurityActionHintService.isEligible(s)))
         .sorted(Comparator.comparing(Securitycurrency::getName, String.CASE_INSENSITIVE_ORDER))
         .forEach(sc -> result.put(sc,
