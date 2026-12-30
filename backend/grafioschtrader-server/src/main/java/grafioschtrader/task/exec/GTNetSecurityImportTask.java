@@ -1,6 +1,7 @@
 package grafioschtrader.task.exec;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -24,6 +25,7 @@ import grafiosch.entities.UserEntityChangeCount;
 import grafiosch.entities.UserEntityChangeCount.UserEntityChangeCountId;
 import grafiosch.exceptions.TaskBackgroundException;
 import grafiosch.repository.GNetJpaRepository;
+import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.repository.UserEntityChangeCountJpaRepository;
 import grafiosch.repository.UserJpaRepository;
 import grafiosch.service.EntityLimitService;
@@ -45,6 +47,7 @@ import grafioschtrader.gtnet.model.ConnectorHint.ConnectorCapability;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
 import grafioschtrader.gtnet.model.msg.HistoryquoteCoverageResponseMsg;
 import grafioschtrader.repository.AssetclassJpaRepository;
+import grafioschtrader.repository.DividendSplitsHelper;
 import grafioschtrader.repository.GTNetSecurityImpGapJpaRepository;
 import grafioschtrader.repository.GTNetSecurityImpHeadJpaRepository;
 import grafioschtrader.repository.GTNetSecurityImpPosJpaRepository;
@@ -76,8 +79,11 @@ import grafioschtrader.types.TaskTypeExtended;
  * <li>Queries GTNet peers for coverage metadata (message code 85) to find peer with longest history</li>
  * <li>Fetches historical prices from the selected peer (message code 80)</li>
  * <li>Falls back to connector if no GTNet peer has data</li>
- * <li>Updates GTNetSecurityImpPos with import status and source peer information</li>
+ * <li>Queues the load of the splits and dividends, which run as jobs of their own after this one</li>
  * </ol>
+ *
+ * The user who started the import is charged with the limits but does not become the creator of the securities. They
+ * belong to nobody, because any user can run the import and would otherwise own instruments that everybody uses.
  *
  * @see TaskTypeExtended#GTNET_SECURITY_IMPORT_POSITIONS
  * @see GTNetHistoricalImportService for the historical import orchestration
@@ -132,6 +138,9 @@ public class GTNetSecurityImportTask implements ITask {
   @Autowired
   private HistoryquoteJpaRepository historyquoteJpaRepository;
 
+  @Autowired
+  private TaskDataChangeJpaRepository taskDataChangeJpaRepository;
+
   private static final String ENTITY_NAME_GTNET_SECURITY_IMPORT = LimitKeyConfig.ENTITY_NAME_GTNET_SECURITY_IMPORT;
 
   @Override
@@ -174,17 +183,26 @@ public class GTNetSecurityImportTask implements ITask {
     int[] counters = { 0, 0, 0, 0 }; // created, linked, failed, processed
     List<GTNetSecurityImpPos> pendingHistoricalImports = new ArrayList<>();
 
-    for (GTNetSecurityImpPos pos : positions) {
-      counters[3]++;
-      processPosition(pos, lookupResults, head, ctx, counters, positions.size(), pendingHistoricalImports);
+    try {
+      for (GTNetSecurityImpPos pos : positions) {
+        counters[3]++;
+        processPosition(pos, lookupResults, head, ctx, counters, positions.size(), pendingHistoricalImports);
+      }
+    } finally {
+      // Also when a limit stops the import, because the securities created until then are kept
+      log.info("GTNet security import ended for head {}: {} created, {} linked, {} failed", idHead, counters[0],
+          counters[1], counters[2]);
+      loadDataOfNewSecurities(pendingHistoricalImports);
     }
+  }
 
-    log.info("GTNet security import completed for head {}: {} created, {} linked, {} failed", idHead, counters[0],
-        counters[1], counters[2]);
-
-    // Process historical imports for newly created securities
-    if (!pendingHistoricalImports.isEmpty()) {
-      processHistoricalImports(pendingHistoricalImports);
+  /**
+   * Loads the prices of the created securities and queues the jobs for their splits and dividends.
+   */
+  private void loadDataOfNewSecurities(List<GTNetSecurityImpPos> createdPositions) {
+    processHistoricalImports(createdPositions);
+    for (GTNetSecurityImpPos pos : createdPositions) {
+      DividendSplitsHelper.queueFirstLoad(pos.getSecurity(), taskDataChangeJpaRepository);
     }
   }
 
@@ -195,9 +213,9 @@ public class GTNetSecurityImportTask implements ITask {
     ImportContext ctx = new ImportContext();
 
     if (taskDataChange.getOldValueNumber() != null) {
-      ctx.idCreatedByUser = taskDataChange.getOldValueNumber().intValue();
-      ctx.user = userJpaRepository.findById(ctx.idCreatedByUser).orElse(null);
-      log.debug("Using user ID {} for created_by field", ctx.idCreatedByUser);
+      ctx.idUser = taskDataChange.getOldValueNumber().intValue();
+      ctx.user = userJpaRepository.findById(ctx.idUser).orElse(null);
+      log.debug("User ID {} is charged with the limits of the import", ctx.idUser);
     }
 
     ctx.fromImport = taskDataChange.getOldValueString() != null && !taskDataChange.getOldValueString().isEmpty();
@@ -303,13 +321,13 @@ public class GTNetSecurityImportTask implements ITask {
       throws TaskBackgroundException {
     if (isLimitExceeded(ctx.user)) {
       int remaining = totalPositions - counters[3];
-      log.warn("Daily limit exceeded for user {}. Created: {}, Linked: {}, Remaining: {}", ctx.idCreatedByUser,
-          counters[0], counters[1], remaining);
+      log.warn("Daily limit exceeded for user {}. Created: {}, Linked: {}, Remaining: {}", ctx.idUser, counters[0],
+          counters[1], remaining);
       throw new TaskBackgroundException("GTNET_IMPORT_LIMIT_EXCEEDED", false);
     }
     // The lifetime cap on import created securities was registered, seeded and reported but never enforced.
     if (!entityLimitService.fitsWithinLimit(ctx.user, LimitKeyConfig.KEY_GTNET_SECURITY_IMPORT, null, 1)) {
-      log.warn("Lifetime limit for import created securities reached for user {}", ctx.idCreatedByUser);
+      log.warn("Lifetime limit for import created securities reached for user {}", ctx.idUser);
       throw new TaskBackgroundException("GTNET_IMPORT_MAX_EXCEEDED", false);
     }
   }
@@ -320,7 +338,7 @@ public class GTNetSecurityImportTask implements ITask {
   private void createAndLinkNewSecurity(GTNetSecurityImpPos pos, SecurityGtnetLookupDTO bestMatch,
       GTNetSecurityImpHead head, ImportContext ctx, int[] counters,
       List<GTNetSecurityImpPos> pendingHistoricalImports) {
-    Security newSecurity = createSecurityFromDTO(bestMatch, head.getIdTenant(), ctx.idCreatedByUser);
+    Security newSecurity = createSecurityFromDTO(bestMatch);
 
     if (newSecurity != null) {
       pos.setSecurity(newSecurity);
@@ -335,8 +353,8 @@ public class GTNetSecurityImportTask implements ITask {
       // Track for historical import
       pendingHistoricalImports.add(pos);
 
-      if (ctx.idCreatedByUser != null) {
-        logSecurityCreation(ctx.idCreatedByUser);
+      if (ctx.idUser != null) {
+        logSecurityCreation(ctx.idUser);
       }
 
       if (ctx.fromImport) {
@@ -356,7 +374,7 @@ public class GTNetSecurityImportTask implements ITask {
    * Holds context information for an import operation.
    */
   private static class ImportContext {
-    Integer idCreatedByUser;
+    Integer idUser;
     User user;
     boolean fromImport;
   }
@@ -408,14 +426,13 @@ public class GTNetSecurityImportTask implements ITask {
   }
 
   /**
-   * Creates a new Security entity from the GTNet lookup DTO.
+   * Creates a new public security from the GTNet lookup DTO. Its creator is the user 0 of the background tasks, see the
+   * class description.
    *
-   * @param dto             the lookup result DTO containing security metadata
-   * @param idTenant        the tenant ID for the security (null for public securities)
-   * @param idCreatedByUser the user ID to set as created_by (Spring audit doesn't work in background tasks)
+   * @param dto the lookup result DTO containing security metadata
    * @return the created and persisted Security, or null if required data is missing
    */
-  private Security createSecurityFromDTO(SecurityGtnetLookupDTO dto, Integer idTenant, Integer idCreatedByUser) {
+  private Security createSecurityFromDTO(SecurityGtnetLookupDTO dto) {
     Assetclass assetclass = findOrCreateAssetclass(dto);
     if (assetclass == null) {
       log.warn("Could not find asset class for security {}", dto.getIsin());
@@ -438,10 +455,6 @@ public class GTNetSecurityImportTask implements ITask {
 
     applyConnectorSettings(security, dto);
     applyOptionalProperties(security, dto);
-
-    if (idCreatedByUser != null) {
-      security.setCreatedBy(idCreatedByUser);
-    }
 
     return securityJpaRepository.save(security);
   }
@@ -754,6 +767,7 @@ public class GTNetSecurityImportTask implements ITask {
 
           if (!quotes.isEmpty()) {
             historyquoteJpaRepository.saveAll(quotes);
+            markFullyLoaded(security);
             gtnetLoaded++;
             log.debug("Loaded {} historyquotes from GTNet for security {}", quotes.size(),
                 security.getIdSecuritycurrency());
@@ -763,6 +777,7 @@ public class GTNetSecurityImportTask implements ITask {
 
         // Fallback to connector
         if (gtNetHistoricalImportService.fallbackToConnector(security)) {
+          markFullyLoaded(security);
           connectorLoaded++;
           log.debug("Loaded historyquotes via connector fallback for security {}", security.getIdSecuritycurrency());
         } else {
@@ -779,5 +794,11 @@ public class GTNetSecurityImportTask implements ITask {
 
     log.info("Historical import completed: {} from GTNet, {} from connector, {} failed", gtnetLoaded, connectorLoaded,
         failed);
+  }
+
+  /** The split job waits for a provider to reflect a recent split only when the time of the full load is known. */
+  private void markFullyLoaded(Security security) {
+    security.setFullLoadTimestamp(LocalDateTime.now());
+    securityJpaRepository.save(security);
   }
 }

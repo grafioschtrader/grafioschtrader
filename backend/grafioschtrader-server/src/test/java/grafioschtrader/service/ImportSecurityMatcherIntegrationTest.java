@@ -7,15 +7,19 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafioschtrader.entities.GTNetSecurityImpPos;
 import grafioschtrader.entities.ImportTransactionPos;
 import grafioschtrader.entities.Security;
 import grafioschtrader.gtnet.ImportSecurityMatcher;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
 import grafioschtrader.platform.TransactionImportHelper;
+import grafioschtrader.repository.DividendSplitsHelper;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
+import grafioschtrader.types.TaskTypeExtended;
 
 /**
  * The securities of the test base replaced each other and share the ticker, as DuPont did when an import skipped it.
@@ -30,6 +34,8 @@ class ImportSecurityMatcherIntegrationTest extends SecurityActionHintTestBase {
   private ImportSecurityMatcher matcher;
   @Autowired
   private SecurityJpaRepository securities;
+  @Autowired
+  private TaskDataChangeJpaRepository tasks;
 
   @Test
   @DisplayName("A position with an ISIN is never matched by its ticker, neither locally nor at a peer")
@@ -63,6 +69,30 @@ class ImportSecurityMatcherIntegrationTest extends SecurityActionHintTestBase {
     position.setCurrencySecurity("CHF");
     TransactionImportHelper.setSecurityToImportWhenPossible(position, securities);
     assertThat(position.getSecurity()).isNull();
+  }
+
+  @Test
+  @DisplayName("After the import only the splits and dividends with a connector are loaded, the splits first")
+  void splitsAndDividendsAreQueued() {
+    a.setIdConnectorSplit("gt.datafeed.yahoo");
+    a.setIdConnectorDividend("gt.datafeed.yahoo");
+    b.setIdConnectorSplit("gt.datafeed.yahoo");
+    // Rolled back, so that no job of the running test context picks the tasks up
+    new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+      List.of(a, b, c).forEach(security -> DividendSplitsHelper.queueFirstLoad(security, tasks));
+      em.flush();
+      assertThat(queued(a)).containsExactly(TaskTypeExtended.SECURITY_SPLIT_UPDATE_FOR_SECURITY.getValue(),
+          TaskTypeExtended.SECURITY_DIVIDEND_UPDATE_FOR_SECURITY.getValue());
+      assertThat(queued(b)).containsExactly(TaskTypeExtended.SECURITY_SPLIT_UPDATE_FOR_SECURITY.getValue());
+      assertThat(queued(c)).isEmpty();
+      status.setRollbackOnly();
+    });
+  }
+
+  private List<Byte> queued(Security security) {
+    return jdbc.queryForList(
+        "SELECT id_task FROM task_data_change WHERE id_entity = ? AND entity = 'Security' ORDER BY earliest_start_time",
+        Byte.class, security.getId());
   }
 
   private static SecurityGtnetLookupDTO answer(String isin) {

@@ -81,6 +81,20 @@ class PeerAnswerBindingTest {
   }
 
   @Test
+  @DisplayName("The import of a security leaves out the prices of its predecessor before the active-from date")
+  void importStartsAtTheActiveFromDate() {
+    Security security = security("CH0000000001");
+    security.setActiveFromDate(MONDAY);
+    var before = new Historyquote();
+    before.setDate(MONDAY.minusDays(1));
+    var first = new Historyquote();
+    first.setDate(MONDAY);
+
+    assertThat(GTNetHistoricalImportService.fromActiveDate(security, List.of(before, first))).containsExactly(first);
+    assertThat(GTNetHistoricalImportService.fromActiveDate(security, null)).isEmpty();
+  }
+
+  @Test
   @DisplayName("A price of a peer replaces the whole intraday state, not only the last price")
   void intradayPriceReplacesTheOldDay() {
     Security security = security("CH0000000001");

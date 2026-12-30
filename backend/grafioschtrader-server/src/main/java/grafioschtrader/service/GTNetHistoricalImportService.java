@@ -77,9 +77,6 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
   private GNetRequestBudgetService gnetRequestBudgetService;
 
   @Autowired
-  private GlobalparametersService globalparametersService;
-
-  @Autowired
   private List<IFeedConnector> feedConnectorbeans;
 
   @Autowired
@@ -179,7 +176,8 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
   }
 
   /**
-   * Fetches historical price data from a specific GTNet peer.
+   * Fetches historical price data from a specific GTNet peer. As with the regular load of a security, prices before its
+   * active-from date are not taken over: they belong to a predecessor, for example the one before an ISIN change.
    *
    * @param peer     the peer to fetch from
    * @param security the security to fetch data for
@@ -198,9 +196,14 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
       return Collections.emptyList();
     }
 
+    LocalDate firstDate = fromDate.isBefore(security.getActiveFromDate()) ? security.getActiveFromDate() : fromDate;
+    if (firstDate.isAfter(toDate)) {
+      return Collections.emptyList();
+    }
+
     // Build request
     InstrumentHistoryquoteDTO requestDto = InstrumentHistoryquoteDTO.forSecurityRequest(security.getIsin(),
-        security.getCurrency(), fromDate, toDate);
+        security.getCurrency(), firstDate, toDate);
     HistoryquoteExchangeMsg request = HistoryquoteExchangeMsg.forRequest(List.of(requestDto), null);
 
     // Get local GTNet entry for source identification
@@ -213,7 +216,7 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
         GTNetMessageCodeType.GT_NET_HISTORYQUOTE_EXCHANGE_SEL_C.getValue(), objectMapper.valueToTree(request));
 
     log.debug("Fetching historyquotes from {} for {} ({}) from {} to {}", peer.getDomainRemoteName(),
-        security.getIsin(), security.getCurrency(), fromDate, toDate);
+        security.getIsin(), security.getCurrency(), firstDate, toDate);
 
     // Send request
     if (!gnetRequestBudgetService.chargeOutgoing(peer, envelope.messageCode)) {
@@ -299,14 +302,14 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
     }
 
     try {
-      LocalDate startDate = globalparametersService.getStartFeedDate();
+      LocalDate startDate = security.getActiveFromDate();
       LocalDate endDate = LocalDate.now();
 
       // Directly call the connector's method to get historical quotes
-      List<Historyquote> quotes = spinOffProviderAdjustment.revert(security,
-          connector.getEodSecurityHistory(security, startDate, endDate), connector);
+      List<Historyquote> quotes = fromActiveDate(security, spinOffProviderAdjustment.revert(security,
+          connector.getEodSecurityHistory(security, startDate, endDate), connector));
 
-      if (quotes != null && !quotes.isEmpty()) {
+      if (!quotes.isEmpty()) {
         // Set idSecuritycurrency on each quote
         quotes.forEach(hq -> hq.setIdSecuritycurrency(security.getIdSecuritycurrency()));
 
@@ -321,6 +324,18 @@ public class GTNetHistoricalImportService extends BaseGTNetExchangeService {
     }
 
     return false;
+  }
+
+  /**
+   * Leaves out the prices before the active-from date, because some providers deliver more than the requested period.
+   *
+   * @param security the security the prices are for
+   * @param quotes   the delivered prices, may be null
+   * @return the prices to store
+   */
+  static List<Historyquote> fromActiveDate(Security security, List<Historyquote> quotes) {
+    return quotes == null ? List.of()
+        : quotes.stream().filter(quote -> !quote.getDate().isBefore(security.getActiveFromDate())).toList();
   }
 
   /**

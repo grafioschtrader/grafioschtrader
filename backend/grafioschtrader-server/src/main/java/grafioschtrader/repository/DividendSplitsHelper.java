@@ -93,6 +93,26 @@ public abstract class DividendSplitsHelper {
             .save(dividendReload(security, reflected.atTime(now.toLocalTime()))));
   }
 
+  /**
+   * Queues the first load of the splits and dividends of a security that was created without passing through the
+   * regular save of a security, which queues them itself. The dividends follow the splits, because their split-adjusted
+   * amounts are calculated from the stored splits.
+   *
+   * @param security                    the new security; a kind of data without a connector is left out
+   * @param taskDataChangeJpaRepository the queue of the background tasks
+   */
+  public static void queueFirstLoad(Security security, TaskDataChangeJpaRepository taskDataChangeJpaRepository) {
+    LocalDateTime now = LocalDateTime.now();
+    if (security.getIdConnectorSplit() != null) {
+      taskDataChangeJpaRepository.save(
+          new TaskDataChange(TaskTypeExtended.SECURITY_SPLIT_UPDATE_FOR_SECURITY, TaskDataExecPriority.PRIO_NORMAL,
+              now.plusMinutes(1), security.getIdSecuritycurrency(), Security.class.getSimpleName()));
+    }
+    if (security.getIdConnectorDividend() != null) {
+      taskDataChangeJpaRepository.save(dividendReload(security, now.plusMinutes(5)));
+    }
+  }
+
   private static TaskDataChange dividendReload(Security security, LocalDateTime earliestStart) {
     return new TaskDataChange(TaskTypeExtended.SECURITY_DIVIDEND_UPDATE_FOR_SECURITY, TaskDataExecPriority.PRIO_NORMAL,
         earliestStart, security.getIdSecuritycurrency(), Security.class.getSimpleName());
