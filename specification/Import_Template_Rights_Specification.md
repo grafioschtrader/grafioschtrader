@@ -72,8 +72,8 @@ ID 7 bekommt.
 
 ### 4.2 Regel
 
-Die Gruppen 1 bis 5 gehen an den Eigentümer der übrigen mitgelieferten Daten, wenn die ID 7 nicht existiert oder weder
-Administrator noch Privilegierter Benutzer ist. Diesen Eigentümer bestimmt die Migration in dieser Reihenfolge:
+Die Gruppen 1 bis 5 gehen an den Eigentümer der übrigen mitgelieferten Daten. Diesen bestimmt die Migration in dieser
+Reihenfolge:
 
 1. Eigentümer der mitgelieferten Gruppe 6 (DEGIRO). Vor der Registrierung des Hauptadministrators ist das die ID 1, und
    die Aufgabe aus §4.1 verschiebt die fünf Gruppen danach mit. Nach der Registrierung ist es der Hauptadministrator.
@@ -104,12 +104,7 @@ UPDATE imp_trans_platform p
    SET p.created_by = @id_shipped_owner
  WHERE p.id_trans_imp_platform BETWEEN 1 AND 5
    AND p.created_by = 7
-   AND p.creation_time < '2021-02-01 00:00:00'
-   AND NOT EXISTS (SELECT 1
-                     FROM user_role ur
-                     JOIN role r ON r.id_role = ur.id_role
-                    WHERE ur.id_user = 7
-                      AND r.rolename IN ('ROLE_ADMIN', 'ROLE_ALLEDIT'));
+   AND p.creation_time < '2021-02-01 00:00:00';
 ```
 
 Ein zweiter Lauf ändert nichts mehr. Die beiden veröffentlichten Skripte bleiben unverändert. Der Abschnitt wird in die
@@ -124,9 +119,10 @@ Speicherung». Die Korrektur gehört zu dieser Stufe; Stufe 3 ersetzt den Text.
 
 - Neue Datenbank ohne Benutzer: Alle sieben mitgelieferten Gruppen gehören der ID 1.
 - Danach registriert sich der Hauptadministrator als dritter Benutzer: Nach der Aufgabe gehören ihm alle sieben Gruppen.
-- Bestehende Datenbank mit ID 7 als Administrator: Keine Zeile ändert sich.
-- Bestehende Datenbank mit Hauptadministrator ID 3 und ID 7 als Benutzer mit Limits: Die Gruppen 1 bis 5 gehören der
+- Bestehende Datenbank mit Hauptadministrator ID 1: Die Gruppen 1 bis 5 gehören der ID 1.
+- Bestehende Datenbank mit Hauptadministrator ID 3 und einem anderen Benutzer mit ID 7: Die Gruppen 1 bis 5 gehören der
   ID 3.
+- Bestehende Datenbank mit Hauptadministrator ID 7: Keine Zeile ändert sich.
 
 ## 5. Stufe 2 — Rechte aus der Vorlagengruppe
 
@@ -363,7 +359,7 @@ nicht mit nachgebildeten Repositories.
 |---|---|---|
 | Woran hängen die Rechte? | An der Vorlagengruppe | Eine Vorlage wirkt auf alle Importe der Gruppe. |
 | Behält der Ersteller einer Vorlage Rechte in einer fremden Gruppe? | Nein | Eine bewilligte Vorlage liesse sich sonst ohne Zustimmung ändern. |
-| Wem gehören die mitgelieferten Gruppen? | Dem Eigentümer der übrigen mitgelieferten Daten, ausser die ID 7 ist Administrator oder Privilegierter Benutzer | Auf jeder Installation ist das der Hauptadministrator, und richtige Zuordnungen bleiben bestehen. |
+| Wem gehören die mitgelieferten Gruppen? | Dem Eigentümer der übrigen mitgelieferten Daten | Das ist nach der Registrierung der Hauptadministrator. |
 | Wie wird eine beantragte Vorlage gespeichert? | Als Datenänderungswunsch ohne `id_entity` | Eine inaktive Vorlage müsste jede Importabfrage ausfiltern. |
 | Wo liegt die Neuerstellung per Wunsch? | In der Bibliothek, für Entitäten nur auf ausdrückliche Wahl aktiv | Andere geteilte Daten können sie später nutzen, ihr Verhalten bleibt unverändert. |
 
