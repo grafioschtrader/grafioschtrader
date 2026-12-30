@@ -30,7 +30,12 @@ public enum GapCodeType {
   /**
    * Split data connector is not available locally for the security.
    */
-  SPLIT_CONNECTOR((byte) 4);
+  SPLIT_CONNECTOR((byte) 4),
+
+  /**
+   * Several local securities share the ticker and currency of a position without an ISIN, so none was linked.
+   */
+  TICKER_AMBIGUOUS((byte) 5);
 
   private final Byte value;
 

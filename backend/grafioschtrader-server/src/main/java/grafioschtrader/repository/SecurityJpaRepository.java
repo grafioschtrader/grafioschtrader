@@ -202,7 +202,8 @@ public interface SecurityJpaRepository extends SecurityCurrencypairJpaRepository
 
   boolean existsByIdInstrumentLogo(Integer idInstrumentLogo);
 
-  Security findByTickerSymbolAndCurrency(String tickerSymbol, String currencySecurity);
+  /** A ticker is not unique, for example a security keeps the one of the security it has replaced. */
+  List<Security> findByTickerSymbolAndCurrency(String tickerSymbol, String currencySecurity);
 
   List<Security> findByTickerSymbol(String tickerSymbol);
 

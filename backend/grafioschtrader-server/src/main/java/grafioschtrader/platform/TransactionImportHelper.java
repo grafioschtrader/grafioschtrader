@@ -96,9 +96,10 @@ public abstract class TransactionImportHelper {
           : importTransactionPos.getCurrencySecurity();
       String[] tickerSymbolParts = importTransactionPos.getSymbolImp().split(":");
       if (tickerSymbolParts.length > 0) {
-        Security security = securityJpaRepository.findByTickerSymbolAndCurrency(tickerSymbolParts[0], currency);
-        if (security != null) {
-          importTransactionPos.setSecurity(security);
+        List<Security> securities = securityJpaRepository.findByTickerSymbolAndCurrency(tickerSymbolParts[0], currency);
+        if (securities.size() == 1) {
+          // With an ambiguous ticker the user has to choose
+          importTransactionPos.setSecurity(securities.getFirst());
         }
       }
     }

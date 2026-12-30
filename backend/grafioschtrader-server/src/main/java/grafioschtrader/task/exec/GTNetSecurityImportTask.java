@@ -6,8 +6,11 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +39,7 @@ import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Security;
 import grafioschtrader.entities.Stockexchange;
 import grafioschtrader.gtnet.GTNetSecurityLookupService;
+import grafioschtrader.gtnet.ImportSecurityMatcher;
 import grafioschtrader.gtnet.model.ConnectorHint;
 import grafioschtrader.gtnet.model.ConnectorHint.ConnectorCapability;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
@@ -60,7 +64,7 @@ import grafioschtrader.types.TaskTypeExtended;
  * For each position without a linked security, this task:
  * <ol>
  * <li>Queries GTNet peers using batch lookup</li>
- * <li>Selects the best match from results using a scoring algorithm</li>
+ * <li>Selects the best match from results using a scoring algorithm; with an ISIN only results of this ISIN count</li>
  * <li>Either links an existing local security or creates a new one</li>
  * <li>Updates the GTNetSecurityImpPos with the security reference</li>
  * <li>When triggered from transaction import context, also assigns the security to matching ImportTransactionPos
@@ -100,6 +104,9 @@ public class GTNetSecurityImportTask implements ITask {
 
   @Autowired
   private GTNetSecurityLookupService gtNetSecurityLookupService;
+
+  @Autowired
+  private ImportSecurityMatcher importSecurityMatcher;
 
   @Autowired
   private SecurityJpaRepository securityJpaRepository;
@@ -220,9 +227,10 @@ public class GTNetSecurityImportTask implements ITask {
     try {
       gtNetSecurityImpGapJpaRepository.deleteByIdGtNetSecurityImpPos(pos.getIdGtNetSecurityImpPos());
 
-      List<SecurityGtnetLookupDTO> matches = lookupResults.get(pos.getIdGtNetSecurityImpPos());
+      List<SecurityGtnetLookupDTO> matches = importSecurityMatcher.usableAnswers(pos,
+          lookupResults.get(pos.getIdGtNetSecurityImpPos()));
 
-      if (matches == null || matches.isEmpty()) {
+      if (matches.isEmpty()) {
         log.debug("No matches found for position ID={}, ISIN={}, ticker={}", pos.getIdGtNetSecurityImpPos(),
             pos.getIsin(), pos.getTickerSymbol());
         counters[2]++;
@@ -238,9 +246,14 @@ public class GTNetSecurityImportTask implements ITask {
 
       recordGapsForMatch(pos.getIdGtNetSecurityImpPos(), bestMatch);
 
-      Security existingSecurity = findExistingSecurity(bestMatch);
-      if (existingSecurity != null) {
-        linkExistingSecurity(pos, existingSecurity, ctx);
+      List<Security> existing = importSecurityMatcher.findLocal(pos, bestMatch, head.getIdTenant());
+      if (existing.size() > 1) {
+        recordAmbiguousTicker(pos.getIdGtNetSecurityImpPos(), bestMatch, existing);
+        counters[2]++;
+        return;
+      }
+      if (!existing.isEmpty()) {
+        linkExistingSecurity(pos, existing.getFirst(), ctx);
         counters[1]++;
         return;
       }
@@ -392,29 +405,6 @@ public class GTNetSecurityImportTask implements ITask {
     }
 
     return score;
-  }
-
-  /**
-   * Checks if a matching security already exists locally. First tries ISIN + currency, then ticker + currency.
-   */
-  private Security findExistingSecurity(SecurityGtnetLookupDTO dto) {
-    // Try ISIN + currency first
-    if (dto.getIsin() != null && !dto.getIsin().isBlank() && dto.getCurrency() != null) {
-      Security found = securityJpaRepository.findByIsinAndCurrency(dto.getIsin(), dto.getCurrency());
-      if (found != null) {
-        return found;
-      }
-    }
-
-    // Try ticker + currency
-    if (dto.getTickerSymbol() != null && !dto.getTickerSymbol().isBlank() && dto.getCurrency() != null) {
-      Security found = securityJpaRepository.findByTickerSymbolAndCurrency(dto.getTickerSymbol(), dto.getCurrency());
-      if (found != null) {
-        return found;
-      }
-    }
-
-    return null;
   }
 
   /**
@@ -605,6 +595,20 @@ public class GTNetSecurityImportTask implements ITask {
     if (!gaps.isEmpty()) {
       gtNetSecurityImpGapJpaRepository.saveAll(gaps);
       log.info("Recorded {} gaps for position {}", gaps.size(), idGtNetSecurityImpPos);
+    }
+  }
+
+  /** Tells which local securities share the ticker, so that the user can state the ISIN of the right one. */
+  private void recordAmbiguousTicker(Integer idGtNetSecurityImpPos, SecurityGtnetLookupDTO dto,
+      List<Security> candidates) {
+    String message = "%s %s: %s".formatted(dto.getTickerSymbol(), dto.getCurrency(),
+        candidates.stream().map(security -> Objects.requireNonNullElse(security.getIsin(), security.getName()))
+            .collect(Collectors.joining(", ")));
+    log.info("The ticker of position {} is ambiguous: {}", idGtNetSecurityImpPos, message);
+    Integer idGNet = resolveGtNetId(dto.getSourceDomain());
+    if (idGNet != null) {
+      gtNetSecurityImpGapJpaRepository.save(new GTNetSecurityImpGap(idGtNetSecurityImpPos, idGNet,
+          GapCodeType.TICKER_AMBIGUOUS, StringUtils.abbreviate(message, GTNetSecurityImpGap.MAX_MESSAGE_LENGTH)));
     }
   }
 

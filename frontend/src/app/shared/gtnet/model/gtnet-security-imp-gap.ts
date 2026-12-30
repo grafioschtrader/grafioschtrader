@@ -30,6 +30,7 @@ export interface GTNetSecurityImpGap {
    * Human-readable description of the expected configuration from the remote peer.
    * For asset class: 'categoryType / subCategory / specialInvestmentInstrument'.
    * For connectors: the connector family name (e.g., 'yahoo', 'finnhub').
+   * For an ambiguous ticker: ticker, currency and the ISINs of the local securities.
    * Always in English regardless of user's language preference.
    */
   gapMessage: string;

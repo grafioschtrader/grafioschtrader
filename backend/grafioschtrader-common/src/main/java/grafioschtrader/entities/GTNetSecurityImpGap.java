@@ -29,6 +29,9 @@ public class GTNetSecurityImpGap extends BaseID<Integer> {
 
   public static final String TABNAME = "gt_net_security_imp_gap";
 
+  /** Width of the column with the message. */
+  public static final int MAX_MESSAGE_LENGTH = 1000;
+
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   @Basic(optional = false)
@@ -51,7 +54,8 @@ public class GTNetSecurityImpGap extends BaseID<Integer> {
       1 = INTRADAY_CONNECTOR (intraday connector not available),
       2 = HISTORY_CONNECTOR (history connector not available),
       3 = DIVIDEND_CONNECTOR (dividend connector not available),
-      4 = SPLIT_CONNECTOR (split connector not available).
+      4 = SPLIT_CONNECTOR (split connector not available),
+      5 = TICKER_AMBIGUOUS (several local securities share the ticker of a position without ISIN, none was linked).
       """)
   @NotNull
   @Column(name = "gap_code")
@@ -61,10 +65,11 @@ public class GTNetSecurityImpGap extends BaseID<Integer> {
       Human-readable description of the expected configuration from the remote peer.
       For asset class: 'categoryType / subCategory / specialInvestmentInstrument' (e.g., 'EQUITIES / REGIONAL / ETF').
       For connectors: the connector family name (e.g., 'yahoo', 'finnhub').
+      For an ambiguous ticker: ticker, currency and the ISINs of the local securities.
       Always in English regardless of user's language preference.
       """)
   @NotNull
-  @Size(max = 1000)
+  @Size(max = MAX_MESSAGE_LENGTH)
   @Column(name = "gap_message")
   private String gapMessage;
 

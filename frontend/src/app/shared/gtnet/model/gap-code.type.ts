@@ -28,5 +28,10 @@ export enum GapCodeType {
   /**
    * Split data connector is not available locally for the security.
    */
-  SPLIT_CONNECTOR = 4
+  SPLIT_CONNECTOR = 4,
+
+  /**
+   * Several local securities share the ticker and currency of a position without an ISIN, so none was linked.
+   */
+  TICKER_AMBIGUOUS = 5
 }
