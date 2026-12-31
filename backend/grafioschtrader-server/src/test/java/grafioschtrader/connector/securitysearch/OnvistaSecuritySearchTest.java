@@ -111,7 +111,8 @@ class OnvistaSecuritySearchTest {
     assertNull(OnvistaSecuritySearch.findInstrument(
         "{\"list\":[{\"isin\":\"DE0007164600\",\"entityType\":\"WARRANT\"" + ",\"entityValue\":\"1\"}]}", UST));
     assertTrue(
-        OnvistaSecuritySearch.parseSnapshot("{\"instrument\":{\"isin\":\"" + SAP + "\"}}", SAP, Map.of()).isEmpty());
+        OnvistaSecuritySearch.parseSnapshot("{\"instrument\":{\"isin\":\"" + SAP + "\"}}", SAP, null, Map.of())
+            .isEmpty());
     assertEquals(DistributionFrequency.DF_YEAR, OnvistaSecuritySearch.couponFrequency("Jahr"));
     assertNull(OnvistaSecuritySearch.couponFrequency("unbekannt"));
     assertEquals(new InstrumentType(null, SpecialInvestmentInstruments.MUTUAL_FUND),
@@ -149,5 +150,27 @@ class OnvistaSecuritySearchTest {
         FixtureHttpServer.readFixture("onvista/snapshot-osram.json"), "DE000LED4000", Map.of("HAM", "HAMA"));
     assertEquals(List.of(new VenueQuote("HAM", "Hamburg", "HAMA", "EUR", LocalDate.of(2026, 12, 23), 52.0, 31475.0),
         new VenueQuote("PNK", "Nasdaq OTC", null, "USD", LocalDate.of(2026, 10, 6), 59.94, null)), venues);
+  }
+
+  @Test
+  @DisplayName("Index: the official notation on the queried exchange, neither its publisher nor the quote of a bank")
+  void index() {
+    server.fixture("/instruments/query", "onvista/query-nasdaq-composite.json")
+        .fixture("/instruments/INDEX/324985/snapshot", "onvista/snapshot-nasdaq-composite.json");
+    SecuritySearchResult result = onvista().search(SecuritySearchQuery.of("XC0009694271", "USD", "XNAS", null));
+    assertEquals(1, result.candidates().size());
+    SecuritySearchCandidateDto composite = result.candidates().getFirst();
+    assertEquals("NASDAQ Composite", composite.name());
+    assertEquals("XNAS", composite.mic());
+    assertEquals("USD", composite.currency());
+    assertEquals(new InstrumentType(null, SpecialInvestmentInstruments.NON_INVESTABLE_INDICES),
+        OnvistaInstrumentTypeMapper.map(composite.providerInstrumentType()).orElseThrow());
+
+    assertEquals(List.of("INDEX/4359526/eod_history?idNotation=4359526"),
+        OnvistaSecuritySearch
+            .parseSnapshot(FixtureHttpServer.readFixture("onvista/snapshot-sp500.json"), "US78378X1072", "XNYS",
+                Map.of())
+            .stream().map(SecuritySearchCandidateDto::providerInstrumentId).toList(),
+        "the indication of UBS is no notation of the index");
   }
 }

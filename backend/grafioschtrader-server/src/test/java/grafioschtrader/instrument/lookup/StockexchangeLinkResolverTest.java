@@ -27,6 +27,11 @@ class StockexchangeLinkResolverTest {
         link("XNAS", "AAPL", "US0378331005", "Apple", SHARE));
     assertEquals("https://www.nasdaq.com/market-activity/etf/qqq",
         StockexchangeLinkResolver.resolve("XNAS", "QQQ", null, null, ETF, Locale.ENGLISH));
+    assertEquals("https://indexes.nasdaq.com/Index/Overview/COMP",
+        StockexchangeLinkResolver.resolve("XNAS", "COMP", null, null,
+            SpecialInvestmentInstruments.NON_INVESTABLE_INDICES, Locale.ENGLISH));
+    assertNull(link("XNYS", "COMP", null, null, SpecialInvestmentInstruments.NON_INVESTABLE_INDICES),
+        "COMP is the share Compass on the NYSE");
     assertEquals("https://www.nyse.com/quote/XNYS:PG", link("XNYS", "pg", null, null, SHARE));
     assertEquals("https://www.gpw.pl/company-factsheet?isin=PLPKO0000016",
         link("XWAR", "PKO", "PLPKO0000016", null, SHARE));

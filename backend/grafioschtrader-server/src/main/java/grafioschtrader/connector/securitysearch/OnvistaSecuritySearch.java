@@ -56,6 +56,11 @@ import tools.jackson.databind.JsonNode;
  * for comdirect. The ticker is the home symbol on an exchange of the instrument's home country and the onvista symbol
  * elsewhere (Apple: AAPL on Nasdaq, APC in Frankfurt); a bond on a German venue has the WKN as ticker.
  * </p>
+ *
+ * <p>
+ * An index is bound to no exchange, and onvista names its publisher ({@code NGI}, Nasdaq Global Indices) or none at all
+ * instead of one. Its official notation is therefore placed on the queried MIC.
+ * </p>
  */
 @Component
 public class OnvistaSecuritySearch extends BaseSecuritySearchProvider
@@ -64,6 +69,7 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider
   public static final String PROVIDER_ID = "onvista";
 
   static final String TYPE_BOND = "BOND";
+  static final String TYPE_INDEX = "INDEX";
   private static final String TYPE_CURRENCY = "CURRENCY";
   private static final String GERMANY = "DE";
   private static final Set<AssetclassCategory> COVERED_CATEGORIES = EnumSet.of(AssetclassCategory.CURRENCY_PAIR,
@@ -183,7 +189,7 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider
   @Override
   protected List<SecuritySearchCandidateDto> fetchCandidates(SecuritySearchQuery query) throws Exception {
     String snapshot = requestSnapshot(query.isin());
-    return snapshot == null ? List.of() : parseSnapshot(snapshot, query.isin(), getMicByCode());
+    return snapshot == null ? List.of() : parseSnapshot(snapshot, query.isin(), query.mic(), getMicByCode());
   }
 
   /** The snapshot of the instrument with all its venues, null when onvista does not know the ISIN. */
@@ -225,6 +231,7 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider
     JsonNode entry = list.path(0);
     String isin = text(entry, "isin");
     if (list.size() != 1 || isin == null || !new ISINValidator().isValid(isin, null)
+        || TYPE_INDEX.equals(text(entry, "entityType"))
         || OnvistaInstrumentTypeMapper.map(text(entry, "entityType")).isEmpty()) {
       return null;
     }
@@ -289,14 +296,17 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider
   }
 
   /**
-   * Converts the snapshot into one candidate per venue on a GT stock exchange.
+   * Converts the snapshot into one candidate per venue on a GT stock exchange. An index gives one candidate, its
+   * official notation on the queried MIC; the notations of banks that merely indicate a price are left out.
    *
-   * @param body      the snapshot
-   * @param isin      the queried ISIN
-   * @param micByCode GT MIC per onvista exchange code
+   * @param body       the snapshot
+   * @param isin       the queried ISIN
+   * @param queriedMic MIC of the query, may be null
+   * @param micByCode  GT MIC per onvista exchange code
    * @return the candidates
    */
-  static List<SecuritySearchCandidateDto> parseSnapshot(String body, String isin, Map<String, String> micByCode) {
+  static List<SecuritySearchCandidateDto> parseSnapshot(String body, String isin, String queriedMic,
+      Map<String, String> micByCode) {
     JsonNode snapshot = OBJECT_MAPPER.readTree(body);
     JsonNode instrument = snapshot.path("instrument");
     String type = text(instrument, "entityType");
@@ -308,8 +318,12 @@ public class OnvistaSecuritySearch extends BaseSecuritySearchProvider
     String homeCountry = isin.substring(0, 2);
     for (JsonNode quote : snapshot.path("quoteList").path("list")) {
       JsonNode market = quote.path("market");
-      String mic = micByCode.get(text(market, "codeExchange"));
       String notation = text(market, "idNotation");
+      if (TYPE_INDEX.equals(type) && !id.equals(notation)) {
+        continue;
+      }
+      String mic = TYPE_INDEX.equals(type) && queriedMic != null ? queriedMic
+          : micByCode.get(text(market, "codeExchange"));
       if (mic == null || notation == null) {
         continue;
       }

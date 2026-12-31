@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -38,6 +39,7 @@ import grafioschtrader.connector.instrument.six.SixFeedConnector;
 import grafioschtrader.connector.securitysearch.FixtureHttpServer;
 import grafioschtrader.connector.securitysearch.ISecuritySearchProvider;
 import grafioschtrader.connector.securitysearch.InstrumentType;
+import grafioschtrader.connector.securitysearch.SearchCandidateMatcher;
 import grafioschtrader.connector.securitysearch.SearchCandidateMatcher;
 import grafioschtrader.connector.securitysearch.SecurityBaseDataResult;
 import grafioschtrader.connector.securitysearch.SecuritySearchQuery;
@@ -921,5 +923,90 @@ class SecurityLookupServiceTest {
       lookup.lookup(isin, "CHF", null, null, 99, Locale.GERMAN, true, 42);
       assertTrue(server.requests().isEmpty());
     }
+  }
+
+  private static final String COMPOSITE_ISIN = "XC0009694271";
+  private static final Assetclass INDICES = assetclass(9, AssetclassType.EQUITIES,
+      SpecialInvestmentInstruments.NON_INVESTABLE_INDICES);
+
+  /** The connector derives {@code COMP.GTX} from the ticker and the server has prices for it - those of a share. */
+  private static GenericFeedConnector tickerConnector(FixtureHttpServer server) {
+    server.status("/history/COMP.GTX", 200, GenericConnectorDefs.HISTORY_CSV);
+    return new GenericFeedConnector(GenericConnectorDefs.securityDef("gettex", server.baseUrl(), GTX_PATTERN,
+        "{ticker}.GTX", true, "XNAS", "EQUITIES,NON_INVESTABLE_INDICES"), null, GenericConnectorHttp.withLoopback());
+  }
+
+  @Test
+  @DisplayName("Index: the prices a connector delivers for the bare ticker are those of a share and are not offered")
+  void indexTickerIsNoSymbol() {
+    knownExchange("XNAS", false);
+    try (FixtureHttpServer server = new FixtureHttpServer()) {
+      Supplier<List<IFeedConnector>> connectors = () -> List.of(tickerConnector(server));
+      assertEquals("COMP.GTX",
+          history(service(emptyProvider(), connectors)
+              .lookup("US20464U1007", "USD", "XNAS", "COMP", SHARES, Locale.GERMAN, true).candidates().getFirst(),
+              "gettex").urlExtension());
+      assertTrue(service(emptyProvider(), connectors)
+          .lookup(COMPOSITE_ISIN, "USD", "XNAS", "COMP", INDICES, Locale.GERMAN, true).candidates().isEmpty());
+      assertTrue(service(listingProvider(COMPOSITE_ISIN, "USD", "XNAS", "COMP"), connectors)
+          .lookup(COMPOSITE_ISIN, "USD", "XNAS", null, INDICES, Locale.GERMAN, true).candidates().getFirst()
+          .historyConnectors().isEmpty());
+    }
+  }
+
+  /** Answers like Boursorama or Yahoo: the hits depend on the query, the master data are those of the hit. */
+  private static ISecuritySearchProvider indexProvider(String providerId, String currency,
+      Function<SecuritySearchQuery, List<SecuritySearchCandidateDto>> hits) {
+    return new ISecuritySearchProvider() {
+      @Override
+      public String getProviderId() {
+        return providerId;
+      }
+
+      @Override
+      public boolean supports(SecuritySearchQuery query) {
+        return true;
+      }
+
+      @Override
+      public SecuritySearchResult search(SecuritySearchQuery query) {
+        return SearchCandidateMatcher.match(providerId, query, hits.apply(query));
+      }
+
+      @Override
+      public SecurityBaseDataResult getSecurityBaseData(SecuritySearchCandidateDto c, Locale locale) {
+        return SecurityBaseDataResult.ok(providerId,
+            new SecurityBaseDataDto(providerId, c.providerInstrumentId(), null, currency, c.mic(), c.name(),
+                c.providerSymbol().replace("^", ""), null, null, null, null, null, null, null, null, null, Map.of()));
+      }
+    };
+  }
+
+  private static SecuritySearchCandidateDto hit(String providerId, String symbol, String id, String mic, String name,
+      String type) {
+    return new SecuritySearchCandidateDto(providerId, symbol, id, null, null, IdentityEvidence.UNKNOWN, null,
+        IdentityEvidence.UNKNOWN, mic, IdentityEvidence.RETURNED, name, type);
+  }
+
+  @Test
+  @DisplayName("Index: the name one provider delivers leads to the symbol of Yahoo, and both form one row")
+  void indexFoundByName() {
+    knownExchange("XNAS", false);
+    ISecuritySearchProvider boursorama = indexProvider("boursorama", null,
+        _ -> List.of(hit("boursorama", "COMP", "$COMPX", "XNAS", "NASDAQ Composite", "Indice")));
+    ISecuritySearchProvider yahoo = indexProvider("yahoo", "USD",
+        query -> "NASDAQ Composite".equals(query.name())
+            ? List.of(hit("yahoo", "^IXIC", "^IXIC", "XNAS", "NASDAQ Composite", "INDEX"))
+            : List.of(hit("yahoo", "COMP", "COMP", "XNYS", "Compass, Inc.", "EQUITY")));
+    List<ISecuritySearchProvider> providers = List.of(boursorama, yahoo);
+    SecurityLookupResponse response = new SecurityLookupService(new SecuritySearchService(providers), providers,
+        List::of, new ConnectorProbe(), assetclassJpaRepository, stockexchangeJpaRepository).lookup(COMPOSITE_ISIN,
+            "USD", "XNAS", "COMP", INDICES, Locale.GERMAN, true);
+    assertEquals(1, response.candidates().size());
+    SecurityLookupCandidateDto composite = response.candidates().getFirst();
+    assertEquals(List.of("boursorama", "yahoo"), composite.providerIds());
+    assertEquals("NASDAQ Composite", composite.name());
+    assertFalse(composite.instrumentTypeMismatch());
+    assertTrue(response.hints().isEmpty(), "Compass on the NYSE is no listing of the index");
   }
 }

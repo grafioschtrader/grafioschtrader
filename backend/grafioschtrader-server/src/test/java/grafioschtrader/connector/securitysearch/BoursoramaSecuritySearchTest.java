@@ -46,7 +46,7 @@ class BoursoramaSecuritySearchTest {
   @DisplayName("Share: every market with a GT stock exchange; the prefix decides the MIC, the price the currency")
   void share() {
     List<SecuritySearchCandidateDto> candidates = BoursoramaSecuritySearch
-        .parse(FixtureHttpServer.readFixture("boursorama/search-total.html"), ROWS);
+        .parse(FixtureHttpServer.readFixture("boursorama/search-total.html"), ROWS, null);
     SecuritySearchCandidateDto paris = on(candidates, "XPAR");
     assertEquals("1rPTTE", paris.providerInstrumentId());
     assertEquals("TTE", paris.providerSymbol());
@@ -64,7 +64,7 @@ class BoursoramaSecuritySearchTest {
   @DisplayName("ETF on several markets and currencies; a bond quoted in percent has no currency")
   void etfAndBond() {
     List<SecuritySearchCandidateDto> etf = BoursoramaSecuritySearch
-        .parse(FixtureHttpServer.readFixture("boursorama/search-iwda.html"), ROWS);
+        .parse(FixtureHttpServer.readFixture("boursorama/search-iwda.html"), ROWS, null);
     assertEquals("1rAIWDA", on(etf, "XAMS").providerInstrumentId());
     assertEquals("1zEUNL", on(etf, "XETR").providerInstrumentId());
     assertEquals("1gSWDA", on(etf, "XMIL").providerInstrumentId());
@@ -73,7 +73,8 @@ class BoursoramaSecuritySearchTest {
         BoursoramaInstrumentTypeMapper.map(on(etf, "XAMS").providerInstrumentType()).orElseThrow());
 
     SecuritySearchCandidateDto oat = on(
-        BoursoramaSecuritySearch.parse(FixtureHttpServer.readFixture("boursorama/search-oat.html"), ROWS), "XPAR");
+        BoursoramaSecuritySearch.parse(FixtureHttpServer.readFixture("boursorama/search-oat.html"), ROWS, null),
+        "XPAR");
     assertEquals("1rPFR001400H7V7", oat.providerInstrumentId());
     assertNull(oat.currency());
     assertEquals(new InstrumentType(AssetclassType.FIXED_INCOME, SpecialInvestmentInstruments.DIRECT_INVESTMENT),
@@ -88,7 +89,8 @@ class BoursoramaSecuritySearchTest {
     BoursoramaFeedConnector connector = new BoursoramaFeedConnector();
     ReflectionTestUtils.setField(connector, "micProviderMapRepository", repository);
     SecuritySearchCandidateDto apple = on(
-        BoursoramaSecuritySearch.parse(FixtureHttpServer.readFixture("boursorama/search-apple.html"), ROWS), "XNAS");
+        BoursoramaSecuritySearch.parse(FixtureHttpServer.readFixture("boursorama/search-apple.html"), ROWS, null),
+        "XNAS");
     assertEquals("AAPL", apple.providerInstrumentId());
     assertEquals(Optional.of("1zSAP"),
         connector.deriveUrlExtension(base("six", "SAP", "XETR"), FeedSupport.FS_HISTORY));
@@ -109,5 +111,25 @@ class BoursoramaSecuritySearchTest {
   private static SecurityBaseDataDto base(String provider, String ticker, String mic) {
     return new SecurityBaseDataDto(provider, null, null, null, mic, null, ticker, null, null, null, null, null, null,
         null, null, null, Map.of());
+  }
+
+  @Test
+  @DisplayName("An index is bound to no exchange: it lands on the queried one, with decoded symbol and no currency")
+  void index() {
+    List<SecuritySearchCandidateDto> nasdaq = BoursoramaSecuritySearch
+        .parse(FixtureHttpServer.readFixture("boursorama/search-nasdaq-composite.html"), ROWS, "XNAS");
+    assertEquals(1, nasdaq.size());
+    SecuritySearchCandidateDto composite = nasdaq.getFirst();
+    assertEquals("$COMPX", composite.providerInstrumentId());
+    assertEquals("COMP", composite.providerSymbol());
+    assertEquals("XNAS", composite.mic());
+    assertNull(composite.currency(), "points are no currency");
+    assertEquals(new InstrumentType(null, SpecialInvestmentInstruments.NON_INVESTABLE_INDICES),
+        BoursoramaInstrumentTypeMapper.map(composite.providerInstrumentType()).orElseThrow());
+
+    assertEquals(List.of("$INX"),
+        BoursoramaSecuritySearch.parse(FixtureHttpServer.readFixture("boursorama/search-sp500.html"), ROWS, "XNYS")
+            .stream().map(SecuritySearchCandidateDto::providerInstrumentId).toList(),
+        "the S&P 500 has two equivalent symbols");
   }
 }

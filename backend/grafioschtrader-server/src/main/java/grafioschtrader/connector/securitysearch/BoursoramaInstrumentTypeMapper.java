@@ -28,6 +28,8 @@ public final class BoursoramaInstrumentTypeMapper {
     case BoursoramaSecuritySearch.TYPE_SHARE -> Optional
         .of(new InstrumentType(AssetclassType.EQUITIES, SpecialInvestmentInstruments.DIRECT_INVESTMENT));
     case BoursoramaSecuritySearch.TYPE_ETF -> Optional.of(new InstrumentType(null, SpecialInvestmentInstruments.ETF));
+    case BoursoramaSecuritySearch.TYPE_INDEX -> Optional
+        .of(new InstrumentType(null, SpecialInvestmentInstruments.NON_INVESTABLE_INDICES));
     case BoursoramaSecuritySearch.TYPE_BOND -> Optional
         .of(new InstrumentType(AssetclassType.FIXED_INCOME, SpecialInvestmentInstruments.DIRECT_INVESTMENT));
     default -> Optional.empty();

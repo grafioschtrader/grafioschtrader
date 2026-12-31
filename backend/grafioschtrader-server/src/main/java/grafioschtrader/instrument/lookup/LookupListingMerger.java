@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import grafioschtrader.connector.securitysearch.EuronextSecuritySearch;
+import grafioschtrader.connector.securitysearch.IndexName;
 import grafioschtrader.connector.securitysearch.InstrumentType;
 import grafioschtrader.connector.securitysearch.OpenFigiSecuritySearch;
 import grafioschtrader.connector.securitysearch.SixSecuritySearch;
@@ -15,6 +16,7 @@ import grafioschtrader.connector.securitysearch.ViennaSecuritySearch;
 import grafioschtrader.connector.securitysearch.XetraSecuritySearch;
 import grafioschtrader.dto.SecurityBaseDataDto;
 import grafioschtrader.instrument.lookup.LookupListing.FieldConflict;
+import grafioschtrader.types.SpecialInvestmentInstruments;
 
 /**
  * Merges the listings that several providers found for the same instrument on the same exchange, so that the dialog
@@ -33,8 +35,10 @@ import grafioschtrader.instrument.lookup.LookupListing.FieldConflict;
  * providers. A row without ISIN, e.g. Yahoo's, takes the ISIN of a listing it absorbs by ticker, which lets a listing
  * without ticker of the same ISIN join it; when no listing confirmed the ISIN, a listing without ticker joins the one
  * row without ISIN of its exchange and currency. A listing without currency - Euronext, or a bond Boursorama quotes in
- * percent - is compatible with any; a primary listing without currency takes the one of the listing it absorbs. The raw
- * attributes of a secondary provider are kept with its provider id as prefix, e.g. {@code yahoo.instrumentType}.
+ * percent - is compatible with any; a primary listing without currency takes the one of the listing it absorbs. Two
+ * listings of an index are the same when they agree in name instead of ticker, because every provider has a symbol of
+ * its own for it. The raw attributes of a secondary provider are kept with its provider id as prefix, e.g. {@code
+ * yahoo.instrumentType}.
  * </p>
  */
 final class LookupListingMerger {
@@ -137,11 +141,24 @@ final class LookupListingMerger {
     for (int i = 0; i < listings.size(); i++) {
       LookupListing primary = listings.get(i);
       boolean providerAlreadyMerged = primary.providerIds().contains(secondary.candidate().providerId());
-      if (!providerAlreadyMerged && isSameListing(primary.baseData(), secondary.baseData())) {
+      if (!providerAlreadyMerged
+          && (isSameListing(primary.baseData(), secondary.baseData()) || isSameIndex(primary, secondary))) {
         return i;
       }
     }
     return -1;
+  }
+
+  private static boolean isSameIndex(LookupListing primary, LookupListing secondary) {
+    return isIndex(primary) && isIndex(secondary)
+        && isSameExchangeAndCurrency(primary.baseData(), secondary.baseData())
+        && IndexName.same(primary.baseData().name(), secondary.baseData().name());
+  }
+
+  private static boolean isIndex(LookupListing listing) {
+    return listing.instrumentType()
+        .filter(t -> t.specialInvestmentInstrument() == SpecialInvestmentInstruments.NON_INVESTABLE_INDICES)
+        .isPresent();
   }
 
   static boolean isSameListing(SecurityBaseDataDto primary, SecurityBaseDataDto secondary) {
@@ -193,7 +210,8 @@ final class LookupListingMerger {
 
   /**
    * Fields whose disagreement is reported. Names are left out: every provider spells them its own way ("Chegg Inc"
-   * against "Chegg, Inc."), so a difference says nothing. The ticker cannot differ, since it decides the merge.
+   * against "Chegg, Inc."), so a difference says nothing. The ticker decides the merge, so it differs only for an
+   * index, where every provider has its own.
    */
   static final List<String> CONFLICT_FIELDS = List.of("activeFromDate", "activeToDate", "distributionFrequency",
       "denomination");

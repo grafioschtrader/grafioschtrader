@@ -33,6 +33,8 @@ public final class OnvistaInstrumentTypeMapper {
         .of(new InstrumentType(AssetclassType.FIXED_INCOME, SpecialInvestmentInstruments.DIRECT_INVESTMENT));
     case "ETF" -> Optional.of(new InstrumentType(null, SpecialInvestmentInstruments.ETF));
     case "FUND" -> Optional.of(new InstrumentType(null, SpecialInvestmentInstruments.MUTUAL_FUND));
+    case OnvistaSecuritySearch.TYPE_INDEX -> Optional
+        .of(new InstrumentType(null, SpecialInvestmentInstruments.NON_INVESTABLE_INDICES));
     default -> Optional.empty();
     };
   }

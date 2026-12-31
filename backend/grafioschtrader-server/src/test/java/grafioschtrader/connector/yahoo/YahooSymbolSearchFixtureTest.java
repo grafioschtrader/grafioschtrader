@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import grafioschtrader.connector.securitysearch.FixtureHttpServer;
+import grafioschtrader.connector.securitysearch.IndexName;
 import grafioschtrader.connector.securitysearch.SecuritySearchQuery;
 import grafioschtrader.connector.securitysearch.SecuritySearchResult;
 import grafioschtrader.dto.SecuritySearchCandidateDto;
@@ -158,5 +159,25 @@ class YahooSymbolSearchFixtureTest {
     server.fixture(PATH, "yahoo/empty.json");
     assertEquals(SecuritySearchStatus.NO_MATCH,
         search().search(SecuritySearchQuery.of("CH0373476636", null, "XSWX", null)).status());
+  }
+
+  @Test
+  @DisplayName("COMP is the share Compass at Yahoo; with the name of the index only ^IXIC remains")
+  void indexByName() {
+    server.fixture(PATH + "?q=COMP", "yahoo/ticker-comp.json");
+    SecuritySearchResult result = search()
+        .search(new SecuritySearchQuery("XC0009694271", "USD", "XNAS", "COMP", "NASDAQ Composite", 10));
+    assertEquals(List.of("^IXIC"), result.candidates().stream().map(c -> c.providerSymbol()).toList());
+    assertEquals("XNAS", result.candidates().getFirst().mic());
+    assertEquals(1, server.requests().size(), "neither the ISIN nor the name had to be searched");
+  }
+
+  @ParameterizedTest
+  @CsvSource({ "NASDAQ-100, NASDAQ 100 INDEX, true", "S&P 500, S&P 500 INDEX, true",
+      "NASDAQ Composite, NASDAQ Composite Total Return, false", "NASDAQ Composite, NASDAQ Composite Index CAD, false",
+      "Index, Index, true", ", , false" })
+  @DisplayName("Index names: spelling and a trailing Index do not matter, a variant is another index")
+  void indexNames(String a, String b, boolean same) {
+    assertEquals(same, IndexName.same(a, b));
   }
 }

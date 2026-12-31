@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -42,6 +43,7 @@ import grafioschtrader.connector.securitysearch.EodhdSecuritySearch;
 import grafioschtrader.connector.securitysearch.EuronextInstrumentTypeMapper;
 import grafioschtrader.connector.securitysearch.EuronextSecuritySearch;
 import grafioschtrader.connector.securitysearch.ISecuritySearchProvider;
+import grafioschtrader.connector.securitysearch.IndexName;
 import grafioschtrader.connector.securitysearch.InstrumentType;
 import grafioschtrader.connector.securitysearch.NasdaqNordicSecuritySearch;
 import grafioschtrader.connector.securitysearch.OnvistaInstrumentTypeMapper;
@@ -308,9 +310,9 @@ public class SecurityLookupService {
     FeedApplicability applicable = feedApplicability(chosen, stockexchange);
     Set<String> covering = coveringProviders(connectors, query.mic(), stockexchange, chosen);
     List<SecuritySearchResult> results = new ArrayList<>(
-        securitySearchService.search(query, covering, SEARCH_DEADLINE));
+        withoutOtherTypes(securitySearchService.search(query, covering, SEARCH_DEADLINE), chosen));
     List<LookupListing> listings = collectListings(results, query, locale);
-    List<SecuritySearchResult> indexSearch = searchIndexByCode(query, chosen, covering, listings);
+    List<SecuritySearchResult> indexSearch = searchIndexByCodeOrName(query, chosen, covering, listings);
     if (!indexSearch.isEmpty()) {
       Set<String> repeated = indexSearch.stream().map(SecuritySearchResult::providerId).collect(Collectors.toSet());
       results.removeIf(r -> repeated.contains(r.providerId()));
@@ -374,27 +376,91 @@ public class SecurityLookupService {
 
   /** Providers that find an index by its code when its ISIN is unknown to them. */
   private static final Set<String> INDEX_CODE_PROVIDERS = Set.of(YahooHelper.YAHOO, EodhdSecuritySearch.PROVIDER_ID);
+  /** Upper bound of the index names Yahoo is asked with, as its request budget is small. */
+  private static final int MAX_INDEX_NAMES = 3;
+
+  /**
+   * Drops the hits that cannot be the chosen index: a provider that does not know the ISIN and is searched by the
+   * ticker answers {@code COMP}, the code of the NASDAQ Composite, with the share Compass. A hit that names the ISIN stays,
+   * so that a wrongly chosen asset class is still reported. For any other asset class nothing is dropped.
+   */
+  private static List<SecuritySearchResult> withoutOtherTypes(List<SecuritySearchResult> results, ChosenType chosen) {
+    if (!chosen.isIndex()) {
+      return results;
+    }
+    Predicate<SecuritySearchCandidateDto> possible = c -> c.isin() != null && c.isinEvidence().isEstablished()
+        || !contradictsChosenType(deriveInstrumentType(c, fromSearchCandidate(c, c.mic())), chosen);
+    return results.stream().map(r -> {
+      List<SecuritySearchCandidateDto> candidates = r.candidates().stream().filter(possible).toList();
+      SecuritySearchStatus status = r.status() == SecuritySearchStatus.OK && candidates.isEmpty()
+          ? SecuritySearchStatus.NO_MATCH
+          : r.status();
+      return new SecuritySearchResult(r.providerId(), status, candidates, r.rejectedCandidates(), r.detail(),
+          r.otherMicCandidates().stream().filter(possible).toList());
+    }).toList();
+  }
 
   /**
    * Yahoo finds no index by its ISIN, EODHD only some, and an index symbol cannot be derived from the code either
-   * ({@code ^GSPC} for the S&P 500). When an index was chosen and another provider - Nasdaq Nordic or the EODHD index
-   * list, for instance - delivered the index code, Yahoo and EODHD are asked once more with that code if they found
-   * nothing; their answers replace the first ones.
+   * ({@code ^GSPC} for the S&P 500). When an index was chosen and another provider - onvista, Boursorama, Nasdaq Nordic
+   * or the EODHD index list, for instance - delivered its code or name, Yahoo and EODHD are asked once more if they
+   * found nothing; their answers replace the first ones. EODHD is asked only with a new code. Yahoo is asked with every
+   * distinct name until it finds the index, as providers name one differently ({@code Dow Jones} and
+   * {@code Dow Jones Industrial Average}); names of listings that carry the ISIN come first.
    *
    * @return the results of the second search, empty when it does not apply
    */
-  private List<SecuritySearchResult> searchIndexByCode(SecuritySearchQuery query, ChosenType chosen,
+  private List<SecuritySearchResult> searchIndexByCodeOrName(SecuritySearchQuery query, ChosenType chosen,
       Set<String> covering, List<LookupListing> listings) {
-    if (chosen.sii() != SpecialInvestmentInstruments.NON_INVESTABLE_INDICES) {
+    if (!chosen.isIndex()) {
       return List.of();
     }
     Set<String> missing = INDEX_CODE_PROVIDERS.stream().filter(covering::contains)
-        .filter(id -> listings.stream().noneMatch(l -> l.providerIds().contains(id))).collect(Collectors.toSet());
-    Optional<String> code = listings.stream().map(l -> l.baseData().tickerSymbol())
-        .filter(t -> t != null && !t.isBlank() && !t.equalsIgnoreCase(query.ticker())).findFirst();
-    return missing.isEmpty() || code.isEmpty() ? List.of()
-        : securitySearchService.search(SecuritySearchQuery.of(query.isin(), query.currency(), query.mic(), code.get()),
-            missing, SEARCH_DEADLINE);
+        .filter(id -> listings.stream().noneMatch(l -> l.providerIds().contains(id)))
+        .collect(Collectors.toCollection(HashSet::new));
+    String code = listings.stream().map(l -> l.baseData().tickerSymbol())
+        .filter(t -> t != null && !t.isBlank() && !t.equalsIgnoreCase(query.ticker())).findFirst().orElse(null);
+    List<String> names = indexNames(listings);
+    Map<String, SecuritySearchResult> found = new LinkedHashMap<>();
+    if (code != null && missing.remove(EodhdSecuritySearch.PROVIDER_ID)) {
+      searchIndex(query, code, null, EodhdSecuritySearch.PROVIDER_ID, chosen, found);
+    }
+    if (missing.contains(YahooHelper.YAHOO)) {
+      if (names.isEmpty() && code != null) {
+        searchIndex(query, code, null, YahooHelper.YAHOO, chosen, found);
+      }
+      for (String name : names) {
+        if (searchIndex(query, code == null ? query.ticker() : code, name, YahooHelper.YAHOO, chosen, found)) {
+          break;
+        }
+      }
+    }
+    return List.copyOf(found.values());
+  }
+
+  /** The distinct names of the listings, those that carry the ISIN first. */
+  private static List<String> indexNames(List<LookupListing> listings) {
+    Map<String, String> nameByKey = new LinkedHashMap<>();
+    listings.stream().map(LookupListing::baseData)
+        .sorted(Comparator.comparing((SecurityBaseDataDto d) -> d.isin() == null)).map(SecurityBaseDataDto::name)
+        .filter(name -> IndexName.key(name) != null)
+        .forEach(name -> nameByKey.putIfAbsent(IndexName.key(name), name));
+    return nameByKey.values().stream().limit(MAX_INDEX_NAMES).toList();
+  }
+
+  /**
+   * Asks one provider for the index and keeps its answer, which replaces an earlier one of the same provider.
+   *
+   * @return true when the provider found the index on the queried exchange
+   */
+  private boolean searchIndex(SecuritySearchQuery query, String code, String name, String providerId, ChosenType chosen,
+      Map<String, SecuritySearchResult> found) {
+    List<SecuritySearchResult> results = withoutOtherTypes(
+        securitySearchService.search(new SecuritySearchQuery(query.isin(), query.currency(), query.mic(), code, name,
+            query.maxResults()), Set.of(providerId), SEARCH_DEADLINE),
+        chosen);
+    results.forEach(r -> found.put(r.providerId(), r));
+    return results.stream().flatMap(r -> r.candidates().stream()).anyMatch(c -> isOnQueriedMic(c, query.mic()));
   }
 
   /** Whether dividend and split connectors make sense for the chosen asset class at the exchange. */
@@ -438,6 +504,9 @@ public class SecurityLookupService {
 
   /** Asset class chosen by the user; type and financial instrument are those of the asset class. */
   record ChosenType(Integer idAssetClass, AssetclassType categoryType, SpecialInvestmentInstruments sii) {
+    boolean isIndex() {
+      return sii == SpecialInvestmentInstruments.NON_INVESTABLE_INDICES;
+    }
   }
 
   /**
@@ -700,7 +769,7 @@ public class SecurityLookupService {
         for (IFeedConnector connector : qualifyingConnectors(connectors, feedSupport, mic, countryCode, categoryType,
             sii)) {
           if (needsUrlExtension(connector, feedSupport)) {
-            deriveUrlExtension(connector, baseData, providerBaseData, feedSupport)
+            deriveUrlExtension(connector, baseData, providerBaseData, feedSupport, sii)
                 .ifPresent(urlExtension -> feedProbes.add(new PlannedProbe(connector, urlExtension)));
           } else {
             feedProbes.add(new PlannedProbe(connector, null));
@@ -797,13 +866,22 @@ public class SecurityLookupService {
    * the merged ticker is the first ticker any provider delivered, a ticker-based derivation gains nothing from the last
    * group. A derivation that fails on one source, e.g. because the exchange mapping cannot be read, is logged and the
    * next source is tried; a connector that derives from none is not offered.
+   *
+   * <p>
+   * The code of an index is no symbol of any connector and often the ticker of a share: {@code COMP} is the NASDAQ
+   * Composite, but Yahoo delivers the prices of Compass for it, and no probe could tell them apart. For an index the
+   * ticker is therefore hidden from a connector unless the master data come from its own search provider.
+   * </p>
    */
   private Optional<String> deriveUrlExtension(IFeedConnector connector, SecurityBaseDataDto baseData,
-      List<SecurityBaseDataDto> providerBaseData, FeedSupport feedSupport) {
+      List<SecurityBaseDataDto> providerBaseData, FeedSupport feedSupport, SpecialInvestmentInstruments sii) {
     List<SecurityBaseDataDto> sources = new ArrayList<>();
     providerBaseData.stream().filter(d -> isOwnProvider(connector, d.providerId())).forEach(sources::add);
     sources.add(baseData);
     providerBaseData.stream().filter(d -> !isOwnProvider(connector, d.providerId())).forEach(sources::add);
+    if (sii == SpecialInvestmentInstruments.NON_INVESTABLE_INDICES) {
+      sources.replaceAll(d -> isOwnProvider(connector, d.providerId()) ? d : withoutTicker(d));
+    }
     for (SecurityBaseDataDto source : sources) {
       try {
         Optional<String> urlExtension = connector.deriveUrlExtension(source, feedSupport);
@@ -817,6 +895,13 @@ public class SecurityLookupService {
       }
     }
     return Optional.empty();
+  }
+
+  private static SecurityBaseDataDto withoutTicker(SecurityBaseDataDto d) {
+    return d.tickerSymbol() == null ? d
+        : new SecurityBaseDataDto(d.providerId(), d.providerInstrumentId(), d.isin(), d.currency(), d.mic(), d.name(),
+            null, d.issuerCountry(), d.activeFromDate(), d.activeToDate(), d.distributionFrequency(), d.denomination(),
+            d.productLink(), d.stockexchangeLink(), d.listedSince(), d.distributing(), d.providerAttributes());
   }
 
   /** Tells whether the search provider belongs to the same data source as the connector. */

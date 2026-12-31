@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.util.UriUtils;
 
 import grafioschtrader.dto.CurrencypairSearchHit;
 import grafioschtrader.dto.SecurityBaseDataDto;
@@ -47,6 +48,12 @@ import io.github.bucket4j.Bandwidth;
  * while the MIC counts as delivered through the prefix. The currency is the one of the last price ({@code €},
  * {@code $}, {@code CHF}, {@code GBX} …); a bond quoted in percent has none. Master data is the hit itself.
  * </p>
+ *
+ * <p>
+ * An index ({@code Indice}) is bound to no exchange: its symbol ({@code $COMPX}, {@code 1rPCAC}) follows no common rule
+ * and its venue is often no exchange either ({@code Index Ex}). It is therefore placed on the queried MIC. It is quoted
+ * in points, so its currency stays unknown.
+ * </p>
  */
 @Component
 public class BoursoramaSecuritySearch extends BaseSecuritySearchProvider implements ICurrencypairSearchProvider {
@@ -58,6 +65,7 @@ public class BoursoramaSecuritySearch extends BaseSecuritySearchProvider impleme
   static final String TYPE_SHARE = "Action";
   static final String TYPE_ETF = "ETF";
   static final String TYPE_BOND = "BND";
+  static final String TYPE_INDEX = "Indice";
 
   private static final String DEFAULT_BASE_URL = "https://www.boursorama.com/";
   private static final Pattern HIT = Pattern.compile(
@@ -184,24 +192,28 @@ public class BoursoramaSecuritySearch extends BaseSecuritySearchProvider impleme
         .newBuilder(
             URI.create(baseUrl + "recherche/ajax?query=" + URLEncoder.encode(query.isin(), StandardCharsets.UTF_8)))
         .header("X-Requested-With", "XMLHttpRequest"));
-    return parse(body, getRows());
+    return parse(body, getRows(), query.mic());
   }
 
   /**
-   * Converts the search answer into one candidate per hit on a GT stock exchange.
+   * Converts the search answer into one candidate per hit on a GT stock exchange. Boursorama may hold an index under
+   * several equivalent symbols ({@code $INX} and {@code 1cSPX} for the S&P 500); the first one is taken.
    *
-   * @param html the search answer
-   * @param rows the {@code boursorama} rows of {@code mic_provider_map}
+   * @param html       the search answer
+   * @param rows       the {@code boursorama} rows of {@code mic_provider_map}
+   * @param queriedMic MIC of the query, on which an index is placed; may be null
    * @return the candidates, each symbol once
    */
-  static List<SecuritySearchCandidateDto> parse(String html, List<MicProviderMap> rows) {
+  static List<SecuritySearchCandidateDto> parse(String html, List<MicProviderMap> rows, String queriedMic) {
     List<MicProviderMap> byPrefixLength = rows.stream()
         .sorted(Comparator.comparingInt((MicProviderMap r) -> r.getCodeProvider().length()).reversed()).toList();
     List<SecuritySearchCandidateDto> candidates = new ArrayList<>();
     Set<String> seen = new HashSet<>();
+    boolean indexFound = false;
     Matcher hit = HIT.matcher(html);
     while (hit.find()) {
-      String symbol = HtmlUtils.htmlUnescape(hit.group(2));
+      // The link carries the symbol URL-encoded, e.g. %24COMPX
+      String symbol = UriUtils.decode(HtmlUtils.htmlUnescape(hit.group(2)), StandardCharsets.UTF_8);
       if (!seen.add(symbol)) {
         continue;
       }
@@ -210,11 +222,13 @@ public class BoursoramaSecuritySearch extends BaseSecuritySearchProvider impleme
       if (texts.size() < 4 || !isListedType(texts.get(1))) {
         continue;
       }
-      String mic = mic(symbol, texts.get(3), byPrefixLength);
-      if (mic == null) {
+      boolean index = TYPE_INDEX.equals(texts.get(1));
+      String mic = index ? queriedMic : mic(symbol, texts.get(3), byPrefixLength);
+      if (mic == null || index && indexFound) {
         continue;
       }
-      String currency = texts.size() > 4 ? currency(texts.get(4)) : null;
+      indexFound |= index;
+      String currency = texts.size() > 4 && !index ? currency(texts.get(4)) : null;
       candidates.add(new SecuritySearchCandidateDto(PROVIDER_ID, texts.get(2), symbol, texts.get(3), null,
           IdentityEvidence.UNKNOWN, currency, currency == null ? IdentityEvidence.UNKNOWN : IdentityEvidence.RETURNED,
           mic, IdentityEvidence.RETURNED, texts.get(0), texts.get(1)));
@@ -236,7 +250,7 @@ public class BoursoramaSecuritySearch extends BaseSecuritySearchProvider impleme
   }
 
   private static boolean isListedType(String type) {
-    return TYPE_SHARE.equals(type) || TYPE_ETF.equals(type) || TYPE_BOND.equals(type);
+    return TYPE_SHARE.equals(type) || TYPE_ETF.equals(type) || TYPE_BOND.equals(type) || TYPE_INDEX.equals(type);
   }
 
   /**

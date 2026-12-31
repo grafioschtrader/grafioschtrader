@@ -4,6 +4,7 @@ import java.text.Normalizer;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import grafioschtrader.GlobalConstants;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 
 /**
@@ -43,8 +44,8 @@ public final class StockexchangeLinkResolver {
    * @param ticker exchange ticker, e.g. {@code AAPL}, {@code 7203} in Tokyo, {@code 0700} in Hong Kong; may be null
    * @param isin   ISIN of the listing; may be null
    * @param name   name of the instrument, which London shows in the path; may be null
-   * @param sii    derived financial instrument; NASDAQ and Borsa Italiana keep ETFs on their own path, several
-   *               exchanges serve shares only
+   * @param sii    derived financial instrument; NASDAQ and Borsa Italiana keep ETFs on their own path, NASDAQ
+   *               also indices, whose code may be the ticker of a share; several exchanges serve shares only
    * @param locale language of the user; NASDAQ offers a German page, TMX a French one
    * @return the hyperlink, or null when no template applies
    */
@@ -53,12 +54,15 @@ public final class StockexchangeLinkResolver {
     if (mic == null) {
       return null;
     }
-    String t = ticker == null || ticker.isBlank() ? null : ticker.trim().toUpperCase(Locale.ROOT);
+    boolean index = sii == SpecialInvestmentInstruments.NON_INVESTABLE_INDICES;
+    // The code of an index may be the ticker of a share, so only the exchange with index pages of its own gets it
+    String t = ticker == null || ticker.isBlank() || index && !GlobalConstants.STOCK_EX_MIC_NASDAQ.equals(mic) ? null
+        : ticker.trim().toUpperCase(Locale.ROOT);
     boolean share = sii == SpecialInvestmentInstruments.DIRECT_INVESTMENT;
     boolean etf = sii == SpecialInvestmentInstruments.ETF;
     String language = locale == null ? "" : locale.getLanguage();
     return switch (mic) {
-    case "XNAS" -> t == null ? null
+    case "XNAS" -> t == null ? null : index ? "https://indexes.nasdaq.com/Index/Overview/" + t
         : "https://www.nasdaq.com/" + ("de".equals(language) ? "de/" : "") + "market-activity/"
             + (etf ? "etf/" : "stocks/") + t.toLowerCase(Locale.ROOT);
     case "XNYS" -> t == null ? null : "https://www.nyse.com/quote/XNYS:" + t;

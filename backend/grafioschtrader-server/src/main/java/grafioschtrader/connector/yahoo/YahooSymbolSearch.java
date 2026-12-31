@@ -15,14 +15,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.connector.securitysearch.BaseSecuritySearchProvider;
+import grafioschtrader.connector.securitysearch.IndexName;
 import grafioschtrader.connector.securitysearch.MarketSegmentMics;
 import grafioschtrader.connector.securitysearch.SearchFailureException;
 import grafioschtrader.connector.securitysearch.SecuritySearchQuery;
@@ -56,8 +59,10 @@ import tools.jackson.databind.JsonNode;
  * <p>
  * When the ISIN search yields no candidate on the queried exchange, the ticker is searched as well, because Yahoo often
  * knows an ISIN only for one of several listings. Of its hits only those with exactly this ticker count, because a
- * similar one belongs to another instrument. All Yahoo searches of the application share the request budget of this
- * bean (two tokens, one more every two seconds), as Yahoo answers bursts with HTTP 429.
+ * similar one belongs to another instrument. An index is the exception: its Yahoo symbol may differ from its code
+ * ({@code ^IXIC} for {@code COMP}, the ticker of the share Compass), so a query that carries the name of the index is
+ * answered with indices only, found by the ticker or else by the name. All Yahoo searches of the application share the
+ * request budget of this bean (two tokens, one more every two seconds), as Yahoo answers bursts with HTTP 429.
  * </p>
  *
  * <p>
@@ -75,6 +80,8 @@ public class YahooSymbolSearch extends BaseSecuritySearchProvider {
   private static final String DEFAULT_CHART_URL = "https://query2.finance.yahoo.com/v8/finance/chart/";
   /** Yahoo writes an index with a leading caret, e.g. {@code ^OMXH25}. */
   private static final String INDEX_PREFIX = "^";
+  /** Quote type of an index. */
+  static final String TYPE_INDEX = "INDEX";
 
   /**
    * The background user-defined field job resolves symbols from five threads; a token may therefore take longer than in
@@ -130,6 +137,9 @@ public class YahooSymbolSearch extends BaseSecuritySearchProvider {
   @Override
   protected List<SecuritySearchCandidateDto> fetchCandidates(SecuritySearchQuery query) throws Exception {
     ExchangeMapping mapping = getExchangeMapping();
+    if (query.name() != null) {
+      return fetchIndex(query, mapping);
+    }
     List<SecuritySearchCandidateDto> candidates = new ArrayList<>();
     if (query.isin() != null) {
       candidates.addAll(toCandidates(query, mapping, requestQuotes(query.isin()), query.isin()));
@@ -142,6 +152,25 @@ public class YahooSymbolSearch extends BaseSecuritySearchProvider {
       candidates.addAll(toCandidates(query, mapping, quotes, query.ticker()));
     }
     return candidates;
+  }
+
+  /**
+   * Finds an index whose name another provider delivered. The ISIN is not searched, since Yahoo knows no index by it.
+   * The ticker comes first, because Yahoo often answers the official code with the index; the name follows only when
+   * the ticker gave nothing on the queried exchange. Of several symbols of the same index ({@code ^GSPC} and
+   * {@code ^SPX} for the S&P 500) the one Yahoo ranks first is taken.
+   */
+  private List<SecuritySearchCandidateDto> fetchIndex(SecuritySearchQuery query, ExchangeMapping mapping)
+      throws Exception {
+    List<SecuritySearchCandidateDto> candidates = new ArrayList<>();
+    for (String term : Stream.of(query.ticker(), query.name()).filter(Objects::nonNull).toList()) {
+      if (!hasCandidateOnQueriedMic(query, candidates)) {
+        List<Quote> indices = requestQuotes(term).stream().filter(q -> TYPE_INDEX.equals(q.quoteType)).toList();
+        candidates.addAll(toCandidates(query, mapping, indices, term));
+      }
+    }
+    return candidates.stream().filter(c -> query.mic() == null || c.hasEstablishedMic() && query.mic().equals(c.mic()))
+        .limit(1).toList();
   }
 
   @Override
@@ -224,8 +253,8 @@ public class YahooSymbolSearch extends BaseSecuritySearchProvider {
    * documentation.
    *
    * An index is bound to no exchange, and Yahoo names one at will ({@code ^OMXH25}, the Helsinki index, under
-   * {@code STO}). A quote of type {@code INDEX} whose symbol is exactly {@code ^} plus the search term is therefore
-   * placed on the queried MIC.
+   * {@code STO}). A quote of type {@code INDEX} whose symbol is exactly {@code ^} plus the search term, or whose name
+   * is the one of the query, is therefore placed on the queried MIC.
    *
    * @param query      the search query
    * @param mapping    the Yahoo exchange mapping
@@ -240,7 +269,8 @@ public class YahooSymbolSearch extends BaseSecuritySearchProvider {
       if (q.symbol == null) {
         continue;
       }
-      String mic = query.mic() != null && isIndexOfTerm(q, searchTerm) ? query.mic()
+      String mic = query.mic() != null && (isIndexOfTerm(q, searchTerm) || isIndexOfName(q, query.name()))
+          ? query.mic()
           : mapping.deriveMic(query.mic(), q.exchange, q.symbol);
       candidates.add(
           new SecuritySearchCandidateDto(YahooHelper.YAHOO, q.symbol, null, q.exchange, null, IdentityEvidence.UNKNOWN,
@@ -258,7 +288,7 @@ public class YahooSymbolSearch extends BaseSecuritySearchProvider {
    */
   static boolean isTickerOrIndex(Quote quote, String ticker) {
     return quote.symbol != null
-        && ("INDEX".equals(quote.quoteType) || foldTicker(quote.symbol).equals(foldTicker(ticker))
+        && (TYPE_INDEX.equals(quote.quoteType) || foldTicker(quote.symbol).equals(foldTicker(ticker))
             || foldTicker(exchangeTicker(quote.symbol)).equals(foldTicker(ticker)));
   }
 
@@ -267,8 +297,14 @@ public class YahooSymbolSearch extends BaseSecuritySearchProvider {
   }
 
   private static boolean isIndexOfTerm(Quote quote, String searchTerm) {
-    return "INDEX".equals(quote.quoteType) && searchTerm != null
-        && quote.symbol.equalsIgnoreCase(INDEX_PREFIX + searchTerm.trim());
+    return TYPE_INDEX.equals(quote.quoteType) && searchTerm != null
+        && (quote.symbol.equalsIgnoreCase(INDEX_PREFIX + searchTerm.trim())
+            || quote.symbol.equalsIgnoreCase(searchTerm.trim()));
+  }
+
+  private static boolean isIndexOfName(Quote quote, String name) {
+    return TYPE_INDEX.equals(quote.quoteType)
+        && (IndexName.same(quote.longname, name) || IndexName.same(quote.shortname, name));
   }
 
   private ExchangeMapping getExchangeMapping() {

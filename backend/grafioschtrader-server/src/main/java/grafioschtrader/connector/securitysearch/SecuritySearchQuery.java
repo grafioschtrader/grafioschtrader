@@ -18,7 +18,8 @@ import java.util.regex.Pattern;
  * @param currency   trading currency, may be null when unknown
  * @param mic        MIC of the listing exchange, may be null when unknown
  * @param ticker     ticker symbol used as a fallback query, may be null
- * @param name       name of the instrument, may be null; not used by the current providers
+ * @param name       name of an index another provider found by the ISIN, may be null; Yahoo, which knows no index by
+ *                   its ISIN, searches with it
  * @param maxResults upper bound of the candidates a single provider returns
  */
 public record SecuritySearchQuery(String isin, String currency, String mic, String ticker, String name,
