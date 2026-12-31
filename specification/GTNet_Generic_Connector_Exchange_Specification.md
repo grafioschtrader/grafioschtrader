@@ -237,9 +237,8 @@ After the commit, when the connector is activated:
 5. `GenericFeedConnectorFactory.reload()`.
 6. Reset the retry counters of its instruments with `SecurityJpaRepository.resetRetryCountersByConnector` and
    `CurrencypairJpaRepository.resetRetryCountersByConnector`. Instruments that gave up while the provider could not be
-   read would otherwise stay without prices despite the repair. The two methods are called directly:
-   `ResetConnectorRetryCountersTask` looks only among the programmed connectors and treats an id it does not find as
-   "all connectors".
+   read would otherwise stay without prices despite the repair. The two methods are called directly instead of through
+   `ResetConnectorRetryCountersTask`, so the counters are reset when the dialog reports the update.
 
 **URL extensions.** An update can bring a new `regex_url_pattern`, for example because the provider now uses another
 identifier. The extensions of the instruments are not converted. The dialog states how many instruments have an
