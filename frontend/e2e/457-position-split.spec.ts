@@ -80,9 +80,11 @@ test.describe('split of a position by portfolio', () => {
     test(`the tab ${portfolioGroup} names the portfolio and splits a position`, async ({ page }) => {
       await loginAsFixtureUser(page, 'alledit');
       await mockHoldings(page);
+      // The tree item spans its expanded children, so its centre lies on a securities account once portfolios exist.
       await page
         .getByRole('treeitem', { name: /^Portfolios-/ })
         .first()
+        .locator(':scope > .p-tree-node-content')
         .click();
       await page.getByRole('tab', { name: tab }).click();
 
