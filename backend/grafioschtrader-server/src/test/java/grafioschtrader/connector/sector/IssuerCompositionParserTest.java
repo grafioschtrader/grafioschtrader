@@ -325,6 +325,28 @@ class IssuerCompositionParserTest {
   }
 
   @Test
+  @DisplayName("Xtrackers leaves out futures and warrants without a weight but not an equity without one")
+  void xtrackersWeightlessDerivatives() throws Exception {
+    Sheet sheet = new Sheet();
+    sheet.row(1, "Name", "ISIN", "Exchange", "Type of Security", "Weighting");
+    sheet.row(2, "TOYOTA MOTOR CORP", "JP3633400001", "Tokyo Stock Exchange", "Equities", 1.0);
+    sheet.row(3, "TOPIX INDX FUTR   MAR27", "___ADI391CG7", "-", "Future", "N/A");
+    sheet.row(4, "CONSTELLATION SOFTWARE INC", "CA21037X1345", "-", "Warrants", "N/A");
+
+    CompositionAnswer answer = XtrackersCompositionConnector.parse(sheet.xlsx(), UNZIPPED, ROWS,
+        SectorMatchMethod.ISSUER_REF);
+
+    assertThat(((HoldingsContent) answer.content()).positions()).containsExactly(new RawPosition("JP3633400001",
+        "Tokyo Stock Exchange", null, "TOYOTA MOTOR CORP", null, "Equities", null, 1.0, null));
+
+    sheet.row(5, "HITACHI LTD", "JP3788600009", "Tokyo Stock Exchange", "Equities", "N/A");
+    byte[] xlsx = sheet.xlsx();
+    assertThatThrownBy(() -> XtrackersCompositionConnector.parse(xlsx, UNZIPPED, ROWS, SectorMatchMethod.ISSUER_REF))
+        .isInstanceOfSatisfying(Rejection.class,
+            e -> assertThat(e.answer().outcome()).isEqualTo(SectorOutcome.INSUFFICIENT));
+  }
+
+  @Test
   @DisplayName("SPDR reads the As of metadata, keeps a CUSIP out of the ISIN and recognises the cash row")
   void spdrHoldings() throws Exception {
     Sheet sheet = new Sheet();
