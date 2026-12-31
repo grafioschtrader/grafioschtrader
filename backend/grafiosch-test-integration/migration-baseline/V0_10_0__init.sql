@@ -347,10 +347,12 @@ CREATE TABLE `oauth_authorization` (
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `propose_change_entity` (
   `id_propose_request` int(11) NOT NULL,
-  `id_entity` int(11) NOT NULL,
+  `id_entity` int(11) DEFAULT NULL,
+  `id_parent_entity` int(11) DEFAULT NULL,
   `id_owner_entity` int(11) NOT NULL,
   PRIMARY KEY (`id_propose_request`),
-  CONSTRAINT `FK_ProposeChangeEntity_ProposeRequest` FOREIGN KEY (`id_propose_request`) REFERENCES `propose_request` (`id_propose_request`) ON DELETE CASCADE
+  CONSTRAINT `FK_ProposeChangeEntity_ProposeRequest` FOREIGN KEY (`id_propose_request`) REFERENCES `propose_request` (`id_propose_request`) ON DELETE CASCADE,
+  CONSTRAINT `CK_ProposeChangeEntity_Target` CHECK (`id_entity` is null <> (`id_parent_entity` is null))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=COMPACT;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;

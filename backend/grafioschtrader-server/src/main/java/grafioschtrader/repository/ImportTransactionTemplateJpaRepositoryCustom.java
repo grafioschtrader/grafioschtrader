@@ -60,7 +60,6 @@ import jakarta.servlet.http.HttpServletResponse;
  * </ul>
  *
  * @see ImportTransactionTemplate
- * @see FormTemplateCheck
  * @see BaseRepositoryCustom
  */
 public interface ImportTransactionTemplateJpaRepositoryCustom extends BaseRepositoryCustom<ImportTransactionTemplate> {
