@@ -122,7 +122,7 @@ public class Ech0196BarcodeGenerator {
     g2d.setColor(java.awt.Color.WHITE);
     g2d.fillRect(0, 0, width, height);
 
-    Java2DRenderer renderer = new Java2DRenderer(g2d, PDF417_MAGNIFICATION, Color.WHITE, Color.BLACK);
+    Java2DRenderer renderer = new Java2DRenderer(g2d, PDF417_MAGNIFICATION, Color.WHITE, Color.BLACK, 0);
     renderer.render(symbol);
     g2d.dispose();
 

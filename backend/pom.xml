@@ -18,7 +18,7 @@
   <dependencyManagement>
     <dependencies>
       <dependency>
-        <!-- Spring AI is not managed by the Spring Boot BOM; 2.0.x targets Spring Boot 4.0/4.1 -->
+        <!-- Spring AI is not managed by the Spring Boot BOM; 2.1.x targets Spring Boot 4.2 -->
         <groupId>org.springframework.ai</groupId>
         <artifactId>spring-ai-bom</artifactId>
         <version>${spring-ai.version}</version>
@@ -28,7 +28,7 @@
       <dependency>
         <groupId>org.json</groupId>
         <artifactId>json</artifactId>
-        <version>20260814</version>
+        <version>20261213</version>
       </dependency>
       <dependency>
         <groupId>org.apache.commons</groupId>
@@ -48,7 +48,7 @@
       <dependency>
         <groupId>com.bucket4j</groupId>
         <artifactId>bucket4j_jdk17-core</artifactId>
-        <version>8.23.0</version>
+        <version>8.24.0</version>
       </dependency>
       <dependency>
         <groupId>com.ezylang</groupId>
@@ -74,12 +74,12 @@
       <dependency>
         <groupId>org.springdoc</groupId>
         <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-        <version>3.2.1</version>
+        <version>3.3.1</version>
       </dependency>
       <dependency>
         <groupId>io.hypersistence</groupId>
         <artifactId>hypersistence-utils-hibernate-71</artifactId>
-        <version>3.16.0</version>
+        <version>3.16.2</version>
       </dependency>
       <dependency>
         <groupId>com.github.ulisesbocchio</groupId>
@@ -98,11 +98,11 @@
     <pdfbox.version>3.0.8</pdfbox.version>
     <!-- One version for zxing core (QR code of the TOTP setup, grafiosch-server-base) and javase
          (barcodes, grafioschtrader-server) -->
-    <zxing.version>3.5.4</zxing.version>
+    <zxing.version>3.6.0</zxing.version>
     <!-- Software authenticator of the passkey tests; keep it at the webauthn4j-core release that
          spring-security-webauthn brings in -->
     <webauthn4j.version>0.31.11.RELEASE</webauthn4j.version>
-    <spring-ai.version>2.1.0</spring-ai.version>
+    <spring-ai.version>2.1.1</spring-ai.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <java.version>25</java.version>
