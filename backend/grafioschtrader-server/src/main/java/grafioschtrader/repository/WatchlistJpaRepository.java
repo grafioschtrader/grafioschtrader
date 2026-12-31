@@ -229,7 +229,8 @@ public interface WatchlistJpaRepository extends JpaRepository<Watchlist, Integer
   /**
    * Retrieves currency-pair security IDs that are referenced by portfolios, cash accounts, transactions, or other
    * watchlists—but not by this watchlist. Such instruments can no longer be permanently deleted. As they are already
-   * referenced.
+   * referenced. A pair of twice the same currency, such as CHF/CHF, is never needed to convert the currency of a
+   * portfolio or cash account and does not count as referenced by one.
    *
    * @param idWatchlist the watchlist ID to exclude
    * @return an array of currency-pair security IDs
