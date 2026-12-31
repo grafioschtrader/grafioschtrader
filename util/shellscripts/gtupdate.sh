@@ -157,4 +157,17 @@ update_status=$?
       echo "WARNING: Releases out of support receive no security updates: upgrade this host." ;;
   esac
 )
+
+# Installations older than the server.address line of the installer and the wiki keep Tomcat's HTTP port open on every
+# address of the host, past the web server and without TLS. This is not changed here, because the web server may run on
+# another host. Any explicit value, also 0.0.0.0, counts as a decision and ends the warning.
+if ! grep -Eqs '^[[:space:]]*server\.address[[:space:]]*[=:][[:space:]]*[^[:space:]]' \
+    "$builddir/$GT_PROF_PATH/$GT_PROF" "$builddir/$GT_PROF_PATH/$GT_PROF_PROD" &&
+  ! grep -Eqs '^[^#]*(server\.address|SERVER_ADDRESS)=[^[:space:]]' ~/grafioschtrader.sh; then
+  echo "WARNING: server.address is not set: the HTTP port of GT may be reachable from the network, past the web server."
+  echo "WARNING: If the web server runs on this host, add this line to $builddir/$GT_PROF_PATH/$GT_PROF_PROD"
+  echo "WARNING:   server.address=127.0.0.1"
+  echo "WARNING: and run ./gtupbackend.sh. To keep the port open on purpose, set server.address=0.0.0.0 instead."
+  echo "WARNING: See https://github.com/grafioschtrader/grafioschtrader/wiki/Updating-GT"
+fi
 exit $update_status

@@ -287,4 +287,20 @@ teardown() {
   [ "$status" -ne 0 ]
   grep -Fx 'mvn clean package -DskipTests' "$EVENTS"
   assert_old_backend
+  [[ "$output" == *'WARNING: server.address is not set'* ]]
+
+  printf '# server.address=127.0.0.1\n' > "$resource_dir/application-production.properties"
+  run bash "$HOME/gtupdate.sh"
+  [[ "$output" == *'WARNING: server.address is not set'* ]]
+
+  printf 'server.address=127.0.0.1\n' > "$resource_dir/application-production.properties"
+  run bash "$HOME/gtupdate.sh"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *'server.address is not set'* ]]
+
+  rm "$resource_dir/application-production.properties" "$builddir/application-production.properties"
+  printf 'exec java -jar grafioschtrader-server-*.jar --server.address=127.0.0.1\n' > "$HOME/grafioschtrader.sh"
+  run bash "$HOME/gtupdate.sh"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *'server.address is not set'* ]]
 }
