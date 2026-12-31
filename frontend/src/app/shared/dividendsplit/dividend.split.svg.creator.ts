@@ -6,6 +6,7 @@ import { BaseSettings } from '../../lib/base.settings';
 export class DividendSplitSvgCreator {
   public static createTypeIconMap: { [key: string]: string } = {
     [CreateType.CONNECTOR_CREATED]: 'connector',
+    [CreateType.PEER_CREATED]: 'download',
     [CreateType.ADD_MODIFIED_USER]: 'edit'
   };
   private static iconLoadDone = false;

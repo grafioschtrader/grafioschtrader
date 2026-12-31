@@ -1,6 +1,7 @@
 package grafioschtrader.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.IOException;
 import java.time.LocalDate;
@@ -128,6 +129,70 @@ class DividendCalendarIntegrationTest {
     assertThat(stored()).extracting(Dividend::getAmount).containsExactly(1.8, 2.1, 3.0);
   }
 
+  @Test
+  @DisplayName("Delivered dividends replace those of a peer in their period, earlier ones and the user's stay")
+  void deliveredDividendsReplaceThoseOfAPeer() {
+    store(LocalDate.of(2015, 6, 10), 1.0, CreateType.PEER_CREATED);
+    store(LocalDate.of(2025, 6, 9), 1.8, CreateType.PEER_CREATED);
+    store(LocalDate.of(2025, 9, 10), 1.9, CreateType.PEER_CREATED);
+    store(STORED_EX_DATE, 2.0, CreateType.PEER_CREATED);
+    store(EX_DATE, 7.0, CreateType.ADD_MODIFIED_USER);
+    security.setRetryDividendLoad(globalparametersService.getMaxDividendRetry());
+    connector.delivered = List.of(dividend(LocalDate.of(2025, 6, 10), 1.8), dividend(STORED_EX_DATE, 2.1),
+        dividend(EX_DATE, 3.0));
+
+    repository.loadAllDividendDataFromConnector(security);
+
+    assertThat(stored()).extracting(Dividend::getExDate, Dividend::getAmount, Dividend::getCreateType).containsExactly(
+        tuple(LocalDate.of(2015, 6, 10), 1.0, CreateType.PEER_CREATED),
+        tuple(LocalDate.of(2025, 6, 10), 1.8, CreateType.CONNECTOR_CREATED),
+        tuple(STORED_EX_DATE, 2.1, CreateType.CONNECTOR_CREATED), tuple(EX_DATE, 7.0, CreateType.ADD_MODIFIED_USER));
+    assertThat(em.find(Security.class, security.getId()).getRetryDividendLoad()).isZero();
+  }
+
+  @Test
+  @DisplayName("The periodic update replaces dividends of a peer, also when it delivers as many as a user has entered")
+  void periodicUpdateReplacesThoseOfAPeer() {
+    LocalDate old = LocalDate.now().minusYears(2);
+    store(old, 2.0, CreateType.PEER_CREATED);
+    store(old.plusDays(90), 7.0, CreateType.ADD_MODIFIED_USER);
+    security.setDividendEarliestNextCheck(old.atStartOfDay());
+    connector.delivered = List.of(dividend(old, 2.1));
+    // The update would ask the providers of all other securities
+    em.flush();
+    em.createNativeQuery("UPDATE security SET retry_dividend_load = 1000 WHERE id_securitycurrency <> ?1")
+        .setParameter(1, security.getId()).executeUpdate();
+
+    repository.periodicallyUpdate();
+
+    assertThat(stored()).extracting(Dividend::getAmount, Dividend::getCreateType)
+        .containsExactly(tuple(2.1, CreateType.CONNECTOR_CREATED), tuple(7.0, CreateType.ADD_MODIFIED_USER));
+  }
+
+  @Test
+  @DisplayName("Dividends of a peer stay when the connector delivers none or fails; only an answer resets the attempts")
+  void withoutDeliveryThoseOfAPeerStay() {
+    store(STORED_EX_DATE, 2.0, CreateType.PEER_CREATED);
+    security.setRetryDividendLoad((short) 1);
+    connector.failing = true;
+    repository.loadAllDividendDataFromConnector(security);
+    assertThat(em.find(Security.class, security.getId()).getRetryDividendLoad()).isEqualTo((short) 2);
+
+    connector.failing = false;
+    repository.loadAllDividendDataFromConnector(em.find(Security.class, security.getId()));
+
+    assertThat(stored()).extracting(Dividend::getCreateType).containsExactly(CreateType.PEER_CREATED);
+    assertThat(em.find(Security.class, security.getId()).getRetryDividendLoad()).isZero();
+  }
+
+  @Test
+  @DisplayName("A dividend of the calendar a peer dates one day later is not stored a second time")
+  void calendarAndPeerDifferByADay() {
+    store(EX_DATE.plusDays(1), 3.0, CreateType.PEER_CREATED);
+    repository.appendThruDividendCalendar();
+    assertThat(stored()).extracting(Dividend::getExDate).containsExactly(EX_DATE.plusDays(1));
+  }
+
   /** Lets the next call read the calendar of today only. */
   private void readOneCalendarDay() {
     LocalDate today = LocalDate.now();
@@ -147,7 +212,12 @@ class DividendCalendarIntegrationTest {
   }
 
   private void store(LocalDate exDate, double amount) {
+    store(exDate, amount, CreateType.CONNECTOR_CREATED);
+  }
+
+  private void store(LocalDate exDate, double amount, CreateType createType) {
     Dividend dividend = dividend(exDate, amount);
+    dividend.setCreateType(createType);
     dividend.setAmountAdjusted(amount);
     dividend.setCreateModifyTime(exDate.atStartOfDay());
     em.persist(dividend);

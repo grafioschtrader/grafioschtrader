@@ -66,7 +66,7 @@ class SecurityActionPeerIntegrationTest extends SecurityActionHintTestBase {
   void registeredDatasets() {
     assertThat(registry.getAllProviders()).extracting(p -> p.dataset().name() + ":" + p.dataset().version())
         .containsExactlyInAnyOrder("security-action:1", "security-state:1", "equity-sector:1", "fund-inventory:1",
-            "fund-composition:1");
+            "fund-composition:1", "security-dividend:1");
     assertThat(SecurityActionDatasetV1.DATASET.kind()).isEqualTo(GTNetExchangeKindType.SECURITY_METADATA);
     assertThat(EquitySectorDatasetV1.DATASET.kind()).isEqualTo(GTNetExchangeKindType.SECTOR_DATA);
   }

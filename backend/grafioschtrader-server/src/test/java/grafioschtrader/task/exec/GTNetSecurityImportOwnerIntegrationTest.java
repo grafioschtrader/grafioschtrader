@@ -102,6 +102,9 @@ class GTNetSecurityImportOwnerIntegrationTest {
         CreateType.CONNECTOR_CREATED);
     dividend.setCreateModifyTime(LocalDateTime.now());
     em.persist(dividend);
+    var ofPeer = new Dividend(id, LocalDate.of(2023, 5, 8), null, 1d, 1d, CURRENCY, CreateType.PEER_CREATED);
+    ofPeer.setCreateModifyTime(LocalDateTime.now());
+    em.persist(ofPeer);
     security.setIdConnectorSplit("gt.datafeed.yahoo");
     DividendSplitsHelper.queueFirstLoad(security, true, tasks);
     GTNetSecurityImpPos position = position(security, true);

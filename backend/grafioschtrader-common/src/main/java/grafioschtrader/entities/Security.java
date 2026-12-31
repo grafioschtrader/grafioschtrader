@@ -635,6 +635,17 @@ public class Security extends Securitycurrency<Security>
   }
 
   /**
+   * Tells whether the dividends are loaded with a connector that has not used up its attempts. One that answers without
+   * any dividend works.
+   *
+   * @param maxRetry number of failed attempts after which a connector is not used any more, 0 for never
+   * @return true when a dividend connector is set and still used
+   */
+  public boolean hasWorkingDividendConnector(short maxRetry) {
+    return idConnectorDividend != null && (maxRetry <= 0 || retryDividendLoad < maxRetry);
+  }
+
+  /**
    * Tells whether the kind of instrument can pay a dividend at all, judged by its asset class alone. Unlike
    * {@link #canHaveDividendConnector()} the distribution frequency is deliberately ignored: a stock configured with
    * {@code DF_NONE} may still start paying later, and the dividend calendar check must report exactly that case. A

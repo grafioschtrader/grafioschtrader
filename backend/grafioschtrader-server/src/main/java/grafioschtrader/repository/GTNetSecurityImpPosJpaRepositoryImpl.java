@@ -391,6 +391,8 @@ public class GTNetSecurityImpPosJpaRepositoryImpl implements GTNetSecurityImpPos
         CreateType.CONNECTOR_CREATED.getValue());
     dividendJpaRepository.deleteByIdSecuritycurrencyAndCreateType(idSecuritycurrency,
         CreateType.CONNECTOR_CREATED.getValue());
+    dividendJpaRepository.deleteByIdSecuritycurrencyAndCreateType(idSecuritycurrency,
+        CreateType.PEER_CREATED.getValue());
     taskDataChangeJpaRepository.removeByIdEntityAndEntityAndProgressStateType(idSecuritycurrency,
         Security.class.getSimpleName(), ProgressStateType.PROG_WAITING.getValue());
 

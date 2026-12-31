@@ -761,6 +761,12 @@ frequency, end and the mark without price data. The search for defect correction
 (`SecurityStateDatasetProvider`, `SecurityStatePeerService`). A statement is never a proof there: the consumer tests it
 with its own connectors, and "no answer" stays distinct from "not known".
 
+`security-dividend` carries the complete past dividends of a security, with a kind and an agreement of its own
+(`SecurityDividendDatasetProvider`, `SecurityDividendPeerService`). Its rows are stored as `CreateType.PEER_CREATED`,
+only without a working dividend connector (`Security.hasWorkingDividendConnector`), and never change an own row. A
+dividend of a peer is never sent, counted in the metadata or used to confirm a connector. `DividendMatcher` decides
+whether two sources mean the same payment; do not compare ex-dates alone.
+
 1. Define the payload records and one `GNetDataset` constant (name, version, exchange kind). Reuse an existing kind unless
    an administrator should be able to share the data separately; a new kind keeps `requiresGrant() = true`.
 2. Supply it with a bean implementing `IGNetDatasetProvider`. It is registered and announced at startup and sees only the

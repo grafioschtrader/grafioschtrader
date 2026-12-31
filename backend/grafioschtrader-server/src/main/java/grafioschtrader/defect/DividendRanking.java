@@ -27,9 +27,9 @@ public final class DividendRanking {
   /** Even an annual dividend may be paid some weeks later than in the year before. */
   static final int OUTDATED_DAYS = 450;
   /** Providers differ by a few days, some name the record date. */
-  private static final int SAME_EVENT_DAYS = 7;
+  public static final int SAME_EVENT_DAYS = 7;
   /** Deviation in percent up to which two amounts are the same; providers round small ones. */
-  private static final double SAME_AMOUNT_PERCENT = 3;
+  public static final double SAME_AMOUNT_PERCENT = 3;
   /** Number of the latest common dividends whose amounts are compared; a split separates older ones. */
   private static final int COMPARED_AMOUNTS = 4;
   /** Difference in the number of dividends that says nothing about the quality, e.g. a special dividend. */

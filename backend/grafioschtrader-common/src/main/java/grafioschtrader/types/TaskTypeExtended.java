@@ -88,6 +88,10 @@ public enum TaskTypeExtended implements ITaskType {
    */
   DEFECT_CONNECTOR_SEARCH((byte) 63),
   /**
+   * Loads the dividends of the securities without a working dividend connector, or of one security, from GTNet peers
+   */
+  SECURITY_DIVIDEND_PEER_LOAD((byte) 64),
+  /**
    * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.
    * The values 70 to 79 are reserved for unofficial tasks that an administrator creates in the task monitor. Their
    * implementations exist only when the property {@code gt.unofficial.tasks.users} names at least one user, and they

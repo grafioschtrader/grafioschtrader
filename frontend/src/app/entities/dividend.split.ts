@@ -24,5 +24,7 @@ export class Securitysplit extends DividendSplit {
 
 export enum CreateType {
   CONNECTOR_CREATED = 0,
+  /** Obtained from a GTNet peer */
+  PEER_CREATED = 2,
   ADD_MODIFIED_USER = 5
 }

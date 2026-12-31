@@ -1,6 +1,7 @@
 package grafioschtrader.repository;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -12,6 +13,10 @@ import grafioschtrader.entities.Dividend;
 public interface DividendJpaRepository extends JpaRepository<Dividend, Integer>, DividendJpaRepositoryCustom {
   long countByIdSecuritycurrency(Integer idSecuritycurrency);
 
+  long countByIdSecuritycurrencyAndCreateTypeNot(Integer idSecuritycurrency, byte createType);
+
+  boolean existsByIdSecuritycurrencyAndCreateType(Integer idSecuritycurrency, byte createType);
+
   Long deleteByIdSecuritycurrencyAndCreateType(Integer idSecuritycurrency, byte createType);
 
   Long deleteByIdSecuritycurrency(Integer idSecuritycurrency);
@@ -20,6 +25,21 @@ public interface DividendJpaRepository extends JpaRepository<Dividend, Integer>,
       byte createType);
 
   List<Dividend> findByIdSecuritycurrencyOrderByExDateAsc(Integer idSecuritycurrency);
+
+  List<Dividend> findByIdSecuritycurrencyAndCreateTypeNotOrderByExDateAsc(Integer idSecuritycurrency, byte createType);
+
+  /**
+   * The past dividends of one origin that carry an amount. Some providers list a distribution without its amount.
+   *
+   * @param idSecuritycurrencies the securities
+   * @param createType           the origin of the dividends
+   * @param today                last ex-date included
+   * @return the dividends ordered by security and ex-date
+   */
+  @Query("""
+      SELECT d FROM Dividend d WHERE d.idSecuritycurrency IN ?1 AND d.createType = ?2 AND d.exDate <= ?3
+        AND d.amount > 0 AND d.amountAdjusted > 0 ORDER BY d.idSecuritycurrency, d.exDate, d.idDividend""")
+  List<Dividend> findPastWithAmount(Collection<Integer> idSecuritycurrencies, byte createType, LocalDate today);
 
   /**
    * The newest ex-date of some securities.
@@ -67,6 +87,23 @@ public interface DividendJpaRepository extends JpaRepository<Dividend, Integer>,
    */
   @Query(nativeQuery = true)
   List<Integer> getIdSecurityForPeriodicallyUpdate(Integer daysAdded, Short maxRetryDividend);
+
+  /**
+   * The public securities without a working dividend connector whose dividends are due, for the weekly question to the
+   * GTNet peers. The instrument must be active, distribute, and neither be derived nor marked as no longer receiving
+   * price data ({@code bankrupt_security}). It is due when no dividend went ex within its usual interval, or when none
+   * is older than one year, because then its history is missing. An announced dividend does not count. The caller
+   * checks the ISIN and the asset class.
+   *
+   * Named query: Dividend.getIdSecurityForPeerUpdate
+   *
+   * @param daysAdded        days added to the interval the distribution frequency implies (?1)
+   * @param maxRetryDividend number of failed attempts after which a connector is not used any more, 0 for never (?2)
+   * @param today            the current day in UTC (?3)
+   * @return the ids of the securities
+   */
+  @Query(nativeQuery = true)
+  List<Integer> getIdSecurityForPeerUpdate(Integer daysAdded, Short maxRetryDividend, LocalDate today);
 
   /**
    * Identifies securities where a split occurred on or after the latest dividend ex‐date, indicating an adjustment is

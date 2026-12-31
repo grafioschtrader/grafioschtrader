@@ -80,6 +80,7 @@ abstract class SecurityActionHintTestBase {
     for (Integer id : jdbc.queryForList("SELECT id_securitycurrency FROM security WHERE isin IN " + in,
         Integer.class)) {
       jdbc.update("DELETE FROM securitysplit WHERE id_securitycurrency = ?", id);
+      jdbc.update("DELETE FROM dividend WHERE id_securitycurrency = ?", id);
       jdbc.update("DELETE FROM task_data_change WHERE id_entity = ?", id);
       jdbc.update("DELETE FROM security WHERE id_securitycurrency = ?", id);
       jdbc.update("DELETE FROM securitycurrency WHERE id_securitycurrency = ?", id);

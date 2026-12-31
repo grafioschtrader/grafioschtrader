@@ -9,6 +9,8 @@ public enum CreateType {
   CONNECTOR_CREATED((byte) 0),
   // Derived from a trading calendar rule set
   RULE_CREATED((byte) 1),
+  // Obtained from a GTNet peer
+  PEER_CREATED((byte) 2),
   // Added or modified by the user
   ADD_MODIFIED_USER((byte) 5);
 

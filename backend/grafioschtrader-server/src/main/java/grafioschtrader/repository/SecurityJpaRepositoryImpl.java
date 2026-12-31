@@ -374,9 +374,9 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
    * kept intact even after the merge: post-supplement we cannot distinguish "row came from the new connector" from "row
    * was supplemented from the shadow itself" (both end up with create_type = 0), so any deletion in that case would
    * erase the only remaining record of where the pre-connector-switch data originated. The user retires the shadow
-   * manually via the Issue #199 "Delete all legacy" UI when satisfied the new connector is enough. - If the shadow is in
-   * another currency than the new prices, nothing is merged: the connector was changed because of that, and the prices
-   * of a few holidays would otherwise come back in the wrong currency. The shadow is kept.
+   * manually via the Issue #199 "Delete all legacy" UI when satisfied the new connector is enough. - If the shadow is
+   * in another currency than the new prices, nothing is merged: the connector was changed because of that, and the
+   * prices of a few holidays would otherwise come back in the wrong currency. The shadow is kept.
    */
   private void supplementFromShadow(Security security) {
     if (security == null || security.isDerivedInstrument()) {
@@ -411,9 +411,8 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
   private Optional<String> findCurrencyOfShadow(Security security, List<Securitysplit> splits) {
     Integer idSec = security.getIdSecuritycurrency();
     NavigableMap<LocalDate, Double> archived = new TreeMap<>();
-    historyquoteLegacyJpaRepository.findByIdSecuritycurrencyOrderByDateDesc(idSec)
-        .forEach(row -> archived.put(row.getDate(),
-            row.getClose() / Securitysplit.calcSplitFatorForFromDate(splits, row.getTransferDate())));
+    historyquoteLegacyJpaRepository.findByIdSecuritycurrencyOrderByDateDesc(idSec).forEach(row -> archived
+        .put(row.getDate(), row.getClose() / Securitysplit.calcSplitFatorForFromDate(splits, row.getTransferDate())));
     NavigableMap<LocalDate, Double> live = new TreeMap<>();
     historyquoteJpaRepository
         .getByIdSecuritycurrencyAndCreateTypeNotOrderByDate(idSec,
@@ -1150,8 +1149,8 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
         && !changed.getActiveToDate().isBefore(ClientClock.today());
     return !(Objects.equals(changed.getIsin(), existing.getIsin())
         && Objects.equals(changed.getTickerSymbol(), existing.getTickerSymbol())
-        && Objects.equals(changed.getCurrency(), existing.getCurrency())
-        && !activated && !isStockexchangeChanged(changed, existing)
+        && Objects.equals(changed.getCurrency(), existing.getCurrency()) && !activated
+        && !isStockexchangeChanged(changed, existing)
         && Objects.equals(changed.getAssetClass().getIdAssetClass(), existing.getAssetClass().getIdAssetClass()));
   }
 
@@ -1183,10 +1182,17 @@ public class SecurityJpaRepositoryImpl extends SecuritycurrencyService<Security,
               LocalDateTime.now().plusMinutes(5), security.getIdSecuritycurrency(), Security.class.getSimpleName()));
     }
 
-    if ((securityBefore != null
-        && !(Objects.equals(security.getIdConnectorDividend(), securityBefore.getIdConnectorDividend())
-            && Objects.equals(security.getUrlDividendExtend(), securityBefore.getUrlDividendExtend())))
-        || (securityBefore == null && security.getIdConnectorDividend() != null)) {
+    if (security.getIdConnectorDividend() == null) {
+      if ((securityBefore == null || securityBefore.getIdConnectorDividend() != null)
+          && DividendSplitsHelper.needsPeerWithoutConnector(security)
+          && globalparametersJpaRepository.isGNetOperational()) {
+        // After the splits, with which the dividends of a peer must agree
+        DividendSplitsHelper.queuePeerDividends(security, LocalDateTime.now().plusMinutes(10),
+            taskDataChangeJpaRepository);
+      }
+    } else if (securityBefore == null
+        || !(Objects.equals(security.getIdConnectorDividend(), securityBefore.getIdConnectorDividend())
+            && Objects.equals(security.getUrlDividendExtend(), securityBefore.getUrlDividendExtend()))) {
       // Dividend connector has changed
       taskDataChangeJpaRepository.save(
           new TaskDataChange(TaskTypeExtended.SECURITY_DIVIDEND_UPDATE_FOR_SECURITY, TaskDataExecPriority.PRIO_NORMAL,

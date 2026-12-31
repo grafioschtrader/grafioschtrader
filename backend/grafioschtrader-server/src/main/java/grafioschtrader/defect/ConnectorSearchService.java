@@ -63,6 +63,7 @@ import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.ConnectorR
 import grafioschtrader.repository.StockexchangeJpaRepository;
 import grafioschtrader.repository.TradingDaysPlusJpaRepository;
 import grafioschtrader.service.GlobalparametersService;
+import grafioschtrader.types.CreateType;
 import grafioschtrader.types.DefectCause;
 import grafioschtrader.types.HistoryquoteCreateType;
 import tools.jackson.databind.ObjectMapper;
@@ -223,9 +224,8 @@ public class ConnectorSearchService {
     DeliveringConnectors delivered = lookupService.deliveringConnectors(security, requested,
         Stream.of(DefectField.ID_CONNECTOR_HISTORY, DefectField.ID_CONNECTOR_INTRA, DefectField.ID_CONNECTOR_DIVIDEND)
             .filter(field -> isDefective(field, ofSecurity))
-            .flatMap(
-                field -> addressesToTry(security, field, isExhausted(field, ofSecurity), peers))
-            .distinct().toList());
+            .flatMap(field -> addressesToTry(security, field, isExhausted(field, ofSecurity), peers)).distinct()
+            .toList());
     LocalDate today = LocalDate.now(ZoneOffset.UTC);
     Map<String, Map<String, Double>> reliability = reliabilityAt(security.getStockexchange(), today);
     PriceOptions prices = history || intraday ? rankPrices(security, delivered, peers, mic, reliability, today)
@@ -389,8 +389,10 @@ public class ConnectorSearchService {
 
   private List<ConnectorOption> rankDividends(Security security, DeliveringConnectors delivered,
       List<PeerListing> peers, Map<String, Map<String, Double>> reliability, LocalDate today) {
+    // The peer may have used the very connector that is examined, so its dividends confirm nothing
     return DividendRanking.rank(today,
-        toPayments(dividends.findByIdSecuritycurrencyOrderByExDateAsc(security.getIdSecuritycurrency())),
+        toPayments(dividends.findByIdSecuritycurrencyAndCreateTypeNotOrderByExDateAsc(security.getIdSecuritycurrency(),
+            CreateType.PEER_CREATED.getValue())),
         reliability.getOrDefault(DefectField.ID_CONNECTOR_DIVIDEND.getColumn(), Map.of()),
         delivered.dividend().stream()
             .map(d -> new DividendCandidate(d.connector().idConnector(), d.connector().readableName(),

@@ -216,6 +216,8 @@ public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
       dividendsConnectorRead = connector.getDividendHistory(security,
           LocalDate.parse(GlobalConstants.OLDEST_TRADING_DAY));
       retryDividendLoad = 0;
+      LocalDate firstDelivered = dividendsConnectorRead.stream().map(Dividend::getExDate).min(Comparator.naturalOrder())
+          .orElse(null);
       LocalDate lastDelivered = dividendsConnectorRead.stream().map(Dividend::getExDate).max(Comparator.naturalOrder())
           .orElse(null);
       if (dividendsConnectorRead.isEmpty()) {
@@ -225,15 +227,20 @@ public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
       }
       security.setDividendEarliestNextCheck(
           LocalDate.now().plusDays(GlobalConstants.DIVIDEND_FROM_NOW_FOR_NEXT_CHECK_IN_DAYS).atStartOfDay());
-      if (!replaceAlways && dividendsConnectorRead.size() == userCreatedDividends.size()
-          || dividendsConnectorRead.isEmpty() || (!userCreatedDividends.isEmpty()
-              && dividendsConnectorRead.getLast().getExDate().equals(userCreatedDividends.getLast().getExDate()))) {
+      List<Dividend> peerDividends = dividendJpaRepository.findByIdSecuritycurrencyAndCreateTypeOrderByExDateAsc(
+          security.getIdSecuritycurrency(), CreateType.PEER_CREATED.getValue());
+      boolean sameAsUserCreated = !replaceAlways && dividendsConnectorRead.size() == userCreatedDividends.size()
+          || !userCreatedDividends.isEmpty() && !dividendsConnectorRead.isEmpty()
+              && dividendsConnectorRead.getLast().getExDate().equals(userCreatedDividends.getLast().getExDate());
+      if (dividendsConnectorRead.isEmpty() || peerDividends.isEmpty() && sameAsUserCreated) {
+        security.setRetryDividendLoad(retryDividendLoad);
         securityJpaRepository.save(security);
         return errorMessages;
       }
       DividendSplitsHelper.splitAdjustDividends(
           securitysplitJpaRepository.findByIdSecuritycurrencyOrderBySplitDateAsc(security.getIdSecuritycurrency()),
           dividendsConnectorRead, connector, lastDelivered);
+      deleteReplacedPeerDividends(peerDividends, dividendsConnectorRead, firstDelivered, lastDelivered);
       updateDividendData(security, dividendsConnectorRead, userCreatedDividends);
     } catch (ParseException pe) {
       log.error(pe.getMessage() + "Offset: " + pe.getErrorOffset(), pe);
@@ -292,7 +299,25 @@ public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
   }
 
   /**
-   * Adds the dividends of the calendar whose ex-date is not stored yet. All stored dividends stay.
+   * Deletes the dividends of a GTNet peer a connector now delivers itself: those within the delivered period and those
+   * outside it the connector knows on a slightly different ex-date. The others stay, because the history of the
+   * connector may be shorter than the one of the peer.
+   */
+  private void deleteReplacedPeerDividends(List<Dividend> peerDividends, List<Dividend> delivered,
+      LocalDate firstDelivered, LocalDate lastDelivered) {
+    if (peerDividends.isEmpty()) {
+      return;
+    }
+    List<Dividend> kept = DividendMatcher.withoutCounterpart(peerDividends, delivered).stream()
+        .filter(
+            dividend -> dividend.getExDate().isBefore(firstDelivered) || dividend.getExDate().isAfter(lastDelivered))
+        .toList();
+    dividendJpaRepository.deleteAll(peerDividends.stream().filter(dividend -> !kept.contains(dividend)).toList());
+  }
+
+  /**
+   * Adds the dividends of the calendar that are not stored yet. All stored dividends stay. A stored dividend of a GTNet
+   * peer may state a slightly different ex-date for the same payment.
    *
    * @param security          the security concerned
    * @param calendarDividends the dividends of the calendar with the amount as paid, possibly none
@@ -305,9 +330,10 @@ public class DividendJpaRepositoryImpl implements DividendJpaRepositoryCustom {
         .findByIdSecuritycurrencyOrderBySplitDateAsc(security.getIdSecuritycurrency());
     calendarDividends.forEach(dividend -> dividend.setAmountAdjusted(
         dividend.getAmount() / Securitysplit.calcSplitFatorForFromDate(splits, dividend.getExDate())));
-    DividendSplitsHelper.updateDividendSplitData(security, calendarDividends,
-        dividendJpaRepository.findByIdSecuritycurrencyOrderByExDateAsc(security.getIdSecuritycurrency()),
-        dividendJpaRepository);
+    List<Dividend> stored = dividendJpaRepository
+        .findByIdSecuritycurrencyOrderByExDateAsc(security.getIdSecuritycurrency());
+    DividendSplitsHelper.updateDividendSplitData(security,
+        DividendMatcher.withoutCounterpart(calendarDividends, stored), stored, dividendJpaRepository);
   }
 
   private void updateDividendData(Security security, List<Dividend> dividendsRead,

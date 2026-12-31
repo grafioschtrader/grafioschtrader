@@ -51,6 +51,7 @@ import grafioschtrader.repository.SecurityActionJpaRepository;
 import grafioschtrader.repository.SecurityJpaRepository;
 import grafioschtrader.repository.SecuritysplitJpaRepository;
 import grafioschtrader.service.GTNetExchangeLogService;
+import grafioschtrader.types.CreateType;
 import grafioschtrader.types.SecurityActionType;
 
 /**
@@ -290,7 +291,9 @@ public class SecurityLookupHandler extends AbstractGNetMessageHandler {
       log.debug("Could not load history quality for security {}: {}", idSecurity, e.getMessage());
     }
 
-    dto.setDividendCount((int) dividendJpaRepository.countByIdSecuritycurrency(idSecurity));
+    // Metadata needs no agreement, so it does not tell that this instance has dividends of a peer
+    dto.setDividendCount((int) dividendJpaRepository.countByIdSecuritycurrencyAndCreateTypeNot(idSecurity,
+        CreateType.PEER_CREATED.getValue()));
     setSplits(dto, security);
 
     return dto;

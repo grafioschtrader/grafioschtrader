@@ -115,6 +115,9 @@ export enum TaskTypeExtended {
   /** Searches working connectors for the public securities whose history, intraday or dividend connector is defective */
   DEFECT_CONNECTOR_SEARCH = 63,
 
+  /** Loads the dividends of the securities without a working dividend connector from the GTNet peers */
+  SECURITY_DIVIDEND_PEER_LOAD = 64,
+
   /**
    * Unofficial: deletes the custody fees generated for one securities account and books them again from its fee model.
    * Values 70 to 79 are reserved for unofficial tasks; the backend offers them only when gt.unofficial.tasks.users
