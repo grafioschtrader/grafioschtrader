@@ -4,7 +4,7 @@ import { loginAsFixtureUser } from './helpers';
 
 /**
  * The portfolio column of the holdings reports over all portfolios and the dialog that splits a position. NVIDIA lies in
- * two portfolios, one of which has two securities accounts; ABB lies in one.
+ * two portfolios, one of which has two securities accounts, and was sold in a third; ABB lies in one.
  *
  * The holdings reports are mocked, so the spec depends on no other spec and creates no data. That the server assigns the
  * units to the right account is covered by PositionAccountUnitsCollectorTest.
@@ -14,7 +14,8 @@ const ID_ABB = 910002;
 const ACCOUNTS = [
   { idPortfolio: 72001, portfolioName: 'Alpha', idSecurityaccount: 72011, securityaccountName: 'Depot A1', units: 60 },
   { idPortfolio: 72001, portfolioName: 'Alpha', idSecurityaccount: 72012, securityaccountName: 'Depot A2', units: 40 },
-  { idPortfolio: 72002, portfolioName: 'Beta', idSecurityaccount: 72021, securityaccountName: 'Depot B', units: 240 }
+  { idPortfolio: 72002, portfolioName: 'Beta', idSecurityaccount: 72021, securityaccountName: 'Depot B', units: 240 },
+  { idPortfolio: 72003, portfolioName: 'Gamma', idSecurityaccount: 72031, securityaccountName: 'Depot C', units: 0 }
 ];
 
 function position(id: number, name: string, units: number, unrealized: number, accountUnits?: typeof ACCOUNTS) {
@@ -57,11 +58,12 @@ async function mockHoldings(page: Page): Promise<void> {
       )
     })
   );
-  await page.route('**/api/securityaccount/*/portfoliosecurityaccountsummary/**', (route) =>
-    route.fulfill({
-      json: report(position(ID_NVIDIA, 'NVIDIA Corporation', route.request().url().includes('/72001/') ? 100 : 240, 10))
-    })
-  );
+  await page.route('**/api/securityaccount/*/portfoliosecurityaccountsummary/**', (route) => {
+    const units = ACCOUNTS.filter((a) => route.request().url().includes(`/${a.idPortfolio}/`))
+      .map((a) => a.units)
+      .reduce((sum, value) => sum + value, 0);
+    return route.fulfill({ json: report(position(ID_NVIDIA, 'NVIDIA Corporation', units, 10)) });
+  });
   await page.route('**/api/securityaccount/*/securityaccountsummary/**', (route) => {
     const account = ACCOUNTS.find((a) => route.request().url().includes(`/${a.idSecurityaccount}/`))!;
     return route.fulfill({ json: report(position(ID_NVIDIA, 'NVIDIA Corporation', account.units, 10)) });
@@ -102,6 +104,9 @@ test.describe('split of a position by portfolio', () => {
       await expect(rows.nth(0)).toContainText('100');
       await expect(rows.nth(1)).toContainText('Beta');
       await expect(dialog.locator('tfoot')).toContainText('340');
+      // Gamma sold everything: no row, but its result is part of the total
+      await expect(dialog.getByText(/Gamma/)).toHaveCount(1);
+      await expect(dialog.locator('p').filter({ hasText: 'Gamma' })).toBeVisible();
       await expect(dialog.getByText(/do not add up|ergeben zusammengezählt nicht/)).toBeVisible();
 
       const accountRequest = page.waitForRequest((r) =>
@@ -114,6 +119,14 @@ test.describe('split of a position by portfolio', () => {
       await page.screenshot({ path: `test-results/position-split-${portfolioGroup}.png` });
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
+
+      await page.getByRole('menuitem', { name: /^(View|Ansicht)$/ }).click();
+      await page.getByRole('menuitem', { name: /^(Show closed positions|Zeige geschlossene Positionen)$/ }).click();
+      await page.getByRole('button', { name: /^3 portfolios$/i }).click();
+      await expect(rows).toHaveCount(3);
+      await expect(rows.nth(2)).toContainText('Gamma');
+      await expect(dialog.locator('p').filter({ hasText: 'Gamma' })).toHaveCount(0);
+      await page.screenshot({ path: `test-results/position-split-closed-${portfolioGroup}.png` });
     });
   }
 });

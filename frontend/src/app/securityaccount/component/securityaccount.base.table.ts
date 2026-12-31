@@ -705,7 +705,7 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
 
   /** Name of the only portfolio holding the position, otherwise the number of portfolios or security accounts. */
   private getPortfolioText(position: SecurityPositionSummary): string {
-    const holders = getHolders(position);
+    const holders = getHolders(position, this.includeClosedPosition);
     if (holders.length <= 1) {
       return holders[0]?.portfolioName ?? '';
     }
@@ -717,12 +717,12 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
 
   /** Whether more than one security account holds the position, so that it can be split. */
   isPositionSplit(position: SecurityPositionSummary): boolean {
-    return getHolders(position).length > 1;
+    return getHolders(position, this.includeClosedPosition).length > 1;
   }
 
   /** One line per security account holding the position, with its units. */
   getPositionSplitTooltip(position: SecurityPositionSummary): string {
-    const holders = getHolders(position);
+    const holders = getHolders(position, this.includeClosedPosition);
     const nameAccounts = holders.length > countPortfolios(holders);
     const unitsField = this.requireColumnConfigByField('units');
     return holders
@@ -738,6 +738,7 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
     const groups = this.getSplitReportGroups();
     const data: PositionSplitDialogData = {
       position,
+      accounts: getHolders(position, this.includeClosedPosition),
       untilDate: this.untilDate,
       portfolioReportGroup: groups.portfolio,
       accountReportGroup: groups.account,

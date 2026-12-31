@@ -10,14 +10,16 @@ export type PositionSplitRow = SecurityPositionSummary & {
 };
 
 /**
- * The security accounts to name for a position: those which hold it, or for a closed position all which once held it.
+ * The security accounts to name for a position: those which hold it, and those which sold out only if the report shows
+ * closed positions. For a position closed as a whole they are all which once held it.
  *
  * @param position - Position of a holdings report
+ * @param includeClosed - Whether the report shows closed positions
  * @returns The accounts; empty for a cash account and in a report that does not join portfolios
  */
-export function getHolders(position: SecurityPositionSummary): PositionAccountUnits[] {
+export function getHolders(position: SecurityPositionSummary, includeClosed: boolean): PositionAccountUnits[] {
   const accountUnits = position.accountUnits ?? [];
-  const holders = accountUnits.filter((account) => account.units !== 0);
+  const holders = accountUnits.filter((account) => includeClosed || account.units !== 0);
   return holders.length > 0 ? holders : accountUnits;
 }
 
@@ -31,6 +33,26 @@ export function onePerPortfolio(accounts: PositionAccountUnits[]): PositionAccou
   return accounts.filter(
     (account, index) => accounts.findIndex((other) => other.idPortfolio === account.idPortfolio) === index
   );
+}
+
+/**
+ * Names of the former holders that a split leaves out although their result is part of the total. Split by portfolio, an
+ * account that sold out is not missing as long as another account of its portfolio is shown.
+ */
+export function getOmittedHolders(
+  position: SecurityPositionSummary,
+  shown: PositionAccountUnits[],
+  perAccount: boolean
+): string[] {
+  const omitted = (position.accountUnits ?? []).filter(
+    (account) =>
+      !shown.some((other) =>
+        perAccount ? other.idSecurityaccount === account.idSecurityaccount : other.idPortfolio === account.idPortfolio
+      )
+  );
+  return perAccount
+    ? omitted.map((account) => `${account.portfolioName} / ${account.securityaccountName}`)
+    : onePerPortfolio(omitted).map((account) => account.portfolioName);
 }
 
 /** Finds the row of a security in a holdings report, whatever its grouping is. */
