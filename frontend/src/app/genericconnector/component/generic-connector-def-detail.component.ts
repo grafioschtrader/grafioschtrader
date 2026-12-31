@@ -34,6 +34,9 @@ import { TranslateValue } from '../../lib/datashowbase/column.config';
                         [class.pi-check]="getValueByPath(connectorDefValue, field)"></i
                     ></span>
                   }
+                  @case ('gtNetDefState') {
+                    {{ 'GT_NET_DEF_STATE_' + connectorDefValue.gtNetDefState | translate }}
+                  }
                   @case ('yaml') {
                     @if (getValueByPath(connectorDefValue, field)) {
                       <pre
@@ -126,6 +129,10 @@ export class GenericConnectorDefDetailComponent extends SingleRecordConfigBase {
     });
     this.addFieldPropertyFeqH(DataType.Boolean, 'gtNetSendAllowed', {
       templateName: 'check',
+      fieldsetName: 'ADVANCED_SETTINGS'
+    });
+    this.addFieldPropertyFeqH(DataType.String, 'gtNetDefState', {
+      templateName: 'gtNetDefState',
       fieldsetName: 'ADVANCED_SETTINGS'
     });
     this.addFieldPropertyFeqH(DataType.String, 'supportedCategories', {

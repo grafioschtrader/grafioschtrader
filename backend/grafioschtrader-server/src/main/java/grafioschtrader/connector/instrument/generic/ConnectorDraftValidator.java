@@ -205,10 +205,15 @@ public class ConnectorDraftValidator {
     if (drafts.size() > MAX_HTTP_HEADERS) {
       throw invalid("httpHeaders", "gt.connector.http.header.too.many", MAX_HTTP_HEADERS);
     }
+    Set<String> names = new HashSet<>();
     for (int i = 0; i < drafts.size(); i++) {
       String path = "httpHeaders[" + i + "]";
       HttpHeader header = require(drafts.get(i), path);
       checkHeader(def, header, path);
+      // Of two headers with the same name only the last one would be sent
+      if (!names.add(header.name().toLowerCase(Locale.ROOT))) {
+        throw invalid(path + ".name", "gt.connector.draft.duplicate.header");
+      }
       GenericConnectorHttpHeader entity = new GenericConnectorHttpHeader();
       entity.setGenericConnectorDef(def);
       entity.setHeaderName(header.name());

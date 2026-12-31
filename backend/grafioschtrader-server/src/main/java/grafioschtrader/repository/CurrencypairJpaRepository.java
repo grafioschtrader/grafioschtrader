@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.EntityGraph.EntityGraphType;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -349,6 +350,19 @@ public interface CurrencypairJpaRepository extends SecurityCurrencypairJpaReposi
    //@formatter:on
   @Query(nativeQuery = true)
   List<Currencypair> getHoldCashaccountOutDatetedCurrencypairs();
+
+  /**
+   * Finds currency pairs loaded through a connector without a failure since the last success, in the order of
+   * {@link SecurityJpaRepository#findExampleOfConnector}.
+   *
+   * @param idConnector the full connector ID (e.g., "gt.datafeed.myconnector")
+   * @param limit       the number of currency pairs
+   */
+  @Query("""
+      SELECT c FROM Currencypair c WHERE (c.idConnectorHistory = ?1 AND c.retryHistoryLoad = 0 OR c.idConnectorIntra = ?1 AND c.retryIntraLoad = 0)
+      ORDER BY CASE WHEN c.idConnectorHistory = ?1 AND c.retryHistoryLoad = 0 AND c.idConnectorIntra = ?1 AND c.retryIntraLoad = 0 THEN 0
+        WHEN c.idConnectorHistory = ?1 AND c.retryHistoryLoad = 0 THEN 1 ELSE 2 END, c.idSecuritycurrency""")
+  List<Currencypair> findExampleOfConnector(String idConnector, Limit limit);
 
   /**
    * Counts currency pairs where either the history or intraday connector field matches the given connector ID.

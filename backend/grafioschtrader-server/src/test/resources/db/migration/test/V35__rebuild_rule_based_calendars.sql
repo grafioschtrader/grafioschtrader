@@ -12,3 +12,10 @@ FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM task_data_change
   WHERE id_task = 53 AND id_entity IS NULL AND old_value_varchar IS NULL AND progress_state = 0);
 -- SECTION-END rebuild_rule_based_calendars
+
+-- The definition of a generic connector can be offered to other instances over GTNet. This is separate from
+-- gt_net_send_allowed, which concerns the prices.
+-- SECTION-BEGIN generic_connector_gtnet_definition
+ALTER TABLE generic_connector_def ADD COLUMN IF NOT EXISTS gt_net_def_state TINYINT(3) NOT NULL DEFAULT 0
+  COMMENT 'Definition over GTNet: 0 = own, 1 = offered to other instances, 2 = from a peer' AFTER gt_net_send_allowed;
+-- SECTION-END generic_connector_gtnet_definition

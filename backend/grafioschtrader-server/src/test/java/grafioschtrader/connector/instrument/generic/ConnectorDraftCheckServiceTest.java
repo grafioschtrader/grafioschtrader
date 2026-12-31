@@ -8,6 +8,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -31,9 +33,11 @@ import grafioschtrader.GlobalConstants;
 import grafioschtrader.config.LimitKeyConfig;
 import grafioschtrader.connector.instrument.generic.ConnectorCheckResult.ComparisonStatus;
 import grafioschtrader.connector.instrument.generic.ConnectorCheckResult.FindingCode;
+import grafioschtrader.connector.instrument.generic.ConnectorCheckResult.NotCheckedReason;
 import grafioschtrader.connector.instrument.generic.ConnectorCheckResult.Verdict;
 import grafioschtrader.connector.instrument.generic.ConnectorDraftException.Reason;
 import grafioschtrader.connector.instrument.generic.ProviderServer.Answer;
+import grafioschtrader.gtnet.model.GenericConnectorDatasetV1.Example;
 import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.GenericConnectorDefJpaRepository;
 import grafioschtrader.repository.HistoryquoteJpaRepository;
@@ -124,6 +128,32 @@ class ConnectorDraftCheckServiceTest extends BaseIntegrationTest {
     assertThat(other.endpoints().getFirst().findings()).extracting(ConnectorCheckResult.Finding::code)
         .contains(FindingCode.PRICE_FACTOR);
     assertThat(counted()).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName("An offered connector is asked only for the feeds the example of the peer names")
+  void checksOnlyTheFeedsOfTheExample() {
+    provider.answerJson(pricesOfPair(1));
+    Map<String, Object> offered = new HashMap<>(
+        ConnectorDraftValidatorTest.map(CURRENCY_DRAFT.formatted("offered", provider.baseUrl())));
+    List<Object> endpoints = new ArrayList<>((List<?>) offered.get("endpoints"));
+    endpoints.add(ConnectorDraftValidatorTest.map("""
+        {"feedSupport": "FS_INTRA", "instrumentType": "CURRENCY", "urlTemplate": "q/{fromCurrency}{toCurrency}",
+         "responseFormat": "JSON", "jsonDataStructure": "SINGLE_OBJECT",
+         "fieldMappings": [{"targetField": "last", "source": "l"}]}"""));
+    offered.put("endpoints", endpoints);
+    int before = provider.requested().size();
+
+    ConnectorCheckResult result = service.checkOffer(ConnectorDraftReader.readDraft(offered),
+        List.of(new Example("CURRENCY", List.of("FS_HISTORY"), null, null, "EUR", "CHF", null, null)), null, user);
+
+    assertThat(result.endpoints()).filteredOn(check -> "FS_INTRA".equals(String.valueOf(check.feedSupport())))
+        .singleElement().satisfies(check -> {
+          assertThat(check.verdict()).isEqualTo(Verdict.NOT_CHECKED);
+          assertThat(check.notCheckedReason()).isEqualTo(NotCheckedReason.NO_TEST_CASE);
+        });
+    assertThat(provider.requested().subList(before, provider.requested().size())).isNotEmpty()
+        .allMatch(path -> path.startsWith("/h/"));
   }
 
   @Test

@@ -865,6 +865,10 @@ function runGTNetAppSuite() {
       'playwright', 'test', 'e2e/gtnet-app/075-exchange-kind-approval.spec.ts',
       '--config=playwright.gtnet-app.config.ts'
     ]);
+    await runPhase('connector-offers-playwright', 'npx', [
+      'playwright', 'test', 'e2e/gtnet-app/080-generic-connector-offers.spec.ts',
+      '--config=playwright.gtnet-app.config.ts'
+    ]);
   });
 }
 

@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -22,6 +23,7 @@ import grafiosch.exceptions.DataViolationException;
 import grafiosch.repository.BaseRepositoryImpl;
 import grafiosch.repository.RepositoryHelper;
 import grafioschtrader.connector.instrument.BaseFeedConnector;
+import grafioschtrader.connector.instrument.generic.ConnectorDefinitionExchange;
 import grafioschtrader.connector.instrument.generic.GenericConnectorApiKeys;
 import grafioschtrader.connector.instrument.generic.GenericUrlExtensionTemplate;
 import grafioschtrader.entities.GenericConnectorDef;
@@ -29,6 +31,9 @@ import grafioschtrader.entities.GenericConnectorEndpoint;
 import grafioschtrader.entities.GenericConnectorFieldMapping;
 import grafioschtrader.entities.GenericConnectorHttpHeader;
 import grafioschtrader.types.TickerBuildStrategy;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceContext;
 
 /**
  * Implementation of custom repository methods for GenericConnectorDef. Handles selective attribute updates based on
@@ -52,6 +57,24 @@ public class GenericConnectorDefJpaRepositoryImpl extends BaseRepositoryImpl<Gen
 
   @Autowired
   private GenericConnectorApiKeys genericConnectorApiKeys;
+
+  @Autowired
+  private ConnectorDefinitionExchange connectorDefinitionExchange;
+
+  @PersistenceContext
+  private EntityManager entityManager;
+
+  @Override
+  public Optional<GenericConnectorDef> findLocked(Integer idGenericConnector) {
+    GenericConnectorDef earlier = entityManager.find(GenericConnectorDef.class, idGenericConnector,
+        LockModeType.PESSIMISTIC_WRITE);
+    if (earlier == null) {
+      return Optional.empty();
+    }
+    entityManager.detach(earlier);
+    return Optional.ofNullable(
+        entityManager.find(GenericConnectorDef.class, idGenericConnector, LockModeType.PESSIMISTIC_WRITE));
+  }
 
   /**
    * Saves the definition. When its prices must not be sent over GTNet, sending is switched off in the same transaction
@@ -80,6 +103,8 @@ public class GenericConnectorDefJpaRepositoryImpl extends BaseRepositoryImpl<Gen
       if (!UserAccessHelper.hasHigherPrivileges(user)) {
         validateUsageBasedPermissions(entity, existingEntity);
       }
+      // Before the collections are replaced, because the content is compared with the stored one
+      existingEntity.setGtNetDefState(connectorDefinitionExchange.stateAfterSave(existingEntity, entity, user));
     }
 
     keepEverUsedSuccessfully(entity, existingEntity);

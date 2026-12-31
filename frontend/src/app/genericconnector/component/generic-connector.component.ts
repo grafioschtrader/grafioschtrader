@@ -29,6 +29,8 @@ import { GenericConnectorEndpointEditComponent } from './generic-connector-endpo
 import { GenericConnectorHttpHeaderTableComponent } from './generic-connector-http-header-table.component';
 import { GenericConnectorHttpHeader } from '../../entities/generic.connector.http.header';
 import { GenericConnectorTestDialogComponent } from './generic-connector-test-dialog.component';
+import { GenericConnectorOfferDialogComponent } from './generic-connector-offer-dialog.component';
+import { GenericConnectorPeerOffersDialogComponent } from './generic-connector-peer-offers-dialog.component';
 import { DialogService } from '@openng/optimus-ui/dynamicdialog';
 import { DynamicDialogs } from '../../lib/dynamicdialog/component/dynamic.dialogs';
 import { MailSendParam } from '../../lib/dynamicdialog/component/mail-send-dynamic-dialog.component';
@@ -113,6 +115,14 @@ import { AppSettings } from '../../shared/app.settings';
           (closeDialog)="handleCloseEndpointDialog($event)" />
       }
     }
+    @if (offerDialogConnectorId(); as idGenericConnector) {
+      <generic-connector-offer-dialog
+        [idGenericConnector]="idGenericConnector"
+        (closeDialog)="handleCloseOfferDialog($event)" />
+    }
+    @if (visiblePeerOffersDialog()) {
+      <generic-connector-peer-offers-dialog (closeDialog)="handleClosePeerOffersDialog($event)" />
+    }
     @if (visibleTestDialog()) {
       @if (selectedEntity; as definition) {
         @if (selectedEndpoint(); as endpoint) {
@@ -135,7 +145,9 @@ import { AppSettings } from '../../shared/app.settings';
     GenericConnectorDefEditComponent,
     GenericConnectorEndpointEditComponent,
     GenericConnectorHttpHeaderTableComponent,
-    GenericConnectorTestDialogComponent
+    GenericConnectorTestDialogComponent,
+    GenericConnectorOfferDialogComponent,
+    GenericConnectorPeerOffersDialogComponent
   ]
 })
 export class GenericConnectorComponent
@@ -147,6 +159,9 @@ export class GenericConnectorComponent
 
   readonly visibleEndpointDialog = signal(false);
   readonly visibleTestDialog = signal(false);
+  /** Connector whose definition is about to be offered over GTNet, null while that dialog is closed. */
+  readonly offerDialogConnectorId = signal<number | null>(null);
+  readonly visiblePeerOffersDialog = signal(false);
   readonly selectedEndpoint = signal<GenericConnectorEndpoint | null>(null);
   private initializedEndpointToEdit?: GenericConnectorEndpoint;
 
@@ -314,6 +329,7 @@ export class GenericConnectorComponent
         }
       });
     }
+    this.addGTNetMenuItems(menuItems, selected);
     if (this.selectedEntity) {
       const isAdmin = this.gps.hasRole(BaseSettings.ROLE_ADMIN);
       const isCreator = this.gps.isEntityCreatedByUser(this.selectedEntity);
@@ -346,6 +362,25 @@ export class GenericConnectorComponent
     }
 
     return menuItems;
+  }
+
+  /** The exchange of definitions over GTNet is up to an administrator and needs GTNet on this installation. */
+  private addGTNetMenuItems(menuItems: MenuItem[], selected: GenericConnectorDef | null): void {
+    if (!this.gps.hasRole(BaseSettings.ROLE_ADMIN) || !this.gps.useGtnet()) return;
+    menuItems.push({ separator: true });
+    if (selected?.gtNetDefState === 'OFFERED') {
+      menuItems.push({ label: 'WITHDRAW_FROM_GTNET', command: () => this.withdrawOffer(selected) });
+    } else {
+      menuItems.push({
+        label: 'OFFER_OVER_GTNET' + BaseSettings.DIALOG_MENU_SUFFIX,
+        command: () => this.offerDialogConnectorId.set(selected?.idGenericConnector ?? null),
+        disabled: !selected
+      });
+    }
+    menuItems.push({
+      label: 'CONNECTORS_FROM_GTNET' + BaseSettings.DIALOG_MENU_SUFFIX,
+      command: () => this.visiblePeerOffersDialog.set(true)
+    });
   }
 
   protected prepareCallParam(entity: GenericConnectorDef | null): void {
@@ -462,6 +497,44 @@ export class GenericConnectorComponent
     this.saveConnector();
   }
 
+  // --- Exchange of definitions over GTNet ---
+
+  handleCloseOfferDialog(offered: boolean): void {
+    this.offerDialogConnectorId.set(null);
+    if (offered) this.readData();
+  }
+
+  handleClosePeerOffersDialog(changed: boolean): void {
+    this.visiblePeerOffersDialog.set(false);
+    if (changed) this.readData();
+  }
+
+  private withdrawOffer(entity: GenericConnectorDef): void {
+    const id = entity.idGenericConnector;
+    if (id == null) return;
+    this.genericConnectorDefService
+      .changeGTNetOffer(id, false, null)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'CONNECTOR_OFFER_WITHDRAWN');
+        this.readData();
+      });
+  }
+
+  override handleCloseEditDialog(processedActionData: ProcessedActionData): void {
+    if (processedActionData.action !== ProcessedAction.NO_CHANGE) {
+      this.warnWhenOfferEnded(this.callParam, processedActionData.data);
+    }
+    super.handleCloseEditDialog(processedActionData);
+  }
+
+  /** The server ends an offer when a change needs the look of an administrator before it reaches a peer. */
+  private warnWhenOfferEnded(before: GenericConnectorDef | null, after: GenericConnectorDef | null | undefined): void {
+    if (before?.gtNetDefState === 'OFFERED' && after?.gtNetDefState === 'OWN') {
+      this.messageToastService.showMessageI18n(InfoLevelType.WARNING, 'CONNECTOR_OFFER_ENDED');
+    }
+  }
+
   // --- Admin actions ---
 
   private handleActivate(entity: GenericConnectorDef): void {
@@ -517,6 +590,7 @@ export class GenericConnectorComponent
         this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, 'MSG_RECORD_SAVED', {
           i18nRecord: AppHelper.toUpperCaseWithUnderscore(AppSettings.GENERIC_CONNECTOR_DEF)
         });
+        this.warnWhenOfferEnded(entity, updated);
         if (this.selectedEntity?.idGenericConnector === entity.idGenericConnector) {
           this.selectedEntity = updated;
           this.selectedEndpoint.set(this.findSelectedEndpoint(updated));

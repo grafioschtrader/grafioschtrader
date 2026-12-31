@@ -6,7 +6,7 @@ import grafiosch.gnet.IExchangeKindType;
  * Exchange kind types specific to Grafioschtrader.
  *
  * Defines the types of data that can be exchanged between GTNet peers, including intraday prices, historical prices,
- * security metadata, sector data and dividends.
+ * security metadata, sector data, dividends and definitions of generic connectors.
  *
  * @see IExchangeKindType for the interface contract
  */
@@ -47,6 +47,23 @@ public enum GTNetExchangeKindType implements IExchangeKindType {
   },
   /** Past dividends of public securities. Exchanged only as a dataset and by agreement. */
   DIVIDEND_DATA((byte) 4) {
+    @Override
+    public boolean isSyncable() {
+      return false;
+    }
+
+    @Override
+    public boolean supportsPush() {
+      return false;
+    }
+
+    @Override
+    public boolean opensOnlyManually() {
+      return true;
+    }
+  },
+  /** Definitions of generic connectors, never their prices. Exchanged only as a dataset and by agreement. */
+  CONNECTOR_DEFINITION((byte) 5) {
     @Override
     public boolean isSyncable() {
       return false;

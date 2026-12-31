@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import org.hibernate.jpa.HibernateHints;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.EntityGraph.EntityGraphType;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -714,6 +715,22 @@ public interface SecurityJpaRepository extends SecurityCurrencypairJpaRepository
   @Modifying
   @Query(nativeQuery = true)
   void resetRetryIntraByConnector(LocalDate activeOnDate, String connectorId);
+
+  /**
+   * Finds public, active securities loaded through a connector without a failure since the last success: first those
+   * that use it for the history and the last price, then for the history only, then for the last price only.
+   *
+   * @param idConnector the full connector ID (e.g., "gt.datafeed.myconnector")
+   * @param today       the day the security must be active
+   * @param limit       the number of securities
+   */
+  @Query("""
+      SELECT s FROM Security s WHERE s.idTenantPrivate IS NULL AND s.idLinkSecuritycurrency IS NULL AND s.isin IS NOT NULL
+        AND s.activeFromDate <= ?2 AND s.activeToDate >= ?2
+        AND (s.idConnectorHistory = ?1 AND s.retryHistoryLoad = 0 OR s.idConnectorIntra = ?1 AND s.retryIntraLoad = 0)
+      ORDER BY CASE WHEN s.idConnectorHistory = ?1 AND s.retryHistoryLoad = 0 AND s.idConnectorIntra = ?1 AND s.retryIntraLoad = 0 THEN 0
+        WHEN s.idConnectorHistory = ?1 AND s.retryHistoryLoad = 0 THEN 1 ELSE 2 END, s.idSecuritycurrency""")
+  List<Security> findExampleOfConnector(String idConnector, LocalDate today, Limit limit);
 
   /**
    * Counts securities where any of the four connector fields matches the given connector ID.

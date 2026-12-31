@@ -54,6 +54,15 @@ final class StoredConnectorDraft {
     if (def.isActivated() || def.getEndpoints().stream().anyMatch(GenericConnectorEndpoint::isEverUsedSuccessfully)) {
       throw invalid("shortId", "gt.connector.draft.in.use", def.getShortId());
     }
+    requireExpressible(def);
+  }
+
+  /**
+   * Refuses a connector that uses a setting a draft does not know, for example a token configuration or a cookie.
+   *
+   * @throws ConnectorDraftException when the draft of this connector would not be the whole connector
+   */
+  static void requireExpressible(GenericConnectorDef def) {
     if (def.hasAutoToken() || !def.getEndpoints().stream().allMatch(StoredConnectorDraft::isExpressible)
         || !headersAllowed(def)) {
       throw invalid("shortId", "gt.connector.draft.other.settings", def.getShortId());
@@ -70,10 +79,10 @@ final class StoredConnectorDraft {
     }
   }
 
+  /** Whether pagination is switched on does not matter: loading prices pages by {@code maxDataPoints} alone. */
   private static boolean isExpressible(GenericConnectorEndpoint endpoint) {
     return Arrays.stream(Feed.values()).anyMatch(feed -> feed.name().equals(endpoint.getFeedSupport()))
-        && "GET".equals(endpoint.getHttpMethod())
-        && endpoint.isPaginationEnabled() == (endpoint.getMaxDataPoints() != null);
+        && "GET".equals(endpoint.getHttpMethod());
   }
 
   /** A header a draft may not contain, such as a cookie, is a secret and is not handed to an assistant either. */

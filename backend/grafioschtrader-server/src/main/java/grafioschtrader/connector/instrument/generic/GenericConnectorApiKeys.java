@@ -70,7 +70,13 @@ public class GenericConnectorApiKeys {
     }
   }
 
-  private boolean isReserved(String shortId) {
+  /** Whether an API key is stored under the short id, for whichever connector it was entered. */
+  public boolean hasStoredKey(String shortId) {
+    return connectorApiKeyJpaRepository.existsById(shortId);
+  }
+
+  /** Whether the short id belongs to a programmed connector, a language model provider or the web search. */
+  public boolean isReserved(String shortId) {
     return Stream
         .of(programmedConnectors.stream().map(IFeedConnector::getShortID), AIChatModelProvider.KEY_PROVIDERS.stream(),
             Stream.of(BraveWebSearch.ID_PROVIDER))

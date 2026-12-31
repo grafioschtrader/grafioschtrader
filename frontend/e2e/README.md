@@ -1682,6 +1682,13 @@ to switch it on again, and that the exchange table and the security dialog lock 
 connector of `200` and a seeded security using `fuw` for history and last price, sets its starting state itself and
 restores the permission and the flags at the end.
 
+## Connector offer spec (374-*)
+
+`374-generic-connector-gtnet-offer.spec.ts` offers the definition of the generic connector `fuw` over GTNet, withdraws
+it, and checks that a change by a user who is not an administrator ends the offer. It needs the connector of `200` with
+an endpoint that has delivered data, and `g.use.gnet=true`, but no peer. It sets its starting state itself and restores
+it at the end.
+
 ## GTNet security-import spec (375-*)
 
 `375-gtnet-security-import.spec.ts` covers the tenant-private import staging area: the
@@ -1913,7 +1920,7 @@ Every focused test must reconcile only the remote rows, answer or delete pending
 and preserve the own entry. Recreate both databases when an own address is wrong or the graph can no longer be
 untangled.
 
-### Two-peer GTNet application suite (070-075)
+### Two-peer GTNet application suite (070-080)
 
 `e2eTest.cmd --gtnet-app` / `./e2eTest.sh --gtnet-app` owns the second isolated topology: Grafioschtrader
 backends on 8080 and 8082, databases `grafioschtrader_t` and `grafioschtrader_t1`, and frontends on 4200 and 4202. It exists for the payload codes 60-95, which reach the registries only after `GTStartUp` has run, so a
@@ -1925,10 +1932,11 @@ which a second application JVM cannot bind 9090 at all, switches off the backgro
 price, calendar and GTNet cron to `-`. The one-time database grant is
 `GRANT ALL PRIVILEGES ON grafioschtrader_t1.* TO 'grafioschtrader_t1'@'localhost';`.
 
-| Spec                         | Coverage                                                           |
-| ---------------------------- | ------------------------------------------------------------------ |
-| `070-peer-bootstrap`         | own and reciprocal entries plus the handshake on both databases    |
-| `075-exchange-kind-approval` | exchange-kind approval and the `GTNET_EXCHANGE_SYNC` row it queues |
+| Spec                           | Coverage                                                           |
+| ------------------------------ | ------------------------------------------------------------------ |
+| `070-peer-bootstrap`           | own and reciprocal entries plus the handshake on both databases    |
+| `075-exchange-kind-approval`   | exchange-kind approval and the `GTNET_EXCHANGE_SYNC` row it queues |
+| `080-generic-connector-offers` | peer B offers a generic connector, peer A takes it over            |
 
 Almost all payload coverage is JUnit rather than browser, because two full application peers are expensive:
 

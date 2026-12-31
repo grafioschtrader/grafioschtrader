@@ -2,6 +2,7 @@ package grafioschtrader.connector.instrument.generic;
 
 import static grafioschtrader.connector.instrument.generic.ConnectorDraftException.invalid;
 
+import java.time.LocalDate;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -20,9 +21,16 @@ import grafiosch.service.DailyLimitService;
 import grafiosch.service.EntityLimitService;
 import grafiosch.types.OperationType;
 import grafioschtrader.config.LimitKeyConfig;
+import grafioschtrader.connector.instrument.BaseFeedConnector;
+import grafioschtrader.connector.instrument.generic.ConnectorDefinitionExchange.Content;
+import grafioschtrader.connector.instrument.generic.ConnectorOfferComparator.Comparison;
+import grafioschtrader.connector.instrument.generic.ConnectorOfferComparator.OfferState;
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.entities.GenericConnectorEndpoint;
+import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.GenericConnectorDefJpaRepository;
+import grafioschtrader.repository.SecurityJpaRepository;
+import grafioschtrader.types.GTNetDefinitionState;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 
@@ -38,17 +46,27 @@ public class ConnectorDraftService {
 
   private final ConnectorDraftValidator validator;
   private final ConnectorDraftCheckService checkService;
+  private final ConnectorDefinitionExchange exchange;
+  private final ConnectorOfferComparator comparator;
   private final GenericConnectorDefJpaRepository connectorDefs;
+  private final SecurityJpaRepository securities;
+  private final CurrencypairJpaRepository currencypairs;
   private final DailyLimitService dailyLimits;
   private final EntityLimitService entityLimits;
   private final EntityManager entityManager;
 
   public ConnectorDraftService(ConnectorDraftValidator validator, ConnectorDraftCheckService checkService,
-      GenericConnectorDefJpaRepository connectorDefs, DailyLimitService dailyLimits, EntityLimitService entityLimits,
+      ConnectorDefinitionExchange exchange, ConnectorOfferComparator comparator,
+      GenericConnectorDefJpaRepository connectorDefs, SecurityJpaRepository securities,
+      CurrencypairJpaRepository currencypairs, DailyLimitService dailyLimits, EntityLimitService entityLimits,
       EntityManager entityManager) {
     this.validator = validator;
     this.checkService = checkService;
+    this.exchange = exchange;
+    this.comparator = comparator;
     this.connectorDefs = connectorDefs;
+    this.securities = securities;
+    this.currencypairs = currencypairs;
     this.dailyLimits = dailyLimits;
     this.entityLimits = entityLimits;
     this.entityManager = entityManager;
@@ -65,7 +83,38 @@ public class ConnectorDraftService {
    * @throws DataViolationException                               when the user has as many connectors as allowed
    */
   public GenericConnectorDef save(ConnectorDraft draft, User user) throws Exception {
+    return save(draft, user, GTNetDefinitionState.OWN);
+  }
+
+  /**
+   * Saves a connector a GTNet peer offers. It is as inactive and unused as any new one and does not share its prices.
+   *
+   * @param offered      the content of the offer
+   * @param readableName the name, which is not exchanged
+   * @param description  the description by language, which is not exchanged either
+   * @param user         the user of the security context, who becomes the creator
+   * @return the saved, inactive definition
+   * @throws ConnectorDraftException                              when the connector cannot be taken over
+   * @throws grafiosch.exceptions.LimitEntityTransactionException when the changes of the day are used up
+   */
+  public GenericConnectorDef saveFromPeer(Content offered, String readableName, Map<String, String> description,
+      User user) throws Exception {
+    requireState(comparator.compare(offered), OfferState.NEW, offered);
+    return save(ConnectorDefinitionExchange.named(offered, readableName, description), user,
+        GTNetDefinitionState.FROM_PEER);
+  }
+
+  private static void requireState(Comparison comparison, OfferState expected, Content offered) {
+    if (comparison.state() != expected) {
+      throw comparison.problem() == null ? invalid("shortId", "gt.connector.gtnet.changed", offered.draft().shortId())
+          : comparison.problem();
+    }
+  }
+
+  private GenericConnectorDef save(ConnectorDraft draft, User user, GTNetDefinitionState gtNetDefState)
+      throws Exception {
     GenericConnectorDef def = validator.toSavableDefinition(draft);
+    def.setGtNetDefState(gtNetDefState);
     checkService.checkShortId(def.getShortId());
     DataHelper.setEmptyStringToNullOrRemoveTraillingSpaces(def);
     dailyLimits.check(user, ENTITY_NAME, 1);
@@ -122,6 +171,55 @@ public class ConnectorDraftService {
     keepEndpointIds(changed, stored);
     GenericConnectorDef saved = connectorDefs.saveOnlyAttributes(changed, stored,
         connectorDefs.getUpdatePropertyLevels(stored));
+    dailyLimits.log(user.getIdUser(), ENTITY_NAME, OperationType.UPDATE, 1);
+    return saved;
+  }
+
+  /**
+   * Replaces the common fields, the headers and the offered endpoints of a connector by those of a GTNet peer. The
+   * name, the description, the activation, the release of its prices and every endpoint the peer does not offer stay.
+   *
+   * <p>
+   * The own content is compared with the one the administrator has seen by its fingerprint, because a changed endpoint
+   * or field mapping does not change the version of the connector. The caller reloads the connectors afterwards.
+   * </p>
+   *
+   * @param offered            the content of the offer
+   * @param idGenericConnector the own connector
+   * @param ownFingerprint     of the own content the differences were shown for
+   * @param user               the administrator of the security context
+   * @return the saved definition
+   * @throws ConnectorDraftException                              when the own connector has changed meanwhile or the
+   *                                                              offer does not fit to it
+   * @throws grafiosch.exceptions.LimitEntityTransactionException when the changes of the day are used up
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public GenericConnectorDef updateFromPeer(Content offered, Integer idGenericConnector, String ownFingerprint,
+      User user) throws Exception {
+    String shortId = offered.draft().shortId();
+    // The lock comes first, so that everything read after it is the state no other change can alter any more
+    GenericConnectorDef stored = connectorDefs.findLocked(idGenericConnector)
+        .filter(def -> def.getShortId().equals(shortId))
+        .orElseThrow(() -> invalid("shortId", "gt.connector.draft.not.found", shortId));
+    Comparison comparison = comparator.compare(offered);
+    requireState(comparison, OfferState.DIFFERENT, offered);
+    if (!comparison.ownFingerprint().equals(ownFingerprint)) {
+      throw invalid("shortId", "gt.connector.gtnet.changed", shortId);
+    }
+    dailyLimits.check(user, ENTITY_NAME, 1);
+    GenericConnectorDef changed = exchange.merge(stored, exchange.content(stored), offered);
+    DataHelper.setEmptyStringToNullOrRemoveTraillingSpaces(changed);
+    changed.setGtNetSendAllowed(stored.isGtNetSendAllowed());
+    keepEndpointIds(changed, stored);
+    GenericConnectorDef saved = connectorDefs.saveOnlyAttributes(changed, stored,
+        connectorDefs.getUpdatePropertyLevels(stored));
+    saved.setGtNetDefState(GTNetDefinitionState.FROM_PEER);
+    saved = connectorDefs.saveAndFlush(saved);
+    if (saved.isActivated()) {
+      String idConnector = BaseFeedConnector.ID_PREFIX + shortId;
+      currencypairs.resetRetryCountersByConnector(idConnector);
+      securities.resetRetryCountersByConnector(idConnector, LocalDate.now());
+    }
     dailyLimits.log(user.getIdUser(), ENTITY_NAME, OperationType.UPDATE, 1);
     return saved;
   }

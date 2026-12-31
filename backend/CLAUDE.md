@@ -767,6 +767,13 @@ only without a working dividend connector (`Security.hasWorkingDividendConnector
 dividend of a peer is never sent, counted in the metadata or used to confirm a connector. `DividendMatcher` decides
 whether two sources mean the same payment; do not compare ex-dates alone.
 
+`generic-connector` carries the definition of a generic connector an administrator has offered
+(`GenericConnectorDatasetProvider`, `GenericConnectorPeerService`), with a kind and an agreement of its own. Name,
+description, token configuration and API key never travel. `ConnectorDefinitionExchange` builds the normalised content
+from the same `ConnectorDraft` the MCP tools use, and its fingerprint decides whether an offer still stands. A new field
+of `ConnectorDraft` therefore also needs its place in `GenericConnectorDatasetV1`, or a second version of it when a peer
+must not ignore the field; without it an update from a peer resets the field silently.
+
 1. Define the payload records and one `GNetDataset` constant (name, version, exchange kind). Reuse an existing kind unless
    an administrator should be able to share the data separately; a new kind keeps `requiresGrant() = true`.
 2. Supply it with a bean implementing `IGNetDatasetProvider`. It is registered and announced at startup and sees only the

@@ -3,6 +3,7 @@ package grafioschtrader.connector.instrument.generic;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import grafioschtrader.connector.instrument.generic.ConnectorDraft.InstrumentType;
 import grafioschtrader.entities.Currencypair;
@@ -17,8 +18,14 @@ import grafioschtrader.types.TickerBuildStrategy;
  * @param security the case for endpoints of securities, null for none
  * @param currency the case for endpoints of currency pairs, null for none
  * @param fromDate first day of the history, null for as early as possible
+ * @param kinds    the endpoints to try, such as {@code FS_HISTORY/SECURITY}, null for all
  */
-record ConnectorCheckCases(Case security, Case currency, LocalDate fromDate) {
+record ConnectorCheckCases(Case security, Case currency, LocalDate fromDate, Set<String> kinds) {
+
+  /** Cases for every feed. */
+  ConnectorCheckCases(Case security, Case currency, LocalDate fromDate) {
+    this(security, currency, fromDate, null);
+  }
 
   /**
    * The instrument of one type.
@@ -59,7 +66,8 @@ record ConnectorCheckCases(Case security, Case currency, LocalDate fromDate) {
   /** Tells whether the case supplies everything the URL of the endpoint needs. */
   boolean covers(GenericConnectorEndpoint endpoint) {
     Case testCase = of(endpoint);
-    if (testCase == null) {
+    if (testCase == null
+        || kinds != null && !kinds.contains(endpoint.getFeedSupport() + "/" + endpoint.getInstrumentType())) {
       return false;
     }
     String template = endpoint.getUrlTemplate();

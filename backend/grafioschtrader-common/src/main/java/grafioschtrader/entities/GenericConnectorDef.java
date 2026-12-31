@@ -4,12 +4,14 @@ import java.io.Serializable;
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import grafiosch.common.LockedWhenUsed;
 import grafiosch.common.PropertyAlwaysUpdatable;
 import grafiosch.common.PropertySelectiveUpdatableOrWhenNull;
 import grafiosch.entities.Auditable;
 import grafiosch.entities.MultilanguageString;
+import grafioschtrader.types.GTNetDefinitionState;
 import grafioschtrader.types.RateLimitType;
 import grafioschtrader.validation.ValidMultilanguage;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -151,6 +153,14 @@ public class GenericConnectorDef extends Auditable implements Serializable {
   @PropertyAlwaysUpdatable
   @LockedWhenUsed
   private boolean gtNetSendAllowed = true;
+
+  // Deliberately without an update annotation: only the server changes it
+  @Column(name = "gt_net_def_state")
+  @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+  @Schema(description = """
+      Whether the definition of this connector is offered to other instances over GTNet, or came from one. Independent
+      of gtNetSendAllowed, which concerns the prices. Changed only by the server.""", implementation = GTNetDefinitionState.class)
+  private byte gtNetDefState;
 
   @Size(max = 255)
   @Column(name = "supported_categories")
@@ -329,6 +339,14 @@ public class GenericConnectorDef extends Auditable implements Serializable {
 
   public void setGtNetSendAllowed(boolean gtNetSendAllowed) {
     this.gtNetSendAllowed = gtNetSendAllowed;
+  }
+
+  public GTNetDefinitionState getGtNetDefState() {
+    return GTNetDefinitionState.getByValue(gtNetDefState);
+  }
+
+  public void setGtNetDefState(GTNetDefinitionState gtNetDefState) {
+    this.gtNetDefState = gtNetDefState.getValue();
   }
 
   public String getSupportedCategories() {

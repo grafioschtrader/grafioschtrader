@@ -18,6 +18,7 @@ import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.MessageSource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.client.RestTestClient;
 
 import grafioschtrader.entities.GenericConnectorDef;
 import grafioschtrader.entities.GenericConnectorEndpoint;
@@ -161,6 +162,37 @@ class GenericConnectorResourceTest extends BaseIntegrationTest {
       }
     } finally {
       removeLeftover();
+    }
+  }
+
+  @Test
+  @Order(6)
+  @DisplayName("Only an administrator reaches the exchange of definitions over GTNet")
+  void gtNetExchangeNeedsAdministrator() {
+    String path = RequestGTMappings.GENERIC_CONNECTOR_MAP;
+    for (String nickname : List.of(RestTestHelper.USER, RestTestHelper.ALLEDIT)) {
+      var client = authenticatedClient(nickname);
+      assertRefused(nickname, client.get().uri(path + "/1/gtnetoffer"));
+      assertRefused(nickname, client.post().uri(path + "/1/gtnetoffer").body(Map.of("offered", true)));
+      assertRefused(nickname, client.get().uri(path + "/gtnet"));
+      assertRefused(nickname, client.post().uri(path + "/gtnet/check").body(Map.of()));
+      assertRefused(nickname, client.post().uri(path + "/gtnet").body(Map.of()));
+      assertRefused(nickname, client.put().uri(path + "/gtnet/1").body(Map.of()));
+    }
+    var admin = authenticatedClient(RestTestHelper.ADMIN);
+    admin.get().uri(path + "/2147483647/gtnetoffer").exchange().expectStatus().isNotFound();
+    assertThat(admin.post().uri(path + "/gtnet").body(Map.of()).exchange().expectStatus().isBadRequest()
+        .expectBody(String.class).returnResult().getResponseBody()).contains("definition");
+  }
+
+  /** A refused request counts as a security breach, and too many of them would lock the user of the other tests out. */
+  private void assertRefused(String nickname, RestTestClient.RequestHeadersSpec<?> request) {
+    String breaches = "security_breach_count FROM user WHERE nickname = ?";
+    Integer before = jdbcTemplate.queryForObject("SELECT " + breaches, Integer.class, nickname);
+    try {
+      request.exchange().expectStatus().isUnauthorized();
+    } finally {
+      jdbcTemplate.update("UPDATE user SET security_breach_count = ? WHERE nickname = ?", before, nickname);
     }
   }
 
