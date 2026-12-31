@@ -3,6 +3,7 @@ package grafioschtrader.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -17,6 +18,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import grafiosch.entities.TaskDataChange;
+import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.entities.Cashaccount;
 import grafioschtrader.entities.HoldDailyTotalState;
 import grafioschtrader.entities.Portfolio;
@@ -25,6 +28,8 @@ import grafioschtrader.entities.Transaction;
 import grafioschtrader.repository.HoldDailyTotalStateJpaRepository;
 import grafioschtrader.repository.TransactionJpaRepository;
 import grafioschtrader.rest.GTIntegrationTestContext;
+import grafioschtrader.task.exec.CurrencyChangedTenantOrPortfolioTask;
+import grafioschtrader.types.TaskTypeExtended;
 import grafioschtrader.types.TenantKindType;
 import grafioschtrader.types.TransactionType;
 import jakarta.persistence.EntityManager;
@@ -33,7 +38,8 @@ import jakarta.persistence.PersistenceContext;
 /**
  * A booking that waits for the update of {@code hold_daily_total} must be saved and must lower the marker the update
  * has just written. MariaDB 11.6 and later refuse the statement under REPEATABLE READ with "Record has changed since
- * last read", so the test proves something only on such a server.
+ * last read", so the test proves something only on such a server. The same applies to the rebuild of the hold tables
+ * that follows a new portfolio and meets a booking of the tenant.
  */
 @GTIntegrationTestContext
 class BookingDuringDailyTotalIntegrationTest {
@@ -52,6 +58,8 @@ class BookingDuringDailyTotalIntegrationTest {
   private HoldDailyTotalStateJpaRepository states;
   @Autowired
   private TransactionJpaRepository transactions;
+  @Autowired
+  private CurrencyChangedTenantOrPortfolioTask currencyChangedTask;
 
   private Integer idTenant;
   private Cashaccount cash;
@@ -100,6 +108,45 @@ class BookingDuringDailyTotalIntegrationTest {
         () -> transactions.deleteSingleDoubleTransactionOfTenant(idTenant, idTransaction));
     assertThat(marker()).isEqualTo(BOOKING_DATE);
     assertThat(transactions.countByIdTenant(idTenant)).isZero();
+  }
+
+  @Test
+  @DisplayName("The rebuild after a new portfolio waits for a booking that is being deleted, and then succeeds")
+  void rebuildWaitsForTheBooking() throws Exception {
+    Transaction deposit = new Transaction(cash, 1000.0, TransactionType.DEPOSIT, BOOKING_DATE.atTime(12, 0));
+    deposit.setIdTenant(idTenant);
+    transactions.saveOnlyAttributes(deposit, null, Set.of());
+    assertThat(holdRows()).isEqualTo(2);
+
+    CountDownLatch deleted = new CountDownLatch(1);
+    CompletableFuture<Void> deletion = CompletableFuture.runAsync(() -> transactionTemplate.executeWithoutResult(_ -> {
+      transactions.deleteSingleDoubleTransactionOfTenant(idTenant, deposit.getIdTransaction());
+      deleted.countDown();
+      sleep();
+    }));
+    assertThat(deleted.await(10, TimeUnit.SECONDS)).isTrue();
+    currencyChangedTask.doWork(portfolioTask(cash.getPortfolio().getIdPortfolio()));
+    deletion.get(10, TimeUnit.SECONDS);
+    assertThat(holdRows()).isZero();
+  }
+
+  @Test
+  @DisplayName("The rebuild after a new portfolio has nothing to do when the portfolio is already deleted")
+  void rebuildOfDeletedPortfolio() {
+    currencyChangedTask.doWork(portfolioTask(Integer.MAX_VALUE));
+  }
+
+  private static TaskDataChange portfolioTask(Integer idPortfolio) {
+    return new TaskDataChange(TaskTypeExtended.CURRENCY_CHANGED_ON_TENANT_OR_PORTFOLIO,
+        TaskDataExecPriority.PRIO_NORMAL, LocalDateTime.now(), idPortfolio, Portfolio.class.getSimpleName());
+  }
+
+  /** Rows of the tenant in the two hold tables a deposit writes. */
+  private int holdRows() {
+    return jdbcTemplate.queryForObject("""
+        SELECT (SELECT COUNT(*) FROM hold_cashaccount_balance WHERE id_tenant = ?)
+             + (SELECT COUNT(*) FROM hold_cashaccount_deposit WHERE id_tenant = ?)""", Integer.class, idTenant,
+        idTenant);
   }
 
   /** Runs a booking while another transaction holds the marker, moves it and commits, as the update does per year. */

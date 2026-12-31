@@ -69,10 +69,11 @@ public class HoldCashaccountBalanceJpaRepositoryImpl implements HoldCashaccountB
   }
 
   @Override
-  @Transactional
+  // Same lock and isolation as a booking, which rebuilds single accounts of these rows at the same time
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   @Modifying
   public void createCashaccountBalanceEntireByTenant(Integer idTenant) {
-    createCashaccountBalanceEntireByTenant(tenantJpaRepository.getReferenceById(idTenant));
+    createCashaccountBalanceEntireByTenant(tenantJpaRepository.lockMonitoringTenant(idTenant).orElseThrow());
   }
 
   /**

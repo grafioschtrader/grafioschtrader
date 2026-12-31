@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.common.ClientClock;
@@ -112,13 +113,13 @@ public class HoldSecurityaccountSecurityJpaRepositoryImpl implements HoldSecurit
         holdSecurityaccountSecurityRepository::createSecurityHoldingsEntireByTenant, "hold_securityaccount_security");
   }
 
-  @Transactional
+  // Same lock and isolation as a booking, which rebuilds single accounts of these rows at the same time
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   @Modifying
   @Override
   public void createSecurityHoldingsEntireByTenant(Integer idTenant) {
     long startTime = System.currentTimeMillis();
-    Tenant tenant = tenantJpaRepository.getReferenceById(idTenant);
-    createSecurityHoldingsEntireByTenant(tenant);
+    createSecurityHoldingsEntireByTenant(tenantJpaRepository.lockMonitoringTenant(idTenant).orElseThrow());
     log.debug("End - HoldSecurityaccountSecurity: {}", System.currentTimeMillis() - startTime);
   }
 

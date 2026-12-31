@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.entities.TaskDataChange;
@@ -49,7 +50,8 @@ public class CurrencyChangedTenantAndPortfolioTask implements ITask {
   }
 
   @Override
-  @Transactional
+  // READ_COMMITTED: a booking may commit while this job waits for the lock of the tenant
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   public void doWork(TaskDataChange taskDataChange) {
     Integer idTenant = taskDataChange.getIdEntity();
     Optional<Tenant> tenantOpt = tenantJpaRepository.createNotExistingCurrencypairs(idTenant);
@@ -58,8 +60,9 @@ public class CurrencyChangedTenantAndPortfolioTask implements ITask {
         portfolioJpaRepository.createNotExistingCurrencypairs(portfolio.getIdPortfolio());
       }
       holdSecurityaccountSecurityRepository.createSecurityHoldingsEntireByTenant(idTenant);
-      holdCashaccountDepositJpaRepository.createCashaccountDepositTimeFrameByTenant(idTenant);
+      // The order of a booking, balance before deposit, so that the two never wait for each other
       holdCashaccountBalanceJpaRepository.createCashaccountBalanceEntireByTenant(idTenant);
+      holdCashaccountDepositJpaRepository.createCashaccountDepositTimeFrameByTenant(idTenant);
       holdDailyTotalMarker.markDirtyInFull(idTenant);
     }
   }

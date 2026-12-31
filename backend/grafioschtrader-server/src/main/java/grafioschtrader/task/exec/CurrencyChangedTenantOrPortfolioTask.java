@@ -5,6 +5,7 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafiosch.entities.TaskDataChange;
@@ -56,18 +57,22 @@ public class CurrencyChangedTenantOrPortfolioTask implements ITask {
   }
 
   @Override
-  @Transactional
+  // READ_COMMITTED: a booking may commit while this job waits for the lock of the tenant
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   public void doWork(TaskDataChange taskDataChange) {
     Integer idEntity = taskDataChange.getIdEntity();
-    if (Tenant.class.getSimpleName().equals(taskDataChange.getEntity())) {
-      tenantJpaRepository.createNotExistingCurrencypairs(idEntity);
-    } else {
-      idEntity = portfolioJpaRepository.createNotExistingCurrencypairs(idEntity);
+    Integer idTenant = Tenant.class.getSimpleName().equals(taskDataChange.getEntity())
+        ? tenantJpaRepository.createNotExistingCurrencypairs(idEntity).map(Tenant::getIdTenant).orElse(null)
+        : portfolioJpaRepository.createNotExistingCurrencypairs(idEntity);
+    if (idTenant == null) {
+      // The tenant or portfolio was deleted while the job was waiting
+      return;
     }
-    holdSecurityaccountSecurityRepository.createSecurityHoldingsEntireByTenant(idEntity);
-    holdCashaccountDepositJpaRepository.createCashaccountDepositTimeFrameByTenant(idEntity);
-    holdCashaccountBalanceJpaRepository.createCashaccountBalanceEntireByTenant(idEntity);
-    holdDailyTotalMarker.markDirtyInFull(idEntity);
+    holdSecurityaccountSecurityRepository.createSecurityHoldingsEntireByTenant(idTenant);
+    // The order of a booking, balance before deposit, so that the two never wait for each other
+    holdCashaccountBalanceJpaRepository.createCashaccountBalanceEntireByTenant(idTenant);
+    holdCashaccountDepositJpaRepository.createCashaccountDepositTimeFrameByTenant(idTenant);
+    holdDailyTotalMarker.markDirtyInFull(idTenant);
   }
 
 }

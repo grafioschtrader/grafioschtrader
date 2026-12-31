@@ -11,6 +11,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import grafioschtrader.common.DataBusinessHelper;
@@ -83,11 +84,12 @@ public class HoldCashaccountDepositJpaRepositoryImpl implements HoldCashaccountD
         holdCashaccountDepositJpaRepository::createCashaccountDepositTimeFrameByTenant, "hold_cashaccount_deposit");
   }
 
-  @Transactional
+  // Same lock and isolation as a booking, which rebuilds single accounts of these rows at the same time
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   @Modifying
   @Override
   public void createCashaccountDepositTimeFrameByTenant(Integer idTenant) {
-    createCashaccountDepositTimeFrameByTenant(tenantJpaRepository.getReferenceById(idTenant));
+    createCashaccountDepositTimeFrameByTenant(tenantJpaRepository.lockMonitoringTenant(idTenant).orElseThrow());
   }
 
   /**
