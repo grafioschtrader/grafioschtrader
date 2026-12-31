@@ -68,6 +68,7 @@ public class GenericConnectorDefJpaRepositoryImpl extends BaseRepositoryImpl<Gen
 
     if (existingEntity == null) {
       genericConnectorApiKeys.checkNewShortId(entity.getShortId());
+      keepInactiveUnlessAdmin(entity);
     }
     validateCollectionSizes(entity);
     normalizeUrlExtensionTemplates(entity);
@@ -108,6 +109,19 @@ public class GenericConnectorDefJpaRepositoryImpl extends BaseRepositoryImpl<Gen
       return Set.of(PropertyAlwaysUpdatable.class);
     }
     return Set.of(PropertySelectiveUpdatableOrWhenNull.class, PropertyAlwaysUpdatable.class);
+  }
+
+  /**
+   * Only an administrator activates a connector. A new definition is saved as it was posted, so the activation asked
+   * for by any other user is ignored; an update never changes it.
+   *
+   * @param entity the posted definition of a new connector
+   */
+  private void keepInactiveUnlessAdmin(GenericConnectorDef entity) {
+    if (entity.isActivated()
+        && !UserAccessHelper.isAdmin((User) SecurityContextHolder.getContext().getAuthentication().getDetails())) {
+      entity.setActivated(false);
+    }
   }
 
   /**

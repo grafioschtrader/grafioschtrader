@@ -143,6 +143,27 @@ class GenericConnectorResourceTest extends BaseIntegrationTest {
         Integer.class)).isZero();
   }
 
+  @Test
+  @Order(5)
+  @DisplayName("A user who is not an administrator cannot create an activated connector")
+  void activationOfNewConnectorIgnored() {
+    GenericConnectorDef def = def(List.of(endpoint("FS_HISTORY", "SECURITY", TickerBuildStrategy.URL_EXTEND)));
+    def.setActivated(true);
+    try {
+      for (String nickname : List.of(RestTestHelper.USER, RestTestHelper.ALLEDIT)) {
+        GenericConnectorDef created = authenticatedClient(nickname).post().uri(RequestGTMappings.GENERIC_CONNECTOR_MAP)
+            .body(def).exchange().expectStatus().isOk().expectBody(GenericConnectorDef.class).returnResult()
+            .getResponseBody();
+        assertThat(created.isActivated()).as(nickname).isFalse();
+        assertThat(jdbcTemplate.queryForObject("SELECT activated FROM generic_connector_def WHERE short_id = ?",
+            Boolean.class, SHORT_ID)).as(nickname).isFalse();
+        removeLeftover();
+      }
+    } finally {
+      removeLeftover();
+    }
+  }
+
   private String reservedMessage(Locale locale) {
     return messageSource.getMessage("gt.connector.def.short.id.reserved", new Object[] { "finnhub" }, locale);
   }
